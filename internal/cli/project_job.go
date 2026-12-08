@@ -923,10 +923,13 @@ func (e *cloudEnv) serviceReadTarget(repo string) (url, appID string, err error)
 // answered the decision and cannot be found a moment later). The way out it
 // names is the checkout: a launch from the repository's own checkout reads the
 // file out of its objects and asks the service for nothing.
-// bitbucketAPIURL and bitbucketAPIClient are the Bitbucket REST root and the
-// client a Bitbucket repository's read at the forge uses — the seams
-// doctor_brokering.go declares for the same forge, reused here so both reads
-// of one repository ask the same root.
+//
+// The forge the read is made at is the repository entry's provider and nothing
+// else: a Bitbucket repository has no App and no GitHub file at all, so it is
+// read through the service's Bitbucket read path and the Bitbucket API
+// (bitbucket.ServiceReadTokens and bitbucket.Provider.Contents), and a
+// repository whose entry names github — or names no provider — is read exactly
+// as it was before there was more than one.
 func serviceReadAtTheForge(ctx context.Context, e *cloudEnv, repo, ref string) ([]byte, error) {
 	url, appID, err := e.serviceReadTarget(repo)
 	if err != nil {

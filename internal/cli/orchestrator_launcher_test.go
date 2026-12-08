@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"reflect"
 	"strings"
 	"testing"
@@ -307,6 +308,88 @@ func newLauncherProfilesFixture(t *testing.T) *launcherProfilesFixture {
 	f.run.AddProjectJob(job, "standard", "github", "", "2", "4Gi")
 	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
 	return &launcherProfilesFixture{launcherFixture: f}
+}
+
+// TestDaemonLaunchMarksOneRepositorysReadAsItsOwn is where the daemon's launcher
+// draws the line the cycle skips on: a read that failed for one repository is
+// marked as that repository's (orchestrator.RepoUnavailable, which is what a
+// cycle treats as a skip), and a read that failed for every repository — the
+// caller's own identity that cannot be minted — is not marked at all, so the
+// cycle still fails and still reaches the breaker.
+//
+// The two are one line apart in serviceReadRefusal and look alike from here:
+// both are a read the launch could not make, with the checkout named as the way
+// out. What separates them is whose fact it is, and getting it wrong in the
+// first direction is the outage of 2026-12-08 — every cycle of a project whose
+// repositories do not all live on one forge failed on the one repository the
+// read path could not read — and wrong in the second is a daemon that never
+// asks for help while every launch it makes fails.
+func TestDaemonLaunchMarksOneRepositorysReadAsItsOwn(t *testing.T) {
+	spec := func() orchestrator.Spec {
+		return orchestrator.Spec{ItemID: "wi-1", Title: "land the daemon", Repo: "acme/app", Recipe: "standard", Brief: "Start the run this attempt recorded."}
+	}
+	noCheckout := func(t *testing.T) {
+		t.Helper()
+		isolateCache(t)
+		testutil.IsolateGit(t)
+		t.Chdir(t.TempDir())
+	}
+
+	t.Run("one repository's read is that repository's", func(t *testing.T) {
+		f := newLauncherProfilesFixture(t)
+		s := newServiceReadFixture(t)
+		// A forge that answered the read with a status Fugaro does not read as
+		// one of its own rows: the service answered, the file did not come back.
+		s.status = http.StatusInternalServerError
+		s.message = "the forge's own words about this failure"
+		s.use(t, f.cloudFixture)
+		noCheckout(t)
+
+		_, err := f.launcher(t).Launch(context.Background(), spec(), "20261109-101500-abcd")
+		if err == nil {
+			t.Fatal("a launch whose repository's own document could not be read went through")
+		}
+		var unreadable *orchestrator.RepoUnavailable
+		if !errors.As(err, &unreadable) {
+			t.Fatalf("the refusal is %v, and a read that failed for one repository is that repository's skip (orchestrator.RepoUnavailable)", err)
+		}
+		if !errors.Is(err, orchestrator.ErrRepoUnavailable) {
+			t.Errorf("the refusal does not answer errors.Is(err, orchestrator.ErrRepoUnavailable): %v", err)
+		}
+		if unreadable.Repo != "acme/app" {
+			t.Errorf("the skip names the repository %q, want acme/app", unreadable.Repo)
+		}
+		if unreadable.Why == "" || len(unreadable.Error()) >= 140 {
+			t.Errorf("the skip is %q, and a cycle logs one short line of the repository and the cause", unreadable.Error())
+		}
+	})
+
+	t.Run("the identity every read needs is not one repository's", func(t *testing.T) {
+		f := newLauncherProfilesFixture(t)
+		s := newServiceReadFixture(t)
+		s.use(t, f.cloudFixture)
+		// This machine cannot present what a read mint is verified by: no
+		// Google account, no gcloud. It is the caller's own state and it fails
+		// for every repository of the project, so no cycle may skip past it.
+		old := personIDToken
+		personIDToken = func(context.Context, string) (personMint, error) {
+			return personMint{}, errors.New("no identity token here")
+		}
+		t.Cleanup(func() { personIDToken = old })
+		noCheckout(t)
+
+		_, err := f.launcher(t).Launch(context.Background(), spec(), "20261109-101500-abcd")
+		if err == nil {
+			t.Fatal("a launch whose read could present no identity went through")
+		}
+		var unreadable *orchestrator.RepoUnavailable
+		if errors.As(err, &unreadable) {
+			t.Fatalf("the refusal is marked as one repository's skip (%+v), and an identity that cannot be minted fails every repository: the cycle would skip past the daemon's own failure", unreadable)
+		}
+		if errors.Is(err, orchestrator.ErrRepoUnavailable) {
+			t.Errorf("the refusal answers errors.Is(err, orchestrator.ErrRepoUnavailable): %v", err)
+		}
+	})
 }
 
 // TestRunLauncherTakesNoJobFromItsWorkingDirectory is the launch's own half of

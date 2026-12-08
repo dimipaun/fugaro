@@ -991,6 +991,37 @@ func TestTheDaemonLogsWhatACycleSwallowed(t *testing.T) {
 	}
 }
 
+// TestTheDaemonLogsASkippedRepository: a cycle that left one repository's items
+// out says which repository and why, once, where a person watching the daemon
+// reads the cycles — the whole of what a skip may cost them, and the only
+// record that the repository a person expected work in is the one the daemon
+// cannot read (the trip of 2026-12-08).
+//
+// The line carries no token and no read's whole refusal, which names a checkout
+// and runs long: what it is, is one repository and a cause in a few words.
+func TestTheDaemonLogsASkippedRepository(t *testing.T) {
+	var out strings.Builder
+	d := &orchestratorDaemon{id: "fugaro~night", out: &out, warn: &out}
+	d.report(orchestrator.Report{
+		Outcome: orchestrator.CycleProgress,
+		Skipped: 1,
+		UnreadableRepos: []orchestrator.RepoUnavailable{
+			{Repo: "edgeappinc/fugarosandbox", Why: "no github_app_id recorded for it"},
+		},
+	}, nil)
+
+	said := out.String()
+	if !strings.Contains(said, "edgeappinc/fugarosandbox") || !strings.Contains(said, "no github_app_id recorded for it") {
+		t.Errorf("the daemon printed %q, and a cycle that skipped a repository names it and why", said)
+	}
+	if strings.Contains(said, readTokenFixture) || strings.Contains(said, identityTokenFixture) {
+		t.Errorf("the line carries a credential: %q", said)
+	}
+	if lines := strings.Count(strings.TrimSuffix(said, "\n"), "\n") + 1; lines != 2 {
+		t.Errorf("a skipped repository printed %d line(s), and the log keeps the cycle's own line and one about the repository: %q", lines, said)
+	}
+}
+
 // claimPathOf is one claim node's path, through the package's own builder: a
 // path a test spelled itself could name a node the package never writes.
 func claimPathOf(t *testing.T, ref orchestrator.ItemRef) string {
