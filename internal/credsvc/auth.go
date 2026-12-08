@@ -373,6 +373,19 @@ type AuthConfig struct {
 	// the launcher puts the Fugaro project in fp (internal/cli's launch) and
 	// Firebase issues the token for its own project id.
 	FirebaseProject string
+	// GCPProject is the GCP project this installation's job service accounts
+	// live in, spelled by the deployment (FUGARO_GCP_PROJECT). It is what the
+	// profile-job class's one account is derived from, so it is a class's own
+	// interface and not a detail: an installation whose job tables the job
+	// model's switch has retired (J5c) holds no row that could spell the
+	// project, and a service that read the rows alone would refuse to start the
+	// one class that serves its runs.
+	//
+	// Empty leaves the derivation to the rows below, which is what a deployment
+	// that names no project gets: the profile-job account is then built at the
+	// project those rows agree on, and where they agree on none the class has
+	// no account.
+	GCPProject string
 	// Audience is the audience every caller's Google ID token must carry —
 	// the service's own URL, which is what Cloud Run IAM checked it against.
 	// The two classes that are people — the person class and the launcher
@@ -666,6 +679,13 @@ type Authenticator struct {
 	// of the profile-job class, and the class's whole reach is the run
 	// identity's claim set.
 	profileJobAccount string
+	// jobProject is the GCP project every job account of this installation
+	// lives in: the deployment's own spelling (AuthConfig.GCPProject) where it
+	// names one, and the project the account rows agree on otherwise, or ""
+	// where they agree on none. It is the project profileJobAccount is built at
+	// and the one the ticket route holds an ask's account to, so a converged
+	// installation whose job tables are gone still answers it.
+	jobProject string
 	// verifierAccounts maps a presented email, folded the same way, to the
 	// configured spelling of that verifier: the list the verify route's caller
 	// class is (C3.9f). It is read by VerifyVerifier and by nothing else — the
@@ -718,8 +738,15 @@ type Authenticator struct {
 // NewAuthenticator validates the configuration and returns the verifier.
 func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	// The profile-job class's one account is derived before the guard, because
-	// the guard counts it.
-	profileJobProject := accountProject(configuredJobAccountEmails(cfg))
+	// the guard counts it. The project is the deployment's own spelling
+	// (GCPProject) where it names one, and the project the account rows below
+	// agree on otherwise: an installation whose job tables the job model's
+	// switch has retired (J5c) spells it here and holds no row that could, and
+	// a converged one would then be refused the class that serves its runs.
+	profileJobProject := cfg.GCPProject
+	if profileJobProject == "" {
+		profileJobProject = accountProject(configuredJobAccountEmails(cfg))
+	}
 	switch {
 	case cfg.Project == "":
 		return nil, errors.New("credsvc: no Fugaro project: the fp claim could not be checked")
@@ -732,9 +759,9 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		// whose per-repository jobs the job model's switch retired (J5c) has
 		// an empty table of its own and serves its runs as shared and review
 		// jobs — and one whose shared and review tables the switch then
-		// emptied serves them as the profile class — while a service with no
-		// class at all admits no run and is one an operator would read as
-		// healthy (D143).
+		// emptied serves them as the profile class, whose project it spells in
+		// GCPProject — while a service with no class at all admits no run and is
+		// one an operator would read as healthy (D143).
 		return nil, errors.New("credsvc: no job service account of any class: the service would admit no run at all")
 	case cfg.Keys == nil:
 		return nil, errors.New("credsvc: no key source: the run identity's signature could not be checked")
@@ -1053,11 +1080,11 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	// project the installation's own account rows are spelled in, exactly as
 	// the ticket route derives the account it admits an ask by (R4, F12), so a
 	// deployment cannot admit an account nobody deployed or refuse the one that
-	// exists. The project is the one read above the guard, over every row class
-	// this configuration holds — including the repositories' own build rows,
-	// which are the rows a converged installation keeps and the only ones that
-	// then spell its project. Rows that agree on no project leave it "", and no
-	// caller is then of the class.
+	// exists. The project is the one read above the guard: the deployment's own
+	// spelling (GCPProject) where it names one, and the project every row class
+	// this configuration holds agrees on otherwise — which a converged
+	// installation (J5c), holding no such row, spells on its own. A project
+	// neither source names leaves it "", and no caller is then of the class.
 	profileJobAccount := ""
 	if profileJobProject != "" {
 		profileJobAccount = ProfileJobAccount(profileJobProject)
@@ -1092,6 +1119,7 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		sharedAccounts:          shared,
 		reviewAccounts:          review,
 		profileJobAccount:       profileJobAccount,
+		jobProject:              profileJobProject,
 		verifierAccounts:        verifiers,
 		personAccounts:          people,
 		launcherAccounts:        launchers,

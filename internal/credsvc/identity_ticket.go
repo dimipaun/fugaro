@@ -823,19 +823,24 @@ func (s *Server) profileJobAccountAdmitted(ctx context.Context, sc Scope, canoni
 // installation's name enters an account's address (SharedJobAccountsFor) — and
 // "" when the rows the service was configured with do not agree on one.
 //
-// It is read from the addresses this service serves its calls with: the
-// per-repository jobs, the shared jobs, the review jobs and the repositories'
-// builds. It is deliberately NOT read from AuthConfig.Project, which is the
-// FUGARO project (fp) and not the GCP project an address lives in — a
-// deployment whose fp is "aurora" holds its accounts at "aurora-dev" (the
-// fixture's own two, and the Firebase project a real installation may name
-// separately from the one its jobs live in).
+// It is read from the project the deployment spells (Config.GCPProject) where
+// it names one, and from the addresses this service serves its calls with
+// otherwise: the per-repository jobs, the shared jobs and the review jobs. It
+// is deliberately NOT read from AuthConfig.Project, which is the FUGARO project
+// (fp) and not the GCP project an address lives in — a deployment whose fp is
+// "aurora" holds its accounts at "aurora-dev" (the fixture's own two, and the
+// Firebase project a real installation may name separately from the one its
+// jobs live in).
 //
-// Rows that disagree, and a configuration with no row at all, answer "": an
-// installation with no one project has no project to hold an ask's account to,
-// and a row that is not an address is skipped because it names nobody (the fold
-// refuses it below, exactly as the caller comparison above does).
+// Rows that disagree, and a configuration that names no project and holds no
+// row, answer "": an installation with no one project has no project to hold an
+// ask's account to, and a row that is not an address is skipped because it
+// names nobody (the fold refuses it below, exactly as the caller comparison
+// above does).
 func (s *Server) installationAccountDomain() string {
+	if s.cfg.GCPProject != "" {
+		return s.cfg.GCPProject + serviceAccountDomainSuffix
+	}
 	return accountDomain(s.installationAccountEmails())
 }
 
@@ -888,7 +893,8 @@ func accountProject(emails []string) string {
 // the installation's jobs: the three classes the verifier holds rows for, which
 // are the same rows a Server pairs a call by. It is read for the one thing a
 // list of addresses answers — the project they live in (accountDomain) — and
-// never as a roster.
+// never as a roster, and only where the deployment spells no project of its own
+// (AuthConfig.GCPProject, which a converged installation names instead: J5c).
 func configuredJobAccountEmails(cfg AuthConfig) []string {
 	out := make([]string, 0, len(cfg.JobAccounts)+len(cfg.SharedJobAccounts)+len(cfg.ReviewJobAccounts))
 	out = append(out, cfg.JobAccounts...)
@@ -904,7 +910,9 @@ func configuredJobAccountEmails(cfg AuthConfig) []string {
 // installationAccountEmails is every account address this deployment configured
 // for the installation's jobs: the three job classes the service holds rows for
 // (Config's own, which are the rows a call is served and a repository is paired
-// by).
+// by). It is read for the project those rows live in, and only where the
+// deployment spells none (Config.GCPProject), which a converged installation
+// names instead (J5c).
 func (s *Server) installationAccountEmails() []string {
 	out := make([]string, 0, len(s.cfg.JobAccounts)+len(s.cfg.SharedAccounts)+len(s.cfg.ReviewAccounts))
 	for _, ja := range s.cfg.JobAccounts {

@@ -673,6 +673,14 @@ type Config struct {
 	// nothing to bind — which NewServer refuses unless the deployment handed in
 	// a resolver of its own (Resolver), whose binding is its own.
 	JobAccounts []JobAccount
+	// GCPProject is the GCP project this installation's job service accounts
+	// live in, spelled by the deployment (the same value AuthConfig.GCPProject
+	// carries). It is what the ticket route holds an ask's account domain to
+	// (installationAccountDomain), so an installation whose job tables the job
+	// model's switch has retired (J5c) still answers the one domain its
+	// accounts live in. Empty derives it from the three account tables above,
+	// which is what a deployment that names no project gets.
+	GCPProject string
 	// ReviewAccounts are the installation's review jobs (C3.9a): the same rows
 	// AuthConfig.ReviewJobAccounts holds, and the reason they are here as well
 	// is that the pairing needs the account NAME — the name the published

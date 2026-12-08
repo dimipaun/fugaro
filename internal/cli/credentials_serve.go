@@ -910,8 +910,13 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
 		Project:         env[envProject],
 		FirebaseProject: env[envFirebaseFP],
-		Audience:        env[envCredentialsServiceURL],
-		JobAccounts:     emails,
+		// The GCP project the installation's job service accounts live in
+		// (AuthConfig.GCPProject): the profile-job class's one account is
+		// derived from it, so a converged installation whose job tables the
+		// switch retired (J5c) still serves the class that runs its runs.
+		GCPProject:  env[envGCPProject],
+		Audience:    env[envCredentialsServiceURL],
+		JobAccounts: emails,
 		// The verify route's own class (C3.9f, D1068): the accounts that may
 		// ask whether a verdict's signature is this service's. Empty is the
 		// state every installation starts in, and the route answers every
@@ -1054,6 +1059,11 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// NewServer (NewProbeAuditor arms it with this service's loader).
 		AuditLog:    log.Handler(),
 		JobAccounts: accounts,
+		// The GCP project the installation's accounts live in (the same value
+		// the verifier above was built with): what the ticket route holds an
+		// ask's account domain to, where a converged installation's job tables
+		// spell it no more (J5c).
+		GCPProject: env[envGCPProject],
 		// The review class's own table (C3.9a): the same rows
 		// AuthConfig.ReviewJobAccounts holds, because the pairing needs the
 		// account NAME — the one the published admissions speak — where the

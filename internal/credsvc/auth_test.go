@@ -1782,10 +1782,14 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 		"no project":          func(c *AuthConfig) { c.Project = "" },
 		"no firebase project": func(c *AuthConfig) { c.FirebaseProject = "" },
 		"no audience":         func(c *AuthConfig) { c.Audience = "" },
-		// No class at all: the empty class that is a defect is the empty service
+		// No class at all, and not the per-repository one alone: an
+		// installation whose per-repository jobs the job model's switch
+		// retired (J5c) has none of them and starts on the classes it does
+		// have, so the empty class that is a defect is the empty service
 		// (D143).
 		"no job account of any class": func(c *AuthConfig) {
 			c.JobAccounts, c.SharedJobAccounts, c.ReviewJobAccounts = nil, nil, nil
+			c.GCPProject = ""
 		},
 		"no keys":     func(c *AuthConfig) { c.Keys = nil },
 		"no job keys": func(c *AuthConfig) { c.JobKeys = nil },
@@ -1869,14 +1873,32 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 	if _, err := NewAuthenticator(noPerRepo); err != nil {
 		t.Fatalf("NewAuthenticator refused a configuration whose per-repository jobs the job model's switch retired: %v", err)
 	}
-	// Every class empty is the empty service the guard refuses (D143): the
-	// profile-job class's account is derived from the rows the three job classes
-	// spell, so a configuration that holds none of them has no project to derive
-	// it from either.
-	empty := base
-	empty.JobAccounts, empty.SharedJobAccounts, empty.ReviewJobAccounts = nil, nil, nil
+	// The CONVERGED state the switch leaves (J5c): every job table is empty, and
+	// the project the installation's accounts live in is spelled explicitly
+	// (GCPProject) — there is no row left that could spell it. The profile-job
+	// class's one account is derived from that project, and the class is what
+	// serves a switched installation's runs: a service that could not derive it
+	// would refuse to start the installation the switch exists for.
+	converged := base
+	converged.JobAccounts, converged.SharedJobAccounts, converged.ReviewJobAccounts = nil, nil, nil
+	converged.GCPProject = testFirebase
+	auth, err := NewAuthenticator(converged)
+	if err != nil {
+		t.Fatalf("NewAuthenticator refused a converged job-model installation that spells its project: %v", err)
+	}
+	if want := ProfileJobAccount(testFirebase); auth.profileJobAccount != want {
+		t.Errorf("a converged installation derives the profile-job class's account %q, want %q: the project it spells is then the only thing that names it", auth.profileJobAccount, want)
+	}
+	if auth.jobProject != testFirebase {
+		t.Errorf("a converged installation's job project is %q, want %q", auth.jobProject, testFirebase)
+	}
+	// And the class is not conjured from nothing: with no rows and no spelled
+	// project there is no project to derive an account at, so a configuration
+	// that holds neither is still the empty service the guard refuses.
+	empty := converged
+	empty.GCPProject = ""
 	if _, err := NewAuthenticator(empty); err == nil {
-		t.Fatal("NewAuthenticator accepted a configuration whose every class is empty")
+		t.Fatal("NewAuthenticator accepted a configuration with no class and no project")
 	}
 }
 

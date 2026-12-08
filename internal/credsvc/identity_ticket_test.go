@@ -1022,6 +1022,29 @@ func TestTicketAdmitsProfileJobAccountByClaims(t *testing.T) {
 	})
 }
 
+// TestTicketAdmitsProfileJobAccountOnAConvergedInstallation is J5c's state read
+// by this route: the switch has retired every per-repository job and emptied
+// the shared and the review tables, so the installation holds no account row at
+// all — and the project its accounts live in is the one its deployment spells
+// (Config.GCPProject). A profile job is still the class that serves it. The arm
+// holds the ask's account to the project the deployment names
+// (installationAccountDomain), and with no row left to read that spelling is
+// the only source: a service that read the three job tables alone would answer
+// "" and refuse every ask a run of that installation makes.
+func TestTicketAdmitsProfileJobAccountOnAConvergedInstallation(t *testing.T) {
+	f := newTickets(t, rs1Policy(t), func(s *svc, cfg *Config) {
+		cfg.JobAccounts = nil
+		cfg.SharedAccounts = nil
+		cfg.ReviewAccounts = nil
+		cfg.GCPProject = testFirebase
+	})
+
+	ask := f.goodAsk()
+	ask.Account = profileAccount()
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	f.issued(t, rec, body)
+}
+
 // TestTicketRefusesJobNotMapped is F4's other half, and the reason the arm is
 // built by COMPUTING the policy's jobs rather than by recognising an address:
 // an ask carrying the profile-job account for a repository the policy gives no
