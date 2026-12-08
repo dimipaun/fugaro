@@ -34,8 +34,9 @@ func TestRepoWorkdirPath(t *testing.T) {
 	}
 }
 
-// The repository root's tfvars are RepoVars, with allow_job_delete on top,
-// which only --allow-job-delete sets to true.
+// The repository root's tfvars are the root's RepoVars — its workflow set
+// dropped (RepoRootSpec, J5c, J5d-a) — with allow_job_delete on top, which only
+// --allow-job-delete sets to true.
 //
 // The other half of this test checked every tfvars key against the variables
 // the root declares, and went with ground-rules UO6: the root and its module
@@ -60,8 +61,8 @@ func TestRepoRootVarsAreRepoVarsPlusAllowJobDelete(t *testing.T) {
 			if doc["allow_job_delete"] != allow {
 				t.Errorf("%s: allow_job_delete = %v, want %v", in.Repo, doc["allow_job_delete"], allow)
 			}
-			// Everything else is RepoVars, unchanged.
-			plain, err := RepoVars(spec)
+			// Everything else is the root's RepoVars, unchanged.
+			plain, err := RepoVars(RepoRootSpec(spec))
 			if err != nil {
 				t.Fatal(err)
 			}

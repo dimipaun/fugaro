@@ -1123,21 +1123,17 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	if svc == nil {
 		return nil, fmt.Errorf("the installation's terraform.tfvars.json carries no credentials_service to refresh the job table of")
 	}
-	// Once the job model's switch is on, the two legacy axes are retired whole
-	// (J5a, D3602) and the record this document is — the installation's own
-	// tfvars, every carry of the run included — names of them only the jobs a
-	// run in flight kept from that retirement. So the shared and review rows
-	// are dropped for every job the record does not name and kept for the ones
-	// it does (J5b), instead of the union below: a row the config still derives
-	// is a row for a job nobody deploys any more, and a service that admitted it
-	// would serve a caller whose job is gone while the job a run is on lost its
-	// own admission. The per-repository table is read by the same rule (J5c),
-	// and its rows are the union below: the jobs of them are retired with the
-	// repository's own ROOT, held whole while a run is executing on its jobs, so
-	// the document and the config cannot say which of them this run retires —
-	// the retirement itself says it, and drops them there. The drop of the two
-	// legacy tables is ForgetUndeclaredJobRows, applied to the composed document
-	// at the end of this function.
+	// The refresh composes out of the config and unions with what the document
+	// already carries, and it removes nothing: a row a machine's shorter config
+	// does not derive is a job the installation still deploys, and dropping it
+	// there would refuse a caller the deployment runs (D3472, and the failure
+	// that fails closed is the other way round). The drop is the retirement's
+	// own and only its own: `fugaro update` removes the two old project axes
+	// from the document this run plans (WithoutOldProjectJobs, J5d-a) and then
+	// holds the two legacy tables to what the document really declares
+	// (ForgetUndeclaredJobRows, applied by the caller), which drops a retired
+	// job's row and keeps the row of the job a run in flight carried back. The
+	// three tables here are the union below, the two legacy ones included.
 	var found []CredentialsJob
 	if raw, ok := svc["job_accounts"]; ok && raw != nil {
 		b, err := json.Marshal(raw)
@@ -1299,12 +1295,6 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	}
 	doc["credentials_service"] = svc
 	out, err := sortedJSON(doc)
-	if err != nil {
-		return nil, err
-	}
-	// The two legacy tables are held to the document's own declared jobs (J5b):
-	// a row for a job the installation no longer declares is dropped.
-	out, _, _, err = ForgetUndeclaredJobRows(out)
 	if err != nil {
 		return nil, err
 	}
