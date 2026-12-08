@@ -18,6 +18,7 @@ package credsvc
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/safetext"
 )
@@ -84,6 +85,57 @@ func usageLimitWhy(name string, status int, errType, source string, quota bool) 
 	b.WriteString(resetSourceWord(source, quota))
 	b.WriteString(" reset)")
 	return clipWhy(safetext.OneLine(b.String()))
+}
+
+// pauseCause is the cause a pause carries when no mark of THIS call named one.
+// A selection answered an exhaustion the state already held — a credential an
+// earlier call marked, or a hold that had not lapsed — carries no fresh
+// usage-limit evidence, so usageLimitWhy has nothing to build from and the why
+// used to be empty. What the answer does have is the instant every source is
+// usable again and the credentials the selection tried with the reason each was
+// dropped, and this names them: without it neither the run's record nor
+// `fugaro diagnose` could say which account ran out or what else was tried
+// (the pauses of 2026-12-08, adb9/d00a/6d17/28a9).
+//
+// The mark's own why wins when there is one: it already names the credential,
+// its upstream status and its reset source. The tried list is appended to
+// either form when it fits, and the reset instant is never the part that is
+// dropped — it is the one field a reader acts on.
+func pauseCause(reset time.Time, tried []Tried, why string) string {
+	head := why
+	if head == "" {
+		head = "no credential usable until " + reset.UTC().Format(time.RFC3339)
+	}
+	names := triedNames(tried)
+	if names == "" {
+		return clipWhy(safetext.OneLine(head))
+	}
+	tail := "; tried: " + names
+	if len(head)+len(tail) <= maxWhyBytes {
+		return safetext.OneLine(head + tail)
+	}
+	if why == "" {
+		// The instant is this head's own and it stays: only the tried tail is
+		// clipped, so a cause over the bound still names the reset.
+		room := maxWhyBytes - len(head) - len("; tried: ")
+		if room <= 0 {
+			return clipWhy(safetext.OneLine(head))
+		}
+		return safetext.OneLine(head + "; tried: " + strings.ToValidUTF8(names[:room], ""))
+	}
+	return clipWhy(safetext.OneLine(head))
+}
+
+// triedNames is the tried list as a cause names it: the credentials' names
+// alone, comma-separated, never a value. It is what `tried: bmb, default`
+// carries; the operator's log line carries the reason each was dropped beside
+// it (triedLine).
+func triedNames(tried []Tried) string {
+	names := make([]string, 0, len(tried))
+	for _, tr := range tried {
+		names = append(names, tr.Name)
+	}
+	return strings.Join(names, ", ")
 }
 
 // clipWhy bounds a why to maxWhyBytes on a UTF-8 boundary, so a reader that

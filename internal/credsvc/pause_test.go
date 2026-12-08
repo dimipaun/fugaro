@@ -102,7 +102,17 @@ func (s *pauses) answerPause(t *testing.T, resumes string, reset time.Time) (run
 // could ever be resumed.
 func (s *pauses) answerPauseAs(t *testing.T, launcher routing.Principal, resumes string, reset time.Time) (runstore.PauseAction, time.Time) {
 	t.Helper()
-	return s.server.answerExhausted(context.Background(), s.slug, s.run, resumes, launcher, "implement", "", s.now, reset)
+	return s.answerCauseAs(t, launcher, resumes, reset, "", nil)
+}
+
+// answerCauseAs is answerPauseAs with the two facts a refused selection carries
+// beside its action: the cause the call's own mark named, if any, and the
+// credentials the selection tried with the reason each was dropped (C1.10's
+// tried list). Both are what the decision's line and the answer's why are built
+// from.
+func (s *pauses) answerCauseAs(t *testing.T, launcher routing.Principal, resumes string, reset time.Time, why string, tried []Tried) (runstore.PauseAction, time.Time) {
+	t.Helper()
+	return s.server.answerExhausted(context.Background(), s.slug, s.run, resumes, launcher, "implement", why, tried, s.now, reset)
 }
 
 // pauseCall is the run's own report that it has saved: the /pause POST under the

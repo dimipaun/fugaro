@@ -1086,12 +1086,13 @@ type ExhaustedUntil struct {
 	Action   runstore.PauseAction
 	ResumeAt time.Time
 	// Why is the cause the service suspended the run for (C3's PauseMemberWhy),
-	// one short closed line built where the credential was marked
-	// (usageLimitWhy): the credential's name, the upstream status and error
-	// type, and the reset source. It is empty for an answer that carries none —
-	// a release behind, or a call that met an exhaustion it did not itself mark
-	// — and a reader that finds it empty prints nothing rather than inventing a
-	// cause.
+	// one short closed line: the credential's name, the upstream status and
+	// error type and the reset source when this call marked the credential
+	// (usageLimitWhy), and otherwise the instant every source is usable again
+	// and the credentials the selection tried (pauseCause). It rides with a
+	// pause and is empty on every other action and on an answer that decided no
+	// action at all, which is a release behind; a reader that finds it empty
+	// prints nothing rather than inventing a cause.
 	Why string
 }
 

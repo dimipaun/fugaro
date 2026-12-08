@@ -409,9 +409,9 @@ func (s *Selector) judge(ctx context.Context, run Run, c Credential, now time.Ti
 		return 0, err
 	}
 	if !free(c, marks, leases, run, now, set) {
-		if at, probe, ok := earliest([]Credential{c}, marks, leases, run, now, set); ok {
+		if at, held, probe, ok := earliest([]Credential{c}, marks, leases, run, now, set); ok {
 			wait := waitUntil(now, at)
-			return wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe}
+			return wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe, Held: held}
 		}
 		return 0, ErrNoCredential
 	}
@@ -555,7 +555,7 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 		// run refuses to wait out. It is stated here, and pinned by
 		// TestWaitOrSwitchAtTheThresholdExactly, so that a later reader does not
 		// have to infer which word "under" was meant to be.
-		at, probe, ok := earliest(group, marks, leases, run, now, set)
+		at, held, probe, ok := earliest(group, marks, leases, run, now, set)
 		if !ok {
 			// No credential of this tier has a time it could serve work at:
 			// there is no wait to answer with, and the next tier may still serve
@@ -563,7 +563,7 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 			continue
 		}
 		if wait := waitUntil(now, at); wait <= set.WaitThreshold {
-			return Credential{}, wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe}
+			return Credential{}, wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe, Held: held}
 		}
 	}
 
@@ -576,9 +576,9 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 	// the threshold said: the threshold decides whether to move on to another
 	// tier, and there is no other tier left to move to.
 	allowed := reachableOnly(cs, set)
-	if at, probe, ok := earliest(allowed, marks, leases, run, now, set); ok {
+	if at, held, probe, ok := earliest(allowed, marks, leases, run, now, set); ok {
 		wait := waitUntil(now, at)
-		return Credential{}, wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe}
+		return Credential{}, wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe, Held: held}
 	}
 	if len(allowed) < len(cs) {
 		// Nothing this policy admits can serve the call — every one of them is
@@ -598,7 +598,7 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 		// key that could not serve it sends the operator to a policy change that
 		// changes nothing; ErrNoCredential is the honest answer, and it is the
 		// one that names what actually stands in the way.
-		if _, _, ok := earliest(cs, marks, leases, run, now, set); ok {
+		if _, _, _, ok := earliest(cs, marks, leases, run, now, set); ok {
 			return Credential{}, 0, ErrFallbackForbidden
 		}
 	}
@@ -931,9 +931,15 @@ func free(c Credential, marks map[string]Mark, leases []Lease, run Run, now time
 // belongs to is backed off and its wait has passed, which is C1.12's probe
 // (NeedsProbe): the probe decides whether the wait is over, and the time is when
 // the credential could serve work once it is.
-func earliest(cs []Credential, marks map[string]Mark, leases []Lease, run Run, now time.Time, set Settings) (time.Time, bool, bool) {
+// earliest is when the earliest of these credentials could serve work, whether
+// the probe C1.12 owes the earliest one is due now, and every credential whose
+// own mark answers such a time (ExhaustedUntil.Held). The three answers come
+// from ONE reading of the marks, so a caller that names the credentials it is
+// waiting on cannot name one the instant is not about.
+func earliest(cs []Credential, marks map[string]Mark, leases []Lease, run Run, now time.Time, set Settings) (time.Time, []Credential, bool, bool) {
 	var (
 		best  time.Time
+		held  []Credential
 		probe bool
 		found bool
 	)
@@ -984,8 +990,9 @@ func earliest(cs []Credential, marks map[string]Mark, leases []Lease, run Run, n
 		if !found || at.Before(best) {
 			best, probe, found = at, needs, true
 		}
+		held = append(held, c)
 	}
-	return best, probe, found
+	return best, held, probe, found
 }
 
 // waitUntil is at minus now, never negative: a time in the past is a wait of

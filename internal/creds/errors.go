@@ -44,6 +44,20 @@ type ExhaustedUntil struct {
 	// It is false for an exhausted or broken candidate: a reset is a time rather
 	// than a question (C1.12), and a broken mark is the operator's (C1.21).
 	Probe bool
+	// Held is every credential the wait is about: the candidates whose own mark
+	// answers a time they could serve work at, in the order they were offered.
+	// At is the earliest of them and this is all of them, which is what a caller
+	// needs to name WHICH account ran out and what else the chain was waiting on
+	// — a selection that fails on the state alone has sent to nothing, so
+	// without this the run and the operator learn the instant and not the
+	// credentials the instant is about (the pauses of 2026-12-08, adb9/d00a/
+	// 6d17/28a9).
+	//
+	// It is names and tiers and never a value, like everything beside it. A
+	// candidate with no time at all — a broken mark, a cap no lapse frees — is
+	// not in it: there is no wait for it, and the selection that has none of
+	// these answers ErrNoCredential instead.
+	Held []Credential
 }
 
 func (e *ExhaustedUntil) Error() string {

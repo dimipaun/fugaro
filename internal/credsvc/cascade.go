@@ -21,6 +21,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/secretname"
 )
 
@@ -1051,6 +1052,26 @@ func (s *Server) refuseCallCause(ctx context.Context, w http.ResponseWriter, id 
 	s.refuse(w, status, typ, message)
 }
 
+// withHeld names the credentials the wait is for, for the answer's tried list.
+// A selection that fails on the state alone has sent to nothing, so its tried
+// list holds only the credentials the narrowing dropped and neither the run nor
+// the operator can read which account ran out. A name the call already tried
+// keeps the reason that call recorded — this only adds what nothing named.
+func withHeld(tried []Tried, held []creds.Credential) []Tried {
+	seen := make(map[string]bool, len(tried))
+	for _, tr := range tried {
+		seen[tr.Name] = true
+	}
+	for _, c := range held {
+		if c.Name == "" || seen[c.Name] {
+			continue
+		}
+		seen[c.Name] = true
+		tried = append(tried, Tried{Name: c.Name, Tier: wireTier(c.Tier), Reason: ReasonExhausted})
+	}
+	return tried
+}
+
 // forward answers the call: it selects, sends, and acts on what came back.
 //
 // The retry is the whole of the loop and it has exactly two rules. It happens
@@ -1825,6 +1846,14 @@ const waitFloor = 15 * time.Second
 func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id Identity, err error, tried []Tried, stage, why string) {
 	var until *creds.ExhaustedUntil
 	if errors.As(err, &until) {
+		// considered is the list the cause and the decision's line are built
+		// from: what the narrowing dropped PLUS the credentials the wait is
+		// about. The two are kept apart from `tried` on purpose, because the
+		// wire's list means what was dropped and nothing was sent to the held
+		// ones (TestCascadeOAuthOnlyWaits), while the operator needs the account
+		// that ran out named — a selection that failed on the state alone sent to
+		// nothing, so its own tried list named no account at all (pauseCause).
+		considered := withHeld(tried, until.Held)
 		now := s.now()
 		reset := until.At
 		if !reset.After(now) {
@@ -1843,6 +1872,13 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id 
 			s.log.Error("credsvc: a refused call could not be audited", "error", aerr)
 		}
 		ans := ExhaustedUntil{ResetAt: reset, Tried: tried}
+		// The cause: the mark THIS call wrote when it wrote one, and otherwise
+		// one built from the answer's own two facts — the instant every source
+		// is usable again and every credential the wait is about (pauseCause).
+		// It is built for every action and not only for a pause, because the
+		// decision's own log line names it whatever the action is; it reaches
+		// the run only when the action is a pause (below).
+		cause := pauseCause(reset, considered, why)
 		if stage != "" {
 			// The action and the cause are this service's own and they ride
 			// together, under the stage header's rule (C3's PauseMemberAction):
@@ -1853,14 +1889,17 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, id 
 			// call gave it and not against a second decision taken later
 			// (pause.go's take).
 			if b, ok := callSlipOf(ctx); ok && b.slip != nil {
-				ans.Action, ans.ResumeAt = s.answerExhausted(ctx, id.Slug, id.Run, b.slip.Resumes, b.slip.Launcher, stage, why, now, reset)
+				ans.Action, ans.ResumeAt = s.answerExhausted(ctx, id.Slug, id.Run, b.slip.Resumes, b.slip.Launcher, stage, cause, considered, now, reset)
 			}
-			if ans.Action != "" {
-				// The cause rides with the action and only with it: a why with
+			if ans.Action == runstore.ActionPause {
+				// The cause rides with the pause and only with it: a why with
 				// no action would be the release-behind shape checkWhy refuses,
-				// and an action the service could not decide (an unreadable
-				// settings read) leaves the run the wait it always took.
-				ans.Why = why
+				// and a why on a wait or a halt would restate the sentence the
+				// run's own message already carries. A pause's cause is what
+				// the run records and what `fugaro diagnose` reads back, and an
+				// action the service could not decide (an unreadable settings
+				// read) leaves the run the wait it always took.
+				ans.Why = cause
 			}
 		}
 		// The selection's refusal is a refusal like every other and leaves the
