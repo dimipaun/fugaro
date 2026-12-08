@@ -44,6 +44,14 @@ building and stops the per-repo check job being emitted. **Nothing is deleted.**
 - **The live check stays with the removal.** The owner-run live check and the tag it gates are unchanged
   and unrun; they are what an unparking owes, not what this note settles.
 
+**Amended 2026-12-08: §2.4's build-account bullet and D1202 are reversed by the owner 2026-12-08.** A
+catalog build runs as **one project-level build identity**, never a repository's build account, so the
+build accounts do not stay and a repository's credential and secrets take no part in a build.
+[docs/catalog-builds-are-the-projects/](../catalog-builds-are-the-projects/) carries the spec, the
+reconciliation and the plan (**D3810–D3819**) that supersede that bullet, D1202 and the `fugaro image
+build` row of D1206. Nothing else here moves: R2–R10 stay parked, and the rest of the removal is that
+folder's work, not this one's.
+
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The design in full: what is removed, what stays, how a repository migrates and in what order so the dogfood pipeline never loses its image, the retirement of the surviving cloud objects, what each removal does to `fugaro.yaml` validation, the schemas and the goldens, the managed gate's rows, and the owner-run live check that gates the 0.20.0 tag. **Where it disagrees with [reconciliation.md](reconciliation.md), the reconciliation wins** |
