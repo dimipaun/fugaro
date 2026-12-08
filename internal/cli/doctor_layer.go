@@ -830,15 +830,18 @@ func workflowCatalogEntry(cat *config.Catalog, mapping imageMapping, provider st
 }
 
 // catalogEntrySlugs are the repository slugs entry e's build record may be
-// under. A catalog build runs as the build account of the checkout it was
-// submitted from, so the record is under that checkout's repository's slug
-// (gcp.CatalogRecordKey). An entry whose Dockerfile names a repository is
-// built by that repository or not at all — a catalog build refuses another
-// repository's entry (runImageBuildCatalog) — so its one slug is that
-// repository's, and a record that is not there is not anywhere. An inline
-// entry names no repository: its record is under whichever checkout built it,
-// which is this one first and then every repository this machine's config
-// knows, the set `fugaro image ls` reads an entry's digest from.
+// under. The record is the project's now (gcp.CatalogRecordKey, D3812), and
+// these are the per-repository keys a release behind wrote
+// (gcp.CatalogLegacyRecordKey), which the read falls back to: a catalog build
+// ran as the build account of the checkout it was submitted from, so that
+// record was under that checkout's repository's slug. An entry whose
+// Dockerfile names a repository is built by that repository or not at all — a
+// catalog build refuses another repository's entry (runImageBuildCatalog) —
+// so its one slug is that repository's, and a record that is not there is not
+// anywhere. An inline entry names no repository: its record was under
+// whichever checkout built it, which is this one first and then every
+// repository this machine's config knows, the set `fugaro image ls` reads an
+// entry's digest from.
 func catalogEntrySlugs(ctx context.Context, env *cloudEnv, slug string, e config.Entry) []string {
 	if e.Source.Kind == config.SourceDockerfile && e.Source.Repo != "" {
 		s, err := env.repoSlug(e.Source.Repo, func() *config.Config { return checkoutConfig(ctx, e.Source.Repo) })

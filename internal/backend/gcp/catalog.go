@@ -1078,7 +1078,8 @@ gcloud artifacts docker tags add "$$IMAGE@$$digest" "$$IMAGE:$$TAG" --quiet`},
 }
 
 // catalogRecordStep writes the entry's record where the daily check reads
-// it (CatalogRecordKey). The field names are imagecheck.CatalogRecordState's
+// it (CatalogLegacyRecordKey, until D3812's build task writes the project's
+// own). The field names are imagecheck.CatalogRecordState's
 // (and, where the meaning is the same, imagecheck.Record's): base_ref the
 // base as the build was given it, base_digest the digest of the base the
 // build ran FROM, and image_digest the digest latest was promoted to. Both
