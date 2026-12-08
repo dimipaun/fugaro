@@ -802,61 +802,71 @@ func doctorRepoAccountChecks(lc *localcfg.Config) []doctorCheck {
 	return out
 }
 
-// doctorAccountReachChecks warns of the two settings the incident of 2026-12-06
-// turned on, both of them silent before a run: a profile that names a Claude
-// account whose own allow_data_to does not cover the repositories the profile
-// admits, and a pool member that admits no repository of this project at all.
+// doctorAccountReachChecks warns of the two settings that leave a run of an
+// enrolled repository with no account to be served by, both of them silent
+// before the run: a repository no account of this project reaches, and a pool
+// member that admits no repository of this project at all.
 //
-// Neither stops a publish on its own in the pool's case — a member is offered to
-// every repository its own account admits and skipped for the rest (R20, D3) —
-// so what a run meets is a pool of one, and the halt that follows names a usage
-// window rather than the setting. A profile's claude_accounts, by contrast, the
-// publish still refuses, and every `fugaro update` after it fails until it is
-// closed.
+// Neither stops a publish — a repository no account reaches is published like
+// any other, and a pool member is offered to every repository its own account
+// admits and skipped for the rest (R20, D3) — so what a run meets is the halt
+// that follows, which names a usage window rather than the setting.
 func doctorAccountReachChecks(lc *localcfg.Config) []doctorCheck {
-	return append(doctorProfileAccountChecks(lc), doctorPoolMemberChecks(lc)...)
+	return append(doctorAccountReach(lc), doctorPoolMemberChecks(lc)...)
 }
 
-// doctorProfileAccountChecks warns of every profile account whose own
-// allow_data_to does not cover the profile's allow_repos, the state
-// projectpolicy refuses when the policy is published.
+// doctorAccountReach warns, as one count, of every enrolled repository that no
+// account of this project reaches: a run of one has no account to be served by,
+// so its model calls halt at admission (no_candidate_credentials).
 //
-// A profile that writes no allow_repos is left alone: the publish refuses that
-// with a sentence of its own, and there is no list here to compare an account
-// against.
-func doctorProfileAccountChecks(lc *localcfg.Config) []doctorCheck {
-	var out []doctorCheck
-	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
-		pr := lc.Profiles[name]
-		if len(pr.AllowRepos) == 0 {
-			continue
-		}
-		for _, account := range pr.ClaudeAccounts {
-			if account == config.DefaultClaudeAccount || config.AxisNonAccountValue(account) {
-				continue
-			}
-			acct, defined := lc.ClaudeAccounts[account]
-			if !defined {
-				continue
-			}
-			var missing []string
-			for _, repo := range pr.AllowRepos {
-				if !acct.AllowsData(repo) {
-					missing = append(missing, repo)
-				}
-			}
-			if len(missing) == 0 {
-				continue
-			}
-			out = append(out, doctorCheck{ID: "profile-account-covered", Severity: "warning",
-				Problem: fmt.Sprintf("profiles.%s.claude_accounts names the account %s, and claude_accounts.%s.allow_data_to does not cover %s, so `fugaro update` refuses to publish the policy",
-					pluginwire.Printable(name), pluginwire.Printable(account), pluginwire.Printable(account), strings.Join(missing, ", ")),
-				Fix: fmt.Sprintf("`%s` lets the account serve %s; or take %s out of profiles.%s.claude_accounts",
-					accountsAllowCommand(account, missing, true), strings.Join(missing, ", "),
-					pluginwire.Printable(account), pluginwire.Printable(name))})
+// The reach is the account's own allow_data_to — the one source the published
+// record is derived from — plus the default account's, which is the
+// repositories its project_secrets entry names. No account is named: which
+// account should serve the repository is the owner's choice, and the count is
+// the fact that has one fix.
+//
+// A project that defines no account at all is left alone: there is nothing to
+// compare a repository against, and doctor's other account checks own the state
+// a project with no credential is in.
+func doctorAccountReach(lc *localcfg.Config) []doctorCheck {
+	if !anyAccountDefined(lc) {
+		return nil
+	}
+	var uncovered []string
+	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
+		if !accountReachesRepo(lc, repo) {
+			uncovered = append(uncovered, repo)
 		}
 	}
-	return out
+	if len(uncovered) == 0 {
+		return nil
+	}
+	return []doctorCheck{{ID: "account-reach", Severity: "warning",
+		Problem: fmt.Sprintf("%d of this project's enrolled repositories are covered by no account", len(uncovered)),
+		Fix:     fmt.Sprintf("`%s accounts allow <name> %s` lets an account serve it", selfCommand(), uncovered[0])}}
+}
+
+// anyAccountDefined reports whether the project defines an account at all: a
+// named one, or the default account's project_secrets entry.
+func anyAccountDefined(lc *localcfg.Config) bool {
+	if len(lc.ClaudeAccounts) > 0 {
+		return true
+	}
+	_, ok := lc.ProjectSecrets[config.ClaudeAccountSecret(config.DefaultClaudeAccount)]
+	return ok
+}
+
+// accountReachesRepo reports whether any account of this project may serve
+// repo: a named account's own allow_data_to, or the default account's, which is
+// the repositories its project_secrets entry reaches (accountSlugs' rule for
+// the default account, projectpolicy).
+func accountReachesRepo(lc *localcfg.Config, repo string) bool {
+	for _, acct := range lc.ClaudeAccounts {
+		if acct.AllowsData(repo) {
+			return true
+		}
+	}
+	return config.AllowedForProjectSecret(lc.ProjectSecrets, config.ClaudeAccountSecret(config.DefaultClaudeAccount), repo)
 }
 
 // doctorPoolMemberChecks warns of every pool member whose own allow_data_to
