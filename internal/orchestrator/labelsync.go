@@ -112,14 +112,26 @@ type labelGroup struct {
 }
 
 // labelGroups is the pull requests this tick is responsible for, in the
-// repositories they are on: one per run of one item (labelRuns). An item whose
-// run has opened no pull request yet is left to the tick after it opens one.
+// repositories they are on: one per pull request a run of an item opened
+// (labelRuns). An item whose run has opened no pull request yet is left to the
+// tick after it opens one.
 //
 // The repositories come in the order the node carries their items, and an
 // item's runs in the order the node records their attempts, so a test reads the
 // calls back in the order it seeded them. A run the reader cannot answer is one
 // line in the log and no item: nothing else about the cycle depends on a pull
 // request number.
+//
+// Two runs can name one pull request — an item's own run beside an attempt that
+// shares its branch, or a second item the daemon adopted for a run on a pull
+// request an earlier item opened — and the state a pull request shows is its
+// NEWEST run's: the run a person launched after a failure, or the retry that
+// replaced it, is what the label must follow, not the failure it superseded
+// (R8). The newer run is the later one in the order the node records the
+// attempts, and the later item's phase is taken over the earlier's at one number
+// rather than being added beside it. Its run id is not: see replaceLabelItem —
+// the identity a write carries has to be the run the pull request's branch
+// belongs to.
 func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, s State) []labelGroup {
 	var (
 		out []labelGroup
@@ -141,7 +153,7 @@ func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, s Sta
 			}
 			it := labelItem{repo: w.Repo, number: number, runID: r.runID, phase: r.phase, spec: labelSpec(ctx, seams, mem, w)}
 			if i, seen := at[w.Repo]; seen {
-				out[i].items = append(out[i].items, it)
+				out[i].items = replaceLabelItem(out[i].items, it)
 				continue
 			}
 			at[w.Repo] = len(out)
@@ -149,6 +161,31 @@ func labelGroups(ctx context.Context, seams *LabelSeams, mem *labelMemory, s Sta
 		}
 	}
 	return out
+}
+
+// replaceLabelItem adds it to items, and for a number already there it takes the
+// newer item's phase in place of the older one's and keeps everything else.
+//
+// The phase is what follows the newest run: a pull request's label must show
+// what the run on it now ended with, not the failure a later run superseded
+// (R8). The run id is NOT the newest one's, and that is the whole point of this
+// function being a merge rather than a replacement: the credentials service
+// refuses a write whose pull request's head branch is not exactly
+// `fugaro/<the run id the write carries>` (F17, O3), and the branch is the one
+// the run that OPENED the pull request pushed. A newer run that names the same
+// pull request — a follow-up, whose push goes to its parent's branch (F21) — is
+// by construction not the opener, so a write sent with its id is refused and the
+// stale status label would stay. The opener's id is the entry already here. Its
+// spec label goes with it: the pull request is for the plan the opener's item
+// came from, and a follow-up's item need not carry that name at all.
+func replaceLabelItem(items []labelItem, it labelItem) []labelItem {
+	for i := range items {
+		if items[i].number == it.number {
+			items[i].phase = it.phase
+			return items
+		}
+	}
+	return append(items, it)
 }
 
 // labelRun is one run of one item whose pull request this tick keeps, and the
@@ -265,8 +302,8 @@ func syncRepo(ctx context.Context, seams *LabelSeams, mem *labelMemory, g labelG
 // one the host does not report as open — merged, or closed — so it is read by
 // number, and a closed one loses both status labels and is remembered, which
 // is what keeps that read from happening every tick.
-func syncItem(ctx context.Context, seams *LabelSeams, mem *labelMemory, repo string, host gitprov.Labeler, it labelItem, open map[int][]string) {
-	have, listed := open[it.number]
+func syncItem(ctx context.Context, seams *LabelSeams, mem *labelMemory, repo string, host gitprov.Labeler, it labelItem, open map[int]gitprov.OpenPR) {
+	entry, listed := open[it.number]
 	if !listed {
 		if mem.isClosed(repo, it.number) {
 			return
@@ -282,10 +319,14 @@ func syncItem(ctx context.Context, seams *LabelSeams, mem *labelMemory, repo str
 			return
 		}
 		// The listing was a moment behind: the pull request is open, and what
-		// this read returned is what it carries.
-		have = names
+		// this read returned is what it carries. Its draft state was not read,
+		// so it is taken as still a draft — the conservative answer, which
+		// keeps a failed label for the one tick until the next listing carries
+		// the pull request and its real state rather than clearing it early.
+		entry = gitprov.OpenPR{Labels: names, Draft: true}
 	}
-	add, remove := labelDiff(desiredLabels(it), have)
+	it.draft = entry.Draft
+	add, remove := labelDiff(desiredLabels(it), entry.Labels)
 	if len(add) > 0 {
 		if add = createLabels(ctx, seams, mem, repo, host, add); len(add) > 0 {
 			if err := host.AddLabels(ctx, it.number, it.runID, add); err != nil {

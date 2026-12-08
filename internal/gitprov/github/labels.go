@@ -117,11 +117,13 @@ func (p *Provider) RemoveLabels(ctx context.Context, number int, runID string, n
 }
 
 // openPullLabels is one entry of the open pull request listing: the number
-// the listing is keyed by and the labels GitHub reports on it. It is the
-// listing's own shape rather than pullDetail's, which is one pull request's
-// fuller answer.
+// the listing is keyed by, the labels GitHub reports on it and whether it is
+// a draft. It is the listing's own shape rather than pullDetail's, which is
+// one pull request's fuller answer.
 type openPullLabels struct {
-	Number int `json:"number"`
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	Draft  bool   `json:"draft"`
 	Labels []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
@@ -130,15 +132,17 @@ type openPullLabels struct {
 // ListOpenPRLabels implements gitprov.Labeler: one paged walk of the
 // repository's open pull requests, keyed by number (D2435, R5).
 //
-// The listing carries each pull request's labels, so this is one read for
-// the whole repository rather than one read per pull request — which is what
-// makes a tick that reads every tick affordable (F10). A pull request that
-// is open with no labels is in the map with an empty list; a number the map
-// does not hold is one the host did not report as open.
-func (p *Provider) ListOpenPRLabels(ctx context.Context) (map[int][]string, error) {
+// The listing carries each pull request's labels and its draft state, so this
+// is one read for the whole repository rather than one read per pull request —
+// which is what makes a tick that reads every tick affordable (F10). A pull
+// request that is open with no labels is in the map with an empty list; a
+// number the map does not hold is one the host did not report as open. The
+// draft state is read the way getPull reads it: GitHub's own `draft` field, or
+// the DraftPrefix on a title on a repository that cannot make real drafts.
+func (p *Provider) ListOpenPRLabels(ctx context.Context) (map[int]gitprov.OpenPR, error) {
 	q := url.Values{"state": {"open"}, "per_page": {strconv.Itoa(labelPage)}}
 	path := p.repoPath("/pulls?" + q.Encode())
-	out := map[int][]string{}
+	out := map[int]gitprov.OpenPR{}
 	for page := 0; ; page++ {
 		if page >= labelMaxPages {
 			return nil, fmt.Errorf("listing the open pull requests: more than %d pages", labelMaxPages)
@@ -153,7 +157,10 @@ func (p *Provider) ListOpenPRLabels(ctx context.Context) (map[int][]string, erro
 			for _, l := range pr.Labels {
 				names = append(names, l.Name)
 			}
-			out[pr.Number] = names
+			out[pr.Number] = gitprov.OpenPR{
+				Labels: names,
+				Draft:  pr.Draft || strings.HasPrefix(pr.Title, gitprov.DraftPrefix),
+			}
 		}
 		if next == "" {
 			return out, nil
