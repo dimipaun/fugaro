@@ -98,6 +98,21 @@ func NewStyle(o Options) Style {
 // hand-built engine) would otherwise paint in a profile nothing chose.
 func (s Style) plain() bool { return s.profile != termenv.ANSI }
 
+// HasColour reports whether this style draws colour at all. A caller that keeps
+// a plain line on a pipe (doctor's all-clear line) asks before it decorates it:
+// the decision is still NewStyle's and not its own.
+func (s Style) HasColour() bool { return !s.plain() }
+
+// Mark renders one kind's mark alone — the glyph in the run's alphabet and
+// colour, with no word and no padding beside it. It is what a caller drawing
+// its own line (doctor's verdict and its per-item rows) uses to draw a mark in
+// the one alphabet the run decided on, rather than keeping a second copy of the
+// glyphs and the colours they carry.
+func (s Style) Mark(k Kind) string {
+	m := marks[k]
+	return s.painted(m.g.sym, m.c)
+}
+
 // Header renders one section's heading the way Homebrew draws it: a bold blue
 // arrow, and the text in bold after it. It is what a block of a run's output is
 // announced by, so a person scrolling a long run sees where one part ends and

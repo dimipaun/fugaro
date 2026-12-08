@@ -2049,7 +2049,7 @@ func TestDoctorWarnsWhenTheCoderCannotSeeAndTheRepoHasImages(t *testing.T) {
 	// only met under --all would be the silent pass this check exists to
 	// prevent.
 	human, _, _ := execute(t, "doctor")
-	if !strings.Contains(human, "warning vision-coder:") {
+	if !strings.Contains(human, "! vision-coder  the coder model cannot read an image and agent.models.vision is unset") {
 		t.Errorf("the default view does not print the warning:\n%s", human)
 	}
 }

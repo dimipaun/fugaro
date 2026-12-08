@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,8 +18,38 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
+
+// updateGroupLine is the one line of the `==> Run fugaro update` group: the ids
+// and the command that repairs them, or "" when the screen has no such group.
+func updateGroupLine(out string) string {
+	lines := strings.Split(out, "\n")
+	for i, l := range lines {
+		if l == "==> Run fugaro update" && i+1 < len(lines) {
+			return lines[i+1]
+		}
+	}
+	return ""
+}
+
+// groupLines are the head lines of one group of a rendered default view: the
+// items under its `==>` header, and nothing from the group before or after it.
+func groupLines(t *testing.T, lines []string, header string) []string {
+	t.Helper()
+	var out []string
+	in := false
+	for _, l := range lines {
+		switch {
+		case strings.HasPrefix(l, "==> "):
+			in = l == "==> "+header
+		case in && (strings.HasPrefix(l, "! ") || strings.HasPrefix(l, "✖ ") || strings.HasPrefix(l, "○ ")):
+			out = append(out, l)
+		}
+	}
+	return out
+}
 
 // doctorOwnerCase is the state the owner pasted on 2026-10-30: "fugaro doctor
 // is a dog's breakfast ... Who reads all that nonsense?!?" — seven warnings and
@@ -218,21 +249,20 @@ func doctorAllOutput(t *testing.T, checks []doctorCheck) string {
 	return buf.String()
 }
 
-// TestDoctorDefaultIsOneScreen: the default view is a verdict and then only
-// what the reader has to do — one sentence and one fix per item — because the
-// owner pasted a full `fugaro doctor` (seven warnings and about fifteen
-// informational lines, several sentences of six hundred characters) and asked
-// who is meant to read it. The informational lines and the security audit are
-// still there, behind --all and --security; what the default view may not do is
-// print them line by line.
+// TestDoctorDefaultIsOneScreen: the default view is one verdict line, then
+// groups under `==>` headers — the one command that fixes a class of findings,
+// what needs the reader, and what is theirs to decide — with one sentence and
+// one command per item, because the owner pasted a full `fugaro doctor` (fifteen
+// things to do, one to decide) and called it a dog's breakfast: verbose, no
+// colours, no structure, impossible to follow. The informational lines and the
+// security audit are still there, behind --all and --security; what the default
+// view may not do is print them line by line.
 //
-// The owner's correction of 2026-10-31 adds one thing the screen owes the
-// reader: what it left out is counted at the end, so an audit nobody reads
-// about is not an audit nobody knows exists. That is one line each — and this
-// state's sweep holds two real findings, the caller's own write access on the
-// runs bucket and a token grant the bucket policy could not be read for, both
-// counted rather than printed. The limits the brief fixes stand unchanged: at
-// most 25 lines, and no line longer than 160 characters.
+// The owner's correction of 2026-10-31 stands: what the view left out is counted
+// at the end, one pointer line per kind, so an audit nobody reads about is not
+// an audit nobody knows exists. The limits are the brief's: at most 25 lines,
+// and no line longer than 120 characters once its header or its indent is taken
+// off.
 func TestDoctorDefaultIsOneScreen(t *testing.T) {
 	got := doctorDefaultOutput(t, doctorOwnerCase(t))
 	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
@@ -241,29 +271,58 @@ func TestDoctorDefaultIsOneScreen(t *testing.T) {
 		t.Errorf("the default view is %d lines; it must fit one screen (at most 25):\n%s", len(lines), got)
 	}
 	for i, l := range lines {
-		if n := len([]rune(l)); n > 160 {
-			t.Errorf("line %d is %d characters; the default view may not print more than 160:\n%s", i+1, n, l)
+		if strings.HasPrefix(l, "==>") {
+			continue
+		}
+		if n := len([]rune(strings.TrimLeft(l, " "))); n > 120 {
+			t.Errorf("line %d is %d characters; the default view may not print more than 120:\n%s", i+1, n, l)
 		}
 	}
-	if strings.Contains(got, "\u2026") {
-		t.Errorf("the default view clips a sentence instead of saying it, and --all prints the whole text:\n%s", got)
+	if !regexp.MustCompile(`^fugaro doctor: (✖ \d+ errors?)?\s*(! \d+ warnings?)?\s*(○ \d+ to decide)?$`).MatchString(lines[0]) {
+		t.Errorf("the first line is not the verdict %q: %q", "fugaro doctor: ✖ N errors  ! N warnings  ○ N to decide", lines[0])
 	}
-	if !regexp.MustCompile(`^fugaro doctor: \d+ things to do, \d+ to decide$`).MatchString(lines[0]) {
-		t.Errorf("the first line is not the verdict %q: %q", "fugaro doctor: N things to do, M to decide", lines[0])
+	// The groups come in the brief's order, and a header is where the group
+	// begins.
+	var heads []string
+	for _, l := range lines {
+		if strings.HasPrefix(l, "==> ") {
+			heads = append(heads, strings.TrimPrefix(l, "==> "))
+		}
 	}
-	if len(lines) < 2 || !strings.Contains(lines[1], "warning") || !strings.Contains(lines[1], "error") {
-		t.Errorf("the severity is not explained once, on the second line: %q", strings.Join(lines[min(2, len(lines)):], "\n"))
+	if want := []string{"Run fugaro update", "Needs you", "Yours to decide"}; !slices.Equal(heads, want) {
+		t.Errorf("the groups are %q, want %q:\n%s", heads, want, got)
+	}
+	// Every finding that needs a person is one head line and one command line:
+	// the command is the line under it, indented, and never a second one.
+	for i, l := range lines {
+		if !strings.HasPrefix(l, "! ") && !strings.HasPrefix(l, "✖ ") && !strings.HasPrefix(l, "○ ") {
+			continue
+		}
+		if i+1 >= len(lines) || !strings.HasPrefix(lines[i+1], "  ") {
+			t.Errorf("the item at line %d has no command line under it:\n%s", i+1, got)
+		}
+	}
+	// The update class is ONE line: a screen whose findings are all repaired by
+	// `fugaro update` names the ids and the one command, however many of them
+	// there are. cli-version is not one of them — its command is the upgrade the
+	// reader runs before the update — so it keeps its own line and its own pair
+	// of commands under Needs you.
+	const wantUpdate = "base-image, policy-older-than-binary — fugaro update fixes these"
+	if update := updateGroupLine(got); update != wantUpdate {
+		t.Errorf("the update group is %q, want %q:\n%s", update, wantUpdate, got)
 	}
 	// The audit and the security findings are what the owner asked to be rid
 	// of: none of them may be in the default view.
 	for _, hidden := range []string{
-		"project-layer:", "policy-published", "provider-price-catalog", "provider-zdr-unverified",
+		"project-layer", "policy-published", "provider-price-catalog", "provider-zdr-unverified",
 		"routing-resolution", "routing-cache-markers", "shared-config", "plugin-settings-caveat",
 		"xdg-temp-dir", "launcher-jobs", "token-signers", "job-token-grant", "runs-bucket-iam",
 		"project-account-stored", "credentials-service-deployers",
 	} {
-		if strings.Contains(got, hidden) {
-			t.Errorf("the default view prints the audit finding %q:\n%s", hidden, got)
+		for _, mark := range []string{"! ", "✖ ", "○ "} {
+			if strings.Contains(got, "\n"+mark+hidden+"  ") || strings.HasPrefix(got, mark+hidden+"  ") {
+				t.Errorf("the default view prints the audit finding %q:\n%s", hidden, got)
+			}
 		}
 	}
 	// And it says where they went, so nobody reads a short output as a clean one.
@@ -285,10 +344,18 @@ func TestDoctorDefaultIsOneScreen(t *testing.T) {
 	if last := lines[len(lines)-1]; !strings.Contains(last, "`fugaro doctor --all`") {
 		t.Errorf("the default view does not end with the audit pointer: %q", last)
 	}
-	// The choices are the owner's and are counted as choices: a reader is not
-	// handed a decision as a task.
-	if !strings.Contains(got, "yours to decide:\n") {
-		t.Errorf("the default view does not separate the decisions from the work:\n%s", got)
+	// And the one finding the update does not repair on its own is still the
+	// reader's, with both of the commands its fix is.
+	if !strings.Contains(got, "run `brew upgrade fugaro`, then `fugaro update`") {
+		t.Errorf("the upgrade the update needs first is not on the screen:\n%s", got)
+	}
+	// The order inside the groups is errors, then warnings, then the choices,
+	// each by id: the reader's eye lands on the breakage first.
+	needs := groupLines(t, lines, "Needs you")
+	for i := 1; i < len(needs); i++ {
+		if needs[i-1] > needs[i] {
+			t.Errorf("the Needs-you items are not in id order: %q before %q:\n%s", needs[i-1], needs[i], got)
+		}
 	}
 }
 
@@ -398,7 +465,7 @@ func TestDoctorDefaultIsAddressedToTheReader(t *testing.T) {
 	got := doctorDefaultOutput(t, doctorOwnerCase(t))
 	for _, want := range []string{
 		"run `fugaro update`",
-		"secret-scope-shadowed: ",
+		"secret-scope-shadowed  ",
 		// A decision prints the command for each choice, never one of them.
 		"fugaro secrets set app-api-key --repo owner/repo-a",
 		"gcloud secrets versions disable",
@@ -516,7 +583,7 @@ func TestDoctorMeasurementIsNotAFinding(t *testing.T) {
 // exactly this: what needs a person is shown, and only the measurements move
 // behind a flag.
 func TestDoctorDefaultShowsAWarningSecurityFinding(t *testing.T) {
-	got := doctorDefaultOutput(t, []doctorCheck{
+	checks := []doctorCheck{
 		{ID: "secret-readers-unexpected", Severity: "warning",
 			Problem: "secret fugaro-owner-repo-a-api-key grants a role that reads every version to user:x@example.com",
 			Fix:     "review each member and remove the ones Fugaro did not create"},
@@ -524,9 +591,10 @@ func TestDoctorDefaultShowsAWarningSecurityFinding(t *testing.T) {
 			Problem: "bucket fugaro-runs-proj-1234 grants roles/storage.admin to allUsers",
 			Fix:     "remove the public grant: gcloud storage buckets remove-iam-policy-binding"},
 		{ID: "token-signers-2", Severity: "info", Problem: "the signer list also names a service account"},
-	})
-	for _, want := range []string{"warning secret-readers-unexpected: ", "warning runs-bucket-iam-1: "} {
-		if !strings.Contains(got, want) {
+	}
+	got := doctorDefaultOutput(t, checks)
+	for _, c := range checks[:2] {
+		if want := doctorHead(c); !strings.Contains(got, want) {
 			t.Errorf("a warning security finding is hidden: %q missing from\n%s", want, got)
 		}
 	}
@@ -541,21 +609,23 @@ func TestDoctorDefaultShowsAWarningSecurityFinding(t *testing.T) {
 // the installations the sweep exists for is more than a screen line. The
 // fallback was firstSentence, and for these the first sentence runs to the end
 // of a paragraph, so the clip cut the line exactly where the names are (the
-// review's finding). Every one of them now has a short form whose sentence fits
-// the head budget whole, and the names stay in --all and --json.
+// review's finding). Every one of them now has a short form, and the names stay
+// in --all and --json.
 func TestDoctorSweepWarningsAreOneLine(t *testing.T) {
-	// The sentence alone has to fit: printDoctorItem clips the head when the
-	// head and its fix do not fit together, so a sentence that fits the budget
-	// is the one thing that can never be cut.
+	// The head is the id's own sentence, bounded to one screen line: the short
+	// form is what the default view prints, and the check's own paragraph is
+	// what --all carries.
 	fits := func(t *testing.T, c doctorCheck) {
 		t.Helper()
-		head := doctorSeverityWord(c) + " " + c.ID + ": " + doctorShortProblem(c)
-		if len([]rune(head)) > doctorLineLimit {
-			t.Errorf("%s's sentence does not fit one screen line: %d runes, limit %d: %q",
-				c.ID, len([]rune(head)), doctorLineLimit, head)
+		head := doctorHead(c)
+		if n := len([]rune(head)); n > 120 {
+			t.Errorf("%s's head does not fit one screen line: %d runes, limit 120: %q", c.ID, n, head)
+		}
+		if want := doctorShortProblem(c); !strings.Contains(head, c.ID+"  "+firstN(want, 20)) {
+			t.Errorf("%s's head does not print its short form: %q", c.ID, head)
 		}
 	}
-	// On the check's own worst text: what a short form is for is not clipping
+	// On the check's own worst text: what a short form is for is not printing
 	// whatever the check itself says.
 	long := "a problem in the check's own words, long enough that a clipped head would cut it where the names are: " +
 		strings.Repeat("member@example.com (roles/example.role) on gs://a-bucket, ", 4)
@@ -581,23 +651,27 @@ func TestDoctorSweepWarningsAreOneLine(t *testing.T) {
 	odd := gcpfake.Binding{Role: "projects/example/roles/customWriter", Members: []string{"group:platform@example.com"}}
 	r.withRunsBucket(t, g, dbLists, append(hardenedPolicy(), odd)...)
 	got, _, _ := execute(t, "doctor", "--dir", t.TempDir())
-	const head = "warning runs-bucket-iam-1: "
-	line := ""
-	for _, l := range strings.Split(got, "\n") {
-		if strings.HasPrefix(l, head) {
-			line = l
-		}
-	}
-	if line == "" {
+	want := doctorHead(doctorCheck{ID: "runs-bucket-iam-1", Severity: "warning",
+		Problem: "bucket fugaro-runs-proj-1234 grants projects/example/roles/customWriter to group:platform@example.com"})
+	if !strings.Contains(got, want) {
 		t.Fatalf("the default view does not print the sweep's warning finding:\n%s", got)
 	}
-	if want := head + "a grant on the runs bucket that Fugaro does not write, or one it could not read."; line != want {
-		t.Errorf("the sweep's finding is not its short form: %q, want %q", line, want)
+	if !strings.Contains(got, "a grant on the runs bucket that Fugaro does not write, or one it could not read.") {
+		t.Errorf("the sweep's finding is not its short form:\n%s", got)
 	}
 	all, _, _ := execute(t, "doctor", "--all", "--dir", t.TempDir())
 	if !strings.Contains(all, "group:platform@example.com") {
 		t.Errorf("--all does not carry the member the default line leaves out:\n%s", all)
 	}
+}
+
+// firstN is the first n runes of a string, for a test that pins the start of a
+// line without pinning how it was cut.
+func firstN(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
 }
 
 // TestDoctorCatalogImageLineIsItsShortForm: the catalog check's own sentence
@@ -620,12 +694,15 @@ func TestDoctorCatalogImageLineIsItsShortForm(t *testing.T) {
 			strings.Repeat("a", 12) + ", built from " + strings.Repeat("b", 12) + ")",
 		Fix: "the daily image check rebuilds it; to do it now: fugaro image build go"}
 	got := doctorItemLine(t, c)
-	const want = "warning image-catalog-app: its project image catalog entry has no build or smoke of what its jobs start on, or one of another definition or reference."
+	want := doctorHead(c)
 	if !strings.HasPrefix(got, want) {
 		t.Errorf("the catalog check is not printed in its short form:\n%s", got)
 	}
 	if strings.Contains(got, "sha256") {
 		t.Errorf("the default view prints the clipped sentence:\n%s", got)
+	}
+	if strings.Contains(want, "sha256") {
+		t.Errorf("the head is the check's own sentence rather than its short form: %q", want)
 	}
 	if !strings.Contains(got, "fugaro image build go") {
 		t.Errorf("the default view drops the fix:\n%s", got)
@@ -1276,7 +1353,7 @@ func TestDoctorRealFindingPrintsItAndThePointer(t *testing.T) {
 	testutil.Git(t, root, "remote", "set-url", "origin", githubOrigin)
 	checkoutFile(t, filepath.Join(root, repoNoticePinFile), wiredAt("v0.1.0"))
 	out, _, _ := execute(t, "doctor", "--dir", root)
-	if !strings.Contains(out, "warning "+repoPluginPinCheckID+": ") {
+	if !strings.Contains(out, "! "+repoPluginPinCheckID+"  an older Fugaro's plugin pin is still in a repository's .claude/settings.json.") {
 		t.Errorf("the default view does not print the real item:\n%s", out)
 	}
 	if !strings.Contains(out, "1 security finding: `fugaro doctor --security`") {
@@ -1315,14 +1392,22 @@ func TestDoctorDoesNotClipAFixCommand(t *testing.T) {
 	}
 }
 
-// doctorItemLine is one check's default-view line, joined when the fix went to
-// its own line.
+// doctorItemLine is one check's default-view item as one string: the head line,
+// and the command line under it with its indent flattened to a space. The head
+// itself is kept exactly as printed, which is what a test pins.
 func doctorItemLine(t *testing.T, c doctorCheck) string {
 	t.Helper()
 	var buf bytes.Buffer
 	printDoctorItem(&buf, c)
-	return strings.Join(strings.Fields(buf.String()), " ")
+	return strings.ReplaceAll(strings.TrimRight(buf.String(), "\n"), "\n  ", " ")
 }
+
+// doctorHead is one check's head line as the default view draws it, in plain
+// text (a test's writer is not a terminal): the severity's mark, the id, and the
+// one-line title. A test that pins "the reader meets this finding" asserts
+// against it the way the older ones asserted the "warning <id>: <problem>" head
+// the view drew before it drew one screen.
+func doctorHead(c doctorCheck) string { return doctorItemHead(report.Style{}, c) }
 
 // doctorHumanItem is one item of a rendered default view, looked up by its
 // head: the head line, and — for an item whose fix did not fit beside it — the
