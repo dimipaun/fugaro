@@ -48,10 +48,12 @@ const catalogTokenPlaceholder = "catalog-token-placeholder"
 const catalogServiceURLPlaceholder = "https://creds.example.invalid"
 
 // catalogProviderEnvRig is the state catalogProviderEnv is called with: the
-// spec of a GitHub repository, whose App ID the local config supplied and
-// infra.Repo carried (the field the environment is built from), and one
-// Dockerfile entry that opens the provider.
-func catalogProviderEnvRig(t *testing.T) (*localcfg.Config, infra.RepoSpec, []config.Entry) {
+// spec of a GitHub repository whose App ID the local config supplied and
+// infra.Repo carried (the field the environment is built from). The caller says
+// whether the build reads that repository at all -- a Dockerfile source does,
+// and so does an entry built outside its own checkout (D3811); an entry written
+// in the project's own state in its own checkout reads nothing.
+func catalogProviderEnvRig(t *testing.T) (*localcfg.Config, infra.RepoSpec) {
 	t.Helper()
 	lc := &localcfg.Config{
 		Name: "aurora", GCPProject: "proj-1234",
@@ -62,22 +64,20 @@ func catalogProviderEnvRig(t *testing.T) (*localcfg.Config, infra.RepoSpec, []co
 		GitHubAppID:              catalogBuildAppID,
 		BuildServiceAccountEmail: "fugaro-build-" + mustSlug(gitprov.KindGitHub, "acme/app") + "@proj-1234.iam.gserviceaccount.com",
 	}
-	entries := []config.Entry{{Name: "base", Source: config.Source{Kind: config.SourceDockerfile, Repo: "acme/app", Path: ".fugaro/base.Dockerfile"}}}
-	return lc, rs, entries
+	return lc, rs
 }
 
 // catalogProviderEnvBitbucketRig is catalogProviderEnvRig for a Bitbucket
-// repository: the same repository and the same Dockerfile entry, with the
-// provider that has no App and no key and whose credential is the project's
-// bitbucket-token secret instead.
-func catalogProviderEnvBitbucketRig(t *testing.T) (*localcfg.Config, infra.RepoSpec, []config.Entry) {
+// repository: the same repository, with the provider that has no App and no key
+// and whose credential is the project's bitbucket-token secret instead.
+func catalogProviderEnvBitbucketRig(t *testing.T) (*localcfg.Config, infra.RepoSpec) {
 	t.Helper()
-	lc, rs, entries := catalogProviderEnvRig(t)
+	lc, rs := catalogProviderEnvRig(t)
 	rs.Provider = gitprov.KindBitbucket
 	rs.Slug = mustSlug(gitprov.KindBitbucket, "acme/app")
 	rs.GitHubAppID = ""
 	rs.BuildServiceAccountEmail = "fugaro-build-" + rs.Slug + "@proj-1234.iam.gserviceaccount.com"
-	return lc, rs, entries
+	return lc, rs
 }
 
 // catalogProviderEnvServedRig is catalogProviderEnvRig for an installation whose
@@ -86,11 +86,11 @@ func catalogProviderEnvBitbucketRig(t *testing.T) (*localcfg.Config, infra.RepoS
 // (appliedBuildMountsServed). It is the state the pre-tag rehearsal runs in on a
 // machine whose installation has the service on, which is the state an agent's
 // session has to build in.
-func catalogProviderEnvServedRig(t *testing.T) (*localcfg.Config, infra.RepoSpec, []config.Entry) {
+func catalogProviderEnvServedRig(t *testing.T) (*localcfg.Config, infra.RepoSpec) {
 	t.Helper()
-	lc, rs, entries := catalogProviderEnvRig(t)
+	lc, rs := catalogProviderEnvRig(t)
 	lc.CredentialsService = &localcfg.CredentialsService{URL: catalogServiceURLPlaceholder}
-	return lc, rs, entries
+	return lc, rs
 }
 
 // catalogClearProviderEnv unsets the variables providers.FromEnv reads for
@@ -205,11 +205,11 @@ func TestCatalogGitHubAppIDFromTheConfigOrTheEnvironment(t *testing.T) {
 func TestCatalogProviderEnv(t *testing.T) {
 	t.Run("an exported key wins and no secret is read", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvRig(t)
+		lc, rs := catalogProviderEnvRig(t)
 		resolves, reads := catalogStubKeyRead(t, nil, errors.New("Secret Manager must not be read"))
 		t.Setenv(providers.EnvGitHubAppKey, catalogAppKeyPlaceholder)
 		var notice bytes.Buffer
-		env, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, entries, os.Getenv, true, nil)
+		env, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, true, os.Getenv, true, nil)
 		if err != nil {
 			t.Fatalf("%v", err)
 		}
@@ -229,7 +229,7 @@ func TestCatalogProviderEnv(t *testing.T) {
 
 	t.Run("an exported key file wins too", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvRig(t)
+		lc, rs := catalogProviderEnvRig(t)
 		resolves, reads := catalogStubKeyRead(t, nil, errors.New("Secret Manager must not be read"))
 		// A path that need not exist: this only builds the environment, and
 		// reading the file is the provider's own job (it refuses a missing
@@ -237,7 +237,7 @@ func TestCatalogProviderEnv(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "app-key.pem")
 		t.Setenv(providers.EnvGitHubAppKeyFile, path)
 		var notice bytes.Buffer
-		env, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, entries, os.Getenv, true, nil)
+		env, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, true, os.Getenv, true, nil)
 		if err != nil {
 			t.Fatalf("%v", err)
 		}
@@ -257,11 +257,11 @@ func TestCatalogProviderEnv(t *testing.T) {
 
 	t.Run("the repository's secret holds the key", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvRig(t)
+		lc, rs := catalogProviderEnvRig(t)
 		key := appKey(t)
 		resolves, reads := catalogStubKeyRead(t, key, nil)
 		var notice bytes.Buffer
-		env, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, entries, os.Getenv, true, nil)
+		env, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, true, os.Getenv, true, nil)
 		if err != nil {
 			t.Fatalf("%v", err)
 		}
@@ -281,10 +281,10 @@ func TestCatalogProviderEnv(t *testing.T) {
 
 	t.Run("a failed read carries no key", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvRig(t)
+		lc, rs := catalogProviderEnvRig(t)
 		key := appKey(t)
 		catalogStubKeyRead(t, key, errors.New("the secret is unreachable"))
-		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, entries, os.Getenv, true, nil)
+		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, true, os.Getenv, true, nil)
 		if err == nil {
 			t.Fatal("a failed read answered an environment")
 		}
@@ -305,9 +305,9 @@ func TestCatalogProviderEnv(t *testing.T) {
 	// this account may not read secret values at all.
 	t.Run("a key that was never stored", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvRig(t)
+		lc, rs := catalogProviderEnvRig(t)
 		catalogStubKeyRead(t, nil, fmt.Errorf("secret versions.list: %w", gcp.ErrNoVersion))
-		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, entries, os.Getenv, true, nil)
+		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, true, os.Getenv, true, nil)
 		if ExitCode(err) != ExitUserError {
 			t.Fatalf("exit %d, err %v: a secret with no version is a user error", ExitCode(err), err)
 		}
@@ -323,9 +323,9 @@ func TestCatalogProviderEnv(t *testing.T) {
 
 	t.Run("no permission to read secret values", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvRig(t)
+		lc, rs := catalogProviderEnvRig(t)
 		catalogStubKeyRead(t, nil, fmt.Errorf("secrets.versions.access: %w", gcp.ErrNoAccess))
-		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, entries, os.Getenv, true, nil)
+		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, true, os.Getenv, true, nil)
 		if ExitCode(err) != ExitUserError {
 			t.Fatalf("exit %d, err %v: a missing secretAccessor is a user error", ExitCode(err), err)
 		}
@@ -339,10 +339,10 @@ func TestCatalogProviderEnv(t *testing.T) {
 
 	t.Run("a coding agent's session reads nothing", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvRig(t)
+		lc, rs := catalogProviderEnvRig(t)
 		resolves, reads := catalogStubKeyRead(t, appKey(t), nil)
 		t.Setenv("CLAUDECODE", "1")
-		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, entries, os.Getenv, true, nil)
+		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, true, os.Getenv, true, nil)
 		if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "refused in a coding agent's session") {
 			t.Fatalf("exit %d, err %v: the read is refused under a marker", ExitCode(err), err)
 		}
@@ -351,15 +351,14 @@ func TestCatalogProviderEnv(t *testing.T) {
 		}
 	})
 
-	// An inline definition is copied with no repository read at all, so a
-	// build whose entries are all inline opens no provider and reads no
-	// secret: the environment is taken as it stands.
+	// An inline definition in the entry's own checkout is copied with no
+	// repository read at all: the build reads nothing there, so it takes the
+	// environment as it stands and reads no secret.
 	t.Run("an all-inline catalog reads nothing", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, _ := catalogProviderEnvRig(t)
+		lc, rs := catalogProviderEnvRig(t)
 		resolves, reads := catalogStubKeyRead(t, appKey(t), nil)
-		entries := []config.Entry{{Name: "tools", Source: config.Source{Kind: config.SourceInline, Inline: "FROM example.invalid/base\n"}}}
-		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, entries, os.Getenv, true, nil)
+		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, false, os.Getenv, true, nil)
 		if err != nil {
 			t.Fatalf("%v", err)
 		}
@@ -375,10 +374,10 @@ func TestCatalogProviderEnv(t *testing.T) {
 	// set for it, whatever its entries are.
 	t.Run("a bitbucket repository sets no App ID", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvBitbucketRig(t)
+		lc, rs := catalogProviderEnvBitbucketRig(t)
 		resolves, _ := catalogStubKeyRead(t, appKey(t), nil)
 		catalogStubTokenRead(t, []byte(catalogTokenPlaceholder), nil)
-		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, entries, os.Getenv, true, nil)
+		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, true, os.Getenv, true, nil)
 		if err != nil {
 			t.Fatalf("%v", err)
 		}
@@ -398,11 +397,11 @@ func TestCatalogProviderEnv(t *testing.T) {
 	// GitHub App key. The ID stays: the keyless provider is constructed with it.
 	t.Run("the credentials service holds the key, so nothing is read", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvRig(t)
+		lc, rs := catalogProviderEnvRig(t)
 		t.Setenv(providers.EnvCredentialsServiceURL, "https://creds.example.invalid/")
 		resolves, reads := catalogStubKeyRead(t, nil, errors.New("Secret Manager must not be read"))
 		var notice bytes.Buffer
-		env, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, entries, os.Getenv, true, nil)
+		env, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, true, os.Getenv, true, nil)
 		if err != nil {
 			t.Fatalf("%v", err)
 		}
@@ -430,11 +429,11 @@ func TestCatalogProviderEnv(t *testing.T) {
 	// holds no App key, and the service's mint is what its read is made with.
 	t.Run("the installation's service serves this repository", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvServedRig(t)
+		lc, rs := catalogProviderEnvServedRig(t)
 		resolves, reads := catalogStubKeyRead(t, nil, errors.New("Secret Manager must not be read"))
 		t.Setenv("CLAUDECODE", "1")
 		var notice bytes.Buffer
-		env, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, entries, os.Getenv, true, nil)
+		env, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, true, os.Getenv, true, nil)
 		if err != nil {
 			t.Fatalf("a served repository's read is not refused in a coding agent's session: %v", err)
 		}
@@ -471,12 +470,12 @@ func TestCatalogProviderEnv(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				catalogClearProviderEnv(t)
-				lc, rs, entries := catalogProviderEnvRig(t)
+				lc, rs := catalogProviderEnvRig(t)
 				lc.CredentialsService = tc.creds
 				key := appKey(t)
 				resolves, reads := catalogStubKeyRead(t, key, nil)
 				var notice bytes.Buffer
-				env, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, entries, os.Getenv, true, nil)
+				env, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, true, os.Getenv, true, nil)
 				if err != nil {
 					t.Fatalf("%v", err)
 				}
@@ -495,7 +494,7 @@ func TestCatalogProviderEnv(t *testing.T) {
 				// The same configuration under a marker: the refusal fires before
 				// the secret is resolved, and it is the sentence it has always been.
 				t.Setenv("CLAUDECODE", "1")
-				env, _, err = catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, entries, os.Getenv, true, nil)
+				env, _, err = catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, true, os.Getenv, true, nil)
 				if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "refused in a coding agent's session") {
 					t.Fatalf("exit %d, err %v: an unserved repository's read is refused under a marker", ExitCode(err), err)
 				}
@@ -517,11 +516,11 @@ func TestCatalogProviderEnv(t *testing.T) {
 func TestCatalogProviderEnvBitbucket(t *testing.T) {
 	t.Run("the project's secret holds the token", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvBitbucketRig(t)
+		lc, rs := catalogProviderEnvBitbucketRig(t)
 		token := []byte(catalogTokenPlaceholder)
 		resolves, reads := catalogStubTokenRead(t, token, nil)
 		var notice bytes.Buffer
-		env, hint, err := catalogProviderEnv(t.Context(), &notice, lc, rs, entries, os.Getenv, true, nil)
+		env, hint, err := catalogProviderEnv(t.Context(), &notice, lc, rs, true, os.Getenv, true, nil)
 		if err != nil {
 			t.Fatalf("%v", err)
 		}
@@ -544,11 +543,11 @@ func TestCatalogProviderEnvBitbucket(t *testing.T) {
 
 	t.Run("an exported token wins and no secret is read", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvBitbucketRig(t)
+		lc, rs := catalogProviderEnvBitbucketRig(t)
 		resolves, reads := catalogStubTokenRead(t, nil, errors.New("Secret Manager must not be read"))
 		t.Setenv(providers.EnvBitbucketToken, catalogTokenPlaceholder)
 		var notice bytes.Buffer
-		env, hint, err := catalogProviderEnv(t.Context(), &notice, lc, rs, entries, os.Getenv, true, nil)
+		env, hint, err := catalogProviderEnv(t.Context(), &notice, lc, rs, true, os.Getenv, true, nil)
 		if err != nil {
 			t.Fatalf("%v", err)
 		}
@@ -568,10 +567,10 @@ func TestCatalogProviderEnvBitbucket(t *testing.T) {
 	// makes this read happen and fails here.
 	t.Run("a coding agent's session reads nothing", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvBitbucketRig(t)
+		lc, rs := catalogProviderEnvBitbucketRig(t)
 		resolves, reads := catalogStubTokenRead(t, []byte(catalogTokenPlaceholder), nil)
 		t.Setenv("CLAUDECODE", "1")
-		env, hint, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, entries, os.Getenv, true, nil)
+		env, hint, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, true, os.Getenv, true, nil)
 		if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "refused in a coding agent's session") {
 			t.Fatalf("exit %d, err %v: the read is refused under a marker", ExitCode(err), err)
 		}
@@ -585,10 +584,10 @@ func TestCatalogProviderEnvBitbucket(t *testing.T) {
 	// with one sentence saying where the token is and what reading it needs.
 	t.Run("a token that was never stored", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvBitbucketRig(t)
+		lc, rs := catalogProviderEnvBitbucketRig(t)
 		catalogStubTokenRead(t, nil, fmt.Errorf("secret versions.access: %w", gcp.ErrNoVersion))
 		var notice bytes.Buffer
-		env, hint, err := catalogProviderEnv(t.Context(), &notice, lc, rs, entries, os.Getenv, true, nil)
+		env, hint, err := catalogProviderEnv(t.Context(), &notice, lc, rs, true, os.Getenv, true, nil)
 		if err != nil {
 			t.Fatalf("a failed read is not an error of its own: the provider's own failure is what says so: %v", err)
 		}
@@ -604,9 +603,9 @@ func TestCatalogProviderEnvBitbucket(t *testing.T) {
 
 	t.Run("no permission to read secret values", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvBitbucketRig(t)
+		lc, rs := catalogProviderEnvBitbucketRig(t)
 		catalogStubTokenRead(t, nil, fmt.Errorf("secrets.versions.access: %w", gcp.ErrNoAccess))
-		env, hint, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, entries, os.Getenv, true, nil)
+		env, hint, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, true, os.Getenv, true, nil)
 		if err != nil {
 			t.Fatalf("%v", err)
 		}
@@ -624,9 +623,9 @@ func TestCatalogProviderEnvBitbucket(t *testing.T) {
 	// the operator with the provider's bare "is not set".
 	t.Run("a read that failed for its own reason", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, entries := catalogProviderEnvBitbucketRig(t)
+		lc, rs := catalogProviderEnvBitbucketRig(t)
 		catalogStubTokenRead(t, nil, errors.New("the secret is unreachable"))
-		_, hint, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, entries, os.Getenv, true, nil)
+		_, hint, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, true, os.Getenv, true, nil)
 		if err != nil {
 			t.Fatalf("%v", err)
 		}
@@ -637,14 +636,14 @@ func TestCatalogProviderEnvBitbucket(t *testing.T) {
 		}
 	})
 
-	// An inline definition is copied with no repository read at all: a
-	// Bitbucket build whose entries are all inline reads no token either.
+	// An inline definition in the entry's own checkout is copied with no
+	// repository read at all: a Bitbucket build that reads nothing reads no
+	// token either.
 	t.Run("an all-inline catalog reads nothing", func(t *testing.T) {
 		catalogClearProviderEnv(t)
-		lc, rs, _ := catalogProviderEnvBitbucketRig(t)
+		lc, rs := catalogProviderEnvBitbucketRig(t)
 		resolves, reads := catalogStubTokenRead(t, []byte(catalogTokenPlaceholder), nil)
-		entries := []config.Entry{{Name: "tools", Source: config.Source{Kind: config.SourceInline, Inline: "FROM example.invalid/base\n"}}}
-		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, entries, os.Getenv, true, nil)
+		env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, false, os.Getenv, true, nil)
 		if err != nil {
 			t.Fatalf("%v", err)
 		}
@@ -810,12 +809,12 @@ func TestCatalogProviderServedRepositoryMintsThroughTheService(t *testing.T) {
 	catalogClearProviderEnv(t)
 	mint := startReadMintStandIn(t)
 	setReviewReadIdentity(t)
-	lc, rs, entries := catalogProviderEnvServedRig(t)
+	lc, rs := catalogProviderEnvServedRig(t)
 	lc.CredentialsService = &localcfg.CredentialsService{URL: mint.url}
 	resolves, reads := catalogStubKeyRead(t, nil, errors.New("Secret Manager must not be read"))
 	t.Setenv("CLAUDECODE", "1")
 	var notice bytes.Buffer
-	provEnv, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, entries, os.Getenv, true, nil)
+	provEnv, _, err := catalogProviderEnv(t.Context(), &notice, lc, rs, true, os.Getenv, true, nil)
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
@@ -863,10 +862,10 @@ func TestCatalogProviderServedRepositoryMintsThroughTheService(t *testing.T) {
 // an address out of the environment.
 func TestCatalogProviderUnservedRepositoryInstallsNoMint(t *testing.T) {
 	catalogClearProviderEnv(t)
-	lc, rs, entries := catalogProviderEnvRig(t)
+	lc, rs := catalogProviderEnvRig(t)
 	t.Setenv(providers.EnvCredentialsServiceURL, catalogServiceURLPlaceholder)
 	catalogStubKeyRead(t, nil, errors.New("Secret Manager must not be read"))
-	provEnv, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, entries, os.Getenv, true, nil)
+	provEnv, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, true, os.Getenv, true, nil)
 	if err != nil {
 		t.Fatalf("%v", err)
 	}

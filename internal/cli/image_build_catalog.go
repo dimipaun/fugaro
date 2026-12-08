@@ -26,6 +26,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/repourl"
@@ -101,11 +102,14 @@ func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuild
 // FUGARO_COMMIT — that build step is the last to read the credential, so the
 // request keeps the secret and the volume on it.
 //
-// The credential and the record's slug are the checkout's repository's, so an
-// entry whose Dockerfile lives in another repository is refused rather than
-// submitted: its build would clone with an account that does not hold that
-// repository's credential. Building one from anywhere is a decision this
-// command does not take on its own.
+// Every entry is its own repository's, and this command stands anywhere: the
+// repository an entry builds in is the project's own assignment
+// (infra.CatalogRepos, the read the nightly check is deployed with), the source
+// is that repository's own ref read through the credential the installation
+// holds for it, and a directory that is that repository's checkout pins its own
+// HEAD instead (D3811). So no entry is another directory's, no refusal names
+// another repository's build account, and a build from a scratch directory is
+// an ordinary build.
 //
 // conds is the reading runImageBuildCatalogOrDerived refused on — the terminal,
 // --json and the coding agent's marker — and it is passed rather than read
@@ -114,35 +118,6 @@ func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuild
 func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv, cat *config.Catalog, name string, conds initflow.Conditions) error {
 	ctx := cmd.Context()
 	lc := env.lc
-	// The repository this command stands in, read without the checkout's own
-	// fugaro.yaml. A catalog build is submitted as the build account of the
-	// repository it runs in, holding that repository's credential and secrets,
-	// so an entry whose Dockerfile is not this directory's checkout cannot be
-	// built from here — and neither can any entry at all from a directory that
-	// holds no checkout, which is the 2026-12-06 failure: `fugaro update` run
-	// from a scratch directory (Check 180's script does that) read the missing
-	// file as this command's own refusal and failed the whole update, before
-	// catalogOutcome could pass the entry over. The question is asked first, so
-	// the entry is passed over before the gate judges a build this run will not
-	// submit; catalogOutcome reads this error back (catalogOtherRepoError) and
-	// prints one line naming the entry and the checkout to run update from.
-	here, err := repoArg(ctx, o.cloud, o.repo)
-	if err != nil {
-		return err
-	}
-	if here == "" {
-		here = repoAtHand(ctx)
-	}
-	if name != "" {
-		if e, ok := catalogEntryNamed(cat, name); ok {
-			if here == "" {
-				return catalogBuildWrongRepo(e, e.Source.Repo)
-			}
-			if err := catalogBuildEntryGuard(e, here, o.noSmoke); err != nil {
-				return err
-			}
-		}
-	}
 	// Building a catalog entry builds the project's own image (F19's catalog),
 	// and the entry it builds is read from this machine's config: the build is
 	// the project admin's. The per-workflow build beside it is the repository's
@@ -150,53 +125,22 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	if err := accessGateProject(ctx, lc, nil, "nothing was built", "building a catalog entry"); err != nil {
 		return err
 	}
-	root, rf, err := loadCheckoutResolved(ctx, "", lc, layerOptions{})
+	// Which repository each entry builds in is the project's own answer, read
+	// exactly as the nightly check reads it, so a build from anywhere and the
+	// check job can never disagree about whose build an entry is (D3811).
+	at, err := catalogAssignments(lc)
 	if err != nil {
-		// A checkout of the entry's repository that holds no fugaro.yaml is the
-		// same skip for the same reason: the file this read needs is the one the
-		// person has not written here, and the entry is not rebuilt from a
-		// directory that cannot build it.
-		if name != "" && errors.Is(err, errMissingFugaroYAML) {
-			if e, ok := catalogEntryNamed(cat, name); ok {
-				return catalogBuildWrongRepo(e, cmp.Or(here, e.Source.Repo))
-			}
-		}
-		return err
+		return userErr("%v", err)
 	}
-	cfg := rf.Cfg
-	// A catalog entry is not a workflow (D1144), and nothing a catalog build
-	// reads is per workflow: the base kind is the one there is (below), the
-	// smoke's spec is the same for every workflow (image.SpecForCloud reads
-	// that same constant and only checks that the name it is given exists),
-	// and no workflow's secrets reach a step of it — a build step is handed
-	// none at all (B9, D2311), and the clone step's credential is the
-	// repository's. So a repository that declares several workflows is not
-	// asked to pick one to build an entry with: the first name is the one the
-	// spec is rendered for.
-	// loadCheckoutResolved has already refused a file with no workflow, so
-	// there is always one.
-	workflow := slices.Sorted(maps.Keys(cfg.Workflows))[0]
-	origin, err := originRepo(ctx)
+	// --repo, resolved once against the project's own repositories: the
+	// repository an entry's build runs in is the project's assignment and not
+	// this directory's (D3811), so --repo selects among the entries rather than
+	// saying whose build this is.
+	only, err := repoArg(ctx, o.cloud, o.repo)
 	if err != nil {
 		return err
 	}
-	repo := o.repo
-	if repo, err = repoArg(ctx, o.cloud, repo); err != nil {
-		return err
-	}
-	if repo == "" {
-		repo = origin
-	}
-	canon, err1 := task.CanonicalRepo(origin)
-	if err1 != nil {
-		return userErr("%v", err1)
-	}
-	if b, err2 := task.CanonicalRepo(repo); err2 != nil {
-		return userErr("%v", err2)
-	} else if canon != b {
-		return userErr("--repo %s is not this checkout's origin (%s); run from %s's checkout", repo, origin, repo)
-	}
-	entries, err := catalogBuildEntries(cmd, cat, name, repo, o.noSmoke)
+	entries, err := (catalogBuildRequest{name: name, only: only, noSmoke: o.noSmoke}).entries(cmd, lc, cat, at, os.Getenv)
 	if err != nil {
 		return err
 	}
@@ -206,10 +150,17 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	// nothing. What is read only for a build is read only when one is in the
 	// set, so a smoke is not refused over a build's own inputs.
 	builds := slices.ContainsFunc(entries, func(e config.Entry) bool { return e.Source.Kind != config.SourceImage })
-	repoURL, err := originURL(ctx)
-	if err != nil {
-		return err
-	}
+	// The directory this command stands in, read only for the entries it is
+	// their own repository's: a checkout of an entry's repository pins that
+	// entry's build to its HEAD. A directory that is not one of the entries'
+	// repositories is a build from anywhere (D3811) — the shape of the
+	// 2026-12-06 failure, `fugaro update` run from a scratch directory — and is
+	// not read for at all.
+	checkout := catalogDirAt(ctx)
+	// What this invocation submits, one target per entry: the entry, the
+	// repository the project's own assignment builds it in, and whether this
+	// directory is that repository's checkout (D3811).
+	targets := catalogTargets(at, entries, checkout)
 	// There is one base kind (config.Bases holds it alone, and every workflow
 	// reports it), so no base here is any workflow's: a catalog image is built
 	// FROM an arbitrary base by its own Dockerfile (D1151), and this one is
@@ -241,51 +192,35 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	if foreignProxyRef(base, host, kind, baseOwner(lc)) {
 		return foreignProxyRefusal("the base image for "+kind, base, host, kind, baseOwner(lc))
 	}
-	specLC := *lc
-	specLC.BaseImages = maps.Clone(lc.BaseImages)
-	if specLC.BaseImages == nil {
-		specLC.BaseImages = map[string]string{}
-	}
-	specLC.BaseImages[kind] = cmp.Or(specLC.BaseImages[kind], base)
-	// The App ID reaches infra.Repo as an input rather than being left to its
-	// own lookup of the local config alone: a repository whose ID is only in
-	// the environment has one too (repoGitHubAppID), and the spec's
-	// credential and the provider this command reads the Dockerfile with must
-	// be named from the same answer.
-	appID := ""
-	if cfg.Git.Provider == gitprov.KindGitHub {
-		if appID, err = repoGitHubAppID(lc, repo, os.Getenv); err != nil {
-			return err
-		}
-	}
-	rs, err := infra.Repo(infra.Inputs{LC: &specLC, Repo: repo, Cfg: cfg, FileSetsBaseBranch: fileSetsBaseBranch(rf), RepoURL: repoURL, GitHubAppID: appID})
-	if err != nil {
-		return userErr("%v", err)
-	}
 	if note := buildRecordNote(lc); note != "" {
 		fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", note)
 	}
-	// The commit an entry's build is pinned to when the entry names no
-	// context: the checkout's own HEAD. A build reads one object and resolves
-	// no ref of its own (PIC3's copy answers with bytes and no commit), so the
-	// operator's commit is what this submission states, and what the image's
-	// revision label and the entry's record then carry. An entry that names a
-	// context states the commit its copy resolved instead (D1395), below.
-	commit, err := gitRead(ctx, root, "rev-parse", "HEAD")
-	if err != nil {
-		return userErr("reading the checkout's commit: %v", err)
-	}
-	// A build of an entry that names no context clones exactly that commit —
-	// the clone step fetches it by id, the definition having been read at it —
-	// so a commit the remote does not have is a billable build that fails on
-	// the fetch two minutes in, after a definition was copied and a lease
-	// taken. It is refused here instead: before the credential, the copy, the
-	// lease and the submission, all of which come later. A prebuilt entry's run
-	// is the smoke of its own reference and clones nothing, and a context
-	// entry's build is pinned to the commit its copy resolved (D1395), so
-	// neither reads the checkout's HEAD and neither is refused over it.
-	if slices.ContainsFunc(entries, func(e config.Entry) bool { return e.Source.Kind != config.SourceImage && e.Source.Context == "" }) {
-		if err := refuseUnpushedCommit(ctx, root, commit); err != nil {
+	// The commit a build is pinned to when the entry names no context, for the
+	// entries this directory is their own repository's: that checkout's HEAD. A
+	// build reads one object and resolves no ref of its own (PIC3's copy
+	// answers with bytes and no commit), so the operator's commit is what this
+	// submission states, and what the image's revision label and the entry's
+	// record then carry. Every other entry states what was read for it instead
+	// — the entry repository's own ref, or the commit its copy resolved
+	// (catalogBuildCommit) — and an entry that names a context states the commit
+	// its copy resolved (D1395), below.
+	//
+	// A build of an entry that names no context clones exactly the commit it
+	// states — the clone step fetches it by id, the definition having been read
+	// at it — so a commit the remote does not have is a billable build that
+	// fails on the fetch two minutes in, after a definition was copied and a
+	// lease taken. It is refused here instead: before the credential, the copy,
+	// the lease and the submission, all of which come later. A prebuilt entry's
+	// run is the smoke of its own reference and clones nothing, a context
+	// entry's build is pinned to the commit its copy resolved (D1395), and an
+	// entry built from anywhere is pinned to a commit read off the remote
+	// itself, so none of them is refused over this checkout's HEAD.
+	var head string
+	if slices.ContainsFunc(targets, func(t catalogTarget) bool { return t.pinsTheCheckoutHead() }) {
+		if head, err = gitRead(ctx, checkout.root, "rev-parse", "HEAD"); err != nil {
+			return userErr("reading the checkout's commit: %v", err)
+		}
+		if err := refuseUnpushedCommit(ctx, checkout.root, head); err != nil {
 			return err
 		}
 	}
@@ -298,13 +233,6 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	prebuiltSelftest, err := json.Marshal(image.SelftestSpec{ToolsOnly: true, Tools: "critical"})
 	if err != nil {
 		return userErr("%v", err)
-	}
-	gitID := ""
-	if builds {
-		gitID, err = gitSecretID(ctx, lc, rs, nodePolicy(ctx, &env.policy, lc), "the catalog build of "+rs.Name)
-		if err != nil {
-			return err
-		}
 	}
 	// The bake this build may compose into an entry's Dockerfile (the image
 	// setup skill's bake step, IS8b): the project's repo-to-image map and its
@@ -379,16 +307,13 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	// installation that maps nothing composes nothing at all — byte-for-byte the
 	// definition it had. No path under fugaro update writes a definition at all
 	// (O1), which is what keeps it a one-command upgrade.
-	// The build's own repository as the map keys it. The provider is the
-	// checkout's own (infra.Repo's answer, F31), so a map that names this
-	// repository at the other provider is read as one this build serves nothing
-	// for and is skipped (R9).
-	bakeKey, err := projectpolicy.Canonical(rs.Provider, canon)
-	if err != nil {
-		return userErr("%v", err)
-	}
-	bakeRepo := imagebake.Repo{Repo: canon, Key: bakeKey, Slug: rs.Slug, URL: repoURL, Branch: cmp.Or(rs.BaseBranch, "main")}
-	bakeRef := bakeReference(cfg, cat, rs.Slug, catalog.Backend(lc.Backend()))
+	// What repository a bake is composed for is decided per entry below, in the
+	// loop: the repository a build bakes is the one whose checkout this directory
+	// is, and only an entry that repository's own jobs run is baked. A build from
+	// anywhere composes none — the map is the only evidence a build has about a
+	// repository but the one it stands in (O3 (b), D3811) — and a copy that
+	// carried one loses it, which noteBakeDropped says out loud.
+	//
 	// The image is spelled from the host the installation's registries are
 	// under and not from a region of this command's own, so a build pushes
 	// exactly where a job's catalog image is pulled from, whichever one the
@@ -419,21 +344,25 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	// The plan this command is about, in one value: every entry this invocation
 	// builds is named in it, so what the person is shown (the banner below) and
 	// what each build's document carries are one plan (image_build_managed.go).
+	// The fields each entry fills in for itself are the repository it builds in
+	// and the slug that repository is stored under (D3811): the rest is the
+	// whole invocation's, and one banner is what the person reads for it.
 	entryNames := make([]string, len(entries))
 	for i, e := range entries {
 		entryNames[i] = e.Name
 	}
+	what := catalogBuildBanner(entries, lc.Build.MachineType, gcp.BuildIdentityEmail(lc.GCPProject), registry)
 	plan := buildPlan{
-		Repo: repo, Slug: rs.Slug, Origin: origin, Entries: entryNames, Kind: kind, Base: base,
+		Entries: entryNames, Kind: kind, Base: base,
 		Account: gcp.BuildIdentityEmail(lc.GCPProject), Registry: registry, Machine: lc.Build.MachineType,
-		What: catalogBuildBanner(entries, lc.Build.MachineType, gcp.BuildIdentityEmail(lc.GCPProject), registry),
+		What: what,
 	}
 	// What this command is about to build, printed once for the whole
 	// invocation: the banner the typed confirmation used to show under it. What
 	// bounds the builds now is the lease taken per entry below, and in a managed
 	// project each entry is judged and recorded on its own (admitEntry), which
 	// is why the gate's own sentence is printed per entry rather than here.
-	fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: %s\n", plan.What)
+	fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: %s\n", what)
 	m := openBuildManaged(ctx, env, conds)
 	// The copies are written only after each entry's lease is taken, below:
 	// like the layer copy the per-workflow path writes, a build no cap has room
@@ -442,34 +371,52 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	if err != nil {
 		return remote(err)
 	}
-	// The provider's credential comes from where it actually is -- the local
-	// config, the repository's github-app-key secret and the project's
-	// bitbucket-token secret -- rather than from the process environment,
-	// which holds none of it (catalogProviderEnv). It is read before the copies
-	// below. The gate's per-entry admission and the lease are the two
-	// judgements that come later than this read, so an entry either of them
-	// then refuses has had its credential read already: the copy that verdict
-	// is about is what needs one. The terminal fact is the command's own
-	// stdin, so the helper's coding-agent refusal asks the same question
-	// openBuildManaged asked above.
-	providerEnv, providerHint, err := catalogProviderEnv(ctx, cmd.ErrOrStderr(), lc, rs, entries, os.Getenv, stdinIsTerminal(cmd.InOrStdin()), nodePolicy(ctx, &env.policy, lc))
-	if builds && err != nil {
-		return err
-	}
-	var opener gitprov.Opener
-	if builds {
-		opener, err = openRepoProvider(openCatalogProvider, providerEnv, repoServiceURL(lc, rs.Name), catalogDockerfileRead, func(w string) {
-			fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", w)
-		})
-		if err != nil {
-			return userErr("%v", err)
+	// What this build reads out of a repository, once per repository however
+	// many entries name it: the secret the submitted build clones with, and the
+	// environment and opener the copy's definition is read through
+	// (catalogProviderEnv). It is read at the entry that needs it rather than
+	// once for the command, because a build from anywhere reads as many
+	// repositories as its entries name (D3811) and each of them carries its own
+	// credential. An entry the gate or the lease refuses therefore reads none —
+	// the copy that verdict is about is what needs one — and so does an entry
+	// read out of the project's own state in the repository the command stands
+	// in. The terminal fact is the command's own stdin, so the helper's
+	// coding-agent refusal asks the same question openBuildManaged asked above.
+	readings := map[string]repoReading{}
+	readRepo := func(t catalogTarget) (repoReading, error) {
+		if r, ok := readings[t.spec.Slug]; ok {
+			return r, nil
 		}
+		rs := t.repoSpec()
+		var out repoReading
+		if builds {
+			id, err := gitSecretID(ctx, lc, rs, nodePolicy(ctx, &env.policy, lc), "the catalog build of "+rs.Name)
+			if err != nil {
+				return out, err
+			}
+			out.gitID = id
+		}
+		if t.readsRepository() {
+			provEnv, hint, err := catalogProviderEnv(ctx, cmd.ErrOrStderr(), lc, rs, true, os.Getenv, stdinIsTerminal(cmd.InOrStdin()), nodePolicy(ctx, &env.policy, lc))
+			if err != nil {
+				return out, err
+			}
+			opener, err := openRepoProvider(openCatalogProvider, provEnv, repoServiceURL(lc, rs.Name), catalogDockerfileRead, func(w string) {
+				fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", w)
+			})
+			if err != nil {
+				return out, userErr("%v", err)
+			}
+			out.opener, out.hint = opener, hint
+		}
+		readings[t.spec.Slug] = out
+		return out, nil
 	}
 	// This command's run (D1352, D1354): one step per entry built, and one log
 	// under this command's own name, both opened at the first entry that
-	// proceeds — after the confirmation above, the credential read and this
-	// entry's own judgement by the gate — so a run refused before that point
-	// keeps no log, not even an empty one.
+	// proceeds — after the confirmation above and this entry's own judgement by
+	// the gate — so a run refused before that point keeps no log, not even an
+	// empty one.
 	//
 	// rep is the run the steps print through: the one the caller handed in
 	// (o.run), or this command's own, opened below. It is what makes `fugaro
@@ -491,13 +438,20 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	// One price lookup for the whole command: every entry's lease is priced
 	// from the same catalog read (buildPricerCache's own note).
 	pricers := &buildPricerCache{}
-	for _, e := range entries {
+	for _, t := range targets {
+		e := t.entry
+		// What this build's own plan carries is this target's repository: an
+		// entry's source and the repository its build runs in are one and the
+		// same repository whatever directory this command was run from, so a
+		// plan naming it passes every rule buildRules states (D3811).
+		tp := plan
+		tp.Repo, tp.Slug, tp.Origin = t.spec.Repo, t.spec.Slug, t.spec.Repo
 		// The gate's own answer about THIS entry, read and judged here rather
 		// than once per command (D1013, D1024): the kill switch is read before
 		// this build, and the verdict is spent by the record this build writes
 		// after its submission. It comes before the lease and the copy so that
 		// an entry the gate refused leaves no trace in the bucket.
-		if err := m.admitEntry(ctx, cmd, conds, cat, e, plan); err != nil {
+		if err := m.admitEntry(ctx, cmd, conds, cat, e, tp); err != nil {
 			if !began {
 				// Nothing of this run has run yet, so there is no account to
 				// end: the refusal is the whole of what the command says
@@ -514,10 +468,11 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 		// below is what the build reads, and a build no cap has room for is
 		// refused before the bucket learns there was one. What the lease
 		// reserved is settled after the build, and given back when the
-		// submission failed. It is charged to the checkout's own repository —
-		// the same rs.Slug the build is submitted under — because that is whose
-		// cap and whose day counter this build is counted against.
-		lease, err := openBuildLease(ctx, cmd.ErrOrStderr(), lc, rs.Name, rs.Slug, pricers)
+		// submission failed. It is charged to the entry's own repository — the
+		// same t.spec.Slug the build is submitted under — because that is whose
+		// cap and whose day counter this build is counted against, whichever
+		// directory this command was run from (D3811).
+		lease, err := openBuildLease(ctx, cmd.ErrOrStderr(), lc, t.spec.Repo, t.spec.Slug, pricers)
 		if err != nil {
 			if !began {
 				return err
@@ -556,7 +511,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			return failStep(rep.rep, step, withLease(userErr("a catalog entry's build clones its source through the installation's credentials service, and this config records no address for it (credentials_service.url): the request names no secret at all, so a build submitted without the address would hold no credential and fail at its credential step long after it was billed. Run %s at the installation's own checkout — that records the service's address — and then run this again", selfCommand()+" update"), lease.release(ctx)))
 		}
 		spec := gcp.CatalogBuildSpec{
-			Entry: e.Name, Slug: rs.Slug,
+			Entry: e.Name, Slug: t.spec.Slug,
 			ServiceAccount: gcp.BuildIdentityEmail(lc.GCPProject), MachineType: lc.Build.MachineType,
 			Bucket: lc.RecordBucketURL(), NoSmoke: o.noSmoke,
 			CredentialsServiceURL: serviceURL,
@@ -577,16 +532,35 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 				return failStep(rep.rep, step, withLease(userErr("%v", err), lease.release(ctx)))
 			}
 			// The bake this entry's definition may carry, decided here where the
-			// entry's name is: every repository the project's map puts on it, when
-			// this is the image this build's own repository runs (imagebake.
-			// Decide).
-			bakePlan := imagebake.Decide(imagebake.Request{
-				Entry: e.Name, Repo: bakeRepo, Reference: bakeRef,
-				Map: imageMap, LegacyMap: legacyMap, Bake: bakeRepos,
-				Repos: projectRepos,
-			})
+			// entry's name is: every repository the project's map puts on it, and
+			// only for an entry this command's own repository runs (imagebake.
+			// Decide). A build from anywhere composes none — it stands in no
+			// repository whose jobs the entry could be judged for, and the map is
+			// the only evidence a build has about any repository but the one it
+			// stands in (O3 (b), D3811) — so such an entry is copied as its own
+			// repository holds it, byte for byte.
+			var bakePlan imagebake.Plan
+			if t.own() && t.checkoutCfg() != nil {
+				if own, ok := catalogOwnBakeRepo(projectRepos, t.spec.Repo); ok {
+					bakePlan = imagebake.Decide(imagebake.Request{
+						Entry:     e.Name,
+						Repo:      own,
+						Reference: bakeReference(t.checkoutCfg(), cat, t.spec.Slug, catalog.Backend(lc.Backend())),
+						Map:       imageMap, LegacyMap: legacyMap, Bake: bakeRepos,
+						Repos: projectRepos,
+					})
+				}
+			}
 			noteBakePlan(cmd, e.Name, bakePlan)
-			src, dropped, err := writeCatalogDockerfile(ctx, rb, opener, env.repoProvider(e.Source.Repo, cfg), e, bakePlan)
+			// What the entry's definition is read through is this target's own
+			// repository's provider — its own environment, its own secret, its own
+			// service address (catalogProviderEnv), opened here at the entry that
+			// needs it and not once for the command.
+			reading, err := readRepo(t)
+			if err != nil {
+				return failStep(rep.rep, step, withLease(err, lease.release(ctx)))
+			}
+			src, dropped, err := writeCatalogDockerfile(ctx, rb, reading.opener, t.spec.Provider, e, bakePlan)
 			if err != nil {
 				// A provider opened without the credential its environment did
 				// not carry fails here with its own sentence, which is left
@@ -594,8 +568,8 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 				// and what reading it needs (catalogProviderEnv). No other
 				// failure carries it: providers.ErrNoCredential is only ever the
 				// missing token.
-				if providerHint != "" && errors.Is(err, providers.ErrNoCredential) {
-					return failStep(rep.rep, step, withLease(fmt.Errorf("%w%s", err, providerHint), lease.release(ctx)))
+				if reading.hint != "" && errors.Is(err, providers.ErrNoCredential) {
+					return failStep(rep.rep, step, withLease(fmt.Errorf("%w%s", err, reading.hint), lease.release(ctx)))
 				}
 				return failStep(rep.rep, step, withLease(err, lease.release(ctx)))
 			}
@@ -624,8 +598,15 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			if err != nil {
 				return failStep(rep.rep, step, withLease(userErr("%v", err), lease.release(ctx)))
 			}
-			spec.GitProvider, spec.RepoURL, spec.BaseBranch = rs.Provider, rs.RepoURL, cmp.Or(rs.BaseBranch, "main")
-			spec.GitSecretID, spec.GitUser, spec.GitHubAppID = gitID, rs.GitUser, rs.GitHubAppID
+			// The commit this build is pinned to, resolved here because an entry
+			// written in this project's own state has no copy to read one out of
+			// (catalogTarget.commit).
+			commit, err := t.commit(ctx, head, reading, src)
+			if err != nil {
+				return failStep(rep.rep, step, withLease(err, lease.release(ctx)))
+			}
+			spec.GitProvider, spec.RepoURL, spec.BaseBranch = t.spec.Provider, t.repoURL(), cmp.Or(t.spec.BaseBranch, "main")
+			spec.GitSecretID, spec.GitUser, spec.GitHubAppID = reading.gitID, t.spec.GitUser, t.spec.GitHubAppID
 			spec.Base, spec.Image = base, imageRef
 			spec.Definition = gcp.CatalogDefinition{SourceCommit: commit, Generation: gen, SHA256: hex.EncodeToString(sum[:])}
 			// The copy is the definition the build runs, so what it bakes is
@@ -681,7 +662,13 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			// the commit the spec names (image.checkCheckout): one rendered
 			// from the checkout's HEAD for a context entry would fail unless
 			// the operator happened to be standing on the source branch's head.
-			smoke, err := image.SpecForCloud(cfg, workflow, spec.Definition.SourceCommit, repoURL)
+			// It is rendered from the workflows of the repository this build
+			// stands in where that is the entry's own, and otherwise from the
+			// entry's repository's own workflow name: a smoke states which
+			// workflow's checks the image must pass, and only this directory
+			// holds that repository's config to read them out of (D3811).
+			smokeCfg, smokeWorkflow := t.smokeSource()
+			smoke, err := image.SpecForCloud(smokeCfg, smokeWorkflow, spec.Definition.SourceCommit, t.repoURL())
 			if err != nil {
 				return withLease(userErr("%v", err), lease.release(ctx))
 			}
@@ -867,48 +854,350 @@ func remotePublishes(out, commit string) bool {
 	return false
 }
 
-// catalogBuildEntries is the entries one command submits: the one the
-// operator named, or every entry the catalog has. An entry a prebuilt image
-// answers has nothing to build but is not passed over either — its run is the
-// smoke of that reference against the runtime contract (F10/IS11) — so a name
-// asks for the smoke. --no-smoke asks for a build without its smoke, and a
-// prebuilt entry has nothing else: one named with it is refused, and a
-// whole-catalog pass passes it over rather than submitting an empty run. An
-// entry whose Dockerfile lives in another repository is passed over too (see
-// runImageBuildCatalog): a name asks for it and is told where to run, while a
-// whole-catalog build goes on with the rest.
-func catalogBuildEntries(cmd *cobra.Command, cat *config.Catalog, name, repo string, noSmoke bool) ([]config.Entry, error) {
-	if name != "" {
-		e, ok := catalogEntryNamed(cat, name)
+// catalogBuildRequest is what one invocation asks for: the entry the operator
+// named ("" for every entry), the repository --repo narrows the entries to
+// ("" for all of them), and whether --no-smoke was passed.
+type catalogBuildRequest struct {
+	name    string
+	only    string
+	noSmoke bool
+}
+
+// entries is the entries one command submits: the one the operator named, or
+// every entry this project's catalog has that a repository this project records
+// can build. Which repository that is is the project's own assignment
+// (catalogAssignments: infra.CatalogRepos, the read the nightly check is
+// deployed with), never this directory's, so a build from anywhere and the
+// check cannot disagree about whose build an entry is (D3811).
+//
+// An entry a prebuilt image answers has nothing to build but is not passed over
+// either -- its run is the smoke of that reference against the runtime contract
+// (F10/IS11) -- so a name asks for the smoke. --no-smoke asks for a build
+// without its smoke, and a prebuilt entry has nothing else: one named with it is
+// refused, and a whole-catalog pass passes it over.
+//
+// A named entry no repository this project records can build is refused with
+// the fix (catalogNoRepo); a whole-catalog pass says in one line that it goes on
+// without it. --repo narrows a whole-catalog pass silently, because a person
+// filtering a list reads the list's own lines, and refuses a name it does not
+// cover, because a person who named an entry and a repository got neither.
+func (r catalogBuildRequest) entries(cmd *cobra.Command, lc *localcfg.Config, cat *config.Catalog, at map[string]infra.CatalogCheckRepoSpec, getenv func(string) string) ([]config.Entry, error) {
+	if r.name != "" {
+		e, ok := catalogEntryNamed(cat, r.name)
 		if !ok {
-			return nil, userErr("this project's image catalog has no entry %s: fugaro image ls lists the entries it has", pluginwire.Printable(name))
+			return nil, userErr("this project's image catalog has no entry %s: fugaro image ls lists the entries it has", pluginwire.Printable(r.name))
 		}
-		if err := catalogBuildEntryGuard(e, repo, noSmoke); err != nil {
+		spec, assigned := at[e.Name]
+		if !assigned {
+			return nil, catalogNoRepo(lc, e, getenv)
+		}
+		if err := catalogBuildEntryGuard(e, spec.Repo, r.noSmoke); err != nil {
 			return nil, err
+		}
+		if r.only != "" && !sameRepo(spec.Repo, r.only) {
+			return nil, userErr("the catalog entry %s is built in the repository %s, and --repo names %s: name no --repo to build the entries one repository builds",
+				pluginwire.Printable(e.Name), pluginwire.Printable(spec.Repo), pluginwire.Printable(r.only))
 		}
 		return []config.Entry{e}, nil
 	}
 	buildable := make([]config.Entry, 0, len(cat.Entries))
+	prebuilt, unassigned := 0, 0
 	for _, e := range cat.Entries {
+		spec, assigned := at[e.Name]
 		switch {
-		case e.Source.Kind == config.SourceImage && noSmoke:
+		case !assigned:
+			unassigned++
+			fmt.Fprintf(cmd.ErrOrStderr(), "note: no repository this project records can build the catalog entry %s; passing it over\n", pluginwire.Printable(e.Name))
+		case r.only != "" && !sameRepo(spec.Repo, r.only):
+		case e.Source.Kind == config.SourceImage && r.noSmoke:
+			prebuilt++
 			fmt.Fprintf(cmd.ErrOrStderr(), "note: the catalog entry %s is the prebuilt image %s, and --no-smoke leaves a smoke-only entry nothing to submit; passing it over\n",
 				pluginwire.Printable(e.Name), pluginwire.Printable(e.Source.Image))
-		case e.Source.Kind == config.SourceDockerfile && !sameRepo(e.Source.Repo, repo):
-			fmt.Fprintf(cmd.ErrOrStderr(), "note: the catalog entry %s is built from %s's Dockerfile; passing it over, since its build runs as that repository's build account. Run this from %s's checkout to build it\n",
-				pluginwire.Printable(e.Name), pluginwire.Printable(e.Source.Repo), pluginwire.Printable(e.Source.Repo))
 		default:
 			buildable = append(buildable, e)
 		}
 	}
 	if len(buildable) == 0 {
-		why := "every entry of this project's image catalog is built from another repository's Dockerfile, and a build runs from the checkout the Dockerfile is in"
-		if noSmoke {
-			why = "every entry of this project's image catalog is built from another repository's Dockerfile or is a prebuilt image, and --no-smoke leaves a prebuilt entry nothing to submit"
+		why := "nothing to build: no entry of this project's image catalog is built in a repository this project records"
+		switch {
+		case prebuilt > 0 && unassigned == 0:
+			why = "nothing to build: every entry of this project's image catalog is a prebuilt image, and --no-smoke leaves one nothing to submit"
+		case r.only != "":
+			why = "no catalog entry of this project builds in " + pluginwire.Printable(r.only) + ": name no --repo to build every entry this project records"
 		}
 		return nil, userErr("%s: fugaro image ls lists the entries this project has", why)
 	}
 	return buildable, nil
+}
+
+// catalogAssignments is which repository of this project builds each catalog
+// entry: infra's own read, the one the nightly check is deployed with, keyed by
+// the entry the assignment names (infra.CatalogCheckRepoSpec.Entries). An entry
+// this map has none of is one no repository this project records can build --
+// its source names a repository the project does not record, or one whose root
+// leaves it with no workflow, no provider credential or no App ID (catalogcheck).
+func catalogAssignments(lc *localcfg.Config) (map[string]infra.CatalogCheckRepoSpec, error) {
+	repos, err := infra.CatalogRepos(lc)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]infra.CatalogCheckRepoSpec{}
+	for _, r := range repos {
+		for _, name := range r.Entries {
+			out[name] = r
+		}
+	}
+	return out, nil
+}
+
+// catalogNoRepo is the refusal of a named entry the project's own assignment
+// leaves unassigned. The entry's source repository is the whole answer for an
+// entry read out of one: a repository the project does not record at all is
+// told to be recorded, and one it records is told what its root is missing --
+// the App ID first on GitHub, through repoGitHubAppID, because that sentence is
+// the one fix the operator can apply from here and the one this command has
+// always given. An entry written in the project's own state names no repository
+// and is refused for that.
+func catalogNoRepo(lc *localcfg.Config, e config.Entry, getenv func(string) string) error {
+	repo := e.Source.Repo
+	if repo == "" {
+		return userErr("the catalog entry %s is written in this project's own state, and no repository this project records builds it: apply one with %s update --repo <owner/name> in its checkout",
+			pluginwire.Printable(e.Name), selfCommand())
+	}
+	for name, r := range lc.Repos {
+		if !sameRepo(name, repo) {
+			continue
+		}
+		if r.Provider == gitprov.KindGitHub {
+			if _, err := repoGitHubAppID(lc, repo, getenv); err != nil {
+				return err
+			}
+		}
+		return userErr("the repository %s cannot build the catalog entry %s: its root needs a workflow, a provider credential and a build account, which %s update applies from its own checkout",
+			pluginwire.Printable(repo), pluginwire.Printable(e.Name), selfCommand())
+	}
+	return userErr("the catalog entry %s is read from %s, which is not a repository this project records: apply its root with %s update --repo <owner/name> first",
+		pluginwire.Printable(e.Name), pluginwire.Printable(repo), selfCommand())
+}
+
+// catalogDir is the directory this command stands in, read once for the
+// whole invocation: the repository it is a checkout of ("" when there is none),
+// then its root, its parsed config (nil when it has none to read) and the URL
+// its origin names. Only the entries that repository builds are read out of it
+// (catalogTarget.own); every other entry is built from anywhere (D3811).
+//
+// It is empty for a resolution marked withoutCheckout, whatever directory it
+// runs in: such a caller has no checkout to read (checkoutRoot).
+type catalogDir struct {
+	repo string
+	root string
+	url  string
+	cfg  *config.Config
+}
+
+func catalogDirAt(ctx context.Context) catalogDir {
+	if checkoutless(ctx) {
+		return catalogDir{}
+	}
+	repo := repoAtHand(ctx)
+	if repo == "" {
+		return catalogDir{}
+	}
+	url, _ := originURL(ctx)
+	return catalogDir{repo: repo, root: checkoutRoot(ctx, repo), url: url, cfg: checkoutConfig(ctx, repo)}
+}
+
+// own is whether this directory is a checkout of repo: the one case a build
+// states the commit the person is standing on and composes a bake.
+func (c catalogDir) own(repo string) bool {
+	return c.repo != "" && repo != "" && sameRepo(c.repo, repo)
+}
+
+// workflow is the first of the checkout's workflows in sorted order, "" when it
+// has none: one workflow's name is what a smoke spec is rendered for, and a
+// repository that declares several is read the way the deploy reads it (its
+// first, sorted).
+func (c catalogDir) workflow() string {
+	if c.cfg == nil {
+		return ""
+	}
+	names := slices.Sorted(maps.Keys(c.cfg.Workflows))
+	if len(names) == 0 {
+		return ""
+	}
+	return names[0]
+}
+
+// catalogOwnBakeRepo is the project's own record of repo, as the bake keys it
+// and clones it: the imagebake.Repo the command built for every repository this
+// project records (projectRepos). A repository whose provider, slug, key or URL
+// the project cannot state is not one of them, and an entry built there composes
+// no bake rather than one this command would have to guess.
+func catalogOwnBakeRepo(repos []imagebake.Repo, repo string) (imagebake.Repo, bool) {
+	wire, err := task.CanonicalRepo(repo)
+	if err != nil {
+		return imagebake.Repo{}, false
+	}
+	for _, r := range repos {
+		if r.Repo == wire {
+			return r, true
+		}
+	}
+	return imagebake.Repo{}, false
+}
+
+// repoReading is what one repository's credential and provider were read as:
+// the opener the copy's definition is read through (nil for a build that reads
+// nothing there), the sentence to append to the provider's own "is not set"
+// failure (catalogProviderEnv), and the secret ID the submitted build clones
+// with (gitSecretID).
+type repoReading struct {
+	opener gitprov.Opener
+	hint   string
+	gitID  string
+}
+
+// catalogTarget is one entry this invocation submits, with the repository the
+// project's own assignment builds it in (D3811) and the directory the command
+// stands in. It is the whole of what the loop needs to know about where a build
+// happens; the entry itself says nothing about it.
+type catalogTarget struct {
+	entry config.Entry
+	spec  infra.CatalogCheckRepoSpec
+	co    catalogDir
+}
+
+// catalogTargets pairs every entry with its assignment, in the catalog's own
+// order.
+func catalogTargets(at map[string]infra.CatalogCheckRepoSpec, entries []config.Entry, co catalogDir) []catalogTarget {
+	out := make([]catalogTarget, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, catalogTarget{entry: e, spec: at[e.Name], co: co})
+	}
+	return out
+}
+
+// repoSpec is the repository this entry is built in, as infra's own readers
+// take it. The secret is the repository's own copy -- gcp.SecretID(slug,
+// logical), the container a repository's jobs mount (infra.Repo's SecretIDs) --
+// which is the copy catalogProviderEnv's own readers already name for the same
+// repository, so the credential this command reads a definition with and the
+// one the submitted build clones with are one ID by construction.
+//
+// BuildServiceAccountEmail is empty, which is what a repository the catalog
+// covers has today: infra empties it for a repository with no derived image of
+// its own (infra.Repo), and a catalog build runs as the project's own build
+// identity (B6, D2301), so the account resolveGitSecretID would compare a grant
+// against is not this build's.
+func (t catalogTarget) repoSpec() infra.RepoSpec {
+	rs := infra.RepoSpec{
+		Name:     t.spec.Repo,
+		Provider: t.spec.Provider,
+		Slug:     t.spec.Slug,
+		Secrets:  map[string]string{},
+	}
+	if logical, ok := infra.GitSecret(t.spec.Provider); ok {
+		rs.Secrets[logical] = gcp.SecretID(t.spec.Slug, logical)
+	}
+	return rs
+}
+
+// own is whether this directory is the checkout of the repository the entry is
+// built in.
+func (t catalogTarget) own() bool { return t.co.own(t.spec.Repo) }
+
+// pinsTheCheckoutHead is whether this target's build is pinned to this
+// directory's HEAD: an entry built in this checkout that is not a prebuilt
+// reference, whose run is the smoke of that reference and stages no commit of
+// its own.
+func (t catalogTarget) pinsTheCheckoutHead() bool {
+	return t.own() && t.entry.Source.Kind != config.SourceImage
+}
+
+// readsRepository is whether this build opens a provider over the entry's
+// repository at all: a Dockerfile source is read out of it, an inline source
+// built outside its checkout is only labelled with that repository's ref, and
+// a prebuilt reference and an entry written in this project's own state in its
+// own checkout read nothing.
+func (t catalogTarget) readsRepository() bool {
+	switch t.entry.Source.Kind {
+	case config.SourceImage:
+		return false
+	case config.SourceDockerfile:
+		return true
+	}
+	return !t.own()
+}
+
+// repoURL is where this build clones its source from: the checkout's own origin
+// where this directory is the entry's repository -- the URL the person's clone
+// actually reads, which is the one a clone from Cloud Build has to reach -- and
+// the project's record of it otherwise (infra's CatalogCheckRepoSpec.RepoURL).
+func (t catalogTarget) repoURL() string {
+	if t.own() && t.co.url != "" {
+		return t.co.url
+	}
+	return t.spec.RepoURL
+}
+
+// checkoutCfg is the config of the checkout this command stands in, nil when
+// there is none or it is not the entry's repository: the workflow references
+// both a bake and a smoke are read from are facts only a checkout of the
+// entry's own repository has.
+func (t catalogTarget) checkoutCfg() *config.Config {
+	if !t.own() {
+		return nil
+	}
+	return t.co.cfg
+}
+
+// smokeSource is the config and the workflow name this build's smoke spec is
+// rendered for: the checkout's own where this directory is the entry's
+// repository, and otherwise a spec that names the entry's workflow alone. A
+// smoke states which workflow's checks the image must pass, and no directory
+// but the entry's own repository holds the config to read them out of (D3811);
+// the entry repository's recorded workflow name is the one fact every
+// directory has (infra's CatalogCheckRepoSpec.Workflow).
+func (t catalogTarget) smokeSource() (*config.Config, string) {
+	if cfg := t.checkoutCfg(); cfg != nil && t.co.workflow() != "" {
+		return cfg, t.co.workflow()
+	}
+	return &config.Config{Workflows: map[string]config.Workflow{t.spec.Workflow: {}}}, t.spec.Workflow
+}
+
+// commit is the commit this build is pinned to and records. A build in the
+// entry's own checkout states that checkout's HEAD, exactly as it always has:
+// the person's commit is what the revision label and the record carry, and the
+// clone fetches it by id (refuseUnpushedCommit refuses one the remote does not
+// have).
+//
+// A build from anywhere states what its copy resolved -- the commit the
+// definition and the context were read at (D1395) -- and an entry written in
+// this project's own state resolves that ref here, because its copy names no
+// commit at all: the entry repository's head is the one commit this command has
+// for a definition that names no repository of its own.
+func (t catalogTarget) commit(ctx context.Context, head string, r repoReading, src catalog.Resolved) (string, error) {
+	switch {
+	case t.own():
+		return head, nil
+	case src.Commit != "":
+		return src.Commit, nil
+	}
+	return catalog.ResolveRef(ctx, r.opener, t.spec.Provider, catalogRefProbe(t))
+}
+
+// catalogRefProbe is the entry a ref read is asked about for a source that
+// names none: catalog.ResolveRef reads a Dockerfile source's ref, and an entry
+// written in this project's own state names no repository, no path and no
+// branch. The path is the one such an entry's copy would take in the bucket
+// (config.CatalogDockerfileKey), so a repository or a branch this read cannot
+// resolve is refused in the same words the read would give anywhere else.
+func catalogRefProbe(t catalogTarget) config.Entry {
+	return config.Entry{Name: t.entry.Name, Source: config.Source{
+		Kind: config.SourceDockerfile,
+		Repo: t.spec.Repo,
+		Path: ".fugaro/" + t.entry.Name + ".Dockerfile",
+	}}
 }
 
 // catalogEntryGuardKind is the one rule both paths that submit a catalog entry
