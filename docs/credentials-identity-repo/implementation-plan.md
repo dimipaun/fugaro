@@ -2,7 +2,7 @@
 
 **Status: plan only; nothing is implemented; no task approved.** Each task needs the owner's explicit go before any run starts. Every task touches a security path (identity, credentials code, Terraform, `SECURITY.md`): a security reviewer reviews it, and landing needs the owner's word.
 
-This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), which wins where they differ. It is phased (R1): **phase 1** (T1 to T7, T12 and T13) signs and reads the name with the table as the fallback; **phase 2** (T8 to T11) removes the table, after one release carrying phase 1 and one identity lifetime (169 h 5 min).
+This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), which wins where they differ. It is phased (R1): **phase 1** (T1 to T7, T12 and T13) signs and reads the name with the table as the fallback; **phase 2** (T8 to T11) removes the table, after one release carrying phase 1 and once no run that started before that deploy is still in flight (R1, D3820).
 
 ## Conventions every task follows
 
@@ -90,10 +90,10 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 - **Acceptance:** `Config.Repos`, `RepositoryTableFor`, `installationRepos` and the table fallback in `ResolveRepo` are gone; the service starts with an empty job table: the three `NewServer` guards, the `credentialsServiceJobAccounts` guard and the `NewAuthenticator` no-job-class check go (F13, R6); the ticket route needs the name from the launcher (R2).
 - **Files:** `internal/credsvc/server.go`, `auth.go`, `review.go`, `identity_ticket.go`, `identity_scope.go`, `scope_installation.go` (`installationRepos`, `Covers`), `github.go` (its `installationRepos` call), `identityrepo.go` (the fallback), `internal/cli/credentials_serve.go`, and their tests; `buildtoken.go` is T6's.
 - **Verification:** `go test ./internal/credsvc ./internal/cli -run 'NewServer|NewAuthenticator|EmptyJobTable|Ticket|Scope|CredentialsServe'`.
-- **Depends on:** T12, T7, and the release and window of R1; its release carries T9, which enforces them.
+- **Depends on:** T12, T7, and the release and in-flight check of R1; its release carries T9, which enforces them.
 
 ### T9 terraform-and-deployer-drop-the-table (tier medium; may split at the run)
-- **Acceptance:** `fugaro update` refuses to deploy the phase-2 service until the time T13 recorded is 169 h 5 min old, and says when it will be. Three cases: an installation with no service yet passes (no runs in flight); one that never ran phase 1, or whose local config lacks the time (a second machine, U6), is refused and told which release to update to first; the module no longer validates `job_accounts` as non-empty; the key bundle container and the service deploy with no repository; `CredentialsJobAccounts` returns an empty table with no error and renders `[]`, never `null`; `fugaro update` deploys the service for every installation with a Firebase backend.
+- **Acceptance:** `fugaro update` refuses to deploy the phase-2 service while a run that started before the time T13 recorded is still running, launching or pending, and says how many (count only, no wait of days; D3820). Three cases: an installation with no service yet passes (no runs in flight); one that never ran phase 1, or whose local config lacks the time (a second machine, U6), is refused and told which release to update to first; the module no longer validates `job_accounts` as non-empty; the key bundle container and the service deploy with no repository; `CredentialsJobAccounts` returns an empty table with no error and renders `[]`, never `null`; `fugaro update` deploys the service for every installation with a Firebase backend.
 - **Files:** `deploy/terraform/gcp/modules/installation/credentials.tf`, `variables.tf`, `deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl`, `internal/infra/tfvars.go`, `installation_test.go`, `internal/cli/init_stages.go`.
 - **Verification:** `terraform -chdir=deploy/terraform/gcp/roots/installation test -filter=tests/installation.tftest.hcl` and `go test ./internal/infra ./internal/cli -run 'Credentials|TestUpdate'`.
 - **Depends on:** T8 and T13; it ships in the same release as T8.
@@ -118,7 +118,7 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 | 2 | T2, T3 |
 | 3 | T4, T7, T13 |
 | 4 | T12 |
-| 5 | T8 (after the release and window) |
+| 5 | T8 (after the release) |
 | 6 | T9, T10, T11 |
 
 Critical path (the graph's read): T1, T2, T7, T12, T8, T10 (six tasks). Rolling back after phase 2 is not supported on an installation that only ever had an empty table: the phase-1 service refuses to start with one (known; R6). Owner-run **Check 1013**, after the release that carries T9: update a project with no repository, `fugaro secrets set <entry>-api-key`, enrol a repository covered only by a glob, launch a run, then remove it from `allow_repos` and see the next call refused. Reserved on `main` only; open pull requests were not searched.
