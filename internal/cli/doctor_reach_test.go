@@ -26,9 +26,11 @@ func TestDoctorAccountReach(t *testing.T) {
 		if c.ID != "account-reach" || c.Severity != "warning" {
 			t.Fatalf("check = %+v", c)
 		}
-		if !strings.Contains(c.Problem, "1 of this project's enrolled repositories") ||
-			!strings.Contains(c.Problem, "acme/other") {
+		if !strings.Contains(c.Problem, "1 of this project's enrolled repositories") {
 			t.Fatalf("the problem is not the count of uncovered repositories: %s", c.Problem)
+		}
+		if strings.Contains(c.Problem, "acme/other") {
+			t.Fatalf("the problem names a repository, and the count is the whole of it: %s", c.Problem)
 		}
 		for _, account := range []string{"belong", "bmb"} {
 			if strings.Contains(c.Problem, account) || strings.Contains(c.Fix, account) {
@@ -37,6 +39,35 @@ func TestDoctorAccountReach(t *testing.T) {
 		}
 		if !strings.Contains(c.Fix, "accounts allow <name> acme/other") {
 			t.Fatalf("the fix is not the accounts-allow form: %s", c.Fix)
+		}
+	})
+
+	t.Run("the problem stays a count with many repositories", func(t *testing.T) {
+		lc := &localcfg.Config{
+			Repos:          map[string]localcfg.Repo{},
+			ClaudeAccounts: map[string]config.ClaudeAccount{"belong": {AllowDataTo: []string{"acme/aurora"}}},
+		}
+		for _, name := range []string{"aurora", "borealis", "cascade", "delta", "eclipse", "fjord", "glacier", "harbor", "iris", "juno"} {
+			lc.Repos["acme/"+name] = localcfg.Repo{}
+		}
+		checks := doctorAccountReach(lc)
+		if len(checks) != 1 {
+			t.Fatalf("want the one reach line, got %+v", checks)
+		}
+		c := checks[0]
+		if !strings.Contains(c.Problem, "9 of this project's enrolled repositories") {
+			t.Fatalf("the problem is not the count: %s", c.Problem)
+		}
+		if len(c.Problem) > 140 {
+			t.Fatalf("the problem is %d characters, over the ~140 the brief allows: %s", len(c.Problem), c.Problem)
+		}
+		for name := range lc.Repos {
+			if strings.Contains(c.Problem, name) {
+				t.Fatalf("the problem lists %q rather than the count: %s", name, c.Problem)
+			}
+		}
+		if !strings.Contains(c.Fix, "accounts allow <name> acme/borealis") {
+			t.Fatalf("the fix does not name the first uncovered repository: %s", c.Fix)
 		}
 	})
 

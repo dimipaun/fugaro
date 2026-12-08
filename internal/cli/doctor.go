@@ -842,9 +842,8 @@ func doctorAccountReach(lc *localcfg.Config) []doctorCheck {
 		return nil
 	}
 	return []doctorCheck{{ID: "account-reach", Severity: "warning",
-		Problem: fmt.Sprintf("%d of this project's enrolled repositories are covered by no account: %s",
-			len(uncovered), oneLine(strings.Join(uncovered, ", "))),
-		Fix: fmt.Sprintf("`%s accounts allow <name> %s` lets an account serve it", selfCommand(), uncovered[0])}}
+		Problem: fmt.Sprintf("%d of this project's enrolled repositories are covered by no account", len(uncovered)),
+		Fix:     fmt.Sprintf("`%s accounts allow <name> %s` lets an account serve it", selfCommand(), uncovered[0])}}
 }
 
 // anyAccountDefined reports whether the project defines an account at all: a
