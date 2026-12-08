@@ -150,8 +150,10 @@ func TestReportVerifyRowHoldsATextAHandWroteInsideItsCell(t *testing.T) {
 // TestReportScopeFilterLine: the report says once, under the verify table, that
 // a scoped launch's tests were narrowed and by what filter — the fact a reader
 // of the pull request otherwise cannot get, since the table's counts do not
-// carry a scope. It is said once however many records carry the filter, and an
-// unscoped run's report does not say it at all.
+// carry a scope. It is said once however many records carry the filter, an
+// unscoped run's report does not say it at all, and the filter's own text —
+// which a run's agent can rewrite — cannot end the line or smuggle a marker
+// into the body.
 func TestReportScopeFilterLine(t *testing.T) {
 	rec := verifyRec()
 	rec.Verify[0].ScopeFilter = "-run ^TestDoctor on ./internal/cli"
@@ -163,6 +165,21 @@ func TestReportScopeFilterLine(t *testing.T) {
 	}
 	if !strings.Contains(got, "`-run ^TestDoctor on ./internal/cli`") {
 		t.Errorf("the line does not name the filter:\n%s", got)
+	}
+
+	// The filter is the record's own text, and the record is a file the run's
+	// own agent can rewrite, so a hostile one must not end the line the report
+	// wrote — a newline in it would make what follows read as the report's own
+	// — and its markers must not reach the body as markers. The line carries
+	// inlineText's rendering, and none of the raw record.
+	hostile := "-run ^Test\n\n## Injected heading @everyone `x`"
+	rec.Verify[0].ScopeFilter, rec.Verify[1].ScopeFilter = hostile, hostile
+	got = Report(rec, "runs/acme-app/20261117-120000-abcd/", nil)
+	if want := "**Verify scoped to** `" + inlineText(hostile) + "`\n\n"; !strings.Contains(got, want) {
+		t.Errorf("the scope line is not the filter's inline text:\nwant %q\ngot:\n%s", want, got)
+	}
+	if strings.Contains(got, "@everyone") || strings.Contains(got, "Injected heading\n") {
+		t.Errorf("the filter's raw text reached the report:\n%s", got)
 	}
 
 	rec.Verify[0].ScopeFilter, rec.Verify[1].ScopeFilter = "", ""
