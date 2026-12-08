@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The handover: the daemon reads the binary the unit names, and exits cleanly
@@ -119,8 +120,8 @@ const runningVersion = "v1.2.3"
 func TestDaemonSurvivesAnUnreadableUnitBinary(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
 		{"a binary that fails", "exit 3", "could not be read"},
-		{"a binary that prints nothing", "exit 0", "could not be read"},
-		{"a binary that prints two lines", "echo v1\necho v2", "could not be read"},
+		{"a binary that prints nothing", "exit 0", "printed no version line"},
+		{"a binary that prints two lines", "echo v1\necho v2", "printed more than one line"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newDaemonFixture(t)
@@ -210,6 +211,33 @@ func TestUnitBinaryVersionReadsTheNamedPath(t *testing.T) {
 	}
 	if _, err := unitBinaryVersion(context.Background(), filepath.Join(dir, "gone")); err == nil {
 		t.Error("a path with no binary at it read as a version")
+	}
+}
+
+// TestUnitBinaryVersionSaysWhyAProbeWasStopped: a child the context kills
+// reports only "signal: killed", which reads as an unreadable binary. The
+// daemon's real fault — a probe that ran out of time, or one stopped by the
+// daemon's own cancellation — has to be named, because an unreadable binary is
+// a broken package-manager link and a timeout is a busy machine, and the owner
+// does different things about each.
+//
+// The stub execs sleep rather than starting it as a child: the shell is one
+// process with its stdout pipe, and a grandchild inheriting that pipe keeps
+// Output reading from it until the sleep ends, which would hold this test for
+// the whole 30 seconds the context was supposed to cut short.
+func TestUnitBinaryVersionSaysWhyAProbeWasStopped(t *testing.T) {
+	path := stubBinary(t, t.TempDir(), "fugaro", "exec sleep 30")
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := unitBinaryVersion(ctx, path)
+	if err == nil {
+		t.Fatal("a probe that never answered read as a version")
+	}
+	if strings.Contains(err.Error(), "could not be read") {
+		t.Errorf("a killed probe is reported as an unreadable binary: %v", err)
+	}
+	if !strings.Contains(err.Error(), "was not read") || !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("the probe's real fault is not named: %v", err)
 	}
 }
 
