@@ -235,8 +235,8 @@ func copiedWorkflowSecret(copied []string, name string) bool {
 // repository the switch holds off).
 func dropVaultMounts(ws *WorkflowSpec, w config.Workflow, copied []string, projectWide func(string) bool) {
 	// A repository with no service, or one whose switch is off, never reaches
-	// this call: the caller asks CredentialsServiceServes, which is the same
-	// answer the runner reads off its own environment — no address, no fetch.
+	// this call: the caller asks the switch, which is the same answer the runner
+	// reads off its own environment — no address, no fetch.
 	if !config.VaultFetchesClass(config.VaultSecretClassWorkflow) {
 		return
 	}

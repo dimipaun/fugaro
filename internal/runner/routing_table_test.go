@@ -270,15 +270,16 @@ func TestAnUnmigratedRepositoryRunsAsItsFileSays(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := codingRun(t, tc.auth, policy.ModeEnforce)
-			// R8, D3764: the arms below are a local run's alone.
-			r.d.Local = true
+			// R8, D3764: the arms below are a local run's alone, and the file's
+			// raw auth is what feeds them (rawAuth).
+			r.d.Local, r.rawAuth = true, tc.auth
 			r = withoutCredentialsService(r)
 			if got := envLookup(r.d.Env, credentialsServiceURLEnv); got != "" {
 				t.Fatalf("this row's job carries the service's address %q, want none: a local invocation claims nothing of the installation's", got)
 			}
 			r.d.Env = append(r.d.Env, "ANTHROPIC_API_KEY="+plantedKey)
 			r.rec = &runstore.Record{Version: 1, RunID: r.spec.RunID, Status: runstore.StatusRunning}
-			if r.serviceModelPath() || r.serviceSwitched() {
+			if r.serviceModelPath() {
 				t.Fatalf("a local %s run is read as one the credentials service serves", tc.auth)
 			}
 			if got, want := r.gatewayOn(), !tc.refusedPath; got != want {
