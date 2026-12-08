@@ -96,5 +96,5 @@ func refuseVerifyScopeOnOlderImage(ctx context.Context, env *cloudEnv, slug stri
 	if !ok || !imagePredates(rel, verifyScopeSince) {
 		return nil
 	}
-	return userErr("the job image of %s workflow %s was built from base image %s, which predates the task's verify scope (fugaro %s); run fugaro update in its checkout", spec.Repo, spec.Workflow, pluginwire.Printable(ref), verifyScopeSince)
+	return userErr("the job image of %s workflow %s was built from %s, whose runner predates the task's verify scope (fugaro %s); run fugaro update", spec.Repo, spec.Workflow, pluginwire.Printable(ref), verifyScopeSince)
 }
