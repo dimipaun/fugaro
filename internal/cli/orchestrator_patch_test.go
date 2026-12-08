@@ -479,3 +479,55 @@ func TestPatchReadsTheDocumentStrictlyAndRefusesTheRest(t *testing.T) {
 		t.Errorf("the refusal does not name the flag the document comes from: %v", err)
 	}
 }
+
+// TestPatchCancelsAndHoldsAWorkItem is the whole path the owner needed, in one
+// session: an item that is queued and will never run is held (so nothing
+// starts for it while somebody looks), then cancelled with the reason, then
+// archived — the three writes being an upsert, the cancel op and the archive
+// the vocabulary already had. Nothing here asks the person anything, and every
+// document is the shape the published schema describes.
+func TestPatchCancelsAndHoldsAWorkItem(t *testing.T) {
+	f := newOrchestratorFixture(t)
+	s := seedOrchestratorState(t, f, workItemUpsert("stale-a", "the plan that was dropped"))
+
+	hold := true
+	path := patchFile(t, patchDoc(t, s.Rev, orchestrator.Op{Op: orchestrator.OpWorkItemUpsert,
+		WorkItem: &orchestrator.WorkItemOp{ID: "stale-a", Hold: &hold}}))
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if w, ok := storedOrchestratorState(t, f).Item("stale-a"); !ok || !w.Hold {
+		t.Fatalf("the held item is %+v, and the session's hold is what it wrote", w)
+	}
+
+	const reason = "stale since 2026-11-14: nothing has run for it"
+	cur := storedOrchestratorState(t, f)
+	path = patchFile(t, patchDoc(t, cur.Rev, orchestrator.Op{Op: orchestrator.OpWorkItemCancel,
+		Cancel: &orchestrator.CancelOp{ID: "stale-a", Reason: reason}}))
+	out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path, "--json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	orchestratorDocMatchesSchema(t, out)
+	w, ok := storedOrchestratorState(t, f).Item("stale-a")
+	if !ok || w.Phase != orchestrator.PhaseCancelled {
+		t.Fatalf("the item is %+v, and a session's cancel put it in cancelled", w)
+	}
+	if w.Note != reason {
+		t.Errorf("the cancelled item carries %q, want the reason the patch gave", w.Note)
+	}
+
+	cur = storedOrchestratorState(t, f)
+	path = patchFile(t, patchDoc(t, cur.Rev, orchestrator.Op{Op: orchestrator.OpWorkItemArchive,
+		Archive: &orchestrator.ArchiveOp{ID: "stale-a", Outcome: "cancelled: " + reason}}))
+	if out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	after := storedOrchestratorState(t, f)
+	if len(after.WorkItems) != 0 {
+		t.Fatalf("the work list still carries %+v", after.WorkItems)
+	}
+	if len(after.Archived) != 1 || !strings.Contains(after.Archived[0].Outcome, reason) {
+		t.Fatalf("the archived record is %+v, and it carries how the work ended", after.Archived)
+	}
+}
