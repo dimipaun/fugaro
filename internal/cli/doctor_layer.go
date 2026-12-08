@@ -858,9 +858,10 @@ func catalogEntrySlugs(ctx context.Context, env *cloudEnv, slug string, e config
 	return out
 }
 
-// catalogEntryRecord reads entry's build record from the first of slugs that
-// has one: the record, nil when none does, and an error when one is there and
-// could not be read.
+// catalogEntryRecord reads entry's build record from the first of the keys
+// that has one — the project-wide key, then the per-repository key a release
+// behind wrote for each of slugs (gcp.CatalogRecordReadKeys): the record, nil
+// when none does, and an error when one is there and could not be read.
 //
 // Only blobx.ErrNotExist is an absent record. Any other read error, and a
 // record that does not parse, stop the search and are returned as themselves:
@@ -876,11 +877,11 @@ func catalogEntrySlugs(ctx context.Context, env *cloudEnv, slug string, e config
 // answers which digest is known, where the caller here makes a claim about
 // what a build did, and that claim may not rest on a record nobody read.
 func catalogEntryRecord(ctx context.Context, rb *blobx.Bucket, slugs []string, entry string) (*imagecheck.CatalogRecordState, error) {
-	for _, s := range slugs {
-		key, err := gcp.CatalogRecordKey(s, entry)
-		if err != nil {
-			continue
-		}
+	keys, err := gcp.CatalogRecordReadKeys(slugs, entry)
+	if err != nil {
+		return nil, nil
+	}
+	for _, key := range keys {
 		data, _, err := rb.Read(ctx, key)
 		if errors.Is(err, blobx.ErrNotExist) {
 			continue

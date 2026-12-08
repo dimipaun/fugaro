@@ -551,7 +551,7 @@ func writeCatalogRecordFrom(t *testing.T, f *cloudFixture, slug, entry, def stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := gcp.CatalogRecordKey(slug, entry)
+	key, err := gcp.CatalogLegacyRecordKey(slug, entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -838,7 +838,7 @@ func TestDoctorCatalogImageNamesTheBuildCommand(t *testing.T) {
 	// both subtests fail with the "no build has built" warning.
 	t.Run("a record that does not parse says nothing", func(t *testing.T) {
 		f, dir, slug, ctx, lc, rf := build(t)
-		key, err := gcp.CatalogRecordKey(slug, "go")
+		key, err := gcp.CatalogLegacyRecordKey(slug, "go")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -850,7 +850,7 @@ func TestDoctorCatalogImageNamesTheBuildCommand(t *testing.T) {
 
 	t.Run("a record that cannot be read says nothing", func(t *testing.T) {
 		f, dir, slug, ctx, lc, rf := build(t)
-		key, err := gcp.CatalogRecordKey(slug, "go")
+		key, err := gcp.CatalogLegacyRecordKey(slug, "go")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1083,7 +1083,7 @@ func writeCatalogRecordAs(t *testing.T, f *cloudFixture, slug, entry, ref string
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := gcp.CatalogRecordKey(slug, entry)
+	key, err := gcp.CatalogLegacyRecordKey(slug, entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1219,7 +1219,7 @@ func TestPrebuiltEntrySmokedReportsInDoctor(t *testing.T) {
 	// smoked: doctor's best effort says nothing about what it could not read.
 	t.Run("a record that does not parse says nothing", func(t *testing.T) {
 		f, dir, ctx, lc, rf, slug := build(t)
-		key, err := gcp.CatalogRecordKey(slug, "node22")
+		key, err := gcp.CatalogLegacyRecordKey(slug, "node22")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -990,35 +990,51 @@ const LicenceWriteConditionTitlePrefix = "fugaro-licence-write-"
 func LicenceWriteConditionTitle(saID string) string { return LicenceWriteConditionTitlePrefix + saID }
 
 // CatalogRecordsCondition is the condition of the read-write (objectUser)
-// grant the project's catalog check job holds on ONE repository's area of the
-// runs bucket: builds/<slug>/catalog/, where a catalog entry's build record
-// (CatalogRecordKey) and the check's own state (imagecheck.CatalogCheckKey)
-// live. It is not the repository's whole prefix: builds/<slug>/<workflow>/ is
-// the repository's daily check's, and a job that decides every entry of the
-// project's catalog has no business in it.
+// grant the project's build identity holds on the runs bucket: the whole of
+// the catalog's build records, builds/catalog/, where every entry's record
+// lives (CatalogRecordKey). ONE condition, with no slug and no for_each: a
+// catalog entry is the project's, so adding or removing a repository from the
+// catalog is never a Terraform change (D3812).
 //
-// The grant is per repository because the scope is: one repository's build
-// account can reach one repository's records, and an entry's build is
-// submitted as the account of the repository the entry belongs to. That is
-// what makes the entry's repository a fact rather than a label (D1148).
-func CatalogRecordsCondition(bucket, slug string) string {
+// The scope is exactly builds/catalog/ and nothing wider — not builds/, which
+// holds each repository's own build records and daily check state, and not
+// the bucket. It is the write side of the prefix CatalogReadCondition reads:
+// a build writes the record it just produced and reads the definitions the
+// project copied, and the two are separate builders so a reader of either
+// cannot mistake one for the other.
+func CatalogRecordsCondition(bucket string) string {
+	return projectBucketPrefixClause(bucket, CatalogBucketPrefix)
+}
+
+// CatalogRepositoryRecordsCondition is the condition of the read-write
+// (objectUser) grant ONE repository's catalog check job and build account
+// hold on its own area of the runs bucket: builds/<slug>/catalog/, where a
+// catalog entry's build record (CatalogLegacyRecordKey) and the check's own
+// state (imagecheck.CatalogCheckKey) live. It is not the repository's whole
+// prefix: builds/<slug>/<workflow>/ is the repository's daily check's.
+//
+// It is the per-repository form CatalogRecordsCondition replaces (D3812): the
+// catalog's records live under the project's builds/catalog/ now, so this
+// builder and its callers are the wiring the plan retires. It stays only
+// until that wiring is gone.
+func CatalogRepositoryRecordsCondition(bucket, slug string) string {
 	if slug == "" {
-		panic(fmt.Sprintf("gcp.CatalogRecordsCondition: empty slug: without one the condition would name builds//catalog/, which is no repository's records"))
+		panic(fmt.Sprintf("gcp.CatalogRepositoryRecordsCondition: empty slug: without one the condition would name builds//catalog/, which is no repository's records"))
 	}
 	return projectBucketPrefixClause(bucket, "builds/"+slug+"/catalog")
 }
 
-// CatalogRecordsConditionTitlePrefix is the fixed part of
-// CatalogRecordsConditionTitle, for the reason CatalogReadConditionTitlePrefix
-// gives: a caller that must recognise the title rather than build it
-// (internal/infra/tf reads a plan's condition titles) takes it from here, so
-// the two spellings cannot drift apart.
-const CatalogRecordsConditionTitlePrefix = "fugaro-catalog-records-"
+// CatalogRepositoryRecordsConditionTitlePrefix is the fixed part of
+// CatalogRepositoryRecordsConditionTitle, for the reason
+// CatalogReadConditionTitlePrefix gives: a caller that must recognise the
+// title rather than build it (internal/infra/tf reads a plan's condition
+// titles) takes it from here, so the two spellings cannot drift apart.
+const CatalogRepositoryRecordsConditionTitlePrefix = "fugaro-catalog-records-"
 
-// CatalogRecordsConditionTitle is the title of the catalog check job's records
-// grant on the repository slug, as internal/infra writes it (D1148).
-func CatalogRecordsConditionTitle(slug string) string {
-	return CatalogRecordsConditionTitlePrefix + slug
+// CatalogRepositoryRecordsConditionTitle is the title of the per-repository
+// records grant on the repository slug, as internal/infra writes it (D1148).
+func CatalogRepositoryRecordsConditionTitle(slug string) string {
+	return CatalogRepositoryRecordsConditionTitlePrefix + slug
 }
 
 // TokenBucketPrefix is the runs bucket prefix the budget token objects live
