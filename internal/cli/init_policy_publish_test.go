@@ -1910,17 +1910,17 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 		},
 		{
 			name: "the node's account list is what the config derives",
-			node: node(map[string]projectpolicy.Account{"team-a": {AllowRepos: []string{"github/owner/repo-a"}}}, profile(nil)),
+			node: node(map[string]projectpolicy.Account{"team-a": projectpolicy.NewAccount([]string{"github/owner/repo-a"})}, profile(nil)),
 			want: nil,
 		},
 		{
 			name: "the profile does not say it serves the account",
-			node: node(map[string]projectpolicy.Account{"team-a": {AllowRepos: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = nil })),
+			node: node(map[string]projectpolicy.Account{"team-a": projectpolicy.NewAccount([]string{"github/owner/repo-a"})}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = nil })),
 			want: []string{"profiles.standard.claude_accounts"},
 		},
 		{
 			name: "the profile's own allow_repos is the node's, not the config's",
-			node: node(map[string]projectpolicy.Account{"team-a": {AllowRepos: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.AllowRepos = []string{"github/owner/other"} })),
+			node: node(map[string]projectpolicy.Account{"team-a": projectpolicy.NewAccount([]string{"github/owner/repo-a"})}, profile(func(pr *projectpolicy.Profile) { pr.AllowRepos = []string{"github/owner/other"} })),
 			want: nil,
 		},
 	}

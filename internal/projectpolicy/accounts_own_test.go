@@ -1,0 +1,120 @@
+package projectpolicy
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/config"
+)
+
+// TestDeriveOwnAccountsIgnoresProfilesAndRepos: the published block is each
+// account's OWN allow_data_to and nothing else (D3800/D3805). DeriveAccounts
+// unioned that list with the profiles naming the account and with the
+// repositories naming it, which is the tie this plan removes; here an account no
+// profile names is still published, and a repository's own claude_accounts entry
+// never widens an account. The mutation is reading either source: an account
+// would then reach a repository its own list does not name.
+func TestDeriveOwnAccountsIgnoresProfilesAndRepos(t *testing.T) {
+	accounts := map[string]config.ClaudeAccount{
+		"ops":  {AllowDataTo: []string{"acme/app"}},
+		"solo": {AllowDataTo: []string{"acme/app"}},
+	}
+	repos := map[string]RepoAccount{
+		"acme/app":   {Provider: "github"},
+		"acme/tools": {Provider: "github", Accounts: []string{"ops"}},
+	}
+	got, err := DeriveOwnAccounts(accounts, nil, repos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both accounts are published: a profile names neither, which under
+	// DeriveAccounts left them out entirely.
+	for _, name := range []string{"ops", "solo"} {
+		acct, ok := got[name]
+		if !ok {
+			t.Fatalf("account %q was not published: %v", name, sortedStringKeys(got))
+		}
+		want := []string{"github/acme/app"}
+		if !slices.Equal(acct.Reach(), want) {
+			t.Errorf("accounts.%s reach = %v, want %v", name, acct.Reach(), want)
+		}
+		if !slices.Equal(acct.AllowRepos, want) {
+			t.Errorf("accounts.%s mirror = %v, want %v", name, acct.AllowRepos, want)
+		}
+	}
+	// The repos entry names "ops" for acme/tools, and ops' own allow_data_to
+	// does not: the repository must not appear in either account's reach. (The
+	// axis's two non-account values legitimately reach every enrolled
+	// repository, which is D3804 and a different question.)
+	for _, name := range []string{"ops", "solo"} {
+		if slices.Contains(got[name].Reach(), "github/acme/tools") {
+			t.Errorf("accounts.%s reach = %v, want no repository a repos entry alone names", name, got[name].Reach())
+		}
+	}
+	// And the derived shape is what the node's own rules accept.
+	if _, err := decodeNode(t, accountsNode(`{"ops":{"allow_data_to":["github/acme/app"]},"solo":{"allow_data_to":["github/acme/app"]}}`, "")); err != nil {
+		t.Fatalf("the derived shape was refused by the node's own rules: %v", err)
+	}
+}
+
+// TestDeriveOwnAccountsPublishesTheAxisValues: D3804 gives the axis's two
+// non-account values their reach without a profile. The project's own Anthropic
+// API key is bounded by the project_secrets entry that already decides it; the
+// provider key reaches every repository the project enrolls, because its
+// credential is the credentials service's own and no entry narrows it; and the
+// default account's reach is the project_secrets entry that stores its token
+// project-wide. An account with no allow_data_to is published empty, not dropped
+// (D3807).
+func TestDeriveOwnAccountsPublishesTheAxisValues(t *testing.T) {
+	accounts := map[string]config.ClaudeAccount{
+		"emptied": {},
+	}
+	secrets := map[string]config.ProjectSecret{
+		config.AnthropicSecret: {AllowDataTo: []string{"acme/app"}},
+		config.ClaudeAccountSecret(config.DefaultClaudeAccount): {AllowDataTo: []string{"acme/app", "acme/tools"}},
+	}
+	repos := map[string]RepoAccount{
+		"acme/app":   {Provider: "github"},
+		"acme/tools": {Provider: "github"},
+		"acme/other": {Provider: "github"},
+	}
+	got, err := DeriveOwnAccounts(accounts, secrets, repos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{
+		"emptied":                   {},
+		config.DefaultClaudeAccount: {"github/acme/app", "github/acme/tools"},
+		config.AnthropicKeyAccount:  {"github/acme/app"},
+		config.ProviderKeyAccount:   {"github/acme/app", "github/acme/other", "github/acme/tools"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("derived %v, want the entries %v", sortedStringKeys(got), sortedStringKeys(want))
+	}
+	for name, list := range want {
+		acct, ok := got[name]
+		if !ok {
+			t.Errorf("accounts.%s is missing", name)
+			continue
+		}
+		if !slices.Equal(acct.Reach(), list) {
+			t.Errorf("accounts.%s reach = %v, want %v", name, acct.Reach(), list)
+		}
+	}
+}
+
+// TestDeriveOwnAccountsRefusesAProviderlessRepository: a published entry is
+// provider-qualified, so a repository whose own repos entry names no provider
+// has no provider to qualify it with, and guessing one would publish an
+// admission no run of that repository could read.
+func TestDeriveOwnAccountsRefusesAProviderlessRepository(t *testing.T) {
+	_, err := DeriveOwnAccounts(
+		map[string]config.ClaudeAccount{"ops": {AllowDataTo: []string{"acme/app"}}},
+		nil,
+		map[string]RepoAccount{"acme/app": {}},
+	)
+	if err == nil || !strings.Contains(err.Error(), "must name the provider") {
+		t.Fatalf("a providerless repository: %v", err)
+	}
+}
