@@ -638,11 +638,14 @@ func (e *cloudEnv) repoConfigAtTheRef(ctx context.Context, spec *task.Spec) (*co
 	// go without.
 	data, err := readRepoConfigAtRef(ctx, e, spec.Repo, spec.Ref)
 	switch {
-	case errors.Is(err, github.ErrFileNotFound):
+	case errors.Is(err, github.ErrFileNotFound), errors.Is(err, bitbucket.ErrFileNotFound):
 		// The ref resolved and its tree carries no fugaro.yaml: a repository with
 		// no document selects no clone workflow and no profile, and the project
 		// layer is never resolved on its own, so the per-repository job is not a
-		// fallback but the answer (spec.md §7).
+		// fallback but the answer (spec.md §7). It is the same row at either
+		// forge — each read answers it in its own package's sentinel, and both
+		// only where the absent file is the confirmed one (github's
+		// confirmAbsent, bitbucket's srcReadAnswer).
 		return nil, nil
 	case err != nil:
 		return nil, serviceReadRefusal(spec.Repo, spec.Ref, err)
@@ -702,7 +705,7 @@ func serviceReadRefusal(repo, ref string, cause error) error {
 		// project's own recorded value (localcfg.Repo.GitHubAppID): a launch that
 		// cannot name it cannot ask for a read at all.
 		return &repoReadRefused{repo: repo, why: "no github_app_id recorded for it", err: userErr("cannot read %s's fugaro.yaml at %s as yourself: this installation's local config records no github_app_id for %s, and the read the credentials service mints is signed as that App, so the read that decides the run's job cannot be made. Run it from %s's checkout", repo, oneLineCLI(ref), repo, repo)}
-	case errors.Is(cause, github.ErrRefNotFound):
+	case errors.Is(cause, github.ErrRefNotFound), errors.Is(cause, bitbucket.ErrRefNotFound):
 		// The ref does not exist at the forge. A deleted, force-pushed or
 		// mistyped branch is not a reason to read another one (spec.md §3):
 		// the document is the one at the ref the run checks out, and no other

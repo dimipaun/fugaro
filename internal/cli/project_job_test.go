@@ -2774,10 +2774,30 @@ func (s *serviceReadFixture) serve(w http.ResponseWriter, r *http.Request) {
 			readTokenFixture, time.Now().Add(time.Hour).UTC().Format(time.RFC3339), body.Repository)
 	case strings.HasPrefix(r.URL.Path, "/repositories/acme/sandbox/src/"):
 		// The Bitbucket API's own file read (bitbucket.Provider.Contents, the
-		// src endpoint): the file's bytes and never the API's JSON.
+		// src endpoint): the file's bytes and never the API's JSON. A document
+		// of "" is the ref that carries no file at all, which is the 404 the
+		// absent-file row is confirmed out of.
 		s.bitbucketReads++
+		if s.document == "" {
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"type":"error","error":{"message":"Not Found"}}`)
+			return
+		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		fmt.Fprint(w, projectJobBitbucketRepoYAML)
+	case r.URL.Path == "/repositories/acme/sandbox":
+		// The repository an absent Bitbucket file is confirmed against
+		// (bitbucket.Provider.srcReadAnswer): the API answers the same 404 for
+		// a path the ref does not carry and for a repository this token cannot
+		// reach, and only the first is the absent-file row.
+		s.confirm++
+		fmt.Fprint(w, `{"is_private":false,"mainbranch":{"name":"master"}}`)
+	case strings.HasPrefix(r.URL.Path, "/repositories/acme/sandbox/commit/"):
+		// And the ref it is confirmed against: a 404 that still says 404 when
+		// the ref is gone is the absent-REF row, and it must not be read as a
+		// document-less ref (spec.md §3).
+		s.confirm++
+		fmt.Fprintf(w, `{"hash":%q}`, "0123456789abcdef0123456789abcdef01234567")
 	case strings.HasSuffix(r.URL.Path, "/contents/fugaro.yaml"):
 		s.reads++
 		if s.status != 0 {
@@ -2890,6 +2910,56 @@ func TestLaunchWithoutCheckoutReadsABitbucketRefThroughBitbucket(t *testing.T) {
 	}
 	if mints, reads := s.counts(); mints != 0 || reads != 0 {
 		t.Errorf("the launch made %d GitHub mint(s) and %d GitHub read(s), and a Bitbucket repository has no App for one to be signed as", mints, reads)
+	}
+}
+
+// TestLaunchWithoutCheckoutOnABitbucketRefWithNoDocumentKeepsThePerRepositoryJob
+// is that same row at the repository's own forge: a Bitbucket repository whose
+// ref carries no fugaro.yaml selects no clone workflow and no profile, so the
+// per-repository job is the answer there too — the row the change that read
+// Bitbucket through Bitbucket left out, where the 404 came back as the API's
+// own status and every document-less Bitbucket ref was refused (or, in a
+// daemon, skipped) instead.
+//
+// It is reachable only where the absent file is CONFIRMED, which at Bitbucket
+// is the repository object and the commit its ref names (srcReadAnswer): the
+// fixture answers both, so a fixture that answered neither would leave every
+// absent file a refusal — the direction that halts a launch rather than the
+// one that places a run.
+//
+// Mutation (run, restore): drop bitbucket.ErrFileNotFound from
+// repoConfigAtTheRef's absent-file case — the launch is refused instead of
+// running on its own job.
+func TestLaunchWithoutCheckoutOnABitbucketRefWithNoDocumentKeepsThePerRepositoryJob(t *testing.T) {
+	f := newProjectJobFixture(t)
+	addRepoToConfig(t, f.cloudFixture, "acme/sandbox", "bitbucket")
+	publishPolicy(t, f.launchBudgetFixture, projectJobBitbucketPolicy)
+	sandbox := mustSlug("bitbucket", "acme/sandbox")
+	writeBuildRecord(t, f.cloudFixture, sandbox, "web", releasePolicy)
+	// The repository's own job, deployed as the installation deploys it: the
+	// launch reads it before the claim is taken, and a repository on a provider
+	// the policy serves no profile for keeps its own (repoJobGoneRefusal).
+	f.run.AddJob(gcp.JobName(sandbox, "web"), "2", "4Gi")
+	s := newServiceReadFixture(t)
+	s.document = ""
+	s.useBitbucket(t, f.cloudFixture)
+	isolateCache(t)
+	testutil.IsolateGit(t)
+	t.Chdir(t.TempDir())
+
+	if _, _, err := execute(t, "run", "--repo", "acme/sandbox", "--run-id", "20261110-130010-abcd", "Add a feature"); err != nil {
+		t.Fatalf("a Bitbucket launch whose ref carries no fugaro.yaml: %v", err)
+	}
+	perRepo := gcp.JobName(sandbox, "web")
+	calls := f.run.RunRequests()
+	if len(calls) != 1 || calls[0].Job != perRepo {
+		t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the per-repository job %s: a repository with no document selects no profile", len(calls), calls, perRepo)
+	}
+	if mints, reads, repo := s.bitbucketCounts(); mints != 1 || reads != 1 || repo != "acme/sandbox" {
+		t.Errorf("the read made %d Bitbucket mint(s) and %d Bitbucket read(s) for %q, want one of each for acme/sandbox", mints, reads, repo)
+	}
+	if got := s.confirmations(); got != 2 {
+		t.Errorf("the absent file was confirmed against %d of the two things it takes (the repository and the ref), want both: an unconfirmed 404 is a refusal", got)
 	}
 }
 

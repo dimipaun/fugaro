@@ -28,6 +28,27 @@ const contentsMaxRedirects = 10
 // enough to name what the API said, never a whole page of it.
 const maxContentsErrorBody = 512
 
+// The two things a 404 from the src endpoint can be that a caller decides a
+// job by. They are separate answers because they are separate rows of the
+// design's failure table (spec.md §7): a document the ref does not carry
+// selects nothing — no profile, no clone workflow — and leaves the run on the
+// repository's own job, while a ref the repository cannot resolve is a refusal
+// naming the ref, which is spec.md §3's "a deleted or never-pushed branch is
+// not a reason to read another one". A caller that read the second as the
+// first would place a run by a document it never read; both keep the src
+// read's own failure wrapped, so the status, the URL and the API's message
+// stay reachable to whoever reads the failure.
+var (
+	// ErrFileNotFound is the repository holding no file at the path asked for,
+	// at a ref it does have (or at its default branch when the caller named
+	// none). A caller reads it with errors.Is.
+	ErrFileNotFound = errors.New("bitbucket: the repository holds no such file")
+	// ErrRefNotFound is the repository having no such ref at all. It is never
+	// the answer to a read that named no ref: the default branch this package
+	// resolves is one the repository has.
+	ErrRefNotFound = errors.New("bitbucket: the repository has no such ref")
+)
+
 // Contents implements gitprov.ContentsReader: one file of this repository,
 // read through GET /2.0/repositories/{workspace}/{repo}/src/{commit}/{path}
 // at ref (D1140, PIC3 -- a catalog entry's dockerfile source is fetched this
@@ -62,6 +83,11 @@ const maxContentsErrorBody = 512
 // is refused too -- a caller may put these bytes into an image's build, so
 // what it gets is a bounded, non-empty regular file or an error.
 //
+// A 404 is the read's own answer about the file, and which of the two rows it
+// is is asked for rather than believed (srcReadAnswer): a file the ref does not
+// carry is ErrFileNotFound, a ref the repository does not have is ErrRefNotFound,
+// and every other failure stays this read's own refusal.
+//
 // UNVERIFIED against the live API (no live Bitbucket access here): the shape
 // of the src endpoint, and of the repository's mainbranch field the default
 // branch is read from, follows Bitbucket's documented REST API, not a
@@ -94,7 +120,7 @@ func (p *Provider) Contents(ctx context.Context, path, ref string) ([]byte, erro
 	}
 	data, ctype, err := p.srcFile(ctx, path, rev, gitprov.MaxContentsBytes)
 	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", at, err)
+		return nil, p.srcReadAnswer(ctx, at, rev, fmt.Errorf("reading %s: %w", at, err))
 	}
 	if jsonContentType(ctype) {
 		return nil, fmt.Errorf("reading %s: the repository holds a directory there, not a file", at)
@@ -106,6 +132,39 @@ func (p *Provider) Contents(ctx context.Context, path, ref string) ([]byte, erro
 		return nil, fmt.Errorf("reading %s: it is more than the %d bytes a definition may be: %w", at, gitprov.MaxContentsBytes, gitprov.ErrContentsTooLarge)
 	}
 	return data, nil
+}
+
+// srcReadAnswer is a failed src read as the caller that decides a job reads
+// it: the 404 whose repository answers and whose ref resolves is the absent
+// file (ErrFileNotFound), the 404 whose ref does not resolve is the absent ref
+// (ErrRefNotFound), and every other failure — including a 404 the forge does
+// not answer about at all — is what the read was, unchanged.
+//
+// The status alone cannot say which. The same 404 is answered for a path the
+// ref does not carry, for a ref the repository does not have, and for a
+// repository this token cannot reach, and the last two are refusals: reading
+// either as the absent-file row places the run on the repository's own job by
+// a document nobody read, which is the placement D905 refuses. So the two
+// things that make a 404 the absent-file row are asked for rather than
+// believed, the way the GitHub read's own confirmAbsent asks them, and both
+// are reads of this same repository with the provider's own token: the
+// repository object, and the commit its ref names.
+func (p *Provider) srcReadAnswer(ctx context.Context, at, rev string, err error) error {
+	var se *httpjson.StatusError
+	if !errors.As(err, &se) || se.Status != http.StatusNotFound {
+		return err
+	}
+	if _, cerr := p.Repository(ctx); cerr != nil {
+		return err
+	}
+	if _, cerr := p.Commit(ctx, rev); cerr != nil {
+		var missed *httpjson.StatusError
+		if errors.As(cerr, &missed) && missed.Status == http.StatusNotFound {
+			return fmt.Errorf("%w: %s at %s: %w", ErrRefNotFound, at, pluginwire.Printable(rev), err)
+		}
+		return err
+	}
+	return fmt.Errorf("%w: %s at %s: %w", ErrFileNotFound, at, pluginwire.Printable(rev), err)
 }
 
 // srcFile is one file of this repository read raw, through the src endpoint
