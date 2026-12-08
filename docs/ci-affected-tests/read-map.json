@@ -7563,6 +7563,7 @@
         "internal/rtdb/**",
         "internal/rtdb/client.go",
         "internal/runner/**",
+        "internal/testlabels/**",
         "internal/testutil/**",
         "internal/testutil/build.go",
         "internal/testutil/fixture.go",
@@ -21890,7 +21891,10 @@
     {
       "package": "./internal/testlabels",
       "reads": [
-        "docs/test-labels/map.json"
+        "**/*_test.go",
+        "docs/test-labels/map.json",
+        "internal/testlabels/**/*_test.go",
+        "internal/testlabels/optin_test.go"
       ]
     },
     {
