@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -748,3 +749,72 @@ func TestUpdateOptsAProjectInWhenTheUnitIsAlreadyCurrent(t *testing.T) {
 // optInKey is the project config's key, written by the unit step and read by
 // `fugaro orchestrator run --all`.
 const optInKey = "orchestrator_daemon"
+
+// TestUpdateUnitStepWritesNoOptInWhenTheLoadFails pins the write order: the
+// unit is loaded before the config is opted in, so a load the manager refuses
+// stops the step with the opt-in unwritten. The file on disk is written and the
+// project is not, which is the one state a re-run can repair — and the failure
+// names the command that loads the file regardless of its text.
+func TestUpdateUnitStepWritesNoOptInWhenTheLoadFails(t *testing.T) {
+	unitHome(t)
+	f := fakeUnitService(t)
+	f.reloadErr = errors.New("launchctl bootstrap: exit status 5: Bootstrap failed: 5: Input/output error")
+	typed(t)
+	releaseUpdate(t)
+	e, _ := updateUnitEngine(t, &initOptions{})
+	path := filepath.Join(t.TempDir(), "aurora.yaml")
+	if err := os.WriteFile(path, []byte("version: 3\nname: aurora\ngcp_project: aurora-prod\nregion: us-east5\nruns_bucket: aurora-runs\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.path = path
+	unitFileAt(t, previousTemplate, time.Now())
+	res, err := initflow.Run(t.Context(), []initflow.Stage{newUpdateUnitStage(e)}, e.options())
+	if err != nil {
+		t.Fatalf("the loop itself refused the step: %v", err)
+	}
+	if res.Failed == nil {
+		t.Fatalf("the step did not stop although the load failed:\n%+v", res.Stages)
+	}
+	for _, want := range []string{"exit status 5", "orchestrator install"} {
+		if !strings.Contains(res.Failed.Error, want) {
+			t.Errorf("the failure %q does not name %q", res.Failed.Error, want)
+		}
+	}
+	if lc, err := localcfg.Load(path); err != nil || lc.OrchestratorDaemon {
+		t.Errorf("a failed load left the project opted in (err %v):\n%s", err, readFileString(t, path))
+	}
+	if len(f.reloads) != 1 {
+		t.Errorf("the manager was asked to load %d times, want once", len(f.reloads))
+	}
+}
+
+// TestUpdateLoadsACurrentUnitTheManagerDoesNotHave: the file is this release's
+// but the manager does not have the unit — a previous run wrote the file and
+// the load failed, or a unit booted out by hand. The step loads it again before
+// it opts the project in, so the config never names a daemon that is not
+// running. A unit the manager reports loaded is the other half and is left
+// alone (TestUpdateOptsAProjectInWhenTheUnitIsAlreadyCurrent).
+func TestUpdateLoadsACurrentUnitTheManagerDoesNotHave(t *testing.T) {
+	unitHome(t)
+	f := fakeUnitService(t)
+	f.status = func() (service.Status, error) { return service.Status{Loaded: false}, nil }
+	typed(t)
+	releaseUpdate(t)
+	e, _ := updateUnitEngine(t, &initOptions{})
+	path := filepath.Join(t.TempDir(), "aurora.yaml")
+	if err := os.WriteFile(path, []byte("version: 3\nname: aurora\ngcp_project: aurora-prod\nregion: us-east5\nruns_bucket: aurora-runs\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.path = path
+	unitFileAt(t, currentUnit(t).Text, time.Now())
+	res, _ := runUnitStage(t, e, newUpdateUnitStage(e))
+	if got := stateOf(res, initflow.Unit); got != initflow.Changed {
+		t.Fatalf("the step is %s, want changed: the unit is current and the manager does not have it\n%+v", got, res.Stages)
+	}
+	if len(f.reloads) != 1 {
+		t.Errorf("the manager was asked to load %d times, want once: a unit the manager does not have is loaded before the opt-in", len(f.reloads))
+	}
+	if lc, err := localcfg.Load(path); err != nil || !lc.OrchestratorDaemon {
+		t.Errorf("the project is not opted in after the step (err %v):\n%s", err, readFileString(t, path))
+	}
+}

@@ -289,22 +289,26 @@ func mapClaim(repo string) string {
 }
 
 // catalogEntryDigest is the digest of the image the last build of entry
-// recorded, "" when nothing built it. The record is per repository
-// (gcp.CatalogRecordKey): a catalog build runs as the build account of the
-// checkout it was submitted from, so an entry built from more than one
-// repository has more than one record, and the first repository of the local
-// config that has one answers. A record that does not parse is treated as
-// absent, the way the daily check treats one.
+// recorded, "" when nothing built it. The record is the project's
+// (gcp.CatalogRecordKey), and the read falls back to the per-repository key a
+// release behind wrote for each repository of the local config
+// (gcp.CatalogRecordReadKeys): the first key that holds a record answers. A
+// record that does not parse is treated as absent, the way the daily check
+// treats one.
 func catalogEntryDigest(ctx context.Context, env *cloudEnv, records *blobx.Bucket, entry string) string {
+	var slugs []string
 	for _, repo := range slices.Sorted(maps.Keys(env.lc.Repos)) {
 		slug, err := env.repoSlug(repo, func() *config.Config { return checkoutConfig(ctx, repo) })
 		if err != nil {
 			continue
 		}
-		key, err := gcp.CatalogRecordKey(slug, entry)
-		if err != nil {
-			continue
-		}
+		slugs = append(slugs, slug)
+	}
+	keys, err := gcp.CatalogRecordReadKeys(slugs, entry)
+	if err != nil {
+		return ""
+	}
+	for _, key := range keys {
 		data, _, err := records.Read(ctx, key)
 		if err != nil {
 			continue

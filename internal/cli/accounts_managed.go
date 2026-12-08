@@ -25,7 +25,7 @@ import (
 // reads the token itself and stores it project-wide. The two halves have two
 // different doors, and the owner's ruling of 2026-11-09 is what settles the
 // second: on a managed project the declaration is a document a plan gate can
-// read (the name, the repositories, the profile's coverage), so a coding
+// read (the name and the repositories), so a coding
 // agent's session that declares a BOUNDED account is admitted to write it
 // (D1012), while the token — money or permanent, D1026 — is answered for by the
 // owner, and only at the owner's own terminal.
@@ -73,10 +73,9 @@ import (
 //     the half of this row that had no fence at all, since the hidden prompt is
 //     fed by a pipe as readily as by a hand.
 //
-//   - The reserved names, the profile's coverage and the subset rule. These are
-//     not restated here and must not be: they are config.ValidateClaudeAccounts'
-//     and accountsAddSubsetRule's own decisions, made before this command has a
-//     document to judge, in the words the loader prints for the same file.
+//   - The reserved names. These are not restated here and must not be: they are
+//     config.ValidateClaudeAccounts' own decision, made before this command has
+//     a document to judge, in the words the loader prints for the same file.
 //
 // Where the read happens, and why it is exactly where this command would ask
 // (D1015, and the owner's ruling of 2026-11-01). Every caller reads the marks
@@ -191,7 +190,7 @@ func accountsAddRefusal(marker, name string, beyond []string, claude bool, typ s
 // document applied are one artifact and not two that happened to agree. allow
 // is that document's own list for this account — the repositories the token may
 // be sent to — which is what the owner's statement prints.
-func accountsAddGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, o accountsAddOptions, name, profile string, beyond, allow []string, doc []byte) (initflow.Managed, managedGate, error) {
+func accountsAddGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, o accountsAddOptions, name string, beyond, allow []string, doc []byte) (initflow.Managed, managedGate, error) {
 	marker := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))
 	owner := accountsAddOwnTerminal(cmd, marker, o.yes)
 	// The rules this command's document is judged by, in the words the record
@@ -201,7 +200,7 @@ func accountsAddGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Confi
 	// this command's to state, and the gate's job is to hold the verdict they
 	// reach. The two lists are the verdict and the record's rules as well, so
 	// the document judged and the record of it are one reading of one document.
-	applied, refused := accountsAddRules(name, profile, beyond, o.claude, o.typ)
+	applied, refused := accountsAddRules(name, beyond, o.claude, o.typ)
 
 	// The marks are read for every caller, because their answer is the
 	// question this command asks first: is this project one whose owner is
@@ -308,22 +307,18 @@ func accountsAddGate(ctx context.Context, cmd *cobra.Command, lc *localcfg.Confi
 // numbers below (D868's widening, D1026's token) live here and in this file's
 // comment, not in a message.
 //
-// The repository rules are the ones accountsAddBeyond and accountsAddSubsetRule
-// already decided, read back rather than re-derived: beyond is the widening the
-// sentence names, and the profile's coverage was refused before this command
-// had a document at all. What the gate adds is the answer a session needs —
-// that this step's own rules are the whole of what was judged — and a rule that
-// passed is written into the record beside the ones that did.
-func accountsAddRules(name, profile string, beyond []string, claude bool, typ string) (applied, refused []string) {
+// The repository rule is the one accountsAddBeyond already decided, read back
+// rather than re-derived: beyond is the widening the sentence names. What the
+// gate adds is the answer a session needs — that this step's own rules are the
+// whole of what was judged — and a rule that passed is written into the record
+// beside the ones that did.
+func accountsAddRules(name string, beyond []string, claude bool, typ string) (applied, refused []string) {
 	// The name: config.ValidateClaudeAccounts refused a reserved one and
 	// "default" before this point, in the loader's own words, so a name that
 	// reaches the gate is one that passed that rule. It is named here because a
 	// record that says which rules were applied is what makes the admission
 	// checkable later.
 	applied = append(applied, "claude_accounts."+pluginwire.Printable(name)+" is not a reserved name and is not the name \"default\"")
-	if profile != "" {
-		applied = append(applied, "every account profiles."+pluginwire.Printable(profile)+".claude_accounts lists covers every repository its allow_repos admits")
-	}
 	if len(beyond) > 0 {
 		refused = append(refused, "the declaration names "+strings.Join(beyond, ", ")+" beyond the checkout this command runs in, so the token of "+pluginwire.Printable(name)+" may be sent by a job on a repository this run cannot see: a launcher that may start such a run can have it print that token, and only the owner can answer for that (D868)")
 	} else {

@@ -377,7 +377,7 @@ func TestCatalogBuildMountsItsSecretAsAFileNeverAnEnv(t *testing.T) {
 func TestCatalogBuildWritesARecordTheCheckReads(t *testing.T) {
 	s := catalogBuildSpec(t)
 	slug := catalogSlug(t)
-	key, err := CatalogRecordKey(slug, "agent")
+	key, err := CatalogLegacyRecordKey(slug, "agent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -795,7 +795,7 @@ func TestCatalogReadConditionCoversEveryCopy(t *testing.T) {
 			t.Fatalf("the read step's key %q is not under the prefix the grant names (%s): %q", key, CatalogBucketPrefix, cond)
 		}
 	}
-	key, err := CatalogRecordKey(catalogSlug(t), "agent")
+	key, err := CatalogLegacyRecordKey(catalogSlug(t), "agent")
 	if err != nil {
 		t.Fatal(err)
 	}

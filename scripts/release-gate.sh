@@ -138,15 +138,13 @@ fi
 # (owner's ruling 2026-12-07): the checks below are read on that parent. Any
 # other commit, a maintenance-branch one included, is read on itself.
 tag_sha=$GITHUB_SHA
-if [ -z "$maintenance_branch" ] && bump_inherits_parent "$GITHUB_SHA" "$tag"; then
-  echo "$tag's commit $GITHUB_SHA only bumps the version: the full ci run of its parent $bump_parent stands for it"
-  GITHUB_SHA=$bump_parent
-elif [[ $(git log -1 --format=%s "$GITHUB_SHA") == "release: "* ]]; then
-  # bump_why is the function's own answer, and the function is not asked at all
-  # on a maintenance branch -- the first test of the `if` short-circuits it --
-  # so the note says which of the two it is rather than reading an unset
-  # variable under `set -u`.
-  echo "not reading the parent's ci for $GITHUB_SHA: ${bump_why:-it is on the maintenance branch $maintenance_branch}" >&2
+if [ -z "$maintenance_branch" ]; then
+  if bump_inherits_parent "$GITHUB_SHA" "$tag"; then
+    echo "$tag's commit $GITHUB_SHA only bumps the version: the full ci run of its parent $bump_parent stands for it"
+    GITHUB_SHA=$bump_parent
+  elif [[ $(git log -1 --format=%s "$GITHUB_SHA") == "release: "* ]]; then
+    echo "not reading the parent's ci for $GITHUB_SHA: $bump_why" >&2
+  fi
 fi
 # The wait: none at all as a workflow step (see the header), and a caller
 # outside one -- scripts/release.sh at a terminal -- waits up to

@@ -16,6 +16,14 @@
       "pattern": "^v?(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$",
       "description": "The release the launching CLI ran as (task.Spec.CLIVersion, D3441): the runner compares it with its own and, when the stamp is newer, upgrades in place to exactly that release before it runs the task. Absent for every spec written before this field and for every launch from a development build, which has no release tag to fetch and stamps nothing (D3449): absent means no stamp, and the release the image already holds runs. The pattern is task.releaseVersionRE, the shape updatecheck.Valid carries: a strict X.Y.Z with an optional 'v', no pre-release or build suffix. A task that carries one needs a runner that reads the field, since task.Parse decodes with DisallowUnknownFields; that is D3445's launch window, accepted rather than gated at launch (D3448)."
     },
+    "verify_run": {
+      "type": "string",
+      "description": "The launch's verify scope (fugaro run --verify-run, task.Spec.VerifyRun; docs/test-level-selection/verify-scope.md): a -run regular expression the run hands to every test verify of its own as FUGARO_VERIFY_RUN, beside the packages named by verify_packages as FUGARO_VERIFY_PACKAGES. Set with verify_packages or not at all, and it must compile (task.Validate). Absent (omitempty) is the workflow's whole test command, which is what every launch before the flag asked for. Needs a runner that reads the fields, so a launch that sets them onto an older job image is refused at launch (internal/cli/run_verify_scope.go's verifyScopeSince): task.Parse decodes with DisallowUnknownFields, so an older runner refuses the whole spec at bootstrap rather than running the task with its whole test command."
+    },
+    "verify_packages": {
+      "type": "string",
+      "description": "The packages verify_run's -run expression applies to (fugaro run --verify-packages, task.Spec.VerifyPackages): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Set with verify_run or not at all (task.Validate). Absent (omitempty) is the workflow's whole test command. Needs a runner that reads the fields, gated at launch exactly as verify_run is."
+    },
     "base_branch": {
       "type": "string",
       "pattern": "^[A-Za-z0-9._][A-Za-z0-9._/-]*$",

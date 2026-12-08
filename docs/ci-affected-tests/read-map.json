@@ -7563,6 +7563,7 @@
         "internal/rtdb/**",
         "internal/rtdb/client.go",
         "internal/runner/**",
+        "internal/testlabels/**",
         "internal/testutil/**",
         "internal/testutil/build.go",
         "internal/testutil/fixture.go",
@@ -7871,6 +7872,7 @@
         "docs/bucket-iam/spec.md",
         "docs/budget-token-channel/spec.md",
         "docs/c39-review-identity/**",
+        "docs/catalog-builds-are-the-projects/**",
         "docs/central-orchestrator/**",
         "docs/central-orchestrator/README.md",
         "docs/central-orchestrator/implementation-plan.md",
@@ -12123,6 +12125,7 @@
         "internal/claudeplugin/plan.go",
         "internal/cli/**",
         "internal/cli/catalog_provider.go",
+        "internal/cli/credentials_serve.go",
         "internal/cli/doctor.go",
         "internal/cli/doctor_brokering.go",
         "internal/cli/exec.go",
@@ -21883,6 +21886,15 @@
         "testdata/task/invalid/*.json",
         "testdata/task/valid/*.json",
         "testdata/task/valid/new.json"
+      ]
+    },
+    {
+      "package": "./internal/testlabels",
+      "reads": [
+        "**/*_test.go",
+        "docs/test-labels/map.json",
+        "internal/testlabels/**/*_test.go",
+        "internal/testlabels/optin_test.go"
       ]
     },
     {

@@ -804,6 +804,18 @@ type Config struct {
 	// SharedJobAccounts makes: this installation has no shared project job, so
 	// no caller of that class exists.
 	SharedAccounts []SharedJobAccount
+	// RepoAppIDs is the GitHub App ID the project records for each repository,
+	// keyed by the run identity's slug (the installation publishes it in
+	// FUGARO_GITHUB_APP_IDS). It is what a read mint that names no App ID is
+	// signed as (githubread.go's serviceAppID), so a person reads a
+	// repository's Dockerfile without recording the App's number on their own
+	// machine — the ID is not a secret, and a repository with no row here is
+	// refused by name rather than minted under another App.
+	//
+	// It is read from the deployment and not from the caller, and it is
+	// deliberately not a Terraform member per repository: it scales with
+	// neither secrets nor credentials (CLAUDE.md's orthogonality rule).
+	RepoAppIDs map[string]string
 	// Client is the HTTP client the upstream call is made with. nil is a client
 	// with the service's own bounds. Either way it is put through
 	// upstreamClient, so the client that carries a credential never follows a

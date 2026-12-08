@@ -45,8 +45,8 @@ repos:
 `
 
 // accountsAddLocalTwoRepos is the same file with the profile admitting a
-// second repository, which a new account does not cover unless --repos names
-// it too (the subset rule, spec §2.2 step 2).
+// second repository, so an account added for the first alone covers less than
+// the profile does — the state the removed subset rule refused.
 const accountsAddLocalTwoRepos = `version: 1
 name: aurora
 gcp_project: proj-1234
