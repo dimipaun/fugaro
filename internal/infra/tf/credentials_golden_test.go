@@ -324,6 +324,12 @@ func TestGoldenCredentialsServiceCarriesItsNames(t *testing.T) {
 		// Batch, which is the same state as the identity three above and the
 		// state the input is off in.
 		"FUGARO_BATCH_ON",
+		// ... and the GitHub App ID table (D3813): credentials.tf renders it
+		// where the block carries a row, and no fixture here records one — the
+		// goldens' projects onboard no GitHub repository with an App ID, which
+		// is the state of a project whose repositories are all on Bitbucket, so
+		// the service's environment is the one it always was.
+		"FUGARO_GITHUB_APP_IDS",
 	} {
 		if slices.Contains(names, n) {
 			// A fixture renders it now, so it is an ordinary name above and

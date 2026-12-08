@@ -2202,8 +2202,7 @@ func accountsRmColumns(line string) (value, rest string) {
 }
 
 // accountsRmLocalShared is the world two profiles sharing one account are in:
-// each writes its own allow_repos, and the account covers both, which is the
-// subset rule that decides whether a profile may list it.
+// each writes its own allow_repos, and the account covers both.
 const accountsRmLocalShared = `version: 1
 name: aurora
 gcp_project: proj-1234

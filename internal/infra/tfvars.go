@@ -379,6 +379,19 @@ type CredentialsServiceSpec struct {
 	// emails here would be a second derivation that can drift from the
 	// accounts the deployer creates.
 	JobAccounts []CredentialsJob `json:"job_accounts"`
+	// GitHubAppIDs is the GitHub App ID the project records for each of its
+	// GitHub repositories (D3813), which the module renders as one variable —
+	// FUGARO_GITHUB_APP_IDS — and the service reads into Config.RepoAppIDs. It
+	// is what a read mint that names no App ID of its own is signed as, where
+	// the call today must name one; the class lists' own rule reads the entry
+	// as optional, so an installation that renders no row refuses such a read
+	// by name rather than failing.
+	//
+	// It is empty for the installations that have no GitHub repository with a
+	// recorded App — a project on Bitbucket alone, or one that has not
+	// onboarded — and the key is then omitted, which is the same fail-closed
+	// state and keeps the block of an installation that has none what it was.
+	GitHubAppIDs []CredentialsGitHubApp `json:"github_app_ids,omitempty"`
 	// ReviewJobAccounts are the installation's REVIEW-ONLY job variants
 	// (CredentialsReviewJob): the review class's admitted set, which is a set
 	// of its own and not a row of JobAccounts above — a review caller is
@@ -620,6 +633,26 @@ type CredentialsJob struct {
 	Workflow string `json:"workflow"`
 }
 
+// CredentialsGitHubApp is the GitHub App ID this project records for one of
+// its repositories (D3813): the App a read mint that names no App ID of its own
+// is signed as, keyed by the repository's path (owner/name, the spelling
+// localcfg.Repos is keyed by; the service slugs it, task.Slug over
+// gitprov.KindGitHub).
+//
+// It is the read route's own record and not a job's: a job holds one App's ID
+// and one key (recordedGitHubAppID), while a read mint signs as the App of the
+// repository the CALL names, so a project whose repositories run on different
+// Apps carries a row each and this table holds them side by side.
+//
+// The ID is not a secret — the platform hands the same number to a job as
+// providers.EnvGitHubAppID — and the table is ONE variable holding every row
+// rather than a Terraform member per repository (Global Constraint 12), so
+// adding or removing a repository is never a Terraform change.
+type CredentialsGitHubApp struct {
+	Repo  string `json:"repo"`
+	AppID string `json:"app_id"`
+}
+
 // CredentialsReviewJob is one review-only variant of the installation's
 // project jobs as the credentials service's environment carries it: the
 // (profile, provider, account) triple the variant's job and service account
@@ -819,6 +852,7 @@ func Credentials(lc *localcfg.Config, image string, publishedVerifiers []string)
 		FirebaseProject:   b.FirebaseProject,
 		RTDBURL:           b.RTDBURL,
 		JobAccounts:       jobs,
+		GitHubAppIDs:      CredentialsGitHubAppIDs(lc),
 		ReviewJobAccounts: reviews,
 		SharedJobAccounts: shared,
 		// The one rule, applied here as the publisher applies it: the owner's
@@ -963,6 +997,32 @@ func verifierAccountsField(effective []string) *[]string {
 		return nil
 	}
 	return &effective
+}
+
+// CredentialsGitHubAppIDs is the table of CredentialsGitHubApp rows as this
+// project's own local config states it (D3813): the GitHub App ID recorded for
+// each of its GitHub repositories, which the module renders as
+// FUGARO_GITHUB_APP_IDS and the service reads into Config.RepoAppIDs.
+//
+// It is read from the record the repository's job is deployed with
+// (localcfg.Repo.GitHubAppID) rather than spelled a second time, and it carries
+// every GitHub repository that records one: unlike recordedGitHubAppID this is
+// not the ONE App a shared job runs on but a row per repository, because a read
+// mint signs as the App of the repository the call NAMES. A repository the
+// config records no ID for is left out rather than written empty — the
+// fail-closed direction the service's own rule states, where a read that names
+// none is refused by name exactly as it is on an installation rendering no
+// table at all.
+func CredentialsGitHubAppIDs(lc *localcfg.Config) []CredentialsGitHubApp {
+	var out []CredentialsGitHubApp
+	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
+		r := lc.Repos[repo]
+		if r.Provider != githubProvider || r.GitHubAppID == "" {
+			continue
+		}
+		out = append(out, CredentialsGitHubApp{Repo: repo, AppID: r.GitHubAppID})
+	}
+	return out
 }
 
 // CredentialsJobAccounts is every job of the installation that may call the
@@ -1593,6 +1653,69 @@ func RefreshCredentialsServiceBatchSwitch(vars []byte, lc *localcfg.Config) ([]b
 		svc["batch_on"] = true
 	} else {
 		delete(svc, "batch_on")
+	}
+	doc["credentials_service"] = svc
+	return sortedJSON(doc)
+}
+
+// RefreshCredentialsServiceGitHubAppIDs brings the block's GitHub App ID table
+// up to date from the local config (D3813). The deploy is the table's only
+// other writer — Credentials fills it on the run that CREATES the block — and
+// every later run carries the block as it found it
+// (CarriedCredentialsService), so without this an installation that already has
+// the service would never gain a row: Config.RepoAppIDs stays empty and a read
+// mint that names no App ID is refused at exactly the installations that have
+// the service.
+//
+// It is a union, with the job tables' rule and one difference: a repository
+// this machine's config records is written from the config — the App ID is the
+// config's own fact, and a person who corrects a repository's `github_app_id`
+// expects the next update to deploy the correction — while a row for a
+// repository this machine does not record is KEPT, so a clone whose config is
+// narrower than the installation's cannot take a teammate's App ID off the
+// service and refuse every read that names none for that repository.
+//
+// A document that carries no row and a config that records none is the empty
+// table, and the key is dropped then — byte for byte what the deploy's own
+// write leaves, which is the fail-closed state of an installation that serves
+// no read mint naming no App ID.
+func RefreshCredentialsServiceGitHubAppIDs(vars []byte, lc *localcfg.Config) ([]byte, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
+	}
+	svc, _ := doc["credentials_service"].(map[string]any)
+	if svc == nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json carries no credentials_service to refresh the GitHub App ID table of")
+	}
+	var found []CredentialsGitHubApp
+	if raw, ok := svc["github_app_ids"]; ok && raw != nil {
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(b, &found); err != nil {
+			return nil, fmt.Errorf("the installation's credentials_service.github_app_ids is not a list of repo and app_id rows: %w", err)
+		}
+	}
+	at := make(map[string]int, len(found))
+	for i, r := range found {
+		at[r.Repo] = i
+	}
+	merged := found
+	for _, r := range CredentialsGitHubAppIDs(lc) {
+		if i, ok := at[r.Repo]; ok {
+			merged[i] = r
+			continue
+		}
+		at[r.Repo] = len(merged)
+		merged = append(merged, r)
+	}
+	if len(merged) == 0 {
+		delete(svc, "github_app_ids")
+	} else {
+		slices.SortFunc(merged, func(a, b CredentialsGitHubApp) int { return strings.Compare(a.Repo, b.Repo) })
+		svc["github_app_ids"] = merged
 	}
 	doc["credentials_service"] = svc
 	return sortedJSON(doc)

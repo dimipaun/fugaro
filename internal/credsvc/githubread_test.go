@@ -17,6 +17,7 @@ package credsvc
 // every class at this route as well.
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -240,7 +241,6 @@ func TestGitHubReadBodyIsTwoFieldsAndNoMore(t *testing.T) {
 		{"a permission set", githubReadBody(testRepoPath, testAppID)[:len(githubReadBody(testRepoPath, testAppID))-1] + `,"permissions":{"contents":"write"}}`},
 		{"a repository list", `{"repository":"` + testRepoPath + `","repositories":["` + testRepoPath + `"],"app_id":"` + testAppID + `"}`},
 		{"an api root", `{"repository":"` + testRepoPath + `","app_id":"` + testAppID + `","base_url":"https://elsewhere.invalid"}`},
-		{"no app id", `{"repository":"` + testRepoPath + `"}`},
 		{"an app id that is not one", githubReadBody(testRepoPath, "not-a-number")},
 		{"no repository", `{"app_id":"` + testAppID + `"}`},
 	} {
@@ -257,6 +257,150 @@ func TestGitHubReadBodyIsTwoFieldsAndNoMore(t *testing.T) {
 				t.Errorf("the service reached GitHub %d times for a body it refused, want none", n)
 			}
 		})
+	}
+}
+
+// githubMintAppID is the App ID the mint GitHub was last asked for was signed
+// as: the iss claim of the JWT the service presented. It is read out of the
+// header because it is the only place a mint carries it — the body names the
+// repository and the permissions — and it is the claim GitHub itself reads the
+// App from.
+func githubMintAppID(t *testing.T, auth string) string {
+	t.Helper()
+	parts := strings.Split(strings.TrimPrefix(auth, "Bearer "), ".")
+	if len(parts) != 3 {
+		t.Fatalf("the mint's Authorization header is not a JWT: %q", auth)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatalf("the JWT's claim set is not base64url: %v", err)
+	}
+	var claims struct {
+		Iss string `json:"iss"`
+	}
+	if err := json.Unmarshal(raw, &claims); err != nil {
+		t.Fatalf("the JWT's claim set is not JSON: %v", err)
+	}
+	return claims.Iss
+}
+
+// TestGitHubReadNeedsNoAppID: a call that names no App ID is minted as the App
+// ID the project records for the repository (D3813), so a person reads a
+// Dockerfile on a machine that holds no configuration of its own for the
+// repository at all; a call that names one is still minted as that one; and a
+// repository the project records no App for is refused by name rather than
+// minted under an App nothing recorded it as.
+func TestGitHubReadNeedsNoAppID(t *testing.T) {
+	// The record is the fixture of every case that mints: the mint's iss claim
+	// is the only place the App ID travels, so a test that read it for another
+	// field could not tell the two apart.
+	recorded := func(_ *svc, cfg *Config) {
+		cfg.RepoAppIDs = map[string]string{githubSlug(t, testRepoPath): testRecordedAppID}
+	}
+
+	t.Run("the project's record answers an app_id the call leaves empty", func(t *testing.T) {
+		s, gh := githubReadSvcWith(t, recorded, testPersonAccount)
+		resp, body := s.readGitHub(t, testRepoPath, "", testPersonAccount)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("a read mint that named no App ID was refused while the project records one: HTTP %d %s", resp.StatusCode, body)
+		}
+		_, mint := gh.both(t)
+		if got := githubMintAppID(t, mint.auth); got != testRecordedAppID {
+			t.Errorf("the mint was signed as App %q, want the App the project records (%q)", got, testRecordedAppID)
+		}
+	})
+
+	t.Run("the project's record answers a body that carries no app_id at all", func(t *testing.T) {
+		// The spelling the read client actually sends: its field is omitempty
+		// (github.ServiceReadTokens.mint), so a call naming none has no app_id
+		// member rather than an empty one.
+		s, gh := githubReadSvcWith(t, recorded, testPersonAccount)
+		resp, body := s.callPerson(t, githubReadPath, `{"repository":"`+testRepoPath+`"}`, s.personToken(testPersonAccount))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("a read mint whose body carries no app_id was refused: HTTP %d %s", resp.StatusCode, body)
+		}
+		if _, mint := gh.both(t); githubMintAppID(t, mint.auth) != testRecordedAppID {
+			t.Errorf("a body that carries no app_id was not minted as the App the project records")
+		}
+	})
+
+	t.Run("an App ID the call names is still the one signed as", func(t *testing.T) {
+		s, gh := githubReadSvcWith(t, recorded, testPersonAccount)
+		resp, body := s.readGitHub(t, testRepoPath, testAppID, testPersonAccount)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("a read mint that named an App ID was refused: HTTP %d %s", resp.StatusCode, body)
+		}
+		_, mint := gh.both(t)
+		if got := githubMintAppID(t, mint.auth); got != testAppID {
+			t.Errorf("the mint was signed as App %q, want the App the call named (%q): the record is what a call that names none is answered from, never a value that overrides one", got, testAppID)
+		}
+	})
+
+	t.Run("with no record the refusal names the App ID", func(t *testing.T) {
+		s, gh := githubReadSvc(t, testPersonAccount)
+		resp, body := s.readGitHub(t, testRepoPath, "", testPersonAccount)
+		if resp.StatusCode != StatusUnavailable {
+			t.Fatalf("a read mint named no App ID and the project records none, and it was answered: HTTP %d %s", resp.StatusCode, body)
+		}
+		e := refusal(t, resp.StatusCode, body)
+		if !strings.Contains(e.Message, ErrGitHubReadNoAppID.Error()) {
+			t.Errorf("the refusal is %q, want it to name the missing record (%s)", e.Message, ErrGitHubReadNoAppID.Error())
+		}
+		if e.Class != ClassAppID {
+			t.Errorf("the refusal's class is %q, want %q: a caller has to tell a project that records no App ID from a service that cannot read its bundle", e.Class, ClassAppID)
+		}
+		if n := gh.count(); n != 0 {
+			t.Errorf("the service reached GitHub %d times with no App to sign as, want none", n)
+		}
+		// A refusal this route answers after its caller was verified writes
+		// exactly one line, keyed by the repository the record was missing for,
+		// and this new cause is no exception (credentials-service rule).
+		lines := auditLines(t, s.audit)
+		if len(lines) != 1 {
+			t.Fatalf("the missing record's refusal wrote %d audit lines, want exactly 1: %v", len(lines), lines)
+		}
+		for field, want := range map[string]string{
+			"caller":     testPersonAccount,
+			"repository": githubSlug(t, testRepoPath),
+			"status":     ErrorStateUnavailable,
+		} {
+			if got := lines[0][field]; got != want {
+				t.Errorf("the refusal's line: %s = %v, want %q", field, got, want)
+			}
+		}
+	})
+}
+
+// TestGitHubReadRefusalNamesUpstreamStatus: a mint GitHub refuses is answered
+// with the class of the failure and the status GitHub answered with, as two
+// fields of the refusal body — a caller prints those, where the sentence beside
+// them is written for this service's operator and is never relayed into a
+// command's output (D3813).
+//
+// It is the refusal an operator could not act on before: 503 with
+// state_unavailable and nothing beside it, whatever of the route's causes it
+// was.
+func TestGitHubReadRefusalNamesUpstreamStatus(t *testing.T) {
+	s, gh := githubReadSvc(t, testPersonAccount)
+	gh.status, gh.failBody = http.StatusUnauthorized, `{"message":"the JWT is not one this App signed"}`
+	resp, body := s.readGitHub(t, testRepoPath, testAppID, testPersonAccount)
+	if resp.StatusCode != StatusUnavailable {
+		t.Fatalf("the read mint served a call GitHub refused: HTTP %d %s", resp.StatusCode, body)
+	}
+	e := refusal(t, resp.StatusCode, body)
+	if e.Class != ClassUpstream {
+		t.Errorf("the refusal's class is %q, want %q: the failure is GitHub's and not this service's own state", e.Class, ClassUpstream)
+	}
+	if e.UpstreamStatus != http.StatusUnauthorized {
+		t.Errorf("the refusal's upstream status is %d, want %d: an operator cannot tell a wrong App ID from an outage without it", e.UpstreamStatus, http.StatusUnauthorized)
+	}
+	for _, where := range []struct{ what, text string }{
+		{"the refusal", e.Message},
+		{"the service's log", s.logs.String()},
+	} {
+		if strings.Contains(where.text, "the JWT is not one this App signed") {
+			t.Errorf("%s repeats GitHub's own text", where.what)
+		}
 	}
 }
 

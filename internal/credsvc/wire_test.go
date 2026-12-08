@@ -262,6 +262,95 @@ func TestTriedEntriesAreValidatedOnBothSides(t *testing.T) {
 	}
 }
 
+// A refusal's class and its upstream status are two more fields another
+// writer's body carries into a command's output, so they are held to the
+// contract's rules on both sides exactly as the tried entry above is (review
+// finding): the closed set of classes and the range of an HTTP status are the
+// reader's rules and the writer's, and a class added beside these constants
+// but missed in ValidRefusalClass is caught here — where the whole set is
+// spelled out — rather than by a caller silently reading a downgraded refusal.
+func TestRefusalClassAndUpstreamStatusAreValidatedOnBothSides(t *testing.T) {
+	// The closed set, one constant each: this list is what a new class has to
+	// be added to, which is the point of enumerating it.
+	for _, class := range []string{"", ClassStopped, ClassBundle, ClassAppKey, ClassAppID,
+		ClassPolicy, ClassUpstream, ClassAnswer, ClassAudit} {
+		if !ValidRefusalClass(class) {
+			t.Errorf("ValidRefusalClass(%q) = false", class)
+		}
+		buf := &headerWriter{h: http.Header{}}
+		WriteWireError(buf, StatusUnavailable, WireError{Error: ErrorStateUnavailable, Class: class})
+		got, err := ReadWireError(buf.status, buf.body)
+		if err != nil {
+			t.Fatalf("the refusal carrying class %q is not readable: %v", class, err)
+		}
+		if got.Class != class {
+			t.Errorf("class round trip = %q, want %q", got.Class, class)
+		}
+	}
+
+	// A class outside the set is dropped rather than printed: the write side
+	// answers the typed refusal every caller can act on, and the read side
+	// refuses a body that carries one rather than handing its word to a caller.
+	for _, class := range []string{"stopped ", "STOPPED", "app id", "unavailable", "upstream\n"} {
+		if ValidRefusalClass(class) {
+			t.Errorf("ValidRefusalClass(%q) = true", class)
+		}
+		buf := &headerWriter{h: http.Header{}}
+		WriteWireError(buf, http.StatusTeapot, WireError{Error: ErrorStateUnavailable, Class: class})
+		if buf.status != StatusUnavailable {
+			t.Errorf("class %q: status = %d, want the fallback %d", class, buf.status, StatusUnavailable)
+		}
+		if got, err := ReadWireError(buf.status, buf.body); err != nil ||
+			got.Error != ErrorStateUnavailable || got.Class != "" || got.UpstreamStatus != 0 {
+			t.Errorf("class %q: the fallback refusal = (%+v, %v)", class, got, err)
+		}
+		raw, err := json.Marshal(WireError{Error: ErrorStateUnavailable, Class: class})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadWireError(StatusUnavailable, raw); err == nil {
+			t.Errorf("ReadWireError accepted the class %q", class)
+		}
+	}
+
+	// An upstream status is zero — the host answered nothing — or an HTTP
+	// status, and the same two rules hold on both sides.
+	for _, status := range []int{0, 100, 400, 401, 403, 404, 429, 500, 503, 599} {
+		if !validUpstreamStatus(status) {
+			t.Errorf("validUpstreamStatus(%d) = false", status)
+		}
+		buf := &headerWriter{h: http.Header{}}
+		WriteWireError(buf, StatusUnavailable, WireError{Error: ErrorStateUnavailable,
+			Class: ClassUpstream, UpstreamStatus: status})
+		got, err := ReadWireError(buf.status, buf.body)
+		if err != nil {
+			t.Fatalf("the refusal carrying upstream status %d is not readable: %v", status, err)
+		}
+		if got.UpstreamStatus != status {
+			t.Errorf("upstream status round trip = %d, want %d", got.UpstreamStatus, status)
+		}
+	}
+	for _, status := range []int{-1, 1, 99, 600, 9999} {
+		if validUpstreamStatus(status) {
+			t.Errorf("validUpstreamStatus(%d) = true", status)
+		}
+		buf := &headerWriter{h: http.Header{}}
+		WriteWireError(buf, http.StatusTeapot, WireError{Error: ErrorStateUnavailable,
+			Class: ClassUpstream, UpstreamStatus: status})
+		if buf.status != StatusUnavailable {
+			t.Errorf("upstream status %d: status = %d, want the fallback %d", status, buf.status, StatusUnavailable)
+		}
+		raw, err := json.Marshal(WireError{Error: ErrorStateUnavailable, Class: ClassUpstream,
+			UpstreamStatus: status})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadWireError(StatusUnavailable, raw); err == nil {
+			t.Errorf("ReadWireError accepted the upstream status %d", status)
+		}
+	}
+}
+
 // An answer the contract cannot read must not be built (review finding M3):
 // Wire refuses a zero ResetAt, which is exactly the body ReadExhaustedUntil
 // refuses, and WriteExhaustedUntil answers a typed state_unavailable refusal

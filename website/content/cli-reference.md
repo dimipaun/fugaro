@@ -212,11 +212,7 @@ gets no job of its own: that list is what serves an account's Claude OAuth
 token, and the credentials service serves a key credential's value, so no job
 of the account's own carries it.
 
---repos defaults to this checkout's origin repository. A profile that lists
-accounts must write its own allow_repos, and every account it lists must cover
-every repository on it: an account that covers less is refused before the file
-is touched, naming the repositories it is missing, because widening the account
-silently is what that rule exists to prevent.
+--repos defaults to this checkout's origin repository.
 
 --type declares the name as a typed credential as well, in this prefix's
 credentials block: the entry that lets a pool list the name as a member
@@ -697,13 +693,6 @@ account's token may no longer be used by it.
 A repository the list does not name is not an error and not a write: the
 command says there is no change, because the state it was asked for is the
 state the file is in.
-
-An account a profile lists must cover every repository that profile admits —
-the profile's repositories are the intersection of the two lists — so a
-removal that would leave the profile admitting a repository the account no
-longer covers is refused, naming the repository and the profile, with nothing
-written. The remedy is to narrow the profile's own allow_repos, or to leave
-the entry where it is.
 
 This is a local file edit. It ends on one line: next: fugaro update — the
 published policy's accounts block is derived from this list, so the change
@@ -1332,9 +1321,8 @@ and a switch takes no token away.
 
 TO must already be declared here — an account of the claude_accounts block,
 never an alias and never a pool — and its allow_data_to must cover every
-repository the keys it takes over serve: each repository whose own
-claude_accounts list names it, and every allow_repos entry of a profile that
-lists it. The refusal names the one command that widens the list.
+repository whose own claude_accounts list names it. The refusal names the one
+command that widens the list.
 
 FROM may be a declared account or the default account (the unsuffixed
 claude-oauth-token secret). It may not be an alias:
@@ -6341,7 +6329,9 @@ Load work into the orchestrator from one of two documents, never both.
 
 --plan <folder> imports a plan: it reads <folder>/implementation-plan.graph.json
 with fugaro plan's own reader and writes the plan's node (orchestrator <id>/
-plans/<plan>) one work item per node of the graph — the task's id, the plan's
+plans/<plan>) one work item per node of the graph (a contract_change the plan
+describes in no section is the placeholder it raises only when a task needs it,
+and gets no item) — the task's id, the plan's
 name as its spec, <plan>/<task> as its plan task, the graph's edges as its
 dependencies, and a brief that pins the plan's commit and the SHA-256 of the
 task's own section (D2704, D2737). A re-import writes only the items nothing
