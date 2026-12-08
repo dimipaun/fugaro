@@ -107,9 +107,10 @@ func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuild
 // (infra.CatalogRepos, the read the nightly check is deployed with), the source
 // is that repository's own ref read through the credential the installation
 // holds for it, and a directory that is that repository's checkout pins its own
-// HEAD instead (D3811). So no entry is another directory's, no refusal names
-// another repository's build account, and a build from a scratch directory is
-// an ordinary build.
+// HEAD instead (D3811). So no entry is another directory's and a build from a
+// scratch directory is an ordinary build: the refusal that named a directory's
+// build account (catalogBuildWrongRepo) is reachable from no arm here any more,
+// and stays for the nightly check's own guard and for the plugin's pin on it.
 //
 // conds is the reading runImageBuildCatalogOrDerived refused on — the terminal,
 // --json and the coding agent's marker — and it is passed rather than read
