@@ -17,6 +17,12 @@ import (
 // MapPath is the committed label map, read from the checkout root.
 const MapPath = "docs/test-labels/map.json"
 
+// Unplaced is the label a seed puts on a test file whose area it cannot name.
+// The file runs whatever the change, so a first pass of seeding skips nothing it
+// could not place; Check 1024's findings move files out of it
+// (implementation-plan.md, T3).
+const Unplaced = "unplaced"
+
 // The bounds a narrowed selection may not cross: past either, the whole package
 // runs, because a longer -run list is one nobody can read and the whole package
 // is the answer that cannot miss.
@@ -197,7 +203,7 @@ func selectPackage(root string, m Map, dir string, files []string) ([]string, bo
 			add(names, ts)
 			continue
 		}
-		if !slices.Contains(labels, Core) && !anyIn(reached, labels) {
+		if !alwaysRun(labels) && !anyIn(reached, labels) {
 			continue
 		}
 		ts, ok := testNames(rel, src)
@@ -262,6 +268,18 @@ func reachedLabels(m Map, files []string) map[string]bool {
 		}
 	}
 	return out
+}
+
+// alwaysRun reports whether a file's labels make it run whatever the change:
+// core always runs, and so does unplaced, which a seed puts on a file it could
+// not place — skipping one would be the silent miss the labels exist to avoid.
+func alwaysRun(labels []string) bool {
+	for _, label := range labels {
+		if label == Core || label == Unplaced {
+			return true
+		}
+	}
+	return false
 }
 
 // changedNames is a changed test file's Test names, and whether the file may be

@@ -93,6 +93,18 @@ func TestSelectNarrowsAChangeToItsLabel(t *testing.T) {
 	}
 }
 
+// TestSelectAlwaysRunsUnplacedTests: a file a seed could not place carries the
+// unplaced label and runs whatever the change, so the first pass of seeding
+// skips nothing it could not place.
+func TestSelectAlwaysRunsUnplacedTests(t *testing.T) {
+	root := selectTree(t)
+	writeFile(t, root, "app/seed_unplaced_test.go", labelFile("app", Unplaced, "TestUnplaced"))
+	s := one(t, selectIn(t, root, []string{"app/doctor.go"}, "./app"))
+	if want := []string{"TestCoreA", "TestDoctorA", "TestDoctorB", "TestUnplaced"}; !slices.Equal(s.Tests, want) {
+		t.Fatalf("tests = %v, want %v", s.Tests, want)
+	}
+}
+
 // TestSelectRunsAChangedTestFilesTests: a changed test file's own tests run,
 // whatever labels it carries.
 func TestSelectRunsAChangedTestFilesTests(t *testing.T) {
@@ -242,9 +254,9 @@ func builtNames(prefix string, n, pad int) []string {
 // out, not run whole (test-labels.md).
 func TestSelectPrintsNoPackageWithNoTest(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, MapPath, `{"version":1,"packages":["app"],"labels":{"doctor":["app/doctor*.go"]}}`)
+	writeFile(t, root, MapPath, `{"version":1,"packages":["app"],"labels":{"doctor":["app/doctor*.go"],"budget":["app/budget*.go"]}}`)
 	writeFile(t, root, "app/doctor.go", "package app\n")
-	writeFile(t, root, "app/other_test.go", labelFile("app", "other", "TestOther"))
+	writeFile(t, root, "app/budget_test.go", labelFile("app", "budget", "TestBudget"))
 	if sels := selectIn(t, root, []string{"app/doctor.go"}, "./app"); len(sels) != 0 {
 		t.Fatalf("selections = %v, want none", sels)
 	}
