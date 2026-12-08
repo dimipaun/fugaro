@@ -298,22 +298,25 @@ func TestRoutingInertReasonIsTheLadderTheRunWalks(t *testing.T) {
 // applyRouting, the switch's *application*, skips the states where the run has
 // nothing to route: no gateway (the credential the gateway does not carry, AB1b
 // — the budget mode was the other spelling of that state until it stopped being
-// one), via auto under a Vertex run, via auto with an ANTHROPIC_API_KEY in the
-// job. In those states a pin spelled as a route's own ID is admitted by the
-// allow-list and keeps the spelling the configuration gave it — what admits it
-// there is the operator's own claim on the route (the entry's allow_data_to,
-// D1b's safeguard) plus the canonical model on the list, not the switch, which
-// is what the comment on `allowed` now says instead of "the run was going to
-// route it anyway".
+// one) and via auto under a Vertex run. In those states a pin spelled as a
+// route's own ID is admitted by the allow-list and keeps the spelling the
+// configuration gave it — what admits it there is the operator's own claim on
+// the route (the entry's allow_data_to, D1b's safeguard) plus the canonical
+// model on the list, not the switch, which is what the comment on `allowed` now
+// says instead of "the run was going to route it anyway".
 //
-// One fixture, four states, so the difference between them is the switch's
+// One fixture, three states, so the difference between them is the switch's
 // application and nothing else: the reviewer's pin moves exactly where the
-// switch is applied.
+// switch is applied. The gateway-less state is a local `fugaro exec` run
+// (R8, D3764): a cloud run is the vertex arm whatever its file says, so oauth
+// is the exec hold's alone (RA27, R1), and the key-presence arm RoutingInertReason
+// once had is gone with the auth — a vertex run skips via auto whatever key its
+// job carries.
 //
 // Hand mutation this fails on: dropping a skip from applyRouting (the
-// gateway-less one, then the auto/key one) — the reviewer's pin moves in a
-// state that routes nothing, and the test fails naming it, which is the whole
-// reason the check cannot promise that the run takes the route.
+// gateway-less one, then the auto one) — the reviewer's pin moves in a state
+// that routes nothing, and the test fails naming it, which is the whole reason
+// the check cannot promise that the run takes the route.
 func TestAllowedAdmitsARouteIDTheSwitchDoesNotApply(t *testing.T) {
 	const canonical, routed = "claude-sonnet-5-5", "anthropic/claude-sonnet-5.5"
 	list := policy.Merge(policy.Layer{AllowedModels: []string{canonical}})
@@ -323,11 +326,8 @@ func TestAllowedAdmitsARouteIDTheSwitchDoesNotApply(t *testing.T) {
 		wantPin   string
 	}{
 		{"the switch applies (via openrouter, the gateway on)", config.RouteOpenRouter, nil, routed},
-		{"no gateway (oauth, the credential the gateway does not carry)", config.RouteOpenRouter, func(r *run) { r.cfg.Agent.Auth = "oauth" }, canonical},
-		{"via auto in a Vertex run", config.RouteAuto, func(r *run) { r.cfg.Agent.Auth = "vertex" }, canonical},
-		{"via auto with an Anthropic key in the job", config.RouteAuto, func(r *run) {
-			r.d.Env = append(r.d.Env, "ANTHROPIC_API_KEY=not-a-real-key")
-		}, canonical},
+		{"no gateway (oauth, the credential the gateway does not carry)", config.RouteOpenRouter, func(r *run) { r.d.Local, r.rawAuth = true, "oauth" }, canonical},
+		{"via auto under a Vertex run", config.RouteAuto, nil, canonical},
 	} {
 		// The operator pinned the route's own ID for the coder — the claim the
 		// allow-list is asked about — and the model's own ID for the reviewer,
@@ -843,43 +843,41 @@ func TestReviewRunOnAProviderKeyReachesTheProvider(t *testing.T) {
 	}
 }
 
-// TestReviewRunSkipsTheCodingCascadeSwitch (CSR13, O2): the class is the
-// consent the operator's switch stands for in a coding run, so a review needs
-// no routing.claude at all to be admitted — and nothing more than the switch is
-// skipped: the class is decided by the run's mode and the job it was admitted
-// to, so the same policy still refuses a *coding* cascade run, and the
-// environment marker a launcher writes (FUGARO_REVIEW_JOB) buys a coding run
-// nothing.
+// TestReviewClassRunNeedsNoSwitch (CSR13, O2): the class is the consent the
+// operator's switch once stood for in a coding run, so a review needs no
+// routing.claude at all to be admitted — and the class is decided by the run's
+// mode and the job it was admitted to, so the environment marker a launcher
+// writes (FUGARO_REVIEW_JOB) buys a coding run nothing.
+//
+// A coding run can carry the cascade no longer (RA27, R1): modelAuth answers
+// cascade for a review class run alone, so the O2 arm a coding cascade run was
+// refused over is gone with the key and there is no coding cascade left to
+// spoof — what the marker could once have bought is the vertex arm now.
 //
 // Mutation (run, restored): key the class on the environment marker instead of
-// the run's mode and the job — the third case is admitted to the class, and a
+// the run's mode and the job — the spoof below is admitted to the class, and a
 // container that writes one variable trades its own credential for another
-// class's. Skip the allow-list arm along with O2's → the second case of
-// TestReviewRunIsStillHeldToTheAllowList fails.
-func TestReviewRunSkipsTheCodingCascadeSwitch(t *testing.T) {
-	// No routing.claude anywhere in the policy: a coding run with
-	// agent.auth: cascade is refused, and the review class run is not.
+// class's.
+func TestReviewClassRunNeedsNoSwitch(t *testing.T) {
+	// No routing.claude anywhere in the policy: the review class run is
+	// admitted.
 	r := reviewClassRun(t, "oauth", policy.ModeEnforce)
 	if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
 		t.Fatalf("a review class run whose policy publishes no switch: %v", err)
 	}
-	coding := cascadeRun(t, nil)
-	coding.d.Env = append(coding.d.Env, EnvReviewJob+"=1")
-	if err := coding.applyRouting(coding.projPolicy.policy, false); err == nil {
-		t.Fatal("a coding cascade run with no published switch was admitted")
-	} else if !strings.Contains(err.Error(), "project policy publish") {
-		t.Errorf("the coding refusal is not O2's: %v", err)
-	}
 	// The spoof: a coding-mode run in the shared job whose environment carries
-	// the marker. It keeps its own configuration's auth, so with agent.auth:
-	// cascade O2's arm refuses it — the marker never gives it the class.
-	spoof := cascadeRun(t, nil)
+	// the marker. The marker never gives it the class, and its model path is the
+	// vertex arm.
+	spoof := codingRun(t, config.AuthCascade, policy.ModeEnforce)
 	spoof.d.Env = append(spoof.d.Env, EnvReviewJob+"=1")
-	if spoof.modelAuth() != config.AuthCascade {
-		t.Fatalf("the spoof's own auth is %q", spoof.modelAuth())
+	if spoof.reviewClassRun() {
+		t.Fatal("a coding run whose environment carries the review marker was admitted to the class")
 	}
-	if err := spoof.applyRouting(spoof.projPolicy.policy, false); err == nil {
-		t.Fatal("a coding run whose environment carries the review marker was admitted with no published switch: the marker buys the class")
+	if got := spoof.modelAuth(); got != config.DefaultAgentAuth {
+		t.Fatalf("the spoof's model path is %q, want the vertex arm: a cloud run reads no agent.auth (RA27, R1)", got)
+	}
+	if err := spoof.applyRouting(spoof.projPolicy.policy, false); err != nil {
+		t.Errorf("a coding run in the review job was refused by routing: %v", err)
 	}
 }
 

@@ -494,8 +494,11 @@ func TestPoolStopsAtAMemberTheJobDoesNotHold(t *testing.T) {
 	// An api-key run holds its provider's key and not the project's own GCP
 	// service, which is what the built-in vertex credential is: the subscription
 	// is the credentials service's path and the vertex member is one this job
-	// does not hold, so the stage is refused and both members are named.
+	// does not hold, so the stage is refused and both members are named. The run
+	// is a local `fugaro exec` one (R8, D3764): a cloud run is the vertex arm
+	// whatever its file says, and holds vertex (RA27, R1).
 	r, _ := poolRun(t, spec)
+	r.d.Local, r.rawAuth = true, "api-key"
 	member, reason := r.checkStagePool(ctx, "implement")
 	if member.Name != "" || !strings.Contains(reason, "acct-one") || !strings.Contains(reason, "does not hold") || !strings.Contains(reason, "vertex") {
 		t.Fatalf("the run did not stop at the members this job does not hold, got %+v / %q", member, reason)
