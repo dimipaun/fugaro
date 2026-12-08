@@ -191,7 +191,7 @@ var orchestratorIDToken = func(ctx context.Context, id orchestratorIdentity) (st
 		if errors.Is(err, errOrchestratorNoADC) {
 			return "", userErr("the daemon needs Google application-default credentials and this machine has none: run `gcloud auth application-default login`")
 		}
-		return "", userErr("the daemon's own Google ID token could not be minted and this machine's Google credentials could not build the mint: run `gcloud auth application-default login` on the machine the daemon runs on, and try again")
+		return "", userErr("the daemon could not build its identity mint from this machine's Google credentials: run `gcloud auth application-default login`")
 	}
 	tok, err := src.Token()
 	if err != nil {
@@ -200,7 +200,7 @@ var orchestratorIDToken = func(ctx context.Context, id orchestratorIdentity) (st
 	}
 	t := strings.TrimSpace(tok.AccessToken)
 	if t == "" || len(t) > reviewIdentityMaxBytes || !reviewPrintableToken(t) {
-		return "", userErr("the daemon's own Google ID token could not be minted as %s and the answer carried no usable token: run `gcloud auth application-default login` on the machine the daemon runs on, and try again", pluginwire.Printable(id.account))
+		return "", userErr("the daemon's own Google ID token could not be minted as %s: no usable token was answered, so run `gcloud auth application-default login`", pluginwire.Printable(id.account))
 	}
 	return t, nil
 }
