@@ -36,7 +36,12 @@ import (
 // runManager runs one service manager command and returns its combined output.
 // It is the whole of how this package reaches launchctl and systemctl: no
 // shell, no sudo, no other tool, and no environment of its own.
-func runManager(ctx context.Context, name string, args ...string) error {
+//
+// It is a variable so the launchd Reload's wait and retry are testable without
+// a launchd: a test replaces it and answers bootout, print and bootstrap from
+// its own script, the way the CLI replaces orchestratorService. No test ever
+// runs launchctl or systemctl.
+var runManager = func(ctx context.Context, name string, args ...string) error {
 	_, err := managerOutput(ctx, name, args...)
 	return err
 }
