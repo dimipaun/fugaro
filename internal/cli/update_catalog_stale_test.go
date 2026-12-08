@@ -452,17 +452,21 @@ func TestUpdatePassesOverAnEntryBuiltFromAnotherRepository(t *testing.T) {
 	}
 }
 
-// TestUpdateSkipsAStaleCatalogEntryOfACheckoutItIsNotIn is the owner's
-// 2026-12-06 failure: `fugaro update` run from a directory that is not the
-// entry's checkout — a scratch directory with no fugaro.yaml, the shape
+// TestUpdateRebuildsAStaleCatalogEntryOfACheckoutItIsNotIn is the owner's
+// 2026-12-06 failure, one task on: `fugaro update` run from a directory that is
+// not the entry's checkout — a scratch directory with no fugaro.yaml, the shape
 // Check 180's script runs it in — read the missing file as the nested build's
-// own refusal and failed the images stage, and every stage after it, instead
-// of passing the entry over. The entry's repository is enrolled and readable
-// (the list is the project's, R10), so the run tries to rebuild it here; the
-// nested build now refuses it as one of another checkout before reading
-// fugaro.yaml, the stage prints one line naming the entry, its repository and
-// the fix, and the update reaches its later steps and exits 0 for that skip.
-func TestUpdateSkipsAStaleCatalogEntryOfACheckoutItIsNotIn(t *testing.T) {
+// own refusal and failed the images stage, and every stage after it, instead of
+// rebuilding the entry. The entry's repository is enrolled and readable (the
+// list is the project's, R10), and the nested build reads that repository
+// itself now (D3811), so the run rebuilds the entry here, reports it rebuilt
+// and reaches its later steps.
+//
+// The rebuild is recorded rather than submitted, as catalogStaleRig's is: a
+// hermetic test has no Cloud Build account, and what this test is about is that
+// the stage reaches the nested build for an entry of a repository this run is
+// not in.
+func TestUpdateRebuildsAStaleCatalogEntryOfACheckoutItIsNotIn(t *testing.T) {
 	useSelf(t)
 	r := newConvergeRig(t, currentNode())
 	r.appendConfig(t, catalogStaleYAML)
@@ -485,6 +489,13 @@ func TestUpdateSkipsAStaleCatalogEntryOfACheckoutItIsNotIn(t *testing.T) {
 	stubEnrolledRepos(t, func(context.Context, enrolledIn) ([]repoView, []string) {
 		return []repoView{view}, nil
 	})
+	var rebuilt []string
+	prev := catalogRebuild
+	catalogRebuild = func(_ *cobra.Command, entry string, _ imageBuildOptions) error {
+		rebuilt = append(rebuilt, entry)
+		return nil
+	}
+	t.Cleanup(func() { catalogRebuild = prev })
 	// The scratch directory a person (or Check 180) runs update from: no
 	// fugaro.yaml and no git checkout.
 	t.Chdir(t.TempDir())
@@ -495,22 +506,25 @@ func TestUpdateSkipsAStaleCatalogEntryOfACheckoutItIsNotIn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update run from a directory that is not the stale entry's checkout failed (exit %d):\n%s", ExitCode(err), all)
 	}
-	want := catalogOtherRepoSkip("server", "acme/app", false)
-	if !strings.Contains(all, want) {
-		t.Errorf("the run does not pass the entry over in one line:\n%s\nwant %q", all, want)
+	if len(rebuilt) != 1 || rebuilt[0] != "server" {
+		t.Errorf("the run rebuilt %v, want the one stale entry server: an entry of a repository this run is not in is one the nested build reads for itself now", rebuilt)
 	}
-	if n := len([]rune(want)); n > 140 {
-		t.Errorf("the skip line is %d characters, want at most 140: %q", n, want)
+	want := "rebuilt 1 catalog image(s) FROM this release's base image: server"
+	if !strings.Contains(all, want) {
+		t.Errorf("the run does not report the entry it rebuilt:\n%s\nwant %q", all, want)
 	}
 	if !strings.Contains(all, "Rebuilding the run index") {
 		t.Errorf("the stages after the images stage did not run:\n%s", all)
 	}
 	if strings.Contains(all, "did not finish") {
-		t.Errorf("the run reports the entry it passed over as a failed rebuild:\n%s", all)
+		t.Errorf("the run reports the entry it rebuilt as a failed rebuild:\n%s", all)
+	}
+	if skip := catalogOtherRepoSkip("server", "acme/app", false); strings.Contains(all, skip) {
+		t.Errorf("the run still passes the entry over as one of another checkout:\n%s\nwant no %q", all, skip)
 	}
 	for _, unwanted := range []string{"fugaro setup --repo", "this checkout has no fugaro.yaml"} {
-		if strings.Contains(want, unwanted) || strings.Contains(all, unwanted) {
-			t.Errorf("the skip tells the reader %q:\n%s", unwanted, all)
+		if strings.Contains(all, unwanted) {
+			t.Errorf("the run tells the reader %q:\n%s", unwanted, all)
 		}
 	}
 }

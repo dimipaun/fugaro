@@ -973,7 +973,7 @@ func catalogAssignments(lc *localcfg.Config) (map[string]infra.CatalogCheckRepoS
 func catalogNoRepo(lc *localcfg.Config, e config.Entry, getenv func(string) string) error {
 	repo := e.Source.Repo
 	if repo == "" {
-		return userErr("the catalog entry %s is written in this project's own state, and no repository this project records builds it: apply one with %s update --repo <owner/name> in its checkout",
+		return userErr("no repository this project records builds %s, an entry written in this project's own state: run %s update --repo <owner/name> in a checkout",
 			pluginwire.Printable(e.Name), selfCommand())
 	}
 	for name, r := range lc.Repos {
@@ -985,10 +985,10 @@ func catalogNoRepo(lc *localcfg.Config, e config.Entry, getenv func(string) stri
 				return err
 			}
 		}
-		return userErr("the repository %s cannot build the catalog entry %s: its root needs a workflow, a provider credential and a build account, which %s update applies from its own checkout",
+		return userErr("the repository %s cannot build the catalog entry %s: its root needs a workflow and a provider credential, which %s update applies",
 			pluginwire.Printable(repo), pluginwire.Printable(e.Name), selfCommand())
 	}
-	return userErr("the catalog entry %s is read from %s, which is not a repository this project records: apply its root with %s update --repo <owner/name> first",
+	return userErr("the catalog entry %s is read from %s, which is not a repository this project records: apply its root with %s update --repo <owner/name>",
 		pluginwire.Printable(e.Name), pluginwire.Printable(repo), selfCommand())
 }
 
