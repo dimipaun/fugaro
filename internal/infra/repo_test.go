@@ -568,9 +568,8 @@ func TestNeedsBuildForAMixedCatalogRepository(t *testing.T) {
 	}
 }
 
-// noPerRepoJobLC is the local config J5c's test switches the job model on: one
-// repository, and every one of its workflows mapped to a catalog entry, which
-// is what ProjectJobModelSwitchOn judges whole.
+// noPerRepoJobLC is the local config J5c's test builds a repository root from:
+// one repository, and every one of its workflows mapped to a catalog entry.
 const noPerRepoJobLC = `version: 1
 name: aurora
 gcp_project: proj-1234
@@ -586,43 +585,36 @@ repos:
   acme/webapp: { provider: github, base_branch: main, workflows: [web, api], github_app_id: "123456" }
 `
 
-// TestNoPerRepoJobPlanned is J5c's red step. Once the job model's switch is on, a
+// TestNoPerRepoJobPlanned is J5c's acceptance, sharpened by J5d-a. A
 // repository's root plans no per-repository workflow job — and with the job go
 // its own service account and its own secret mounts, because the workflow
-// module is what plans all three (spec's "What goes").
+// module is what plans all three (spec's "What goes"). J5d-a removed the switch
+// that used to guard this: every launch is a profile job, so every repository
+// root is a root with no workflow.
 //
-// The switch is applied to the SPEC (RepoRootSpec) and the tfvars are the same
-// answer, and both halves are asserted here: a root whose plan carries no
-// workflow while its spec still produces the jobs would plan a delete of a
-// deletion-protected job, which no apply makes, and the spec is what the
-// retirement is the difference of. The workflow module was instantiated by
+// It is applied to the SPEC (RepoRootSpec) and the tfvars are the same answer,
+// and both halves are asserted here: a root whose plan carries no workflow while
+// its spec still produces the jobs would plan a delete of a deletion-protected
+// job, which no apply makes, and the spec is what the retirement is the
+// difference of. The workflow module was instantiated by
 // modules/repo/workflows.tf with for_each = var.repo.workflows, so the emptied
 // workflow set was the only way the root planned a job at all; that module went
 // with ground-rules UO6, and the emptied set is now read by the tree a release
-// behind left in the repository's workdir. The switch is the job model's own and
-// not a blanket removal: a repository whose root was never re-applied with it
-// keeps every job it has (G9, D147), which is the other half of this test.
+// behind left in the repository's workdir.
 //
 // Mutation (verified, run and restored): drop the empty workflow set from
-// RepoRootSpec — a switched root's vars name web and api again and this test
-// fails on it, which is the red step.
+// RepoRootSpec — a root's vars name web and api again and this test fails on it,
+// which is the red step.
 func TestNoPerRepoJobPlanned(t *testing.T) {
 	lc := parseLC(t, noPerRepoJobLC)
-	if !ProjectJobModelSwitchOn(lc) {
-		t.Fatal("the fixture's config does not switch the job model: ProjectJobModelSwitchOn would answer false and this test would assert nothing")
-	}
 	spec, err := Repo(Inputs{LC: lc, Repo: "acme/webapp", Cfg: parseCfg(t, []byte(webappYAML)), Installation: installationOutputs()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	kept, err := RepoRootVars(spec, RepoRootOptions{})
-	if err != nil {
-		t.Fatal(err)
+	if len(spec.Workflows) != 2 {
+		t.Fatalf("the fixture's repository spec holds %d workflows: the test asserts nothing about a spec with no workflow to drop", len(spec.Workflows))
 	}
-	if got := repoRootWorkflows(t, kept); !slices.Equal(got, []string{"api", "web"}) {
-		t.Errorf("a repository root applied without the switch names no workflow job (%v): a repository whose root was never re-applied with the switch keeps every job it has", got)
-	}
-	switched := RepoRootSpec(spec, RepoRootOptions{NoPerRepoJobs: true})
+	switched := RepoRootSpec(spec)
 	if len(switched.Workflows) != 0 {
 		t.Errorf("the spec of a switched repository root still holds the workflows %v: its Addresses would keep producing the jobs, the accounts and the mounts the plan no longer carries", slices.Sorted(maps.Keys(switched.Workflows)))
 	}
@@ -640,7 +632,7 @@ func TestNoPerRepoJobPlanned(t *testing.T) {
 	if !slices.Contains(switched.Addresses(), "module.repo.google_service_account.build[0]") {
 		t.Errorf("the spec of a switched repository root stopped producing its build account: %v", switched.Addresses())
 	}
-	planned, err := RepoRootVars(spec, RepoRootOptions{NoPerRepoJobs: true})
+	planned, err := RepoRootVars(spec, RepoRootOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -668,14 +660,10 @@ func TestNoPerRepoJobPlanned(t *testing.T) {
 // retirement was held, which is the case J5b's acceptance protects and this
 // step may not lose.
 //
-// The derived row is the switch's own: with it off the config derives the jobs'
-// own rows, which is what a repository whose root was never re-applied expects
-// (G9, D147).
+// The derived row is the repository's, naming no workflow (J5d-a): the config
+// derives it because the repository is what the table still owes its readers.
 func TestNoPerRepoJobPlannedDropsTheRetiredCredentialsRows(t *testing.T) {
 	lc := parseLC(t, noPerRepoJobLC)
-	if !ProjectJobModelSwitchOn(lc) {
-		t.Fatal("the fixture's config does not switch the job model: ProjectJobModelSwitchOn would answer false and this test would assert nothing")
-	}
 	jobs, err := CredentialsJobAccounts(lc)
 	if err != nil {
 		t.Fatal(err)
@@ -747,16 +735,6 @@ func TestNoPerRepoJobPlannedDropsTheRetiredCredentialsRows(t *testing.T) {
 	if want := []CredentialsJob{{Provider: "github", Repo: "acme/other"}, {Provider: "github", Repo: "acme/other", Workflow: "web"}}; !slices.Equal(kept.CredentialsService.Jobs, want) {
 		t.Errorf("forgetting acme/webapp left %+v, want %+v: a repository this run did not retire keeps every row it has", kept.CredentialsService.Jobs, want)
 	}
-	// The switch is what makes the derived row the repository's alone, and an
-	// installation whose root was never re-applied keeps every row it had: the
-	// refresh is not what drops them, with or without the switch.
-	off := parseLC(t, strings.Replace(noPerRepoJobLC, "  github/acme/webapp/api: fast\n", "", 1))
-	if ProjectJobModelSwitchOn(off) {
-		t.Fatal("the fixture's config still switches the job model with one workflow unmapped: the switch-off half of this test would assert nothing")
-	}
-	if keptOff := refreshedCredentialsJobs(t, vars, off); len(keptOff) != 2 {
-		t.Errorf("an installation without the switch holds %+v, want both the rows it found: the repository's own root still plans those jobs (G9, D147)", keptOff)
-	}
 }
 
 // refreshedCredentialsJobs is RefreshCredentialsServiceJobAccounts over one
@@ -779,12 +757,12 @@ func refreshedCredentialsJobs(t *testing.T, vars []byte, lc *localcfg.Config) []
 }
 
 // TestNoPerRepoJobPlannedRetiresTheReleaseNJobs is J5c's other half, and the
-// convergence an installation at release N needs: the state of a switched
-// repository root still holds every address of its workflow instances, and the
-// spec no longer produces any of them, so each is a retirement — and the
-// retirement, not the plan, is what takes them down.
+// convergence an installation at release N needs: the state of a repository
+// root still holds every address of its workflow instances, and the root's spec
+// no longer produces any of them, so each is a retirement — and the retirement,
+// not the plan, is what takes them down.
 //
-// The three things it pins are the ones the switch has to get right at once:
+// The three things it pins are the ones the step has to get right at once:
 // the job address is a "workflow job" (the Kind JobDeleteLabels keys the Cloud
 // Run API delete on) and Protected, because its state says deletion_protection
 // is true — so the delete goes through the guarded flow, whose in-flight skip
@@ -795,7 +773,7 @@ func refreshedCredentialsJobs(t *testing.T, vars []byte, lc *localcfg.Config) []
 // installation at release N converges": one update, no second run, no address
 // of the old jobs left in Terraform's state.
 //
-// The build account, the registry and the secret containers stay: the switch
+// The build account, the registry and the secret containers stay: the step
 // retires the workflow instances and nothing else (IM3, IM4, IM5).
 func TestNoPerRepoJobPlannedRetiresTheReleaseNJobs(t *testing.T) {
 	lc := parseLC(t, noPerRepoJobLC)
@@ -803,7 +781,7 @@ func TestNoPerRepoJobPlannedRetiresTheReleaseNJobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	switched := RepoRootSpec(spec, RepoRootOptions{NoPerRepoJobs: true})
+	switched := RepoRootSpec(spec)
 	st := releaseNRepoState(t)
 	addrs := st.Addresses()
 

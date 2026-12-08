@@ -923,7 +923,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 // the direction the refresh's own rules call fail-closed, and a later update
 // drops it again — the next listing finds no root of this repository's at all.
 func (r *initRun) forgetRetiredRepoJobAccounts(lc *localcfg.Config, repo string) {
-	if r.o.planOnly || !infra.ProjectJobModelSwitchOn(lc) {
+	if r.o.planOnly {
 		return
 	}
 	why := fmt.Sprintf("%s's retired jobs keep their rows in the credentials table", oneLineCLI(repo))
