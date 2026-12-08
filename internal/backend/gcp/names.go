@@ -990,20 +990,24 @@ const LicenceWriteConditionTitlePrefix = "fugaro-licence-write-"
 func LicenceWriteConditionTitle(saID string) string { return LicenceWriteConditionTitlePrefix + saID }
 
 // CatalogRecordsCondition is the condition of the read-write (objectUser)
-// grant the project's build identity holds on the runs bucket: the whole of
-// the catalog's build records, builds/catalog/, where every entry's record
-// lives (CatalogRecordKey). ONE condition, with no slug and no for_each: a
-// catalog entry is the project's, so adding or removing a repository from the
-// catalog is never a Terraform change (D3812).
+// grant the project's build identity holds on the runs bucket: the catalog's
+// build records, builds/catalog/<entry>/image.json (CatalogRecordKey). ONE
+// condition, with no slug and no for_each: a catalog entry is the project's,
+// so adding or removing a repository from the catalog is never a Terraform
+// change (D3812).
 //
-// The scope is exactly builds/catalog/ and nothing wider — not builds/, which
-// holds each repository's own build records and daily check state, and not
-// the bucket. It is the write side of the prefix CatalogReadCondition reads:
-// a build writes the record it just produced and reads the definitions the
-// project copied, and the two are separate builders so a reader of either
-// cannot mistake one for the other.
+// The prefix alone is NOT the grant: builds/catalog/<entry>/ also holds the
+// copied definitions — Dockerfile, source-commit, context-sha256 — which the
+// build reads and never writes, and which CatalogReadCondition grants
+// objectViewer on for exactly that reason (a writer of one could make every
+// other repository's jobs run a definition of its choosing). objectUser over
+// the whole prefix would hand that write back through the records grant, so
+// the scope is the record objects and nothing beside them: the catalog's
+// prefix AND the record's own file name. It is the write side of the prefix
+// CatalogReadCondition reads, narrowed to the one file a build produces.
 func CatalogRecordsCondition(bucket string) string {
-	return projectBucketPrefixClause(bucket, CatalogBucketPrefix)
+	return projectBucketPrefixClause(bucket, CatalogBucketPrefix) +
+		fmt.Sprintf(` && resource.name.endsWith("/%s")`, catalogRecordObject)
 }
 
 // CatalogRepositoryRecordsCondition is the condition of the read-write

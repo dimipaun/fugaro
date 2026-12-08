@@ -389,6 +389,14 @@ func (b *Backend) JobImage(ctx context.Context, job string) (string, bool, error
 	return "", true, nil
 }
 
+// catalogRecordObject is the record's own file name: the last segment of every
+// key a catalog entry's build record lives at (CatalogRecordKey,
+// CatalogLegacyRecordKey). It is what tells the record apart from the copied
+// definitions that share the catalog prefix — builds/catalog/<entry>/Dockerfile
+// and its siblings — which is the distinction CatalogRecordsCondition's grant
+// rests on.
+const catalogRecordObject = "image.json"
+
 // CatalogRecordKey is the project-wide key of a catalog entry's build record:
 // builds/catalog/<entry>/image.json. It is where a catalog build writes the
 // record and the daily check reads it — under the catalog's own prefix and
@@ -403,7 +411,7 @@ func CatalogRecordKey(entry string) (string, error) {
 	if _, err := config.CatalogDockerfileKey(entry); err != nil {
 		return "", err
 	}
-	return CatalogBucketPrefix + "/" + entry + "/image.json", nil
+	return CatalogBucketPrefix + "/" + entry + "/" + catalogRecordObject, nil
 }
 
 // CatalogLegacyRecordKey is the per-repository key a release behind wrote for
@@ -419,7 +427,7 @@ func CatalogLegacyRecordKey(slug, entry string) (string, error) {
 	if !slugRE.MatchString(slug) {
 		return "", fmt.Errorf("the repository slug %q is not a storage slug", slug)
 	}
-	return "builds/" + slug + "/catalog/" + entry + "/image.json", nil
+	return "builds/" + slug + "/catalog/" + entry + "/" + catalogRecordObject, nil
 }
 
 // CatalogRecordReadKeys returns the keys a reader of entry's record tries, in

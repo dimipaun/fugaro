@@ -368,11 +368,12 @@ func TestDisplayNamesAndConditions(t *testing.T) {
 		{ProjectTokenBucketConditionTitle("fugaro-x-12345678"), "fugaro-project-tokens-fugaro-x-12345678"},
 		// The catalog's grants (D1148, D3812): the copied definitions'
 		// project-wide read under the job account's own title, the records'
-		// project-wide write (one prefix, no slug), and the per-repository
+		// project-wide write (one prefix and the record's own file name, no
+		// slug, so the definitions are not covered), and the per-repository
 		// records form the plan retires.
 		{CatalogReadCondition("b"), `resource.name.startsWith("projects/_/buckets/b/objects/builds/catalog/")`},
 		{CatalogReadConditionTitle("fugaro-catalog-check"), "fugaro-catalog-read-fugaro-catalog-check"},
-		{CatalogRecordsCondition("b"), `resource.name.startsWith("projects/_/buckets/b/objects/builds/catalog/")`},
+		{CatalogRecordsCondition("b"), `resource.name.startsWith("projects/_/buckets/b/objects/builds/catalog/") && resource.name.endsWith("/image.json")`},
 		{CatalogRepositoryRecordsCondition("b", "acme-app-0123456789abcdef"),
 			`resource.name.startsWith("projects/_/buckets/b/objects/builds/acme-app-0123456789abcdef/catalog/")`},
 		{CatalogRepositoryRecordsConditionTitle("acme-app-0123456789abcdef"), "fugaro-catalog-records-acme-app-0123456789abcdef"},
@@ -405,14 +406,22 @@ func TestDisplayNamesAndConditions(t *testing.T) {
 // TestCatalogRecordsConditionIsOnePrefix: the project's records grant names
 // exactly one prefix, builds/catalog/, with no slug and nothing wider — not
 // the whole builds/ area, which holds every repository's own build records,
-// and not the bucket (D3812). The expression is the write side of the prefix
-// CatalogReadCondition reads, and it is one clause rather than an OR of
+// and not the bucket (D3812). It is one prefix clause rather than an OR of
 // per-slug clauses, so adding or removing a repository from the catalog
 // changes no grant.
+//
+// It is also narrowed to the record objects: builds/catalog/<entry>/ holds
+// the copied definitions beside the record, and an objectUser over the whole
+// prefix would let the identity write a definition that every repository's
+// builds then run, which CatalogReadCondition grants objectViewer on for
+// exactly that reason. So the condition carries the record's own file name as
+// its second clause, and nothing it matches is a definition.
 func TestCatalogRecordsConditionIsOnePrefix(t *testing.T) {
 	const bucket = "fugaro-runs-proj-1234"
 	cond := CatalogRecordsCondition(bucket)
-	if want := projectBucketPrefixClause(bucket, CatalogBucketPrefix); cond != want {
+	want := projectBucketPrefixClause(bucket, CatalogBucketPrefix) +
+		` && resource.name.endsWith("/image.json")`
+	if cond != want {
 		t.Fatalf("CatalogRecordsCondition = %q, want %q", cond, want)
 	}
 	if n := strings.Count(cond, "resource.name.startsWith("); n != 1 {
@@ -427,6 +436,17 @@ func TestCatalogRecordsConditionIsOnePrefix(t *testing.T) {
 	}
 	if strings.Contains(cond, slug) {
 		t.Fatalf("CatalogRecordsCondition names the repository %s: %q", slug, cond)
+	}
+	// The definitions that share the prefix are not covered: the record's own
+	// file name is the last clause, and none of the definition objects ends
+	// with it.
+	if !strings.HasSuffix(cond, `resource.name.endsWith("/image.json")`) {
+		t.Fatalf("CatalogRecordsCondition does not end with the record's own file name, so it reaches the copied definitions: %q", cond)
+	}
+	for _, def := range []string{"Dockerfile", "source-commit", "context-sha256"} {
+		if strings.Contains(cond, def) {
+			t.Fatalf("CatalogRecordsCondition names the definition object %q: %q", def, cond)
+		}
 	}
 }
 
