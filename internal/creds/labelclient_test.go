@@ -199,15 +199,18 @@ func TestLabelClientReadsTheAnswers(t *testing.T) {
 	m := labelClient(t, f)
 
 	f.answer = labelAnswer(
-		LabelPullRequest{Number: 5, State: "open", Labels: []string{"fugaro:running", "spec:forge-labels"}},
+		LabelPullRequest{Number: 5, State: "open", Draft: true, Labels: []string{"fugaro:running", "spec:forge-labels"}},
 		LabelPullRequest{Number: 3, State: "open"},
 	)
 	labels, err := m.ListOpenPRLabels(t.Context())
 	if err != nil {
 		t.Fatalf("the listing was refused: %v", err)
 	}
-	if len(labels) != 2 || len(labels[5]) != 2 || len(labels[3]) != 0 {
+	if len(labels) != 2 || len(labels[5].Labels) != 2 || len(labels[3].Labels) != 0 {
 		t.Errorf("the listing answered %v, want two open pull requests, one of them with no labels", labels)
+	}
+	if !labels[5].Draft || labels[3].Draft {
+		t.Errorf("the listing answered draft %t/%t, want the draft state carried through (D2441)", labels[5].Draft, labels[3].Draft)
 	}
 
 	f.answer = labelAnswer(LabelPullRequest{Number: 7, State: "merged", Labels: []string{"spec:forge-labels"}})

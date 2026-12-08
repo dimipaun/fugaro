@@ -62,14 +62,25 @@ type Labeler interface {
 	// RemoveLabels removes names from pull request number. runID has the
 	// meaning AddLabels gives it.
 	RemoveLabels(ctx context.Context, number int, runID string, names []string) error
-	// ListOpenPRLabels returns every open pull request's labels, keyed by
-	// pull request number. It is a GitHub repository's read: a Bitbucket
-	// repository's host has no labels to list, and the call is refused.
-	ListOpenPRLabels(ctx context.Context) (map[int][]string, error)
+	// ListOpenPRLabels returns every open pull request's labels and draft
+	// state, keyed by pull request number. It is a GitHub repository's read: a
+	// Bitbucket repository's host has no labels to list, and the call is
+	// refused.
+	ListOpenPRLabels(ctx context.Context) (map[int]OpenPR, error)
 	// PRLabels returns one pull request's state and its labels, open, merged
 	// or closed — the labels empty on a host that has none, which is what a
 	// Bitbucket answer is (D2736).
 	PRLabels(ctx context.Context, number int) (state string, labels []string, err error)
+}
+
+// OpenPR is one open pull request of a listing, as the daemon's library holds
+// it: the label names it carries and whether the host reports it as a draft.
+// It is the route's LabelPullRequest reduced to what a listing answers, since
+// this package cannot import internal/gitprov to reuse gitprov.OpenPR (the
+// same reason Labeler is declared here).
+type OpenPR struct {
+	Labels []string
+	Draft  bool
 }
 
 // The two label names this route writes and the namespace a spec label is
@@ -206,12 +217,12 @@ func (s *ServiceLabeler) RemoveLabels(ctx context.Context, number int, runID str
 }
 
 // ListOpenPRLabels implements Labeler.
-func (s *ServiceLabeler) ListOpenPRLabels(ctx context.Context) (map[int][]string, error) {
+func (s *ServiceLabeler) ListOpenPRLabels(ctx context.Context) (map[int]OpenPR, error) {
 	ans, err := s.call(ctx, LabelRequest{Action: LabelActionList})
 	if err != nil {
 		return nil, err
 	}
-	labels := make(map[int][]string, len(ans.PullRequests))
+	open := make(map[int]OpenPR, len(ans.PullRequests))
 	for _, pr := range ans.PullRequests {
 		if pr.Number < 1 {
 			// The number is the key the caller reads the map back by, and a
@@ -219,9 +230,9 @@ func (s *ServiceLabeler) ListOpenPRLabels(ctx context.Context) (map[int][]string
 			// host has.
 			return nil, fmt.Errorf("%w: the service's answer names no pull request number", ErrLabel)
 		}
-		labels[pr.Number] = pr.Labels
+		open[pr.Number] = OpenPR{Labels: pr.Labels, Draft: pr.Draft}
 	}
-	return labels, nil
+	return open, nil
 }
 
 // PRLabels implements Labeler.

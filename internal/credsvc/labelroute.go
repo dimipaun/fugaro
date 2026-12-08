@@ -782,7 +782,7 @@ func (s *Server) labelPerform(ctx context.Context, l gitprov.Labeler, call label
 		ans := creds.LabelAnswer{PullRequests: make([]creds.LabelPullRequest, 0, len(numbers))}
 		for _, number := range numbers {
 			ans.PullRequests = append(ans.PullRequests, creds.LabelPullRequest{
-				Number: number, State: string(gitprov.PROpen), Labels: labels[number],
+				Number: number, State: string(gitprov.PROpen), Labels: labels[number].Labels, Draft: labels[number].Draft,
 			})
 		}
 		return ans, nil
