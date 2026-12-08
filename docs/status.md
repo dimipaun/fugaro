@@ -104,7 +104,9 @@ As of 2026-12-07 (US Eastern), read from `main` at `7269cfb4d`, the pull request
 
 | Spec | State |
 | --- | --- |
+| catalog-builds-are-the-projects | reconciled and planned 2026-12-08 (spec, findings F1-F12, decisions D3810-D3819 unanswered, 15 tasks over five levels); 0 merged; nothing approved; reverses repo-image-removal §2.4 and D1202 |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
+| no-repo-credential-tie | 0 merged of 18 tasks: reconciled and planned 2026-12-08: an account's own `allow_data_to` is the only reach, enforced by the credentials service at call time, and the per-repository child, profile and repository account lists and per-repository publish output go, in two releases; D3800 to D3809 unanswered, no task approved; every task is a security path |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
 ## Done
