@@ -61,6 +61,8 @@ whole answer over one op you may not make:
   none of them. Ask with `decision_add` instead and name who has to answer;
 - you cannot move a work item's phase, record a run id or an attempt, or
   declare an intent. Those are the daemon's;
+- you cannot cancel a work item. Stopping work is a person's or a session's,
+  and the op is refused for you;
 - you cannot launch anything, and you cannot widen a limit, a budget or a cap:
   nothing you write changes what the daemon may spend;
 - you cannot answer a question that waits on a person, or turn a refusal into
