@@ -207,12 +207,20 @@ func TestSelectRunsAWholePackageOverThreeHundredNames(t *testing.T) {
 	}
 }
 
-// TestSelectRunsAWholePackageOverAnOversizeRegex: three hundred names fit the
-// count bound but can still build a regex past the byte one.
+// TestSelectRunsAWholePackageOverAnOversizeRegex: a selection that fits the
+// count bound can still build a regex past the byte one, and the byte bound
+// alone is what the selector refuses it for.
 func TestSelectRunsAWholePackageOverAnOversizeRegex(t *testing.T) {
 	root := selectTree(t)
-	writeFile(t, root, "app/doctor_big_test.go", labelFile("app", "doctor", builtNames("TestLong", 300, 40)...))
-	if got := len(Selection{Tests: builtNames("TestLong", 300, 40)}.regex()); got <= maxRegex {
+	// The fixture's own three names count too, so the long ones stop just below
+	// the count bound: over it, the case would pass with the byte bound gone.
+	big := builtNames("TestLong", maxSelected-3, 40)
+	writeFile(t, root, "app/doctor_big_test.go", labelFile("app", "doctor", big...))
+	selected := append([]string{"TestCoreA", "TestDoctorA", "TestDoctorB"}, big...)
+	if n := len(selected); n > maxSelected {
+		t.Fatalf("the fixture selects %d names, want at most %d: the count bound would trip first", n, maxSelected)
+	}
+	if got := len(Selection{Tests: selected}.regex()); got <= maxRegex {
 		t.Fatalf("the fixture regex is %d bytes, want over %d: the case would not exercise the bound", got, maxRegex)
 	}
 	s := one(t, selectIn(t, root, []string{"app/doctor.go"}, "./app"))
