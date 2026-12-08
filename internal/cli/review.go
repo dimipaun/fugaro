@@ -332,6 +332,16 @@ func (e *cloudEnv) reviewJobFor(ctx context.Context, coding *launchProjectJob, s
 	if coding == nil {
 		return e.implicitReviewJobFor(ctx, spec, slug)
 	}
+	// A review is a run on the ordinary profile job its workflow's launch
+	// resolved, and not a job of its own (spec items 2 and 7, J5d-a): the job
+	// mounts no App key and no Claude token either way, so what says review is
+	// the run's own marker (reviewJob, run.go) and the identity the credentials
+	// service hands it — the same identity every other run of the profile job
+	// carries. There is no review twin to resolve, and no account axis on the
+	// name to derive one from.
+	if coding.ProfileJob {
+		return coding, nil
+	}
 	p, found, err := e.policy.read(ctx, e.lc)
 	if err != nil {
 		return nil, policyReadErr(err)
