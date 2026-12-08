@@ -733,6 +733,42 @@ func serviceReadRefusal(repo, ref string, cause error) error {
 	return remote(fmt.Errorf("cannot read %s's fugaro.yaml at %s as yourself: the read that decides the run's job could not be made (%s). Run it from %s's checkout", repo, oneLineCLI(ref), why, repo))
 }
 
+// refReadCause is why a launch could not read the ref's fugaro.yaml, in one
+// short clause for the "no slip" warning (run.go's slipCredentialNames). It is
+// the cause of serviceReadRefusal's sentences without their way out, because a
+// slip-less launch is not refused and must not tell the person to change
+// directory: the read at the forge is what failed, whichever directory they
+// typed the command in.
+//
+// It carries no credential, no identity token and no forge body, the rule
+// serviceReadRefusal keeps: a status is named by its code, an agent's session by
+// what it is, and a checkout that answered definitively by the absence it found.
+func refReadCause(repo, ref string, cause error) string {
+	var refusal *ExitError
+	if errors.As(cause, &refusal) {
+		// The agent-session refusal is this launch's own: the read at the forge
+		// is refused before anything is minted, and the checkout it names is not
+		// a directory to change to — the launch may run from anywhere.
+		return "reading it at the forge is refused in a coding agent's session"
+	}
+	var se *httpjson.StatusError
+	switch {
+	case errors.Is(cause, errNoCredentialsService):
+		return "this installation has no credentials service, so nothing can read it at the forge"
+	case errors.Is(cause, errNoGitHubAppID):
+		return "this installation records no github_app_id for " + repo + ", which the read at the forge is signed as"
+	case errors.Is(cause, errNoConfigAtRef), errors.Is(cause, github.ErrFileNotFound):
+		return "the ref's tree carries no fugaro.yaml"
+	case errors.Is(cause, github.ErrRefNotFound):
+		return "the repository has no " + oneLineCLI(ref) + " ref at the forge"
+	case errors.Is(cause, github.ErrServiceReadIdentity):
+		return oneLineCLI(cause.Error())
+	case errors.As(cause, &se):
+		return fmt.Sprintf("the forge answered HTTP %d", se.Status)
+	}
+	return oneLineCLI(cause.Error())
+}
+
 // The two states a read cannot be attempted from at all, kept as sentinels so
 // that the refusal's words are one place (serviceReadRefusal) rather than the
 // reader's: the seam answers what it found, and the message names the repository

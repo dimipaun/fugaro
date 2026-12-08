@@ -3623,9 +3623,10 @@ func agentAtRef(ctx context.Context, repo, ref string) (config.Agent, bool) {
 
 // cascadeRefConfig is the document a launch reads the ref's bytes for: the
 // fugaro.yaml at the ref the run checks out (spec.Ref), read out of this
-// checkout's object database, resolved over the project layer the task carries
-// (spec.ProjectLayer) through runner.ResolveConfig, the runner's own function,
-// exactly as projectJobAgentAuth resolves the credential.
+// checkout's object database where one is here and otherwise at the forge as
+// the operator (refFugaroYAML), resolved over the project layer the task
+// carries (spec.ProjectLayer) through runner.ResolveConfig, the runner's own
+// function, exactly as projectJobAgentAuth resolves the credential.
 //
 // It is deliberately not the launcher's working tree (checkoutConfig). The run
 // clones spec.Ref and resolves *that* file (runner.go's blobless checkout of
@@ -3637,26 +3638,69 @@ func agentAtRef(ctx context.Context, repo, ref string) (config.Agent, bool) {
 // refuses in agent.BuildEnv instead. The reverse refuses a launch the run would
 // carry.
 //
+// A launch from outside the repository's checkout reads the same bytes for the
+// same reason the job decision does (launchConfigWhereTheTreeGivesNone): where
+// the command is typed is not what the run reads, and a slip that named the
+// launcher's own defaults because there was no checkout here would be the run
+// refused at its next call (R9).
+//
 // nil when the ref cannot be read or does not resolve: the caller falls back to
 // the checkout's own document, as the auth read always has, and the run's own
 // bootstrap refuses what the launcher could not read.
 func cascadeRefConfig(ctx context.Context, env *cloudEnv, spec *task.Spec) *config.Config {
+	cfg, _ := cascadeRefConfigWhy(ctx, env, spec)
+	return cfg
+}
+
+// cascadeRefConfigWhy is cascadeRefConfig with the reason a read failed, for the
+// one caller that words it (slipCredentialNames). The reason is the read's own
+// error, never a credential: a caller that prints it maps it through
+// refReadCause, as the refusal paths map it through serviceReadRefusal.
+func cascadeRefConfigWhy(ctx context.Context, env *cloudEnv, spec *task.Spec) (*config.Config, error) {
 	if spec.Ref == "" {
-		return nil
+		return nil, errors.New("the launch names no ref")
 	}
-	root := checkoutRoot(ctx, spec.Repo)
-	if root == "" {
-		return nil
-	}
-	data, err := readFugaroYAMLAtRef(ctx, root, spec.Ref)
+	data, err := refFugaroYAML(ctx, env, spec.Repo, spec.Ref)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	out := runner.ResolveConfig(data, spec.ProjectLayer, env.lc.Name, spec.BaseBranch)
 	if out.LayerErr != nil || len(out.Problems) > 0 {
-		return nil
+		return nil, errors.New("the fugaro.yaml at the ref and the project layer the task carries do not resolve")
 	}
-	return out.Cfg
+	return out.Cfg, nil
+}
+
+// refFugaroYAML is the repository's fugaro.yaml at ref as every launcher read of
+// it makes it: out of this machine's checkout of the repository when it holds
+// that ref (a local git cat-file, no credential at all), and otherwise at the
+// forge as the operator through the installation's credentials service
+// (readRepoConfigAtRef, the job decision's own read, memoized per (repo, ref) in
+// the command's scope). It is the one read path the launch's document takes, so
+// a decision about the run is the same whichever directory the command was
+// typed in — the cwd is an optional hint, not a requirement (repo-coupling-audit
+// D3239).
+//
+// The checkout answers definitively when it holds the ref and its tree carries
+// no fugaro.yaml (errNoConfigAtRef): the read stops there rather than paying a
+// mint for a document the service would also find absent. Every other checkout
+// failure — the ref is not here, its object is unreadable — falls through to the
+// forge read, which carries the agent-session guard (serviceReadAtTheForge) so a
+// value that must not reach an agent's process is still refused there.
+func refFugaroYAML(ctx context.Context, env *cloudEnv, repo, ref string) ([]byte, error) {
+	if ref == "" {
+		return nil, errors.New("the launch names no ref")
+	}
+	if root := checkoutRoot(ctx, repo); root != "" {
+		data, err := readFugaroYAMLAtRef(ctx, root, ref)
+		if err == nil {
+			return data, nil
+		}
+		if errors.Is(err, errNoConfigAtRef) {
+			return nil, err
+		}
+	}
+	return readRepoConfigAtRef(ctx, env, repo, ref)
 }
 
 // defaultBranchPolicyLayer is the default branch's policy as the run reads it:
@@ -6506,9 +6550,9 @@ func runSlipEnv(ctx context.Context, env *cloudEnv, spec *task.Spec, slug, accou
 // about which of a pool's members to skip (D1626, MC5), and it changes no
 // access.
 func slipCredentialNames(ctx context.Context, env *cloudEnv, spec *task.Spec) ([]string, string) {
-	co := cascadeRefConfig(ctx, env, spec)
+	co, err := cascadeRefConfigWhy(ctx, env, spec)
 	if co == nil {
-		return nil, "the repository's own fugaro.yaml could not be read at the ref this run will check out — there is no checkout of the repository here, or that ref carries no such file this launcher can resolve — so the credentials the run will ask for cannot be named, and the launcher's own working tree is not the document the run reads; run `fugaro run` from a checkout of the repository with the ref the run will clone to have this run served under a slip"
+		return nil, "the repository's own fugaro.yaml could not be read at the ref this run will check out, because " + refReadCause(spec.Repo, spec.Ref, err) + " — the credentials the run will ask for cannot be named, and the launcher's own working tree is not the document the run reads"
 	}
 	eff, ps := craft.Resolve(launchCraftModelLayers(env, co), false)
 	if len(ps) > 0 {
