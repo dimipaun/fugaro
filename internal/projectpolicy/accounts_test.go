@@ -1,6 +1,7 @@
 package projectpolicy
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -217,6 +218,66 @@ func TestEmptyAccountDecodes(t *testing.T) {
 				t.Errorf("Reach = %v, want the empty list", got)
 			}
 		})
+	}
+}
+
+// previousAccountEntry is the release behind's account entry, read the way that
+// release's decodeAccountBlock read one: allow_repos alone, strictly, with every
+// other member refused. It is the field set a run in flight, the credentials
+// service and an older member's CLI still hold (F5/F6).
+type previousAccountEntry struct {
+	AllowRepos []string `json:"allow_repos"`
+}
+
+// TestPublishedAccountsReadByTheReleaseBehind is the pin D3801 exists for: a
+// node this release publishes must be one the release behind can still read,
+// because a run in flight holds that image and an account entry it cannot read
+// costs the whole node — bootstrap stops, and the run with it. So this release
+// writes the allow_repos mirror alone (Account.MarshalJSON) and never
+// allow_data_to beside it; the mutation this test kills is marshal writing the
+// new spelling, which the strict reader below refuses with `unknown field
+// "allow_data_to"`.
+func TestPublishedAccountsReadByTheReleaseBehind(t *testing.T) {
+	derived, err := DeriveAccounts(
+		map[string]Profile{"standard": {JobProfile: config.JobProfile{Provider: "github", ClaudeAccounts: []string{"ops"}}}},
+		map[string]config.ClaudeAccount{"ops": {AllowDataTo: []string{"acme/app"}}}, nil, nil)
+	if err != nil {
+		t.Fatalf("DeriveAccounts: %v", err)
+	}
+	node, err := decodeNode(t, accountsNode("", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	node.Accounts = derived
+	raw, err := json.Marshal(node)
+	if err != nil {
+		t.Fatalf("marshalling the published node: %v", err)
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		t.Fatal(err)
+	}
+	block, ok := members["accounts"]
+	if !ok {
+		t.Fatalf("the published node carries no accounts block: %s", raw)
+	}
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(block, &entries); err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) == 0 {
+		t.Fatalf("the published accounts block is empty: %s", raw)
+	}
+	for _, name := range sortedStringKeys(entries) {
+		dec := json.NewDecoder(bytes.NewReader(entries[name]))
+		dec.DisallowUnknownFields()
+		var old previousAccountEntry
+		if err := dec.Decode(&old); err != nil {
+			t.Errorf("accounts.%s is not readable by the release behind: %v", name, err)
+		}
+		if want := derived[name].Reach(); !slices.Equal(old.AllowRepos, want) {
+			t.Errorf("the release behind reads accounts.%s.allow_repos = %v, want %v", name, old.AllowRepos, want)
+		}
 	}
 }
 

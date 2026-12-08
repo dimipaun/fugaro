@@ -23,26 +23,50 @@ import (
 // (config.ClaudeAccountSecret), and the node is readable by every run token of
 // the job (§5(2)).
 //
-// The list is the account's OWN allow_data_to, published under the account's
-// own word (AllowDataTo), and never a union of it with a profile's or a
-// repository's account list: the account is the credential, and its own data
-// rule is the whole of its reach (docs/no-repo-credential-tie, D3800/D3801).
-// An entry may be empty: an account that serves nobody is a state a node may
-// state (D3807), and Reach answers it as the empty list.
+// The list is the account's OWN allow_data_to, and never a union of it with a
+// profile's or a repository's account list: the account is the credential, and
+// its own data rule is the whole of its reach (docs/no-repo-credential-tie,
+// D3800/D3801). An entry may be empty: an account that serves nobody is a state
+// a node may state (D3807), and Reach answers it as the empty list.
 type Account struct {
 	// AllowDataTo are the canonical repositories (Canonical) whose runs may use
 	// this account's token, spelled the way the account's own record spells
-	// them. It is the field every reader of this release uses, through Reach.
+	// them. This release reads it where a node carries it (Reach) and does not
+	// write it: the release behind decodes an account entry strictly and knows
+	// only AllowRepos, so publishing this spelling now would cost every run in
+	// flight the whole node (MarshalJSON, D3801).
 	AllowDataTo []string `json:"allow_data_to"`
-	// AllowRepos is the mirror of AllowDataTo, kept for one release so a run
-	// in flight on the previous image — whose reader knows only this field —
-	// keeps its account (D3801). NewAccount writes the two together and every
-	// reader of this release reads AllowDataTo first (Reach); a node written
-	// by the release behind carries only AllowRepos, which Reach then answers.
+	// AllowRepos is the mirror of AllowDataTo, and the one spelling this release
+	// publishes (MarshalJSON): the release behind's reader knows it alone, and a
+	// run in flight on that image keeps its account by reading it (D3801).
+	// Reach answers it where the node states no AllowDataTo, which is every node
+	// written by the release behind.
 	//
 	// The name is the retired one (D3800: one word for one thing), and it goes
-	// with the mirror in the release after this one.
+	// with the mirror in the release after this one, which starts writing
+	// AllowDataTo and bumps Version (D3802).
 	AllowRepos []string `json:"allow_repos"`
+}
+
+// MarshalJSON writes an account the way this release's node carries it: the
+// allow_repos mirror alone, never allow_data_to beside it (D3801, F6). The
+// release behind decodes an account entry strictly and refuses a member it does
+// not know, so a node carrying allow_data_to is refused whole — the run in
+// flight on the previous image, the credentials service and an older member's
+// CLI all lose it — which is the failure the mirror exists to prevent. This
+// release reads both spellings (Reach) and writes the one every reader already
+// knows; the release after writes allow_data_to and drops the mirror, with the
+// Version bump that refuses an image which could not read it (D3802).
+//
+// It is here rather than in a step of the writer for the reason
+// Profile.MarshalJSON gives: two writers build the node by marshalling a Policy
+// (publish and update), and a property of what this type writes is one neither
+// of them can forget.
+func (a Account) MarshalJSON() ([]byte, error) {
+	type wire struct {
+		AllowRepos []string `json:"allow_repos"`
+	}
+	return json.Marshal(wire{AllowRepos: a.Reach()})
 }
 
 // Reach is the repositories this account may serve: its own allow_data_to when
@@ -59,8 +83,10 @@ func (a Account) Reach() []string {
 
 // NewAccount is the one writer of the record: it sets the account's own
 // allow_data_to and the allow_repos mirror to the same list, cloned so the two
-// fields never share a backing array (D3801). Every derivation publishes
-// through it, so the two spellings cannot drift.
+// fields never share a backing array (D3801). Every derivation builds through
+// it, so the two spellings cannot drift — and what the node then carries is the
+// mirror of the two alone (MarshalJSON), so the list this release writes is one
+// the release behind reads.
 func NewAccount(list []string) Account {
 	return Account{AllowDataTo: slices.Clone(list), AllowRepos: slices.Clone(list)}
 }
@@ -118,8 +144,9 @@ var accountMembers = carrierMembers(reflect.TypeOf(Account{}))
 // binary cannot read.
 //
 // An entry decodes whether it carries allow_data_to, the allow_repos mirror, or
-// both: this release writes both, the release behind wrote only allow_repos,
-// and the release after drops the mirror. Reach is what a reader asks.
+// both: this release writes the mirror alone (MarshalJSON), the release behind
+// wrote only allow_repos, and the release after writes allow_data_to and drops
+// the mirror. Reach is what a reader asks.
 //
 // The member names are held to the documented spelling too
 // (checkMemberNames' duplicate half, plus spelledMember against
