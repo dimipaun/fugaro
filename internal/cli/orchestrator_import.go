@@ -216,12 +216,15 @@ func runOrchestratorPlanImport(cmd *cobra.Command, o *orchestratorImportOptions)
 	for _, n := range doc.Nodes {
 		// Every node is an ordinary item, the contract and integration kinds
 		// included (D2704): what the kind says is how the planner broke the
-		// work up, and a run reads its task from the plan's own section.
+		// work up, and a run reads its task from the plan's own section. The one
+		// exception is contract_change, which the import writes no item for
+		// (D1812): it is the plan's placeholder, raised only when a task needs
+		// it, and it has no section until then.
 		t := ""
 		if n.Tier != nil {
 			t = string(*n.Tier)
 		}
-		in.Nodes = append(in.Nodes, orchestrator.PlanImportNode{ID: n.ID, Title: n.Title, Tier: t})
+		in.Nodes = append(in.Nodes, orchestrator.PlanImportNode{ID: n.ID, Title: n.Title, Kind: n.Kind, Tier: t})
 	}
 	for _, e := range doc.Edges {
 		in.Edges = append(in.Edges, orchestrator.PlanImportEdge{Task: e.Task, Needs: e.Needs})
