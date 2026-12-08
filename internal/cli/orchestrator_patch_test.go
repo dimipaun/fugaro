@@ -500,6 +500,33 @@ func TestPatchCancelsAndHoldsAWorkItem(t *testing.T) {
 		t.Fatalf("the item is not held, and the session's hold is what it wrote: %+v", held.Facts)
 	}
 
+	// Both surfaces say so: the brief prints it as held, and --json carries the
+	// same fact on the item, which is where a consumer reads the items.
+	brief, _, err := runOrchestrator(t, "", "orchestrator", "state")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, brief)
+	}
+	if !strings.Contains(brief, "held:") {
+		t.Errorf("the state summary does not say the item is held:\n%s", brief)
+	}
+	stateOut, _, err := runOrchestrator(t, "", "orchestrator", "state", "--json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, stateOut)
+	}
+	orchestratorDocMatchesSchema(t, stateOut)
+	var stateDoc struct {
+		Items []struct {
+			ID   string `json:"id"`
+			Held bool   `json:"held"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(stateOut), &stateDoc); err != nil {
+		t.Fatalf("%v\n%s", err, stateOut)
+	}
+	if len(stateDoc.Items) != 1 || stateDoc.Items[0].ID != "stale-a" || !stateDoc.Items[0].Held {
+		t.Errorf("the state document's items are %+v, and the held item is what a consumer reads", stateDoc.Items)
+	}
+
 	const reason = "stale since 2026-11-14: nothing has run for it"
 	cur := storedOrchestratorState(t, f)
 	path = patchFile(t, patchDoc(t, cur.Rev, orchestrator.Op{Op: orchestrator.OpWorkItemCancel,
