@@ -261,6 +261,7 @@ func (launchd) Reload(ctx context.Context, u Unit) error {
 			break
 		}
 		if werr := launchdSleep(ctx, launchdBootstrapRetry); werr != nil {
+			err = werr
 			break
 		}
 		if werr := waitLaunchdGone(ctx, u); werr != nil {
