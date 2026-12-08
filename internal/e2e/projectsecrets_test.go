@@ -712,9 +712,6 @@ func (psVerifier) VerifyLauncher(context.Context, string) (credsvc.LauncherCalle
 func (psVerifier) VerifyBuildCaller(context.Context, string) (string, error) {
 	return "", errPSNoClass
 }
-func (psVerifier) VerifyRepoBuild(context.Context, string) (credsvc.RepoBuildAccount, error) {
-	return credsvc.RepoBuildAccount{}, errPSNoClass
-}
 
 // psPolicy is the service's own reader of the published node, which the
 // workflow-secrets route never asks: its gate is the account's class, the

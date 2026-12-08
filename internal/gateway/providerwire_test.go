@@ -95,7 +95,6 @@ func TestProviderWireNamesAreDistinct(t *testing.T) {
 		{"the slip claim path", credsvc.SlipClaimPath},
 		{"the workflow secrets path", credsvc.WorkflowSecretsPath},
 		{"the build token path", credsvc.BuildTokenPath},
-		{"the build credentials path", credsvc.BuildCredentialsPath},
 		{"the Bitbucket proxy prefix", credsvc.BitbucketProxyPrefix},
 		{"the exhausted-until refusal", gateway.ErrorExhaustedUntil},
 		{"the unverified run identity refusal", gateway.ErrorUnverifiedRunIdentity},

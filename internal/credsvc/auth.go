@@ -718,10 +718,7 @@ type Authenticator struct {
 // NewAuthenticator validates the configuration and returns the verifier.
 func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 	// The profile-job class's one account is derived before the guard, because
-	// the guard counts it: a converged job-model installation holds the
-	// repository rows alone, whose three job classes are empty, and serves its
-	// runs as the one profile job (J5c) — a service that counted only the three
-	// older classes would refuse to start on the installation that needs it.
+	// the guard counts it.
 	profileJobProject := accountProject(configuredJobAccountEmails(cfg))
 	switch {
 	case cfg.Project == "":
