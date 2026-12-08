@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
@@ -176,6 +178,69 @@ func TestOversizeOrMalformedStateIsRefusedClientSide(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, tc.want)
 			}
 		})
+	}
+}
+
+// TestTheStateFenceSitsAtThirtyTwoKilobytes is the target's own number, raised
+// from 16 KiB to 32 KiB because the project's node reached 16142 of the 16384
+// bytes and every launch was refused: a document between the two is one this
+// release validates and saves, one byte past 32 KiB is still refused, and a
+// compaction still brings an over-target node under the room the loop keeps —
+// CompactTarget, three quarters of the target.
+//
+// Mutation: put MaxStateBytes back to 16 << 10 and the state saved below is
+// refused where it is saved.
+func TestTheStateFenceSitsAtThirtyTwoKilobytes(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+
+	// The document the old target refused and this one takes: 20 KiB, which is
+	// over the 16 KiB this release shipped and under the 32 KiB it ships now.
+	under := paddedTo(t, mustDecode(t, readFixture(t), true), 20<<10)
+	if orchestrator.OverCap(under) {
+		t.Fatalf("the state is %d bytes, over the %d target: this case is about one under it", stateBytes(t, under), orchestrator.MaxStateBytes)
+	}
+	if err := orchestrator.ValidateState(under); err != nil {
+		t.Fatalf("a state of %d bytes did not validate: %v", stateBytes(t, under), err)
+	}
+	f := gcpfake.NewRTDB(t)
+	node := mustNode(t, rtdbClient(t, f), nil)
+	_, etag, err := node.Load(ctx)
+	if err != nil {
+		t.Fatalf("reading the empty node: %v", err)
+	}
+	if err := node.Save(ctx, under, etag); err != nil {
+		t.Fatalf("saving a state of %d bytes: %v", stateBytes(t, under), err)
+	}
+	back, _, err := node.Load(ctx)
+	if err != nil {
+		t.Fatalf("reading the saved state back: %v", err)
+	}
+	if got, want := stateBytes(t, back), stateBytes(t, under); got != want {
+		t.Fatalf("the node reads back at %d bytes, want the %d it was saved with", got, want)
+	}
+
+	// One byte past the target is a document this release still refuses, at
+	// the validator and at the node's own write alike.
+	over := paddedTo(t, mustDecode(t, readFixture(t), true), orchestrator.MaxStateBytes+1)
+	if got := stateBytes(t, over); got != orchestrator.MaxStateBytes+1 {
+		t.Fatalf("the state built to sit one byte past the target is %d bytes, want %d", got, orchestrator.MaxStateBytes+1)
+	}
+	if err := orchestrator.ValidateState(over); !errors.Is(err, orchestrator.ErrTooLarge) {
+		t.Fatalf("a state of %d bytes validated as %v, want %v", stateBytes(t, over), err, orchestrator.ErrTooLarge)
+	}
+	if err := node.Save(ctx, over, etag); !errors.Is(err, orchestrator.ErrTooLarge) {
+		t.Fatalf("saving a state of %d bytes ended as %v, want %v", stateBytes(t, over), err, orchestrator.ErrTooLarge)
+	}
+
+	// And the compaction the loop's own cycle runs still lands an over-target
+	// node under the room it keeps for the next tick's writes.
+	compacted, rep := orchestrator.Compact(lapsedWorkspaceState(t, now, 100), now)
+	if !rep.Reached || orchestrator.OverCap(compacted) {
+		t.Fatalf("the compaction of an over-target node ended as %+v, %d bytes", rep, stateBytes(t, compacted))
+	}
+	if got := stateBytes(t, compacted); got > orchestrator.CompactTarget {
+		t.Fatalf("the compacted node is %d bytes, over the %d compact target", got, orchestrator.CompactTarget)
 	}
 }
 
@@ -2051,6 +2116,36 @@ func stateBytes(t *testing.T, s orchestrator.State) int {
 		t.Fatal(err)
 	}
 	return len(raw)
+}
+
+// paddedTo is the state the caller hands in, grown to exactly want bytes with
+// filler items: every one carries a one-rune brief until the node is within
+// one brief of the size, and the last one carries the remainder, so the size
+// is reached rather than approached. The fillers are queued items, so nothing
+// a compaction may drop is what a test's own state is built from.
+func paddedTo(t *testing.T, s orchestrator.State, want int) orchestrator.State {
+	t.Helper()
+	s = s.Clone()
+	template := s.WorkItems[1]
+	template.DependsOn = []string{}
+	template.Brief = "x"
+	for i := 0; stateBytes(t, s) < want-orchestrator.MaxBriefRunes+1; i++ {
+		w := template
+		w.ID = fmt.Sprintf("wi-pad-%03d", i)
+		s.WorkItems = append(s.WorkItems, w)
+	}
+	tail := len(s.WorkItems) - 1
+	// The tail's own one-rune brief is already in the count, so the brief that
+	// lands the node on want carries that rune and the remainder together.
+	add := want - stateBytes(t, s) + 1
+	if add < 1 || add > orchestrator.MaxBriefRunes {
+		t.Fatalf("the state is %d bytes with %d of brief to add, which this helper cannot place", stateBytes(t, s), add)
+	}
+	s.WorkItems[tail].Brief = strings.Repeat("x", add)
+	if got := stateBytes(t, s); got != want {
+		t.Fatalf("the padded state is %d bytes, want the %d it was built for", got, want)
+	}
+	return s
 }
 
 // readFixture is the state document under testdata, which is the one the
