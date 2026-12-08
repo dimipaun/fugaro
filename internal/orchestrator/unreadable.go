@@ -21,14 +21,18 @@ import "fmt"
 var ErrRepoUnavailable = fmt.Errorf("orchestrator: this repository's configuration could not be read")
 
 // RepoUnavailable is one repository a cycle skipped because its own
-// configuration could not be read: the repository, and the cause in a few
-// words a log line carries (never a token and never the read's whole
-// refusal, which names a checkout and runs long).
+// configuration could not be read: the repository, the cause in a few words a
+// log line carries, and the read's own refusal where a caller has one (never a
+// token in any of them).
 //
 // It is the value the launcher hands back wrapped around ErrRepoUnavailable,
 // and the value the cycle records on its report (Report.UnreadableRepos) and
-// prints one line of. Everything it holds is a repository name and a short
-// cause; nothing of the read's credential reaches it.
+// prints one line of. Why is what that line carries: a few words, because the
+// read's whole refusal names a ref, a checkout and a way out and would not fit
+// one. Refusal is the same failure in the words a person reads where the
+// launch is made by hand — the daemon's launcher is the one that both skips a
+// repository and reports it, and the text a caller prints is the refusal it
+// would have printed before there was a skip.
 type RepoUnavailable struct {
 	// Repo is the repository the launch was for, as the item names it
 	// ("owner/name").
@@ -36,9 +40,17 @@ type RepoUnavailable struct {
 	// Why is the cause in a few words: what about this repository's read
 	// failed, short enough for the one line the daemon logs.
 	Why string
+	// Refusal is the read's own refusal, where the value came from one: the
+	// whole message, which names the repository, the ref and the way out.
+	// It is what Error answers with, so a caller that prints the failure
+	// prints the refusal rather than the skip's summary of it.
+	Refusal error
 }
 
 func (e *RepoUnavailable) Error() string {
+	if e.Refusal != nil {
+		return e.Refusal.Error()
+	}
 	return fmt.Sprintf("this repository's fugaro.yaml could not be read: %s (%s)", e.Repo, e.Why)
 }
 
@@ -46,5 +58,12 @@ func (e *RepoUnavailable) Error() string {
 // type, so a caller reads the skip with the sentinel and never by type alone.
 func (e *RepoUnavailable) Is(target error) bool { return target == ErrRepoUnavailable }
 
-// Unwrap keeps the sentinel reachable through errors.As/Is chains as well.
-func (e *RepoUnavailable) Unwrap() error { return ErrRepoUnavailable }
+// Unwrap keeps what the refusal was built on reachable — the read's own
+// failure, and through it the class of exit a caller reads — and the sentinel
+// itself where there is no refusal (a value a test or a report made up).
+func (e *RepoUnavailable) Unwrap() error {
+	if e.Refusal != nil {
+		return e.Refusal
+	}
+	return ErrRepoUnavailable
+}

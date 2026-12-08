@@ -359,8 +359,16 @@ func TestDaemonLaunchMarksOneRepositorysReadAsItsOwn(t *testing.T) {
 		if unreadable.Repo != "acme/app" {
 			t.Errorf("the skip names the repository %q, want acme/app", unreadable.Repo)
 		}
-		if unreadable.Why == "" || len(unreadable.Error()) >= 140 {
+		// The cause is the few words the cycle logs, and the refusal beside it
+		// is the sentence the launch would have printed without a skip: the
+		// read's own words, naming the repository and the way out.
+		if unreadable.Why == "" || len(unreadable.Repo+" ("+unreadable.Why+")") >= 140 {
 			t.Errorf("the skip is %q, and a cycle logs one short line of the repository and the cause", unreadable.Error())
+		}
+		for _, want := range []string{"acme/app", "checkout"} {
+			if !strings.Contains(unreadable.Error(), want) {
+				t.Errorf("the refusal does not say %q: %v", want, unreadable.Error())
+			}
 		}
 	})
 

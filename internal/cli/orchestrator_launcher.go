@@ -641,7 +641,7 @@ func repoLaunchRefusal(spec orchestrator.Spec, err error) error {
 	if repo == "" {
 		repo = spec.Repo
 	}
-	return &orchestrator.RepoUnavailable{Repo: repo, Why: why}
+	return &orchestrator.RepoUnavailable{Repo: repo, Why: why, Refusal: err}
 }
 
 // briefForAttempt is the brief this launch uses: the one the run already

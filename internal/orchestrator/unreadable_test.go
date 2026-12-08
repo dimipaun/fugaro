@@ -100,7 +100,7 @@ func TestOneUnreadableRepositoryIsASkipNotAFailedCycle(t *testing.T) {
 	if r.Why == "" {
 		t.Error("the skipped repository is reported with no cause, and a person reading the log has nothing to act on")
 	}
-	if line := r.Error(); len(line) >= 140 {
+	if line := r.Repo + " (" + r.Why + ")"; len(line) >= 140 {
 		t.Errorf("the skip line is %d characters, and the daemon's log keeps one short line: %q", len(line), line)
 	}
 
