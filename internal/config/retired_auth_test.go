@@ -76,6 +76,18 @@ func TestRetiredAuthIsDroppedOnEveryRef(t *testing.T) {
 	if _, ok := SecurityOf(file); !ok {
 		t.Errorf("SecurityOf refused a file that writes the retired key")
 	}
+	// PolicyOf is the last strict decode of a file's own bytes, and the runner
+	// reads the default branch's file there (runner.policyCeiling): its agent:
+	// block is strict, so the key goes before that decode too, or a repository
+	// the migration has not reached fails its own bootstrap.
+	if _, err := PolicyOf(file); err != nil {
+		t.Errorf("PolicyOf refused a file that writes the retired key: %v", err)
+	}
+	// A misspelt key beside it is still an unknown field: the drop takes the
+	// retired key and nothing else.
+	if _, err := PolicyOf([]byte("version: 1\nagent: { auth: api-key, max_run_tokenz: 5 }\n")); err == nil {
+		t.Errorf("PolicyOf accepted a misspelt agent key beside the retired one")
+	}
 	// The key is still retired: the table names it.
 	if _, ok := scopeRow("agent.auth"); !ok {
 		t.Errorf("agent.auth left the retired-key table (D3761)")

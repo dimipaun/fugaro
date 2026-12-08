@@ -743,6 +743,16 @@ func settingsRefuseRow(key, registry string, row settings.Row) (settings.Row, er
 		}
 		return settings.Row{}, userErr("%s is not a key the generic path writes: settings set writes spec §4.4's settings (the budget scalars, base_branch, max_parallel, update_check, watch.*, commit_name, commit_email, agent.*, git.*, followup.*, governance.*, default_profile, clone_urls.* and the layer's defaults.*), the account choice (default_claude_account, claude_account_auto, stages.<stage>.claude_account), the pools' subscription switch (subscription_spread) and a repository's workflows.<name>.* and the project layer's profiles.<name>.*, and refuses the installation's own plumbing — an endpoint, a terraform switch, a generation counter, name or runs_bucket — however it is spelled", key)
 	}
+	// A retired row keeps answering the read (D3766) and the write is refused
+	// here: every reader drops the key before it decodes (config's retired-key
+	// drop), so a write would land in the file and change nothing a run
+	// honours — the block above is refused for the same reason, one step
+	// earlier in the reader. The row's RetiredWhy is the sentence a person
+	// reads, the one validate and doctor print over a file that still writes
+	// the key, and it names what replaced it and how to get there.
+	if row.RetiredWhy != "" {
+		return settings.Row{}, userErr("%s: %s", key, row.RetiredWhy)
+	}
 	return row, nil
 }
 
@@ -978,7 +988,12 @@ func settingsStageAccountRule(key, value string, lc *localcfg.Config) error {
 // varying segment is a map entry with no generic form.
 //
 // The refusals are settingsWriteRow's own, asked in its own order, so the two
-// cannot disagree about what this path writes.
+// cannot disagree about what this path writes — with one exception, and it is
+// deliberate: a retired row is still named by a hint drawn for a scalar write
+// (a person who misspelt a neighbouring key is sent to the key the registry
+// holds) while the write refuses it with the retirement sentence
+// (settingsRefuseRow). Such a row takes no list, so the hints drawn for --add
+// and --remove leave it out with the rest.
 func settingsHintRow(row settings.Row) bool {
 	if row.Sensitive {
 		return false

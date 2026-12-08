@@ -66,6 +66,33 @@ func dropRetiredAuthBytes(data []byte) ([]byte, []Problem) {
 	return out, nil
 }
 
+// dropRetiredAuthNode is a copy of a mapping node without the retired
+// `agent.auth` pair: dropRetiredAuth's shape for the strict decodes that read a
+// document's nodes rather than its bytes or its tree (RA20). PolicyOf is the
+// one — its agent: block is strict, and the runner reads the default branch's
+// file there — so the key goes before that decode, as it does before the others
+// (dropRetiredAuthBytes, dropRetiredAuth). Every other pair, and the node's
+// line, stay as written: what a policy problem says about the file is about the
+// file.
+func dropRetiredAuthNode(n *yaml.Node) *yaml.Node {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return n
+	}
+	out := *n
+	out.Content = make([]*yaml.Node, 0, len(n.Content))
+	for i := 0; i < len(n.Content); i += 2 {
+		if i+1 >= len(n.Content) {
+			out.Content = append(out.Content, n.Content[i])
+			break
+		}
+		if k := n.Content[i]; k.Kind == yaml.ScalarNode && k.Value == "auth" {
+			continue
+		}
+		out.Content = append(out.Content, n.Content[i], n.Content[i+1])
+	}
+	return &out
+}
+
 // dropRetiredAuth is tree with the retired `agent.auth` removed, a copy, and
 // says whether the key was there. An agent: block the drop empties is left
 // standing: a file that wrote nothing but the key resolves as one that wrote an
