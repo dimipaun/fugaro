@@ -116,7 +116,8 @@ func heldWhy(mark creds.Mark, name string, reset time.Time) string {
 	return ""
 }
 
-// pauseCause is the cause a pause carries when no mark of THIS call named one.
+// pauseCause is the cause an exhausted answer carries when no mark of THIS call
+// named one.
 // A selection answered an exhaustion the state already held — a credential an
 // earlier call marked, or a hold that had not lapsed — carries no fresh
 // usage-limit evidence, so usageLimitWhy has nothing to build from and the why

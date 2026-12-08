@@ -1088,11 +1088,12 @@ type ExhaustedUntil struct {
 	// Why is the cause the service suspended the run for (C3's PauseMemberWhy),
 	// one short closed line: the credential's name, the upstream status and
 	// error type and the reset source when this call marked the credential
-	// (usageLimitWhy), and otherwise the instant every source is usable again
-	// and the credentials the selection tried (pauseCause). It rides with a
-	// pause and is empty on every other action and on an answer that decided no
-	// action at all, which is a release behind; a reader that finds it empty
-	// prints nothing rather than inventing a cause.
+	// (usageLimitWhy), and otherwise the class of the hold the earliest reset
+	// belongs to and the credentials the selection tried (pauseCause). It rides
+	// with an action — a pause, a wait or a halt, whose own detail the runner
+	// builds from it — and is empty for an answer that decided no action at all,
+	// which is a release behind; a reader that finds it empty prints nothing
+	// rather than inventing a cause.
 	Why string
 }
 

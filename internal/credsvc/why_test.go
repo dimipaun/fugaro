@@ -89,11 +89,11 @@ func TestPauseAnswerWhy(t *testing.T) {
 		}
 		id := Identity{Slug: s.slug, Run: s.run, Job: s.job, JobAccount: testJobSA, JobClass: ClassRepository}
 
-		asked := func(stage string) ExhaustedUntil {
+		asked := func(stage string, at time.Time) ExhaustedUntil {
 			t.Helper()
 			rec := httptest.NewRecorder()
 			ctx := withCallSlip(context.Background(), binding)
-			s.server.refuseSelection(ctx, rec, nil, id, &creds.ExhaustedUntil{At: reset}, nil, stage, why)
+			s.server.refuseSelection(ctx, rec, nil, id, &creds.ExhaustedUntil{At: at}, nil, stage, why)
 			if rec.Code != StatusExhaustedUntil {
 				t.Fatalf("the answer is %d, want the typed wait (%d): %s", rec.Code, StatusExhaustedUntil, rec.Body)
 			}
@@ -104,13 +104,21 @@ func TestPauseAnswerWhy(t *testing.T) {
 			return eu
 		}
 
-		staged := asked("implement")
+		staged := asked("implement", reset)
 		if staged.Action != runstore.ActionPause || staged.Why != why {
 			t.Errorf("the staged answer carries action %q and cause %q, want %q and %q", staged.Action, staged.Why, runstore.ActionPause, why)
 		}
+		// The cause rides with every action and not a pause alone: a halt's own
+		// detail is built from it (the runner's exhaustedError.cause), so the
+		// account that ran out reaches a halted run as it does a paused one. A
+		// reset beyond max_pause is what the service halts for.
+		halted := asked("implement", s.now.Add(48*time.Hour))
+		if halted.Action != runstore.ActionHalt || halted.Why != why {
+			t.Errorf("the halting answer carries action %q and cause %q, want %q and %q", halted.Action, halted.Why, runstore.ActionHalt, why)
+		}
 		// A gateway of a release behind decodes the refusal strictly, so a cause
 		// must be absent for a caller that sent no stage (R24, F57).
-		if unstaged := asked(""); unstaged.Why != "" {
+		if unstaged := asked("", reset); unstaged.Why != "" {
 			t.Errorf("the unstaged answer carries the cause %q, want none", unstaged.Why)
 		}
 	})

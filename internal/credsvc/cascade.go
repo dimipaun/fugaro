@@ -21,7 +21,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/secretname"
 )
 
@@ -1899,9 +1898,9 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, sel
 		// off the mark the wait is about when it did not (heldWhy), and otherwise
 		// one built from the answer's own two facts — the instant every source is
 		// usable again and every credential the wait is about (pauseCause). It is
-		// built for every action and not only for a pause, because the decision's
-		// own log line names it whatever the action is; it reaches the run only
-		// when the action is a pause (below).
+		// built for every action, not only for a pause: the decision's own log
+		// line names it whatever the action is, and the answer carries it beside
+		// the action it rides with (below).
 		head := why
 		if head == "" {
 			head = s.heldCause(ctx, sel, until, reset)
@@ -1919,14 +1918,15 @@ func (s *Server) refuseSelection(ctx context.Context, w http.ResponseWriter, sel
 			if b, ok := callSlipOf(ctx); ok && b.slip != nil {
 				ans.Action, ans.ResumeAt = s.answerExhausted(ctx, id.Slug, id.Run, b.slip.Resumes, b.slip.Launcher, stage, cause, considered, now, reset)
 			}
-			if ans.Action == runstore.ActionPause {
-				// The cause rides with the pause and only with it: a why with
+			if ans.Action != "" {
+				// The cause rides with the action and only with it: a why with
 				// no action would be the release-behind shape checkWhy refuses,
-				// and a why on a wait or a halt would restate the sentence the
-				// run's own message already carries. A pause's cause is what
-				// the run records and what `fugaro diagnose` reads back, and an
-				// action the service could not decide (an unreadable settings
-				// read) leaves the run the wait it always took.
+				// and an action the service could not decide (an unreadable
+				// settings read) leaves the run the wait it always took. It
+				// rides with every action and not a pause alone: a halt's own
+				// detail is built from it (the runner's exhaustedError.cause),
+				// so a run halted for a credential names the account that ran
+				// out exactly as a paused one does.
 				ans.Why = cause
 			}
 		}
