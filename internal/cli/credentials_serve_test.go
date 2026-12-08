@@ -156,6 +156,11 @@ var credentialsServeEnv = map[string]string{
 	// are the triples CSR7 deploys the variant's jobs over, which is why they
 	// carry no repository: a review job's account names none (C3.9a).
 	envReviewJobAccounts: `[{"profile":"standard","provider":"github","account":""},{"profile":"standard","provider":"github","account":"team-a"}]`,
+	// The App ID the project records for the repository the job row above
+	// names (D3813). The NUMBER is not a secret — a job is handed the same one
+	// as FUGARO_GITHUB_APP_ID — and the test's own slug for that repository is
+	// the key the read route resolves it by (acme-webapp-cf67624405f4121a).
+	envGitHubAppIDs: `[{"repo":"acme/webapp","app_id":"1234"}]`,
 }
 
 // TestCredentialsServeStartsWithoutTheVerifierList is what the eighth name's
@@ -1047,12 +1052,13 @@ func TestCredentialsServiceConfigBuildsFromAFullEnvironment(t *testing.T) {
 		t.Setenv(n, credentialsServeEnv[n])
 	}
 	// The optional entries this installation's module would render beside them:
-	// the verify route's list and the review class's document. They are set
-	// here rather than in the loop above because the command reads them outside
-	// credentialsServiceEnvNames (an installation that has neither must start
-	// the same service it always did), and this is the test that pins what a
-	// complete environment builds.
-	for _, n := range []string{envVerifierAccounts, envReviewJobAccounts} {
+	// the verify route's list, the review class's document and the App IDs the
+	// project records for its repositories. They are set here rather than in the
+	// loop above because the command reads them outside
+	// credentialsServiceEnvNames (an installation that has none of them must
+	// start the same service it always did), and this is the test that pins what
+	// a complete environment builds.
+	for _, n := range []string{envVerifierAccounts, envReviewJobAccounts, envGitHubAppIDs} {
 		t.Setenv(n, credentialsServeEnv[n])
 	}
 	fakeCredentialsService(t)
@@ -1086,6 +1092,19 @@ func TestCredentialsServiceConfigBuildsFromAFullEnvironment(t *testing.T) {
 	for slug, repo := range wantRepos {
 		if got := cfg.Repos[slug]; got != repo {
 			t.Errorf("repository table[%q] = %q, want %q", slug, got, repo)
+		}
+	}
+	// The App ID table (D3813) is keyed by that same slug, because it is the key
+	// the read route resolves a repository to before it signs a mint: a table
+	// keyed by anything else would leave the route with nothing to sign as, and
+	// it is pinned by value for the reason the two tables above are.
+	wantAppIDs := map[string]string{"acme-webapp-cf67624405f4121a": "1234"}
+	if len(cfg.RepoAppIDs) != len(wantAppIDs) {
+		t.Fatalf("App ID table = %v, want %v", cfg.RepoAppIDs, wantAppIDs)
+	}
+	for slug, id := range wantAppIDs {
+		if got := cfg.RepoAppIDs[slug]; got != id {
+			t.Errorf("App ID table[%q] = %q, want %q", slug, got, id)
 		}
 	}
 	// Every piece NewServer requires is built here, and the one set that is
@@ -1427,6 +1446,35 @@ func TestCredentialsServiceConfigRefusesAMalformedVariable(t *testing.T) {
 			name:  "the orchestrator list carries a row rather than an address",
 			set:   map[string]string{envOrchestratorAccounts: `[{"email":"fugaro-orch@proj-1234.iam.gserviceaccount.com"}]`},
 			names: []string{envOrchestratorAccounts},
+		},
+		{
+			// The App ID table (D3813) is read by the class lists' rule, and the
+			// reason it is not read as an empty table is that its number reaches
+			// GitHub inside a signed JWT: a table half-read would sign as the row
+			// above it.
+			name:  "the GitHub App IDs are not JSON",
+			set:   map[string]string{envGitHubAppIDs: "acme/webapp 1234"},
+			names: []string{envGitHubAppIDs},
+		},
+		{
+			name:  "the GitHub App IDs carry a field nothing reads",
+			set:   map[string]string{envGitHubAppIDs: `[{"repo":"acme/webapp","app_id":"1234","owner":"acme"}]`},
+			names: []string{envGitHubAppIDs},
+		},
+		{
+			name:  "a row of the GitHub App IDs names no App ID",
+			set:   map[string]string{envGitHubAppIDs: `[{"repo":"acme/webapp"}]`},
+			names: []string{envGitHubAppIDs},
+		},
+		{
+			name:  "a row of the GitHub App IDs records something that is not an App ID",
+			set:   map[string]string{envGitHubAppIDs: `[{"repo":"acme/webapp","app_id":"app-1234"}]`},
+			names: []string{envGitHubAppIDs},
+		},
+		{
+			name:  "a row of the GitHub App IDs names a repository that is not a canonical path",
+			set:   map[string]string{envGitHubAppIDs: `[{"repo":"acme","app_id":"1234"}]`},
+			names: []string{envGitHubAppIDs},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

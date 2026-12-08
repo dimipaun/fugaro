@@ -29,6 +29,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -412,6 +413,17 @@ const (
 	// IdentityConfig.ImplicitAdmins, read as an OPTIONAL value like the lists
 	// above, and the launch scope is built from it (LM23, LM24).
 	envImplicitAdmins = "FUGARO_IMPLICIT_ADMINS"
+	// envGitHubAppIDs is the GitHub App ID the project records for each of its
+	// repositories (D3813): a JSON array of {"repo": ..., "app_id": ...}
+	// objects, one per GitHub repository this installation holds, and it is what
+	// a person's read mint is signed as when the call names no App ID of its own
+	// (credsvc's Config.RepoAppIDs). It is not a secret — the platform passes
+	// the same number to a job as FUGARO_GITHUB_APP_ID — and it is ONE variable
+	// holding a table rather than a member per repository, so adding or removing
+	// a repository is never a Terraform change (CLAUDE.md's orthogonality rule,
+	// Global Constraint 12). It is read as an OPTIONAL value like the class
+	// lists, by the rule credentialsServiceGitHubAppIDs states.
+	envGitHubAppIDs = "FUGARO_GITHUB_APP_IDS"
 	// envBatchEnabled is the installation's own opt-in fact for Cloud Batch as
 	// this process reads it (R17, D3112, BR22): credsvc's BatchEnabledEnv, on
 	// for the one value credsvc.BatchOnValue names and off for anything else or
@@ -729,6 +741,16 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 	// class was in under Global Constraint 6 -- rather than refuse to bind a
 	// port (`envSharedJobAccounts` states the direction and why it matters).
 	sharedAccounts, err := credentialsServiceSharedJobAccounts(getenv(envSharedJobAccounts), env[envGCPProject])
+	if err != nil {
+		return credsvc.Config{}, userErr("%v", err)
+	}
+	// The GitHub App IDs the project records for its repositories (D3813), read
+	// by the class lists' own rule and for the same reason: the entry arrives
+	// with the deployment that records them, so a service deployed by a release
+	// whose module does not render it starts with an empty table and refuses a
+	// read mint that names no App ID of its own rather than refusing to bind a
+	// port.
+	repoAppIDs, err := credentialsServiceGitHubAppIDs(getenv(envGitHubAppIDs))
 	if err != nil {
 		return credsvc.Config{}, userErr("%v", err)
 	}
@@ -1069,6 +1091,11 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// policy: the table must be the one the per-repository bindings are
 		// made from.
 		Repos: repos,
+		// The GitHub App the project records for each of those repositories
+		// (D3813), keyed by the same slug the table above is: what a read mint
+		// that names no App ID of its own is signed as. It is read from its own
+		// variable and not from the published policy, which every run may read.
+		RepoAppIDs: repoAppIDs,
 		// The service's own URL, which is already read and checked as the
 		// audience (credentialsServiceAudience above): a build's Bitbucket
 		// grant names the proxy its git will reach, and the URL in that answer
@@ -1977,6 +2004,49 @@ func credentialsServiceJobAccounts(raw, fugaroProject, gcpProject string) ([]cre
 		maps.Copy(repos, table)
 	}
 	return out, repos, builds, nil
+}
+
+// credentialsServiceGitHubAppIDs turns FUGARO_GITHUB_APP_IDS into the App ID
+// the project records for each of its GitHub repositories, keyed by the slug
+// the repository table is keyed by (task.Slug over gitprov.KindGitHub), which
+// is the key the read route resolves a repository to before it mints.
+//
+// The two rules the class-specific entries are read by hold here
+// (`envReviewJobAccounts` states them): an absent or empty value is the EMPTY
+// table — the fail-closed state of an installation whose module renders no entry
+// yet, where a read mint naming no App ID is refused by name
+// (credsvc.ErrGitHubReadNoAppID) — while a value that is present and is not this
+// document is a deployment that is wrong and is refused here.
+//
+// A REFUSAL NAMES A VARIABLE AND AN ENTRY, NEVER A VALUE.
+func credentialsServiceGitHubAppIDs(raw string) (map[string]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var rows []struct {
+		Repo  string `json:"repo"`
+		AppID string `json:"app_id"`
+	}
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rows); err != nil {
+		return nil, fmt.Errorf("%s is not the GitHub App IDs this project records: it must be a JSON array of {\"repo\": ..., \"app_id\": ...} objects, one per GitHub repository the installation holds. Nothing was started and no credential was issued", envGitHubAppIDs)
+	}
+	out := make(map[string]string, len(rows))
+	for i, r := range rows {
+		if r.Repo == "" || r.AppID == "" {
+			return nil, fmt.Errorf("%s: entry %d names no repository or no App ID, and both are needed for a read mint that names neither", envGitHubAppIDs, i)
+		}
+		if !appIDRE.MatchString(r.AppID) {
+			return nil, fmt.Errorf("%s: entry %d records an App ID that is not 1 to 20 digits, which is the only shape GitHub signs a mint as. Nothing was started and no credential was issued", envGitHubAppIDs, i)
+		}
+		slug, err := task.Slug(gitprov.KindGitHub, r.Repo)
+		if err != nil {
+			return nil, fmt.Errorf("%s: entry %d names a repository that is not a canonical GitHub path (owner/name), so the read route could never resolve it. Nothing was started and no credential was issued", envGitHubAppIDs, i)
+		}
+		out[slug] = r.AppID
+	}
+	return out, nil
 }
 
 // credentialsServiceReviewJobAccounts turns FUGARO_REVIEW_JOB_ACCOUNTS into the

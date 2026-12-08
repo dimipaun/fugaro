@@ -44,6 +44,12 @@ import (
 // not a credential: nothing here is signed with it.
 const testAppID = "1234"
 
+// testRecordedAppID is the App ID a project's own record holds for a
+// repository, and it is a different number from testAppID on purpose: a test
+// that read either for the other could not tell a mint signed as the call's App
+// from one signed as the record's.
+const testRecordedAppID = "4321"
+
 // ghExpiry is the instant the fake GitHub says its token expires: an hour
 // after the fixture's own clock (testNow), so github's minimum-validity rule
 // (thirty minutes) is satisfied and the answer is comparable exactly.
