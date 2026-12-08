@@ -382,33 +382,45 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	// read out of the project's own state in the repository the command stands
 	// in. The terminal fact is the command's own stdin, so the helper's
 	// coding-agent refusal asks the same question openBuildManaged asked above.
+	//
+	// The secret is memoized per repository and the opener per repository as
+	// well, and separately: a definition read out of the project's own state
+	// opens no provider of its own, so one memo shared with the entries that do
+	// would let its empty opener answer for them.
 	readings := map[string]repoReading{}
+	gitIDs := map[string]string{}
 	readRepo := func(t catalogTarget) (repoReading, error) {
-		if r, ok := readings[t.spec.Slug]; ok {
-			return r, nil
-		}
-		rs := t.repoSpec()
 		var out repoReading
 		if builds {
-			id, err := gitSecretID(ctx, lc, rs, nodePolicy(ctx, &env.policy, lc), "the catalog build of "+rs.Name)
-			if err != nil {
-				return out, err
+			id, ok := gitIDs[t.spec.Slug]
+			if !ok {
+				var err error
+				if id, err = gitSecretID(ctx, lc, t.repoSpec(), nodePolicy(ctx, &env.policy, lc), "the catalog build of "+t.spec.Repo); err != nil {
+					return out, err
+				}
+				gitIDs[t.spec.Slug] = id
 			}
 			out.gitID = id
 		}
-		if t.readsRepository() {
-			provEnv, hint, err := catalogProviderEnv(ctx, cmd.ErrOrStderr(), lc, rs, true, os.Getenv, stdinIsTerminal(cmd.InOrStdin()), nodePolicy(ctx, &env.policy, lc))
-			if err != nil {
-				return out, err
-			}
-			opener, err := openRepoProvider(openCatalogProvider, provEnv, repoServiceURL(lc, rs.Name), catalogDockerfileRead, func(w string) {
-				fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", w)
-			})
-			if err != nil {
-				return out, userErr("%v", err)
-			}
-			out.opener, out.hint = opener, hint
+		if !t.readsRepository() {
+			return out, nil
 		}
+		if r, ok := readings[t.spec.Slug]; ok {
+			out.opener, out.hint = r.opener, r.hint
+			return out, nil
+		}
+		rs := t.repoSpec()
+		provEnv, hint, err := catalogProviderEnv(ctx, cmd.ErrOrStderr(), lc, rs, true, os.Getenv, stdinIsTerminal(cmd.InOrStdin()), nodePolicy(ctx, &env.policy, lc))
+		if err != nil {
+			return out, err
+		}
+		opener, err := openRepoProvider(openCatalogProvider, provEnv, repoServiceURL(lc, rs.Name), catalogDockerfileRead, func(w string) {
+			fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", w)
+		})
+		if err != nil {
+			return out, userErr("%v", err)
+		}
+		out.opener, out.hint = opener, hint
 		readings[t.spec.Slug] = out
 		return out, nil
 	}
@@ -1107,11 +1119,13 @@ func (t catalogTarget) repoSpec() infra.RepoSpec {
 func (t catalogTarget) own() bool { return t.co.own(t.spec.Repo) }
 
 // pinsTheCheckoutHead is whether this target's build is pinned to this
-// directory's HEAD: an entry built in this checkout that is not a prebuilt
-// reference, whose run is the smoke of that reference and stages no commit of
-// its own.
+// directory's HEAD: an entry built in this checkout that names no context and
+// is not a prebuilt reference. A prebuilt entry's run is the smoke of that
+// reference and clones nothing, and an entry that names a context is pinned to
+// the commit its copy resolved (D1395), so neither is refused over this
+// checkout's HEAD.
 func (t catalogTarget) pinsTheCheckoutHead() bool {
-	return t.own() && t.entry.Source.Kind != config.SourceImage
+	return t.own() && t.entry.Source.Kind != config.SourceImage && t.entry.Source.Context == ""
 }
 
 // readsRepository is whether this build opens a provider over the entry's
@@ -1166,19 +1180,19 @@ func (t catalogTarget) smokeSource() (*config.Config, string) {
 }
 
 // commit is the commit this build is pinned to and records. A build in the
-// entry's own checkout states that checkout's HEAD, exactly as it always has:
-// the person's commit is what the revision label and the record carry, and the
-// clone fetches it by id (refuseUnpushedCommit refuses one the remote does not
-// have).
+// entry's own checkout that names no context states that checkout's HEAD,
+// exactly as it always has: the person's commit is what the revision label and
+// the record carry, and the clone fetches it by id (refuseUnpushedCommit
+// refuses one the remote does not have).
 //
-// A build from anywhere states what its copy resolved -- the commit the
-// definition and the context were read at (D1395) -- and an entry written in
-// this project's own state resolves that ref here, because its copy names no
-// commit at all: the entry repository's head is the one commit this command has
-// for a definition that names no repository of its own.
+// Every other build states what its copy resolved -- the commit the definition
+// and the context were read at (D1395) -- and an entry written in this
+// project's own state resolves that ref here, because its copy names no commit
+// at all: the entry repository's head is the one commit this command has for a
+// definition that names no repository of its own.
 func (t catalogTarget) commit(ctx context.Context, head string, r repoReading, src catalog.Resolved) (string, error) {
 	switch {
-	case t.own():
+	case t.pinsTheCheckoutHead():
 		return head, nil
 	case src.Commit != "":
 		return src.Commit, nil
