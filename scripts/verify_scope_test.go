@@ -104,6 +104,24 @@ func TestVerifyScopeCommandUpdateRegex(t *testing.T) {
 	wantScopeNotice(t, out)
 }
 
+// TestVerifyScopeCommandSubtestSeparator: `go test` splits a -run expression at
+// unescaped '/', so its first element is what runs internal/cli's top-level
+// tests, while `go test -list` answers for the top-level name alone: the
+// expression below lists TestDoctor and runs every TestUpdate* test. A check
+// asking -list with the whole expression would clear it (D3833).
+func TestVerifyScopeCommandSubtestSeparator(t *testing.T) {
+	run, out := verifyScopeDrive(t,
+		[]string{"FUGARO_VERIFY_RUN=^TestDoctor|^TestUpdate/x", "FUGARO_VERIFY_PACKAGES=./internal/cli"},
+		"./internal/cli", "TestDoctor\nTestUpdateInstall\n", nil)
+	if run.ran("reports/scope.xml") {
+		t.Errorf("calls = %v, want no scoped run whose filter reaches a ^TestU test", run.calls)
+	}
+	if !run.ran("reports/cli-update.xml") {
+		t.Errorf("calls = %v, want the full selection", run.calls)
+	}
+	wantScopeNotice(t, out)
+}
+
 // TestVerifyScopeCommandUnset: with neither variable the command makes its
 // selection exactly as it did before they existed -- no scoped invocation, no
 // notice, and no `go test -list` to ask about the filter.
@@ -145,6 +163,10 @@ func wantScopeNotice(t *testing.T, out string) {
 // no scope), appended to the engine's FUGARO_VERIFY_BASE and FUGARO_VERIFY_SCOPE
 // so the command measures the checkout's base commit. It returns what the fake
 // `go` was asked to run and the command's own output.
+//
+// The fake's `-list` answers like the real one, by matching the pattern it was
+// given against the names: a case says what a filter reaches, and a filter that
+// reaches a ^TestU test only through a subtest element is a case (D3833).
 func verifyScopeDrive(t *testing.T, scopeEnv []string, selection, list string, changed map[string]string) (verifyRun, string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -154,7 +176,7 @@ func verifyScopeDrive(t *testing.T, scopeEnv []string, selection, list string, c
 		"case \"$1 $2\" in\n" +
 		"  'run ./scripts/ci-affected') printf '%s\\n' \"$FAKE_GO_SELECTION\" ;;\n" +
 		"  'list ./...') printf '%s\\n' \"$FAKE_GO_PACKAGES\" ;;\n" +
-		"  'test -list') printf '%s\\n' \"$FAKE_GO_LIST\" ;;\n" +
+		"  'test -list') printf '%s\\n' \"$FAKE_GO_LIST\" | grep -E -e \"$3\" || true ;;\n" +
 		"esac\n" +
 		"exit 0\n"
 	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(fake), 0o755); err != nil {
