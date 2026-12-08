@@ -105,17 +105,22 @@ type LabelRequest struct {
 // to add is already there. A Bitbucket answer carries none, because that host
 // has no labels (D2736, G5).
 type LabelPullRequest struct {
-	Number int    `json:"number"`
-	State  string `json:"state"`
+	Number int      `json:"number"`
+	State  string   `json:"state"`
 	Labels []string `json:"labels"`
-	// Draft is whether the host reports an open pull request as a draft. It is
-	// carried on the listing alone: a `get` answers a state of open, merged or
-	// closed and no draft, because the caller only reads a draft to decide
-	// whether `fugaro:failed` still belongs on a pull request that is open, and
-	// one it read by number is on its way to the open listing the next tick.
-	// Adding it is additive on the wire, so a reader that does not model it
-	// ignores it (a field never changes meaning).
-	Draft bool `json:"draft,omitempty"`
+	// Draft is whether the host reports an open pull request as a draft, on the
+	// listing alone: a `get` answers a state of open, merged or closed and no
+	// draft, because the caller only reads a draft to decide whether
+	// `fugaro:failed` still belongs on a pull request that is open, and one it
+	// read by number is on its way to the open listing the next tick.
+	//
+	// It is a pointer so that "the host says not a draft" and "this answer does
+	// not carry the field" are two answers: the service always sets it on the
+	// listing, an older service never does, and a reader that sees no field
+	// keeps the failed label rather than clearing it on a draft whose state it
+	// did not learn (the direction that costs nothing, D2441). It is a new field
+	// and adding one is additive on the wire (a field never changes meaning).
+	Draft *bool `json:"draft,omitempty"`
 }
 
 // LabelAnswer is one label call's answer: what a read read, and nothing at all

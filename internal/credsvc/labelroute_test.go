@@ -94,6 +94,7 @@ type labelPR struct {
 	head   string // head.ref: the branch the pull request is on
 	repo   string // head.repo.full_name: the repository it is from
 	author string // user.login
+	draft  bool   // the host's own draft flag on the open listing
 }
 
 // labelFake stands in for api.github.com for the label route: the App's own
@@ -187,7 +188,7 @@ func (f *labelFake) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == f.repoPath("/pulls"):
 		out := make([]map[string]any, 0, len(open))
 		for _, pr := range open {
-			out = append(out, map[string]any{"number": pr.number, "labels": labelNames(pr.labels)})
+			out = append(out, map[string]any{"number": pr.number, "draft": pr.draft, "labels": labelNames(pr.labels)})
 		}
 		f.write(w, http.StatusOK, out)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, f.repoPath("/pulls/")):
@@ -1295,7 +1296,7 @@ func TestLabelRouteRefusesACallItCannotRead(t *testing.T) {
 func TestLabelRouteReadsTheAdaptersAnswer(t *testing.T) {
 	s, gh := labelRouteSvc(t)
 	gh.open = []labelPR{
-		{number: 3, labels: []string{wantRunningName, wantSpecName}},
+		{number: 3, draft: true, labels: []string{wantRunningName, wantSpecName}},
 		{number: 5},
 	}
 	gh.pull = labelPR{number: 5, state: "closed", merged: true, labels: []string{wantFailedName}}
@@ -1310,6 +1311,16 @@ func TestLabelRouteReadsTheAdaptersAnswer(t *testing.T) {
 	}
 	if ans.PullRequests[0].Number != 3 || ans.PullRequests[1].Number != 5 {
 		t.Errorf("the listing answered %+v, want it ordered by number", ans.PullRequests)
+	}
+	// The draft state is on every listed pull request and never absent, false
+	// included: a caller reads a missing field as a state it did not learn and
+	// keeps the failed label, so omitting a ready one would leave it on a pull
+	// request a person had taken (D2441).
+	if got := ans.PullRequests[0].Draft; got == nil || !*got {
+		t.Errorf("pull request 3, which the host reports as a draft, answered draft %v", got)
+	}
+	if got := ans.PullRequests[1].Draft; got == nil || *got {
+		t.Errorf("pull request 5, which the host reports as ready, answered draft %v, want a present false", got)
 	}
 	if got := ans.PullRequests[1].Labels; len(got) != 0 {
 		t.Errorf("an open pull request with no labels answered %v, want none", got)
@@ -1329,6 +1340,9 @@ func TestLabelRouteReadsTheAdaptersAnswer(t *testing.T) {
 	got := ans.PullRequests[0]
 	if got.Number != 5 || got.State != string(gitprov.PRMerged) || len(got.Labels) != 1 || got.Labels[0] != wantFailedName {
 		t.Errorf("the read answered %+v, want pull request 5, merged, carrying %s", got, wantFailedName)
+	}
+	if got.Draft != nil {
+		t.Errorf("the read of one pull request answered draft %v, want it absent: the listing is where draft state is read (D2441)", *got.Draft)
 	}
 }
 

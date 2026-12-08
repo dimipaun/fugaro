@@ -781,8 +781,13 @@ func (s *Server) labelPerform(ctx context.Context, l gitprov.Labeler, call label
 		sort.Ints(numbers)
 		ans := creds.LabelAnswer{PullRequests: make([]creds.LabelPullRequest, 0, len(numbers))}
 		for _, number := range numbers {
+			// The draft state is always named on the listing, false included:
+			// the caller reads "no field" as a state it did not learn, so an
+			// answer that omitted a ready pull request would keep the failed
+			// label a person's ready marking should have cleared (D2441).
+			draft := labels[number].Draft
 			ans.PullRequests = append(ans.PullRequests, creds.LabelPullRequest{
-				Number: number, State: string(gitprov.PROpen), Labels: labels[number].Labels, Draft: labels[number].Draft,
+				Number: number, State: string(gitprov.PROpen), Labels: labels[number].Labels, Draft: &draft,
 			})
 		}
 		return ans, nil

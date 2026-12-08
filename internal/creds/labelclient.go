@@ -230,7 +230,15 @@ func (s *ServiceLabeler) ListOpenPRLabels(ctx context.Context) (map[int]OpenPR, 
 			// host has.
 			return nil, fmt.Errorf("%w: the service's answer names no pull request number", ErrLabel)
 		}
-		open[pr.Number] = OpenPR{Labels: pr.Labels, Draft: pr.Draft}
+		// An answer that carries no draft field is one from a service older
+		// than this client: the state is unknown, and the conservative reading
+		// is "still a draft", which keeps `fugaro:failed` rather than clearing
+		// it off a pull request whose state this call did not learn (D2441).
+		draft := true
+		if pr.Draft != nil {
+			draft = *pr.Draft
+		}
+		open[pr.Number] = OpenPR{Labels: pr.Labels, Draft: draft}
 	}
 	return open, nil
 }

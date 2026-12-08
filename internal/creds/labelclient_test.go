@@ -42,6 +42,9 @@ func labelClient(t *testing.T, f *serviceFake) *ServiceLabeler {
 	}
 }
 
+// boolPtr is a wire draft state that is present and says what it is given.
+func boolPtr(v bool) *bool { return &v }
+
 // labelAnswer is a well-formed answer body: the pull requests a read read.
 func labelAnswer(prs ...LabelPullRequest) string {
 	b, err := json.Marshal(LabelAnswer{PullRequests: prs})
@@ -199,8 +202,8 @@ func TestLabelClientReadsTheAnswers(t *testing.T) {
 	m := labelClient(t, f)
 
 	f.answer = labelAnswer(
-		LabelPullRequest{Number: 5, State: "open", Draft: true, Labels: []string{"fugaro:running", "spec:forge-labels"}},
-		LabelPullRequest{Number: 3, State: "open"},
+		LabelPullRequest{Number: 5, State: "open", Draft: boolPtr(true), Labels: []string{"fugaro:running", "spec:forge-labels"}},
+		LabelPullRequest{Number: 3, State: "open", Draft: boolPtr(false)},
 	)
 	labels, err := m.ListOpenPRLabels(t.Context())
 	if err != nil {
@@ -211,6 +214,19 @@ func TestLabelClientReadsTheAnswers(t *testing.T) {
 	}
 	if !labels[5].Draft || labels[3].Draft {
 		t.Errorf("the listing answered draft %t/%t, want the draft state carried through (D2441)", labels[5].Draft, labels[3].Draft)
+	}
+
+	// An answer with no draft field at all is one from a service older than
+	// this client: the state is unknown, and the conservative reading keeps the
+	// failed label rather than clearing it off a pull request whose state the
+	// call did not learn (D2441).
+	f.answer = `{"pull_requests":[{"number":5,"state":"open","labels":["fugaro:failed"]}]}`
+	labels, err = m.ListOpenPRLabels(t.Context())
+	if err != nil {
+		t.Fatalf("the listing without a draft field was refused: %v", err)
+	}
+	if !labels[5].Draft {
+		t.Errorf("a listing that carries no draft field read as ready: the failed label would come off a draft, want the unknown state read as still a draft")
 	}
 
 	f.answer = labelAnswer(LabelPullRequest{Number: 7, State: "merged", Labels: []string{"spec:forge-labels"}})

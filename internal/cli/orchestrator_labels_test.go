@@ -188,7 +188,8 @@ func (s *labelService) act(ctx context.Context, host *fake.Provider, req creds.L
 		slices.Sort(numbers)
 		prs := make([]creds.LabelPullRequest, 0, len(numbers))
 		for _, n := range numbers {
-			prs = append(prs, creds.LabelPullRequest{Number: n, State: string(gitprov.PROpen), Labels: open[n].Labels, Draft: open[n].Draft})
+			draft := open[n].Draft
+			prs = append(prs, creds.LabelPullRequest{Number: n, State: string(gitprov.PROpen), Labels: open[n].Labels, Draft: &draft})
 		}
 		return creds.LabelAnswer{PullRequests: prs}, nil
 	case creds.LabelActionGet:

@@ -121,7 +121,7 @@ func (p *Provider) RemoveLabels(ctx context.Context, number int, runID string, n
 // a draft. It is the listing's own shape rather than pullDetail's, which is
 // one pull request's fuller answer.
 type openPullLabels struct {
-	Number int `json:"number"`
+	Number int    `json:"number"`
 	Title  string `json:"title"`
 	Draft  bool   `json:"draft"`
 	Labels []struct {
