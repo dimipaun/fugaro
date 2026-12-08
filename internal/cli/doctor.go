@@ -347,9 +347,10 @@ check the Fugaro skills run at the start of a session.
 With no local Fugaro installation configured, doctor says so and names
 fugaro setup as the fix, rather than guessing at a project.
 
-What doctor prints is a verdict and then only what to do: one sentence and one
-fix per item, each item fugaro update puts right ending in that command.
---all prints every check, the informational lines included, and --security the
+What doctor prints is a verdict and then only what to do: one line per finding
+with its command under it, the findings fugaro update puts right on one line of
+their ids, and a check's repeated findings on one counted line. --all prints
+every check, the informational lines included, and --security the
 IAM and security sweep (who can read a stored credential, who can sign a
 budget token, what a launcher may start). The default view never hides a
 security finding that is a warning, and it says how many findings it left out
