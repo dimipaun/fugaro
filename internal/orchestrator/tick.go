@@ -341,6 +341,18 @@ type Report struct {
 	// takes, where a read that did not happen warns rather than ending the
 	// cadence. It is what the loop's log reads.
 	StalledErr error
+	// UnreadableRepos is every repository this cycle skipped because its own
+	// configuration could not be read (RepoUnavailable): the repository and the
+	// cause in a few words, one entry each, and the loop's log prints one line
+	// per entry. It never fails the cycle: the repository's items are that
+	// repository's turn, and the items beside them — in this repository and in
+	// every other the node names — are other work, so a cycle that served them
+	// is a cycle that did something and must not count toward the breaker's
+	// streak over one unreadable repository (the trip of 2026-12-08). What is
+	// recorded here is only ever a skip; a failure that is the whole project's
+	// (the identity cannot be minted, the state node cannot be read) still ends
+	// the cycle as it always did.
+	UnreadableRepos []RepoUnavailable
 	// Capped is every node this cycle found over its size target with nothing
 	// left to drop, named (Capped). It never fails the cycle: that node's own
 	// writes are skipped and the fold, the pause resume and the launches of the
@@ -536,11 +548,63 @@ type cycle struct {
 	// item whose claim was settled between two cycles is that cycle's work
 	// again.
 	held map[string]bool
+	// unreadable is every repository this cycle has found its own configuration
+	// unreadable for, by repository: the repositories whose items the plan now
+	// leaves out, kept so that one repository's read failure adds one line to
+	// the report however many of its items the pass reached (carry). It reads
+	// across the whole cycle for held's own reason: one repository's items may
+	// sit in several of the nodes this cycle works.
+	unreadable map[string]bool
 	// cross is what this cycle's own items' cross references resolved to
 	// (D3208), read once for the whole cycle: the plan and the ladder of every
 	// node read it, and it is the reading the cycle's own writes leave alone —
 	// a reference is another orchestrator's item, and nothing here writes one.
 	cross crossPhases
+}
+
+// skipUnreadableRepo records one repository whose own configuration a launch
+// could not read (RepoUnavailable), so that the pass goes on with the items
+// beside them rather than ending the cycle. It answers whether err was that
+// failure at all: anything else is the cycle's own and the caller returns it.
+//
+// It is a skip in the same sense a claim's is (Skipped): the item is not this
+// cycle's to start right now, the cycle is not a cycle that did nothing, and
+// three of them must not reach the breaker's threshold and pause the node over
+// one repository nobody can read. The line the loop logs is one per repository,
+// named with the cause in a few words and never a token (RepoUnavailable).
+//
+// A repository this cycle has already recorded adds nothing: one repository
+// whose read failed is one line and one skip, however many of its items the
+// pass reached (repoIsUnreadable is what keeps the later ones off the launcher).
+func (c *cycle) skipUnreadableRepo(err error) bool {
+	var unreadable *RepoUnavailable
+	if !errors.As(err, &unreadable) {
+		return false
+	}
+	if c.unreadable == nil {
+		c.unreadable = map[string]bool{}
+	}
+	if c.unreadable[unreadable.Repo] {
+		return true
+	}
+	c.unreadable[unreadable.Repo] = true
+	c.rep.Skipped++
+	c.rep.UnreadableRepos = append(c.rep.UnreadableRepos, *unreadable)
+	return true
+}
+
+// repoIsUnreadable answers whether the action's own repository is one this
+// cycle has already found unreadable. The plan is made from the node before
+// any of it is carried out, so a repository with several items in it offers
+// each of them to the launcher; the second would spend a mint and leave the
+// attempt its own refusal recorded, for the one cause the cycle already knows
+// and has already said.
+func (c *cycle) repoIsUnreadable(a Action) bool {
+	if len(c.unreadable) == 0 {
+		return false
+	}
+	w, ok := c.state.Item(a.ItemID)
+	return ok && c.unreadable[w.Repo]
 }
 
 // nodeName is the name a cycle reports one of its nodes under: the state
@@ -1780,6 +1844,13 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 		}
 		skipped := false
 		for _, a := range actions {
+			if c.repoIsUnreadable(a) {
+				// This repository's read already failed in this cycle, and the
+				// plan was made before that was known: its other items are the
+				// same repository's, and the one line the report carries is
+				// about the repository and not about each item of it.
+				continue
+			}
 			next, err := starter.Start(ctx, c.state, a, c.now)
 			if errors.Is(err, ErrItemClaimed) {
 				c.rep.Skipped++
@@ -1818,6 +1889,22 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				}
 			}
 			if err != nil {
+				// A repository whose own configuration could not be read is
+				// that repository's items' turn and not the cycle's: the
+				// others are other work, and a daemon that stopped on one
+				// unreadable repository is a daemon a person has to restart by
+				// hand (the trip of 2026-12-08). It is a skip, and the report
+				// carries the one line the loop logs.
+				//
+				// The plan is not made again over the skip the way a claim's
+				// skip makes it (skipped, below): nothing was handed back, and
+				// a re-plan would offer the same attempt again for every cycle
+				// of the loop's own — the item's own read has not changed
+				// within one cycle (repoIsUnreadable).
+				c.state = next
+				if c.skipUnreadableRepo(err) {
+					continue
+				}
 				return err
 			}
 			c.state = next
