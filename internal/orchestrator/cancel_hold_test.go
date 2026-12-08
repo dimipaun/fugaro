@@ -2,6 +2,7 @@ package orchestrator_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/dimipaun/fugaro/internal/orchestrator"
+	"github.com/dimipaun/fugaro/internal/rigor"
 )
 
 // TestASessionCancelsAnItemNothingIsRunning is the stop direction a session
@@ -503,6 +505,82 @@ func TestTheSchemasReadTheCancelOpAndTheHold(t *testing.T) {
 	workItemAt(t, doc, 0)["hold"] = true
 	if err := validates(stateSch, remarshal(t, doc)); err == nil {
 		t.Error("the state schema reads an item carrying a `hold` field, and the closed shape is what keeps the pause out of the document the release behind refuses")
+	}
+}
+
+// TestAHeldItemIsNotEscalatedByTheLadder: the hold stops every run the daemon
+// would start for the item, and a rung of the ladder is a run — an item a
+// person held is left where it stands, ledger and all, until the hold is
+// cleared.
+//
+// Mutation: drop the Holds check from ladderLaunchable and the held item below
+// is rebased under the pause.
+func TestAHeldItemIsNotEscalatedByTheLadder(t *testing.T) {
+	now := o6Now()
+	w, its := spentOn(t, "wi-1", now, rebased(now, headA, 1))
+	s := stack(t, now, []orchestrator.WorkItem{w}, its)
+	read := reading(rigor.POC, 4*time.Hour, headA)
+
+	// The item is one the ladder launches for: a head no rebase has seen, so
+	// the unheld cycle below starts one and the held one must not.
+	open, launched := ladderHeldTick(t, s, now, o6Caps())
+	launched.reads["wi-1"] = read
+	if _, err := open.Step(context.Background()); err != nil {
+		t.Fatalf("the unheld cycle ended as %v", err)
+	}
+	if len(launched.launched) != 1 {
+		t.Fatalf("the ladder launched %+v for an item a rebase is owed, and this test needs that launch to tell the hold from it", launched.launched)
+	}
+
+	held := mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, holdOp("wi-1", true))
+	tick, l := ladderHeldTick(t, held, now, o6Caps())
+	l.reads["wi-1"] = read
+	rep, err := tick.Step(context.Background())
+	if err != nil {
+		t.Fatalf("the held cycle ended as %v", err)
+	}
+	if len(l.launched) != 0 {
+		t.Fatalf("the ladder launched %+v for an item a session held", l.launched)
+	}
+	if rep.Escalated != 0 {
+		t.Fatalf("the held cycle reports %d move(s), and a hold starts nothing", rep.Escalated)
+	}
+}
+
+// TestAHeldItemIsNotMergedByTheStalledStep: the hold stops the daemon's acts on
+// the item, and the stalled step's landing is the one that cannot be taken
+// back. A held item whose pull request the rule would land is left as it is,
+// and the cycle after the release lands it under the same reading.
+//
+// Mutation: drop the Holds check from stalledLand and the held item's pull
+// request is merged under the pause.
+func TestAHeldItemIsNotMergedByTheStalledStep(t *testing.T) {
+	now := o6Now()
+	w, it := stalledQuietItem(now)
+	s := tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it})
+
+	// The same reading lands an unheld item, so the held case below is told
+	// apart by the hold and nothing else.
+	open := newHarness(t, s, now)
+	openSeams := &stalledSeams{read: stalledShipped(42, false)}
+	open.tick.Stalled = openSeams.seams()
+	if rep := open.step(); len(openSeams.land) != 1 || rep.Stalled != 1 {
+		t.Fatalf("the unheld step landed %v and reports %d, and this test needs that landing to tell the hold from it", openSeams.land, rep.Stalled)
+	}
+
+	held := mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, holdOp("wi-1", true))
+	h := newHarness(t, held, now)
+	seams := &stalledSeams{read: stalledShipped(42, false)}
+	h.tick.Stalled = seams.seams()
+	rep := h.step()
+	if len(seams.land) != 0 {
+		t.Fatalf("the stalled step merged %v for an item a session held", seams.land)
+	}
+	if len(seams.launch) != 0 {
+		t.Fatalf("the stalled step started %v for an item a session held", seams.launch)
+	}
+	if rep.Stalled != 0 {
+		t.Fatalf("the held cycle reports %d act(s), and a hold stops every one", rep.Stalled)
 	}
 }
 

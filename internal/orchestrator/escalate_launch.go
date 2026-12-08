@@ -426,7 +426,8 @@ func (c *cycle) ladderAct(ctx context.Context, w WorkItem, step escalation.Step,
 // all, in the state the cycle is holding: the loop's own two questions (the item
 // is one an attempt may be declared from, and nothing it depends on is still
 // open), the item's own approval (D2042, G15) — the standing one, or the one a
-// retry spent — and the ladder's count of the runs it has already spent.
+// retry spent — the ladder's count of the runs it has already spent, and the
+// item's hold, which is a person's or a session's stop on it.
 //
 // other is what the cycle resolved the item's cross references to (D3208), as
 // the plan reads them: a ladder run is a run, and one started for an item whose
@@ -441,6 +442,12 @@ func (c *cycle) ladderAct(ctx context.Context, w WorkItem, step escalation.Step,
 // is. Its own rung 3 balance is what the rule reads, so a launch the hook makes
 // is counted here and not only in the transition a rung below writes.
 func ladderLaunchable(s State, other crossPhases, w WorkItem) bool {
+	if s.Holds(w.ID) {
+		// A hold stops every run the daemon would make for the item, and a rung
+		// is a run like any other: the pause is the same one the brief prints,
+		// and an item a person held is left at its rung until it is cleared.
+		return false
+	}
 	if !startable(w.Phase) || !dependenciesMet(s, other, w) {
 		// A ladder run is a run: an item a run is moving through is not one to
 		// start beside it, and neither is one still waiting on work that is not
