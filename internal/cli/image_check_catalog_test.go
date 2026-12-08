@@ -202,7 +202,7 @@ func (f *catalogCheckFixture) seed(t *testing.T, entry, repo, definition string,
 // definition the bucket no longer has leaves behind.
 func (f *catalogCheckFixture) putRecord(t *testing.T, entry, repo string, gen int64, sum string, epoch int) {
 	t.Helper()
-	recKey, err := gcp.CatalogRecordKey(f.slugs[repo], entry)
+	recKey, err := gcp.CatalogLegacyRecordKey(f.slugs[repo], entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +457,7 @@ func TestCatalogCheckJobBuildsNothingFromAnUnreadableRecord(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("tools", "runtime")))
 	f.seed(t, "tools", "acme/app", catalogCheckAppDef, imagecheck.BaseEpoch)
 	// A record with no version: the shape ParseCatalogRecordState refuses.
-	key, err := gcp.CatalogRecordKey(f.slugs["acme/other"], "runtime")
+	key, err := gcp.CatalogLegacyRecordKey(f.slugs["acme/other"], "runtime")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1099,7 +1099,7 @@ func TestCatalogCheckReadsTheStagedContextHash(t *testing.T) {
 	} {
 		gen, sum := f.seed(t, tc.entry, "acme/app", catalogCheckAppDef, imagecheck.BaseEpoch)
 		gens[tc.entry], sums[tc.entry] = gen, sum
-		recKey, err := gcp.CatalogRecordKey(f.slugs["acme/app"], tc.entry)
+		recKey, err := gcp.CatalogLegacyRecordKey(f.slugs["acme/app"], tc.entry)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1194,7 +1194,7 @@ func TestCatalogCheckReadsTheStagedContextHash(t *testing.T) {
 func TestCatalogCheckRebuildsOnAChangedTemplate(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("runtime")))
 	gen, sum := f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, imagecheck.BaseEpoch)
-	recKey, err := gcp.CatalogRecordKey(f.slugs["acme/other"], "runtime")
+	recKey, err := gcp.CatalogLegacyRecordKey(f.slugs["acme/other"], "runtime")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1269,7 +1269,7 @@ func TestCatalogCheckRebuildsTheEntryTheReleaseBeforeBuilt(t *testing.T) {
 			spec.BaseImages[config.BaseKind] = jobBase
 			f := newCatalogCheckJob(t, spec)
 			gen, sum := f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, imagecheck.BaseEpoch)
-			recKey, err := gcp.CatalogRecordKey(f.slugs["acme/other"], "runtime")
+			recKey, err := gcp.CatalogLegacyRecordKey(f.slugs["acme/other"], "runtime")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1511,7 +1511,7 @@ func TestCatalogCheckJobBuildsNothingForAnEntryThatMountsASecret(t *testing.T) {
 	}
 	// The record, and the generation the copy is pinned by, are the ones the
 	// build of the entry left: nothing this run could have rewritten them with.
-	recKey, err := gcp.CatalogRecordKey(f.slugs["acme/other"], "runtime")
+	recKey, err := gcp.CatalogLegacyRecordKey(f.slugs["acme/other"], "runtime")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -62,11 +62,16 @@ type labelItem struct {
 	runID  string
 	phase  Phase
 	spec   string
+	// draft is the host's answer for this pull request, filled from the bulk
+	// listing in syncItem: it decides whether a failed run still shows its
+	// `fugaro:failed` (R4, D2441).
+	draft bool
 }
 
 // phaseToLabels is the status label an item's phase wants on the pull request
 // of the run behind it (R4): running while that run is in flight, failed when
-// it ended failed, and neither for any other phase.
+// it ended failed and the pull request is still a draft, and neither for any
+// other phase — or for a failed run whose pull request is no longer a draft.
 //
 // The five phases outside those two carry neither because none of them reads
 // as a job in flight: queued has no run at all, review is an item whose run
@@ -74,12 +79,22 @@ type labelItem struct {
 // done and cancelled are endings. A pull request whose run ended well therefore
 // carries no status label, which is the spec's own answer: success is already
 // signalled by the draft becoming ready.
-func phaseToLabels(p Phase) []string {
+//
+// draft is the host's answer, not the node's: a pull request a person marked
+// ready is one whose last job is not what the reader of the label list cares
+// about any more, so `fugaro:failed` comes off it (D2441). It is the same
+// signal the spec names for success, read from the other side: a draft says
+// "still in Fugaro's hands", a ready pull request says a person has taken it.
+// The label stays on a draft that failed, which is where a person still needs
+// to see it.
+func phaseToLabels(p Phase, draft bool) []string {
 	switch p {
 	case PhaseRunning:
 		return []string{labelRunning}
 	case PhaseFailed:
-		return []string{labelFailed}
+		if draft {
+			return []string{labelFailed}
+		}
 	}
 	return nil
 }
@@ -109,7 +124,7 @@ func specLabel(name string) (string, bool) {
 // item with no spec, or with a name no label can be built from, wants its
 // status label alone.
 func desiredLabels(it labelItem) []string {
-	out := phaseToLabels(it.phase)
+	out := phaseToLabels(it.phase, it.draft)
 	if name, ok := specLabel(it.spec); ok {
 		out = append(out, name)
 	}

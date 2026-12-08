@@ -497,6 +497,13 @@ type runOptions struct {
 	usedUSD, usedTokens, usedTime, usedReviewRounds string
 	// used is the four figures above, parsed.
 	used chainUsedFigures
+	// verifyRun and verifyPackages are --verify-run and --verify-packages: the
+	// launch's verify scope, a -run regular expression and the packages it
+	// applies to (docs/test-level-selection/verify-scope.md). Both empty (the
+	// default) is the workflow's whole test command, and the launch writes no
+	// field. They are validated together (verifyScopeFlag) before the cloud is
+	// opened, stored in the task and handed to every test verify of the run.
+	verifyRun, verifyPackages string
 }
 
 func newRunCmd() *cobra.Command {
@@ -602,6 +609,8 @@ func newRunCmd() *cobra.Command {
 	f.StringArrayVar(&o.paths, "path", nil, "declare a path this run will touch, matched against the rigor.areas rules in effect (the repository's, and the project layer's beside them): repeatable; a run that declares none matches no area rule")
 	f.StringArrayVar(&o.contextRepos, "context", nil, "a repository this run reads and never writes, as owner/name: repeatable, at most "+fmt.Sprint(task.MaxContextRepos)+", each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the read-only token a context repository is cloned with is the installation's credentials service's, which needs the GitHub App installed on it. Refused for a Bitbucket repository and where the installation's credentials service does not serve the repository")
 	f.StringVar(&o.tier, "tier", "", "the expectation tier to dispatch this run at: "+tier.List()+". It is what the run is expected to cost and take (governance.tiers in fugaro.yaml and the project layer), and never a cap: the run's own budget cap stays the ceiling. A --pr follow-up keeps the tier its PR's runs recorded; without this flag a run carries no expectation at all")
+	f.StringVar(&o.verifyRun, "verify-run", "", "scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own")
+	f.StringVar(&o.verifyPackages, "verify-packages", "", "the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe")
 	f.StringVar(&o.reviewLevelsPath, "review-levels", "", "read the run's own review levels from this YAML file, or - for stdin: the block the task stores as review_levels (l1, l2, l3, each of model, effort, none and focus), decoded strictly, with no key on no level meaning the configuration decides it. Asking for levels needs a job image whose runner acts on them, so a launch on an older one is refused and names fugaro image refresh; without the flag the run resolves its levels from its configuration and its mode alone")
 	// Hidden: see the field's own note on the generated reference.
 	f.StringVar(&o.reviewRun, "review-run", "", "carry the findings of review RUN (<repo-slug>/<run-id> or a run ID) into this fix round's brief; needs --pr, and refused with a mode: review recipe")
@@ -620,7 +629,7 @@ func newRunCmd() *cobra.Command {
 }
 
 // taskFlags are the flags --retry excludes: the stored task.json supplies them.
-var taskFlags = []string{"repo", "change-set", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "security", "no-compression", "review-levels", "review-run", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
+var taskFlags = []string{"repo", "change-set", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "security", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
 
 // prFlags are the flags --pr excludes: the previous run on the PR supplies them.
 var prFlags = []string{"ref", "workflow"}
@@ -723,6 +732,13 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 		// --tier, resolved the same way and for the same reason: the
 		// vocabulary is closed, and a launch that names none writes no field.
 		if err = tierFlag(o); err != nil {
+			return err
+		}
+		// --verify-run and --verify-packages, validated here with the flags
+		// above and for the same reason: the expression is the caller's own
+		// text, and both a missing half and one that does not compile are
+		// refused before the cloud is opened (verifyScopeFlag).
+		if err = verifyScopeFlag(o); err != nil {
 			return err
 		}
 		// --context, validated here with the two above and for the same
@@ -931,6 +947,13 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 				// both write it, and --retry refuses the flag outright.
 				if o.promote != "" {
 					return userErr("--promote raises an area of the repository's own code, and --recipe %s reviews a pull request instead of raising one (fugaro run --promote <area> --mode <level> launches the promote pass, with no --recipe)", rr.Name)
+				}
+				// --verify-run and --verify-packages are refused here for the
+				// same reason: a review run reviews a pull request and runs no
+				// verify of its own, so reviewSpec builds no field for the
+				// scope and the filter would reach nothing.
+				if err := refuseVerifyScopeOnReview(o, rr.Name); err != nil {
+					return err
 				}
 				if lo, hi, ok := recipe.ReviewPRRange(rr.Name); ok {
 					if n := len(o.pr); n < lo || n > hi {
@@ -2829,7 +2852,8 @@ func buildAttemptSpec(plan *attemptPlan, o *runOptions, text string) (string, *t
 	// area's rule decides for exactly the paths it raises (promotePaths).
 	spec := &task.Spec{Version: 1, RunID: runID, Repo: plan.repo, Ref: plan.ref, BaseBranch: plan.base, Workflow: plan.workflow, Task: text, Title: o.title,
 		PlanTask: o.planTask, RequestedBy: plan.me, Batch: o.batch, Recipe: plan.recipe, Mode: plan.mode,
-		Rigor: rigor.Rigor(o.rigor), Paths: promotePaths(plan.promote, o.paths), Promote: plan.promote, Tier: tier.Tier(o.tier), DigestRuns: plan.digestRuns}
+		Rigor: rigor.Rigor(o.rigor), Paths: promotePaths(plan.promote, o.paths), Promote: plan.promote, Tier: tier.Tier(o.tier), DigestRuns: plan.digestRuns,
+		VerifyRun: o.verifyRun, VerifyPackages: o.verifyPackages}
 	if plan.totalOverride != "" {
 		spec.Overrides.TotalTimeout = plan.totalOverride
 	}
@@ -4698,6 +4722,13 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 	// it is the one place a task whose runner cannot upgrade itself is caught
 	// whatever built the spec.
 	if err := refuseBelowRunnerFloor(ctx, env, s.Slug(), spec, warn); err != nil {
+		return err
+	}
+	// The verify scope's own gate, asked at the same one place and for the
+	// same reason: a task carrying verify_run/verify_packages onto an image
+	// whose runner cannot read them dies at bootstrap (F5), so the launch is
+	// refused here rather than writing it.
+	if err := refuseVerifyScopeOnOlderImage(ctx, env, s.Slug(), spec, warn); err != nil {
 		return err
 	}
 	err := s.CreateTask(ctx, spec)

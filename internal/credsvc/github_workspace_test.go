@@ -334,6 +334,7 @@ func TestAnotherMembersRepositoryIsRefusedAMint(t *testing.T) {
 		}
 		other := s.runToken(func(c map[string]any) {
 			c["fs"] = otherSlug
+			c["frp"] = testOtherRepo
 			c["sub"] = "r~" + otherSlug + "~" + s.run
 			c["user_id"] = c["sub"]
 		})

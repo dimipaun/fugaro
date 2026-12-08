@@ -671,6 +671,7 @@ func newSvcWith(t *testing.T, mutate func(*svc, *Config)) *svc {
 	t.Helper()
 	f := newFixtureWith(t, nil)
 	f.slug = testSlug(t, testRepoPath)
+	f.repo = testRepo
 	up, upSrv := anthropicfake.New(t, anthropicfake.MessageOK(testModel, testUsage))
 	upURL, err := url.Parse(upSrv.URL)
 	if err != nil {
@@ -910,13 +911,12 @@ func (s *svc) firstUpstream(t *testing.T) *http.Request {
 }
 
 // TestGateResolvesTheSignedRepositoryClaim: the front door's gate resolves the
-// repository a run's identity signed into its claim, with the deployment's table
-// as the phase-1 fallback (ResolveRepo, R1). A run whose claim names a
-// repository the table has no row for is served — the name is the claim's, and
-// the table cannot answer it — and an identity carrying neither is refused as
-// every such call was before the claim existed.
+// repository a run's identity signed into its claim, and the claim is the whole
+// of the resolution (T8, R1). An identity that carries none is refused rather
+// than served under a name the service would have to guess: the installation's
+// table, which answered such a call in phase 1, is gone.
 func TestGateResolvesTheSignedRepositoryClaim(t *testing.T) {
-	s := newSvcWith(t, func(_ *svc, cfg *Config) { cfg.Repos = map[string]string{} })
+	s := newSvcWith(t, nil)
 	claim := func(c map[string]any) { c["frp"] = testRepo }
 
 	resp, body := s.callTokens(t, callBody("gate-reads-the-claim"), s.runToken(claim), s.jobToken(), s.job)
@@ -927,20 +927,19 @@ func TestGateResolvesTheSignedRepositoryClaim(t *testing.T) {
 		t.Errorf("the upstream saw %d calls, want the one this call was forwarded as", len(n))
 	}
 
-	// No claim and no table row: the gate refuses it, as it refused every such
-	// call before the claim existed.
-	resp, body = s.callTokens(t, callBody("gate-no-claim"), s.runToken(), s.jobToken(), s.job)
+	// No claim at all: the gate refuses it, because there is no other word for
+	// which repository this run is of.
+	resp, body = s.callTokens(t, callBody("gate-no-claim"), s.runToken(func(c map[string]any) { delete(c, "frp") }), s.jobToken(), s.job)
 	if resp.StatusCode != StatusUnverified {
-		t.Fatalf("a run with no claim and no table row is answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		t.Fatalf("a run with no claim is answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
 	}
 }
 
 // TestRunScopeForgeReadsTheSignedRepositoryClaim: serverRunScope carries the
 // repository the run identity signed into its frp claim (T3's acceptance), so
-// the forge is resolved through ResolveRepo off that name and the deployment's
-// table answers only an identity that carries no claim (R1). A forge that
-// ignored id.Repo would answer the empty forge for the claimed run below, which
-// Validate refuses.
+// the forge is resolved through ResolveRepo off that name and off nothing else
+// (T8, R1). A forge that ignored id.Repo would answer the empty forge for the
+// claimed run below, which Validate refuses.
 func TestRunScopeForgeReadsTheSignedRepositoryClaim(t *testing.T) {
 	// A run identity that carries the three claim-set claims, so RunScope
 	// answers a claim set at all.
@@ -954,19 +953,16 @@ func TestRunScopeForgeReadsTheSignedRepositoryClaim(t *testing.T) {
 		}
 	}
 
-	// The deployment's table has no row for the slug: only the signed claim can
-	// answer the forge.
-	s := newSvcWith(t, func(_ *svc, cfg *Config) { cfg.Repos = map[string]string{} })
-	claimOnly := serverRunScope{s: s.server}
-	if got := claimOnly.RunScope(id(s.slug, testRepo)).Forge; got != identitywire.ForgeGitHub {
+	s := newSvcWith(t, nil)
+	src := serverRunScope{s: s.server}
+	if got := src.RunScope(id(s.slug, testRepo)).Forge; got != identitywire.ForgeGitHub {
 		t.Errorf("RunScope forge = %q, want %q: the identity's signed repository claim is not read", got, identitywire.ForgeGitHub)
 	}
 
-	// An identity that signed no claim resolves from the table exactly as it
-	// did before the claim existed.
-	table := newSvcWith(t, nil)
-	fromTable := serverRunScope{s: table.server}
-	if got := fromTable.RunScope(id(table.slug, "")).Forge; got != identitywire.ForgeGitHub {
-		t.Errorf("RunScope forge = %q for an identity with no claim, want the table's %q", got, identitywire.ForgeGitHub)
+	// An identity that signed no claim: the slug names no repository back
+	// without a table, and the installation's is gone (T8), so the forge is
+	// empty and Validate refuses the claim set.
+	if got := src.RunScope(id(s.slug, "")).Forge; got != "" {
+		t.Errorf("RunScope forge = %q for an identity with no claim, want the empty forge (T8, R1)", got)
 	}
 }

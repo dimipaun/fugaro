@@ -95,6 +95,16 @@ func mustSlug(canonical string) string {
 	return slug
 }
 
+// wsRepoOfSlug answers the canonical name of one of the two slugs above: a run
+// identity carries its slug and its name together and the two are held to each
+// other (T8, R1), so a test that moves one moves both.
+func wsRepoOfSlug(slug string) string {
+	if slug == wsSlugOther {
+		return wsRepoOther
+	}
+	return wsRepo
+}
+
 // wsDB is one member's database: the nodes it holds, keyed by the path a
 // reader asks for, and the paths it was asked for. Every member gets one of
 // its own, so a test can see WHICH member's state a call read — which is the
@@ -279,6 +289,10 @@ func (f *wsFixture) runToken(member string, mutate ...func(map[string]any)) stri
 		"fp":        member,
 		"fx":        f.now.Add(2 * time.Hour).UnixMilli(),
 		"rb":        wsMemberPerson,
+		// The repository the launcher's ask named (frp, T8): a workspace's
+		// table is a FENCE over this claim and not a lookup for a run that
+		// carries none, so a member's run names its repository like any other.
+		"frp": wsRepo,
 	}
 	for _, m := range mutate {
 		m(c)
@@ -780,6 +794,7 @@ func TestWorkspaceServiceRefusesAMemberCallRetargetedAtAnotherRepository(t *test
 	other, err := f.verify(wsMemberA, wsAccountA, func(c map[string]any) {
 		uid := "r~" + wsSlugOther + "~" + f.run
 		c["sub"], c["user_id"], c["fs"] = uid, uid, wsSlugOther
+		c["frp"] = wsRepoOther
 	})
 	if err != nil {
 		t.Fatalf("Verify refused a run identity of the member's own project for the sibling repository: %v", err)
@@ -1270,6 +1285,7 @@ func TestWorkspaceAdmitsEveryAccountInTheOwnersTableAsAPerRepositoryJob(t *testi
 		call, err := f.verify(wsMemberA, wsAccountA, func(c map[string]any) {
 			uid := "r~" + slug + "~" + f.run
 			c["sub"], c["user_id"], c["fs"] = uid, uid, slug
+			c["frp"] = wsRepoOfSlug(slug)
 		})
 		if err != nil {
 			t.Fatalf("Verify for a run identity on %s: %v", slug, err)
@@ -1415,6 +1431,7 @@ func TestWorkspaceSharedReadsTheRepositoryOfTheRunIdentityNotTheCallers(t *testi
 	other, err := f.verify(wsMemberA, wsAccountA, func(c map[string]any) {
 		uid := "r~" + wsSlugOther + "~" + f.run
 		c["sub"], c["user_id"], c["fs"] = uid, uid, wsSlugOther
+		c["frp"] = wsRepoOther
 	})
 	if err != nil {
 		t.Fatalf("Verify refused a run identity of the member's own project for another repository: %v", err)
@@ -1476,6 +1493,7 @@ func TestWorkspaceSharedIsRefusedWhereTheMembersAllowListNoLongerNamesTheRun(t *
 	other, err := f.verify(wsMemberA, wsAccountA, func(c map[string]any) {
 		uid := "r~" + wsSlugOther + "~" + f.run
 		c["sub"], c["user_id"], c["fs"] = uid, uid, wsSlugOther
+		c["frp"] = wsRepoOther
 	})
 	if err != nil {
 		t.Fatalf("Verify refused a run identity for the other repository: %v", err)
@@ -1509,6 +1527,7 @@ func TestWorkspaceSharedIsRefusedWhereTheMembersAllowListNoLongerNamesTheRun(t *
 	other, err = f.verify(wsMemberA, wsAccountA, func(c map[string]any) {
 		uid := "r~" + wsSlugOther + "~" + f.run
 		c["sub"], c["user_id"], c["fs"] = uid, uid, wsSlugOther
+		c["frp"] = wsRepoOther
 	})
 	if err != nil {
 		t.Fatalf("Verify refused a run identity for the other repository: %v", err)

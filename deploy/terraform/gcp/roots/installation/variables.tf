@@ -368,6 +368,10 @@ variable "credentials_service" {
       repo     = string
       workflow = string
     }))
+    github_app_ids = optional(list(object({
+      repo   = string
+      app_id = string
+    })), [])
     review_job_accounts = optional(list(object({
       profile  = string
       provider = string
@@ -407,7 +411,12 @@ variable "credentials_service" {
   # module's, whose validation holds each row to a profile, a provider and a
   # repositories list with no empty entry — an empty account is the profile's
   # no-account CODING job and is served, which is the one place this table
-  # differs from the review one) — url is the service's own URL — the audience its
+  # differs from the review one) — github_app_ids the GitHub App ID this
+  # project records for each of its GitHub repositories (D3813), one {repo,
+  # app_id} row each, which is what a read mint that names no App ID of its
+  # own is signed as, and the member is declared here as well as in the
+  # module because this file's own type is what the tfvars decode against: an
+  # attribute only the module names is dropped in silence — url is the service's own URL — the audience its
   # callers' tokens are minted for — which Cloud Run assigns, so the module
   # carries its unassigned placeholder until the apply after the one that
   # creates the service (the module's own output reads the URL back, and the

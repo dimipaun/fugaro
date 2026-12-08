@@ -546,11 +546,10 @@ const (
 	entryStale
 )
 
-// entryBuilt reads the build record of a catalog entry over the slugs of the
-// repositories this machine's config holds -- the record lives under the slug
-// of the repository the build ran as, which for an entry whose source names a
-// repository is that repository's -- and compares its definition digest with
-// the copy the runs bucket holds.
+// entryBuilt reads the build record of a catalog entry — the project-wide
+// key first, then the per-repository key a release behind wrote for each slug
+// this machine's config holds (gcp.CatalogRecordReadKeys) — and compares its
+// definition digest with the copy the runs bucket holds.
 //
 // Best effort, deliberately: a bucket that could not be opened, a record that
 // is there and unreadable and an entry whose name is not one a record is keyed
@@ -566,12 +565,12 @@ func (r *reposStatusReads) entryBuilt(ctx context.Context, entry string) (entryS
 	if err != nil {
 		return entryBuilt, "the entry's name is not one a build record is keyed by"
 	}
+	recKeys, err := gcp.CatalogRecordReadKeys(r.entrySlugs(), entry)
+	if err != nil {
+		return entryBuilt, "the entry's name is not one a build record is keyed by"
+	}
 	var rec *imagecheck.CatalogRecordState
-	for _, slug := range r.entrySlugs() {
-		k, err := gcp.CatalogRecordKey(slug, entry)
-		if err != nil {
-			continue
-		}
+	for _, k := range recKeys {
 		data, _, err := b.Read(ctx, k)
 		if errors.Is(err, blobx.ErrNotExist) {
 			continue
