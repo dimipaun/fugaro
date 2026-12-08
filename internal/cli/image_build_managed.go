@@ -46,10 +46,13 @@ import (
 //
 // Which arm the gate has a document for, and which it does not. The gate's rows
 // are the design of record's, and for this command the row is the catalog entry:
-// "admitted for a catalog entry — the entry exists in the effective catalog, the
-// build account is the project's own for that entry's source repository, and the
-// count is within D1013's max_image_builds bound" (docs/repo-image-removal/spec.md
-// §6, D1206). The count clause went with the bound (T4, D1543). The derived arm —
+// "admitted for a catalog entry — the entry exists in the effective catalog and
+// the build identity is the project's" (D3818, docs/catalog-builds-are-the-
+// projects/reconciliation.md). A catalog build is the project's, so the row is
+// worded over the project's own build identity and not over a repository's build
+// account; the count clause went with the bound (T4, D1543), and the repository
+// the entry's Dockerfile is read from is the command's own selection, restated
+// below rather than a clause of the row. The derived arm —
 // `--workflow`, or a checkout with no catalog — is written by no row anywhere, so
 // no document of the gate's names it: that arm submits its build under its lease
 // and is recorded by nothing here. That is also the whole of what a coding
@@ -255,7 +258,10 @@ func (p buildPlan) bytes() ([]byte, error) {
 }
 
 // admitEntry is one catalog entry's whole judgement, made immediately before
-// the build it is about.
+// the build it is about. It takes no repository slug: a catalog build is the
+// project's, judged by the project's own identity and stopped by the project's
+// own switch, and the row below is stated over the project and not over a
+// repository (D3818).
 //
 // The order is M6's (managed_gate.go's own comment): the kill switch is read,
 // the document is built and judged, the gate re-reads the marks immediately
@@ -266,11 +272,11 @@ func (p buildPlan) bytes() ([]byte, error) {
 // to its lease exactly as a session this file does not judge. What is left for
 // the verdict to decide is the record and the line the session reads, because
 // the build's confirmation is gone from every session (T4, D1540).
-func (m *buildManaged) admitEntry(ctx context.Context, cmd *cobra.Command, c initflow.Conditions, cat *config.Catalog, e config.Entry, slug string, p buildPlan) error {
+func (m *buildManaged) admitEntry(ctx context.Context, cmd *cobra.Command, c initflow.Conditions, cat *config.Catalog, e config.Entry, p buildPlan) error {
 	if !m.standsIn(c) {
 		return nil
 	}
-	killed, killRule := m.killSwitch(ctx, slug)
+	killed, killRule := m.killSwitch(ctx)
 	p.Entry, p.KillSwitch = e.Name, killed
 	doc, err := p.bytes()
 	if err != nil {
@@ -331,23 +337,24 @@ func (m *buildManaged) recorded(ctx context.Context) error {
 	return m.gate.recorded(ctx)
 }
 
-// buildRules is the row's own rules over this one build, in the order
-// docs/repo-image-removal/spec.md §6 states them for this command: the entry
-// exists in the effective catalog, the build account is the project's own for
-// that entry's source repository — plus the kill switch and the restatements
-// every rule set in this package carries.
+// buildRules is the row's own rules over this one build, in the order D3818
+// states them for this command: the entry exists in the effective catalog, and
+// the build identity is the project's — plus the kill switch and the
+// restatements every rule set in this package carries. The repository the
+// entry's Dockerfile is read from is the command's own selection restated
+// (catalogBuildEntries) and not a clause of the row: a catalog build is the
+// project's, so the row names no repository and no repository's build account.
 //
 // A prebuilt entry is judged by the same row read for what its run is — an
-// entry of the catalog, submitted as this project's own build account, within
-// the bound, under the same switch — and the two rules that are about a build's
-// own inputs (the base and the registry it pushes to) are not its own and are
-// left out rather than reported as passed (the bound counts a smoke the same
-// way: it is a billable Cloud Build either way).
+// entry of the catalog, submitted as this project's own build identity, under
+// the same switch — and the two rules that are about a build's own inputs (the
+// base and the registry it pushes to) are not its own and are left out rather
+// than reported as passed (a smoke is a billable Cloud Build either way).
 //
 // Every rule here restates something the command has already enforced by the
 // time it submits — an entry of the catalog it read, the checkout's own
 // repository, a base that is not another project's pull-through reference, this
-// project's own build account, this installation's own registry. That is
+// project's own build identity, this installation's own registry. That is
 // deliberate rather than redundant: the rules are what the record says the
 // verdict was reached on, so they are written over the values that are actually
 // submitted (infra.Repo's spec) and never over the inputs that produced them,
@@ -378,15 +385,12 @@ func buildRules(lc *localcfg.Config, cat *config.Catalog, e config.Entry, p buil
 	} else {
 		rules = append(rules, "the build is an entry of this project's effective catalog ("+safetext.Field(e.Name)+")")
 	}
-	// The build account is this project's own for that entry's source
-	// repository, and the two halves are one rule each because either can be
-	// wrong on its own: an account belonging to another project, or an entry
-	// whose Dockerfile lives in another repository — which is exactly what the
-	// command's own selection passes over (catalogBuildEntries), and which
-	// would otherwise be built as THIS repository's account. An inline entry
-	// names no source repository at all: its definition is a copy in this
-	// project's own bucket, so the account's rule is the whole of D1206's
-	// clause for it.
+	// The repository the entry's Dockerfile is read from, restated from the
+	// command's own selection: an entry whose Dockerfile lives in another
+	// repository is one the command passes over rather than submit
+	// (catalogBuildEntries), so this is the command's own guard read back at the
+	// moment of the write. An inline entry names no source repository at all:
+	// its definition is a copy in this project's own bucket.
 	switch {
 	case e.Source.Repo == "":
 		rules = append(rules, "the entry is written in this project's own state ("+safetext.Field(e.Name)+" names no source repository)")
@@ -395,10 +399,16 @@ func buildRules(lc *localcfg.Config, cat *config.Catalog, e config.Entry, p buil
 	default:
 		rules = append(rules, "the entry's source repository is this checkout's own ("+safetext.Field(e.Source.Repo)+")")
 	}
+	// The build identity is this project's own. A catalog build runs as the
+	// project's build identity and not as any repository's build account
+	// (D2301, D3818), so the account the run is submitted as belongs to the
+	// project: an identity belonging to another project is a build this
+	// installation's own grant would not run, and the gate is the last place to
+	// notice.
 	if !strings.HasSuffix(p.Account, "@"+lc.GCPProject+".iam.gserviceaccount.com") {
-		refused = append(refused, "the build runs as this project's own build account ("+safetext.Field(p.Account)+" is not "+safetext.Field(lc.GCPProject)+"'s)")
+		refused = append(refused, "the build identity is this project's own ("+safetext.Field(p.Account)+" is not "+safetext.Field(lc.GCPProject)+"'s)")
 	} else {
-		rules = append(rules, "the build runs as this project's own build account ("+safetext.Field(p.Account)+")")
+		rules = append(rules, "the build identity is this project's own ("+safetext.Field(p.Account)+")")
 	}
 	// The switch that stops every build of this project is off. It is the one
 	// bound left in this document: what a build costs is bounded by the lease
@@ -436,14 +446,20 @@ func buildRules(lc *localcfg.Config, cat *config.Catalog, e config.Entry, p buil
 	return rules, refused
 }
 
-// killSwitch is the project's two kill switches as they stand right now, and
-// the rule a build under them reads: "" when both are off, and the refusal's
-// own sentence when one is on — or when the read answered nothing at all,
-// which D1013 counts as ON for the reason budget's own decode gives: the
-// reason an operator wrote a switch is lost when it cannot be read, and the
-// intent to stop is not.
-func (m *buildManaged) killSwitch(ctx context.Context, slug string) (which, rule string) {
-	kills, err := budget.ReadKills(ctx, m.db, slug)
+// killSwitch is the project's own kill switch as it stands right now, and the
+// rule a build under it reads: "" when it is off, and the refusal's own
+// sentence when it is on — or when the read answered nothing at all, which
+// D1013 counts as ON for the reason budget's own decode gives: the reason an
+// operator wrote a switch is lost when it cannot be read, and the intent to
+// stop is not.
+//
+// It is the project's GLOBAL switch and no repository's (ReadGlobalKill): a
+// catalog build is the project's, so the stop that governs it is the project's
+// own, and the repository switch governs a repository's runs. The slug the
+// repository's path is built from is gone with the checkout binding, and
+// ReadGlobalKill is the reader that says "the global switch alone" by name.
+func (m *buildManaged) killSwitch(ctx context.Context) (which, rule string) {
+	kills, err := budget.ReadGlobalKill(ctx, m.db)
 	if err != nil {
 		return "unreadable", "the project's kill switch could not be read (" + safetext.FieldErr(err).Error() + "), and an unreadable switch is one this program honours rather than one it ignores (D1013): the owner checks it with " + safetext.Field(selfCommand()+" budget show")
 	}
@@ -451,9 +467,6 @@ func (m *buildManaged) killSwitch(ctx context.Context, slug string) (which, rule
 	if !on {
 		return "", ""
 	}
-	undo := selfCommand() + " budget resume"
-	if which == "global" {
-		undo += " --all"
-	}
+	undo := selfCommand() + " budget resume --all"
 	return which, "the " + which + " kill switch is on, so no billable build is started: the owner turns it off with " + safetext.Field(undo)
 }

@@ -384,7 +384,7 @@ func TestImageBuildManagedCatalogAsksNothingAtTheTerminal(t *testing.T) {
 	for _, rule := range []string{
 		"the build is an entry of this project's effective catalog (alpha)",
 		"the entry is written in this project's own state (alpha names no source repository)",
-		"the build runs as this project's own build account",
+		"the build identity is this project's own",
 		"the project's kill switch is off",
 		"the build is this checkout's own repository (acme/app)",
 		"the base image is not another project's pull-through reference (b:1)",
@@ -465,7 +465,7 @@ func TestImageBuildManagedRevokedMidCommandRecordsNothing(t *testing.T) {
 	go func() {
 		done <- m.admitEntry(t.Context(), cmd, initflow.Conditions{Terminal: true},
 			directRulesCatalog("alpha"), config.Entry{Name: "alpha", Source: config.Source{Kind: config.SourceInline}},
-			mustSlug("bitbucket", "acme/app"), plan)
+			plan)
 	}()
 	select {
 	case <-stamped:
@@ -511,6 +511,12 @@ const catalogBuildKillsSwitchYAML = `image_catalog:
 // build stops the second. A command that read the switch once for the whole
 // invocation would submit both entries and fail this assertion of one.
 //
+// The switch is the project's own, the GLOBAL one (D3818): a catalog build is
+// the project's, so the stop that governs it is the project's own, and the
+// repository switch governs a repository's runs rather than a build the project
+// submits. The read is per build for the reason it always was (D1013): an owner
+// who stops the project means the build AFTER that to stop.
+//
 // It is also the one world in this file where a refusal stops a catalog run
 // that has already built something, which is where the account and the exit
 // code have to agree (G3): the account opened at the first entry, so its
@@ -521,7 +527,7 @@ func TestImageBuildManagedReadsTheKillSwitchBeforeEachBuild(t *testing.T) {
 	w := managedBuildWorld(t, f, managedBuildMarker(3))
 	catalogBuildCredential(t, f)
 	stubCatalogProviderHook(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched}, func() {
-		w.db.Set(budget.PathKillRepo(mustSlug("bitbucket", "acme/app")), map[string]any{"on": true, "reason": "the project is being stopped"})
+		w.db.Set(budget.PathKillGlobal, map[string]any{"on": true, "reason": "the project is being stopped"})
 	})
 	noAgentSession(t)
 	fakeTerminal(t)
@@ -580,7 +586,7 @@ func TestImageBuildManagedUnreadableKillSwitchStops(t *testing.T) {
 	cmd.SetIn(&unreadStdin{})
 
 	err := m.admitEntry(t.Context(), cmd, initflow.Conditions{Terminal: true}, directRulesCatalog("alpha"),
-		config.Entry{Name: "alpha", Source: config.Source{Kind: config.SourceInline}}, mustSlug("bitbucket", "acme/app"), plan)
+		config.Entry{Name: "alpha", Source: config.Source{Kind: config.SourceInline}}, plan)
 	if err == nil {
 		t.Fatal("a build was judged with the kill switch unreadable")
 	}
@@ -604,85 +610,134 @@ func directRulesCatalog(name string) *config.Catalog {
 	return &config.Catalog{Entries: []config.Entry{{Name: name, Source: config.Source{Kind: config.SourceInline}}}}
 }
 
-// An entry this project's effective catalog does not hold is refused by the
-// row's own first rule, and never turned into a prompt: a person's typed name
-// is not the answer to a document a rule refused, and nothing is submitted.
+// TestImageBuildManagedRows is the gate's row read back as a verdict table
+// (D3818). Each row is one clause of the row this command is admitted under —
+// the entry exists in the effective catalog, the build identity is the
+// project's own, the project's kill switch is off, and the restatements the
+// command's own guards leave in the record — and each row pins the verdict it
+// reaches: the plan is admitted, or refused naming the clause that refused it.
+// A refused row is never turned into a prompt (the reader is never reached) and
+// submits nothing.
 //
-// The two rules that can fire here are the two halves of D1206's middle clause
-// as well, so the table is the row's own list read back: a name the catalog does
-// not have, an entry whose Dockerfile is another repository's, and an account
-// belonging to another project.
-func TestImageBuildManagedRefusesWhatItsRulesRefuse(t *testing.T) {
+// Why a table rather than one test per clause. D3818 rewrites the row's words
+// from "the build account is the project's own for that entry's source
+// repository" to "the build identity is the project's" and admits no session it
+// did not admit before; the table is what says so, clause by clause, so a later
+// edit that turned the rewording into a widening fails here rather than in a
+// record an owner reads months later.
+func TestImageBuildManagedRows(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		entry  config.Entry
-		tweak  func(*buildPlan)
-		refuse string
+		name  string
+		entry config.Entry
+		tweak func(p *buildPlan, host string)
+		kill  bool
+		admit bool
+		rule  string
 	}{
 		{
-			name:   "an entry the effective catalog does not hold",
-			entry:  config.Entry{Name: "ghost", Source: config.Source{Kind: config.SourceInline}},
-			refuse: "an entry of this project's effective catalog",
+			name:  "an entry of the effective catalog, built as the project's own identity",
+			entry: config.Entry{Name: "tools", Source: config.Source{Kind: config.SourceInline}},
+			admit: true,
+			rule:  "the build is an entry of this project's effective catalog (tools)",
+		},
+		{
+			name:  "an entry the catalog does not hold",
+			entry: config.Entry{Name: "ghost", Source: config.Source{Kind: config.SourceInline}},
+			rule:  "the build is an entry of this project's effective catalog (ghost is not)",
 		},
 		{
 			name: "an entry whose Dockerfile is another repository's",
-			entry: config.Entry{Name: "alpha", Source: config.Source{
+			entry: config.Entry{Name: "other", Source: config.Source{
 				Kind: config.SourceDockerfile, Repo: "acme/other", Path: ".fugaro/other.Dockerfile",
 			}},
-			refuse: "the entry's source repository is this checkout's own",
+			rule: "the entry's source repository is this checkout's own",
 		},
 		{
-			name:   "an account belonging to another project",
-			entry:  config.Entry{Name: "alpha", Source: config.Source{Kind: config.SourceInline}},
-			tweak:  func(p *buildPlan) { p.Account = "builder@another-project.iam.gserviceaccount.com" },
-			refuse: "this project's own build account",
+			name:  "a build identity belonging to another project",
+			entry: config.Entry{Name: "tools", Source: config.Source{Kind: config.SourceInline}},
+			tweak: func(p *buildPlan, _ string) { p.Account = "builder@another-project.iam.gserviceaccount.com" },
+			rule:  "the build identity is this project's own",
+		},
+		{
+			name:  "the project's kill switch on",
+			entry: config.Entry{Name: "tools", Source: config.Source{Kind: config.SourceInline}},
+			kill:  true,
+			rule:  "kill switch is on",
+		},
+		{
+			name:  "a base that is another project's pull-through reference",
+			entry: config.Entry{Name: "tools", Source: config.Source{Kind: config.SourceInline}},
+			tweak: func(p *buildPlan, host string) {
+				p.Base = host + "/" + infra.GhcrRegistry + "/evil/fugaro-base:1@sha256:" + strings.Repeat("a", 64)
+			},
+			rule: "the base image is not another project's pull-through reference",
+		},
+		{
+			name:  "a registry that is not this installation's own",
+			entry: config.Entry{Name: "tools", Source: config.Source{Kind: config.SourceInline}},
+			tweak: func(p *buildPlan, _ string) { p.Registry = "evil.example/tools" },
+			rule:  "the build pushes into this installation's own registry",
+		},
+		{
+			name:  "a prebuilt entry, judged for what its run is",
+			entry: config.Entry{Name: "prebuilt", Source: config.Source{Kind: config.SourceImage, Image: "docker.io/library/node:22"}},
+			admit: true,
+			rule:  "the entry is written in this project's own state (prebuilt names no source repository)",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fb, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildThreeYAML)
+			fb, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
 			w := managedBuildWorld(t, f, managedBuildMarker(1))
 			noAgentSession(t)
 			lc := fixtureConfig(t)
 			m := catalogBuildGate(t, w, lc)
 			// The catalog the command reads: the fixture states its own, so
-			// the keep rule answers with it and no cloud is asked (D1140).
+			// the entry rule answers with it and no cloud is asked (D1140).
 			cat := lc.ImageCatalogEffective(nil)
 			if cat == nil {
 				t.Fatal("the fixture's own catalog is not in its config")
 			}
-			plan := catalogBuildPlan(t, lc, []string{"alpha"}, tc.entry.Name)
+			host, _ := buildHostAndAccount(t, lc)
+			plan := catalogBuildPlan(t, lc, []string{tc.entry.Name}, tc.entry.Name)
 			if tc.tweak != nil {
-				tc.tweak(&plan)
+				tc.tweak(&plan, host)
+			}
+			if tc.kill {
+				w.db.Set(budget.PathKillGlobal, map[string]any{"on": true, "reason": "the project is being stopped"})
 			}
 			cmd := gateCmd()
 			stdin := &unreadStdin{}
 			cmd.SetIn(stdin)
 
-			err := m.admitEntry(t.Context(), cmd, initflow.Conditions{Terminal: true}, cat, tc.entry, mustSlug("bitbucket", "acme/app"), plan)
-			if err == nil {
-				t.Fatal("a plan a rule refused was admitted")
-			}
-			if !strings.Contains(err.Error(), tc.refuse) {
+			err := m.admitEntry(t.Context(), cmd, initflow.Conditions{Terminal: true}, cat, tc.entry, plan)
+			if tc.admit {
+				if err != nil {
+					t.Fatalf("a row the gate admits was refused: %v", err)
+				}
+			} else if err == nil {
+				t.Fatal("a row the gate refuses was admitted")
+			} else if !strings.Contains(err.Error(), tc.rule) {
 				t.Errorf("the refusal does not name the rule that fired: %v", err)
 			}
 			if stdin.read {
-				t.Errorf("a refused plan was asked about instead of refused: %v", err)
+				t.Errorf("a plan the gate judged was asked about instead of judged: %v", err)
 			}
-			rec := oneRecord(t, w, managedmode.AuditRefused)
-			if !strings.Contains(strings.Join(rec.Rules, "; "), tc.refuse) {
-				t.Errorf("the refused record does not name the rule that fired: %v", rec.Rules)
-			}
-			// The admission call after a refusal writes nothing: one verdict,
-			// one record, and never a second object for a build that did not
-			// happen.
+			// The record is the build's, written after the submission that is
+			// the write (recorded): this call stands in for it, and after a
+			// refusal it is the no-op the one-record assertion below pins.
 			if err := m.recorded(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			if got := w.audits(t); len(got) != 1 {
-				t.Errorf("a refused plan left %d records after recorded was called, want the refusal alone", len(got))
+			verdict := managedmode.AuditRefused
+			if tc.admit {
+				verdict = managedmode.AuditAdmitted
+			}
+			rec := oneRecord(t, w, verdict)
+			if !strings.Contains(strings.Join(rec.Rules, "; "), tc.rule) {
+				t.Errorf("the record does not carry the rule %q: %v", tc.rule, rec.Rules)
 			}
 			if buildPosts(fb) != 0 {
-				t.Errorf("a refused plan reached Cloud Build %d times", buildPosts(fb))
+				t.Errorf("a judged plan reached Cloud Build %d times; the build is the caller's, after the verdict", buildPosts(fb))
 			}
 		})
 	}
@@ -714,7 +769,7 @@ func TestImageBuildManagedAcceptsACanonicalRepoSpelling(t *testing.T) {
 			cmd.SetIn(&unreadStdin{})
 
 			err := m.admitEntry(t.Context(), cmd, initflow.Conditions{Terminal: true},
-				cat, config.Entry{Name: "alpha", Source: config.Source{Kind: config.SourceInline}}, mustSlug("bitbucket", "acme/app"), plan)
+				cat, config.Entry{Name: "alpha", Source: config.Source{Kind: config.SourceInline}}, plan)
 			if err != nil {
 				t.Fatalf("--repo %s is this checkout's origin and was refused: %v", repo, err)
 			}
@@ -843,7 +898,7 @@ func TestImageBuildManagedAnAgentSessionIsRefusedAVerdictThatDoesNotCome(t *test
 	go func() {
 		done <- m.admitEntry(t.Context(), cmd, initflow.Conditions{Terminal: true, Agent: agentMarkers[0]},
 			directRulesCatalog("alpha"), config.Entry{Name: "alpha", Source: config.Source{Kind: config.SourceInline}},
-			mustSlug("bitbucket", "acme/app"), plan)
+			plan)
 	}()
 	select {
 	case <-stamped:
@@ -984,7 +1039,7 @@ func TestPrebuiltEntrySmokedIsJudgedByTheGate(t *testing.T) {
 	for _, rule := range []string{
 		"the build is an entry of this project's effective catalog (prebuilt)",
 		"the entry is written in this project's own state (prebuilt names no source repository)",
-		"the build runs as this project's own build account",
+		"the build identity is this project's own",
 		"the project's kill switch is off",
 		"the build is this checkout's own repository (acme/app)",
 	} {
