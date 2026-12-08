@@ -248,20 +248,35 @@ export function usageMeter({ accounts, active } = {}) {
 }
 
 /**
+ * Read a candidate window once: the two fields into locals, each judged from
+ * the value read, and `{ state, reason }` -- or `null` when it is not a window
+ * this module built. Each field is read once for the same reason
+ * `judgeAccount` reads an account's: a getter that answered a check one value
+ * and its caller another would put a state this module never returns on a
+ * screen.
+ */
+function readWindow(value) {
+  if (!isNode(value)) return null;
+  // A symbol-keyed member has no name to check and would travel with the value:
+  // the port refuses one for the same reason.
+  if (Object.getOwnPropertySymbols(value).length > 0) return null;
+  if (Object.getOwnPropertyNames(value).length !== WINDOW_VALUE_FIELDS.length) return null;
+  if (!WINDOW_VALUE_FIELDS.every((field) => Object.hasOwn(value, field))) return null;
+  const state = value.state;
+  const reason = value.reason;
+  if (!Object.values(USAGE_STATES).includes(state)) return null;
+  if (!Object.values(USAGE_REASONS).includes(reason)) return null;
+  return { state, reason };
+}
+
+/**
  * Judge a value somebody else built as a window: the two fields above, each of
  * the kind above, and no others. `windowLabel` refuses what this refuses, so the
  * one function a screen prints with cannot be handed a value it would print as
  * something this module never returns.
  */
 export function isWindow(value) {
-  if (!isNode(value)) return false;
-  // A symbol-keyed member has no name to check and would travel with the value:
-  // the port refuses one for the same reason.
-  if (Object.getOwnPropertySymbols(value).length > 0) return false;
-  if (Object.getOwnPropertyNames(value).length !== WINDOW_VALUE_FIELDS.length) return false;
-  if (!WINDOW_VALUE_FIELDS.every((field) => Object.hasOwn(value, field))) return false;
-  if (!Object.values(USAGE_STATES).includes(value.state)) return false;
-  return Object.values(USAGE_REASONS).includes(value.reason);
+  return readWindow(value) !== null;
 }
 
 /** One row is a row this module built: its fields, its windows, its kinds. */
@@ -286,21 +301,29 @@ export function isMeter(value) {
   if (Object.getOwnPropertySymbols(value).length > 0) return false;
   if (Object.getOwnPropertyNames(value).length !== METER_FIELDS.length) return false;
   if (!METER_FIELDS.every((field) => Object.hasOwn(value, field))) return false;
-  if (typeof value.active_account !== 'string') return false;
-  if (!Array.isArray(value.accounts) || value.accounts.length === 0 || value.accounts.length > MAX_ACCOUNTS) return false;
-  if (!value.accounts.every(isAccountRow)) return false;
-  const ids = new Set(value.accounts.map((account) => account.id));
-  if (ids.size !== value.accounts.length) return false;
-  const actives = value.accounts.filter((account) => account.active);
-  return actives.length === 1 && actives[0].id === value.active_account;
+  // Both fields are read once, into locals, as `judgeAccount` reads an
+  // account's: a getter that answered the row checks one list and the row
+  // search below another would pass a value whose rows nothing judged.
+  const activeAccount = value.active_account;
+  const accounts = value.accounts;
+  if (typeof activeAccount !== 'string') return false;
+  if (!Array.isArray(accounts) || accounts.length === 0 || accounts.length > MAX_ACCOUNTS) return false;
+  if (!accounts.every(isAccountRow)) return false;
+  const ids = new Set(accounts.map((account) => account.id));
+  if (ids.size !== accounts.length) return false;
+  const actives = accounts.filter((account) => account.active);
+  return actives.length === 1 && actives[0].id === activeAccount;
 }
 
 /**
  * How a window is printed: the word its state is named for. One function, so two
  * screens cannot spell the unread window differently -- and so the state is never
- * drawn as a blank or a nought.
+ * drawn as a blank or a nought. It prints the state the read judged, never a
+ * second one: `isWindow` reads once, and a label read again would be a word this
+ * module never returned.
  */
 export function windowLabel(window) {
-  if (!isWindow(window)) throw new TypeError('not a usage window');
-  return window.state;
+  const read = readWindow(window);
+  if (read === null) throw new TypeError('not a usage window');
+  return read.state;
 }

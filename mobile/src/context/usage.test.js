@@ -146,6 +146,40 @@ test('an account is read once, so a getter cannot answer the check and the meter
   assert.ok(isMeter(answer.meter));
 });
 
+test('a window is read once, so a getter cannot answer the check and the label differently', () => {
+  // The state lies on its second read: the first is the one this module builds,
+  // the second is a word no state has. Read twice -- once by `isWindow`, once
+  // by the label -- `windowLabel` would hand a screen a word the meter never
+  // carries, which is exactly what its own contract says it cannot do.
+  let reads = 0;
+  const shifting = {
+    get state() {
+      reads += 1;
+      return reads === 1 ? USAGE_STATES.UNKNOWN : 'measured';
+    },
+    reason: USAGE_REASONS.NOT_READABLE,
+  };
+  assert.equal(windowLabel(shifting), USAGE_STATES.UNKNOWN);
+  assert.equal(reads, 1);
+});
+
+test('a meter is judged from one read of its fields, not from several', () => {
+  // `accounts` answers a meter the first time and a list with a row this module
+  // refuses after it. Judged once, the answer is the meter that was read; read
+  // again for the row search, a value nothing judged could be answered for.
+  const { meter } = meterOf([PERSONAL, WORK], 'work');
+  let reads = 0;
+  const shifting = {
+    get accounts() {
+      reads += 1;
+      return reads === 1 ? meter.accounts : [{ id: 'personal', label: '' }];
+    },
+    active_account: 'work',
+  };
+  assert.equal(isMeter(shifting), true);
+  assert.equal(reads, 1);
+});
+
 test('the active account must be one of the accounts', () => {
   // Not a name at all: a caller that has not read which account is active
   // hands none, and absence is never a default one.
