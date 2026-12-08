@@ -2263,10 +2263,16 @@ func TestPostMergeCheckStillPendingTimesOut(t *testing.T) {
 // identicalTreeEnv makes the target (merge commit) checks not ready yet, as
 // right after a squash merge, and lists the merged PR whose head carries the
 // same tree, so the gate may use the head's checks.
+// ownRunSubject makes the squash commit something other than a bump commit by
+// its subject, so the gate reads it on its own checks and not on its parent's:
+// the tests that follow are about those checks and about the run release.sh
+// dispatches for a commit that has none.
+const ownRunSubject = "FAKE_GH_MERGE_SUBJECT=release bump"
+
 func identicalTreeEnv(g *ghState, extra ...string) *ghState {
 	env := append([]string{
 		"FAKE_GH_POST_TEST=missing", "FAKE_GH_POST_TERRAFORM=pending", "FAKE_GH_POST_RULES=missing",
-		"FAKE_GH_IDENTICAL_PR=1", "RELEASE_SH_TIMEOUT_SECONDS=2",
+		"FAKE_GH_IDENTICAL_PR=1", "RELEASE_SH_TIMEOUT_SECONDS=2", ownRunSubject,
 	}, extra...)
 	return g.with(env...)
 }
@@ -4021,7 +4027,7 @@ func hotfixLineWithCI(t *testing.T, ci string) *hotfixRepo {
 // gate reads as full too (R1).
 func TestReleaseDispatchesAFullRunForTheMergeCommit(t *testing.T) {
 	r := releaseMainWithCI(t, ciFullAndLiveScripts)
-	g := newGHState(t, r, greenChecks())
+	g := newGHState(t, r, greenChecks()).with(ownRunSubject)
 	// The merge commit has runs -- a selected one -- and no full one, which is
 	// what a merge commit looks like. Its sha is the fake's `@merge`: the squash
 	// merge a release makes does not exist when a test writes this file.
@@ -4042,6 +4048,27 @@ func TestReleaseDispatchesAFullRunForTheMergeCommit(t *testing.T) {
 	}
 }
 
+// TestReleaseDispatchesNothingForABumpOnlyMergeCommit: the owner's ruling of
+// 2026-12-07. The merge commit is `release: v0.12.0` and writes only the bump, so
+// the gate reads the full run of its parent, which is main's tip here, and the
+// release dispatches no second one.
+func TestReleaseDispatchesNothingForABumpOnlyMergeCommit(t *testing.T) {
+	r := releaseMainWithCI(t, ciFullAndLiveScripts)
+	g := newGHState(t, r, greenChecks())
+	ciRuns(t, g, mainFullyGreen(t, r))
+
+	res := runRelease(t, r, g, "y\n", "0.12.0")
+	res.requireSuccess(t)
+
+	if dispatched := workflowRunLines(t, g); len(dispatched) != 0 {
+		t.Errorf("the release dispatched %q for a commit that only bumps the version", dispatched)
+	}
+	merge := strings.TrimSpace(g.read(t, "pr_merge_sha"))
+	if tagged := testutil.Git(t, r.bare, "rev-parse", "v0.12.0^{commit}"); tagged != merge {
+		t.Errorf("the tag is on %s, want the merge commit %s", tagged, merge)
+	}
+}
+
 // TestReleaseReadsAnExistingFullRunInsteadOfDispatch: a merge commit that
 // already has a full run -- a person's dispatch, or a re-run of this release --
 // gets no second one: the gate reads the newest full run, so a second would only
@@ -4049,7 +4076,7 @@ func TestReleaseDispatchesAFullRunForTheMergeCommit(t *testing.T) {
 // without run-name gives every run (the file main carries today).
 func TestReleaseReadsAnExistingFullRunInsteadOfDispatch(t *testing.T) {
 	r := newReleaseRepo(t)
-	g := newGHState(t, r, greenChecks())
+	g := newGHState(t, r, greenChecks()).with(ownRunSubject)
 	ciRuns(t, g, mainFullyGreen(t, r), "@merge\tci\t@merge")
 
 	res := runRelease(t, r, g, "y\n", "0.12.0")
@@ -4074,7 +4101,7 @@ func TestReleaseReadsAnExistingFullRunInsteadOfDispatch(t *testing.T) {
 // which the gate reads as full (R1).
 func TestReleaseOnAMainWithoutTheFullInputPassesLiveScripts(t *testing.T) {
 	r := releaseMainWithCI(t, ciLiveScriptsOnly)
-	g := newGHState(t, r, greenChecks())
+	g := newGHState(t, r, greenChecks()).with(ownRunSubject)
 	ciRuns(t, g, mainFullyGreen(t, r), "@merge\tci (selected)\t@merge-selected")
 
 	res := runRelease(t, r, g, "y\n", "0.12.0")
@@ -4098,7 +4125,7 @@ func TestReleaseOnAMainWithoutTheFullInputPassesLiveScripts(t *testing.T) {
 // person makes.
 func TestReleaseRefusesARunTheDispatchPutOnAnotherCommit(t *testing.T) {
 	r := releaseMainWithCI(t, ciFullAndLiveScripts)
-	g := newGHState(t, r, greenChecks()).with("FAKE_GH_ADVANCE_AFTER_MERGE=1")
+	g := newGHState(t, r, greenChecks()).with(ownRunSubject, "FAKE_GH_ADVANCE_AFTER_MERGE=1")
 	ciRuns(t, g, mainFullyGreen(t, r), "@merge\tci (selected)\t@merge-selected")
 
 	res := runRelease(t, r, g, "y\n", "0.12.0")
@@ -4180,4 +4207,115 @@ func TestHotfixOnAnOlderBranchPassesNoInput(t *testing.T) {
 	if dispatched := workflowRunLines(t, g); len(dispatched) != 1 || dispatched[0] != "workflow run ci --ref release/0.12" {
 		t.Errorf("want exactly one `workflow run ci --ref release/0.12` and no input, got %q:\n%s", dispatched, second.out)
 	}
+}
+
+// bumpOnlyCommit commits what release.sh's step 2 writes for version (and
+// nothing else, plus the optional extra file) on main under subject, pushes it
+// and returns its sha: the commit the gate may read on its parent.
+func bumpOnlyCommit(t *testing.T, r *releaseRepo, version, subject, extra string) string {
+	t.Helper()
+	bump := exec.Command("bash", filepath.Join(r.local, "scripts", "bump-plugin-version.sh"), version)
+	bump.Dir = r.local
+	if out, err := bump.CombinedOutput(); err != nil {
+		t.Fatalf("bumping the fixture plugin to %s: %v\n%s", version, err, out)
+	}
+	set := exec.Command(streamsHelper(t), "set", "cli", version)
+	set.Dir = r.local
+	if out, err := set.CombinedOutput(); err != nil {
+		t.Fatalf("recording %s as the cli stream's current: %v\n%s", version, err, out)
+	}
+	writeReleasedVersionDocs(t, r.local, version)
+	if extra != "" {
+		writeDoc(t, r.local, extra, "package cli\n")
+	}
+	testutil.Git(t, r.local, "add", "-A")
+	testutil.Git(t, r.local, "commit", "--quiet", "-m", subject)
+	testutil.Git(t, r.local, "push", "--quiet", "origin", "main")
+	return strings.TrimSpace(testutil.Git(t, r.local, "rev-parse", "HEAD"))
+}
+
+// TestGateABumpCommitInheritsItsParentsGreen: the owner's ruling of 2026-12-07.
+// A release commit that writes only what the bump writes passes on its first
+// parent's full green run, with no run of its own and nothing dispatched; any
+// other diff, a red parent, a version that is not the tag's, a merge commit and
+// a commit that is not a release commit are read on the commit itself.
+func TestGateABumpCommitInheritsItsParentsGreen(t *testing.T) {
+	setup := func(t *testing.T) (*releaseRepo, string) {
+		r := newReleaseRepo(t)
+		return r, tagCommit(t, r)
+	}
+	// own is what a commit that cannot inherit is left with: a selected run
+	// only, which the gate refuses at once.
+	own := func(sha string) string { return sha + "\tci (selected)\t" + sha + "-selected" }
+
+	t.Run("allow-listed diff and green parent passes with no run on the commit", func(t *testing.T) {
+		r, parent := setup(t)
+		sha := bumpOnlyCommit(t, r, "0.12.0", "release: v0.12.0 (#7)", "")
+		g := newGHState(t, r, greenChecks())
+		ciRuns(t, g, parent+"\tci (full)\t"+parent)
+		res := runGate(t, r, g, sha, "v0.12.0")
+		res.requireSuccess(t)
+		if !strings.Contains(res.out, "gate passed for v0.12.0 at "+sha) || !strings.Contains(res.out, "parent "+parent) {
+			t.Errorf("the gate did not say whose run it read:\n%s", res.out)
+		}
+		if n := countLog(t, g, "workflow"); n != 0 {
+			t.Errorf("the gate dispatched %d run(s) for a bump-only commit", n)
+		}
+	})
+	t.Run("one extra file reads the commit itself", func(t *testing.T) {
+		r, parent := setup(t)
+		sha := bumpOnlyCommit(t, r, "0.12.0", "release: v0.12.0", "internal/cli/x.go")
+		g := newGHState(t, r, greenChecks())
+		ciRuns(t, g, parent+"\tci (full)\t"+parent, own(sha))
+		runGate(t, r, g, sha, "v0.12.0").requireFailureContaining(t, "it changes internal/cli/x.go")
+	})
+	t.Run("a red parent refuses", func(t *testing.T) {
+		r, parent := setup(t)
+		sha := bumpOnlyCommit(t, r, "0.12.0", "release: v0.12.0", "")
+		g := newGHState(t, r, greenChecks())
+		ciRuns(t, g, parent+"\tci (full)\t"+parent+"-red")
+		runGate(t, r, g, sha, "v0.12.0").requireFailureContaining(t, "required check 'test' is failed on "+parent)
+	})
+	t.Run("a parent with no run refuses and names the dispatch", func(t *testing.T) {
+		r, parent := setup(t)
+		sha := bumpOnlyCommit(t, r, "0.12.0", "release: v0.12.0", "")
+		g := newGHState(t, r, greenChecks())
+		ciRuns(t, g, own(sha))
+		res := runGate(t, r, g, sha, "v0.12.0")
+		res.requireFailureContaining(t, "required check 'test' is missing on "+parent)
+		if n := countLog(t, g, "workflow"); n != 0 {
+			t.Errorf("the gate dispatched a run on a commit main has moved past")
+		}
+	})
+	t.Run("a version that is not the tag's refuses", func(t *testing.T) {
+		r, parent := setup(t)
+		sha := bumpOnlyCommit(t, r, "0.12.0", "release: v0.12.1", "")
+		g := newGHState(t, r, greenChecks())
+		ciRuns(t, g, parent+"\tci (full)\t"+parent, own(sha))
+		runGate(t, r, g, sha, "v0.12.1").requireFailureContaining(t, "plugin.json says '0.12.0', not 0.12.1")
+	})
+	t.Run("a merge commit refuses", func(t *testing.T) {
+		r, parent := setup(t)
+		testutil.Git(t, r.local, "switch", "--quiet", "-c", "side")
+		bumpOnlyCommit(t, r, "0.12.0", "side", "")
+		testutil.Git(t, r.local, "switch", "--quiet", "main")
+		testutil.Git(t, r.local, "commit", "--quiet", "--allow-empty", "-m", "main moves")
+		testutil.Git(t, r.local, "merge", "--quiet", "--no-ff", "-m", "release: v0.12.0", "side")
+		testutil.Git(t, r.local, "push", "--quiet", "origin", "main")
+		sha := strings.TrimSpace(testutil.Git(t, r.local, "rev-parse", "HEAD"))
+		g := newGHState(t, r, greenChecks())
+		ciRuns(t, g, parent+"\tci (full)\t"+parent, own(sha))
+		runGate(t, r, g, sha, "v0.12.0").requireFailureContaining(t, "is not a single-parent commit")
+	})
+	t.Run("a commit that is not a release commit is read on itself", func(t *testing.T) {
+		r, parent := setup(t)
+		sha := bumpOnlyCommit(t, r, "0.12.0", "bump things", "")
+		g := newGHState(t, r, greenChecks())
+		ciRuns(t, g, parent+"\tci (full)\t"+parent, own(sha))
+		res := runGate(t, r, g, sha, "v0.12.0")
+		res.requireFailureContaining(t, "no ci run on that commit is a full one")
+		if strings.Contains(res.out, "not reading the parent") {
+			t.Errorf("a plain commit drew a release-commit note:\n%s", res.out)
+		}
+	})
 }
