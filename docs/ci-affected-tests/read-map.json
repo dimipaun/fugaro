@@ -12124,6 +12124,7 @@
         "internal/claudeplugin/plan.go",
         "internal/cli/**",
         "internal/cli/catalog_provider.go",
+        "internal/cli/credentials_serve.go",
         "internal/cli/doctor.go",
         "internal/cli/doctor_brokering.go",
         "internal/cli/exec.go",
