@@ -107,16 +107,17 @@ func TestDoctorScreenShowsTheVerdictAndTheGroups(t *testing.T) {
 func TestDoctorScreenCollapsesASeries(t *testing.T) {
 	checks := append(doctorScreenCase(),
 		// The brief's own series: one check, its numbered instances and the
-		// managed one.
-		doctorCheck{ID: "foo", Severity: "warning", Problem: "the fence is open", Fix: "run `fugaro fence foo`"},
+		// managed one. The row under the check's own id is the summary doctor
+		// emits beside them, not one more instance, so the count is three.
+		doctorCheck{ID: "foo", Severity: "warning", Problem: "the fence is open (see the foo-N lines)", Fix: "run `fugaro fence foo`"},
 		doctorCheck{ID: "foo-1", Severity: "warning", Problem: "the fence is open", Fix: "run `fugaro fence foo`"},
 		doctorCheck{ID: "foo-2", Severity: "warning", Problem: "the fence is open", Fix: "run `fugaro fence foo`"},
 		doctorCheck{ID: "foo-managed", Severity: "warning", Problem: "the fence is open", Fix: "run `fugaro fence foo`"},
 	)
 	got := doctorDefaultOutput(t, checks)
-	// foo, foo-1, foo-2 and foo-managed are one series: one line, one count,
-	// one command.
-	if !strings.Contains(got, "! foo  4 foo") {
+	// foo-1, foo-2 and foo-managed are one series: one line, one count, one
+	// command. The summary row is counted as none of them.
+	if !strings.Contains(got, "! foo  3 foo") {
 		t.Errorf("the series is not one counted line:\n%s", got)
 	}
 	if strings.Contains(got, "foo-1") || strings.Contains(got, "foo-managed") {

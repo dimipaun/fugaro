@@ -261,8 +261,10 @@ func doctorAllOutput(t *testing.T, checks []doctorCheck) string {
 // The owner's correction of 2026-10-31 stands: what the view left out is counted
 // at the end, one pointer line per kind, so an audit nobody reads about is not
 // an audit nobody knows exists. The limits are the brief's: at most 25 lines,
-// and no line longer than 120 characters once its header or its indent is taken
-// off.
+// and no head or sentence longer than 120 characters once its header or its
+// indent is taken off. A command is not held to that: it is printed whole
+// however long it runs — the item's own fix, and each of a decision's choices,
+// which really do run past the line.
 func TestDoctorDefaultIsOneScreen(t *testing.T) {
 	got := doctorDefaultOutput(t, doctorOwnerCase(t))
 	lines := strings.Split(strings.TrimRight(got, "\n"), "\n")
@@ -270,8 +272,18 @@ func TestDoctorDefaultIsOneScreen(t *testing.T) {
 	if len(lines) > 25 {
 		t.Errorf("the default view is %d lines; it must fit one screen (at most 25):\n%s", len(lines), got)
 	}
+	inDecisions := false
 	for i, l := range lines {
-		if strings.HasPrefix(l, "==>") {
+		switch {
+		case strings.HasPrefix(l, "==>"):
+			inDecisions = false
+			continue
+		case strings.HasPrefix(l, "○ "):
+			inDecisions = true
+		case !strings.HasPrefix(l, "  "):
+			inDecisions = false
+		}
+		if inDecisions && strings.HasPrefix(l, "  ") {
 			continue
 		}
 		if n := len([]rune(strings.TrimLeft(l, " "))); n > 120 {
@@ -643,21 +655,25 @@ func TestDoctorSweepWarningsAreOneLine(t *testing.T) {
 		fits(t, doctorCheck{ID: p.prefix + "2", Severity: "warning", Problem: long, Fix: long})
 	}
 
-	// And on a real emission: a bucket grant the sweep cannot place, read from
-	// the rig's own policy. The grants are one check, so the default view is the
-	// series — one counted line and the pointer under it — and the member, the
-	// role and the bucket are what --all carries.
+	// And on a real emission: one bucket grant the sweep cannot place, read from
+	// the rig's own policy. The summary row doctor emits under the check's own
+	// id is the series and not an instance of it, so one grant is one finding
+	// and the line says so — the count must not take the summary for a second
+	// grant. The member, the role and the bucket are in --all.
 	g := gcpfake.NewGCS(t)
 	r := newDoctorRig(t)
 	odd := gcpfake.Binding{Role: "projects/example/roles/customWriter", Members: []string{"group:platform@example.com"}}
 	r.withRunsBucket(t, g, dbLists, append(hardenedPolicy(), odd)...)
 	got, _, _ := execute(t, "doctor", "--dir", t.TempDir())
-	series := regexp.MustCompile(`(?m)^! runs-bucket-iam  \d+ grants on the runs bucket that Fugaro does not write, or one it could not read$`)
-	if !series.MatchString(got) {
-		t.Fatalf("the default view does not print the sweep's warning finding as its series:\n%s", got)
+	one := "! runs-bucket-iam-1  a grant on the runs bucket that Fugaro does not write, or one it could not read."
+	if !strings.Contains(got, one) {
+		t.Fatalf("the default view does not print the sweep's one finding:\n%s", got)
 	}
-	if strings.Contains(got, "runs-bucket-iam-1") {
-		t.Errorf("the default view prints the instance of a collapsed series at line length:\n%s", got)
+	if strings.Contains(got, "grants on the runs bucket") {
+		t.Errorf("one grant is counted as a series of more than one:\n%s", got)
+	}
+	if !strings.Contains(got, "gcloud storage buckets remove-iam-policy-binding") {
+		t.Errorf("the default view does not print the grant's command whole:\n%s", got)
 	}
 	all, _, _ := execute(t, "doctor", "--all", "--dir", t.TempDir())
 	for _, want := range []string{"runs-bucket-iam-1", "group:platform@example.com"} {
@@ -1382,14 +1398,22 @@ func TestDoctorDoesNotClipAFixCommand(t *testing.T) {
 	if strings.Contains(got, "\u2026") {
 		t.Errorf("the default view clipped the item:\n%s", got)
 	}
-	// A decision's choices are commands too: each one is printed whole.
-	decision := "store the value you mean with `fugaro secrets set app-api-key --repo owner/repo-a`, or disable the repository copy's versions with gcloud secrets versions disable app-api-key --project proj-1234"
+	// A decision's choices are commands too: each one is printed whole, however
+	// long it is — the choices the checks really word run past the 120 the head
+	// is held to, and a choice cut at the terminal's edge is the same broken
+	// paste. This one is longer than a screen line on purpose.
+	decision := "store the value you mean with `fugaro secrets set app-api-key --repo owner/repo-a`, or disable the repository copy's versions with gcloud secrets versions disable app-api-key --project proj-1234 --quiet --reason 'the repository copy is the one this repository's runs read'"
 	got = doctorDefaultOutput(t, []doctorCheck{
 		{ID: "secret-scope-shadowed", Severity: "warning", Problem: "app-api-key: both copies exist", Fix: decision},
 	})
-	for _, want := range []string{"`fugaro secrets set app-api-key --repo owner/repo-a`", "gcloud secrets versions disable app-api-key --project proj-1234"} {
+	for _, want := range []string{"`fugaro secrets set app-api-key --repo owner/repo-a`", "gcloud secrets versions disable app-api-key --project proj-1234 --quiet --reason 'the repository copy is the one this repository's runs read'"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("a decision choice is clipped (%q missing):\n%s", want, got)
+		}
+	}
+	for _, l := range strings.Split(got, "\n") {
+		if strings.HasPrefix(l, "  ") && strings.Contains(l, "…") {
+			t.Errorf("a decision's choice ends in an ellipsis:\n%s", got)
 		}
 	}
 }

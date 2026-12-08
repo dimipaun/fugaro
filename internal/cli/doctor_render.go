@@ -755,8 +755,12 @@ func printDoctorNeedsYou(w io.Writer, s report.Style, items []doctorCheck) {
 
 // printDoctorDecisions prints the choices that are the reader's, under their
 // own header: both of the ways a decision can go, because a decision with one
-// way is not a decision. A choice is a sentence with its command inside, so it
-// is bounded like the head and the whole of it stays in --all and --json.
+// way is not a decision. Each choice is printed whole, on its own line, however
+// long it is: a choice is a command (the two places a shadowed name can be
+// stored: `fugaro secrets set` beside a gcloud secrets versions disable), and a
+// command cut at the edge of a terminal is a command somebody pastes and gets
+// wrong. It is the same rule the item's own command follows (doctorCommandLine
+// never clips); the whole of the check text is in --all and --json either way.
 func printDoctorDecisions(w io.Writer, s report.Style, items []doctorCheck) {
 	ordered := append([]doctorCheck(nil), items...)
 	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].ID < ordered[j].ID })
@@ -764,7 +768,7 @@ func printDoctorDecisions(w io.Writer, s report.Style, items []doctorCheck) {
 	for _, c := range ordered {
 		fmt.Fprintln(w, doctorItemHead(s, c))
 		for _, choice := range doctorChoices(doctorShortFix(c)) {
-			fmt.Fprintln(w, "  "+doctorClip(choice, doctorHeadLimit))
+			fmt.Fprintln(w, "  "+choice)
 		}
 	}
 }
@@ -819,7 +823,38 @@ func doctorCollapse(items []doctorCheck) []doctorGroup {
 		index[k] = len(groups)
 		groups = append(groups, doctorGroup{key: k, items: []doctorCheck{c}})
 	}
+	for i := range groups {
+		groups[i].items = doctorSeriesInstances(groups[i])
+	}
 	return groups
+}
+
+// doctorSeriesInstances are the rows a series counts, and its summary row is
+// not one of them. A check that emits a row under its own id beside numbered
+// ones emits it as the series' summary rather than as one more instance — the
+// sweep's `runs-bucket-iam` row says "see the runs-bucket-iam-N lines" ahead of
+// them (findingChecks) — and a count that took it for an instance named one
+// grant, or one job account, too many. It stays in --all and --json like every
+// other detail row.
+func doctorSeriesInstances(g doctorGroup) []doctorCheck {
+	numbered := false
+	for _, c := range g.items {
+		if doctorSeriesNumber(c.ID) {
+			numbered = true
+			break
+		}
+	}
+	if !numbered {
+		return g.items
+	}
+	out := make([]doctorCheck, 0, len(g.items))
+	for _, c := range g.items {
+		if c.ID == g.key {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // doctorSeriesKey is the id a series is collapsed under: its trailing `-<n>` or
@@ -840,12 +875,22 @@ func doctorSeriesKey(id string) string {
 	if strings.HasSuffix(id, "-managed") {
 		return strings.TrimSuffix(id, "-managed")
 	}
-	if i := strings.LastIndexByte(id, '-'); i != -1 {
-		if _, err := strconv.Atoi(id[i+1:]); err == nil {
-			return id[:i]
-		}
+	if doctorSeriesNumber(id) {
+		return id[:strings.LastIndexByte(id, '-')]
 	}
 	return id
+}
+
+// doctorSeriesNumber reports whether an id is one instance of a series by its
+// trailing `-<n>`, which is how doctor numbers the instances of a check
+// (runs-bucket-iam-1, job-token-grant-2).
+func doctorSeriesNumber(id string) bool {
+	i := strings.LastIndexByte(id, '-')
+	if i == -1 {
+		return false
+	}
+	_, err := strconv.Atoi(id[i+1:])
+	return err == nil
 }
 
 // doctorSeriesTitles are the one-line titles a collapsed series gets, by its
