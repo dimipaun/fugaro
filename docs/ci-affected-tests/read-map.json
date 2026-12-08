@@ -21888,6 +21888,12 @@
       ]
     },
     {
+      "package": "./internal/testlabels",
+      "reads": [
+        "docs/test-labels/map.json"
+      ]
+    },
+    {
       "package": "./internal/testutil",
       "reads": [
         "cmd/fugaro/**",
