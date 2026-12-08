@@ -1407,19 +1407,20 @@ func NeedsAnthropicKey(a Agent, providers map[string]ModelProvider, repo string,
 }
 
 // AnthropicKeyNeeded is the whole rule, and the one both callers ask: does a
-// run on this configuration need the Anthropic API key stored? Only when a
-// call actually goes to Anthropic: only enforce routes a call to a provider
-// (CheckProviderGateway refuses a provider model in any other mode), so under
-// any other mode every call goes to Anthropic whatever the pins are -- and
-// under enforce it is the pins, exactly as NeedsAnthropicKey reads them. mode
-// is the effective one (the project's ceiling merged with the file), the same
-// value the runner and validate compute, and onAccount is NeedsAnthropicKey's
-// own list of the mix stages a Claude OAuth account serves.
-//
-// The gate this rule opened with read the run's own auth, and that field is
-// gone (RA20): the mode and the pins are what is left to read.
+// run on this configuration need the Anthropic API key stored? Every run takes
+// the vertex arm (R1): it reaches Anthropic as the job's own service account,
+// so no run needs the key, whatever the mode says and whatever the pins name.
+// The rule it opened with was read off the run's own credential -- only the
+// key's own arm ever needed it -- and that field is gone (RA20), so the answer
+// is the vertex arm's and the pins are no longer a fact it is asked of
+// (NeedsAnthropicKey is that rule, and the launch's attach warning asks it of
+// the models directly). mode is the effective one (the project's ceiling merged
+// with the file) and onAccount is NeedsAnthropicKey's own list of the mix
+// stages a Claude OAuth account serves; both stay in the signature for the
+// callers that ask this one function, so init and validate cannot disagree
+// about when the owner is asked for the key.
 func AnthropicKeyNeeded(a Agent, providers map[string]ModelProvider, repo, mode string, onAccount []string) bool {
-	return mode != policy.ModeEnforce || NeedsAnthropicKey(a, providers, repo, onAccount)
+	return false
 }
 
 // EffectiveBackground is the model of Claude Code's background (haiku-role)
