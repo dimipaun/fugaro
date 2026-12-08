@@ -254,15 +254,21 @@ workflows:
               [ -z "$swwhy" ] || break
             done
           fi
+          # go test splits a -run expression at unescaped '/', one element per
+          # name level, and -list answers for the top-level name alone: a filter
+          # whose first element reaches a ^TestU test says nothing about it when
+          # a subtest element follows, so both checks below ask -list with that
+          # first element and never with the whole expression.
+          swtop=${FUGARO_VERIFY_RUN%%/*}
           if [ -z "$swwhy" ]; then
-            if ! go test -list "$FUGARO_VERIFY_RUN" $FUGARO_VERIFY_PACKAGES 2>/dev/null | grep -q '^Test'; then
+            if ! go test -list "$swtop" $FUGARO_VERIFY_PACKAGES 2>/dev/null | grep -q '^Test'; then
               swwhy="the -run expression matches no test"
             fi
           fi
           if [ -z "$swwhy" ]; then
             case " $FUGARO_VERIFY_PACKAGES " in
               *" ./internal/cli "*|*" ./internal/cli/"*)
-                if go test -list "$FUGARO_VERIFY_RUN" ./internal/cli 2>/dev/null | grep -q '^TestU'; then
+                if go test -list "$swtop" ./internal/cli 2>/dev/null | grep -q '^TestU'; then
                   swwhy="the -run expression matches a ^TestU test"
                 fi ;;
             esac
