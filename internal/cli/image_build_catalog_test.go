@@ -2158,44 +2158,120 @@ func TestCommitOnRemoteAnswersFromTheRefsAndThenTheRemote(t *testing.T) {
 	}
 }
 
+// catalogBuildStepEnv is the value of name in the env of the request's step id,
+// "" when the step or the variable is not there: what a step is handed is what
+// the build does, and a test reads it back off the request it was submitted
+// with.
+func catalogBuildStepEnv(t *testing.T, fb *gcpfake.Build, id, name string) string {
+	t.Helper()
+	step := catalogBuildStep(t, fb, id)
+	if step == nil {
+		return ""
+	}
+	env, _ := step["env"].([]any)
+	for _, raw := range env {
+		if v, _ := raw.(string); strings.HasPrefix(v, name) {
+			return strings.TrimPrefix(v, name)
+		}
+	}
+	return ""
+}
+
+// TestImageBuildCatalogFromAScratchDirectory: `fugaro image build <entry>`
+// builds any catalog entry from any directory (D3811). This is the directory
+// the 2026-12-06 failure was run from — no git checkout and no fugaro.yaml at
+// all — and the entry builds from it: the source is the entry repository's
+// default-branch head, read through the installation's credentials service,
+// and no checkout, fugaro.yaml, --repo or github_app_id is read. The record is
+// the project's own key, which is what makes it the entry's record wherever it
+// was built.
+func TestImageBuildCatalogFromAScratchDirectory(t *testing.T) {
+	fb, gcs, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
+	f.sm.AllowAccess()
+	putSecretID(t, f.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
+	// A directory with no git checkout and no fugaro.yaml: Check 180's shape.
+	t.Chdir(t.TempDir())
+
+	out, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1")
+	if err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if got := buildPosts(fb); got != 1 {
+		t.Fatalf("a scratch directory submitted %d builds, want one", got)
+	}
+	if !strings.Contains(out, "catalog-base@sha256:") {
+		t.Errorf("stdout = %q, want the built image and its digest", out)
+	}
+	if got, _ := catalogCopy(t, gcs, "base"); got != catalogBuildFetched {
+		t.Errorf("the copy is %q, want the definition the entry's repository holds", got)
+	}
+	subs := catalogBuildSubs(t, fb)
+	if subs["_REPO_URL"] != "https://bitbucket.org/acme/app.git" {
+		t.Errorf("_REPO_URL = %v, want the entry's own repository", subs["_REPO_URL"])
+	}
+	if subs["_BASE_BRANCH"] != "main" {
+		t.Errorf("_BASE_BRANCH = %v, want the repository's base branch", subs["_BASE_BRANCH"])
+	}
+	// The record is the entry's, at the project's own key (D3812): a record
+	// written per repository would leave the nightly check looking for a record
+	// of an entry no repository owns.
+	if got := catalogBuildStepEnv(t, fb, "catalog-record", "KEY="); got != "builds/catalog/base/image.json" {
+		t.Errorf("the record step writes %q, want the project's own key for the entry", got)
+	}
+}
+
+// TestImageBuildCatalogOtherRepoEntry: an entry whose Dockerfile is another
+// repository's is built from this checkout (D3811). The repository is the one
+// the project's own assignment names for it (infra.CatalogRepos, the read the
+// nightly check builds from), so the two cannot disagree about whose build an
+// entry is; the request carries that repository's URL and the entry's record is
+// the entry's own, at the project's key.
+func TestImageBuildCatalogOtherRepoEntry(t *testing.T) {
+	fb, gcs, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	// The project records acme/other, which is what makes its repository one a
+	// build can be submitted for at all.
+	addRepoToProject(t, "acme/other", gitprov.KindBitbucket, "")
+	stubCatalogProvider(t, map[string]string{".fugaro/other.Dockerfile": catalogBuildFetched})
+	f.sm.AllowAccess()
+	putSecretID(t, f.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
+	putSecretID(t, f.sm, mustSlug(gitprov.KindBitbucket, "acme/other"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
+
+	out, stderr, err := executeBuild(t, "image", "build", "other", "--base", "b:1")
+	if err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if got := buildPosts(fb); got != 1 {
+		t.Fatalf("building another repository's entry submitted %d builds, want one", got)
+	}
+	subs := catalogBuildSubs(t, fb)
+	if subs["_REPO_URL"] != "https://bitbucket.org/acme/other.git" {
+		t.Errorf("_REPO_URL = %v, want the entry's own repository and not this checkout's", subs["_REPO_URL"])
+	}
+	if !strings.Contains(out, "catalog-other@sha256:") {
+		t.Errorf("stdout = %q, want the built image and its digest", out)
+	}
+	if got, _ := catalogCopy(t, gcs, "other"); got != catalogBuildFetched {
+		t.Errorf("the copy is %q, want the definition the entry's repository holds", got)
+	}
+	if got := catalogBuildStepEnv(t, fb, "catalog-record", "KEY="); got != "builds/catalog/other/image.json" {
+		t.Errorf("the record step writes %q, want the project's own key for the entry", got)
+	}
+	// No refusal names another repository: the build runs as the project's own
+	// identity (B6) and the repository is only where the source is read from.
+	for _, unwanted := range []string{"is not this checkout's origin", "run it from", "run this from"} {
+		if strings.Contains(stderr, unwanted) {
+			t.Errorf("the build's own words say %q, which is the refusal D3811 removes: %s", unwanted, stderr)
+		}
+	}
+}
+
 // TestCatalogBuildRecordsTheEpoch: the build this command submits states the
 // base-image epoch its binary builds under, which the record then carries
 // (D3446). That record is what update and the nightly check read to tell an
 // image built from the base image as it is now from one built before it
 // changed, so a submission that states no epoch leaves every entry looking
 // stale for ever.
-// TestCatalogBuildPassesOverAnEntryOutsideItsCheckout: `fugaro update` runs a
-// stale entry's rebuild as `fugaro image build <entry>` from the directory
-// update was started in, and that directory is not always the entry's checkout
-// — the 2026-12-06 failure, where update ran from a scratch directory holding
-// no fugaro.yaml and the missing file failed the whole run before the images
-// stage could pass the entry over. The entry is refused as one of another
-// checkout (catalogOtherRepoError), which update reads as a skip, before the
-// checkout's fugaro.yaml is read and with nothing submitted. The refusal never
-// tells the reader to run `fugaro setup --repo` for a checkout the update is
-// not in.
-func TestCatalogBuildPassesOverAnEntryOutsideItsCheckout(t *testing.T) {
-	fb, _, _ := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
-	// A directory with no fugaro.yaml and no git checkout: Check 180's shape.
-	t.Chdir(t.TempDir())
-
-	_, _, err := executeBuild(t, "image", "build", "base", "--base", "b:1")
-	var other catalogOtherRepoError
-	if !errors.As(err, &other) {
-		t.Fatalf("a build of another checkout's entry from a directory with no fugaro.yaml returned %v, want the skip update reads (catalogOtherRepoError)", err)
-	}
-	if buildPosts(fb) != 0 {
-		t.Errorf("the entry of another checkout reached Cloud Build: %d posts", buildPosts(fb))
-	}
-	if !strings.Contains(err.Error(), "acme/app") || !strings.Contains(err.Error(), "run it from acme/app's checkout") {
-		t.Errorf("the refusal %q does not name the checkout to run from", err)
-	}
-	for _, unwanted := range []string{"fugaro setup --repo", "no fugaro.yaml"} {
-		if strings.Contains(err.Error(), unwanted) {
-			t.Errorf("the refusal %q tells the reader %q", err, unwanted)
-		}
-	}
-}
 
 func TestCatalogBuildRecordsTheEpoch(t *testing.T) {
 	fb, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
