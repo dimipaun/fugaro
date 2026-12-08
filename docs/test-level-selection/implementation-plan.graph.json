@@ -17,7 +17,6 @@
           "internal/cli/run_verify_scope.go",
           "internal/cli/run.go",
           "internal/task/task.go",
-          "internal/runner/verifyenv.go",
           "docs/test-level-selection/verify-scope.md"
         ]
       }
@@ -34,7 +33,7 @@
         "paths": [
           "fugaro.yaml",
           "scripts/verify_scope_test.go",
-          "scripts/ci-affected/main.go"
+          "docs/ci-affected-tests/read-map.json"
         ]
       }
     },
@@ -48,7 +47,7 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/verify/record.go",
+          "internal/verify/verify.go",
           "internal/runner/report.go",
           "internal/cli/diagnose.go",
           "internal/cli/runs_show.go"
@@ -79,7 +78,11 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/e2e/verify_scope_test.go"
+          "internal/e2e/verify_scope_test.go",
+          "scripts/live-checks/check1022.sh",
+          "scripts/live-checks/check1022_test.sh",
+          "scripts/live-checks/check1023.sh",
+          "scripts/live-checks/check1023_test.sh"
         ]
       }
     },
@@ -98,7 +101,8 @@
           "internal/testlabels/map.go",
           "internal/testlabels/check_test.go",
           "docs/test-labels/map.json",
-          "docs/test-level-selection/test-labels.md"
+          "docs/test-level-selection/test-labels.md",
+          "docs/ci-affected-tests/read-map.json"
         ]
       }
     },
@@ -115,7 +119,8 @@
           "internal/testlabels/select.go",
           "internal/testlabels/select_test.go",
           "scripts/ci-affected/main.go",
-          "scripts/ci-affected/main_test.go"
+          "scripts/ci-affected/main_test.go",
+          "docs/ci-affected-tests/read-map.json"
         ]
       }
     },
@@ -131,7 +136,8 @@
         "paths": [
           "scripts/test-labels-seed/main.go",
           "docs/test-labels/map.json",
-          "internal/cli/*_test.go"
+          "internal/cli/*_test.go",
+          "docs/ci-affected-tests/read-map.json"
         ]
       }
     },
@@ -146,7 +152,8 @@
         "prediction": true,
         "paths": [
           "fugaro.yaml",
-          "scripts/verify_labels_test.go"
+          "scripts/verify_labels_test.go",
+          "docs/ci-affected-tests/read-map.json"
         ]
       }
     },
@@ -162,7 +169,8 @@
         "paths": [
           "CLAUDE.md",
           ".claude/rules/tests.md",
-          "internal/testlabels/optin_test.go"
+          "internal/testlabels/optin_test.go",
+          "docs/ci-affected-tests/read-map.json"
         ]
       }
     },
@@ -178,7 +186,11 @@
         "paths": [
           "scripts/test-miss-report/main.go",
           "scripts/test-miss-report/main_test.go",
-          "docs/pending-workflows/ci-test-miss-report.yml.snippet"
+          "docs/pending-workflows/ci-test-miss-report.yml.snippet",
+          "scripts/live-checks/check1024.sh",
+          "scripts/live-checks/check1024_test.sh",
+          "docs/pending-workflows/README.md",
+          "docs/ci-affected-tests/read-map.json"
         ]
       }
     },
@@ -192,7 +204,8 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/e2e/test_labels_test.go"
+          "internal/e2e/test_labels_test.go",
+          "docs/ci-affected-tests/read-map.json"
         ]
       }
     }
@@ -277,6 +290,21 @@
       "task": "I2",
       "needs": "T4",
       "reason": "kept: joins the command"
+    },
+    {
+      "task": "T3",
+      "needs": "S1",
+      "reason": "kept: both edit cli tests; the sweep goes after"
+    },
+    {
+      "task": "T3",
+      "needs": "S3",
+      "reason": "kept: both edit cli tests; the sweep goes after"
+    },
+    {
+      "task": "T4",
+      "needs": "T3",
+      "reason": "kept: it reads the labels"
     }
   ],
   "decoupling": [],
