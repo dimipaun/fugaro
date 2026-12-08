@@ -1051,6 +1051,22 @@ func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *loc
 		r.noteRootRetireHold(spec, why, "a later update retires it once that holds")
 		return false, nil
 	}
+	// The build account goes with the whole root, and a build of the repository
+	// still running is a reason to wait for it (D3816): the account is the
+	// identity a derived `--workflow` build runs as, so a later update retires
+	// it once that build has finished.
+	buildWhy, buildWarning := r.buildInFlight(ctx, lc, spec)
+	if buildWarning != "" {
+		if act {
+			return false, remote(errors.New(buildWarning))
+		}
+		r.noteRootRetireHold(spec, buildWarning, "a later update retires it once that read answers")
+		return false, nil
+	}
+	if buildWhy != "" {
+		r.noteRootRetireHold(spec, buildWhy, "a later update retires it once that build has finished")
+		return false, nil
+	}
 	jobs, answered, warning := infra.InFlightJobs(ctx, c, spec, rets)
 	if !answered {
 		if act {
@@ -1110,6 +1126,40 @@ func accountsNoSharedJobServes(policy *projectpolicy.Policy, lc *localcfg.Config
 	}
 	slices.Sort(missing)
 	return slices.Compact(missing)
+}
+
+// buildInFlight is why the whole-root retirement waits for a build of the
+// repository, and the two answers are told apart so the caller can treat a
+// failed read the way every other read in rootRetireHolds is treated (a hold
+// on a reporting run, the run's failure on an acting one):
+//
+//   - why is the line the note prints when a build of the repository may still
+//     be running (infra.BuildInFlight, D3816): the account the retirement
+//     destroys is the identity a derived `--workflow` build runs as.
+//   - warning is a read that failed. It holds too -- destroying the account
+//     under a build nobody could see is the direction this read may not take.
+//
+// An installation with no budget backend has no build lease to read and no
+// build that took one (internal/cli's openBuildLease), so it asks nothing and
+// holds nothing: the absence of a backend is the fact that nothing is leased,
+// not a read that failed.
+func (r *initRun) buildInFlight(ctx context.Context, lc *localcfg.Config, spec infra.RepoSpec) (why, warning string) {
+	if lc.Budget == nil || lc.Budget.RTDBURL == "" {
+		return "", ""
+	}
+	db, err := newBudgetClient(ctx, lc.Budget.RTDBURL, lc.Endpoints.NoAuth)
+	if err != nil {
+		return "", fmt.Sprintf("whether a build of it is running could not be read (%s)", oneLine(err.Error()))
+	}
+	defer db.Close()
+	_, running, warning := infra.BuildInFlight(ctx, db, spec.Slug, time.Now())
+	if warning != "" {
+		return "", warning
+	}
+	if running {
+		return "a build of it may still be running", ""
+	}
+	return "", ""
 }
 
 // noteRootRetireHold is the one line an update prints when it leaves the

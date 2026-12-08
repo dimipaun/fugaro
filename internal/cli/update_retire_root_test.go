@@ -21,8 +21,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -533,6 +535,41 @@ func TestRetireWaitsOnInFlight(t *testing.T) {
 	}
 	if len(r.run.JobDeletes()) != 0 {
 		t.Errorf("the update deleted %v through the API", r.run.JobDeletes())
+	}
+	if names := r.stateObjects(t, repo); len(names) == 0 {
+		t.Errorf("the state object went, so a later update has nothing left to retire")
+	}
+}
+
+// TestRetireWaitsOnAnOpenBuildLease: D3816 under the walk. The whole root's
+// retirement destroys the repository's build account, and the account is the
+// identity a derived `--workflow` build runs as. A build lease the repository
+// still holds open is a build that may still be running, so the update names it
+// and leaves the whole root alone -- a later update retires it once that build
+// has finished -- and nothing of the root is removed, planned or deleted in the
+// meantime.
+func TestRetireWaitsOnAnOpenBuildLease(t *testing.T) {
+	const repo = enrolledRootsSandbox
+	r := newEnrolledRootsRig(t, enrolledRootsOpts{repos: []string{repo}, rooted: []string{repo}, proxy: true})
+	slug := r.slug[repo]
+	r.db.Set(budget.PathBuildLease(slug, "b-1"), budget.BuildLease{
+		State: budget.BuildLeaseOpen, Repo: slug, ID: "b-1", By: "owner@example.com",
+		Exp: time.Now().Add(time.Hour).UnixMilli(),
+	})
+	out, err := r.update(t)
+	if err != nil {
+		t.Fatalf("the update failed over a repository with a build in flight: %v\n%s", err, out)
+	}
+	want := "note: " + repo + "'s own root is not retired here: a build of it may still be running" +
+		"; a later update retires it once that build has finished"
+	if !strings.Contains(out, want) {
+		t.Errorf("the run does not say %q:\n%s", want, out)
+	}
+	// The repository root's own flow did not reach its plans: the run's one
+	// apply is the converge's, and no destroy plan and no state removal of this
+	// root's addresses is in the log.
+	if callsPlanDestroy(r.calls(t)) || len(r.ran(t, "state rm")) != 0 || len(r.ran(t, "apply")) != 1 {
+		t.Errorf("the walk retired a root with a build in flight: %q", r.retireCalls(t))
 	}
 	if names := r.stateObjects(t, repo); len(names) == 0 {
 		t.Errorf("the state object went, so a later update has nothing left to retire")

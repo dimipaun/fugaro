@@ -11,11 +11,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
 // --- Retirements (plan docs/config-transitions/implementation-plan.md Task 2)
@@ -2064,6 +2067,80 @@ func TestRootRetirementsReturnsEveryAddressOfTheRoot(t *testing.T) {
 	}
 	if len(kept) != 3 {
 		t.Errorf("kept = %d rows, want the origin's three secret containers", len(kept))
+	}
+}
+
+// TestRetireBuildAccountWaitsOnOpenLease: the whole-root retirement destroys
+// the repository's build account, so a build of that repository still running
+// holds the retirement for a later update (D3816, BuildInFlight). The account's
+// own address is what the hold is for, and the hold is read from the
+// repository's OWN build leases -- so a lease of another repository, one past
+// its deadline, and a settled or released one are all nothing to wait for, and
+// a read that fails holds.
+func TestRetireBuildAccountWaitsOnOpenLease(t *testing.T) {
+	spec := originSpec(t, `agent: { auth: api-key }`)
+	if spec.Slug == "" {
+		t.Fatal("the spec names no slug, so a build lease could not be read for it")
+	}
+	// The retirement the hold is about really does carry the account: this is
+	// the row a destroy plan deletes, and the reason a build under it may not
+	// be taken away.
+	const account = "module.repo.google_service_account.build"
+	rets := RootRetirements(originState(t), spec)
+	if !slices.ContainsFunc(rets, func(r Retirement) bool { return r.Address == account }) {
+		t.Fatalf("the root's retirement does not name %s, so there is nothing for the hold to be about", account)
+	}
+
+	f := gcpfake.NewRTDB(t)
+	db, err := rtdb.New(f.URL, rtdb.Auth{IDToken: func() string { return "" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	now := time.Now()
+	put := func(slug, id string, l budget.BuildLease) {
+		l.Repo, l.ID = slug, id
+		f.Set(budget.PathBuildLease(slug, id), l)
+	}
+
+	// No lease at all: nothing to wait for, and the retirement is unchanged.
+	if lease, running, warning := BuildInFlight(ctx, db, spec.Slug, now); running || warning != "" {
+		t.Fatalf("with no lease: running=%v warning=%q lease=%+v, want neither", running, warning, lease)
+	}
+	// A build of this repository, still inside its deadline: the account stays.
+	put(spec.Slug, "b-1", budget.BuildLease{State: budget.BuildLeaseOpen, By: "owner@example.com", Exp: now.Add(time.Hour).UnixMilli()})
+	lease, running, warning := BuildInFlight(ctx, db, spec.Slug, now)
+	if !running || warning != "" {
+		t.Fatalf("with an open lease: running=%v warning=%q, want a build to wait for", running, warning)
+	}
+	if lease.ID != "b-1" || lease.By != "owner@example.com" {
+		t.Errorf("the lease the hold names is %+v, want the one the database holds", lease)
+	}
+	// Another repository's build is not this one's.
+	if _, running, _ := BuildInFlight(ctx, db, spec.Slug+"-other", now); running {
+		t.Error("another repository's open lease held this repository's retirement")
+	}
+	// A lease past its deadline is a build the reclaim gives back, not one to
+	// wait for; a settled or released one is a build that ended.
+	put(spec.Slug, "b-1", budget.BuildLease{State: budget.BuildLeaseOpen, Exp: now.Add(-time.Minute).UnixMilli()})
+	if _, running, _ := BuildInFlight(ctx, db, spec.Slug, now); running {
+		t.Error("a lease past its deadline held the retirement: that build is the reclaim's")
+	}
+	for _, state := range []string{budget.BuildLeaseSettled, budget.BuildLeaseReleased} {
+		put(spec.Slug, "b-1", budget.BuildLease{State: state, Exp: now.Add(time.Hour).UnixMilli()})
+		if _, running, _ := BuildInFlight(ctx, db, spec.Slug, now); running {
+			t.Errorf("a %s lease held the retirement, want a build that ended to hold nothing", state)
+		}
+	}
+	// The read that fails holds too: the account may not be destroyed under a
+	// build nobody could see.
+	f.DenyRead(budget.PathBuildLeases(spec.Slug))
+	if _, running, warning := BuildInFlight(ctx, db, spec.Slug, now); running || warning == "" {
+		t.Errorf("an unreadable database: running=%v warning=%q, want the hold's warning", running, warning)
+	}
+	// An installation with no budget backend has no lease to read at all.
+	if _, running, warning := BuildInFlight(ctx, nil, spec.Slug, now); running || warning != "" {
+		t.Errorf("no database: running=%v warning=%q, want the caller's own answer", running, warning)
 	}
 }
 
