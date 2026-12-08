@@ -181,7 +181,7 @@ func vertexBodyDoc(marker string) string {
 // installation's scope carries.
 func vertexIdentity(s *svc, project string) Identity {
 	return Identity{
-		Slug: s.slug, Run: s.run, Job: s.job,
+		Slug: s.slug, Repo: testRepo, Run: s.run, Job: s.job,
 		JobAccount: testJobSA, JobClass: ClassRepository, Project: project,
 	}
 }
