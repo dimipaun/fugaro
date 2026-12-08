@@ -17,7 +17,10 @@
           "internal/cli/run_verify_scope.go",
           "internal/cli/run.go",
           "internal/task/task.go",
-          "docs/test-level-selection/verify-scope.md"
+          "docs/test-level-selection/verify-scope.md",
+          "schemas/task.schema.json",
+          "scripts/live-checks/lib/fugaro-surface.tsv",
+          "website/content/cli-reference.md"
         ]
       }
     },
@@ -50,7 +53,8 @@
           "internal/verify/verify.go",
           "internal/runner/report.go",
           "internal/cli/diagnose.go",
-          "internal/cli/runs_show.go"
+          "internal/cli/runs_show.go",
+          "schemas/result.schema.json"
         ]
       }
     },
@@ -82,7 +86,9 @@
           "scripts/live-checks/check1022.sh",
           "scripts/live-checks/check1022_test.sh",
           "scripts/live-checks/check1023.sh",
-          "scripts/live-checks/check1023_test.sh"
+          "scripts/live-checks/check1023_test.sh",
+          "scripts/live_checks_test.go",
+          "docs/gcp-live-checklist.md"
         ]
       }
     },
@@ -170,7 +176,8 @@
           "CLAUDE.md",
           ".claude/rules/tests.md",
           "internal/testlabels/optin_test.go",
-          "docs/ci-affected-tests/read-map.json"
+          "docs/ci-affected-tests/read-map.json",
+          "internal/ciselect/select_test.go"
         ]
       }
     },
@@ -190,7 +197,9 @@
           "scripts/live-checks/check1024.sh",
           "scripts/live-checks/check1024_test.sh",
           "docs/pending-workflows/README.md",
-          "docs/ci-affected-tests/read-map.json"
+          "docs/ci-affected-tests/read-map.json",
+          "scripts/live_checks_test.go",
+          "docs/gcp-live-checklist.md"
         ]
       }
     },
@@ -305,6 +314,11 @@
       "task": "T4",
       "needs": "T3",
       "reason": "kept: it reads the labels"
+    },
+    {
+      "task": "T6",
+      "needs": "I1",
+      "reason": "kept: both add rows to the live-check tables"
     }
   ],
   "decoupling": [],
