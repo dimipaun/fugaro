@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -38,6 +39,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/shellword"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/verify"
 )
 
 // runsShowDocVersion is the version of the document `runs show --json` prints
@@ -473,7 +475,7 @@ func runRunsShow(cmd *cobra.Command, o *runsShowOptions, ref string) error {
 	red := agent.RedactFunc(cliSecrets(os.Getenv))
 	doc := runsShowDoc{Version: runsShowDocVersion, Repo: repo, Run: s.Slug() + "/" + s.RunID(),
 		Status: row.Status, Outcome: shownOutcome(row), PR: row.PR, ChainLimits: *lim,
-		Messages: messagesOf(rec, red)}
+		Messages: messagesOf(rec, red), Verify: verifyOf(rec, red)}
 	// A paused run's cause is on the credentials service's own node and nowhere
 	// the runs bucket holds (contract-pause, C3), so the node is read here, once,
 	// for the run that ended paused and no other. The cause is the service's
@@ -549,6 +551,15 @@ type runsShowDoc struct {
 	// the record, and `fugaro diagnose` is the one that cross-checks the two
 	// (F18, F20).
 	Messages *MessagesDoc `json:"messages,omitempty"`
+	// Verify is the run's verify records (verify.Record), in the order the run
+	// made them: each `fugaro verify` invocation with its kind, head, result,
+	// counts and — for a scoped launch — the scope_filter its tests ran under
+	// (S3, docs/test-level-selection/verify-scope.md). Absent for a record
+	// carrying no verify records, which is every run that never called the
+	// wrapper and every review class run, so such a document prints exactly as
+	// it did. Every string is redacted like a diagnosis's: the record is a file
+	// the run's own agent can rewrite.
+	Verify []verify.Record `json:"verify,omitempty"`
 }
 
 // PausedRun is what `runs show` prints about a run the credentials service
@@ -704,7 +715,45 @@ func printRunsShow(w io.Writer, doc *runsShowDoc) error {
 		}
 		fmt.Fprintf(w, "%s\n", oneLine(line))
 	}
+	if err := writeVerify(w, doc.Verify); err != nil {
+		return err
+	}
 	return writeMessages(w, doc.Messages)
+}
+
+// verifyOf is rec's verify records for the document: a copy with the strings
+// the record carries redacted the way a diagnosis redacts them (Warning,
+// Failed and Flaky), since the record is a file the run's own agent can
+// rewrite. nil for a record that carries no verify records, so the member is
+// absent rather than an empty list.
+func verifyOf(rec *runstore.Record, red func(string) string) []verify.Record {
+	if rec == nil || len(rec.Verify) == 0 {
+		return nil
+	}
+	out := slices.Clone(rec.Verify)
+	for i := range out {
+		out[i].Warning = red(out[i].Warning)
+		out[i].Failed, out[i].Flaky = redactAll(out[i].Failed, red), redactAll(out[i].Flaky, red)
+	}
+	return out
+}
+
+// writeVerify prints the run's verify records, the way `runs show` prints them:
+// one line per `fugaro verify` invocation (its own Summary), and under it the
+// scope_filter a scoped launch's tests ran under (S3). "" for a run with no
+// records, which is every run that never called the wrapper.
+func writeVerify(w io.Writer, recs []verify.Record) error {
+	if len(recs) == 0 {
+		return nil
+	}
+	fmt.Fprintf(w, "\nVerify (as the run recorded them)\n")
+	for _, r := range recs {
+		fmt.Fprintf(w, "  %s\n", oneLine(r.Summary()))
+		if r.ScopeFilter != "" {
+			fmt.Fprintf(w, "    scoped: %s\n", oneLine(r.ScopeFilter))
+		}
+	}
+	return nil
 }
 
 // chainBlock is the chain and its limits as diagnose prints them: the blocks of

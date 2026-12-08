@@ -36,6 +36,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
+	"github.com/dimipaun/fugaro/internal/verify"
 )
 
 // The three runs every test here shows: the root that began the chain, the
@@ -769,6 +770,44 @@ func TestRunsShowMessages(t *testing.T) {
 			t.Errorf("a run that reads no messages does not say so:\n%s", out)
 		}
 	})
+}
+
+// TestRunsShowScopeFilter: the run's verify rows carry each record's
+// scope_filter — the -run expression and packages a scoped launch narrowed its
+// tests to — on the human screen and in the document (S3), so `runs show` says
+// a run's tests were scoped and by what.
+func TestRunsShowScopeFilter(t *testing.T) {
+	f := newCloudFixture(t)
+	const id = "20261208-120500-e3f3"
+	seedRun(t, f, id, "", "someone@example.com", true)
+	rec := prRecord(id, "", 0, 1.5)
+	rec.Status, rec.Outcome = runstore.StatusSucceeded, runstore.OutcomeReady
+	rec.Verify = []verify.Record{{N: 1, Kind: verify.KindTest, HeadSHA: "abc1234", CleanTree: true, Passed: true,
+		Tests: 3, ScopeFilter: "-run ^TestDoctor on ./internal/cli"}}
+	writeRecord(t, f, id, rec)
+
+	out, _, err := execute(t, "runs", "show", id)
+	if err != nil {
+		t.Fatalf("runs show: %v", err)
+	}
+	if !strings.Contains(out, "scoped: -run ^TestDoctor on ./internal/cli") {
+		t.Errorf("the human screen lacks the scope filter:\n%s", out)
+	}
+
+	js, _, err := execute(t, "runs", "show", "--json", id)
+	if err != nil {
+		t.Fatalf("runs show --json: %v", err)
+	}
+	validateRunsShowDoc(t, js)
+	var doc struct {
+		Verify []verify.Record `json:"verify"`
+	}
+	if err := json.Unmarshal([]byte(js), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Verify) != 1 || doc.Verify[0].ScopeFilter != "-run ^TestDoctor on ./internal/cli" {
+		t.Fatalf("verify rows = %+v, want the scope filter", doc.Verify)
+	}
 }
 
 // validateRunsShowDoc validates one `runs show --json` document against

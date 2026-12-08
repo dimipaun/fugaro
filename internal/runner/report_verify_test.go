@@ -146,3 +146,27 @@ func TestReportVerifyRowHoldsATextAHandWroteInsideItsCell(t *testing.T) {
 		t.Errorf("the row does not hold the record's own text inside it:\n%s", got)
 	}
 }
+
+// TestReportScopeFilterLine: the report says once, under the verify table, that
+// a scoped launch's tests were narrowed and by what filter — the fact a reader
+// of the pull request otherwise cannot get, since the table's counts do not
+// carry a scope. It is said once however many records carry the filter, and an
+// unscoped run's report does not say it at all.
+func TestReportScopeFilterLine(t *testing.T) {
+	rec := verifyRec()
+	rec.Verify[0].ScopeFilter = "-run ^TestDoctor on ./internal/cli"
+	rec.Verify[1].ScopeFilter = "-run ^TestDoctor on ./internal/cli"
+
+	got := Report(rec, "runs/acme-app/20261117-120000-abcd/", nil)
+	if n := strings.Count(strings.ToLower(got), "verify scoped to"); n != 1 {
+		t.Fatalf("the report says \"verify scoped to\" %d times, want once:\n%s", n, got)
+	}
+	if !strings.Contains(got, "`-run ^TestDoctor on ./internal/cli`") {
+		t.Errorf("the line does not name the filter:\n%s", got)
+	}
+
+	rec.Verify[0].ScopeFilter, rec.Verify[1].ScopeFilter = "", ""
+	if strings.Contains(strings.ToLower(Report(rec, "runs/x/", nil)), "verify scoped to") {
+		t.Errorf("an unscoped run's report claims a scope:\n%s", Report(rec, "runs/x/", nil))
+	}
+}

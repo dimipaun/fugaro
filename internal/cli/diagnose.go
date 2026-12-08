@@ -1776,6 +1776,13 @@ func printDiagnosis(w io.Writer, d *Diagnosis, asJSON bool) error {
 	}
 	if t, ok := lastTest(d.Verify); ok {
 		fmt.Fprintf(&b, "\nTests\n  %s\n", oneLine(t.Summary()))
+		// A scoped launch narrowed the run's tests, and the record says by what
+		// (S3): the line sits under the test record it belongs to, so a reader
+		// knows the counts above it are of a filtered selection and not the
+		// whole suite.
+		if t.ScopeFilter != "" {
+			fmt.Fprintf(&b, "  scoped: %s\n", oneLine(t.ScopeFilter))
+		}
 		for _, n := range d.Failed {
 			fmt.Fprintf(&b, "  failed: %s\n", oneLine(n))
 		}
