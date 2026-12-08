@@ -556,10 +556,9 @@ profiles:
 // refuses. The refusal names the variable and never an account, which is this
 // process's own no-echo rule.
 //
-// The second half is the empty half of the same wiring: an empty job document
-// is refused by name (a table that binds nothing admits nobody), and the
-// derivation is over the SAME per-provider list the job accounts come from, so
-// there is no state in which a repository has a build class and no jobs.
+// The derivation is over the SAME per-provider list the job accounts come
+// from, so there is no state in which a repository has a build class and no
+// jobs.
 //
 // Mutation (verified, run and restored): dropping RepoBuildAccounts from the
 // AuthConfig literal in credentialsServiceConfig — this test fails on the
@@ -594,11 +593,35 @@ func TestCredentialsServiceRepoBuildAccountsReachTheAuthenticator(t *testing.T) 
 	if strings.Contains(err.Error(), buildAccount) {
 		t.Errorf("err = %v, which carries the derived build account itself: the refusal names the variable and never an account", err)
 	}
+}
 
-	t.Setenv(envVerifierAccounts, "")
-	t.Setenv(envJobAccounts, "[]")
-	if _, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard); err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want a user error: a job document that names no job binds no run to a repository and is refused by name", err)
+// TestCredentialsServiceConfigAcceptsAnEmptyJobTable: an installation with no
+// enrolled repository deploys this service and its key bundle with an empty
+// job document (T8, F13, R6). The slug table is gone, so nothing here binds a
+// run to a repository and there is no reason left to refuse the document: a
+// project's first key is set through a service with no job at all, and every
+// run of such an installation is refused at the pairing instead, which is
+// fail-closed.
+//
+// The service really starts on it, which is the half the document alone cannot
+// show: NewServer's guards are what a deployment meets, and the loosening R6
+// records is theirs.
+func TestCredentialsServiceConfigAcceptsAnEmptyJobTable(t *testing.T) {
+	for _, n := range credentialsServiceEnvNames {
+		t.Setenv(n, credentialsServeEnv[n])
+	}
+	t.Setenv(envJobAccounts, `[]`)
+	fakeCredentialsService(t)
+
+	cfg, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
+	if err != nil {
+		t.Fatalf("credentialsServiceConfig over an empty job document: %v", err)
+	}
+	if len(cfg.JobAccounts) != 0 {
+		t.Errorf("job accounts = %+v, want none: the document names no job", cfg.JobAccounts)
+	}
+	if _, err := credsvc.NewServer(cfg); err != nil {
+		t.Fatalf("NewServer refused an installation whose job document names no job, want it to start: %v", err)
 	}
 }
 
@@ -1247,11 +1270,6 @@ func TestCredentialsServiceConfigRefusesAMalformedVariable(t *testing.T) {
 		{
 			name:  "the job accounts are an object",
 			set:   map[string]string{envJobAccounts: `{"provider":"github"}`},
-			names: []string{envJobAccounts},
-		},
-		{
-			name:  "the job accounts are empty",
-			set:   map[string]string{envJobAccounts: `[]`},
 			names: []string{envJobAccounts},
 		},
 		{

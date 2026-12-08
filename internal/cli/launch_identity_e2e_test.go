@@ -51,6 +51,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -144,6 +145,19 @@ func TestLaunchToSessionThroughTheIssuer(t *testing.T) {
 	itk := gcpfake.NewIdentityToolkit(t, iam, settingsFakeAPIKey, "aurora-fp")
 
 	svc := newIssuerListener(t)
+	// The installation's published policy, admitting the one repository this
+	// launch is for. The ticket route signs a name only where allow_repos
+	// admits it (D3740, R5): the slug table is gone (T8), so a project that has
+	// published no policy has no list that could admit the run's repository and
+	// the launch is refused — `project repos add` runs the Policy stage, so an
+	// enrolled project has one (U7).
+	policyNode, err := json.Marshal(map[string]any{
+		"version": projectpolicy.Version, "allow_repos": []string{"github/acme/app"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Set(projectpolicy.PathShared(), json.RawMessage(policyNode))
 	env := map[string]string{
 		envProject:               "aurora",
 		envGCPProject:            "proj-1234",

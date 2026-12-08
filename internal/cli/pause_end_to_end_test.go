@@ -506,7 +506,8 @@ func (w *pauseWorld) ticket(t *testing.T, slug string, spec *task.Spec) string {
 	i := &launchIssuer{service: w.svc.address(), now: w.now,
 		identity: func(context.Context, string) (personMint, error) { return personMint{Token: w.launcherToken()}, nil }}
 	ans, err := launchAskTicket(context.Background(), i, identitywire.TicketRequest{
-		Slug: slug, Run: spec.RunID, Account: chainAppAccount, Launcher: pauseOwner,
+		Slug: slug, Repo: chainCanonical(t, chainProviderA, chainAppRepo),
+		Run: spec.RunID, Account: chainAppAccount, Launcher: pauseOwner,
 		Branch: "fugaro/" + spec.RunID, MaxRuntimeSeconds: int(pauseTicketRuntime / time.Second),
 		Workflow: spec.Workflow, Purpose: identitywire.PurposeCode,
 	})

@@ -229,8 +229,12 @@ func TestIssuerAgreesWithTheCLIGate(t *testing.T) {
 				gateErr = launchPolicyGates(ctx, env, appSlug, spec, "web", false, false, io.Discard)
 			}
 
+			// The ask names its own repository, as a launcher of this release
+			// does (T7, T8/R2): the service resolves no repository from a slug
+			// any more, so an ask that named none would be refused for that
+			// alone and every row here would be about the wrong thing.
 			ask := identitywire.TicketRequest{
-				Slug: appSlug, Run: budgetRun, Branch: "main", MaxRuntimeSeconds: 3600,
+				Slug: appSlug, Repo: accessRepoA, Run: budgetRun, Branch: "main", MaxRuntimeSeconds: 3600,
 				Account: "fugaro-run@example.iam.gserviceaccount.com", ContextRepos: w.contextRepos,
 			}
 			issuerErr := agreeCheck(t, f, env, w).Check(ctx,

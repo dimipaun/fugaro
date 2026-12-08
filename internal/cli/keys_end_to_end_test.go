@@ -351,7 +351,8 @@ func (w *keyE2EWorld) answers(bundle string) {
 }
 
 // runToken is the run's Firebase ID token: the identity credsvc verifies, whose
-// fs and fr claims are the repository's slug and the run's id.
+// fs and frp claims are the repository's slug and its canonical name — a run
+// identity carries both (T8, R1) — and whose fr claim is the run's id.
 func (w *keyE2EWorld) runToken() string {
 	uid := "r~" + w.slug + "~" + keyE2ERun
 	return w.google.runs.sign(w.t, map[string]any{
@@ -361,6 +362,7 @@ func (w *keyE2EWorld) runToken() string {
 		"user_id": uid,
 		"fs":      w.slug,
 		"fr":      keyE2ERun,
+		"frp":     chainCanonical(w.t, keyE2EProv, keyE2ERepo),
 		"fp":      keyE2EProject,
 		"fb":      "fugaro/" + keyE2ERun,
 		"iat":     w.now.Unix(),

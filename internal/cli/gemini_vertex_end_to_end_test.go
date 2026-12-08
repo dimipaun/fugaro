@@ -284,7 +284,8 @@ func gvCanonical(t *testing.T) string {
 func gvCanonicalRaw() string { return gvProvider + "/" + gvRepo }
 
 // runToken is the run's Firebase ID token: the identity credsvc verifies, whose
-// fs and fr claims are the repository's slug and the run's id.
+// fs and frp claims are the repository's slug and its canonical name — a run
+// identity carries both (T8, R1) — and whose fr claim is the run's id.
 func (w *vertexWorld) runToken() string {
 	return w.google.runs.sign(w.t, map[string]any{
 		"aud":     gvFirebase,
@@ -293,6 +294,7 @@ func (w *vertexWorld) runToken() string {
 		"user_id": "r~" + w.slug + "~" + gvRun,
 		"fs":      w.slug,
 		"fr":      gvRun,
+		"frp":     gvCanonical(w.t),
 		"fp":      gvProject,
 		"fb":      "fugaro/" + gvRun,
 		"iat":     w.now.Unix(),

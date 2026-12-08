@@ -670,6 +670,7 @@ func (r *e2eMemberRun) runToken(t *testing.T, now time.Time) string {
 		"user_id": uid,
 		"fs":      r.slug,
 		"fr":      r.run,
+		"frp":     r.canonical,
 		"fp":      r.member,
 		"fb":      r.branch(),
 		"iat":     now.Unix(),
