@@ -3224,27 +3224,21 @@ func doctorRoutingChecks(lc *localcfg.Config, p *projectpolicy.Policy, why strin
 	}
 	// Whether a run reaches the switch is the runner's own decision
 	// (routingReachOf — runner.RoutingInertReason, the function applyRouting
-	// branches on), and it is not the same answer for every switch: a run whose
-	// gateway is off returns before it reads the switch, via: auto never routes
-	// a Vertex run, and with an Anthropic API key stored in the job auto keeps
-	// the pins direct. Every arm below reads it — a resolution printed as the
-	// run's where no run takes it is the false confidence this check exists not
-	// to give (the review finding on the resolved arm, which printed
-	// "-> route, sent as X" and claimed a routed cost for a run whose gateway
-	// is off), and a halt asserted where none happens is the same error the
-	// other way.
+	// branches on), and it is not the same answer for every switch: via: auto
+	// never routes a Vertex run, and a via: cascade switch is inert for a run
+	// that did not ask for it. Every arm below reads it — a resolution printed
+	// as the run's where no run takes it is the false confidence this check
+	// exists not to give (the review finding on the resolved arm, which printed
+	// "-> route, sent as X" and claimed a routed cost no run pays), and a halt
+	// asserted where none happens is the same error the other way.
 	//
 	// It is asked once, outside the loop, because it is the same for every
-	// repository and every model: only the routes do not depend on it. It is
-	// asked of an api-key credential — doctor reads the policy and this
-	// machine's config, not the repository's fugaro.yaml, so neither the
-	// credential nor the stored key is its to read. api-key is the credential
-	// auto's key question is about, and Vertex answers the same for every other
-	// via — the sentence the auto state prints names that difference itself.
-	// The budget mode is not one of the facts it is asked of (AB1b, D3009): an
-	// api-key run has a gateway whatever the mode says, so the mode no longer
+	// repository and every model: only the routes do not depend on it. Every run
+	// this check judges is the vertex arm (R1), so the credential is not a fact
+	// it is asked of. The budget mode is not one of them either (AB1b, D3009):
+	// every run has a gateway whatever the mode says, so the mode no longer
 	// words any arm below.
-	reach, reason := routingReachOf(c, "api-key")
+	reach, reason := routingReachOf(c)
 	// inert is appended to a line whose resolution no run of this repository
 	// carries out, and its reader is the same one validate's note has: the line
 	// says what the switch licenses and the clause says that nothing here takes
@@ -3267,9 +3261,7 @@ func doctorRoutingChecks(lc *localcfg.Config, p *projectpolicy.Policy, why strin
 				tail := fmt.Sprintf(" — check the entry's models list, and that its allow_data_to admits %s", repo)
 				switch reach {
 				case routingAlways:
-					lines = append(lines, base+"; a run of this repository whose gateway is on halts at it (the project's routing switch is not usable)"+tail+layer.unknownFor(repo))
-				case routingKeyless:
-					lines = append(lines, base+"; via: auto is key-presence driven, so a run of this repository whose gateway is on halts at it unless the job has an Anthropic API key stored, and a Vertex run never reaches it at all"+tail+layer.unknownFor(repo))
+					lines = append(lines, base+"; a run of this repository halts at it (the project's routing switch is not usable)"+tail+layer.unknownFor(repo))
 				default:
 					// The switch is inert for a reason that is not the mode any
 					// more (AB1b, D3009): a via: cascade switch and a run that

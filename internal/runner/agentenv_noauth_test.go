@@ -26,8 +26,13 @@ import (
 // agent environment read no auth the file writes, and the environment they
 // build is the served arm or the vertex arm, holding none of the file's
 // credentials. The source half is what fails when a builder reaches for
-// r.cfg.Agent.Auth directly; the behavioral half pins the shape that reading
-// the run's model path delivers.
+// r.cfg.Agent.Auth directly; the behavioral half pins the two arms reading the
+// run's model path delivers.
+//
+// There is one arm per row and no auth loop (RA27, R1): a cloud run reads no
+// agent.auth, so its environment is the vertex arm where its job carries no
+// credentials service and the served arm where it does — the file's key makes
+// no difference to either.
 func TestCloudRunEnvironmentReadsNoFileAuth(t *testing.T) {
 	for _, name := range []string{"agentenv.go", "directcall.go"} {
 		assertReadsNoFileAuth(t, name)
@@ -49,23 +54,30 @@ func TestCloudRunEnvironmentReadsNoFileAuth(t *testing.T) {
 		"CLOUD_ML_REGION=us-east5", "ANTHROPIC_VERTEX_PROJECT_ID=proj-1234",
 	}
 	for _, c := range []struct {
-		auth string
-		// vertex is whether this row keeps its own credential-free arm, which
-		// vertex is the only auth to do (A2, R1).
-		vertex bool
+		name string
+		// served is whether this job carries the credentials service's address,
+		// which is the whole of what tells the two arms apart (serviceModelPath).
+		served bool
+		// file is the retired auth the file writes, dropped on every ref: it
+		// changes neither arm (R1).
+		file string
 	}{
-		{auth: "api-key"},
-		{auth: "oauth"},
-		{auth: config.AuthCascade},
-		{auth: "vertex", vertex: true},
+		{name: "a job with no service is the vertex arm", file: "api-key"},
+		{name: "a job the service serves is the served arm", served: true, file: config.AuthCascade},
 	} {
-		t.Run(c.auth, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			// Deps.Local is false: a cloud run, never a local invocation.
-			r := svcRun(t, c.auth, nil)
-			r.d.Env = parent
+			r := svcRun(t, c.file, func(r *run) {
+				if c.served {
+					r.cfgRes = noAuthResolution()
+					r.d.Env = append(parent, credentialsServiceURLEnv+"=https://creds.example")
+				} else {
+					r.d.Env = parent
+				}
+			})
 			r.gwAgent = &agent.Gateway{BaseURL: gwURL, Token: gatewayToken}
-			if got := r.chainServed(); got == c.vertex {
-				t.Fatalf("chainServed() = %v for a cloud run whose file writes %s, want %v: a cloud run is the served arm or the vertex arm, and vertex is the one that keeps its own (A2, R1)", got, c.auth, !c.vertex)
+			if got := r.chainServed(); got != c.served {
+				t.Fatalf("chainServed() = %v, want %v: a cloud run is the served arm where its job carries the service and the vertex arm where it does not (A2, R1)", got, c.served)
 			}
 			env, _, err := agent.BuildEnv(r.d.Env, agent.EnvSpec{
 				Auth: r.servedAuth(), Gateway: r.gateway(), ChainServed: r.chainServed(),
@@ -78,12 +90,12 @@ func TestCloudRunEnvironmentReadsNoFileAuth(t *testing.T) {
 					t.Errorf("the cloud run's environment carries a credential the file names (%q): %v", gone, env)
 				}
 			}
-			if c.vertex {
-				if !containsEntry(env, "CLAUDE_CODE_USE_VERTEX=1") {
-					t.Errorf("a vertex cloud run's environment is not the vertex arm: %v", env)
+			if c.served {
+				if !containsEntry(env, "ANTHROPIC_API_KEY="+gatewayToken) {
+					t.Errorf("a cloud run's environment is not the served arm's, which stands on the gateway's per-run token: %v", env)
 				}
-			} else if !containsEntry(env, "ANTHROPIC_API_KEY="+gatewayToken) {
-				t.Errorf("a cloud run's environment is not the served arm's, which stands on the gateway's per-run token: %v", env)
+			} else if !containsEntry(env, "CLAUDE_CODE_USE_VERTEX=1") {
+				t.Errorf("a vertex cloud run's environment is not the vertex arm: %v", env)
 			}
 		})
 	}

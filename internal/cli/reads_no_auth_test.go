@@ -19,9 +19,8 @@ import (
 // every repository, the batch refusal asks the switch the same question under
 // no auth, the attach line's unclaimed model is always the project's Vertex one,
 // and the listing's model-key line — whose condition read the auth — is gone
-// with it. The shared helpers that still take an auth argument keep their
-// signatures until RA27 (the plan's conventions): what this guard holds is that
-// these files no longer call them.
+// with it. RA27 deleted the shared helpers these files used to call; what this
+// guard holds is that none of them is written here again.
 
 // ra5LauncherFiles and ra5ListingFiles are the files plan task RA5 owns, split
 // by the two questions below. The sweep names them one by one rather than a
@@ -46,14 +45,12 @@ var authReaders = map[string]bool{
 	"AuthAPIKey":       true,
 	"AuthOAuth":        true,
 	"AuthCascade":      true,
-	// The helpers that take an auth to answer (the contract's list: their
-	// signatures live until RA27, their callers here do not).
-	"ServiceServedAuths":  true,
-	"ServiceSwitchedAuth": true,
-	"modelAuth":           true,
-	"servedAuth":          true,
-	"checkoutAgentAuth":   true,
-	"repoServiceAuth":     true,
+	// The helpers that take an auth to answer. RA27 deleted the shared ones
+	// (ServiceServedAuths, ServiceSwitchedAuth, checkoutAgentAuth,
+	// repoServiceAuth); modelAuth and servedAuth stay, reduced to the exec hold
+	// (R8, D3764), and are still no spelling for these files.
+	"modelAuth":  true,
+	"servedAuth": true,
 }
 
 // authLiterals are the retired key's values as a message or a comparison writes

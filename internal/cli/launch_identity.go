@@ -388,8 +388,7 @@ func (e *cloudEnv) executionServesTheService(ctx context.Context, slug string, s
 	if job != nil {
 		jobProfile = job.Profile
 	}
-	auth := e.repoServiceAuth(ctx, spec)
-	if len(credentialsServiceLaunchEnv(e.serviceConfig(), jobProfile, spec.Repo, auth, e.policyMode(ctx), reviewJob)) > 0 {
+	if len(credentialsServiceLaunchEnv(e.serviceConfig(), jobProfile, spec.Repo, e.policyMode(ctx), reviewJob)) > 0 {
 		return true, nil
 	}
 	be, ok := e.be.(jobBackendEnvReader)

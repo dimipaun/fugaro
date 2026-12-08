@@ -19,7 +19,7 @@ var contextRepos = []string{"acme/lib", "acme/other"}
 // contextLaunchFixture is a launch fixture of an installation whose
 // credentials service serves its repository: the block `fugaro update` writes
 // where it deploys one, and the repository's own record — the half its root's
-// apply writes (markRepoCredentialsServiceReady, infra.CredentialsServiceServes).
+// apply writes (markRepoCredentialsServiceReady, the repository's own switch).
 // The service is what reads a context repository for a run, so a launch that
 // cannot reach it is refused (contextReposRefusal).
 func contextLaunchFixture(t *testing.T) *launchBudgetFixture {
