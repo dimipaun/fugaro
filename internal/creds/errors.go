@@ -58,6 +58,17 @@ type ExhaustedUntil struct {
 	// not in it: there is no wait for it, and the selection that has none of
 	// these answers ErrNoCredential instead.
 	Held []Credential
+	// Earliest is the name of the credential At belongs to: the one whose own
+	// mark answers the earliest time, and therefore the one the wait is really
+	// about. It is the credential whose mark a reader looks at to say WHICH
+	// class of wait this is — a usage limit, a backoff — because Held is in the
+	// offered order and its first member is not necessarily the earliest.
+	//
+	// It is a name and never a value, and it is empty only where Held is: an
+	// answer a caller built by hand. A reader that finds it empty falls back to
+	// naming the credentials without a class, which is the shape before this
+	// field existed.
+	Earliest string
 }
 
 func (e *ExhaustedUntil) Error() string {
