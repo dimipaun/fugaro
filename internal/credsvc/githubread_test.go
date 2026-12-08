@@ -352,6 +352,22 @@ func TestGitHubReadNeedsNoAppID(t *testing.T) {
 		if n := gh.count(); n != 0 {
 			t.Errorf("the service reached GitHub %d times with no App to sign as, want none", n)
 		}
+		// A refusal this route answers after its caller was verified writes
+		// exactly one line, keyed by the repository the record was missing for,
+		// and this new cause is no exception (credentials-service rule).
+		lines := auditLines(t, s.audit)
+		if len(lines) != 1 {
+			t.Fatalf("the missing record's refusal wrote %d audit lines, want exactly 1: %v", len(lines), lines)
+		}
+		for field, want := range map[string]string{
+			"caller":     testPersonAccount,
+			"repository": githubSlug(t, testRepoPath),
+			"status":     ErrorStateUnavailable,
+		} {
+			if got := lines[0][field]; got != want {
+				t.Errorf("the refusal's line: %s = %v, want %q", field, got, want)
+			}
+		}
 	})
 }
 
