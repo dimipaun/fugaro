@@ -20,8 +20,8 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": 5,
-      "$comment": "orchestrator.SchemaVersion. Migrate raises a document written by an earlier release (0, 1, 2, 3 or 4) to this value, one version at a time: 0 is the node from before the schema carried a version, 1 the node from before the ladder kept its ledger on an item, 2 the node from before a work item carried a spec — one of the two steps that also rewrite stored digests, because `spec` is digested and an approval stored under the old walk would never launch again — 3 the node from before the ledger named the item it is on, which the reports job's read needs (repo, run_id), and 4 the node from before a work item carried the ticket it came from, that ticket's body hash and its plan task, which rewrites stored digests for the same reason."
+      "const": 6,
+      "$comment": "orchestrator.SchemaVersion. Migrate raises a document written by an earlier release (0, 1, 2, 3, 4 or 5) to this value, one version at a time: 0 is the node from before the schema carried a version, 1 the node from before the ladder kept its ledger on an item, 2 the node from before a work item carried a spec — one of the two steps that also rewrite stored digests, because `spec` is digested and an approval stored under the old walk would never launch again — 3 the node from before the ledger named the item it is on, which the reports job's read needs (repo, run_id), and 4 the node from before a work item carried the ticket it came from, that ticket's body hash and its plan task, which rewrites stored digests for the same reason, and 5 the node from before a work item carried `hold` — bookkeeping, so that step is the version and nothing else."
     },
     "rev": {
       "type": "integer",
@@ -186,7 +186,7 @@
         },
         "hold": {
           "type": "boolean",
-          "description": "The pause a session puts on one item, set and cleared through the item's own upsert. While it stands the daemon's launch selection skips the item, so nothing new starts for it, and clearing it lets the approval already standing start the work. Bookkeeping like `adopted`: it moves no digest, so holding an approved item revokes nothing and releasing it needs no new approval. It moves no phase and touches no run in flight."
+          "description": "The pause a person or a session puts on one item, set and cleared through the item's own upsert. While it stands the daemon's launch selection skips the item, so nothing new starts for it, and clearing it lets the approval already standing start the work. Bookkeeping like `adopted`: it moves no digest, so holding an approved item revokes nothing and releasing it needs no new approval. It moves no phase and touches no run in flight, and the daemon and the decision agent may carry neither value, because pausing and releasing are the stop direction."
         },
         "escalation": {
           "$ref": "#/$defs/escalation",

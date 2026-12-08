@@ -48,8 +48,10 @@ import (
 // cannot see as an unknown one rather than as an addition it may ignore, and
 // the version is what tells it to stop instead (F20 of docs/outer-loop-
 // escalation, where the ladder's ledger bought the same bump, and E12 of the
-// same plan, where the block's repo and run id did).
-const SchemaVersion = 5
+// same plan, where the block's repo and run id did). The item's `hold`, which
+// the release behind refuses like any other field it does not model, is this
+// release's own.
+const SchemaVersion = 6
 
 // ApprovalAttempts is what one approval covers: the attempt the person
 // approved and at most one automatic retry of that same spec (the owner's
@@ -874,6 +876,11 @@ func Migrate(s State) (State, bool) {
 		case 4:
 			s.SchemaVersion = 5
 			redigestV4(&s)
+		case 5:
+			// `hold` is bookkeeping: every walk skips it, so the step is the
+			// version and nothing else — no digest to rewrite, no approval to
+			// carry over.
+			s.SchemaVersion = 6
 		default:
 			// A version with no step of its own is one this release cannot
 			// place — the chain has a hole in it, which is a bug here rather

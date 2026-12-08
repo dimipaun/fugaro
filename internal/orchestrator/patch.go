@@ -330,6 +330,16 @@ func applyCompact(s *State, a Actor) error {
 // a dependency done, forge a spent approval or steer an item into rung 3,
 // where a merge happens (G12).
 func applyUpsert(s *State, op WorkItemOp, a Actor) error {
+	// Holding an item and releasing one are the stop direction, like a cancel:
+	// they are the person's, or a session's for them. The daemon moves phases
+	// through the fields below and the decision agent proposes, and neither
+	// pauses or releases an item — an agent that could clear a hold a session
+	// placed would put back the work that session stopped, and one that could
+	// set it would stop the plan's work, which is the power applyCancel refuses
+	// it too.
+	if op.Hold != nil && !mayActForAPerson(a.Class) {
+		return fmt.Errorf("%w: a %s may not hold or release a work item, which is a person's or a session's", ErrActorNotAllowed, a.Class)
+	}
 	daemonOnly := op.Phase != nil || op.RunID != nil || op.SpentApprovalAt != nil || op.Attempts != nil ||
 		op.Intent != nil || op.Escalation != nil || op.External != nil || op.Adopted != nil || op.ClearApproval != nil
 	if daemonOnly && a.Class != Daemon {
@@ -390,9 +400,10 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		w.DependsOn = copyOf(*op.DependsOn)
 	}
 	if op.Hold != nil {
-		// The pause is a session's, like the declaration beside it: it is not
-		// digested, so setting or clearing it leaves an approval where it is,
-		// and it is not a phase, so it moves the item nowhere.
+		// The pause is a person's, or a session's for one, and the class fence
+		// above is why: it is not digested, so setting or clearing it leaves an
+		// approval where it is, and it is not a phase, so it moves the item
+		// nowhere.
 		w.Hold = *op.Hold
 	}
 

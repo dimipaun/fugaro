@@ -253,6 +253,99 @@ func TestAHoldNeverTouchesARunInFlight(t *testing.T) {
 	}
 }
 
+// TestOnlyAPersonOrASessionHoldsAWorkItem is the class side of the pause: it
+// is the stop direction, like a cancel, so the daemon and the decision agent
+// may carry neither `hold: true` nor `hold: false`. An agent that could clear
+// a hold would put back the work the session stopped, and one that could set
+// one would stop the plan's own work — the power applyCancel refuses it too.
+//
+// Mutation: drop the mayActForAPerson check from applyUpsert and the decision
+// agent below releases the hold a session placed, so the plan launches work
+// the session stopped.
+func TestOnlyAPersonOrASessionHoldsAWorkItem(t *testing.T) {
+	now := o6Now()
+	s := o6Node(t, now, o6Item("wi-1", orchestrator.PhaseQueued, now.Add(-time.Hour)))
+
+	// The item is approved on purpose, and the hold lands before the refusals:
+	// under an unapproved item the refusal could come from that rather than
+	// from the class, and a fence covered by a second refusal is not covered.
+	held := mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, holdOp("wi-1", true))
+	if !held.WorkItems[0].Hold {
+		t.Fatal("the session's own hold did not land")
+	}
+
+	for _, class := range []orchestrator.Class{orchestrator.Daemon, orchestrator.DecisionAgent} {
+		for _, hold := range []bool{true, false} {
+			if _, err := applyAs(t, held, class, "orchestrator-a", now, holdOp("wi-1", hold)); !errors.Is(err, orchestrator.ErrActorNotAllowed) {
+				t.Fatalf("a %s actor set hold=%v: err = %v, want %v", class, hold, err, orchestrator.ErrActorNotAllowed)
+			}
+		}
+		if !held.WorkItems[0].Hold {
+			t.Fatalf("a %s actor's refused hold still cleared the session's: %+v", class, held.WorkItems[0])
+		}
+	}
+	if got := orchestrator.Plan(held, orchestrator.RunView{}, o6Caps(), now); len(got) != 0 {
+		t.Fatalf("the plan starts work for an item a refused hold was to release: %+v", got)
+	}
+
+	released := mustApply(t, held, orchestrator.Person, "owner", now, holdOp("wi-1", false))
+	if released.WorkItems[0].Hold {
+		t.Fatal("the person's release did not clear the hold")
+	}
+}
+
+// TestStateV5MigratesToV6 is the raise the new field needs: this document is
+// closed, so an item's `hold` is a field the release behind refuses rather than
+// one it may ignore, and a node it wrote carries the version Migrate raises.
+// The raise is the version and nothing else — `hold` is bookkeeping, so no walk
+// changes, no digest moves and no approval is revoked — and the field itself
+// survives the write and the read.
+//
+// Mutation: drop the 5 -> 6 step from Migrate and the node below is one the
+// chain cannot place; make the walk cover `hold` and the digest assertion moves
+// an approval the person gave off the item it was given on.
+func TestStateV5MigratesToV6(t *testing.T) {
+	now := o6Now()
+	s := o6Node(t, now, o6Item("wi-1", orchestrator.PhaseQueued, now.Add(-time.Hour)))
+	raw, err := orchestrator.EncodeState(s)
+	if err != nil {
+		t.Fatalf("this release refuses the state it writes: %v", err)
+	}
+	doc := document(t, raw)
+	doc["schema_version"] = 5
+	previous := remarshal(t, doc)
+
+	raised, err := orchestrator.DecodeState(previous)
+	if err != nil {
+		t.Fatalf("a node from the release behind did not decode: %v", err)
+	}
+	if raised.SchemaVersion != orchestrator.SchemaVersion {
+		t.Fatalf("the node came back at schema version %d, want %d", raised.SchemaVersion, orchestrator.SchemaVersion)
+	}
+	if got, want := orchestrator.SpecDigest(raised.WorkItems[0]), orchestrator.SpecDigest(s.WorkItems[0]); got != want {
+		t.Fatalf("the raise moved the item's digest to %s, and `hold` is bookkeeping: want %s", got, want)
+	}
+	if raised.WorkItems[0].Approved == nil {
+		t.Fatal("the raise dropped the approval the node behind carried")
+	}
+
+	held := mustApply(t, s, orchestrator.Person, "owner", now, holdOp("wi-1", true))
+	written, err := orchestrator.EncodeState(held)
+	if err != nil {
+		t.Fatalf("the held state does not encode: %v", err)
+	}
+	back, err := orchestrator.DecodeState(written)
+	if err != nil {
+		t.Fatalf("the node this release writes is not one it reads: %v", err)
+	}
+	if !back.WorkItems[0].Hold {
+		t.Fatal("the hold did not survive the write and the read")
+	}
+	if _, changed := orchestrator.Migrate(back); changed {
+		t.Fatal("a node this release wrote is still being migrated, so every start-up would rewrite it")
+	}
+}
+
 // TestTheSchemasReadTheCancelOpAndTheHold (G1 at the wire): the two shapes a
 // session sends are the ones the published documents describe — the cancel op
 // with its id and reason, the hold flag on the upsert — and the shapes that
