@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -190,7 +191,7 @@ func TestAHoldSkipsTheItemAndReleasingItRestoresTheLaunch(t *testing.T) {
 	digest := orchestrator.SpecDigest(s.WorkItems[0])
 
 	held := mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, holdOp("wi-1", true))
-	if !held.WorkItems[0].Hold {
+	if !held.Holds("wi-1") {
 		t.Fatal("the session's hold did not land")
 	}
 	if got := orchestrator.Plan(held, orchestrator.RunView{}, o6Caps(), now); len(got) != 0 {
@@ -211,7 +212,7 @@ func TestAHoldSkipsTheItemAndReleasingItRestoresTheLaunch(t *testing.T) {
 	}
 
 	released := mustApply(t, held, orchestrator.Person, "owner", now, holdOp("wi-1", false))
-	if released.WorkItems[0].Hold {
+	if released.Holds("wi-1") {
 		t.Fatal("the release did not clear the hold")
 	}
 	action := onlyAction(t, orchestrator.Plan(released, orchestrator.RunView{}, o6Caps(), now))
@@ -270,7 +271,7 @@ func TestOnlyAPersonOrASessionHoldsAWorkItem(t *testing.T) {
 	// under an unapproved item the refusal could come from that rather than
 	// from the class, and a fence covered by a second refusal is not covered.
 	held := mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, holdOp("wi-1", true))
-	if !held.WorkItems[0].Hold {
+	if !held.Holds("wi-1") {
 		t.Fatal("the session's own hold did not land")
 	}
 
@@ -280,7 +281,7 @@ func TestOnlyAPersonOrASessionHoldsAWorkItem(t *testing.T) {
 				t.Fatalf("a %s actor set hold=%v: err = %v, want %v", class, hold, err, orchestrator.ErrActorNotAllowed)
 			}
 		}
-		if !held.WorkItems[0].Hold {
+		if !held.Holds("wi-1") {
 			t.Fatalf("a %s actor's refused hold still cleared the session's: %+v", class, held.WorkItems[0])
 		}
 	}
@@ -289,60 +290,140 @@ func TestOnlyAPersonOrASessionHoldsAWorkItem(t *testing.T) {
 	}
 
 	released := mustApply(t, held, orchestrator.Person, "owner", now, holdOp("wi-1", false))
-	if released.WorkItems[0].Hold {
+	if released.Holds("wi-1") {
 		t.Fatal("the person's release did not clear the hold")
 	}
 }
 
-// TestStateV5MigratesToV6 is the raise the new field needs: this document is
-// closed, so an item's `hold` is a field the release behind refuses rather than
-// one it may ignore, and a node it wrote carries the version Migrate raises.
-// The raise is the version and nothing else — `hold` is bookkeeping, so no walk
-// changes, no digest moves and no approval is revoked — and the field itself
-// survives the write and the read.
+// TestAHeldNodeIsTheDocumentTheReleaseBehindWrites is why the pause is a fact
+// and not a field of the item. This document is closed: a field added to it is
+// a node the release behind refuses (compat_test.go, F35), so an item carrying
+// `hold` would make every held node unreadable to a daemon whose image the
+// update has not rebuilt and to a member who has not upgraded. The pause
+// written as the item's hold fact is a key in a map that release already reads,
+// which is why it costs no schema version and no migration.
 //
-// Mutation: drop the 5 -> 6 step from Migrate and the node below is one the
-// chain cannot place; make the walk cover `hold` and the digest assertion moves
-// an approval the person gave off the item it was given on.
-func TestStateV5MigratesToV6(t *testing.T) {
+// Mutation: store the hold as a field of WorkItem and the release behind's own
+// frozen shape refuses the document below — the four ways the reviewer's
+// finding reports.
+func TestAHeldNodeIsTheDocumentTheReleaseBehindWrites(t *testing.T) {
+	prevState := compileSchema(t, "testdata/prev-release/state.schema.json")
 	now := o6Now()
 	s := o6Node(t, now, o6Item("wi-1", orchestrator.PhaseQueued, now.Add(-time.Hour)))
-	raw, err := orchestrator.EncodeState(s)
-	if err != nil {
-		t.Fatalf("this release refuses the state it writes: %v", err)
+	held := mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, holdOp("wi-1", true))
+	if !held.Holds("wi-1") {
+		t.Fatal("the session's hold did not land")
 	}
+	if held.SchemaVersion != orchestrator.SchemaVersion {
+		t.Fatalf("the held node is at schema version %d, want %d, the version this release already wrote", held.SchemaVersion, orchestrator.SchemaVersion)
+	}
+
+	raw, err := orchestrator.EncodeState(held)
+	if err != nil {
+		t.Fatalf("this release refuses the held state it writes: %v", err)
+	}
+	if err := prevState.Validate(jsonValue(t, raw)); err != nil {
+		t.Errorf("the release behind refuses the node a held item is written in: %v", err)
+	}
+
+	// The pause is the fact the reader goes by, and the item itself is untouched
+	// by it: no field of the twelve the release behind knows carries it.
 	doc := document(t, raw)
-	doc["schema_version"] = 5
-	previous := remarshal(t, doc)
-
-	raised, err := orchestrator.DecodeState(previous)
-	if err != nil {
-		t.Fatalf("a node from the release behind did not decode: %v", err)
+	facts, ok := doc["facts"].(map[string]any)
+	if !ok {
+		t.Fatalf("the held node carries no facts map: %v", doc["facts"])
 	}
-	if raised.SchemaVersion != orchestrator.SchemaVersion {
-		t.Fatalf("the node came back at schema version %d, want %d", raised.SchemaVersion, orchestrator.SchemaVersion)
+	if _, ok := facts[orchestrator.HoldFactKey("wi-1")]; !ok {
+		t.Errorf("the held node carries no %q fact: %v", orchestrator.HoldFactKey("wi-1"), facts)
 	}
-	if got, want := orchestrator.SpecDigest(raised.WorkItems[0]), orchestrator.SpecDigest(s.WorkItems[0]); got != want {
-		t.Fatalf("the raise moved the item's digest to %s, and `hold` is bookkeeping: want %s", got, want)
+	item, ok := doc["work_items"].([]any)[0].(map[string]any)
+	if !ok {
+		t.Fatalf("the held node carries no work item: %v", doc["work_items"])
 	}
-	if raised.WorkItems[0].Approved == nil {
-		t.Fatal("the raise dropped the approval the node behind carried")
+	if _, ok := item["hold"]; ok {
+		t.Error("the item carries a `hold` field, and a field added to this closed document is the node the release behind refuses")
 	}
 
-	held := mustApply(t, s, orchestrator.Person, "owner", now, holdOp("wi-1", true))
-	written, err := orchestrator.EncodeState(held)
-	if err != nil {
-		t.Fatalf("the held state does not encode: %v", err)
-	}
-	back, err := orchestrator.DecodeState(written)
+	// And the release behind is not the only reader: this release reads back
+	// what it wrote, at the version it wrote it, with no migration to run.
+	back, err := orchestrator.DecodeState(raw)
 	if err != nil {
 		t.Fatalf("the node this release writes is not one it reads: %v", err)
 	}
-	if !back.WorkItems[0].Hold {
+	if !back.Holds("wi-1") {
 		t.Fatal("the hold did not survive the write and the read")
 	}
 	if _, changed := orchestrator.Migrate(back); changed {
 		t.Fatal("a node this release wrote is still being migrated, so every start-up would rewrite it")
+	}
+}
+
+// TestOnlyTheUpsertWritesTheHold: the hold's key is one a reader outside the
+// daemon acts on, so the two ops that take a fact by name refuse it for every
+// class — a fact_set under that key would pause or unpause an item without
+// naming the item it pauses, and without the class fence the upsert keeps.
+//
+// Mutation: let fact_set through and the decision agent below clears a session's
+// hold, so the plan launches work the session stopped.
+func TestOnlyTheUpsertWritesTheHold(t *testing.T) {
+	now := o6Now()
+	key := orchestrator.HoldFactKey("wi-1")
+	if key == "" {
+		t.Fatal("the hold has no key")
+	}
+	for _, class := range []orchestrator.Class{orchestrator.Person, orchestrator.Session, orchestrator.Daemon, orchestrator.DecisionAgent} {
+		s := o6Node(t, now, o6Item("wi-1", orchestrator.PhaseQueued, now.Add(-time.Hour)))
+		held := mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, holdOp("wi-1", true))
+		for _, op := range []orchestrator.Op{
+			{Op: orchestrator.OpFactSet, Fact: &orchestrator.FactOp{Key: key, Value: "released"}},
+			{Op: orchestrator.OpFactDelete, Fact: &orchestrator.FactOp{Key: key}},
+		} {
+			if _, err := applyAs(t, held, class, "orchestrator-a", now, op); !errors.Is(err, orchestrator.ErrInvalid) {
+				t.Errorf("a %s actor sent %s under %q: err = %v, want %v", class, op.Op, key, err, orchestrator.ErrInvalid)
+			}
+		}
+		if !held.Holds("wi-1") {
+			t.Errorf("a %s actor's refused fact op cleared the session's hold", class)
+		}
+	}
+}
+
+// TestACompactionNeverDropsAHold: the facts map is trimmed to the keys that
+// sort first past keptFacts, and a hold is a control rather than history —
+// dropping one would start the work a person stopped. The item below is held
+// under a key that sorts after every filler, so a trim that did not exempt the
+// prefix would drop exactly this one.
+//
+// Mutation: take the exemption out of retainFacts and the hold is gone from the
+// node the compaction wrote, which the plan below then launches.
+func TestACompactionNeverDropsAHold(t *testing.T) {
+	now := o6Now()
+	s := o6Node(t, now, o6Item("zz-1", orchestrator.PhaseQueued, now.Add(-time.Hour)))
+	held := mustApply(t, s, orchestrator.Session, "session:20261208-090000-abcd", now, holdOp("zz-1", true))
+	facts := map[string]orchestrator.Fact{}
+	for i := 0; i < 40; i++ {
+		facts[fmt.Sprintf("a%02d", i)] = orchestrator.Fact{Value: "filler", By: orchestrator.Daemon}
+	}
+	for k, f := range held.Facts {
+		facts[k] = f
+	}
+	held.Facts = facts
+	if len(held.Facts) <= 32 {
+		t.Fatalf("the node carries %d facts, and this test needs more than the 32 a trim keeps", len(held.Facts))
+	}
+	if orchestrator.HoldFactKey("zz-1") <= "a39" {
+		t.Fatalf("the hold's key %q does not sort after the fillers, so this test cannot tell the exemption from the trim", orchestrator.HoldFactKey("zz-1"))
+	}
+
+	kept := orchestrator.Retain(held, now)
+	if !kept.Holds("zz-1") {
+		t.Fatalf("the compaction dropped the hold, and the daemon starts what a session paused: %v", kept.Facts)
+	}
+	if _, ok := kept.Facts["a39"]; ok {
+		t.Errorf("the trim kept the fact %q, so nothing was trimmed and this test proves nothing", "a39")
+	}
+	if got := orchestrator.Plan(kept, orchestrator.RunView{}, o6Caps(), now); len(got) != 0 {
+		t.Fatalf("the plan starts work for an item a compaction was to leave held: %+v", got)
 	}
 }
 
@@ -404,25 +485,24 @@ func TestTheSchemasReadTheCancelOpAndTheHold(t *testing.T) {
 		})
 	}
 
-	// The state document carries the hold as an optional field of an item, and
-	// a document that predates it is one this release still reads: the item
-	// below is the fixture's, with nothing added.
+	// The state document carries the hold as a fact and not as a field of the
+	// item — the closed shape is what the release behind refuses, and the facts
+	// map is what it already reads — so the schema accepts the document a held
+	// node is written in, and refuses one that carries the field.
 	s := mustDecode(t, readFixture(t), true)
-	raw, err := orchestrator.EncodeState(s)
+	held := mustApply(t, s, orchestrator.Person, "owner", time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC),
+		holdOp(s.WorkItems[0].ID, true))
+	raw, err := orchestrator.EncodeState(held)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := validates(stateSch, raw); err != nil {
-		t.Fatalf("a state without a hold is refused: %v", err)
-	}
-	held := s.Clone()
-	held.WorkItems[0].Hold = true
-	heldRaw, err := orchestrator.EncodeState(held)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := validates(stateSch, heldRaw); err != nil {
 		t.Fatalf("a state with a held item is refused: %v", err)
+	}
+	doc := document(t, raw)
+	workItemAt(t, doc, 0)["hold"] = true
+	if err := validates(stateSch, remarshal(t, doc)); err == nil {
+		t.Error("the state schema reads an item carrying a `hold` field, and the closed shape is what keeps the pause out of the document the release behind refuses")
 	}
 }
 

@@ -112,12 +112,16 @@ type WorkItemOp struct {
 	// so writing one is an edit and an edit revokes a standing approval.
 	BodySHA256 *string `json:"body_sha256,omitempty"`
 	PlanTask   *string `json:"plan_task,omitempty"`
-	// Hold is the pause a session puts on one item: while it stands the daemon's
-	// launch selection skips the item, and clearing it lets the work go on. It is
-	// not digested — it is bookkeeping, like the phase — so holding an approved
-	// item does not revoke the approval and releasing it needs no new one. It is
-	// the session's own field rather than the daemon's: pausing and resuming one
-	// item is what a person's session does, and it moves no phase.
+	// Hold is the pause a person or a session puts on one item, carried here
+	// rather than as a field of WorkItem because the state document is closed:
+	// a field added to it is a node the release behind refuses, while this is
+	// stored as the item's hold fact (HoldFactKey), which no reader has to know
+	// to carry. While it stands the daemon's launch selection skips the item,
+	// and clearing it lets the work go on. It is not digested — it is a fact,
+	// not a declaration — so holding an approved item does not revoke the
+	// approval and releasing it needs no new one. It is the person's or their
+	// session's rather than the daemon's: pausing and resuming one item is what
+	// a session acting for a person does, and it moves no phase.
 	Hold *bool `json:"hold,omitempty"`
 
 	Phase           *Phase      `json:"phase,omitempty"`
@@ -400,11 +404,14 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 		w.DependsOn = copyOf(*op.DependsOn)
 	}
 	if op.Hold != nil {
-		// The pause is a person's, or a session's for one, and the class fence
-		// above is why: it is not digested, so setting or clearing it leaves an
-		// approval where it is, and it is not a phase, so it moves the item
-		// nowhere.
-		w.Hold = *op.Hold
+		// Written as the item's hold fact, which is where a reader that does not
+		// model a hold carries it too: the pause is a person's, or a session's
+		// for one, and the class fence above is why. It is not digested, so
+		// setting or clearing it leaves an approval where it is, and it is not a
+		// phase, so it moves the item nowhere.
+		if err := writeHold(s, w.ID, *op.Hold, a); err != nil {
+			return err
+		}
 	}
 
 	if SpecDigest(w) != before {
@@ -671,6 +678,8 @@ func applyCancel(s *State, op CancelOp, a Actor) error {
 	w.Approved = nil
 	w.Note = reason
 	s.WorkItems[i] = w
+	// The item is stopped for good, so a pause on it has nothing left to hold.
+	dropHold(s, w.ID)
 	return nil
 }
 
@@ -699,6 +708,7 @@ func applyArchive(s *State, op ArchiveOp, a Actor) error {
 	}
 	s.Archived = append(s.Archived, Archived{ID: w.ID, Outcome: outcome, At: stamp(a.Now)})
 	s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
+	dropHold(s, w.ID)
 	return nil
 }
 
@@ -780,6 +790,9 @@ func applyDecisionResolve(s *State, op ResolveOp, a Actor) error {
 }
 
 func applyFactSet(s *State, op FactOp, a Actor) error {
+	if err := notAHoldFact(op.Key); err != nil {
+		return err
+	}
 	value := cleanLine(op.Value, MaxFactValueRunes)
 	if value == "" {
 		return fmt.Errorf("%w: a fact carries a value, and deleting one is fact_delete", ErrInvalid)
@@ -792,11 +805,55 @@ func applyFactSet(s *State, op FactOp, a Actor) error {
 }
 
 func applyFactDelete(s *State, op FactOp) error {
+	if err := notAHoldFact(op.Key); err != nil {
+		return err
+	}
 	if _, ok := s.Facts[op.Key]; !ok {
 		return fmt.Errorf("%w: no fact %q", ErrNotFound, safetext.OneLine(op.Key))
 	}
 	delete(s.Facts, op.Key)
 	return nil
+}
+
+// notAHoldFact refuses the key of a hold through the two op kinds that take a
+// fact by name. A hold is an item's, and its key is one a reader outside the
+// daemon acts on: writing it here would set or clear a pause without naming the
+// item it pauses, and without the class fence applyUpsert keeps for it.
+func notAHoldFact(key string) error {
+	if strings.HasPrefix(key, HoldFactPrefix) {
+		return fmt.Errorf("%w: %q is a work item's hold, and work_item_upsert carrying hold writes it", ErrInvalid, safetext.OneLine(key))
+	}
+	return nil
+}
+
+// writeHold sets or clears the item's pause. It is the hold fact and nothing
+// else: the item is not touched, which is why holding one that is approved
+// leaves the approval standing and releasing it needs no new one.
+//
+// The key is the item's id under the prefix the readers go by (HoldFactKey), so
+// an id too long to key is refused rather than written — the fact would fail
+// the key's own shape and take the whole node down with it.
+func writeHold(s *State, id string, hold bool, a Actor) error {
+	key := HoldFactKey(id)
+	if !hold {
+		delete(s.Facts, key)
+		return nil
+	}
+	if !idRE.MatchString(key) {
+		return fmt.Errorf("%w: %q is too long to hold, a hold's key being hold_<id>", ErrInvalid, safetext.OneLine(id))
+	}
+	if s.Facts == nil {
+		s.Facts = map[string]Fact{}
+	}
+	s.Facts[key] = Fact{Value: holdFactValue, By: a.Class}
+	return nil
+}
+
+// dropHold forgets the pause on an item that is leaving the work list. A hold
+// never stops an archive — it is not what archivable asks — but the fact names
+// one item, and one left behind is a key a later item could be handed.
+func dropHold(s *State, id string) {
+	delete(s.Facts, HoldFactKey(id))
 }
 
 // applyGoalSet writes the standing aim. Only a person's own word sets it, and

@@ -1,5 +1,5 @@
 {
-  "schema_version": 6,
+  "schema_version": 5,
   "rev": 12,
   "agent_id": "orchestrator-a",
   "role": "orchestrator",

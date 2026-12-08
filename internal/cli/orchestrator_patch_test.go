@@ -496,8 +496,8 @@ func TestPatchCancelsAndHoldsAWorkItem(t *testing.T) {
 	if out, _, err := runOrchestrator(t, "", "orchestrator", "patch", "-f", path); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if w, ok := storedOrchestratorState(t, f).Item("stale-a"); !ok || !w.Hold {
-		t.Fatalf("the held item is %+v, and the session's hold is what it wrote", w)
+	if held := storedOrchestratorState(t, f); !held.Holds("stale-a") {
+		t.Fatalf("the item is not held, and the session's hold is what it wrote: %+v", held.Facts)
 	}
 
 	const reason = "stale since 2026-11-14: nothing has run for it"

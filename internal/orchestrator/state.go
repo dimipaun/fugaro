@@ -48,10 +48,8 @@ import (
 // cannot see as an unknown one rather than as an addition it may ignore, and
 // the version is what tells it to stop instead (F20 of docs/outer-loop-
 // escalation, where the ladder's ledger bought the same bump, and E12 of the
-// same plan, where the block's repo and run id did). The item's `hold`, which
-// the release behind refuses like any other field it does not model, is this
-// release's own.
-const SchemaVersion = 6
+// same plan, where the block's repo and run id did).
+const SchemaVersion = 5
 
 // ApprovalAttempts is what one approval covers: the attempt the person
 // approved and at most one automatic retry of that same spec (the owner's
@@ -437,15 +435,6 @@ type WorkItem struct {
 	// (AttemptsUnder), which the caps count from too.
 	Attempts int    `json:"attempts"`
 	Note     string `json:"note,omitempty"`
-	// Hold is the pause a session puts on one item: while it stands the daemon's
-	// launch selection skips the item (nextAttempt), so nothing new starts for it,
-	// and clearing it lets the approval already standing start the work. It is
-	// bookkeeping and not part of the spec — holding an approved item does not
-	// revoke the approval, and releasing it needs no new one — and it is the
-	// declaration's side of the fence: a session writes it through
-	// work_item_upsert like any other field, and it never moves the phase and
-	// never touches a run in flight.
-	Hold bool `json:"hold,omitempty"`
 	// Adopted marks an item the daemon wrote for a run already in flight when
 	// it took the id over (D2702): the run was started by something else, so
 	// the item is the daemon's record of it rather than a launch it planned,
@@ -507,8 +496,8 @@ func (d Decision) Resolved() bool { return d.ResolvedAt != nil }
 // daemon derived.
 //
 // Facts are free key/value pairs — there is no vocabulary and no list of
-// names this package refuses — but two of the keys are what a reader outside
-// the daemon goes by, so they are the two the daemon writes on purpose:
+// names this package refuses — but three of the keys are what a reader
+// outside the daemon goes by, so they are the three written on purpose:
 //
 //   - `plan_in_flight` names a plan one of the runs the daemon adopted at
 //     start-up belongs to, so the session that opens a checkout afterwards
@@ -518,9 +507,42 @@ func (d Decision) Resolved() bool { return d.ResolvedAt != nil }
 //     began (D2709, D2710). It is a fact rather than a new field because the
 //     graph is repaired on the item's next attempt and what is worth keeping
 //     is the note that the graph was wrong.
+//   - `hold` is the pause a person or a session puts on one item, and the one
+//     key of the three the daemon does not write (HoldFactKey). It is a fact
+//     rather than a field of WorkItem because this document is closed: a field
+//     added to it is a node the release behind refuses, while a key in the
+//     facts map it already reads is one it carries without knowing it — so the
+//     pause costs no schema version and no migration, and the item's spec, its
+//     digest and its approval are untouched by it.
 type Fact struct {
 	Value string `json:"value"`
 	By    Class  `json:"by"`
+}
+
+// HoldFactPrefix starts the key of the fact that pauses one work item:
+// `hold_<item id>`. holdFactValue is what that fact says, so a person reading
+// the node's facts sees what it does rather than a flag's name.
+const (
+	HoldFactPrefix = "hold_"
+	holdFactValue  = "nothing starts for this item until the hold is cleared"
+)
+
+// HoldFactKey is the key of the fact that pauses the work item id, and the one
+// key a reader of this package goes by that no daemon writes: `work_item_upsert`
+// carrying a hold writes it (a person's, or a session's for them) and carrying
+// the release drops it, and nextAttempt skips an item whose key stands. The
+// prefix is a constant because two readers go by it — the payload's class fence
+// in applyFactSet, and the retention that must never drop a hold — and a second
+// spelling of it would be a hold one of them could not see.
+func HoldFactKey(id string) string { return HoldFactPrefix + id }
+
+// Holds reports whether the pause stands on the work item id: the fact is
+// there, whatever it says. The two readers outside this file go by it — the
+// brief a session reads and `fugaro orchestrator state`'s items — as does
+// nextAttempt, which is the one place the pause changes what happens.
+func (s State) Holds(id string) bool {
+	_, ok := s.Facts[HoldFactKey(id)]
+	return ok
 }
 
 // Counters is how many decision-agent calls the state records inside the
@@ -724,7 +746,7 @@ func DecisionCalls(s State, now time.Time) Counters {
 // daemon records about the attempts at an item rather than what the person
 // approves. It is a skip list and not an include list on purpose, so a field
 // added to WorkItem later is digested without anyone remembering to add it
-// here (TestSpecDigestCoversEveryFieldButTheBookkeepingList pins the nine).
+// here (TestSpecDigestCoversEveryFieldButTheBookkeepingList pins the eight).
 //
 // The ledger is one of them, and it is the one whose absence would stop the
 // ladder: the daemon writes a transition every time it moves an item, and a
@@ -734,10 +756,8 @@ func DecisionCalls(s State, now time.Time) Counters {
 // than what the work is: the person approving an adopted item approves the
 // brief in front of them, and a digest that covered the mark would make "a
 // run the daemon took over" and "the work that was read" one question
-// (D2702). The hold is one because holding an approved item is a pause and
-// not an edit: a digested hold would revoke the approval the release is
-// supposed to leave standing, and releasing it would then need a new one.
-var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "attempts", "note", "approved", "escalation", "adopted", "hold"}
+// (D2702).
+var bookkeepingFields = []string{"phase", "run_id", "spent_approval_at", "attempts", "note", "approved", "escalation", "adopted"}
 
 // SpecDigest is the digest of everything a person approves when they approve
 // a work item: every field but the bookkeeping list, hashed in declaration
@@ -876,11 +896,6 @@ func Migrate(s State) (State, bool) {
 		case 4:
 			s.SchemaVersion = 5
 			redigestV4(&s)
-		case 5:
-			// `hold` is bookkeeping: every walk skips it, so the step is the
-			// version and nothing else — no digest to rewrite, no approval to
-			// carry over.
-			s.SchemaVersion = 6
 		default:
 			// A version with no step of its own is one this release cannot
 			// place — the chain has a hole in it, which is a bug here rather
@@ -1142,17 +1157,29 @@ func countedDecision(d Decision, now time.Time) bool {
 // dayStart is the boundary DecisionCalls reads the day's count from.
 func dayStart(now time.Time) time.Time { return now.UTC().Truncate(24 * time.Hour) }
 
-// retainFacts keeps the facts whose keys sort first past keptFacts. A fact has
-// no age to sort by — the document keeps none, a fact being durable by
-// definition — so the order is the key order, which is at least the same
-// answer everywhere and at every run.
+// retainFacts keeps the facts whose keys sort first past keptFacts, and every
+// hold whatever its key sorts as. A fact has no age to sort by — the document
+// keeps none, a fact being durable by definition — so the order is the key
+// order, which is at least the same answer everywhere and at every run; but a
+// hold is a control rather than history, and a compaction that dropped one
+// would start work a person stopped.
 func retainFacts(facts map[string]Fact) map[string]Fact {
 	if len(facts) <= keptFacts {
 		return facts
 	}
-	keys := sortedKeys(facts)
 	kept := make(map[string]Fact, keptFacts)
-	for _, k := range keys[:keptFacts] {
+	for k, f := range facts {
+		if strings.HasPrefix(k, HoldFactPrefix) {
+			kept[k] = f
+		}
+	}
+	for _, k := range sortedKeys(facts) {
+		if len(kept) >= keptFacts {
+			break
+		}
+		if _, ok := kept[k]; ok {
+			continue
+		}
 		kept[k] = facts[k]
 	}
 	return kept

@@ -859,7 +859,7 @@ func TestStateSchemasAcceptItemRefs(t *testing.T) {
 
 // TestSpecDigestCoversEveryFieldButTheBookkeepingList is what makes an
 // approval mean one spec and not another. Every field that describes the work
-// moves the digest when it changes, the nine bookkeeping fields move it not at
+// moves the digest when it changes, the eight bookkeeping fields move it not at
 // all, and the two sets together are every field of the struct — so a field
 // added to a work item is digested by default and only leaves the digest on
 // purpose. That is what an edit to a brief, a repository or a dependency does:
@@ -869,7 +869,7 @@ func TestStateSchemasAcceptItemRefs(t *testing.T) {
 // digest stops moving for it; add one to bookkeepingFields by mistake and the
 // same assertion fails from the other side.
 func TestSpecDigestCoversEveryFieldButTheBookkeepingList(t *testing.T) {
-	want := []string{"adopted", "approved", "attempts", "escalation", "hold", "note", "phase", "run_id", "spent_approval_at"}
+	want := []string{"adopted", "approved", "attempts", "escalation", "note", "phase", "run_id", "spent_approval_at"}
 	got := orchestrator.BookkeepingFields()
 	sort.Strings(got)
 	if !slices.Equal(got, want) {

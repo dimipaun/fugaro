@@ -185,7 +185,7 @@
         },
         "hold": {
           "type": "boolean",
-          "description": "The pause a person or a session puts on one item, and clears the same way: `true` holds it, `false` releases it. While it stands the daemon's launch selection skips the item, so nothing new starts for it, and releasing it lets the approval already standing start the work. Bookkeeping: it moves no digest, so holding an approved item revokes nothing and releasing it needs no new approval, and it moves no phase and touches no run in flight. The daemon and the decision agent may carry neither value — pausing and releasing are the stop direction, which work_item_cancel refuses them too."
+          "description": "The pause a person or a session puts on one item, and clears the same way: `true` holds it, `false` releases it. It is stored as the item's hold fact — the key `hold_<id>` — rather than as a field of the item, so the node a held item is written in is one the release behind already reads, and the two ops that take a fact by name refuse that key. While it stands the daemon's launch selection skips the item, so nothing new starts for it, and releasing it lets the approval already standing start the work. It moves no digest, so holding an approved item revokes nothing and releasing it needs no new approval, and it moves no phase and touches no run in flight. The daemon and the decision agent may carry neither value — pausing and releasing are the stop direction, which work_item_cancel refuses them too."
         },
         "phase": {
           "enum": ["queued", "running", "review", "done", "failed", "blocked", "cancelled"],

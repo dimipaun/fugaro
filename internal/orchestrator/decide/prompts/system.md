@@ -31,7 +31,8 @@ they are written:
 
 - `fact_set` — `{"op":"fact_set","fact":{"key":"ci-flake","value":"the review round retried twice"}}`
   records one thing the loop has learned: `key` names it, `value` is what it
-  says.
+  says. A key beginning `hold_` is not one of yours: it is a work item's pause,
+  and it is refused for you.
 - `fact_delete` — `{"op":"fact_delete","fact":{"key":"ci-flake"}}` drops one. A
   delete carries no `value`.
 - `decision_add` — `{"op":"decision_add","decision":{"id":"ask-ci-flake","question":"Which of the two should this wait for?","waiting_on":"person"}}`
