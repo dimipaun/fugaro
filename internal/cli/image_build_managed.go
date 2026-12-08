@@ -218,6 +218,13 @@ func buildGateFacts() managedGateFacts {
 // that is not the checkout's origin, as canonical paths) and the rule restates
 // it at the moment of the write, which is what a rule in this package is for.
 //
+// Slug is Origin in the form a switch's own path is keyed by (task.Slug hashes
+// the provider, which a canonical path does not carry). A build is stopped by
+// the project's switch and by its own repository's, and this is the repository
+// whose switch the admission reads with the project's (D3818): the row is
+// stated over the project, so the repository is the command's own checkout
+// named in the plan rather than an argument to the admission.
+//
 // KillSwitch is filled in per build rather than once: it is the fact the
 // rules re-read before each one, so a document that carried the command's
 // first read would say the verdict was reached on a switch that was not in
@@ -225,6 +232,7 @@ func buildGateFacts() managedGateFacts {
 type buildPlan struct {
 	Version    int      `json:"version"`
 	Repo       string   `json:"repo"`
+	Slug       string   `json:"slug"`
 	Origin     string   `json:"origin"`
 	Entry      string   `json:"entry"`
 	Entries    []string `json:"entries"`
@@ -258,10 +266,11 @@ func (p buildPlan) bytes() ([]byte, error) {
 }
 
 // admitEntry is one catalog entry's whole judgement, made immediately before
-// the build it is about. It takes no repository slug: a catalog build is the
-// project's, judged by the project's own identity and stopped by the project's
-// own switch, and the row below is stated over the project and not over a
-// repository (D3818).
+// the build it is about. It takes no repository slug of its own: a catalog
+// build is the project's, judged by the project's own identity, and the
+// repository whose switch is read with the project's is the plan's own (Slug,
+// the command's checkout), so the admission is the one this command had and
+// the row below is stated over the project (D3818).
 //
 // The order is M6's (managed_gate.go's own comment): the kill switch is read,
 // the document is built and judged, the gate re-reads the marks immediately
@@ -276,7 +285,7 @@ func (m *buildManaged) admitEntry(ctx context.Context, cmd *cobra.Command, c ini
 	if !m.standsIn(c) {
 		return nil
 	}
-	killed, killRule := m.killSwitch(ctx)
+	killed, killRule := m.killSwitch(ctx, p.Slug)
 	p.Entry, p.KillSwitch = e.Name, killed
 	doc, err := p.bytes()
 	if err != nil {
@@ -446,20 +455,21 @@ func buildRules(lc *localcfg.Config, cat *config.Catalog, e config.Entry, p buil
 	return rules, refused
 }
 
-// killSwitch is the project's own kill switch as it stands right now, and the
-// rule a build under it reads: "" when it is off, and the refusal's own
-// sentence when it is on — or when the read answered nothing at all, which
-// D1013 counts as ON for the reason budget's own decode gives: the reason an
-// operator wrote a switch is lost when it cannot be read, and the intent to
-// stop is not.
+// killSwitch is the project's two kill switches as they stand right now, and
+// the rule a build under them reads: "" when both are off, and the refusal's
+// own sentence when one is on — or when the read answered nothing at all,
+// which D1013 counts as ON for the reason budget's own decode gives: the
+// reason an operator wrote a switch is lost when it cannot be read, and the
+// intent to stop is not.
 //
-// It is the project's GLOBAL switch and no repository's (ReadGlobalKill): a
-// catalog build is the project's, so the stop that governs it is the project's
-// own, and the repository switch governs a repository's runs. The slug the
-// repository's path is built from is gone with the checkout binding, and
-// ReadGlobalKill is the reader that says "the global switch alone" by name.
-func (m *buildManaged) killSwitch(ctx context.Context) (which, rule string) {
-	kills, err := budget.ReadGlobalKill(ctx, m.db)
+// Both switches, and the repository's is the one the plan names (Slug): the
+// row is stated over the project (D3818), so the repository whose switch stops
+// this build is the command's own checkout, read from the plan rather than
+// passed to the admission. A project-wide stop and a stop on the checkout's own
+// repository are the two an owner can mean, and the admission refuses both, as
+// it did before the row was reworded.
+func (m *buildManaged) killSwitch(ctx context.Context, slug string) (which, rule string) {
+	kills, err := budget.ReadKills(ctx, m.db, slug)
 	if err != nil {
 		return "unreadable", "the project's kill switch could not be read (" + safetext.FieldErr(err).Error() + "), and an unreadable switch is one this program honours rather than one it ignores (D1013): the owner checks it with " + safetext.Field(selfCommand()+" budget show")
 	}
@@ -467,6 +477,9 @@ func (m *buildManaged) killSwitch(ctx context.Context) (which, rule string) {
 	if !on {
 		return "", ""
 	}
-	undo := selfCommand() + " budget resume --all"
+	undo := selfCommand() + " budget resume"
+	if which == "global" {
+		undo += " --all"
+	}
 	return which, "the " + which + " kill switch is on, so no billable build is started: the owner turns it off with " + safetext.Field(undo)
 }

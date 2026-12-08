@@ -424,7 +424,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 		entryNames[i] = e.Name
 	}
 	plan := buildPlan{
-		Repo: repo, Origin: origin, Entries: entryNames, Kind: kind, Base: base,
+		Repo: repo, Slug: rs.Slug, Origin: origin, Entries: entryNames, Kind: kind, Base: base,
 		Account: gcp.BuildIdentityEmail(lc.GCPProject), Registry: registry, Machine: lc.Build.MachineType,
 		What: catalogBuildBanner(entries, lc.Build.MachineType, gcp.BuildIdentityEmail(lc.GCPProject), registry),
 	}

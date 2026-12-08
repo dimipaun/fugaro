@@ -214,7 +214,7 @@ func catalogBuildPlan(t *testing.T, lc *localcfg.Config, entries []string, entry
 		named[i] = config.Entry{Name: e}
 	}
 	return buildPlan{
-		Repo: "acme/app", Origin: "acme/app", Entry: entry, Entries: entries,
+		Repo: "acme/app", Slug: mustSlug("bitbucket", "acme/app"), Origin: "acme/app", Entry: entry, Entries: entries,
 		Kind: config.BaseKind, Base: "b:1",
 		Account: account, Registry: registry, Machine: lc.Build.MachineType,
 		What: catalogBuildBanner(named, lc.Build.MachineType, account, registry),
@@ -511,11 +511,9 @@ const catalogBuildKillsSwitchYAML = `image_catalog:
 // build stops the second. A command that read the switch once for the whole
 // invocation would submit both entries and fail this assertion of one.
 //
-// The switch is the project's own, the GLOBAL one (D3818): a catalog build is
-// the project's, so the stop that governs it is the project's own, and the
-// repository switch governs a repository's runs rather than a build the project
-// submits. The read is per build for the reason it always was (D1013): an owner
-// who stops the project means the build AFTER that to stop.
+// The switch read is the checkout's own repository's, one of the two a catalog
+// build is stopped by: the row is stated over the project (D3818), so the
+// repository is the plan's own (Slug) rather than an argument to the admission.
 //
 // It is also the one world in this file where a refusal stops a catalog run
 // that has already built something, which is where the account and the exit
@@ -527,7 +525,7 @@ func TestImageBuildManagedReadsTheKillSwitchBeforeEachBuild(t *testing.T) {
 	w := managedBuildWorld(t, f, managedBuildMarker(3))
 	catalogBuildCredential(t, f)
 	stubCatalogProviderHook(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched}, func() {
-		w.db.Set(budget.PathKillGlobal, map[string]any{"on": true, "reason": "the project is being stopped"})
+		w.db.Set(budget.PathKillRepo(mustSlug("bitbucket", "acme/app")), map[string]any{"on": true, "reason": "the project is being stopped"})
 	})
 	noAgentSession(t)
 	fakeTerminal(t)
@@ -613,24 +611,26 @@ func directRulesCatalog(name string) *config.Catalog {
 // TestImageBuildManagedRows is the gate's row read back as a verdict table
 // (D3818). Each row is one clause of the row this command is admitted under —
 // the entry exists in the effective catalog, the build identity is the
-// project's own, the project's kill switch is off, and the restatements the
-// command's own guards leave in the record — and each row pins the verdict it
-// reaches: the plan is admitted, or refused naming the clause that refused it.
-// A refused row is never turned into a prompt (the reader is never reached) and
-// submits nothing.
+// project's own, neither switch that stops a build is on, and the restatements
+// the command's own guards leave in the record — and each row pins the verdict
+// it reaches: the plan is admitted, or refused naming the clause that refused
+// it. A refused row is never turned into a prompt (the reader is never reached)
+// and submits nothing.
 //
 // Why a table rather than one test per clause. D3818 rewrites the row's words
 // from "the build account is the project's own for that entry's source
 // repository" to "the build identity is the project's" and admits no session it
 // did not admit before; the table is what says so, clause by clause, so a later
 // edit that turned the rewording into a widening fails here rather than in a
-// record an owner reads months later.
+// record an owner reads months later. Both switches a build is stopped by are
+// rows for the same reason: the repository's is the plan's own now that the
+// admission takes no slug, and a row is what keeps that read in force.
 func TestImageBuildManagedRows(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		entry config.Entry
 		tweak func(p *buildPlan, host string)
-		kill  bool
+		kill  string
 		admit bool
 		rule  string
 	}{
@@ -661,8 +661,14 @@ func TestImageBuildManagedRows(t *testing.T) {
 		{
 			name:  "the project's kill switch on",
 			entry: config.Entry{Name: "tools", Source: config.Source{Kind: config.SourceInline}},
-			kill:  true,
-			rule:  "kill switch is on",
+			kill:  budget.PathKillGlobal,
+			rule:  "the global kill switch is on",
+		},
+		{
+			name:  "the checkout's repository kill switch on",
+			entry: config.Entry{Name: "tools", Source: config.Source{Kind: config.SourceInline}},
+			kill:  budget.PathKillRepo(mustSlug("bitbucket", "acme/app")),
+			rule:  "the repo kill switch is on",
 		},
 		{
 			name:  "a base that is another project's pull-through reference",
@@ -702,8 +708,8 @@ func TestImageBuildManagedRows(t *testing.T) {
 			if tc.tweak != nil {
 				tc.tweak(&plan, host)
 			}
-			if tc.kill {
-				w.db.Set(budget.PathKillGlobal, map[string]any{"on": true, "reason": "the project is being stopped"})
+			if tc.kill != "" {
+				w.db.Set(tc.kill, map[string]any{"on": true, "reason": "the project is being stopped"})
 			}
 			cmd := gateCmd()
 			stdin := &unreadStdin{}
