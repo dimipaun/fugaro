@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/report"
@@ -680,6 +682,47 @@ func TestDoctorSweepWarningsAreOneLine(t *testing.T) {
 		if !strings.Contains(all, want) {
 			t.Errorf("--all does not carry %q:\n%s", want, all)
 		}
+	}
+}
+
+// TestDoctorManagedDeployerIsNotTheNumberedSigners: the managed installation's
+// own grants (token-signers-managed) and the signers the check could not place
+// (token-signers-<n>) share the suffix a series key strips, so without the
+// own-form exception in doctorSeriesKey the two collapse under token-signers:
+// the one line then counts the managed row among the signers Fugaro does not
+// design for — false of a grant Fugaro's own Terraform makes on purpose — and
+// the managed row keeps neither its own line nor its own fix, the owner's
+// choice, which the counted series replaces with a see-all pointer. The screen
+// fixture carries only the managed row, and the managed check's own test asserts
+// no numbered row coexists, so this is the only state that tells the exception
+// from its absence.
+func TestDoctorManagedDeployerIsNotTheNumberedSigners(t *testing.T) {
+	r := newSignerDoctorRig(t)
+	r.withDeployer(t)
+	r.project(
+		gcpfake.Binding{Role: dsDeployerRole, Members: []string{"serviceAccount:" + dsDeployer}, Condition: deployerFence(t)},
+		gcpfake.Binding{Role: "roles/iam.serviceAccountTokenCreator", Members: []string{"user:eve@example.com"}},
+	)
+	r.iam.SetServiceAccountPolicy("proj-1234", dsDeployer, gcpfake.Binding{Role: tf.DeployerTokenCreatorRole, Members: []string{"user:ops@example.com"}})
+
+	o, _ := r.doctor(t)
+	n := len(signerChecks(o))
+	if n < 2 {
+		// Two unclassified signers is what makes the default view print the
+		// counted series line this test reads; one of them prints as an item.
+		t.Fatalf("the rig left %d unclassified signers, want at least two", n)
+	}
+	text, _ := r.doctorText(t)
+	if !strings.Contains(text, "! token-signers-managed  the managed deployer can sign here") {
+		t.Fatalf("the managed row is not a line of its own:\n%s", text)
+	}
+	if !strings.Contains(text, "the choice is the owner's") {
+		t.Errorf("the managed row lost its own fix for a pointer:\n%s", text)
+	}
+	// The count is the numbered signers' alone: without the guard the managed
+	// row joins the series and the line reads one higher.
+	if want := fmt.Sprintf("! token-signers  %d signers that Fugaro does not design for can sign sign-in tokens", n); !strings.Contains(text, want) {
+		t.Errorf("the numbered signers are not one series of their own (%d of them):\n%s", n, text)
 	}
 }
 

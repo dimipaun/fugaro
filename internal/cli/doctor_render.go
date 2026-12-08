@@ -11,7 +11,8 @@ import (
 )
 
 // The default view's budget. doctor prints a verdict and then only what the
-// reader has to do — one sentence and one fix per item — because the owner
+// reader has to do — one line per finding and the command under it, a check's
+// repeated findings collapsed to one counted line — because the owner
 // pasted a full run (seven warnings, about fifteen informational lines, several
 // sentences of six hundred characters) and asked who was meant to read it. The
 // measurements and the audit findings are still there, behind --all; the
