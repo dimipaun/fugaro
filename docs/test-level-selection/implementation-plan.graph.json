@@ -1,0 +1,284 @@
+{
+  "schema_version": 3,
+  "plan": "docs/test-level-selection/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "S1",
+      "title": "the launch flags",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/verify/verify.go",
+          "internal/cli/run_verify_scope.go",
+          "internal/cli/run.go",
+          "internal/task/task.go",
+          "internal/runner/verifyenv.go",
+          "docs/test-level-selection/verify-scope.md"
+        ]
+      }
+    },
+    {
+      "id": "S2",
+      "title": "the repository's command reads the scope",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "fugaro.yaml",
+          "scripts/verify_scope_test.go",
+          "scripts/ci-affected/main.go"
+        ]
+      }
+    },
+    {
+      "id": "S3",
+      "title": "the scope is on the record",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/verify/record.go",
+          "internal/runner/report.go",
+          "internal/cli/diagnose.go",
+          "internal/cli/runs_show.go"
+        ]
+      }
+    },
+    {
+      "id": "S4",
+      "title": "the plugin says how to scope",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "plugin/skills/working/reference/launch.md"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "stage 1 end to end",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/e2e/verify_scope_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T1",
+      "title": "the parser and the map checks",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/testlabels/testlabels.go",
+          "internal/testlabels/parse.go",
+          "internal/testlabels/map.go",
+          "internal/testlabels/check_test.go",
+          "docs/test-labels/map.json",
+          "docs/test-level-selection/test-labels.md"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "the selector",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/testlabels/select.go",
+          "internal/testlabels/select_test.go",
+          "scripts/ci-affected/main.go",
+          "scripts/ci-affected/main_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "the first labels",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/test-labels-seed/main.go",
+          "docs/test-labels/map.json",
+          "internal/cli/*_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "the command uses the selector",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "fugaro.yaml",
+          "scripts/verify_labels_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "authors keep the labels",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "CLAUDE.md",
+          ".claude/rules/tests.md",
+          "internal/testlabels/optin_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "the missed-test report",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/test-miss-report/main.go",
+          "scripts/test-miss-report/main_test.go",
+          "docs/pending-workflows/ci-test-miss-report.yml.snippet"
+        ]
+      }
+    },
+    {
+      "id": "I2",
+      "title": "stage 2 end to end",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/e2e/test_labels_test.go"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "S2",
+      "needs": "S1",
+      "reason": "kept: the variable names it reads"
+    },
+    {
+      "task": "S3",
+      "needs": "S1",
+      "reason": "kept: the names and the value to record"
+    },
+    {
+      "task": "S4",
+      "needs": "S1",
+      "reason": "kept: the plugin test checks the flag against the CLI"
+    },
+    {
+      "task": "I1",
+      "needs": "S1",
+      "reason": "kept: joins the launcher"
+    },
+    {
+      "task": "I1",
+      "needs": "S2",
+      "reason": "kept: joins the command"
+    },
+    {
+      "task": "I1",
+      "needs": "S3",
+      "reason": "kept: joins the record"
+    },
+    {
+      "task": "T2",
+      "needs": "T1",
+      "reason": "kept: the types and parser it reads"
+    },
+    {
+      "task": "T3",
+      "needs": "T1",
+      "reason": "kept: its output must pass T1's check"
+    },
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "kept: the rule enforces T1's check"
+    },
+    {
+      "task": "T4",
+      "needs": "T2",
+      "reason": "kept: the selector's output"
+    },
+    {
+      "task": "T4",
+      "needs": "S2",
+      "reason": "kept: one file, one writer at a time"
+    },
+    {
+      "task": "T6",
+      "needs": "T2",
+      "reason": "kept: it replays the selector"
+    },
+    {
+      "task": "I2",
+      "needs": "T1",
+      "reason": "kept: joins the parser"
+    },
+    {
+      "task": "I2",
+      "needs": "T2",
+      "reason": "kept: joins the selector"
+    },
+    {
+      "task": "I2",
+      "needs": "T3",
+      "reason": "kept: joins the labels"
+    },
+    {
+      "task": "I2",
+      "needs": "T4",
+      "reason": "kept: joins the command"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
