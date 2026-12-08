@@ -369,23 +369,23 @@ func TestCatalogBuildMountsItsSecretAsAFileNeverAnEnv(t *testing.T) {
 }
 
 // TestCatalogBuildWritesARecordTheCheckReads: the build writes the entry's
-// record under builds/<slug>/, the prefix the daily check already reads, and
-// the record holds what the build itself measured: the copied object's generation, the sha256 of the
-// bytes it built, the commit the copy was taken from and the pushed digest.
-// A record key under builds/catalog/ would need a write grant this task
-// deliberately does not give a build (its catalog grant is read-only).
+// record at the project's own key, builds/catalog/<entry>/image.json, with
+// the repository that built it in no part of it (D3812), and the record holds
+// what the build itself measured: the copied object's generation, the sha256
+// of the bytes it built, the commit the copy was taken from and the pushed
+// digest. The identity's write grant follows the record
+// (CatalogRecordsCondition).
 func TestCatalogBuildWritesARecordTheCheckReads(t *testing.T) {
 	s := catalogBuildSpec(t)
-	slug := catalogSlug(t)
-	key, err := CatalogLegacyRecordKey(slug, "agent")
+	key, err := CatalogRecordKey("agent")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "builds/" + slug + "/catalog/agent/image.json"; key != want {
+	if want := CatalogBucketPrefix + "/agent/image.json"; key != want {
 		t.Fatalf("CatalogRecordKey = %q, want %q", key, want)
 	}
-	if !strings.HasPrefix(key, "builds/"+slug+"/") {
-		t.Fatalf("the record key %q is outside the repository's own prefix", key)
+	if !strings.HasPrefix(key, CatalogBucketPrefix+"/") {
+		t.Fatalf("the record key %q is outside the catalog's own prefix", key)
 	}
 	b, err := CatalogBuildRequest("proj-1234", s)
 	if err != nil {
@@ -781,8 +781,8 @@ func keyOf(t *testing.T, entry string) string {
 // the other half of the build's read step — without it the step's cp is a
 // 403 — so the one prefix the grant names must be the prefix every entry's
 // copied definition sits under, and it must not reach anything else in the
-// bucket: not the record (under the repository's own prefix), not the budget
-// token, not the marker at the bucket's root.
+// bucket: not a record a release behind wrote (under the repository's own
+// prefix), not the budget token, not the marker at the bucket's root.
 func TestCatalogReadConditionCoversEveryCopy(t *testing.T) {
 	const bucket = "fugaro-runs-proj-1234"
 	cond := CatalogReadCondition(bucket)

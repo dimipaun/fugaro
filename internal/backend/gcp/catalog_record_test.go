@@ -354,7 +354,7 @@ func recordUploadArg(t *testing.T, args []string, flag string) string {
 // exactly as it fails the build.
 func TestCatalogRecordStepWritesOneObjectAndListsNothing(t *testing.T) {
 	spec := recordSpec(t)
-	key, err := gcp.CatalogLegacyRecordKey(spec.Slug, spec.Entry)
+	key, err := gcp.CatalogRecordKey(spec.Entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,16 +404,15 @@ func TestCatalogRecordStepWritesOneObjectAndListsNothing(t *testing.T) {
 // TestCatalogRecordStepEncodesTheKeyInTheUploadURL: the JSON API takes the
 // object's name as a query parameter, so the step percent-encodes the key it
 // uploads to byte by byte. The record's own key needs it for its "/" (the
-// entry and slug grammars leave that the only character that does), and the
-// encoding holds past those grammars, so a key that ever grew a "?" or an
-// "&" could not add a parameter to the upload and point it somewhere else.
+// entry and bucket-prefix grammars leave that the only character that does),
+// and the encoding holds past those grammars, so a key that ever grew a "?"
+// or an "&" could not add a parameter to the upload and point it elsewhere.
 func TestCatalogRecordStepEncodesTheKeyInTheUploadURL(t *testing.T) {
-	slug := recordSpec(t).Slug
 	for _, tc := range []struct{ name, key, encoded string }{
 		{
 			"the record's key",
-			"builds/" + slug + "/catalog/agent/image.json",
-			"builds%2F" + slug + "%2Fcatalog%2Fagent%2Fimage.json",
+			"builds/catalog/agent/image.json",
+			"builds%2Fcatalog%2Fagent%2Fimage.json",
 		},
 		{
 			"a key with characters that need encoding",
@@ -437,7 +436,7 @@ func TestCatalogRecordStepEncodesTheKeyInTheUploadURL(t *testing.T) {
 // step's (curl --fail under set -eu), so a build never reports a record it
 // did not write — the whole of what the daily check reads is that object.
 func TestCatalogRecordStepFailsWhenTheUploadFails(t *testing.T) {
-	key, err := gcp.CatalogLegacyRecordKey(recordSpec(t).Slug, "agent")
+	key, err := gcp.CatalogRecordKey("agent")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -615,7 +614,7 @@ func TestCatalogRecordStepWritesAPrebuiltEntrysRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := gcp.CatalogLegacyRecordKey(spec.Slug, spec.Entry)
+	key, err := gcp.CatalogRecordKey(spec.Entry)
 	if err != nil {
 		t.Fatal(err)
 	}
