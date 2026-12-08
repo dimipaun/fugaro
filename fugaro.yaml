@@ -272,5 +272,4 @@ workflows:
       # whose Java-shaped globs (**/junit*.xml, **/build/test-results/**/*.xml) would
       # otherwise be the paths a reader was told to look under.
       reports: ["reports/**/*.xml"]
-    resources: { cpu: 4, memory: 8Gi }
     timeouts: { total: 4h, stage: 3h, verify: 60m, finalize_reserve: 5m }
