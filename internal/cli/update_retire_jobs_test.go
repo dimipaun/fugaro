@@ -414,7 +414,7 @@ func switchedJobsWithMapping(t *testing.T, mapping string) switchedJobs {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := gcp.CatalogRecordKey(slug, "base")
+	key, err := gcp.CatalogLegacyRecordKey(slug, "base")
 	if err != nil {
 		t.Fatal(err)
 	}
