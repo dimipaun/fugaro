@@ -41,6 +41,9 @@
 # release); a commit no such ref points at is refused at once with that command.
 # GATE_DRY_RUN=1 (scripts/release.sh --dry-run) reads the checks once, prints
 # what it would do and dispatches nothing.
+# A release's bump commit (scripts/release-bump.sh: `release: vX.Y.Z`, one parent
+# on main, only the files the bump writes) is read on its first parent instead,
+# which needs its own full green run; every other commit needs one of its own.
 # When a check is missing or running on the commit, the checks of the merged
 # pull request's head count if its tree is identical (see identical_tree_checks);
 # this applies to the tag workflows too, with the same rules.
@@ -48,6 +51,7 @@ set -eu
 # A dropped connection to GitHub while polling is retried, a bounded number of
 # times, rather than failing the gate (scripts/retry.sh).
 . "$(dirname "$0")/retry.sh"
+. "$(dirname "$0")/release-bump.sh"
 tag=${1:-}
 # The version under the stream's own prefix, and the whole tag when there is
 # none: the mobile app is its own artifact with its own tag (D125), and its
@@ -128,6 +132,17 @@ if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
     echo "::error::$tag ($GITHUB_SHA) is not on main; tag a commit that is reachable from main (a patch release vX.Y.Z may instead be tagged on release/X.Y when vX.Y.0 exists on main and the commit descends from it)" >&2
     exit 1
   fi
+fi
+# A release's bump commit (scripts/release-bump.sh) changes nothing but the
+# version stamps, so the full `ci` run of its first parent on main vouches for it
+# (owner's ruling 2026-12-07): the checks below are read on that parent. Any
+# other commit, a maintenance-branch one included, is read on itself.
+tag_sha=$GITHUB_SHA
+if [ -z "$maintenance_branch" ] && bump_inherits_parent "$GITHUB_SHA" "$tag"; then
+  echo "$tag's commit $GITHUB_SHA only bumps the version: the full ci run of its parent $bump_parent stands for it"
+  GITHUB_SHA=$bump_parent
+elif [[ $(git log -1 --format=%s "$GITHUB_SHA") == "release: "* ]]; then
+  echo "not reading the parent's ci for $GITHUB_SHA: $bump_why" >&2
 fi
 # The wait: none at all as a workflow step (see the header), and a caller
 # outside one -- scripts/release.sh at a terminal -- waits up to
@@ -518,4 +533,4 @@ while :; do
   echo "still waiting: check '$pending_name' is $pending_state on $GITHUB_SHA"
   sleep "$poll_seconds"
 done
-echo "gate passed for $tag at $GITHUB_SHA"
+echo "gate passed for $tag at $tag_sha"
