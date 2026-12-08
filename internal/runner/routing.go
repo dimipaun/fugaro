@@ -109,7 +109,7 @@ func (r *run) applyRouting(pp *projectpolicy.Policy, found bool) error {
 		return nil // absent means direct (D1b)
 	}
 	block, sw := pp.Routing, pp.Routing.Claude
-	why := RoutingInertReason(sw, auth == config.AuthCascade, r.gatewayOn())
+	why := RoutingInertReason(sw, auth, r.gatewayOn(), envLookup(r.d.Env, "ANTHROPIC_API_KEY") != "")
 	if why != RoutingActs {
 		if why == RoutingInertAutoVertex {
 			r.d.Log.Info("routing.claude: via auto does not route a Vertex run: Vertex serves Claude under this project's own credential, so the pins keep Claude's own IDs",
@@ -418,11 +418,20 @@ const (
 	// pins alone rather than reading the absent key as "no route but the
 	// provider" and sending the prompt to a third party the switch never chose
 	// for this credential. That is a skip, not a refusal: the owner wrote auto
-	// to follow the credential, and every run of a configuration is the vertex
-	// arm (R1). via: openrouter still routes a Vertex run: the switch names the
-	// route outright, and the routing table's chain is what decides whether the
-	// call may go out.
+	// to follow the credential, and a credential that is not the vertex one —
+	// the served arm a review runs on, a local run's own file's auth — takes
+	// the arm below instead. via: openrouter still routes a Vertex run: the
+	// switch names the route outright, and the routing table's chain is what
+	// decides whether the call may go out.
 	RoutingInertAutoVertex RoutingInert = "auto-vertex"
+	// RoutingInertAutoKey: via: auto is key-presence driven, as the design
+	// spells it. With an Anthropic key stored in the job the direct route is
+	// taken and the pins are left alone (D1b); with none the provider route is
+	// taken. A cloud run reaches neither arm — the key in a job's environment
+	// is the api-key arm's, and a cloud run is the vertex arm or the served
+	// one — so
+	// this is the exec hold's, kept as on main (R8, D3764).
+	RoutingInertAutoKey RoutingInert = "auto-key"
 	// RoutingInertCascadeOtherAuth: the switch is via: cascade and this run did
 	// not ask for the cascade. The cascade decides which credential carries a
 	// call inside the credentials service (D133, D150) and names no model, so
@@ -440,13 +449,15 @@ const (
 // way — a second reading of the ladder is how validate came to report a halt no
 // run makes.
 //
-// The facts it takes are the two the ladder still branches on: whether this run
-// asked for the cascade (its model path is spelled cascade — a cascade workflow,
-// or a review class run), and whether its gateway is on (run.gatewayOn). The
-// credential is not one of them any more: every run of a configuration is the
-// vertex arm (R1), and the auth-keyed branches — the api-key and oauth arms, and
-// via: auto's key-presence arm — are gone with the key.
-func RoutingInertReason(sw *config.RoutingClaude, cascade, gatewayOn bool) RoutingInert {
+// The facts it takes are the two the ladder branches on and the one the exec
+// hold needs: this run's model path (modelAuth — the vertex arm, the served
+// arm's cascade, or a local run's own file's value), whether its gateway is on
+// (run.gatewayOn), and whether its job carries an Anthropic API key. The model
+// path is not the retired agent.auth field, which no reader outside
+// internal/config reads any more (RA27, R1): a cloud run's answer is the arm
+// modelAuth gives it, so a `vertex` run and a `cascade` one are told apart
+// exactly as they were, while the key-presence arm holds for a local run alone.
+func RoutingInertReason(sw *config.RoutingClaude, modelPath string, gatewayOn, anthropicKeyStored bool) RoutingInert {
 	if sw == nil {
 		return RoutingInertNoSwitch
 	}
@@ -456,7 +467,7 @@ func RoutingInertReason(sw *config.RoutingClaude, cascade, gatewayOn bool) Routi
 	if sw.ViaValue() == config.RouteDirect {
 		return RoutingInertViaDirect
 	}
-	if sw.ViaValue() == config.RouteCascade && !cascade {
+	if sw.ViaValue() == config.RouteCascade && modelPath != config.AuthCascade {
 		// The cascade is a credential switch (D133, D150): it names no model
 		// and routes no call, so it acts only on the workflow that asked for
 		// the cascade. For every other one it is inert, exactly as via: direct
@@ -465,7 +476,15 @@ func RoutingInertReason(sw *config.RoutingClaude, cascade, gatewayOn bool) Routi
 		return RoutingInertCascadeOtherAuth
 	}
 	if sw.ViaValue() == config.RouteAuto {
-		return RoutingInertAutoVertex
+		if modelPath == config.DefaultAgentAuth {
+			return RoutingInertAutoVertex
+		}
+		// Not the vertex arm: the run has a credential of its own — the served
+		// arm a review runs on, or a local run's file's auth — and auto follows
+		// it, so the key's presence is what decides (D1b).
+		if anthropicKeyStored {
+			return RoutingInertAutoKey
+		}
 	}
 	return RoutingActs
 }

@@ -1621,12 +1621,12 @@ const (
 // The configuration this command judges is the vertex arm (R1): the resolution
 // drops the retired agent.auth on every ref (D3762), so the credential is the
 // vertex default and the gateway is on. The states the api-key and oauth arms
-// used to answer — the key-presence one (a switch that reached only the run
-// with no key stored) among them — are gone with the key: the vertex arm never
-// reaches via: auto's provider route, so the switch either acts on every run of
-// the configuration or on none.
+// used to answer are not this command's to judge — a cloud run's model path is
+// the vertex arm or the served one — and the vertex arm never reaches via:
+// auto's key-presence arm, so the answer is the same whether the job holds a
+// key or not.
 func routingReachOf(sw *config.RoutingClaude) (routingReach, runner.RoutingInert) {
-	why := runner.RoutingInertReason(sw, false, true)
+	why := runner.RoutingInertReason(sw, config.DefaultAgentAuth, true, false)
 	if why == runner.RoutingActs {
 		return routingAlways, why
 	}

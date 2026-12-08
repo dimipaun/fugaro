@@ -252,39 +252,50 @@ func TestAutoDoesNotRouteAVertexRun(t *testing.T) {
 // this one pin the run's own end of it (TestRoutingDoesNothingWithoutAGateway,
 // TestAutoDoesNotRouteAVertexRun).
 //
-// The auth is no longer one of the facts (RA27, R1): every run of a resolved
-// configuration is the vertex arm, so the ladder takes whether this run asked
-// for the cascade and whether its gateway is on, and nothing else. The
-// key-presence branch is gone with it — auto's key-presence arm was the
-// api-key run's, and there is none.
+// The facts are the run's model path (modelAuth, never the retired field, RA27
+// R1), its gateway, and the key a job carries: auto tells the vertex arm from
+// the served one, and keeps main's key-presence answer for a local run's own
+// credential (the exec hold, R8, D3764).
 //
 // Hand mutation this fails on: dropping the Vertex branch, which routes a
-// Vertex run's Claude prompts through a third party.
+// Vertex run's Claude prompts through a third party; or reading the served arm
+// as the vertex one, which leaves a review's pins at Claude's IDs under a
+// project that published auto.
 func TestRoutingInertReasonIsTheLadderTheRunWalks(t *testing.T) {
 	const canonical = "claude-sonnet-5-5"
 	sw := func(via string) *config.RoutingClaude {
 		return &config.RoutingClaude{Via: via, Models: []string{canonical}}
 	}
 	for _, tc := range []struct {
-		name      string
-		sw        *config.RoutingClaude
-		cascade   bool
-		gatewayOn bool
-		want      RoutingInert
+		name                 string
+		sw                   *config.RoutingClaude
+		modelPath            string
+		gatewayOn, keyStored bool
+		want                 RoutingInert
 	}{
-		{"a switch and a gateway", sw(config.RouteOpenRouter), false, true, RoutingActs},
-		{"via: auto", sw(config.RouteAuto), false, true, RoutingInertAutoVertex},
-		{"via: direct", sw(config.RouteDirect), false, true, RoutingInertViaDirect},
-		{"no gateway (the credential is not one the gateway carries)", sw(config.RouteOpenRouter), false, false, RoutingInertNoGateway},
-		{"no switch at all", nil, false, true, RoutingInertNoSwitch},
+		{"a switch and a gateway", sw(config.RouteOpenRouter), config.DefaultAgentAuth, true, false, RoutingActs},
+		{"via: auto in a Vertex run", sw(config.RouteAuto), config.DefaultAgentAuth, true, false, RoutingInertAutoVertex},
+		// The served arm is what a cloud review class run's model path is
+		// (modelAuth), and it is not the vertex one: auto follows the credential
+		// the run has, and a review job carries no Anthropic key, so the switch
+		// reaches it and the pins take the route's IDs.
+		{"via: auto in a cascade run (the served arm)", sw(config.RouteAuto), config.AuthCascade, true, false, RoutingActs},
+		// The exec hold (R8, D3764): a local run's own credential is not the
+		// vertex one, so auto's key-presence answer is main's — the route with
+		// no key stored, the pins left alone with one.
+		{"via: auto in a local api-key run with no key stored", sw(config.RouteAuto), config.AuthAPIKey, true, false, RoutingActs},
+		{"via: auto in a local api-key run with a key stored", sw(config.RouteAuto), config.AuthAPIKey, true, true, RoutingInertAutoKey},
+		{"via: direct", sw(config.RouteDirect), config.DefaultAgentAuth, true, false, RoutingInertViaDirect},
+		{"no gateway (the credential is not one the gateway carries)", sw(config.RouteOpenRouter), config.AuthOAuth, false, false, RoutingInertNoGateway},
+		{"no switch at all", nil, config.DefaultAgentAuth, true, false, RoutingInertNoSwitch},
 		// The cascade acts only on the workflow that asked for it (C1.19, O2):
 		// every other credential of the same project keeps what it had.
-		{"via: cascade in a run that did not ask for it", sw(config.RouteCascade), false, true, RoutingInertCascadeOtherAuth},
-		{"via: cascade in a cascade run", sw(config.RouteCascade), true, true, RoutingActs},
+		{"via: cascade in a run that did not ask for it", sw(config.RouteCascade), config.DefaultAgentAuth, true, false, RoutingInertCascadeOtherAuth},
+		{"via: cascade in a cascade run", sw(config.RouteCascade), config.AuthCascade, true, true, RoutingActs},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := RoutingInertReason(tc.sw, tc.cascade, tc.gatewayOn); got != tc.want {
-				t.Errorf("RoutingInertReason(%v, cascade %v, gateway %v) = %q, want %q", tc.sw, tc.cascade, tc.gatewayOn, got, tc.want)
+			if got := RoutingInertReason(tc.sw, tc.modelPath, tc.gatewayOn, tc.keyStored); got != tc.want {
+				t.Errorf("RoutingInertReason(%v, %q, gateway %v, key %v) = %q, want %q", tc.sw, tc.modelPath, tc.gatewayOn, tc.keyStored, got, tc.want)
 			}
 		})
 	}
@@ -309,9 +320,8 @@ func TestRoutingInertReasonIsTheLadderTheRunWalks(t *testing.T) {
 // application and nothing else: the reviewer's pin moves exactly where the
 // switch is applied. The gateway-less state is a local `fugaro exec` run
 // (R8, D3764): a cloud run is the vertex arm whatever its file says, so oauth
-// is the exec hold's alone (RA27, R1), and the key-presence arm RoutingInertReason
-// once had is gone with the auth — a vertex run skips via auto whatever key its
-// job carries.
+// is the exec hold's alone (RA27, R1), and the state that routes is reached the
+// same way — a vertex run skips via auto whatever key its job carries.
 //
 // Hand mutation this fails on: dropping a skip from applyRouting (the
 // gateway-less one, then the auto one) — the reviewer's pin moves in a state
