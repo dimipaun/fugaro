@@ -84,10 +84,11 @@ const (
 // The node's bounds. They are the client-side half of D1241: the rules refuse
 // a token writer outright, so a document that exists was written by the
 // person's own credential — which IAM lets past the rules — and this is where
-// its shape and its size are checked. The size target is about four thousand
-// tokens of JSON; Retain is what brings a grown state back inside it.
+// its shape and its size are checked. The size target is about eight thousand
+// tokens of JSON; Retain is what brings a grown state back inside it. The cap
+// exists because the decision agent's brief carries the node.
 const (
-	MaxStateBytes = 16 << 10
+	MaxStateBytes = 32 << 10
 
 	MaxWorkItems = 100
 	MaxDecisions = 100

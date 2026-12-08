@@ -135,7 +135,7 @@ var ErrNoRoom = errors.New("decide: the state has no room for the call's own rec
 // tree calls it (orchestrator.Retain), and the caps read the calendar day
 // (orchestrator.DecisionCalls) while retention protects a rolling 24 hours — so
 // yesterday's records stay in the document for a day after no cap can count
-// them, and two days of them are ~15 KiB of the 16 KiB the document is allowed.
+// them, and two days of them are ~15 KiB of the 32 KiB the document is allowed.
 // A daemon at that point can decide nothing (this call's own record is refused)
 // and a person can write nothing either (every write over the cap is refused
 // with ErrTooLarge), with nothing in the loop able to bring the node back under.

@@ -404,22 +404,25 @@ func TestAdoptKeepsItsItemsWhenTheFactsAreAtTheirBound(t *testing.T) {
 }
 
 // TestAdoptKeepsItsItemsWhenTheFactsWouldNotFitTheNode is the node's byte
-// budget, which the items are spent against first and the facts after: twelve
-// runs whose briefs are whole task files fill the state node to just under
+// budget, which the items are spent against first and the facts after: twenty
+// runs whose briefs are task-file sized fill the state node to just under
 // MaxStateBytes, and a fact written over that bound is a document ValidateState
 // refuses — the whole save with it, so no adopted item ever lands in the main
 // node and every start repeats it. The items win over the fact, which is what a
 // start that leaves runs behind must not pay for.
 //
-// Mutation: queue the fact without asking whether it fits and twelve runs of
+// Mutation: queue the fact without asking whether it fits and twenty runs of
 // ordinary task-file size are adopted into nothing, for good.
 func TestAdoptKeepsItsItemsWhenTheFactsWouldNotFitTheNode(t *testing.T) {
 	at := o6Now()
-	const runs = 12
+	const runs = 20
 	inFlight := make([]orchestrator.RunInFlight, 0, runs)
 	for i := range runs {
 		r := adoptRun(mainRun(i), "")
-		r.Brief = strings.Repeat("b", 1007)
+		// The brief length is what lands the nineteen items this node holds
+		// within a fact's width of the cap: at one rune more the nineteenth no
+		// longer fits, at one fewer the fact fits after it.
+		r.Brief = strings.Repeat("b", 1258)
 		inFlight = append(inFlight, r)
 	}
 	_, node, _, got := adopt(t, at, inFlight...)
