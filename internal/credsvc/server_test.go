@@ -27,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -670,6 +671,7 @@ func newSvcWith(t *testing.T, mutate func(*svc, *Config)) *svc {
 	t.Helper()
 	f := newFixtureWith(t, nil)
 	f.slug = testSlug(t, testRepoPath)
+	f.repo = testRepo
 	up, upSrv := anthropicfake.New(t, anthropicfake.MessageOK(testModel, testUsage))
 	upURL, err := url.Parse(upSrv.URL)
 	if err != nil {
@@ -906,4 +908,61 @@ func (s *svc) firstUpstream(t *testing.T) *http.Request {
 		t.Fatal("the upstream saw no request at all")
 	}
 	return seen[0]
+}
+
+// TestGateResolvesTheSignedRepositoryClaim: the front door's gate resolves the
+// repository a run's identity signed into its claim, and the claim is the whole
+// of the resolution (T8, R1). An identity that carries none is refused rather
+// than served under a name the service would have to guess: the installation's
+// table, which answered such a call in phase 1, is gone.
+func TestGateResolvesTheSignedRepositoryClaim(t *testing.T) {
+	s := newSvcWith(t, nil)
+	claim := func(c map[string]any) { c["frp"] = testRepo }
+
+	resp, body := s.callTokens(t, callBody("gate-reads-the-claim"), s.runToken(claim), s.jobToken(), s.job)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("a run whose claim names its repository is answered %d, want 200: %s", resp.StatusCode, body)
+	}
+	if n := s.up.Seen(); len(n) != 1 {
+		t.Errorf("the upstream saw %d calls, want the one this call was forwarded as", len(n))
+	}
+
+	// No claim at all: the gate refuses it, because there is no other word for
+	// which repository this run is of.
+	resp, body = s.callTokens(t, callBody("gate-no-claim"), s.runToken(func(c map[string]any) { delete(c, "frp") }), s.jobToken(), s.job)
+	if resp.StatusCode != StatusUnverified {
+		t.Fatalf("a run with no claim is answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+	}
+}
+
+// TestRunScopeForgeReadsTheSignedRepositoryClaim: serverRunScope carries the
+// repository the run identity signed into its frp claim (T3's acceptance), so
+// the forge is resolved through ResolveRepo off that name and off nothing else
+// (T8, R1). A forge that ignored id.Repo would answer the empty forge for the
+// claimed run below, which Validate refuses.
+func TestRunScopeForgeReadsTheSignedRepositoryClaim(t *testing.T) {
+	// A run identity that carries the three claim-set claims, so RunScope
+	// answers a claim set at all.
+	id := func(slug, repo string) Identity {
+		return Identity{
+			Slug:       slug,
+			Repo:       repo,
+			Workflow:   testWorkflow,
+			Purpose:    string(identitywire.PurposeCode),
+			ProfileJob: testProfileJob,
+		}
+	}
+
+	s := newSvcWith(t, nil)
+	src := serverRunScope{s: s.server}
+	if got := src.RunScope(id(s.slug, testRepo)).Forge; got != identitywire.ForgeGitHub {
+		t.Errorf("RunScope forge = %q, want %q: the identity's signed repository claim is not read", got, identitywire.ForgeGitHub)
+	}
+
+	// An identity that signed no claim: the slug names no repository back
+	// without a table, and the installation's is gone (T8), so the forge is
+	// empty and Validate refuses the claim set.
+	if got := src.RunScope(id(s.slug, "")).Forge; got != "" {
+		t.Errorf("RunScope forge = %q for an identity with no claim, want the empty forge (T8, R1)", got)
+	}
 }

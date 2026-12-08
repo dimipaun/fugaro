@@ -310,6 +310,80 @@ func TestDocsRepoImageRemovalDecisionsAreInRange(t *testing.T) {
 	}
 }
 
+// TestDocsRepoImageRemovalRecordsTheReversal: on 2026-12-08 the owner reversed
+// the folder's §2.4, D1202 and the D1206 row -- a catalog build runs as one
+// project-level build identity, never a repository's build account -- and
+// [docs/catalog-builds-are-the-projects/](../catalog-builds-are-the-projects/)
+// carries the spec, the reconciliation and the plan (D3810) that supersede them.
+// A reader who meets any of the three is told, in place, that it no longer holds
+// and where the ruling lives: a decision reversed in one document and left
+// standing in the next is the misreading this folder's brief exists to stop, and
+// the sentence it reverses -- "the build accounts stay" -- is the one it was
+// written to say.
+func TestDocsRepoImageRemovalRecordsTheReversal(t *testing.T) {
+	const (
+		marker = "reversed by the owner 2026-12-08"
+		folder = "docs/catalog-builds-are-the-projects/"
+	)
+	// §2.4 and the D1206 row are the two places in the spec that claim a
+	// repository's build account, and the index's own status has to carry the
+	// amendment beside the one of 2026-11-09 rather than a reader meeting it first
+	// in the reconciliation.
+	for _, c := range []struct {
+		path string
+		what string
+		want string
+	}{
+		{rirSpec, "§2.4", "The build accounts stay is " + marker + ":"},
+		{rirSpec, "the D1206 row", "This row is " + marker + ":"},
+		{rirReadme, "the index", "Amended 2026-12-08: §2.4's build-account bullet and D1202 are " + marker + "."},
+	} {
+		doc := flattenDoc(readDoc(t, c.path))
+		if !strings.Contains(doc, c.want) {
+			t.Errorf("%s' %s carries no %q: the owner reversed it on 2026-12-08, and a claim left standing beside its reversal is the misreading the amendment exists to stop", c.path, c.what, c.want)
+		}
+		if !strings.Contains(doc, folder) {
+			t.Errorf("%s' %s does not point at %s: a reversal a reader cannot follow to the ruling that made it is a note with no author", c.path, c.what, folder)
+		}
+	}
+	// The two decisions are asked one at a time, so a note in D1202 cannot stand
+	// in for the one D1206 owes: both are reversed, and each is read alone.
+	raw := readDoc(t, rirReconciled)
+	for _, n := range []int{1202, 1206} {
+		block := rirDecisionBlock(t, raw, n)
+		if !strings.Contains(block, "D"+strconv.Itoa(n)+" is "+marker) {
+			t.Errorf("%s' D%d carries no reversal note: the owner reversed it on 2026-12-08, and its own recommendation still reads as the rule", rirReconciled, n)
+		}
+		if !strings.Contains(block, folder) {
+			t.Errorf("%s' D%d does not point at %s: the ruling that reversed it is not in this folder", rirReconciled, n, folder)
+		}
+	}
+}
+
+// rirDecisionBlock returns one decision entry's flattened text, from its
+// `- **D<n> (` line to the next decision's, so a guard can ask a single decision
+// a question without another's text answering it.
+func rirDecisionBlock(t *testing.T, raw string, n int) string {
+	t.Helper()
+	matches := rirDecisionRE.FindAllStringSubmatchIndex(raw, -1)
+	for i, m := range matches {
+		got, err := strconv.Atoi(raw[m[2]:m[3]])
+		if err != nil {
+			t.Fatalf("%s writes a decision number that is not a number: %v", rirReconciled, err)
+		}
+		if got != n {
+			continue
+		}
+		end := len(raw)
+		if i+1 < len(matches) {
+			end = matches[i+1][0]
+		}
+		return flattenDoc(raw[m[0]:end])
+	}
+	t.Fatalf("%s writes no D%d, so its reversal cannot be checked", rirReconciled, n)
+	return ""
+}
+
 // rirCitationRE finds a backtick-quoted repository path with a line number. The
 // extension list is the configuration-management folder's, plus the console's
 // `ts` and this folder's two: `sh` and `tsv`, because the one thing a migrated
@@ -350,6 +424,14 @@ func TestDocsRepoImageRemovalCitationsResolve(t *testing.T) {
 				path, census, len(matches))
 		}
 		for _, m := range matches {
+			if why, gone := uo6DeletedPaths[m[1]]; gone {
+				// A document written while the per-repository root was there
+				// keeps its citations; the line it carries cannot be checked
+				// against a file ground-rules UO6 deleted, and the record is
+				// the point of the document.
+				t.Logf("%s cites %q, which ground-rules UO6 deleted: %s", path, m[1], why)
+				continue
+			}
 			file, ok := csrResolveCitation(m[1], bare)
 			if !ok {
 				t.Errorf("%s cites %q, which is not a file in this tree: a reconciliation whose citations have moved is a reconciliation nobody can check", path, m[1])
@@ -399,6 +481,12 @@ func TestDocsRepoImageRemovalRelativeCitationsResolve(t *testing.T) {
 					continue
 				}
 				cut := strings.LastIndex(anchor, ":")
+				if _, gone := uo6DeletedPaths[anchor[:cut]]; gone {
+					// The anchor is a file ground-rules UO6 deleted, so the
+					// reference resolves to a line of a document's own record
+					// rather than to a line in this tree.
+					continue
+				}
 				file, ok := csrResolveCitation(anchor[:cut], bare)
 				if !ok {
 					t.Errorf("%s holds %s anchored to %q, which is not a file in this tree", path, block[loc[0]:loc[1]], anchor[:cut])
@@ -615,9 +703,9 @@ func TestDocsRepoImageRemovalKeepsTheRetirementOwnerRun(t *testing.T) {
 			"the workflow job carries the guard the check job carries today, so the flag's meaning outlives the job the removal takes out of the configuration; the check job's own line leaves with the job and is not pinned here, because pinning a line a planned task deletes is a pin that breaks on the task",
 		},
 		{
-			"deploy/terraform/gcp/modules/repo/registry.tf",
-			`resource "google_artifact_registry_repository" "images" {`,
-			"the repository's Artifact Registry repository stays in the configuration (D1201), and R4 does not touch the file; what left it is its prevent_destroy, which ground-rules DG3 took off every registry of the tree (D3430), and the spec states that in the same breath",
+			"deploy/terraform/gcp/modules/installation/registry.tf",
+			`resource "google_artifact_registry_repository" "shared" {`,
+			"a registry the configuration keeps (D1201) carries no prevent_destroy (DG3, D3430), and the spec states that in the same breath; the repository's own registry and the module that declared it went with ground-rules UO6 (D3451), so the registry this repository's images live in now is the installation's shared one",
 		},
 		{
 			"internal/infra/retire.go",

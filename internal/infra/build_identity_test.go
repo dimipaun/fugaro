@@ -4,10 +4,7 @@ package infra
 
 import (
 	"encoding/json"
-	"io/fs"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -426,40 +423,17 @@ func TestOperatorsActAsTheBuildIdentity(t *testing.T) {
 // whole reason B6 moved it: the account is the installation's and the grant is
 // in the installation module, so the root that is destroyed carries neither.
 //
-// The plan's own address is the first half (module.installation...); this is
-// the second, read over the tree the root is made of: NOTHING under a
-// repository root, or under the module it embeds, may name the identity — a
-// grant, a variable or a member naming it there would be a fact that dies with
-// the root while the nightly check keeps firing builds.
+// The plan's own address is the first half (module.installation...); the second
+// half used to read the tree the root was made of — nothing under a repository
+// root, or under the module it embedded, may name the identity — and
+// ground-rules UO6 (D3451) deleted both directories, so there is no repository
+// tree left that could name it: the address below is the whole of where the
+// actAs lives.
 func TestCatalogCheckGrantSurvivesRetiringARepoRoot(t *testing.T) {
 	p := newCatalogCheckIdentityPlan(t)
 	const addr = "module.installation.google_service_account_iam_member.catalog_check_build_identity[0]"
 	if _, ok := p.rows[addr]; !ok {
 		t.Fatalf("the plan carries no %s, so there is no installation-side grant to survive anything: the actAs is in a repository root and dies with it", addr)
-	}
-	for _, dir := range []string{
-		"../../deploy/terraform/gcp/roots/repo",
-		"../../deploy/terraform/gcp/modules/repo",
-	} {
-		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() || !strings.HasSuffix(path, ".tf") {
-				return nil
-			}
-			b, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			if strings.Contains(string(b), BuildIdentityAccountID) {
-				t.Errorf("%s names %s: the repository root (and the module it embeds) is retired with M2, and whatever names the project's build identity there is destroyed with it — the actAs belongs to the installation module, which outlives every repository", path, BuildIdentityAccountID)
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
 	}
 }
 
@@ -664,10 +638,10 @@ func TestBuildIdentityBucketGrantsAreTheConditions(t *testing.T) {
 			t.Errorf("%s grants on bucket %q, want the runs bucket %q", addr, got, bucket)
 		}
 		cond := oneCondition(t, row)
-		if got, want := cond["title"], gcp.CatalogRecordsConditionTitle(slug); got != want {
+		if got, want := cond["title"], gcp.CatalogRepositoryRecordsConditionTitle(slug); got != want {
 			t.Errorf("%s titles its condition %q, want %q", addr, got, want)
 		}
-		if got, want := cond["expression"], gcp.CatalogRecordsCondition(bucket, slug); got != want {
+		if got, want := cond["expression"], gcp.CatalogRepositoryRecordsCondition(bucket, slug); got != want {
 			t.Errorf("%s conditions on %q, want %q: ONE repository's builds/<slug>/catalog/ and nothing else", addr, got, want)
 		}
 	}

@@ -24,17 +24,15 @@
 // reached, in credsOwnerOnly's own order.
 //
 // WHERE THE INTAKE IS. The installation's intake is its own Cloud Run service,
-// deployed by the installation module beside the credentials service and served
-// by this binary's hidden `intake serve` (intake_serve.go). Its address is
-// Cloud Run's own for that service, so it is the credentials service's address
-// with the service's name replaced — one function, secretsIntakeServiceURL,
-// which is the one place DS2.2 or DS4.1 has to change if the module names the
-// service something else: the local config carries no intake URL of its own,
-// and this task adds none (a new config key is a key `fugaro update` would have
-// to write and the settings registry would have to hold, and the deployment
-// that knows the URL is DS2.2's). An installation that has no credentials
-// service block at all is refused by name, with `fugaro update` as the step
-// that fixes it.
+// deployed by the installation module and served by this binary's hidden
+// `intake serve` (intake_serve.go). `fugaro update` records its address in the
+// project's own config (intake.url, D3770), and intakeURLOf reads that key
+// first. A config an older release wrote has no such key, and the swap of the
+// credentials service's own address is the fallback for it (one function,
+// secretsIntakeServiceURL). An installation whose config records neither key is
+// refused by name, with `fugaro update` as the step that writes them. A
+// selection that fell back to the published shared config is not refused for
+// it: selectProject fences the address instead (service_fence.go).
 
 package cli
 
@@ -322,7 +320,11 @@ func secretsIntakeSet(cmd *cobra.Command, o secretsIntakeOptions, scope intake.S
 	if err := secretsIntakeRefusal(os.Getenv, "stored"); err != nil {
 		return err
 	}
-	serviceURL, err := secretsIntakeServiceURL(ctx, o.cloud, "stored")
+	lc, err := intakeConfigOf(ctx, o.cloud, "stored")
+	if err != nil {
+		return err
+	}
+	serviceURL, err := intakeURLOf(lc)
 	if err != nil {
 		return err
 	}
@@ -340,6 +342,7 @@ func secretsIntakeSet(cmd *cobra.Command, o secretsIntakeOptions, scope intake.S
 	if err != nil {
 		return err
 	}
+	intakeWriteWaitsForService(cmd, lc)
 	if o.asJSON {
 		return printIntakeAnswer(cmd, answer)
 	}
@@ -627,55 +630,97 @@ func checkIntakeServiceURL(raw string) error {
 // secretsIntakeServiceURL answers the installation's intake address from the
 // selected project's own config file.
 //
-// WHERE THE ADDRESS COMES FROM, AND WHY NOT FROM CONFIG. The local config
-// carries the installation's credentials service (credentials_service.url) and
-// no second service address, and this task adds none: a new key is a key
-// `fugaro update` must write and the settings registry must hold, and the
-// deployment that knows the intake's URL is DS2.2's. What this uses instead is
-// the fact that both are Cloud Run services of one installation, in one project
-// and one region, so Cloud Run serves them on hosts that differ in the service
-// name alone (fugaro-credentials-<hash>-<region>.a.run.app). The swap is exact
-// and the failure is loud in both directions: a config whose URL is not that
-// shape is refused here, and an installation whose intake is not deployed (or
-// is named something else) answers 404, which intakeRefusal names with the
-// command that deploys it.
+// WHERE THE ADDRESS COMES FROM, AND WHY IT IS THE PROJECT'S OWN. The address is
+// intakeURLOf's: the key `fugaro update` recorded (intake.url, D3770), or the
+// swap of the credentials service's own address for a config an older release
+// wrote. Both are Cloud Run services of one installation, in one project and one
+// region, so Cloud Run serves them on hosts that differ in the service name
+// alone (fugaro-credentials-<hash>-<region>.a.run.app); the swap is exact, and
+// its failure is loud: a config whose URL is not that shape is refused here, and
+// an installation whose intake is not deployed (or is named something else)
+// answers 404, which intakeRefusal names with the command that deploys it.
 //
-// WHY THE PUBLISHED SHARED CONFIG IS NOT A SOURCE. The address is a plain
-// https URL whose host nothing in this tree can check: Cloud Run's host carries
-// the project NUMBER, which no configuration holds, so
-// localcfg's own shape check says outright that it cannot check the host. The
-// shared config is published to the runs bucket, where anyone who can write
-// that bucket may edit it (the fence sharedcfg.go's sharedForbidden builds is
-// about what a command reads out of it, never about who may write it), so a
-// selection that fell back to the published file would let a launcher of the
-// project name the service that every roster person's Google ID token and
-// stored value go to. A person's token goes only to an address read from the
-// project's own config file, which the installation's owner writes and which
-// reaches a person the way any project's config does (R13, threat model §11
-// finding 3); a selection that fell back to the shared one is refused by name.
+// WHERE A PUBLISHED ADDRESS IS TRUSTED. The address may come from the config
+// published to the runs bucket (a teammate's machine has no local file for the
+// project), and anyone who can write that bucket may edit it. That is what a
+// fence keyed to the config's origin would stop, but origin is the wrong key:
+// the shared config is how a teammate reaches the installation at all, and the
+// command acts on the role the installation enforces, not on where the file
+// came from. The fence is the address instead: when the selection fell back to
+// the shared config, selectProject verifies the credentials service it names
+// against the installation's own Cloud Run service (verifyInstallationServiceAddress,
+// service_fence.go) before any token is minted — so a bucket writer cannot
+// route the token, and a teammate is not refused for having no local file.
 // For a workspace's project that file is the workspace's admins' — the person
 // who runs the workspace's `fugaro update`.
 //
-// A test may reach this through the seam alone; the one place to change if
-// DS2.2 or DS4.1 gives the intake an address of its own in config is this
-// function.
+// A test may reach this through the seam alone; the one place to change if the
+// intake is ever given an address of its own elsewhere is intakeURLOf.
 func secretsIntakeServiceURL(ctx context.Context, o cloudOptions, did string) (string, error) {
-	sel, lc, err := selectProject(ctx, o)
+	lc, err := intakeConfigOf(ctx, o, did)
 	if err != nil {
 		return "", err
-	}
-	if sel.From == "shared config" {
-		return "", userErr("nothing was %s: this command sends your own Google ID token, carrying the value, to the address it reads out of %s's own config file, and the config selected here is the one published to its runs bucket — a document anyone who can write that bucket can edit, credentials_service.url included, and that key is the whole of where your token and your value go. Ask the project's owner for its config file (for a workspace's project, the workspace's owner, who has it from that installation's own `fugaro update`) and select it with `--config <file>`",
-			did, pluginwire.Printable(sel.Name))
 	}
 	return intakeURLOf(lc)
 }
 
-// intakeURLOf is the swap itself, free of config reading so that it can be
-// judged on its own.
+// intakeConfigOf is the selected project's config, with the credentials service
+// it names verified when the selection fell back to the published shared file
+// (selectProject runs verifyInstallationServiceAddress before any token is
+// minted). It hands the config itself on as well, so a writer reads once what
+// it judges twice. did is the act a caller reports, kept so every caller reads
+// the same call.
+func intakeConfigOf(ctx context.Context, o cloudOptions, _ string) (*localcfg.Config, error) {
+	_, lc, err := selectProject(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	return lc, nil
+}
+
+// intakeWriteWaitsForService says, after the intake stored a value, that
+// nothing serves it yet: the intake holds the write, and the credentials
+// service is what reads it back into a job (D3771, R10). One line on stderr, so
+// --json's stdout stays the answer, and only where the local config carries no
+// credentials service — the installation whose CredentialsInstallationFacts
+// refuses. The refusal is that function's own, so the line stays right when
+// what the service needs changes.
+func intakeWriteWaitsForService(cmd *cobra.Command, lc *localcfg.Config) {
+	if lc == nil || (lc.CredentialsService != nil && lc.CredentialsService.URL != "") {
+		return
+	}
+	if err := infra.CredentialsInstallationFacts(lc); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "the value is served once the credentials service is deployed: %v\n", err)
+	}
+}
+
+// intakeURLOf answers the installation's intake address, free of config reading
+// so that it can be judged on its own: the recorded key first, then the swap of
+// the credentials service's own address.
+//
+// THE RECORDED KEY IS WHAT `fugaro update` WRITES. The installation's intake is
+// its own Cloud Run service and deploys on its own (docs/intake-standalone), so
+// update records its address in the project's own config as intake.url (D3770),
+// and that key is where this reads it. The key is never published (R9), for the
+// reason the swap's comment gives: the address is where a person's token and
+// value go, so it is read only from the project's own config file.
+//
+// THE SWAP IS THE FALLBACK FOR A CONFIG WITHOUT THE KEY: an installation whose
+// update predates the key still has its credentials service's address, and both
+// services of one installation sit on Cloud Run's own hosts, which differ in the
+// service name alone (fugaro-credentials-<hash>-<region>.a.run.app), so the
+// intake's is the same host with the leading label replaced. A config with
+// neither key records no address at all, and the refusal names the one command
+// that writes them.
+//
+// A test may reach this through the seam alone; the one place to change if the
+// intake is ever given an address of its own elsewhere is this function.
 func intakeURLOf(lc *localcfg.Config) (string, error) {
+	if lc != nil && lc.Intake != nil && lc.Intake.URL != "" {
+		return lc.Intake.URL, nil
+	}
 	if lc == nil || lc.CredentialsService == nil || lc.CredentialsService.URL == "" {
-		return "", userErr("this installation has no credentials service in its local config, so there is no address to read the secrets intake's out of: the intake is deployed with it, by `fugaro update`, which is the whole upgrade — run it and try again")
+		return "", userErr("this installation's config records no secrets intake address: run `fugaro update`, which writes it")
 	}
 	u, err := url.Parse(lc.CredentialsService.URL)
 	if err != nil || u.Host == "" {
@@ -885,7 +930,11 @@ func accountsPoolContribute(cmd *cobra.Command, o accountsPoolContributeOptions)
 	if err != nil {
 		return err
 	}
-	serviceURL, err := secretsIntakeServiceURL(ctx, o.cloud, "contributed")
+	lc, err := intakeConfigOf(ctx, o.cloud, "contributed")
+	if err != nil {
+		return err
+	}
+	serviceURL, err := intakeURLOf(lc)
 	if err != nil {
 		return err
 	}
@@ -902,6 +951,7 @@ func accountsPoolContribute(cmd *cobra.Command, o accountsPoolContributeOptions)
 	if err != nil {
 		return err
 	}
+	intakeWriteWaitsForService(cmd, lc)
 	if o.asJSON {
 		return printIntakeAnswer(cmd, answer)
 	}

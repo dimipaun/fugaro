@@ -12,6 +12,7 @@
     "route",
     "changed",
     "claim",
+    "routing",
     "allowed_models",
     "prices",
     "steps",
@@ -49,6 +50,10 @@
     "claim": {
       "$ref": "#/$defs/claim",
       "description": "The providers.<route>.models entry the change would append: the key it lands on, the exact id that lands there, or the existing entry or pattern that already covers the model — the two are never both set, and one of them always is."
+    },
+    "routing": {
+      "$ref": "#/$defs/routing",
+      "description": "The model_routing entry that makes the model one a run of this project can be served on: the entry the change would write — its match and the chain that serves it — or the entry that already answers the model. A model with no entry of the table is a model `fugaro models use` refuses and no run can start, which is why an add writes one."
     },
     "allowed_models": {
       "$ref": "#/$defs/allowedModels",
@@ -91,6 +96,38 @@
         "claimed_by": {
           "type": "string",
           "description": "The existing entry or pattern that already covers the model, as the config holds it — `vendor/model-x`, or `deepseek/*`. Empty when the change appends the claim instead."
+        }
+      }
+    },
+    "routing": {
+      "type": "object",
+      "required": [
+        "key",
+        "match",
+        "chain",
+        "routed_by"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "const": "model_routing",
+          "description": "The project config's own key for the table: the change edits the local project config and no other layer (D780), and `fugaro routing ls --json` names the same key."
+        },
+        "match": {
+          "type": "string",
+          "description": "The entry's match, which is the model id itself and never a pattern: a claim is the one model the owner named (D785), and a table entry written for it answers that model alone. Empty when the change writes no entry, which `routed_by` answers."
+        },
+        "chain": {
+          "type": "array",
+          "description": "The entry's sources, first usable one wins, each spelled the way `fugaro routing set` takes it and `fugaro routing ls --json` prints it (`provider:openrouter`, `pool:NAME`, `launcher-pool`). Empty exactly when the change writes no entry. The entry's own admission — the repositories its source may serve, which is the route's own allow_data_to — is not part of the spelling, which is the source's name and not its consent.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "routed_by": {
+          "type": "string",
+          "description": "The match of the entry that already answers the model, as the table holds it — the exact id, or a pattern such as `deepseek/*`. Empty when the change writes the entry instead. The table is left alone either way, and the entry the change would write is the two members above."
         }
       }
     },

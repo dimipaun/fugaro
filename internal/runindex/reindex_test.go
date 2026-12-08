@@ -3,6 +3,7 @@ package runindex
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -613,5 +614,44 @@ func TestReindexRebuildsPlanSummary(t *testing.T) {
 	}
 	if ps.Plan != built.Plan || !reflect.DeepEqual(ps.Tasks, built.Tasks) {
 		t.Fatalf("the reindex summary %+v != one built from scratch %+v", ps, built)
+	}
+}
+
+// TestReindexReleasesAWedgedLease is F39's bound made real: a claim whose own
+// expiry reaches far past anything a right writer could have stamped -- a node
+// written by a machine with a wrong clock -- would hold the index for as long
+// as that stamp reaches, which the TTL does not bound because the expiry is the
+// writer's arithmetic. A sweep takes such a claim over, says so in one line, and
+// folds; a fresh claim it cannot honestly have written is the only one it
+// leaves alone (TestFoldLeaseRefusesSecondWriter).
+func TestReindexReleasesAWedgedLease(t *testing.T) {
+	e := newFoldEnv(t)
+	started := foldNow.Add(-time.Hour)
+	e.agent(foldSlug, runOne, started)
+	e.objects(foldSlug, foldSpec(runOne), foldLaunch(runOne, started.Add(-time.Minute)),
+		foldRecord(runOne, runstore.StatusSucceeded, started, foldCost(1.0, 0.0, 0.1, true)))
+	// A claim stamped now with an expiry two days out: no writer with the
+	// server's own clock could have written it.
+	e.db.Set(PathLease, map[string]any{
+		"holder":     "exec-2",
+		"at":         time.Now().UTC().Format(time.RFC3339Nano),
+		"expires_at": time.Now().UTC().Add(48 * time.Hour).Format(time.RFC3339Nano),
+	})
+
+	rep, err := e.sweep(time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Held {
+		t.Fatalf("a wedged lease held the sweep: %+v", rep)
+	}
+	if len(e.warns) != 1 || !strings.Contains(e.warns[0], "wedged") {
+		t.Fatalf("warnings = %v, want one line about a wedged lease", e.warns)
+	}
+	if ids := e.fs.IDs(EntriesCollection); len(ids) == 0 {
+		t.Fatal("the sweep took the lease over but wrote nothing")
+	}
+	if e.db.Value(PathLease) != nil {
+		t.Fatalf("the wedged lease was left behind: %v", e.db.Value(PathLease))
 	}
 }

@@ -11,13 +11,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	run "google.golang.org/api/run/v2"
 	secretmanager "google.golang.org/api/secretmanager/v1"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
 // Retirement is one resource a repository's new configuration no longer
@@ -205,10 +208,10 @@ func rootRetired(r *Retirement) {
 	}
 }
 
-// The registry module's prevent_destroy block, byte for byte as
-// deploy/terraform/gcp/modules/repo/registry.tf carried it before ground-rules
-// DG3: the one thing LiftRegistryPreventDestroy takes out, and the thing it
-// refuses to find more than once.
+// The registry module's prevent_destroy block, byte for byte as the
+// repository module carried it before ground-rules DG3: the one thing
+// LiftRegistryPreventDestroy takes out, and the thing it refuses to find more
+// than once.
 const registryPreventDestroy = "\n  lifecycle {\n    prevent_destroy = true\n  }\n"
 
 // LiftRegistryPreventDestroy takes that block out of the workdir's copy of the
@@ -229,14 +232,16 @@ const registryPreventDestroy = "\n  lifecycle {\n    prevent_destroy = true\n  }
 // not a file fugaro may rewrite into a different configuration. So the block
 // goes, in the workdir's copy, for the length of one apply.
 //
-// Why the workdir's copy is enough, and why nothing here is a permanent
-// change to fugaro's own tree: PrepareWorkdir rewrites the whole embedded tree
-// from the binary on every run, so the next plan of this workdir (the next
-// `fugaro update`) reads the module back as the binary carries it. The workdir
-// is the repository root's own ($XDG_STATE_HOME/fugaro/terraform/<project>/repo),
-// whose module tree no other root's apply reads, and this runs only in the
-// whole-root retirement's own flow -- a run that is destroying the registry and
-// nothing else.
+// Why the workdir's copy is enough, and why nothing here is a permanent change
+// to anything: since ground-rules UO6 the repository module is the release
+// behind's own, left in the repository root's workdir
+// ($XDG_STATE_HOME/fugaro/terraform/<project>/repo, whose tree no other root's
+// apply reads) and opened by the retirement rather than rebuilt from the
+// binary (ReuseWorkdir). The copy is therefore the very configuration the
+// state being destroyed was applied with, and it can be older than DG3 -- which
+// is exactly the case this function is for. This runs only in the whole-root
+// retirement's own flow: a run that is destroying the registry and nothing
+// else.
 //
 // It refuses rather than guesses: a copy that carries the block more than once
 // is not the tree this function knows, and dropping "whichever lifecycle block
@@ -310,6 +315,44 @@ func InFlightJobs(ctx context.Context, c *Clients, spec RepoSpec, rets []Retirem
 // answered by the first one that has not finished, and the rest of the listing
 // is not read.
 var errExecutionRunning = errors.New("an execution is running")
+
+// BuildInFlight is the build of a repository a whole-root retirement waits for
+// (D3816): one build lease the repository still holds open, running=false with
+// no warning when there is none, and running=false WITH a warning for a
+// question that could not be read at all.
+//
+// It is the retirement's "and not before" half for the repository's build
+// account, and it reads the family the build itself writes before it is
+// submitted (budget.PathBuildLeases, internal/cli's openBuildLease). A lease
+// the database holds open whose own deadline has not passed is a build that may
+// still be running -- the very predicate a reclaim reads (BuildLease.Abandoned)
+// -- so destroying the account under it would take the identity out from under
+// a build still using it. A settled or released lease is a build that ended,
+// and an open one past its deadline is one the reclaim gives back, so neither
+// holds anything.
+//
+// Every failing direction holds: an unreadable database answers with the
+// warning, which the caller treats as a hold, because the alternative is
+// destroying an account under a build nobody could see. An installation with no
+// budget backend has no lease to read at all -- its builds are submitted
+// unleased (openBuildLease) -- so its caller does not ask.
+func BuildInFlight(ctx context.Context, db *rtdb.Client, spec RepoSpec, now time.Time) (lease budget.BuildLease, running bool, warning string) {
+	if db == nil {
+		return budget.BuildLease{}, false, ""
+	}
+	var leases map[string]budget.BuildLease
+	if _, err := db.Get(ctx, budget.PathBuildLeases(spec.Slug), &leases); err != nil {
+		return budget.BuildLease{}, false, fmt.Sprintf("whether a build of %s is running could not be read (%s)", spec.Name, strings.Join(strings.Fields(err.Error()), " "))
+	}
+	for _, id := range slices.Sorted(maps.Keys(leases)) {
+		l := leases[id]
+		if l.State != budget.BuildLeaseOpen || l.Abandoned(now) {
+			continue
+		}
+		return l, true, ""
+	}
+	return budget.BuildLease{}, false, ""
+}
 
 // retirement classifies one address the spec does not produce: what kind of
 // resource it is, and which config change left it behind.
@@ -475,12 +518,12 @@ func variantCause(key string, spec RepoSpec) string {
 
 // secretCause is why a secret container (or a grant on one) retired. The
 // claude-oauth-token namespace is reserved for named Claude accounts
-// (config.ClaudeAccountSecret), so a logical name in it is an agent
-// credential and the change was the agent block's; anything else is a
-// workflow's own secret.
+// (config.ClaudeAccountSecret), so a logical name in it is a Claude credential
+// no job mounts any more — a run's model credential is the credentials
+// service's (D146, D147) — and anything else is a workflow's own secret.
 func secretCause(logical string) string {
 	if logical == config.ClaudeAccountSecret(config.DefaultClaudeAccount) || strings.HasPrefix(logical, config.ClaudeOAuthTokenPrefix) {
-		return "agent.auth no longer mounts " + logical
+		return "no job mounts the Claude credential " + logical + " any more"
 	}
 	return "no workflow mounts " + logical + " any more"
 }

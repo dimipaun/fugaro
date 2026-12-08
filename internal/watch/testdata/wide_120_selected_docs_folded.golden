@@ -1,8 +1,0 @@
-fugaro watch · aurora · enforce · 2026-10-03
-live
-TOTAL  ▓▓▓▓▓▓▓▓▓▓▓▓▓░░░ counted $41.00 of $50.00 (82% ⚠) · burn $0.12/min ⚠ FAST · spent $40.00 + $3.00 NOTIONAL
-       4 runs · 0.8 run-hours
-  RUN  TITLE                             STAGE     R   AGE     SPENT           BY        FLAGS
-  cc33 Refactor the parser               verify    r1  12m03s  $1.25           -         LOST (sweeper pending), OVER…
-▸ dd44 Typos                             coding    r1  -       -               -
-showing active + recent · a: all · ↑↓ select · space fold/expand · x dismiss · PgUp/PgDn scroll · k/K kill repo/project…

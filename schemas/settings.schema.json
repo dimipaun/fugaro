@@ -301,8 +301,7 @@
           "default": "unset = the run's rigor mode decides (rigor.AdversarialDefault)"
         },
         "agent.auth": {
-          "$comment": "config.DefaultAgentAuth",
-          "default": "vertex",
+          "default": "unset = the project's routing table and pools",
           "retired": "a repository has no auth mode any more: the project's routing table and pools say which credential reaches which model \u2014 `fugaro update` migrates this key into them and offers its removal, see docs/model-credentials-routing"
         },
         "agent.compression": {
@@ -690,6 +689,9 @@
           "default": "unset = 15m: how long a run waits for an exhausted credential's reset before failing over (projectpolicy.DefaultWaitThreshold)",
           "retired": "the chain's own order replaces it: a run moves to the next source at once rather than waiting for a reset, and `fugaro update` offers its removal, see docs/model-credentials-routing/spec.md"
         },
+        "credentials_service.repo_claim_deployed_at": {
+          "default": "unset = none: no deploy of a service that signs the repository claim is recorded"
+        },
         "credentials_service.url": {
           "default": "unset = none: the credentials service is not deployed"
         },
@@ -961,6 +963,9 @@
           "$comment": "localcfg.DefaultImageRetentionDays",
           "default": "30"
         },
+        "intake.url": {
+          "default": "unset = none: the intake is not deployed"
+        },
         "issue_sync": {
           "default": "unset = none: no repository's issues are ingested into the project's backlog, and no item opens an issue of its own"
         },
@@ -1024,7 +1029,7 @@
           "default": "unset = the run's rigor mode decides (rigor.AdversarialDefault)"
         },
         "layer.defaults.agent.auth": {
-          "default": "unset = vertex",
+          "default": "unset = the project's routing table and pools",
           "retired": "a repository has no auth mode any more: the project's routing table and pools say which credential reaches which model \u2014 `fugaro update` migrates this key into them and offers its removal, see docs/model-credentials-routing"
         },
         "layer.defaults.agent.crafts.coder.access": {
@@ -1542,6 +1547,9 @@
         "orchestrator.spawn_per_minute": {
           "default": "unset = 2 (policy.DefaultSpawnPerMinute)"
         },
+        "orchestrator_daemon": {
+          "default": "unset = false: this machine's daemon does not drive this project"
+        },
         "orchestrator_enabled": {
           "default": "unset = true: the project's daemon launches runs, and a written false hands orchestration back to the person and their agent"
         },
@@ -1550,6 +1558,9 @@
         },
         "pause.min_pause": {
           "default": "unset = 30m: a pause is never shorter than this (projectpolicy.DefaultMinPause, D3190 as amended)"
+        },
+        "pause.mode": {
+          "default": "unset = on: a run whose credential is exhausted beyond wait_in_job suspends itself, and a written off makes it halt at once with no_credential instead (projectpolicy.PauseModeOn)"
         },
         "pause.wait_in_job": {
           "default": "unset = 5m: a reset nearer than this is waited out inside the job and a farther one suspends the run (projectpolicy.DefaultWaitInJob, D3184)"

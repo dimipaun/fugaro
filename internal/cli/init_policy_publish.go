@@ -950,7 +950,7 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 // having asked for it.
 //
 // A block that states no member — an absent block, `pause: {}`, and a block
-// whose three members are all absent — is no block (SetsNothing), the cascade's
+// whose four members are all absent — is no block (SetsNothing), the cascade's
 // rule: the database keeps none for an empty object, so a publish that wrote one
 // would report a difference against the node it had just written on every run
 // after it.
@@ -960,6 +960,9 @@ func pauseForPublish(lc *localcfg.Config, node *projectpolicy.Pause) *projectpol
 	}
 	out := *lc.Pause
 	if node != nil {
+		if out.Mode == "" {
+			out.Mode = node.Mode
+		}
 		if out.WaitInJob == "" {
 			out.WaitInJob = node.WaitInJob
 		}

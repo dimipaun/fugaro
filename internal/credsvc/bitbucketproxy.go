@@ -119,6 +119,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitproxy"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // gitUpstreamTimeout bounds one proxied git call, headers and body. It is
@@ -264,22 +265,23 @@ const (
 // repository by (task.CanonicalRepo, "acme/app"), while the classification names
 // one canonically and provider-qualified (projectpolicy.Canonical,
 // gitproxy.Request.Repo). The comparison is made with the one function that
-// relates the two rather than with a second spelling of it here, and the slug
-// comes out of the call's own table — the relation buildEntryRepos
-// checked when it wrote the pairing, read again from the table rather than
-// stored beside it.
+// relates the two rather than with a second spelling of it here, and the slug is
+// derived from the name the way buildEntryRepos derived it when it wrote the
+// pairing (task.Slug).
 //
-// The table is the one the scope answers for this call (Scope.Repos, C1) and
-// never a table of this route's own: it holds the repositories of the CALLING
-// job account, which for a workspace is the set the workspace owner declared for
-// that account and not the workspace's whole coverage — so a pairing that names
-// a repository of another account has no slug here and the call is refused
-// rather than keyed by a repository the caller is not bound to (D2992, WS16).
+// table and fence are the scope's own answer for this call (Scope.Repos, C1),
+// and they are what a WORKSPACE's build is held to: its table holds the
+// repositories of the CALLING job account and not the workspace's whole
+// coverage, so a pairing that names a repository of another account has no slug
+// there and the call is refused rather than keyed by a repository the caller is
+// not bound to (D2992, WS16). An installation has no table (T8, R1) and its
+// fence is the pairing record alone — the repositories the grant answered, which
+// the policy admitted when it wrote it.
 //
 // Anything the comparison cannot make is false and not an error: a record this
 // release cannot read is one no call is served for (fail closed), and the caller
 // is answered the rules' own class either way.
-func pairingCovers(repos []string, repo string, table map[string]string) (string, bool) {
+func pairingCovers(repos []string, repo string, table map[string]string, fence bool) (string, bool) {
 	if repo == "" {
 		return "", false
 	}
@@ -287,6 +289,13 @@ func pairingCovers(repos []string, repo string, table map[string]string) (string
 		canonical, err := projectpolicy.Canonical(gitprov.KindBitbucket, name)
 		if err != nil || canonical != repo {
 			continue
+		}
+		if !fence {
+			slug, err := task.Slug(gitprov.KindBitbucket, name)
+			if err != nil {
+				return "", false
+			}
+			return slug, true
 		}
 		for slug, held := range table {
 			if held == repo {
@@ -745,7 +754,7 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 		// build was never paired for. The class is the rules' own
 		// (gitproxy.ReasonOtherRepository), which is what Decide answers the
 		// same request with for a run.
-		slug, paired := pairingCovers(id.BuildRepositories, req.Repo, sc.Repos())
+		slug, paired := pairingCovers(id.BuildRepositories, req.Repo, sc.Repos(), reposAreAFence(sc))
 		if !paired {
 			s.refuseProxy(ctx, w, id, purpose, credential, gitproxy.ReasonOtherRepository)
 			return
@@ -850,6 +859,21 @@ func (s *Server) bitbucketProxy(ctx context.Context, w http.ResponseWriter, r *h
 	shared, found, err := sc.Policy().Shared(ctx)
 	if err != nil || !found {
 		s.refuseUnavailable(ctx, w, id, purpose, credential, "the project's policy could not be read")
+		return
+	}
+	// The project's own admission of this repository, re-checked per call on the
+	// SAME snapshot the rules below are decided from (R3, D3740, D3741): a
+	// repository removed from the shared policy's allow_repos stops being served
+	// on the next call, for a run and for a build's pairing alike. Until now this
+	// route checked neither: the table (a run's pairing, a build's own binding)
+	// and the published node's own bitbucket_token.allow_repos were the whole
+	// gate, and the member's own policy was read for its token and never for its
+	// admission (F9). The two fences a workspace call passes below are read here
+	// and not instead of this one; an error above is the policy read's, and a
+	// fault here would be the same read, so nothing unreadable reaches this
+	// point.
+	if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
+		s.refuseProxyRepository(ctx, w, id, purpose, credential, gitproxy.ReasonNotAdmitted, req.Repo, canonical)
 		return
 	}
 	// The two fences a call under a workspace has to pass beside the rules, and

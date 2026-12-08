@@ -3,6 +3,7 @@ package credsvc
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -32,6 +33,16 @@ func TestPersonRoutesServeATokenTheFrontEndMovedToTheIdentityHeader(t *testing.T
 		resp, body := s.slipPost(t, PauseCancelPath, cancelBody(t, s.slug, run), behindFrontEnd(s.launcherToken()))
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the cancel is answered %d, want 200: %s", resp.StatusCode, body)
+		}
+	})
+
+	t.Run("pause request", func(t *testing.T) {
+		s := newPauses(t, nil)
+		at := s.now.Add(time.Hour).UnixMilli()
+		resp, body := s.slipPost(t, PauseRequestPath,
+			pauseRequestBody(t, s.slug, pauseRequestRecordedRun, at), behindFrontEnd(s.launcherToken()))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the request is answered %d, want 200: %s", resp.StatusCode, body)
 		}
 	})
 

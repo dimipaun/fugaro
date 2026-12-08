@@ -65,6 +65,22 @@ func armCfg(t *testing.T) string {
 	return out
 }
 
+// armMigratedCfg is armCfg with agent.auth dropped from the file: the shape a
+// repository's file has once it is migrated off its own credential (RA10, R1).
+// A cloud run reads no agent.auth at all, so a file that still writes the key
+// is the run whose Vertex calls would be the job's own identity and is refused
+// in the budget check, while a file that writes none reaches the rest of
+// bootstrap — which is the run the shadow tests below need to be about.
+func armMigratedCfg(t *testing.T) string {
+	t.Helper()
+	cfg := armCfg(t)
+	out := strings.Replace(cfg, "  auth: api-key\n", "", 1)
+	if out == cfg {
+		t.Fatal("the fixture does not name api-key auth")
+	}
+	return out
+}
+
 // armPRCfg is armCfg with reviewers, labels and review rounds, which the
 // pull-request side of a run reads (prCfg).
 func armPRCfg(t *testing.T, rounds int, prExtra string) string {
@@ -635,7 +651,7 @@ func TestShadowBudgetBackendFailureIsInfraError(t *testing.T) {
 	})
 
 	t.Run("unwritable managed settings", func(t *testing.T) {
-		g, _ := armGW(t, armCfg(t), "50", challengerModel, armLayer)
+		g, _ := armGW(t, armMigratedCfg(t), "50", challengerModel, armLayer)
 		g.deps.ManagedSettingsPath = filepath.Join(t.TempDir(), "absent", "managed-settings.json")
 		// The directory is the image's, so the run that takes the precondition
 		// is a cloud one: a local invocation has no image, holds no such

@@ -19,6 +19,17 @@
 # and stops S3 as a decision (B3.7 is the gate); a row that cannot be measured
 # reads INFO, never FAIL, so a stale reading is never mistaken for a break.
 #
+# THE KEY A RECORD IS READ BY is the repository's SLUG — task.Slug over its
+# provider and its canonical name, `creds/workflowsecrets/<readable>-<16 hex>` —
+# and this check reads it from `fugaro project repos status --json`, the
+# installation's own answer, and never spells it out of an owner and a
+# repository. It used to be read off a job's `fugaro_repo` label, and that is
+# what broke: every repository now runs on the shared job its profile serves
+# (docs/job-model/), such a job carries no label of any one repository, and the
+# check reported the second repository's record as unreadable — and measured
+# nothing for it — while the record was there. The label is kept as a
+# cross-check and nothing else (`slug` row).
+#
 # Usage:      bash scripts/live-checks/check194.sh
 #             bash scripts/live-checks/check194.sh --dry-run      (prints the
 #             plan and calls NOTHING: no gcloud, no fugaro, no curl)
@@ -90,7 +101,9 @@
 # 2400), CHECK194_POLL_SECONDS, CHECK194_LOG_WAIT_SECONDS,
 # CHECK194_LOG_POLL_SECONDS, CHECK194_LOG_AGE, CHECK194_LOG_LIMIT,
 # CHECK194_CONFIG (this machine's local config for installation fugaro, read for
-# budget.rtdb_url and name; default ~/.config/fugaro/projects/fugaro.yaml),
+# budget.rtdb_url and name; default <config dir>/fugaro/projects/fugaro.yaml,
+# where the config dir is an absolute $XDG_CONFIG_HOME else $HOME/.config, the
+# way the CLI finds its own),
 # CHECK194_DRY_RUN and CHECK194_KEEP_SCRATCH. None of them can point this check
 # at another project or another region: those two are constants in this file.
 #
@@ -300,6 +313,18 @@ field_of() { # field_of NAME TEXT — the value of a NAME= line the reader print
   printf '%s\n' "$2" | sed -n "s/^$1=//p" | head -n 1
 }
 
+# enrolment_why STATE REPO: the reason a slug could not be read — the reader's
+# own `state` where it gave one, else the sentence this check says.
+#
+# The default is applied HERE and never inside ${STATE:-...}: bash's parser reads
+# an apostrophe inside a ${...} expansion as a quote opener, and this sentence
+# has one, so inline it would swallow every statement up to the next apostrophe
+# in the file — a whole step silently not run, and the rows after it reading a
+# slug that was never assigned.
+enrolment_why() {
+  if [ -n "$1" ]; then printf '%s' "$1"; else printf '%s' "the enrolment's answer names no slug for $2"; fi
+}
+
 # write_reader installs the one file that reads every document this check takes
 # — the service's own log lines, a run's row, the repository's workflow-secrets
 # record, a job's or an execution's own spec and the installation's own job list
@@ -341,18 +366,36 @@ job    argv: one `gcloud run jobs describe --format=json` document (or one
        whether it is fed from a Secret Manager container (`env=NAME|secret|<id>`
        — the container's own short name), carries a plain value
        (`env=NAME|value`) or is not there at all (`env=NAME|absent`).
-jobs   argv: `gcloud run jobs list --format=json`'s file, a repository, and the
-       names of interest. Prints one `job=<name>|<account>|<url>` line per job of
-       that repository (matched by the job's own FUGARO_REMOTE, and by the label
-       the installation writes — gcloud's `run jobs list` forces the v1 API, so
-       a container and its account sit at spec.template.spec.template.spec),
-       then one `mount=<ENV>|<id>|<job>` line per (job, variable) fed from a
-       container and one `present=<ENV>|<job>` line per (job, variable) the job
-       carries a value for in any form, and finally the counts.
-slug   argv: the same job list's file, a repository. Prints the key that
-       repository's `creds/workflowsecrets` record is written under, which is
-       the `fugaro_repo` label of its own jobs — the repository's SLUG
-       (`<readable>-<16 hex>`, task.Slug) and never its name.
+jobs   argv: `gcloud run jobs list --format=json`'s file, a repository, the
+       repository's slug (`fugaro project repos status --json`'s answer, empty
+       where it could not be read) and the names of interest. Prints one
+       `job=<name>|<account>|<url>` line per job a run of that repository can land
+       on — its own, matched by the job's own FUGARO_REMOTE and by the slug the
+       installation derives, and the installation's SHARED profile jobs
+       (`fugaro_profile`/`fugaro_entry`, no `fugaro_repo` label,
+       docs/job-model/), which is every job a repository with no job of its own
+       runs on — then one `mount=<ENV>|<id>|<job>` line
+       per (job, variable) fed from a container and one `present=<ENV>|<job>`
+       line per (job, variable) the job carries a value for in any form, and
+       finally the counts. (gcloud's `run jobs list` forces the v1 API, so a
+       container and its account sit at spec.template.spec.template.spec.)
+label  argv: the same job list's file, a repository, and the slug repos answered
+       with for it. Prints the repository's own slug where a job of it writes it
+       as its `fugaro_repo` label, and `-` where no job does. It is a CROSS-CHECK
+       of repos, which reads the slug the installation derives, and never the key
+       a record is read by: a repository served by a shared job has no such label,
+       and a check that read the key here reported a record that is there as one
+       that is not. The slug is what attributes a job to the repository where its
+       FUGARO_REMOTE cannot be read.
+repos  argv: `fugaro project repos status --json`'s document, a repository
+       (`owner/name`). Prints `slug=` the installation derives for it — the
+       entry whose `canonical` is `<provider>/<owner>/<name>`, by the tail of
+       that name, so the provider is never spelled out here — and `state=` for a
+       document that does not answer with one: no document, a repository it does
+       not hold, two providers' same-named ones, an entry carrying no slug. A
+       slug it does not have is NO `slug=` line and never a placeholder one: a
+       reader that took a placeholder for the key would read a record at a node
+       nothing writes and report the 404 as the repository's state.
 """
 import json
 import re
@@ -443,17 +486,41 @@ def source_of(entry):
     return "absent", ""
 
 
-def jobs_of(path, repo):
-    """The jobs of one repository, as (name, containers, updateTime, label,
-    account) — matched by the repository's own FUGARO_REMOTE first, and by the
-    label the installation writes (`fugaro_repo: <slug>-<16 hex>`) where no
-    remote is readable, because a reading that leaned on the label alone would
-    miss a job whose label the installation had not written and one that leaned
-    on the remote alone would miss a job whose env could not be read back. The
-    label is the repository's own slug, which is the key its
-    creds/workflowsecrets record is written under (label_of), so it is returned
-    with the rest."""
-    slug = repo.lower().replace("/", "-")
+def jobs_of(path, repo, slug=""):
+    """The jobs a run of one repository can land on, as (name, containers,
+    updateTime, label, account) — its OWN, matched by the repository's own
+    FUGARO_REMOTE and by the slug the installation derives for it, which a job
+    of it writes as its `fugaro_repo` label — and the installation's SHARED
+    profile jobs.
+
+    A shared job (`fugaro_profile` and `fugaro_entry`, no `fugaro_repo` label and
+    no repository's remote, docs/job-model/) is the job every repository of that
+    profile runs on, so a job of it that handed a run a workflow secret is a
+    break for every repository it serves — and for a repository with no job of
+    its own it is the ONLY job whose environment there is to read. Reading the
+    own jobs alone reported such a repository as one with no job at all, which
+    is what made a record nobody could key unmeasured. A support job
+    (`fugaro_role`) is neither and is not counted.
+
+    The slug comes in from the caller, `fugaro project repos status --json`'s
+    answer about the repository's enrolment, and is never derived here: a readable
+    name spelled out of an owner and a repository is not the key the installation
+    writes, and the label is the CROSS-CHECK of that slug (the slug row) and never
+    the key a record is read by (label_of). No slug — an enrolment this check
+    could not read — matches nothing by label: the repository's own jobs are the
+    ones whose FUGARO_REMOTE names it.
+
+    A job whose label is the readable part of that slug, a `-` and exactly 16 hex
+    is the repository's own even where its FUGARO_REMOTE is missing or written in
+    a form this reader does not match: the label is the installation's own
+    statement about which repository a job serves, and a job of the repository
+    whose remote cannot be read is the one job the slug row's cross-check could
+    otherwise never reach — a mismatch on it would go unreported. The readable
+    part is cut out of the slug the installation answered with, not spelled out of
+    the repository's name, and the tail must be exactly the 16 hex: a readable
+    part that merely EXTENDS this one (`acme-app` and `acme-app-web`) is another
+    repository, and its job is not matched here."""
+    stem = slug.rsplit("-", 1)[0] if re.fullmatch(r"[a-z0-9][a-z0-9-]*-[0-9a-f]{16}", slug or "") else ""
     out = []
     for job in load(path) or []:
         if not isinstance(job, dict):
@@ -464,33 +531,78 @@ def jobs_of(path, repo):
         containers = containers_of(job)
         spec = spec_of(job)
         account = (spec.get("serviceAccountName") if isinstance(spec, dict) else "") or ""
-        label = ((job.get("metadata") or {}).get("labels") or {}).get("fugaro_repo") or ""
-        owns = (label.startswith(slug + "-")
-                and re.fullmatch(r"[0-9a-f]{16}", label[len(slug) + 1:]) is not None)
+        labels = (job.get("metadata") or {}).get("labels") or {}
+        label = labels.get("fugaro_repo") or ""
+        by_label = bool(stem) and label.startswith(stem + "-") \
+            and re.fullmatch(r"[0-9a-f]{16}", label[len(stem) + 1:]) is not None
+        owns = bool(slug) and (label == slug or by_label)
+        shared = bool(labels.get("fugaro_profile")) and not label
         remote = ""
         for c in containers:
             remote = (env(c).get("FUGARO_REMOTE") or {}).get("value") or remote
-        if not owns and remote != "https://" + repo + ".git" and not remote.endswith("/" + repo + ".git"):
+        if not owns and not shared \
+           and remote != "https://" + repo + ".git" and not remote.endswith("/" + repo + ".git"):
             continue
         out.append((name, containers, ((job.get("metadata") or {}).get("updateTime")) or "",
                     label, account))
     return out
 
 
-def label_of(path, repo):
-    """The key `fugaro update` writes this repository's
-    creds/workflowsecrets record under.
+def label_of(path, repo, slug=""):
+    """The `fugaro_repo` label a job of this repository writes, where one does.
 
-    The record is keyed by the repository's SLUG and never by its name: the slug
-    is the readable path plus "-" and 16 hex of sha256, which is also what the
-    installation writes as its jobs' `fugaro_repo` label — so the label IS the
-    key. A path spelled out of `owner/name` is a node nobody writes: the GET
-    answers 404 on every installation, and a check reading one would call a
-    record that is there "not there" and measure nothing."""
-    for _name, _containers, _up, label, _account in jobs_of(path, repo):
+    It is the slug the installation derives — the readable path plus "-" and 16
+    hex of sha256 — written on the job, and it is a CROSS-CHECK of the slug the
+    installation's own `project repos status --json` answers with (the repos
+    command): the two are derived the same way, so a job whose label disagrees
+    with the installation's answer is the state this check reports rather than
+    silently prefers. A repository served by a shared job alone writes no such
+    label at all, which is why the label is never where the key comes from.
+
+    The slug the caller read is handed on to jobs_of, so the job it looks for is
+    the repository's own by its label as well as by its remote: a job whose
+    FUGARO_REMOTE is absent or written in a form this reader does not match still
+    carries the label, and it is exactly that job's label the cross-check is
+    about."""
+    for _name, _containers, _up, label, _account in jobs_of(path, repo, slug):
         if re.fullmatch(r"[a-z0-9][a-z0-9-]*-[0-9a-f]{16}", label):
             return label
     return ""
+
+
+def repo_slug(path, repo):
+    """The slug the installation derives for one repository, as
+    `fugaro project repos status --json` answers it.
+
+    The document is the installation's own answer about its enrolment: one entry
+    per repository, `canonical` in the form `<provider>/<owner>/<name>`, and the
+    `slug` this release added — task.Slug over the provider and that canonical
+    name, which is the key its runs, its caches and its creds/workflowsecrets
+    record are written under. It is read and never re-derived here: a slug
+    spelled out of an owner and a repository is a node nobody writes, and the GET
+    would answer 404 on every installation.
+
+    Returns the slug, or "" with the reason printed as `state=` — no document, a
+    repository the document does not hold, two providers' same-named ones, or an
+    entry that carries no slug."""
+    doc = load(path)
+    if not isinstance(doc, dict):
+        return "", "the enrolment could not be read"
+    repos = doc.get("repos")
+    hits = []
+    for r in repos if isinstance(repos, list) else []:
+        canonical = str(r.get("canonical") or "") if isinstance(r, dict) else ""
+        if canonical.endswith("/" + repo):
+            hits.append(r)
+    if not hits:
+        return "", "%s is in none of the repositories the installation's enrolment holds" % repo
+    if len(hits) > 1:
+        return "", "%s names more than one repository of the installation (%s), so which one its record belongs to is not settled here" % (
+            repo, ", ".join(sorted(str(h.get("canonical") or "") for h in hits)))
+    slug = str(hits[0].get("slug") or "")
+    if not slug:
+        return "", "the enrolment's row for %s carries no slug, so the key its record is written under is not in this answer" % repo
+    return slug, ""
 
 
 def spec_facts(doc, want):
@@ -622,11 +734,12 @@ elif cmd == "job":
             print("env=%s|%s" % (w, kind))
 elif cmd == "jobs":
     repo = sys.argv[3]
-    want = [w for w in (sys.argv[4].split(",") if len(sys.argv) > 4 else []) if w]
+    slug = sys.argv[4] if len(sys.argv) > 4 else ""
+    want = [w for w in (sys.argv[5].split(",") if len(sys.argv) > 5 else []) if w]
     n = 0
     urls = 0
     present = 0
-    for name, containers, _up, _label, account in jobs_of(sys.argv[2], repo):
+    for name, containers, _up, _label, account in jobs_of(sys.argv[2], repo, slug):
         n += 1
         # The account is put back where spec_facts reads it from, so the row
         # carries the account the job's containers run as and not a "-".
@@ -651,11 +764,23 @@ elif cmd == "jobs":
     print("jobs=%s" % n)
     print("urls=%s" % urls)
     print("carried=%s" % present)
-elif cmd == "slug":
-    # argv: the job list's file, a repository. Prints the key the repository's
-    # creds/workflowsecrets record is written under — the `fugaro_repo` label of
-    # its own jobs, which is the repository's slug and not its name (label_of).
-    print("slug=%s" % word(label_of(sys.argv[2], sys.argv[3]), 100))
+elif cmd == "label":
+    # argv: the job list's file, a repository and the slug repos answered with
+    # for it. Prints the `fugaro_repo` label a job of the repository writes,
+    # where one does, and `-` where none does (label_of): a cross-check of the
+    # slug the installation derives, and never the key a record is read by.
+    print("label=%s" % word(label_of(sys.argv[2], sys.argv[3],
+                                     sys.argv[4] if len(sys.argv) > 4 else ""), 100))
+elif cmd == "repos":
+    # argv: `fugaro project repos status --json`'s document, a repository
+    # (owner/name). Prints the slug the installation derives for it — the line is
+    # absent, and never a placeholder, where the document answers with none — and
+    # the state of a document that does not answer with one (repo_slug).
+    slug, state = repo_slug(sys.argv[2], sys.argv[3])
+    if slug:
+        print("slug=%s" % word(slug, 100))
+    if state:
+        print("state=%s" % text(state, 300))
 PY
   chmod 700 "$SCRATCH/reader.py"
 }
@@ -876,23 +1001,16 @@ audit_fetched() {
   reader audit "$1" "$2" | sed -n 's/^audit=ok|\([^|]*\)|[^|]*|workflow-secret|.*/\1/p' | sort -u
 }
 
-# record_key REPO: the key this repository's record is written under — the
-# `fugaro_repo` label of its own jobs, which is the repository's SLUG
-# (`<readable>-<16 hex>`, task.Slug) and NOT its name. `creds/workflowsecrets`
-# is keyed by the slug (creds.PathWorkflowSecrets, written by `fugaro update
-# --repo` from the spec it applied), so a path spelled out of `owner/name` is a
-# node nobody writes: the GET would answer 404 on every installation, and this
-# check would report a record that is there as one that is not.
-record_key() { # record_key REPO
-  reader slug "$SCRATCH/jobs.json" "$1" | sed -n 's/^slug=//p'
-}
-
 # record_read SLUG OUT: the repository's workflow-secrets record, read from the
-# installation's own Realtime Database at the path `fugaro update` writes
-# it to (creds.PathWorkflowSecrets, D2073 (a)), keyed by the repository's SLUG
-# and not its name (record_key). It is READ and never written: the record is
-# what the service serves a run from, and a check that rewrote one and failed to
-# put it back would point every fetch of that repository at another container.
+# installation's own Realtime Database at the path `fugaro update` writes it to
+# (creds.PathWorkflowSecrets, D2073 (a)), keyed by the repository's SLUG and not
+# its name: `creds/workflowsecrets/<readable>-<16 hex>`, which `fugaro project
+# repos status --json` prints for the repository (step_slugs) and which a path
+# spelled out of `owner/name` never is — the GET answers 404 on every
+# installation, and this check would report a record that is there as one that is
+# not. It is READ and never written: the record is what the service serves a run
+# from, and a check that rewrote one and failed to put it back would point every
+# fetch of that repository at another container.
 #
 # On stdout it prints the REASON it could not read the record, and the caller is
 # what puts it in the block: the body curl wrote to OUT is a database answer and
@@ -907,7 +1025,7 @@ record_read() { # record_read SLUG OUT
   case "$code" in
   200) return 0 ;;
   404)
-    printf 'the record is not there (HTTP 404): this repository has no creds/workflowsecrets/%s node, which is the state of an installation where "fugaro update" has not run since the release that writes one. Run 'fugaro update' and this check again' "$slug"
+    printf 'the record is not there (HTTP 404): this repository has no creds/workflowsecrets/%s node, which is the state of an installation where "fugaro update" has not run since the release that writes one. Run "fugaro update" and this check again' "$slug"
     return 1
     ;;
   000) printf 'the record could not be read: %s' "$(last_lines "$SCRATCH/rtdb.err")" ;;
@@ -930,11 +1048,10 @@ record_strays() { reader wfs "$1" | sed -n 's/^stray=//p' | sort -u; }
 
 # ------------------------------------------------------------------ the steps
 # step_jobs: the installation's job list, once, for every row below that reads a
-# job — the record's key (a repository's slug is its own jobs' label, task.Slug),
-# the variables a job hands out and the second repository's own environment all
-# come out of it. A read that did not answer leaves an empty document, which is
-# what JOBS_OK says: every row that needed it says so by name rather than
-# reading mounts off a list nobody wrote.
+# job — the label the slug row cross-checks, the variables a job hands out and
+# the second repository's own environment all come out of it. A read that did not
+# answer leaves an empty document, which is what JOBS_OK says: every row that
+# needed it says so by name rather than reading mounts off a list nobody wrote.
 step_jobs() {
   if ! gcloud run jobs list --project="$P" --region="$L" --format=json >"$SCRATCH/jobs.json" 2>"$SCRATCH/jobs.err"; then
     : >"$SCRATCH/jobs.json"
@@ -943,6 +1060,81 @@ step_jobs() {
     return 0
   fi
   JOBS_OK=yes
+}
+
+# step_slugs: the two repositories' slugs, read from the installation's own
+# answer about its enrolment (`fugaro project repos status --json`), which is
+# where the installation derives them (task.Slug: the provider and the canonical
+# name under a hash).
+#
+# The slug is NOT spelled out here from an owner and a repository, and it is not
+# read off a job's `fugaro_repo` label either. Both are the same mistake in two
+# shapes: the derivation is a hash no reader outside this program can reproduce,
+# and every repository now runs on the shared job its profile serves
+# (docs/job-model/), which carries no `fugaro_repo` label and no one
+# repository's remote — so a check that read the key off that label reported a
+# record that IS there as one that cannot be read, and measured nothing for the
+# repositories the installation has moved to the shared job.
+#
+# The label is kept, and only as a CROSS-CHECK (the slug row below): where a job
+# of the repository writes one, the two are derived the same way and must agree,
+# and a job whose label disagrees with the installation's own answer is a finding
+# rather than something this check silently prefers.
+#
+# The command's own exit status is NOT the answer: `status` exits nonzero
+# whenever a row blocking a launch fails (D2412), which is a state of the
+# enrolment, and it prints the document all the same — a check that stopped on
+# the status would report every slug unread on an installation with one
+# misconfigured repository. The reader is what says whether the document
+# answered.
+step_slugs() {
+  local got why
+  SLUG=""
+  OTHER_SLUG=""
+  SLUG_WHY=""
+  OTHER_SLUG_WHY=""
+  if ! fugaro project repos status --json --project fugaro >"$SCRATCH/repos.json" 2>"$SCRATCH/repos.err"; then
+    # A nonzero status is ordinary (a failing row, D2412) and the document is
+    # read below whatever it was. Only a document that is not there at all is a
+    # read that did not answer, and the reason then is the command's own stderr.
+    [ -s "$SCRATCH/repos.json" ] || say "fugaro project repos status exited non-zero: $(last_lines "$SCRATCH/repos.err")"
+  fi
+  got=$(reader repos "$SCRATCH/repos.json" "$REPO")
+  SLUG=$(field_of slug "$got")
+  why=$(field_of state "$got")
+  [ -n "$SLUG" ] || SLUG_WHY=$(enrolment_why "$why" "$REPO")
+  got=$(reader repos "$SCRATCH/repos.json" "$OTHER_REPO")
+  OTHER_SLUG=$(field_of slug "$got")
+  why=$(field_of state "$got")
+  [ -n "$OTHER_SLUG" ] || OTHER_SLUG_WHY=$(enrolment_why "$why" "$OTHER_REPO")
+  step_slug_row
+}
+
+# step_slug_row: the row for the repository under test's slug, and its
+# cross-check against the `fugaro_repo` label a job of the repository writes
+# where one does.
+step_slug_row() {
+  local label
+  if [ -z "$SLUG" ]; then
+    unmeasured slug "${SLUG_WHY}. The key a repository's creds/workflowsecrets record is written under is the slug the installation derives (task.Slug: <readable>-<16 hex>) and never a name, so nothing about the record is read: run 'fugaro project repos status --json --project fugaro', then this check again"
+    return 0
+  fi
+  if [ "$JOBS_OK" != yes ]; then
+    fact slug PASS "${REPO}'s slug is ${SLUG}, which is what 'fugaro project repos status --json' derives for it (task.Slug) and the key its creds/workflowsecrets record is read at. No job's 'fugaro_repo' label was cross-checked against it: ${JOBS_WHY}"
+    return 0
+  fi
+  label=$(reader label "$SCRATCH/jobs.json" "$REPO" "$SLUG" | sed -n 's/^label=//p')
+  case "$label" in
+  "" | "-")
+    fact slug PASS "${REPO}'s slug is ${SLUG}, which is what 'fugaro project repos status --json' derives for it (task.Slug) and the key its creds/workflowsecrets record is read at. No job of the repository carries a 'fugaro_repo' label to cross-check it against, which is the state of a repository served by the installation's shared profile job (docs/job-model/)"
+    ;;
+  "$SLUG")
+    fact slug PASS "${REPO}'s slug is ${SLUG}, which is what 'fugaro project repos status --json' derives for it (task.Slug) and the key its creds/workflowsecrets record is read at, and what a job of the repository writes as its 'fugaro_repo' label"
+    ;;
+  *)
+    fact slug FAIL "${REPO}'s slug is ${SLUG}, which is what 'fugaro project repos status --json' derives for it (task.Slug), and a job of it writes 'fugaro_repo: ${label}': two answers that must be the same derivation of the same repository, and a job carrying another repository's slug is one a run of THAT repository lands on. Read 'gcloud run jobs list --project=${P} --region=${L}' against 'fugaro project repos status --json --project fugaro', and treat this as a finding about the installation"
+    ;;
+  esac
 }
 
 # step_record: the record the service serves this repository's runs from — the
@@ -965,17 +1157,12 @@ step_jobs() {
 step_record() {
   local key got reason strays bad="" var id
   RECORD_STOP=no
-  if [ "$JOBS_OK" != yes ]; then
-    unmeasured record "${JOBS_WHY}. The record is keyed by the repository's own task slug, which is the 'fugaro_repo' label of its jobs: run 'gcloud run jobs list --project=${P} --region=${L}' yourself, then this check again"
+  if [ -z "$SLUG" ]; then
+    unmeasured record "${SLUG_WHY}. The record's key is the slug the installation derives (task.Slug: <readable>-<16 hex>), which 'fugaro project repos status --json --project fugaro' prints and this check never spells out of the repository's name: run that command, then this check again"
     RECORD_STOP=yes
     return 0
   fi
-  key=$(record_key "$REPO")
-  if [ -z "$key" ] || [ "$key" = "-" ]; then
-    unmeasured record "no job of ${REPO} in the installation's job list carries its 'fugaro_repo' label, which is the slug its creds/workflowsecrets record is keyed by (task.Slug: <readable>-<16 hex>), so the record cannot be read: run 'fugaro update', then this check again"
-    RECORD_STOP=yes
-    return 0
-  fi
+  key=$SLUG
   REC_KEY=$key
   if ! reason=$(record_read "$key" "$SCRATCH/wfs-$key.json"); then
     unmeasured record "${reason:-the record could not be read}"
@@ -998,9 +1185,9 @@ step_record() {
   REC_ID_TWO=$(record_env_id "$SCRATCH/wfs-$key.json" "$ENV_TWO")
   if [ -z "$REC_ID_ONE" ] || [ -z "$REC_ID_TWO" ]; then
     if [ -z "$REC_ID_ONE" ]; then
-      fact record FAIL "${REPO}'s record (creds/workflowsecrets/${key}) names no container for ${ENV_ONE} ($([ -n "$REC_ID_TWO" ] && echo "it does name ${REC_ID_TWO} for ${ENV_TWO}" || echo "it names neither ${ENV_ONE} nor ${ENV_TWO}")), and the sandbox workflow declares both. A name the record does not carry is one no run of this repository can fetch: 'fugaro update' writes a row for every declared secret whose container its plan resolved, and a name it leaves out is one whose project-wide copy the operator's workflow_secrets allow-list does not admit to this repository (D1262, D2313). Read the allow-list in this machine's local config (workflow_secrets.<name>.allow_data_to must list ${REPO}) and run 'fugaro update' again"
+      fact record FAIL "${REPO}'s record (creds/workflowsecrets/${key}) names no container for ${ENV_ONE} ($([ -n "$REC_ID_TWO" ] && echo "it does name ${REC_ID_TWO} for ${ENV_TWO}" || echo "it names neither ${ENV_ONE} nor ${ENV_TWO}")), and the sandbox workflow declares both. A name the record does not carry is one no run of this repository can fetch: 'fugaro update' writes a row for every declared secret whose container its plan resolved, and a name it leaves out is one whose project-wide copy the allow-list in ${CONFIG_FILE} does not admit to this repository. Read that file's 'workflow_secrets.<NAME>.allow_data_to' — it must list ${REPO} for the secret whose variable is ${ENV_ONE} — and run 'fugaro update' again"
     else
-      fact record FAIL "${REPO}'s record (creds/workflowsecrets/${key}) names ${REC_ID_ONE} for ${ENV_ONE} and no container for ${ENV_TWO}, and the sandbox workflow declares both. A name the record does not carry is one no run of this repository can fetch: 'fugaro update' writes a row for every declared secret whose container its plan resolved, and a name it leaves out is one whose project-wide copy the operator's workflow_secrets allow-list does not admit to this repository (D1262, D2313). Read the allow-list in this machine's local config (workflow_secrets.<name>.allow_data_to must list ${REPO}) and run 'fugaro update' again"
+      fact record FAIL "${REPO}'s record (creds/workflowsecrets/${key}) names ${REC_ID_ONE} for ${ENV_ONE} and no container for ${ENV_TWO}, and the sandbox workflow declares both. A name the record does not carry is one no run of this repository can fetch: 'fugaro update' writes a row for every declared secret whose container its plan resolved, and a name it leaves out is one whose project-wide copy the allow-list in ${CONFIG_FILE} does not admit to this repository. Read that file's 'workflow_secrets.<NAME>.allow_data_to' — it must list ${REPO} for the secret whose variable is ${ENV_TWO} — and run 'fugaro update' again"
     fi
     RECORD_STOP=yes
     return 0
@@ -1049,18 +1236,24 @@ step_nomounts() {
     unmeasured no-mounts "${JOBS_WHY}. Nothing about the mounts is settled by it"
     return 0
   fi
-  got=$(reader jobs "$SCRATCH/jobs.json" "$REPO" "$ENV_ONE,$ENV_TWO")
+  # The jobs a run of the repository can land on: its own, matched by its remote
+  # and by the 'fugaro_repo' label, and the installation's SHARED profile jobs
+  # (docs/job-model/) — the jobs a repository with none of its own runs on, and
+  # the ones a mount left behind on the flip would still hand a run a value from.
+  # The slug the 'slug' row read is handed in for the label match; a repository
+  # whose enrolment gave none is matched by its remote alone.
+  got=$(reader jobs "$SCRATCH/jobs.json" "$REPO" "$SLUG" "$ENV_ONE,$ENV_TWO")
   n=$(field_of jobs "$got")
   carried=$(field_of carried "$got")
   if [ "${n:-0}" -lt 1 ]; then
-    unmeasured no-mounts "no job of ${REPO} carries its FUGARO_REMOTE in 'gcloud run jobs list', so there is no job whose mounts could be read: run 'fugaro update' and this check again"
+    unmeasured no-mounts "no job of ${REPO} carries its FUGARO_REMOTE in 'gcloud run jobs list' and the list holds no shared profile job either, so there is no job whose mounts could be read: run 'gcloud run jobs list --project=${P} --region=${L}' yourself, then this check again"
     return 0
   fi
   if [ "${carried:-0}" != 0 ]; then
-    fact no-mounts FAIL "${n} job(s) of ${REPO} carry its remote, and ${carried} of them still hand a run a variable the flip takes away: $(printf '%s\n' "$got" | grep -E '^(mount|present)=' | tr '\n' ' ' | sed 's/ *$//'). No job of a repository holds a workflow secret in any form — the mount goes with the class the service serves, and the value comes out of the record's container through the service instead. Run 'fugaro update', then this check again"
+    fact no-mounts FAIL "${n} job(s) a run of ${REPO} can land on — its own, and the installation's shared profile jobs — and ${carried} of them still hand a run a variable the flip takes away: $(printf '%s\n' "$got" | grep -E '^(mount|present)=' | tr '\n' ' ' | sed 's/ *$//'). No job a repository runs on holds a workflow secret in any form — the mount goes with the class the service serves, and the value comes out of the record's container through the service instead. Run 'fugaro update', then this check again"
     return 0
   fi
-  fact no-mounts PASS "${n} job(s) of ${REPO} carry its remote and none of them hands a run ${ENV_ONE} or ${ENV_TWO} in any form. The address a run reaches the service at is not read here: it is a launch-time entry on the run's own execution and never on a job template, and the served row below reads a fetch that could only have been made with it"
+  fact no-mounts PASS "${n} job(s) a run of ${REPO} can land on — its own, and the installation's shared profile jobs — and none of them hands a run ${ENV_ONE} or ${ENV_TWO} in any form. The address a run reaches the service at is not read here: it is a launch-time entry on the run's own execution and never on a job template, and the served row below reads a fetch that could only have been made with it"
 }
 
 # step_served: a run whose job mounts neither variable finishes all the same,
@@ -1119,7 +1312,9 @@ step_served() {
 }
 
 # step_other: the plan's "another repository's job is refused them", read where
-# it can be: the OTHER repository's own record and its own jobs.
+# it can be: the OTHER repository's own record — read by the slug the
+# installation derives (step_slugs) and never by a label on a job — and the jobs
+# a run of it can land on.
 #
 # The service decides every call from the record of the repository the VERIFIED
 # job account belongs to (G19) and is handed nothing else — the call names one
@@ -1127,28 +1322,28 @@ step_served() {
 # the boundary is exactly "what is in the caller's own record", and the reading
 # here is those same two names against a second repository: the entry of the
 # allow-list that lists ONE repository is refused to the other — no row of its
-# record, no variable in its jobs' environment — while the entry that admits the
-# workspace is served to it too. A second repository that knows the
-# per-repository name at all is the row this check exists to catch.
+# record, no variable in the environment of any job it runs on — while the entry
+# that admits the workspace is served to it too. A second repository that knows
+# the per-repository name at all is the row this check exists to catch.
 step_other() {
   local key reason got n names served bad=""
-  if [ "$JOBS_OK" != yes ]; then
-    unmeasured other "${JOBS_WHY}. Nothing about another repository's record is read from it"
+  if [ -z "$OTHER_SLUG" ]; then
+    unmeasured other "${OTHER_SLUG_WHY}. The second repository's record is keyed by the slug the installation derives (task.Slug), which 'fugaro project repos status --json --project fugaro' prints: run that command, then this check again"
     return 0
   fi
-  key=$(record_key "$OTHER_REPO")
-  if [ -z "$key" ] || [ "$key" = "-" ]; then
-    unmeasured other "no job of ${OTHER_REPO} in the installation's job list carries its 'fugaro_repo' label, which is the slug its creds/workflowsecrets record is keyed by, so the second repository's record cannot be read: run 'fugaro update', then this check again"
-    return 0
-  fi
+  key=$OTHER_SLUG
   if ! reason=$(record_read "$key" "$SCRATCH/wfs-$key.json"); then
     unmeasured other "the second repository's record could not be read: ${reason:-no reason given}"
     return 0
   fi
-  got=$(reader jobs "$SCRATCH/jobs.json" "$OTHER_REPO" "$ENV_ONE,$ENV_TWO")
+  if [ "$JOBS_OK" != yes ]; then
+    unmeasured other "${JOBS_WHY}. ${OTHER_REPO}'s record (creds/workflowsecrets/${key}) was read, and the jobs a run of it can land on were not: whether one of them carries ${ENV_ONE} is not settled here"
+    return 0
+  fi
+  got=$(reader jobs "$SCRATCH/jobs.json" "$OTHER_REPO" "$OTHER_SLUG" "$ENV_ONE,$ENV_TWO")
   n=$(field_of jobs "$got")
   if [ "${n:-0}" -lt 1 ]; then
-    unmeasured other "no job of ${OTHER_REPO} carries its FUGARO_REMOTE in 'gcloud run jobs list', so there is no job of it whose environment could be read: run 'fugaro update' and this check again"
+    unmeasured other "no job of ${OTHER_REPO} carries its FUGARO_REMOTE in 'gcloud run jobs list' and the list holds no shared profile job either, so there is no job a run of it could land on whose environment could be read: run 'gcloud run jobs list --project=${P} --region=${L}' yourself, then this check again"
     return 0
   fi
   names=$(reader wfs "$SCRATCH/wfs-$key.json")
@@ -1167,7 +1362,7 @@ step_other() {
     fi
   fi
   if [ -n "$bad" ]; then
-    fact other FAIL "${OTHER_REPO} is the second sandbox repository — the one the per-repository entry of the workflow_secrets allow-list does NOT list — and it is not refused ${REPO}'s own workflow secret:${bad:0:400} The service decides a call from the record of the repository the verified job account belongs to and from nothing else (G19: the call names one environment variable and no repository), so a repository whose record names another repository's container, or whose job is fed out of it, or which carries the variable at all, is a boundary that does not hold: remove the entry that admits it (this machine's local config, workflow_secrets.<name>.allow_data_to), run 'fugaro update' and this check again"
+    fact other FAIL "${OTHER_REPO} is the second sandbox repository — the one the per-repository entry of the workflow_secrets allow-list does NOT list — and it is not refused ${REPO}'s own workflow secret:${bad:0:400} The service decides a call from the record of the repository the verified job account belongs to and from nothing else (G19: the call names one environment variable and no repository), so a repository whose record names another repository's container, or one of whose jobs is fed out of it, or which carries the variable at all, is a boundary that does not hold: remove the entry that admits it (workflow_secrets.<NAME>.allow_data_to in ${CONFIG_FILE}), run 'fugaro update' and this check again"
     return 0
   fi
   served=$(printf '%s\n' "$names" | sed -n "s/^workflow=[^|]*|$ENV_TWO|//p" | head -n 1)
@@ -1176,7 +1371,7 @@ step_other() {
   else
     served="it is served ${ENV_TWO} neither"
   fi
-  fact other PASS "${OTHER_REPO} is refused ${REPO}'s per-repository workflow secret: its record (creds/workflowsecrets/${key}) names no container for ${ENV_ONE} and none of its ${n} job(s) carries ${ENV_ONE} at all, while the entry that admits the workspace means ${served} — so the two entries of the allow-list are read apart, per repository, which is the only thing the service reads a call by (G19, D1262)"
+  fact other PASS "${OTHER_REPO} is refused ${REPO}'s per-repository workflow secret: its record (creds/workflowsecrets/${key}, read by the slug the installation derives for it) names no container for ${ENV_ONE} and none of the ${n} job(s) a run of it can land on carries ${ENV_ONE} at all, while the entry that admits the workspace means ${served} — so the two entries of the allow-list are read apart, per repository, which is the only thing the service reads a call by (G19, D1262)"
 }
 
 # step_run: one throwaway run of the repository under test, and its row. It
@@ -1239,15 +1434,16 @@ env_of() { # env_of DOC_TEXT ENV
 # on a machine with no credentials at all.
 print_plan() {
   say "dry run: NOTHING below was run, and no tool was called at all — not gcloud, not fugaro, not curl. A real run first checks that this is the fugaro-dev installation, that this is your own session (a coding agent's is refused) and that fugaro version is not a development build, then reads the installation's Realtime Database URL out of the local config, then:"
-  say "  [network] gcloud run jobs list --project=${P} --region=${L} --format=json  (the installation's jobs: ${REPO}'s own 'fugaro_repo' label is the key its record is written under, and ${OTHER_REPO}'s and the job environments all come out of this one read)"
-  say "  [network, read only] gcloud auth print-access-token, then GET ${RTDB:-<budget.rtdb_url>}/creds/workflowsecrets/<slug>.json for each repository — the slug being that repository's own task slug ('<readable>-<16 hex>'), which the check reads off its jobs' 'fugaro_repo' label and never spells out of the repository's name — the record 'fugaro update' writes; READ, never written, and this check narrows no record"
+  say "  [network] gcloud run jobs list --project=${P} --region=${L} --format=json  (the jobs a run of each repository can land on — its own, and the installation's shared profile jobs — and the 'fugaro_repo' label that cross-checks the slug below)"
+  say "  [network, read only] fugaro project repos status --json --project fugaro  (the installation's own answer about its enrolment, which is where each repository's slug comes from; its exit status is NOT read — it is nonzero whenever a row blocking a launch fails, and the document is printed all the same)"
+  say "  [network, read only] gcloud auth print-access-token, then GET ${RTDB:-<budget.rtdb_url>}/creds/workflowsecrets/<slug>.json for each repository — the slug being that repository's task slug ('<readable>-<16 hex>'), which the check reads from the command above and never spells out of the repository's name — the record 'fugaro update' writes; READ, never written, and this check narrows no record"
   say "  [local] the record's shape: version and workflows, per entry env and id, and no key this release does not model (a member that could hold a value is a FAIL, G18)"
   say "  [local] its containers: a project container of this installation ('fugaro-project-<installation>-<name>-<16 hex>', the installation here being ${INSTALL:-unread}) for ${ENV_ONE} and for ${ENV_TWO}, and never a repository's own container (D2313)"
-  say "  [local] no job of ${REPO} hands a run ${ENV_ONE} or ${ENV_TWO} in any form: the mount goes with the class the service serves, and the address a run reaches the service at is a launch-time entry on the run's own execution, never on a job template, so it is not read here"
+  say "  [local] no job a run of ${REPO} can land on hands it ${ENV_ONE} or ${ENV_TWO} in any form: the mount goes with the class the service serves, and the address a run reaches the service at is a launch-time entry on the run's own execution, never on a job template, so it is not read here"
   say "  [network, write] fugaro run --repo ${REPO} --project fugaro --run-id <today>-0197 --title 'Check 194' --task-file <task> --json  (one throwaway run: it writes a line to CHK194.md, commits it and opens a pull request)"
   say "  [network, read only] fugaro runs ls --repo ${REPO} --no-cache --json  (its row, polled until terminal) and gcloud run jobs executions describe <the execution it names>  (the spec it ran on, which must hold neither variable)"
   say "  [network, read only] gcloud logging read 'resource.type=\"cloud_run_revision\" resource.labels.service_name=\"fugaro-credentials\" jsonPayload.run=\"<run id>\"'  (the credsvc: audit lines: purpose workflow-secret, naming BOTH containers the record names — the fetch itself)"
-  say "  [local] the second repository, ${OTHER_REPO}: its record names no container for ${ENV_ONE} and no job of it carries that variable — the per-repository entry of the allow-list does not list it (G19, D1262). This one is read and not launched: a run there would cost a commit and a pull request and add nothing the two documents do not already say"
+  say "  [local] the second repository, ${OTHER_REPO}: its record names no container for ${ENV_ONE} and no job a run of it can land on carries that variable — the per-repository entry of the allow-list does not list it (G19, D1262). This one is read and not launched: a run there would cost a commit and a pull request and add nothing the two documents do not already say"
   say "and its cleanup is nothing: this check creates no cloud resource and writes no record. The only thing it makes is the scratch directory, which its own EXIT trap removes."
 }
 
@@ -1283,6 +1479,7 @@ main() {
 # rather than launching a run nothing would be read against.
 run_194() {
   step_jobs
+  step_slugs
   step_record
   step_nomounts
   step_other
@@ -1302,8 +1499,8 @@ run_194() {
 # printed in this order whatever happened, one that was never reached reads
 # `INFO — not reached`, and any other recorded key follows, in the order the run
 # recorded it. That is what makes the block safe to diff between two runs.
-BLOCK_KEYS=(fugaro-version project-region repos xtrace agent-session scratch record
-  no-mounts served other restore scratch-removed)
+BLOCK_KEYS=(fugaro-version project-region repos xtrace agent-session scratch slug
+  record no-mounts served other restore scratch-removed)
 
 print_block() { # print_block FACTS STATUS — always on the owner's own stdout
   local facts=$1 status=$2
@@ -1368,6 +1565,14 @@ LOG_LIMIT=${CHECK194_LOG_LIMIT:-200}
 KEEP_SCRATCH=${CHECK194_KEEP_SCRATCH:-}
 JOBS_OK=no
 JOBS_WHY="the installation's job list was not read"
+# The two repositories' slugs, as `fugaro project repos status --json` answers
+# them (step_slugs), and the reason one could not be read. The record of a
+# repository is keyed by its slug and by nothing else, so a row that names one
+# reads these and never spells a key out of a name.
+SLUG=""
+OTHER_SLUG=""
+SLUG_WHY=""
+OTHER_SLUG_WHY=""
 # Set by step_record once the record itself could not be settled: the served row
 # is that record's containers read against the service's own lines, so nothing is
 # launched off a record nobody read.
@@ -1380,7 +1585,21 @@ RUN_ERR=""
 EXEC_TEXT=""
 EXEC_NAME=""
 EXEC_ERR=""
-CONFIG_FILE=${CHECK194_CONFIG:-${HOME:-}/.config/fugaro/projects/fugaro.yaml}
+# The local config, found the way the CLI finds it (localcfg.UserDir,
+# internal/localcfg/platformdirs.go): an ABSOLUTE $XDG_CONFIG_HOME decides the
+# directory, $HOME/.config is only the fallback, and a relative XDG value — which
+# the spec calls invalid and the CLI ignores — is no reason to read a file the
+# CLI would not. CHECK194_CONFIG overrides the whole answer. The rows that name
+# this file name the same path the check read.
+config_file() {
+  local dir
+  case "${XDG_CONFIG_HOME:-}" in
+  /*) dir=$XDG_CONFIG_HOME ;;
+  *) dir=${HOME:-${USERPROFILE:-}}/.config ;;
+  esac
+  printf '%s/fugaro/projects/fugaro.yaml' "$dir"
+}
+CONFIG_FILE=${CHECK194_CONFIG:-$(config_file)}
 # The Realtime Database URL and the installation's own Fugaro project name, out
 # of the installation's own local config (budget.rtdb_url and name): the one
 # place a machine already set up for this installation names them, and a file

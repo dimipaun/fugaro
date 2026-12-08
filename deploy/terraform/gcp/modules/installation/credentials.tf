@@ -798,6 +798,28 @@ resource "google_cloud_run_v2_service" "credentials" {
           value = env.value
         }
       }
+      # The GitHub App ID the project records for each of its repositories
+      # (D3813), as {repo, app_id} rows: what a read mint that names no App ID
+      # of its own is signed as, keyed by the repository's path. It is not a
+      # secret — the platform hands the same number to a job as
+      # FUGARO_GITHUB_APP_ID — and it is ONE variable holding every row rather
+      # than a member per repository, so adding a repository is never a
+      # Terraform change (Global Constraint 12).
+      #
+      # It is rendered only where the table has a row, for the reason the three
+      # lists above are: the process reads the name as an optional value, so an
+      # installation whose project records none starts with an EMPTY table and
+      # refuses a read that names no App ID by name — the fail-closed
+      # direction, and the state of a project whose repositories are all on
+      # Bitbucket or which has not onboarded yet — rather than refusing to bind
+      # a port.
+      dynamic "env" {
+        for_each = length(var.credentials_service.github_app_ids) == 0 ? [] : [jsonencode(var.credentials_service.github_app_ids)]
+        content {
+          name  = "FUGARO_GITHUB_APP_IDS"
+          value = env.value
+        }
+      }
       # The verifier list: the addresses that may ask the verify route whether
       # a verdict's signature is this service's (C3.9g1, D1068).
       #

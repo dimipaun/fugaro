@@ -637,30 +637,54 @@ func cancelPausedRun(ctx context.Context, o *cancelOptions, slug, id, ref string
 	return emit(cancelResult{Run: ref, Status: cancelPauseCancelled})
 }
 
-// cancelPauseOver is the call: the route PR10 declares, the caller's own Google
-// ID token as the bearer, and a body the service reads strictly. The answer
-// carries no member — the mark is the service's own — so a 200 is the whole of
-// what is read back.
+// pauseRoute is one of the pause contract's two launcher routes (the cancel,
+// PR10, and the launcher's own pause request, PR22). The two differ in three
+// things a person reads and in nothing else, which is why the call below is
+// one function: the path, the name its refusal calls the route by, and the
+// gerund phrase the person mint's own refusal sentence reads "…" with.
+type pauseRoute struct {
+	path  string
+	route string
+	what  string
+}
+
+// pauseCancelRoute is the pause's cancel: the launcher's own act that ends a
+// paused run's chain and stops the orchestrator resuming it (D3197).
+var pauseCancelRoute = pauseRoute{
+	path:  credsvc.PauseCancelPath,
+	route: "pause cancel",
+	what:  "the pause of your run is cancelled",
+}
+
+// cancelPauseOver is the call the route PR10 declares makes.
+func cancelPauseOver(ctx context.Context, serviceURL string, req credsvc.PauseCancelRequest) error {
+	return pauseRouteOver(ctx, serviceURL, pauseCancelRoute, req)
+}
+
+// pauseRouteOver is the call both of the pause contract's launcher routes make:
+// the caller's own Google ID token as the bearer, and a body the service reads
+// strictly. The answer carries no member on either — the mark and the record are
+// the service's own — so a 200 is the whole of what is read back.
 //
 // Nothing here can put a credential into a sentence: the token is never
 // formatted into one, the body is a repository and a run, and a refusal is read
 // for its status and its shape alone.
-func cancelPauseOver(ctx context.Context, serviceURL string, req credsvc.PauseCancelRequest) error {
+func pauseRouteOver(ctx context.Context, serviceURL string, route pauseRoute, req any) error {
 	if err := checkCancelPauseServiceURL(serviceURL); err != nil {
 		return err
 	}
-	identity, err := personIdentity(ctx, serviceURL, "the pause of your run is cancelled")
+	identity, err := personIdentity(ctx, serviceURL, route.what)
 	if err != nil {
 		return err
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
-		return errors.New("the pause cancel's request could not be built")
+		return errors.New("the " + route.route + "'s request could not be built")
 	}
 	resp, err := personMintDo(ctx, identity, func(ctx context.Context, token string) (*http.Response, error) {
-		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+credsvc.PauseCancelPath, bytes.NewReader(body))
+		hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(serviceURL, "/")+route.path, bytes.NewReader(body))
 		if err != nil {
-			return nil, errors.New("the pause cancel's request could not be built")
+			return nil, errors.New("the " + route.route + "'s request could not be built")
 		}
 		hreq.Header.Set("Content-Type", "application/json")
 		hreq.Header.Set("Accept", "application/json")
@@ -674,15 +698,15 @@ func cancelPauseOver(ctx context.Context, serviceURL string, req credsvc.PauseCa
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return cancelPauseRefusal(resp)
+		return pauseRouteRefusal(resp, route)
 	}
 	return nil
 }
 
-// cancelPauseRefusal turns a non-200 answer into this CLI's refusal, the
+// pauseRouteRefusal turns a non-200 answer into this CLI's refusal, the
 // designation's shape: the service's own typed body is what the person reads,
 // and its sentences name the field and never a value.
-func cancelPauseRefusal(resp *http.Response) error {
+func pauseRouteRefusal(resp *http.Response, route pauseRoute) error {
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, maxPauseCancelAnswerBytes))
 	if e, err := credsvc.ReadWireError(resp.StatusCode, data); err == nil {
 		msg := fmt.Sprintf("the installation's credentials service refused this call (%s, %d)", pluginwire.Printable(e.Error), resp.StatusCode)
@@ -695,7 +719,7 @@ func cancelPauseRefusal(resp *http.Response) error {
 		return userErr("%s", msg)
 	}
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
-		return userErr("the credentials service lacks the pause cancel route (%d): it ships with `fugaro update`, the whole upgrade; run it and retry", resp.StatusCode)
+		return userErr("the credentials service lacks the %s route (%d): it ships with `fugaro update`, the whole upgrade; run it and retry", route.route, resp.StatusCode)
 	}
 	return remote(fmt.Errorf("the installation's credentials service refused this call (%d) and its answer is not one this release reads", resp.StatusCode))
 }
@@ -725,22 +749,27 @@ func checkCancelPauseServiceURL(raw string) error {
 	return nil
 }
 
-// cancelPauseServiceURL answers the installation's credentials service address
+// cancelPauseServiceURL is the address the cancel's route is reached at.
+func cancelPauseServiceURL(ctx context.Context, o cloudOptions) (string, error) {
+	return pauseRouteServiceURL(ctx, o, "cancelled")
+}
+
+// pauseRouteServiceURL answers the installation's credentials service address
 // from the selected project's own config file, the read the designation makes
 // and for the same reason: the address is where a person's own Google ID token
-// goes, and the config published to the runs bucket is one anyone who can write
-// that bucket may edit. A selection that fell back to it is refused by name.
-func cancelPauseServiceURL(ctx context.Context, o cloudOptions) (string, error) {
-	sel, lc, err := selectProject(ctx, o)
+// goes. A selection that fell back to the published shared config is not
+// refused for it — selectProject fences the address instead
+// (verifyInstallationServiceAddress, service_fence.go) — and `verb` —
+// "cancelled", "paused" — is what did not happen when there is no address to
+// reach at all.
+func pauseRouteServiceURL(ctx context.Context, o cloudOptions, verb string) (string, error) {
+	_, lc, err := selectProject(ctx, o)
 	if err != nil {
 		return "", err
 	}
-	if sel.From == "shared config" {
-		return "", userErr("nothing was cancelled: the shared config is bucket-editable and routes your token; select the owner's config with `--config <file>`")
-	}
 	raw := configuredCredentialsServiceURL(lc)
 	if raw == "" {
-		return "", userErr("no credentials service in the local config, so no pause can be cancelled: it ships with `fugaro update`, the whole upgrade; run it and retry")
+		return "", userErr("no credentials service in the local config, so nothing can be %s: it ships with `fugaro update`, the whole upgrade; run it and retry", verb)
 	}
 	return raw, nil
 }

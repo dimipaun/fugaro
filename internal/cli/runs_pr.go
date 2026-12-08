@@ -121,7 +121,21 @@ func prRefs(ctx context.Context, env *cloudEnv, f lsFilter, now time.Time, warnf
 	}
 	// The recent window is the later of the last day and the user's own
 	// --since, so the union never reaches back past the window the listing was
-	// asked for.
+	// asked for. It is read whatever the index says of the pull request: the
+	// index is written by the folds, so a run that opened or followed the pull
+	// request after the last fold is not in it, and the reader refuses overlay
+	// rows for a pull-request filter (overlayMatches), so such a run reaches
+	// this listing only through the day-long window. It is the D2964 bound: an
+	// entry erased, or one the index has not folded yet, hides only a run older
+	// than this union.
+	//
+	// Reaching here is also what "a pull request's index answered" means -- the
+	// two cases above returned when neither did -- and the listing's slow note
+	// names this read rather than the window it is not doing (lsFilter.prIndexed,
+	// noteSlowListing).
+	if f.prIndexed != nil {
+		*f.prIndexed = true
+	}
 	from := now.Add(-prIndexRecent)
 	if !f.since.IsZero() && f.since.After(from) {
 		from = f.since

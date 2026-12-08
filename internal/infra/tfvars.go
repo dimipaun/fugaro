@@ -379,6 +379,19 @@ type CredentialsServiceSpec struct {
 	// emails here would be a second derivation that can drift from the
 	// accounts the deployer creates.
 	JobAccounts []CredentialsJob `json:"job_accounts"`
+	// GitHubAppIDs is the GitHub App ID the project records for each of its
+	// GitHub repositories (D3813), which the module renders as one variable —
+	// FUGARO_GITHUB_APP_IDS — and the service reads into Config.RepoAppIDs. It
+	// is what a read mint that names no App ID of its own is signed as, where
+	// the call today must name one; the class lists' own rule reads the entry
+	// as optional, so an installation that renders no row refuses such a read
+	// by name rather than failing.
+	//
+	// It is empty for the installations that have no GitHub repository with a
+	// recorded App — a project on Bitbucket alone, or one that has not
+	// onboarded — and the key is then omitted, which is the same fail-closed
+	// state and keeps the block of an installation that has none what it was.
+	GitHubAppIDs []CredentialsGitHubApp `json:"github_app_ids,omitempty"`
 	// ReviewJobAccounts are the installation's REVIEW-ONLY job variants
 	// (CredentialsReviewJob): the review class's admitted set, which is a set
 	// of its own and not a row of JobAccounts above — a review caller is
@@ -536,11 +549,15 @@ type CredentialsServiceSpec struct {
 //
 // The block is written by `fugaro update`'s own installation stage
 // (internal/cli's ensureIntakeBlock), never composed from the local config the
-// way CredentialsServiceSpec is: the intake reads no bundle and no database —
-// its account holds two conditioned roles and one object read — so the
-// installation facts the credentials service refuses over are not its, and
-// every run of init rewrites the root's tfvars from a spec that carries this
-// key none, which is why prepare carries it forward (CarriedIntake).
+// way CredentialsServiceSpec is: the account, the service and the image are
+// the module's own facts and this release's pin, and the only member any
+// config contributes — the address, where the machine doing the write records
+// one — is the installation's own record of what its earlier apply created.
+// The intake reads no bundle and no database — its account holds two
+// conditioned roles and one object read — so the installation facts the
+// credentials service refuses over are not its, and every run of init rewrites
+// the root's tfvars from a spec that carries this key none, which is why
+// prepare carries it forward (CarriedIntake).
 type IntakeSpec struct {
 	AccountID string `json:"account_id"`
 	Service   string `json:"service"`
@@ -614,6 +631,26 @@ type CredentialsJob struct {
 	Provider string `json:"provider"`
 	Repo     string `json:"repo"`
 	Workflow string `json:"workflow"`
+}
+
+// CredentialsGitHubApp is the GitHub App ID this project records for one of
+// its repositories (D3813): the App a read mint that names no App ID of its own
+// is signed as, keyed by the repository's path (owner/name, the spelling
+// localcfg.Repos is keyed by; the service slugs it, task.Slug over
+// gitprov.KindGitHub).
+//
+// It is the read route's own record and not a job's: a job holds one App's ID
+// and one key (recordedGitHubAppID), while a read mint signs as the App of the
+// repository the CALL names, so a project whose repositories run on different
+// Apps carries a row each and this table holds them side by side.
+//
+// The ID is not a secret — the platform hands the same number to a job as
+// providers.EnvGitHubAppID — and the table is ONE variable holding every row
+// rather than a Terraform member per repository (Global Constraint 12), so
+// adding or removing a repository is never a Terraform change.
+type CredentialsGitHubApp struct {
+	Repo  string `json:"repo"`
+	AppID string `json:"app_id"`
 }
 
 // CredentialsReviewJob is one review-only variant of the installation's
@@ -815,6 +852,7 @@ func Credentials(lc *localcfg.Config, image string, publishedVerifiers []string)
 		FirebaseProject:   b.FirebaseProject,
 		RTDBURL:           b.RTDBURL,
 		JobAccounts:       jobs,
+		GitHubAppIDs:      CredentialsGitHubAppIDs(lc),
 		ReviewJobAccounts: reviews,
 		SharedJobAccounts: shared,
 		// The one rule, applied here as the publisher applies it: the owner's
@@ -959,6 +997,32 @@ func verifierAccountsField(effective []string) *[]string {
 		return nil
 	}
 	return &effective
+}
+
+// CredentialsGitHubAppIDs is the table of CredentialsGitHubApp rows as this
+// project's own local config states it (D3813): the GitHub App ID recorded for
+// each of its GitHub repositories, which the module renders as
+// FUGARO_GITHUB_APP_IDS and the service reads into Config.RepoAppIDs.
+//
+// It is read from the record the repository's job is deployed with
+// (localcfg.Repo.GitHubAppID) rather than spelled a second time, and it carries
+// every GitHub repository that records one: unlike recordedGitHubAppID this is
+// not the ONE App a shared job runs on but a row per repository, because a read
+// mint signs as the App of the repository the call NAMES. A repository the
+// config records no ID for is left out rather than written empty — the
+// fail-closed direction the service's own rule states, where a read that names
+// none is refused by name exactly as it is on an installation rendering no
+// table at all.
+func CredentialsGitHubAppIDs(lc *localcfg.Config) []CredentialsGitHubApp {
+	var out []CredentialsGitHubApp
+	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
+		r := lc.Repos[repo]
+		if r.Provider != githubProvider || r.GitHubAppID == "" {
+			continue
+		}
+		out = append(out, CredentialsGitHubApp{Repo: repo, AppID: r.GitHubAppID})
+	}
+	return out
 }
 
 // CredentialsJobAccounts is every job of the installation that may call the
@@ -1143,13 +1207,9 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	// and its rows are the union below: the jobs of them are retired with the
 	// repository's own ROOT, held whole while a run is executing on its jobs, so
 	// the document and the config cannot say which of them this run retires —
-	// the retirement itself says it, and drops them there.
-	var declared map[string]map[string]bool
-	if ProjectJobModelSwitchOn(lc) {
-		if declared, err = DeclaredProjectJobs(vars); err != nil {
-			return nil, err
-		}
-	}
+	// the retirement itself says it, and drops them there. The drop of the two
+	// legacy tables is ForgetUndeclaredJobRows, applied to the composed document
+	// at the end of this function.
 	var found []CredentialsJob
 	if raw, ok := svc["job_accounts"]; ok && raw != nil {
 		b, err := json.Marshal(raw)
@@ -1214,22 +1274,13 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	// absent included: the module renders no entry for an empty list, so writing
 	// one would change a carried block — and the plan of an installation whose
 	// config names no profile — for no fact at all. A union with a row in it is
-	// always written, so nothing found is ever dropped.
-	if declared != nil {
-		mergedReview = slices.DeleteFunc(mergedReview, func(r CredentialsReviewJob) bool {
-			return !declared[ProjectReviewJobAxis][credsvc.ReviewJobName(r.Profile, r.Provider, r.Account)]
-		})
-	}
+	// always written, so the union drops nothing; the switch-on drop is
+	// ForgetUndeclaredJobRows, over the composed document at the end.
 	if len(mergedReview) > 0 {
 		slices.SortFunc(mergedReview, func(a, b CredentialsReviewJob) int {
 			return strings.Compare(credentialsReviewJobKey(a), credentialsReviewJobKey(b))
 		})
 		svc["review_job_accounts"] = mergedReview
-	} else if declared != nil {
-		// Every row named a job the record does not hold: the class is the empty
-		// set, and leaving the member behind would leave the deployment's
-		// environment, and the service's admission, on the rows this run dropped.
-		delete(svc, "review_job_accounts")
 	}
 	// The shared table, read and unioned by the same rules, with the two
 	// differences its own row shape gives. The first is that the repositories a
@@ -1312,21 +1363,127 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 		at[credentialsSharedJobKey(r)] = len(mergedShared)
 		mergedShared = append(mergedShared, r)
 	}
-	if declared != nil {
-		mergedShared = slices.DeleteFunc(mergedShared, func(r CredentialsSharedJob) bool {
-			return !declared[ProjectJobAxis][gcp.ProjectJobName(r.Profile, r.Provider, r.Account)]
-		})
-	}
 	if len(mergedShared) > 0 {
 		slices.SortFunc(mergedShared, func(a, b CredentialsSharedJob) int {
 			return strings.Compare(credentialsSharedJobKey(a), credentialsSharedJobKey(b))
 		})
 		svc["shared_job_accounts"] = mergedShared
-	} else if declared != nil {
-		delete(svc, "shared_job_accounts")
 	}
 	doc["credentials_service"] = svc
-	return sortedJSON(doc)
+	out, err := sortedJSON(doc)
+	if err != nil {
+		return nil, err
+	}
+	// The union is the rule with the switch off, so only a switched installation
+	// holds the two legacy tables to the document's own declared jobs (J5b).
+	if !ProjectJobModelSwitchOn(lc) {
+		return out, nil
+	}
+	out, _, _, err = ForgetUndeclaredJobRows(out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ForgetUndeclaredJobRows returns vars with every row of the credentials
+// service's two legacy tables — shared_job_accounts and review_job_accounts —
+// whose job the document does not declare removed, and the rows it removed.
+// A row's job is the Cloud Run name the service derives it from: the coding
+// job's (gcp.ProjectJobName) for a shared row, the review variant's
+// (credsvc.ReviewJobName) for a review row, each held to its own axis of
+// DeclaredProjectJobs. The per-repository table is not touched: its rows are
+// retired with a repository's own root (ForgetRetiredRepoJobAccounts).
+//
+// It is the rule the credentials refresh applies to the two tables once the job
+// model's switch is on (J5b), and the rule the retirement applies to the
+// document it has just composed (R1): a row for a job the installation no
+// longer declares binds an account the service would admit while the job it
+// names is gone, and the job a run in flight kept — carried back into the
+// document before this runs — stays declared and keeps its row. It is NOT the
+// refresh's rule with the switch off, where the tables are UNIONED and a
+// shorter config removes nothing (D3472): this function is the removal, and a
+// caller applies it only where the document really is the installation's record
+// of what it deploys.
+//
+// An empty table is written as the member's absence, exactly as the refresh
+// writes it, so a plan carries no empty list and the service's environment no
+// entry for a class with no row; a document with no credentials_service is
+// answered unchanged. A table this program cannot read is refused rather than
+// emptied, because the table it cannot read is the table it would drop.
+func ForgetUndeclaredJobRows(vars []byte) ([]byte, []CredentialsSharedJob, []CredentialsReviewJob, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
+	}
+	svc, _ := doc["credentials_service"].(map[string]any)
+	if svc == nil {
+		return vars, nil, nil, nil
+	}
+	declared, err := DeclaredProjectJobs(vars)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var foundShared []CredentialsSharedJob
+	if raw, ok := svc["shared_job_accounts"]; ok && raw != nil {
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if err := json.Unmarshal(b, &foundShared); err != nil {
+			return nil, nil, nil, fmt.Errorf("the installation's credentials_service.shared_job_accounts is not a list of profile, provider, account and repos rows: %w", err)
+		}
+	}
+	var foundReview []CredentialsReviewJob
+	if raw, ok := svc["review_job_accounts"]; ok && raw != nil {
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if err := json.Unmarshal(b, &foundReview); err != nil {
+			return nil, nil, nil, fmt.Errorf("the installation's credentials_service.review_job_accounts is not a list of profile, provider and account rows: %w", err)
+		}
+	}
+	var droppedShared []CredentialsSharedJob
+	keptShared := make([]CredentialsSharedJob, 0, len(foundShared))
+	for _, r := range foundShared {
+		if declared[ProjectJobAxis][gcp.ProjectJobName(r.Profile, r.Provider, r.Account)] {
+			keptShared = append(keptShared, r)
+			continue
+		}
+		droppedShared = append(droppedShared, r)
+	}
+	if len(keptShared) > 0 {
+		slices.SortFunc(keptShared, func(a, b CredentialsSharedJob) int {
+			return strings.Compare(credentialsSharedJobKey(a), credentialsSharedJobKey(b))
+		})
+		svc["shared_job_accounts"] = keptShared
+	} else {
+		delete(svc, "shared_job_accounts")
+	}
+	var droppedReview []CredentialsReviewJob
+	keptReview := make([]CredentialsReviewJob, 0, len(foundReview))
+	for _, r := range foundReview {
+		if declared[ProjectReviewJobAxis][credsvc.ReviewJobName(r.Profile, r.Provider, r.Account)] {
+			keptReview = append(keptReview, r)
+			continue
+		}
+		droppedReview = append(droppedReview, r)
+	}
+	if len(keptReview) > 0 {
+		slices.SortFunc(keptReview, func(a, b CredentialsReviewJob) int {
+			return strings.Compare(credentialsReviewJobKey(a), credentialsReviewJobKey(b))
+		})
+		svc["review_job_accounts"] = keptReview
+	} else {
+		delete(svc, "review_job_accounts")
+	}
+	doc["credentials_service"] = svc
+	out, err := sortedJSON(doc)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return out, droppedShared, droppedReview, nil
 }
 
 // ForgetRetiredRepoJobAccounts returns vars with every row of the credentials
@@ -1496,6 +1653,69 @@ func RefreshCredentialsServiceBatchSwitch(vars []byte, lc *localcfg.Config) ([]b
 		svc["batch_on"] = true
 	} else {
 		delete(svc, "batch_on")
+	}
+	doc["credentials_service"] = svc
+	return sortedJSON(doc)
+}
+
+// RefreshCredentialsServiceGitHubAppIDs brings the block's GitHub App ID table
+// up to date from the local config (D3813). The deploy is the table's only
+// other writer — Credentials fills it on the run that CREATES the block — and
+// every later run carries the block as it found it
+// (CarriedCredentialsService), so without this an installation that already has
+// the service would never gain a row: Config.RepoAppIDs stays empty and a read
+// mint that names no App ID is refused at exactly the installations that have
+// the service.
+//
+// It is a union, with the job tables' rule and one difference: a repository
+// this machine's config records is written from the config — the App ID is the
+// config's own fact, and a person who corrects a repository's `github_app_id`
+// expects the next update to deploy the correction — while a row for a
+// repository this machine does not record is KEPT, so a clone whose config is
+// narrower than the installation's cannot take a teammate's App ID off the
+// service and refuse every read that names none for that repository.
+//
+// A document that carries no row and a config that records none is the empty
+// table, and the key is dropped then — byte for byte what the deploy's own
+// write leaves, which is the fail-closed state of an installation that serves
+// no read mint naming no App ID.
+func RefreshCredentialsServiceGitHubAppIDs(vars []byte, lc *localcfg.Config) ([]byte, error) {
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
+	}
+	svc, _ := doc["credentials_service"].(map[string]any)
+	if svc == nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json carries no credentials_service to refresh the GitHub App ID table of")
+	}
+	var found []CredentialsGitHubApp
+	if raw, ok := svc["github_app_ids"]; ok && raw != nil {
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(b, &found); err != nil {
+			return nil, fmt.Errorf("the installation's credentials_service.github_app_ids is not a list of repo and app_id rows: %w", err)
+		}
+	}
+	at := make(map[string]int, len(found))
+	for i, r := range found {
+		at[r.Repo] = i
+	}
+	merged := found
+	for _, r := range CredentialsGitHubAppIDs(lc) {
+		if i, ok := at[r.Repo]; ok {
+			merged[i] = r
+			continue
+		}
+		at[r.Repo] = len(merged)
+		merged = append(merged, r)
+	}
+	if len(merged) == 0 {
+		delete(svc, "github_app_ids")
+	} else {
+		slices.SortFunc(merged, func(a, b CredentialsGitHubApp) int { return strings.Compare(a.Repo, b.Repo) })
+		svc["github_app_ids"] = merged
 	}
 	doc["credentials_service"] = svc
 	return sortedJSON(doc)
@@ -1739,7 +1959,7 @@ func CredentialsServicePresent(vars []byte) bool {
 //
 // It is the document the last run that applied this root handed Terraform, and
 // it is read where the run's own fugaro.yaml cannot be: a launch from a
-// directory that holds no checkout of the repository has no agent.auth to
+// directory that holds no checkout of the repository has nothing local to
 // judge the switch on (internal/cli's credentialsServiceLaunchEnv), and the
 // deployed root is then the fact the job's own containers carry.
 func RepoCredentialsServiceDeployed(vars []byte) (bool, error) {
@@ -3177,8 +3397,8 @@ func Installation(lc *localcfg.Config, o InstallOptions) (InstallationSpec, erro
 	// (X8). The review jobs below keep the whole fact: they are planned no
 	// Vertex grant whatever this argument says (reviewVariant's own ruling), so
 	// it reaches only their environment, where the two Vertex names are what an
-	// `agent.auth: vertex` agent refuses to start without — and a variant that
-	// cannot start is not a narrower variant.
+	// agent refuses to start without — and a variant that cannot start is not a
+	// narrower variant.
 	jobs, err := projectJobs(lc, bucket, s.EnableVertex && VertexGrantForJob(lc.BudgetMode()), o.CarriedJobProfiles)
 	if err != nil {
 		return InstallationSpec{}, err

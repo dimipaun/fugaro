@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pricing"
+	"github.com/dimipaun/fugaro/internal/routing"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
@@ -76,10 +77,13 @@ func newModelsAddCmd() *cobra.Command {
 		Short: "Let this project run a model: claim it on a route and price it",
 		Long: "Add a model to this project's own config.\n\n" +
 			"The model ID is appended to a route's models — the exact ID, never a\n" +
-			"pattern — and a model the built-in price catalog does not price needs\n" +
-			"--price-in and --price-out (dollars per million tokens), which write a\n" +
-			"model_prices entry. When budget.allowed_models is set the ID is appended to\n" +
-			"it; when it is absent it stays absent.\n\n" +
+			"pattern — and the project's model_routing table gains the entry that routes\n" +
+			"it: the route that claims it, admitted to the repositories that route\n" +
+			"already admits. A model the table already routes is left alone, and the\n" +
+			"table's own checks gate the write. A model the built-in price catalog does\n" +
+			"not price needs --price-in and --price-out (dollars per million tokens),\n" +
+			"which write a model_prices entry. When budget.allowed_models is set the ID is\n" +
+			"appended to it; when it is absent it stays absent.\n\n" +
 			"A model the built-in catalog prices, in a project with no route of its own\n" +
 			"for it and no openrouter entry, gets the OpenRouter route written as well:\n" +
 			"providers.openrouter, open to every repository, its key stored under\n" +
@@ -88,14 +92,16 @@ func newModelsAddCmd() *cobra.Command {
 			"Only the keys it changes are rewritten: every comment and every other key of\n" +
 			"the file is kept.\n\n" +
 			"The change reaches a run when the policy node is published, which this command\n" +
-			"does itself: a model_prices entry and a budget.allowed_models entry are what a\n" +
-			"run reads from there. With --no-apply the change is saved and the publish is\n" +
-			"owed, and `fugaro apply` runs it later. A route's own claim is not published —\n" +
-			"a run routes by the copy of the providers block in its job's environment — so a\n" +
-			"repository routes to the model once `fugaro update` has been run in\n" +
-			"its checkout.\n\n" +
+			"does itself: the model_prices entry, the budget.allowed_models entry and the\n" +
+			"model_routing entry are what a run reads from there. With --no-apply the change\n" +
+			"is saved and the publish is owed, and `fugaro apply` runs it later. A route's\n" +
+			"own claim is not published — a run routes by the copy of the providers block in\n" +
+			"its job's environment — so a repository routes to the model once `fugaro update`\n" +
+			"has been run in its checkout. The last line names what is still yours: that\n" +
+			"`fugaro update` where a claim was appended, and the key's value where the route\n" +
+			"is new.\n\n" +
 			"--dry-run says what the change would do — the layer and the file it would\n" +
-			"write, the entry it would append to the route's models and to\n" +
+			"write, the entry it would append to the route's models, to the table and to\n" +
 			"budget.allowed_models, the model_prices entry with both rates, and the\n" +
 			"follow-up step it would run or save — and writes nothing: no config file, no\n" +
 			"published policy node and no saved apply step. It is answered with no terminal,\n" +
@@ -189,10 +195,14 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	if err != nil {
 		return err
 	}
+	routed, routedChain, err := modelsAddRouting(cmd, sel, &next, id, route)
+	if err != nil {
+		return err
+	}
 	if o.dryRun {
 		return modelsAddDryRun(cmd, modelsAddDryRunInput{
 			sel: sel, lc: lc, old: old, next: next, id: id, route: route,
-			claim: claim, allowed: allowed, price: priced, o: o,
+			claim: claim, allowed: allowed, price: priced, routed: routed, routedChain: routedChain, o: o,
 		})
 	}
 
@@ -204,7 +214,7 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	// (modelsAddTypedWhy, D1552). A step that changed nothing (the note it
 	// returned is empty) widens nothing.
 	claimAppended, allowAppended := claim.by == "", allowed.summary != ""
-	what := modelsAddWhat(id, route, claim, price, allowed)
+	what := modelsAddWhat(id, route, claim, price, allowed, routed)
 	if newRoute != "" {
 		what = "add the OpenRouter route " + newRoute + " (" + modelsOpenRouterBaseURL + ", key " + modelsOpenRouterSecret + ", every repository) and " + what
 	}
@@ -234,11 +244,13 @@ func runModelsAdd(cmd *cobra.Command, id string, o *modelsAddOptions) error {
 	if lc.Budget == nil || len(lc.Budget.AllowedModels) == 0 {
 		fmt.Fprintln(out, "budget.allowed_models is not set, so it stays absent: every model the routes open is allowed")
 	}
-	if newRoute != "" {
-		fmt.Fprintf(out, "store the OpenRouter key: fugaro secrets set %s\n", modelsOpenRouterSecret)
+	if routed.by != "" {
+		fmt.Fprintf(out, "model_routing already routes %s: the entry %s answers it, so the table is unchanged\n", oneLine(id), oneLine(routed.by))
 	}
-	if err := modelsAddHandoff(cmd, lc, id); err != nil {
-		return err
+	// The one line the command ends with (spec rule 1): what the write could not
+	// do for the owner. Everything else it did itself.
+	if line := modelsAddFollowUp(newRoute, claimAppended); line != "" {
+		fmt.Fprintln(out, line)
 	}
 	if !yamledit.Changed(old, next) {
 		return nil
@@ -307,6 +319,22 @@ func modelsAddOpenRouterRoute(path string, lc *localcfg.Config, id, flag string,
 	}
 	*next = out
 	return modelsOpenRouterRoute, nil
+}
+
+// modelsAddCatalogPrices is whether the built-in catalog carries the model: the
+// fact that makes `fugaro models add <id>` the command a person who wants that
+// model runs, with no price flags of its own (modelsAddPrice reads the row the
+// catalog prices it at). It is what the no-entry refusal is judged on, beside
+// the ID being one this command takes at all (modelsAddRefuseID), so the refusal
+// points at the add only where the add is the shorter road: a model only
+// `--price-in`/`--price-out` could write keeps RT3's own `fugaro routing set`.
+func modelsAddCatalogPrices(id string) bool {
+	cat, err := loadCatalog()
+	if err != nil {
+		return false
+	}
+	_, ok := cat.Models[id]
+	return ok
 }
 
 // modelsAddNote is one sentence a write produces: the full text the owner
@@ -541,6 +569,110 @@ func modelsAddAllow(path string, lc *localcfg.Config, id string, next *[]byte) (
 	}, nil
 }
 
+// modelsAddRouting is step 5: the `model_routing` entry that makes the model one
+// a run of this project can be served on, because a project that publishes a
+// table reaches its models by that table and by nothing else (R1, R22) — a model
+// with a claim, a price and an allow-list entry but no entry of the table is a
+// model `fugaro models use` refuses and a run cannot start.
+//
+// It is the edit `fugaro routing set` makes (routingSetEdit) written through the
+// one writer of that block (localcfg.SetModelRouting), so this command is not a
+// second writer of `model_routing` with a second idea of what an entry is, and
+// the table's own checks gate it in the same words, with nothing written
+// (routingRefuse).
+//
+// The checks judge the table against every model a run of this project can call,
+// not only the one being added (routingModels, R22): the entry written here is
+// the project's first table where it had none, and the node's table is replaced
+// wholesale by a locally stated one (modelRoutingForPublish), so a table carrying
+// this model's entry alone would turn every other pin the project writes into a
+// model no run can start. That is the refusal `fugaro routing set` already gives,
+// and it leaves the project exactly as it was.
+//
+// The entry is the model's exact ID and the route's own source — the provider
+// key this model is claimed on — carrying the repositories that route already
+// admits (its `allow_data_to`). An entry naming a source admitted to nobody is
+// inert: nothing of it would ever serve a call (D3182), which would leave the
+// model as unroutable as it was, so the admission the route already declares is
+// written with it rather than left for a second hand edit.
+//
+// An entry that already answers the model — an exact one, or a pattern, which is
+// how the migration's own tables spell many models — is left alone: the table is
+// not rewritten beside it, and the note says which entry answers.
+func modelsAddRouting(cmd *cobra.Command, sel localcfg.Selection, next *[]byte, id, route string) (modelsAddNote, []string, error) {
+	lc, err := modelsReparseLocal(sel.Path, *next)
+	if err != nil {
+		return modelsAddNote{}, nil, err
+	}
+	if entry, err := routing.Resolve(lc.ModelRouting, id); err == nil {
+		return modelsAddNote{by: entry.Match}, nil, nil
+	}
+	chain := []routing.Source{{
+		Kind:     routing.KindProvider,
+		Provider: route,
+		Admit:    lc.Providers[route].AllowDataTo,
+	}}
+	table, err := routingSetEdit(id, chain)(lc.ModelRouting)
+	if err != nil {
+		return modelsAddNote{}, nil, err
+	}
+	full, err := routingModels(cmd, lc)
+	if err != nil {
+		return modelsAddNote{}, nil, err
+	}
+	names := make([]string, 0, len(full)+1)
+	for _, m := range full {
+		names = append(names, m.model)
+	}
+	if err := routingRefuse(cmd, lc, table, names); err != nil {
+		return modelsAddNote{}, nil, err
+	}
+	written, err := localcfg.SetModelRouting(*next, table)
+	if err != nil {
+		if refusal, ok := modelsSpliceRefusal(sel.Path, err); ok {
+			return modelsAddNote{}, nil, refusal
+		}
+		return modelsAddNote{}, nil, userErr("%s", err)
+	}
+	*next = written
+	return modelsAddNote{summary: "the routing entry"}, routingSourcesSpelled(chain), nil
+}
+
+// routingSourcesSpelled is a chain as `fugaro routing set` takes it and
+// `fugaro routing ls` prints it, one source per string: the document a dry run
+// carries spells a chain the way the command that reads one back spells it, so a
+// consumer names a source in the vocabulary a person writes it in.
+func routingSourcesSpelled(chain []routing.Source) []string {
+	out := make([]string, 0, len(chain))
+	for _, s := range chain {
+		out = append(out, routingSourceString(s))
+	}
+	return out
+}
+
+// modelsAddFollowUp is the one line the command ends with (spec rule 1, §4 step
+// 7): the two things a write cannot do for the owner and names rather than
+// leaving to be discovered. The key's value is the owner's own to type into the
+// secret this command opened the route with, and `fugaro update` is what carries
+// a change of the providers block to a repository's runs — a job holds its own
+// copy of that block, deployed per checkout (D1574) — where the price, the
+// allow-list entry and the routing entry all reach a run through the policy
+// node this command publishes itself. Nothing else is named here: what the
+// command did, it did.
+func modelsAddFollowUp(newRoute string, claimAppended bool) string {
+	var parts []string
+	if newRoute != "" {
+		parts = append(parts, "fugaro secrets set "+modelsOpenRouterSecret)
+	}
+	if newRoute != "" || claimAppended {
+		parts = append(parts, "fugaro update in a checkout, so the route's claim reaches runs")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "still yours: " + strings.Join(parts, "; ")
+}
+
 // modelsAddTypedWhy is the sentence the write prints for the wideness of the
 // edit at hand: the claim is where code may go, the allow-list entry is what a
 // run of this project may use, and an add that is both names both. It ends
@@ -582,22 +714,6 @@ func modelsAddCommand(id string, o *modelsAddOptions) string {
 		c += " --price-in " + modelsPriceText(o.priceIn) + " --price-out " + modelsPriceText(o.priceOut)
 	}
 	return c
-}
-
-// modelsAddHandoff is step 6: the one command that carries the change to the
-// cloud (D780, D787), plus `models use` when no repository this machine can see
-// already runs the model.
-func modelsAddHandoff(cmd *cobra.Command, lc *localcfg.Config, id string) error {
-	pins, _ := modelsModelPinned(lc, id)
-	if len(pins) > 0 {
-		return nil
-	}
-	repos := sortedRepoNames(lc)
-	if len(repos) == 0 {
-		return nil
-	}
-	fmt.Fprintf(cmd.OutOrStdout(), "no repository pins %s yet: fugaro models use %s coder %s\n", oneLine(id), repos[0], oneLine(id))
-	return nil
 }
 
 // A rate as the file writes it: the shortest decimal that reads back as the
@@ -645,12 +761,28 @@ type modelsAddPlanDoc struct {
 	// classification and not an error — the command exits 0 with this document
 	// — and it is the answer to an add whose claim, price and allow-list entry
 	// the file already holds.
-	Changed       bool                `json:"changed"`
-	Claim         modelsAddPlanClaim  `json:"claim"`
-	AllowedModels modelsAddPlanAllow  `json:"allowed_models"`
-	Prices        modelsAddPlanPrice  `json:"prices"`
-	Steps         []modelsAddPlanStep `json:"steps"`
-	Refusal       string              `json:"refusal"`
+	Changed       bool                 `json:"changed"`
+	Claim         modelsAddPlanClaim   `json:"claim"`
+	Routing       modelsAddPlanRouting `json:"routing"`
+	AllowedModels modelsAddPlanAllow   `json:"allowed_models"`
+	Prices        modelsAddPlanPrice   `json:"prices"`
+	Steps         []modelsAddPlanStep  `json:"steps"`
+	Refusal       string               `json:"refusal"`
+}
+
+// modelsAddPlanRouting is the `model_routing` entry the change would write: the
+// key it lands under, the match it answers (the exact ID, never a pattern), and
+// the chain it names, each source spelled the way `fugaro routing set` takes it
+// — the same spelling `fugaro routing ls --json` prints. RoutedBy is the match
+// of the entry that already answers the model, so a consumer draws the entry the
+// change would write or the one that is there; the two are never both set, and
+// one of them always is, because a table that routes the model at all is read as
+// one or the other.
+type modelsAddPlanRouting struct {
+	Key      string   `json:"key"`
+	Match    string   `json:"match"`
+	Chain    []string `json:"chain"`
+	RoutedBy string   `json:"routed_by"`
 }
 
 // modelsAddPlanClaim is the `providers.<route>.models` entry the change would
@@ -702,8 +834,12 @@ type modelsAddDryRunInput struct {
 	route   string
 	claim   modelsAddNote
 	allowed modelsAddNote
-	price   modelsAddPriceFact
-	o       *modelsAddOptions
+	routed  modelsAddNote
+	// routedChain is the entry's own chain, spelled the way `fugaro routing
+	// set` takes it, and empty when the change writes no entry.
+	routedChain []string
+	price       modelsAddPriceFact
+	o           *modelsAddOptions
 }
 
 // modelsAddPriceFact is the model_prices entry a change carries: both rates and
@@ -765,6 +901,11 @@ func modelsAddDryRun(cmd *cobra.Command, in modelsAddDryRunInput) error {
 			Key:       safetext.Field("providers." + in.route + ".models"),
 			ClaimedBy: safetext.Field(in.claim.by),
 		},
+		Routing: modelsAddPlanRouting{
+			Key:      safetext.Field("model_routing"),
+			Chain:    modelsAddPlanChainFields(in.routedChain),
+			RoutedBy: safetext.Field(in.routed.by),
+		},
 		AllowedModels: modelsAddPlanAllow{
 			Key:     safetext.Field("budget.allowed_models"),
 			Present: in.lc.Budget != nil && len(in.lc.Budget.AllowedModels) > 0,
@@ -783,6 +924,12 @@ func modelsAddDryRun(cmd *cobra.Command, in modelsAddDryRunInput) error {
 	// and the document states the entry rather than a summary of it.
 	if in.claim.by == "" {
 		doc.Claim.Entry = safetext.Field(in.id)
+	}
+	// The entry is written exactly when no entry of the table answers the model
+	// (modelsAddRouting), so the match is the ID in that case and empty in the
+	// other, where RoutedBy names the entry that is there.
+	if in.routed.by == "" {
+		doc.Routing.Match = safetext.Field(in.id)
 	}
 	if in.allowed.summary != "" {
 		doc.AllowedModels.Entry = safetext.Field(in.id)
@@ -833,6 +980,7 @@ func writeModelsAddPlan(w io.Writer, doc modelsAddPlanDoc, jsonOut bool) error {
 		{"route", doc.Route},
 		{"changed", strconv.FormatBool(doc.Changed)},
 		{"claim", modelsAddPlanClaimText(doc.Claim)},
+		{"routing", modelsAddPlanRoutingText(doc.Routing)},
 		{"allowed_models", modelsAddPlanAllowText(doc.AllowedModels)},
 		{"prices", modelsAddPlanPriceText(doc.Prices)},
 		{"steps", modelsAddPlanStepsText(doc.Steps)},
@@ -841,6 +989,18 @@ func writeModelsAddPlan(w io.Writer, doc modelsAddPlanDoc, jsonOut bool) error {
 		fmt.Fprintf(tw, "%s\t%s\n", row[0], row[1])
 	}
 	return tw.Flush()
+}
+
+// modelsAddPlanChainFields is a chain as the document writes it: one field per
+// source, through the one rewriting rule a field a consumer prints goes through
+// (safetext), and never nil — an absent chain is an empty list in the document,
+// so a consumer reads one without a nil check.
+func modelsAddPlanChainFields(chain []string) []string {
+	out := make([]string, 0, len(chain))
+	for _, s := range chain {
+		out = append(out, safetext.Field(s))
+	}
+	return out
 }
 
 // modelsAddPlanClaimText renders the claim the one way a table cell carries it:
@@ -852,6 +1012,19 @@ func modelsAddPlanClaimText(c modelsAddPlanClaim) string {
 	}
 	if c.ClaimedBy != "" {
 		return "already claimed by " + c.ClaimedBy
+	}
+	return ""
+}
+
+// modelsAddPlanRoutingText renders the routing entry the claim's way: the entry
+// the change would write — its match and the chain that serves it — or the entry
+// that already answers the model.
+func modelsAddPlanRoutingText(r modelsAddPlanRouting) string {
+	if r.Match != "" {
+		return r.Key + " += " + r.Match + " → " + strings.Join(r.Chain, ", ")
+	}
+	if r.RoutedBy != "" {
+		return "already routed by " + r.RoutedBy
 	}
 	return ""
 }

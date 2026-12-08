@@ -184,6 +184,12 @@ func userOffboard(cmd *cobra.Command, o cloudOptions, email string) error {
 	if err != nil {
 		return err
 	}
+	// A selection that fell back to the published shared config is not refused:
+	// this command sends the admin's own Google ID token to the intake address
+	// it reads out of the selected config, and selectProject fences that
+	// address against the installation's own service instead
+	// (verifyInstallationServiceAddress, service_fence.go). Who may offboard is
+	// the roster's answer, below, not where the config came from.
 	// Before the database is opened: on a linked member a person is taken off
 	// the workspace, not off this project alone, and the workspace's door is
 	// `fugaro workspace user rm` (WU10, D2813, R11, R12).

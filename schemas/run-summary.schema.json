@@ -401,7 +401,7 @@
         "oauth_account": {
           "type": "string",
           "maxLength": 64,
-          "description": "The named Claude OAuth account this run's agent.auth: oauth workflow used last (docs/accounts-add spec §11.2): one scalar for the whole run."
+          "description": "The named Claude account the credentials service served last (docs/accounts-add spec §11.2): one scalar for the whole run."
         },
         "execution": {
           "type": "string",

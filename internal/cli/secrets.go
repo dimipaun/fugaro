@@ -2028,6 +2028,7 @@ func secretsSetWorkflowSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, o
 	}); err != nil {
 		return "", "", err
 	}
+	intakeWriteWaitsForService(cmd, env.lc)
 	if o.asJSON {
 		// The project-wide store's document, whole: a reader of --json reads
 		// the container and the version, and which command wrote it is the
@@ -2480,10 +2481,8 @@ In a --repo listing, MISSING marks a name a job of that repository needs
 and no enabled version resolves for: the answer to "which required secret
 is gone" after a restore. "Required" is what the jobs of the repository's workflows mount and
 cannot run without, worked out from the checkout's fugaro.yaml the way a
-deploy works it out: the git credential of its provider, the model
-credentials its agent.auth names (claude-oauth-token and each allowed
-claude_accounts token for oauth; each allowed model provider's key for
-api-key; none for vertex), and each workflows.<w>.secrets name.
+deploy works it out: the git credential of its provider, the Claude
+credential its jobs mount, and each workflows.<w>.secrets name.
 anthropic-api-key is never marked: the job mounts it only when it has a
 version and runs without it, and fugaro validate says when a pinned model
 needs it. A required name with nothing behind it gets a row of its own — a

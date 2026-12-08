@@ -130,6 +130,12 @@ func oldFlow(cfg string) string {
 // docs/in-run-targeted-verify): the record's verify table and the report's are
 // the stage's own since-scope test and the run's final one, so the table has a
 // second passing row and the record a second entry with scope "run".
+//
+// And once more when the runner stopped honouring a retired agent.auth a
+// branch file writes (RA11, D3762): the fixture's file writes one, the config
+// the run resolves no longer carries it, and config_sha256 — the hash of that
+// resolved config — moves with it, as it does whenever the resolution changes
+// (F23). Nothing else in the record moved.
 func TestNoPolicyIsM9aBehaviour(t *testing.T) {
 	h := newHarness(t, oldFlowCfg(t), nil)
 	checkGolden(t, h, "nopolicy", false)

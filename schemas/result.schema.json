@@ -11,7 +11,7 @@
     "run_id": { "type": "string", "pattern": "^[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$" },
     "repo": { "type": "string" },
     "workflow": { "type": "string" },
-    "oauth_account": { "type": "string", "maxLength": 64, "description": "The named Claude OAuth account this run's agent.auth: oauth workflow used last (docs/accounts-add spec §11.2): one scalar for the whole run." },
+    "oauth_account": { "type": "string", "maxLength": 64, "description": "The named Claude account the credentials service served last (docs/accounts-add spec §11.2): one scalar for the whole run." },
     "stage_accounts": {
       "type": "object",
       "description": "The Claude OAuth account that served each stage, keyed by stage name (docs/accounts-add spec §11.5, D876). Declared ahead of the runner's stage-start resolution, which is the writer that fills it, so it is written and read by nothing yet: additive, and oauth_account keeps its meaning.",
@@ -160,7 +160,7 @@
           "started_at": { "type": "string", "format": "date-time" },
           "duration_s": { "type": "number", "minimum": 0 },
           "calls": { "type": "integer", "minimum": 0, "description": "How many model calls the stage made: the gateway's stage report. Absent without a gateway, so on an oauth run, where no result event supplies a call count either, and absent when nobody counted -- which is not the same as a stage that made no calls (0)." },
-          "agents": { "type": "integer", "minimum": 0, "description": "How many sub-agent tool calls the stage's own stream carried, counted by the relay for every auth mode, gateway or not. The gateway's count of distinct agent IDs is a different figure and is never recorded, because it rests on the agent ID a client claims. Absent when nobody counted, which is not the same as a stage that ran none (0)." },
+          "agents": { "type": "integer", "minimum": 0, "description": "How many sub-agent tool calls the stage's own stream carried, counted by the relay for every stage, gateway or not. The gateway's count of distinct agent IDs is a different figure and is never recorded, because it rests on the agent ID a client claims. Absent when nobody counted, which is not the same as a stage that ran none (0)." },
           "repeats": { "type": "integer", "minimum": 0, "description": "The most times one identical shell command ran in the stage, counted by the relay from the stage's own stream. A count alone, never the command, a hash of it or any argument: a command can carry a token or a path, and this record is read by every launcher and by the digest's report, which flags a stage at five repeats or more as a loop (task-governance T1.4, D332). Absent when nobody counted, and in records written before the field existed, which is not the same as a stage that ran no command (0)." },
           "model_usd": { "type": "number", "minimum": 0, "description": "What this stage's model calls cost, whatever model they were on: the gateway's figure for the stage (the background model's calls included), or, without the gateway, the result event's total_cost_usd. The stages sum to cost.model_usd to the micro-dollar, except for gateway spend that settled after its stage's wait ran out, which is cost.model_by's \"unattributed\" and in no stage." },
           "model": { "type": "string", "description": "The model the stage was pinned to: the stage role's models.<role>, else agent.model. It is not what the upstream served, and a stage may also have called the background model, so it does not account for model_usd on its own. Absent when the config pinned none." },
@@ -930,9 +930,9 @@
         },
         "flags": {
           "type": "array",
-          "maxItems": 2,
+          "maxItems": 3,
           "uniqueItems": true,
-          "items": { "enum": ["now", "wrap_up"] },
+          "items": { "enum": ["now", "wrap_up", "pause"] },
           "description": "The flags this run's runner honours, so a sender refuses one the run does not list rather than sending a flag the runner would treat as ordinary text (F25). Absent means it honours none, which is what a release carrying the command before the runner honours a flag writes."
         },
         "messages": {
@@ -947,11 +947,11 @@
               "seq": { "type": "integer", "minimum": 1, "maximum": 20, "description": "The message's number, the same number its object's name carries under tokens/." },
               "sent_at": { "type": "string", "format": "date-time", "description": "When the object was written; absent for a number the runner found missing, which has no object to read it from." },
               "sent_by": { "type": "string", "maxLength": 256, "description": "The sender as the message stated itself: display only and never a decision (D2940)." },
-              "flags": { "type": "array", "maxItems": 2, "uniqueItems": true, "items": { "enum": ["now", "wrap_up"] }, "description": "The flags the message carried." },
+              "flags": { "type": "array", "maxItems": 3, "uniqueItems": true, "items": { "enum": ["now", "wrap_up", "pause"] }, "description": "The flags the message carried." },
               "state": { "enum": ["delivered", "undelivered", "refused", "missing"], "description": "What became of the message (runmsg.State): delivered into the stage beside it; undelivered because the run ended before a coder stage could carry it (D2944); refused because the object is not a message this build reads (rule 6); missing because the number was never written, or was written and deleted, and the runner saw a later one (F10)." },
-              "stage": { "enum": ["implement", "fix"], "description": "The coder stage the message reached, for a delivered one: rule 1's two delivery points, which are the only stages that take a message — a review, a triage, a merge judge, a rebase conflict stage and every stage added later carry none." },
+              "stage": { "enum": ["implement", "fix"], "description": "The coder stage the message reached, for a delivered one: rule 1's two delivery points, which are the only stages that take a message — a review, a triage, a merge judge, a rebase conflict stage and every stage added later carry none. The launcher's pause is an ending and not a delivery: answered inside a coder segment it names that stage, and answered at a boundary — the stage before it a review or a triage — the record keeps rule 1's own word for the message, undelivered, with the reason saying the run suspended itself (PR22)." },
               "delivered_at": { "type": "string", "format": "date-time", "description": "When it reached that stage." },
-              "reason": { "type": "string", "description": "Why, for a refused or undelivered message." }
+              "reason": { "type": "string", "description": "Why, for a refused or undelivered message, and the stop that ended a delivered one: the run suspended itself for its launcher's pause (PR22)." }
             }
           }
         }

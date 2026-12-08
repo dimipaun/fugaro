@@ -96,6 +96,13 @@ type prChain struct {
 	// expectation and not a guardrail (G6 keeps the cap out of it), so --tier
 	// replaces the kept one rather than being held to it.
 	Tier tier.Tier
+	// VerifyRun and VerifyPackages are the previous run's verify scope
+	// (task.Spec.VerifyRun/VerifyPackages): a follow-up keeps the chain's scope
+	// unless it names its own, so a chain that narrowed its verify stays narrow
+	// without the flags being repeated on every follow-up
+	// (docs/test-level-selection/verify-scope.md). Empty — no previous task, or
+	// one that named no scope — imposes nothing.
+	VerifyRun, VerifyPackages string
 }
 
 // readRunRecord reads a run's result.json; tests replace it.
@@ -118,7 +125,7 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	// a cached object is what a listing saw rather than what the bucket
 	// holds. The window is one pull request's runs, so reading them from the
 	// bucket costs little and decides on the bucket.
-	rows, err := loadRows(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-followUpLookback), pr: pr, warn: warn, noCache: true}, now)
+	rows, resumers, err := loadRowsResumers(ctx, env, lsFilter{slugs: []string{slug}, since: now.Add(-followUpLookback), pr: pr, warn: warn, noCache: true}, now)
 	if err != nil {
 		return nil, err
 	}
@@ -145,6 +152,12 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	// cancelled is one this follow-up may continue, and a chain whose pause
 	// stands is not (F64). It is read only for a row that says paused, so a
 	// pull request whose runs never suspended opens no database at all.
+	//
+	// The other thing that ends a pause is beside the node, and it is not a
+	// read: resumers is the run of this pull request whose own task names the
+	// paused run under `resumes` (loadRowsResumers), which is the orchestrator
+	// having already resumed the chain -- the pause is over and the resumer's
+	// own row is what this guard reads the pull request by.
 	pauses := pauseFactsFor(ctx, env, func(format string, a ...any) { fmt.Fprintf(warn, format, a...) })
 	var runs []runview.Row // the launched runs
 	for _, r := range rows {
@@ -152,11 +165,11 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 		case runview.StatusError:
 			return nil, userErr("run %s on PR #%d can't be read (%s), so the PR's state is unknown; see fugaro diagnose %s", task.ShortRun(oneLine(r.Run)), pr, oneLine(r.Reason), task.ShortRun(oneLine(r.Run)))
 		case string(runstore.StatusPaused):
-			f, paused := pauseInFlight(r, pauses)
+			f, paused := pauseInFlight(r, resumers, pauses)
 			if !paused {
-				// A cancelled pause is a chain that is over: the run is the
-				// finished run its record says it is, and the reading below
-				// treats it as one.
+				// A cancelled pause, and one a later run of the chain resumed,
+				// are chains that are over: the run is the finished run its
+				// record says it is, and the reading below treats it as one.
 				break
 			}
 			// A suspended chain is in flight exactly as a running one is: the
@@ -221,6 +234,7 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	c.CompressionOff = prev.CompressionOff
 	c.Recipe = prev.Recipe
 	c.ChangeSet = prev.ChangeSet
+	c.VerifyRun, c.VerifyPackages = prev.VerifyRun, prev.VerifyPackages
 	c.Title = chainTitle(prev)
 	c.PrevReport = len(prev.DigestRuns) > 0
 	// The previous run's record, read once for the two things only it knows:
@@ -695,6 +709,8 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 		(o.rigor != "" && string(have.Rigor) != o.rigor) ||
 		(o.ownerRuled != "" && have.OwnerRuled != o.ownerRuled) ||
 		(o.tier != "" && string(have.Tier) != o.tier) ||
+		(o.verifyRun != "" && have.VerifyRun != o.verifyRun) ||
+		(o.verifyPackages != "" && have.VerifyPackages != o.verifyPackages) ||
 		(len(o.paths) > 0 && !slices.Equal(have.Paths, o.paths)) {
 		return nil, userErr("run ID %s already holds a different task", o.runID)
 	}
@@ -705,9 +721,9 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 	// before any build-record read or the launch itself. It goes through the
 	// same resolver a fresh launch's account does (claudeAccountFor) rather
 	// than through the allow-list check alone, so this path is held to the
-	// whole rule every other launch is: the allow-list, the auth clause, the
-	// mix a config may not declare (the retired stage-account mix rule) and the
-	// budget mode that mix needs (config.CheckMixBudget).
+	// whole rule every other launch is: the allow-list, the mix a config may not
+	// declare (the retired stage-account mix rule) and the budget mode that mix
+	// needs (config.CheckMixBudget).
 	if _, err := claudeAccountFor(ctx, env, have.Repo, cmp.Or(have.OAuthToken, config.DefaultClaudeAccount), "", have.Ref, checkoutOf(ctx, have.Repo)(), nameRecorded); err != nil {
 		return nil, err
 	}
@@ -815,7 +831,7 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 	// a fresh run — the override is resolved exactly like claudeAccountFor
 	// resolves a first run's (§6b), and goes through the identical resolution
 	// immediately below (claudeAccountFor, holding the flag as its top rung):
-	// the allow-list, the agent.auth rule and the mix rule, and (via
+	// the allow-list and the mix rule, and (via
 	// spec.OAuthToken below, the same field a first run sets) the
 	// job-variant-must-exist rule at launch. --token default is not
 	// special-cased: like a first run's empty default, it simply makes
@@ -997,7 +1013,8 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 		CompressionOff: c.CompressionOff,
 		Branch:         c.Branch, PR: o.pr[0], PreviousRun: c.Previous.RunID, RequestedBy: me, Batch: o.batch, Recipe: rcp,
 		OwnerRuled: o.ownerRuled, ChangeSet: c.ChangeSet,
-		Rigor: mode, Paths: promotePaths(promote, o.paths), Promote: promote, Tier: cmp.Or(tier.Tier(o.tier), c.Tier)}
+		Rigor: mode, Paths: promotePaths(promote, o.paths), Promote: promote, Tier: cmp.Or(tier.Tier(o.tier), c.Tier),
+		VerifyRun: cmp.Or(o.verifyRun, c.VerifyRun), VerifyPackages: cmp.Or(o.verifyPackages, c.VerifyPackages)}
 	if total > 0 {
 		spec.Overrides.TotalTimeout = total.String()
 	}

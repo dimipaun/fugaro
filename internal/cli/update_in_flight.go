@@ -17,7 +17,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/rtdb"
-	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -156,9 +155,9 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 	// about to resume on a rewritten job, mountsDropReachesPausedRuns), while
 	// standing is only the ones whose time has not come, which is what the
 	// paused line under the count may claim.
-	paused, standing := 0, 0
+	paused, standing, overdue := 0, 0, []overduePause(nil)
 	if err == nil {
-		paused, standing = e.pausedRuns(ctx, db)
+		paused, standing, overdue = e.pausedRuns(ctx, db)
 	}
 	n := runsCount(agents) + paused
 	if step != nil {
@@ -204,6 +203,13 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 	if standing > 0 {
 		fmt.Fprintf(w, "  paused: %s among them, held by a pause that still stands\n", runsPhrase(standing))
 	}
+	// And the pause that never came back: one past its grace with nothing
+	// resuming it is the defect `fugaro resume` was written for, and this door
+	// is where the owner meets it — the update changes nothing a pause holds, so
+	// it names the command rather than reaching for it.
+	if line := pauseOverdueLine(overdue); line != "" {
+		fmt.Fprintf(w, "  %s\n", line)
+	}
 	// R5's own line, which is another fact that is not a step: a run that started
 	// with the budget off has no session and holds its key already, so nothing
 	// this update does reaches it and it finishes. It is printed while this
@@ -236,93 +242,24 @@ func runsPhrase(n int) string {
 	return fmt.Sprintf("%d runs", n)
 }
 
-// pausedRuns counts the runs of this project a pause holds, as two figures: the
-// suspended chains that are in flight at all, and how many of those are held by
-// a pause that still stands (C3, R26; D3195, D3197). The first is the count's
-// own and the steps'; the second is the note's paused line.
-//
-// A node on its own is not a paused run: the node is the service's record that a
-// pause was asked for, and the run's own record is what says the run ended
-// `paused`. That is the reading every guard makes of a pause (pauseInFlight,
-// runs_prstate.go) and the one a resume itself reads it by (PR4: a node whose run
-// has not ended paused is resumed no more than a cancelled one), so a node whose
-// run ended any other way — the `/pause` of a run that then failed, one whose run
-// ended before the service recorded the pause — is a pause that holds nothing,
-// and so is one whose record the bucket no longer has: a run's objects live in
-// the bucket for a window and age out together, which is what bounds this figure
-// over an installation's history.
-//
-// The two figures differ on one question, the pause's own time. A pause whose
-// resume time has passed is still in flight — its chain is live and the
-// orchestrator is about to resume it on a rewritten job (D3185) — so it is
-// counted in the first figure, the one the count and the steps read. It is not,
-// however, a pause the update finds STANDING, and it is the second figure alone
-// the paused line claims: a run past its `resume_at` that nothing resumed is the
-// defect the line was written against (the pause that never came back), and the
-// note must not keep claiming it holds a chain. The node keeps its instant in
-// epoch milliseconds UTC, the unit the service computed it in (runstore.
-// PauseNode), so the comparison is that one figure against the clock's.
-//
-// What the standing figure is, exactly, is the count of the pauses the door can
-// see standing, and not a promise that the orchestrator still has each resume to
-// do. The contract puts no resumed mark on the node (C3), and the run a pause was
-// resumed with is found in the chain instead — the run whose task names `resumes`
-// with the paused run's id (PR5) — which this count does not walk. A pause that
-// has already been resumed is therefore still counted while its record ends
-// `paused` and its time has not come, and the line under the count says what was
-// read — a pause that stands — rather than that one is still due.
-//
-// A suspended run's execution has ended and released its lease (R12), so the
-// registry the count otherwise reads holds no entry of it, and a node a launcher
-// cancelled is not in flight at all (D3197). A node this release cannot place
-// answers nothing: half a node is not a pause (ErrInvalidPauseNode). Every
-// failure here is silence — a read that could not be made says nothing rather
-// than naming a number nobody read, the rule this door's count is under.
-func (e *initEngine) pausedRuns(ctx context.Context, db *rtdb.Client) (paused, standing int) {
-	var nodes map[string]map[string]json.RawMessage
-	if _, err := db.Get(ctx, runstore.PauseNodeRoot, &nodes); err != nil {
-		return 0, 0
-	}
-	if len(nodes) == 0 {
-		return 0, 0
-	}
+// pausedRuns is this door's read of the project's pauses, over the bucket the
+// runs records live in: pauseFigures' own walk (runs_prstate.go), which is the
+// one reading `fugaro doctor` makes too, so the count's two figures and the
+// overdue line a person reads here cannot disagree with doctor's. The figures
+// themselves — the suspended chains that are in flight, which of them a pause
+// still stands on, and which stand past their grace with nothing resuming them —
+// are the walk's and are documented there.
+func (e *initEngine) pausedRuns(ctx context.Context, db *rtdb.Client) (paused, standing int, overdue []overduePause) {
 	url := recordReadURL(e.lc)
 	if url == "" {
-		return 0, 0
+		return 0, 0, nil
 	}
 	b, err := openRecordBucket(ctx, url)
 	if err != nil {
-		return 0, 0
+		return 0, 0, nil
 	}
 	defer b.Close()
-	now := time.Now()
-	for slugKey, runs := range nodes {
-		slug, err := budget.Unkey(slugKey)
-		if err != nil {
-			continue
-		}
-		for runKey, raw := range runs {
-			node, err := runstore.ParsePauseNode(raw)
-			if err != nil || node.Cancelled {
-				continue
-			}
-			runID, err := budget.Unkey(runKey)
-			if err != nil {
-				continue
-			}
-			rec, err := runstore.Open(b.Bucket, slug, runID).ReadRecord(ctx)
-			if err != nil || rec == nil || rec.Status != runstore.StatusPaused {
-				continue
-			}
-			paused++
-			if node.ResumeAt > now.UnixMilli() {
-				// Its time has not come, so the pause still stands: only this
-				// figure is what the paused line under the count may claim.
-				standing++
-			}
-		}
-	}
-	return paused, standing
+	return pauseFigures(ctx, b, db, nil, time.Now())
 }
 
 // inFlightStep is one step of this update that can reach a run in flight: the

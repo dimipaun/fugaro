@@ -624,9 +624,6 @@ func TestAccountsRmDeletesTheSecretAndConverges(t *testing.T) {
 	if got := r.projectJobs(t); func() bool { _, ok := got[job]; return ok }() {
 		t.Errorf("the job set still has %s: jobs = %v", job, slices.Sorted(maps.Keys(got)))
 	}
-	if got := accountsAddRow(t, out, "deploy"); !strings.HasPrefix(got, "deploy") || !strings.Contains(got, "- "+job) {
-		t.Errorf("the block's deploy line reads %q, want the job it removed", got)
-	}
 	// The node's own line, read back rather than claimed: the account is gone
 	// from what every run of the project is admitted by.
 	if got := accountsAddRow(t, out, "publish"); !strings.Contains(got, "is gone from "+projectpolicy.PathShared()) {
@@ -2205,8 +2202,7 @@ func accountsRmColumns(line string) (value, rest string) {
 }
 
 // accountsRmLocalShared is the world two profiles sharing one account are in:
-// each writes its own allow_repos, and the account covers both, which is the
-// subset rule that decides whether a profile may list it.
+// each writes its own allow_repos, and the account covers both.
 const accountsRmLocalShared = `version: 1
 name: aurora
 gcp_project: proj-1234

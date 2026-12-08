@@ -98,17 +98,23 @@ type Input struct {
 
 // Row is one run as ls and diagnose show it.
 type Row struct {
-	Run      string `json:"run"`
-	Repo     string `json:"repo"`
-	Workflow string `json:"workflow,omitempty"`
-	// OAuthAccount is the named Claude OAuth account the run used ("" for
-	// the repository's default account, docs/named-oauth-tokens/spec.md):
-	// the record's own value when it has one (confirmed by the runner
-	// itself at finalize), else the launching task's OAuthToken (Join falls
-	// back to it when the record has none — a run that died before
-	// finalize, or whose record predates this field). Still "" for a run
-	// with neither a record nor a task carrying an account (not using
-	// agent.auth: oauth, or neither is readable). Informational only.
+	Run  string `json:"run"`
+	Repo string `json:"repo"`
+	// AllRepos is every repository the run touches (`all_repos`, D3705;
+	// C-REPOS): the one it writes first (Repo), then its read-only context
+	// repositories from the task, in the task's own order, without duplicates
+	// and without empty names. Absent when the task is unreadable or names
+	// none, and the console then falls back to `repo` alone (FL2b).
+	AllRepos []string `json:"all_repos,omitempty"`
+	Workflow string   `json:"workflow,omitempty"`
+	// OAuthAccount is the named Claude account the credentials service
+	// served ("" for the repository's default account,
+	// docs/named-oauth-tokens/spec.md): the record's own value when it has
+	// one (confirmed by the runner itself at finalize), else the launching
+	// task's OAuthToken (Join falls back to it when the record has none — a
+	// run that died before finalize, or whose record predates this field).
+	// Still "" for a run with neither a record nor a task carrying an
+	// account (or neither is readable). Informational only.
 	OAuthAccount string `json:"oauth_account,omitempty"`
 	// Recipe is the run's recipe: the record's, else the task's; "" when
 	// neither names one (a default run launched before 0.5.0, or not started).
@@ -321,6 +327,16 @@ type Row struct {
 	// the pause, and is a run id like PreviousRun beside it.
 	ResumeAt  *time.Time `json:"resume_at,omitempty"`
 	ResumedBy string     `json:"resumed_by,omitempty"`
+	// PauseReason is why the pause exists at all, for the runs a launcher
+	// asked to suspend themselves rather than the ones a refused credential
+	// ended: the node's own word for it (runstore.PauseNode.Reason,
+	// runstore.PauseReasonRequested for the launcher's own ask, contract-pause
+	// PR22). It is the read side's like the two above, stamped from the same
+	// node, and it is display data: a reader draws a pause it names as asked
+	// for rather than as a refusal, and nothing decides by it. Absent on every
+	// pause a credential decision wrote and on every node this release cannot
+	// read.
+	PauseReason string `json:"pause_reason,omitempty"`
 	// Pushed means the run updated its branch, and PushedHead is the
 	// commit it pushed; see Pushed.
 	Pushed     bool       `json:"pushed"`
@@ -696,12 +712,30 @@ func haltClass(reason runstore.HaltReason) failure.Class {
 	return failure.Unclassified
 }
 
+// rowRepos is a run's repositories as Row.AllRepos holds them (`all_repos`,
+// D3705; C-REPOS): the written repository first, then the context
+// repositories, without duplicates and without empty names. It is the order
+// C-REPOS's shortening rule reads, so a cell and the full list agree.
+func rowRepos(repo string, context []string) []string {
+	out := make([]string, 0, 1+len(context))
+	seen := make(map[string]bool, 1+len(context))
+	for _, name := range append([]string{repo}, context...) {
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
+}
+
 // Join builds the row for in, pricing compute with prices.
 func Join(in Input, prices PriceBook, now time.Time) Row {
 	row := Row{Run: in.Slug + "/" + in.RunID, RunID: in.RunID}
 	row.Created, _ = runstore.RunTime(in.RunID)
 	if t := in.Task; t != nil {
 		row.Repo, row.Workflow, row.Batch, row.RequestedBy = t.Repo, t.Workflow, t.Batch, t.RequestedBy
+		row.AllRepos = rowRepos(t.Repo, t.ContextRepos)
 		row.Title = t.TitleLine()
 	} else {
 		row.Reason = "task.json unreadable"

@@ -44,7 +44,7 @@ func clipString(s string) string {
 }
 
 func clipEntry(e *AgentEntry) {
-	for _, p := range []*string{&e.Repo, &e.Workflow, &e.Title, &e.Stage, &e.Verify, &e.Coder, &e.Reviewer, &e.Recipe, &e.Auth, &e.PRURL, &e.Halted, &e.Action, &e.Credential, &e.Mode, &e.From, &e.Source} {
+	for _, p := range []*string{&e.Repo, &e.Workflow, &e.Title, &e.Stage, &e.Verify, &e.Coder, &e.Reviewer, &e.Recipe, &e.PRURL, &e.Halted, &e.Action, &e.Credential, &e.Mode, &e.From, &e.Source} {
 		*p = clipString(*p)
 	}
 	// Every context repository is one repository path, but the rules bound it

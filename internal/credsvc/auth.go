@@ -164,6 +164,12 @@ type Request struct {
 type Identity struct {
 	// Slug is the repository's slug (the fs claim).
 	Slug string
+	// Repo is the canonical "<provider>/<owner>/<name>" the launcher signed
+	// into this identity as the frp claim (D3740), re-validated here
+	// (ValidateRepoClaim). Since T8 it is the whole of the repository's
+	// resolution: the table that stood in for an identity carrying none is gone
+	// (R1), so an identity with no claim is refused (ErrRepoUnresolved).
+	Repo string
 	// Run is the run id (the fr claim).
 	Run string
 	// Project is the Fugaro project (the fp claim), which must be this
@@ -746,11 +752,18 @@ type Authenticator struct {
 
 // NewAuthenticator validates the configuration and returns the verifier.
 func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
-	// The profile-job class's one account is derived before the guard, because
-	// the guard counts it: a converged job-model installation holds the
+	// The profile-job class's one account is derived here because the class is
+	// read further down: a converged job-model installation holds the
 	// repository rows alone, whose three job classes are empty, and serves its
-	// runs as the one profile job (J5c) — a service that counted only the three
-	// older classes would refuse to start on the installation that needs it.
+	// runs as the one profile job (J5c).
+	//
+	// A service with NO job class at all starts, and that is the loosening T8
+	// makes (F13, R6): with the repository table gone the first-key case is an
+	// installation with no repository and no job, and the owner's answer of
+	// 2026-12-04 lifted the guard rather than refuse to deploy the service that
+	// key is set through. Every run of such an installation is refused at the
+	// pairing, which is fail-closed and not a service that admits nobody by
+	// accident.
 	profileJobProject := accountProject(configuredJobAccountEmails(cfg))
 	switch {
 	case cfg.Project == "":
@@ -759,15 +772,6 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		return nil, errors.New("credsvc: no Firebase project: the run identity's aud and iss could not be checked")
 	case cfg.Audience == "":
 		return nil, errors.New("credsvc: no audience: the caller's Google ID token could not be checked")
-	case len(cfg.JobAccounts) == 0 && len(cfg.SharedJobAccounts) == 0 && len(cfg.ReviewJobAccounts) == 0 && profileJobProject == "":
-		// All four classes and not the per-repository one alone: a deployment
-		// whose per-repository jobs the job model's switch retired (J5c) has
-		// an empty table of its own and serves its runs as shared and review
-		// jobs — and one whose shared and review tables the switch then
-		// emptied serves them as the profile class — while a service with no
-		// class at all admits no run and is one an operator would read as
-		// healthy (D143).
-		return nil, errors.New("credsvc: no job service account of any class: the service would admit no run at all")
 	case cfg.Keys == nil:
 		return nil, errors.New("credsvc: no key source: the run identity's signature could not be checked")
 	case cfg.JobKeys == nil:
@@ -2042,6 +2046,10 @@ func (a *Authenticator) verifyRun(ctx context.Context, tok string, now time.Time
 	if err != nil {
 		return Identity{}, err
 	}
+	repo, err := repoClaim(claims, slug)
+	if err != nil {
+		return Identity{}, err
+	}
 	workflow, purpose, profileJob, err := runScopeClaims(claims)
 	if err != nil {
 		return Identity{}, err
@@ -2051,6 +2059,7 @@ func (a *Authenticator) verifyRun(ctx context.Context, tok string, now time.Time
 	}
 	return Identity{
 		Slug:         slug,
+		Repo:         repo,
 		Run:          run,
 		Project:      a.cfg.Project,
 		FX:           fx,
@@ -2159,6 +2168,38 @@ func contextRepoClaims(claims map[string]any) ([]string, error) {
 		}
 	}
 	return repos, nil
+}
+
+// repoClaim reads the run identity's repository claim (frp, D3740): the
+// canonical "<provider>/<owner>/<name>" the launcher signed, re-validated here
+// rather than trusted, because this service reads a signature and not the
+// launcher's intent. The name must be canonical and must hash to the run's own
+// slug (ValidateRepoClaim), so a claim naming another run's repository is the
+// refusal the shape check's own.
+//
+// An identity minted without the claim answers empty and no error, and the
+// repository is then unresolved: the table that stood in for the claim in phase
+// 1 is gone (T8, R1), so a caller of one is refused (ErrRepoUnresolved). What is
+// NOT optional is a claim that IS present: an frp that is not a string, or not a
+// canonical name hashing to this slug, is refused rather than read as none, the
+// rule contextRepoClaims and runScopeClaims keep — the two answers differ, and
+// the one a launcher meant is not this service's to guess.
+//
+// No value is repeated in a refusal: the name is caller text, and the rules it
+// broke are the whole of what an operator needs to read.
+func repoClaim(claims map[string]any, slug string) (string, error) {
+	raw, present := claims[token.ClaimRepo]
+	if !present {
+		return "", nil
+	}
+	name, ok := raw.(string)
+	if !ok {
+		return "", fmt.Errorf("%w: the run identity's frp is not a repository name", ErrUnverified)
+	}
+	if err := ValidateRepoClaim(slug, name); err != nil {
+		return "", fmt.Errorf("%w: the run identity's frp is not this run's own repository", ErrUnverified)
+	}
+	return name, nil
 }
 
 // branchClaims reads the branch and pull-request claims (fb and fpr, G6) of a

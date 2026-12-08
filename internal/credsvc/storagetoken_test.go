@@ -19,6 +19,7 @@ package credsvc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -353,6 +354,132 @@ func TestStorageTokenBoundary(t *testing.T) {
 		}
 		if lines := auditLines(t, s.audit); len(lines) != 1 {
 			t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
+		}
+	})
+}
+
+// storageExchanges is how many security-token exchanges the fake recorded,
+// without the one-exchange assertion exchange makes: a test that is pinning
+// "no token was minted" reads the count and not the exchange.
+func storageExchanges(sts *stsFake) int {
+	sts.mu.Lock()
+	defer sts.mu.Unlock()
+	return len(sts.forms)
+}
+
+// TestStorageTokenRechecksThePublishedAdmission pins R3 on this route (D3740,
+// D3741). The route read no policy at all before this: the installation's table
+// was the whole gate, so a repository an operator removed from the project's
+// allow_repos kept being answered a bucket token until its run ended. The three
+// answers are the acceptance's own: a repository the published list no longer
+// admits is refused and no exchange is made; a policy that cannot be read is the
+// service's failure and is answered as unavailable, never as a verdict; and a
+// project that publishes no policy keeps the table's answer (R5, phase 1).
+func TestStorageTokenRechecksThePublishedAdmission(t *testing.T) {
+	claim := func(c map[string]any) { c["frp"] = testRepo }
+
+	t.Run("a repository the published list no longer admits is refused", func(t *testing.T) {
+		root := fakeCred(t, "root")
+		sts := &stsFake{status: http.StatusOK, token: fakeCred(t, "downscoped"), expiresIn: 3600}
+		s := storageSvc(t, root, sts)
+		s.policy.shared = decodeTestPolicy(t, testPolicyDocAllowRepos(
+			`["`+testOtherRepo+`"]`,
+			`"default": {"allow_repos": ["`+testRepo+`"]}, "`+testAccount+`": {"allow_repos": ["`+testRepo+`"]}`))
+		rec, body := storageCall(t, s, sts, func(r *http.Request) {
+			r.Header.Set(HeaderRunIdentity, s.runToken(claim))
+		})
+		if rec.Code != StatusUnverified {
+			t.Fatalf("the route answered %d, want %d: %s", rec.Code, StatusUnverified, body)
+		}
+		if e := refusal(t, rec.Code, body); e.Error != ErrorUnverifiedRunIdentity {
+			t.Errorf("the refusal is %q, want %q", e.Error, ErrorUnverifiedRunIdentity)
+		}
+		if made := storageExchanges(sts); made != 0 {
+			t.Errorf("the service minted %d tokens for a repository the project does not admit", made)
+		}
+		lines := auditLines(t, s.audit)
+		if len(lines) != 1 {
+			t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
+		}
+		if got := lines[0]["purpose"]; got != PurposeStorageToken {
+			t.Errorf("the line's purpose is %v, want %v", got, PurposeStorageToken)
+		}
+	})
+
+	t.Run("an unreadable policy is answered as unavailable, and no token is minted", func(t *testing.T) {
+		root := fakeCred(t, "root")
+		sts := &stsFake{status: http.StatusOK, token: fakeCred(t, "downscoped"), expiresIn: 3600}
+		s := storageSvc(t, root, sts)
+		s.policy.sharedErr = errors.New("the policy database could not be read")
+		rec, body := storageCall(t, s, sts, func(r *http.Request) {
+			r.Header.Set(HeaderRunIdentity, s.runToken(claim))
+		})
+		if rec.Code != StatusUnavailable {
+			t.Fatalf("the route answered %d, want %d: %s", rec.Code, StatusUnavailable, body)
+		}
+		e := refusal(t, rec.Code, body)
+		if e.Error != ErrorStateUnavailable {
+			t.Errorf("the refusal is %q, want %q", e.Error, ErrorStateUnavailable)
+		}
+		if made := storageExchanges(sts); made != 0 {
+			t.Errorf("the service minted %d tokens under a policy it could not read", made)
+		}
+		lines := auditLines(t, s.audit)
+		if len(lines) != 1 {
+			t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
+		}
+		if got := lines[0]["status"]; got != ErrorStateUnavailable {
+			t.Errorf("the line's status is %v, want %v", got, ErrorStateUnavailable)
+		}
+	})
+
+	t.Run("a project that publishes no policy admits no repository", func(t *testing.T) {
+		root, downscoped := fakeCred(t, "root"), fakeCred(t, "downscoped")
+		sts := &stsFake{status: http.StatusOK, token: downscoped, expiresIn: 3600}
+		s := storageSvc(t, root, sts)
+		s.policy.sharedFound = false
+		rec, body := storageCall(t, s, sts, func(r *http.Request) {
+			r.Header.Set(HeaderRunIdentity, s.runToken(claim))
+		})
+		// The table that answered the admission in phase 1 is gone (T8, R5),
+		// so with no allow_repos published there is nothing to mint under.
+		if rec.Code != StatusUnverified {
+			t.Fatalf("the route answered %d, want %d: %s", rec.Code, StatusUnverified, body)
+		}
+		if e := refusal(t, rec.Code, body); e.Error != ErrorUnverifiedRunIdentity {
+			t.Errorf("the refusal is %q, want %q", e.Error, ErrorUnverifiedRunIdentity)
+		}
+		if made := storageExchanges(sts); made != 0 {
+			t.Errorf("the service made %d exchanges under a policy that admits nothing, want none", made)
+		}
+	})
+
+	t.Run("a run of the release behind whose repository the project dropped", func(t *testing.T) {
+		// The same check on the release-behind path (R1, R3): no claim set and
+		// no signed name, so the table's name is the one there is — and it is
+		// held to the project's published admission too, so a repository taken
+		// out of allow_repos stops being served a boundary token to a run
+		// already in flight.
+		root := fakeCred(t, "root")
+		sts := &stsFake{status: http.StatusOK, token: fakeCred(t, "downscoped"), expiresIn: 3600}
+		s := storageSvc(t, root, sts)
+		s.policy.shared.AllowRepos = []string{testOtherRepo}
+		rec, body := storageCall(t, s, sts)
+		if rec.Code != StatusUnverified {
+			t.Fatalf("the route answered %d, want %d: %s", rec.Code, StatusUnverified, body)
+		}
+		if e := refusal(t, rec.Code, body); e.Error != ErrorUnverifiedRunIdentity {
+			t.Errorf("the refusal is %q, want %q", e.Error, ErrorUnverifiedRunIdentity)
+		}
+		if made := storageExchanges(sts); made != 0 {
+			t.Errorf("the service minted %d tokens for a repository the project does not admit", made)
+		}
+		lines := auditLines(t, s.audit)
+		if len(lines) != 1 {
+			t.Fatalf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())
+		}
+		if got := lines[0]["purpose"]; got != PurposeStorageToken {
+			t.Errorf("the line's purpose is %v, want %v", got, PurposeStorageToken)
 		}
 	})
 }

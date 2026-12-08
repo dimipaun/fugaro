@@ -424,6 +424,11 @@ func fugaroSecretReaderMembers(lc *localcfg.Config) map[string]bool {
 			out[email(gcp.ServiceAccountID(slug, j.Workflow))] = true
 		}
 	}
+	// The shared project jobs' accounts, one per (profile, provider, account):
+	// an installation whose job-model switch has not happened still deploys them
+	// and Terraform still grants each secretAccessor (modules/project/sa.tf), so
+	// its own grant must not read as a stranger's. The retirement is `fugaro
+	// update`'s, never this sweep.
 	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
 		pr := lc.Profiles[name]
 		for _, account := range config.ProjectJobAccounts(pr) {

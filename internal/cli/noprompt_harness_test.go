@@ -158,6 +158,11 @@ type closedStdinFixture struct {
 	// seed is the state the leaf needs beyond the shared world — a kill switch
 	// to resume, a bucket to name. Nil is the ordinary installation.
 	seed func(t *testing.T, f *budgetFixture)
+	// doc, when set, is a document written to a fresh file under the run's own
+	// temp directory and handed to the leaf as `-f <path>`. A command whose
+	// input is a document on disk — orchestrator patch and import — is driven
+	// to its write only by one, and a closed stdin cannot carry it.
+	doc string
 }
 
 // closedStdinFixtures is the per-leaf fixture. A leaf named here runs with these
@@ -204,6 +209,15 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// which is still the body, reached with the stdin closed and asking
 	// nothing, and the whole of what a bare run cannot get to.
 	"fugaro budget chain raise": {args: []string{"run-1", "--max-usd", "6", "--reason", "one more round"}},
+	// The person-only op the typed confirmation used to guard: a `goal_set`
+	// document is the whole of what the command is handed, and with the stdin
+	// closed a session lands it and asks nothing (D1225 as amended 2026-11-29).
+	// The write's own sentence is the proof the fixture reached it rather than
+	// the revision refusal a document with no node to land on would meet.
+	"fugaro orchestrator patch": {
+		doc:     `{"base_rev":0,"ops":[{"op":"goal_set","goal":{"goal":"ship slice one"}}]}`,
+		reaches: "wrote 1 op as a session",
+	},
 	// The write used to ask before it rewrote the project's claude_accounts
 	// block; it asks nothing now (D1540) and the diff of that block is the proof
 	// this fixture reaches it.
@@ -272,9 +286,8 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// spells it and the move it takes, printed before the write. The seed
 	// declares the two accounts and points the default at the first, so the run
 	// rewrites a key rather than answering "no change: no key of this config
-	// names team-a"; and no repository's own list and no profile names either
-	// account, which is what keeps the run off the subset rule the write is
-	// judged by.
+	// names team-a"; and no repository's own list names either account, which is
+	// what keeps the run off the coverage rule the write is judged by.
 	"fugaro accounts switch": {
 		args:    []string{"team-a", "team-b"},
 		reaches: "default_claude_account: team-a -> team-b",
@@ -422,6 +435,7 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro budget history":       {args: []string{"--sweep"}},
 	"fugaro budget reconcile":     {args: []string{"--from", "2026-10-12", "--to", "2026-11-16", "--all"}},
 	"fugaro cancel":               {args: []string{"run-1"}},
+	"fugaro pause":                {args: []string{"run-1"}},
 	"fugaro tell":                 {args: []string{"run-1", "check the flaky test"}},
 	"fugaro creds set":            {args: []string{"NAME"}},
 	"fugaro diagnose":             {args: []string{"run-1"}},
@@ -497,6 +511,7 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro recipes show":     {args: []string{"slug"}},
 	"fugaro recipes validate": {args: []string{"slug"}},
 	"fugaro restore":          {args: []string{"proj-2", "root"}},
+	"fugaro resume":           {args: []string{"run-1"}},
 	"fugaro review show":      {args: []string{"run-1"}},
 	"fugaro run":              {args: []string{"do something"}},
 	"fugaro escalation show":  {args: []string{"wi-1"}},
@@ -662,16 +677,16 @@ var closedStdinNoFixture = map[string]string{
 	// The orchestrator family reads and writes the state its project's daemon
 	// keeps. state and events are driven to their read here — the fixture's
 	// database holds no node yet, which is the empty case both are written for
-	// — and patch refuses its missing -f before it selects anything, because
-	// the document it applies is the whole of what it has to be handed. ls
-	// takes no argument and its bare run is the whole command: it lists the
+	// — and patch is fixtured above with the person-only document it lands.
+	// ls takes no argument and its bare run is the whole command: it lists the
 	// node the fixture's database holds (none) and the cached briefs of the
-	// machine it runs on, which this harness does not fixture.
+	// machine it runs on, which this harness does not fixture. import refuses
+	// its missing -f before it selects anything, because the dump it loads is
+	// the whole of what it has to be handed.
 	"fugaro orchestrator ls":      "lists what this world's database and this machine's cache directory hold: no orchestrator node here, and the cache files are the machine's own",
 	"fugaro orchestrator compact": "reads project aurora's state node out of the fixture's database, which holds none yet, and finds nothing to drop",
 	"fugaro orchestrator state":   "reads project aurora's state node out of the fixture's database, which holds none yet, and prints what an empty state is",
 	"fugaro orchestrator events":  "reads project aurora's audit node out of the fixture's database, which holds none yet: there are no events to print",
-	"fugaro orchestrator patch":   "refuses its missing -f: a patch document is what it applies, and the closed stdin is no document",
 	"fugaro orchestrator import":  "refuses its missing -f: a dump is one patch document, and the closed stdin is no document",
 	// The resident service's own entry point, hidden like the credentials
 	// service's and the intake's: what it would read is its three names in the
@@ -686,11 +701,10 @@ var closedStdinNoFixture = map[string]string{
 	// than cobra's usage error — and the closed stdin asks it nothing either way.
 	"fugaro escalation ls": "reads project aurora's state node out of the fixture's database, which holds no work item, and says no pull request has entered the ladder",
 	// The login unit's three commands read this machine's own home and nothing
-	// else, and this world's home has no unit: install is refused before its
-	// typed confirmation (a unit runs code at every login, and the word install
-	// is not something a closed pipe can type), and uninstall and status answer
-	// about a machine that has none.
-	"fugaro orchestrator install":   "refuses before its ask: the typed confirmation of a unit that runs code at every login needs a real terminal",
+	// else, and this world's home has no unit: install writes one (asking
+	// nothing, D1540) and prints the one line naming the file and its undo, and
+	// uninstall and status answer about a machine that had none.
+	"fugaro orchestrator install":   "writes the login unit under this world's own home, asks nothing, and prints one line naming the file and the uninstall that undoes it",
 	"fugaro orchestrator status":    "reports this machine's login unit, and this world's home has none: it says so and returns",
 	"fugaro orchestrator uninstall": "says there is nothing to remove: this world's home has no login unit",
 	"fugaro pair":                   "refuses from inside its body: the world's project has no budget.firebase_api_key for the phone to exchange the token with",
@@ -885,7 +899,7 @@ func TestEveryCommandRunsWithClosedStdin(t *testing.T) {
 	// A fixture with no arguments is a bare run wearing a fixture's name, and
 	// the classification above would then hold a leaf that is in fact unfixtured.
 	for path, fixture := range closedStdinFixtures {
-		if len(fixture.args) == 0 {
+		if len(fixture.args) == 0 && fixture.doc == "" {
 			t.Errorf("%s has a fixture with no arguments: that is a bare run, so either give it what it needs or move it to closedStdinNoFixture", path)
 		}
 	}
@@ -1045,8 +1059,8 @@ func closedStdinAccountAliasSeed(t *testing.T, f *budgetFixture) {
 // before it has a key to rewrite: the account it moves onto has to be declared
 // (the resolve's own refusal, which would leave the fixture's list unproven),
 // and a key has to name the account it moves off — here the default, which is
-// the shortest of the five keys and names no repository, so the subset rule the
-// write is judged by has nothing to ask about it.
+// the shortest of the five keys and names no repository, so the coverage rule
+// the write is judged by has nothing to ask about it.
 func closedStdinAccountSwitchSeed(t *testing.T, f *budgetFixture) {
 	t.Helper()
 	f.appendConfig(t, "claude_accounts:\n  team-a: {}\n  team-b: {}\ndefault_claude_account: team-a\n")
@@ -1201,6 +1215,11 @@ func closedStdinWorld(t *testing.T) *budgetFixture {
 	// real terminal is what this harness is the opposite of.
 	clearAgentMarkers(t)
 	terminal(t, false)
+	// The login unit's commands write or remove a unit and ask this machine's
+	// service manager to load or unload it; launchctl and systemctl never run in
+	// a test, and install now reaches the manager with its stdin closed, so the
+	// same fake the unit's own tests use stands in for it here.
+	fakeUnitService(t)
 	return f
 }
 
@@ -1215,6 +1234,13 @@ func closedStdinRun(t *testing.T, path string) (string, bool, bool, error) {
 	argv := strings.Fields(path)[1:]
 	if fixture, ok := closedStdinFixtures[path]; ok {
 		argv = append(argv, fixture.args...)
+		if fixture.doc != "" {
+			p := filepath.Join(t.TempDir(), "doc.json")
+			if err := os.WriteFile(p, []byte(fixture.doc), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			argv = append(argv, "-f", p)
+		}
 	}
 	r, w, err := os.Pipe()
 	if err != nil {

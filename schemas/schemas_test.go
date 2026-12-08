@@ -8471,6 +8471,75 @@ func TestPRIndexSchemaRoundTrip(t *testing.T) {
 	}
 }
 
+// TestResumeIndexSchemaRoundTrip: the entry runstore writes is the document
+// schemas/resume-index.schema.json describes, both ways. The Go type's own
+// encoding validates, and the reader's strict decode gets the entry back
+// unchanged. The index is written by the launcher and lives where the
+// repository's job account can write it, so the reader is deliberately
+// stricter than the contract: an unknown member the schema tolerates — which a
+// newer writer's entry needs — is refused, and the entry is read as absent
+// rather than half-read.
+func TestResumeIndexSchemaRoundTrip(t *testing.T) {
+	sch := compile(t, "resume-index.schema.json")
+	at := time.Date(2026, 12, 7, 13, 0, 0, 0, time.UTC)
+	e := runstore.ResumeIndexEntry{
+		Version: runstore.ResumeIndexVersion, Slug: "acme-app",
+		PausedRun: "20261207-125500-abcd", Resumer: "20261207-130000-beef", At: at,
+	}
+	data, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sch.Validate(inst); err != nil {
+		t.Fatalf("the schema rejects the entry runstore writes: %v\n%s", err, data)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var back runstore.ResumeIndexEntry
+	if err := dec.Decode(&back); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(e, back) {
+		t.Fatalf("round trip = %+v, want %+v", back, e)
+	}
+
+	// The schema refuses what the reader refuses: another version, a slug that
+	// is not one, a run id that is not one, and a missing time.
+	for _, bad := range []string{
+		`{"version":2,"slug":"acme-app","paused_run":"20261207-125500-abcd","resumer":"20261207-130000-beef","at":"2026-12-07T13:00:00Z"}`,
+		`{"version":1,"slug":"Acme-App","paused_run":"20261207-125500-abcd","resumer":"20261207-130000-beef","at":"2026-12-07T13:00:00Z"}`,
+		`{"version":1,"slug":"acme-app","paused_run":"nope","resumer":"20261207-130000-beef","at":"2026-12-07T13:00:00Z"}`,
+		`{"version":1,"slug":"acme-app","paused_run":"20261207-125500-abcd","resumer":"nope","at":"2026-12-07T13:00:00Z"}`,
+		`{"version":1,"slug":"acme-app","paused_run":"20261207-125500-abcd","resumer":"20261207-130000-beef"}`,
+	} {
+		inst, err := jsonschema.UnmarshalJSON(strings.NewReader(bad))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := sch.Validate(inst); err == nil {
+			t.Errorf("the schema accepts %s", bad)
+		}
+	}
+
+	extra := []byte(`{"version":1,"slug":"acme-app","paused_run":"20261207-125500-abcd","resumer":"20261207-130000-beef","at":"2026-12-07T13:00:00Z","extra":1}`)
+	inst, err = jsonschema.UnmarshalJSON(bytes.NewReader(extra))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sch.Validate(inst); err != nil {
+		t.Fatalf("the schema refuses a member it does not know, which a newer writer's entry needs: %v", err)
+	}
+	dec = json.NewDecoder(bytes.NewReader(extra))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(new(runstore.ResumeIndexEntry)); err == nil {
+		t.Error("the reader's strict decode accepted an unknown member")
+	}
+}
+
 // TestRosterSchemasAgreeWithGo holds the two schema files C1 adds
 // (workspace-roster.schema.json, workspace-audit-event.schema.json) to the
 // types internal/workspace writes and reads: the enums and the version consts

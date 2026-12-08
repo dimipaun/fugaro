@@ -440,10 +440,11 @@ run_check() { # run_check DIR ENV... [-- ARGS...]
   # refuses a coding agent's session by name, and the suite that runs this file
   # may itself be started from one. The case that measures that refusal sets the
   # marker again, and a variable given as an argument wins over `env -u`.
+  # CHECK564_WAIT also bounds how long the check awaits the fake sign-in's exit (WAIT half-seconds): 1 failed on a loaded CI runner.
   env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE -u CURSOR_AGENT -u AI_AGENT \
     PATH="$dir/bin:$PATH" HOME="$dir/home" TMPDIR="$dir/tmp" \
     FAKE564_DIR="$dir/state" \
-    CHECK564_WAIT=1 CHECK564_POLL_SECONDS=0.1 \
+    CHECK564_WAIT=20 CHECK564_POLL_SECONDS=0.1 \
     ${args[@]+"${args[@]}"} \
     bash ${bashargs[@]+"${bashargs[@]}"} "$script" \
     --sandbox "$dir/sandbox" \

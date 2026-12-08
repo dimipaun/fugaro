@@ -305,12 +305,13 @@
     "compact": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["version", "kind", "id", "before", "after", "reached"],
-      "description": "One compaction's report, what `fugaro orchestrator compact --json` prints: the drops by kind and count, the bytes before and after, and whether the node reached its compact target. A dry run reports the same drops and writes nothing, so `rev` is absent; a write reports the revision it landed at, and a node already under the target reports no drop at all and writes nothing either.",
+      "required": ["version", "kind", "id", "node", "before", "after", "reached"],
+      "description": "One compaction's report, what `fugaro orchestrator compact --json` prints: the drops by kind and count, the items aged out of the live work list, the bytes before and after, and whether the node reached its compact target. A dry run reports the same drops and writes nothing, so `rev` is absent; a write reports the revision it landed at, and a node already under the target reports no drop at all and writes nothing either. `node` is which of the orchestrator's nodes the report is about — the state node, the standing backlog, or one imported plan's (D2735) — because `id` alone does not say it. A node the compaction could not bring under its target also carries `section`, the section holding most of its bytes, because `reached: false` alone does not say where the room has to come from.",
       "properties": {
         "version": { "$ref": "#/$defs/version" },
         "kind": { "const": "compact" },
         "id": { "$ref": "#/$defs/id" },
+        "node": { "type": "string", "minLength": 1, "description": "Which of the orchestrator's nodes was compacted: `state` for the default, `backlog` for --backlog, and the plan's own folder name for --plan (internal/orchestrator.ShardName)." },
         "dry_run": { "type": "boolean", "description": "True for `--dry-run`: nothing was written. Absent on a write." },
         "rev": {
           "type": "integer",
@@ -320,6 +321,21 @@
         "before": { "type": "integer", "minimum": 0, "description": "The node's bytes before the compaction." },
         "after": { "type": "integer", "minimum": 0, "description": "The node's bytes after it." },
         "reached": { "type": "boolean", "description": "Whether the node is now under internal/orchestrator.CompactTarget. False with drops means even dropping everything droppable left the node over its target — the work in flight, open questions and protected intents are themselves past it — and the compaction still dropped what it could." },
+        "section": { "type": "string", "minLength": 1, "description": "The section holding the most bytes of a node the compaction could not bring under its target, so `reached: false` says where the room has to come from (internal/orchestrator.BiggestSection). One of the section names `state --sizes` prints — work_items, decisions, facts, intents, archived, counters. Absent when the node reached the target." },
+        "aged": {
+          "type": "array",
+          "description": "The items the compaction aged out of the live work list, in the order they stood in it, each named so a person can account for it after `fugaro orchestrator events` has its own line (internal/orchestrator.CompactReport.Aged). Absent when no item left.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "outcome"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1, "description": "The work item's own name, which is also the subject of the `aged-out` audit line it leaves." },
+              "run": { "type": "string", "description": "The run that last worked the item (internal/orchestrator.WorkItem.RunID). Absent when the item never ran." },
+              "outcome": { "type": "string", "minLength": 1, "description": "The phase the item stopped in: done, cancelled or failed." }
+            }
+          }
+        },
         "dropped": {
           "type": "array",
           "description": "What left the node, by kind and count, in the state's own section order: decisions, items, intents, facts, archived. Absent when nothing was droppable, which is a node already under its target or one whose content is all protected.",

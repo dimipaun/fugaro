@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -292,6 +293,18 @@ func TestTheGrantCallAsksTheGrantRoute(t *testing.T) {
 	if _, err := slipGrantOverService(context.Background(), srv.URL, req); err == nil || errors.Is(err, errSlipRouteAbsent) {
 		t.Errorf("a service that refuses the launcher answered %v, want a refusal that is not the version skew", err)
 	}
+	// The resume route's once-only refusal (credsvc.StatusPauseAlreadyResumed) is
+	// the one answer of this call that is not a failure: the pause is resumed
+	// already, and the caller that must tell the two apart is the daemon's pass
+	// (orchestrator.ErrPauseAlreadyResumed). A service one release behind answers
+	// the same word with 404, so the status and not the body is what separates
+	// them (DS1.4).
+	status = credsvc.StatusPauseAlreadyResumed
+	if _, err := slipGrantOverService(context.Background(), srv.URL, req); !errors.Is(err, orchestrator.ErrPauseAlreadyResumed) {
+		t.Errorf("a service that answered the resume route's once-only refusal (%d) answered %v, want the pause-already-resumed value the daemon reads as a resume rather than a refusal", credsvc.StatusPauseAlreadyResumed, err)
+	} else if errors.Is(err, errSlipRouteAbsent) {
+		t.Errorf("the once-only refusal was read as the version skew (%v), and a resume would be started a second time", err)
+	}
 }
 
 // TestTheGrantCallRetriesOnceWithTheGcloudToken is the version skew, at the call
@@ -564,16 +577,21 @@ func TestALaunchWhoseRefCarriesNoReadableFileAsksForNoSlip(t *testing.T) {
 	}
 }
 
-// TestASlipNamesTheRefsFileNotTheLaunchersWorkingTree: with the file at the
-// run's ref readable, the slip names the accesses THAT document writes, even
-// when the launcher's working tree writes others — the state a checkout left on
-// another branch, or one carrying an uncommitted edit, is in, and the one the
-// launcher must not resolve the slip from.
+// TestASlipNamesTheDefaultNotACraftAccessTheFileWrites: a repository's file no
+// longer chooses a credential or pool, so the access it writes is dropped on
+// every ref a run reads (D3762, RA11) — and the slip must name what the run will
+// ask for, which is what the routing table and the installation's config leave
+// the craft. A slip that still named the file's own access would carry a
+// credential the run never asks for, and the one it does ask for would be
+// missing: the run refused at its next call (R9). The two documents here — the
+// run's ref and the launcher's working tree — write two different accesses, and
+// neither reaches the slip.
 //
-// Mutation (verified, run and restored): resolve the crafts from the working
-// tree (checkoutConfig) instead of the ref, and this fails on the request, which
-// names the working tree's `tree-key`.
-func TestASlipNamesTheRefsFileNotTheLaunchersWorkingTree(t *testing.T) {
+// Mutation (verified, run and restored): resolve the slip from a document that
+// keeps the retired keys (ResolveKeepingRetired) instead of the one the run
+// reads, and this fails on the request, which names `ref-key` — a credential the
+// run, resolving the same bytes, will never ask for.
+func TestASlipNamesTheDefaultNotACraftAccessTheFileWrites(t *testing.T) {
 	const at = "  model: claude-sonnet-5-5\n"
 	craft := func(access string) string {
 		return strings.Replace(cascadeLaunchYAML, at, at+"  crafts:\n    coder: { access: "+access+" }\n", 1)
@@ -583,7 +601,8 @@ func TestASlipNamesTheRefsFileNotTheLaunchersWorkingTree(t *testing.T) {
 		t.Fatal("the fixture writes no agent.model, so these documents were not built")
 	}
 	// The two credentials are the installation's — the set a repository's file
-	// selects among (F12/D1628) — and each document here names one of them.
+	// selected among before it stopped choosing (F12/D1628) — and each document
+	// here writes one of them, dropped like every other ref's.
 	r := newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
 		f.appendConfig(t, "credentials:\n  - {name: ref-key, type: anthropic}\n  - {name: tree-key, type: anthropic}\n")
 		projectJobCheckoutYAMLAt(t, tree, ref)
@@ -594,41 +613,41 @@ func TestASlipNamesTheRefsFileNotTheLaunchersWorkingTree(t *testing.T) {
 	if r.calls != 1 {
 		t.Fatalf("the launch made %d grant calls, want one: the file at the ref is readable here", r.calls)
 	}
-	if !slices.Contains(r.req.Credentials, "ref-key") {
-		t.Errorf("the grant call asked for %v, want the access the file at the run's ref writes (%q): that is the document the run resolves its crafts from", r.req.Credentials, "ref-key")
+	if !slices.Contains(r.req.Credentials, config.DefaultAgentAuth) {
+		t.Errorf("the grant call asked for %v, want the default the run will ask for (%q): the file's own access is dropped on every ref (D3762)", r.req.Credentials, config.DefaultAgentAuth)
 	}
-	if slices.Contains(r.req.Credentials, "tree-key") {
-		t.Errorf("the grant call asked for %v, which carries %q — a name only the launcher's own working tree writes, and a document the run never reads: the run would be refused it at its first call", r.req.Credentials, "tree-key")
+	for _, name := range []string{"ref-key", "tree-key"} {
+		if slices.Contains(r.req.Credentials, name) {
+			t.Errorf("the grant call asked for %v, which carries %q — a repository's file no longer chooses a credential (D3762): the run would be refused it at its first call", r.req.Credentials, name)
+		}
 	}
 	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL, envSlip + "=" + fakeSlipID}; !slices.Equal(plain, want) {
 		t.Errorf("the launch handed the job %v, want %v", plain, want)
 	}
 }
 
-// TestASlipNeverNamesAnAccessNoLayerHolds: the repository's own file may select
-// among the credentials and pools the installation holds (config.Scopes'
-// whyCredentialAccess, F12/D1628) — and nothing else. A name it writes that no
-// layer holds is not a wish the service judges later: the launcher's request IS
-// the slip's allow-list (credsvc.Slip.Allowed, R9), so a slip carrying it would
-// hand the run a name it may never be served, and one the run will ask for but
-// the slip left out would be the run refused at its next call. The launch
-// therefore asks for no slip at all, and says which key to fix — by its path,
-// never by the name it wrote, the way internal/credsvc's own refusals name the
-// position and not the name (R7).
+// TestASlipNeverNamesAnAccessNoLayerHolds: the launcher's request IS the slip's
+// allow-list (credsvc.Slip.Allowed, R9), so a slip carrying a name the
+// installation cannot serve would hand the run a credential it may never be
+// given, and a name the run does ask for that the slip left out would be the run
+// refused at its next call. The launch therefore asks for no slip at all, and
+// says which key to fix — by its path, never by the name it wrote, the way
+// internal/credsvc's own refusals name the position and not the name (R7).
 //
-// The file is at the run's ref, which is what makes this an attack surface and
-// not a typo: anyone whose pull request the run checks out writes it.
+// The access is the installation's own: a repository's file no longer chooses a
+// credential or pool, so the key it writes is dropped before the launcher reads
+// it (D3762, RA11) and can never reach the slip — the drop, not this refusal, is
+// what answers a file at the run's ref. What this pins is the owner's own
+// config, the one document that can still name a craft's access.
 //
 // Mutation (verified, run and restored): drop craft.Resolve's problems
 // (`eff, _ :=`) and put every resolved access in the request, and this fails on
 // the grant call it makes with `someone-elses-key` in it.
 func TestASlipNeverNamesAnAccessNoLayerHolds(t *testing.T) {
-	bad := strings.Replace(cascadeLaunchYAML, "  model: claude-sonnet-5-5\n",
-		"  model: claude-sonnet-5-5\n  crafts:\n    coder: { access: someone-elses-key }\n", 1)
-	if bad == cascadeLaunchYAML {
-		t.Fatal("the fixture writes no agent.model, so this test's document was not built")
-	}
-	r := newSlipLaunchRigWith(t, bad)
+	r := newSlipLaunchRigOver(t, func(t *testing.T, f *launchBudgetFixture) {
+		f.appendConfig(t, "crafts:\n  coder: { access: someone-elses-key }\n")
+		projectJobCheckoutYAML(t, cascadeLaunchYAML)
+	})
 	plain := r.launch(t, func(req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
 		t.Errorf("the launch asked for a slip naming %v, want no slip at all: a name in there is on the slip's own allow-list", req.Credentials)
 		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
@@ -640,10 +659,10 @@ func TestASlipNeverNamesAnAccessNoLayerHolds(t *testing.T) {
 		t.Errorf("the launch handed the job %v, want %v", plain, want)
 	}
 	warned := r.warned.String()
-	if !strings.Contains(warned, "without a slip") || !strings.Contains(warned, "agent.crafts.coder.access") {
+	if !strings.Contains(warned, "without a slip") || !strings.Contains(warned, "crafts.coder.access") {
 		t.Errorf("the launch said %q, want a warning that this run starts without a slip and the path of the key that stopped it", warned)
 	}
 	if strings.Contains(warned, "someone-elses-key") {
-		t.Errorf("the warning repeats the access the file wrote: %q — the position is what an operator needs, and the name is what must not travel (R7)", warned)
+		t.Errorf("the warning repeats the access the config wrote: %q — the position is what an operator needs, and the name is what must not travel (R7)", warned)
 	}
 }

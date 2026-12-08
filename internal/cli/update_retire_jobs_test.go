@@ -414,7 +414,7 @@ func switchedJobsWithMapping(t *testing.T, mapping string) switchedJobs {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := gcp.CatalogRecordKey(slug, "base")
+	key, err := gcp.CatalogLegacyRecordKey(slug, "base")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,6 +463,7 @@ func switchedJobsWithMapping(t *testing.T, mapping string) switchedJobs {
 // both halves in one line each.
 func TestUpdateRetiresAProjectJobTheConfigStoppedDeclaring(t *testing.T) {
 	r, gone, kept := retireJobsRig(t)
+	seedSwitchOffSharedRows(t, r, "team-a", "team-b")
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
@@ -491,6 +492,20 @@ func TestUpdateRetiresAProjectJobTheConfigStoppedDeclaring(t *testing.T) {
 	if !strings.Contains(out, "retired project jobs: 1 deleted, 0 left for a later update") {
 		t.Errorf("the run did not report the retirement:\n%s", out)
 	}
+	// The credentials service forgets the retired job's account with the switch
+	// OFF too (R1): the row of the triple the profile no longer names leaves the
+	// shared job table, the row of the job the configuration still declares
+	// stays, and the run says which row it forgot.
+	shared := credentialsTable(t, r, "shared_job_accounts")
+	if credentialRow(shared, "team-a") {
+		t.Errorf("the shared job table still admits team-a, whose job %s this update retired: %v", gone, shared)
+	}
+	if !credentialRow(shared, "team-b") {
+		t.Errorf("the shared job table dropped team-b, whose job %s the configuration still declares: %v", kept, shared)
+	}
+	if !strings.Contains(out, "the credentials service forgot 1 row of retired jobs: standard") {
+		t.Errorf("the run did not say which row it forgot:\n%s", out)
+	}
 }
 
 // TestUpdateKeepsAProjectJobARunIsInFlightOn is the rule the whole step rests
@@ -515,6 +530,7 @@ func TestUpdateRetiresAProjectJobTheConfigStoppedDeclaring(t *testing.T) {
 // run is handed is a profile that moved to team-b alone.
 func TestUpdateKeepsAProjectJobARunIsInFlightOn(t *testing.T) {
 	r, gone, kept := retireJobsRig(t)
+	seedSwitchOffSharedRows(t, r, "team-a", "team-b")
 	declaring(t, r, "team-a", "team-b")
 	fakeTerminal(t)
 	if out, errOut, err := executeStdin(t, "aurora\n", "update"); err != nil {
@@ -570,6 +586,28 @@ func TestUpdateKeepsAProjectJobARunIsInFlightOn(t *testing.T) {
 	// instance at all.
 	if doc, _ := r.tfvars(t)[infra.ProjectJobsKey].(map[string]any)[gone].(map[string]any); !reflect.DeepEqual(doc, recorded) {
 		t.Errorf("the document this run planned holds %v for %s; want the installation's own record of it, %v\n%s", doc, gone, recorded, s)
+	}
+	// And a job a run is on keeps its admission too: the carry puts the job back
+	// into the document, so the row the credentials service admits it by stays
+	// (R3). Its review twin is a job of its own, with no run on it and no longer
+	// declared, so that row goes — the one row this update forgets, which is the
+	// review table's half of the same rule (CR11).
+	shared := credentialsTable(t, r, "shared_job_accounts")
+	if !credentialRow(shared, "team-a") {
+		t.Errorf("the shared job table dropped team-a, the account of %s, a job a run is on: %v", gone, shared)
+	}
+	if !credentialRow(shared, "team-b") {
+		t.Errorf("the shared job table dropped team-b, whose job %s the configuration still declares: %v", kept, shared)
+	}
+	review := credentialsTable(t, r, "review_job_accounts")
+	if credentialRow(review, "team-a") {
+		t.Errorf("the review job table still admits team-a, whose twin of %s no configuration declares any more: %v", gone, review)
+	}
+	if !credentialRow(review, "team-b") {
+		t.Errorf("the review job table dropped team-b, whose twin of %s the configuration still declares: %v", kept, review)
+	}
+	if !strings.Contains(s, "the credentials service forgot 1 row of retired jobs: standard") {
+		t.Errorf("the run did not say which row it forgot:\n%s", s)
 	}
 }
 
@@ -698,6 +736,60 @@ func TestUpdateLeavesAProjectJobItsConfigStillDeclares(t *testing.T) {
 	if strings.Contains(out, "retired project jobs:") {
 		t.Errorf("the run reported a retirement with nothing to retire:\n%s", out)
 	}
+}
+
+// TestUpdateDropsStaleSharedRowsFromThePreviousRelease is requirement 6: an
+// installation at the previous release whose credentials service still carries
+// a shared row for a job the installation no longer holds loses it at its next
+// update, even though there is nothing left to retire. The row outlives its job
+// because with the switch off the table was only ever unioned (D3472); the drop
+// belongs to the retirement step, which runs the filter over the document it
+// has just composed whether or not it retired anything.
+func TestUpdateDropsStaleSharedRowsFromThePreviousRelease(t *testing.T) {
+	r, kept := staleRowsRig(t)
+
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	// Nothing is retired: the job of the stale row left the installation on an
+	// earlier update, so neither the state nor the cloud holds an instance of
+	// it, and the drop must not depend on one being there.
+	if d := r.run.JobDeletes(); len(d) != 0 {
+		t.Errorf("deleted jobs = %v; want none: the installation holds no job of the stale row", d)
+	}
+	if removed := stateRemovals(t, r); len(removed) != 0 {
+		t.Errorf("terraform state rm was handed %v; want nothing", removed)
+	}
+	shared := credentialsTable(t, r, "shared_job_accounts")
+	if credentialRow(shared, "team-a") {
+		t.Errorf("the shared job table still carries the stale row of team-a, whose job the installation no longer holds: %v", shared)
+	}
+	if !credentialRow(shared, "team-b") {
+		t.Errorf("the shared job table dropped team-b, whose job %s the installation still declares: %v", kept, shared)
+	}
+	if !strings.Contains(out, "the credentials service forgot 1 row of retired jobs: standard") {
+		t.Errorf("the run did not say which stale row it forgot:\n%s", out)
+	}
+}
+
+// staleRowsRig is the installation a release before this one left behind for
+// TestUpdateDropsStaleSharedRowsFromThePreviousRelease: the state and the cloud
+// hold the job the profile still declares and nothing else — an earlier update
+// already retired team-a's — while the credentials service's table still
+// carries a row for team-a's account, the leftover that outlived its job.
+func staleRowsRig(t *testing.T) (r *convergeRig, kept string) {
+	t.Helper()
+	r = newConvergeRigYAML(t, v7Node(), retireCopiesYAML)
+	r.appendConfig(t, retireJobsAccountYAML)
+	registerInstallation(t, r.initRig)
+	seedAccountTokens(t, r, "team-a", "team-b")
+	kept = gcp.ProjectJobName("standard", "github", "team-b")
+	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
+		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")})}
+	r.run.AddProjectJob(kept, "standard", "github", "team-b", "2", "8Gi")
+	r.run.SetJob(kept, projectJobStateLabels("standard", "github", "team-b"), "image")
+	r.save(t)
+	seedSwitchOffSharedRows(t, r, "team-a", "team-b")
+	return r, kept
 }
 
 // TestUpdateDoesNotRetireAProjectJobInASession is the half of the rule D2097
@@ -997,9 +1089,16 @@ func seedJobTableRecord(t *testing.T, r *convergeRig, j switchedJobs) {
 	}
 }
 
+// tfvarsRig is a rig whose installation root's tfvars a test reads back: the
+// converge rig the retirement's tests build on and the accounts rig the
+// non-retiring door's guard is made of.
+type tfvarsRig interface {
+	tfvars(*testing.T) map[string]any
+}
+
 // credentialsTable is one of the credentials service's three job tables as the
 // run left it: the rows the deployment renders into the service's environment.
-func credentialsTable(t *testing.T, r *convergeRig, key string) []map[string]any {
+func credentialsTable(t *testing.T, r tfvarsRig, key string) []map[string]any {
 	t.Helper()
 	doc := r.tfvars(t)
 	svc, _ := doc["credentials_service"].(map[string]any)
@@ -1044,6 +1143,54 @@ func writePrevVars(t *testing.T, r *convergeRig, doc map[string]any) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, append(b, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedSwitchOffSharedRows plants the credentials service's block — and the
+// config that records the service — on a rig whose job model switch is OFF: one
+// shared row per named account, the state a release before this one leaves
+// behind. The block is written on THIS release's credentials image so the run
+// carries it as it is found rather than redeploying it from the config: a block
+// with no image is rebuilt, and the table would then be the config's own and
+// the row assertions vacuous. The switch-off retirement drops a retired job's
+// row from the same table the switched fixture's seedJobTableRecord does.
+func seedSwitchOffSharedRows(t *testing.T, r *convergeRig, accounts ...string) {
+	t.Helper()
+	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
+		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
+	})
+	registerInstallation(t, r.initRig)
+	publishCredentialsImage(t, r.imagesRig, convergeRelease)
+	// Both service blocks are seeded, not the credentials service alone: the
+	// audience fill returns early only when the document's two URLs are the ones
+	// its outputs report, and an installation whose credentials_service is
+	// seeded while its intake is not is a half-carried state the fill plans for
+	// and then refuses as a plan that carries nothing (seedConvergedInstallation).
+	seedConvergedInstallation(t, r, r.credentialsRefAt(convergeRelease))
+	credentialsOutputs(t, r.imagesRig)
+	path := filepath.Join(r.initRig.root(), infra.VarsFile)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	rows := make([]any, 0, len(accounts))
+	for _, a := range accounts {
+		rows = append(rows, map[string]any{
+			"profile": "standard", "provider": "github", "account": a,
+			"repos": []any{"github/acme/app"},
+		})
+	}
+	doc["credentials_service"].(map[string]any)["shared_job_accounts"] = rows
+	out, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(out, '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

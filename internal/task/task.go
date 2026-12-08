@@ -288,8 +288,8 @@ type Spec struct {
 	// at most config.MaxClaudeAccountNameLen characters, never
 	// config.DefaultClaudeAccount itself — "" means that — and never the name
 	// the bundle reserves, config.ReservedClaudeAccountName) this run holds
-	// (docs/named-oauth-tokens/spec.md): the account an agent.auth: oauth
-	// workflow used, and, for a mixed agent.auth: api-key run, the one Claude
+	// (docs/named-oauth-tokens/spec.md): the Claude account the credentials
+	// service served, and, for a mixed-credential run, the one Claude
 	// account its review and adversarial stages are served by, beside the
 	// provider key the gateway holds (docs/mixed-credentials/spec.md §11).
 	// Both are the account whose job variant the run is on, which is the job
@@ -745,6 +745,22 @@ type Spec struct {
 	// rather than gated at launch. The field is additive and never retypes
 	// an existing one ("a field never changes meaning").
 	CLIVersion string `json:"cli_version,omitempty"`
+	// VerifyRun and VerifyPackages are the launch's verify scope: a -run
+	// regular expression and the packages it applies to, so a run whose change
+	// is one package verifies that package's tests rather than the workflow's
+	// whole test command (docs/test-level-selection/verify-scope.md). They are
+	// written by the launcher from --verify-run/--verify-packages and set
+	// together or not at all; the runner hands them to every test verify of the
+	// run as FUGARO_VERIFY_RUN/FUGARO_VERIFY_PACKAGES. Both empty is the
+	// workflow's whole test command, the only thing a launch could ask for
+	// before they existed, and writes no key.
+	//
+	// A runner before the release that reads them refuses the whole spec (Parse
+	// decodes with DisallowUnknownFields, F5), so the launcher refuses a scoped
+	// launch on a job image that predates that release rather than writing a
+	// task the runner dies on at bootstrap.
+	VerifyRun      string `json:"verify_run,omitempty"`
+	VerifyPackages string `json:"verify_packages,omitempty"`
 }
 
 // FollowUpOf is the parent a triage follow-up came from: the run whose
@@ -1802,6 +1818,24 @@ func (s *Spec) Validate() error {
 				bad("task spec: review_prs repeats #%d", n)
 			}
 			seen[n] = true
+		}
+	}
+	// The verify scope (Spec.VerifyRun/VerifyPackages, docs/test-level-selection/
+	// verify-scope.md): the two are set together or not at all, since a -run
+	// filter applies to the packages it is given; a review job carries neither,
+	// since it runs no verify of its own to read them; and the regex is compiled
+	// here, where it is written, rather than at the run's first verify after the
+	// container was paid for.
+	switch {
+	case s.VerifyRun != "" && s.VerifyPackages == "":
+		bad("task spec: verify_run needs verify_packages to name the packages it filters")
+	case s.VerifyPackages != "" && s.VerifyRun == "":
+		bad("task spec: verify_packages needs verify_run to name the tests to run")
+	case anyReview && (s.VerifyRun != "" || s.VerifyPackages != ""):
+		bad("task spec: a review job runs no verify of its own, so verify_run and verify_packages don't apply")
+	case s.VerifyRun != "":
+		if _, err := regexp.Compile(s.VerifyRun); err != nil {
+			bad("task spec: verify_run %q is not a valid regular expression: %v", s.VerifyRun, err)
 		}
 	}
 	// The context repositories (Spec.ContextRepos, fugaro run --context): one

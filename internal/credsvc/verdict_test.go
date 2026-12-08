@@ -1060,7 +1060,6 @@ func verifySvc(t *testing.T, verifiers []string, extra ...func(*svc, *Config)) *
 		}
 		cfg.Auth, s.auth = auth, auth
 		cfg.ReviewAccounts = []ReviewJobAccount{{Email: testReviewSA, Account: testReviewAccount}}
-		cfg.Repos = map[string]string{s.slug: testRepo}
 		s.src.docs = [][]byte{reviewSigningDoc(t)}
 		cfg.Signs = s.probes
 		for _, m := range extra {

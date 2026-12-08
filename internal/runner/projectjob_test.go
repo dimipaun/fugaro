@@ -1156,16 +1156,17 @@ func refusedBeforeTheAgent(t *testing.T, b *bk, rec *runstore.Record, err error,
 	}
 }
 
-// A run that is not an OAuth run may only be in the profile's no-account job
-// (plan task 3, design §4.4 row 8). This is the end-to-end half of the
-// runner's own check: the run is launched onto the job of the account
-// acme-personal — whose container the platform hands that account's token to,
-// for every run of it — while the repository's own fugaro.yaml resolves to
-// agent.auth: api-key. The launcher's gate never selects an account job for a
-// run that is not an OAuth one (design §4.4 row 7), so this state is one it
-// does not produce; what this test runs is Runner.Run itself, with no launcher
-// anywhere, which is the independence the design asks for: a launcher is
-// trusted, so a launch check alone is not a boundary.
+// A run may only be in the profile's no-account job or the job of the account
+// its own configuration names, and since RA10 (R1) a run's configuration names
+// no account at all — so the account job's token is nobody's and every run of
+// it is refused. This is the end-to-end half of the runner's own check: the run
+// is launched onto the job of the account acme-personal — whose container the
+// platform hands that account's token to, for every run of it — while the
+// repository's own fugaro.yaml resolves to api-key. The launcher's gate never
+// selects an account job for such a run (design §4.4 row 7), so this state is
+// one it does not produce; what this test runs is Runner.Run itself, with no
+// launcher anywhere, which is the independence the design asks for: a launcher
+// is trusted, so a launch check alone is not a boundary.
 //
 // Mutation (run, restored): return nil from checkProjectJobAccount without
 // looking (or drop its call in runner.go). The run goes on in a job holding a
@@ -1179,7 +1180,7 @@ func TestRunnerRefusesNonOAuthOnAccountJob(t *testing.T) {
 	rec, err := b.run(t)
 	refusedBeforeTheAgent(t, b, rec, err,
 		gcp.ProjectJobName(job.profile, job.provider, account), `"`+account+`"`, config.ClaudeAccountSecret(account),
-		`"api-key"`, "CLAUDE_CODE_OAUTH_TOKEN", "The run stops")
+		"CLAUDE_CODE_OAUTH_TOKEN", "The run stops")
 }
 
 // TestReviewVariantIsNotTheCodingJob (CSR8): the end-to-end half of the class

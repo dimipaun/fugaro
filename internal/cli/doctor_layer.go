@@ -132,6 +132,42 @@ func doctorLayerChecks(ctx context.Context, lc *localcfg.Config, root string, rf
 		out = append(out, imageConfigChecks(ctx, env, rb, oi.Repo, slug, rf.Cfg, rf.Res, cat, mapping, provider, catUnknown)...)
 		out = append(out, catalogSecretChecks(ctx, rb, cat)...)
 		out = append(out, catalogImageChecks(ctx, env, rb, oi.Repo, slug, rf.Cfg, cat, mapping, provider, catUnknown)...)
+		out = append(out, catalogNeedsChecks(oi.Repo, rf.Cfg, cat, mapping, provider, catalog.Backend(env.lc.Backend()))...)
+	}
+	return out
+}
+
+// catalogNeedsChecks reports every workflow whose needs: no entry of the
+// project's catalog carries, one line each naming the repository, the missing
+// tag and the one command that adds an entry for it. It is the same question
+// the launch asks (deployedCatalogEntry) and the deploy-time arm refuses (F7),
+// asked of the one resolver, so a workflow doctor reports is one a launch would
+// refuse and not a second reading of the needs: keys.
+//
+// The fix is `fugaro image add`, never `fugaro update`: update publishes the
+// catalog and its migration leaves such a workflow on the image it runs today,
+// so its line would be a loop — the same reason the ID is outside
+// doctorUpdatePrefixes. A workflow that pins an entry, or needs nothing, is not
+// this check's: a pin is used whatever it covers and warns instead (D1146), and
+// a workflow with no needs: names no tool to be missing.
+//
+// Best effort, as the layer checks are: a catalog nobody read leaves the
+// resolver answering SourceRepo for such a workflow — the same answer the
+// launcher gets — so nothing is reported for a catalog that may hold the entry.
+func catalogNeedsChecks(repo string, cfg *config.Config, cat *config.Catalog, mapping imageMapping, provider string, be catalog.Backend) []doctorCheck {
+	var out []doctorCheck
+	for _, name := range slices.Sorted(maps.Keys(cfg.Workflows)) {
+		w := cfg.Workflows[name]
+		if w.ImageName != "" || len(w.Needs) == 0 {
+			continue
+		}
+		if _, err := catalog.JobImage(mapping.request(cat, repo, provider, w, be)); !errors.Is(err, catalog.ErrNoCoveringEntry) {
+			continue
+		}
+		missing := catalog.MissingTags(cat, w.Needs)
+		out = append(out, doctorCheck{ID: "catalog-needs-" + name, Severity: "warning",
+			Problem: fmt.Sprintf("%s: workflow %s needs %s, which no catalog entry carries", repo, name, strings.Join(missing, ", ")),
+			Fix:     "fugaro image add <name> --tags " + strings.Join(w.Needs, " ")})
 	}
 	return out
 }
@@ -794,15 +830,18 @@ func workflowCatalogEntry(cat *config.Catalog, mapping imageMapping, provider st
 }
 
 // catalogEntrySlugs are the repository slugs entry e's build record may be
-// under. A catalog build runs as the build account of the checkout it was
-// submitted from, so the record is under that checkout's repository's slug
-// (gcp.CatalogRecordKey). An entry whose Dockerfile names a repository is
-// built by that repository or not at all — a catalog build refuses another
-// repository's entry (runImageBuildCatalog) — so its one slug is that
-// repository's, and a record that is not there is not anywhere. An inline
-// entry names no repository: its record is under whichever checkout built it,
-// which is this one first and then every repository this machine's config
-// knows, the set `fugaro image ls` reads an entry's digest from.
+// under. The record is the project's now (gcp.CatalogRecordKey, D3812), and
+// these are the per-repository keys a release behind wrote
+// (gcp.CatalogLegacyRecordKey), which the read falls back to: a catalog build
+// ran as the build account of the checkout it was submitted from, so that
+// record was under that checkout's repository's slug. An entry whose
+// Dockerfile names a repository is built by that repository or not at all — a
+// catalog build refuses another repository's entry (runImageBuildCatalog) —
+// so its one slug is that repository's, and a record that is not there is not
+// anywhere. An inline entry names no repository: its record was under
+// whichever checkout built it, which is this one first and then every
+// repository this machine's config knows, the set `fugaro image ls` reads an
+// entry's digest from.
 func catalogEntrySlugs(ctx context.Context, env *cloudEnv, slug string, e config.Entry) []string {
 	if e.Source.Kind == config.SourceDockerfile && e.Source.Repo != "" {
 		s, err := env.repoSlug(e.Source.Repo, func() *config.Config { return checkoutConfig(ctx, e.Source.Repo) })
@@ -822,9 +861,10 @@ func catalogEntrySlugs(ctx context.Context, env *cloudEnv, slug string, e config
 	return out
 }
 
-// catalogEntryRecord reads entry's build record from the first of slugs that
-// has one: the record, nil when none does, and an error when one is there and
-// could not be read.
+// catalogEntryRecord reads entry's build record from the first of the keys
+// that has one — the project-wide key, then the per-repository key a release
+// behind wrote for each of slugs (gcp.CatalogRecordReadKeys): the record, nil
+// when none does, and an error when one is there and could not be read.
 //
 // Only blobx.ErrNotExist is an absent record. Any other read error, and a
 // record that does not parse, stop the search and are returned as themselves:
@@ -840,11 +880,11 @@ func catalogEntrySlugs(ctx context.Context, env *cloudEnv, slug string, e config
 // answers which digest is known, where the caller here makes a claim about
 // what a build did, and that claim may not rest on a record nobody read.
 func catalogEntryRecord(ctx context.Context, rb *blobx.Bucket, slugs []string, entry string) (*imagecheck.CatalogRecordState, error) {
-	for _, s := range slugs {
-		key, err := gcp.CatalogRecordKey(s, entry)
-		if err != nil {
-			continue
-		}
+	keys, err := gcp.CatalogRecordReadKeys(slugs, entry)
+	if err != nil {
+		return nil, nil
+	}
+	for _, key := range keys {
 		data, _, err := rb.Read(ctx, key)
 		if errors.Is(err, blobx.ErrNotExist) {
 			continue

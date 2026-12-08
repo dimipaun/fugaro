@@ -659,6 +659,64 @@ const (
 	ErrorWorkflowSecretsOff = "workflow_secrets_off"
 )
 
+// The classes of a refusal: which of the causes the service can answer a
+// state_unavailable with produced it. They are written BESIDE the type and
+// never in its place, because the type is what a caller switches on and every
+// one of these shares it — which is the whole reason a caller that reads only
+// the type cannot say why a command failed.
+//
+// It is a closed set, like the tried list's reasons and for the same reason:
+// the class reaches a command's output, it is another writer's word, and a
+// value that is not one of these is dropped rather than printed. A refusal
+// whose type already says what happened — a request refused, an identity
+// refused — carries no class at all.
+const (
+	// ClassStopped is the operator's kill switch: unreadable, or on.
+	ClassStopped = "stopped"
+	// ClassBundle is the installation's credentials bundle, which could not be
+	// read.
+	ClassBundle = "bundle"
+	// ClassAppKey is the GitHub App key the bundle holds: absent, or not a key
+	// this service can sign with.
+	ClassAppKey = "app_key"
+	// ClassAppID is the GitHub App ID a repository is minted as: the call
+	// named none and the project records none.
+	ClassAppID = "app_id"
+	// ClassPolicy is the project's published policy or the installation's
+	// inventory, which could not be read.
+	ClassPolicy = "policy"
+	// ClassUpstream is the code host the service called on the caller's behalf:
+	// it refused, or the call to it failed. UpstreamStatus is the status it
+	// answered with, when it answered at all.
+	ClassUpstream = "upstream"
+	// ClassAnswer is the refusal's own body, which the service could not build.
+	ClassAnswer = "answer"
+	// ClassAudit is the line the act had to be written to, which could not be
+	// written (D143).
+	ClassAudit = "audit"
+)
+
+// ValidRefusalClass reports whether class is one this contract carries: a word
+// of the closed set above, or the empty string, which is every refusal whose
+// type is the whole answer. It is the reader's rule and the writer's, so "the
+// same rules on both sides" holds for this field as it does for the tried list.
+func ValidRefusalClass(class string) bool {
+	switch class {
+	case "", ClassStopped, ClassBundle, ClassAppKey, ClassAppID, ClassPolicy, ClassUpstream, ClassAnswer, ClassAudit:
+		return true
+	}
+	return false
+}
+
+// validUpstreamStatus reports whether an upstream status is one a host could
+// have answered with: zero, for a refusal whose upstream never answered, or an
+// HTTP status. It is bounded on both sides for the reason every other field of
+// this body is: nothing another writer sends is trusted, and a number a caller
+// prints is one this contract chose the shape of.
+func validUpstreamStatus(status int) bool {
+	return status == 0 || (status >= 100 && status <= 599)
+}
+
 // The statuses. An unverified caller is 403; everything the service cannot
 // answer now is 503, and the body's error type says which. A request the
 // gateway's own rules refuse is 400 — the status the gateway answers the same
@@ -667,15 +725,29 @@ const (
 // one answer that is neither: 404, the status the daemon's issue client tells a
 // ticket that is gone from an outage by (D2720), spelled as that client spells
 // it (creds.IssueGoneStatus) and held there by TestIssueRouteGoneMatchesClient.
+// The resume route's answer to a pause that is already resumed is the other
+// one, for the same reason: the daemon's launcher tells the race it lost from
+// every other refusal of that route by this status and starts nothing on it
+// (internal/orchestrator's ErrPauseAlreadyResumed), where a caller that is told
+// to try again is told the wrong thing.
 const (
-	StatusUnverified       = http.StatusForbidden
-	StatusUnavailable      = http.StatusServiceUnavailable
-	StatusExhaustedUntil   = http.StatusServiceUnavailable
-	StatusRequestRefused   = http.StatusBadRequest
-	StatusIssueGone        = http.StatusNotFound
-	contentTypeJSON        = "application/json"
-	maxCredentialNameBytes = 200
-	maxHeaderTokenBytes    = 512
+	StatusUnverified     = http.StatusForbidden
+	StatusUnavailable    = http.StatusServiceUnavailable
+	StatusExhaustedUntil = http.StatusServiceUnavailable
+	StatusRequestRefused = http.StatusBadRequest
+	StatusIssueGone      = http.StatusNotFound
+	// StatusPauseAlreadyResumed is the resume route's answer to a resume of a
+	// pause the once-only mark has already taken — by the orchestrator's tick or
+	// by a hand resume, whichever asked first (contract-pause, "Once"). It is
+	// 409 and not the 400 of the refusals beside it because the loser of that
+	// race is the one caller that must NOT read the answer as a failure: the
+	// daemon's pass counts the pause as resumed and reports nothing
+	// (internal/orchestrator/resume.go), and the launcher's own command is told
+	// the chain is already on its way rather than to ask again.
+	StatusPauseAlreadyResumed = http.StatusConflict
+	contentTypeJSON           = "application/json"
+	maxCredentialNameBytes    = 200
+	maxHeaderTokenBytes       = 512
 	// maxJobNameBytes is internal/backend/gcp's maxJobName: Cloud Run's own 63
 	// less room for the execution token the execute page adds.
 	maxJobNameBytes = 49
@@ -854,6 +926,18 @@ type WireError struct {
 	Message string  `json:"message,omitempty"`
 	ResetAt int64   `json:"reset_at,omitempty"`
 	Tried   []Tried `json:"tried,omitempty"`
+	// Class is which of the causes the type does not name produced this
+	// refusal (the constants above), and it is written where a caller has to
+	// tell one of them from another. A caller prints the CLASS and never the
+	// message beside it: the class is a word of this contract's own closed set,
+	// and the message is another writer's sentence, written for an operator's
+	// log, which a command's output does not relay.
+	Class string `json:"class,omitempty"`
+	// UpstreamStatus is the status the code host answered with when the class
+	// is ClassUpstream, and absent when it answered nothing at all. It is a
+	// number and not a sentence: what the host said never leaves this service,
+	// because the request that failed carried a credential.
+	UpstreamStatus int `json:"upstream_status,omitempty"`
 	// Action and ResumeAt are the pause's own two members (C3's
 	// PauseMemberAction and PauseMemberResumeAt): the action the credentials
 	// service decided, and the instant a pause ends at. They are written for a
@@ -886,7 +970,8 @@ func WriteWireError(w http.ResponseWriter, status int, e WireError) {
 	// the other end of this contract would refuse is answered as the typed
 	// refusal it can act on instead. A body the runner can read is better than
 	// none.
-	unreadable := err != nil || validateTriedList(e.Tried) != nil || len(e.Message) > maxRefusalMessageBytes
+	unreadable := err != nil || validateTriedList(e.Tried) != nil || len(e.Message) > maxRefusalMessageBytes ||
+		!ValidRefusalClass(e.Class) || !validUpstreamStatus(e.UpstreamStatus)
 	if unreadable {
 		body = []byte(`{"error":"` + ErrorStateUnavailable + `"}`)
 		status = StatusUnavailable
@@ -947,6 +1032,16 @@ func ReadWireError(status int, body []byte) (WireError, error) {
 	// which is exactly the claim the package doc makes and did not keep.
 	if err := validateTriedList(e.Tried); err != nil {
 		return WireError{}, err
+	}
+	// The class and the status are the writer's own rules read back, and they
+	// are held on this side because they are what a caller prints where the
+	// message is dropped: a body carrying a word outside the closed set, or a
+	// status no host could have answered, is not a body this contract wrote.
+	if !ValidRefusalClass(e.Class) {
+		return WireError{}, errors.New("credsvc: the refusal body names a class this contract does not carry")
+	}
+	if !validUpstreamStatus(e.UpstreamStatus) {
+		return WireError{}, errors.New("credsvc: the refusal body carries an upstream status no host could have answered")
 	}
 	e.Message = safetext.OneLine(e.Message)
 	return e, nil

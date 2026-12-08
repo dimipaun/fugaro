@@ -14,10 +14,11 @@ import (
 )
 
 // The fixtures are the owner's side of the checks: a provider route that
-// claims deepseek/* and names the sandbox repository, a table that prices the
-// challenger, and a repository whose coder is a Claude model under an enforced
-// budget. That is the shape D556 admits a challenger in; every test below
-// changes one thing about it and reads the refusal.
+// claims deepseek/* and names the sandbox repository, a project routing table
+// whose chains reach that repository, a table that prices the challenger, and a
+// repository whose coder is a Claude model under an enforced budget. That is
+// the shape D556 admits a challenger in; every test below changes one thing
+// about it and reads the refusal.
 const (
 	admitRepo       = "acme/sandbox"
 	admitOtherRepo  = "acme/other"
@@ -51,13 +52,14 @@ func admitPrices() *pricing.Table {
 }
 
 // admitConfig is the repository's own file as the launch reads it: a GitHub
-// repository whose coder is a Claude model under an api-key credential, and no
-// budget block at all — the mode and the allow-list are the project's, which
-// is the ordinary shape (a file writes a budget block only to tighten one).
+// repository whose coder is a Claude model and which writes no auth (a
+// repository has none, F19), and no budget block at all — the mode and the
+// allow-list are the project's, which is the ordinary shape (a file writes a
+// budget block only to tighten one).
 func admitConfig() config.Config {
 	return config.Config{
 		Git:   config.Git{Provider: gitprov.KindGitHub},
-		Agent: config.Agent{Auth: "api-key", Model: admitChampion},
+		Agent: config.Agent{Model: admitChampion},
 	}
 }
 
@@ -70,9 +72,29 @@ func admitLayer(challengers ...string) config.AB {
 	return config.AB{Challengers: challengers}
 }
 
+// admitTable is the project's routing table as the launch reads it (RT4): the
+// entry that matches the challenger's model reaches it by the route this
+// repository is admitted to, and the Claude models by a source of their own. A
+// repository the table serves reaches its models by that table and by nothing
+// else (R1, R2), which is why it is the fixture's own shape.
+func admitTable() routing.Table {
+	return routing.Table{
+		{Match: "deepseek/*", Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "openrouter", Admit: []string{admitRepo}}}},
+		{Match: "claude-*", Chain: []routing.Source{{Kind: routing.KindAnthropic, Admit: []string{admitRepo}}}},
+	}
+}
+
 // admit is Admit with the fixtures above and no service-held key, which is the
 // shape every test but the credentials service's own starts from.
 func admit(cfg config.Config, layer config.AB, eff policy.Effective, providers map[string]config.ModelProvider, prices *pricing.Table) (string, bool, string) {
+	return Admit(cfg, layer, admitRepo, admitTable(), eff, providers, prices, false)
+}
+
+// admitBridge is the same launch on a repository the table does not serve: the
+// release-1 bridge (R25), where the arm every run from the default branch takes
+// answers — a provider-served challenger is refused and a direct model passes
+// to the gateway check behind it (R1, RA19).
+func admitBridge(cfg config.Config, layer config.AB, eff policy.Effective, providers map[string]config.ModelProvider, prices *pricing.Table) (string, bool, string) {
 	return Admit(cfg, layer, admitRepo, nil, eff, providers, prices, false)
 }
 
@@ -102,11 +124,11 @@ func TestAdmitTakesTheFirstChallengerThatPasses(t *testing.T) {
 // TestAdmitReadsTheRunsMergedPolicy is the source of two of the answers: the
 // budget mode and the allow-list are the run's own merge (internal/policy),
 // not the repository file's budget block. A file that writes no mode is the
-// ordinary shape — the mode lives in the project config, which is
-// config.CheckProviderGateway's own remedy — and a file that writes a looser
-// one is only one of the layers, so a launcher reading the file would refuse
-// every provider challenger as needs-enforce on an installation whose runs all
-// enforce, with a reason that is false about the run.
+// ordinary shape — the mode lives in the project config — and a file that
+// writes a looser one is only one of the layers, so the file's own block is
+// never the answer. The mode is the bridge arm's question and the arm refuses a
+// provider-served challenger before it is asked (R1, RA19), so what a file's
+// block can no longer do is admit one on a bridge.
 func TestAdmitReadsTheRunsMergedPolicy(t *testing.T) {
 	if model, ok, why := admit(admitConfig(), admitLayer(admitChallenger), admitPolicy(), admitProviders(), admitPrices()); !ok || model != admitChallenger || why != "" {
 		t.Errorf("a file with no mode, under a run that enforces: Admit = %q %v %q, want %q", model, ok, why, admitChallenger)
@@ -118,12 +140,12 @@ func TestAdmitReadsTheRunsMergedPolicy(t *testing.T) {
 	if model, ok, why := admit(cfg, admitLayer(admitChallenger), admitPolicy(), admitProviders(), admitPrices()); !ok || model != admitChallenger || why != "" {
 		t.Errorf("a file that observes under a run that enforces: Admit = %q %v %q, want %q", model, ok, why, admitChallenger)
 	}
-	// The run's mode is the one that decides, in the refusing direction too:
-	// the same file under a merge that observes is refused.
+	// The same file on the bridge: the arm refuses the challenger whatever the
+	// mode, so a file that observes admits nothing there either.
 	eff := admitPolicy()
 	eff.Mode = policy.ModeObserve
-	if model, ok, why := admit(cfg, admitLayer(admitChallenger), eff, admitProviders(), admitPrices()); ok || model != "" || why != ReasonNeedsEnforce {
-		t.Errorf("a file that enforces under a run that observes: Admit = %q %v %q, want %q", model, ok, why, ReasonNeedsEnforce)
+	if model, ok, why := admitBridge(cfg, admitLayer(admitChallenger), eff, admitProviders(), admitPrices()); ok || model != "" || why != ReasonNeedsAPIKey {
+		t.Errorf("a file that observes on the bridge: Admit = %q %v %q, want no model and %q", model, ok, why, ReasonNeedsAPIKey)
 	}
 }
 
@@ -226,25 +248,22 @@ func TestAdmitSkipsChampionModel(t *testing.T) {
 	}
 }
 
-// TestAdmitNeedsEnforceForProvider pins the gateway half of D556's checks: a
-// provider's calls go through the budget gateway, which holds the key and
-// routes the call, so a provider-served challenger under any other mode would
-// be a call to Anthropic. A direct model needs none of it. The mode is the
-// run's, and a merge that set none is observe once the vocabulary reads it
-// (docs/always-a-budget/contract-mode.md, C1), which is one more answer this
-// refuses: observe never refuses a call, and a provider's calls are real
-// dollars.
-func TestAdmitNeedsEnforceForProvider(t *testing.T) {
-	for _, mode := range []string{"", "off", policy.ModeObserve} {
+// TestAdmitRefusesAProviderOnTheBridge pins the arm the bridge's answer is:
+// where the table does not serve the repository, a provider-served challenger
+// is refused whatever the budget mode — the arm every run from the default
+// branch takes, kept once the credential read is gone (R1, RA19) — while a
+// direct model needs none of it and is admitted under any mode.
+func TestAdmitRefusesAProviderOnTheBridge(t *testing.T) {
+	for _, mode := range []string{"", "off", policy.ModeObserve, policy.ModeEnforce} {
 		eff := admitPolicy()
 		eff.Mode = mode
-		if model, ok, why := admit(admitConfig(), admitLayer(admitChallenger), eff, admitProviders(), admitPrices()); ok || model != "" || why != ReasonNeedsEnforce {
-			t.Errorf("mode %q: Admit = %q %v %q, want no model and %q", mode, model, ok, why, ReasonNeedsEnforce)
+		if model, ok, why := admitBridge(admitConfig(), admitLayer(admitChallenger), eff, admitProviders(), admitPrices()); ok || model != "" || why != ReasonNeedsAPIKey {
+			t.Errorf("mode %q: Admit = %q %v %q, want no model and %q", mode, model, ok, why, ReasonNeedsAPIKey)
 		}
 	}
 	eff := admitPolicy()
 	eff.Mode = policy.ModeObserve
-	if model, ok, why := admit(admitConfig(), admitLayer(admitClaudeAlt), eff, admitProviders(), admitPrices()); !ok || model != admitClaudeAlt || why != "" {
+	if model, ok, why := admitBridge(admitConfig(), admitLayer(admitClaudeAlt), eff, admitProviders(), admitPrices()); !ok || model != admitClaudeAlt || why != "" {
 		t.Errorf("a direct model under observe was refused: %q %v %q", model, ok, why)
 	}
 }
@@ -252,11 +271,10 @@ func TestAdmitNeedsEnforceForProvider(t *testing.T) {
 // TestAdmitReadsAnEmptyModeAsObserve: the mode handed to the provider check is
 // read through the one vocabulary that answers what a mode string means
 // (docs/always-a-budget/contract-mode.md, C1), so a merge that set no mode is
-// observe and not off. Both refuse a provider-served challenger —
-// config.CheckProviderGateway admits one only under enforce — but which answer
-// reaches it, and the words of the refusal that answer picks, are the
-// vocabulary's rather than this file's; before the vocabulary this file read an
-// empty mode as off, which is what this test goes red on.
+// observe and not off. Before the vocabulary this file read an empty mode as
+// off, which is what this test goes red on. The answer is the gateway check's
+// and the arm refuses a provider-served challenger before that check is
+// reached (R1, RA19), so no reading of the mode admits one on a bridge.
 func TestAdmitReadsAnEmptyModeAsObserve(t *testing.T) {
 	for _, tc := range []struct{ mode, want string }{
 		{"", policy.ModeObserve},
@@ -271,42 +289,35 @@ func TestAdmitReadsAnEmptyModeAsObserve(t *testing.T) {
 			t.Errorf("policyMode(%q) = %q, want %q", tc.mode, got, tc.want)
 		}
 	}
-	// The challenger's own answer under an empty mode, so the reading above is
-	// the one the provider check is given on a run whose merge set no mode.
+	// The challenger's own answer under an empty mode on the bridge, where the
+	// arm answers before the mode is asked, so the reading above is the one the
+	// gateway check would be given and not the one that refuses here.
 	eff := admitPolicy()
 	eff.Mode = ""
-	if model, ok, why := admit(admitConfig(), admitLayer(admitChallenger), eff, admitProviders(), admitPrices()); ok || model != "" || why != ReasonNeedsEnforce {
-		t.Errorf("mode \"\": Admit = %q %v %q, want no model and %q", model, ok, why, ReasonNeedsEnforce)
+	if model, ok, why := admitBridge(admitConfig(), admitLayer(admitChallenger), eff, admitProviders(), admitPrices()); ok || model != "" || why != ReasonNeedsAPIKey {
+		t.Errorf("mode \"\": Admit = %q %v %q, want no model and %q", model, ok, why, ReasonNeedsAPIKey)
 	}
 }
 
-// TestAdmitNeedsAPIKeyForProvider is D556's "the job already mounting the
-// route's key", asked at launch, where the project publishes no routing table
-// (needsProviderKey): only an api-key run may send a call to another provider,
-// so a provider-served pin under vertex, oauth or cascade refuses every
-// challenger. A challenger there would be halted at bootstrap, so it is
-// refused here, and it is asked before the mode for the runner's own reason:
-// which credential the run holds comes before which mode it runs in.
-func TestAdmitNeedsAPIKeyForProvider(t *testing.T) {
-	for _, auth := range []string{"vertex", "oauth", "cascade"} {
+// TestTheArmsAgentCarriesNoAuth: a challenger's arm is the run judged on the
+// challenger's model in the coder slot and nothing else, so the agent a launch
+// judges carries no auth. The layer below writes one on purpose and the file is
+// made to write each retired value, so both halves are about the read being
+// gone rather than about no value being set (F19, RA19): the launch's judged
+// agent carries none, and the admission answers the same way on the bridge
+// whatever the repository's file writes — which it does not while any arm but
+// the one every run takes is still read.
+func TestTheArmsAgentCarriesNoAuth(t *testing.T) {
+	layer := &config.ProjectLayer{Defaults: config.LayerDefaults{Agent: config.LayerAgent{Auth: "vertex"}}}
+	if got := launchAgent(config.Config{Layer: layer}); got.Auth != "" {
+		t.Errorf("the launch's judged agent carries auth %q, want none", got.Auth)
+	}
+	for _, auth := range []string{"", "vertex", "oauth", "api-key"} {
 		cfg := admitConfig()
-		cfg.Agent.Auth = auth
-		if model, ok, why := admit(cfg, admitLayer(admitChallenger), admitPolicy(), admitProviders(), admitPrices()); ok || model != "" || why != ReasonNeedsAPIKey {
-			t.Errorf("auth %q: Admit = %q %v %q, want no model and %q", auth, model, ok, why, ReasonNeedsAPIKey)
+		cfg.Agent = config.Agent{Model: admitChampion, Auth: auth}
+		if model, ok, why := admitBridge(cfg, admitLayer(admitChallenger), admitPolicy(), admitProviders(), admitPrices()); ok || model != "" || why != ReasonNeedsAPIKey {
+			t.Errorf("a file writing %q: Admit = %q %v %q, want no model and %q", auth, model, ok, why, ReasonNeedsAPIKey)
 		}
-	}
-	// A direct model under the same credential needs no provider key, and
-	// nothing about the challenger's credential is the champion's own check:
-	// the champion's pins are refused by validate, not here.
-	cfg := admitConfig()
-	cfg.Agent.Auth = "oauth"
-	if model, ok, why := admit(cfg, admitLayer(admitClaudeAlt), admitPolicy(), admitProviders(), admitPrices()); !ok || model != admitClaudeAlt || why != "" {
-		t.Errorf("a direct model under oauth was refused: %q %v %q", model, ok, why)
-	}
-	eff := admitPolicy()
-	eff.Mode = policy.ModeObserve
-	if _, _, why := admit(cfg, admitLayer(admitChallenger), eff, admitProviders(), admitPrices()); why != ReasonNeedsAPIKey {
-		t.Errorf("under oauth and observe the reason is %q, want %q: the credential is asked before the mode", why, ReasonNeedsAPIKey)
 	}
 }
 
@@ -353,13 +364,12 @@ func TestAdmitNeedsAChallenger(t *testing.T) {
 // TestAdmitAgreesWithTheProviderPolicy holds the reason vocabulary to the rule
 // it classifies: a provider reason is config.CheckProviderPolicy's own
 // refusal, read a second time, so the two must answer the same question the
-// same way. Every model here is one no other check refuses (a plain ID, the
-// champion's credential and an enforced budget), so a disagreement can only be
-// this pair's.
+// same way. Every model here is one no other check refuses (a plain ID and an
+// enforced budget), so a disagreement can only be this pair's.
 func TestAdmitAgreesWithTheProviderPolicy(t *testing.T) {
 	cfg, providers, prices, eff := admitConfig(), admitProviders(), admitPrices(), admitPolicy()
 	for _, model := range []string{admitChallenger, "openai/gpt-9", "deepseek/chat-x:free", "deepseek/unpriced", admitClaudeAlt} {
-		agent := config.Agent{Auth: cfg.Agent.Auth, Models: config.ModelRoles{Coder: model}}
+		agent := config.Agent{Models: config.ModelRoles{Coder: model}}
 		ps := config.CheckProviderPolicy(agent, nil, admitRepo, providers, prices)
 		_, ok, why := admit(cfg, admitLayer(model), eff, providers, prices)
 		switch {
@@ -375,30 +385,32 @@ func TestAdmitAgreesWithTheProviderPolicy(t *testing.T) {
 
 // TestAdmitReadsTheChain pins the table's arm of the admission (RT6): where the
 // project publishes one, the entry that matches the challenger's model and the
-// sources of its chain that admit this repository are the answer, and the
-// repository's own access is not read at all (D3170, R1). A model no entry
-// matches, or one whose winning entry admits this repository nowhere, is
-// refused — never reached by whatever credential is around (R22) — and a table
-// that does not serve this repository at all (absent, or serving only other
-// repositories: infra.ChainServes) is the release-1 bridge, where the access
-// decides as it always has.
+// sources of its chain that admit this repository are the answer. A model no
+// entry matches, or one whose winning entry admits this repository nowhere, is
+// refused — the chain is where the call goes out, never wherever a credential
+// is around (R22) — and a table that does not serve this repository at all
+// (absent, or serving only other repositories: infra.ChainServes) is the
+// release-1 bridge, where the arm every run from the default branch takes
+// decides (R1, R25).
 func TestAdmitReadsTheChain(t *testing.T) {
 	table := routing.Table{{
 		Match: "deepseek/*",
 		Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "openrouter", Admit: []string{admitRepo}}},
 	}}
-	// The repository's own access says a provider's key cannot be carried here,
-	// which is the answer this call must NOT give once the table reaches the
-	// model: the chain is where the call goes out.
-	cfg := admitConfig()
-	cfg.Agent.Auth = "oauth"
-	if model, ok, why := Admit(cfg, admitLayer(admitChallenger), admitRepo, table, admitPolicy(), admitProviders(), admitPrices(), false); !ok || model != admitChallenger || why != "" {
+	if model, ok, why := Admit(admitConfig(), admitLayer(admitChallenger), admitRepo, table, admitPolicy(), admitProviders(), admitPrices(), false); !ok || model != admitChallenger || why != "" {
 		t.Errorf("a chain that admits the repository: Admit = %q %v %q, want %q", model, ok, why, admitChallenger)
 	}
-	// The same launch with no table is the bridge: the access answers, and the
-	// refusal above is the chain's rather than something else's.
-	if model, ok, why := Admit(cfg, admitLayer(admitChallenger), admitRepo, nil, admitPolicy(), admitProviders(), admitPrices(), false); ok || model != "" || why != ReasonNeedsAPIKey {
-		t.Errorf("with no table: Admit = %q %v %q, want no model and %q", model, ok, why, ReasonNeedsAPIKey)
+	observe := admitPolicy()
+	observe.Mode = policy.ModeObserve
+	// The same launch with no table is the bridge, and the arm every run from
+	// the default branch takes is its answer (R1, RA19): a provider-served
+	// challenger is refused there whatever the mode, so it is the chain above
+	// that admits and not an arm of the credential.
+	if model, ok, why := Admit(admitConfig(), admitLayer(admitChallenger), admitRepo, nil, admitPolicy(), admitProviders(), admitPrices(), false); ok || model != "" || why != ReasonNeedsAPIKey {
+		t.Errorf("with no table under enforce: Admit = %q %v %q, want no model and %q", model, ok, why, ReasonNeedsAPIKey)
+	}
+	if model, ok, why := Admit(admitConfig(), admitLayer(admitChallenger), admitRepo, nil, observe, admitProviders(), admitPrices(), false); ok || model != "" || why != ReasonNeedsAPIKey {
+		t.Errorf("with no table under observe: Admit = %q %v %q, want no model and %q", model, ok, why, ReasonNeedsAPIKey)
 	}
 	// No entry of the table matches the model.
 	unmatched := routing.Table{{
@@ -411,23 +423,19 @@ func TestAdmitReadsTheChain(t *testing.T) {
 	// A table whose every source is admitted to another repository does not
 	// govern this repository's runs (infra.ChainServes): MG1's migration leaves
 	// a repository it cannot place on the release-1 bridge (R25, D3196), the
-	// run proceeds on its own access, and the challenger is judged by the
-	// checks the run itself makes rather than refused as unrouted for a table
-	// that is not in force here.
+	// run proceeds, and the challenger meets the arm rather than being refused
+	// as unrouted for a table that is not in force here.
 	closed := routing.Table{{
 		Match: "deepseek/*",
 		Chain: []routing.Source{{Kind: routing.KindProvider, Provider: "openrouter", Admit: []string{admitOtherRepo}}},
 	}}
-	if model, ok, why := Admit(admitConfig(), admitLayer(admitChallenger), admitRepo, closed, admitPolicy(), admitProviders(), admitPrices(), false); !ok || model != admitChallenger || why != "" {
-		t.Errorf("a table that serves only another repository is not in force here: Admit = %q %v %q, want %q", model, ok, why, admitChallenger)
+	if model, ok, why := Admit(admitConfig(), admitLayer(admitChallenger), admitRepo, closed, admitPolicy(), admitProviders(), admitPrices(), false); ok || model != "" || why != ReasonNeedsAPIKey {
+		t.Errorf("a table that serves only another repository is not in force here: Admit = %q %v %q, want no model and %q", model, ok, why, ReasonNeedsAPIKey)
 	}
-	// And the answer is the access's and not the table's: under a credential
-	// that cannot carry a provider's call, the refusal is that one, which is
-	// the reason a run of this repository really would give.
-	bridgeCfg := admitConfig()
-	bridgeCfg.Agent.Auth = "oauth"
-	if model, ok, why := Admit(bridgeCfg, admitLayer(admitChallenger), admitRepo, closed, admitPolicy(), admitProviders(), admitPrices(), false); ok || model != "" || why != ReasonNeedsAPIKey {
-		t.Errorf("a table that serves only another repository leaves the access to answer: Admit = %q %v %q, want no model and %q", model, ok, why, ReasonNeedsAPIKey)
+	// And the refusal for such a repository is the arm's and not the table's:
+	// under observe the same challenger meets the same arm.
+	if model, ok, why := Admit(admitConfig(), admitLayer(admitChallenger), admitRepo, closed, observe, admitProviders(), admitPrices(), false); ok || model != "" || why != ReasonNeedsAPIKey {
+		t.Errorf("a table that serves only another repository leaves the arm to answer: Admit = %q %v %q, want no model and %q", model, ok, why, ReasonNeedsAPIKey)
 	}
 	// The most specific entry wins (D3172), so it is the exact entry's chain
 	// that answers and not the prefix's: the two disagree about the repository,

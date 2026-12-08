@@ -448,7 +448,7 @@ var grantRules = map[string]map[string]who{
 		// that account is a kind of its own, and what makes this grant the
 		// modules' own is not the member but the CONDITION: builds/<slug>/
 		// catalog/ of one of this run's buckets, byte for byte
-		// gcp.CatalogRecordsCondition, under the title built from the same
+		// gcp.CatalogRepositoryRecordsCondition, under the title built from the same
 		// slug — bucketCondition's catalogRecordsGrant checks exactly that,
 		// and refuses the account under any other condition. Without that
 		// check the bit would let a plan hand this account every repository's
@@ -476,7 +476,7 @@ var grantRules = map[string]map[string]who{
 		// (B6): the build runs as the project's identity, and the record it
 		// writes is one repository's, so the grant is one condition per
 		// repository — the same bytes the catalog check's own grant carries
-		// (gcp.CatalogRecordsCondition) — and catalogRecordsGrant is what
+		// (gcp.CatalogRepositoryRecordsCondition) — and catalogRecordsGrant is what
 		// pins it to the identity and to those bytes. Without the check the
 		// bit would let a plan hand this account a project-wide builds/
 		// prefix, reaching every repository's check state and the copied
@@ -2319,6 +2319,13 @@ var credentialsServiceEnv = []string{
 	"FUGARO_VERIFIER_ACCOUNTS", "FUGARO_PERSON_ACCOUNTS",
 	"FUGARO_COORDINATOR_ACCOUNT", "FUGARO_REVIEW_JOB_ACCOUNTS",
 	"FUGARO_LAUNCHER_ACCOUNTS", "FUGARO_SHARED_JOB_ACCOUNTS",
+	// ... and the GitHub App ID the project records for each of its GitHub
+	// repositories (D3813), which credentials.tf renders as a JSON array of
+	// {repo, app_id} rows, only where the table has one. It is not a secret —
+	// the platform hands the same number to a job as FUGARO_GITHUB_APP_ID —
+	// and it is one variable holding every row rather than a member per
+	// repository, so adding a repository is no Terraform change.
+	"FUGARO_GITHUB_APP_IDS",
 	"FUGARO_BUILD_ACCOUNTS",
 	// ... and — only on an installation that runs a resident orchestrator —
 	// the account that class admits (F19, O2): the daemon's own identity, as
@@ -4065,7 +4072,7 @@ var tokenClause = regexp.MustCompile(`^resource\.name\.startsWith\("projects/_/b
 // task.Slug). Two of those clauses read the slug out of a whole clause and
 // cannot see a slug the plan spelled differently, but a caller that BUILDS an
 // expression from a slug the plan wrote (catalogRecordsGrant, over
-// gcp.CatalogRecordsCondition) has to check it first: the slug lands in a CEL
+// gcp.CatalogRepositoryRecordsCondition) has to check it first: the slug lands in a CEL
 // string literal, so one carrying a quote and the rest of the condition builds
 // whatever expression its own title asks for — and the plan writes the title
 // and the expression both, so the comparison below would pass on a grant this
@@ -4220,7 +4227,7 @@ func IntakeAdminListCondition(bucket string) string {
 // gcp.BucketCondition's shape on runs/, cache/, locks/ or builds/ — never
 // tokens/ — each on one of this run's buckets; and the catalog check job's
 // account carries exactly one repository's builds/<slug>/catalog/ clause
-// (gcp.CatalogRecordsCondition, the job's read-write reach into the records
+// (gcp.CatalogRepositoryRecordsCondition, the job's read-write reach into the records
 // and check state of the repository an entry belongs to, D1148), under that
 // condition's own title and that account alone (catalogRecordsGrant) — which
 // since B6 is also the project's build identity's grant of the same condition,
@@ -4409,7 +4416,7 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 		// job's condition passes it, so a grant to this account under one
 		// would otherwise be covered as some repository's own.
 		if c.isCatalogCheckMember(str(ch.After["member"])) {
-			return "grants objectUser on the bucket to the project's catalog check job under a condition that is not one repository's builds/<slug>/catalog/ records condition of this run's bucket (gcp.CatalogRecordsCondition), which is the only objectUser the modules give it (D1148)"
+			return "grants objectUser on the bucket to the project's catalog check job under a condition that is not one repository's builds/<slug>/catalog/ records condition of this run's bucket (gcp.CatalogRepositoryRecordsCondition), which is the only objectUser the modules give it (D1148)"
 		}
 		// The reports job's account is admitted by the same row and for the
 		// same reason: objectUser
@@ -4707,10 +4714,10 @@ func (c Cover) licenceSecretGrant(rc ResourceChange) string {
 
 // catalogRecordsGrant reports whether a bucket grant is the project's catalog
 // check job holding ONE repository's build records and check state
-// (gcp.CatalogRecordsCondition, D1148): objectUser, which the branch this is
+// (gcp.CatalogRepositoryRecordsCondition, D1148): objectUser, which the branch this is
 // called from has already established, on exactly builds/<slug>/catalog/ of one
 // of this run's buckets, under the condition title built from the same slug
-// (gcp.CatalogRecordsConditionTitle) — the one per-repository condition the
+// (gcp.CatalogRepositoryRecordsConditionTitle) — the one per-repository condition the
 // module takes from its input because it is a repository's.
 //
 // The slug comes from the TITLE and the expression is then compared with the
@@ -4726,7 +4733,7 @@ func (c Cover) licenceSecretGrant(rc ResourceChange) string {
 // catalog-read grants, so a grant cannot be read as the other grant's by
 // retitling it.
 func (c Cover) catalogRecordsGrant(rc ResourceChange, createdSAIDs map[string]bool, title, expr string) bool {
-	slug, ok := strings.CutPrefix(title, gcp.CatalogRecordsConditionTitlePrefix)
+	slug, ok := strings.CutPrefix(title, gcp.CatalogRepositoryRecordsConditionTitlePrefix)
 	if !ok || !conditionSlug.MatchString(slug) {
 		return false
 	}
@@ -4757,7 +4764,7 @@ func (c Cover) catalogRecordsGrant(rc ResourceChange, createdSAIDs map[string]bo
 		if !gcp.ValidBucketName(b) || (bucket != "" && bucket != b) {
 			continue
 		}
-		if expr == gcp.CatalogRecordsCondition(b, slug) {
+		if expr == gcp.CatalogRepositoryRecordsCondition(b, slug) {
 			return true
 		}
 	}

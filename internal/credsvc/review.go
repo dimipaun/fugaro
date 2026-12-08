@@ -17,9 +17,10 @@ package credsvc
 // admission to the repository the run identity names (spec §3.2).
 //
 // This file is SECURITY-SENSITIVE and is reviewed as such. It holds the class
-// the rest of the package branches on, the table the pairing resolves a slug
-// through, and the one admission check the pairing makes — which is the
-// cascade's own (admittedAccounts), not a second spelling of it.
+// the rest of the package branches on, the pairings that resolve a caller's
+// repository from the run identity's own signed name, and the one admission
+// check the pairing makes — which is the cascade's own (admittedAccounts), not
+// a second spelling of it.
 
 import (
 	"cmp"
@@ -34,7 +35,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // JobClass is the kind of job a verified caller's service account belongs to:
@@ -258,43 +258,6 @@ func ReviewJobAccountFor(profile, provider, account, gcpProject string) ReviewJo
 	}
 }
 
-// RepositoryTableFor builds the installation's repository table: the slug a
-// run identity carries (task.Slug) to the canonical repository name the
-// published policy speaks (projectpolicy.Canonical), over the same input
-// JobAccountsFor takes.
-//
-// Its rows are that function's read the other way round, and deliberately: the
-// slug a review caller's run token carries is resolved by the table the
-// per-repository callers are bound by, so a service cannot bind an account one
-// way and resolve a slug another. The keys are the two derivations the run
-// identity and the mint already use, and nothing here guesses: a slug the
-// table does not hold is a refusal at the pairing (D1066), never a canonical
-// name invented from the slug's own text.
-//
-// A row's WORKFLOW is not read: a row that names none is the job model's own
-// repository row (J5c), which binds no caller and still names its repository,
-// and the two rows of one repository resolve alike either way.
-//
-// The table holds the installation's own jobs and nothing else. A repository
-// the project's policy admits but no job serves has no row, and a review call
-// about it is refused — which is the same statement the per-repository class
-// makes by having no account to call as.
-func RepositoryTableFor(provider string, repos []RepoJob) (map[string]string, error) {
-	out := make(map[string]string, len(repos))
-	for _, j := range repos {
-		slug, err := task.Slug(provider, j.Repo)
-		if err != nil {
-			return nil, fmt.Errorf("credsvc: repository table for %q: %w", j.Repo, err)
-		}
-		canonical, err := projectpolicy.Canonical(provider, j.Repo)
-		if err != nil {
-			return nil, fmt.Errorf("credsvc: repository table for %q: %w", j.Repo, err)
-		}
-		out[slug] = canonical
-	}
-	return out, nil
-}
-
 // ReviewOf holds a verified run identity to the review claim rule (spec §3.3):
 // it pushes nothing and it reviews at least one pull request.
 //
@@ -478,9 +441,8 @@ func (s *Server) sharedAccount(email string) (SharedJobAccount, bool) {
 
 // pairReview is the review class's pairing (spec §3.2 steps 1-3), and the
 // answer is the canonical repository every check after it is made against: the
-// repository is the run identity's own slug, the slug is resolved through the
-// installation's table, and the caller's account must be admitted to that
-// repository by the model path's own admission check.
+// repository is the run identity's own claim (T8), and the caller's account
+// must be admitted to that repository by the model path's own admission check.
 //
 // The admission it resolves is the account's and so is the credential the call
 // is then offered (cascade.go's arm, reviewCandidates): this pairing is what
@@ -503,8 +465,8 @@ func (s *Server) sharedAccount(email string) (SharedJobAccount, bool) {
 // a refusal, because fail closed is a refusal and not a silent nothing.
 func (s *Server) pairReview(ctx context.Context, id Identity) (string, error) {
 	// Step 4 comes first: the claim rule is a fact about the run identity
-	// alone, so it is asked before anything is read — before the table, before
-	// the admissions and, because the pairing runs in ServeHTTP before the stop
+	// alone, so it is asked before anything is read — before the admissions and,
+	// because the pairing runs in ServeHTTP before the stop
 	// flag and before the bundle, before both of those too. Its refusal is an
 	// ErrUnverified through refusePairing and so a refusal this service records
 	// once: asking it inside Verify, which returns an empty Identity on the way
@@ -520,8 +482,8 @@ func (s *Server) pairReview(ctx context.Context, id Identity) (string, error) {
 		// refusal rather than an account name guessed from the email.
 		return "", fmt.Errorf("%w: the calling account is not one of this service's review job accounts", ErrUnverified)
 	}
-	canonical, ok := s.cfg.Repos[id.Slug]
-	if !ok || canonical == "" {
+	canonical, err := ResolveRepo(id.Repo, id.Slug, nil, false)
+	if err != nil {
 		return "", fmt.Errorf("%w: the run identity's repository is not one this installation's jobs serve", ErrUnverified)
 	}
 	admitted, err := s.admittedAccounts(ctx, id, canonical)
@@ -545,8 +507,7 @@ func (s *Server) pairReview(ctx context.Context, id Identity) (string, error) {
 }
 
 // pairProfileJob is the profile-job class's pairing: the one check the class's
-// account permits, which is that the run identity's repository is one this
-// installation's table holds.
+// account permits, which is that the run identity carries a repository claim.
 //
 // It is pairReview's first step and nothing more, and the missing steps are the
 // class's whole design rather than an omission: a profile job's account names
@@ -557,8 +518,8 @@ func (s *Server) pairReview(ctx context.Context, id Identity) (string, error) {
 // nothing, which is the fail-closed answer for the class whose account proves
 // only that a profile job called.
 func (s *Server) pairProfileJob(id Identity) (string, error) {
-	canonical, ok := installationRepos(s)[id.Slug]
-	if !ok || canonical == "" {
+	canonical, err := ResolveRepo(id.Repo, id.Slug, nil, false)
+	if err != nil {
 		return "", fmt.Errorf("%w: the run identity's repository is not one this installation's jobs serve", ErrUnverified)
 	}
 	return canonical, nil
@@ -566,8 +527,8 @@ func (s *Server) pairProfileJob(id Identity) (string, error) {
 
 // pairShared is the shared class's pairing, and the answer is the canonical
 // repository every check after it is made against (G21, F40): the repository is
-// the run identity's own slug, the slug is resolved through the installation's
-// table, and it must be one the calling job's profile admits.
+// the run identity's own claim (T8), and it must be one the calling job's
+// profile admits.
 //
 // Two gates, and BOTH are needed. The row's own list is the deployment's
 // statement of what this job was deployed for, and it is the published
@@ -599,8 +560,8 @@ func (s *Server) pairShared(ctx context.Context, id Identity) (string, error) {
 		// rather than a profile guessed from the email.
 		return "", fmt.Errorf("%w: the calling account is not one of this service's shared project job accounts", ErrUnverified)
 	}
-	canonical, ok := s.cfg.Repos[id.Slug]
-	if !ok || canonical == "" {
+	canonical, err := ResolveRepo(id.Repo, id.Slug, nil, false)
+	if err != nil {
 		return "", fmt.Errorf("%w: the run identity's repository is not one this installation's jobs serve", ErrUnverified)
 	}
 	if !projectpolicy.AdmitRepo(sa.Repos, canonical) {

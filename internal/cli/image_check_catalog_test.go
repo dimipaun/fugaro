@@ -202,7 +202,7 @@ func (f *catalogCheckFixture) seed(t *testing.T, entry, repo, definition string,
 // definition the bucket no longer has leaves behind.
 func (f *catalogCheckFixture) putRecord(t *testing.T, entry, repo string, gen int64, sum string, epoch int) {
 	t.Helper()
-	recKey, err := gcp.CatalogRecordKey(f.slugs[repo], entry)
+	recKey, err := gcp.CatalogLegacyRecordKey(f.slugs[repo], entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +457,7 @@ func TestCatalogCheckJobBuildsNothingFromAnUnreadableRecord(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("tools", "runtime")))
 	f.seed(t, "tools", "acme/app", catalogCheckAppDef, imagecheck.BaseEpoch)
 	// A record with no version: the shape ParseCatalogRecordState refuses.
-	key, err := gcp.CatalogRecordKey(f.slugs["acme/other"], "runtime")
+	key, err := gcp.CatalogLegacyRecordKey(f.slugs["acme/other"], "runtime")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1099,7 +1099,7 @@ func TestCatalogCheckReadsTheStagedContextHash(t *testing.T) {
 	} {
 		gen, sum := f.seed(t, tc.entry, "acme/app", catalogCheckAppDef, imagecheck.BaseEpoch)
 		gens[tc.entry], sums[tc.entry] = gen, sum
-		recKey, err := gcp.CatalogRecordKey(f.slugs["acme/app"], tc.entry)
+		recKey, err := gcp.CatalogLegacyRecordKey(f.slugs["acme/app"], tc.entry)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1194,7 +1194,7 @@ func TestCatalogCheckReadsTheStagedContextHash(t *testing.T) {
 func TestCatalogCheckRebuildsOnAChangedTemplate(t *testing.T) {
 	f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("runtime")))
 	gen, sum := f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, imagecheck.BaseEpoch)
-	recKey, err := gcp.CatalogRecordKey(f.slugs["acme/other"], "runtime")
+	recKey, err := gcp.CatalogLegacyRecordKey(f.slugs["acme/other"], "runtime")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1241,30 +1241,35 @@ func TestCatalogCheckRebuildsOnAChangedTemplate(t *testing.T) {
 	}
 }
 
-// TestCatalogCheckRebuildsNothingWhenOnlyTheReleaseMoved: a Fugaro release
-// rebuilds no catalog entry (D3468). The record the release before left carries
-// its own template salt, which covers the version as well as the template, and
-// the job reads it by recomputing it from the release that record's own base
-// image names — here v0.30.5, in the shape a base reference has — so the entry
-// is left alone even though the base the installation runs and the release the
-// binary states both moved. A salt the recomputation does not reproduce is a
-// template that moved, and that does fire.
-func TestCatalogCheckRebuildsNothingWhenOnlyTheReleaseMoved(t *testing.T) {
-	const release = "0.30.5"
-	releaseBase := "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:v" + release + "@" + checkBaseDigest
+// TestCatalogCheckRebuildsTheEntryTheReleaseBeforeBuilt: the nightly check
+// rebuilds an entry whose record's own base names an earlier release than the
+// job's base, with no hand step — the owner's ruling of 2026-12-05, which
+// reverses the 2026-12-04 amendment's "the nightly job is unchanged" for this
+// one trigger: a release moves the base image even when no file under images/
+// changed, and the entry the release behind built holds a runner older than the
+// launcher's stamp (the 2026-12-04 incident). The record's template salt is
+// still read by recomputation (D3468), so the base release is a reason of its
+// own; a salt the recomputation does not reproduce is a template that moved and
+// records both.
+func TestCatalogCheckRebuildsTheEntryTheReleaseBeforeBuilt(t *testing.T) {
+	const before, after = "0.30.5", "0.30.6"
+	recordBase := "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:v" + before + "@" + checkBaseDigest
+	jobBase := "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:v" + after + "@" + checkBaseDigest
 	movedTemplate := "0.30.4"
 	for name, tc := range map[string]struct {
 		salt     string
 		decision string
 		reasons  []string
 	}{
-		"the release before's own salt": {gcp.TemplateSaltV1(release), imagecheck.Skip, nil},
-		"a salt from another template":  {gcp.TemplateSaltV1(movedTemplate), imagecheck.Rebuild, []string{imagecheck.ReasonCatalogTemplate}},
+		"the release before's own salt": {gcp.TemplateSaltV1(before), imagecheck.Rebuild, []string{imagecheck.ReasonBaseRelease}},
+		"a salt from another template":  {gcp.TemplateSaltV1(movedTemplate), imagecheck.Rebuild, []string{imagecheck.ReasonCatalogTemplate, imagecheck.ReasonBaseRelease}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newCatalogCheckJob(t, catalogCheckSpecFor(t, catalogCheckCatalog("runtime")))
+			spec := catalogCheckSpecFor(t, catalogCheckCatalog("runtime"))
+			spec.BaseImages[config.BaseKind] = jobBase
+			f := newCatalogCheckJob(t, spec)
 			gen, sum := f.seed(t, "runtime", "acme/other", catalogCheckOtherDef, imagecheck.BaseEpoch)
-			recKey, err := gcp.CatalogRecordKey(f.slugs["acme/other"], "runtime")
+			recKey, err := gcp.CatalogLegacyRecordKey(f.slugs["acme/other"], "runtime")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1272,7 +1277,7 @@ func TestCatalogCheckRebuildsNothingWhenOnlyTheReleaseMoved(t *testing.T) {
 				Version: imagecheck.CatalogRecordVersion, Entry: "runtime", SourceCommit: catalogCheckCommit,
 				DefinitionGeneration: gen, DefinitionSHA256: sum,
 				TemplateSalt: tc.salt,
-				BaseRef:      releaseBase, BaseDigest: checkBaseDigest, Epoch: imagecheck.BaseEpoch,
+				BaseRef:      recordBase, BaseDigest: checkBaseDigest, Epoch: imagecheck.BaseEpoch,
 				BuiltAt: time.Now().Add(-time.Hour).UTC(),
 			})
 			if err != nil {
@@ -1506,7 +1511,7 @@ func TestCatalogCheckJobBuildsNothingForAnEntryThatMountsASecret(t *testing.T) {
 	}
 	// The record, and the generation the copy is pinned by, are the ones the
 	// build of the entry left: nothing this run could have rewritten them with.
-	recKey, err := gcp.CatalogRecordKey(f.slugs["acme/other"], "runtime")
+	recKey, err := gcp.CatalogLegacyRecordKey(f.slugs["acme/other"], "runtime")
 	if err != nil {
 		t.Fatal(err)
 	}

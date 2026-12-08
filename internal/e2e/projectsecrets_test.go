@@ -341,7 +341,7 @@ func (r *psRig) serve(t *testing.T) {
 		// The row's Repo is the CANONICAL repository (projectpolicy.Canonical),
 		// which is what the pairing hands the fence and what ownerName strips
 		// the provider segment off: a slug here is a repository the record's
-		// owner/name patterns can never match (installationRepos).
+		// owner/name patterns can never match.
 		JobAccounts: []credsvc.JobAccount{{
 			Email: psAccount, Slug: psSlug, Repo: psCanonical, Workflow: psWorkflow,
 		}},
@@ -1133,7 +1133,7 @@ func psRunFiles(t *testing.T) map[string]string {
 	cfg := files["fugaro.yaml"]
 	for _, sub := range []struct{ from, to string }{
 		{`(?m)^project: .*\n`, "project: " + initRepoProjectName + "\n"},
-		{`agent: \{ auth: oauth, review_rounds: 1, max_budget_usd: 2 \}`, psRunAgentBlock},
+		{`agent: \{ review_rounds: 1, max_budget_usd: 2 \}`, psRunAgentBlock},
 		{`git: \{ provider: bitbucket, base_branch: master \}`, `git: { provider: bitbucket, base_branch: main }`},
 		{`commands: \{ build: "node --check test.js", test: "npm test" \}`, `commands: { build: "true", test: "true" }`},
 		{"- { name: sandbox-probe, env: SANDBOX_PROBE }", "- { name: sandbox-probe, env: SANDBOX_PROBE, file: true }"},
@@ -1153,7 +1153,6 @@ func psRunFiles(t *testing.T) map[string]string {
 // the pins every gatewayed run must name, one review round, and no first-line
 // review, so the script has exactly two stages to answer.
 const psRunAgentBlock = `agent:
-  auth: cascade
   review_rounds: 1
   max_budget_usd: 2
   first_line_review: off

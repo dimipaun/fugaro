@@ -424,9 +424,21 @@ func selectProject(ctx context.Context, o cloudOptions) (localcfg.Selection, *lo
 	if err != nil {
 		return sel, nil, err
 	}
-	if v, ok := fenceVerdictFrom(ctx); ok && v.checks() && sel.From == "shared config" && !backend.OnPlatform(os.Getenv) {
-		if err := requireCLI(ctx, lc, o.errw()); err != nil {
-			return sel, nil, err
+	if v, ok := fenceVerdictFrom(ctx); ok && sel.From == "shared config" && !backend.OnPlatform(os.Getenv) {
+		if v.checks() {
+			if err := requireCLI(ctx, lc, o.errw()); err != nil {
+				return sel, nil, err
+			}
+		}
+		// The address fence (service_fence.go) is the second question a shared
+		// selection raises, and it is asked of the commands that act on the
+		// installation rather than read it: a console read presents no token, and
+		// a teammate whose reach is the bucket must not meet a Cloud Run read it
+		// never needed.
+		if v == fenceFenced {
+			if err := verifyInstallationServiceAddress(ctx, lc, o.errw()); err != nil {
+				return sel, nil, err
+			}
 		}
 	}
 	return sel, lc, announce(o, sel, lc)

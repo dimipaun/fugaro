@@ -37,7 +37,7 @@
   ],
   "release": {
     "tag_prefix": "console-v",
-    "version": "0.129.0",
+    "version": "0.130.0",
     "source": "docs/release.md"
   },
   "downloads": [
@@ -45,25 +45,25 @@
       "id": "macos-dmg",
       "platform": "macOS",
       "file": "Fugaro Console-{version}-universal.dmg",
-      "sha256": "44b5e15216bfddf4653dbea9b9ca568c3268753409038241d5c7bbdd097a0175"
+      "sha256": "75e7373c21085c56784c27558cc84ab257e61ca1cfb2a87a00b96093d4775f9a"
     },
     {
       "id": "macos-zip",
       "platform": "macOS",
       "file": "Fugaro Console-{version}-universal-mac.zip",
-      "sha256": "e6537b73b762f727d1793a6579ee4de6dc11b42379afcedeb6de02b05d0a1355"
+      "sha256": "e0ddcdbb46b2e6b2511abfa1ef2e7361dd9a44f3b5f5ed865066a30d596af463"
     },
     {
       "id": "linux-appimage",
       "platform": "Linux",
       "file": "Fugaro.Console-{version}-linux-x86_64.AppImage",
-      "sha256": "3df8167d2d3f3da0607dd3cefa7e31cbc7f77acf4813110e877c4bd445b6baff"
+      "sha256": "0bde108818d372a168c11669179aac24d2e606a81792d18103e1c6918dac227d"
     },
     {
       "id": "linux-deb",
       "platform": "Linux",
       "file": "Fugaro.Console-{version}-linux-amd64.deb",
-      "sha256": "0e592c60b6a103b6e88c8ee8b2d5ff9d39d04d5838dae2d6d6ef1192f8db2c1e"
+      "sha256": "d2b4a0555f9e22eefd3308b52ed609b8ad539578f948b8422d93536d81882066"
     }
   ],
   "linux": {

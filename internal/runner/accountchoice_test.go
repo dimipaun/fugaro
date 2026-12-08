@@ -53,9 +53,22 @@ func autoNode(t *testing.T, auto string, names ...string) string {
 // served by is the run's own choice. A cloud run is the other half and its own
 // test: there the account is mounted into the job before the run starts, and a
 // choice that is not that account is the refusal A7 writes.
+//
+// It is the only OAuth run left (RA11, D3762): a cloud run's file has its
+// agent.auth dropped on every ref, so its model path is the routing table's and
+// it names no account of its own at all — the walk is an OAuth run's, and the
+// exec hold is what keeps one. The backend fixture above builds a job run for
+// the identity claim and hands it the credentials service's address; a local
+// run has neither — it holds its own account's token and reads the owner's
+// policy node off the budget database, which is the local run the harness's own
+// fixture is.
 func autoRun(t *testing.T, node string) *bk {
 	t.Helper()
 	b := oauthBK(t, "off")
+	b.gw.deps.Local = true
+	b.gw.deps.Execution = ""
+	b.noTicket()
+	b.gw.deps.Env = filterEnv(filterEnv(b.gw.deps.Env, runner.CredentialsServiceURLEnv), runner.MetadataHostEnv)
 	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	b.db.Set(projectpolicy.PathShared(), json.RawMessage(node))
 	return b
@@ -81,16 +94,21 @@ func autoNodeAdmitting(t *testing.T, auto string, repos map[string][]string) str
 	return string(b)
 }
 
-// autoRunExplicit is autoRun with agent.oauth_token named in the repository's
-// own fugaro.yaml: §11.2's rung 3, above the walk's rung 5.
+// autoRunExplicit is autoRun with the run's own account named: §11.2's rung 3,
+// above the walk's rung 5. The account reaches the run as the task's --token
+// (spec.OAuthToken), which is where every explicit account reaches it now that
+// the committed agent.oauth_token is dropped from the file on every ref
+// (RA11, D3762) — the run's own credential is one account's, mounted for a job
+// and held in the process environment for a local run.
 func autoRunExplicit(t *testing.T, node, account string) *bk {
 	t.Helper()
-	cfg := strings.Replace(gwConfig(t, "  oauth_token: "+account+"\n"), "auth: api-key", "auth: oauth", 1)
-	g := newGW(t, cfg, "off", "")
-	g.deps.Env = append(filterEnv(g.deps.Env, "ANTHROPIC_API_KEY"), "CLAUDE_CODE_OAUTH_TOKEN=oauth-token-abcdef")
-	b := attachBackend(t, g, "off")
-	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	b.db.Set(projectpolicy.PathShared(), json.RawMessage(node))
+	b := autoRun(t, node)
+	spec, err := b.store.ReadTask(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.OAuthToken = account
+	b.setSpec(t, spec)
 	return b
 }
 

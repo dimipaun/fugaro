@@ -55,7 +55,7 @@ expect_status() { # status want what
   [ "$1" = "$2" ] || fail "$3: expected exit $2, got $1"
 }
 expect_fact() { # out key state what
-  if printf '%s\n' "$1" | grep -qE "^FACT $2: $3 — "; then return 0; fi
+  if grep -qE "^FACT $2: $3 — " <<<"$1"; then return 0; fi
   fail "$4: expected the row '$2' to read $3; got: $(printf '%s' "$1" | head -c "${CHECK582_TEST_HEAD:-1600}")"
 }
 expect_no_fail() { # out what

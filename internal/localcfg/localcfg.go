@@ -718,6 +718,20 @@ type Config struct {
 	// (SetsNothing) — there is no spelling that empties a node's guardrails
 	// from here, because a guardrail is not the writer's to remove.
 	Orchestrator *policy.Orchestrator `yaml:"orchestrator,omitempty"`
+	// OrchestratorDaemon is whether this machine's orchestrator daemon drives
+	// this project: the opt-in `fugaro orchestrator run --all` reads. One login
+	// unit serves every project that opts in, so adding or removing a project
+	// changes no unit — a project whose config does not carry this key (or
+	// carries it false) is skipped, and a machine with three project configs
+	// runs one daemon that serves the ones that opted in rather than a daemon
+	// per project. `fugaro setup` and `fugaro update` write it for the project
+	// they converge, so a project set up on this machine is served with nothing
+	// else typed.
+	//
+	// It is local-only: which projects this machine's daemon drives is a fact
+	// about this machine and not about the project, so Shared drops it and
+	// ParseShared refuses the key.
+	OrchestratorDaemon bool `yaml:"orchestrator_daemon,omitempty"`
 	// Profiles are the project's job profiles (design
 	// docs/project-centric/spec.md §4.1), by name: what a Cloud Run job is
 	// deployed as, and what a repository's workflow selects with job_profile.
@@ -788,6 +802,22 @@ type Config struct {
 	// would go out without the variable while the installation has the service
 	// on.
 	CredentialsService *CredentialsService `yaml:"credentials_service,omitempty"`
+	// Intake is the installation's own secrets intake, the service a person's
+	// token and value are sent to (docs/intake-standalone, D3770). It is nil on
+	// an installation whose `fugaro update` deployed no intake, which is every
+	// installation before this release.
+	//
+	// It is written from the INSTALLATION's own record — the installation root's
+	// `intake` output — and never hand-set, like the credentials service block
+	// beside it. Unlike that block it is NEVER published: the intake's address
+	// is where a person's token goes, so a launcher who could write it into the
+	// runs bucket's shared file could name a host of its own and collect the
+	// token, which is replayable at the real intake for about an hour
+	// (SECURITY.md, F7). The field, its shape check and its never-published rule
+	// land together, before anything writes the key, so there is no release in
+	// which it is published (R9). Shared drops it and internal/cli's ParseShared
+	// refuses the key besides.
+	Intake *IntakeService `yaml:"intake,omitempty"`
 	// SecretRotationDays is how often the operator means the installation's
 	// stored credentials to be rotated, in days (plan B1.9, D503c): doctor's
 	// secret-rotation-age check warns once a container's newest enabled
@@ -1436,7 +1466,8 @@ func RemoveMailboxKeychainItems(doc []byte, uids []string) ([]byte, error) {
 
 // CredentialsService is the credentials service block: the installation's own
 // Cloud Run service, as the launcher needs it (docs/credentials-service,
-// D146/D147). One field, and one is all a launcher reads.
+// D146/D147). One field of it is what a launcher reads, and the other is one
+// machine's record of a deploy.
 //
 // The block's PRESENCE is the opt-in — `fugaro run` puts the URL on a job only
 // when it is there — so an absent block and a block with an empty url are the
@@ -1459,6 +1490,72 @@ type CredentialsService struct {
 	// that is a caller whose ID token is minted for an audience no revision
 	// answers to.
 	URL string `yaml:"url"`
+
+	// RepoClaimDeployedAt is when this machine's `fugaro update` first found
+	// the installation served by a release whose service signs the repository
+	// claim (the claim the launcher sends and the service re-checks, T2 of
+	// docs/credentials-identity-repo), as an RFC3339 UTC instant. The release
+	// that drops the repository table reads it as the age of the claim: it
+	// refuses to deploy until this time is older than the longest an identity
+	// minted without the claim can live (169 h 5 min), so a run in flight at
+	// the upgrade keeps resolving through the table (R1, F5).
+	//
+	// It is written once and never moves: the run that finds it set leaves it
+	// alone, on this release and every later one, because a value that moved
+	// forward would hold the table back for as long as the installation is
+	// updated. An absent value is "no such deploy is recorded here" — the state
+	// of a machine that has not run an update of this release or a later one,
+	// and one the release above refuses rather than guesses at (U6) — and it is
+	// never published: it is a fact of the machine that deployed, not of the
+	// installation's service, whose age every other machine's own record dates
+	// from its own first update.
+	RepoClaimDeployedAt string `yaml:"repo_claim_deployed_at,omitempty"`
+}
+
+// IntakeService is the secrets intake block: the installation's own intake
+// service, where a person's token and value are sent (docs/intake-standalone,
+// D3770). One field, and one is all a reader needs.
+//
+// The block's presence is what says the installation has an intake: an absent
+// block and a block with an empty url are not the same thing to a reader, so
+// the loader refuses the second rather than reading it as "none" (R8).
+type IntakeService struct {
+	// URL is the intake's own URL, which is also the audience its callers'
+	// Google ID tokens are minted for: the client uses one value for both, as
+	// the credentials service's callers do (CredentialsService.URL).
+	//
+	// Held to the shape R8 gives it: the credentials service URL's own rule —
+	// https, a host, no path, query, fragment or userinfo — and a host that
+	// starts with fugaro-intake-, the name Cloud Run serves the intake under.
+	// The prefix is what keeps the value from naming some other https host,
+	// because this is the address a person's token goes to.
+	URL string `yaml:"url"`
+}
+
+// withoutRepoClaimDeployRecord is the credentials service block without the one
+// fact of it that is a machine's own: the time this machine first deployed a
+// service that signs the repository claim (RepoClaimDeployedAt).
+//
+// The published copy of the block carries the service's address and nothing
+// else, and this is why: the record dates one machine's `fugaro update` and not
+// the installation's service — every machine's own first update writes its own,
+// and the release above refuses a machine that has none rather than reading
+// another machine's date as its own (U6 of docs/credentials-identity-repo) —
+// and a published document carrying a field a teammate's older Fugaro does not
+// know stops that teammate with a refusal of the whole shared config, which is
+// the lockout Shared's own version exists to prevent (Shared's
+// withoutRepoLocalKeys and withoutCacheSpellings are the same rule one block
+// over, and TestAnOlderSharedConfigStillDecodes is the test of it).
+//
+// A fresh block rather than the receiver's, so the caller's own is not
+// modified: what this is for is marshalling.
+func withoutRepoClaimDeployRecord(b *CredentialsService) *CredentialsService {
+	if b == nil || b.RepoClaimDeployedAt == "" {
+		return b
+	}
+	out := *b
+	out.RepoClaimDeployedAt = ""
+	return &out
 }
 
 // validCredentialsServiceURL holds credentials_service.url to the shape the
@@ -1479,9 +1576,37 @@ func validCredentialsServiceURL(raw string) error {
 	if raw == "" {
 		return errors.New("the credentials service block carries no url: remove the block for an installation without the service, or write the service's own https URL")
 	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.Scheme != "https" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+	if !serviceURLShape(raw) {
 		return errors.New("it must be the https URL Cloud Run serves the service on, with no path, query or fragment (a caller's Google ID token is minted for exactly that audience, so anything else is refused by IAM)")
+	}
+	return nil
+}
+
+// serviceURLShape reports whether raw is the shape a Cloud Run service URL must
+// have: https, a host, and nothing else — no path (Cloud Run's own trailing
+// slash aside), no query, no fragment and no userinfo. It is one predicate with
+// two callers, the credentials service's URL and the intake's, because the two
+// are the same kind of value: the address a caller mints a Google ID token for.
+func serviceURLShape(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Host != "" && u.Scheme == "https" && (u.Path == "" || u.Path == "/") && u.RawQuery == "" && u.Fragment == "" && u.User == nil
+}
+
+// validIntakeURL holds intake.url to the shape R8 gives it: serviceURLShape,
+// and a host that starts with fugaro-intake-, the name the intake's Cloud Run
+// service is served under. The prefix is the whole of the second rule: the
+// intake's address is where a person's token and value are sent (D3770), so a
+// value that could name any https host would be a way to aim them.
+func validIntakeURL(raw string) error {
+	if raw == "" {
+		return errors.New("the intake block carries no url: remove the block for an installation without the intake, or write the intake's own https URL")
+	}
+	if !serviceURLShape(raw) {
+		return errors.New("it must be the https URL Cloud Run serves the intake on, with no path, query or fragment (a caller's Google ID token is minted for exactly that audience)")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || !strings.HasPrefix(u.Host, "fugaro-intake-") {
+		return errors.New("its host must start with fugaro-intake-, the name Cloud Run serves the intake on")
 	}
 	return nil
 }
@@ -3762,6 +3887,15 @@ func (c *Config) validate() error {
 	if cs := c.CredentialsService; cs != nil {
 		if err := validCredentialsServiceURL(cs.URL); err != nil {
 			bad("credentials_service.url: %v", err)
+		}
+	}
+	// The intake's address is the installation's own and never published (R9),
+	// and it is held to the shape R8 gives it: the credentials service URL's
+	// rule and a host that starts with fugaro-intake-. A value that named some
+	// other host would be a config that sends a person's token somewhere else.
+	if in := c.Intake; in != nil {
+		if err := validIntakeURL(in.URL); err != nil {
+			bad("intake.url: %v", err)
 		}
 	}
 	for _, region := range slices.Sorted(maps.Keys(c.ComputePrices)) {

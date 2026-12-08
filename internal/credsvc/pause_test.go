@@ -71,6 +71,13 @@ func (s *pauses) withPause(waitInJob, minPause, maxPause string) {
 	s.policy.shared.Pause = &projectpolicy.Pause{WaitInJob: waitInJob, MinPause: minPause, MaxPause: maxPause}
 }
 
+// withPauseMode writes a block that turns pausing off or on, with the three
+// durations left at their defaults: the project's `pause.mode` (the owner's
+// answer of 2026-12-07).
+func (s *pauses) withPauseMode(mode string) {
+	s.policy.shared.Pause = &projectpolicy.Pause{Mode: mode}
+}
+
 // withoutOrchestrator turns the project's own switch off, which is D3186's
 // second half: the installation runs one and this project does not use it.
 func (s *pauses) withoutOrchestrator() {
@@ -385,6 +392,52 @@ func TestTheActionIsTheServices(t *testing.T) {
 	})
 }
 
+// TestPauseOffHaltsRatherThanPauses is the project's own switch (the owner's
+// answer of 2026-12-07): a project may turn pausing off, and the service then
+// answers halt where it would have answered pause — no suspend, no resume, no
+// record. The in-job wait is unchanged and still applies, because it needs
+// nothing of this service and nothing of a resume.
+func TestPauseOffHaltsRatherThanPauses(t *testing.T) {
+	t.Run("a reset beyond wait_in_job halts", func(t *testing.T) {
+		s := newPauses(t, nil)
+		s.withPauseMode(projectpolicy.PauseModeOff)
+		a, at := s.answerPause(t, "", s.now.Add(2*time.Hour))
+		if a != runstore.ActionHalt {
+			t.Errorf("the action is %q, want %q: the project turns pausing off", a, runstore.ActionHalt)
+		}
+		if !at.IsZero() {
+			t.Errorf("a halt names the instant %v, want none: nothing is recorded to resume", at)
+		}
+	})
+
+	t.Run("a reset nearer than wait_in_job is still waited out in the job", func(t *testing.T) {
+		s := newPauses(t, nil)
+		s.withPauseMode(projectpolicy.PauseModeOff)
+		a, at := s.answerPause(t, "", s.now.Add(3*time.Minute))
+		if a != runstore.ActionWait {
+			t.Errorf("the action is %q, want %q: the in-job wait is unchanged when pausing is off", a, runstore.ActionWait)
+		}
+		if !at.IsZero() {
+			t.Errorf("a wait names the instant %v, want none", at)
+		}
+	})
+
+	t.Run("mode on is the behaviour every release has had", func(t *testing.T) {
+		s := newPauses(t, nil)
+		s.withPauseMode(projectpolicy.PauseModeOn)
+		if a, _ := s.answerPause(t, "", s.now.Add(2*time.Hour)); a != runstore.ActionPause {
+			t.Errorf("the action is %q, want %q: mode on is a written spelling of the default", a, runstore.ActionPause)
+		}
+	})
+
+	t.Run("no block is the behaviour every release has had", func(t *testing.T) {
+		s := newPauses(t, nil)
+		if a, _ := s.answerPause(t, "", s.now.Add(2*time.Hour)); a != runstore.ActionPause {
+			t.Errorf("the action is %q, want %q: an absent block pauses as it always has", a, runstore.ActionPause)
+		}
+	})
+}
+
 // TestTheInstantsMemberRidesWithTheAction is the answer's own body: resume_at
 // is written for a pause and for nothing else. A wait, a halt and the
 // actionless answer that carried the member would be a body this release's own
@@ -686,7 +739,10 @@ func TestAResumeIsSingleUse(t *testing.T) {
 
 	other := "20261120-130000-cafe"
 	resp, answer = s.grantAs(t, resumeBody(t, s.slug, other, pausedRun, testSlipCredential), tok)
-	wantRefusal(t, resp, answer, StatusRequestRefused, ErrorRequestRefused)
+	// The once-only refusal has its own status (StatusPauseAlreadyResumed): the
+	// caller that loses the race is the one that must read the answer as the
+	// pause being resumed rather than as a failure to retry.
+	wantRefusal(t, resp, answer, StatusPauseAlreadyResumed, ErrorRequestRefused)
 	// And the second ask wrote no slip of its own: a resume granted twice would
 	// be two runs spending one launcher's tokens for one pause.
 	if _, found := s.slipFound(t, other); found {

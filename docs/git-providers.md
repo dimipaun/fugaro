@@ -228,7 +228,7 @@ With `git.pr.early_draft` on (the default), the first checkpoint opens the draft
 The installation's orchestrator daemon keeps three labels on the pull requests of the runs it launched, so a pull request list says what a spec's pull requests are and whether a job is on one. They are a second, dynamic mechanism beside `git.pr.labels` (above) and leave it alone.
 
 - **`fugaro:running`** (blue `1D76DB`) — a Fugaro job is working on this pull request.
-- **`fugaro:failed`** (red `D73A4A`) — the last Fugaro job on this pull request failed.
+- **`fugaro:failed`** (red `D73A4A`) — the last Fugaro job on this pull request failed. It stays while the pull request is a draft and comes off as soon as the pull request is ready — a person marking it ready, or a newer job leaving it ready — read from the same one listing the tick already makes, so no push event and no per-pull-request call is needed (D2441).
 - **`spec:<name>`** (grey `6E7781`) — the pull request is for that spec, where the name is the plan folder the task came from.
 
 There is no success label: a pull request that became ready says so by being ready, and the stages in between (implement, review, fix) stay in `fugaro watch`.
@@ -308,7 +308,7 @@ The full-run steps:
 3. **Run the task:**
    ```bash
    export FUGARO_BITBUCKET_TOKEN=…   # or FUGARO_GITHUB_APP_ID and FUGARO_GITHUB_APP_PRIVATE_KEY_FILE
-   export ANTHROPIC_API_KEY=…        # the sandbox's fugaro.yaml uses agent.auth: api-key
+   export ANTHROPIC_API_KEY=…        # the sandbox's fugaro.yaml runs its model calls on this key
    export FIXTURE_FAILS_FILE=/tmp/fugaro-fails   # the fixture declares it as a workflow secret
    fugaro exec --bucket file:///tmp/fugaro-bucket --task-file /tmp/task.json --provider bitbucket \
      --workdir /tmp/fugaro-work --state-dir /tmp/fugaro-state \

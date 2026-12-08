@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"maps"
 	"net/http"
 	"os"
@@ -14,7 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
-	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -412,12 +413,12 @@ repos:
 `
 
 // TestAccountsAddReportNamesTheProfileTheRunResolved is F5: --profile is what
-// decides whose claude_accounts gains the name and whose job the confirmation
-// names, and every line of the block has to be about that profile. Reading the
-// served profile back off the file instead answers a different question — "which
-// profile lists this account" — and it has no single answer once two profiles
-// list it: the block then names the alphabetically first of them, a profile this
-// run's confirmation never mentioned and whose job this run did not deploy.
+// decides whose claude_accounts gains the name, and every line of the block has
+// to be about that profile. Reading the served profile back off the file instead
+// answers a different question — "which profile lists this account" — and it has
+// no single answer once two profiles list it: the block then names the
+// alphabetically first of them, a profile this run's confirmation never
+// mentioned.
 func TestAccountsAddReportNamesTheProfileTheRunResolved(t *testing.T) {
 	r := newAddRigWith(t, twoProfilesLocal)
 	out, _ := r.add(t, "team-a", "--repos", "owner/repo-a", "--profile", "zeta")
@@ -434,14 +435,12 @@ func TestAccountsAddReportNamesTheProfileTheRunResolved(t *testing.T) {
 	if line := accountsAddRow(t, out, "profile"); !strings.Contains(line, "zeta") || strings.Contains(line, "standard") {
 		t.Errorf("the profile line is %q, want the --profile this run was about (zeta)", line)
 	}
-	// The deploy line is the same profile's, for the same reason: the job this
-	// run wrote is zeta's, and standard's job was not deployed by this run.
-	job := gcp.ProjectJobName("zeta", "github", "team-a")
-	if line := accountsAddRow(t, out, "deploy"); !strings.Contains(line, job) {
-		t.Errorf("the deploy line is %q, want the job of the profile this run was about (%s)", line, job)
-	}
-	if other := gcp.ProjectJobName("standard", "github", "team-a"); strings.Contains(out, other) {
-		t.Errorf("the block names %s, and this run's --profile was zeta:\n%s", other, out)
+	// The block names no per-account job at all: an account deploys none of its
+	// own (spec item 4), so neither profile's derived job may appear.
+	for _, p := range []string{"standard", "zeta"} {
+		if job := gcp.ProjectJobName(p, "github", "team-a"); strings.Contains(out, job) {
+			t.Errorf("the block names the per-account job %s, and the job model retired it:\n%s", job, out)
+		}
 	}
 }
 
@@ -522,48 +521,6 @@ func TestAccountsAddKeepsTheStagesOffItsStdout(t *testing.T) {
 	}
 }
 
-// TestAccountsAddDeployLineOnlyClaimsADeploymentForChanged is F2: the deploy row
-// names the job this run wrote, so it says `+ <job>` for the one state that
-// applied — Changed — and for no other. Every other state is the stage's own
-// answer, in its own words: a job named over needs-you or blocked claims a
-// deployment that did not happen, and the last line of the command then invites
-// the owner to start a run on a job that is not there.
-func TestAccountsAddDeployLineOnlyClaimsADeploymentForChanged(t *testing.T) {
-	lc := &localcfg.Config{Profiles: map[string]config.JobProfile{"standard": {Provider: "github"}}}
-	job := gcp.ProjectJobName("standard", "github", "team-a")
-	line := func(state initflow.State, detail string) string {
-		return accountsAddDeployLine(lc, "", "standard", "team-a", initflow.StageResult{Name: initflow.Installation, State: state, Detail: detail})
-	}
-
-	got := line(initflow.Changed, "deployed the job set")
-	if !strings.HasPrefix(got, "+ ") || !strings.Contains(got, job) {
-		t.Errorf("changed: %q, want the + <job> line naming %s", got, job)
-	}
-	for _, tc := range []struct {
-		state  initflow.State
-		detail string
-	}{
-		{initflow.NeedsYou, "type the project's name at each apply"},
-		{initflow.Blocked, "waits for Repository"},
-		{initflow.BillingPending, "the billing account is not active yet"},
-		{initflow.Done, "the job set is current"},
-		{initflow.Skipped, "no budget backend: the stage does not apply"},
-	} {
-		t.Run(string(tc.state), func(t *testing.T) {
-			got := line(tc.state, tc.detail)
-			if contains := strings.Contains(got, job); contains {
-				t.Errorf("%s: %q names the job, and the stage did not deploy it", tc.state, got)
-			}
-			if !strings.HasPrefix(got, string(tc.state)+": ") {
-				t.Errorf("%s: %q, want the stage's own state and reason", tc.state, got)
-			}
-			if !strings.Contains(got, tc.detail) {
-				t.Errorf("%s: %q does not carry the stage's reason %q", tc.state, got, tc.detail)
-			}
-		})
-	}
-}
-
 // secondAppRepoInConfig adds a repository on a second GitHub App to the local
 // config a rig selected: the profile's job is composed from the one App ID a
 // project's github repositories record, and two of them are a job that cannot be
@@ -635,4 +592,82 @@ func TestAccountsAddDoesNotWriteAJobForAHeldDefaultProfile(t *testing.T) {
 	if _, ok := r.addLocal(t).ClaudeAccounts["team-b"]; !ok {
 		t.Errorf("the door added no team-b declaration to the local config: %v", slices.Sorted(maps.Keys(r.addLocal(t).ClaudeAccounts)))
 	}
+}
+
+// TestAccountsAddKeepsTheNewSharedJobsRow is the non-retiring door's half of
+// T2: `accounts add` declares a new job and converges the installation through
+// the prepare-time refresh, which only ever unions the job tables (D3472, F7).
+// The filter that drops a retired job's row runs in forgetRetiredJobAccounts,
+// which this door never reaches (retiresProjectJobs names the update and the
+// account switch alone), so the row of the job the command just declared must
+// be in the table when it is done: a row dropped here would leave a live job
+// the credentials service refuses until the next update.
+func TestAccountsAddKeepsTheNewSharedJobsRow(t *testing.T) {
+	// The fake terraform is built with go, which the hermetic rig's environment
+	// no longer reaches (mise, whose config the rig's own HOME makes untrusted),
+	// so it is built here, before withVersion and newAddRig install that
+	// environment.
+	fakeTerraform(t)
+	withVersion(t, convergeRelease)
+	r := newAddRig(t)
+	seedAddSharedRows(t, r)
+
+	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a")
+
+	shared := credentialsTable(t, r, "shared_job_accounts")
+	if !credentialRow(shared, "team-a") {
+		t.Errorf("the shared job table has no row for team-a, the account this command just declared: %v\n%s%s", shared, out, errOut)
+	}
+	if strings.Contains(out+errOut, "of retired jobs:") {
+		t.Errorf("the add reported a forgotten row: nothing on this door retires a job\n%s%s", out, errOut)
+	}
+}
+
+// seedAddSharedRows plants the credentials service's block, and the secrets
+// intake's beside it, on an `accounts add` rig whose job model switch is OFF:
+// the record a release before this one leaves behind, and the state the door's
+// prepare-time refresh unions into. The block is written on a pinned image so
+// the run carries it as it is found rather than redeploying it from the config
+// (a block with no image is rebuilt, and the table would then be the config's
+// own). Both audiences are written to the values the installation root's
+// outputs report, so the audience fill finds nothing to write
+// (fillCredentialsAudience) and the door converges the installation with one
+// apply, not two.
+func seedAddSharedRows(t *testing.T, r *addRig) {
+	t.Helper()
+	image := oldCredentialsRef(convergeRelease)
+	doc := map[string]any{"credentials_service": map[string]any{
+		"account_id":       infra.CredentialsAccountID,
+		"service":          infra.CredentialsServiceName,
+		"image":            image,
+		"bundle_secret":    "fugaro-project-aurora-creds-bundle-6b0e9a4c7d21f358",
+		"firebase_project": fpID,
+		"rtdb_url":         r.db.URL,
+		"job_accounts": []any{map[string]any{
+			"provider": "bitbucket", "repo": "acme/sandbox", "workflow": "web"}},
+		"url": credentialsServiceURL,
+	}}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars, err := infra.SetIntake(b, infra.Intake(image))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vars, err = infra.SetIntakeURL(vars, intakeServiceURL); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(r.root(), infra.VarsFile)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, vars, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
+	r.save(t)
 }

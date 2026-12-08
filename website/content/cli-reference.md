@@ -55,12 +55,14 @@ Subcommands:
 - `fugaro models` -- Show the models this project can run, and where each is served
 - `fugaro orchestrator` -- Read and patch the project's orchestrator state
 - `fugaro pair` -- Pair a phone with this installation
+- `fugaro pause` -- Ask a running run to suspend itself
 - `fugaro plan` -- Read a plan's graph artifact
 - `fugaro project` -- The project's policy, its allow-list and the repositories enrolled
 - `fugaro reaper` -- Sweep the Batch jobs and VMs a run has leaked
 - `fugaro recipes` -- List, show, validate, publish and remove recipes, the task loop a run follows after implement
 - `fugaro report` -- Report what the project spent, by day, week, month, year, repository, model, person or mode
 - `fugaro restore` -- Rebuild a managed project from zero, into a new GCP project ID, and print what is not restored
+- `fugaro resume` -- Resume a paused run yourself, when the orchestrator will not
 - `fugaro review` -- Review a pull request in a job of its own
 - `fugaro rigor` -- Set the rigor mode a project's runs are held to
 - `fugaro routing` -- Show and edit the project's model routing table
@@ -210,11 +212,7 @@ gets no job of its own: that list is what serves an account's Claude OAuth
 token, and the credentials service serves a key credential's value, so no job
 of the account's own carries it.
 
---repos defaults to this checkout's origin repository. A profile that lists
-accounts must write its own allow_repos, and every account it lists must cover
-every repository on it: an account that covers less is refused before the file
-is touched, naming the repositories it is missing, because widening the account
-silently is what that rule exists to prevent.
+--repos defaults to this checkout's origin repository.
 
 --type declares the name as a typed credential as well, in this prefix's
 credentials block: the entry that lets a pool list the name as a member
@@ -696,13 +694,6 @@ A repository the list does not name is not an error and not a write: the
 command says there is no change, because the state it was asked for is the
 state the file is in.
 
-An account a profile lists must cover every repository that profile admits —
-the profile's repositories are the intersection of the two lists — so a
-removal that would leave the profile admitting a repository the account no
-longer covers is refused, naming the repository and the profile, with nothing
-written. The remedy is to narrow the profile's own allow_repos, or to leave
-the entry where it is.
-
 This is a local file edit. It ends on one line: next: fugaro update — the
 published policy's accounts block is derived from this list, so the change
 reaches the project's runs in that run and not before it.
@@ -1039,6 +1030,12 @@ each craft's access name the one its stages need.
 The table is offline: it reads the selected project's config file and reaches no
 bucket, no database and no host.
 
+The NOT ADMITTED column names, per member, the repositories its own
+claude_accounts entry does not admit: a member is offered to a repository only
+where its allow_data_to lists it, whatever a profile's claude_accounts says, so a
+member listed here is one this project's runs are never served by. --repo
+OWNER/NAME asks about one repository instead of all of them.
+
 --json prints the document the console's pools screen reads
 (docs/model-credentials-routing/contract-pools.md): the project, its pools and
 each pool's members, with the state, the next reset, the usage and the headroom
@@ -1065,6 +1062,7 @@ Flags:
 | `--json` | bool | `false` | no | print the machine-readable document instead of the table: the project, its pools, and each pool's members with their state, next reset, usage and headroom (never a value) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--repo` | string | "" | no | ask the admission question about one repository (OWNER/NAME) instead of every repository this project enrols |
 
 Subcommands:
 
@@ -1323,9 +1321,8 @@ and a switch takes no token away.
 
 TO must already be declared here — an account of the claude_accounts block,
 never an alias and never a pool — and its allow_data_to must cover every
-repository the keys it takes over serve: each repository whose own
-claude_accounts list names it, and every allow_repos entry of a profile that
-lists it. The refusal names the one command that widens the list.
+repository whose own claude_accounts list names it. The refusal names the one
+command that widens the list.
 
 FROM may be a declared account or the default account (the unsuffixed
 claude-oauth-token secret). It may not be an alias:
@@ -1710,8 +1707,8 @@ names a file whose contents are the brief the run is launched with; without
 it the brief is the title.
 
 Nothing runs the item: it arrives queued and unapproved (D2717), and
-approving it is the person's own word at a real terminal, over the spec the
-terminal shows them (fugaro orchestrator patch).
+approving it is the person's own word, over the spec the patch shows them
+(fugaro orchestrator patch, which asks nothing).
 
 Usage: `fugaro backlog add`
 
@@ -5804,10 +5801,13 @@ Let this project run a model: claim it on a route and price it
 Add a model to this project's own config.
 
 The model ID is appended to a route's models — the exact ID, never a
-pattern — and a model the built-in price catalog does not price needs
---price-in and --price-out (dollars per million tokens), which write a
-model_prices entry. When budget.allowed_models is set the ID is appended to
-it; when it is absent it stays absent.
+pattern — and the project's model_routing table gains the entry that routes
+it: the route that claims it, admitted to the repositories that route
+already admits. A model the table already routes is left alone, and the
+table's own checks gate the write. A model the built-in price catalog does
+not price needs --price-in and --price-out (dollars per million tokens),
+which write a model_prices entry. When budget.allowed_models is set the ID is
+appended to it; when it is absent it stays absent.
 
 A model the built-in catalog prices, in a project with no route of its own
 for it and no openrouter entry, gets the OpenRouter route written as well:
@@ -5819,15 +5819,17 @@ Only the keys it changes are rewritten: every comment and every other key of
 the file is kept.
 
 The change reaches a run when the policy node is published, which this command
-does itself: a model_prices entry and a budget.allowed_models entry are what a
-run reads from there. With --no-apply the change is saved and the publish is
-owed, and `fugaro apply` runs it later. A route's own claim is not published —
-a run routes by the copy of the providers block in its job's environment — so a
-repository routes to the model once `fugaro update` has been run in
-its checkout.
+does itself: the model_prices entry, the budget.allowed_models entry and the
+model_routing entry are what a run reads from there. With --no-apply the change
+is saved and the publish is owed, and `fugaro apply` runs it later. A route's
+own claim is not published — a run routes by the copy of the providers block in
+its job's environment — so a repository routes to the model once `fugaro update`
+has been run in its checkout. The last line names what is still yours: that
+`fugaro update` where a claim was appended, and the key's value where the route
+is new.
 
 --dry-run says what the change would do — the layer and the file it would
-write, the entry it would append to the route's models and to
+write, the entry it would append to the route's models, to the table and to
 budget.allowed_models, the model_prices entry with both rates, and the
 follow-up step it would run or save — and writes nothing: no config file, no
 published policy node and no saved apply step. It is answered with no terminal,
@@ -6201,14 +6203,13 @@ database's own roles decide what it may read and write.
 state prints the generated summary of the live node; --brief prints only
 that summary, and --brief --offline prints the brief the daemon cached at
 session start instead, reaching no network at all. events reads the audit
-log. patch applies one document from -f, and the ops only a person may
-land (approving a work item, setting the goal, closing a decision that
-waits on a person) are confirmed at a real terminal with the project's
-name typed: a session that has none writes nothing.
+log. patch applies one document from -f: a session lands every op of the
+vocabulary — approving a work item or a plan's items, setting the goal,
+closing a decision — on the person's behalf, and it asks nothing.
 import loads one of two documents: a plan's graph, which becomes the
 work items of the plan's own node, or the one-time session dump,
-validated as a patch and refused the person's own ops: no dump approves
-work, and no import approves anything.
+validated as a patch and refused the daemon's own bookkeeping: a plan's
+items arrive unapproved, and a dump lands what a session may land.
 
 A command acts on the project's own orchestrator unless --name names one
 of its named ones: `--name night` is the orchestrator `<project>~night`,
@@ -6254,11 +6255,15 @@ back under its compact target. It is the way out of a node over its size
 target, where every other write is refused: it only ever shrinks, so it lands
 where nothing else can, and it drops nothing a live reader needs.
 
-The daemon runs it by itself, before each tick's fold, so a node corrects
-itself with no person. This command is the same compaction by hand. --dry-run
-prints what it would drop and writes nothing; a node already under the target
-is left alone and no revision is spent. There is no confirmation and nothing
-waits on stdin.
+The daemon runs it by itself, before each tick's fold and over every node it
+works, so a node corrects itself with no person. This command is the same
+compaction by hand. --dry-run prints what it would drop and writes nothing; a
+node already under the target is left alone and no revision is spent. There is
+no confirmation and nothing waits on stdin.
+
+--plan compacts one imported plan's node — `--plan job-model` is the node the
+plan's items live in — and --backlog the standing backlog's, each beside the
+state node and each with its own size target (D2735). Give at most one of them.
 
 --name compacts one of the project's named orchestrators instead of the
 project's own: `--name night` compacts `<project>~night`.
@@ -6269,12 +6274,14 @@ Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
+| `--backlog` | bool | `false` | no | compact the standing backlog's node |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--dry-run` | bool | `false` | no | print what a compaction would drop and write nothing |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for compact |
 | `--json` | bool | `false` | no | print machine-readable output |
 | `--name` | string | "" | no | which of the project's orchestrators to act on: `--name night` is the named orchestrator <project>~night, and no --name is the project's own |
+| `--plan` | string | "" | no | compact one imported plan's node, named by the plan's folder under `docs/` |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 
@@ -6322,7 +6329,9 @@ Load work into the orchestrator from one of two documents, never both.
 
 --plan <folder> imports a plan: it reads <folder>/implementation-plan.graph.json
 with fugaro plan's own reader and writes the plan's node (orchestrator <id>/
-plans/<plan>) one work item per node of the graph — the task's id, the plan's
+plans/<plan>) one work item per node of the graph (a contract_change the plan
+describes in no section is the placeholder it raises only when a task needs it,
+and gets no item) — the task's id, the plan's
 name as its spec, <plan>/<task> as its plan task, the graph's edges as its
 dependencies, and a brief that pins the plan's commit and the SHA-256 of the
 task's own section (D2704, D2737). A re-import writes only the items nothing
@@ -6399,11 +6408,10 @@ others running, so a machine may keep the project's own orchestrator and
 any number of named ones side by side (D3206, D3207); `fugaro update`
 writes the project's own and never touches a named one.
 
-A unit is code that runs at every login, so this command asks you to type
-the word install at a real terminal, has no flag that stands in for it,
-and refuses in a coding agent's session. Running it yourself, without the
-marker, is the way to do it: whoever can do that can write the file by
-hand anyway.
+It asks nothing. The unit is a file under your own home, and whoever can
+run this can write it by hand, so a typed word would keep nothing out; a
+coding agent's session runs it like any other command. The one line it
+prints names the unit it wrote or re-rendered and how to undo it.
 
 Usage: `fugaro orchestrator install`
 
@@ -6568,12 +6576,19 @@ it running (fugaro setup installs it).
 One process drives one orchestrator: the project's own unless --name
 names one of its named ones, whose id is `<project>~<name>`.
 
+--all drives the same id for every project of this machine that opts in
+(orchestrator_daemon in the project config), one loop each: it is what the
+login unit runs, so adding or removing a project is a config edit and never
+a unit, and one project's bad config or panic is a line rather than this
+process's exit.
+
 Usage: `fugaro orchestrator run`
 
 Flags:
 
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
+| `--all` | bool | `false` | no | serve every project of this machine that opts in (its project config's orchestrator_daemon), one loop each, instead of the one project the flags select: this is what the login unit runs |
 | `--binary` | string | "" | no | the stable path of the fugaro binary the login unit names: the daemon exits cleanly when the version there differs from this process |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--decide` | bool | `false` | no | wake the decision agent on the judgement cases code cannot decide (a run out of retries, an attempt that never started, a result no phase reads): each judgement is a model call on your own Claude login |
@@ -6659,12 +6674,12 @@ Remove the login unit that runs the daemon
 Unload the login unit and delete its file, so the daemon stops being
 started at login and stops being restarted. It asks nothing: removing the
 unit takes away code that runs at every login rather than adding it, and
-`fugaro orchestrator install` writes it back after its own typed
-confirmation.
+`fugaro orchestrator install` writes it back, asking nothing too.
 
-One unit per orchestrator, so --name removes the unit of one of the
-project's named orchestrators and no --name removes the project's own;
-the others are left running either way.
+One unit per name, so --name removes the named one's unit and no --name
+the project's own; a unit of another name is left running. The daemon a
+unit starts serves every project this machine opts in, so removing one
+stops that daemon for all of them.
 
 Nothing else is touched: the project's orchestrator state, its lease and
 its audit log are in the database and not in the unit, `fugaro orchestrator
@@ -6858,6 +6873,52 @@ Flags:
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--uid` | string | "" | no | the uid of the device to revoke (m~…), which is the node's key |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro pause`
+
+Ask a running run to suspend itself
+
+Ask RUN (a full run ID, or <repo-slug>/<run-id>) to suspend itself.
+
+The run reads the ask at its next quiet point and then suspends exactly as
+it does when a credential is exhausted: it saves its session, commits and
+pushes the work in progress, tells the installation's credentials service
+that it has saved, and ends paused. The resident orchestrator resumes it at
+the instant this command records — one hour from now unless --until or --for
+names another — as a new run that carries the paused one's session on.
+
+Only the run's own launcher may ask: the credentials service holds the
+caller it verifies to the launcher its launch recorded, and a stranger's ask
+is refused. A run in a stage a resumed run cannot enter (finalize, writeback)
+is refused with the stage named, and so are a run that has already ended and
+one that is already paused, which its own instant resumes.
+
+Given an ending (the last four or more characters of a run ID), pause asks
+nothing: as cancel does, it looks the ending up among the active runs and
+refuses with the full run IDs it names.
+
+pause prints the instant the run is recorded to come back at and returns at
+once; it never waits for the run to suspend, and what became of the ask is in
+the run's own record.
+
+Usage: `fugaro pause RUN`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--for` | string | "" | no | how long the run should stay paused, as a duration such as 90m or 4h |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for pause |
+| `--json` | bool | `false` | no | print the request's record as JSON |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+| `--until` | string | "" | no | the instant the run should come back at, as an RFC 3339 time (default: one hour from now) |
 
 Subcommands:
 
@@ -8356,6 +8417,45 @@ Subcommands:
 
 This command has no subcommands.
 
+## `fugaro resume`
+
+Resume a paused run yourself, when the orchestrator will not
+
+Resume RUN (a full run ID, a <repo-slug>/<run-id> pair, or an ending of at
+least 4 characters).
+
+A run suspends itself on a dependency and pauses until its resume time, when
+the resident orchestrator starts the run that continues it. resume does that
+by hand: it starts the same run the orchestrator would, continuing the same
+chain, the same branch and the same pull request, drawing on the credentials
+your own pool resolves.
+
+Only the launcher of the paused run may resume it, and this command presents
+your own identity exactly as fugaro cancel does: the credentials service holds
+it to the launcher it recorded for that run's pause. A pause whose resume time
+has not come yet is refused, and the refusal names the instant. A pause the
+orchestrator has already resumed, or that you cancelled, is refused too.
+
+resume asks for nothing and waits on no input: a RUN that matches several runs
+is refused with the full IDs to paste.
+
+Usage: `fugaro resume RUN`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for resume |
+| `--json` | bool | `false` | no | print the new run's id as JSON |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
 ## `fugaro review`
 
 Review a pull request in a job of its own
@@ -9074,6 +9174,8 @@ Flags:
 | `--used-time` | string | "" | no | state that the chain has already used this much wall time, as a duration such as 45m: tighten-only like --used-usd |
 | `--used-tokens` | string | "" | no | state that the chain has already used N tokens, such as 400000: tighten-only like --used-usd, and the one figure a chain whose budget is off reads for the token dimension, which no run record carries |
 | `--used-usd` | string | "" | no | state that the chain has already used X dollars, such as 3 or 2.5: it may only raise what the engine read from the chain's runs (fugaro refuses a figure below it, naming both), which is how a caller accounts for spend the chain's own runs do not hold |
+| `--verify-packages` | string | "" | no | the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe |
+| `--verify-run` | string | "" | no | scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own |
 | `--workflow` | string | "" | no | workflow to run (default: the repo's only workflow) |
 
 Subcommands:
@@ -9957,10 +10059,8 @@ In a --repo listing, MISSING marks a name a job of that repository needs
 and no enabled version resolves for: the answer to "which required secret
 is gone" after a restore. "Required" is what the jobs of the repository's workflows mount and
 cannot run without, worked out from the checkout's fugaro.yaml the way a
-deploy works it out: the git credential of its provider, the model
-credentials its agent.auth names (claude-oauth-token and each allowed
-claude_accounts token for oauth; each allowed model provider's key for
-api-key; none for vertex), and each workflows.<w>.secrets name.
+deploy works it out: the git credential of its provider, the Claude
+credential its jobs mount, and each workflows.<w>.secrets name.
 anthropic-api-key is never marked: the job mounts it only when it has a
 version and runs without it, and fugaro validate says when a pinned model
 needs it. A required name with nothing behind it gets a row of its own — a
@@ -10985,8 +11085,8 @@ at user scope are all it writes).
 
 In a checkout of a repository of this project, the converge's secrets stage
 asks, at hidden prompts, for the secrets its jobs mount (the git credential,
-the Claude credential agent.auth names, none for vertex, the workflows' own),
-and skips what is already stored. A model provider's key is not one of them:
+the Claude credential its jobs mount, the workflows' own), and skips what is
+already stored. A model provider's key is not one of them:
 since 0.27.0 it is entered in the credentials service's bundle, one entry per
 repository, and the stage names the command that writes this repository's
 entry (fugaro secrets set NAME --repo owner/name) instead of prompting for a
@@ -11358,7 +11458,7 @@ Flags:
 | `--admin` | stringArray | `[]` | no | an IAM member who may onboard repositories, apply Terraform and submit builds (the admin role; repeatable; default: the local config's, and for a new config you, the authenticated user) |
 | `--alert-email` | string | "" | no | where failed image checks and rebuilds are reported (default: the local config's) |
 | `--answers-file` | string | "" | no | answer the wizard's questions from one JSON document: version, gcp_project, location, region, name, rigor, budget, budget_currency, bake_repos — the questions a first run asks (--gcp-project, --location or its precise form --region, --name, --rigor, --budget with --budget-currency, and --bake-repos), with the document's version. PATH is a file, or - for stdin (what the console passes: the document reaches the child on its stdin, so no file exists for another process to change between a check and the read). A flag given beside the file wins over it, and the run says which. The file answers questions and confirms nothing: the steps that are a person's — creating the GCP project, linking its billing, every secret value — have no member here and are still taken at a real terminal without --json, so a --json run with a whole answers file applies only what needs no confirmation |
-| `--ask` | bool | `false` | no | ask for the confirmations a managed project's gate would have stood in for, one step at a time: without it a managed project takes no confirmation at all (the ruling of 2026-11-01), and this is the flag that puts them back for one run — the review's own question, and each step's own, the billable builds included. It never weakens the gate, which judges every document and refuses in its own sentence before any prompt, and it never stands in for a confirmation: the step's own question is asked, and a no is a no. In a project whose marks do not answer "managed" it changes nothing and says so, and where no prompt can be answered — a coding agent's session, --json, no terminal — it refuses the run rather than letting the gate's verdict stand in: a confirmation nobody can answer is never a silent proceed. `fugaro update --ask` turns on one thing more, on any project: it asks for each repository's missing secret values by name with a hidden prompt, where without the flag the stage prints the `fugaro secrets set` line for each and asks nothing — a coding agent's session and --json ask for none there either, and with no terminal it fails at once with that line rather than waiting for a value. It also asks which agent.auth the project takes when the repositories it migrates write different ones (the default is the most common value) |
+| `--ask` | bool | `false` | no | ask for the confirmations a managed project's gate would have stood in for, one step at a time: without it a managed project takes no confirmation at all (the ruling of 2026-11-01), and this is the flag that puts them back for one run — the review's own question, and each step's own, the billable builds included. It never weakens the gate, which judges every document and refuses in its own sentence before any prompt, and it never stands in for a confirmation: the step's own question is asked, and a no is a no. In a project whose marks do not answer "managed" it changes nothing and says so, and where no prompt can be answered — a coding agent's session, --json, no terminal — it refuses the run rather than letting the gate's verdict stand in: a confirmation nobody can answer is never a silent proceed. `fugaro update --ask` turns on one thing more, on any project: it asks for each repository's missing secret values by name with a hidden prompt, where without the flag the stage prints the `fugaro secrets set` line for each and asks nothing — a coding agent's session and --json ask for none there either, and with no terminal it fails at once with that line rather than waiting for a value. |
 | `--bake-repos` | bool | `false` | no | answer the bake question without a terminal: whether a repository the build can read is baked into the image its job runs (the default is yes, and an absent key means the same). --bake-repos says yes, --bake-repos=false says no, and either one writes the value into the local config this run writes, which the same run publishes. Passing neither asks the question where it can be asked — on a run that creates the installation, and nowhere else: a run with a project config keeps the answer the project's own (the published policy's) and is never asked, which is the rule for a managed project. Either way the answer takes effect in the images built from then on: the build is what bakes a repository in, so the images already built keep what they have until they are rebuilt |
 | `--base` | stringSlice | `[]` | no | copy the release's base image (the only kind: base) into the project's registry now, besides what the checkout's fugaro.yaml needs (comma-separated or repeated) |
 | `--base-image` | stringArray | `[]` | no | a base image the image checks run and builds start from, recorded in the local config under its base kind (repeatable; KIND=IMAGE, or just IMAGE when its repository is named fugaro-<kind>; the kinds you don't name keep theirs) |
@@ -11808,7 +11908,7 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `-h`, `--help` | bool | `false` | no | help for validate |
 | `--json` | bool | `false` | no | print machine-readable output |
-| `--offline` | bool | `false` | no | never read the runs bucket or the project's published policy: resolve against the cached project layer, if any; a cascade file is refused, not admitted unproven |
+| `--offline` | bool | `false` | no | never read the runs bucket: resolve against the cached project layer, if any |
 | `--project-layer` | string | "" | no | resolve against this project layer file instead of the published one (also checks the file; for CI without bucket access, and before fugaro config publish) |
 
 Subcommands:

@@ -231,15 +231,25 @@ func runOrchestratorState(cmd *cobra.Command, o *orchestratorStateOptions) error
 // target is the part that grew.
 func measureOrchestratorState(s orchestrator.State) orchestratorStateSizes {
 	sizes := orchestratorStateSizes{
-		Items:         jsonBytes(s.WorkItems),
-		Decisions:     jsonBytes(s.Decisions),
-		Facts:         jsonBytes(s.Facts),
-		Intents:       jsonBytes(s.Intents),
-		Archived:      jsonBytes(s.Archived),
-		Counters:      jsonBytes(s.Counters),
 		Total:         jsonBytes(s),
 		Target:        orchestrator.MaxStateBytes,
 		CompactTarget: orchestrator.CompactTarget,
+	}
+	for _, sec := range orchestrator.SectionSizes(s) {
+		switch sec.Name {
+		case "work_items":
+			sizes.Items = sec.Bytes
+		case "decisions":
+			sizes.Decisions = sec.Bytes
+		case "facts":
+			sizes.Facts = sec.Bytes
+		case "intents":
+			sizes.Intents = sec.Bytes
+		case "archived":
+			sizes.Archived = sec.Bytes
+		case "counters":
+			sizes.Counters = sec.Bytes
+		}
 	}
 	sizes.Biggest = biggestOrchestratorEntries(s, 5)
 	return sizes

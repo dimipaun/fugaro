@@ -11,9 +11,9 @@
 # (`anthropic-api-key`, tier B) otherwise — never a provider's key (tier C) for
 # a Claude model. Nothing offline settles it: what answered a call is the
 # service's `credsvc: audit` line and nothing else, and the per-repository auth
-# setting the check used to read (`agent.auth`, `creds/repoauth/<slug>`) is gone
-# — a Claude call is routed for the whole installation, so there is no record to
-# narrow it by and this check reads none.
+# setting the check used to read (`creds/repoauth/<slug>`) is gone — a Claude
+# call is routed for the whole installation, so there is no record to narrow it
+# by and this check reads none.
 #
 # Usage:      bash scripts/live-checks/check193.sh
 #             bash scripts/live-checks/check193.sh --dry-run   (prints the plan

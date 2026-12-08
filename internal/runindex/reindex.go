@@ -96,9 +96,17 @@ func (f *Fold) Sweep(ctx context.Context) (SweepReport, error) {
 	if !ok {
 		return rep, errors.New("runindex: the database's clock was not seen (no Date header), so a claim cannot be judged fresh or lapsed; nothing was folded")
 	}
-	if found && cur.ExpiresAt.After(srv) {
+	if found && cur.ExpiresAt.After(srv) && !leaseWedged(cur, srv) {
 		rep.Held, rep.Holder = true, cur.Holder
 		return rep, nil
+	}
+	if found && leaseWedged(cur, srv) {
+		// A claim whose own stamps reach beyond anything a right writer could
+		// have written would hold the index until they lapse -- which the TTL
+		// does not bound, because the expiry is the writer's arithmetic. It is
+		// said in one line and taken over, so the fold carries on now.
+		f.warnf("the run index lease is wedged (holder %s, taken %s): it is released and the fold carries on",
+			cur.Holder, cur.At.UTC().Format(time.RFC3339))
 	}
 	if cur.Cursor != "" {
 		w, err := f.Walk(ctx)

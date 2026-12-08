@@ -551,7 +551,7 @@ func writeCatalogRecordFrom(t *testing.T, f *cloudFixture, slug, entry, def stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := gcp.CatalogRecordKey(slug, entry)
+	key, err := gcp.CatalogLegacyRecordKey(slug, entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -838,7 +838,7 @@ func TestDoctorCatalogImageNamesTheBuildCommand(t *testing.T) {
 	// both subtests fail with the "no build has built" warning.
 	t.Run("a record that does not parse says nothing", func(t *testing.T) {
 		f, dir, slug, ctx, lc, rf := build(t)
-		key, err := gcp.CatalogRecordKey(slug, "go")
+		key, err := gcp.CatalogLegacyRecordKey(slug, "go")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -850,7 +850,7 @@ func TestDoctorCatalogImageNamesTheBuildCommand(t *testing.T) {
 
 	t.Run("a record that cannot be read says nothing", func(t *testing.T) {
 		f, dir, slug, ctx, lc, rf := build(t)
-		key, err := gcp.CatalogRecordKey(slug, "go")
+		key, err := gcp.CatalogLegacyRecordKey(slug, "go")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -990,6 +990,76 @@ func TestDoctorImageCatalogFromThePublishedNode(t *testing.T) {
 	})
 }
 
+// TestDoctorCatalogNeedsNamesTheAddCommand: a workflow whose needs: no catalog
+// entry carries is a line, not a silence. The one command that fixes it is the
+// entry that carries the tool (`fugaro image add`), never `fugaro update`:
+// update publishes the catalog and its migration leaves such a workflow on the
+// image it runs today, so its line would be the loop the owner already ran.
+// The check is a warning — a run whose tools are missing is not a measurement —
+// and it fits the default view's line.
+//
+// Mutation (drop the ErrNoCoveringEntry arm in catalogNeedsChecks): the
+// workflow is reported by no line at all, which is the silence a launch refusal
+// alone leaves on a machine that runs no launch.
+func TestDoctorCatalogNeedsNamesTheAddCommand(t *testing.T) {
+	f := newCloudFixture(t)
+	isolateCache(t)
+	publishedLayer(t, f, testProjectLayer)
+	dir := doctorCatalogCheckout(t, f, minimalAnchored+"git: { provider: github }\nworkflows:\n  app: { needs: [postgres], commands: { build: sh build.sh, test: sh test.sh } }\n")
+	lc := fileEnv(t, f).lc
+	ctx := context.Background()
+	rf := resolvedLayerFixture(t, ctx, lc, dir)
+
+	cs := classifyDoctorChecks(doctorLayerChecks(ctx, lc, dir, rf))
+	c := layerCheck(cs, "catalog-needs-app")
+	if c == nil || c.Severity != "warning" {
+		t.Fatalf("check %+v, want a warning naming the workflow", c)
+	}
+	if !strings.Contains(c.Problem, "acme/other") || !strings.Contains(c.Problem, "postgres") {
+		t.Errorf("problem = %q, want the repository and the tag no entry carries", c.Problem)
+	}
+	if c.Fix != "fugaro image add <name> --tags postgres" {
+		t.Errorf("fix = %q, want the add command", c.Fix)
+	}
+	if strings.Contains(c.Fix, "fugaro update") {
+		t.Errorf("fix = %q: update publishes the catalog and leaves this workflow on the image it runs today", c.Fix)
+	}
+	if c.Class != doctorClassActionable {
+		t.Errorf("the check is classed %q, want %q: a warning that fails --strict may never be hidden from the default view", c.Class, doctorClassActionable)
+	}
+	if line := doctorSeverityWord(*c) + " " + c.ID + ": " + doctorShortProblem(*c) + " " + doctorShortFix(*c); len([]rune(line)) > 140 {
+		t.Errorf("the line is %d runes, want at most 140: %q", len([]rune(line)), line)
+	}
+}
+
+// TestDoctorCatalogNeedsIsSilentWhenAnEntryCarriesTheTags: the check is the
+// resolver's own answer, so a workflow an entry covers gets no line, a workflow
+// that pins an entry is not this check's (a pin is used whatever it covers and
+// warns instead), and a catalog nobody read leaves the resolver answering the
+// same SourceRepo it answers the launcher — the entry may be there, so nothing
+// is claimed.
+func TestDoctorCatalogNeedsIsSilentWhenAnEntryCarriesTheTags(t *testing.T) {
+	cases := map[string]string{
+		"an entry carries every needed tag": "  app: { needs: [node], commands: { build: sh build.sh, test: sh test.sh } }\n",
+		"the workflow pins an entry":        "  app: { image_name: go, needs: [postgres], commands: { build: sh build.sh, test: sh test.sh } }\n",
+		"the workflow names no tool":        "  app: { commands: { build: sh build.sh, test: sh test.sh } }\n",
+	}
+	for name, wf := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newCloudFixture(t)
+			isolateCache(t)
+			publishedLayer(t, f, testProjectLayer)
+			dir := doctorCatalogCheckout(t, f, minimalAnchored+"git: { provider: github }\nworkflows:\n"+wf)
+			lc := fileEnv(t, f).lc
+			ctx := context.Background()
+			rf := resolvedLayerFixture(t, ctx, lc, dir)
+			if c := layerCheck(doctorLayerChecks(ctx, lc, dir, rf), "catalog-needs-app"); c != nil {
+				t.Fatalf("a workflow this check is not about got a line: %+v", c)
+			}
+		})
+	}
+}
+
 // doctorPrebuiltCatalogFixture is the project image catalog a prebuilt entry's
 // own check is judged against: one entry that is somebody else's image, which
 // no build writes an image for and whose whole run is the smoke of that
@@ -1013,7 +1083,7 @@ func writeCatalogRecordAs(t *testing.T, f *cloudFixture, slug, entry, ref string
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := gcp.CatalogRecordKey(slug, entry)
+	key, err := gcp.CatalogLegacyRecordKey(slug, entry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1149,7 +1219,7 @@ func TestPrebuiltEntrySmokedReportsInDoctor(t *testing.T) {
 	// smoked: doctor's best effort says nothing about what it could not read.
 	t.Run("a record that does not parse says nothing", func(t *testing.T) {
 		f, dir, ctx, lc, rf, slug := build(t)
-		key, err := gcp.CatalogRecordKey(slug, "node22")
+		key, err := gcp.CatalogLegacyRecordKey(slug, "node22")
 		if err != nil {
 			t.Fatal(err)
 		}

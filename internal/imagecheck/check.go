@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,6 +48,7 @@ const (
 	ReasonImageConfig     = "image-config"
 	ReasonLockfiles       = "lockfiles"
 	ReasonBase            = "base"
+	ReasonBaseRelease     = "base-release"
 	ReasonPaths           = "paths"
 	ReasonMaxAge          = "max-age"
 	ReasonBuiltCommitGone = "built-commit-gone"
@@ -250,12 +252,13 @@ const ReasonCatalogContext = "catalog-context"
 const ReasonCatalogTemplate = "catalog-template"
 
 // CatalogRecordState is one catalog entry's build record, as
-// internal/backend/gcp's record step writes it to
-// CatalogRecordKey(slug, entry) and this check reads it: which copy the
-// build read (the sha256 of the bytes it built, the object's generation and
-// the commit PIC3's copy took it from), the base it was built FROM and the
-// image it produced. Its field names are the record's JSON keys, and the
-// ones whose meaning matches a workflow Record's are spelled the same.
+// internal/backend/gcp's record step writes it (gcp.CatalogLegacyRecordKey,
+// the per-repository key, until D3812's build task writes the project's own,
+// gcp.CatalogRecordKey) and this check reads it: which copy the build read
+// (the sha256 of the bytes it built, the object's generation and the commit
+// PIC3's copy took it from), the base it was built FROM and the image it
+// produced. Its field names are the record's JSON keys, and the ones whose
+// meaning matches a workflow Record's are spelled the same.
 type CatalogRecordState struct {
 	Version int    `json:"version"`
 	Entry   string `json:"entry"`
@@ -352,9 +355,23 @@ type CatalogInputs struct {
 	RecordRelease string
 	// Epoch is the base-image epoch this binary builds under (BaseEpoch), and
 	// the base trigger is that number against the record's: an entry built
-	// from other base image files is stale. A new base release, or the same
-	// epoch rebuilt at another digest, is not (D3445, D3446).
+	// from other base image files is stale. The same epoch rebuilt at another
+	// digest is not (D3445, D3446); a new base release is BaseRelease's
+	// trigger, not this one.
 	Epoch int
+	// BaseRelease is the fugaro release the base a rebuild would be built FROM
+	// names, read by the caller off the job's own base image, and when that
+	// base names no release of ours it is a value RecordRelease cannot predate
+	// (it is empty, or not a release). A record built FROM an earlier
+	// release's base states a release in RecordRelease that predates it, and
+	// that is the trigger: a release moves the base image even when no file
+	// under images/ changed, so an entry the release behind built holds a
+	// runner older than the launcher's stamp and a run on it can halt at the
+	// identity claim (the 2026-12-04 incident). A record that does not predate
+	// it leaves the trigger out: a newer record is not rebuilt FROM the older
+	// base, and unknown is not older, so a custom base is left as it is
+	// (D3467).
+	BaseRelease string
 	// BaseRef is the base the entry would be built FROM and BaseDigest its
 	// current digest ("" when it couldn't be read). Neither fires the base
 	// trigger — the epoch does (D3446) — and both are recorded with the
@@ -414,7 +431,8 @@ type CatalogDecision struct {
 // DecideCatalog evaluates one catalog entry's triggers, in the order the
 // workflow check evaluates them: force, the definition the last build read,
 // the build context it read, the template the build would run, the base image's
-// epoch, the baked repository's dependency files, then the image's age. Every
+// epoch, the record's base release against the base a rebuild would use, the
+// baked repository's dependency files, then the image's age. Every
 // trigger that fires is recorded, and the reasons keep that order, so a night
 // when both the definition and the epoch moved records catalog-definition
 // before base. It makes no calls: the caller reads everything first.
@@ -460,6 +478,17 @@ func DecideCatalog(in CatalogInputs) CatalogDecision {
 		}
 		if in.Epoch != rec.Epoch {
 			fired = append(fired, ReasonBase)
+		}
+		// The record's own base release against the base a rebuild would be
+		// built FROM: only a record that predates it is rebuilt, and either
+		// value not being a release of ours leaves the trigger out, so a
+		// custom base is never rebuilt and an unreadable one is carried past
+		// (unknown is not older). A record NEWER than the job's base is not
+		// rebuilt: a build FROM the older base would put back the very runner
+		// older than this launcher that the trigger exists to replace (a
+		// partial update, a build from a newer CLI).
+		if releaseOlder(in.RecordRelease, in.BaseRelease) {
+			fired = append(fired, ReasonBaseRelease)
 		}
 		if in.Lockfiles {
 			fired = append(fired, ReasonLockfiles)
@@ -512,11 +541,44 @@ func (in CatalogInputs) saltMatches(rec *CatalogRecordState) bool {
 	return rec.TemplateSalt == gcp.TemplateSaltV1(in.RecordRelease)
 }
 
-// CatalogCheckKey is where one catalog entry's check state is written, beside
-// its build record (gcp.CatalogRecordKey, whose directory it shares): under
+// releaseOlder reports whether release a predates release b, both the X.Y.Z
+// form releaseOf reads off a base image. A value that is not that form is not
+// judged: it neither predates the other nor is predated by it, so the
+// base-release trigger is left out (unknown is not older).
+func releaseOlder(a, b string) bool {
+	an, aok := releaseNumbers(a)
+	bn, bok := releaseNumbers(b)
+	if !aok || !bok {
+		return false
+	}
+	return slices.Compare(an[:], bn[:]) < 0
+}
+
+// releaseNumbers parses the X.Y.Z release releaseOf reads off a base image,
+// and whether the value is that form at all: a dev build, a hand-pushed image
+// or one mirrored without a release tag does not parse and is never judged.
+func releaseNumbers(v string) ([3]int, bool) {
+	var n [3]int
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return n, false
+	}
+	for i, p := range parts {
+		x, err := strconv.Atoi(p)
+		if err != nil {
+			return n, false
+		}
+		n[i] = x
+	}
+	return n, true
+}
+
+// CatalogCheckKey is where one catalog entry's check state is written: under
 // the repository whose build account the entry is built as, so the same
-// builds/<slug>/ grant the build account already holds covers it. It makes no
-// calls, and takes the slug and entry gcp.CatalogRecordKey validated.
+// builds/<slug>/ grant the build account already holds covers it. It is not
+// beside the build record, whose key is the project's (gcp.CatalogRecordKey,
+// D3812) and not a repository's. It makes no calls, and takes the slug and
+// entry gcp.CatalogLegacyRecordKey validated.
 func CatalogCheckKey(slug, entry string) string {
 	return "builds/" + slug + "/catalog/" + entry + "/check.json"
 }

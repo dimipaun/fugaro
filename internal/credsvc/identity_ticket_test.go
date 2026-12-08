@@ -91,15 +91,10 @@ func newTickets(t *testing.T, mutate ...func(*svc, *Config)) *tickets {
 	scope := &fakeTicketScope{}
 	s := newSvcWith(t, func(s *svc, cfg *Config) {
 		cfg.DB = client
-		// The installation's own repository table, spelled out: a deployment
-		// with shared or review job accounts must carry one (NewServer refuses
-		// it otherwise, because a shared call is paired with a run through it),
-		// and the derived table is the same one.
-		cfg.Repos = map[string]string{s.slug: testRepo, testSlug(t, testOtherRepoPath): testOtherRepo}
 		// The sibling account is bound to the fixture's own repository and runs
 		// as a job of its own, so an ask that names it is refused by the
-		// ACCOUNT check and not by the repository table — which is what
-		// TestTicketRefusesUnknownRepositoryAndForeignAccount turns on.
+		// ACCOUNT check — which is what
+		// TestTicketRefusesAForeignAccount turns on.
 		cfg.JobAccounts = append(cfg.JobAccounts, JobAccount{Email: testSiblingSA, Slug: s.slug, Repo: testRepo})
 		cfg.Identity = IdentityConfig{
 			Signer:     testIssuer,
@@ -147,10 +142,13 @@ func (f *tickets) person(addr string) IdentityCaller {
 
 // goodAsk is the ask a launcher of this installation makes: the fixture's own
 // repository and run, its job's account, the launcher's own name, a branch, and
-// a runtime inside the installation's maximum.
+// a runtime inside the installation's maximum. The ask NAMES its repository
+// (R2, T8): the installation resolves none from the slug, so an ask that named
+// none would be refused before any of this is judged.
 func (f *tickets) goodAsk() identitywire.TicketRequest {
 	return identitywire.TicketRequest{
 		Slug:              f.slug,
+		Repo:              testRepo,
 		Run:               f.run,
 		Account:           testJobSA,
 		Launcher:          testLauncherAccount,
@@ -489,27 +487,12 @@ func TestTicketRefusedAfterClaimOrOutcome(t *testing.T) {
 	})
 }
 
-// TestTicketRefusesUnknownRepositoryAndForeignAccount is R4's second and fourth
-// checks: the repository must be one this installation has a job for, and the
-// account must be a job account its runs go out on.
-//
-// The unknown repository is answered the launch-scope refusal, which is the
-// reading this task took of R4's sentence: "this installation serves no
-// repository of that slug" and "you hold no launch action on it" are one thing
-// for a caller — it gets no ticket — and what it does about either is the same.
-func TestTicketRefusesUnknownRepositoryAndForeignAccount(t *testing.T) {
-	t.Run("a repository this installation does not serve", func(t *testing.T) {
-		f := newTickets(t)
-		ask := f.goodAsk()
-		ask.Slug = "acme-nowhere"
-		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
-		f.refused(t, rec, body, testLauncherAccount, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted)
-		if len(f.scope.asks) != 0 {
-			t.Errorf("the launch scope was asked about a repository this installation does not serve: the table is refused before the resolver")
-		}
-		f.nothingWritten(t)
-	})
-
+// TestTicketRefusesAForeignAccount is R4's fourth check: the account must be a
+// job account the repository's runs go out on. Since T8 the repository is not
+// looked up in an installation's table at all — it is the name the ask carries,
+// judged by the project's published allow-list — so a foreign account is the
+// route's own membership check.
+func TestTicketRefusesAForeignAccount(t *testing.T) {
 	t.Run("an account that is not this repository's job", func(t *testing.T) {
 		f := newTickets(t)
 		ask := f.goodAsk()
@@ -766,6 +749,20 @@ func TestTicketAdmitsTheInstallationsOtherJobAccounts(t *testing.T) {
 	t.Run("a shared project job's account", func(t *testing.T) {
 		f := newTickets(t, func(_ *svc, cfg *Config) {
 			cfg.SharedAccounts = []SharedJobAccount{{Email: testSharedSA, Profile: testSharedProfile, Repos: []string{testSharedRepo}}}
+		})
+		ask := f.goodAsk()
+		ask.Account = testSharedSA
+		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+		f.issued(t, rec, body)
+	})
+
+	t.Run("a shared job's account whose profile admits the repository by a glob", func(t *testing.T) {
+		// T7/D3741: a shared row's Repos is an allow-list, and the glob
+		// spelling every other reader admits it by is admitted here too
+		// (AdmitRepo, not a byte comparison): a slices.Contains would refuse
+		// every repository a profile covers by a pattern.
+		f := newTickets(t, func(_ *svc, cfg *Config) {
+			cfg.SharedAccounts = []SharedJobAccount{{Email: testSharedSA, Profile: testSharedProfile, Repos: []string{"github/acme/*"}}}
 		})
 		ask := f.goodAsk()
 		ask.Account = testSharedSA
@@ -1062,6 +1059,7 @@ func TestTicketRefusesJobNotMapped(t *testing.T) {
 		f := newTickets(t, func(s *svc, _ *Config) { s.policy.shared = decodeTestPolicy(t, doc) })
 		ask := f.goodAsk()
 		ask.Slug = testSlug(t, testOtherRepoPath)
+		ask.Repo = testOtherRepo
 		ask.Account = profileAccount()
 		rec, body := f.ask(t, f.person(testLauncherAccount), ask)
 		e := f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
@@ -1140,17 +1138,21 @@ func TestTicketRefusesJobNotMapped(t *testing.T) {
 // TestOldAccountsUnchanged is release N's rule, and the reason the three older
 // arms are decided before the policy is read: every account the installation
 // admitted before RS1 is admitted exactly as it was, whatever the published node
-// says — a node that maps this repository to a profile job, a node that maps
-// nothing, and a node that cannot be read at all.
+// says — a node that maps this repository to a profile job and a node that maps
+// nothing.
 //
 // It is not a restatement of TestTicketAdmitsTheInstallationsOtherJobAccounts,
 // which is the older classes' own test: what is under test here is that F4's arm
-// takes nothing away from them and adds no condition they have to satisfy. The
-// unreadable node is the sharpest of the three, and it is why the arm returns a
-// fault rather than folding the read into "not admitted": an installation whose
-// node is briefly unreadable loses no launch that works today, and the accounts
-// that need the node are told the service could not answer rather than that
-// they are wrong.
+// takes nothing away from them and adds no condition they have to satisfy.
+//
+// The unreadable node is NOT a case of this rule any more. It was, while the
+// only thing the route read the node for was F4's arm; T2 (R5) reads it for the
+// repository the identity carries too, and a policy nobody could read is
+// answered as the service's own failure before any launch — which is the
+// launcher's own refusal one step earlier (the gate reads the node first, so no
+// launch reaches this route with an unreadable one). What stays true of the
+// older arms is the property this test is about: they are decided from the
+// installation's own tables and never from the node.
 func TestOldAccountsUnchanged(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -1159,9 +1161,6 @@ func TestOldAccountsUnchanged(t *testing.T) {
 		{"a policy that maps the repository", rs1Policy(t)},
 		{"a policy that maps nothing", func(s *svc, _ *Config) {
 			s.policy.shared = decodeTestPolicy(t, testPolicyDoc())
-		}},
-		{"a policy the service cannot read", func(s *svc, _ *Config) {
-			s.policy.sharedErr = errors.New("the database refused the read")
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1183,5 +1182,190 @@ func TestOldAccountsUnchanged(t *testing.T) {
 			}
 			f.noLines(t)
 		})
+	}
+}
+
+// T2's tests: the repository the ticket route signs into the record's claims
+// (D3740). The name is the one the installation's own table holds for the ask's
+// slug, held to ValidateRepoClaim's form and hash and to the project's published
+// allow-list (AdmitRepo, read through the scope's policy hook) — and it is
+// signed for every class the route admits, the orchestrator's included, because
+// the launch scope never judges that class against a repository (R8).
+
+// TestTicketSignsTheRepositoryClaim: the name the installation's own table holds
+// for the ask's slug travels into the record's claims, so a reader resolves a
+// run's repository from its verified identity once the table is gone (R1).
+func TestTicketSignsTheRepositoryClaim(t *testing.T) {
+	t.Run("a person on the roster", func(t *testing.T) {
+		f := newTickets(t)
+		rec, body := f.ask(t, f.person(testLauncherAccount), f.goodAsk())
+		f.issued(t, rec, body)
+		if got := f.record(t, f.slug, f.run).Claims.Repo; got != testRepo {
+			t.Errorf("the record's claims carry repository %q, want the installation's own %q (D3740)", got, testRepo)
+		}
+	})
+
+	// R8: the orchestrator's ask is bound to an attempt of its own record and
+	// judged by no launch scope (LM24), so this route is the only place its
+	// repository meets the project's allow-list — and a name it did not meet
+	// would strand orchestrated runs the moment the table goes (phase 2).
+	t.Run("the resident orchestrator", func(t *testing.T) {
+		f := newTickets(t)
+		ask := f.goodAsk()
+		ask.Attempt = "wi-1:1"
+		ask.ContextRepos = nil
+		caller := IdentityCaller{Address: testOrchestratorSA, Class: identitywire.ClassOrchestrator}
+		rec, body := f.ask(t, caller, ask)
+		f.issued(t, rec, body)
+		if got := f.record(t, f.slug, f.run).Claims.Repo; got != testRepo {
+			t.Errorf("the orchestrator's run is signed repository %q, want the installation's own %q (R8)", got, testRepo)
+		}
+	})
+}
+
+// TestTicketRefusesARepositoryThePolicyDoesNotAdmit: the name is admitted by the
+// project's published allow-list, read through the scope's own policy hook
+// (D3740, R5), and a repository the list does not admit is refused with the
+// launch scope's own refusal — it is the same fact the gate refuses one step
+// earlier. It holds for the orchestrator's class too (R8), which the launch
+// scope never judges against a repository.
+func TestTicketRefusesARepositoryThePolicyDoesNotAdmit(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		caller  IdentityCaller
+		attempt identitywire.AttemptID
+	}{
+		{"a person on the roster", IdentityCaller{Address: testLauncherAccount, Class: identitywire.ClassPerson}, ""},
+		{"the resident orchestrator", IdentityCaller{Address: testOrchestratorSA, Class: identitywire.ClassOrchestrator}, "wi-1:1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTickets(t)
+			// A published policy that admits another repository and not this
+			// one: the answer is the policy's own sentence, which names the
+			// repository and the command that adds it.
+			f.policy.shared.AllowRepos = []string{testOtherRepo}
+			ask := f.goodAsk()
+			ask.Attempt = tc.attempt
+			ask.ContextRepos = nil
+			rec, body := f.ask(t, tc.caller, ask)
+			e := f.refused(t, rec, body, tc.caller.Address, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted)
+			if !strings.Contains(e.Message, testRepo) {
+				t.Errorf("the refusal does not name the repository it refused: %s", e.Message)
+			}
+			f.nothingWritten(t)
+		})
+	}
+}
+
+// TestTicketRefusesAnAskThatNamesNoRepository is R2 and T8's red step at this
+// route: the repository name is the launcher's to send, and the installation's
+// table that answered an ask naming none is gone. A slug names its repository
+// back only against a table, so an ask that carries no name can be signed no
+// repository at all — and it is a launcher of the release behind, whose own
+// answer names the one fix.
+func TestTicketRefusesAnAskThatNamesNoRepository(t *testing.T) {
+	f := newTickets(t)
+	ask := f.goodAsk()
+	ask.Repo = ""
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	e := f.refused(t, rec, body, testLauncherAccount, StatusUnverified, identitywire.RefusalRepoRequired, ReasonNotAdmitted)
+	if !strings.Contains(e.Message, "fugaro update") {
+		t.Errorf("the refusal does not name the fix: %s", e.Message)
+	}
+	f.nothingWritten(t)
+}
+
+// TestTicketRefusesAnAskWithNoPublishedPolicy: R5 in phase 2. The ask carries
+// the repository's own name, but the project has published no policy — so there
+// is no allow_repos list that could admit it, and the name cannot be judged. A
+// project with NO published policy is a different thing from one that published
+// an empty allow-list, but both sign nothing (T8).
+func TestTicketRefusesAnAskWithNoPublishedPolicy(t *testing.T) {
+	f := newTickets(t, func(s *svc, _ *Config) { s.policy.sharedFound = false })
+	rec, body := f.ask(t, f.person(testLauncherAccount), f.goodAsk())
+	f.refused(t, rec, body, testLauncherAccount, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted)
+	f.nothingWritten(t)
+}
+
+// TestTicketSignsTheNameTheAskCarries: T7/D3740. A launcher that carries the
+// run's canonical repository is signed that name, held to the form and hash a
+// table entry was held to (the route's shape check) and to the project's
+// published allow-list. Since T8 it is the only source of one.
+func TestTicketSignsTheNameTheAskCarries(t *testing.T) {
+	f := newTickets(t)
+	ask := f.goodAsk()
+	ask.Repo = testRepo
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	f.issued(t, rec, body)
+	if got := f.record(t, f.slug, f.run).Claims.Repo; got != testRepo {
+		t.Errorf("the record's claims carry repository %q, want the name the ask carried, %q (T7)", got, testRepo)
+	}
+}
+
+// TestTicketRefusesANameThatIsNotTheSlugsRepository: the ask's own name is held
+// to the same rule a table entry was (ValidateRepoClaim): it must be canonical
+// and hash to the run's slug. testOtherRepo is canonical but hashes to another
+// repository's slug, so the ask names a repository that is not its own and is
+// refused at the shape check — before anything of the installation is read, and
+// long before a name is signed.
+func TestTicketRefusesANameThatIsNotTheSlugsRepository(t *testing.T) {
+	f := newTickets(t)
+	ask := f.goodAsk()
+	ask.Repo = testOtherRepo
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+	f.nothingWritten(t)
+}
+
+// TestTicketAnswersUnavailableWhenThePolicyCannotBeRead: a policy node nobody
+// could read is the service's own failure and never an allow-list that admits
+// nothing (R5, R16). A run's gateway reads a 403 as a missing invoke grant and
+// halts, so a launch that holds its scope must not be told it does not.
+func TestTicketAnswersUnavailableWhenThePolicyCannotBeRead(t *testing.T) {
+	f := newTickets(t, func(s *svc, _ *Config) { s.policy.sharedErr = errors.New("the database refused the read") })
+	rec, body := f.ask(t, f.person(testLauncherAccount), f.goodAsk())
+	f.refused(t, rec, body, testLauncherAccount, StatusUnavailable, ErrorStateUnavailable, ErrorStateUnavailable)
+	if logs := f.logs.String(); !strings.Contains(logs, "could not be read") {
+		t.Errorf("the service's own line does not name the fault: %s", logs)
+	}
+	f.nothingWritten(t)
+}
+
+// TestTicketRefusesAnAskOverTheCap: the repository claim is never dropped, so
+// an ask whose claim set does not fit the cap a custom token may carry is
+// refused rather than signed without a repository (T8, F6, R1).
+//
+// Phase 1 dropped the name and let the installation's table answer for the run;
+// the table is gone, so a name that does not fit is a run with no repository at
+// all and the launcher has to narrow the ask.
+func TestTicketRefusesAnAskOverTheCap(t *testing.T) {
+	f := newTickets(t)
+
+	// One ask with a short context repo: the set the route builds for it, and
+	// the width the padding below is measured against.
+	base := f.goodAsk()
+	base.ContextRepos = []string{"acme/pad"}
+	res, body := f.ask(t, f.person(testLauncherAccount), base)
+	f.issued(t, res, body)
+	full := f.record(t, f.slug, f.run).Claims
+	if full.Repo != testRepo {
+		t.Fatalf("the record of an ask inside the cap carries repository %q, want the ask's %q", full.Repo, testRepo)
+	}
+
+	// The context repo that puts the set one byte over the cap. The ask is for
+	// a run of its own, so a record written for it would be a record this
+	// refusal left and not the one the ask above earned.
+	pad := token.MaxClaimsBytes + 1 - token.ClaimsSize(full)
+	if pad <= 0 {
+		t.Fatalf("the set is %d bytes, already over the %d cap: this test cannot state the boundary", token.ClaimsSize(full), token.MaxClaimsBytes)
+	}
+	const overCapRun = "20261020-090001-ab12"
+	ask := f.goodAsk()
+	ask.Run = overCapRun
+	ask.ContextRepos = []string{"acme/pad" + strings.Repeat("p", pad)}
+	rec, body := f.ask(t, f.person(testLauncherAccount), ask)
+	f.refused(t, rec, body, testLauncherAccount, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused)
+	if _, found, err := f.store.Get(context.Background(), f.slug, overCapRun); err != nil || found {
+		t.Errorf("the refused ask wrote a record (found=%v, err=%v): a claim set that does not fit the cap is refused before anything is stored", found, err)
 	}
 }

@@ -21,8 +21,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -71,6 +73,9 @@ type enrolledRootsOpts struct {
 	// than the enrolment: the list a default profile is written with
 	// (createDefaultProfiles) and the list UO2 holds to the enrolment.
 	written map[string]any
+	// yaml is the repository's default branch, enrolledRootsYAML when empty: the
+	// one test about the stale Vertex record names no agent.auth in its file.
+	yaml string
 }
 
 // enrolledRootsRig is the world UO2 is about: an installation whose published
@@ -117,7 +122,11 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 	// repository it lists: the secrets stage reads them all, and this run is not
 	// in a checkout for its own repository to be the whole answer.
 	for _, repo := range o.repos {
-		dir := repoCheckout(t, "https://bitbucket.org/"+repo+".git", enrolledRootsYAML)
+		yaml := o.yaml
+		if yaml == "" {
+			yaml = enrolledRootsYAML
+		}
+		dir := repoCheckout(t, "https://bitbucket.org/"+repo+".git", yaml)
 		rig.dirs[repo] = dir
 		slug, err := task.Slug("bitbucket", repo)
 		if err != nil {
@@ -147,6 +156,11 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 			label = l
 		}
 		writeRepoStateObject(t, r, slug, repoRootStateDoc(t, slug))
+		// The tree the release behind wrote into that repository's own workdir:
+		// the retirement opens that copy and never one this binary rebuilds
+		// (UO6), and this rig's terraform is scripted, so the tree only has to be
+		// there.
+		seedRepoRootWorkdir(t, slug, repoRootTreeFiles())
 		r.run.SetJob(enrolledJobName(slug), map[string]string{
 			gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "app",
 		}, "us-east5-docker.pkg.dev/proj-1234/fugaro/"+slug+"-app:1")
@@ -521,6 +535,72 @@ func TestRetireWaitsOnInFlight(t *testing.T) {
 	}
 	if len(r.run.JobDeletes()) != 0 {
 		t.Errorf("the update deleted %v through the API", r.run.JobDeletes())
+	}
+	if names := r.stateObjects(t, repo); len(names) == 0 {
+		t.Errorf("the state object went, so a later update has nothing left to retire")
+	}
+}
+
+// TestRetireWaitsOnAnOpenBuildLease: D3816 under the walk. The whole root's
+// retirement destroys the repository's build account, and the account is the
+// identity a derived `--workflow` build runs as. A build lease the repository
+// still holds open is a build that may still be running, so the update names it
+// and leaves the whole root alone -- a later update retires it once that build
+// has finished -- and nothing of the root is removed, planned or deleted in the
+// meantime.
+func TestRetireWaitsOnAnOpenBuildLease(t *testing.T) {
+	const repo = enrolledRootsSandbox
+	r := newEnrolledRootsRig(t, enrolledRootsOpts{repos: []string{repo}, rooted: []string{repo}, proxy: true})
+	slug := r.slug[repo]
+	r.db.Set(budget.PathBuildLease(slug, "b-1"), budget.BuildLease{
+		State: budget.BuildLeaseOpen, Repo: slug, ID: "b-1", By: "owner@example.com",
+		Exp: time.Now().Add(time.Hour).UnixMilli(),
+	})
+	out, err := r.update(t)
+	if err != nil {
+		t.Fatalf("the update failed over a repository with a build in flight: %v\n%s", err, out)
+	}
+	want := "note: " + repo + "'s own root is not retired here: a build of it may still be running" +
+		"; a later update retires it once that build has finished"
+	if !strings.Contains(out, want) {
+		t.Errorf("the run does not say %q:\n%s", want, out)
+	}
+	// The repository root's own flow did not reach its plans: the run's one
+	// apply is the converge's, and no destroy plan and no state removal of this
+	// root's addresses is in the log.
+	if callsPlanDestroy(r.calls(t)) || len(r.ran(t, "state rm")) != 0 || len(r.ran(t, "apply")) != 1 {
+		t.Errorf("the walk retired a root with a build in flight: %q", r.retireCalls(t))
+	}
+	if names := r.stateObjects(t, repo); len(names) == 0 {
+		t.Errorf("the state object went, so a later update has nothing left to retire")
+	}
+}
+
+// TestRetireWaitsWhenTheBuildLeaseCannotBeRead: D3816's failing direction. A
+// build lease database the update cannot read is not "no build is running": the
+// account may not be destroyed under a build nobody could see, so the whole
+// root waits -- the repository is held, and the line names the repository whose
+// build could not be read -- and nothing of the root is removed, planned or
+// deleted in the meantime.
+func TestRetireWaitsWhenTheBuildLeaseCannotBeRead(t *testing.T) {
+	const repo = enrolledRootsSandbox
+	r := newEnrolledRootsRig(t, enrolledRootsOpts{repos: []string{repo}, rooted: []string{repo}, proxy: true})
+	slug := r.slug[repo]
+	r.db.DenyRead(budget.PathBuildLeases(slug))
+	out, err := r.update(t)
+	if err == nil {
+		t.Fatalf("a run that held a repository reported success:\n%s", out)
+	}
+	if got := ExitCode(err); got != ExitUserError {
+		t.Fatalf("the run is exit %d, want %d: a read it could not make is held for the owner, never a failure of the whole update\n%s",
+			got, ExitUserError, out)
+	}
+	want := "held for you (repository): " + repo + ": its own root is not retired here: whether a build of " + repo + " is running could not be read"
+	if !strings.Contains(out, want) {
+		t.Errorf("the run does not hold %s with the read it could not make:\n  want %q\n%s", repo, want, out)
+	}
+	if callsPlanDestroy(r.calls(t)) || len(r.ran(t, "state rm")) != 0 || len(r.ran(t, "apply")) != 1 {
+		t.Errorf("the walk retired a root whose build leases it could not read: %q", r.retireCalls(t))
 	}
 	if names := r.stateObjects(t, repo); len(names) == 0 {
 		t.Errorf("the state object went, so a later update has nothing left to retire")

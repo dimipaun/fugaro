@@ -108,14 +108,6 @@ func (a RTDBAccess) Migrated(ctx context.Context) (bool, error) {
 // LaunchScopeConfig is what the check is built from, and every field is the
 // service's side of one of the gate's inputs.
 type LaunchScopeConfig struct {
-	// Repos is the installation's repository table: the storage slug of every
-	// repository this installation has a job for, and its canonical name
-	// ("github/acme/app"). The gate derives the canonical from the repository
-	// the launch's task names; the issuer cannot, because a slug is a hash and
-	// names its repository back only against this table (D1066). A slug the
-	// table does not hold is refused rather than guessed at, so a caller cannot
-	// reach a scope judgement about a repository nothing here can name.
-	Repos map[string]string
 	// Records is the roles-and-scopes records (internal/access). A nil reader
 	// and a nil database are one state: an installation with no roster, which
 	// the gate reads as nothing to judge by and allows.
@@ -162,7 +154,7 @@ func (sc launchScope) Check(ctx context.Context, caller IdentityCaller, ask iden
 		return fmt.Errorf("%w: the caller's class %q is not one the launch scope judges", ErrNoLaunchScope, string(caller.Class))
 	}
 
-	canonical, kind, ok := sc.canonical(ask.Slug)
+	canonical, kind, ok := sc.repository(ask)
 	if !ok {
 		return fmt.Errorf("%w: this installation has no repository %q, so no scope on one can be judged", ErrNoLaunchScope, safetext.Field(ask.Slug))
 	}
@@ -170,6 +162,15 @@ func (sc launchScope) Check(ctx context.Context, caller IdentityCaller, ask iden
 	allow, published, err := sc.policyAllow(ctx)
 	if err != nil {
 		return err
+	}
+	if !published {
+		// R5 (T8): the ask names its own repository and no project policy is
+		// published — so there is no allow_repos list that could admit the
+		// name, and the launch is refused here exactly as the ticket route
+		// refuses it. A person a policy does not admit is a refusal they can
+		// act on; a name nothing published admits is one they cannot, and it is
+		// kept out before the resolver so the two readers agree.
+		return fmt.Errorf("%w: the ask names the repository %s itself and this project has published no policy, so no allow_repos admits it", ErrNoLaunchScope, safetext.Field(canonical))
 	}
 
 	in, placed, err := sc.accessInput(ctx, allow, published)
@@ -265,18 +266,21 @@ func (sc launchScope) Check(ctx context.Context, caller IdentityCaller, ask iden
 	return nil
 }
 
-// canonical is the canonical name and the provider kind of the repository one
-// ask is for, from the ask's slug: the installation's table is the only thing
-// that names a repository back from its storage slug (task.Slug is a hash of
-// the pair), and an entry this check cannot read as a repository is refused
-// rather than judged - the kind is what a context repository is canonically
-// named with, and a table that does not carry one would canonicalize them in a
-// spelling no allow-list matches.
-func (sc launchScope) canonical(slug string) (canonical, kind string, ok bool) {
-	canonical, ok = sc.cfg.Repos[slug]
-	if !ok {
+// repository is the canonical name and the provider kind of the repository one
+// ask is for (D3740, R2): the name the ask itself carries, held to the form, the
+// wildcard rule and the hash (ValidateRepoClaim) — the same rules the route
+// holds it to, so the two readers judge one name. The installation's table is
+// gone (T8), so an ask that names none is refused here rather than looked up.
+func (sc launchScope) repository(ask identitywire.TicketRequest) (canonical, kind string, ok bool) {
+	if ask.Repo == "" || ValidateRepoClaim(ask.Slug, ask.Repo) != nil {
 		return "", "", false
 	}
+	return sc.split(ask.Repo)
+}
+
+// split cuts a canonical name into its provider kind and says whether it reads
+// as a repository at all.
+func (sc launchScope) split(canonical string) (string, string, bool) {
 	kind, repo, cut := strings.Cut(canonical, "/")
 	if !cut || kind == "" || repo == "" {
 		return "", "", false

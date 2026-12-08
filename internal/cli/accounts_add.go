@@ -10,18 +10,16 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
 // This file is the local-config half of `fugaro accounts add`: the name, the
-// repositories, the profile, the subset rule and the one sentence it prints.
-// writes the two keys that decide where a named account's token may be sent
+// repositories, the profile and the one sentence it prints. It writes the two
+// keys that decide where a named account's token may be sent
 // and which profile serves it, and nothing else — the secret and the converge
 // are the second half. The edit is internal/yamledit's and the write is the
 // settings commands' shared helper, so this command asks for the same kind of
@@ -79,11 +77,7 @@ gets no job of its own: that list is what serves an account's Claude OAuth
 token, and the credentials service serves a key credential's value, so no job
 of the account's own carries it.
 
---repos defaults to this checkout's origin repository. A profile that lists
-accounts must write its own allow_repos, and every account it lists must cover
-every repository on it: an account that covers less is refused before the file
-is touched, naming the repositories it is missing, because widening the account
-silently is what that rule exists to prevent.
+--repos defaults to this checkout's origin repository.
 
 --type declares the name as a typed credential as well, in this prefix's
 credentials block: the entry that lets a pool list the name as a member
@@ -165,8 +159,7 @@ step no plan admits.`,
 }
 
 // runAccountsAdd is the order spec §2.2 forces: everything that can refuse
-// does, and the subset rule is applied to the bytes this would write, before
-// the file is read for the write at all.
+// does, before the file is read for the write at all.
 func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error {
 	// The name is a DEFINITION and not a reference: the definition's rule is
 	// ValidateClaudeAccounts', whose sentences are the ones the loader prints
@@ -404,9 +397,6 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	if err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
-	if err := accountsAddSubsetRule(after, name, profile); err != nil {
-		return err
-	}
 
 	// A name this file already defines is a rotation (spec §2.2 step 1): the
 	// token written for it replaces the one in use, and the sentence says so. It is read from the config as it was, before the edit above.
@@ -441,7 +431,7 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// than the --repos that was passed: re-declaring an account adds to the list
 	// it already carries, so the repositories the owner is asked about are the
 	// ones the file will hold (accounts_managed.go).
-	m, gate, err := accountsAddGate(cmd.Context(), cmd, lc, o, name, profile, beyond, after.ClaudeAccounts[name].AllowDataTo, next)
+	m, gate, err := accountsAddGate(cmd.Context(), cmd, lc, o, name, beyond, after.ClaudeAccounts[name].AllowDataTo, next)
 	if err != nil {
 		return err
 	}
@@ -721,92 +711,6 @@ func accountsAddProfiles(names []string) string {
 	return strings.Join(out, ", ")
 }
 
-// accountsAddSubsetRule is D3's rule over the config this command would write
-// (spec §2.2 step 2): every account a profile lists must cover every
-// repository in that profile's own allow_repos. The profile's repositories are
-// the intersection of the two and never their union, so an account that covers
-// less than the profile admits is refused here, before the file is touched,
-// naming what it is missing — silently widening the account is the one thing
-// this rule exists to prevent.
-func accountsAddSubsetRule(after *localcfg.Config, name, profile string) error {
-	if profile == "" {
-		return nil
-	}
-	allow := after.Profiles[profile].AllowRepos
-	// The rule's own precondition, and the reason it is checked here rather
-	// than left to the publish: a profile that lists accounts writes its own
-	// list, exactly. An absent one means the project's enrollment, which no
-	// account is required to cover, so which repositories the profile admits
-	// would be undecidable against the accounts it serves; and a wildcard
-	// makes the same question undecidable repository by repository. Both are
-	// states `project policy publish` refuses (projectpolicy.validProfileAccounts),
-	// and this command would otherwise write a config the owner's very next
-	// publish refuses.
-	if len(allow) == 0 {
-		return userErr("profiles.%s.claude_accounts: a profile that lists accounts must write its own allow_repos, and this one writes none: an absent list means the project's enrollment, which no account is required to cover, so which repositories the profile admits is undecidable — add allow_repos to profiles.%s, naming the repositories it admits, then run this again; nothing was written",
-			pluginwire.Printable(profile), pluginwire.Printable(profile))
-	}
-	for _, pattern := range allow {
-		if strings.Contains(pattern, "*") {
-			return userErr("profiles.%s.allow_repos carries the wildcard %s, and a profile that lists accounts must name exact repositories: whether an account covers this profile is decided repository by repository, and a wildcard makes that undecidable — write the repositories themselves, then run this again; nothing was written",
-				pluginwire.Printable(profile), pluginwire.Printable(pattern))
-		}
-	}
-	for _, listed := range after.Profiles[profile].ClaudeAccounts {
-		covered := after.ClaudeAccounts[listed].AllowDataTo
-		missing := []string{}
-		for _, r := range allow {
-			if !accountsAddCovers(covered, after.Profiles[profile].Provider, r) {
-				missing = append(missing, r)
-			}
-		}
-		if len(missing) == 0 {
-			continue
-		}
-		head := fmt.Sprintf("profiles.%s.allow_repos lists %s and claude_accounts.%s.allow_data_to does not cover %s: an account a profile lists covers every repository that profile admits, and the profile's repositories are the intersection of the two and never their union — ",
-			pluginwire.Printable(profile), strings.Join(missing, ", "), pluginwire.Printable(listed), strings.Join(missing, ", "))
-		// The remedy is the failing account's own: --repos writes the
-		// allow_data_to of the account named on the command line, so a
-		// profile's pre-existing account is not this command's to widen, and
-		// offering the flag for it would send the person to the wrong
-		// account's list — the one thing this rule exists to prevent.
-		if listed != name {
-			return userErr("%sclaude_accounts.%s is not the account this command is adding: widen claude_accounts.%s.allow_data_to with the repositories above, narrow profiles.%s.allow_repos, or drop %s from the profile; nothing was written",
-				head, pluginwire.Printable(listed), pluginwire.Printable(listed), pluginwire.Printable(profile), pluginwire.Printable(listed))
-		}
-		return userErr("%spass --repos %s to include %s, or drop %s from the profile; nothing was written",
-			head, strings.Join(append(slices.Clone(covered), missing...), ","), pluginwire.Printable(name), pluginwire.Printable(listed))
-	}
-	return nil
-}
-
-// accountsAddCovers reports whether an account's allow_data_to covers one
-// entry of the profile's own allow_repos.
-//
-// The two lists spell a repository differently, and the difference is the whole
-// reason this is a function: allow_data_to holds `owner/name` slugs — that is
-// the shape config.ValidateClaudeAccounts holds it to, and the shape --repos
-// writes — while a profile's allow_repos holds the canonical
-// `provider/owner/name`, which is what the published node carries and what
-// projectpolicy.ValidPattern validates. So the question "does this account
-// cover this repository" is asked through projectpolicy.Canonical, the one
-// function publish derives accounts.<name>.allow_repos with, and an entry that
-// is already canonical matches literally too. Comparing the two lists
-// string-against-string is what refused a real project config: its profile
-// admits github/owner/repo-a, the account's allow_data_to says owner/repo-a,
-// and the string comparison reads that as "not covered".
-func accountsAddCovers(covered []string, provider, pattern string) bool {
-	for _, slug := range covered {
-		if slug == pattern {
-			return true
-		}
-		if canonical, err := projectpolicy.Canonical(provider, slug); err == nil && canonical == pattern {
-			return true
-		}
-	}
-	return false
-}
-
 // accountsAddBeyond is the repositories --repos names beyond the checkout the
 // command runs in: the widening the sentence says out loud. With no
 // checkout there is no default to be measured against, so every named
@@ -896,8 +800,7 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string,
 	}
 	switch {
 	case profile != "":
-		what += fmt.Sprintf("; deploy %s (and its service account)",
-			pluginwire.Printable(gcp.ProjectJobName(profile, lc.Profiles[profile].Provider, name)))
+		what += fmt.Sprintf("; deploy no job: profile %s's shared jobs serve it", pluginwire.Printable(profile))
 	case keyType:
 		what += "; deploy no job: a key credential rides no job of its own"
 	default:

@@ -11,11 +11,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
 // --- Retirements (plan docs/config-transitions/implementation-plan.md Task 2)
@@ -230,7 +233,7 @@ func TestRetirementsOriginTransition(t *testing.T) {
 			if r.Kept != keptWords {
 				t.Errorf("%s: Kept = %q, want %q", r.Address, r.Kept, keptWords)
 			}
-			if !strings.HasPrefix(r.Cause, "agent.auth no longer mounts ") {
+			if !strings.HasPrefix(r.Cause, "no job mounts the Claude credential ") {
 				t.Errorf("%s: Cause = %q, want it to name the unmounted Claude credential", r.Address, r.Cause)
 			}
 		case r.Kept != "":
@@ -270,9 +273,9 @@ func TestRetirementsOriginTransition(t *testing.T) {
 	}
 	wantCause := map[string]string{
 		`module.repo.module.workflow["go_bmb"].google_cloud_run_v2_job.this[0]`:                               "the named Claude account bmb is no longer a variant this repository deploys",
-		`module.repo.module.workflow["go"].google_secret_manager_secret_iam_member.job["claude-oauth-token"]`: "agent.auth no longer mounts claude-oauth-token",
-		`module.repo.google_secret_manager_secret.this["claude-oauth-token"]`:                                 "agent.auth no longer mounts claude-oauth-token",
-		`module.repo.google_secret_manager_secret.this["claude-oauth-token-bmb"]`:                             "agent.auth no longer mounts claude-oauth-token-bmb",
+		`module.repo.module.workflow["go"].google_secret_manager_secret_iam_member.job["claude-oauth-token"]`: "no job mounts the Claude credential claude-oauth-token any more",
+		`module.repo.google_secret_manager_secret.this["claude-oauth-token"]`:                                 "no job mounts the Claude credential claude-oauth-token any more",
+		`module.repo.google_secret_manager_secret.this["claude-oauth-token-bmb"]`:                             "no job mounts the Claude credential claude-oauth-token-bmb any more",
 	}
 	for _, r := range rets {
 		if want, ok := wantKind[r.Address]; ok && r.Kind != want {
@@ -777,7 +780,7 @@ func TestRetirementsWorkflowOnlySecretCause(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("%s: %d retirements", logical, len(got))
 		}
-		if want := "agent.auth no longer mounts " + logical; got[0].Cause != want {
+		if want := "no job mounts the Claude credential " + logical + " any more"; got[0].Cause != want {
 			t.Errorf("%s: Cause = %q, want %q", logical, got[0].Cause, want)
 		}
 	}
@@ -2067,31 +2070,130 @@ func TestRootRetirementsReturnsEveryAddressOfTheRoot(t *testing.T) {
 	}
 }
 
-// TestLiftRegistryPreventDestroyLiftsTheBlockItFindsAndRefusesAGuess: the
-// module fugaro ships carries no block since ground-rules DG3 (D3430, an
-// Artifact Registry repository is recreatable), so this copy has nothing to
-// lift and is left byte for byte alone; a copy that does carry the block -- a
-// tree from a release before DG3 -- has it taken out and nothing else changed;
-// and a copy that carries it more than once is refused rather than edited.
+// TestRetireBuildAccountWaitsOnOpenLease: the whole-root retirement destroys
+// the repository's build account, so a build of that repository still running
+// holds the retirement for a later update (D3816, BuildInFlight). The account's
+// own address is what the hold is for, and the hold is read from the
+// repository's OWN build leases -- so a lease of another repository, one past
+// its deadline, and a settled or released one are all nothing to wait for, and
+// a read that fails holds.
+func TestRetireBuildAccountWaitsOnOpenLease(t *testing.T) {
+	spec := originSpec(t, `agent: { auth: api-key }`)
+	if spec.Slug == "" {
+		t.Fatal("the spec names no slug, so a build lease could not be read for it")
+	}
+	// The retirement the hold is about really does carry the account: this is
+	// the row a destroy plan deletes, and the reason a build under it may not
+	// be taken away.
+	const account = "module.repo.google_service_account.build"
+	rets := RootRetirements(originState(t), spec)
+	if !slices.ContainsFunc(rets, func(r Retirement) bool { return r.Address == account }) {
+		t.Fatalf("the root's retirement does not name %s, so there is nothing for the hold to be about", account)
+	}
+
+	f := gcpfake.NewRTDB(t)
+	db, err := rtdb.New(f.URL, rtdb.Auth{IDToken: func() string { return "" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	now := time.Now()
+	put := func(slug, id string, l budget.BuildLease) {
+		l.Repo, l.ID = slug, id
+		f.Set(budget.PathBuildLease(slug, id), l)
+	}
+
+	// No lease at all: nothing to wait for, and the retirement is unchanged.
+	if lease, running, warning := BuildInFlight(ctx, db, spec, now); running || warning != "" {
+		t.Fatalf("with no lease: running=%v warning=%q lease=%+v, want neither", running, warning, lease)
+	}
+	// A build of this repository, still inside its deadline: the account stays.
+	put(spec.Slug, "b-1", budget.BuildLease{State: budget.BuildLeaseOpen, By: "owner@example.com", Exp: now.Add(time.Hour).UnixMilli()})
+	lease, running, warning := BuildInFlight(ctx, db, spec, now)
+	if !running || warning != "" {
+		t.Fatalf("with an open lease: running=%v warning=%q, want a build to wait for", running, warning)
+	}
+	if lease.ID != "b-1" || lease.By != "owner@example.com" {
+		t.Errorf("the lease the hold names is %+v, want the one the database holds", lease)
+	}
+	// Another repository's build is not this one's.
+	other := spec
+	other.Slug = spec.Slug + "-other"
+	if _, running, _ := BuildInFlight(ctx, db, other, now); running {
+		t.Error("another repository's open lease held this repository's retirement")
+	}
+	// A lease past its deadline is a build the reclaim gives back, not one to
+	// wait for; a settled or released one is a build that ended.
+	put(spec.Slug, "b-1", budget.BuildLease{State: budget.BuildLeaseOpen, Exp: now.Add(-time.Minute).UnixMilli()})
+	if _, running, _ := BuildInFlight(ctx, db, spec, now); running {
+		t.Error("a lease past its deadline held the retirement: that build is the reclaim's")
+	}
+	for _, state := range []string{budget.BuildLeaseSettled, budget.BuildLeaseReleased} {
+		put(spec.Slug, "b-1", budget.BuildLease{State: state, Exp: now.Add(time.Hour).UnixMilli()})
+		if _, running, _ := BuildInFlight(ctx, db, spec, now); running {
+			t.Errorf("a %s lease held the retirement, want a build that ended to hold nothing", state)
+		}
+	}
+	// The read that fails holds too, and names the repository whose build
+	// nobody could see: the account may not be destroyed under it.
+	f.DenyRead(budget.PathBuildLeases(spec.Slug))
+	if _, running, warning := BuildInFlight(ctx, db, spec, now); running || !strings.Contains(warning, spec.Name) {
+		t.Errorf("an unreadable database: running=%v warning=%q, want a hold naming %s", running, warning, spec.Name)
+	}
+	// An installation with no budget backend has no lease to read at all.
+	if _, running, warning := BuildInFlight(ctx, nil, spec, now); running || warning != "" {
+		t.Errorf("no database: running=%v warning=%q, want the caller's own answer", running, warning)
+	}
+}
+
+// TestLiftRegistryPreventDestroyLiftsTheBlockItFindsAndRefusesAGuess: a copy
+// of the module with no block -- what the release behind writes since
+// ground-rules DG3 (D3430, an Artifact Registry repository is recreatable) --
+// has nothing to lift and is left byte for byte alone; a copy that does carry
+// the block, a tree from a release before DG3, has it taken out and nothing
+// else changed; and a copy that carries it more than once is refused rather
+// than edited.
 //
-// PrepareWorkdir writes the real embedded tree, so this reads the module
-// fugaro ships and not a fixture: what the rewrite is for is that this exact
-// block disappears from this exact resource.
+// The copy is a fixture since ground-rules UO6: the module is the release
+// behind's own, left in the repository root's workdir and opened there
+// (ReuseWorkdir), so what this reads is never a tree the binary ships -- it
+// ships none. The fixture is that module's registry resource, its blockless
+// form being the one DG3 left.
 func TestLiftRegistryPreventDestroyLiftsTheBlockItFindsAndRefusesAGuess(t *testing.T) {
-	wd, err := PrepareWorkdir(t.TempDir(), "repo")
-	if err != nil {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "gcp", "modules", "repo", "registry.tf")
+	before := []byte(`resource "google_artifact_registry_repository" "images" {
+  count = var.repo.derived_image ? 1 : 0
+
+  project       = var.project
+  location      = var.region
+  repository_id = var.repo.registry.repository_id
+  format        = "DOCKER"
+}
+
+resource "google_artifact_registry_repository_iam_member" "build_images" {
+  count = var.repo.derived_image ? 1 : 0
+
+  role   = "roles/artifactregistry.writer"
+  member = "serviceAccount:${google_service_account.build[0].email}"
+}
+`)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(filepath.Dir(filepath.Dir(wd.Root)), "modules", "repo", "registry.tf")
-	before, err := os.ReadFile(path)
-	if err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "gcp", "roots", "repo"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(before), registryPreventDestroy) {
-		t.Fatalf("the workdir's copy of the module carries the block DG3 took out of it (D3430):\n%s", before)
+	if err := os.WriteFile(path, before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wd, err := ReuseWorkdir(dir, "repo")
+	if err != nil {
+		t.Fatal(err)
 	}
 	// Nothing to lift: the destroy plan of the whole-root retirement runs on
-	// the module as the binary wrote it, and the file comes back unchanged.
+	// the module as the release behind wrote it, and the file comes back
+	// unchanged.
 	if err := LiftRegistryPreventDestroy(wd); err != nil {
 		t.Fatal(err)
 	}

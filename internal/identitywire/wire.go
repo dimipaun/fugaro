@@ -229,6 +229,17 @@ type TicketRequest struct {
 	// Slug and Run name the run the ticket is for.
 	Slug string `json:"slug"`
 	Run  string `json:"run"`
+	// Repo is the canonical repository the ask's slug is the storage key of
+	// (D3740, T7), and it is OPTIONAL: a launcher of the release behind names
+	// none, and the installation's table answers for it (R1 phase 1). Where the
+	// table has no answer — an allow-list glob the table carries no row for, or
+	// an installation whose table is gone once phase 2 arrives — the ask's own
+	// name is what the issuer signs. The service holds it to the same rules a
+	// table entry is held to (ValidateRepoClaim: the canonical form, no `*`,
+	// and its hash equalling the slug) and to the project's published
+	// allow-list, and it signs no name the table lacks where no policy is
+	// published (R5).
+	Repo string `json:"repo,omitempty"`
 	// Account is the job service account the launch will run as. The service
 	// refuses one that is not this repository's job's account (R4): the claim
 	// must come from it (F12 — for a shared project job it narrows to the
@@ -455,6 +466,14 @@ const (
 	// RefusalNoLaunchScope is the refusal of the launch-scope check (LM23):
 	// the caller is admitted, and this repository is not one it may launch.
 	RefusalNoLaunchScope = "no_launch_scope"
+	// RefusalRepoRequired is the ticket route's refusal of an ask that names
+	// no repository (R2, T8): the installation's slug table is gone, so a slug
+	// names no repository back and the launcher's own `repo` is the only
+	// source of one. It is a launcher of the release behind that sends none,
+	// and the code is one that release does not know — which is what makes its
+	// own answer name the fix, `fugaro update`, rather than read as a scope it
+	// does not hold.
+	RefusalRepoRequired = "repo_required"
 	// RefusalIdentityRefused is the refusal of the ask itself, of the ticket or
 	// of the claim: an account that is not the record's job account, a run that
 	// is another caller's record, a ticket already claimed or beside an
@@ -510,6 +529,11 @@ type Record struct {
 	// the claim set: one type means the record cannot hold a set the signer
 	// would refuse, and the wire names a token ends up carrying (fs, fr, fx and
 	// the rest) are built from it at the signing, by token's own claimSet.
+	//
+	// The repository claim (token.Claims.Repo, D3740) travels here as it will
+	// in the token: written when the issuer validated a name, and ABSENT when it
+	// did not, so a record is the bytes an older release's service reads for
+	// every run whose claim set carries no name (F4).
 	Claims token.Claims `json:"claims"`
 	// ExpectedAccount is the job service account the claim must come from (R4,
 	// F12). It is the account the ask named, checked against the repository's

@@ -137,7 +137,27 @@ func (s *Server) serveVertex(ctx context.Context, w http.ResponseWriter, id Iden
 	name := config.CredentialVertex
 	cred := creds.Credential{Name: name, Tier: creds.TierB}
 	tier := wireTier(cred.Tier)
-	canonical := scopeOfCall(ctx, s).Repos()[id.Slug]
+	// The repository is the identity's signed claim where it names one and the
+	// scope's table where it does not (ResolveRepo, R1), and it is re-checked
+	// against the project's published admission here, per call (D3741, R3): a
+	// repository removed from allow_repos stops being served by this source
+	// within the policy read's freshness. A repository that resolves to nothing
+	// and one the policy does not admit are both a decline — the walk's own
+	// answer, which writes the one line for the call it could not place
+	// (D3182) — while a policy that cannot be read is the service's own failure
+	// and is answered as unavailable, never as a verdict about the call.
+	sc := scopeOfCall(ctx, s)
+	canonical, err := ResolveRepo(id.Repo, id.Slug, sc.Repos(), reposAreAFence(sc))
+	if err != nil || canonical == "" {
+		return false, Tried{Name: name, Tier: tier, Reason: ReasonNotAdmitted}
+	}
+	if fault, admitted := runRepoAdmission(ctx, sc, canonical, id.Slug); fault != nil {
+		s.refuseCallCause(ctx, w, id, PurposeForward, name, tier, StatusUnavailable, ErrorStateUnavailable,
+			fault.Error(), nil)
+		return true, Tried{}
+	} else if !admitted {
+		return false, Tried{Name: name, Tier: tier, Reason: ReasonNotAdmitted}
+	}
 	if !sourceAdmits(src, canonical) {
 		return false, Tried{Name: name, Tier: tier, Reason: ReasonNotAdmitted}
 	}

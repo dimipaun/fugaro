@@ -334,6 +334,13 @@ func appKey(b *Bundle) (*rsa.PrivateKey, error) {
 // held to is the one claim this route cannot do without: the repository
 // (scopeError).
 //
+// The repository the claim set names is then resolved through this call's own
+// table — the identity's signed claim where it carries one and the table where
+// it does not (ResolveRepo, R1) — and the project's published admission is
+// re-checked on it per call (D3741, R3). That check is why this seam and not
+// each route makes it: the four routes below reach the repository through here
+// and through nothing else.
+//
 // ok is false when the call was refused, already written and audited.
 func (s *Server) callScope(ctx context.Context, w http.ResponseWriter, id Identity, path string) (identitywire.RunScope, bool) {
 	scope := runScopeSource.RunScope(id)
@@ -359,7 +366,72 @@ func (s *Server) callScope(ctx context.Context, w http.ResponseWriter, id Identi
 		s.refuseClaims(ctx, w, id, path, err)
 		return identitywire.RunScope{}, false
 	}
+	// The repository this claim set acts on, resolved once for every route that
+	// reaches the scope through here — the git mint, the context mints, the
+	// storage token and a profile job's workflow secrets — and the project's
+	// published admission re-checked on it per call (D3740, D3741, R3): a
+	// repository removed from allow_repos stops being served within the policy
+	// read's freshness, which is the new dependency on the policy read the git
+	// mint and the storage token gain, and the one thing that tells them apart
+	// from the routes that name a repository in a request body.
+	//
+	// The check is made for the release-behind path too (R1): an identity that
+	// signs neither a claim set nor a name has the table's name and nothing
+	// else, and that name is still a repository the project may have taken out
+	// of allow_repos — a run in flight at the upgrade is no more entitled to a
+	// credential for it than a run that signed the name. What that path keeps is
+	// the TABLE as the source of the name, not the table as the whole gate
+	// (R5's phase 1 is a project that publishes no policy at all, which
+	// runRepoAdmission answers from the table itself).
+	//
+	// One route reads its name for itself first: a mint whose table binds a name
+	// that is not a GitHub repository is refused by the mint's own rule
+	// (ErrMintRepository) and never by a verdict about the policy, exactly as it
+	// is with a signed name, so that name is left to the mint and no verdict is
+	// pronounced here.
+	sc := scopeOfCall(ctx, s)
+	canonical, err := ResolveRepo(id.Repo, scope.Repo, sc.Repos(), reposAreAFence(sc))
+	if err != nil || canonical == "" {
+		s.refuseClaims(ctx, w, id, path, fmt.Errorf("%w: the run identity is not a run of the calling job's repository", ErrUnverified))
+		return identitywire.RunScope{}, false
+	}
+	if !claimed && id.Repo == "" && path == MintPath {
+		if _, _, err := mintRepository(canonical); err != nil {
+			return scope, true
+		}
+	}
+	fault, admitted := runRepoAdmission(ctx, sc, canonical, scope.Repo)
+	if fault != nil {
+		// A policy that could not be read is the service's own failure and is
+		// answered as unavailable, never as a verdict about the call (R3).
+		purpose, credential := routeAct(path)
+		s.refuseCall(ctx, w, id, purpose, credential, "", StatusUnavailable, ErrorStateUnavailable, fault.Error())
+		return identitywire.RunScope{}, false
+	}
+	if !admitted {
+		s.refuseClaims(ctx, w, id, path, fmt.Errorf("%w: the project's published policy does not admit the run's repository", ErrUnverified))
+		return identitywire.RunScope{}, false
+	}
 	return scope, true
+}
+
+// runRepoAdmission re-checks the project's published admission on the
+// repository a RUN route acts on, per call (D3741, R3): the verdict is the
+// published allow_repos', and a project that published no policy admits
+// nothing (T8, R5 — the table was phase 1's fallback and is gone).
+//
+// It answers (fault, admitted): fault is a *ScopeFault for a policy that could
+// not be read, which the route answers as unavailable rather than as a verdict
+// about the call, and nil otherwise. The verdict itself is bodyRepoAdmitted's,
+// read with the resolved canonical name where a body route reads one from the
+// request, so a run route and a body route cannot disagree about what an
+// allow_repos admits.
+func runRepoAdmission(ctx context.Context, sc Scope, canonical, slug string) (*ScopeFault, bool) {
+	allow, published, err := bodyRepoPolicy(ctx, sc.Policy())
+	if err != nil {
+		return bodyRepoFault(err), false
+	}
+	return nil, bodyRepoAdmitted(allow, published, bodyRepo{canonical: canonical, slug: slug})
 }
 
 // profileJobScope is the profile-job class's gate on the claim set, and it is
@@ -391,8 +463,8 @@ func (s *Server) profileJobScope(ctx context.Context, id Identity, scope identit
 	if !claimed {
 		return fmt.Errorf("%w: a run on a profile job is served by its claim set alone, and this identity carries none", ErrUnverified)
 	}
-	canonical, ok := installationRepos(s)[scope.Repo]
-	if !ok || canonical == "" {
+	canonical, err := ResolveRepo(id.Repo, scope.Repo, nil, false)
+	if err != nil || canonical == "" {
 		return fmt.Errorf("%w: the run identity's repository is not one this installation's jobs serve", ErrUnverified)
 	}
 	reader := scopeOfCall(ctx, s).Policy()
@@ -405,6 +477,13 @@ func (s *Server) profileJobScope(ctx context.Context, id Identity, scope identit
 	}
 	if !found {
 		return fmt.Errorf("%w: no policy is published, so no profile job of this installation serves the run's repository", ErrUnverified)
+	}
+	// The repository is held to the project's published admission as well as to
+	// the mapping, per call (D3741, R3): a repository removed from allow_repos
+	// stops being served a profile job's credential within the policy read's
+	// freshness, and this route has the policy in hand to read the list from.
+	if !projectpolicy.AdmitRepo(p.AllowRepos, canonical) {
+		return fmt.Errorf("%w: the project's published policy does not admit the run's repository", ErrUnverified)
 	}
 	for _, pair := range profileJobsFor(p, canonical) {
 		if gcp.ProfileJobName(pair.Profile, pair.Entry) == scope.Job {
@@ -438,9 +517,18 @@ func scopeError(scope identitywire.RunScope, claimed bool) error {
 // alone, with the purpose and the credential of the ROUTE that asked (routeAct,
 // the one rule), audited once through C1.13's auditor like every refusal past
 // verification.
+//
+// A claim-set gate that could not do its own read is the service's failure and
+// not a verdict about the call, and it is answered as unavailable (R3): the
+// profile-job class's policy read is the one such gate, and it is answered
+// exactly as refusePairing answers the same read on the routes that pair first.
 func (s *Server) refuseClaims(ctx context.Context, w http.ResponseWriter, id Identity, path string, err error) {
+	status, typ := StatusUnverified, ErrorUnverifiedRunIdentity
+	if errors.Is(err, ErrUnavailable) {
+		status, typ = StatusUnavailable, ErrorStateUnavailable
+	}
 	purpose, credential := routeAct(path)
-	s.refuseCall(ctx, w, id, purpose, credential, "", StatusUnverified, ErrorUnverifiedRunIdentity, err.Error())
+	s.refuseCall(ctx, w, id, purpose, credential, "", status, typ, err.Error())
 }
 
 // identityScope is the claim set the verified identity itself carries, and it
@@ -606,8 +694,11 @@ func (s *Server) mint(ctx context.Context, w http.ResponseWriter, r *http.Reques
 // table (Scope.Repos, review finding N1) because the table is the scope's and
 // not the server's: a workspace's holds the repositories of the CALLING job
 // account and no other member's, and what this endpoint mints must be scoped to
-// one of those. A claim the table does not hold names no repository this
-// service serves, which is the one answer a mint may not guess at.
+// one of those. The identity's own signed claim is preferred where it carries
+// one and the table answers an identity that carries none (ResolveRepo, R1), so
+// a repository only a glob admits is minted for as well. A claim the table does
+// not hold names no repository this service serves, which is the one answer a
+// mint may not guess at.
 func (s *Server) admitMintRepository(ctx context.Context, w http.ResponseWriter, id Identity, scope identitywire.RunScope) (string, bool) {
 	// The forge is the claim set's and is asked here, before the table and long
 	// before the bundle: this route mints GitHub installation tokens, and a
@@ -619,8 +710,8 @@ func (s *Server) admitMintRepository(ctx context.Context, w http.ResponseWriter,
 		return "", false
 	}
 	sc := scopeOfCall(ctx, s)
-	canonical, paired := sc.Repos()[scope.Repo]
-	if !paired {
+	canonical, err := ResolveRepo(id.Repo, scope.Repo, sc.Repos(), reposAreAFence(sc))
+	if err != nil || canonical == "" {
 		// Unreachable on a launcher whose claim set names the repository its
 		// identity does — the gate resolved this same table and refused an
 		// unpaired slug before it dispatched the route, with the sentence below —

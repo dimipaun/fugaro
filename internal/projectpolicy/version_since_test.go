@@ -53,10 +53,11 @@ func TestVersionSinceCoversEveryVersion(t *testing.T) {
 	// (0.24.0), 7 the two model grades (0.24.0, the release that change
 	// shipped in), 8 the project build identity the config states (0.26.0,
 	// AR1), 9 the one-path pool (0.26.0, MC21), 10 the designated
-	// repository for committed reports (0.26.0, R14) and 11 the version an
-	// identity-issuing installation publishes (0.30.0, LM21). An off-by-one
-	// table fails here.
-	for v, want := range map[int]string{1: "0.8.0", 2: "0.8.5", 3: "0.9.0", 4: "0.14.0", 5: "0.23.0", 6: "0.24.0", 7: "0.24.0", 8: "0.26.0", 9: "0.26.0", 10: "0.26.0", 11: "0.30.0"} {
+	// repository for committed reports (0.26.0, R14), 11 the version an
+	// identity-issuing installation publishes (0.30.0, LM21) and 12 the
+	// version that carries the pause switch (0.36.0, the owner's answer of
+	// 2026-12-07). An off-by-one table fails here.
+	for v, want := range map[int]string{1: "0.8.0", 2: "0.8.5", 3: "0.9.0", 4: "0.14.0", 5: "0.23.0", 6: "0.24.0", 7: "0.24.0", 8: "0.26.0", 9: "0.26.0", 10: "0.26.0", 11: "0.30.0", 12: "0.36.0"} {
 		if got := VersionSince[v]; got != want {
 			t.Errorf("VersionSince[%d] = %q, want %q", v, got, want)
 		}

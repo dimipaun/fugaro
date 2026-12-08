@@ -1187,19 +1187,6 @@ workflows:
 // refused as an ordinary launch is admitted as a review one, and the mode is
 // the only difference between the two calls.
 
-// TestOAuthServiceGateRefusesAnUnservedOAuthLaunch is X1's launcher half: this
-// release's runner builds every job's agent as the cascade's (agentenv's
-// chainServed), so a job's agent holds no subscription token of its own. An
-// `oauth` repository the credentials service does not serve has no gateway to
-// reach the service through, so the run would stop at its first stage with
-// nothing to call with; the launch is refused — before the claim and the task —
-// with the update that deploys the service, rather than started and paid for.
-//
-// Its two ends are the servable repository, whose job is handed the service's
-// address (credentialsServiceLaunchEnv) and is admitted, and the review launch,
-// which is not judged at all: a review run's variant carries the address from
-// its own deployment (O1) — the same exemption the table's gate gives it.
-
 // vaultLaunchYAML is oauthLaunchYAML's shape with the one thing B3.8's gate
 // reads and no other launch test declares: a workflow whose own `secrets:`
 // names a value. The declaration is the whole of the worked half — the gate

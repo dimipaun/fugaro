@@ -303,13 +303,16 @@ var metadataClient = &http.Client{Timeout: 10 * time.Second}
 
 // modelAuth is the run's answer to which auth its model path takes: the
 // credentials service's review class when the run is a review class run
-// (reviewClassRun), and its own configuration's auth otherwise (O1, D143,
-// D893 (c)).
+// (reviewClassRun), a local run's own file's auth (the exec hold below), and
+// its own configuration's auth otherwise (O1, D143, D893 (c)).
 //
 // It is an accessor and not a rewrite of r.cfg.Agent.Auth: the configuration is
-// what the repository wrote, and the record's cost basis (runstore.ModelBasis)
-// and the account walk (accountWalkApplies) read the field, so a class that
-// moved it would move those with it.
+// what the repository wrote — and, on every ref a run reads, what the
+// resolution dropped the retired keys from (D3762), so a cloud run's answer is
+// the vertex arm's whatever its file says. The one thing it adds is the exec
+// hold (R8, D3764): a local `fugaro exec` run authenticates exactly as on main,
+// so its own file's auth is read from the document's bytes (rawAuth) rather
+// than from the config the drop left.
 //
 // The class is spelled cascade because every arm it needs already exists for
 // that auth, and none of them is a credential of the job's: a cascade run
@@ -330,6 +333,15 @@ func (r *run) modelAuth() string {
 	}
 	if r.reviewClassRun() {
 		return config.AuthCascade
+	}
+	if r.d.Local && r.rawAuth != "" {
+		// The exec hold (R8, D3764): a local `fugaro exec` run authenticates
+		// exactly as on main, from the auth its file writes — read from the
+		// document's own bytes (rawAuth), because the resolution drops the key
+		// on every ref (D3762). A local file that writes none is a Vertex run
+		// on the developer's own credentials, which is what cfg.Agent.Auth
+		// holds once the drop is done. A cloud run reads neither (RA10, R1).
+		return r.rawAuth
 	}
 	return r.cfg.Agent.Auth
 }
@@ -382,6 +394,11 @@ func (r *run) reviewClassRun() bool {
 // answer (AB1b, D3009): GatewayOn carries every credential the gateway can
 // carry in every mode, and the budget is accounted for by every run (Spend.On),
 // so what is left here is the credential and the switch.
+//
+// RA11 collapses this body with the rest of the auth-keyed arms: a cloud run
+// passes the vertex arm's value from modelAuth, so the answer is true for it
+// whatever its file says. Until then the body is main's, which keeps the
+// sibling files that read it unchanged (agentenv.go's readers among them).
 func (r *run) gatewayOn() bool {
 	return GatewayOn(r.modelAuth()) || r.serviceSwitched()
 }
@@ -449,21 +466,16 @@ func (r *run) vertexThroughService() bool {
 }
 
 // vertexNamedByTheFile reports whether the file this run resolved writes
-// agent.auth itself, which is the unmigrated repository whose Vertex calls are
-// the job's own (vertexThroughService). A file that writes none gets X2's
-// default, and its models are the routing table's. A run with no resolution is
-// a fixture built from a configuration directly, read as the file's own, which
-// is what every such fixture means.
+// agent.auth itself, which was the unmigrated repository whose Vertex calls are
+// the job's own (vertexThroughService). Release 2 drops the key on every ref a
+// run reads (D3762), so a real resolution never names it any more: the branch
+// file that still writes it goes the way a file without it goes, to the
+// credentials service (F4, F22), and the note of what it wrote is what a person
+// reads (noteRetired). A run with no resolution is a fixture built from a
+// configuration directly, read as the file's own, which is what every such
+// fixture means.
 func (r *run) vertexNamedByTheFile() bool {
-	if r.cfgRes == nil {
-		return true
-	}
-	for _, n := range r.cfgRes.Retired {
-		if n.Path == "agent.auth" {
-			return true
-		}
-	}
-	return false
+	return r.cfgRes == nil
 }
 
 // vertexServedByTheService reports whether this run's Vertex calls are the
@@ -650,67 +662,80 @@ func (r *run) startGateway(ctx context.Context) error {
 // what a run does with each auth is one function a reader -- and a test -- can
 // ask without starting a gateway.
 //
-// The auths are the three the gateway serves. api-key and vertex are the
-// job's own credential (the run's key, or the job's own Vertex identity);
-// cascade is the credentials service (C1.15, service.go), which holds the
-// credential and attaches it per call, so the job has none and must never
-// reach for one (D143). An auth with no arm is refused rather than guessed
-// at: the gateway is the only thing between the agent and a model, and an
-// upstream nobody chose is a credential nobody chose.
+// A cloud run reads no agent.auth (RA10, R1): the file's key is retired, so a
+// cloud run asks only two questions — does its model path reach the
+// credentials service (serviceModelPath, which covers the switch, a Vertex run
+// whose file names no auth of its own, and the review class's cascade), and,
+// where it does not, does the file name an auth of its own for the job's own
+// Vertex identity to be built from. Everything else is refused rather than
+// guessed at: the gateway is the only thing between the agent and a model, and
+// an upstream nobody chose is a credential nobody chose.
+//
+// The arms a file's own key builds are a local run's alone (R8, D3764): api-key
+// is the job's mounted key, vertex is the job's own GCP identity, and cascade is
+// reached only to be refused (D149, serviceUpstream). A local invocation
+// authenticates exactly as it does on main.
 //
 // A review class run is the cascade arm (modelAuth): the credential is the
 // service's review class's and the job holds none, so an upstream built from
 // the review job's own file — oauth, whose arm is refused here — is exactly
 // what must not happen.
-//
-// An api-key or oauth run on the switch is the service arm too, and it is
-// asked first (B2.2, F30): the switch replaces this run's own credential with
-// the service's, so the api-key arm below — which is the mounted key, the very
-// credential the switch takes the repository off (F31, D2072) — must not be
-// reached for it. What is left of the run's own auth is the declaration
-// serviceUpstream makes, which is the whole reason the auth is still read
-// here.
 func (r *run) gatewayUpstream(ctx context.Context) (gateway.Upstream, error) {
-	if r.serviceSwitched() {
-		return r.serviceUpstream()
-	}
-	up := gateway.Upstream{BaseURL: r.d.GatewayUpstream}
-	switch r.modelAuth() {
-	case "api-key":
-		up.Kind, up.APIKey = "anthropic", envLookup(r.d.Env, "ANTHROPIC_API_KEY")
-		r.addSecret(up.APIKey)
-	case "vertex":
-		// A job whose file names no auth of its own is the routing table's
-		// (vertexThroughService): the service serves it where the launch handed
-		// it the address, and a job without one has no model path left at all
-		// — release 2 grants no job account the Vertex permission (X8) —
-		// so it is refused rather than sent to an identity it does not hold.
-		if r.vertexThroughService() {
+	if !r.d.Local {
+		// A cloud run reads no agent.auth (RA10, R1): the key is retired, and
+		// what is left of a cloud run's model path is the credentials service's
+		// (serviceModelPath — the switch, a Vertex run whose file names no auth
+		// of its own, and the review class's cascade) or the vertex arm below.
+		// The arms the file's own key would take are a local run's alone.
+		if r.serviceModelPath() {
 			return r.serviceUpstream()
 		}
-		if !r.d.Local && !r.vertexNamedByTheFile() {
+		// A job whose file names no auth of its own has no model path left at
+		// all without a service address — release 2 grants no job account the
+		// Vertex permission (X8) — so it is refused rather than sent to an
+		// identity it does not hold.
+		if !r.vertexNamedByTheFile() {
 			return gateway.Upstream{}, errors.New(noAuthRefusal)
 		}
-		up.Kind = "vertex"
-		up.VertexProject = envLookup(r.d.Env, "ANTHROPIC_VERTEX_PROJECT_ID")
-		up.VertexLocations = vertexLocations(r.d.Env)
-		switch {
-		case r.d.VertexTokens != nil:
-			up.Token = r.d.VertexTokens
-		case r.d.GatewayUpstream != "":
-			// A test upstream must never be paired with real credentials.
-			return gateway.Upstream{}, errors.New("starting the gateway: a test upstream needs a test token source")
-		default:
-			ts, err := google.DefaultTokenSource(ctx, "https://www.googleapis.com/auth/cloud-platform")
-			if err != nil {
-				return gateway.Upstream{}, fmt.Errorf("starting the gateway: Vertex credentials: %w", err)
-			}
-			up.Token = ts
-		}
+		return r.vertexUpstream(ctx)
+	}
+	// A local `fugaro exec` run keeps the arms it has on main (R8, D3764).
+	switch r.modelAuth() {
+	case "api-key":
+		up := gateway.Upstream{BaseURL: r.d.GatewayUpstream, Kind: "anthropic",
+			APIKey: envLookup(r.d.Env, "ANTHROPIC_API_KEY")}
+		r.addSecret(up.APIKey)
+		return up, nil
+	case "vertex":
+		return r.vertexUpstream(ctx)
 	case config.AuthCascade:
+		// Reached only to be refused: `fugaro exec` never cascades (D149).
 		return r.serviceUpstream()
 	default:
 		return gateway.Upstream{}, fmt.Errorf("starting the gateway: auth %q never goes through it", r.modelAuth())
+	}
+}
+
+// vertexUpstream is the upstream the vertex arm builds: the job's own GCP
+// identity, or the test token source a fixture planted. It is the arm a cloud
+// run that reaches no credentials service takes (RA10) and the arm a local
+// `vertex` run takes (R8, D3764); a test upstream must never be paired with
+// real credentials.
+func (r *run) vertexUpstream(ctx context.Context) (gateway.Upstream, error) {
+	up := gateway.Upstream{BaseURL: r.d.GatewayUpstream, Kind: "vertex"}
+	up.VertexProject = envLookup(r.d.Env, "ANTHROPIC_VERTEX_PROJECT_ID")
+	up.VertexLocations = vertexLocations(r.d.Env)
+	switch {
+	case r.d.VertexTokens != nil:
+		up.Token = r.d.VertexTokens
+	case r.d.GatewayUpstream != "":
+		return gateway.Upstream{}, errors.New("starting the gateway: a test upstream needs a test token source")
+	default:
+		ts, err := google.DefaultTokenSource(ctx, "https://www.googleapis.com/auth/cloud-platform")
+		if err != nil {
+			return gateway.Upstream{}, fmt.Errorf("starting the gateway: Vertex credentials: %w", err)
+		}
+		up.Token = ts
 	}
 	return up, nil
 }
@@ -1599,27 +1624,40 @@ func (r *run) checkManagedDirWritable() error {
 
 // checkBudget is bootstrap's budget gate, after the project check and
 // before the lock: a Vertex run that enforces is refused (a misconfiguration,
-// so an infra_error), an api-key run that enforces without a cap halts (a
+// so an infra_error), a gatewayed run that enforces without a cap halts (a
 // policy, so a halt), and a run through the gateway needs prices for its
 // models and — in the image, where Claude Code reads them — a managed
 // settings directory it can write.
 func (r *run) checkBudget(ctx context.Context) error {
-	auth, s := r.cfg.Agent.Auth, r.spend
+	s := r.spend
 	// D3174: a run whose model path is the credentials service's is not
 	// refused here — the service calls Vertex on its own identity, and the
 	// gateway prices and settles the call as it does a key's — while a run
 	// that authenticates as vertex itself spends the project's own GCP quota,
 	// which nothing caps (vertexServedByTheService).
 	//
-	// A file that names no agent.auth is not that run (vertexNamedByTheFile):
-	// its vertex is X2's default and no identity of the job's, so a job with no
+	// A local `fugaro exec` run keeps the arms it has on main (R8, D3764): a
+	// vertex file under enforce is that uncapped path, and the refusal is
+	// keyed on the file's own auth because that is what a local run builds
+	// from (gatewayUpstream).
+	//
+	// A cloud run reads no agent.auth (RA10, R1): a file that still names an
+	// auth of its own is the run whose Vertex calls would be the job's own GCP
+	// identity, which nothing here caps, so it is refused under enforce. A file
+	// that names no agent.auth is not that run (vertexNamedByTheFile): its
+	// vertex is X2's default and no identity of the job's, so a job with no
 	// service address is refused at the upstream, where the cause — nothing
 	// serves it — is the one said (noAuthRefusal), rather than here as a Vertex
-	// budget. A local run is never that case however its file reads: it is
-	// `fugaro exec`, which gatewayUpstream still sends to Vertex on the
-	// developer's own credentials (vertexThroughService is false for it), so
-	// the uncapped path stays refused under enforce.
-	if auth == "vertex" && s.Mode == "enforce" && (r.vertexNamedByTheFile() || r.d.Local) && !r.vertexServedByTheService() {
+	// budget.
+	if r.d.Local {
+		// The file's own auth, held by the exec hold (R8, D3764): read through
+		// modelAuth so a local file that writes `oauth` or `api-key` is not
+		// read as a Vertex run just because the resolution dropped the key
+		// (D3762).
+		if auth := r.modelAuth(); auth == "vertex" && s.Mode == "enforce" && !r.vertexServedByTheService() {
+			return errors.New(VertexBudgetRefusal)
+		}
+	} else if s.Mode == "enforce" && r.vertexNamedByTheFile() && !r.vertexServedByTheService() {
 		return errors.New(VertexBudgetRefusal)
 	}
 	// A pool one of the run's crafts goes out on that lists the built-in
@@ -1635,7 +1673,7 @@ func (r *run) checkBudget(ctx context.Context) error {
 	}
 	// With the backend the caps are the database's too, and the session has
 	// already judged them (Admit): an enforcing run with none halted there.
-	if auth == "api-key" && s.Mode == "enforce" && s.Cap <= 0 && r.sess == nil {
+	if r.gatewayOn() && s.Mode == "enforce" && s.Cap <= 0 && r.sess == nil {
 		r.haltNow(runstore.Halt{Reason: runstore.HaltNoCap, Scope: "run", At: r.d.Now().UTC(),
 			Detail: r.noCapDetail()})
 		return &HaltError{*r.haltValue()}

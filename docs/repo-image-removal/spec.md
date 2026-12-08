@@ -169,6 +169,10 @@ chosen entry's `:latest` exists in the shared registry — the catalog's counter
   module keeps its build account and its grants on the **shared** registry, the base registry and the
   ghcr pull-through (`deploy/terraform/gcp/modules/repo/build.tf:5`) — narrowed by the grants that
   only existed for the repository's own registry.
+  **The build accounts stay is reversed by the owner 2026-12-08:** one project-level build identity
+  serves every catalog entry, and no repository's account, credential or secret takes part in a build —
+  [docs/catalog-builds-are-the-projects/](../catalog-builds-are-the-projects/) (D3810) amends this
+  bullet, and the per-repository build accounts go.
 - **`image_name` pins stay**, with their warning and their deploy-time enforcement (D1146).
 - **The project-level D1148 scheduled rebuild stays** and becomes the *only* check: one installation-level
   scheduler over every catalog entry, the decision layer for which already landed
@@ -320,7 +324,7 @@ so its row changes with it, and the plan carries the amended rows:
 | Command | Row after the removal |
 | --- | --- |
 | `fugaro image refresh` | admitted **per build**: the base pin, and a `checkout: clone` job's image move. The derived rebuilds it used to admit are gone with the builds |
-| `fugaro image build` | admitted for a **catalog** entry — the entry exists in the effective catalog, the build account is the project's own for that entry's source repository, and the count is within D1013's `max_image_builds` bound |
+| `fugaro image build` | admitted for a **catalog** entry — the entry exists in the effective catalog, the build account is the project's own for that entry's source repository, and the count is within D1013's `max_image_builds` bound. **This row is reversed by the owner 2026-12-08:** the build identity is the project's, one for every entry — [docs/catalog-builds-are-the-projects/](../catalog-builds-are-the-projects/) §6 (D3818) rewrites it |
 | `fugaro image check` | **no row, and it never had one.** What is left of the command is `--job --catalog`, a job's own mode — the entrypoint the installation's catalog check job runs, not a command a session runs. The gate's set is the seven commands of §3.1, and a container's entrypoint is not one of them |
 | `fugaro image status`, `render`, `gate`, `record`, `promote`, `migrate` | **no row**: the commands do not exist (and `migrate` is not written at all, §3.2) |
 | `fugaro update --repo <r> --retire` | **never admitted.** A retirement is a delete, and D1026's rule that a `Typed` step is never admitted settles it twice over: the gate's first rule refuses a delete, and the typed confirmation is a step no plan gate may carry |

@@ -1429,12 +1429,12 @@ test_a_review_with_no_served_model_line_is_a_finding() {
 test_a_vertex_installation_with_no_forward_line_is_not_a_finding() {
   local dir=$work/vertex
   prepare "$dir"
-  # On `agent.auth: vertex` the agent's model calls do not go through the
-  # credentials service at all, so no forward line is the expected reading: U3's
+  # On a job carrying the two Vertex names the agent's model calls do not go
+  # through the credentials service at all, so no forward line is the expected reading: U3's
   # Vertex half is exactly this, read from the job's own environment.
   run_check "$dir" FAKE_JOBS_FILE=jobs-vertex.json FAKE_LOG_FILE=log-no-forward.json
   expect_status "$status" 0 "a Vertex installation with no forward line"
-  expect_contains "$out" "FACT model: PASS — the service wrote no served model line (purpose 'forward') for the review run ($run_id), and the job it ran on ('$bb_job') carries the two names an \`agent.auth: vertex\` run needs" "a Vertex installation: the row"
+  expect_contains "$out" "FACT model: PASS — the service wrote no served model line (purpose 'forward') for the review run ($run_id), and the job it ran on ('$bb_job') carries the two names a run whose model calls go straight to Vertex needs" "a Vertex installation: the row"
   expect_contains "$out" "FACT U3: PASS" "a Vertex installation: U3 reads the job's own environment"
   expect_contains "$out" "reading 'yes'" "a Vertex installation: what U3 read"
 }

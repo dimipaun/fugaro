@@ -1031,13 +1031,15 @@ func catalogImageEntry(image string) string {
 // tag is what a job runs, so an entry whose record was pruned still deploys,
 // and the record is what a build moves first.
 func catalogImageBuilt(ctx context.Context, c *Clients, tg target, spec RepoSpec, entry string) (bool, error) {
-	key, err := gcp.CatalogRecordKey(spec.Slug, entry)
+	keys, err := gcp.CatalogRecordReadKeys([]string{spec.Slug}, entry)
 	if err != nil {
 		return false, err
 	}
-	ok, err := hasRecord(ctx, c, tg, spec.Installation.RunsBucket, key)
-	if err != nil || ok {
-		return ok, err
+	for _, key := range keys {
+		ok, err := hasRecord(ctx, c, tg, spec.Installation.RunsBucket, key)
+		if err != nil || ok {
+			return ok, err
+		}
 	}
 	m := registryHostRE.FindStringSubmatch(spec.Installation.RegistryHost)
 	if m == nil {

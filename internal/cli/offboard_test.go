@@ -12,10 +12,15 @@ package cli
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget"
@@ -136,6 +141,122 @@ func rosterNames(grants []accesslib.Grant, member string) bool {
 		}
 	}
 	return false
+}
+
+// sharedOffboardRig is the shared-config world offboarding is run from: no
+// local config, one published to the fixture's runs bucket, and the fixture's
+// fake database behind the canonical address its budget block names. The
+// published file carries the credentials_service block a teammate's machine
+// reads the intake's address out of, because that is exactly the file a bucket
+// writer can edit -- which is why the address is fenced (service_fence.go) and
+// the origin is not refused.
+func sharedOffboardRig(t *testing.T) *cloudFixture {
+	t.Helper()
+	published := auroraShared() + "credentials_service:\n    url: " + intakeTestCredentialsURL + "\n"
+	f := sharedEnd2EndWith(t, published)
+	t.Chdir(gitCheckout(t, filepath.Join(f.dir, "app"), "version: 1\nproject: aurora\ngcp_project: proj-1234\n"))
+
+	// The published config names the canonical database, which no test can
+	// reach; carry every request to the fixture's fake, as publishableBudget
+	// does (init_firebase_test.go's carryToFake).
+	base, err := url.Parse(f.budget.DB.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budgetTransport = carryToFake{base: base, rt: http.DefaultTransport}
+	t.Cleanup(func() { budgetTransport = nil })
+
+	prevRevoke := revokeMemberGrants
+	revokeMemberGrants = func(context.Context, *localcfg.Config, string) (int, error) { return 1, nil }
+	t.Cleanup(func() { revokeMemberGrants = prevRevoke })
+	return f
+}
+
+// sharedOffboardCall runs the command body on a bare context and returns what
+// it printed and answered. The bare context is deliberate: the selection's own
+// fence (R4, and the address fence beside it) is a different question, and these
+// tests are about who may offboard, not about what the origin was.
+func sharedOffboardCall(t *testing.T, caller string) (string, error) {
+	t.Helper()
+	prevCaller := offboardCaller
+	offboardCaller = func(context.Context) (string, error) { return accesslib.Member(caller) }
+	t.Cleanup(func() { offboardCaller = prevCaller })
+
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	cmd.SetIn(strings.NewReader(""))
+	var out strings.Builder
+	cmd.SetOut(&out)
+	return out.String(), userOffboard(cmd, cloudOptions{}, offboardMemberAddress)
+}
+
+// TestOffboardRunsForAnAdminFromTheSharedConfig: a project whose config came
+// from the published shared config is not refused (the owner's ruling of
+// 2026-12-07, reversing D3772/D3773): the shared config is how a teammate
+// reaches the installation at all, and who may offboard is the roster's answer.
+// A project-scope admin grant of the roster is that answer, and it admits a
+// caller whose config is the published one exactly as it admits one with a
+// local file: the IAM half runs, the roster is written and the intake is swept.
+//
+// What protects the admin's token here is not the origin of the file but the
+// address in it: selectProject verifies the credentials service the selection
+// names against the installation's own Cloud Run service (service_fence.go)
+// before any token is minted, and that check runs on the command's own hook
+// path, not on this test's bare context.
+func TestOffboardRunsForAnAdminFromTheSharedConfig(t *testing.T) {
+	f := sharedOffboardRig(t)
+	setRosterOn(t, f.budget.DB,
+		rosterGrant(offboardAdmin, "admin", "project"),
+		rosterGrant(offboardMemberAddress, "operator", "project"),
+	)
+	seen := fakeIntakeCalls(t, nil)
+
+	out, err := sharedOffboardCall(t, offboardAdmin)
+	if err != nil {
+		t.Fatalf("a project selected from the shared config was not offboarded for an admin: %v\n%s", err, out)
+	}
+	if len(*seen) != 1 {
+		t.Errorf("the sweep reached the intake %d times, want 1\n%s", len(*seen), out)
+	}
+	if grants := rosterGrantsOf(t, f.budget.DB); rosterNames(grants, "user:"+offboardMemberAddress) {
+		t.Errorf("the roster still names %s after the offboarding\n%v", offboardMemberAddress, grants)
+	}
+	if !rosterNames(rosterGrantsOf(t, f.budget.DB), "user:"+offboardAdmin) {
+		t.Errorf("the admin's own grant was taken off the roster")
+	}
+}
+
+// TestOffboardRefusalFromTheSharedConfigIsTheRosters: the same shared selection
+// with a caller who holds no project-scope admin grant is refused by the
+// roster's own rule, and not by anything about where the config came from: the
+// sentence is offboardNeedsAdmin's, and it carries no `--config <file>` advice
+// (the remedy the origin-keyed refusal used to name, which no longer exists).
+func TestOffboardRefusalFromTheSharedConfigIsTheRosters(t *testing.T) {
+	f := sharedOffboardRig(t)
+	setRosterOn(t, f.budget.DB,
+		rosterGrant(offboardMemberAddress, "operator", "project"),
+	)
+	seen := fakeIntakeCalls(t, nil)
+
+	out, err := sharedOffboardCall(t, offboardAdmin)
+	if err == nil {
+		t.Fatalf("a caller with no admin grant offboarded from the shared config:\n%s", out)
+	}
+	if ExitCode(err) != ExitUserError {
+		t.Errorf("exit %d, want %d (the roster's own refusal, not an outage): %v", ExitCode(err), ExitUserError, err)
+	}
+	if !strings.Contains(err.Error(), "offboarding is an admin's act") {
+		t.Errorf("the refusal is not the roster's own: %v", err)
+	}
+	if strings.Contains(err.Error(), "--config") || strings.Contains(err.Error(), "shared config") {
+		t.Errorf("the refusal is keyed to the config's origin rather than to the role: %v", err)
+	}
+	if len(*seen) != 0 {
+		t.Errorf("the refused command reached the intake (%d calls)", len(*seen))
+	}
+	if !rosterNames(rosterGrantsOf(t, f.budget.DB), "user:"+offboardMemberAddress) {
+		t.Errorf("the refused command wrote the roster")
+	}
 }
 
 // TestOffboardRefusedInAgentSession: the command is refused inside a coding

@@ -365,10 +365,6 @@ func (w *chainWorld) answers() {
 			{Email: chainAppAccount, Slug: chainSlug(t, chainProviderA, chainAppRepo), Repo: chainCanonical(t, chainProviderA, chainAppRepo)},
 			{Email: chainOtherAccount, Slug: chainSlug(t, chainProviderB, chainOtherRepo), Repo: chainCanonical(t, chainProviderB, chainOtherRepo)},
 		},
-		Repos: map[string]string{
-			chainSlug(t, chainProviderA, chainAppRepo):   chainCanonical(t, chainProviderA, chainAppRepo),
-			chainSlug(t, chainProviderB, chainOtherRepo): chainCanonical(t, chainProviderB, chainOtherRepo),
-		},
 	})
 	if err != nil {
 		t.Fatalf("the fixture's credentials service could not be built: %v", err)
@@ -478,7 +474,11 @@ func (w *chainWorld) newChainRun(prov, repo, account string) *chainLaunchRun {
 	if len(sources) == 0 {
 		t.Fatalf("the launch's grant would cover no source of the migrated table for %s: the run's models resolved to %v", repo, models)
 	}
-	r.env = runSlipEnv(context.Background(), w.env(), spec, r.slug, account, w.svc.address())
+	slipEnv, err := runSlipEnv(context.Background(), w.env(), spec, r.slug, account, w.svc.address())
+	if err != nil {
+		t.Fatalf("the launch's slip was refused: %v", err)
+	}
+	r.env = slipEnv
 	if len(r.env) != 1 {
 		t.Fatalf("the launch hands the run the environment %v, want one entry: a run of a migrated installation is served under a slip (%s)", r.env, warned.String())
 	}

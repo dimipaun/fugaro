@@ -42,7 +42,8 @@ implemented and no task is approved**: each needs the owner's explicit go. Shape
 1. **run-scope**, inert until jobs switch: the service answers by run identity; old job accounts keep working.
 2. **profile**, shippable alone.
 3. **jobs** release N: new jobs beside the old, launches move (J4).
-4. **N+1**: retirement (J5), the retired keys (P2), the per-repository image path (IM1, IM3–IM6).
+4. **N+1**: retirement (J5), the retired keys (P2), the per-repository image path (IM1, IM3–IM6), no reader needing `provider` (P3).
+5. **N+2**: `provider` leaves the profile (P4).
 
 ## Tasks
 
@@ -128,6 +129,7 @@ implemented and no task is approved**: each needs the owner's explicit go. Shape
 
 #### RS5: repository-controlled code loses the job's token (F3, F15, F19)
 - Acceptance: enforced by the runner at run time where RS0 allows; it holds against repository code run in a job, not against the entry's own Dockerfile writers, whom the entry's runs trust (F25): the agent, the verify commands, `mise` and any setup step run where they cannot reach the metadata server or read the runner's environment, by RS0's mechanism; the runner still can. A hermetic test pins the configuration; Check 981 proves the isolation.
+- **Exception (2026-12-07, owner-accepted):** the one `mise install` of a bootstrapped job runs with the network namespace kept (`miseFence`, `KeepNetwork`), because a fence's own network namespace has no resolver and bootstrap could not download tools. The exception permits that; the PID and mount namespaces and the scrubbed environment stay. So repository-chosen code in `mise install` (backend scripts, `mise.toml` hooks; on a follow-up, the agent-written branch's config) can reach the metadata server (the job's token), the loopback git forward and the gateway: RS5's "mise must not reach the metadata server" does not hold for that call. Remedy of record, as a follow-up: a fenced egress proxy that refuses link-local and loopback, so mise keeps DNS and downloads and loses those three endpoints. Check 981 measures the fence of the agent, verify and setup processes, and states the exception rather than failing on it.
 - Files: `internal/agent/env.go`, `internal/runner/gateway.go`, `internal/agent/env_always_test.go`, `images/base/Dockerfile` (only if RS0 finds the runner cannot enforce it alone).
 - Interfaces: none.
 - Tests: `TestChildProcessesIsolatedFromMetadata`, `TestChildEnvHasNoTicket`.
@@ -190,6 +192,28 @@ implemented and no task is approved**: each needs the owner's explicit go. Shape
 - Depends on: J5a (behaviour: removal is release N+1's, once no release N−1 reader remains).
 - Gate: not launched before release N is cut.
 - Commit: `job-model P2: the retired profile keys leave the policy`
+- Reviewer tier: standard.
+
+#### P3: no reader needs a profile's provider (release N+1, F31)
+- Acceptance: no reader requires or reads a profile's `provider`: `validProfiles` stops requiring it, and a workflow that names no profile runs on `standard` whatever its repository's forge (`ProjectJobDefaultProfile` takes no provider); `policy publish` stops requiring a `standard-<provider>` per forge; `fugaro update` writes only `standard` and leaves an existing `standard-<provider>` as an ordinary profile a workflow may still name. Every profile is still written with `provider`, so a release N reader in flight validates the policy.
+- Files: `internal/projectpolicy/profiles.go`, `internal/projectpolicy/profiles_test.go`, `internal/runner/projectjob.go`, `internal/cli/init_policy_migrate.go`, `internal/cli/project_profile.go`, `docs/project-layer.md`, `docs/design/update-in-flight.md`; re-verified at launch, since J5d deletes most of the provider's other readers.
+- Tests: `TestProfileWithNoProviderIsValid`, `TestDefaultProfileIgnoresForge`, `TestReleaseNReaderValidatesProfileAfterP3`.
+- Command: `go test ./internal/projectpolicy/ ./internal/runner/ -run 'TestProfileWithNoProviderIsValid|TestDefaultProfileIgnoresForge|TestReleaseNReaderValidatesProfileAfterP3' -count=1 && go test ./internal/cli/ -run Docs -count=1`
+- Red step: `TestProfileWithNoProviderIsValid` fails: `providerRequired`.
+- Depends on: J5d-b, JX9 (behaviour: no job name carries the provider).
+- Gate: not launched before release N is cut.
+- Commit: `job-model P3: no reader needs a profile's provider`
+- Reviewer tier: standard.
+
+#### P4: `provider` leaves the profile (release N+2, F31)
+- Acceptance: `RetiredProfileKeys` gains `provider`, so `fugaro update` removes it from the published policy in place with no version bump; `JobProfile` loses the field, and a local config that still carries it loads with the key ignored (`jobProfileKeys` keeps accepting it) and has it removed by `update`; the schema drops it; N+2's notes say "run `fugaro update`".
+- Files: `internal/projectpolicy/policy.go`, `internal/cli/update_profile_keys.go`, `internal/cli/update_profile_keys_test.go`, `internal/config/config.go`, `schemas/project-layer.schema.json`, `docs/releases/` (release N+2's notes).
+- Tests: `TestUpdateRemovesProfileProvider`, `TestLocalConfigWithProviderLoads`, `TestReleaseN1ReaderAfterProviderRemoval`.
+- Command: `go test ./internal/cli/ ./internal/config/ -run 'TestUpdateRemovesProfileProvider|TestLocalConfigWithProviderLoads|TestReleaseN1ReaderAfterProviderRemoval' -count=1`
+- Red step: `TestUpdateRemovesProfileProvider` fails: the key is kept.
+- Depends on: P3 (behaviour: no reader in flight requires it); P2 (one file: `update_profile_keys.go`).
+- Gate: not launched before release N+1 is cut.
+- Commit: `job-model P4: provider leaves the profile`
 - Reviewer tier: standard.
 
 ### images (resumes docs/repo-image-removal, D3605)
@@ -336,12 +360,20 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Red step: fails: a workflow job is planned.
 - Depends on: JX7 (one file: `repo.go`). Commit: `job-model J5c: no per-repository job is planned`. Reviewer tier: opus, independent review.
 
-#### J5d: the old name functions and the project module go (F1, F11, F30)
-- Acceptance: `JobName`, `ServiceAccountID` and `ProjectJobName`'s triple are deleted with their last callers; `modules/project` and `internal/infra/projectjobs.go` are deleted.
-- Files: `internal/backend/gcp/names.go`, `internal/cli/accounts_add.go`, `internal/cli/accounts_add_converge.go`, `internal/cli/accounts_rm.go`, `internal/cli/updatewarn.go`, `internal/infra/projectjobs.go` (deleted), `deploy/terraform/gcp/modules/project/` (deleted).
+#### J5d-a: the switch-off path goes (F1, F11, F30)
+Split from J5d by the owner on 2026-12-07 (reconciliation.md): the old names have 61 call sites in 29 shipping files, all of them the path J5a keeps for an installation whose mapping is not whole. The ratchet slice of J5d merged (#5003: `TestOldJobNamesOnlyShrink`, which names the four names and the files that still carry them, and deletes nothing).
+- Acceptance: nothing launches, places, admits or plans a per-repository or per-account job any more: the launcher's fallback for a workflow the mapping does not name, `ProjectJobModelSwitchOn`, `RepoRootOptions.NoPerRepoJobs`, and the legacy branches of the runner (`matchJobName`, `projectjob.go`), the Batch backend (`deployedJobName`, `perRepositoryJobAccount`), the credentials service's shared and review admission tables and the reporting commands go; the update retires what it kept for a run in flight (`RefuseProjectJobDeletes` defers, as the repository root's `tf.Deferred` does) with a test that an installation at the previous release converges.
+- Files: `internal/cli/project_job.go`, `internal/cli/launch_budget.go`, `internal/cli/doctor.go`, `internal/cli/doctor_brokering.go`, `internal/cli/history.go`, `internal/infra/spec.go`, `internal/infra/repo.go`, `internal/infra/tfvars.go`, `internal/backend/batch/`, `internal/backend/gcp/run.go`, `internal/runner/projectjob.go`, `internal/credsvc/review.go`, `internal/credsvc/server.go`; `TestOldJobNamesOnlyShrink`'s list shrinks with them.
+- Tests: the launcher, runner and credentials-service tests that pin the removed branches change with them; `TestOldJobNamesOnlyShrink`. Command: `go build ./... && go test ./internal/backend/gcp/ -run TestOldJobNamesOnlyShrink -count=1`
+- Red step: fails: the callers exist.
+- Depends on: JX9, J5c (behaviour: nothing plans with them). Launched by plan edges after the 0.36.0 release. Commit: `job-model J5d-a: the switch-off path goes`. Reviewer tier: opus, independent review.
+
+#### J5d-b: the four old names and the project module go (F1, F11, F30)
+- Acceptance: `JobName`, `ServiceAccountID`, `ProjectJobName` and `ProjectServiceAccountID` are deleted; `modules/project` and `internal/infra/projectjobs.go` are deleted, its survivors (`SharedJobProvider`, `ProjectJobImage`, `CredentialsServiceServesProfile`, `RefuseProjectJobDeletes`, the implicit review profile) relocated first.
+- Files: `internal/backend/gcp/names.go`, `internal/cli/accounts_add.go`, `internal/cli/accounts_add_converge.go`, `internal/cli/accounts_rm.go`, `internal/cli/updatewarn.go`, `internal/infra/projectjobs.go` (deleted), `deploy/terraform/gcp/modules/project/` (deleted), `internal/backend/gcp/names_old_test.go` (replaced by `TestNoOldJobNames`).
 - Tests: `TestNoOldJobNames`. Command: `go build ./... && go test ./internal/backend/gcp/ -run TestNoOldJobNames -count=1`
 - Red step: fails: the functions exist.
-- Depends on: JX9 (one file: `names.go`), J5c (behaviour: nothing plans with them). Commit: `job-model J5d: the old job names go`. Reviewer tier: opus, independent review.
+- Depends on: J5d-a (behaviour: nothing calls the names or deploys the module), JX9 (one file: `names.go`). Commit: `job-model J5d-b: the old job names go`. Reviewer tier: opus, independent review.
 
 #### JX6: no caller derives a job per account (model-credentials-routing X6, handed over)
 - Acceptance: as X6: no command or doctor report derives a job, an account or a secret per named account; `doctor` reports a still-deployed per-account job as one `update` retires.
@@ -376,7 +408,7 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 - Files: `SECURITY.md`, `website/content/security.md` (regenerated), `docs/releases/` (release N+1's notes), `website/data/release-summaries.yaml`.
 - Tests: as J6a. Command: `go run ./internal/clidoc && go test ./internal/cli/ -run 'Docs' -count=1`
 - Red step: the D4 sentence test fails until updated.
-- Depends on: JX9, J5d, P2, IM6 (behaviour: the notes describe them); J6a (one file: `SECURITY.md`). Commit: `job-model J6b: release N+1 notes`. Reviewer tier: opus.
+- Depends on: JX9, J5d-b, P2, P3, IM6 (behaviour: the notes describe them); J6a (one file: `SECURITY.md`). Commit: `job-model J6b: release N+1 notes`. Reviewer tier: opus.
 
 #### CK: the owner's check scripts
 - Acceptance: `scripts/check-980.sh` and `scripts/check-981.sh` run each check with one command and print PASS or FAIL per step; `docs/gcp-live-checklist.md` has rows 980 and 981.
@@ -399,13 +431,14 @@ list at launch. Multi-repository baking already exists (`bake_repos`, `repo_imag
 | 5 | J2c, I-JOBNAME |
 | 6 | J4 |
 | 7 | J6a |
-| N+1 | J5a; then J5b, JX6, P2, IM1; then JX7; then JX9, J5c, IM3; then J5d, IM4, IM5; then IM6; then J6b |
+| N+1 | J5a; then J5b, JX6, P2, IM1; then JX7; then JX9, J5c, IM3; then J5d-a; then J5d-b, IM4, IM5; then IM6, P3; then J6b |
+| N+2 | P4 |
 
 ### Edges broken and kept
 
 - Broken by **C-RS**: RS2a ← RS1, RS2b ← RS1, RS6 ← RS1 and RS7 ← RS1 (each needs the claim shape, not the admission), RS4 ← RS3 (the runner needs the storage answer's shape, not the route); **I-RS** joins them.
 - Broken by **C-JOBNAME**: J1 ← J2b and J3 ← J2b (runner and launcher need the name function, not the deployed jobs); **I-JOBNAME** joins them.
-- Kept: RS3, RS5 ← RS0 (the mechanism is the spike's result); IM7 ← P1 (one file: the schema); J3 ← IM7 (the launcher reads the mapping IM7 records); J1, J2a ← I-RS (no grants are safe only once the service serves per run); J2b ← J2a, P1; J2c ← J2b (goldens are its output); CK ← I-RS; J4 ← I-JOBNAME, J2c, IM7, RS5, IM2; J5a, J6a ← J4; J5b, JX6, P2, IM1, IM3 ← J5a; JX7 ← JX6; JX9 ← JX7, J5b; J5c ← JX7 (one file: `repo.go`); J5d ← JX9 (one file: `names.go`), J5c; IM4, IM5 ← IM3; IM6 ← IM5; J6b ← JX9, J5d, P2, IM6, J6a. Release N+1's order also keeps one writer per file at each step (`spec.go`: JX7 then IM3; `repo.go`: JX7 then J5c; `names.go`: JX9 then J5d).
+- Kept: RS3, RS5 ← RS0 (the mechanism is the spike's result); IM7 ← P1 (one file: the schema); J3 ← IM7 (the launcher reads the mapping IM7 records); J1, J2a ← I-RS (no grants are safe only once the service serves per run); J2b ← J2a, P1; J2c ← J2b (goldens are its output); CK ← I-RS; J4 ← I-JOBNAME, J2c, IM7, RS5, IM2; J5a, J6a ← J4; J5b, JX6, P2, IM1, IM3 ← J5a; JX7 ← JX6; JX9 ← JX7, J5b; J5c ← JX7 (one file: `repo.go`); J5d ← JX9 (one file: `names.go`), J5c; IM4, IM5 ← IM3; IM6 ← IM5; J6b ← JX9, J5d, P2, P3, IM6, J6a; P3 ← J5d, JX9; P4 ← P3, P2 (one file: `update_profile_keys.go`). Release N+1's order also keeps one writer per file at each step (`spec.go`: JX7 then IM3; `repo.go`: JX7 then J5c; `names.go`: JX9 then J5d).
 
 ### Gain
 
@@ -416,21 +449,21 @@ Seven edges broken by two contracts; the critical path's weight goes from 20 to 
 | File | Writers (level) |
 | --- | --- |
 | `internal/credsvc/identity_ticket.go` | RS1 (0), J5b (N+1 step 2), JX9 (N+1 step 4) |
-| `internal/credsvc/review.go` | RS2a (1), J5b (N+1 step 2), JX9 (N+1 step 4) |
-| `internal/credsvc/server.go` | JX9 (N+1 step 4) |
+| `internal/credsvc/review.go` | RS2a (1), J5b (N+1 step 2), JX9 (N+1 step 4), J5d-a (N+1 step 5) |
+| `internal/credsvc/server.go` | JX9 (N+1 step 4), J5d-a (N+1 step 5) |
 | `internal/cli/credentials_serve.go` | J5b (N+1 step 2), JX9 (N+1 step 4) |
 | `internal/infra/spec.go` | J2a (3), JX7 (N+1 step 3), IM3 (N+1 step 4) |
-| `internal/infra/tfvars.go` | J2b (4), JX7 (N+1 step 3) |
+| `internal/infra/tfvars.go` | J2b (4), JX7 (N+1 step 3), J5d-a (N+1 step 5) |
 | `deploy/terraform/gcp/roots/installation/main.tf` | J2a (3), J2b (4), J5a (N+1 step 1) |
-| `internal/runner/projectjob.go` | J1 (3), I-JOBNAME (5), JX9 (N+1 step 4) |
+| `internal/runner/projectjob.go` | J1 (3), I-JOBNAME (5), JX9 (N+1 step 4), J5d-a (N+1 step 5), P3 (N+1 step 7) |
 | `internal/runner/runner.go` | RS4 (1), J1 (3) |
-| `internal/cli/project_job.go` | J3 (2), I-JOBNAME (5), JX6 (N+1 step 2) |
-| `internal/backend/gcp/names.go` | J2b (4), JX9 (N+1 step 4), J5d (N+1 step 5) |
-| `internal/infra/repo.go` | JX7 (N+1 step 3), J5c (N+1 step 4) |
-| `internal/config/config.go` | P1 (0), IM1 (N+1 step 2) |
-| `internal/projectpolicy/policy.go` | IM7 (1), P2 (N+1 step 2) |
-| `schemas/project-layer.schema.json` | P1 (0), IM7 (1) |
-| `internal/infra/readiness.go` | JX7 (N+1 step 3), IM4 (N+1 step 5) |
+| `internal/cli/project_job.go` | J3 (2), I-JOBNAME (5), JX6 (N+1 step 2), J5d-a (N+1 step 5) |
+| `internal/backend/gcp/names.go` | J2b (4), JX9 (N+1 step 4), J5d-b (N+1 step 6) |
+| `internal/infra/repo.go` | JX7 (N+1 step 3), J5c (N+1 step 4), J5d-a (N+1 step 5) |
+| `internal/config/config.go` | P1 (0), IM1 (N+1 step 2), P4 (N+2) |
+| `internal/projectpolicy/policy.go` | IM7 (1), P2 (N+1 step 2), P4 (N+2) |
+| `schemas/project-layer.schema.json` | P1 (0), IM7 (1), P4 (N+2) |
+| `internal/infra/readiness.go` | JX7 (N+1 step 3), IM4 (N+1 step 6) |
 | `internal/infra/retirejobs.go` | J2b (4), J5a (N+1 step 1) |
 | `deploy/terraform/terraform_test.go` | J2b (4), J2c (5) |
 | `SECURITY.md` | J6a (7), J6b (N+1 last) |
@@ -442,7 +475,7 @@ Seven edges broken by two contracts; the critical path's weight goes from 20 to 
 
 ## The graph read
 
-`fugaro plan graph --plan docs/job-model/implementation-plan.md` reads it with no refusal: 7 edges broken, 33 kept, 6 tasks added (two contracts, two integrations, two anticipated changes), 14 levels counting release N+1's steps. Critical path: C-RS → RS2a → I-RS → J2a → J2b → I-JOBNAME → J4 → J5a → JX6 → JX7 → IM3 → IM5 → IM6 → J6b; bottleneck C-RS. RS0 is owner-run beside the path: RS3 and RS5 wait on its result.
+`fugaro plan graph --plan docs/job-model/implementation-plan.md` reads it with no refusal: 7 edges broken, 38 kept, 6 tasks added (two contracts, two integrations, two anticipated changes), 14 levels counting release N+1's steps. Critical path: C-RS → RS2a → I-RS → J2a → J2b → I-JOBNAME → J4 → J5a → JX6 → JX7 → IM3 → IM5 → IM6 → J6b; bottleneck C-RS. RS0 is owner-run beside the path: RS3 and RS5 wait on its result.
 
 ## Checks the plan takes
 
@@ -451,7 +484,7 @@ Seven edges broken by two contracts; the critical path's weight goes from 20 to 
 
 ## After-deploy steps
 
-None beyond `fugaro update`; J6a and J6b write `### For operators` for their releases.
+None beyond `fugaro update`; J6a, J6b and P4 write `### For operators` for their releases.
 
 ## Hand-over
 

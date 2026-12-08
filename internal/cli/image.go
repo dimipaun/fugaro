@@ -729,8 +729,8 @@ func cloudBuildSpec(rs infra.RepoSpec, cfg *config.Config, name, base, machineTy
 // without a credential the job is using.
 //
 // MountSecretID is the container of a mount, resolved by the precedence the
-// plan's own merge takes (modules/repo/workflows.tf: the project's copy first,
-// else the repository's own). The file's (slug, name) would be the
+// plan's own merge takes (the project's copy first, else the repository's
+// own). The file's (slug, name) would be the
 // repository's own for a name Readiness resolved to the project's copy, which
 // is not the container the job mounts.
 //
@@ -748,7 +748,7 @@ func cloudBuildSpec(rs infra.RepoSpec, cfg *config.Config, name, base, machineTy
 // `fugaro update`'s image refresh — hands this a spec built from a file, and
 // none of them has Readiness's. The check job runs as this repository's own
 // build account, which holds an accessor on the secrets the repository mounts
-// and nothing wider (modules/repo/build.tf), where answering needs every
+// and nothing wider, where answering needs every
 // declared name's versions, the containers' live policies, the jobs that exist
 // and the project's grants; and the two commands read the checkout they were
 // pointed at, because a command that ran the apply's discovery and its
@@ -1106,7 +1106,9 @@ func loadCheckoutResolved(ctx context.Context, dir string, lc *localcfg.Config, 
 	root = strings.TrimSpace(string(out))
 	data, err := requireFugaroYAML(filepath.Join(root, "fugaro.yaml"))
 	if err != nil {
-		return "", rf, userErr("%v", err)
+		// %w, not %v: the missing-file refusal is a value a caller can carry
+		// past itself (errMissingFugaroYAML, image_build_catalog.go).
+		return "", rf, userErr("%w", err)
 	}
 	if updateLeavesTheRemoval(ctx) {
 		// The update's own read: the file as this run's removal offer leaves it
