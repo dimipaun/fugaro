@@ -220,8 +220,13 @@ func TestUnitBinaryVersionReadsTheNamedPath(t *testing.T) {
 // daemon's own cancellation — has to be named, because an unreadable binary is
 // a broken package-manager link and a timeout is a busy machine, and the owner
 // does different things about each.
+//
+// The stub execs sleep rather than starting it as a child: the shell is one
+// process with its stdout pipe, and a grandchild inheriting that pipe keeps
+// Output reading from it until the sleep ends, which would hold this test for
+// the whole 30 seconds the context was supposed to cut short.
 func TestUnitBinaryVersionSaysWhyAProbeWasStopped(t *testing.T) {
-	path := stubBinary(t, t.TempDir(), "fugaro", "sleep 30")
+	path := stubBinary(t, t.TempDir(), "fugaro", "exec sleep 30")
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	_, err := unitBinaryVersion(ctx, path)

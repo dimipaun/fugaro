@@ -287,12 +287,6 @@ func TestOrchestratorIDTokenSourceBoundsTheRealImpersonationCall(t *testing.T) {
 		orchestratorDefaultCredentials, orchestratorImpersonatedIDToken, orchestratorTransportBase = oldADC, oldImp, oldBase
 	})
 
-	// The client's own Timeout, which is what bounds a transport that honoured
-	// no request context.
-	if got := orchestratorBaseClient(context.Background(), oauth2.StaticTokenSource(&oauth2.Token{AccessToken: identityADCToken})).Timeout; got != reviewIdentityTimeout {
-		t.Errorf("the mint's client has Timeout %v, want %v", got, reviewIdentityTimeout)
-	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	src, err := orchestratorIDTokenSource(ctx, orchestratorIdentity{account: identityAccount, url: identityURL})
@@ -317,6 +311,18 @@ func TestOrchestratorIDTokenSourceBoundsTheRealImpersonationCall(t *testing.T) {
 		}
 	case <-time.After(reviewIdentityTimeout):
 		t.Fatal("the impersonation call outlived reviewIdentityTimeout: the mint's context reaches no request and nothing bounds the client")
+	}
+}
+
+// TestOrchestratorBaseClientPinsTheMintsTimeBound pins the one bound that does
+// not depend on the transport honouring a context: impersonate builds its
+// request with http.NewRequest, so a transport that ignored the request's
+// context — a proxy, a middleware — would leave the call unbounded if this
+// Timeout were zero, and a zero Timeout means no bound at all.
+func TestOrchestratorBaseClientPinsTheMintsTimeBound(t *testing.T) {
+	c := orchestratorBaseClient(context.Background(), oauth2.StaticTokenSource(&oauth2.Token{AccessToken: identityADCToken}))
+	if c.Timeout != reviewIdentityTimeout {
+		t.Fatalf("the mint's client has Timeout %v, want %v: it is the only bound left when nothing honours the request's context", c.Timeout, reviewIdentityTimeout)
 	}
 }
 
