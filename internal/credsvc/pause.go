@@ -115,13 +115,14 @@ type pauseSettings struct {
 	// so the first step decides; an absent or empty member reads as the
 	// one-element [pause] every release has behaved as (D3853).
 	steps []string
-	// pauseOff is the project's `pause.mode: off` (PauseOff), the switch the
-	// release behind wrote and this release's migration rewrites into
-	// `on_exhausted: [halt]`: a run whose credential is exhausted beyond the
-	// in-job floor halts at once rather than suspending, so no pause is recorded
-	// and nothing resumes it. It stays a halt rule here so a node the migration
-	// has not reached, or one a person edited by hand, halts exactly as it did.
-	// The in-job wait is unchanged and still applies when this is true.
+	// pauseOff is the project's `pause.mode: off` (PauseOff): a run whose
+	// credential is exhausted beyond the in-job floor halts at once rather than
+	// suspending, so no pause is recorded and nothing resumes it. No migration
+	// step rewrites the switch into `on_exhausted: [halt]` yet —
+	// migrateV12ToV13 is shape-free — so it is still the only thing that halts
+	// such a project, and it may be dropped only when the step that rewrites it
+	// lands in the same release as the reader that drops it. The in-job wait is
+	// unchanged and still applies when this is true.
 	pauseOff bool
 	// resident is whether anything would resume a pause this service records:
 	// an installation with no resident orchestrator suspends nothing (D3186).
@@ -220,11 +221,10 @@ type pauseDecision struct {
 //     always has (D3184). A wait needs nothing of this service, which is why it
 //     is asked first and why an installation with no orchestrator still answers
 //     it;
-//   - the project's on-exhausted list starts with `halt` — or the retired
-//     `pause.mode: off` the migration rewrites into `on_exhausted: [halt]` —
-//     so a reset beyond the in-job floor is the halt at once, with no record and
-//     nothing to resume (D3853, and the owner's answer of 2026-12-07 for the
-//     switch);
+//   - the project's on-exhausted list starts with `halt`, or the project wrote
+//     the retired `pause.mode: off` no step rewrites yet, so a reset beyond the
+//     in-job floor is the halt at once, with no record and nothing to resume
+//     (D3853, and the owner's answer of 2026-12-07 for the switch);
 //   - the chain has no orchestrator to be resumed by, so a pause here would be
 //     a chain nobody continues (D3186);
 //   - the run's launcher is a service account, whose runs are never resumed: a

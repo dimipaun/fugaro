@@ -42,9 +42,9 @@ func testV4PolicyDoc() string {
 	}`
 }
 
-// testV12PauseOffDoc is the node the release before this one published with the
-// pause switch off: version 12, and `pause.mode: off`, the member this release's
-// migration rewrites into `on_exhausted: [halt]`.
+// testV12PauseOffDoc is a node a project with pausing off publishes: version
+// 12 and `pause.mode: off`. No migration step rewrites the switch yet, so a
+// node written at this release's own version carries it the same way.
 func testV12PauseOffDoc() string {
 	return `{
 		"version": 12,
@@ -171,14 +171,15 @@ func TestServiceStillRefusesANodeItIsNotTheSuccessorOf(t *testing.T) {
 	}
 }
 
-// A node the policy migration has not reached still halts when the project
-// turned pausing off. The release behind wrote `pause.mode: off` and no
-// `on_exhausted`, and `fugaro update` rewrites the switch into
-// `on_exhausted: [halt]`; until it does, the service reads the switch as the
-// halt it always was rather than reading the absent list as a pause — the wrong
-// answer silently. The service reads the node through its own carry-forward,
-// which is the same decision put to the document the migration would produce.
-func TestAnUnmigratedPauseOffSwitchStillHalts(t *testing.T) {
+// A project that turned pausing off halts, and the switch is still what says
+// so: no migration step rewrites `pause.mode: off` into `on_exhausted: [halt]`
+// yet, so the service reading the switch is the only thing that halts such a
+// project — read its absent list as a pause instead and every pausing-off
+// project starts pausing, silently. The switch may be dropped only when the
+// step that rewrites it lands in the same release as the reader that drops it.
+// The service reads this node through its own carry-forward, so the same
+// decision holds whether the node is written at version 12 or at 13.
+func TestPauseOffSwitchStillHalts(t *testing.T) {
 	g := &docGetter{docs: map[string]string{projectpolicy.PathShared(): testV12PauseOffDoc()}}
 	s := newPauses(t, func(_ *svc, cfg *Config) { cfg.Policy = RTDBPolicy{DB: g} })
 	a, at := s.answerPause(t, "", s.now.Add(2*time.Hour))

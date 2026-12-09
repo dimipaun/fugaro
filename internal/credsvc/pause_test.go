@@ -413,9 +413,9 @@ func TestTheActionIsTheServices(t *testing.T) {
 // answer of 2026-12-07): a project may turn pausing off, and the service then
 // answers halt where it would have answered pause — no suspend, no resume, no
 // record. The in-job wait is unchanged and still applies, because it needs
-// nothing of this service and nothing of a resume. The switch is the member the
-// migration rewrites into `on_exhausted: [halt]`, and it stays a halt rule so a
-// node the migration has not reached halts exactly as it did.
+// nothing of this service and nothing of a resume. No migration step rewrites
+// the switch yet, so this reader is the only thing that halts such a project;
+// it may go only when the step that rewrites the switch lands with it.
 func TestPauseOffHaltsRatherThanPauses(t *testing.T) {
 	t.Run("a reset beyond wait_in_job halts", func(t *testing.T) {
 		s := newPauses(t, nil)
