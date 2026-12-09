@@ -155,7 +155,7 @@ type secretsRig struct {
 
 var realWriterIsTerminal = writerIsTerminal
 
-// checkoutYAML is a fugaro.yaml of project aurora for provider, with agent.auth auth
+// checkoutYAML is a fugaro.yaml of project aurora for provider, with auth auth
 // (and extra lines of the workflow, such as secrets).
 func checkoutYAML(provider, auth, project string, workflowExtra string) string {
 	return "version: 1\nproject: " + project + "\ngit: { provider: " + provider + " }\nagent: { auth: " + auth + " }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh }" + workflowExtra + " }\n"
@@ -467,7 +467,7 @@ func TestSecretsWithoutFugaroYAMLTakesOnlyTheGitCredential(t *testing.T) {
 // TestInitSecretsAskNoAuthEntry: the stage asks for no entry because of the
 // auth a file writes. On the tree before this task an `oauth` file got its own
 // entry per allowed named account (the account loop initsecrets gated on
-// agent.auth: oauth); the key is retired and the field is gone (RA20), so the
+// the oauth mode); the key is retired and the field is gone (RA20), so the
 // names a repository's jobs mount are its git credential and the workflows'
 // own, whatever its file says.
 func TestInitSecretsAskNoAuthEntry(t *testing.T) {

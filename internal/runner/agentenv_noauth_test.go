@@ -4,7 +4,7 @@ package runner
 // of the file's own. The runner's two environment builders — agentenv.go,
 // which decides chainServed and resolves the stage accounts, and directcall.go,
 // which spells a registered step's own call — ask the run's model path
-// (modelAuth) and the upstream's (servedAuth), never r.cfg.Agent.Auth. What a
+// (modelAuth) and the upstream's (servedAuth), never r.cfg.auth. What a
 // cloud run's environment is, then, is the served arm (ChainServed) or the
 // vertex arm, as `vertex` resolves today, and it gains no credential (A2, R1);
 // the api-key and oauth arms agent.BuildEnv and GatewayVars keep are a local
@@ -25,11 +25,11 @@ import (
 // agent environment read no auth the file writes, and the environment they
 // build is the served arm or the vertex arm, holding none of the file's
 // credentials. The source half is what fails when a builder reaches for
-// r.cfg.Agent.Auth directly; the behavioral half pins the two arms reading the
+// r.cfg.auth directly; the behavioral half pins the two arms reading the
 // run's model path delivers.
 //
 // There is one arm per row and no auth loop (RA27, R1): a cloud run reads no
-// agent.auth — the field is gone (RA20) — so its environment is the vertex arm
+// auth — the field is gone (RA20) — so its environment is the vertex arm
 // where its job carries no credentials service and the served arm where it
 // does.
 func TestCloudRunEnvironmentReadsNoFileAuth(t *testing.T) {

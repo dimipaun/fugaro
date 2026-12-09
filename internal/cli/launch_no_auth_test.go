@@ -45,7 +45,7 @@ var ra4GateFuncs = map[string][]string{
 // (TestRunTokenRefusedWhenTheRefIsReadable, TestALaunchOnABranchFileWritingTheAuthReadsNone)
 // drive the gates through the same code.
 //
-// Mutation (re-introduce a read, an `agent.auth` branch or a value literal):
+// Mutation (re-introduce a read, an `auth` branch or a value literal):
 // the sweep names the file, the line and the reader, and the test fails.
 func TestLaunchGatesReadNoAuth(t *testing.T) {
 	fset := token.NewFileSet()
@@ -153,7 +153,7 @@ func TestServiceAddressKeepsTheUnreadArm(t *testing.T) {
 }
 
 // TestALaunchOnABranchFileWritingTheAuthReadsNone pins D3762 on the CLI side:
-// a branch file that still writes `agent.auth` is dropped and named, never
+// a branch file that still writes `auth` is dropped and named, never
 // refused and never honoured, because no launch gate reads the value — the ref
 // under review may go on writing it, and the run it launches takes the service
 // path whatever the file says. The default branch is the other side of the same

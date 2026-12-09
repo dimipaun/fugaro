@@ -1015,7 +1015,7 @@ func TestValidateKeepsTheFixOfALongLoaderReason(t *testing.T) {
 // Claude's own IDs).
 func TestValidateDoesNotPrintARouteNoVertexRunTakes(t *testing.T) {
 	isolateProjects(t, t.TempDir())
-	// observe: an enforcing Vertex budget is refused on its own (agent.auth),
+	// observe: an enforcing Vertex budget is refused on its own (auth),
 	// and this test is about the switch, not about that refusal.
 	projectRouting(t, "budget: { mode: observe }\n"+routedProjectBlock+"routing:\n  claude:\n    via: auto\n    models: [claude-sonnet-5-5]\n")
 	inCheckoutOf(t, "acme/sandbox")
@@ -1754,22 +1754,22 @@ func TestValidateNotesTheCredentialsServicePrecondition(t *testing.T) {
 
 // TestValidatePrintsNoAuth: `fugaro validate` reports no verdict on the auth a
 // run has (R3, RA6). A repository's file may no longer choose one — release 2
-// drops `agent.auth` and gives every run the vertex path — so nothing validate
+// drops `auth` and gives every run the vertex path — so nothing validate
 // prints may read as a line about a mode: the cascade-gateway rule is out of
 // this command, and the only line left
 // for a file that writes the key is the retirement note (`config.Resolution`'s,
-// D3761), which says there is no auth mode rather than naming one.
+// D3761), which says there is no auth setting rather than naming one.
 //
 // The plan's red step — this test failing on the cascade-gateway line before the
 // change — was unsatisfiable, and is recorded here rather than shown. That rule
 // was already unreachable on main: `cascadeProblems` guards on
-// `cfg.Agent.Auth != "cascade"`, and `config.Resolve` already dropped
+// `cfg.auth != "cascade"`, and `config.Resolve` already dropped
 // the retired key while `applyDefaults` gave the run `vertex`, so validate
 // printed no cascade-gateway line on main either. This test therefore passes
 // before and after the deletion, which is what makes the deletion safe; what it
 // pins is the result, not a red step that cannot be produced.
 //
-// The fixture's file writes `agent.auth: cascade`, the strongest case there is:
+// The fixture's file writes `auth: cascade`, the strongest case there is:
 // it names a mode, so a reader that still judged one would have something to
 // say here. The note is asserted to be the *only* mention of the key, so a
 // cascade-gateway line (or any other mode-reporting line) reintroduced into
@@ -1788,7 +1788,7 @@ func TestValidatePrintsNoAuth(t *testing.T) {
 		}
 	}
 	// The one line that may name the key is the retirement note, and nothing
-	// else: it says the repository has no auth mode, which is the opposite of a
+	// else: it says the repository has no auth setting, which is the opposite of a
 	// verdict on one.
 	var mentions []string
 	for _, line := range strings.Split(all, "\n") {

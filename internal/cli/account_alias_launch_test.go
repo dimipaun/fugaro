@@ -77,7 +77,7 @@ func TestRepeatRefusesAStoredAccountTheRepositoryMayNoLongerUse(t *testing.T) {
 }
 
 // aliasRenameFixture is the installation the rename cases below are measured
-// on: acme/app checked out with agent.auth oauth, one account that admits it,
+// on: acme/app checked out with auth oauth, one account that admits it,
 // and — where a launch's own name was an account once — that name defined as an
 // alias of it, which ValidateAccountAliases admits exactly because the two are
 // not in claude_accounts together any more.
@@ -217,7 +217,7 @@ func followUpOnAliasedPR(t *testing.T, token, id string) (*cloudFixture, string)
 }
 
 // aliasChainFixture is the installation a repeat after a repoint is measured
-// on: acme/app checked out with agent.auth oauth and a chain to continue, two
+// on: acme/app checked out with auth oauth and a chain to continue, two
 // accounts of the repository, and the project default naming the alias. A
 // repoint is one edit of that block and no other line (D2093), so the launch and
 // its repeat differ in nothing else.

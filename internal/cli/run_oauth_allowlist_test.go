@@ -11,7 +11,7 @@ import (
 
 // TestRunTokenOutsideACheckoutRefusesDisallowedName is review finding #2:
 // claudeAccountAllowed used to skip the allow-list check entirely when no
-// local checkout was available to read agent.auth from, so
+// local checkout was available to read auth from, so
 // `fugaro run --repo X --token N` run outside any checkout (the common case
 // for a bot or CI launcher, which has no reason to have X checked out) was
 // checked for shape only, never membership in
@@ -34,7 +34,7 @@ func TestRunTokenOutsideACheckoutRefusesDisallowedName(t *testing.T) {
 // repository's document at its ref is routed by the routing table, so naming
 // an account with --token is refused outright — the name is not the thing
 // that picks the run's credential any more (R1, D3762). This used to be the
-// rule for an `agent.auth: oauth` file alone; the launch reads no auth now, so
+// rule for an `the oauth mode` file alone; the launch reads no auth now, so
 // every readable ref is judged the same way, and a name the local config does
 // allow for this repository is refused all the same.
 func TestRunTokenRefusedWhenTheRefIsReadable(t *testing.T) {
@@ -66,7 +66,7 @@ func TestRunTokenRefusedWhenTheRefIsReadable(t *testing.T) {
 // from the previous run's own task.json, bucket data a launcher can write
 // directly — forged, or simply naming an account claude_accounts no longer
 // (or never did) allow for this repository. With no local checkout present
-// (so there is no agent.auth to read either), the allow-list must still
+// (so there is no auth to read either), the allow-list must still
 // refuse it, not wave it through as "unknown, so unchecked".
 func TestFollowUpOutsideACheckoutRefusesDisallowedInheritedAccount(t *testing.T) {
 	f := newCloudFixture(t) // acme/app, no local checkout anywhere, no claude_accounts configured

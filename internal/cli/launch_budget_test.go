@@ -1137,7 +1137,7 @@ const tableOtherRepoYAML = `model_routing:
             - other/repo
 `
 
-// tableLaunchYAML is the repository file X1's gate is judged for: `agent.auth:
+// tableLaunchYAML is the repository file X1's gate is judged for: `auth:
 // vertex`, the one auth the credentials service's bridge does not serve
 // (the release-1 bridge serves cascade, api-key and oauth), so a
 // refusal on this path is the table's own gate's and never serviceAuthGate's
@@ -1156,7 +1156,7 @@ workflows:
 // project's routing table serves is not launched onto a job image whose runner
 // predates the table (tableServedSince, release 1). From release 1's flips on
 // the job of such a repository mounts no model credential of its own at all —
-// what its mounts are derived from is the table and not its `agent.auth`
+// what its mounts are derived from is the table and not its `auth`
 // (infra.CredentialsServiceServesChains, the switch dropModelMounts reads) — so
 // a runner that knows neither the table nor the service that serves its chain
 // makes every call on a key and a token that are not there, with the launch
@@ -1204,7 +1204,7 @@ workflows:
     secrets: [{ name: sandbox-probe, env: SANDBOX_PROBE }]
 `
 
-// noRetiredAuth is one of the launch fixtures above with the retired agent.auth
+// noRetiredAuth is one of the launch fixtures above with the retired auth
 // key taken out: release 2 refuses a file that still writes it at a
 // default-branch launch (X2), so a test whose subject is a later gate drops the
 // key first.

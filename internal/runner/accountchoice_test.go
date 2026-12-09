@@ -55,7 +55,7 @@ func autoNode(t *testing.T, auto string, names ...string) string {
 // choice that is not that account is the refusal A7 writes.
 //
 // It is the only OAuth run left (RA11, D3762): a cloud run's file has its
-// agent.auth dropped on every ref, so its model path is the routing table's and
+// auth dropped on every ref, so its model path is the routing table's and
 // it names no account of its own at all — the walk is an OAuth run's, and the
 // exec hold is what keeps one. The backend fixture above builds a job run for
 // the identity claim and hands it the credentials service's address; a local

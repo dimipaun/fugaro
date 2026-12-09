@@ -21,7 +21,7 @@ import (
 const launchCredsURL = "https://fugaro-credentials-abcde-uc.a.run.app"
 
 // oauthLaunchYAML is cascadeLaunchYAML's shape for a repository the service
-// cannot serve: the same workflow, git provider and project, with agent.auth
+// cannot serve: the same workflow, git provider and project, with auth
 // `oauth`. The auth, and nothing else about the repository, is what the switch
 // reads (the switch), so the pair is what a test about that
 // one condition needs.
@@ -48,7 +48,7 @@ var apiKeyLaunchYAML = strings.Replace(oauthLaunchYAML, "auth: oauth", "auth: ap
 // (launchWithCredentialsServiceMode).
 //
 // The checkout is the test's own, and that is the switch's third condition: it
-// is the repository's agent.auth, read from the document the run will read —
+// is the repository's auth, read from the document the run will read —
 // the ref's fugaro.yaml, else this machine's checkout — and never from the
 // record, so a repository this launcher cannot read at all is a repository it
 // cannot switch on.
@@ -153,7 +153,7 @@ func TestTheCredentialsServiceURLReachesTheJobEnv(t *testing.T) {
 }
 
 // TestLaunchEnvCarriesTheURLForASwitchedAPIKeyRepository is the arm this task
-// adds to the switch: a repository whose agent.auth is `api-key` or `oauth` is
+// adds to the switch: a repository whose auth is `api-key` or `oauth` is
 // handed the service's address like a cascade one, and only while the project's
 // published policy carries a budget mode — the service is reached through the
 // gateway, and the gateway exists in `observe` and `enforce` alone (D2071).
@@ -237,7 +237,7 @@ func TestSwitchedAPIKeyGitHubRunMintsThroughTheService(t *testing.T) {
 // only be reached by a Config built in Go, and reading it as "off" is the
 // fail-closed direction: the job gets no address rather than an empty one.
 //
-// The launch reads no agent.auth (R1, D3762): the auth used to be one of the
+// The launch reads no auth (R1, D3762): the auth used to be one of the
 // conditions here, and the address is now the installation's own block and
 // nothing else for a repository's own job. The published budget mode was
 // another condition (D2071) and is none any more (AB15, D3009).

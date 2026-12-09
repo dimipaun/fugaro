@@ -8,12 +8,12 @@ import (
 	"github.com/dimipaun/fugaro/internal/routing"
 )
 
-// retiredAgentAuths is the four values the retired `agent.auth` took, in the
+// retiredAgentAuths is the four values the retired `auth` took, in the
 // order the validator listed them (RA20): the vocabulary a document of that
 // era still names, and the whole of it.
 var retiredAgentAuths = []string{"vertex", "api-key", "oauth", "cascade"}
 
-// TestDocsCredentialsAuthListNamesCascade: agent.auth gained a fourth value
+// TestDocsCredentialsAuthListNamesCascade: auth gained a fourth value
 // ("cascade", plan Task C1.1), and the sweep that updated the code's
 // copies of the list left prose copies behind — the credentials bundle's own
 // reconciliation, whose §1.2 declared the list "three values, not four"; the
@@ -22,7 +22,7 @@ var retiredAgentAuths = []string{"vertex", "api-key", "oauth", "cascade"}
 // meets the list, and each contradicted the validator after this branch: a
 // reader following them would not know the value exists at all, or would read
 // the document that wins over spec.md and believe a cascade file is refused.
-// The template has since stopped writing `agent.auth` at all — it is a retired
+// The template has since stopped writing `auth` at all — it is a retired
 // key (R3, CM3 of docs/credentials-belong-to-models), and the third section
 // below reads it for the fact CM3 owes instead, until CM25's own rewrite of
 // this test lands. What the README's own example carried went with RA1 of
@@ -95,7 +95,7 @@ func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
 	// of the list a reader meets when they create a config at all: error
 	// messages send them here ("create it with /fugaro:setup or fugaro config
 	// example"), so it is the one document that has to be right the first time.
-	// `agent.auth` is retired (R3 and CM3 of docs/credentials-belong-to-models):
+	// `auth` is retired (R3 and CM3 of docs/credentials-belong-to-models):
 	// the template writes it no longer, so what this reads is the fact that
 	// release owes — the template a person starts from may not offer a key no
 	// release honours, and the key it would otherwise pin is named where a file
@@ -144,7 +144,7 @@ func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
 
 // namesEverySource requires the enumeration of routing sources in text to
 // carry every kind (routing.Kinds), the vocabulary the setup skill offers in
-// place of agent.auth's values since DOC4 of docs/model-credentials-routing.
+// place of auth's values since DOC4 of docs/model-credentials-routing.
 // It reads only the enumeration — the span between the two markers below — not
 // the whole line: the line ends with a recommendation about `vertex` outside
 // the list, and a contains check over all of it passes after `vertex` is
@@ -195,7 +195,7 @@ func namesEveryAuth(t *testing.T, where, text string, auths []string) {
 
 // TestDocsMultiModelDocumentsTheCascadeSwitch is Task C1.22's other half of the
 // doc sweep: docs/multi-model.md §5 refuses a provider model under
-// `agent.auth: cascade` and never says what the value *is* for. This pins the
+// `auth: cascade` and never says what the value *is* for. This pins the
 // section that does, and it is checked against that section alone (docSection)
 // so a claim that lives only in §5's refusal does not make it pass. The claims
 // are the ones an author has to get right: the cascade is a credential switch
@@ -249,8 +249,8 @@ func TestDocsMultiModelDocumentsTheCascadeSwitch(t *testing.T) {
 		"a repository's own job, and the shared project job a switched profile sends its runs to",
 		"byte for byte what it was",
 		// The section said, since B2.3 landed, that "the half this release
-		// does not carry is the other agent.auth modes'" and told the operator
-		// to run such a project's workflows with `agent.auth: cascade`, on the
+		// does not carry is the other auth settings'" and told the operator
+		// to run such a project's workflows with `auth: cascade`, on the
 		// ground that only a cascade run's calls go through the service. That
 		// was false when it was written: the switch admits
 		// api-key and oauth under a live budget mode (B2.3, D2071) and the
@@ -261,7 +261,7 @@ func TestDocsMultiModelDocumentsTheCascadeSwitch(t *testing.T) {
 		// D1634), so the advice to run cascade-only is gone with the half it
 		// named. And with no repository naming a credential any more, the
 		// switch serves every workflow of the repository; the sentence that
-		// said "no agent.auth mode is left out" now says no workflow is.
+		// said "no auth setting is left out" now says no workflow is.
 		"**no workflow of a switched-on repository is left out**",
 		"every provider key it mounts stays its own because the service forwards a provider's key rather than attaching it",
 		// What the opt-in does to the job's mounts. The section said an
@@ -270,7 +270,7 @@ func TestDocsMultiModelDocumentsTheCascadeSwitch(t *testing.T) {
 		// dropModelMounts (internal/infra/spec.go, internal/infra/readiness.go)
 		// deletes every mount config.IsModelSecretEnv names —
 		// CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY and each provider key —
-		// for every workflow of a per-repository job, whatever agent.auth is
+		// for every workflow of a per-repository job, whatever auth is
 		// (code review of C1.22, and it contradicted the next clause of the
 		// same sentence and SECURITY.md's own guarded claim).
 		"dropModelMounts",
@@ -296,7 +296,7 @@ func TestDocsMultiModelDocumentsTheCascadeSwitch(t *testing.T) {
 		"halts at the gateway",
 		"budget_unavailable",
 		// The claim that an `oauth` workflow keeps its model mount: the
-		// opt-in drops it, per-repository and in every auth mode.
+		// opt-in drops it, per-repository and in every auth setting.
 		"keeps its own mount unchanged",
 		// The retired "dormant" half: the launch sets the variable on an
 		// opted-in installation's repository job now, so a section that says

@@ -454,7 +454,7 @@ func TestModelsUseWritesIntoAFileWhoseLevelsAlreadyRefuse(t *testing.T) {
 }
 
 // TestModelsUseNeverReadsAnUnsetAuthAsVertex: a project layer that states no
-// agent.auth has not chosen vertex, so a provider model is written to it and
+// auth has not chosen vertex, so a provider model is written to it and
 // each repository's own stated auth judges its launch.
 func TestModelsUseNeverReadsAnUnsetAuthAsVertex(t *testing.T) {
 	path := modelsUseProjectHome(t, "defaults:\n  rigor:\n    default: startup\n")

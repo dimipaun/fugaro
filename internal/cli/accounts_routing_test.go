@@ -25,7 +25,7 @@ import (
 // now: `fugaro routing set` for the table, `fugaro accounts pool` for a token
 // that has to sit in a pool first.
 //
-// A repository's auth mode (`agent.auth`, `agent.oauth_token`) is a fugaro.yaml
+// A repository's auth setting (`auth`, `agent.oauth_token`) is a fugaro.yaml
 // key, and no command of this family ever wrote one: the fence that keeps these
 // commands out of a repository's file is the fence the whole settings path has,
 // so what the test below holds them to is the machine's own config, key by key.

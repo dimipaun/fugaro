@@ -15,7 +15,7 @@ import (
 // carries, not about the launcher's own resolution of the checkout
 // (projectJobAgentAuth, internal/cli/project_job.go).
 //
-// What a run resolves its agent.auth from is the fugaro.yaml at the ref it
+// What a run resolves its auth from is the fugaro.yaml at the ref it
 // checks out, over the project layer its task.json carries (config.Resolve, the
 // runner's own resolution). The launcher holds a different pair of moments:
 // checkoutConfig resolves the checkout leniently (decision L16), and — on a
@@ -30,7 +30,7 @@ import (
 // launch rather than guessing.
 
 // projectJobOAuthLayer is a project layer whose defaults put every workflow
-// that resolves over it on `auth: oauth`, for the fixture's anchored checkout
+// that resolves over it on `the oauth mode`, for the fixture's anchored checkout
 // (acme/app, the checkout: clone workflow web the local config names).
 const projectJobOAuthLayer = `version: 1
 project: aurora
@@ -107,7 +107,7 @@ const projectJobProfiledOAuthLayer = projectJobOAuthLayer + "profiles:\n  p: { c
 // credential when what failed is the read.
 //
 // Mutation (run, restore): return "", nil for the empty root instead of
-// refusing — the launcher reads the empty string as the run's agent.auth, and
+// refusing — the launcher reads the empty string as the run's auth, and
 // projectJobAccountFor finds no "oauth" in it, so an OAuth run would be launched
 // on a shared job that holds no token for it.
 func TestSharedJobRefusalWhenTheCheckoutCannotBeFound(t *testing.T) {

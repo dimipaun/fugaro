@@ -16,7 +16,7 @@ import (
 // (D3326): the repository, the workflow, the git provider and the project are
 // byte for byte the same, so the pair is what a test about that one word needs.
 // The auth is retired (R1, D3762), so the file's word no longer decides
-// anything — the launch reads no agent.auth at all.
+// anything — the launch reads no auth at all.
 var vertexLaunchYAML = strings.Replace(oauthLaunchYAML, "auth: oauth", "auth: vertex", 1)
 
 // TestLaunchPutsAddressForVertexRepo is IS9's launch half (D3326 as amended by

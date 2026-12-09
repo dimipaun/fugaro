@@ -315,7 +315,7 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		"fugaro accounts ls",
 		"`ACCOUNT` column",
 		// Which document the selection comes from: the same one the run
-		// resolves agent.auth from, so the account axis of the launch and the
+		// resolves auth from, so the account axis of the launch and the
 		// credential the run resolves cannot be two documents' answers
 		// (claudeAccountFor reads it with agentAtRef).
 		"**at the ref the run checks out**",

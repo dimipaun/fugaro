@@ -74,7 +74,7 @@ type enrolledRootsOpts struct {
 	// (createDefaultProfiles) and the list UO2 holds to the enrolment.
 	written map[string]any
 	// yaml is the repository's default branch, enrolledRootsYAML when empty: the
-	// one test about the stale Vertex record names no agent.auth in its file.
+	// one test about the stale Vertex record names no auth in its file.
 	yaml string
 }
 

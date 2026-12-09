@@ -1125,7 +1125,7 @@ func projectPolicyServing(account string) string {
 // It is refusedAdmission's counterpart for a refusal that must happen AFTER
 // the configuration is read, and it therefore asserts nothing about the git
 // credential count: which credential a run is, is a fact of the repository's
-// own fugaro.yaml (agent.auth), which exists only once the checkout is there.
+// own fugaro.yaml (auth), which exists only once the checkout is there.
 // What this check must come before is the agent, the lease and the budget, and
 // that is what the assertions below are.
 func refusedBeforeTheAgent(t *testing.T, b *bk, rec *runstore.Record, err error, want ...string) {

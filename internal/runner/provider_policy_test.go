@@ -147,7 +147,7 @@ func providerFirstLine(t *testing.T, mode string) string {
 }
 
 // apiKeyReviewRun is the ask's own configuration (docs/api-key-review §1, F1):
-// providerPinned's repository — agent.auth: api-key, the coder on the
+// providerPinned's repository — auth: api-key, the coder on the
 // provider's route and the reviewer on a Claude ID no route claims — with the
 // review's replies scripted on ANTHROPIC's fake, which the provider's fake is
 // never asked for. A test that publishes a review stage account passes none:
@@ -284,7 +284,7 @@ func TestNoCallBeforeRefusal(t *testing.T) {
 	// its answer is observe whatever the ceiling says (checkProviderModels),
 	// which is why the first case is refused under a harness that carries
 	// enforce; a vertex run has one and is refused by the mode it is given.
-	// Neither refusal names agent.auth.
+	// Neither refusal names auth.
 	t.Run("oauth", func(t *testing.T) {
 		cfg := strings.Replace(providerPinned(t), "auth: api-key", "auth: oauth", 1)
 		refusedBeforeAnyCall(t, providerGW(t, cfg, "acme/app"), "budget.mode enforce")

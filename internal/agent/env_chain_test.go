@@ -36,7 +36,7 @@ import (
 // that mounts the subscription token, and the api-key arm that leaves a
 // declared key's value in place.
 //
-// Red step: an oauth spec under a chain is refused with "auth: oauth never goes
+// Red step: an oauth spec under a chain is refused with "the oauth mode never goes
 // through the gateway" today, and without a gateway its arm puts the token in
 // the environment.
 //

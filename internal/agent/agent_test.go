@@ -407,7 +407,7 @@ func TestBuildEnvAuthModes(t *testing.T) {
 }
 
 // An OAuth run's agent environment is built from its own credential and
-// nothing else. ANTHROPIC_API_KEY is in no allow-list for auth: oauth, so a
+// nothing else. ANTHROPIC_API_KEY is in no allow-list for the oauth mode, so a
 // key that is in the runner's own environment — a job that mounts one beside
 // the token, a hand-started runner, a local run on a machine that has one —
 // never reaches the agent, and the run cannot fall back to it. The token's

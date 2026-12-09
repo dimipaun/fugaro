@@ -118,7 +118,7 @@ func TestRunContextRefusedOnBitbucket(t *testing.T) {
 // path is deliberately not extended to context repositories (C5a) — a run on
 // it holds a token for its own repository and nothing else. So a launch whose
 // job gets no address is refused, in the operator's own words, rather than
-// recorded a list the run could never read. The refusal reads no agent.auth
+// recorded a list the run could never read. The refusal reads no auth
 // any more (R1, D3762); the address is the whole of the question.
 func TestRunContextRefusedWithoutService(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
@@ -332,7 +332,7 @@ func TestRunContextNeedsTheAppInstalledIsSaid(t *testing.T) {
 }
 
 // contextCascadeSharedPolicy is the shared-job fixture's own policy with the two
-// things a launch of an `agent.auth: cascade` repository needs to pass the
+// things a launch of an `auth: cascade` repository needs to pass the
 // cascade's gate: the switch that turns the cascade on (routing.claude.via at
 // O2, which only the operator publishes) and the model allow-list the
 // credentials service holds every call of such a run to (C1.11). The profile,

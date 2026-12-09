@@ -65,9 +65,9 @@ func armCfg(t *testing.T) string {
 	return out
 }
 
-// armMigratedCfg is armCfg with agent.auth dropped from the file: the shape a
+// armMigratedCfg is armCfg with auth dropped from the file: the shape a
 // repository's file has once it is migrated off its own credential (RA10, R1).
-// A cloud run reads no agent.auth at all, so a file that still writes the key
+// A cloud run reads no auth at all, so a file that still writes the key
 // is the run whose Vertex calls would be the job's own identity and is refused
 // in the budget check, while a file that writes none reaches the rest of
 // bootstrap — which is the run the shadow tests below need to be about.

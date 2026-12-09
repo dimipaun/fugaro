@@ -178,7 +178,7 @@ func TestRunnerHaltsOnADeniedReadWhenTheMarkerExists(t *testing.T) {
 // shapes it takes.
 //
 // A cloud job in that shape — a database, no ticket, no live mode — has no
-// model path left to run on: release 2 drops a file's agent.auth on every ref
+// model path left to run on: release 2 drops a file's auth on every ref
 // (RA11, D3762), so a cloud run's models are the credentials service's or
 // nothing (X8), and such a job stops at the gateway rather than going on with
 // the environment ceiling. The arm is a local run's, which is what the first

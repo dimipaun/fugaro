@@ -33,7 +33,7 @@ func viaProvider(m Model, p string) Model {
 	return m
 }
 
-// TestMigrate is one case per value of `agent.auth` and of `routing.claude.via`,
+// TestMigrate is one case per value of `auth` and of `routing.claude.via`,
 // plus the two shapes the acceptance names: two repositories that differ, and
 // two repositories whose accounts land in the one shared pool.
 func TestMigrate(t *testing.T) {
@@ -895,7 +895,7 @@ func members(t *testing.T, m Migration, pool string) []string {
 
 // TestMigrateMovesNoRepository runs the migration over a whole installation
 // under testdata/migrate — an installation's own config and a repository file
-// each, one per retired auth mode and the shapes beside it — and checks the
+// each, one per retired auth setting and the shapes beside it — and checks the
 // claim the migration exists for: every repository still goes out on the
 // credential its own configuration gives it, and the calls an account's own
 // consent moves are reported rather than taken quietly.
