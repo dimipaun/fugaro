@@ -4715,6 +4715,13 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		}
 	}
 
+	// The fingerprint is of the document this run applies, and retireProjectJobs
+	// takes the legacy axes out of it: out before the fingerprint, or a settled
+	// installation never matches the one the last apply stored.
+	if err := r.dropLegacyJobAxes(wd); err != nil {
+		return outs, false, err
+	}
+
 	// 4b. The fingerprint, after the tfvars prepare has just written and before
 	// any init or plan: a root whose inputs did not move is not planned at all
 	// (D3464). A stored fingerprint under 24 hours old, whose state has not

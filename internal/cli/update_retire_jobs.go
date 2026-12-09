@@ -96,6 +96,31 @@ func retiresProjectJobs(door string) bool {
 	return door == updateDoor.name || door == accountsSwitchDoor
 }
 
+// dropLegacyJobAxes takes the two legacy axes out of the installation's tfvars,
+// so the plan this run makes destroys them and nothing carries them forward: no
+// launch reaches a per-account job any more (J5d-a). It is where the retirement
+// itself is, with the same two refusals, and a no-op for a document without them.
+func (r *initRun) dropLegacyJobAxes(wd *infra.Workdir) error {
+	if r.o.planOnly || !retiresProjectJobs(r.o.doorName()) || r.gateLeavesTheIAMCall() {
+		return nil
+	}
+	vars, err := wd.Vars()
+	if err != nil {
+		return userErr("reading the installation's tfvars: %v", err)
+	}
+	next, err := infra.WithoutOldProjectJobs(vars)
+	if err != nil {
+		return userErr("%v", err)
+	}
+	if bytes.Equal(next, vars) {
+		return nil
+	}
+	if err := wd.WriteVars(next); err != nil {
+		return userErr("writing the installation's tfvars: %v", err)
+	}
+	return nil
+}
+
 // retireProjectJobs retires the project jobs the document this run applies no
 // longer declares and leaves whole the ones no run may be taken off, and
 // returns the addresses of the retirements for the plan's own allow-list.
@@ -118,22 +143,12 @@ func (r *initRun) retireProjectJobs(ctx context.Context, c *infra.Clients, t *tf
 	if r.gateLeavesTheIAMCall() {
 		return nil, nil
 	}
+	if err := r.dropLegacyJobAxes(wd); err != nil {
+		return nil, err
+	}
 	vars, err := wd.Vars()
 	if err != nil {
 		return nil, userErr("reading the installation's tfvars: %v", err)
-	}
-	// The two legacy axes leave the document, so the plan this run makes
-	// destroys them and nothing carries them forward: no launch reaches a
-	// per-account job any more (J5d-a).
-	next, err := infra.WithoutOldProjectJobs(vars)
-	if err != nil {
-		return nil, userErr("%v", err)
-	}
-	if !bytes.Equal(next, vars) {
-		if err := wd.WriteVars(next); err != nil {
-			return nil, userErr("writing the installation's tfvars: %v", err)
-		}
-		vars = next
 	}
 	declared, err := infra.DeclaredProjectJobs(vars)
 	if err != nil {

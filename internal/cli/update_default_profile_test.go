@@ -333,15 +333,6 @@ func TestUpdateKeepsTheDefaultProfilesJobThroughTheRepositoryStage(t *testing.T)
 			projectpolicy.DefaultProfileName, name, slices.Sorted(maps.Keys(deployed)))
 	}
 
-	{
-		b, _ := json.Marshal(updatedConfig(t).ModelRouting)
-		lc := updatedConfig(t)
-		vs := map[string]bool{}
-		for n, rp := range lc.Repos {
-			vs[n] = rp.Vertex
-		}
-		t.Errorf("DEBUG1 enable_vertex=%v routing=%s vertex=%v usesVertex=%v pools=%v creds=%v", r.tfvars(t)["enable_vertex"], b, vs, lc.UsesVertex(), lc.Pools, lc.Credentials)
-	}
 	commit(t, r.root, "the run's own change to the checkout")
 	fetched(t, r.root)
 	secondAppRepo(t)
@@ -350,15 +341,6 @@ func TestUpdateKeepsTheDefaultProfilesJobThroughTheRepositoryStage(t *testing.T)
 	s := out + errOut
 	if err != nil {
 		t.Fatalf("the repository stage refused an update of an installation that converges today, so it needs a second command: %v\n%s", err, s)
-	}
-	{
-		b, _ := json.Marshal(updatedConfig(t).ModelRouting)
-		lc := updatedConfig(t)
-		vs := map[string]bool{}
-		for n, rp := range lc.Repos {
-			vs[n] = rp.Vertex
-		}
-		t.Errorf("DEBUG2 enable_vertex=%v routing=%s vertex=%v usesVertex=%v pools=%v creds=%v", r.tfvars(t)["enable_vertex"], b, vs, lc.UsesVertex(), lc.Pools, lc.Credentials)
 	}
 	if stepLineOf(reportLines(s), initflow.Repository) == "" {
 		t.Errorf("the run's account says nothing about the repository stage having run, so this test may not have run the stage it is about:\n%s", s)
@@ -374,7 +356,7 @@ func TestUpdateKeepsTheDefaultProfilesJobThroughTheRepositoryStage(t *testing.T)
 			if !reflect.DeepEqual(kept[k], deployed[k]) {
 				kb, _ := json.Marshal(kept[k])
 				db, _ := json.Marshal(deployed[k])
-				t.Errorf("DEBUG %s\nkept:     %s\ndeployed: %s", k, kb, db)
+				t.Errorf("%s differs\nkept:     %s\ndeployed: %s", k, kb, db)
 			}
 		}
 		t.Errorf("the door wrote a job set of its own for a profile it cannot compose:\n--- written\n%v\n--- the record the installation holds\n%v\nthe job the record holds is the job the state holds, and a document that rewrites it is a plan that replaces it\n%s",

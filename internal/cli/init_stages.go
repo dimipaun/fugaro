@@ -2825,6 +2825,9 @@ func (e *initEngine) installationRootCovered(ctx context.Context) bool {
 		if _, err := prepare(e.wd, spec, im, verifiers, false); err != nil {
 			return false
 		}
+		if err := e.r.dropLegacyJobAxes(e.wd); err != nil {
+			return false
+		}
 		vars, err := e.wd.Vars()
 		if err != nil {
 			return false
