@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,6 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
@@ -135,7 +135,7 @@ func TestRunRequestsSlipWhenServiceServesIt(t *testing.T) {
 	if r.req.Slug != appSlug || r.req.Run != r.spec.RunID {
 		t.Errorf("the grant call named %s/%s, want the run this launch is starting (%s/%s)", r.req.Slug, r.req.Run, appSlug, r.spec.RunID)
 	}
-	wantAccount := gcp.ServiceAccountID(appSlug, "web") + "@" + r.env.lc.GCPProject + ".iam.gserviceaccount.com"
+	wantAccount := identitywire.ProfileJobAccountID + "@" + r.env.lc.GCPProject + ".iam.gserviceaccount.com"
 	if r.req.Account != wantAccount {
 		t.Errorf("the grant call expected the account %q, want the job's own (%q): the claim is checked against it and another account's slip is one this run can never claim", r.req.Account, wantAccount)
 	}
@@ -145,7 +145,7 @@ func TestRunRequestsSlipWhenServiceServesIt(t *testing.T) {
 	if want := int64(backend.MaxRunTime / time.Second); r.req.MaxRuntimeSeconds != want {
 		t.Errorf("the grant call asked to be served for %ds, want the run's own ceiling (%d): a task that names no total timeout may live for the platform's maximum", r.req.MaxRuntimeSeconds, want)
 	}
-	want := []string{envCredentialsServiceURL + "=" + launchCredsURL, envSlip + "=" + fakeSlipID}
+	want := []string{envCredentialsServiceURL + "=" + launchCredsURL, config.ProviderKeysServedEnv + "=" + config.ServedValue, envSlip + "=" + fakeSlipID}
 	if !slices.Equal(plain, want) {
 		t.Errorf("the launch handed the job %v, want %v: the id is one more plain entry beside the service's address, and the slip the service granted is the one the job is told", plain, want)
 	}
@@ -185,7 +185,7 @@ func TestTheSlipIsAskedForTheExecutionsOwnTimeout(t *testing.T) {
 		t.Errorf("the grant call asked to be served for %ds, want the execution's own timeout (%d): the slip ends when it ends, and one that ended %s short of the execution would refuse the run a credential while it is still working",
 			got, want, backend.TaskTimeoutSlack)
 	}
-	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL, envSlip + "=" + fakeSlipID}; !slices.Equal(plain, want) {
+	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL, config.ProviderKeysServedEnv + "=" + config.ServedValue, envSlip + "=" + fakeSlipID}; !slices.Equal(plain, want) {
 		t.Errorf("the launch handed the job %v, want %v", plain, want)
 	}
 }
@@ -200,7 +200,7 @@ func TestRunFallsBackWithoutSlipRoute(t *testing.T) {
 	plain := r.launch(t, func(credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
 		return credsvc.SlipGrantResponse{}, fmt.Errorf("%w: the service answered %d", errSlipRouteAbsent, http.StatusNotFound)
 	})
-	want := []string{envCredentialsServiceURL + "=" + launchCredsURL}
+	want := []string{envCredentialsServiceURL + "=" + launchCredsURL, config.ProviderKeysServedEnv + "=" + config.ServedValue}
 	if !slices.Equal(plain, want) {
 		t.Errorf("a service that does not serve the grant route had the launch hand the job %v, want %v: the run proceeds on the path it took before the slip, with the service's address and no id", plain, want)
 	}
@@ -521,7 +521,7 @@ func TestALaunchThatCannotReadTheRepositoryAsksForNoSlip(t *testing.T) {
 	if r.calls != 0 {
 		t.Errorf("a launch that could not read the repository's own fugaro.yaml made %d grant calls, want none: the slip would name defaults the run is not configured to ask for", r.calls)
 	}
-	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL}; !slices.Equal(plain, want) {
+	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL, config.ProviderKeysServedEnv + "=" + config.ServedValue}; !slices.Equal(plain, want) {
 		t.Errorf("the launch handed the job %v, want %v", plain, want)
 	}
 	if !strings.Contains(r.warned.String(), "without a slip") {
@@ -545,36 +545,6 @@ func slipCheckoutRefWithoutTheFile(t *testing.T, working string) {
 	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": working})
 	t.Chdir(dir)
-}
-
-// TestALaunchWhoseRefCarriesNoReadableFileAsksForNoSlip: the slip's names are
-// resolved from the document the run will read — the one at the ref it clones —
-// and a launch that cannot read that one has no stand-in: the launcher's own
-// working tree is a document the run never reads (run.go's cascadeRefConfig),
-// so a file left on another branch or carrying an uncommitted edit can name a
-// set the run will not ask for. Here the ref carries no file at all while the
-// working tree carries one, and the launch starts without a slip, saying so,
-// rather than filing the working tree's set and meeting the run's first call as
-// a refusal with no way back (R9).
-//
-// Mutation (verified, run and restored): read the document with launchFileConfig
-// — whose checkout stands in when the ref cannot be read — and this fails on the
-// grant call it makes from the working tree's file the run never sees.
-func TestALaunchWhoseRefCarriesNoReadableFileAsksForNoSlip(t *testing.T) {
-	r := newSlipLaunchRigOver(t, func(t *testing.T, _ *launchBudgetFixture) { slipCheckoutRefWithoutTheFile(t, cascadeLaunchYAML) })
-	plain := r.launch(t, func(req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
-		t.Errorf("the launch asked for a slip naming %v from the launcher's own working tree, want no slip at all: the run reads the file at the ref it clones and never this one", req.Credentials)
-		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
-	})
-	if r.calls != 0 {
-		t.Errorf("the launch made %d grant calls, want none", r.calls)
-	}
-	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL}; !slices.Equal(plain, want) {
-		t.Errorf("the launch handed the job %v, want %v", plain, want)
-	}
-	if !strings.Contains(r.warned.String(), "without a slip") {
-		t.Errorf("the launch said %q, want a warning that this run starts without a slip and why", r.warned.String())
-	}
 }
 
 // TestASlipNamesTheDefaultNotACraftAccessTheFileWrites: a repository's file no
@@ -621,7 +591,7 @@ func TestASlipNamesTheDefaultNotACraftAccessTheFileWrites(t *testing.T) {
 			t.Errorf("the grant call asked for %v, which carries %q — a repository's file no longer chooses a credential (D3762): the run would be refused it at its first call", r.req.Credentials, name)
 		}
 	}
-	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL, envSlip + "=" + fakeSlipID}; !slices.Equal(plain, want) {
+	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL, config.ProviderKeysServedEnv + "=" + config.ServedValue, envSlip + "=" + fakeSlipID}; !slices.Equal(plain, want) {
 		t.Errorf("the launch handed the job %v, want %v", plain, want)
 	}
 }
@@ -655,7 +625,7 @@ func TestASlipNeverNamesAnAccessNoLayerHolds(t *testing.T) {
 	if r.calls != 0 {
 		t.Errorf("the launch made %d grant calls, want none", r.calls)
 	}
-	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL}; !slices.Equal(plain, want) {
+	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL, config.ProviderKeysServedEnv + "=" + config.ServedValue}; !slices.Equal(plain, want) {
 		t.Errorf("the launch handed the job %v, want %v", plain, want)
 	}
 	warned := r.warned.String()
@@ -664,5 +634,36 @@ func TestASlipNeverNamesAnAccessNoLayerHolds(t *testing.T) {
 	}
 	if strings.Contains(warned, "someone-elses-key") {
 		t.Errorf("the warning repeats the access the config wrote: %q — the position is what an operator needs, and the name is what must not travel (R7)", warned)
+	}
+}
+
+// TestALaunchWhoseRefCarriesNoReadableFileAsksForNoSlip: the slip's names are
+// resolved from the document the run will read — the one at the ref it clones —
+// and a launch that cannot read that one has no stand-in: the launcher's own
+// working tree is a document the run never reads (run.go's cascadeRefConfig),
+// so a file left on another branch or carrying an uncommitted edit can name a
+// set the run will not ask for. Here the ref carries no file at all while the
+// working tree carries one, and the launch starts without a slip, saying so,
+// rather than filing the working tree's set and meeting the run's first call as
+// a refusal with no way back (R9).
+//
+// Mutation (verified, run and restored): read the document with launchFileConfig
+// — whose checkout stands in when the ref cannot be read — and this fails on the
+// grant call it makes from the working tree's file the run never sees.
+func TestALaunchWhoseRefCarriesNoReadableFileAsksForNoSlip(t *testing.T) {
+	r := newSlipLaunchRigOver(t, func(t *testing.T, _ *launchBudgetFixture) { slipCheckoutRefWithoutTheFile(t, cascadeLaunchYAML) })
+	// A profile job's launch reads the file at the ref before anything else (J5d-a), so
+	// a ref with none is refused outright; it still never asks for a slip from the working tree.
+	prev := slipGrant
+	slipGrant = func(_ context.Context, _ string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+		r.calls++
+		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
+	}
+	t.Cleanup(func() { slipGrant = prev })
+	if _, err := launchRun(context.Background(), r.env, appSlug, r.spec, time.Now()); err == nil {
+		t.Fatal("a launch whose ref carries no readable fugaro.yaml was admitted")
+	}
+	if r.calls != 0 {
+		t.Errorf("the launch made %d grant calls, want none: the run reads the file at the ref it clones and never the working tree's", r.calls)
 	}
 }

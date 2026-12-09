@@ -154,6 +154,10 @@ func catalogBuildCheckoutFor(t *testing.T, repo, catalog, provider, appID string
 		t.Fatal(err)
 	}
 	updated := strings.Replace(string(data), entry, repos, 1)
+	// A Bitbucket-only project declares no github profile: its apply would need a GitHub App ID.
+	if provider == gitprov.KindBitbucket {
+		updated = strings.Replace(updated, `profiles: { standard: { provider: "github"`, `profiles: { standard: { provider: "bitbucket"`, 1)
+	}
 	updated = strings.Replace(updated, "runs_bucket: unused-bucket", "runs_bucket: "+catalogBuildBucket, 1)
 	if updated == string(data) {
 		t.Fatal("the fixture config's repos entry or runs_bucket has changed shape")
@@ -703,9 +707,10 @@ func TestCatalogBuildNeverPutsASecretInALogOrAnError(t *testing.T) {
 }
 
 // TestCatalogBuildCopiesNothingOverCap: the copies are written after the lease
-// the build takes (T4), so a build a cap refuses — here the repository's own
-// daily cap, with the entry's copy still to be written — submits nothing to
-// Cloud Build and leaves the bucket as it found it.
+// the build takes (T4), so a build a cap refuses — here the default daily cap a
+// catalog build falls back on, since its lease is the project's key and names no
+// repository (budget.CatalogBuildLeasesSlug, D3812) — submits nothing to Cloud
+// Build and leaves the bucket as it found it.
 //
 // Mutation (run, restore): move the copy of the entry's Dockerfile above
 // openBuildLease in runImageBuildCatalog, and this test fails: the copy lands
@@ -714,7 +719,7 @@ func TestCatalogBuildCopiesNothingOverCap(t *testing.T) {
 	fb, gcs, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
 	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
 	noTerminal(t)
-	f.db.Set(budget.PathCapsRepo(mustSlug("bitbucket", "acme/app")), map[string]any{"dailyMicros": usd1 / 2})
+	f.db.Set(budget.PathCapsDefaults, map[string]any{"repoDailyMicros": usd1 / 2})
 
 	_, _, err := executeStdin(t, "aurora\n", "image", "build", "tools", "--base", "b:1")
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro budget set") {
@@ -777,7 +782,107 @@ func TestCatalogBuildCountsTheWholeReservationWhenTheWatchIsLost(t *testing.T) {
 	if buildPosts(fb) != 1 {
 		t.Fatalf("the entry's build was submitted %d times, want the one the lost watch is about", buildPosts(fb))
 	}
-	wholeReservationCounted(t, f.db, mustSlug("bitbucket", "acme/app"), "for a catalog build whose watch was lost")
+	wholeReservationCounted(t, f.db, budget.CatalogBuildLeasesSlug, "for a catalog build whose watch was lost")
+}
+
+// TestCatalogBuildLeasesOnTheProjectKey: a catalog build's reservation is
+// charged to the project's key — the same key the entry's build record uses
+// (D3812) — and to no repository's. The lease node is under
+// budget.PathCatalogBuildLeases, and the repository the entry's inputs come
+// from holds none, because the entry is the project's and its build is
+// submitted as the project's own identity (D3811, D3812).
+//
+// Mutation (run, restore): pass t.spec.Repo and t.spec.Slug to openBuildLease
+// again in runImageBuildCatalog, and this test fails: the lease lands under the
+// repository and buildleases/catalog holds nothing.
+func TestCatalogBuildLeasesOnTheProjectKey(t *testing.T) {
+	fb, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
+
+	if _, stderr, err := executeBuild(t, "image", "build", "tools", "--base", "b:1"); err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if buildPosts(fb) != 1 {
+		t.Fatalf("the entry's build was submitted %d times, want the one the lease is about", buildPosts(fb))
+	}
+	client, err := newBudgetClient(context.Background(), f.db.URL, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var leases map[string]budget.BuildLease
+	if _, err := client.Get(context.Background(), budget.PathCatalogBuildLeases(), &leases); err != nil {
+		t.Fatal(err)
+	}
+	if len(leases) != 1 {
+		t.Fatalf("the project's key holds %d catalog build leases (%v), want the one lease of the one build it submitted", len(leases), leases)
+	}
+	for _, l := range leases {
+		if l.Repo != budget.CatalogBuildLeasesSlug {
+			t.Errorf("the lease is keyed to %q, want the project's %q: an entry is the project's and its build is charged to the project and to no one repository (D3812)", l.Repo, budget.CatalogBuildLeasesSlug)
+		}
+	}
+	if v := f.db.Value(budget.PathBuildLeases(mustSlug("bitbucket", "acme/app"))); v != nil {
+		t.Errorf("the entry's own repository holds build leases (%v), want none: the lease is the project's key now", v)
+	}
+}
+
+// TestCatalogBuildReclaimsTheRepositoryKeyItMovedAwayFrom: the lease key moved
+// from the entry's own repository to the project's (D3812), so a reservation a
+// release behind left open under the repository's key would never be reclaimed
+// again and the day would count it for good. The command gives it back: it
+// reclaims the repositories its entries' leases moved away from, beside its own
+// key, and the repository's day is the one the money returns to.
+//
+// Mutation (run, restore): drop the alsoSlugs from openBuildLease's call in
+// runImageBuildCatalog, and this test fails: the abandoned lease stays open and
+// the repository's day still counts the whole reservation.
+func TestCatalogBuildReclaimsTheRepositoryKeyItMovedAwayFrom(t *testing.T) {
+	fb, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
+	appSlug := mustSlug("bitbucket", "acme/app")
+	// The whole reservation the fixture sizes every build with, read from its
+	// own book rather than spelled out here.
+	dead := budget.BuildLease{
+		State: budget.BuildLeaseOpen, Repo: appSlug, ID: "build-dead", By: "someone@example.com",
+		Reserved: buildRate(t).Estimate(), StartedAt: time.Now().Add(-2 * time.Hour).UnixMilli(),
+		Exp: time.Now().Add(-time.Hour).UnixMilli(),
+	}
+	f.db.Set(budget.PathBuildLease(appSlug, "build-dead"), dead)
+	// The day the lease counted in, both the halves it was counted in: a release
+	// gives the money back to the repository's counter and to the project's, and
+	// each must hold it for the give-back to land.
+	deadDay := budget.Day(time.UnixMilli(dead.StartedAt))
+	f.db.Set(budget.PathSpendRepo(deadDay, appSlug), map[string]any{"counted": dead.Reserved})
+	f.db.Set(budget.PathSpendGlobal(deadDay), map[string]any{"counted": dead.Reserved})
+
+	out, stderr, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
+	if err != nil {
+		t.Fatalf("%v\n%s%s", err, out, stderr)
+	}
+	if buildPosts(fb) != 1 {
+		t.Fatalf("the entry's build was submitted %d times, want the one this command's reclaim opens the way for", buildPosts(fb))
+	}
+	if !strings.Contains(stderr, "gave back") {
+		t.Errorf("the command never says it gave the dead CLI's lease back:\n%s", stderr)
+	}
+	client, err := newBudgetClient(context.Background(), f.db.URL, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got budget.BuildLease
+	if _, err := client.Get(context.Background(), budget.PathBuildLease(appSlug, "build-dead"), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.State != budget.BuildLeaseReleased || got.Released != dead.Reserved {
+		t.Errorf("the lease the repository's key held is %+v, want it released holding nothing: nobody reads that key any more, so a reclaim that missed it would keep its reservation counted for good", got)
+	}
+	read, err := budget.ReadBuildState(context.Background(), client, appSlug, deadDay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.State.Repo.Counted != 0 {
+		t.Errorf("the repository's day still counts %d µ$, want 0: the abandoned lease's money came back to the day it was counted in", read.State.Repo.Counted)
+	}
 }
 
 // TestCatalogBuildIsHandedNoWorkflowSecret: an entry is not a workflow
@@ -941,7 +1046,10 @@ func TestCatalogBuildCountsTheWholeReservationWhenItsRecordCannotBeWritten(t *te
 			if err != nil {
 				t.Fatal(err)
 			}
-			read, err := budget.ReadBuildState(context.Background(), client, mustSlug("bitbucket", "acme/app"), today())
+			// Read at the project's key, which is where a catalog build's lease
+			// counts (budget.CatalogBuildLeasesSlug, D3812): read.State.Repo is
+			// that key's own day, not a repository's.
+			read, err := budget.ReadBuildState(context.Background(), client, budget.CatalogBuildLeasesSlug, today())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -949,9 +1057,9 @@ func TestCatalogBuildCountsTheWholeReservationWhenItsRecordCannotBeWritten(t *te
 				what string
 				got  budget.Micros
 			}{
-				{"the repository's day counter", read.State.Repo.Counted},
+				{"the project key's day counter", read.State.Repo.Counted},
 				{"the project's day counter", read.State.Global.Counted},
-				{"the repository's day spend", read.State.Repo.Spent},
+				{"the project key's day spend", read.State.Repo.Spent},
 			} {
 				if c.got != want {
 					t.Errorf("%s is %d µ$ for a build that is still running, want the whole %d µ$ reservation: an unwatched build's settle records all of it, and the first minute of it is what the other direction leaves", c.what, c.got, want)

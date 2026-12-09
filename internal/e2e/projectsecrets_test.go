@@ -59,6 +59,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/http/cgi"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
@@ -172,8 +173,8 @@ func psGrammarID() string {
 // provider segment and then owner/name (projectpolicy.Canonical).
 const psCanonical = "bitbucket/" + psRepoName
 
-// psJob is the Cloud Run job this repository's web workflow runs in.
-func psJob() string { return gcp.JobName(psSlug, psWorkflow) }
+// psJob is the profile job the published mapping places the web workflow on (J5d-a).
+func psJob() string { return gcp.ProfileJobName("standard", psWorkflow+"-"+psWorkflow) }
 
 // psExecution is the platform's own report of the execution, which is the only
 // thing a run reads its job name from.
@@ -195,6 +196,10 @@ type psRig struct {
 	// shipped workflow-secrets route, and nothing else.
 	svc  *httptest.Server
 	meta *httptest.Server
+	// gitRemote is the bare repository the service's git proxy answers from.
+	gitRemote string
+	// prBranch is the branch of the one pull request the proxy's REST fake holds.
+	prBranch string
 
 	// custom is the identity the service answers a claim with: what the
 	// launcher's signer minted (svcCustom).
@@ -305,9 +310,18 @@ func (r *psRig) seedBackend(t *testing.T) {
 	r.db.Set(budget.PathLimits, budget.Limits{MaxReserveMicros: micros(5_000_000)})
 	r.db.Set(budget.PathCapsGlobal, budget.GlobalCaps{DailyMicros: micros(150_000_000), PerRunMicros: micros(20_000_000)})
 	r.db.Set(budget.PathCapsRepo(psSlug), budget.RepoCaps{DailyMicros: micros(60_000_000), PerRunMicros: micros(20_000_000), Repo: psRepoName})
+	r.publishPolicy()
+}
+
+// publishPolicy puts the published policy the runs are admitted by: the migrated
+// project's, which names the profile job and the proxied Bitbucket repository
+// (J5d-a). The update legs rewrite the node, so a run republishes it.
+func (r *psRig) publishPolicy() {
 	r.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	r.db.Set(projectpolicy.PathShared(), json.RawMessage(fmt.Sprintf(
-		`{"version":%d,"allow_repos":["*"],"routing":{"claude":{"via":"cascade"}},"budget":{"mode":"enforce","allowed_models":["claude-haiku-4-5","claude-sonnet-5-5"]}}`,
+		`{"version":%d,"allow_repos":["*"],"workflow_images":{"bitbucket%%2Facme%%2Fsandbox%%2Fweb":"web-web"},`+
+			`"bitbucket_token":{"allow_repos":["bitbucket/acme/sandbox"],"proxy":true},`+
+			`"profiles":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h"}},"routing":{"claude":{"via":"cascade"}},"budget":{"mode":"enforce","allowed_models":["claude-haiku-4-5","claude-sonnet-5-5"]}}`,
 		projectpolicy.Version)))
 }
 
@@ -352,6 +366,43 @@ func (r *psRig) serve(t *testing.T) {
 	r.svc = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == identitywire.ClaimPath {
 			r.answerClaim(w, req)
+			return
+		}
+		if rest, ok := strings.CutPrefix(req.URL.Path, credsvc.BitbucketProxyPrefix+psRepoName+".git"); ok && r.gitRemote != "" {
+			// The shared job's git reaches the repository only through the service's
+			// proxy (J5d-a), which the rig answers from the fixture's own remote.
+			git, _ := exec.LookPath("git")
+			req.URL.Path = "/" + filepath.Base(r.gitRemote) + rest
+			(&cgi.Handler{Path: git, Args: []string{"http-backend"},
+				Env: []string{"GIT_PROJECT_ROOT=" + filepath.Dir(r.gitRemote), "GIT_HTTP_EXPORT_ALL=1"}}).ServeHTTP(w, req)
+			return
+		}
+		if rest, ok := strings.CutPrefix(req.URL.Path, credsvc.BitbucketProxyPrefix+"2.0/repositories/"+psRepoName+"/pullrequests"); ok {
+			// One open pull request, which the branch it was created from names.
+			w.Header().Set("Content-Type", "application/json")
+			if req.Method == http.MethodPost {
+				var in struct {
+					Source struct{ Branch struct{ Name string } }
+				}
+				_ = json.NewDecoder(req.Body).Decode(&in)
+				r.mu.Lock()
+				r.prBranch = in.Source.Branch.Name
+				r.mu.Unlock()
+			}
+			r.mu.Lock()
+			branch := r.prBranch
+			r.mu.Unlock()
+			pr := fmt.Sprintf(`{"id":1,"title":"t","state":"OPEN","links":{"html":{"href":"https://bitbucket.org/acme/sandbox/pull-requests/1"}},`+
+				`"source":{"branch":{"name":%q},"repository":{"full_name":%q}},"destination":{"branch":{"name":"main"}}}`, branch, psRepoName)
+			if req.Method == http.MethodGet && rest == "" {
+				if branch == "" {
+					_, _ = io.WriteString(w, `{"values":[]}`)
+				} else {
+					_, _ = io.WriteString(w, `{"values":[`+pr+`]}`)
+				}
+				return
+			}
+			_, _ = io.WriteString(w, pr)
 			return
 		}
 		if req.URL.Path != credsvc.WorkflowSecretsPath {
@@ -1016,6 +1067,9 @@ func (r *psRig) newRun(t *testing.T) *psRun {
 	t.Helper()
 	files, layer := liftPins(psRunFiles(t))
 	remote := testutil.NewRemote(t, files)
+	testutil.Git(t, remote, "config", "http.receivepack", "true")
+	r.gitRemote = remote
+	r.publishPolicy()
 	bucket := memblob.OpenBucket(nil)
 	t.Cleanup(func() { bucket.Close() })
 	spec := &task.Spec{Version: 1, RunID: runID, Repo: psRepoName, Ref: "main", Workflow: psWorkflow, Task: "Add a feature", ProjectLayer: projectLayer(layer)}
@@ -1091,7 +1145,7 @@ func (r *psRun) attachBackend(t *testing.T, bucket *blob.Bucket) {
 	}
 	now := time.Now()
 	custom, err := token.MintAt(context.Background(), signer,
-		token.Claims{Slug: psSlug, Run: runID, FX: token.ExpiryFX(now, 3*time.Hour), FP: initRepoProjectName, RB: psRB}, now)
+		token.Claims{Slug: psSlug, Run: runID, FX: token.ExpiryFX(now, 3*time.Hour), FP: initRepoProjectName, RB: psRB, Branch: "fugaro/probe"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}

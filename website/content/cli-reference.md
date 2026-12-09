@@ -7938,8 +7938,8 @@ with it is what setting the switch is.
 
 via: cascade keeps every call going to Anthropic and hands the credential
 choice to the credentials service: an exhausted shared subscription token is
-replaced by the next usable credential, and with credentials.fallback: auto
-that reaches the paid tiers.
+replaced by the next usable credential in the project's routing chain, which
+is what reaches the paid tiers.
 
 Sending the switch to a route is a data-egress change and is the widening of
 this block: a coding agent's session writes it to no document, whatever the flags

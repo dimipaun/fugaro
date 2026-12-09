@@ -1354,37 +1354,18 @@ func doctorGitHubApps(ctx context.Context, lc *localcfg.Config, notice io.Writer
 	}
 	var out []doctorCheck
 	for _, repo := range repos {
-		slug, err := task.Slug(gitprov.KindGitHub, repo)
-		if err != nil {
+		if _, err := task.Slug(gitprov.KindGitHub, repo); err != nil {
 			continue
 		}
 		id := "github-app:" + repo
-		// The secret the check signs with is the one live state resolves for
-		// github-app-key, not the repository's own ID unconditionally: once
-		// that name moves to project scope the repository's own copy has no
-		// version at all, and the check would report "its private key is not
-		// stored yet" for a key that is stored, just project-wide. The
-		// resolution is compared with the build account's own live grant
-		// first (B1), the identical comparison fugaro image build makes: a
-		// grant naming a different ID means this check would read a key the
-		// build's clone would not, which makes the diagnostic misleading
-		// rather than wrong, so it is a warning with the apply that fixes it.
+		// The key this check signs with is the project's own github-app-key
+		// secret and nothing else (D3815): a catalog build belongs to the
+		// project, so no repository has a build account whose grant could
+		// disagree with the resolution, and the name is project-scoped by
+		// default. A key the project has stored nowhere is appUnknown, from
+		// checkGitHubApp below.
 		logical := config.GitHubAppKeySecret
-		projectID, _ := infra.ProjectSecretCandidate(lc, logical, repo)
-		buildSA := buildAccountMember(gcp.BuildServiceAccountID(slug) + "@" + lc.GCPProject + ".iam.gserviceaccount.com")
-		keyID, err := resolveGitSecretID(ctx, lc, lc.GCPProject, repo, logical, gcp.SecretID(slug, logical), projectID, buildSA, "the GitHub App check of "+repo)
-		if err != nil {
-			// A drift's own message does not fit this field: Printable cuts
-			// it, and the two IDs are what a reader needs from it (driftError.short).
-			problem := oneLineCLI(err.Error())
-			var drift *driftError
-			if errors.As(err, &drift) {
-				problem = drift.short()
-			}
-			out = append(out, doctorCheck{ID: id, OK: false, Severity: "warning", Problem: problem,
-				Fix: "run " + selfCommand() + " update in " + quoteWord(repo) + "'s checkout to reapply it, so the App's key this check reads and the one its builds read are the same secret"})
-			continue
-		}
+		keyID, _ := infra.ProjectSecretCandidate(lc, logical, repo)
 		c := checkGitHubApp(ctx, lc, repo, lc.Repos[repo].GitHubAppID, appKeySource{Read: true, SecretID: keyID, Notice: notice})
 		switch c.Verdict {
 		case appFine:
@@ -2025,16 +2006,18 @@ func doctorProjectSecretAccessorChecks(ctx context.Context, lc *localcfg.Config,
 
 // projectSecretAccountOwners maps the IAM member string of every service
 // account the local config's own repositories are deployed under to that
-// repository: the build account and each workflow's job account. A repository
-// whose provider the local config does not record contributes nothing: its
-// slug cannot be computed, and a hash cannot be inverted.
+// repository: each workflow's job account (D3815). A repository whose provider
+// the local config does not record contributes nothing: its slug cannot be
+// computed, and a hash cannot be inverted.
 //
 // A named Claude account derives no account of its own any more (JX6): the
 // per-account job, and so its service account, is retired, and the account a
-// run uses is its identity rather than an IAM principal. So only the build
-// account and each workflow's own job account are named here, and a grant left
-// on a retired variant account is a retirement `fugaro update` finishes, not
-// one this check attributes to a repository.
+// run uses is its identity rather than an IAM principal. A catalog build
+// belongs to the project and runs as its one identity, so no repository has a
+// build account: only each workflow's own job account is named here, and a
+// grant left on a retired variant account or an old build account is a
+// retirement `fugaro update` finishes, not one this check attributes to a
+// repository.
 func projectSecretAccountOwners(lc *localcfg.Config) map[string]string {
 	out := map[string]string{}
 	email := func(id string) string { return id + "@" + lc.GCPProject + ".iam.gserviceaccount.com" }
@@ -2043,7 +2026,6 @@ func projectSecretAccountOwners(lc *localcfg.Config) map[string]string {
 		if err != nil {
 			continue
 		}
-		out["serviceAccount:"+email(gcp.BuildServiceAccountID(slug))] = repo
 		for _, w := range lc.Repos[repo].Workflows {
 			out["serviceAccount:"+email(gcp.ServiceAccountID(slug, w))] = repo
 		}

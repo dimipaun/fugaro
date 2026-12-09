@@ -141,6 +141,7 @@ func recipeCheckout(t *testing.T, f *cloudFixture, agentLines string, extra map[
 		files[k] = v
 	}
 	testutil.WriteFiles(t, dir, files)
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 }
 

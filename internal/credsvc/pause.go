@@ -109,10 +109,20 @@ type pauseSettings struct {
 	waitInJob time.Duration
 	minPause  time.Duration
 	maxPause  time.Duration
+	// steps is the project's `pause.on_exhausted` list (OnExhaustedSteps): the
+	// ordered steps the service takes when a credential is exhausted past the
+	// in-job floor. This release serves the two terminal steps halt and pause,
+	// so the first step decides; an absent or empty member reads as the
+	// one-element [pause] every release has behaved as (D3853).
+	steps []string
 	// pauseOff is the project's `pause.mode: off` (PauseOff): a run whose
 	// credential is exhausted beyond the in-job floor halts at once rather than
-	// suspending, so no pause is recorded and nothing resumes it. The in-job
-	// wait is unchanged and still applies when this is true.
+	// suspending, so no pause is recorded and nothing resumes it. No migration
+	// step rewrites the switch into `on_exhausted: [halt]` yet —
+	// migrateV12ToV13 is shape-free — so it is still the only thing that halts
+	// such a project, and it may be dropped only when the step that rewrites it
+	// lands in the same release as the reader that drops it. The in-job wait is
+	// unchanged and still applies when this is true.
 	pauseOff bool
 	// resident is whether anything would resume a pause this service records:
 	// an installation with no resident orchestrator suspends nothing (D3186).
@@ -140,6 +150,7 @@ func (s *Server) pauseSettingsOf(ctx context.Context) (pauseSettings, error) {
 		waitInJob: p.WaitInJobDuration(),
 		minPause:  p.MinPauseDuration(),
 		maxPause:  p.MaxPauseDuration(),
+		steps:     p.OnExhaustedSteps(),
 		pauseOff:  p.PauseOff(),
 		resident:  resident,
 	}, nil
@@ -210,9 +221,10 @@ type pauseDecision struct {
 //     always has (D3184). A wait needs nothing of this service, which is why it
 //     is asked first and why an installation with no orchestrator still answers
 //     it;
-//   - the project turns pausing off (`pause.mode: off`), so a reset beyond the
+//   - the project's on-exhausted list starts with `halt`, or the project wrote
+//     the retired `pause.mode: off` no step rewrites yet, so a reset beyond the
 //     in-job floor is the halt at once, with no record and nothing to resume
-//     (the owner's answer of 2026-12-07);
+//     (D3853, and the owner's answer of 2026-12-07 for the switch);
 //   - the chain has no orchestrator to be resumed by, so a pause here would be
 //     a chain nobody continues (D3186);
 //   - the run's launcher is a service account, whose runs are never resumed: a
@@ -233,10 +245,11 @@ func (s *Server) pauseAction(now, reset time.Time, d pauseChain, set pauseSettin
 	if away <= set.waitInJob {
 		return pauseDecision{action: runstore.ActionWait, chain: d}
 	}
-	if set.pauseOff {
-		// Pausing is off: a reset beyond the in-job floor is the halt, the
-		// project's own answer rather than a pause nothing would continue. The
-		// wait above is unchanged, so a nearer reset is still waited out.
+	if set.pauseOff || firstStepHalts(set.steps) {
+		// Pausing is off, or the list the project wrote ends the run: a reset
+		// beyond the in-job floor is the halt, the project's own answer rather
+		// than a pause nothing would continue. The wait above is unchanged, so a
+		// nearer reset is still waited out.
 		return pauseDecision{action: runstore.ActionHalt, chain: d}
 	}
 	if launcher.Kind == routing.PrincipalServiceAccount {
@@ -262,6 +275,16 @@ func (s *Server) pauseAction(now, reset time.Time, d pauseChain, set pauseSettin
 		chain:    d,
 		seconds:  int64(length / time.Second),
 	}
+}
+
+// firstStepHalts reports whether the project's on-exhausted list ends the run
+// rather than suspending it (D3853). This release serves the two terminal steps
+// halt and pause, so the first step decides: a halt ends the run and no step
+// behind it is reached, and every other list the validator admits pauses. T6,
+// which serves the non-terminal `continue:<token>`, is what turns this into a
+// walk of the list.
+func firstStepHalts(steps []string) bool {
+	return len(steps) > 0 && steps[0] == projectpolicy.PauseStepHalt
 }
 
 // pauseAsked is what the service last answered one run: the decision the run

@@ -51,6 +51,7 @@ func TestRunTokenRefusedWhenTheRefIsReadable(t *testing.T) {
 		"fugaro.yaml": publishFilePins(t, f, body), "build.sh": "true\n", "test.sh": "true\n",
 	})
 	commitRef(t, dir, "main")
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	_, _, err := execute(t, "run", "--ref", "main", "--run-id", "20261012-100000-b3b3", "--token", "acme-personal", "A task")
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "acme-personal") || !strings.Contains(err.Error(), "the routing table picks it") {
