@@ -1844,11 +1844,11 @@ func withholdSharedJobProvider(t *testing.T, provider string) {
 const (
 	bitbucketProfile  = "standard-bitbucket"
 	githubFirstPolicy = `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
-		`"workflow_images":{"bitbucket/acme/bb/web":"` + projectJobMappedEntry + `"},` +
+		`"workflow_images":{"bitbucket/acme/bb/web":"` + projectJobMappedEntry + `","` + projectJobMappedKey + `":"` + projectJobMappedEntry + `"},` +
 		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"},` +
 		`"standard-bitbucket":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 	bitbucketFirstPolicy = `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/*"],` +
-		`"workflow_images":{"bitbucket/acme/bb/web":"` + projectJobMappedEntry + `"},` +
+		`"workflow_images":{"bitbucket/acme/bb/web":"` + projectJobMappedEntry + `","` + projectJobMappedKey + `":"` + projectJobMappedEntry + `"},` +
 		`"profiles":{"standard":{"provider":"bitbucket","cpu":2,"memory":"4Gi","timeout_class":"6h"},` +
 		`"standard-github":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 )
@@ -1977,7 +1977,7 @@ func TestUnnamedWorkflowResolvesTheProfileOfItsProvider(t *testing.T) {
 				projectJobCheckout(t)
 			}
 			publishPolicy(t, f.launchBudgetFixture, tc.policy)
-			job := gcp.ProjectJobName(tc.want, provider, "")
+			job := gcp.ProfileJobName(tc.want, projectJobMappedEntry)
 			f.run.AddProjectJob(job, tc.want, provider, "", "2", "4Gi")
 			f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
 			f.run.AddJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})

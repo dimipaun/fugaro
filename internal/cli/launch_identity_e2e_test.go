@@ -198,6 +198,7 @@ func TestLaunchToSessionThroughTheIssuer(t *testing.T) {
 		FirebaseProject:  "aurora-fp",
 		Audience:         svc.url(),
 		JobAccounts:      []string{cfg.JobAccounts[0].Email},
+		GCPProject:       "proj-1234",
 		LauncherAccounts: []string{issuerPerson},
 		Keys:             key,
 		JobKeys:          key,
@@ -250,7 +251,7 @@ func TestLaunchToSessionThroughTheIssuer(t *testing.T) {
 	// whose identity ceiling were lower would refuse exactly this launch: the
 	// route refuses an ask beyond the ceiling rather than clamping it, and the
 	// repository could not be launched at all (identityMaxRuntime).
-	launchJob := gcp.JobName(appSlug, "web")
+	launchJob := gcp.ProfileJobName("standard", projectJobMappedEntry)
 	r.f.run.SetJobTimeout(launchJob, 72*time.Hour+backend.TaskTimeoutSlack)
 
 	executed, err := r.launch(t)
