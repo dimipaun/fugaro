@@ -44,6 +44,7 @@
 - **R2.** The project's `allow_repos` leg stays (A2, F2). `project repos rm` therefore still stops a removed repository at once without touching any account.
 - **R3.** The ticket's repository is the input; where a ticket carries no claim (an older launcher) the service keeps the resolution it uses today for `canonical`. No new dependency on identity-repo phase 2.
 - **R4.** The refusal when no account serves the repository stays class `no_candidate_credentials`, with a message that names the repository and the one command that fixes it, and no list of accounts (D3807).
+- **R4b (owner, 2026-12-09).** The release behind refuses an unknown account field and an empty `allow_repos`, so D3801(a), D3805 and D3807 take effect for the new field, the empty list and the subset rule's removal in N+1. Release N publishes the mirror alone and leaves an emptied account out of the node, which removes the 2026-12-08 update stall now.
 - **R5.** The migration is `fugaro update`'s and nothing else: it publishes the node with the new field (and the mirror, D3801), stops printing per-repository lines, and in the second release deletes the children and drops the mirror. A migration test starts from an installation at the previous release, with children, with a run in flight (`docs/design/update-in-flight.md`, `TestUpdateLeavesARunInFlightRunning`).
 - **R6.** Readers are lenient, writers strict (CLAUDE.md): a reader takes `allow_data_to`, else `allow_repos`, and ignores a child; the writer writes what its release says.
 
