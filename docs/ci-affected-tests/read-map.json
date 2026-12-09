@@ -24589,6 +24589,14 @@
         "testdata/fixture-repo/**"
       ],
       "any": true
+    },
+    {
+      "package": "./scripts/test-miss-report",
+      "reads": [
+        "docs/ci-affected-tests/read-map.json",
+        "docs/test-labels/map.json",
+        "go.mod"
+      ]
     }
   ]
 }
