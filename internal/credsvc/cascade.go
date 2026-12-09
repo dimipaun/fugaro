@@ -180,11 +180,10 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 			break
 		}
 	}
-	// The admission is the scope's policy read (R1): the child node of the
-	// repository the pairing resolved, intersected with the project's shared
-	// node. For a workspace's member it is that member's own node, read from
-	// the member's database — never the installation's, and never another
-	// member's.
+	// The admission is the scope's policy read (R1): the repository the pairing
+	// resolved, read against the project's shared node. For a workspace's member
+	// it is that member's own node, read from the member's database — never the
+	// installation's, and never another member's.
 	admitted := map[string]bool{}
 	if hasA {
 		var err error
@@ -200,6 +199,35 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 			continue
 		}
 		out = append(out, c)
+	}
+	// No account of the published node serves this repository at all, and the
+	// call has no tier-B or tier-C credential to be served by instead. It is
+	// refused HERE rather than as an empty list handed to the selector, for the
+	// two reasons the class exists: the selector's sentence for an empty list is
+	// about the bundle — the one document that is not at fault — and the list it
+	// would carry names the accounts that do NOT serve the repository, which is
+	// what the operator already knows and not what they need (D3807, R4). The
+	// sentence this refusal carries names the repository and the command that
+	// fixes it, and no account.
+	//
+	// The emptiness is the ADMISSION's and not the list's: an account the
+	// admission admits that this call's pool does not hold is not this case, and
+	// neither is a bundle with no tier-A credential at all (hasA) — that call
+	// never asked the admission, and its refusal is the bundle's own.
+	//
+	// The tried list travels beside the sentence and is NOT what the sentence
+	// lists: the run's halt is built from the reasons it carries (the gateway's
+	// noCredentialDetail, which renders a reason and never a name), and an empty
+	// list there reads as a bundle that holds no credential at all — the one
+	// mis-diagnosis this class exists to end. So the accounts the admission
+	// dropped are named where they belong, in the operator's own line and in
+	// the run's log, and never in the sentence an operator acts on.
+	if hasA && len(admitted) == 0 && len(out) == 0 {
+		return nil, creds.StrategyFailover, "", nil, &poolRefusal{
+			class:   ErrorNoCandidateCredentials,
+			message: noAccountServesMessage(shared, canonical),
+			tried:   skipped,
+		}
 	}
 	// What this call is served by is the tier's own order and nothing a
 	// repository RECORDED: a Claude call takes a tier-A account where one is
@@ -658,55 +686,45 @@ func admittedReviewCredential(c creds.Credential, admitted map[string]bool) bool
 	return false
 }
 
-// admittedAccounts is O4's admission, and it is an intersection of three
-// published facts rather than a read of one (the review of C1.2, m-2 and
-// m-3):
+// admittedAccounts is O4's admission, and it is the account's own rule read
+// against the repository this call is about — two published facts and no read
+// of a per-repository record (R1):
 //
-//   - the repository's own node names the accounts an administrator admitted
-//     it to (C1.2). It is what was written once, by hand, and it can be wider
-//     than the policy — two concurrent publishes are a multi-path patch with
-//     no compare-and-set, and a node can be edited by hand;
-//   - the shared node's accounts.<name>.allow_repos says the account itself is
+//   - the shared node's accounts.<name>.Reach() says the account itself is
 //     offered to this repository. It is the account's own statement of where
-//     its token may go (D3), and it is the whole of what admits a pool member
-//     to a repository: the pool lists accounts, and an account the repository's
-//     own allow-list covers is one its runs may be served by.
+//     its token may go (D3), and it is the WHOLE of what admits a pool member
+//     to a repository: the pool lists accounts, and an account whose own list
+//     covers the repository is one its runs may be served by.
 //   - the shared node's allow_repos says the project admits the repository at
 //     all. That is the leg that closes the `project repos rm` gap, which
-//     removes a repository from the allow-list and does not touch its child.
+//     removes a repository from the allow-list and does not touch any account.
 //
-// The repository's child is derived from the accounts block's own allow_repos
-// (repoAdmissions) and NEVER from a profile's claude_accounts: the profile's
-// list stopped being an input here on 2026-12-06, when a pool listing two
-// accounts whose own allow_repos both covered the repository offered one of
-// them and dropped the other as not_admitted, because the profile named only
-// the first. A profile is CPU and memory and nothing else
-// (docs/job-model/spec.md, model 1), and which account a run may be served by
-// is the account's own allow-list's to say. A profile that still carries
-// claude_accounts is read and ignored, never refused: a document a separately
-// deployed binary wrote is read, not rejected.
+// The repository's own node — the per-repository record at
+// config/policy/repos/$slug, read here until 2026-12-09 — is NOT read. It was
+// derived from the accounts block inverted (repoAdmissions), so it could only
+// ever narrow below the account's own list, and a record per repository naming
+// credentials is the tie the owner refused
+// (docs/no-repo-credential-tie, F2). A child a release behind still writes is
+// read and ignored, never refused: a document a separately deployed binary
+// wrote is read, not rejected. What remains is a rule about the ACCOUNT and a
+// rule about the PROJECT, and neither names a credential next to a repository.
 //
-// An absent child is an empty admission, never an error: a repository whose
-// administrator has admitted it to nothing is admitted to nothing. An
-// unreadable child or node is an error the caller refuses on — a reader that
-// turned one into an empty set would hand tier A to nobody, which is the same
-// answer by luck and the wrong one by construction (fail closed is a refusal,
-// not a silent nothing).
+// An account the node does not define is admitted to nothing, which is what an
+// intersection means; the publish path refuses to write such an entry, and a
+// hand-edit that wrote one is admitted to nothing.
 //
-// The policy all three facts are read from is the call's SCOPE's (R1) and not
-// this server's configuration: the installation's own published node for a call
-// an installation serves, and the member's for one a workspace serves, which is
-// what lets one admission serve both deployments. It is read from the call's
-// context, exactly as `candidates` reads its own scope (scopeOfCall).
+// An unreadable node is an error the caller refuses on — a reader that turned
+// one into an empty set would hand tier A to nobody, which is the same answer
+// by luck and the wrong one by construction (fail closed is a refusal, not a
+// silent nothing).
+//
+// The policy is the call's SCOPE's (R1) and not this server's configuration:
+// the installation's own published node for a call an installation serves, and
+// the member's for one a workspace serves, which is what lets one admission
+// serve both deployments. It is read from the call's context, exactly as
+// `candidates` reads its own scope (scopeOfCall).
 func (s *Server) admittedAccounts(ctx context.Context, id Identity, canonical string) (map[string]bool, error) {
 	policy := scopeOfCall(ctx, s).Policy()
-	child, found, err := policy.Admissions(ctx, id.Slug)
-	if err != nil {
-		return nil, err
-	}
-	if !found || child == nil || child.Credentials == nil {
-		return map[string]bool{}, nil
-	}
 	shared, found, err := policy.Shared(ctx)
 	if err != nil {
 		return nil, err
@@ -717,17 +735,9 @@ func (s *Server) admittedAccounts(ctx context.Context, id Identity, canonical st
 	if !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
 		return map[string]bool{}, nil
 	}
-	out := make(map[string]bool, len(child.Credentials.Accounts))
-	for _, name := range child.Credentials.Accounts {
-		acct, ok := shared.Accounts[name]
-		if !ok {
-			// An account the child names and the node does not define. The
-			// intersection is empty for it, which is what an intersection
-			// means; the publish path refuses to write such a child, and a
-			// hand-edit that wrote one is admitted to nothing.
-			continue
-		}
-		if projectpolicy.AdmitRepo(acct.AllowRepos, canonical) {
+	out := make(map[string]bool, len(shared.Accounts))
+	for name, acct := range shared.Accounts {
+		if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
 			out[name] = true
 		}
 	}
@@ -1477,6 +1487,32 @@ func noCandidatesMessage(tried []Tried) string {
 		return noCandidatesHead + ": this installation's bundle holds no model credential at all"
 	}
 	return noCandidatesHead + "; considered and dropped: " + triedLine(tried)
+}
+
+// noAccountServesMessage is what a call whose repository no account of the
+// published node serves is refused with (D3807, R4). It names the repository
+// and the ONE command that fixes it, and it names no account: there is none to
+// name, and the accounts that do not serve the repository are the list the
+// operator already has from `fugaro accounts ls`.
+//
+// Two causes reach it and they are not one answer, because the commands that
+// fix them are not one command. The project's own list may not admit the
+// repository at all — the `project repos rm` gap, which the leg of R2 exists to
+// close — and there `fugaro accounts allow` would change nothing: the account
+// would be admitted to a repository the project still excludes, and the
+// operator would be sent to edit accounts for a fix that is not there. The
+// other is the repository the project serves and no account reaches, which is
+// the case D3807 is about and the case `accounts allow` is the whole fix for.
+//
+// Both are one line and neither pairs an account with the repository (F14):
+// what an account may serve is its own record's to say, and it is printed by
+// the account's own commands and never by a refusal about a repository.
+func noAccountServesMessage(shared *projectpolicy.Policy, canonical string) string {
+	repo := projectpolicy.RepoName(canonical)
+	if shared == nil || !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
+		return "the project's allow_repos does not admit " + repo + ": run fugaro project repos add " + repo
+	}
+	return "no account may serve " + repo + ": run fugaro accounts allow <account> " + repo
 }
 
 // credentialOwnedBy reports whether the credential a call was served is the
