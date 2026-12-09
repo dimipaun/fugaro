@@ -1249,7 +1249,7 @@ probe account carries predefined grants only).
 | 1011 | **The menu's Halt Fleet… end to end, on a sandbox installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1011** and task **CK**; the plan's verification of **AM1**–**AM4** and **D3701**): Fleet → **Halt Fleet…** opens the confirm dialog with the count of runs it would halt; **Cancel** spawns nothing and halts nothing; the accelerator **`CmdOrCtrl+Alt+Shift+H`** opens the same dialog rather than halting; **Halt** halves the fleet through the same reduced-mode-gated handler IPC uses and states its outcome; and `fugaro budget resume --all` clears it | See "Check 1011" below; **you** run it, at your own terminal, on a **sandbox installation you name** (**never `belong`**; refused in a coding agent's session), after the console release carrying **AM1**–**AM4**; **no agent runs any step of it** | It **halts real runs of a sandbox installation** — at least one run must be in flight for the count to be non-zero — and `fugaro budget resume --all` releases the halt afterwards; billable only for what a halted run already spent. **OWNER-RUN, NOT RUN.** |
 | 1012 | **The Coordinator lists a daemon-less orchestrator, on the dogfood installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1012** and task **CK**; the plan's verification of **CL1** and **CL2**, and **D3712**): on project `fugaro`, the **Coordinator** tab lists the project's orchestrator with its **driver** (sanitized) and its **active**, **blocked** and **review** counts, marked **"no daemon"**, within about 1 s | See "Check 1012" below; **you** run it, at your own terminal, on installation `fugaro` (**never `belong`**; refused in a coding agent's session), after the releases carrying **CL1** and **CL2**; **no agent runs any step of it** | It **only reads** — one map read and one console visit, no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1022 | **Stage 1's narrowing and misses over ten scoped runs** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1022** and task **O1c**; **U2**): over the newest ten runs of the repository you name, each scoped launch's `--verify-run`/`--verify-packages` claim as its record's `scope_filter`, the tests it ran against the whole selection's count, whether S2's fallback fired and why, and — where CI's own run of the base branch failed after the launch — whether the scoped verify missed it | See "Check 1022" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1022.sh --repo <owner/name> --repo-dir <a checkout of it>` (refused in a coding agent's session; **never `belong`**), after the release carrying **S1**–**S3** and once ten scoped launches have run | It **only reads** — `runs ls`, `diagnose`, `logs`, one `go test -list` and one `gh run list`; no run and no model call. **OWNER-RUN, NOT RUN.** |
-| 1023 | **Whether narrowing by name flakes `internal/cli`'s update tests** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1023** and task **O2c**; **U1**, **D3833**): twenty rounds each of `go test -run '^TestU' ./internal/cli` (the control) and a by-name selection that names those `^TestU` tests beside others, and whether the by-name one fails where the control does — the measurement stage 2's **T4** waits for | See "Check 1023" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository>` (refused in a coding agent's session), before **T4** relies on narrowing by name | It **runs this repository's own tests** — 2 x 20 build-and-test invocations, tens of minutes of wall clock; no run and no model call. **OWNER-RUN, NOT RUN.** |
+| 1023 | **Whether narrowing by name flakes `internal/cli`'s update tests** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1023** and task **O2c**; **U1**, **D3833**): twenty rounds each of `go test -run '^TestU' ./internal/cli` (the control) and a by-name selection that names those `^TestU` tests beside others, and whether the by-name one fails where the control does — the measurement stage 2's **T4** waits for | See "Check 1023" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository>` (refused in a coding agent's session), before **T4** relies on narrowing by name | It **runs this repository's own tests** — 2 x 20 build-and-test invocations, hours of wall clock at the default; no run and no model call. **OWNER-RUN, NOT RUN.** |
 
 For check 13, `TestLiveSandboxRun` checks the following:
 
@@ -29287,7 +29287,7 @@ directory; a checkout that is not this repository, or names no `^TestU` test, st
 
 ```sh
 bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository> --dry-run  # prints the plan, calls NOTHING
-bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository>            # 2 x 20 runs, tens of minutes
+bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository>            # 2 x 20 runs, hours at the default
 ```
 
 `--dry-run` calls no tool at all. The check needs `bash`, `mktemp`, `go` (the module's own toolchain),
@@ -29303,10 +29303,10 @@ the run never reached reads `FAIL — not reached`. `flaky` reads one of **`yes`
 round and A in none — D3833's fear holds), **`no`** (both held in every round), or **`inconclusive`** (A
 was itself unstable, so this run says nothing about B).
 
-**Costs.** It runs this repository's own package tests — `2 x ROUNDS` build-and-test invocations, tens of
-minutes of wall clock on a loaded machine — and writes nothing anywhere but its own scratch directory: no
-run is launched and no model is called. Its Restore removes the scratch directory, which its exit trap does
-too, so a Ctrl-C leaves nothing of the check's behind.
+**Costs.** It runs this repository's own package tests — `2 x ROUNDS` build-and-test invocations, hours of
+wall clock at the default 20 rounds (lower `--rounds` to sample fewer) — and writes nothing anywhere but
+its own scratch directory: no run is launched and no model is called. Its Restore removes the scratch
+directory, which its exit trap does too, so a Ctrl-C leaves nothing of the check's behind.
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
 `scripts/live-checks/check1023_test.sh`, which drives it against a fake `go` (no compile, no network) and is

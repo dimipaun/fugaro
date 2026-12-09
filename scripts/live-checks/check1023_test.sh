@@ -196,6 +196,19 @@ test_others_narrows_the_body() {
   expect_contains "$out" "FACT others: PASS — B names the package's first 2 other top-level tests beside the update ones" "others 2: the row says what it did"
 }
 
+# --others 0 would name no other test at all, so B would be the update tests
+# alone -- the control A -- and `flaky` would compare the selection with itself.
+# It is refused rather than measured.
+test_others_zero_is_refused() {
+  local dir=$work/others0
+  prepare "$dir"
+  run_args=(--repo-dir "$dir" --rounds 2 --others 0)
+  run1023 "$dir" ok
+  expect_status "$status" 2 "others 0: the verdict"
+  expect_contains "$err" "would be the control A" "others 0: the refusal names why"
+  if [ -s "$dir/logs/go.calls" ]; then fail "others 0: go was called"; fi
+}
+
 # B flaked and the control did not: that is D3833's fear holding, and it is
 # recorded as the answer rather than failing the check.
 test_b_flakes() {
@@ -312,6 +325,7 @@ t() {
 t test_dry_run
 t test_no_flakiness
 t test_others_narrows_the_body
+t test_others_zero_is_refused
 t test_b_flakes
 t test_the_control_was_unstable
 t test_no_update_tests_stops

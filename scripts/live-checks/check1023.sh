@@ -32,8 +32,9 @@
 #             Nothing is installed; no cloud, no project, no credential is read.
 # Where:      --repo-dir (default `.`) must be a checkout of THIS repository: the
 #             package is internal/cli and its ^TestU tests are the update ones.
-# Costs:      wall clock — 2 x ROUNDS package builds and test runs, so tens of
-#             minutes on a loaded machine.
+# Costs:      wall clock — 2 x ROUNDS invocations of the package, B the whole
+#             package by name, so hours at the default 20 rounds; lower --rounds
+#             to sample fewer.
 # Runs:       by YOU. No agent runs it: its own test (check1023_test.sh) drives
 #             it against a fake `go` only.
 # Output:     progress on stderr, ONE block on stdout headed CHECK 1023 RESULT,
@@ -303,6 +304,7 @@ case "$OTHERS" in
 all) ;;
 '' | *[!0-9]*) die "--others $OTHERS is not 'all' or a whole number" ;;
 esac
+[ "$OTHERS" = all ] || [ "$OTHERS" -ge 1 ] || die "--others 0 names no other test, so B would be the control A"
 
 trap finish EXIT
 trap on_signal INT TERM HUP
