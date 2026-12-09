@@ -1587,7 +1587,7 @@ steps ending in `halt` or `pause` (the default and a written `[pause]` both paus
 `[halt]` makes the service answer **halt** where it would have answered **pause**, so a reset beyond
 `pause.wait_in_job` ends the run at once `no_credential` with the reset in the reason, and nothing is
 recorded or resumed. The in-job wait is unchanged, and `pause.min_pause` and `pause.max_pause` beside
-`[halt]` are accepted and ignored.
+`[halt]` are still held to their order, though a halt reads neither.
 
 A **pause** is taken only in a stage a resumed run can enter; a stage it cannot — a **plan**, say —
 is waited out in the run's own job instead, because the pause names the stage a resume must enter and

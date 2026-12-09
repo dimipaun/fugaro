@@ -143,8 +143,8 @@ of steps ending in `halt` or `pause` (an absent list and a written `[pause]` are
 above): a project that writes `[halt]` makes the service answer `halt` where it would have answered
 `pause`, so a run whose credential is exhausted beyond `pause.wait_in_job` ends at once with
 `HaltNoCredential`, the reset in the reason, and nothing is recorded or resumed. The in-job wait is
-unchanged, and `pause.min_pause` and `pause.max_pause` written beside `halt` are accepted and
-ignored — a halt reads neither.
+unchanged, and `pause.min_pause` and `pause.max_pause` written beside `halt` are still held to
+their order, though a halt reads neither.
 
 `resume_at` rides with `action: pause`; a `wait` carries the reset it waits for (`reset_at`) and a
 `halt` the reset it refused to wait for, and neither carries a resume time, because neither is a
