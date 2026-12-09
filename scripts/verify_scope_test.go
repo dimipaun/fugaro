@@ -57,6 +57,27 @@ func TestVerifyScopeCommandOutOfScope(t *testing.T) {
 	wantScopeNotice(t, out)
 }
 
+// TestVerifyScopeCommandNoSelection: the selector's empty answer is its doubt
+// (R8) -- nothing was placed, not nothing reached -- so the whole selection
+// runs. Without that guard an empty answer is inside every scope: the package
+// loop has no package to reject and the shared-file and -list checks all pass,
+// and the scope runs with the doubt unanswered.
+func TestVerifyScopeCommandNoSelection(t *testing.T) {
+	run, out := verifyScopeDrive(t,
+		[]string{"FUGARO_VERIFY_RUN=^TestDoctor", "FUGARO_VERIFY_PACKAGES=./internal/cli"},
+		"", "TestDoctor\n", nil)
+	if run.ran("reports/scope.xml") {
+		t.Errorf("calls = %v, want no scoped run where the selector placed no package", run.calls)
+	}
+	if !run.ran("reports/tree.xml") {
+		t.Errorf("calls = %v, want the full selection", run.calls)
+	}
+	if !strings.Contains(out, "the change reaches no package") {
+		t.Errorf("output = %q, want the notice to name the doubt", out)
+	}
+	wantScopeNotice(t, out)
+}
+
 // TestVerifyScopeCommandSharedFile: the change is inside the named package but
 // touches a shared file, which the scope never stands for.
 func TestVerifyScopeCommandSharedFile(t *testing.T) {
