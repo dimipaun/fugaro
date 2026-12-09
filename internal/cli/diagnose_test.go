@@ -132,6 +132,33 @@ func TestDiagnoseShowsScopeFilter(t *testing.T) {
 	if err != nil || !strings.Contains(human, "scoped: -run ^TestDoctor on ./internal/cli") {
 		t.Fatalf("human diagnose lacks the scope filter (%v):\n%s", err, human)
 	}
+
+	// The filter is the record's text, so the CLI's own environment secrets are
+	// redacted from it like every other string this screen prints: a value the
+	// launch put in verify_run must not come back out of diagnose.
+	const secret = "cli-env-secret-value"
+	t.Setenv("ANTHROPIC_API_KEY", secret)
+	rec.Verify[0].ScopeFilter = "-run ^TestDoctor" + secret + " on ./internal/cli"
+	if err := runstore.Open(b, appSlug, id).WriteRecord(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err = execute(t, "diagnose", "--json", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, secret) {
+		t.Fatalf("diagnose --json prints the CLI's secret:\n%s", out)
+	}
+	if err := json.Unmarshal([]byte(out), &d); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if len(d.Verify) != 1 || !strings.Contains(d.Verify[0].ScopeFilter, "[REDACTED]") {
+		t.Fatalf("verify rows = %+v, want the filter redacted", d.Verify)
+	}
+	human, _, err = execute(t, "diagnose", id)
+	if err != nil || strings.Contains(human, secret) {
+		t.Fatalf("human diagnose prints the CLI's secret (%v):\n%s", err, human)
+	}
 }
 
 func TestDiagnoseWithoutTranscripts(t *testing.T) {

@@ -808,6 +808,28 @@ func TestRunsShowScopeFilter(t *testing.T) {
 	if len(doc.Verify) != 1 || doc.Verify[0].ScopeFilter != "-run ^TestDoctor on ./internal/cli" {
 		t.Fatalf("verify rows = %+v, want the scope filter", doc.Verify)
 	}
+
+	// The filter is the record's text and the record is a file the run's agent
+	// can rewrite, so the CLI's own environment secrets are redacted from it
+	// like the other strings the screen prints.
+	const secret = "cli-env-secret-value"
+	t.Setenv("ANTHROPIC_API_KEY", secret)
+	rec.Verify[0].ScopeFilter = "-run ^TestDoctor" + secret + " on ./internal/cli"
+	writeRecord(t, f, id, rec)
+	out, _, err = execute(t, "runs", "show", id)
+	if err != nil || strings.Contains(out, secret) {
+		t.Fatalf("runs show prints the CLI's secret (%v):\n%s", err, out)
+	}
+	js, _, err = execute(t, "runs", "show", "--json", id)
+	if err != nil || strings.Contains(js, secret) {
+		t.Fatalf("runs show --json prints the CLI's secret (%v):\n%s", err, js)
+	}
+	if err := json.Unmarshal([]byte(js), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(doc.Verify[0].ScopeFilter, "[REDACTED]") {
+		t.Fatalf("verify rows = %+v, want the filter redacted", doc.Verify)
+	}
 }
 
 // validateRunsShowDoc validates one `runs show --json` document against

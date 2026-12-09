@@ -723,16 +723,16 @@ func printRunsShow(w io.Writer, doc *runsShowDoc) error {
 
 // verifyOf is rec's verify records for the document: a copy with the strings
 // the record carries redacted the way a diagnosis redacts them (Warning,
-// Failed and Flaky), since the record is a file the run's own agent can
-// rewrite. nil for a record that carries no verify records, so the member is
-// absent rather than an empty list.
+// Failed, Flaky and the scope filter), since the record is a file the run's own
+// agent can rewrite. nil for a record that carries no verify records, so the
+// member is absent rather than an empty list.
 func verifyOf(rec *runstore.Record, red func(string) string) []verify.Record {
 	if rec == nil || len(rec.Verify) == 0 {
 		return nil
 	}
 	out := slices.Clone(rec.Verify)
 	for i := range out {
-		out[i].Warning = red(out[i].Warning)
+		out[i].Warning, out[i].ScopeFilter = red(out[i].Warning), red(out[i].ScopeFilter)
 		out[i].Failed, out[i].Flaky = redactAll(out[i].Failed, red), redactAll(out[i].Flaky, red)
 	}
 	return out
