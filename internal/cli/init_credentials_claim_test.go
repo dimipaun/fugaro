@@ -1,10 +1,14 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -173,8 +177,10 @@ func TestCredentialsPhaseTwoGateRefusesAMachineThatNeverRanPhaseOne(t *testing.T
 // The count is exact and it is the registry's own: a run that started after the
 // record does not count, a dateless entry does (it cannot be shown to be newer,
 // and the gate may not read it as one), and the paused chains are added on top
-// by the gate itself. The second update below is the other end: with the runs
-// gone, the same installation moves.
+// by the gate itself. The runs bucket is served empty by the rig, so the count
+// here is the registry's alone; what a launch record adds is the next test. The
+// second update below is the other end: with the runs gone, the same
+// installation moves.
 func TestCredentialsPhaseTwoGateCountsTheRunsFromBeforeTheClaimDeploy(t *testing.T) {
 	r := credentialsRigAt(t, "1.2.4")
 	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
@@ -248,6 +254,128 @@ func TestCredentialsPhaseTwoGateCountsThePausedChains(t *testing.T) {
 	if got := credentialsServiceEntry(t, r)["image"]; got != oldCredentialsRef("1.2.3") {
 		t.Errorf("credentials_service.image = %v, want %s left as it stands\n%s", got, oldCredentialsRef("1.2.3"), s)
 	}
+}
+
+// TestCredentialsPhaseTwoGateCountsARunStillLaunching is the acceptance's second
+// state: a run that is still launching — or one whose own entry in the registry
+// appears after the recorded deploy because its bootstrap has not run yet. A
+// run's repository claim is fixed at LAUNCH and not at its bootstrap, so the
+// launch record is the document that dates such a run, and a run the registry
+// cannot date at all is exactly the one the dropped table would strand.
+//
+// The bucket dates one run the registry cannot (still launching), one the
+// registry dates after the deploy but whose launch is before it (the same run,
+// counted once), one launched after the deploy (counts for nothing) and one
+// launched before it that has ended (not in flight).
+func TestCredentialsPhaseTwoGateCountsARunStillLaunching(t *testing.T) {
+	r := credentialsRigAt(t, "1.2.4")
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
+	credentialsOutputs(t, r)
+	fakeRunsBucket(t)
+	seedCredentialsService(t, r, oldCredentialsRef("1.2.3"))
+	seedRepoClaimDeploy(t, r)
+	at, err := time.Parse(time.RFC3339, repoClaimDeployAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slug, err := task.Slug("bitbucket", "acme/sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The runs were minted just now, so the walk's own window (backend.MaxRunTime
+	// plus its slack) lists them.
+	mint := time.Now().UTC().Format("20060102-150405")
+	seedLaunchedRun(t, slug, mint+"-aa01", at.Add(-time.Hour), "")
+	seedLaunchedRun(t, slug, mint+"-aa02", at.Add(-time.Hour), "")
+	seedLaunchedRun(t, slug, mint+"-aa03", at.Add(time.Hour), "")
+	seedLaunchedRun(t, slug, mint+"-aa04", at.Add(-time.Hour), runstore.StatusSucceeded)
+	seedRunsInFlight(t, r, map[string]budget.AgentEntry{
+		mint + "-aa02": {Repo: "acme/sandbox", Stage: "implement", StartedAt: at.Add(time.Hour).UnixMilli()},
+	})
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("the refusal of the phase-2 gate is a line and not a failure of the run: %v\n%s", err, s)
+	}
+	want := "the credentials service's image is not moved: 2 runs in flight started before the claim-signing deploy"
+	if !strings.Contains(s, want) {
+		t.Errorf("the update does not count the runs the runs bucket launched before the recorded deploy:\nwant: %s\n%s", want, s)
+	}
+	if got := credentialsServiceEntry(t, r)["image"]; got != oldCredentialsRef("1.2.3") {
+		t.Errorf("credentials_service.image = %v, want %s left as it stands: a run launched before the deploy carries no repository claim, and the phase-2 service resolves one from nothing else\n%s", got, oldCredentialsRef("1.2.3"), s)
+	}
+}
+
+// TestCredentialsPhaseTwoGateRefusesWhenTheRunsBucketCannotBeRead is the count
+// the gate could not make. The runs bucket is the registry's second source
+// (the launching runs), and it is refused exactly as the registry's own
+// unreadable read is: a count that could not be read is a refusal too, because
+// the run the walk cannot see may be one launched before the deploy.
+//
+// The rig's runs bucket is served by the rig (credentialsRigAt) and taken back
+// here, so the open fails the way it does for an installation whose bucket this
+// machine cannot reach.
+func TestCredentialsPhaseTwoGateRefusesWhenTheRunsBucketCannotBeRead(t *testing.T) {
+	r := credentialsRigAt(t, "1.2.4")
+	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
+	credentialsOutputs(t, r)
+	blockRunsBucketReads(t)
+	seedCredentialsService(t, r, oldCredentialsRef("1.2.3"))
+	seedRepoClaimDeploy(t, r)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("the refusal of the phase-2 gate is a line and not a failure of the run: %v\n%s", err, s)
+	}
+	want := "the credentials service's image is not moved: the runs in flight could not be read"
+	if !strings.Contains(s, want) {
+		t.Errorf("the update reads a count off a runs bucket it could not open instead of refusing the move:\nwant: %s\n%s", want, s)
+	}
+	if got := credentialsServiceEntry(t, r)["image"]; got != oldCredentialsRef("1.2.3") {
+		t.Errorf("credentials_service.image = %v, want %s left as it stands: a run the gate could not date is not a run it may drop the table under\n%s", got, oldCredentialsRef("1.2.3"), s)
+	}
+}
+
+// blockRunsBucketReads takes the rig's runs bucket away for the rest of the
+// test: every read of it fails, the way an installation whose bucket this
+// machine cannot reach fails it.
+func blockRunsBucketReads(t *testing.T) {
+	t.Helper()
+	prev := openRecordBucket
+	openRecordBucket = func(context.Context, string) (*blobx.Bucket, error) {
+		return nil, errors.New("the runs bucket could not be opened")
+	}
+	t.Cleanup(func() { openRecordBucket = prev })
+}
+
+// seedLaunchedRun plants a run as the runs bucket holds it: the launch.json a
+// launching CLI writes at LAUNCH, and — when the run has ended — the record
+// whose status says so. It is what the gate dates a run by that the registry
+// has no entry for, its bootstrap not having run yet.
+func seedLaunchedRun(t *testing.T, slug, runID string, at time.Time, status runstore.Status) {
+	t.Helper()
+	launch, err := json.Marshal(runstore.Launch{
+		Version: 1, RunID: runID, Backend: "cloud-run",
+		Execution: runID, Job: "fugaro-run", LaunchedAt: at,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := runstore.Open(nil, slug, runID)
+	if records == nil {
+		records = map[string]string{}
+	}
+	records[store.Prefix()+"launch.json"] = string(launch)
+	if status == "" {
+		return
+	}
+	rec, err := json.Marshal(runstore.Record{Version: 1, RunID: runID, Repo: "acme/sandbox", Status: status})
+	if err != nil {
+		t.Fatal(err)
+	}
+	records[store.Prefix()+"result.json"] = string(rec)
 }
 
 // fakeRunsBucket serves the runs bucket from the fixture's own records map, the

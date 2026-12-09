@@ -187,6 +187,24 @@ type initEngine struct {
 	inFlightStanding int
 	inFlightOverdue  []overduePause
 	inFlightErr      error
+	// inFlightPausedErr is the paused walk's own failure (pausedRuns): the
+	// runs bucket this machine could not open, which the door's note reads as
+	// silence and the phase-2 gate as a refusal. Kept apart from inFlightErr
+	// because the two askers answer a failed read differently, and the note
+	// may not lose its count over a bucket the gate is the one that must
+	// refuse on.
+	inFlightPausedErr error
+
+	// The runs this installation LAUNCHED, as the runs bucket's own launch
+	// records date them (runsLaunchedInFlight): the phase-2 gate's second
+	// source, and not the door's, because a run's repository claim is fixed at
+	// launch rather than at its bootstrap — so a run the launcher created a
+	// moment ago is one no registry entry names, and one whose entry appeared
+	// after the phase-1 deploy may still have been launched before it. Read
+	// once for the gate's own two askers (the image move and the deploy).
+	launchedRead bool
+	launchedRuns []launchedRun
+	launchedErr  error
 }
 
 // environment runs the environment check once (it prints the local
@@ -1757,8 +1775,18 @@ const repoClaimSince = "0.36.0"
 //     (D3820) — the check is exact and not a clock, because a run older than
 //     the identity's own lifetime cannot exist.
 //   - A count that could not be read is a refusal too: the runs in flight are
-//     the whole of the evidence, and an installation whose registry cannot be
-//     read is one this run may not sign a run out of its repository over.
+//     the whole of the evidence, so an installation whose registry, whose
+//     paused walk's bucket, or whose launch records cannot be read is one this
+//     run may not sign a run out of its repository over.
+//
+// The count is made of the runs in flight as the two documents this machine
+// can read date them (runsBeforeTheClaimDeploy): the registry's entries —
+// "running" — the runs bucket's launch records, which are the runs between
+// their launch and their bootstrap's entry — "launching" — and the paused
+// chains — "pending". No one of the three is the count, and the launch record
+// is the one that dates a run's claim: it is fixed when the run is launched
+// (run.go's launchTicketFor) and not when the run's own bootstrap writes its
+// registry entry.
 func (e *initEngine) credentialsClaimHeld(ctx context.Context) string {
 	rec := e.repoClaimDeployRecord()
 	if rec == "" {
@@ -1769,12 +1797,28 @@ func (e *initEngine) credentialsClaimHeld(ctx context.Context) string {
 		return fmt.Sprintf("the recorded claim-signing deploy is not an RFC3339 instant: fix credentials_service.repo_claim_deployed_at")
 	}
 	if _, err := e.readRunsInFlight(ctx); err != nil {
-		return fmt.Sprintf("the runs in flight could not be read: %s", safetext.Clip(safetext.FieldErr(err).Error(), 60))
+		return runsUnreadable(err)
 	}
-	if n := runsStartedBefore(e.inFlightAgents, at) + e.inFlightPaused; n > 0 {
+	if err := e.inFlightPausedErr; err != nil {
+		return runsUnreadable(err)
+	}
+	launched, err := e.runsLaunchedInFlight(ctx)
+	if err != nil {
+		return runsUnreadable(err)
+	}
+	if n := runsBeforeTheClaimDeploy(e.inFlightAgents, launched, at) + e.inFlightPaused; n > 0 {
 		return fmt.Sprintf("%s in flight started before the claim-signing deploy", runsPhrase(n))
 	}
 	return ""
+}
+
+// runsUnreadable is the gate's refusal when one of the reads it counts on
+// could not be made — the registry, the paused walk's own bucket
+// (inFlightPausedErr), or the runs bucket's launch records: the count is the
+// whole of the evidence this gate has, and a count that could not be read is a
+// refusal too (the function's own rule above).
+func runsUnreadable(err error) string {
+	return fmt.Sprintf("the runs in flight could not be read: %s", safetext.Clip(safetext.FieldErr(err).Error(), 60))
 }
 
 // repoClaimDeployRecord is the time T13 recorded in this machine's own config
@@ -1804,31 +1848,54 @@ func (e *initEngine) credentialsServiceRecorded() bool {
 	return e.lc != nil && e.lc.CredentialsService != nil
 }
 
-// runsStartedBefore counts the runs the registry still holds whose start is
-// earlier than at. Its caller adds the paused chains (credentialsClaimHeld),
-// and this function reads no pause: a pause's own record carries no start, so
-// there is nothing here to compare.
+// runsBeforeTheClaimDeploy counts the runs that started before at, each one
+// counted once: the runs the registry still holds (agents) and the runs the
+// runs bucket holds a launch record for (launched). Its caller adds the paused
+// chains (credentialsClaimHeld) and this function reads no pause: a pause's own
+// record carries no start, so there is nothing here to compare.
 //
-// A run's entry is written when it starts and removed when it ends, so the
-// registry is the set of runs actually running (runsInFlight); StartedAt is
-// what it started at, in milliseconds since the epoch. An entry that names no
-// start — one an older writer left, or one nothing can date — is counted as
-// before: the gate exists to keep from signing a run out of its repository,
-// and an entry that cannot be shown to be newer must not be read as one.
+// Two sources because a run is dated from its two ends and either one alone
+// misses a run the gate is about. A run's entry is written when it starts and
+// removed when it ends, so the registry is the set of runs actually running
+// (runsInFlight) and StartedAt is what it started at, in milliseconds since the
+// epoch — the run's OWN bootstrap, which for a run launched before the
+// claim-signing deploy may be after it. A run's repository claim, which is what
+// the phase-2 service resolves a repository from (R1), is fixed when it is
+// LAUNCHED (run.go's launchTicketFor), so the launch record's own time is the
+// one this gate's question is dated by, and a run whose job is still queued has
+// no registry entry at all. The union is the acceptance's "still running,
+// launching or pending".
+//
+// A run that cannot be dated — an entry that names no start, or a launch
+// record that carries none — is counted as before: the gate exists to keep from
+// signing a run out of its repository, and a run that cannot be shown to be
+// newer must not be read as one.
 //
 // The paused chains the caller adds are counted whole and not dated: a
 // suspended run's execution has ended (R12), so it holds no registry entry,
 // and a chain that resumes after this update mints nothing new — it runs on
 // the identity it was launched with, which is exactly the identity this gate
 // exists to keep resolvable.
-func runsStartedBefore(agents map[string]map[string]budget.AgentEntry, at time.Time) int {
+func runsBeforeTheClaimDeploy(agents map[string]map[string]budget.AgentEntry, launched []launchedRun, at time.Time) int {
 	n := 0
-	for _, runs := range agents {
-		for _, entry := range runs {
-			if entry.StartedAt == 0 || time.UnixMilli(entry.StartedAt).Before(at) {
-				n++
+	seen := map[string]bool{}
+	for slug, runs := range agents {
+		for runID, entry := range runs {
+			if entry.StartedAt != 0 && !time.UnixMilli(entry.StartedAt).Before(at) {
+				continue
 			}
+			seen[slug+"/"+runID] = true
+			n++
 		}
+	}
+	for _, l := range launched {
+		if seen[l.slug+"/"+l.runID] {
+			continue
+		}
+		if !l.at.IsZero() && !l.at.Before(at) {
+			continue
+		}
+		n++
 	}
 	return n
 }

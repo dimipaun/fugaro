@@ -53,6 +53,12 @@ func credentialsRigAt(t *testing.T, version string) *imagesRig {
 	// is what the refusals' own tests are for.
 	fakeTerminal(t)
 	r := newImagesRig(t, version)
+	// The runs bucket, served empty from the fixture's own records: every update
+	// these rigs run is judged by T9's phase-2 gate, which counts the runs from
+	// before the claim-signing deploy out of the runs bucket — and a bucket it
+	// cannot open is a refusal (init_stages.go's credentialsClaimHeld), as it is
+	// for the registry. A test that plants runs calls fakeRunsBucket itself.
+	fakeRunsBucket(t)
 	// The installation is a managed one (newInitRig's marks), so the steps
 	// these runs apply are the gate's and every one of them leaves a record
 	// naming who ran it (D1014) — a hermetic world has no credentials to answer
