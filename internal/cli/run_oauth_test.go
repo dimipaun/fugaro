@@ -28,7 +28,7 @@ const release065 = "ghcr.io/dimipaun/fugaro-base:0.6.5"
 var otherSlug = mustSlug("github", "acme/other")
 
 // oauthCheckout makes the working directory a checkout of acme/other, whose
-// fugaro.yaml sets the oauth mode, with extra agent: lines (such as
+// fugaro.yaml sets the oauth value, with extra agent: lines (such as
 // oauth_token:), one workflow "svc". It registers svc's plain job (the
 // default account's); a test that launches a named variant adds that job
 // itself.

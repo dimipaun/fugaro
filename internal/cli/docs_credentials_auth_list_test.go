@@ -32,7 +32,7 @@ var retiredAgentAuths = []string{"vertex", "api-key", "oauth", "cascade"}
 // The setup skill's own copy of the list moved with DOC4 of
 // docs/model-credentials-routing: the first decision no longer offers an auth
 // mode but a routing chain, so sections 1 and 4 below read that vocabulary
-// (routing.Kinds, the closed source set) instead of config.AgentAuths. What the
+// (routing.Kinds, the closed source set) instead of a copy of the source list. What the
 // reconciliation still carries is the retired list, and the pin on it stands
 // until DOC2/DOC3 rewrite that document.
 //

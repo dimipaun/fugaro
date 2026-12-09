@@ -229,8 +229,8 @@ workflows:
 // TestSecurityFloorNamesAgreeWithGo holds $defs.securityFloorName's enum, in
 // fugaro.schema.json and in project-layer.schema.json, to sensitivity.Floor,
 // the one table that decides which names a layer may not spend again (D1505,
-// D1506). The enum is a copy of a Go list, the way auth's is of
-// config.AgentAuths: a copy that lags refuses at authoring time, in an editor
+// D1506). The enum is a copy of a Go list, the way the routing sources' is of
+// the binary's own source set: a copy that lags refuses at authoring time, in an editor
 // and in a repository's CI, a row the binary reads, and a copy that runs ahead
 // refuses a row the binary would have to refuse itself.
 // TestSecurityKeySchemaAgreesWithTheDecoder says both surfaces agree about one

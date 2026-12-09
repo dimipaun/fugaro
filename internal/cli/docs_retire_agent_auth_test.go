@@ -28,8 +28,8 @@ import (
 // `agent.models.*` (S1, D3237) and cannot resolve on the default branch by
 // itself, which is why the retired-key scan above is what judges it.
 //
-// Mutation (run, restored): write `the oauth mode` back into README.md's
-// per-repository example, `agent: { the oauth mode, ... }` back into
+// Mutation (run, restored): write `the oauth value` back into README.md's
+// per-repository example, `agent: { the oauth value, ... }` back into
 // deploy/sandbox/fugaro.yaml, or `auth: api-key` back into the OpenRouter
 // fragment — each fails, naming the key it offers.
 func TestDocsExamplesResolveOnTheDefaultBranch(t *testing.T) {

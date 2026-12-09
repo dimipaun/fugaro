@@ -2081,7 +2081,7 @@ func reviewVerdictStep(verdict string, prompt *string) step {
 // the posture is asserted over the strip, not because of it.
 //
 // The two cases are the two configurations a review-mode run is launched in.
-// The second is the cloud reviewer's own: the oauth mode with the budget off,
+// The second is the cloud reviewer's own: the oauth value with the budget off,
 // where there is no gateway at all, and a settings file written only for the
 // gateway's sake would leave the one stage that reads a pull request's own
 // head with no posture whatsoever.

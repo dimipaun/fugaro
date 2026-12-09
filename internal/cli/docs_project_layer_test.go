@@ -410,7 +410,7 @@ func TestDocsProjectLayerStatesTheFailClosedAdmission(t *testing.T) {
 // `agent.oauth_token` row and shared-job section said, until this change, that
 // no profile may mount a Claude OAuth token "in this release", that every
 // project job therefore runs as no account, and that an installation on
-// `the oauth mode` "has no usable shared job until phase 5" — naming
+// `the oauth value` "has no usable shared job until phase 5" — naming
 // `internal/cli`'s `checkProjectJobOAuth` as the gate. Named accounts shipped
 // (plan task 3): that function is gone, a profile listing an account serves
 // that account's token on that account's job, and the `default` account rides

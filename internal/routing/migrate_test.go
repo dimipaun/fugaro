@@ -14,7 +14,7 @@ import (
 )
 
 // The auth and via values the migration reads, spelled in the tests as the
-// config spells them (config.AgentAuths, config.Route*).
+// config spells them (config.Route*).
 const (
 	testAuthOAuth   = "oauth"
 	testAuthAPIKey  = "api-key"

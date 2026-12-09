@@ -581,7 +581,7 @@ workflows:
     timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
 `
 
-// projectJobOAuthRepoYAML is the same checkout under the oauth mode, the
+// projectJobOAuthRepoYAML is the same checkout under the oauth value, the
 // mode a named Claude account is only legal in (claudeAccountAllowed), which
 // is what a repository whose fugaro.yaml names one has.
 const projectJobOAuthRepoYAML = `version: 1
@@ -685,7 +685,7 @@ func projectJobRefAccountYAML(token string) string {
 // that only names the account and writes no auth of its own: the shape a
 // project that has adopted Claude accounts writes, because auth is the
 // project layer's to set (docs/layered-config/spec.md's scopes table, and
-// the fixture layer's defaults say `agent: { the oauth mode }`) while only a
+// the fixture layer's defaults say `agent: { the oauth value }`) while only a
 // repository may name an account (named-oauth-tokens T2 — no layer may).
 func projectJobLayerAuthRepoYAML(token string) string {
 	return strings.Replace(projectJobAnchoredRepoYAML, "git:\n", "agent: { oauth_token: "+token+" }\ngit:\n", 1)

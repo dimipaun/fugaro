@@ -30,7 +30,7 @@ import (
 // launch rather than guessing.
 
 // projectJobOAuthLayer is a project layer whose defaults put every workflow
-// that resolves over it on `the oauth mode`, for the fixture's anchored checkout
+// that resolves over it on `the oauth value`, for the fixture's anchored checkout
 // (acme/app, the checkout: clone workflow web the local config names).
 const projectJobOAuthLayer = `version: 1
 project: aurora

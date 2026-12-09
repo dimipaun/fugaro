@@ -467,7 +467,7 @@ func TestSecretsWithoutFugaroYAMLTakesOnlyTheGitCredential(t *testing.T) {
 // TestInitSecretsAskNoAuthEntry: the stage asks for no entry because of the
 // auth a file writes. On the tree before this task an `oauth` file got its own
 // entry per allowed named account (the account loop initsecrets gated on
-// the oauth mode); the key is retired and the field is gone (RA20), so the
+// the oauth value); the key is retired and the field is gone (RA20), so the
 // names a repository's jobs mount are its git credential and the workflows'
 // own, whatever its file says.
 func TestInitSecretsAskNoAuthEntry(t *testing.T) {
