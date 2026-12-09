@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 )
 
@@ -92,6 +93,70 @@ func BuildIdentityAccessorAllowDelete(p *tf.Plan) []string {
 			continue
 		}
 		if strings.HasPrefix(rc.Address, buildIdentityGitSecretRowPrefix) {
+			out = append(out, rc.Address)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// buildIdentityRecordsRowPrefix is the address of the per-repository records
+// grant the build identity held until D3812: one instance per repository of the
+// installation's catalog check, keyed by the repository's slug, over the
+// repository's own builds/<slug>/catalog/ (modules/installation/
+// build_identity.tf's for_each, which is one count = 1 after the task). The
+// record an entry's build writes is the project's own key now
+// (gcp.CatalogRecordKey), so the repository's slug left the grant with it and
+// the state of an installation at the release behind is a plan of deletes at
+// these addresses and at no others.
+//
+// The opening bracket and the quote that follows it are both part of the
+// prefix, and that is not a nicety. The bracket alone is what
+// buildIdentityGitSecretRowPrefix gives: without it a prefix that named a row
+// D3812 does not take away would be an address the guard admits that nobody
+// decided to remove. The quote is this list's own: an old instance is keyed by
+// a repository's slug, so its address carries a quoted key
+// (build_identity_records["acme/app"]), while the ONE grant that stays is the
+// module's count = 1 row at build_identity_records[0] — an address the bare
+// bracket would match, and one whose delete is not this change but the account
+// losing the record reach altogether, which a person decides and no list of
+// this program's own removals may name.
+const buildIdentityRecordsRowPrefix = "module.installation.google_storage_bucket_iam_member.build_identity_records[\""
+
+// buildIdentityRecordsConditionTitle is the title of the ONE records grant the
+// project's build identity holds after D3812: the prefix every records grant is
+// titled with, and the account the grant is written for. It is built from the
+// account and not from a slug because there is no slug any more — the record
+// lives under the project's own builds/catalog/<entry>/ — and the title is what
+// says whose grant a records condition is, the expression naming no account
+// (the module reads this title out of its input, and internal/infra/tf builds
+// the same string for the grant it judges).
+const buildIdentityRecordsConditionTitle = gcp.CatalogRepositoryRecordsConditionTitlePrefix + BuildIdentityAccountID
+
+// BuildIdentityRecordsRowsAllowDelete is the guard's allow-list for p when the
+// build identity's per-repository records grants leave with D3812, and it is
+// BuildIdentityAccessorAllowDelete's shape for the reason that function gives:
+// each delete in p at one of those addresses, and nothing else, so `fugaro
+// update` lands the one project-wide grant without the operator being asked for
+// a second command (CLAUDE.md's HARD RULE).
+//
+// It takes no switch, and that is not an oversight: the switch IdentityAllowDelete
+// reads tells a removal this program made from one a document made, while a
+// slug is not in this grant's key any more — the module declares it once, and
+// nothing in the tree can key a row by a repository again. A later release's
+// plan therefore carries no delete at one of these addresses, and its own plan
+// is the other half: an address p does not delete is not named, so a run whose
+// state read failed still converges.
+func BuildIdentityRecordsRowsAllowDelete(p *tf.Plan) []string {
+	if p == nil {
+		return nil
+	}
+	var out []string
+	for _, rc := range p.ResourceChanges {
+		if !slices.Contains(rc.Change.Actions, "delete") {
+			continue
+		}
+		if strings.HasPrefix(rc.Address, buildIdentityRecordsRowPrefix) {
 			out = append(out, rc.Address)
 		}
 	}

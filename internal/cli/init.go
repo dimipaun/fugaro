@@ -4838,6 +4838,17 @@ func (r *initRun) installRoot(ctx context.Context, c *infra.Clients, t *tf.TF, w
 		// same way, so a managed project's record names it rather than warning
 		// about an unannounced removal.
 		identity = append(identity, infra.BuildIdentityAccessorAllowDelete(plan)...)
+		// The catalog's records grants stop being per repository (D3812): the
+		// build identity's and the catalog check job's rows were one instance
+		// per repository, the record lives at the project's key now, and a
+		// resource keyed by a repository is gone from both modules — so the
+		// state of an installation at the release behind plans the delete of
+		// every instance it holds. Exactly those deletes are named, for the
+		// reason above: this binary's own removal may not cost the operator a
+		// flag (infra.BuildIdentityRecordsRowsAllowDelete,
+		// infra.CatalogCheckRecordsRowsAllowDelete).
+		identity = append(identity, infra.BuildIdentityRecordsRowsAllowDelete(plan)...)
+		identity = append(identity, infra.CatalogCheckRecordsRowsAllowDelete(plan)...)
 		// The addresses of the project jobs this run retired on the way in:
 		// their instances are out of the state, so the plan's own deletes at
 		// them are the service accounts and grants the retired jobs owned, and
