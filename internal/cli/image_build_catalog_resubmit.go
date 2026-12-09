@@ -28,12 +28,14 @@ import (
 // identity. It opens no checkout and reads no repository, so a machine that is
 // not the entry's checkout rebuilds it exactly as one that is.
 //
-// It is judged and waited for as `fugaro image build <entry>` is: the entry's
-// admission (admitEntry) is the one a managed project's build is submitted
-// under, and the build is waited for before it returns, so the stage's lease
-// covers the whole build. A session the gate refuses returns its refusal
-// (initflow.AgentError), which the stage prints as the nightly check's fact
-// rather than as a failure (catalogOutcome, D3819).
+// It is judged and waited for as `fugaro image build <entry>` is: it takes the
+// project-admin gate (F19) and, in a managed project, the entry's admission
+// (admitEntry) — the same two the manual command takes — and the build is
+// waited for before it returns, so the stage's lease covers the whole build. A
+// session the gate refuses returns its refusal (initflow.AgentError), and a
+// caller the project-admin gate refuses returns catalogNotAdminError; the stage
+// prints either as the entry's one-line not-rebuilt refusal rather than as a
+// failure (catalogOutcome, D3819 as the owner ruled 2026-12-09).
 func runCatalogResubmit(cmd *cobra.Command, name string, o imageBuildOptions) error {
 	ctx := cmd.Context()
 	env, err := openBuildCloud(ctx, o)
@@ -89,6 +91,20 @@ func runCatalogResubmit(cmd *cobra.Command, name string, o imageBuildOptions) er
 	return nil
 }
 
+// catalogNotAdminError is one update rebuild the caller may not make: a catalog
+// build is the project admin's (F19) — the same gate `fugaro image build
+// <entry>` takes — so a non-admin's update rebuilds nothing. The stage prints
+// the one-line not-rebuilt refusal for it (catalogOutcome) rather than failing
+// the update, the way it does for a session the managed gate refuses. cause is
+// the gate's own sentence, kept for the error value and never printed.
+type catalogNotAdminError struct{ cause error }
+
+func (e *catalogNotAdminError) Error() string {
+	return "the catalog rebuild is the project admin's (" + oneLine(e.cause.Error()) + ")"
+}
+
+func (e *catalogNotAdminError) Unwrap() error { return e.cause }
+
 // admitCatalogResubmit is the managed gate's judgement of one resubmitted
 // rebuild (D3818), made immediately before the submission the way
 // runImageBuildCatalog makes it for the manual command: the plan is the one
@@ -96,7 +112,16 @@ func runCatalogResubmit(cmd *cobra.Command, name string, o imageBuildOptions) er
 // row restates is the project's own assignment (D3811). A nil *buildManaged is
 // the whole of the answer for every session the gate does not judge
 // (openBuildManaged), and its recorded is a no-op.
+//
+// The project-admin gate comes first, exactly as it does for the manual command
+// (runImageBuildCatalog, F19): a catalog build is the project's own, so a
+// caller who does not hold admin at project scope rebuilds nothing here, and
+// the stage prints the one-line not-rebuilt refusal for the entry
+// (catalogOutcome, the owner's ruling of 2026-12-09).
 func admitCatalogResubmit(ctx context.Context, cmd *cobra.Command, env *cloudEnv, cat *config.Catalog, e config.Entry, at catalogCheckRepo, conds initflow.Conditions) (*buildManaged, error) {
+	if err := accessGateProject(ctx, env.lc, nil, "nothing was built", "rebuilding a catalog entry"); err != nil {
+		return nil, &catalogNotAdminError{cause: err}
+	}
 	m := openBuildManaged(ctx, env, conds)
 	if !m.standsIn(conds) {
 		return m, nil

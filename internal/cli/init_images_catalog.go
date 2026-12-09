@@ -103,10 +103,13 @@ const catalogRebuildAtOnce = 4
 // from any machine (D3811): the resubmitter reads the definition the manual
 // build copied into the runs bucket and the commit the entry's record names, so
 // no entry is another checkout's any more and the stage leaves no command
-// behind. A session the gate refuses builds nothing: it prints one line per
-// entry saying the nightly check rebuilds it (D3819), never the command the
-// owner objected to, and the stage never prints "No changes" while an entry is
-// on an older base image. An entry past its rebuild age and
+// behind. An entry the run does not rebuild — a session the managed gate
+// refuses, or a caller the project-admin gate refuses — is named in one line
+// per entry that gives the real cause: the nightly check for an entry stale by
+// its record, an admin's `fugaro update` for one the shared registry no longer
+// holds the image of (D3819 as the owner ruled 2026-12-09). The stage never
+// prints the command the owner objected to, and it never prints "No changes"
+// while an entry is on an older base image. An entry past its rebuild age and
 // no further behind is in no set of this stage's at all:
 // the entry is current, and a step for it every update would be a run that
 // never finishes over an image that is fine.
@@ -864,10 +867,11 @@ func (s *imagesStage) registryRecreation(ctx context.Context, eager []catalogSta
 // call init_review.go's run confirmation at all, TestRunConfirmationCallSites),
 // and what bounds one is the banner the build prints, the lease it takes and —
 // in a managed project — the gate's own verdict, exactly as they bound
-// `fugaro image build <entry>` itself. A session the gate refuses builds
-// nothing here: it prints one line per entry saying the nightly check rebuilds
-// it (D3819) and leaves no command, and the stage goes on rather than failing
-// over a build the gate did not admit.
+// `fugaro image build <entry>` itself. An entry the run does not rebuild — a
+// session the managed gate refuses, or a caller the project-admin gate refuses
+// (F19) — is named in one line whose words are the entry's real cause
+// (catalogSkipLine, D3819 as the owner ruled 2026-12-09), with no command, and
+// the stage goes on rather than failing over a build the gate did not admit.
 func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, out initflow.Outcome) (initflow.Outcome, error) {
 	if !set.any() && !set.uncertain() {
 		return out, nil
@@ -877,23 +881,31 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	if out.Changed && out.Detail != "" {
 		parts = append(parts, out.Detail)
 	}
-	var built, byOther, refused []string
+	var built, byOther, refusedNightly, refusedAdmin []string
 	eager, recreationDeferred := s.registryRecreation(ctx, set.entries)
 	if recreationDeferred {
 		fmt.Fprintf(w, "  the shared image registry is not rebuilt: a run in flight uses its images, and a later update rebuilds it once that run has finished\n")
 		parts = append(parts, "the shared image registry is not rebuilt while a run in flight uses its images; a later update rebuilds it")
 	}
 	for i, res := range s.rebuildCatalog(ctx, eager) {
-		// A session the gate refused submitted nothing: the entry is on an
-		// older base and the nightly check is what rebuilds it, so the stage
-		// says that in one line and leaves no command (D3819). It is never a
-		// failure: the gate's refusal is the rule working, not a build that
-		// went wrong.
+		// A session the managed gate refused, or a caller the project-admin
+		// gate refused, submitted nothing: the entry is not rebuilt here, and
+		// one line per entry names who does rebuild it — the nightly check for
+		// an entry stale by its record, an admin's `fugaro update` for one the
+		// shared registry no longer holds the image of (catalogSkipLine, D3819
+		// as the owner ruled 2026-12-09). No command is offered (the thing the
+		// owner objected to), and it is never a failure: the gate's refusal is
+		// the rule working, not a build that went wrong.
 		var refusedAgent *initflow.AgentError
-		if errors.As(res.err, &refusedAgent) {
+		var refusedNotAdmin *catalogNotAdminError
+		if errors.As(res.err, &refusedAgent) || errors.As(res.err, &refusedNotAdmin) {
 			name := pluginwire.Printable(eager[i].entry.Name)
-			s.e.r.warn(catalogGateSkip(name))
-			refused = append(refused, name)
+			s.e.r.warn(catalogSkipLine(name, eager[i].recreated))
+			if eager[i].recreated {
+				refusedAdmin = append(refusedAdmin, name)
+			} else {
+				refusedNightly = append(refusedNightly, name)
+			}
 			continue
 		}
 		if res.err != nil {
@@ -909,8 +921,11 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		built = append(built, pluginwire.Printable(eager[i].entry.Name))
 	}
 	parts = append(parts, reportCatalogBuilds(w, built, byOther)...)
-	if len(refused) > 0 {
-		parts = append(parts, fmt.Sprintf("%d catalog image(s) not rebuilt here: the nightly check rebuilds them (%s)", len(refused), strings.Join(refused, ", ")))
+	if len(refusedNightly) > 0 {
+		parts = append(parts, fmt.Sprintf("%d catalog image(s) not rebuilt here: the nightly check rebuilds them (%s)", len(refusedNightly), strings.Join(refusedNightly, ", ")))
+	}
+	if len(refusedAdmin) > 0 {
+		parts = append(parts, fmt.Sprintf("%d catalog image(s) not rebuilt here: run %s as a project admin (%s)", len(refusedAdmin), selfCommand()+" update", strings.Join(refusedAdmin, ", ")))
 	}
 	if len(set.notJudged) > 0 {
 		reportNotJudged(w, set.notJudged)
@@ -927,11 +942,18 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	return initflow.Outcome{Changed: changed, Detail: detail}, nil
 }
 
-// catalogGateSkip is the one line for a stale entry this session's gate
-// refused to rebuild: the entry is on an older base, and the nightly check is
-// what rebuilds it (D3819). No `image build` command is offered — the thing the
-// owner objected to — because a session the gate refuses cannot run one either.
-func catalogGateSkip(entry string) string {
+// catalogSkipLine is the one line for a stale entry this run did not rebuild,
+// naming the real cause: an entry the shared registry no longer holds the image
+// of is stale in a way the nightly check cannot see — the registry read is this
+// stage's own (D3456) — so only a project admin's `fugaro update` rebuilds it;
+// an entry stale by its record is the nightly check's own trigger (D3444). No
+// `image build` command is offered — the thing the owner objected to — because
+// a session the gate refuses cannot run one either. The owner ruled the split
+// on 2026-12-09, and each line names its cause under one line's width.
+func catalogSkipLine(entry string, recreated bool) string {
+	if recreated {
+		return fmt.Sprintf("%s: not rebuilt here: run %s as a project admin", entry, selfCommand()+" update")
+	}
 	return fmt.Sprintf("%s: not rebuilt here: the nightly check rebuilds it", entry)
 }
 

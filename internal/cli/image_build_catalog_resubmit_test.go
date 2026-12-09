@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	managed "github.com/dimipaun/fugaro/internal/infra/managed"
@@ -128,5 +129,46 @@ func TestCatalogResubmitIsRefusedWhenTheVerdictDoesNotCome(t *testing.T) {
 	}
 	if got := w.audits(t); len(got) != 0 {
 		t.Errorf("a session the gate does not stand in for left %d records (%+v)", len(got), got)
+	}
+}
+
+// TestCatalogResubmitIsRefusedForANonAdmin: the catalog is the project's (F19),
+// so the manual command's gate is the update rebuild's too — a caller who holds
+// admin on one repository and no project-scope grant rebuilds nothing, even from
+// a session the managed gate would admit. The refusal is catalogNotAdminError,
+// which the stage prints as the entry's one-line not-rebuilt refusal
+// (catalogOutcome) rather than failing the update, and nothing is recorded.
+//
+// Why the same world the admitted case uses: the only difference between the
+// two is the roster, so a gate wired anywhere but in front of admitEntry would
+// let this one through.
+func TestCatalogResubmitIsRefusedForANonAdmin(t *testing.T) {
+	_, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildThreeYAML)
+	w := managedBuildWorld(t, f, managedBuildMarker(1))
+	agentSession(t)
+	lc := fixtureConfig(t)
+
+	const nonAdmin = "nonadmin@example.com"
+	accessAs(t, w.db, nonAdmin,
+		userStored(t, accessMember(t, nonAdmin), accesslib.RoleAdmin, accessRepoCanon))
+
+	cmd := gateCmd()
+	out := &strings.Builder{}
+	cmd.SetOut(out)
+	cmd.SetErr(out)
+
+	_, err := admitCatalogResubmit(t.Context(), cmd, &cloudEnv{lc: lc}, directRulesCatalog("alpha"),
+		catalogResubmitEntry(), catalogResubmitCheckout(t),
+		initflow.Conditions{Agent: agentMarkers[0]})
+
+	var notAdmin *catalogNotAdminError
+	if !errors.As(err, &notAdmin) {
+		t.Fatalf("a caller with no project-scope grant rebuilt an entry the project owns: %v", err)
+	}
+	if s := out.String(); strings.Contains(s, initflow.AgentProceeded(agentMarkers[0])) {
+		t.Errorf("a rebuild the project-admin gate refuses read a sentence that claims it was admitted:\n%s", s)
+	}
+	if got := w.audits(t); len(got) != 0 {
+		t.Errorf("a caller the project-admin gate refuses left %d records (%+v)", len(got), got)
 	}
 }

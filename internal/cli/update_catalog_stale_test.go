@@ -354,6 +354,58 @@ func TestCatalogOutcomeNamesTheNightlyCheckWhenTheGateRefuses(t *testing.T) {
 	}
 }
 
+// TestCatalogOutcomeSplitsTheRefusalByCause: the line an entry goes unbuilt on
+// names its real cause (the owner's ruling of 2026-12-09), because the two
+// causes have two different remedies. An entry the shared registry no longer
+// holds the image of is stale in a way only this stage can see (D3456), so no
+// nightly check can rebuild it — a project admin's `fugaro update` is the one
+// run that does. An entry stale by its record is the nightly check's own
+// trigger (D3444), so `update` names that and nothing else.
+//
+// The refused rebuilds are the project-admin gate's own error here: which gate
+// refused is a different question, and a line that read the gate rather than
+// the entry would tell half these readers to wait for a build that never comes.
+func TestCatalogOutcomeSplitsTheRefusalByCause(t *testing.T) {
+	_, built, _ := catalogStaleRig(t, releaseBehindBuild(), releaseBehindBuild())
+	reg := newRecreatedRegistry()
+	prevReg := catalogRegistry
+	catalogRegistry = func() catalogRegistryReader { return reg }
+	t.Cleanup(func() { catalogRegistry = prevReg })
+	// server's record is current and names an image the registry no longer
+	// holds: the recreation. worker's stays the release behind's record, which
+	// the nightly check rebuilds.
+	putLostImageRecord(t, appSlug, "server", reg)
+	catalogRebuild = func(_ *cobra.Command, _ string, _ imageBuildOptions) error {
+		return &catalogNotAdminError{cause: errors.New("you hold no project-scope grant")}
+	}
+
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("a non-admin's update failed over rebuilds it may not make (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
+	}
+	if len(*built) != 0 {
+		t.Errorf("the run rebuilt %q for a caller the project-admin gate refuses", *built)
+	}
+	all := out + errOut
+	for _, want := range []string{
+		"server: not rebuilt here: run fugaro update as a project admin",
+		"worker: not rebuilt here: the nightly check rebuilds it",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("the run does not name %q for the entry it left unbuilt:\n%s", want, all)
+		}
+	}
+	// Each line names its own cause: a recreated entry was never the nightly
+	// check's to rebuild, so it must not be told to wait for one.
+	if strings.Contains(all, "server: not rebuilt here: the nightly check rebuilds it") {
+		t.Errorf("the run tells the reader a nightly check rebuilds an entry whose image the registry no longer holds:\n%s", all)
+	}
+	if strings.Contains(all, "fugaro image build") {
+		t.Errorf("the run offers a command for an entry the gate refused to rebuild:\n%s", all)
+	}
+}
+
 // TestUpdateSaysNothingAboutACatalogOnThisReleaseBase: the other half of the
 // rule — an installation whose entries were both built FROM this release's
 // base image is not touched at all. A run that rebuilt or named one of them
