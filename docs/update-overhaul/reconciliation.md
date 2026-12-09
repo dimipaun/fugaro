@@ -237,6 +237,10 @@ None.
 
 - U1. That the credentials service redeploys on a repeat run, and why (F3). Check 960, run by the owner, captures
   the second run's plan.
+  **Read 2026-12-08** (the owner's `fugaro update --plan-only` right after a converge, installation `fugaro`): the
+  credentials service did not redeploy (`credentials-service` skipped, the recorded image already this release's;
+  `installation` unchanged). What ran again was `policy` (the local config still carried `claude_accounts`, fixed by a
+  follow-up) and the repository onboarding. One machine, one read: the cross-machine shared-table case is not shown.
 - U2. The spec's timings: about 15 minutes for an upgrade, many minutes for a repeat, 9–10 minutes per build.
   Nothing in the repository measures them. Check 960 times the repeat run.
 - U3. That a self-upgrade takes seconds. The fetch's timeout is 5 minutes and nothing measures it. Check 961.
