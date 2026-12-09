@@ -1563,7 +1563,7 @@
           "default": "unset = on: a run whose credential is exhausted beyond wait_in_job suspends itself, and a written off makes it halt at once with no_credential instead (projectpolicy.PauseModeOn)"
         },
         "pause.on_exhausted": {
-          "default": "unset = the list [pause]: a credential exhausted past the in-job floor suspends the run, and a list ending in halt (or naming halt first) halts it at once instead (projectpolicy.PauseStepHalt, D3853)"
+          "default": "unset = the list [pause]: the steps a run takes, in order, when a credential is exhausted past the in-job floor, each halt or pause (projectpolicy.PauseStepHalt, D3853)"
         },
         "pause.wait_in_job": {
           "default": "unset = 5m: a reset nearer than this is waited out inside the job and a farther one suspends the run (projectpolicy.DefaultWaitInJob, D3184)"

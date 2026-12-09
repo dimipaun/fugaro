@@ -802,6 +802,10 @@ var settingsProbeItems = map[string]string{
 	"budget.allowed_models": "claude-probe-9-9",
 	"followup.trusted":      "100000002",
 	"verifier_accounts":     "verifier@example.invalid",
+	// The pause step list takes a step and nothing else
+	// (projectpolicy.PauseStepHalt), so the plain probe word is refused by the
+	// loader and the list key is measured with the member it needs.
+	"pause.on_exhausted": "halt",
 }
 
 // settingsAddLands reports whether `--add` lands on key, in the layer the row
