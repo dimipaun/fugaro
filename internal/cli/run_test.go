@@ -2492,6 +2492,10 @@ func TestLaunchWithoutCheckoutInAnAgentSessionIsRefusedBeforeAnyRead(t *testing.
 // the repository's own checkout, is one an agent can take.
 func TestLaunchWithoutCheckoutInAnAgentSessionWithoutAServiceNamesTheCheckout(t *testing.T) {
 	newProjectJobFixture(t).cloudFixture.noCredentialsService(t)
+	// The harness answers the launch's read so that most fixtures need no
+	// service (stubRepoConfigRead); this test is about the installation that
+	// has none, so the real read stands — and it is the one that refuses.
+	readRepoConfigAtRef = serviceReadRepoConfigAtRef
 	isolateCache(t)
 	testutil.IsolateGit(t)
 	t.Chdir(t.TempDir())

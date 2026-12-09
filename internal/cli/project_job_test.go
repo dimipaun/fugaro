@@ -3294,6 +3294,10 @@ func TestLaunchWithoutCheckoutWithoutACredentialsServiceNamesTheCheckout(t *test
 	f := newProjectJobFixture(t)
 	f.cloudFixture.noCredentialsService(t)
 	s := newServiceReadFixture(t)
+	// The harness answers the launch's read so that most fixtures need no
+	// service (stubRepoConfigRead); this test is about the installation that
+	// has none, so the real read stands — and it is the one that refuses.
+	readRepoConfigAtRef = serviceReadRepoConfigAtRef
 	// The service's server is there and the App ID is recorded; what is
 	// missing is the installation's own opt-in, which is the block the
 	// credentials stage writes.
