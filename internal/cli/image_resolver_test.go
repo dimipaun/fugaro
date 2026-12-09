@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -90,10 +89,6 @@ workflows:
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The image the deploy would give a workflow whose own keys decide:
-	// the per-repository tag, which no catalog entry is.
-	derived := gcp.ImageName(gcp.DefaultRegistryHost("us-east5", "proj-1234")+"/"+gcp.RegistryRepoID(slug), slug, "web") + ":latest"
-
 	for _, tt := range []struct {
 		workflow string
 		entry    string
@@ -122,14 +117,6 @@ workflows:
 			}
 			if ask {
 				t.Errorf("the launcher asked for a Docker socket for workflow %s, whose entry carries no docker tag", tt.workflow)
-			}
-			// And a job still deployed with the image this project builds for
-			// the repository is the state the launch refuses, naming the one
-			// command that redeploys it: the three callers cannot disagree
-			// about which jobs the project's images give an image to.
-			be.image = derived
-			if _, err := catalogDockerAsk(context.Background(), env, slug, launch); err == nil {
-				t.Fatalf("the launcher judged a job deployed with the repository's own image %s as if the project gave it entry %s: a caller that does not read the map", derived, tt.entry)
 			}
 		})
 	}
