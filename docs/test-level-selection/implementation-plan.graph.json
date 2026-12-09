@@ -93,6 +93,24 @@
       }
     },
     {
+      "id": "S5",
+      "title": "a fix round re-runs only the failures",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/verify/verify.go",
+          "internal/verify/verify_test.go",
+          "internal/runner/outcome.go",
+          "internal/runner/outcome_test.go",
+          "schemas/result.schema.json"
+        ]
+      }
+    },
+    {
       "id": "T1",
       "title": "the parser and the map checks",
       "run": null,
@@ -249,6 +267,11 @@
       "task": "I1",
       "needs": "S3",
       "reason": "kept: joins the record"
+    },
+    {
+      "task": "S5",
+      "needs": "S2",
+      "reason": "kept: the final verify runs its scoped command"
     },
     {
       "task": "T2",

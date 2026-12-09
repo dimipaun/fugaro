@@ -254,7 +254,7 @@ func verifyLauncherCaller(ctx context.Context, keys KeySource, accounts map[stri
 //     audience at all; a service account's token is obtained on purpose, with
 //     the audience asked for, so the audience a person's ambient credentials
 //     produce is refused here whatever list it was matched against — the rule
-//     VerifyOrchestrator, VerifyBuildCaller and VerifyRepoBuild already follow
+//     VerifyOrchestrator and VerifyBuildCaller already follow
 //     for every class whose caller is not a person.
 //   - the list is the roster's service accounts, and the refusal names the
 //     class and never the address, for the launcher class's reason: the

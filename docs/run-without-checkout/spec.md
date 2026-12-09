@@ -77,14 +77,13 @@ refused the launch if the local config does not name it — so such a launch pro
 per-repository job with **no read and no credential**, which is the same answer the checkout path gives
 for the same repository. **No provider that predicate separates is left to reach it**:
 `infra.SharedJobProvider` admits `bitbucket` beside `github` since docs/shared-jobs-default's I1, so a
-Bitbucket launch is no longer the case this paragraph describes — and the read does not take it either,
-because **the read is GitHub's**: the mint is signed as the repository's App, the launcher takes that
-ID from `repos.<repo>.github_app_id` (§5, and reconciliation O1 is the field's absence), and a
-Bitbucket repository's local entry records none. `serviceReadTarget` refuses such a launch before
-anything is read, so **a Bitbucket launch from outside its checkout is refused today**, in
-`errNoGitHubAppID`'s own words — the missing value named, and the repository's checkout as the way out
-— which is neither a read deciding it nor the per-repository job this arm gave such a launch before I1.
-That fallback being gone is a behaviour change of its own, not a reading of this design. (Narrowing,
+Bitbucket launch is no longer the case this paragraph describes. **And source 3 answers it:** the read
+is made at the forge the repository's own entry names — a Bitbucket repository through the service's
+Bitbucket read path and the Bitbucket API, a GitHub one exactly as §5 describes — so a Bitbucket launch
+from outside its checkout is a launch source 3 decides from the document at the ref, as a GitHub one is.
+The per-repository job this arm gave such a launch before I1 is still not what it falls back to, and
+neither is it refused: `errNoGitHubAppID` is the App ID's refusal, and it stands for a **GitHub**
+repository whose local entry records none (§5, and reconciliation O1 is the field's absence). (Narrowing,
 D901.)
 
 **Source 3 is also bounded by the installation's own opt-in, and that is the cost of the owner's answer
@@ -166,8 +165,8 @@ recommendation was the App's key, read as `--check-github-app` reads it, and the
   print-identity-token`. The service verifies it against the installation's own **people list**
   (`internal/credsvc`'s `VerifyPersonCaller`, the class the read mints admit), and a caller who is not
   one of them is refused there, by name, before anything is signed.
-- **What the service does:** mints a **read-only** GitHub installation token for exactly one
-  repository, from the App key the service's bundle holds. **The launcher never holds that key:** no
+- **What the service does (a GitHub repository's read):** mints a **read-only** GitHub installation
+  token for exactly one repository, from the App key the service's bundle holds. **The launcher never holds that key:** no
   secret is read, no key material enters the process, and the client has no field in which to ask for
   another permission (`internal/gitprov/github/serviceread.go`). Every mint writes one audit line the
   launcher cannot suppress (`internal/credsvc`'s `PurposeGitHubRead`: the person who asked and the
@@ -183,14 +182,26 @@ recommendation was the App's key, read as `--check-github-app` reads it, and the
 - **Which repository:** `spec.Repo`, and only it. The service resolves the name through the
   installation's own inventory and refuses a repository it does not hold, so a refusal to install the
   App on a repository is a refusal to read it.
-- **Which App:** the App ID travels in the request body and is not a secret — the same number the
-  platform passes to a job as `FUGARO_GITHUB_APP_ID` — and the launcher takes it from the project's own
-  recorded value, `repos.<repo>.github_app_id`. **No environment variable is read**, by the launcher or
-  by the service.
+- **Which forge:** the repository's own entry's `provider`, and nothing else. A **Bitbucket** repository
+  has no App and no GitHub file at all, so it is read through the service's **Bitbucket read path**
+  (`bitbucket.ServiceReadTokens` against `/v1/bitbucket/read-token`, the route the coordinator's own
+  Bitbucket reads already use) and the Bitbucket API's source endpoint
+  (`bitbucket.Provider.Contents`): the mint names the repository, the service resolves it through the
+  installation's inventory, and a read-mint line carries the repository and no run
+  (`internal/credsvc`'s `PurposeBitbucketRead`) — the launcher holds no Bitbucket credential either. The
+  bullets here describe the GitHub repository's read, and a repository whose entry names **no** provider
+  is read as GitHub: exactly as it was before there was more than one forge.
+- **Which App (a GitHub repository's read):** the App ID travels in the request body and is not a secret
+  — the same number the platform passes to a job as `FUGARO_GITHUB_APP_ID` — and the launcher takes it
+  from the project's own recorded value, `repos.<repo>.github_app_id`, refusing in `errNoGitHubAppID`'s
+  words when the entry records none (reconciliation O1). **No environment variable is read**, by the
+  launcher or by the service.
 - **Where the service is:** the installation's published `credentials_service.url` (`internal/localcfg`),
   the block the credentials stage writes and the shared config carries to every machine of the
   installation. An installation without that block has no read at all (§2, §7).
-- **One request:** `GET /repos/{owner}/{repo}/contents/fugaro.yaml?ref={spec.Ref}`, through the
+- **One request:** `GET /repos/{owner}/{repo}/contents/fugaro.yaml?ref={spec.Ref}` — a Bitbucket
+  repository's is the same file at the same ref through the same reader
+  (`/repositories/{workspace}/{slug}/src/{ref}/{path}`, `bitbucket.Provider.Contents`) — through the
   replaceable seams the package already reads a base URL and an HTTP client from (`github.Options`'s
   `BaseURL` and `HTTP`), so a test replays it (`internal/gitprov/httpfixture`).
   The token is held for that call and stored nowhere. The mint's client already exists
@@ -354,7 +365,7 @@ own identity can make through the installation's credentials service, or with th
 | --- | --- | --- |
 | From `X`'s checkout, `fugaro.yaml` in the tree | decided from the tree | same |
 | From `X`'s checkout, tree has no file, ref does | refused, one way out and it is where the operator is | decided from the checkout's objects at the ref |
-| Anywhere, no checkout of `X`, Bitbucket, profiles published | refused | **refused, and the §5 read cannot be made for it**: the provider narrowing this row recorded is empty since docs/shared-jobs-default's I1 admitted `bitbucket` to the list a shared job serves, and the mint is signed as the repository's App — a Bitbucket entry records no `repos.<repo>.github_app_id` — so the launcher refuses before reading anything, naming the missing value and `X`'s checkout. Falling back to the per-repository job this launch ran on before I1 is a behaviour change, not a reading of this design |
+| Anywhere, no checkout of `X`, Bitbucket, profiles published | refused, in `errNoGitHubAppID`'s words | decided by the read at `X`'s own forge — the service's Bitbucket read path and the Bitbucket API (§5) — at the ref |
 | Anywhere, no checkout of `X`, GitHub, profiles published, human session, installation has a credentials service | refused | decided by the read through the service, at the ref |
 | The same, installation has **no** credentials service | refused | refused, unchanged, naming the checkout |
 | The same, the service is there but its mint cannot read a file (not redeployed after A0) | refused | refused, naming the service and the redeploy |
@@ -362,7 +373,7 @@ own identity can make through the installation's credentials service, or with th
 | Anywhere, no checkout, **no profiles published** | launch proceeds | unchanged |
 | The console's launch of the repository it is showing | refused (broken GUI) | decided by the read at the ref, where the installation has a service |
 | `--retry` / `--pr` outside the checkout | refused | the run's recorded job |
-| The read cannot be made (no service, network, not a person, repository not held, no App recorded for it) | refused | refused, the cause and the way out named |
+| The read cannot be made (no service, network, not a person, repository not held, no App recorded for a GitHub repository) | refused | refused, the cause and the way out named |
 
 ## 12. Threat model
 
@@ -382,7 +393,12 @@ credential. The reach that token carries is the one A0 defines and has landed (a
 `contents: read`, and no write), and the set the service asks with has to be one that reaches a file at
 all: A0's is `contents`, `pull requests` and `metadata`, all read, so the read is served — where before
 A0 the route asked with the coordinator's own `pull requests` and `metadata` and the file read was
-refused until the service was redeployed with the new set (§5, §7). In a coding agent's session the read
+refused until the service was redeployed with the new set (§5, §7). **A Bitbucket repository's read is
+the same shape at the same service**: the read mint names the repository, the service verifies the same
+person identity against the same people list, resolves it through the same inventory, mints a
+read-only, repository-scoped token from the Bitbucket credential its bundle holds, and writes one audit
+line (`PurposeBitbucketRead`) — so the launcher holds no Bitbucket credential where it holds no App key
+(§5). In a coding agent's session the read
 does not happen at all, so the token is never minted
 for one — `refuseKeyReadInAgent`, the shape `internal/cli/doctor_brokering.go` already applies to the
 credentials service's bundle.

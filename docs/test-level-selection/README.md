@@ -9,8 +9,8 @@ A run's verify step runs the tests its change can reach, not the whole package: 
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | Findings F1-F8, decisions D3830-D3835, open item O1. It wins over the spec |
-| [implementation-plan.md](implementation-plan.md) | Tasks S1-S4, I1, O1c, T1-T6, I2, O2c, O3c, O4c. Nothing in it is approved |
+| [reconciliation.md](reconciliation.md) | Findings F1-F9, decisions D3830-D3835 and D3860, open item O1. It wins over the spec |
+| [implementation-plan.md](implementation-plan.md) | Tasks S1-S5, I1, O1c, T1-T6, I2, O2c, O3c, O4c. Nothing in it is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan as `fugaro plan graph` reads it |
 
-**Numbers taken:** decisions D3830-D3839 (D3830-D3835 used), Checks 1022, 1023 and 1024. No typo was fixed in the spec.
+**Numbers taken:** decisions D3830-D3839 (D3830-D3835 used) and D3860-D3869 (D3860 used; D3850-D3859 are `docs/credsrv-on-exhausted`'s), Checks 1022, 1023 and 1024. No typo was fixed in the spec.

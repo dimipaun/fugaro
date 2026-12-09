@@ -196,6 +196,11 @@ export const WIRE_TEXT_CLASSES: Readonly<Record<string, TextClass>> = Object.fre
   resumed_by: 'runId',
   // The pause's own word for why it exists: display data, free text, so `label`.
   pause_reason: 'label',
+  // `pause.cause` is why the credentials service suspended a run (C3,
+  // contract-pause): one short line the service wrote, naming the credential
+  // that ran out and what else the chain tried. Display data a view draws, so
+  // the class `pause_reason` and `reason` carry.
+  cause: 'sentence',
   // `rigor.revision`: the revision the run's mode was read from
   // (`runstore.RigorRecord.Revision`, docs/rigor-modes D25) -- `origin/main`,
   // the same kind of value as `base_branch` above and a string a branch name
@@ -1548,6 +1553,16 @@ export const FINISHED_KEYS = [
  * says a resume is due rather than a string to draw) and `resumed_by` is a run
  * id, the class `previous_run` and `run_id` carry.
  *
+ * **`pause` arrived with the pause's cause (2026-12-08)**, between
+ * `pause_reason` and `pushed` in the struct, and it is the one member of the
+ * row that is an object: `cause`, the line the credentials service named for
+ * the suspension, read from the same node `resume_at` comes from. It is
+ * `pr_state`'s omission an eighth time, and the pin against the struct is again
+ * what would catch it. Absent for a run that is not paused and for a node that
+ * carries no cause -- every service of a release behind this one -- so a screen
+ * that does not know the block loses nothing it was told; no screen draws it
+ * yet, so it is accepted and dropped here.
+ *
  * **`needs_guidance` arrived with the Pro stop (docs/rigor-modes LV5.2, LD8)**,
  * between `draft_fallback` and `pr_status_at` in the struct, and `runs ls`
  * writes it on a row whose record says the run's agent asked a question it may
@@ -1608,6 +1623,7 @@ export const RECORD_KEYS = [
   'resume_at',
   'resumed_by',
   'pause_reason',
+  'pause',
   'pushed',
   'pushed_head',
   'started_at',

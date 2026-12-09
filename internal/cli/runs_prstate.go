@@ -353,6 +353,9 @@ func markPauses(rows []runview.Row, resumers map[string]string, pauses pauseLook
 				rows[i].ResumeAt = &at
 			}
 			rows[i].PauseReason = f.reason
+			if f.why != "" {
+				rows[i].Pause = &runview.RowPause{Cause: f.why}
+			}
 		}
 	}
 }
@@ -372,10 +375,11 @@ func pauseRowKey(slug, run string) string { return slug + "\x00" + run }
 // leave the row with the word its own record carries and nothing invented
 // beside it.
 //
-// It hands the node's own reading back with the row, because the cause it
-// carries (C3) is not a member of the row: the document `diagnose --json`
-// prints is the runview.Row and this reader keeps the cause beside it, so the
-// pinned row contract is unchanged (runview.Row, console's json-contract).
+// It hands the node's own reading back with the row as well as stamping it
+// (markPauses): `diagnose` prints the row, whose own pause block carries the
+// cause (runview.Row.Pause), and it reads the fact for the lines it draws from
+// the members the row does not spell — the word a launcher's own pause is
+// listed under, and the resumer's run.
 func stampPause(ctx context.Context, env *cloudEnv, row runview.Row, warn func(string, ...any)) (runview.Row, pauseFact) {
 	if row.Status != string(runstore.StatusPaused) {
 		return row, pauseFact{}

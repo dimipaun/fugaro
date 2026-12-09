@@ -55,7 +55,6 @@ As of 2026-12-08 (US Eastern), read from `main` at `eab14e0904`, the pull reques
 | model-ab-testing | not counted | owner Checks 210 to 212 |
 | model-crafts | not counted | owner Checks 628 to 632 (Check 631's declaration at a terminal the CLI recognises merged, #4703; 631 run 2026-12-03, blocked), re-runs of 420 and 421, and 422 |
 | model-credentials-routing | 80/83 | owner: after the CLI release carrying #4765, #4796 and #4797 (the credentials service's rate-limit relay and pause fixes), run `fugaro update`, then rerun Checks 521 (attempted 2026-12-04, blocked by #4765), 520, 550, 631, 50 and 580 (failed at the run row 2026-11-26); the owner defers Check 880 (2026-11-26); PL8 (#4574) withdrawn by the owner; X6, X7 and X9 handed to job-model whole (D3604), the three conditional amendments R-chain-answer, R-designation and R-pause-record never raised, not counted; release 1 is 0.32.0, release 2 is complete (X8 dropped vertex auth, owner-accepted); PL2: `accounts add` writes a lone account (D3198); `agent.auth` is removed (#4395, #4394); supersedes credentials-belong-to-models (docs/model-credentials-routing) |
-| one-provider-key | 7/7 | owner's live check after the release: `fugaro update`, then `fugaro creds ls` in the owner's own terminal, on an installation holding equal and differing entries (docs/one-provider-key) |
 | orchestrator-graph-estimates | 39/39 | owner-run Checks 700–703; the owner's confirmation of the decisions amended after review (O4) |
 | periodic-reviews | 16/17 | owner-run R5; owner Checks 136 (a run on 2026-12-08 reads FAIL: nothing is due until the next report period, rerun on 2026-12-09), 341, 342 and 343 |
 | portal | 36/42 | owner P0.1 to P0.6, in the order P0.1 and P0.4, then P0.2, then P0.5 and P0.6 (the services half of P0.4, the signing keys, is not applied); owner Checks 570 to 575 |
@@ -79,7 +78,7 @@ As of 2026-12-08 (US Eastern), read from `main` at `eab14e0904`, the pull reques
 | subscriptions | about 41/50 | owner-run S0.7 (the app's first release), S1.10 (Check 178, deferred), S3.7 and S3.8 (now the portal's P0.4 to P0.6 and licence-key-v2's K0.2), S6.4, S7.4, S8.1, S8.2, S8.5 and S8.6 |
 | task-governance | not counted | owner Checks 137 and 138 |
 | troubleshoot-cloud | not counted | owner Check 680 (run line given 2026-12-08; part (a) retired, #4799; run 2026-12-03, blocked; part (c) FAIL 2026-12-08: the cloud diagnosis job (run 1b47) produced no diagnosis.json) |
-| update-overhaul | 20/20 | owner Check 960 (NU4 waits on it); UP3 merged (#4686) after its revert (#4589) and PU2 merged (#4601); docs/update-overhaul |
+| update-overhaul | 20/20 | owner Check 960 (NU4 waits on it; no script exists; the 2026-12-08 reading did not reproduce the service redeploy, one machine only); UP3 merged (#4686) after its revert (#4589) and PU2 merged (#4601); docs/update-overhaul |
 | vision-model | not counted | owner Checks 520 and 521 (521's refusal reason merged, #4702; 521 run 2026-12-03, blocked; they wait on a release that carries `agent.auth`'s removal), the reserved Check 522; issue #1865 (milestone 0.26.0) |
 | workspace-credentials | 18/18 | owner-run Checks 850 and 851 |
 | workspace-projects-users | 26/26 | owner-run Checks 720 and 721 |
@@ -101,12 +100,13 @@ As of 2026-12-08 (US Eastern), read from `main` at `eab14e0904`, the pull reques
 | catalog-builds-are-the-projects | 4/15 | reconciled and planned 2026-12-08 (spec, findings F1-F12, decisions D3810-D3819); G1, A1, D1 and F1 merged (#5048, #5049, #5050); E1 (#5066), A2 (#5080), A3 (#5075), B1 (#5078) and R1 (#5077) are live; the read-mint refusal merged (#5052); reverses repo-image-removal §2.4 and D1202 |
 | credentials-identity-repo | 10/13 | T9 to T11 (phase 2) wait on a release and no in-flight older run (D3820, #5044); T8 merged (#5057); reconciled and planned 2026-12-05 (#4883): the run identity carries the repository and the credentials service's table goes, phased behind a fallback and one identity lifetime; every task is a security path |
 | no-repo-credential-tie | 1/18 | reconciled and planned 2026-12-08: an account's own `allow_data_to` is the only reach, enforced by the credentials service at call time, and the per-repository child, profile and repository account lists and per-repository publish output go, in two releases; D3800 to D3809 unanswered, no task approved by the plan's own README (T8 merged, #5047; T1, #5055, is paused); owner Checks 1020 and 1021; every task is a security path |
-| test-level-selection | 4/16 | planned 2026-12-08 (#5060, decisions D3830-D3835; stage 1 S1-S4, I1, O1c, stage 2 T1-T6 and the closers); T1, S1, T2 and T5 merged (#5061, #5062, #5063, #5064); S2 (#5074), S3 (#5076) and S4 (#5073) are live; owner-run Checks 1022 to 1024 (T4 waits on 1023 and 1024); open item O1 |
+| test-level-selection | 4/17 | planned 2026-12-08 (#5060, decisions D3830-D3835; stage 1 S1-S5, I1, O1c, stage 2 T1-T6 and the closers); T1, S1, T2 and T5 merged (#5061, #5062, #5063, #5064); S2 (#5074), S3 (#5076) and S4 (#5073) are live; owner-run Checks 1022 to 1024 (T4 waits on 1023 and 1024); open item O1; S5 (a fix round re-runs only the failures, D3860, #5091) is planned and not approved |
 
 ## To do or parked
 
 | Spec | State |
 | --- | --- |
+| credsrv-on-exhausted | plan only: 0/12 merged; no task approved; D3850 to D3853 answered 2026-12-09; slice 2 (`continue:<token>`) waits on owner Check 1040 and open items O1, O2 |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
@@ -168,6 +168,7 @@ As of 2026-12-08 (US Eastern), read from `main` at `eab14e0904`, the pull reques
 | models-commands | none |
 | named-oauth-tokens | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |
 | no-prompt-policy | none (Checks 380 to 382 passed 2026-12-01 and 2026-12-03) |
+| one-provider-key | none: owner live check PASSED 2026-12-08 on the installation `fugaro`: `fugaro update` then `fugaro creds ls` showed the project entry `provider-key--openrouter` and three repositories keeping their own differing OpenRouter value, named in one line; the equal-entry collapse is not observed live (no entry was equal), covered by its tests |
 | outer-loop-escalation | built (E0 to E13 and E16 merged) but not working yet: the orchestrator daemon is not running (no loaded launchd job; its state was last written 2026-11-14) and the runner writes no `findings.json`, so every triage reads `findings_absent` and only recommends until the writer lands (run a8f5, draft #3970); owner Checks 540 to 542 not run: 540 waits on the writer, 542 is runnable once the App's merge permission is granted on a sandbox repository and prints which pieces of the daemon's identity are missing |
 | plugin-user-scope | E1, the release itself (rides the next CLI release; no operator step) |
 | project-centric | none recorded: a pre-layout spec, moved from docs/design and docs/plans on 2026-11-21, not re-counted |

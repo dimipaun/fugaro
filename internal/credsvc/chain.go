@@ -303,6 +303,8 @@ func (w *chainWalk) next(ctx context.Context, sent map[string]bool) (creds.Crede
 		earliestAt   time.Time
 		haveEarliest bool
 		probe        bool
+		held         []creds.Credential
+		about        string
 	)
 	w.vertex = nil
 	for i := range w.plan.sources {
@@ -311,8 +313,16 @@ func (w *chainWalk) next(ctx context.Context, sent map[string]bool) (creds.Crede
 		if err != nil {
 			var until *creds.ExhaustedUntil
 			if errors.As(err, &until) {
+				// The credentials a source is waiting on are kept as the walk
+				// goes, and the name the instant belongs to is the WINNING
+				// source's: a cause built from this answer has to name the
+				// account whose reset is the earliest, and a chain's answer is
+				// one credential of one source however many were walked
+				// (ExhaustedUntil.Earliest, heldCause).
+				held = mergeHeld(held, until.Held)
 				if !haveEarliest || until.At.Before(earliestAt) {
 					earliestAt, haveEarliest, probe = until.At, true, until.Probe
+					about = until.Earliest
 				}
 				continue
 			}
@@ -366,9 +376,31 @@ func (w *chainWalk) next(ctx context.Context, sent map[string]bool) (creds.Crede
 		if wait < 0 {
 			wait = 0
 		}
-		return creds.Credential{}, wait, &creds.ExhaustedUntil{At: earliestAt, Wait: wait, Probe: probe}
+		return creds.Credential{}, wait, &creds.ExhaustedUntil{At: earliestAt, Wait: wait, Probe: probe, Held: held, Earliest: about}
 	}
 	return creds.Credential{}, 0, creds.ErrNoCredential
+}
+
+// mergeHeld adds a source's held credentials to the walk's own list, in the
+// order the walk met them and each name once: two sources can be waiting on the
+// same credential — a pool's member is a source's member — and a cause that
+// named it twice would spend its bound saying one thing twice.
+func mergeHeld(held, add []creds.Credential) []creds.Credential {
+	if len(add) == 0 {
+		return held
+	}
+	seen := make(map[string]bool, len(held)+len(add))
+	for _, c := range held {
+		seen[c.Name] = true
+	}
+	for _, c := range add {
+		if c.Name == "" || seen[c.Name] {
+			continue
+		}
+		seen[c.Name] = true
+		held = append(held, c)
+	}
+	return held
 }
 
 // offer is one source's answer: the credential it serves with, or the reason it

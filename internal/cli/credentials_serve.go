@@ -210,8 +210,7 @@ const (
 	// A row whose workflow is empty is the job model's own repository row
 	// (J5c): the switch retires every per-repository job, so the row names the
 	// repository and no job. It binds no caller (JobAccountsFor is given the
-	// job rows alone) and it is what the repository's own build is admitted by
-	// (RepoBuildAccountsFor reads it with the rest).
+	// job rows alone).
 	envJobAccounts = "FUGARO_JOB_ACCOUNTS"
 	// envReviewJobAccounts is the installation's review-only project jobs --
 	// the variant a `fugaro review` runs on (CSR7) -- as
@@ -826,24 +825,23 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 	if err := credentialsServiceAudience(env[envCredentialsServiceURL]); err != nil {
 		return credsvc.Config{}, userErr("%v", err)
 	}
-	// The installation's own job document, and the three tables derived from it.
+	// The installation's own job document, and the two tables derived from it.
 	// A workspace's process reads none of them and its container carries no such
 	// name (credentialsServiceWorkspaceEnvNames): the identities it admits are
 	// the members' job accounts the published node names, and the repositories a
 	// call is bound to are the node's own per-account lists (C3's
 	// JobAccountRepos), so a table built from an environment here would be a
-	// second answer to a question the node has already answered. The three
+	// second answer to a question the node has already answered. The two
 	// values stay empty, and cfg.JobAccounts with them: a workspace's process is
 	// configured with no job document at all, its resolver binds its runs
 	// through the node, and NewServer accepts an empty table from a deployment
 	// that hands in a resolver of its own (server.go's check).
 	var (
-		accounts   []credsvc.JobAccount
-		repoBuilds []credsvc.RepoBuildAccount
+		accounts []credsvc.JobAccount
 	)
 	emails := []string{}
 	if workspace == "" {
-		accounts, repoBuilds, err = credentialsServiceJobAccounts(env[envJobAccounts], env[envProject], env[envGCPProject])
+		accounts, err = credentialsServiceJobAccounts(env[envJobAccounts], env[envProject], env[envGCPProject])
 		if err != nil {
 			return credsvc.Config{}, userErr("%v", err)
 		}
@@ -907,8 +905,13 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
 		Project:         env[envProject],
 		FirebaseProject: env[envFirebaseFP],
-		Audience:        env[envCredentialsServiceURL],
-		JobAccounts:     emails,
+		// The GCP project the installation's job service accounts live in
+		// (AuthConfig.GCPProject): the profile-job class's one account is
+		// derived from it, so a converged installation whose job tables the
+		// switch retired (J5c) still serves the class that runs its runs.
+		GCPProject:  env[envGCPProject],
+		Audience:    env[envCredentialsServiceURL],
+		JobAccounts: emails,
 		// The verify route's own class (C3.9f, D1068): the accounts that may
 		// ask whether a verdict's signature is this service's. Empty is the
 		// state every installation starts in, and the route answers every
@@ -957,18 +960,9 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// entry — and both routes then answer every caller with the class's
 		// refusal.
 		OrchestratorAccounts: orchestrators,
-		// The repositories' build class (B4.3, R5, G20): one row per repository
-		// this deployment holds jobs for, bound to that one repository, its slug
-		// and its provider. It is the one caller class of the build-credentials
-		// route, and the binding is the whole of what that route serves: a
-		// build of one repository is answered that repository's credentials and
-		// never a name its call carries. Empty is the state an installation
-		// whose job document is empty starts in — which the reader above
-		// refuses — and a caller of the class is then no class at all.
-		RepoBuildAccounts: repoBuilds,
-		Keys:              credsvc.NewGoogleKeys(),
-		JobKeys:           credsvc.NewGoogleKeys(credsvc.WithKeysEndpoint(credsvc.GoogleOAuthCertsURL)),
-		Outcomes:          credsvc.RTDBOutcomes{DB: db},
+		Keys:                 credsvc.NewGoogleKeys(),
+		JobKeys:              credsvc.NewGoogleKeys(credsvc.WithKeysEndpoint(credsvc.GoogleOAuthCertsURL)),
+		Outcomes:             credsvc.RTDBOutcomes{DB: db},
 	})
 	if err != nil {
 		return credsvc.Config{}, userErr("the credentials service cannot verify its callers, so it will not start: %v", err)
@@ -1060,14 +1054,11 @@ func credentialsServiceConfig(ctx context.Context, getenv func(string) string, e
 		// NewServer (NewProbeAuditor arms it with this service's loader).
 		AuditLog:    log.Handler(),
 		JobAccounts: accounts,
-		// The repositories' build class (B4.3, R5): the same rows
-		// AuthConfig.RepoBuildAccounts holds, and the reason they are here as
-		// well is that the profile-job class's admission is held to the GCP
-		// project the deployment's own account rows are spelled in
-		// (installationAccountDomain) — and a converged job-model installation
-		// keeps these rows alone (J5c), so a configuration without them would
-		// leave that class underivable.
-		RepoBuildAccounts: repoBuilds,
+		// The GCP project the installation's accounts live in (the same value
+		// the verifier above was built with): what the ticket route holds an
+		// ask's account domain to, where a converged installation's job tables
+		// spell it no more (J5c).
+		GCPProject: env[envGCPProject],
 		// The review class's own table (C3.9a): the same rows
 		// AuthConfig.ReviewJobAccounts holds, because the pairing needs the
 		// account NAME — the one the published admissions speak — where the
@@ -1882,13 +1873,7 @@ func credentialsServiceCoordinator(raw string) (string, error) {
 // NewServer is given that this variable holds: the binding table, one account
 // per (repository, workflow), derived from the triple by the one derivation
 // the deployer used (credsvc.JobAccountsFor over task.Slug and
-// gcp.ServiceAccountID); and the repositories' build class, one row per
-// repository, derived from the same per-provider list by the derivation the
-// repository root deploys the account with (credsvc.RepoBuildAccountsFor over
-// gcp.BuildServiceAccountID, B4.3). The second is the same input read another
-// way rather than a second document: a repository's build exists exactly where
-// its jobs do, so the class the build-credentials route admits cannot drift
-// from the repositories this deployment holds.
+// gcp.ServiceAccountID).
 //
 // An empty array is accepted (T8, F13): the installation's slug table is gone,
 // so an installation with no enrolled repository deploys this service and its
@@ -1899,9 +1884,7 @@ func credentialsServiceCoordinator(raw string) (string, error) {
 // A row that names no workflow is the job model's own repository row (J5c):
 // once the switch is on the repository root plans no per-repository job, so
 // there is no job of it to bind a caller to — and the row still names the
-// repository, which is what the repository's own build is admitted by. So the
-// row binds no caller (no account is derived from it) and the build class is
-// derived from it exactly as it is from a job's row.
+// repository and no job. So the row binds no caller (no account is derived from it).
 //
 // The document is strict: a JSON array of objects with exactly those three
 // fields, a provider and a repository that are both non-empty, and a workflow
@@ -1910,7 +1893,7 @@ func credentialsServiceCoordinator(raw string) (string, error) {
 // deployment that is wrong; an unknown field is refused rather than ignored
 // because a triple that names a fact this command does not read (say
 // "project") is an owner expecting a binding that would not be made.
-func credentialsServiceJobAccounts(raw, fugaroProject, gcpProject string) ([]credsvc.JobAccount, []credsvc.RepoBuildAccount, error) {
+func credentialsServiceJobAccounts(raw, fugaroProject, gcpProject string) ([]credsvc.JobAccount, error) {
 	var jobs []struct {
 		Provider string `json:"provider"`
 		Repo     string `json:"repo"`
@@ -1919,7 +1902,7 @@ func credentialsServiceJobAccounts(raw, fugaroProject, gcpProject string) ([]cre
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&jobs); err != nil {
-		return nil, nil, fmt.Errorf("%s is not the installation's job accounts: it must be a JSON array of {\"provider\": ..., \"repo\": ..., \"workflow\": ...} objects, one per job whose service account may call the service. Nothing was started and no credential was issued", envJobAccounts)
+		return nil, fmt.Errorf("%s is not the installation's job accounts: it must be a JSON array of {\"provider\": ..., \"repo\": ..., \"workflow\": ...} objects, one per job whose service account may call the service. Nothing was started and no credential was issued", envJobAccounts)
 	}
 	byProvider := map[string][]credsvc.RepoJob{}
 	for i, j := range jobs {
@@ -1928,12 +1911,11 @@ func credentialsServiceJobAccounts(raw, fugaroProject, gcpProject string) ([]cre
 			// one value in this environment that can hold a name an operator
 			// would not want in a log, and the refusal has to be actionable
 			// without it.
-			return nil, nil, fmt.Errorf("%s: entry %d names no provider or repository, and both are needed to derive the account's name and the repository's slug", envJobAccounts, i)
+			return nil, fmt.Errorf("%s: entry %d names no provider or repository, and both are needed to derive the account's name and the repository's slug", envJobAccounts, i)
 		}
 		byProvider[j.Provider] = append(byProvider[j.Provider], credsvc.RepoJob{Repo: j.Repo, Workflow: j.Workflow})
 	}
 	out := make([]credsvc.JobAccount, 0, len(jobs))
-	builds := make([]credsvc.RepoBuildAccount, 0, len(jobs))
 	for _, provider := range slices.Sorted(maps.Keys(byProvider)) {
 		rows := byProvider[provider]
 		// Only a row that names a workflow is a job of this installation: a row
@@ -1946,26 +1928,11 @@ func credentialsServiceJobAccounts(raw, fugaroProject, gcpProject string) ([]cre
 			// is left is actionable because the entry above has been checked
 			// for its three fields, so what can be wrong here is the provider
 			// or the repository's shape.
-			return nil, nil, fmt.Errorf("%s names a job whose service account cannot be derived: the provider must be a provider kind (lower case, starting with a letter) and the repository a canonical path this build can name, because the account's name is derived from the two rather than configured. Nothing was started and no credential was issued", envJobAccounts)
-		}
-		// A repository's build class is derived from the SAME document and the
-		// same per-provider list (B4.3, G20): the repositories this deployment
-		// holds are exactly the repositories whose builds it runs, so the class
-		// the build-credentials route admits is the set the deployer created
-		// rather than a second list that can drift from it. A repository row
-		// (one that names no job) is read here like any other: a repository
-		// whose own job the job model's switch took away still has its build.
-		// The derivation's own error quotes the repository, so it is respelled
-		// for the same reason JobAccountsFor's is. It is also the one check a
-		// repository row's shape gets, now that the slug table's own is gone.
-		repoBuilds, err := credsvc.RepoBuildAccountsFor(gcpProject, provider, rows)
-		if err != nil {
-			return nil, nil, fmt.Errorf("%s names a job whose repository's build service account cannot be derived: the provider must be a provider kind (lower case, starting with a letter) and the repository a canonical path this build can name, because the account's name is derived from the two rather than configured. Nothing was started and no credential was issued", envJobAccounts)
+			return nil, fmt.Errorf("%s names a job whose service account cannot be derived: the provider must be a provider kind (lower case, starting with a letter) and the repository a canonical path this build can name, because the account's name is derived from the two rather than configured. Nothing was started and no credential was issued", envJobAccounts)
 		}
 		out = append(out, accts...)
-		builds = append(builds, repoBuilds...)
 	}
-	return out, builds, nil
+	return out, nil
 }
 
 // credentialsServiceGitHubAppIDs turns FUGARO_GITHUB_APP_IDS into the App ID
