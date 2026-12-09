@@ -22,9 +22,10 @@
           path: test-failed.tsv
           if-no-files-found: ignore
 
-# Second addition: a job of its own, after the `test` job. It runs only when the
-# full run had a failing shard, on the nightly `schedule` and on a dispatch (the
-# two full runs; a push runs a selection and never reaches here). It downloads
+# Second addition: a job of its own, after the `test` job. It runs only when a
+# full run had a failing shard: the nightly `schedule`, or a dispatch with
+# `full=true` (a selected dispatch runs what the change reaches, not everything,
+# and never reaches here). It downloads
 # every shard's `test-failed-*` artifact, measures the change since the last
 # green full run, and writes the failures the labelled selection would not have
 # run to the job summary -- a finding for a person, one line each, and the job
@@ -36,7 +37,7 @@
     needs: [select, shard]
     if: >-
       always() && needs.shard.result == 'failure'
-      && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      && (github.event_name == 'schedule' || github.event.inputs.full == 'true')
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -67,6 +68,10 @@
           BASE: ${{ steps.base.outputs.sha }}
         run: |
           set -euo pipefail
+          # A shard that failed before running a test (a build error) uploads no
+          # test-failed-* artifact, so download-artifact may leave no directory:
+          # an empty one is no failures, not a broken step.
+          mkdir -p failed
           {
             echo "### Tests a labelled selection would have missed"
             echo

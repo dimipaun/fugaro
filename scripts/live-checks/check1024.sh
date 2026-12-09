@@ -48,8 +48,8 @@
 #             then CHECK 1024 RESULT END (exit N). Exit 0: the commits were
 #             replayed, whatever the answer (a miss listed and none are both 0 —
 #             the check measures, it does not judge). 2: it could not measure
-#             (no checkout of this repository, go or git missing, no failures to
-#             replay).
+#             (no checkout of this repository, go or git missing, gh or the miss
+#             report failing).
 #
 # Knobs, all read with a default: CHECK1024_REPO_DIR, CHECK1024_FAILED_DIR,
 # CHECK1024_BRANCH, CHECK1024_LIMIT, CHECK1024_DRY_RUN, CHECK1024_KEEP_SCRATCH.
@@ -153,7 +153,9 @@ guard_xtrace() {
 # fetch_failures: with no --failed-dir, ask gh for the last runs of the branch
 # and download each one's `test-failed-*` artifacts into the scratch dir, one
 # subdirectory per head sha. A run with none (a green run, or the staged snippet
-# not copied in yet) downloads nothing and is not an error.
+# not copied in yet) downloads nothing and is not an error. It runs in this
+# shell, not a subshell, so its stop's exit is the check's own and no ERR trap
+# adds a second line to the block; the directory lands in FETCHED_FAILED.
 fetch_failures() {
   local dir=$SCRATCH/failed id sha
   mkdir -p "$dir"
@@ -169,7 +171,7 @@ fetch_failures() {
     [ -n "$id" ] && [ -n "$sha" ] || continue
     gh run download "$id" -D "$dir/$sha" -p 'test-failed-*' >/dev/null 2>&1 || true
   done <<<"$rows"
-  printf '%s' "$dir"
+  FETCHED_FAILED=$dir
 }
 
 # failures_for HEAD: the `<package>\t<Test>` lines the head's full run recorded,
@@ -276,7 +278,8 @@ main() {
     [ -d "$FAILED_DIR" ] || stop "--failed-dir $FAILED_DIR is not a directory"
     failed=$(cd "$FAILED_DIR" && pwd)
   else
-    failed=$(fetch_failures)
+    fetch_failures
+    failed=$FETCHED_FAILED
   fi
 
   build_replay "$failed"
@@ -318,6 +321,7 @@ COMMITS_TOTAL=0
 COMMITS_RECORDED=0
 FAILURES=0
 REPLAY=""
+FETCHED_FAILED=""
 
 while [ $# -gt 0 ]; do
   case "$1" in

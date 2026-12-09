@@ -155,14 +155,17 @@ func replayMisses(ctx context.Context, out io.Writer, root string, entries []rep
 // rangeCommand answers the selector's diff question with the change a commit
 // covered rather than the working tree's: the selector asks for
 // `git diff --name-only --no-renames <base>`, and the replay wants <base>
-// against <head>. Every other call — the go tool's — passes through untouched.
+// against <head>. The base is the diff's last argument whatever flags precede
+// it, so that is what it matches on — a stricter match on the whole command
+// would answer the working tree's diff, silently, the day a flag changes. Every
+// other call — the go tool's — passes through untouched.
 type rangeCommand struct {
 	base, head string
 	real       testlabels.Command
 }
 
 func (c rangeCommand) Output(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-	if name == "git" && len(args) > 0 && args[len(args)-1] == c.base {
+	if name == "git" && len(args) > 1 && args[0] == "diff" && args[len(args)-1] == c.base {
 		args = append(append([]string(nil), args...), c.head)
 	}
 	return c.real.Output(ctx, dir, name, args...)

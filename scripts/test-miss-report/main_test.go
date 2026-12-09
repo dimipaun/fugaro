@@ -179,6 +179,12 @@ func TestMissReportReadsADirectoryOfArtifacts(t *testing.T) {
 // TestMissReportReplayPrintsTheMisses is the red step: a failure outside the
 // selection for a commit's change prints nothing until the replay exists, and
 // once it does it is printed with the commit it failed in.
+//
+// The working tree carries a change no commit does (a go.mod edit), so the case
+// also pins the replay's diff: it must measure the commit's own change, base to
+// head, not the checkout's working tree. go.mod is a path the map cannot place,
+// so were the diff taken against the working tree the package would run whole
+// and the miss would vanish.
 func TestMissReportReplayPrintsTheMisses(t *testing.T) {
 	root, base := appRepo(t)
 	stubPackages(t, "./app")
@@ -186,6 +192,7 @@ func TestMissReportReplayPrintsTheMisses(t *testing.T) {
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-qm", "head")
 	head := git(t, root, "rev-parse", "HEAD")
+	write(t, root, "go.mod", "module github.com/dimipaun/fugaro\n\ngo 1.27\n\n// worktree\n")
 	replay := filepath.Join(t.TempDir(), "replay.tsv")
 	body := base + "\t" + head + "\tgithub.com/dimipaun/fugaro/app\tTestOther\n" +
 		base + "\t" + head + "\tgithub.com/dimipaun/fugaro/app\tTestDoctor\n"

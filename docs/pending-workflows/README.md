@@ -4041,12 +4041,12 @@ agent run may push a `.github/workflows/**` change and GitHub refuses the push.
 that shard — the same `test.json` the `timings` step already reads — to
 `test-failed.tsv` and uploads it as a `test-failed-<name>` artifact, beside the
 `test-times-<name>` and `reads-<name>` it already uploads. The `miss-report`
-job runs only when the full run had a failing shard, on the nightly `schedule`
-and on a dispatch (a push runs a selection and never reaches here): it
-downloads every shard's `test-failed-*`, measures the change since the last
-green full run (`gh run list --workflow ci.yml --event schedule --status
-success`), and runs `go run ./scripts/test-miss-report --failed failed --base
-<sha>`. The lines it prints — each a test that failed in the full run and the
+job runs only when a full run had a failing shard — the nightly `schedule`, or a
+dispatch with `full=true` (a selected dispatch runs what the change reaches and
+never reaches here): it downloads every shard's `test-failed-*`, measures the
+change since the last green full run (`gh run list --workflow ci.yml --event
+schedule --status success`), and runs `go run ./scripts/test-miss-report
+--failed failed --base <sha>`. The lines it prints — each a test that failed in the full run and the
 labelled selection would not have run, a wrong map entry — go to the job
 summary, one per line. The job never fails on a finding: a miss is a report for
 a person to read, not an error (D3835).

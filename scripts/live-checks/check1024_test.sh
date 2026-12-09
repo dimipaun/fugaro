@@ -104,6 +104,10 @@ write_fake_gh() { # dir
 set -euo pipefail
 printf 'gh %s\n' "$*" >>"${FAKE_LOG_DIR:-/dev/null}/gh.calls"
 if [ "${1:-}" = run ] && [ "${2:-}" = list ]; then
+  if [ "${FAKE_GH_MODE:-}" = fail-list ]; then
+    echo "gh: the runs could not be read" >&2
+    exit 1
+  fi
   printf '%s %s\n' "${FAKE_GH_ID:-12345}" "${FAKE_GH_SHA:?FAKE_GH_SHA must be set}"
   exit 0
 fi
@@ -240,6 +244,21 @@ test_gh_fetches_the_failures() {
   expect_clean_scratch "gh"
 }
 
+# gh cannot read the runs: the check could not measure, and it says so once --
+# the fetch runs in the check's own shell, so no ERR trap adds a second, wrong
+# reason to the block.
+test_gh_list_failing_stops() {
+  local dir=$work/ghfail
+  prepare "$dir"
+  run_args=(--repo-dir "$dir/repo")
+  run_env=(FAKE_GH_MODE=fail-list)
+  run1024 "$dir" ok
+  expect_status "$status" 2 "gh list red: the verdict"
+  expect_contains "$err" "gh run list could not read the runs" "gh list red: why"
+  expect_absent "$err" "internal error" "gh list red: no second, wrong reason"
+  expect_clean_scratch "gh list red"
+}
+
 test_a_dir_that_is_not_this_repository_stops() {
   local dir=$work/notrepo
   prepare "$dir" example
@@ -339,6 +358,7 @@ t test_a_recorded_failure_is_replayed
 t test_no_recorded_failure_is_a_clean_no
 t test_the_report_failing_stops
 t test_gh_fetches_the_failures
+t test_gh_list_failing_stops
 t test_a_dir_that_is_not_this_repository_stops
 t test_a_dir_with_no_go_mod_stops
 t test_a_branch_that_does_not_exist_stops

@@ -29341,8 +29341,8 @@ was green (or is not recorded) carries no failures and is counted, not a stop.
 
 The check **measures, it does not judge**: it ends **0** whatever the answer, and a miss listed is the
 finding, not a failure. It ends **2** when it could not measure — no checkout of this repository, `go` or
-`git` missing, or no failures to replay. `--repo-dir` must carry a `go.mod` of `github.com/dimipaun/fugaro`
-and a `--branch` that exists.
+`git` missing, or `gh` or the miss report failing. `--repo-dir` must carry a `go.mod` of
+`github.com/dimipaun/fugaro` and a `--branch` that exists.
 
 **The command.**
 
