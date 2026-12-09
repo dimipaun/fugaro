@@ -1078,8 +1078,8 @@ gcloud artifacts docker tags add "$$IMAGE@$$digest" "$$IMAGE:$$TAG" --quiet`},
 }
 
 // catalogRecordStep writes the entry's record where the daily check reads
-// it (CatalogLegacyRecordKey, until D3812's build task writes the project's
-// own). The field names are imagecheck.CatalogRecordState's
+// it, the project's own key (CatalogRecordKey, D3812). The field names are
+// imagecheck.CatalogRecordState's
 // (and, where the meaning is the same, imagecheck.Record's): base_ref the
 // base as the build was given it, base_digest the digest of the base the
 // build ran FROM, and image_digest the digest latest was promoted to. Both
@@ -1252,7 +1252,17 @@ func (s CatalogBuildSpec) check(project string) error {
 			return fmt.Errorf("the Cloud Build request has no git user")
 		}
 	case gitprov.KindGitHub:
-		if !appIDRE.MatchString(s.GitHubAppID) {
+		// The App ID is optional here: a project may record none for a
+		// repository, and a spec refused over the field would make every entry
+		// of that repository unsubmittable -- the assignment, the nightly
+		// spec and the record all name the repository, and D3813's read mint
+		// needs no App ID from the caller at all. Where the ID is still needed
+		// is the build's own credential step: the service signs a GitHub mint
+		// as an App and refuses a call that names none, so a step handed an
+		// empty _GITHUB_APP_ID reports that in the build's log. A value that IS
+		// named is checked for shape here, because the step writes it into the
+		// request as it stands.
+		if s.GitHubAppID != "" && !appIDRE.MatchString(s.GitHubAppID) {
 			return fmt.Errorf("the GitHub App ID %q is not 1 to 20 digits", s.GitHubAppID)
 		}
 	default:
