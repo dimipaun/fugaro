@@ -6,14 +6,15 @@
 # from file names alone, and a wrong entry is a file the selector runs too few
 # tests of: this check replays the labelled selection over the last commits of
 # the branch against the failures their full runs recorded, and lists every test
-# that failed in a full run and was outside the selection for its own commit.
-# The result is written by hand into docs/test-level-selection/measurement.md,
-# and it is U3's answer.
+# that failed in a full run and was outside the selection for the change since
+# the last green full run. The result is written by hand into
+# docs/test-level-selection/measurement.md, and it is U3's answer.
 #
-# It calls `scripts/test-miss-report --replay`: for each commit it builds a
-# `<base>\t<head>\t<package>\t<Test>` line from the commit's own change (base is
-# the commit's first parent) and the failures its full run recorded, and the
-# program prints every failure the selection would not have run, one line each.
+# It calls `scripts/test-miss-report --replay`: for each commit whose full run
+# recorded a failure it builds a `<base>\t<head>\t<package>\t<Test>` line, with
+# the base the head of the previous green run in the window (the change since
+# the last green full run, D3835), and the program prints every failure the
+# selection would not have run, one line each.
 # The selection is read from the checkout as it is TODAY (the test files and
 # their labels), which is the point: the seeded labels are what is measured.
 #
@@ -22,9 +23,10 @@
 # failed test names. --failed-dir names a directory holding them, one
 # subdirectory per commit's head sha, exactly what
 #   gh run download <run-id> -D <dir>/<head-sha> -p 'test-failed-*'
-# writes. With no --failed-dir the check asks gh itself for the last runs of
-# --branch and downloads each one's failures; a commit whose full run was green
-# (or is not recorded) carries no failures and is counted, not a stop.
+# writes. With no --failed-dir the check asks gh itself for the last full runs
+# of --branch (ci.yml only: another workflow's runs are not full runs) and
+# downloads each one's failures; a commit whose full run was green (or is not
+# recorded) carries no failures and is counted, not a stop.
 #
 # It READS and runs the checkout's own tests through the replay. It writes
 # nothing into the installation or the checkout: the only thing it creates is a
@@ -150,25 +152,36 @@ guard_xtrace() {
   fact xtrace PASS "this shell is not tracing, so no trace of this run reaches the block"
 }
 
-# fetch_failures: with no --failed-dir, ask gh for the last runs of the branch
-# and download each one's `test-failed-*` artifacts into the scratch dir, one
-# subdirectory per head sha. A run with none (a green run, or the staged snippet
-# not copied in yet) downloads nothing and is not an error. It runs in this
-# shell, not a subshell, so its stop's exit is the check's own and no ERR trap
-# adds a second line to the block; the directory lands in FETCHED_FAILED.
+# fetch_failures: with no --failed-dir, ask gh for the last full runs of the
+# branch and download each one's `test-failed-*` artifacts into the scratch dir,
+# one subdirectory per head sha. Only ci.yml runs are read -- another workflow's
+# runs are not full runs, and without --workflow they would spend --limit -- and
+# only a full one: a scheduled run always is, a dispatch only when its run-name
+# says so (`ci (full)`, never `ci (selected)`), since a selected run records only
+# what it ran. A run with no artifact (a green run, or the staged snippet not
+# copied in yet) downloads nothing and is not an error. The head and conclusion
+# of each run land in RUNS_FILE, which build_replay reads for its green runs. It
+# runs in this shell, not a subshell, so its stop's exit is the check's own and
+# no ERR trap adds a second line to the block; the directory lands in
+# FETCHED_FAILED.
 fetch_failures() {
-  local dir=$SCRATCH/failed id sha
+  local dir=$SCRATCH/failed id sha conc event title
+  RUNS_FILE=$SCRATCH/runs.tsv
   mkdir -p "$dir"
   if ! command -v gh >/dev/null 2>&1; then
     stop "no --failed-dir and no gh on PATH: name the directory of test-failed-* artifacts, or install gh"
   fi
   local rows
-  if ! rows=$(gh run list --branch "$BRANCH" --limit "$LIMIT" --json databaseId,headSha \
-    -q '.[]|"\(.databaseId) \(.headSha)"' 2>"$SCRATCH/gh.err"); then
+  if ! rows=$(gh run list --workflow ci.yml --branch "$BRANCH" --limit "$LIMIT" \
+    --json databaseId,headSha,conclusion,event,displayTitle \
+    -q '.[]|"\(.databaseId)\t\(.headSha)\t\(.conclusion)\t\(.event)\t\(.displayTitle)"' 2>"$SCRATCH/gh.err"); then
     stop "gh run list could not read the runs of $BRANCH: $(head -n 1 "$SCRATCH/gh.err")"
   fi
-  while read -r id sha; do
+  : >"$RUNS_FILE"
+  while IFS=$'\t' read -r id sha conc event title; do
     [ -n "$id" ] && [ -n "$sha" ] || continue
+    [ "$event" = schedule ] || [ "$title" = "ci (full)" ] || continue
+    printf '%s\t%s\n' "$sha" "$conc" >>"$RUNS_FILE"
     gh run download "$id" -D "$dir/$sha" -p 'test-failed-*' >/dev/null 2>&1 || true
   done <<<"$rows"
   FETCHED_FAILED=$dir
@@ -182,8 +195,37 @@ failures_for() {
   find "$dir" -type f -exec cat {} + </dev/null 2>/dev/null | sed -n 's/[[:space:]]*$//;/^[[:space:]]*$/d;/^#/d;p'
 }
 
+# is_run FAILED HEAD: whether HEAD carries a recorded full run. With the run list
+# of fetch mode a row says so; with only artifacts, a directory does.
+is_run() {
+  if [ -n "$RUNS_FILE" ] && [ -f "$RUNS_FILE" ]; then
+    grep -q "^$2$(printf '\t')" "$RUNS_FILE"
+  else
+    [ -d "$1/$2" ]
+  fi
+}
+
+# run_is_green HEAD N: whether HEAD's full run passed. The run list's conclusion
+# says where there is one; with only artifacts, a run that recorded no failure
+# passed (a run that recorded one is red, and its failures are what the caller
+# counts).
+run_is_green() {
+  if [ -n "$RUNS_FILE" ] && [ -f "$RUNS_FILE" ]; then
+    [ "$(awk -F'\t' -v s="$1" '$1==s{print $2; exit}' "$RUNS_FILE")" = success ]
+  else
+    [ "$2" -eq 0 ]
+  fi
+}
+
 # build_replay: one `<base>\t<head>\t<package>\t<Test>` line per recorded
-# failure, over the last LIMIT commits of the branch, into REPLAY. The
+# failure, over the last LIMIT commits of the branch, into REPLAY. The base is
+# the head of the previous green run in the window -- the change the run covered
+# (D3835), the same change the live report's --base measures -- and not the
+# commit's own parent: a full run is nightly or dispatched, so the commit that
+# broke a test usually has no run of its own, and a test that stays red across
+# runs would be re-measured against each later commit's one-commit change and
+# listed as a miss every time. A run with no green run before it in the window
+# falls back to its own parent, the narrowest change that still reaches it. The
 # per-commit and failure counts land in COMMITS_TOTAL, COMMITS_RECORDED and
 # FAILURES. It runs in this shell, not a subshell, so those are the caller's.
 build_replay() {
@@ -193,23 +235,36 @@ build_replay() {
   COMMITS_TOTAL=0
   COMMITS_RECORDED=0
   FAILURES=0
-  local head parents base line n
-  while read -r head parents; do
+  local -a heads=() lines=()
+  local head line base last_green="" prev_run="" n i
+  while read -r head; do
     [ -n "$head" ] || continue
-    COMMITS_TOTAL=$((COMMITS_TOTAL + 1))
-    base=${parents%% *}
-    [ -n "$base" ] || continue
-    n=0
+    heads+=("$head")
+  done < <(git -C "$REPO_DIR" log --first-parent --format='%H' -n "$LIMIT" "$BRANCH")
+  COMMITS_TOTAL=${#heads[@]}
+  # Oldest first, so the previous run in the window is known when a run is read.
+  for ((i = ${#heads[@]} - 1; i >= 0; i--)); do
+    head=${heads[$i]}
+    is_run "$failed" "$head" || continue
+    lines=()
     while IFS= read -r line; do
       [ -n "$line" ] || continue
-      printf '%s\t%s\t%s\n' "$base" "$head" "$line" >>"$REPLAY"
-      n=$((n + 1))
+      lines+=("$line")
     done < <(failures_for "$failed" "$head")
+    n=${#lines[@]}
     if [ "$n" -gt 0 ]; then
+      base=${last_green:-${prev_run:-}}
+      [ -n "$base" ] || base=$(git -C "$REPO_DIR" rev-parse --verify -q "$head^" || true)
+      [ -n "$base" ] || base=$head
+      for line in "${lines[@]}"; do
+        printf '%s\t%s\t%s\n' "$base" "$head" "$line" >>"$REPLAY"
+      done
       COMMITS_RECORDED=$((COMMITS_RECORDED + 1))
       FAILURES=$((FAILURES + n))
     fi
-  done < <(git -C "$REPO_DIR" log --first-parent --format='%H %P' -n "$LIMIT" "$BRANCH")
+    prev_run=$head
+    if run_is_green "$head" "$n"; then last_green=$head; fi
+  done
 }
 
 print_block() {
@@ -239,13 +294,13 @@ on_signal() {
 
 print_plan() {
   say "dry run: NOTHING below was run and no tool was called. A real run would first refuse a shell started with tracing on, then:"
-  say "  [local]   git log --first-parent --format='%H %P' -n $LIMIT $BRANCH in $REPO_DIR (the last $LIMIT commits)"
+  say "  [local]   git log --first-parent --format='%H' -n $LIMIT $BRANCH in $REPO_DIR (the last $LIMIT commits)"
   if [ -n "$FAILED_DIR" ]; then
     say "  [local]   read the test-failed-* artifacts under $FAILED_DIR, one subdirectory per head sha"
   else
-    say "  [network] gh run list --branch $BRANCH --limit $LIMIT, then gh run download <id> -D <sha> -p 'test-failed-*' (each run's failures)"
+    say "  [network] gh run list --workflow ci.yml --branch $BRANCH --limit $LIMIT, then gh run download <id> -D <sha> -p 'test-failed-*' (each full run's failures)"
   fi
-  say "  [local]   build the replay: <parent>\\t<head>\\t<package>\\t<Test> per recorded failure"
+  say "  [local]   build the replay: <base>\\t<head>\\t<package>\\t<Test> per recorded failure, base the head of the previous green run"
   say "  [local]   go run ./scripts/test-miss-report --replay <file> --root $REPO_DIR (the misses)"
   say "and then print one FACT per replay line: every test that failed in a full run and the selection would not have run. This check writes nothing and creates nothing but its scratch directory."
 }
@@ -305,9 +360,9 @@ main() {
   done <<<"$misslines"
   fact replay PASS "the replay ran over $COMMITS_RECORDED commit(s) and the program printed $n line(s)"
   if [ "$n" -eq 0 ]; then
-    fact miss PASS "no: every recorded failure was inside the selection for its commit, so the labels skipped nothing here"
+    fact miss PASS "no: every recorded failure was inside the selection for the change since the last green run, so the labels skipped nothing here"
   else
-    fact miss PASS "yes: $n recorded failure(s) fell outside the selection for their commit — a wrong map entry (U3)"
+    fact miss PASS "yes: $n recorded failure(s) fell outside the selection for the change since the last green run — a wrong map entry (U3)"
   fi
 }
 
@@ -322,6 +377,7 @@ COMMITS_RECORDED=0
 FAILURES=0
 REPLAY=""
 FETCHED_FAILED=""
+RUNS_FILE=""
 
 while [ $# -gt 0 ]; do
   case "$1" in

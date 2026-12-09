@@ -65,6 +65,7 @@ seed_repo() { # dir [module]
 }
 head_of() { git -C "$1" rev-parse HEAD; }
 parent_of() { git -C "$1" rev-parse HEAD^; }
+grandparent_of() { git -C "$1" rev-parse HEAD^^; }
 
 # --------------------------------------------------------------------- fake go
 write_fake_go() { # dir
@@ -108,7 +109,15 @@ if [ "${1:-}" = run ] && [ "${2:-}" = list ]; then
     echo "gh: the runs could not be read" >&2
     exit 1
   fi
-  printf '%s %s\n' "${FAKE_GH_ID:-12345}" "${FAKE_GH_SHA:?FAKE_GH_SHA must be set}"
+  # One run: id, head sha, conclusion, event, run-name -- the fields the check's
+  # -q asks for, tab-separated. A run with a failure is red, one without green.
+  conc=${FAKE_GH_CONCLUSION:-}
+  if [ -z "$conc" ]; then
+    if [ -n "${FAKE_GH_FAILURE:-}" ]; then conc=failure; else conc=success; fi
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\n' \
+    "${FAKE_GH_ID:-12345}" "${FAKE_GH_SHA:?FAKE_GH_SHA must be set}" \
+    "$conc" "${FAKE_GH_EVENT:-schedule}" "${FAKE_GH_TITLE:-ci (full)}"
   exit 0
 fi
 if [ "${1:-}" = run ] && [ "${2:-}" = download ]; then
@@ -170,6 +179,12 @@ one_failure() { # dir sha line
   printf '%s\n' "$3" >"$1/$2/test-failed-cli/out.tsv"
 }
 
+# green_run DIR SHA records a full run at SHA that failed no test.
+green_run() { # dir sha
+  mkdir -p "$1/$2/test-failed-cli"
+  : >"$1/$2/test-failed-cli/out.tsv"
+}
+
 # --------------------------------------------------------------- the tests
 test_dry_run() {
   local dir=$work/dry
@@ -186,8 +201,9 @@ test_dry_run() {
 }
 
 # A recorded failure inside the selection: the check builds the replay from the
-# commit's own change and the failure its full run recorded, feeds it to the
-# program, and lists what the program printed.
+# commit's change and the failure its full run recorded, feeds it to the program,
+# and lists what the program printed. The failing run is the only run in the
+# window, so its base falls back to the commit's own parent.
 test_a_recorded_failure_is_replayed() {
   local dir=$work/miss head base
   prepare "$dir"
@@ -200,8 +216,33 @@ test_a_recorded_failure_is_replayed() {
   expect_contains "$out" "FACT results: PASS — 1 recorded failure(s)" "replay: the failure count"
   expect_contains "$out" "FACT miss1: PASS — $head github.com/dimipaun/fugaro/app TestThing" "replay: the miss is listed with its commit"
   expect_contains "$out" "FACT miss: PASS — yes: 1 recorded failure(s) fell outside the selection" "replay: the answer"
-  expect_contains "$(cat "$dir/logs/replay.seen")" "$base	$head	github.com/dimipaun/fugaro/app	TestThing" "replay: the change is the commit's own, base its parent"
+  expect_contains "$(cat "$dir/logs/replay.seen")" "$base	$head	github.com/dimipaun/fugaro/app	TestThing" "replay: no earlier run, so the base falls back to the commit's parent"
   expect_clean_scratch "replay"
+}
+
+# The change since the last green full run (D3835): a failure recorded at a
+# commit whose full run landed after the commit that broke the test is measured
+# from the head of the previous green run in the window, not from the failing
+# commit's own parent. A full run is nightly or dispatched, so the commit that
+# broke a test usually has no run of its own; measuring the middle commit's
+# change from the last green run reaches it, and the real program then finds the
+# failure inside the selection rather than listing it. The fake go cannot judge
+# the selection, so the case pins the base the check feeds the program.
+test_a_failure_is_measured_from_the_last_green_run() {
+  local dir=$work/lastgreen c1 c2 c3
+  prepare "$dir"
+  c3=$(head_of "$dir/repo")
+  c2=$(parent_of "$dir/repo")
+  c1=$(grandparent_of "$dir/repo")
+  green_run "$dir/failed" "$c1"
+  one_failure "$dir/failed" "$c3" "github.com/dimipaun/fugaro/app	TestThing"
+  run1024 "$dir" ok
+  expect_status "$status" 0 "last green: the verdict"
+  expect_contains "$out" "FACT commits: PASS — 3 commits of main read; 1 carry a recorded full run with failures" "last green: the commit rows"
+  expect_contains "$out" "FACT results: PASS — 1 recorded failure(s)" "last green: the failure count"
+  expect_contains "$(cat "$dir/logs/replay.seen")" "$c1	$c3	github.com/dimipaun/fugaro/app	TestThing" "last green: the change is measured from the previous green run"
+  expect_absent "$(cat "$dir/logs/replay.seen")" "$c2	$c3" "last green: not from the failing commit's own parent"
+  expect_clean_scratch "last green"
 }
 
 # No commit in the window recorded a failure: nothing to replay, and the answer
@@ -239,6 +280,7 @@ test_gh_fetches_the_failures() {
   run_env=(FAKE_GH_SHA="$head" FAKE_GH_FAILURE="github.com/dimipaun/fugaro/app	TestFetched")
   run1024 "$dir" ok
   expect_status "$status" 0 "gh: the verdict"
+  expect_contains "$(cat "$dir/logs/gh.calls")" "--workflow ci.yml" "gh: the run list is scoped to ci.yml"
   expect_contains "$(cat "$dir/logs/gh.calls")" "run download 12345" "gh: the run was downloaded"
   expect_contains "$out" "FACT miss1: PASS — $head github.com/dimipaun/fugaro/app TestFetched" "gh: the fetched failure is replayed"
   expect_clean_scratch "gh"
@@ -355,6 +397,7 @@ t() {
 
 t test_dry_run
 t test_a_recorded_failure_is_replayed
+t test_a_failure_is_measured_from_the_last_green_run
 t test_no_recorded_failure_is_a_clean_no
 t test_the_report_failing_stops
 t test_gh_fetches_the_failures

@@ -29326,8 +29326,9 @@ is written by hand into `docs/test-level-selection/measurement.md`.
 
 **What it measures.** It replays the labelled selection over the last **`--limit`** commits (default 30) of
 **`--branch`** (default `main`) against the failures their full runs recorded, through
-`scripts/test-miss-report --replay`: for each commit it builds a `<base>\t<head>\t<package>\t<Test>` line
-from the commit's **own** change (base is its first parent) and the failures its full run recorded, and the
+`scripts/test-miss-report --replay`: for each commit whose full run recorded a failure it builds a
+`<base>\t<head>\t<package>\t<Test>` line from the **change since the last green full run** (base is the head
+of the previous green run in the window) and the failure its full run recorded, and the
 program prints every test that failed in a full run and the selection would **not** have run — a wrong map
 entry, one line each. The selection is read from the checkout **as it is today** (its test files and their
 labels), which is the point: the seeded labels are what is measured.
