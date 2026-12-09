@@ -138,12 +138,13 @@ instead of pausing again (D3190), and an installation with no resident orchestra
 nothing would ever resume what it recorded (D3186). The pause it names is never shorter than
 `pause.min_pause`.
 
-A project may turn pausing off with `pause.mode: off` (the owner's answer of 2026-12-07): the
-service then answers `halt` where it would have answered `pause`, so a run whose credential is
-exhausted beyond `pause.wait_in_job` ends at once with `HaltNoCredential`, the reset in the reason,
-and nothing is recorded or resumed. An absent `mode` and a written `mode: on` are the behaviour
-above, the in-job wait is unchanged, and `pause.min_pause` and `pause.max_pause` written beside
-`off` are accepted and ignored — a halt reads neither.
+A project says what a run does past `pause.wait_in_job` with `pause.on_exhausted`, an ordered list
+of steps ending in `halt` or `pause` (an absent list and a written `[pause]` are the behaviour
+above): a project that writes `[halt]` makes the service answer `halt` where it would have answered
+`pause`, so a run whose credential is exhausted beyond `pause.wait_in_job` ends at once with
+`HaltNoCredential`, the reset in the reason, and nothing is recorded or resumed. The in-job wait is
+unchanged, and `pause.min_pause` and `pause.max_pause` written beside `halt` are accepted and
+ignored — a halt reads neither.
 
 `resume_at` rides with `action: pause`; a `wait` carries the reset it waits for (`reset_at`) and a
 `halt` the reset it refused to wait for, and neither carries a resume time, because neither is a

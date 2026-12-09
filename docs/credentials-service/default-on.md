@@ -1582,10 +1582,12 @@ there are three answers:
 | **pause** | the run saves its session and checkpoint, writes a **paused** node holding the time it resumes, and exits `paused`; the resident orchestrator resumes it **on the original launcher's pool** at that time | `pause.min_pause` 30 minutes, `pause.max_pause` 6 hours |
 | **halt** | the run ends `no_credential` | — |
 
-A project may turn pausing off with `pause.mode: off` (the default and a written `on` both pause): the
-service then answers **halt** where it would have answered **pause**, so a reset beyond `pause.wait_in_job`
-ends the run at once `no_credential` with the reset in the reason, and nothing is recorded or resumed. The
-in-job wait is unchanged, and `pause.min_pause` and `pause.max_pause` beside `off` are accepted and ignored.
+A project says what a run does past `pause.wait_in_job` with `pause.on_exhausted`, an ordered list of
+steps ending in `halt` or `pause` (the default and a written `[pause]` both pause): a project that writes
+`[halt]` makes the service answer **halt** where it would have answered **pause**, so a reset beyond
+`pause.wait_in_job` ends the run at once `no_credential` with the reset in the reason, and nothing is
+recorded or resumed. The in-job wait is unchanged, and `pause.min_pause` and `pause.max_pause` beside
+`[halt]` are accepted and ignored.
 
 A **pause** is taken only in a stage a resumed run can enter; a stage it cannot — a **plan**, say —
 is waited out in the run's own job instead, because the pause names the stage a resume must enter and
