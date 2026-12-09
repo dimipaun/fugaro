@@ -529,7 +529,7 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 // is refused rather than sent to a per-repository job nothing deploys any more.
 // The one fix is the migration.
 func noProfileJobRefusal(repo, workflow string) error {
-	return userErr("cannot place %s's workflow %q on a job: every launch runs on a profile job now, and this project's published policy names none for it. Run `fugaro update` in %s's checkout to migrate the workflow, then launch again", repo, workflow, repo)
+	return userErr("%s workflow %q has no profile job: run `fugaro update` in its checkout, then launch again", repo, workflow)
 }
 
 // projectJobIndex places a run's Cloud Run job, for the readers that show it

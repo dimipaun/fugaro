@@ -848,7 +848,7 @@ func budgetPRs(spec *task.Spec) []int {
 // is no repository job to read a timeout from either.
 func (e *cloudEnv) launchIdentityWindow(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob) (time.Duration, error) {
 	if job == nil {
-		return 0, userErr("this launch resolved no job to run on, and its identity's window is the job's own task timeout: nothing was launched. Run `fugaro update` in %s's checkout to migrate its workflow onto a profile job, then launch again", spec.Repo)
+		return 0, userErr("%s has no profile job to time this launch: run `fugaro update` in its checkout, then launch again", spec.Repo)
 	}
 	jobTimeout := job.Timeout
 	if o := launchTimeoutOf(spec); o > 0 {

@@ -561,7 +561,7 @@ func (e *cloudEnv) runAccount(ctx context.Context, slug string, spec *task.Spec,
 		// A launch that resolved no profile job is refused before this
 		// (launchProjectJobFor, J5d-a), so this is a caller that never launched
 		// anything: the one account a run can claim is a profile job's.
-		return "", userErr("this launch resolved no profile job, and every run claims the one profile-job account (nothing was launched): run `fugaro update` in %s's checkout to migrate its workflow onto a profile job, then launch again", spec.Repo)
+		return "", userErr("%s has no profile job to claim an account on: run `fugaro update` in its checkout, then launch again", spec.Repo)
 	}
 	return identitywire.ProfileJobAccountID + "@" + e.lc.GCPProject + ".iam.gserviceaccount.com", nil
 }
