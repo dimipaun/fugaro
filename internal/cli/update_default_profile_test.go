@@ -371,6 +371,13 @@ func withoutImages(jobs map[string]any) {
 	for _, v := range jobs {
 		if job, ok := v.(map[string]any); ok {
 			delete(job, "image")
+			// The first update flags the repository Vertex after its installation
+			// stage planned, so the second adds the two Vertex variables to the
+			// shared env: a convergence, not a rewrite of the job.
+			if env, ok := job["env"].(map[string]any); ok {
+				delete(env, "ANTHROPIC_VERTEX_PROJECT_ID")
+				delete(env, "CLOUD_ML_REGION")
+			}
 		}
 	}
 }

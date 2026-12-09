@@ -764,13 +764,15 @@ func TestUpdateKeepsAnOptedInInstallationsServiceUnchanged(t *testing.T) {
 		"bundle_secret":    "fugaro-project-aurora-creds-bundle-6b0e9a4c7d21f358",
 		"firebase_project": fpID,
 		"rtdb_url":         r.db.URL,
-		"job_accounts": []any{map[string]any{
-			"provider": "bitbucket", "repo": "acme/sandbox", "workflow": "web"}},
-		"review_job_accounts": []any{map[string]any{
-			"profile": infra.ImplicitReviewProfile, "provider": "bitbucket", "account": config.DefaultClaudeAccount}},
-		"shared_job_accounts": []any{map[string]any{
-			"profile": "standard", "provider": "bitbucket", "account": "",
-			"repos": []any{"bitbucket/acme/sandbox"}}},
+		// job_accounts gains the repository's own row, naming no workflow (J5d-a:
+		// the table owes its readers the repository once no job is the
+		// repository's), beside the earlier run's row, which is carried.
+		"job_accounts": []any{
+			map[string]any{"provider": "bitbucket", "repo": "acme/sandbox", "workflow": ""},
+			map[string]any{"provider": "bitbucket", "repo": "acme/sandbox", "workflow": "web"}},
+		// No review_job_accounts or shared_job_accounts: the per-account axes
+		// are retired whole (J5d-a), so the service's two legacy tables are
+		// forgotten rather than composed.
 		"url":            credentialsServiceURL,
 		"signer_account": infra.SignerAccountID + "@" + fpID + ".iam.gserviceaccount.com",
 		"verifier_accounts": []any{
