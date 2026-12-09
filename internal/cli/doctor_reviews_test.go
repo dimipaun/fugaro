@@ -243,11 +243,11 @@ func TestDoctorReviewsDueIsInTheDefaultView(t *testing.T) {
 	if got := doctorClassOf(info); got != doctorClassDecision {
 		t.Errorf("the old-newest line is classed %q, want %q: the state is valid and the line names the command for each choice", got, doctorClassDecision)
 	}
-	if out := doctorDefaultOutput(t, []doctorCheck{warning}); !strings.Contains(out, "reviews-due:") {
+	if out := doctorDefaultOutput(t, []doctorCheck{warning}); !strings.Contains(out, doctorHead(warning)) {
 		t.Errorf("the warning is not an item of the default view:\n%s", out)
 	}
 	out := doctorDefaultOutput(t, []doctorCheck{info})
-	if !strings.Contains(out, "yours to decide:") || !strings.Contains(out, "reviews-due-old:") {
+	if !strings.Contains(out, "==> Yours to decide") || !strings.Contains(out, "○ reviews-due-old  ") {
 		t.Errorf("the info line is not a decision the default view prints:\n%s", out)
 	}
 
@@ -271,7 +271,7 @@ func TestDoctorReviewsDueIsInTheDefaultView(t *testing.T) {
 	if wired.Class != doctorClassDecision {
 		t.Errorf("doctor classed its own reviews-due-old line %q, want %q", wired.Class, doctorClassDecision)
 	}
-	if out := doctorDefaultOutput(t, o.Checks); !strings.Contains(out, "reviews-due-old:") {
+	if out := doctorDefaultOutput(t, o.Checks); !strings.Contains(out, doctorHead(wired)) {
 		t.Errorf("doctor ran the check and its default view does not print it:\n%s", out)
 	}
 

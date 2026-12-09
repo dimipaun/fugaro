@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
+	"github.com/dimipaun/fugaro/internal/verify"
 )
 
 // objectsContaining lists the bucket objects under the run's prefix whose
@@ -102,6 +103,39 @@ func TestVerifyRecordsInResultAreRedacted(t *testing.T) {
 	}
 	if len(rec.Verify) == 0 || len(rec.Verify[0].Failed) == 0 {
 		t.Fatalf("no failed tests recorded: %+v", rec.Verify)
+	}
+	if keys := objectsContaining(t, h, secret); len(keys) > 0 {
+		t.Fatalf("the secret is stored unredacted in %v", keys)
+	}
+}
+
+// TestVerifyScopeFilterIsRedacted: a record's scope_filter is built from the
+// verify settings, which live in <StateDir>/workflow.json -- 0644 in a
+// directory the agent can write, and re-read per invocation -- so a secret the
+// agent puts in verify_run is stored in result.json and verify/<n>.json, and
+// printed from them, unless the record is redacted like the rest of the text
+// the agent can influence.
+func TestVerifyScopeFilterIsRedacted(t *testing.T) {
+	const secret = "Suite.beta"
+	h := newHarness(t, "", nil)
+	h.deps.Env = append(filterEnv(h.deps.Env, "ANTHROPIC_API_KEY"), "ANTHROPIC_API_KEY="+secret)
+	scoped := func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+		s, err := verify.LoadSettings(h.deps.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.VerifyRun, s.VerifyPackages = secret, "./internal/cli"
+		if err := verify.WriteSettings(h.deps.StateDir, s); err != nil {
+			t.Fatal(err)
+		}
+		return agent.Result{}, nil
+	}
+	rec, err := h.run(t, scoped, implement("feature"), review("ship", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Verify) == 0 || rec.Verify[0].ScopeFilter == "" {
+		t.Fatalf("no verify recorded a scope filter, so this test holds about nothing: %+v", rec.Verify)
 	}
 	if keys := objectsContaining(t, h, secret); len(keys) > 0 {
 		t.Fatalf("the secret is stored unredacted in %v", keys)

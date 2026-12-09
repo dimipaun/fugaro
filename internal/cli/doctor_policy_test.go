@@ -242,7 +242,7 @@ func TestDoctorPolicyChecks(t *testing.T) {
 	})
 
 	t.Run("a policy older than the binary", func(t *testing.T) {
-		const olderHead = "warning policy-older-than-binary: "
+		const olderHead = "! policy-older-than-binary  "
 		// Decode refuses a version mismatch in either direction, and the two
 		// directions have opposite remedies: a newer node needs a newer Fugaro,
 		// and an older one is the node the policy stage of the next `fugaro
@@ -269,9 +269,12 @@ func TestDoctorPolicyChecks(t *testing.T) {
 		if !strings.Contains(c.Fix, "fugaro update") || !strings.Contains(c.Fix, "in place") {
 			t.Errorf("the check does not name the migration that repairs an older node: %+v", c)
 		}
+		// The line is the update group's: the migration is `fugaro update`'s own
+		// stage, so the node is one of the ids that group names rather than a
+		// row of its own.
 		human, _, _ := execute(t, "doctor", "--dir", t.TempDir())
-		if item := doctorHumanItem(t, human, olderHead); !strings.HasSuffix(item, "run `fugaro update`") {
-			t.Errorf("the node the migration reaches is not met with the update's own command: %q", item)
+		if line := updateGroupLine(human); !strings.Contains(line, "policy-older-than-binary") {
+			t.Errorf("the node the migration reaches is not met with the update's own command: %q\n%s", line, human)
 		}
 		if _, ok := doctorChecksByID(t)["policy-newer-than-binary"]; ok {
 			t.Error("policy-newer-than-binary fired for a node older than this binary")
