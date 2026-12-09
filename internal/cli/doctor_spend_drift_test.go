@@ -97,17 +97,30 @@ func TestDriftAlarmOutsideBandOnly(t *testing.T) {
 	if c.Class != doctorClassActionable {
 		t.Errorf("the drift check is classed %q, want the default view's own class", c.Class)
 	}
-	// And the one screen the owner reads carries both of them, which is why the
-	// check has no short form in doctor_render.go's maps: a sentence keyed by
-	// the ID alone cannot name a model or a factor.
+	// And the one screen the owner reads carries the model and the factor, which
+	// is why the check has no short form in doctor_render.go's maps: a sentence
+	// keyed by the ID alone cannot name either. The screen's line is the check's
+	// own first clause for the same reason — it is the clause the two names are
+	// in — and the rest of the sentence is what --all carries.
 	line, _, _ := execute(t, "doctor", "--dir", t.TempDir())
-	head := "warning " + spendDriftCheckID + ": "
-	if !strings.Contains(line, head) {
+	i := strings.Index(line, spendDriftCheckID)
+	if i < 0 {
 		t.Fatalf("the default view does not print the drift:\n%s", line)
 	}
-	shown := line[strings.Index(line, head):]
+	shown := line[i:]
+	if j := strings.IndexByte(shown, '\n'); j >= 0 {
+		shown = shown[:j]
+	}
 	if !strings.Contains(shown, model) || !strings.Contains(shown, "1.22x") {
 		t.Errorf("the default view's drift line does not name the model and the factor: %q", shown)
+	}
+	// What the one line leaves out — the dollars it measured against the band,
+	// and the key that sets a model's price — is in --all, whole.
+	all, _, _ := execute(t, "doctor", "--all", "--dir", t.TempDir())
+	for _, want := range []string{model, "$1.10", "$0.75-$0.90", "model_prices"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("--all does not carry %q:\n%s", want, all)
+		}
 	}
 }
 

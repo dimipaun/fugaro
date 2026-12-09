@@ -186,6 +186,23 @@ type Record struct {
 	// ran. The counts do not carry it: a retry counts a whole earlier
 	// selection's tests while running a few of them. Empty on a build.
 	Selection string `json:"selection,omitempty"`
+	// ScopeFilter is the launch's verify scope, in one line: the -run
+	// expression and the packages it applies to
+	// (docs/test-level-selection/verify-scope.md), so a reader of the record
+	// can say a run's tests were scoped and by what. Empty on a build and a
+	// lint, which select nothing, and on a test verify whose task named no
+	// scope — every record written before the field existed.
+	ScopeFilter string `json:"scope_filter,omitempty"`
+}
+
+// scopeFilterText names a launch's verify scope in one line for the record:
+// the -run expression and the packages it applies to. Empty when the task
+// named no scope, which is every unscoped launch.
+func scopeFilterText(verifyRun, verifyPackages string) string {
+	if verifyRun == "" && verifyPackages == "" {
+		return ""
+	}
+	return "-run " + verifyRun + " on " + verifyPackages
 }
 
 // Summary is the one-line result printed for the agent.
@@ -377,6 +394,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		StartedAt: start.UTC(), DurationS: now().Sub(start).Seconds(),
 	}
 	if o.Kind == KindTest {
+		rec.ScopeFilter = scopeFilterText(s.VerifyRun, s.VerifyPackages)
 		cases, err := ReadCases(s.RepoDir, s.Reports, start.Add(-mtimeSlack))
 		if err != nil {
 			return Record{}, err
