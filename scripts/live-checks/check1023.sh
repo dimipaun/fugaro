@@ -13,18 +13,20 @@
 # It runs two invocations of one package -- internal/cli by default -- ROUNDS
 # times each, alternating, in the checkout named by --repo-dir:
 #   A: go test -count=1 -run '^TestU' <pkg>       the existing update selection
-#   B: go test -count=1 -run '<update tests named beside others>' <pkg>
+#   B: go test -count=1 -run '<update tests named beside the rest>' <pkg>
 # B's expression is built from the package's own tests: `go test -list '^TestU'`
-# names the update tests, and a handful of the package's other top-level tests
-# are added beside them by name. A's answer is the control: if the existing
-# selection is itself unstable the run cannot attribute anything to B, and the
-# block says so.
+# names the update tests, and every other top-level test of the package is added
+# beside them by name -- the whole body the update tests share a binary with,
+# which is the sharing D3833's fear is about. `--others N` narrows that body to
+# the first N by name, for a run that wants to place the flake. A's answer is the
+# control: if the existing selection is itself unstable the run cannot attribute
+# anything to B, and the block says so.
 #
 # It READS and runs the package's own tests. It writes nothing into the
 # installation or the checkout: the only thing it creates is a scratch directory,
 # removed by its own EXIT trap.
 #
-# Usage:      bash scripts/live-checks/check1023.sh [--repo-dir <path>] [--package ./internal/cli] [--rounds 20] [--others 5]
+# Usage:      bash scripts/live-checks/check1023.sh [--repo-dir <path>] [--package ./internal/cli] [--rounds 20] [--others <all|N>]
 #             bash scripts/live-checks/check1023.sh --dry-run
 # Needs:      bash, mktemp, go (the module's own toolchain), grep, sed, date.
 #             Nothing is installed; no cloud, no project, no credential is read.
@@ -161,12 +163,17 @@ run_one() {
 }
 
 # build_selection writes B's -run expression from the package's own tests and
-# prints it: every ^TestU test, then the first OTHERS other top-level tests,
-# each anchored by name so the expression reaches exactly what it says.
+# prints it: every ^TestU test, then the package's other top-level tests -- all
+# of them, or the first OTHERS where OTHERS is a number -- each anchored by name
+# so the expression reaches exactly what it says.
 build_selection() {
   local updates others
   updates=$(printf '%s\n' "$UPDATE_TESTS" | sort -u | sed 's/^/^/;s/$/$/' | paste -sd'|' -)
-  others=$(printf '%s\n' "$ALL_TESTS" | grep -v '^TestU' | sort -u | sed -n "1,${OTHERS}p" | sed 's/^/^/;s/$/$/' | paste -sd'|' -)
+  if [ "$OTHERS" = all ]; then
+    others=$(printf '%s\n' "$ALL_TESTS" | grep -v '^TestU' | sort -u | sed 's/^/^/;s/$/$/' | paste -sd'|' -)
+  else
+    others=$(printf '%s\n' "$ALL_TESTS" | grep -v '^TestU' | sort -u | sed -n "1,${OTHERS}p" | sed 's/^/^/;s/$/$/' | paste -sd'|' -)
+  fi
   if [ -n "$others" ]; then printf '%s|%s' "$updates" "$others"; else printf '%s' "$updates"; fi
 }
 
@@ -198,7 +205,7 @@ on_signal() {
 print_plan() {
   say "dry run: NOTHING below was run and no tool was called. A real run would first refuse a shell started with tracing on, then:"
   say "  [local] go test -list '^TestU' $PACKAGE and go test -list '.*' $PACKAGE in $REPO_DIR (the package's own tests)"
-  say "  [local] build B's expression: every ^TestU test beside the first $OTHERS other top-level tests, by name"
+  say "  [local] build B's expression: every ^TestU test beside the package's $([ "$OTHERS" = all ] && echo "every other top-level test" || echo "first $OTHERS other top-level tests"), by name"
   say "  [local] $ROUNDS times, alternating: go test -count=1 -timeout $GO_TIMEOUT -run '^TestU' $PACKAGE  (A)"
   say "  [local]                          go test -count=1 -timeout $GO_TIMEOUT -run '<B>' $PACKAGE  (B)"
   say "and then print one FACT per round (A's and B's status and seconds) plus A's and B's tallies and the answer: flaky=yes, flaky=no, or flaky=inconclusive where the control (A) was itself unstable. This check writes nothing and creates nothing but its scratch directory."
@@ -233,7 +240,7 @@ main() {
   SELECTION=$(build_selection)
   fact selection PASS "B: -run '$SELECTION'"
   fact rounds PASS "$ROUNDS rounds, alternating A (^TestU) and B; A's expression is ^TestU"
-  fact others PASS "B names the first $OTHERS of the package's other top-level tests beside the update ones"
+  fact others PASS "B names the package's $([ "$OTHERS" = all ] && echo "every other top-level test" || echo "first $OTHERS other top-level tests") beside the update ones"
 
   local a_fail=0 b_fail=0 i astatus bstatus astart bstart
   for i in $(seq 1 "$ROUNDS"); do
@@ -262,7 +269,7 @@ main() {
 REPO_DIR=${CHECK1023_REPO_DIR:-.}
 PACKAGE=${CHECK1023_PACKAGE:-./internal/cli}
 ROUNDS=${CHECK1023_ROUNDS:-20}
-OTHERS=${CHECK1023_OTHERS:-5}
+OTHERS=${CHECK1023_OTHERS:-all}
 DRY_RUN=${CHECK1023_DRY_RUN:-}
 KEEP_SCRATCH=${CHECK1023_KEEP_SCRATCH:-}
 GO_TIMEOUT=20m
@@ -280,19 +287,22 @@ while [ $# -gt 0 ]; do
   --package=*) PACKAGE=${1#--package=}; shift ;;
   --rounds) [ $# -ge 2 ] || die "--rounds needs a count"; ROUNDS=$2; shift 2 ;;
   --rounds=*) ROUNDS=${1#--rounds=}; shift ;;
-  --others) [ $# -ge 2 ] || die "--others needs a count"; OTHERS=$2; shift 2 ;;
+  --others) [ $# -ge 2 ] || die "--others needs a count or 'all'"; OTHERS=$2; shift 2 ;;
   --others=*) OTHERS=${1#--others=}; shift ;;
   --dry-run) DRY_RUN=1; shift ;;
   --help | -h)
-    printf 'usage: %s [--repo-dir <path>] [--package ./internal/cli] [--rounds 20] [--others 5] [--dry-run]\n' "$PROG" >&2
-    printf 'Check 1023: is internal/cli flaky when its update tests are named beside others (U1)?\n' >&2
+    printf 'usage: %s [--repo-dir <path>] [--package ./internal/cli] [--rounds 20] [--others <all|N>] [--dry-run]\n' "$PROG" >&2
+    printf 'Check 1023: is internal/cli flaky when its update tests are named beside the rest (U1)?\n' >&2
     exit 0 ;;
-  *) die "usage: $PROG [--repo-dir <path>] [--package ./internal/cli] [--rounds 20] [--others 5] [--dry-run]" ;;
+  *) die "usage: $PROG [--repo-dir <path>] [--package ./internal/cli] [--rounds 20] [--others <all|N>] [--dry-run]" ;;
   esac
 done
 case "$ROUNDS" in '' | *[!0-9]*) die "--rounds $ROUNDS is not a whole number" ;; esac
 [ "$ROUNDS" -ge 1 ] || die "--rounds $ROUNDS runs nothing"
-case "$OTHERS" in '' | *[!0-9]*) die "--others $OTHERS is not a whole number" ;; esac
+case "$OTHERS" in
+all) ;;
+'' | *[!0-9]*) die "--others $OTHERS is not 'all' or a whole number" ;;
+esac
 
 trap finish EXIT
 trap on_signal INT TERM HUP

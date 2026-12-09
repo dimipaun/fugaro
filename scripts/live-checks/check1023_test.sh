@@ -48,6 +48,7 @@ expect_clean_scratch() { # what
 # The package's own tests, as `go test -list` would name them: two ^TestU ones
 # and four others, so B's expression is the two update tests beside four names.
 SELECTION_WANT='^TestUpdateInstall$|^TestUpdateMigrate$|^TestDoctor$|^TestList$|^TestRun$|^TestShow$'
+SELECTION_TWO='^TestUpdateInstall$|^TestUpdateMigrate$|^TestDoctor$|^TestList$'
 
 write_state() { # dir name body
   mkdir -p "$1/state"
@@ -171,6 +172,7 @@ test_no_flakiness() {
   expect_contains "$out" "FACT update-tests: PASS" "no flakiness: the update tests were read"
   expect_contains "$out" "TestUpdateInstall" "no flakiness: the update test is named"
   expect_contains "$out" "FACT selection: PASS — B: -run '$SELECTION_WANT'" "no flakiness: B's expression is built from the package's own tests"
+  expect_contains "$out" "FACT others: PASS — B names the package's every other top-level test beside the update ones" "no flakiness: the default body is the whole package beside the update tests"
   expect_contains "$out" "FACT a: PASS" "no flakiness: the control held"
   expect_contains "$out" "FACT b: PASS" "no flakiness: B held"
   expect_contains "$out" "FACT flaky: PASS — no:" "no flakiness: the answer"
@@ -179,6 +181,19 @@ test_no_flakiness() {
   expect_contains "$(cat "$dir/logs/go.calls")" "-run ^TestU ./internal/cli" "no flakiness: A ran"
   expect_contains "$(cat "$dir/logs/go.calls")" "-run $SELECTION_WANT ./internal/cli" "no flakiness: B ran"
   expect_clean_scratch "no flakiness"
+}
+
+# --others N narrows B's body to the first N of the package's other tests, for a
+# run that wants to place the flake; the default is the whole body.
+test_others_narrows_the_body() {
+  local dir=$work/others
+  prepare "$dir"
+  run_args=(--repo-dir "$dir" --rounds 2 --others 2)
+  run1023 "$dir" ok
+  expect_status "$status" 0 "others 2: the verdict"
+  expect_contains "$out" "FACT selection: PASS — B: -run '$SELECTION_TWO'" "others 2: only the first two other tests are named"
+  expect_absent "$out" "TestRun" "others 2: the third other test is left out"
+  expect_contains "$out" "FACT others: PASS — B names the package's first 2 other top-level tests beside the update ones" "others 2: the row says what it did"
 }
 
 # B flaked and the control did not: that is D3833's fear holding, and it is
@@ -296,6 +311,7 @@ t() {
 
 t test_dry_run
 t test_no_flakiness
+t test_others_narrows_the_body
 t test_b_flakes
 t test_the_control_was_unstable
 t test_no_update_tests_stops

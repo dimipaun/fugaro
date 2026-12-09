@@ -29273,8 +29273,10 @@ times each (default 20), in `--repo-dir`:
 - **A (the control):** `go test -count=1 -timeout 20m -run '^TestU' ./internal/cli` — the existing update
   selection, exactly as a launch runs it today.
 - **B (the question):** the same, with `-run` set to an expression built from the package's **own** tests —
-  every `^TestU` test, then the first `--others` (default 5) of the package's other top-level tests, each
-  anchored by name. `go test -list` supplies both lists, so B says exactly what it means on this checkout.
+  every `^TestU` test, then **every other top-level test of the package** (`--others N` narrows that body to
+  the first N by name, for a run that wants to place the flake), each anchored by name. The whole package's
+  body is D3833's own sharing — the update tests beside the rest — so a small sample would rarely reproduce
+  it. `go test -list` supplies both lists, so B says exactly what it means on this checkout.
 
 The check **measures, it does not judge**: it ends **0** whatever the answer. It ends **1** only when A was
 itself unstable, because then B's failures cannot be attributed to the selection, and **2** when it could

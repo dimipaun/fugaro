@@ -389,6 +389,11 @@ test_the_project_knob_and_flag_are_read() {
   run_env=(CHECK1022_PROJECT=fromknob)
   run1022 "$dir" ok
   expect_contains "$(cat "$dir/logs/fugaro.calls")" "doctor --json --project fromknob" "project knob: the installation read"
+  # Every read names the same installation the belong guard read: a runs ls,
+  # diagnose or logs left to resolve its own project could be another one.
+  expect_contains "$(cat "$dir/logs/fugaro.calls")" "runs ls --json --project fromknob --repo acme/app" "project knob: the window read"
+  expect_contains "$(cat "$dir/logs/fugaro.calls")" "diagnose --json --project fromknob $RUN_A" "project knob: the verify read"
+  expect_contains "$(cat "$dir/logs/fugaro.calls")" "logs --project fromknob $RUN_A" "project knob: the fallback read"
 
   local dir2=$work/flag
   prepare "$dir2"
@@ -396,6 +401,9 @@ test_the_project_knob_and_flag_are_read() {
   run_args=(--repo acme/app --repo-dir "$dir2" --project other)
   run1022 "$dir2" ok
   expect_contains "$(cat "$dir2/logs/fugaro.calls")" "doctor --json --project other" "project flag: the flag wins"
+  expect_contains "$(cat "$dir2/logs/fugaro.calls")" "runs ls --json --project other --repo acme/app" "project flag: the window read names it"
+  expect_contains "$(cat "$dir2/logs/fugaro.calls")" "diagnose --json --project other $RUN_A" "project flag: the verify read names it"
+  expect_contains "$(cat "$dir2/logs/fugaro.calls")" "logs --project other $RUN_A" "project flag: the fallback read names it"
 }
 
 test_no_repo_is_refused() {

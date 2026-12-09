@@ -31,9 +31,11 @@
 #             go (the whole-package count); gh is used for the CI row and its
 #             absence leaves that row `unknown`. Nothing is installed.
 # Where:      the installation --project names (default `fugaro`), read through
-#             `fugaro doctor --json`; --repo-dir (default `.`) should be a
-#             checkout of --repo for the `go test -list` read, and the whole
-#             count is `unknown` where it is not. Never belong.
+#             `fugaro doctor --json` and named on every read beside it
+#             (`runs ls`, `diagnose`, `logs`) so all four are one installation;
+#             --repo-dir (default `.`) should be a checkout of --repo for the
+#             `go test -list` read, and the whole count is `unknown` where it is
+#             not. Never belong.
 # Costs:      wall clock, and the `go test -list` builds: a minute or two.
 # Runs:       by YOU. No agent runs it: its own test (check1022_test.sh) drives
 #             it against fakes only.
@@ -312,7 +314,7 @@ step_run() {
   [ -n "$base" ] && [ "$base" != "-" ] || base=$BASE
 
   local doc=$SCRATCH/diag-$n.json got filter tests passed
-  if ! fugaro diagnose --json "$ref" >"$doc" 2>"$SCRATCH/diag-$n.err"; then
+  if ! fugaro diagnose --json --project "$NAME" "$ref" >"$doc" 2>"$SCRATCH/diag-$n.err"; then
     if [ ! -s "$doc" ]; then
       fact "$key" FAIL "run $short: fugaro diagnose --json $ref printed no document: $(head -n 1 "$SCRATCH/diag-$n.err")"
       UNMEASURED="${UNMEASURED:+$UNMEASURED }$key"
@@ -335,7 +337,7 @@ step_run() {
   [ -n "$pkgs" ] && whole=$(whole_count "$pkgs")
 
   local fallback=unknown
-  if fugaro logs "$ref" >"$SCRATCH/log-$n.txt" 2>"$SCRATCH/log-$n.err"; then
+  if fugaro logs --project "$NAME" "$ref" >"$SCRATCH/log-$n.txt" 2>"$SCRATCH/log-$n.err"; then
     if grep -q 'verify scope not used' "$SCRATCH/log-$n.txt"; then fallback=yes; else fallback=no; fi
   fi
 
@@ -380,9 +382,9 @@ on_signal() {
 print_plan() {
   say "dry run: NOTHING below was run and no tool was called. A real run would first refuse a shell started with tracing on, then read:"
   say "  [network] fugaro doctor --json --project $NAME  (the installation's project and region; never belong)"
-  say "  [network] fugaro runs ls --json --repo $REPO --since ${SINCE:-0}  (the window's rows, newest first)"
-  say "  [network] fugaro diagnose --json <run>  (each row's verify records, for the scope_filter)"
-  say "  [network] fugaro logs <run>  (the S2 fallback line, 'verify scope not used')"
+  say "  [network] fugaro runs ls --json --project $NAME --repo $REPO --since ${SINCE:-0}  (the window's rows, newest first)"
+  say "  [network] fugaro diagnose --json --project $NAME <run>  (each row's verify records, for the scope_filter)"
+  say "  [network] fugaro logs --project $NAME <run>  (the S2 fallback line, 'verify scope not used')"
   say "  [local]   go test -list '.*' <packages> in $REPO_DIR  (the whole package's count)"
   say "  [network] gh run list --repo $REPO --branch <base> --json …  (the CI row; unknown without gh)"
   say "and then print one FACT per scoped launch: its filter, tests, whole count, fallback, verify and ci. This check writes nothing and creates nothing but its scratch directory."
@@ -416,7 +418,7 @@ main() {
   local ls=$SCRATCH/ls.json rows
   local -a since=()
   [ -n "$SINCE" ] && since=(--since "$SINCE")
-  if ! fugaro runs ls --json --repo "$REPO" ${since[@]+"${since[@]}"} >"$ls" 2>"$SCRATCH/ls.err"; then
+  if ! fugaro runs ls --json --project "$NAME" --repo "$REPO" ${since[@]+"${since[@]}"} >"$ls" 2>"$SCRATCH/ls.err"; then
     stop "fugaro runs ls --json --repo $REPO failed: $(head -n 1 "$SCRATCH/ls.err") — run it yourself and read its answer"
   fi
   rows=$(reader runs "$ls" | head -n "$LIMIT")
