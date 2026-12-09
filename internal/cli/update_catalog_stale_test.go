@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
@@ -170,6 +171,24 @@ func putCatalogRecord(t *testing.T, slug, entry string, b catalogBuild) {
 	records[key] = string(rec)
 }
 
+// seedRecordsDir writes every record the rig's fake holds into a directory, so
+// a file-backed bucket serves the same bytes the write-dropping fake would
+// have: what the migration writes there is one a test can read back, which the
+// fake's fresh-per-open bucket never is.
+func seedRecordsDir(t *testing.T, dir string) {
+	t.Helper()
+	b, err := blobx.Open(t.Context(), "file://"+dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+	for k, v := range records {
+		if _, err := b.Create(t.Context(), k, []byte(v), "application/json"); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // catalogRecordState is the build record the fixture states for one entry, as
 // putCatalogRecord stores it: the entry's own name, every other input the
 // catalog check reads as this release's, the epoch and the age the test passes.
@@ -247,6 +266,58 @@ func TestUpdateRebuildsStaleEntriesOfEveryRepository(t *testing.T) {
 		if strings.Contains(all, unwanted) {
 			t.Errorf("the run leaves %q for an entry it rebuilt:\n%s", unwanted, all)
 		}
+	}
+}
+
+// TestUpdateMovesTheCatalogRecordsToTheProjectsKey: `fugaro update` runs A3's
+// migration before it judges any entry (D3812), so the record the release
+// behind wrote under a repository's slug is at the project's key by the time
+// the images stage reads it — and an installation at the previous release
+// reaches this one with `update` alone.
+//
+// The rig's record bucket drops writes, so this test backs it with a directory
+// instead: the migration's write is one the test reads back, and a run that
+// stopped calling it — or called it after the stage judged the entries — leaves
+// the project's key empty and fails here. The old key stays, because a run in
+// flight under the release behind still reads and writes it.
+func TestUpdateMovesTheCatalogRecordsToTheProjectsKey(t *testing.T) {
+	_, built, _ := catalogStaleRig(t, releaseBehindBuild(), releaseBehindBuild())
+
+	dir := t.TempDir()
+	seedRecordsDir(t, dir)
+	prev := openRecordBucket
+	openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) {
+		return blobx.Open(ctx, "file://"+dir)
+	}
+	t.Cleanup(func() { openRecordBucket = prev })
+
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("`fugaro update` failed with records still at the release behind's keys (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
+	}
+	got := append([]string(nil), *built...)
+	sort.Strings(got)
+	if strings.Join(got, ",") != "server,worker" {
+		t.Fatalf("the run rebuilt %q, want both stale entries: the migration does not change what is stale", got)
+	}
+	b, err := blobx.Open(t.Context(), "file://"+dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+	for _, entry := range []string{"server", "worker"} {
+		newKey, err := gcp.CatalogRecordKey(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := b.Read(t.Context(), newKey); err != nil {
+			t.Errorf("the record of %s is not at the project's key after `fugaro update`: the images stage's migration did not run before it judged the entry (D3812): %v", entry, err)
+		}
+	}
+	legacy := mustLegacyKey(t, mustSlug("github", "acme/app"), "server")
+	if _, _, err := b.Read(t.Context(), legacy); err != nil {
+		t.Errorf("the migration removed the old record at %s, which a run in flight still holds: %v", legacy, err)
 	}
 }
 
