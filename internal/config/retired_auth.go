@@ -42,18 +42,25 @@ func RetiredAuthOf(data []byte) string {
 // read of a repository's workflow secrets both read such a document.
 //
 // It answers data unchanged when the key is absent, so a file's own problems —
-// a duplicate key, a line number — are judged on the bytes as written. What it
-// hands back when it drops is the document node with the one pair removed,
-// marshalled: it takes the pair and nothing else, so a duplicate key beside it
-// is still a duplicate the strict decode refuses. A tree (map[string]any) would
-// keep the last of two and hide it, and the default branch refuses the key
-// anyway — so the hole would be on exactly the refs a hostile branch controls,
-// reopening the reader disagreement that refusing duplicates closes. The key is
-// named where a document still writes it (RetiredKeyNotes), never here.
+// a key YAML reads as other than a string, a line number — are judged on the
+// bytes as written. What it hands back when it drops is the document node with
+// the one pair removed, marshalled: it takes the pair and nothing else, so a
+// duplicate key beside it is still a duplicate the strict decode refuses. A tree
+// (map[string]any) would keep the last of two and hide it, and the default
+// branch refuses the key anyway — so the hole would be on exactly the refs a
+// hostile branch controls, reopening the reader disagreement that refusing
+// duplicates closes. The key is named where a document still writes it
+// (RetiredKeyNotes), never here.
 func dropRetiredAuthBytes(data []byte) ([]byte, []Problem) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, yamlProblems(err)
+	}
+	// The key-type problem is judged on the file as written, as Resolve judges
+	// it, even though the tree this call builds is not what the drop works on
+	// (a non-string key a map[string]any decode would still take).
+	if _, ps := docTree(&doc); len(ps) > 0 {
+		return nil, ps
 	}
 	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
 		return data, nil

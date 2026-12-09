@@ -113,6 +113,15 @@ func TestRetiredAuthIsDroppedOnEveryRef(t *testing.T) {
 	if _, ok := AgentOf(dupFile); ok {
 		t.Errorf("AgentOf accepted a duplicate key beside the retired agent.auth")
 	}
+	// A key YAML reads as other than a string is still refused on the bytes as
+	// written: the drop judges the file's own key problems before it takes the
+	// pair, so a reader with no tree of its own — RepoOf — refuses a key a
+	// map[string]any decode would silently take.
+	badKeyFile := []byte("version: 1\nproject: aurora\nworkflows:\n  1: { commands: { build: sh build.sh, test: sh test.sh } }\n" +
+		"agent: { auth: vertex }\n")
+	if _, ok := RepoOf(badKeyFile); ok {
+		t.Errorf("RepoOf accepted a non-string key beside the retired agent.auth")
+	}
 	// The key is still retired: the table names it.
 	if _, ok := scopeRow("agent.auth"); !ok {
 		t.Errorf("agent.auth left the retired-key table (D3761)")
