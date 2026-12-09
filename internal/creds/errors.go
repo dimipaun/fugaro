@@ -44,6 +44,31 @@ type ExhaustedUntil struct {
 	// It is false for an exhausted or broken candidate: a reset is a time rather
 	// than a question (C1.12), and a broken mark is the operator's (C1.21).
 	Probe bool
+	// Held is every credential the wait is about: the candidates whose own mark
+	// answers a time they could serve work at, in the order they were offered.
+	// At is the earliest of them and this is all of them, which is what a caller
+	// needs to name WHICH account ran out and what else the chain was waiting on
+	// — a selection that fails on the state alone has sent to nothing, so
+	// without this the run and the operator learn the instant and not the
+	// credentials the instant is about (the pauses of 2026-12-08, adb9/d00a/
+	// 6d17/28a9).
+	//
+	// It is names and tiers and never a value, like everything beside it. A
+	// candidate with no time at all — a broken mark, a cap no lapse frees — is
+	// not in it: there is no wait for it, and the selection that has none of
+	// these answers ErrNoCredential instead.
+	Held []Credential
+	// Earliest is the name of the credential At belongs to: the one whose own
+	// mark answers the earliest time, and therefore the one the wait is really
+	// about. It is the credential whose mark a reader looks at to say WHICH
+	// class of wait this is — a usage limit, a backoff — because Held is in the
+	// offered order and its first member is not necessarily the earliest.
+	//
+	// It is a name and never a value, and it is empty only where Held is: an
+	// answer a caller built by hand. A reader that finds it empty falls back to
+	// naming the credentials without a class, which is the shape before this
+	// field existed.
+	Earliest string
 }
 
 func (e *ExhaustedUntil) Error() string {

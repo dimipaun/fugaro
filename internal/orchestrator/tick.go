@@ -296,7 +296,8 @@ type Report struct {
 	Escalated int
 	// Waited is how many waits the cycle retried: a rung 3 hook that read a
 	// reading still moving and left the item where it stands for the next cycle
-	// to read again (LadderWaiting, MergeOutcome.Retry). It is not a move and
+	// to read again (LadderWaiting, MergeOutcome.Retry), or one that found the
+	// item held and waits on the person's own release. It is not a move and
 	// it is not a question — nothing was launched, landed or asked — and it is
 	// what keeps such a cycle from being read as one that did nothing: the
 	// daemon is waiting on something the reading says is going, and three of

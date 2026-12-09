@@ -30,7 +30,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -1872,33 +1871,29 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 	if _, err := NewAuthenticator(noPerRepo); err != nil {
 		t.Fatalf("NewAuthenticator refused a configuration whose per-repository jobs the job model's switch retired: %v", err)
 	}
-	// The CONVERGED state the switch leaves (J5c): all three job classes are
-	// empty and the repositories' build rows are the only ones left. They are
-	// the rows that spell the GCP project the installation's accounts live in,
-	// which is what the profile-job class's one account is derived from — and
-	// that class is what serves a switched installation's runs.
+	// The CONVERGED state the switch leaves (J5c): every job table is empty, and
+	// the project the installation's accounts live in is spelled explicitly
+	// (GCPProject) — there is no row left that could spell it. The profile-job
+	// class's one account is derived from that project, and the class is what
+	// serves a switched installation's runs: a service that could not derive it
+	// would refuse to start the installation the switch exists for.
 	converged := base
 	converged.JobAccounts, converged.SharedJobAccounts, converged.ReviewJobAccounts = nil, nil, nil
-	converged.RepoBuildAccounts = []RepoBuildAccount{{
-		Email:    testBuildSA,
-		Slug:     testSlug(t, testRepoPath),
-		Repo:     testRepo,
-		Provider: gitprov.KindGitHub,
-	}}
+	converged.GCPProject = testFirebase
 	auth, err := NewAuthenticator(converged)
 	if err != nil {
-		t.Fatalf("NewAuthenticator refused a converged job-model installation whose build rows are the only rows it holds: %v", err)
+		t.Fatalf("NewAuthenticator refused a converged job-model installation that spells its project: %v", err)
 	}
 	if want := ProfileJobAccount(testFirebase); auth.profileJobAccount != want {
-		t.Errorf("a converged installation derives the profile-job class's account %q, want %q: the build rows are then the only ones that spell its project", auth.profileJobAccount, want)
+		t.Errorf("a converged installation derives the profile-job class's account %q, want %q: the project it spells is then the only thing that names it", auth.profileJobAccount, want)
 	}
-	// And a configuration that holds no class at all is ACCEPTED since T8
-	// (F13, R6): the guard that refused the empty service went with the
-	// repository table, because an installation with no enrolled repository is
-	// a service that admits nobody — fail-closed, and a state `fugaro update`
-	// leaves an installation in rather than a defect.
+	if auth.jobProject != testFirebase {
+		t.Errorf("a converged installation's job project is %q, want %q", auth.jobProject, testFirebase)
+	}
+	// A configuration with no class and no project is accepted since T8: an
+	// installation with no enrolled repository admits nobody, fail-closed.
 	empty := converged
-	empty.RepoBuildAccounts = nil
+	empty.GCPProject = ""
 	if _, err := NewAuthenticator(empty); err != nil {
 		t.Fatalf("NewAuthenticator refused a configuration whose every class is empty: %v", err)
 	}

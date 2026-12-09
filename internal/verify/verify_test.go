@@ -89,6 +89,40 @@ func run(t *testing.T, f fixture, kind Kind, rerun bool) Record {
 	return rec
 }
 
+// scoped rewrites the fixture's settings with a launch's verify scope, the
+// task's verify_run/verify_packages the runner hands to every test verify.
+func (f fixture) scoped(t *testing.T, verifyRun, verifyPackages string) {
+	t.Helper()
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.VerifyRun, s.VerifyPackages = verifyRun, verifyPackages
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestVerifyRecordScopeFilter: a test verify of a launch that scoped its verify
+// records the scope filter — the -run expression and the packages it applies to
+// — so a reader of the record can say a run's tests were scoped and by what. An
+// unscoped test verify records none, and a build selects nothing and records
+// none even when the task carries a scope.
+func TestVerifyRecordScopeFilter(t *testing.T) {
+	f := setup(t)
+	f.scoped(t, "^TestDoctor", "./internal/cli")
+	if rec := run(t, f, KindTest, false); rec.ScopeFilter != "-run ^TestDoctor on ./internal/cli" {
+		t.Fatalf("scope_filter = %q, want the launch's scope", rec.ScopeFilter)
+	}
+	if build := run(t, f, KindBuild, false); build.ScopeFilter != "" {
+		t.Fatalf("a build recorded a scope filter: %q", build.ScopeFilter)
+	}
+	f.scoped(t, "", "")
+	if rec := run(t, f, KindTest, false); rec.ScopeFilter != "" {
+		t.Fatalf("an unscoped test verify recorded %q", rec.ScopeFilter)
+	}
+}
+
 func TestBuildPassAndFail(t *testing.T) {
 	f := setup(t)
 	if rec := run(t, f, KindBuild, false); !rec.Passed || rec.N != 1 {

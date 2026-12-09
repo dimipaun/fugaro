@@ -337,6 +337,17 @@ type Row struct {
 	// pause a credential decision wrote and on every node this release cannot
 	// read.
 	PauseReason string `json:"pause_reason,omitempty"`
+	// Pause is the pause's own block, and Cause is why the credentials service
+	// suspended the run (C3, contract-pause): the cause the service named on the
+	// same node `resume_at` comes from (`runstore.PauseNode.Why`), one short
+	// line naming the credential that ran out, the instant it is usable again
+	// and what else the chain tried — never a value. It is the read side's like
+	// the three above and is stamped from the same node (internal/cli's
+	// markPauses). The block is absent for a run that is not paused and for a
+	// node that carries no cause, which is every service of a release behind
+	// this one, so a reader that does not know the key loses nothing it was
+	// told. It is display data: nothing decides by it.
+	Pause *RowPause `json:"pause,omitempty"`
 	// Pushed means the run updated its branch, and PushedHead is the
 	// commit it pushed; see Pushed.
 	Pushed     bool       `json:"pushed"`
@@ -383,6 +394,16 @@ type Row struct {
 	// PR's status section is old, or the run's execution is gone: the run
 	// probably died and the draft was left as it was.
 	StaleDraft bool `json:"stale_draft,omitempty"`
+}
+
+// RowPause is the pause a run ended in, as the read side stamps it off the
+// credentials service's node (Row.Pause). It carries the cause alone for now:
+// the instant and the resumer are on the row's own keys, so this block holds
+// what a row has nowhere else to put.
+type RowPause struct {
+	// Cause is why the service suspended the run (runstore.PauseNode.Why),
+	// display text this reader holds to its bound before it prints it.
+	Cause string `json:"cause,omitempty"`
 }
 
 // Pushed reports whether the run of task t (nil when unreadable) with

@@ -31,7 +31,8 @@ they are written:
 
 - `fact_set` — `{"op":"fact_set","fact":{"key":"ci-flake","value":"the review round retried twice"}}`
   records one thing the loop has learned: `key` names it, `value` is what it
-  says.
+  says. A key beginning `hold_` is not one of yours: it is a work item's pause,
+  and it is refused for you.
 - `fact_delete` — `{"op":"fact_delete","fact":{"key":"ci-flake"}}` drops one. A
   delete carries no `value`.
 - `decision_add` — `{"op":"decision_add","decision":{"id":"ask-ci-flake","question":"Which of the two should this wait for?","waiting_on":"person"}}`
@@ -61,6 +62,8 @@ whole answer over one op you may not make:
   none of them. Ask with `decision_add` instead and name who has to answer;
 - you cannot move a work item's phase, record a run id or an attempt, or
   declare an intent. Those are the daemon's;
+- you cannot cancel, hold or release a work item. Stopping work is a person's
+  or a session's, and the op is refused for you;
 - you cannot launch anything, and you cannot widen a limit, a budget or a cap:
   nothing you write changes what the daemon may spend;
 - you cannot answer a question that waits on a person, or turn a refusal into

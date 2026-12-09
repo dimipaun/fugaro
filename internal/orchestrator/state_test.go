@@ -631,6 +631,7 @@ func TestSchemasMatchTheStructs(t *testing.T) {
 				"approve_op":        reflect.TypeOf(orchestrator.ApproveOp{}),
 				"plan_approve_op":   reflect.TypeOf(orchestrator.PlanApproveOp{}),
 				"plan_approve_item": reflect.TypeOf(orchestrator.PlanApproveItem{}),
+				"cancel_op":         reflect.TypeOf(orchestrator.CancelOp{}),
 				"archive_op":        reflect.TypeOf(orchestrator.ArchiveOp{}),
 				"decision_op":       reflect.TypeOf(orchestrator.DecisionOp{}),
 				"resolve_op":        reflect.TypeOf(orchestrator.ResolveOp{}),
