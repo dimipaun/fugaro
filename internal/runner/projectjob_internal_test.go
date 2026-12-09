@@ -762,9 +762,7 @@ func TestRunnerRefusesUncoveredAccount(t *testing.T) {
 			spec := &task.Spec{Version: 1, RunID: "20261018-101010-abcd", Repo: "acme/app", Ref: "main",
 				Workflow: identityWorkflow, OAuthToken: tc.selects, Task: "Add a feature"}
 			r := accountRun(t, job(tc.account), slug, spec, tc.policy)
-			// The vertex arm's value: the door reads none of it since RA10
-			// (R1), and the parameter goes with RA27.
-			err := r.checkProjectJobAccount(context.Background(), "vertex")
+			err := r.checkProjectJobAccount(context.Background())
 			if err == nil {
 				t.Fatalf("a run of %s selecting %q was admitted", job(tc.account), tc.selects)
 			}
@@ -826,7 +824,7 @@ func TestRunnerAdmitsTheAccountJobItsOwnConfigSelects(t *testing.T) {
 				Workflow: identityWorkflow, OAuthToken: tc.selects, Task: "Add a feature"}
 			job := gcp.ProjectJobName("standard", "github", tc.account)
 			r := accountRun(t, job, slug, spec, tc.policy)
-			if err := r.checkProjectJobAccount(context.Background(), "vertex"); err != nil {
+			if err := r.checkProjectJobAccount(context.Background()); err != nil {
 				t.Fatalf("a run of %s selecting %q was refused: %v", job, tc.selects, err)
 			}
 		})
@@ -920,7 +918,7 @@ func TestImplicitReviewJobAdmitsByTheProjectsList(t *testing.T) {
 	if err := r.admissionCheck(ctx); err != nil {
 		t.Fatalf("admissionCheck = %v: a repository on the project's allow_repos is admitted to the implicit review job", err)
 	}
-	if err := r.checkProjectJobAccount(ctx, "oauth"); err != nil {
+	if err := r.checkProjectJobAccount(ctx); err != nil {
 		t.Fatalf("checkProjectJobAccount = %v: a review job holds no token, and its class is what says so", err)
 	}
 	err := implicitReviewRun(t, gitprov.KindGitHub, "other/repo", p, true).admissionCheck(ctx)
@@ -1189,14 +1187,14 @@ func TestReviewRunAdmitsAJobWithNoToken(t *testing.T) {
 	spec := &task.Spec{Version: 1, RunID: "20261105-101010-abcd", Repo: "acme/app", Ref: "main",
 		Workflow: identityWorkflow, OAuthToken: "acme-personal", Task: "review the pull request"}
 	r := reviewVariantRun(t, "standard", p, "acme-personal", spec)
-	if err := r.checkProjectJobAccount(context.Background(), "oauth"); err != nil {
+	if err := r.checkProjectJobAccount(context.Background()); err != nil {
 		t.Fatalf("an OAuth review run on the review variant was refused: %v", err)
 	}
 	// The class's own job: the same check on a run with no marker is refused,
 	// which is what keeps this arm from being a hole in the coding arm. The
 	// marker is the task's mode (runClass), so that is what the fixture clears.
 	r.review, r.spec.Mode = false, ""
-	if err := r.checkProjectJobAccount(context.Background(), "oauth"); err == nil {
+	if err := r.checkProjectJobAccount(context.Background()); err == nil {
 		t.Fatal("a run with no review marker was admitted to the review variant's credential check")
 	}
 }

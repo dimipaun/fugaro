@@ -207,9 +207,8 @@ type WorkflowSecretsRequest struct {
 	// every version-1 call, and 2 on every version-2 one.
 	Version int `json:"version,omitempty"`
 	// AppID is the GitHub App ID the read of the repository's own fugaro.yaml
-	// is signed as (UO7, D3459). It is BuildCredentialsRequest.AppID's field for
-	// the same reason: it is the one thing a caller supplies to a GitHub App
-	// mint and it is not a secret (githubread.go), and the service's
+	// is signed as (UO7, D3459). It is the one thing a caller supplies to a
+	// GitHub App mint and it is not a secret (githubread.go), and the service's
 	// environment does not hold it — Global Constraint 12 keeps this service's
 	// Terraform member count where it is. A Bitbucket repository's call carries
 	// none, and the field is absent on a call that reads no file, which is why
@@ -293,133 +292,6 @@ type WorkflowSecretsResponse struct {
 	Name string `json:"name,omitempty"`
 	// Value is the credential's value.
 	Value string `json:"value"`
-}
-
-// BuildCredentialsPath is the path a REPOSITORY's build asks this service for
-// its credentials on (B4.3, R5, D2076, D2077): the git credential of the one
-// repository the calling account is bound to, and the build secrets of the
-// workflow the call names out of the record `fugaro update` wrote for that same
-// repository.
-//
-// It is a path of its own and not a field of BuildTokenPath, because the two
-// routes have two caller classes: that one's caller is the installation's
-// catalog-build identity, which names no repository and is answered the
-// repositories a published image map puts on the entry it names, while this
-// one's is a repository's build service account, whose whole binding is the one
-// repository it bakes (G20). One path with a class switch would be a route
-// whose answer depends on which list the caller happened to be in, which is
-// exactly what this service's one-class-per-route rule refuses everywhere.
-//
-// The contract is here rather than beside the route because the caller is
-// another package — the build step's `fugaro image git-credential` (B4.5) —
-// and a contract two packages spell is written down once, in this file.
-const BuildCredentialsPath = "/v1/build/credentials"
-
-// maxBuildCredentialsRequestBytes bounds a build-credentials call's body. The
-// whole request is a workflow name, a short list of environment-variable names
-// and an App ID, so the bound is the mint's and small on purpose: a body larger
-// than this is not one of these calls, and it is refused before it is decoded.
-const maxBuildCredentialsRequestBytes = 8 << 10
-
-// BuildCredentialsRequest is what such a call carries: the workflow whose build
-// secrets the build needs, the environment variables it needs them under, and —
-// for a GitHub repository — the App ID the mint's JWT is signed as.
-//
-// There is deliberately no field for the repository, the slug or the provider.
-// All three are the VERIFIED caller's own row (RepoBuildAccount), which the
-// deployment derived: a contract that let a build name its own repository would
-// be a contract whose service decided from what the call said about itself, and
-// a build of one repository would be able to ask for another's credentials —
-// the whole of what G20 refuses. A body that carries any of them is refused by
-// the strict decoder rather than read for the fields it does know.
-//
-// Workflow is the caller's text and is trusted for nothing: the record decides
-// whether it holds a secret for that workflow, and a workflow the record does
-// not hold is refused with a typed refusal rather than served the repository's
-// union. The account is per repository and not per workflow — that is what
-// makes it a build's account and not a job's — so the workflow is a SELECTOR
-// within the caller's own record and never a widening of what the caller may
-// reach: every entry the record holds under it belongs to the calling
-// repository.
-//
-// Secrets is the list of environment variables the build needs. It is the
-// build's own declaration (the derived image's `_SECRET_ENVS`) and it can only
-// NARROW: a name the record does not hold under the named workflow is refused
-// (workflowSecretNoSuchEnv's rule, B3.2), so a caller that names a name the
-// record does not hold learns that it is not recorded and nothing else. An
-// empty list is a workflow with no build secrets, which is a build served its
-// git credential alone.
-type BuildCredentialsRequest struct {
-	// Workflow is the workflow whose build secrets the build needs, spelled the
-	// way the record's own map is keyed (creds.WorkflowSecrets.Workflows).
-	Workflow string `json:"workflow"`
-	// Secrets are the environment variables the build needs the workflow's
-	// secrets under, held to config.EnvNameRE — the shape a job could mount a
-	// secret under, which is the shape the record's own entries carry.
-	Secrets []string `json:"secrets"`
-	// AppID is the GitHub App ID the mint's JWT is signed as (1 to 20 digits).
-	// It is required for a GitHub repository and refused for a Bitbucket one,
-	// and it is not a secret: it is the mint route's own field for the mint
-	// route's own reason — the service's environment does not hold it, so the
-	// caller supplies the project's own configuration value. A wrong App ID
-	// makes GitHub refuse the JWT; it cannot make the service sign with another
-	// App's key, because the key is the bundle's.
-	AppID string `json:"app_id,omitempty"`
-}
-
-// BuildGitCredential is the git credential the build clones and pushes with:
-// the username, the token's value and the host it is for. It is
-// provider-shaped rather than GitHub-shaped because the two providers answer
-// differently (D2076): a GitHub repository is answered a read-only installation
-// token the service just minted for it, and a Bitbucket one the bundle's own
-// token, whose reach is unchanged.
-//
-// ExpiresAt is GitHub's own instant and the zero time for a Bitbucket token,
-// which carries no expiry the service can read — so a client reads the zero
-// value as "no instant is known" and not as "expired".
-type BuildGitCredential struct {
-	// Provider is the provider the credential is for, echoed from the caller's
-	// own row so a client can never use a GitHub credential as a Bitbucket one.
-	Provider string `json:"provider"`
-	// Username is the git username the provider's HTTPS basic auth takes
-	// (github.GitUsername, bitbucket.GitUsername).
-	Username string `json:"username"`
-	// Token is the credential's value and the reason this endpoint exists.
-	// Nothing in this package logs it, and a caller must not either (G18).
-	Token string `json:"token"`
-	// Host is the host the credential is for (repourl.ProviderHost), which the
-	// service answers rather than the caller: a credential's destination is the
-	// provider's and never a call's.
-	Host string `json:"host"`
-	// ExpiresAt is when the token stops working, for a provider that says.
-	ExpiresAt time.Time `json:"expires_at,omitempty"`
-}
-
-// BuildSecretValue is one workflow secret the build asked for: the variable and
-// the value the record's container holds for it. It is the workflow-secrets
-// route's answer, in a list, for the build's own reason — a build needs the
-// whole set its workflow declares at once, and the one-line audit rule is kept
-// by the answer being one act.
-//
-// The value is a credential and this answer is the only place it appears
-// (G18): it is written no-store (writeReadAnswer), no header of the answer
-// carries it, and neither the audit line nor any refusal of this route can hold
-// it.
-type BuildSecretValue struct {
-	// Env is the variable the value is for, echoed so a client can never read
-	// one value as another variable's.
-	Env string `json:"env"`
-	// Value is the credential's value.
-	Value string `json:"value"`
-}
-
-// BuildCredentialsResponse is the route's answer: the git credential, and the
-// workflow secrets the call asked for in the order it asked for them. An empty
-// Secrets is a workflow with no build secrets, which is a build answered its
-// git credential alone.
-type BuildCredentialsResponse struct {
-	Git     BuildGitCredential `json:"git"`
-	Secrets []BuildSecretValue `json:"secrets"`
 }
 
 // StorageTokenPath is the path a RUN asks this service for the token that opens
@@ -659,6 +531,64 @@ const (
 	ErrorWorkflowSecretsOff = "workflow_secrets_off"
 )
 
+// The classes of a refusal: which of the causes the service can answer a
+// state_unavailable with produced it. They are written BESIDE the type and
+// never in its place, because the type is what a caller switches on and every
+// one of these shares it — which is the whole reason a caller that reads only
+// the type cannot say why a command failed.
+//
+// It is a closed set, like the tried list's reasons and for the same reason:
+// the class reaches a command's output, it is another writer's word, and a
+// value that is not one of these is dropped rather than printed. A refusal
+// whose type already says what happened — a request refused, an identity
+// refused — carries no class at all.
+const (
+	// ClassStopped is the operator's kill switch: unreadable, or on.
+	ClassStopped = "stopped"
+	// ClassBundle is the installation's credentials bundle, which could not be
+	// read.
+	ClassBundle = "bundle"
+	// ClassAppKey is the GitHub App key the bundle holds: absent, or not a key
+	// this service can sign with.
+	ClassAppKey = "app_key"
+	// ClassAppID is the GitHub App ID a repository is minted as: the call
+	// named none and the project records none.
+	ClassAppID = "app_id"
+	// ClassPolicy is the project's published policy or the installation's
+	// inventory, which could not be read.
+	ClassPolicy = "policy"
+	// ClassUpstream is the code host the service called on the caller's behalf:
+	// it refused, or the call to it failed. UpstreamStatus is the status it
+	// answered with, when it answered at all.
+	ClassUpstream = "upstream"
+	// ClassAnswer is the refusal's own body, which the service could not build.
+	ClassAnswer = "answer"
+	// ClassAudit is the line the act had to be written to, which could not be
+	// written (D143).
+	ClassAudit = "audit"
+)
+
+// ValidRefusalClass reports whether class is one this contract carries: a word
+// of the closed set above, or the empty string, which is every refusal whose
+// type is the whole answer. It is the reader's rule and the writer's, so "the
+// same rules on both sides" holds for this field as it does for the tried list.
+func ValidRefusalClass(class string) bool {
+	switch class {
+	case "", ClassStopped, ClassBundle, ClassAppKey, ClassAppID, ClassPolicy, ClassUpstream, ClassAnswer, ClassAudit:
+		return true
+	}
+	return false
+}
+
+// validUpstreamStatus reports whether an upstream status is one a host could
+// have answered with: zero, for a refusal whose upstream never answered, or an
+// HTTP status. It is bounded on both sides for the reason every other field of
+// this body is: nothing another writer sends is trusted, and a number a caller
+// prints is one this contract chose the shape of.
+func validUpstreamStatus(status int) bool {
+	return status == 0 || (status >= 100 && status <= 599)
+}
+
 // The statuses. An unverified caller is 403; everything the service cannot
 // answer now is 503, and the body's error type says which. A request the
 // gateway's own rules refuse is 400 — the status the gateway answers the same
@@ -868,6 +798,18 @@ type WireError struct {
 	Message string  `json:"message,omitempty"`
 	ResetAt int64   `json:"reset_at,omitempty"`
 	Tried   []Tried `json:"tried,omitempty"`
+	// Class is which of the causes the type does not name produced this
+	// refusal (the constants above), and it is written where a caller has to
+	// tell one of them from another. A caller prints the CLASS and never the
+	// message beside it: the class is a word of this contract's own closed set,
+	// and the message is another writer's sentence, written for an operator's
+	// log, which a command's output does not relay.
+	Class string `json:"class,omitempty"`
+	// UpstreamStatus is the status the code host answered with when the class
+	// is ClassUpstream, and absent when it answered nothing at all. It is a
+	// number and not a sentence: what the host said never leaves this service,
+	// because the request that failed carried a credential.
+	UpstreamStatus int `json:"upstream_status,omitempty"`
 	// Action and ResumeAt are the pause's own two members (C3's
 	// PauseMemberAction and PauseMemberResumeAt): the action the credentials
 	// service decided, and the instant a pause ends at. They are written for a
@@ -900,7 +842,8 @@ func WriteWireError(w http.ResponseWriter, status int, e WireError) {
 	// the other end of this contract would refuse is answered as the typed
 	// refusal it can act on instead. A body the runner can read is better than
 	// none.
-	unreadable := err != nil || validateTriedList(e.Tried) != nil || len(e.Message) > maxRefusalMessageBytes
+	unreadable := err != nil || validateTriedList(e.Tried) != nil || len(e.Message) > maxRefusalMessageBytes ||
+		!ValidRefusalClass(e.Class) || !validUpstreamStatus(e.UpstreamStatus)
 	if unreadable {
 		body = []byte(`{"error":"` + ErrorStateUnavailable + `"}`)
 		status = StatusUnavailable
@@ -962,6 +905,16 @@ func ReadWireError(status int, body []byte) (WireError, error) {
 	if err := validateTriedList(e.Tried); err != nil {
 		return WireError{}, err
 	}
+	// The class and the status are the writer's own rules read back, and they
+	// are held on this side because they are what a caller prints where the
+	// message is dropped: a body carrying a word outside the closed set, or a
+	// status no host could have answered, is not a body this contract wrote.
+	if !ValidRefusalClass(e.Class) {
+		return WireError{}, errors.New("credsvc: the refusal body names a class this contract does not carry")
+	}
+	if !validUpstreamStatus(e.UpstreamStatus) {
+		return WireError{}, errors.New("credsvc: the refusal body carries an upstream status no host could have answered")
+	}
 	e.Message = safetext.OneLine(e.Message)
 	return e, nil
 }
@@ -1005,12 +958,14 @@ type ExhaustedUntil struct {
 	Action   runstore.PauseAction
 	ResumeAt time.Time
 	// Why is the cause the service suspended the run for (C3's PauseMemberWhy),
-	// one short closed line built where the credential was marked
-	// (usageLimitWhy): the credential's name, the upstream status and error
-	// type, and the reset source. It is empty for an answer that carries none —
-	// a release behind, or a call that met an exhaustion it did not itself mark
-	// — and a reader that finds it empty prints nothing rather than inventing a
-	// cause.
+	// one short closed line: the credential's name, the upstream status and
+	// error type and the reset source when this call marked the credential
+	// (usageLimitWhy), and otherwise the class of the hold the earliest reset
+	// belongs to and the credentials the selection tried (pauseCause). It rides
+	// with an action — a pause, a wait or a halt, whose own detail the runner
+	// builds from it — and is empty for an answer that decided no action at all,
+	// which is a release behind; a reader that finds it empty prints nothing
+	// rather than inventing a cause.
 	Why string
 }
 

@@ -15,6 +15,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -633,11 +635,14 @@ func (e *cloudEnv) repoConfigAtTheRef(ctx context.Context, spec *task.Spec) (*co
 	// go without.
 	data, err := readRepoConfigAtRef(ctx, e, spec.Repo, spec.Ref)
 	switch {
-	case errors.Is(err, github.ErrFileNotFound):
+	case errors.Is(err, github.ErrFileNotFound), errors.Is(err, bitbucket.ErrFileNotFound):
 		// The ref resolved and its tree carries no fugaro.yaml: a repository with
 		// no document selects no clone workflow and no profile, and the project
 		// layer is never resolved on its own, so the per-repository job is not a
-		// fallback but the answer (spec.md §7).
+		// fallback but the answer (spec.md §7). It is the same row at either
+		// forge — each read answers it in its own package's sentinel, and both
+		// only where the absent file is the confirmed one (github's
+		// confirmAbsent, bitbucket's srcReadAnswer).
 		return nil, nil
 	case err != nil:
 		return nil, serviceReadRefusal(spec.Repo, spec.Ref, err)
@@ -647,8 +652,10 @@ func (e *cloudEnv) repoConfigAtTheRef(ctx context.Context, spec *task.Spec) (*co
 		// The read answered and the document does not resolve — a file that
 		// names a profile of no layer, a layer that no longer parses. It is
 		// D905's "a read that fails is a refusal": nothing was launched, and
-		// the fix is what `fugaro validate` reports against the file.
-		return nil, userErr("cannot read %s's fugaro.yaml at %s: the file the credentials service answered with does not resolve (%s), so the job this launch runs on cannot be decided from it. A document that does not resolve is what fugaro validate reports. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called", spec.Repo, oneLineCLI(spec.Ref), oneLineCLI(err.Error()))
+		// the fix is what `fugaro validate` reports against the file. It is
+		// this repository's own document, so it is marked as a skip a daemon
+		// cycle may take (repoReadRefused) and refused for a person unchanged.
+		return nil, &repoReadRefused{repo: spec.Repo, why: "its fugaro.yaml does not resolve", err: userErr("cannot read %s's fugaro.yaml at %s: the file the credentials service answered with does not resolve (%s), so the job this launch runs on cannot be decided from it. A document that does not resolve is what fugaro validate reports. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called", spec.Repo, oneLineCLI(spec.Ref), oneLineCLI(err.Error()))}
 	}
 	return cfg, nil
 }
@@ -694,26 +701,28 @@ func serviceReadRefusal(repo, ref string, cause error) error {
 		// The read mint is signed as the repository's App, and the App ID is the
 		// project's own recorded value (localcfg.Repo.GitHubAppID): a launch that
 		// cannot name it cannot ask for a read at all.
-		return userErr("cannot read %s's fugaro.yaml at %s as yourself: this installation's local config records no github_app_id for %s, and the read the credentials service mints is signed as that App, so the read that decides the run's job cannot be made. Run it from %s's checkout", repo, oneLineCLI(ref), repo, repo)
-	case errors.Is(cause, github.ErrRefNotFound):
+		return &repoReadRefused{repo: repo, why: "no github_app_id recorded for it", err: userErr("cannot read %s's fugaro.yaml at %s as yourself: this installation's local config records no github_app_id for %s, and the read the credentials service mints is signed as that App, so the read that decides the run's job cannot be made. Run it from %s's checkout", repo, oneLineCLI(ref), repo, repo)}
+	case errors.Is(cause, github.ErrRefNotFound), errors.Is(cause, bitbucket.ErrRefNotFound):
 		// The ref does not exist at the forge. A deleted, force-pushed or
 		// mistyped branch is not a reason to read another one (spec.md §3):
 		// the document is the one at the ref the run checks out, and no other
 		// ref's file places this run.
-		return userErr("cannot read %s's fugaro.yaml at %s: the repository has no such ref, and a deleted or never-pushed branch is not a reason to read another one — a launch is not placed by a document nobody read. Check the ref, or run it from %s's checkout. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called", repo, oneLineCLI(ref), repo)
+		return &repoReadRefused{repo: repo, why: "it has no such ref", err: userErr("cannot read %s's fugaro.yaml at %s: the repository has no such ref, and a deleted or never-pushed branch is not a reason to read another one — a launch is not placed by a document nobody read. Check the ref, or run it from %s's checkout. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called", repo, oneLineCLI(ref), repo)}
 	case errors.As(cause, &se) && se.Status == http.StatusForbidden:
 		// The mint is the service's and the set it asks with is the service's
 		// (A0's PersonReadTokenPermissions), so a forge that refuses this read
 		// is an installation whose service still mints the set before A0 — or
 		// an App not granted contents. The fix is the redeploy, and the
 		// message names the service and it, never the token and never GitHub's
-		// own text (spec.md §7).
+		// own text (spec.md §7). It is the whole installation's, not this
+		// repository's, so it is not a skip a cycle may take.
 		return userErr("cannot read %s's fugaro.yaml at %s: the installation's credentials service minted a token that cannot read a file; redeploy it with fugaro update", repo, oneLineCLI(ref))
-	case errors.Is(cause, github.ErrServiceReadIdentity):
+	case errors.Is(cause, github.ErrServiceReadIdentity), errors.Is(cause, bitbucket.ErrServiceReadIdentity):
 		// This machine could not present what a read mint is verified by: no
 		// gcloud, no Google account, an identity token that is not one header
 		// value. The refusal says so and names the fix; it is a local
-		// condition, not a remote one.
+		// condition, not a remote one — and it is the caller's, not this
+		// repository's, so it is not a skip a cycle may take.
 		return userErr("cannot read %s's fugaro.yaml at %s as yourself: %s. Run it from %s's checkout", repo, oneLineCLI(ref), oneLineCLI(cause.Error()), repo)
 	}
 	// Everything else is the service or the forge failing to answer — an
@@ -722,12 +731,51 @@ func serviceReadRefusal(repo, ref string, cause error) error {
 	// A forge that answered with a status is reported by that status alone,
 	// whatever it was and not only the 403 above: httpjson keeps up to 512
 	// bytes of the answer's body (httpjson.maxErrorBody), and GitHub's own
-	// text is not Fugaro's to print (spec.md §7).
+	// text is not Fugaro's to print (spec.md §7). It is one repository's read
+	// failing, so a daemon cycle skips that repository's items rather than
+	// failing the whole cycle over it.
 	why := oneLineCLI(cause.Error())
 	if errors.As(cause, &se) {
 		why = fmt.Sprintf("HTTP %d", se.Status)
 	}
-	return remote(fmt.Errorf("cannot read %s's fugaro.yaml at %s as yourself: the read that decides the run's job could not be made (%s). Run it from %s's checkout", repo, oneLineCLI(ref), why, repo))
+	return &repoReadRefused{repo: repo, why: "the read could not be made", err: remote(fmt.Errorf("cannot read %s's fugaro.yaml at %s as yourself: the read that decides the run's job could not be made (%s). Run it from %s's checkout", repo, oneLineCLI(ref), why, repo))}
+}
+
+// repoReadRefused marks a refusal that is one repository's own read of its
+// fugaro.yaml at the ref, and carries the repository with a cause short enough
+// for the one line a daemon's log gives a skip (orchestrator.RepoUnavailable).
+// It never changes what a person reads: Error is the refusal's own, unchanged,
+// and errors.As still finds the ExitError beneath it.
+//
+// The read's two whole-installation states are deliberately not marked — an
+// installation with no credentials service, and a caller whose identity cannot
+// be minted — because neither is this repository's and a cycle must still fail
+// on them (they would fail for every repository, and no cycle skip can hide
+// them).
+type repoReadRefused struct {
+	repo string
+	why  string
+	err  error
+}
+
+func (e *repoReadRefused) Error() string { return e.err.Error() }
+func (e *repoReadRefused) Unwrap() error { return e.err }
+func (e *repoReadRefused) Is(target error) bool {
+	return target == errRepoReadFailed
+}
+
+// errRepoReadFailed is what every repoReadRefused answers errors.Is with, so a
+// daemon's launcher reads a skip with the sentinel and never by type alone.
+var errRepoReadFailed = errors.New("this repository's fugaro.yaml could not be read")
+
+// repoReadCause returns the repository and the short cause a repoReadRefused
+// carries, and false for every other error.
+func repoReadCause(err error) (repo, why string, ok bool) {
+	var r *repoReadRefused
+	if !errors.As(err, &r) {
+		return "", "", false
+	}
+	return r.repo, r.why, true
 }
 
 // The two states a read cannot be attempted from at all, kept as sentinels so
@@ -828,6 +876,13 @@ func serviceReadRepoConfigAtRef(ctx context.Context, e *cloudEnv, repo, ref stri
 // is a sentinel rather than a message, so that the refusal's words stay with the
 // launch that cannot be decided (serviceReadRefusal).
 //
+// The App ID is a GitHub repository's alone. A repository whose entry names the
+// Bitbucket provider is read through the Bitbucket read path and has no App at
+// all, so it is not asked for one (the trip of 2026-12-08: a Bitbucket
+// repository was refused for want of an App it will never have). Every other
+// entry — github, or a provider the entry does not name — is read as GitHub and
+// needs the App, exactly as before.
+//
 // The repository's entry is matched in canonical form (localRepo, which is
 // localcfg.RepoFor), as every other reader of this launch's local config matches
 // it — a repos: entry is spelled the way the installation recorded the remote,
@@ -844,7 +899,7 @@ func (e *cloudEnv) serviceReadTarget(repo string) (url, appID string, err error)
 	if url == "" {
 		return "", "", errNoCredentialsService
 	}
-	if appID == "" {
+	if appID == "" && e.localRepoProvider(repo) != gitprov.KindBitbucket {
 		return "", "", errNoGitHubAppID
 	}
 	return url, appID, nil
@@ -868,6 +923,13 @@ func (e *cloudEnv) serviceReadTarget(repo string) (url, appID string, err error)
 // answered the decision and cannot be found a moment later). The way out it
 // names is the checkout: a launch from the repository's own checkout reads the
 // file out of its objects and asks the service for nothing.
+//
+// The forge the read is made at is the repository entry's provider and nothing
+// else: a Bitbucket repository has no App and no GitHub file at all, so it is
+// read through the service's Bitbucket read path and the Bitbucket API
+// (bitbucket.ServiceReadTokens and bitbucket.Provider.Contents), and a
+// repository whose entry names github — or names no provider — is read exactly
+// as it was before there was more than one.
 func serviceReadAtTheForge(ctx context.Context, e *cloudEnv, repo, ref string) ([]byte, error) {
 	url, appID, err := e.serviceReadTarget(repo)
 	if err != nil {
@@ -883,15 +945,34 @@ func serviceReadAtTheForge(ctx context.Context, e *cloudEnv, repo, ref string) (
 	// one when the service answers its identity refusal (personMintTokens,
 	// internal/gitprov/github's ServiceReadTokens.mint).
 	present, alternate := personMintTokens(func(ctx context.Context) (personMint, error) { return personIDToken(ctx, url) })
+	// The provider is the repository entry's own (localRepoProvider), and it is
+	// what decides the read's route and the forge it is made at: a Bitbucket
+	// repository is read through the credentials service's Bitbucket read path
+	// and its own API, never through a GitHub App it has no entry for. The two
+	// API roots and clients are the package's own seams (githubAPIURL,
+	// bitbucketAPIURL and their clients): nothing here reads a host or a proxy
+	// out of the environment, and a test points them at its own server.
+	if e.localRepoProvider(repo) == gitprov.KindBitbucket {
+		owner, name, ok := gitprov.SplitRepo(repo)
+		if !ok {
+			return nil, fmt.Errorf("cannot read %s's fugaro.yaml at %s: %s is not a repository in owner/name form", repo, oneLineCLI(ref), oneLineCLI(repo))
+		}
+		p, err := bitbucket.New(bitbucket.Options{
+			Workspace: owner, Slug: name,
+			BaseURL: bitbucketAPIURL, HTTP: bitbucketAPIClient,
+			TokenSource: (&bitbucket.ServiceReadTokens{URL: url, IDToken: present, AlternateIDToken: alternate, HTTP: bitbucketAPIClient}).Repo(repo),
+		})
+		if err != nil {
+			return nil, err
+		}
+		return p.Contents(ctx, "fugaro.yaml", ref)
+	}
 	ts := (&github.ServiceReadTokens{
 		URL:              url,
 		IDToken:          present,
 		AlternateIDToken: alternate,
 		HTTP:             githubAPIClient,
 	}).Repo(repo, appID)
-	// The API root and the client are the package's own seams (githubAPIURL,
-	// githubAPIClient): nothing here reads a host or a proxy out of the
-	// environment, and a test points both at its own server.
 	return github.FileAt(ctx, github.Options{AppID: appID, BaseURL: githubAPIURL, HTTP: githubAPIClient}, ts, repo, ref, "fugaro.yaml")
 }
 

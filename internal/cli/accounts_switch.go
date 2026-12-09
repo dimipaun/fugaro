@@ -64,9 +64,8 @@ and a switch takes no token away.
 
 TO must already be declared here — an account of the claude_accounts block,
 never an alias and never a pool — and its allow_data_to must cover every
-repository the keys it takes over serve: each repository whose own
-claude_accounts list names it, and every allow_repos entry of a profile that
-lists it. The refusal names the one command that widens the list.
+repository whose own claude_accounts list names it. The refusal names the one
+command that widens the list.
 
 FROM may be a declared account or the default account (the unsuffixed
 claude-oauth-token secret). It may not be an alias:
@@ -129,7 +128,7 @@ func runAccountsSwitch(cmd *cobra.Command, from, to string, o accountsSwitchOpti
 	if err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
-	// The subset rule is D3's, asked of the document this run would WRITE: what
+	// The coverage rule is D3's, asked of the document this run would WRITE: what
 	// the file holds today was already held to it when the keys named FROM, and
 	// the whole question here is whether TO may stand where FROM stood.
 	if err := accountsSwitchCoverage(after, to, keys); err != nil {
@@ -176,11 +175,12 @@ func runAccountsSwitch(cmd *cobra.Command, from, to string, o accountsSwitchOpti
 // the spelling a person reads, and what the key is about besides the rewrite.
 //
 // items is the list a list key holds — nil for the three scalar keys — which is
-// what settingsSetList compares the written list against. repo and profile name
-// the repository a repos.<repo> entry serves and the profile a
-// profiles.<profile> list belongs to: they are the two keys whose rewrite the
-// subset rule has to judge, and they are carried here rather than read back off
-// the key's own spelling.
+// what settingsSetList compares the written list against. repo names the
+// repository a repos.<repo> entry serves, which is the one list key whose
+// rewrite the coverage rule has to judge, and profile names the profile a
+// profiles.<profile> list belongs to, whose job triple stops being declared by
+// the rewrite (accountsSwitchJobRefusal). Both are carried here rather than read
+// back off the key's own spelling.
 type accountsSwitchKey struct {
 	key     string
 	path    []string
@@ -360,72 +360,29 @@ func accountsSwitchMembersWithout(lc *localcfg.Config, from string) []string {
 }
 
 // accountsSwitchCoverage is D3 asked of TO: an account a repository's own list
-// names, or that a profile lists, covers every repository that key serves —
-// and a switch may not write a key whose account does not, because the
-// repository's runs would then be admitted to spend a token that may not reach
-// them.
+// names covers every repository that key serves — and a switch may not write a
+// key whose account does not, because the repository's runs would then be
+// admitted to spend a token that may not reach them.
 //
 // It is asked of the document this run would write and not of the file as it is,
-// and the remedies are the two commands that settle each case: `accounts allow`
-// widens the account's own list, and a profile's allow_repos is the profile's to
-// narrow. The profile half is accountsDenySubsetRule's rule and its sentences,
-// because the two commands ask the same question about the same list — which is
-// why the remedy is spelled by accountsAllowCommand in both.
+// and the remedy is `accounts allow`, which widens the account's own list. A
+// profile's own allow_repos is not judged here: the account's reach is what
+// decides which repositories a run may spend it on, and a profile no longer
+// states that bound.
 func accountsSwitchCoverage(after *localcfg.Config, to string, keys []accountsSwitchKey) error {
 	acct := after.ClaudeAccounts[to]
 	for _, k := range keys {
-		switch {
-		case k.repo != "":
-			if acct.AllowsData(k.repo) {
-				continue
-			}
-			return userErr("repos.%s.claude_accounts names %s and claude_accounts.%s.allow_data_to does not cover %s: a repository's own list is what its runs may spend, and moving the entry onto an account whose token may not reach it is the one thing this command may not write — widen the account's list with `%s`, then run this switch again; nothing was written",
-				pluginwire.Printable(k.repo), pluginwire.Printable(to), pluginwire.Printable(to), pluginwire.Printable(k.repo),
-				accountsAllowCommand(to, []string{k.repo}, true))
-		case k.profile != "":
-			if err := accountsSwitchProfileCoverage(after, to, k.profile); err != nil {
-				return err
-			}
+		if k.repo == "" {
+			continue
 		}
+		if acct.AllowsData(k.repo) {
+			continue
+		}
+		return userErr("repos.%s.claude_accounts names %s and claude_accounts.%s.allow_data_to does not cover %s: a repository's own list is what its runs may spend, and moving the entry onto an account whose token may not reach it is the one thing this command may not write — widen the account's list with `%s`, then run this switch again; nothing was written",
+			pluginwire.Printable(k.repo), pluginwire.Printable(to), pluginwire.Printable(to), pluginwire.Printable(k.repo),
+			accountsAllowCommand(to, []string{k.repo}, true))
 	}
 	return nil
-}
-
-// accountsSwitchProfileCoverage is the profile half of that rule, in
-// accountsDenySubsetRule's own words: the preconditions a profile listing
-// accounts meets — its own exact allow_repos list — and then the coverage
-// question, repository by repository.
-func accountsSwitchProfileCoverage(after *localcfg.Config, to, profile string) error {
-	p := after.Profiles[profile]
-	if len(p.AllowRepos) == 0 {
-		return userErr("profiles.%s.claude_accounts would list %s and profiles.%s writes no allow_repos: a profile that lists accounts must write its own list, and without one which repositories it admits is undecidable — add allow_repos to profiles.%s, naming the repositories it admits, then run this again; nothing was written",
-			pluginwire.Printable(profile), pluginwire.Printable(to), pluginwire.Printable(profile), pluginwire.Printable(profile))
-	}
-	for _, pattern := range p.AllowRepos {
-		if strings.Contains(pattern, "*") {
-			return userErr("profiles.%s.allow_repos carries the wildcard %s, and a profile that lists accounts must name exact repositories: whether the account covers it is decided repository by repository, and a wildcard makes that undecidable — write the repositories themselves, then run this again; nothing was written",
-				pluginwire.Printable(profile), pluginwire.Printable(pattern))
-		}
-	}
-	var missing []string
-	for _, r := range p.AllowRepos {
-		if !accountsAddCovers(after.ClaudeAccounts[to].AllowDataTo, p.Provider, r) {
-			missing = append(missing, r)
-		}
-	}
-	if len(missing) == 0 {
-		return nil
-	}
-	// The remedy writes the account's own list, whose spelling is owner/name,
-	// while a profile's allow_repos is the canonical spelling the profile's
-	// provider qualifies (accountsDenySubsetRule's own reason for the trimming).
-	keep := make([]string, 0, len(missing))
-	for _, r := range missing {
-		keep = append(keep, strings.TrimPrefix(r, p.Provider+"/"))
-	}
-	return userErr("profiles.%s.allow_repos lists %s and claude_accounts.%s.allow_data_to does not cover %s: an account a profile lists covers every repository that profile admits, and the profile's repositories are the intersection of the two and never their union — widen the account's list with `%s`, or take the repositories out of profiles.%s.allow_repos, then run this again; nothing was written",
-		pluginwire.Printable(profile), strings.Join(missing, ", "), pluginwire.Printable(to), strings.Join(missing, ", "),
-		accountsAllowCommand(to, keep, true), pluginwire.Printable(profile))
 }
 
 // accountsSwitchLines is the one line per key the command prints before it

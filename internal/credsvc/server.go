@@ -251,18 +251,6 @@ func routeAct(path string) (purpose, credential string) {
 		// (checked), and the two purposes are the only ones a build's line
 		// carries.
 		return PurposeBuildToken, ""
-	case BuildCredentialsPath:
-		// A repository's build asks for its credentials under ONE purpose, and
-		// the credential that purpose's line names is the GIT credential the
-		// provider's answer selected — the App key for a GitHub repository, the
-		// bundle's bitbucket-token for a Bitbucket one (B4.3). This rule cannot
-		// read the provider off the path, and here it does not have to wait for
-		// the body either: the provider is the CALLER's own row (the class list
-		// the route verifies against), so it is known the moment the caller is,
-		// which is before any refusal that writes a line. The handler fills it
-		// in there (build.go) and names it on every line it writes, the way the
-		// proxy route names the bundle's token on every line of its own.
-		return PurposeBuild, ""
 	}
 	if strings.HasPrefix(path, BitbucketProxyPrefix) {
 		// The Bitbucket proxy route (B1.5), and the ONE route whose two facts
@@ -317,7 +305,7 @@ func servedRoute(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case MessagesPath, CountTokensPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, SignPath, VerifyPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, BuildCredentialsPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath:
+	case MessagesPath, CountTokensPath, ProviderRoutePath, ProviderCountTokensPath, MintPath, ContextTokenPath, SignPath, VerifyPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath, SlipPath, SlipClaimPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath, runstore.PausePath, PauseCancelPath, PauseResumePath, PauseRequestPath:
 		return true
 	// The six identity routes (C1, R2): a run's identity is issued here, with
 	// every one of them answered ahead of the shared parse below. The
@@ -406,14 +394,9 @@ type RepoJob struct {
 // a run's nodes — so the slug in this table is the slug a run token carries
 // and not a second spelling of it. Both derivations happen here rather than
 // being taken as arguments, because a table an operator typed is a table that
-// can disagree with the accounts that exist.
-//
-// A repository's BUILD account is deliberately not in this table: it is a
-// caller of the build-credentials route alone and never of a run route, and its
-// binding is its own row (RepoBuildAccount), which names a repository and no
-// workflow and is read by VerifyRepoBuild and by nothing here. A caller whose
-// email is in no row is refused, so an installation that passes nothing here
-// serves nobody (NewServer refuses the empty table).
+// can disagree with the accounts that exist. A caller whose email is in no row
+// is refused, so an installation that passes nothing here serves nobody
+// (NewServer refuses the empty table).
 func JobAccountsFor(fugaroProject, gcpProject, provider string, jobs []RepoJob) ([]JobAccount, error) {
 	out := make([]JobAccount, 0, len(jobs))
 	for _, j := range jobs {
@@ -433,85 +416,6 @@ func JobAccountsFor(fugaroProject, gcpProject, provider string, jobs []RepoJob) 
 			Slug:     slug,
 			Repo:     canonical,
 			Workflow: j.Workflow,
-		})
-	}
-	return out, nil
-}
-
-// RepoBuildAccount is one REPOSITORY's build service account and the binding
-// that account is (B4.3, R5, D2076, D2077): the account a repository's image
-// build and daily check run as, and the one repository whose credentials it is
-// served.
-//
-// It is the caller class of the build-credentials route and of nothing else,
-// and it is the whole of that route's admission: a call presents a Google ID
-// token, the verified email claim is looked up here, and the row it lands on is
-// the repository, the slug and the provider the call is answered about. No
-// field of the call can reach any of the three (G20).
-//
-// It is not JobAccount, and the difference is the point rather than a shape: a
-// job account names a workflow and is a run's, while a build account names a
-// repository and runs the build that bakes it. The two are different accounts
-// of different derivations (gcp.ServiceAccountID against
-// gcp.BuildServiceAccountID), and a service that read one as the other would
-// serve a build a run's credentials.
-type RepoBuildAccount struct {
-	// Email is the service account's address, as a Google ID token's verified
-	// email claim spells it.
-	Email string
-	// Slug is the repository's slug (task.Slug): the key a run's nodes are
-	// written under, the key the workflow-secrets record is written under
-	// (creds.PathWorkflowSecrets), and what every audit line of this service is
-	// keyed by.
-	Slug string
-	// Repo is the canonical repository name (projectpolicy.Canonical) the
-	// published policy speaks.
-	Repo string
-	// Provider is the provider the repository is held at (gitprov.KindGitHub
-	// or gitprov.KindBitbucket). It is the DEPLOYMENT's answer and never a
-	// call's: which credential the route issues from and which host its answer
-	// names are decided by it, so a caller that could name its own provider
-	// would be choosing what it is served.
-	Provider string
-}
-
-// RepoBuildAccountsFor computes the rows of an installation's repositories'
-// builds: one per repository, derived exactly as the repository root deploys
-// them (gcp.BuildServiceAccountID over task.Slug, the two functions the
-// deployer and the launcher share), each bound to the one repository it bakes
-// and to the provider it is held at.
-//
-// Its input is the same per-provider job list JobAccountsFor takes, and that is
-// deliberate: a repository's build exists exactly where its jobs do, so the
-// repositories this table names are the repositories the deployment holds and
-// not a second list an operator could let drift. Two jobs of one repository
-// (one per workflow) yield ONE row: the build account is per repository and
-// carries no workflow, which is what makes it a build's and not a job's.
-//
-// TestBuildAccountsAreTheNamesTheRepoRootDeploys builds one installation both
-// ways and requires the two sets to be equal, which is what makes the claim a
-// test rather than a comment.
-func RepoBuildAccountsFor(gcpProject, provider string, jobs []RepoJob) ([]RepoBuildAccount, error) {
-	seen := make(map[string]bool, len(jobs))
-	out := make([]RepoBuildAccount, 0, len(jobs))
-	for _, j := range jobs {
-		slug, err := task.Slug(provider, j.Repo)
-		if err != nil {
-			return nil, fmt.Errorf("credsvc: build accounts for %q: %w", j.Repo, err)
-		}
-		if seen[slug] {
-			continue
-		}
-		seen[slug] = true
-		canonical, err := projectpolicy.Canonical(provider, j.Repo)
-		if err != nil {
-			return nil, fmt.Errorf("credsvc: build accounts for %q: %w", j.Repo, err)
-		}
-		out = append(out, RepoBuildAccount{
-			Email:    serviceAccountEmail(gcp.BuildServiceAccountID(slug), gcpProject),
-			Slug:     slug,
-			Repo:     canonical,
-			Provider: provider,
 		})
 	}
 	return out, nil
@@ -769,17 +673,14 @@ type Config struct {
 	// nothing to bind — which NewServer refuses unless the deployment handed in
 	// a resolver of its own (Resolver), whose binding is its own.
 	JobAccounts []JobAccount
-	// RepoBuildAccounts are the installation's repositories' own build accounts
-	// (B4.3, R5): the same rows AuthConfig.RepoBuildAccounts holds, and the
-	// reason they are here as well is that they are the rows a converged
-	// job-model installation keeps (J5c) — its three job classes are empty and
-	// the builds are then the only rows that spell the GCP project this
-	// installation's accounts live in. The profile-job class's admission is
-	// held to that project (installationAccountDomain), so a deployment that
-	// held none of them would leave the class underivable and refuse every ask
-	// a profile job makes — the class a switched installation serves its runs
-	// as.
-	RepoBuildAccounts []RepoBuildAccount
+	// GCPProject is the GCP project this installation's job service accounts
+	// live in, spelled by the deployment (the same value AuthConfig.GCPProject
+	// carries). It is what the ticket route holds an ask's account domain to
+	// (installationAccountDomain), so an installation whose job tables the job
+	// model's switch has retired (J5c) still answers the one domain its
+	// accounts live in. Empty derives it from the three account tables above,
+	// which is what a deployment that names no project gets.
+	GCPProject string
 	// ReviewAccounts are the installation's review jobs (C3.9a): the same rows
 	// AuthConfig.ReviewJobAccounts holds, and the reason they are here as well
 	// is that the pairing needs the account NAME — the name the published
@@ -804,14 +705,18 @@ type Config struct {
 	// SharedJobAccounts makes: this installation has no shared project job, so
 	// no caller of that class exists.
 	SharedAccounts []SharedJobAccount
-	// Repos is the installation's repository table (RepositoryTableFor): the
-	// slug a run identity carries to the canonical repository name the
-	// published policy speaks. It is what pairs a review caller with a run,
-	// because a review job's account names no repository (review.go), and it
-	// is deliberately the same derivation the per-repository accounts are
-	// bound by rather than a second spelling of it. A slug it does not hold is
-	// refused, never guessed (D1066).
-	Repos map[string]string
+	// RepoAppIDs is the GitHub App ID the project records for each repository,
+	// keyed by the run identity's slug (the installation publishes it in
+	// FUGARO_GITHUB_APP_IDS). It is what a read mint that names no App ID is
+	// signed as (githubread.go's serviceAppID), so a person reads a
+	// repository's Dockerfile without recording the App's number on their own
+	// machine — the ID is not a secret, and a repository with no row here is
+	// refused by name rather than minted under another App.
+	//
+	// It is read from the deployment and not from the caller, and it is
+	// deliberately not a Terraform member per repository: it scales with
+	// neither secrets nor credentials (CLAUDE.md's orthogonality rule).
+	RepoAppIDs map[string]string
 	// Client is the HTTP client the upstream call is made with. nil is a client
 	// with the service's own bounds. Either way it is put through
 	// upstreamClient, so the client that carries a credential never follows a
@@ -899,19 +804,6 @@ type Verifier interface {
 	// repository, so the route it serves is answered ahead of RequestFromHTTP
 	// and the class is all it has.
 	VerifyBuildCaller(ctx context.Context, tok string) (string, error)
-	// VerifyRepoBuild admits the caller of the build-credentials route
-	// (build.go, B4.3): the installation's repositories' build accounts, and
-	// nothing else. It is a class of its own against one more list — the
-	// per-repository build service accounts — and its audience is this
-	// service's own URL alone, like every class whose caller is not a person.
-	//
-	// It answers the ROW the address matched rather than the address, because
-	// the route's whole binding is that row: the repository, the slug and the
-	// provider a build is served are the row's and never a call's (G20). A
-	// build holds no run identity and is a job of no repository, so the route
-	// it serves is answered ahead of RequestFromHTTP and the class is all it
-	// has.
-	VerifyRepoBuild(ctx context.Context, tok string) (RepoBuildAccount, error)
 }
 
 // PolicyReader is the published policy as the service reads it: the project's
@@ -1179,47 +1071,11 @@ func NewServer(cfg Config) (*Server, error) {
 		// service whose every issuance and every mint would refuse.
 		return nil, errors.New("credsvc: the service has no audit handler, so it cannot record a probe and a backed-off credential could never come back")
 	}
-	if len(cfg.JobAccounts) == 0 && len(cfg.Repos) == 0 && cfg.Resolver == nil {
-		// The table is the INSTALLATION's binding (N1): it is what
-		// installationResolver pairs a caller's verified account with, so an
-		// empty one leaves the deployment's own scope with nothing to bind — and
-		// a deployment that admits nobody is one an operator would read as
-		// healthy while every run halted (D143). Either table answers it and
-		// neither alone is the right question: they are the same rows read two
-		// ways, and the job model's switch (J5c) takes the job out of them and
-		// leaves the repository, so a switched installation has no per-repository
-		// account to bind and still resolves every run's slug through the
-		// repository table — while a deployment that holds neither is one that
-		// binds nothing. A deployment that hands in a
-		// resolver of its own binds its runs through that resolver instead: a
-		// workspace's scope takes the calling account's member and repositories
-		// from the published node (scope_workspace.go, C3), which is also the
-		// only place they can come from, because the workspace's container
-		// carries no job document and sets no FUGARO_JOB_ACCOUNTS
-		// (internal/infra/tf's WorkspaceServiceEnv, WS6). THIS TABLE is not what
-		// admits a caller there and its emptiness is not an admission: the
-		// resolver's own front door is the workspace's verifier, and a caller it
-		// does not admit is refused before any handler runs, while the handlers
-		// that verify their caller themselves read cfg.Auth above, whose table is
-		// the node's member accounts. Neither is this table, and a deployment
-		// that handed none in admits nobody here.
-		return nil, errors.New("credsvc: the service has no repository table, so it can bind no run to a repository")
-	}
-	if len(cfg.ReviewAccounts) > 0 && len(cfg.Repos) == 0 {
-		// The review class's pairing is the account's admission to the
-		// repository the run identity names, and the table is the only thing
-		// that can name it: a service with review accounts and no table would
-		// answer every review call with a refusal, which is fail-closed but is
-		// not the service the deployment configured.
-		return nil, errors.New("credsvc: the service has review job accounts and no repository table, so it can pair no review call with a run")
-	}
-	if len(cfg.SharedAccounts) > 0 && len(cfg.Repos) == 0 {
-		// The same refusal for the shared class and the same reason: its
-		// binding is the repository the run identity names, resolved through
-		// the table, so a service with shared accounts and no table would
-		// refuse every call of that class.
-		return nil, errors.New("credsvc: the service has shared project job accounts and no repository table, so it can pair no shared call with a run")
-	}
+	// The three guards that refused an empty repository table are gone (T8,
+	// F13, R6): the table is, so a service with no job account at all is the
+	// first-key case the owner's answer of 2026-12-04 lifted — an installation
+	// with no enrolled repository may run the service and its key bundle, and
+	// every run of one is refused at the pairing rather than at the start.
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
@@ -1396,7 +1252,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// "no admin endpoint" is kept by there being nothing to reach rather
 		// than by a check inside a handler.
 		s.refuse(w, http.StatusNotFound, "not_found",
-			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+SignPath+", "+VerifyPath+", "+BitbucketReadPath+", "+GitHubReadPath+", "+MergeMintPath+", "+LabelPath+", "+IssuePath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+BuildCredentialsPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+" and "+identitywire.JobPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
+			"this service serves POST "+MessagesPath+", "+CountTokensPath+", "+ProviderRoutePath+", "+ProviderCountTokensPath+", "+MintPath+", "+ContextTokenPath+", "+SignPath+", "+VerifyPath+", "+BitbucketReadPath+", "+GitHubReadPath+", "+MergeMintPath+", "+LabelPath+", "+IssuePath+", "+SlipPath+", "+SlipClaimPath+", "+runstore.PausePath+", "+PauseCancelPath+", "+PauseResumePath+", "+PauseRequestPath+", "+PoolDesignatePath+", "+PersonalPoolPath+", "+PersonalPoolGetPath+", "+WorkflowSecretsPath+", "+StorageTokenPath+", "+BuildTokenPath+", "+identitywire.TicketPath+", "+identitywire.ClaimPath+", "+identitywire.PairingPath+", "+identitywire.DevicePath+", "+identitywire.ProbePath+" and "+identitywire.JobPath+", and the run's own Bitbucket traffic under "+BitbucketProxyPrefix)
 		return
 	}
 	// The scope this call is served under (R1, C1), asked once and before any
@@ -1492,25 +1348,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// (readBuildRequest below), and the run-identity headers are refused by
 		// name inside the handler.
 		s.buildToken(ctx, w, r)
-		return
-	}
-	if r.URL.Path == BuildCredentialsPath {
-		// The ninth route answered before the shared parse, and a repository's
-		// build's reason is the other eight's (B4.3): a build holds no run
-		// identity and is a job of no repository — it is the service account
-		// its repository's image build and daily check run as — so
-		// RequestFromHTTP would refuse the call for the missing identity
-		// headers before the class ever read the token. What replaces the parse
-		// is this route's own read of the body (readBuildCredentialsRequest),
-		// and the run-identity headers are refused by name inside the handler.
-		//
-		// It is a route of its own rather than a branch of the build route
-		// above, and the two are different classes: that one's caller is the
-		// installation's catalog-build identity, which names no repository and
-		// is answered the repositories its own entry's map puts on it, while
-		// this one's is a repository's build, which is served that repository
-		// and no other (G20).
-		s.buildCredentials(ctx, w, r)
 		return
 	}
 	if r.URL.Path == IssuePath {
@@ -1701,15 +1538,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// itself (auditMint, refuseMint) takes both from the same rule.
 	purpose, credential := routeAct(r.URL.Path)
 	// The canonical repository the pairing resolved: the identity's own signed
-	// claim where it carries one, and the CALLER'S table (Repos, D1066) where it
-	// does not — never guessed from the slug's own text. The resolver refused a
-	// call it could not resolve, and the resolution is made here as well because
-	// the table and the claim are what the policy, the admission, the proxy and
-	// the mint are keyed by: a scope that answered a table without the slug it
-	// has just admitted is a deployment disagreeing with itself, and it is
-	// refused rather than served under an empty name. Where the table is a
-	// workspace's own FENCE, a claim that disagrees with it is refused here
-	// rather than allowed to widen it (R7).
+	// claim, never guessed from the slug's own text. The resolver refused a call
+	// it could not resolve, and the resolution is made here as well because the
+	// claim is what the policy, the admission, the proxy and the mint are keyed
+	// by: an identity that carries no claim is refused rather than served under
+	// an empty name (T8, R1). Where the scope's table is a workspace's own FENCE,
+	// a claim that disagrees with it is refused here rather than allowed to
+	// widen it (R7).
 	canonical, err := ResolveRepo(id.Repo, id.Slug, sc.Repos(), reposAreAFence(sc))
 	if err != nil {
 		s.refuseCall(ctx, w, id, purpose, credential, "", StatusUnverified, ErrorUnverifiedRunIdentity,
@@ -1921,8 +1756,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// admission and nothing below it is: the two identities have been
 		// verified, the pairing has fixed the repository this call is served
 		// for (canonical, G3) — the run's own job account's repository for a
-		// per-repository caller, and the run identity's own repository,
-		// resolved through the installation's table and admitted by the
+		// per-repository caller, and the run identity's own signed name,
+		// admitted by the
 		// calling job's profile, for a review caller and for a shared project
 		// job's caller (pairShared, G21) — and the operator's stop flag has
 		// been read, so a stopped service proxies nothing. It reads the
@@ -2957,10 +2792,9 @@ var runScopeSource RunScopeSource
 //
 // An identity that carries all three of RS7's claims (the workflow, the purpose
 // and the profile job) is answered its claim set: the repository is the
-// identity's own slug, the forge comes from the identity's signed name where it
-// carries one and the deployment's table otherwise, the context repositories
-// are the fcr claim's, and the workflow, the purpose and the job are the
-// identity's.
+// identity's own slug, the forge comes from the identity's signed name, the
+// context repositories are the fcr claim's, and the workflow, the purpose and
+// the job are the identity's.
 //
 // An identity that carries NONE of them is answered the zero scope, and that is
 // the release-behind path rather than an empty answer: callScope reads the zero
@@ -2979,16 +2813,14 @@ var runScopeSource RunScopeSource
 // completed from the identity's slug, and the day a launcher names all three the
 // full claim set is what the service answers by.
 //
-// The forge is read off the identity's own signed name where it carries one and
-// off the deployment's table where it does not (ResolveRepo, R1), and it is
-// never read off the run scope's `repo` claim, which stays a slug by contract
-// (F5): the canonical `provider/owner/name` is the identity's signed claim or
-// the installation's own word, and in neither case a caller's typed text. A
-// repository neither the claim nor the table answers — or one whose provider
-// this contract has no forge for — answers the empty forge, which Validate
-// refuses, and the refusal is the mint's and the proxy's own (mintWrongForge):
-// a repository this service cannot place is one it cannot choose a credential
-// for.
+// The forge is read off the identity's own signed name and off nothing else
+// (ResolveRepo, R1), and it is never read off the run scope's `repo` claim,
+// which stays a slug by contract (F5): the canonical `provider/owner/name` is
+// the identity's signed claim, and never a caller's typed text. An identity
+// that carries no name — or one whose provider this contract has no forge for —
+// answers the empty forge, which Validate refuses, and the refusal is the
+// mint's and the proxy's own (mintWrongForge): a repository this service cannot
+// place is one it cannot choose a credential for.
 func (src serverRunScope) RunScope(id Identity) identitywire.RunScope {
 	if id.Workflow == "" || id.Purpose == "" || id.ProfileJob == "" {
 		return identitywire.RunScope{}
@@ -3014,7 +2846,7 @@ func (src serverRunScope) RunScope(id Identity) identitywire.RunScope {
 // not: the provider segment of the canonical `provider/owner/name` either
 // answers (config.Providers' two spellings, C-RS's two forges).
 func (src serverRunScope) forge(id Identity) identitywire.Forge {
-	canonical, err := ResolveRepo(id.Repo, id.Slug, installationRepos(src.s), false)
+	canonical, err := ResolveRepo(id.Repo, id.Slug, nil, false)
 	if err != nil {
 		return ""
 	}

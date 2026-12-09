@@ -70,7 +70,7 @@ expect_count() { # file needle want what
   [ "$got" = "$3" ] || fail "$4: expected $3 line(s) matching '$2' in $(basename "$1"), got $got"
 }
 expect_match() { # haystack regex what: the haystack is a log, and the ids in it carry the second the run started
-  if printf '%s\n' "$1" | grep -Eq -- "$2"; then
+  if grep -Eq -- "$2" <<<"$1"; then
     return 0
   fi
   fail "$3: expected a line matching '$2'; got: $(printf '%s' "$1" | head -c "${CHECK720_TEST_HEAD:-2000}")"

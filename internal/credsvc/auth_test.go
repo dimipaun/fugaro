@@ -30,7 +30,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 )
 
@@ -200,6 +199,12 @@ type fixture struct {
 	auth    *Authenticator
 	keys    staticKeys
 	jobKeys staticKeys
+	// repo is the canonical repository the fixture's run token claims (the
+	// frp claim, T1/T2). It is set where the fixture's slug is a real
+	// repository's (newSvcWith) and left empty on the bare auth fixture, whose
+	// slug is not a repository at all: a claim that does not hash to the slug
+	// is refused (ValidateRepoClaim), so an auth test must not carry one.
+	repo string
 }
 
 // testNow is the instant every test's clock stands at.
@@ -281,6 +286,9 @@ func (f *fixture) runClaims(mutate ...func(map[string]any)) map[string]any {
 		"fp":        testProject,
 		"fx":        f.now.Add(2 * time.Hour).UnixMilli(),
 		"rb":        "operator@example.invalid",
+	}
+	if f.repo != "" {
+		c["frp"] = f.repo
 	}
 	for _, m := range mutate {
 		m(c)
@@ -546,8 +554,9 @@ func TestAuthIdentityCarriesTheContextRepos(t *testing.T) {
 // launcher's intent, so a claim that names another run's repository is the
 // refusal its own shape check is.
 //
-// An absent claim is the identity of a launcher of the release behind: it reads
-// empty, and its repository is resolved from the scope's table instead.
+// An absent claim reads as empty, and every route refuses such an identity
+// since T8: the installation's table that used to answer for it is gone
+// (ResolveRepo).
 func TestVerifyReadsTheRepositoryClaim(t *testing.T) {
 	f := newFixture(t)
 	f.slug = testSlug(t, testRepoPath)
@@ -1711,14 +1720,11 @@ func TestReviewAccountRefusalsNameTheAxisAndNotAnAccount(t *testing.T) {
 		})
 	}
 
-	// The service's own table is configured beside the verifier's, and the
-	// repository table is what NewServer requires before it reads the review
-	// rows at all: a service that admits a review caller without it could pair
-	// no call with a run.
+	// The service's configuration is read back so the review rows can be
+	// varied against a configuration NewServer already accepted.
 	var captured *Config
-	newSvcWith(t, func(s *svc, cfg *Config) {
+	newSvcWith(t, func(_ *svc, cfg *Config) {
 		captured = cfg
-		cfg.Repos = map[string]string{s.slug: testRepo}
 	})
 	if captured == nil {
 		t.Fatal("the fixture handed the test no configuration")
@@ -1783,17 +1789,9 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 		"no project":          func(c *AuthConfig) { c.Project = "" },
 		"no firebase project": func(c *AuthConfig) { c.FirebaseProject = "" },
 		"no audience":         func(c *AuthConfig) { c.Audience = "" },
-		// No class at all, and not the per-repository one alone: an
-		// installation whose per-repository jobs the job model's switch
-		// retired (J5c) has none of them and starts on the classes it does
-		// have, so the empty class that is a defect is the empty service
-		// (D143).
-		"no job account of any class": func(c *AuthConfig) {
-			c.JobAccounts, c.SharedJobAccounts, c.ReviewJobAccounts, c.RepoBuildAccounts = nil, nil, nil, nil
-		},
-		"no keys":     func(c *AuthConfig) { c.Keys = nil },
-		"no job keys": func(c *AuthConfig) { c.JobKeys = nil },
-		"no outcomes": func(c *AuthConfig) { c.Outcomes = nil },
+		"no keys":             func(c *AuthConfig) { c.Keys = nil },
+		"no job keys":         func(c *AuthConfig) { c.JobKeys = nil },
+		"no outcomes":         func(c *AuthConfig) { c.Outcomes = nil },
 		"an empty shared job account": func(c *AuthConfig) {
 			c.SharedJobAccounts = []SharedJobAccount{sharedRow(), {Email: ""}}
 		},
@@ -1873,35 +1871,31 @@ func TestNewAuthenticatorRefusesAnIncompleteConfig(t *testing.T) {
 	if _, err := NewAuthenticator(noPerRepo); err != nil {
 		t.Fatalf("NewAuthenticator refused a configuration whose per-repository jobs the job model's switch retired: %v", err)
 	}
-	// The CONVERGED state the switch leaves (J5c): all three job classes are
-	// empty and the repositories' build rows are the only ones left. They are
-	// the rows that spell the GCP project the installation's accounts live in,
-	// which is what the profile-job class's one account is derived from — and
-	// that class is what serves a switched installation's runs, so a guard that
-	// counted the three job classes alone would refuse to start the service the
-	// switch exists for.
+	// The CONVERGED state the switch leaves (J5c): every job table is empty, and
+	// the project the installation's accounts live in is spelled explicitly
+	// (GCPProject) — there is no row left that could spell it. The profile-job
+	// class's one account is derived from that project, and the class is what
+	// serves a switched installation's runs: a service that could not derive it
+	// would refuse to start the installation the switch exists for.
 	converged := base
 	converged.JobAccounts, converged.SharedJobAccounts, converged.ReviewJobAccounts = nil, nil, nil
-	converged.RepoBuildAccounts = []RepoBuildAccount{{
-		Email:    testBuildSA,
-		Slug:     testSlug(t, testRepoPath),
-		Repo:     testRepo,
-		Provider: gitprov.KindGitHub,
-	}}
+	converged.GCPProject = testFirebase
 	auth, err := NewAuthenticator(converged)
 	if err != nil {
-		t.Fatalf("NewAuthenticator refused a converged job-model installation whose build rows are the only rows it holds: %v", err)
+		t.Fatalf("NewAuthenticator refused a converged job-model installation that spells its project: %v", err)
 	}
 	if want := ProfileJobAccount(testFirebase); auth.profileJobAccount != want {
-		t.Errorf("a converged installation derives the profile-job class's account %q, want %q: the build rows are then the only ones that spell its project", auth.profileJobAccount, want)
+		t.Errorf("a converged installation derives the profile-job class's account %q, want %q: the project it spells is then the only thing that names it", auth.profileJobAccount, want)
 	}
-	// And the class is not conjured from nothing: the build rows are what
-	// spells the project, so a configuration that held none of them — every
-	// class empty — is still the empty service the guard refuses.
+	if auth.jobProject != testFirebase {
+		t.Errorf("a converged installation's job project is %q, want %q", auth.jobProject, testFirebase)
+	}
+	// A configuration with no class and no project is accepted since T8: an
+	// installation with no enrolled repository admits nobody, fail-closed.
 	empty := converged
-	empty.RepoBuildAccounts = nil
-	if _, err := NewAuthenticator(empty); err == nil {
-		t.Fatal("NewAuthenticator accepted a configuration whose every class, the repositories' builds included, is empty")
+	empty.GCPProject = ""
+	if _, err := NewAuthenticator(empty); err != nil {
+		t.Fatalf("NewAuthenticator refused a configuration whose every class is empty: %v", err)
 	}
 }
 

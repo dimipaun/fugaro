@@ -42,6 +42,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // testNoScopeLauncher is a THIRD person on the fixture's roster, and the one
@@ -77,10 +78,8 @@ func newIdentityE2E(t *testing.T, mutate ...func(*svc, *Config)) *identityE2E {
 	iam := gcpfake.NewIAMCredentials(t)
 	iam.AddSigner(testClaimSigner)
 	record, pauses := &recordFake{}, &pausesFake{}
-	repos := map[string]string{testSlug(t, testRepoPath): testRepo, testSlug(t, testOtherRepoPath): testOtherRepo}
 	scope, err := NewOrchestratedScope(
 		NewLaunchScope(LaunchScopeConfig{
-			Repos:   repos,
 			Records: RTDBAccess{DB: client},
 			Policy:  RTDBPolicy{DB: client},
 		}), record, pauses)
@@ -112,7 +111,6 @@ func newIdentityE2E(t *testing.T, mutate ...func(*svc, *Config)) *identityE2E {
 		// records and the scope's policy are all read over — one client, as
 		// the deployment has one.
 		cfg.DB = client
-		cfg.Repos = repos
 		cfg.Identity = IdentityConfig{
 			Signer:     testClaimSigner,
 			Operators:  []string{testLauncherAccount},
@@ -125,10 +123,12 @@ func newIdentityE2E(t *testing.T, mutate ...func(*svc, *Config)) *identityE2E {
 		}
 	})
 	// The records: the two people that may launch the fixture's repository, and
-	// a third the records place as a viewer of it. Nothing publishes a policy,
-	// which is the state of an installation that never published one: the
-	// allow-list admits every repository, and what judges a person is the grant
-	// it holds.
+	// a third the records place as a viewer of it. The policy is published and
+	// admits the fixture's repository, which is the state an enrolled project is
+	// in (`project repos add` runs the Policy stage, reconciliation U7) and the
+	// only one a ticket's ask can be signed in since T8: an ask that names its
+	// own repository has no allow_repos to admit it where nothing is published
+	// (R5, phase 2).
 	doc, err := accesslib.Encode([]accesslib.Grant{
 		scopeGrant(t, "user:"+testLauncherAccount, accesslib.RoleOperator, testRepo),
 		scopeGrant(t, "user:"+testOtherLauncher, accesslib.RoleOperator, testRepo),
@@ -138,6 +138,7 @@ func newIdentityE2E(t *testing.T, mutate ...func(*svc, *Config)) *identityE2E {
 		t.Fatalf("the fixture's grants: %v", err)
 	}
 	db.Set(accesslib.PathNode, json.RawMessage(doc))
+	db.Set(projectpolicy.PathShared(), json.RawMessage(testPolicyDoc()))
 	// The signer is the real construction (token.NewIAMSigner over
 	// token.IAMSigner) pointed at the fake endpoint: what a test replaces is
 	// where the service's own credential comes from, and everything above it —
@@ -164,6 +165,7 @@ func newIdentityE2E(t *testing.T, mutate ...func(*svc, *Config)) *identityE2E {
 func (e *identityE2E) ask() identitywire.TicketRequest {
 	return identitywire.TicketRequest{
 		Slug:              e.slug,
+		Repo:              testRepo,
 		Run:               e.run,
 		Account:           testJobSA,
 		Launcher:          testLauncherAccount,

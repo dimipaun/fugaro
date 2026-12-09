@@ -129,13 +129,16 @@ func TestAccountsDenyRemovesIt(t *testing.T) {
 	}
 }
 
-// TestAccountsDenyRefusesASubsetViolation is the rule a removal can break and
-// an addition cannot (accountsAddSubsetRule's rule, read on the account's own
-// list). The profile admits the repository the account would stop covering, so
-// the removal is refused with nothing written — silently narrowing what the
-// token may be spent from, in a profile that still admits it, is the state the
-// rule exists to prevent.
-func TestAccountsDenyRefusesASubsetViolation(t *testing.T) {
+// TestAccountsAllowIgnoresProfileLists: a profile that lists the account and
+// admits the repository is not a condition of either direction. The removed
+// subset rule refused this removal, so the pair was the one place a profile's
+// allow_repos bound an account; `allow` and `deny` edit
+// claude_accounts.NAME.allow_data_to and nothing else (spec §2.1, D3), and the
+// profile's own list is left exactly as the owner wrote it.
+//
+// The profile stays as it is: neither direction rewrites a profile, and the
+// list the account ends up with is the one the command was asked for.
+func TestAccountsAllowIgnoresProfileLists(t *testing.T) {
 	local := accountsAllowLocal + `
 profiles:
   standard:
@@ -149,25 +152,33 @@ profiles:
       - team-a
 `
 	_, path := settingsWriteHomeWith(t, local)
-	before := accountsAllowBytes(t, path)
 
-	_, _, err := execute(t, "accounts", "deny", "team-a", "owner/repo-a")
-	if err == nil {
-		t.Fatal("the subset rule was not applied")
+	// deny takes the repository the profile admits out of the account's own
+	// list — the removal the subset rule refused.
+	if _, _, err := execute(t, "accounts", "deny", "team-a", "owner/repo-a"); err != nil {
+		t.Fatalf("accounts deny team-a owner/repo-a: %v", err)
 	}
-	if ExitCode(err) != ExitUserError {
-		t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
+	lc := accountsAllowLoad(t, path)
+	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; len(got) != 0 {
+		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want no repository left", got)
 	}
-	for _, want := range []string{"owner/repo-a", "profiles.standard"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
+	if got := lc.Profiles["standard"].AllowRepos; !slices.Equal(got, []string{"github/owner/repo-a"}) {
+		t.Errorf("the profile's own list was rewritten: allow_repos = %v", got)
 	}
-	if !strings.Contains(err.Error(), "nothing was written") {
-		t.Errorf("the refusal does not say nothing was written: %v", err)
+	if !slices.Contains(lc.Profiles["standard"].ClaudeAccounts, "team-a") {
+		t.Errorf("the profile stopped serving the account: %v", lc.Profiles["standard"].ClaudeAccounts)
 	}
-	if after := accountsAllowBytes(t, path); string(after) != string(before) {
-		t.Errorf("a refused removal wrote the file:\n%s", after)
+
+	// allow puts it back, and the profile is still untouched.
+	if _, _, err := execute(t, "accounts", "allow", "team-a", "owner/repo-b"); err != nil {
+		t.Fatalf("accounts allow team-a owner/repo-b: %v", err)
+	}
+	lc = accountsAllowLoad(t, path)
+	if got := lc.ClaudeAccounts["team-a"].AllowDataTo; !slices.Equal(got, []string{"owner/repo-b"}) {
+		t.Errorf("claude_accounts.team-a.allow_data_to = %v, want [owner/repo-b]", got)
+	}
+	if got := lc.Profiles["standard"].AllowRepos; !slices.Equal(got, []string{"github/owner/repo-a"}) {
+		t.Errorf("the profile's own list was rewritten: allow_repos = %v", got)
 	}
 }
 
@@ -327,60 +338,28 @@ func TestAccountsAllowRefusesAnEntryTheFlowBlockCannotHold(t *testing.T) {
 	}
 }
 
-// TestAccountsDenyRemedyNamesEachRepositoryAsItsOwnWord: the two refusals that
-// hand the owner a command to paste — a name the config does not declare, and a
-// removal the subset rule refuses — spell that command the way this program's
-// own validator reads it. A list joined with spaces and quoted once is a single
-// word to the shell, so the paste is refused for a repository that is not
-// owner/name; and a profile's allow_repos is the canonical spelling
-// ("github/owner/repo-a"), which the account's own list is not and `accounts
-// allow` does not accept. Both refusals are read here through the command they
-// name, run on a config of their own: the remedy has to be a command that lands.
+// TestAccountsDenyRemedyNamesEachRepositoryAsItsOwnWord: the refusal that hands
+// the owner a command to paste — a name the config does not declare — spells
+// that command the way this program's own validator reads it. A list joined
+// with spaces and quoted once is a single word to the shell, so the paste is
+// refused for a repository that is not owner/name; the repositories are named
+// one word each. The refusal is read here through the command it names, run on
+// a config of its own: the remedy has to be a command that lands.
 func TestAccountsDenyRemedyNamesEachRepositoryAsItsOwnWord(t *testing.T) {
-	both := `claude_accounts:
-  team-a:
-    allow_data_to:
-      - owner/repo-a
-      - owner/repo-b
-profiles:
-  standard:
-    provider: github
-    cpu: 2
-    memory: 8Gi
-    timeout_class: 6h
-    allow_repos:
-      - github/owner/repo-a
-      - github/owner/repo-b
-    claude_accounts:
-      - team-a
-`
-	cases := []struct {
-		name  string
-		local string
-		args  []string
-		repos []string
-	}{
-		{name: "a name the config does not declare", local: accountsAllowLocal, args: []string{"accounts", "deny", "team-b", "owner/repo-a", "owner/repo-b"}, repos: []string{"owner/repo-a", "owner/repo-b"}},
-		{name: "a removal the subset rule refuses", local: both, args: []string{"accounts", "deny", "team-a", "owner/repo-a", "owner/repo-b"}, repos: []string{"owner/repo-a", "owner/repo-b"}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			settingsWriteHomeWith(t, tc.local)
+	repos := []string{"owner/repo-a", "owner/repo-b"}
+	settingsWriteHomeWith(t, accountsAllowLocal)
 
-			_, _, err := execute(t, tc.args...)
-			if err == nil {
-				t.Fatal("the removal was accepted")
-			}
-			name := tc.args[2]
-			if want := "accounts allow " + name + " " + strings.Join(tc.repos, " "); !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal does not name the remedy as one word per repository (want %q):\n%v", want, err)
-			}
-			// The remedy is a command this program has to accept, so it is run:
-			// the same validator that judged the removal judges it.
-			args := append([]string{"accounts", "allow", name}, tc.repos...)
-			if _, _, err := execute(t, args...); err != nil {
-				t.Errorf("the remedy the refusal names is refused by this program:\n%v", err)
-			}
-		})
+	_, _, err := execute(t, "accounts", "deny", "team-b", repos[0], repos[1])
+	if err == nil {
+		t.Fatal("the removal was accepted")
+	}
+	if want := "accounts allow team-b " + strings.Join(repos, " "); !strings.Contains(err.Error(), want) {
+		t.Errorf("the refusal does not name the remedy as one word per repository (want %q):\n%v", want, err)
+	}
+	// The remedy is a command this program has to accept, so it is run: the
+	// same validator that judged the removal judges it.
+	args := append([]string{"accounts", "allow", "team-b"}, repos...)
+	if _, _, err := execute(t, args...); err != nil {
+		t.Errorf("the remedy the refusal names is refused by this program:\n%v", err)
 	}
 }

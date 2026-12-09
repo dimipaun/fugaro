@@ -74,6 +74,10 @@ func TestDocsForgeLabelsStatusSection(t *testing.T) {
 		// service creates them with (D2437).
 		"**`fugaro:running`** (blue `1D76DB`)",
 		"**`fugaro:failed`** (red `D73A4A`)",
+		// The failed label clears when the pull request is ready, read from the
+		// listing the tick already takes (D2441).
+		"comes off as soon as the pull request is ready",
+		"no push event and no per-pull-request call is needed",
 		"**`spec:<name>`** (grey `6E7781`)",
 		// No success label, and why: ready already says it.
 		"There is no success label",
@@ -256,6 +260,48 @@ func TestDocsForgeLabelsReleaseNotes(t *testing.T) {
 	}
 	if !strings.Contains(limits, "`roles/iam.serviceAccountTokenCreator` on the daemon's account") {
 		t.Errorf("%s's `### Known limits` does not name the grant that has to exist on the machine before the daemon's token can be minted", forgeLabelsReleaseNotes)
+	}
+}
+
+// TestDocsForgeLabelsStaleLabelAnswered: the spec's stale-label open question is
+// answered in the spec and in the reconciliation, and the answer is one fact in
+// both — a failed run's `fugaro:failed` comes off once the pull request is ready,
+// with the draft state read from the listing the tick already takes (D2441).
+// The spec is the owner's document and keeps the question struck through rather
+// than deleted, so a reader who remembers it finds where the answer is.
+func TestDocsForgeLabelsStaleLabelAnswered(t *testing.T) {
+	spec := readDoc(t, "docs/forge-labels/spec.md")
+	questions := normSpace(docSection(t, "docs/forge-labels/spec.md", spec, "## Open questions"))
+	if !strings.Contains(questions, "Answered by D2441") {
+		t.Errorf("docs/forge-labels/spec.md's open questions no longer carry the stale-failed-label question as answered: the spec's list is where a reader finds which of its questions have an answer")
+	}
+	if !strings.Contains(normSpace(spec), "once the PR is ready") {
+		t.Errorf("docs/forge-labels/spec.md no longer says when `fugaro:failed` comes off: the answer is that it clears once the pull request is ready")
+	}
+
+	recon := normSpace(readDoc(t, "docs/forge-labels/reconciliation.md"))
+	for _, want := range []string{
+		// The decision itself, and its reason: ready is the same signal the
+		// spec already uses for success.
+		"**D2441**",
+		"comes off the moment it is ready",
+		"the draft state read from the bulk listing the tick already takes",
+		// R4 and R8 read the new rule, and D2433 is the row it supersedes.
+		"while that pull request is still a draft",
+		"superseding D2433",
+		// The other half of the question — a pull request with no label at all —
+		// is recorded where a reader looks: the finding that owns the paths a
+		// run outside the daemon takes, and the open item carrying the two
+		// follow-ups. Which path the owner's three pull requests took is not
+		// claimed: the job that answered this could read no live state.
+		"**O5.**",
+		"label a run the daemon did not launch",
+		"label items in a plan shard",
+		"registered into plan shard `X` is never visited",
+	} {
+		if !strings.Contains(recon, want) {
+			t.Errorf("docs/forge-labels/reconciliation.md does not say %q: the stale-label question's answer has to live in the reconciliation's own resolutions and decisions", want)
+		}
 	}
 }
 

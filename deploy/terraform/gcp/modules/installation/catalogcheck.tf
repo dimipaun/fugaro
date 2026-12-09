@@ -91,7 +91,7 @@ resource "google_storage_bucket_iam_member" "catalog_check_definitions" {
 # builds/<slug>/<workflow>/, which is the repository's daily check's. objectUser
 # is the whole of it: the check reads the record a build wrote and writes its
 # own check.json beside it. The condition is the input byte for byte
-# (gcp.CatalogRecordsCondition), one member per repository, so no entry of one
+# (gcp.CatalogRepositoryRecordsCondition), one member per repository, so no entry of one
 # repository can reach another's state.
 resource "google_storage_bucket_iam_member" "catalog_check_records" {
   for_each = var.catalog_check == null ? {} : { for r in var.catalog_check.repositories : r.slug => r }

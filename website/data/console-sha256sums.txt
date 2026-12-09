@@ -1,5 +1,5 @@
-44b5e15216bfddf4653dbea9b9ca568c3268753409038241d5c7bbdd097a0175  Fugaro Console-0.129.0-universal.dmg
-e6537b73b762f727d1793a6579ee4de6dc11b42379afcedeb6de02b05d0a1355  Fugaro Console-0.129.0-universal-mac.zip
-fc2acaf542531f8fafc0e42dd5f84e2777e4d0ee35d6bec0f9436e3f5f43734f  latest-mac.yml
-3df8167d2d3f3da0607dd3cefa7e31cbc7f77acf4813110e877c4bd445b6baff  Fugaro.Console-0.129.0-linux-x86_64.AppImage
-0e592c60b6a103b6e88c8ee8b2d5ff9d39d04d5838dae2d6d6ef1192f8db2c1e  Fugaro.Console-0.129.0-linux-amd64.deb
+75e7373c21085c56784c27558cc84ab257e61ca1cfb2a87a00b96093d4775f9a  Fugaro Console-0.130.0-universal.dmg
+e0ddcdbb46b2e6b2511abfa1ef2e7361dd9a44f3b5f5ed865066a30d596af463  Fugaro Console-0.130.0-universal-mac.zip
+47610891d909cb465ba3f8159b7891e1f1c325210866f93dba9295e28b0061eb  latest-mac.yml
+0bde108818d372a168c11669179aac24d2e606a81792d18103e1c6918dac227d  Fugaro.Console-0.130.0-linux-x86_64.AppImage
+d2b4a0555f9e22eefd3308b52ed609b8ad539578f948b8422d93536d81882066  Fugaro.Console-0.130.0-linux-amd64.deb

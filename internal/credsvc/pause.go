@@ -43,7 +43,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -344,7 +346,12 @@ func (b *pauseBook) forget(slug, run string) {
 // stage is the caller's validated stage name, and "" when it sent none. It is
 // carried only into the decision's log line, so a pause can be traced to the
 // stage that met it.
-func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string, launcher routing.Principal, stage, why string, now, reset time.Time) (runstore.PauseAction, time.Time) {
+//
+// why is the cause the answer will carry beside its action (pauseCause), and
+// tried is every credential the selection considered with the reason each was
+// dropped. Both reach the decision's own log line, which is the line an
+// operator reads to see which account ran out and what else the chain tried.
+func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string, launcher routing.Principal, stage, why string, tried []Tried, now, reset time.Time) (runstore.PauseAction, time.Time) {
 	set, err := s.pauseSettingsOf(ctx)
 	if err != nil {
 		// The settings could not be read, which is this service's own state:
@@ -368,7 +375,7 @@ func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string,
 	if dec.action == runstore.ActionPause {
 		resumeAt = dec.resumeAt.UTC().Format(time.RFC3339)
 	}
-	s.log.Info("credsvc: a pause was decided",
+	s.log.Info(decisionLine(slug, run, stage, dec.action, reset, tried),
 		"repository", slug,
 		"run", run,
 		"action", string(dec.action),
@@ -386,8 +393,14 @@ func (s *Server) answerExhausted(ctx context.Context, slug, run, resumes string,
 		// this is the same fact read at the decision.
 		"resumable", config.IsResumableStage(stage),
 		"resident", set.resident,
-		// why is the cause the answer carries beside the action, and "-" when
-		// the call made no mark of its own so the answer carries none.
+		// tried is every credential the selection considered with the reason
+		// each was dropped, and it is the field an operator reads to see WHICH
+		// account was exhausted and what else the chain tried. Names and
+		// classes, never a value.
+		"tried", triedLine(tried),
+		// why is the cause the answer carries beside the action; it names the
+		// credential that ran out, the instant it is usable again and what was
+		// tried, and it is never empty on this path.
 		"why", whyOrDash(why),
 	)
 	if dec.action != runstore.ActionPause {
@@ -627,6 +640,36 @@ func (s *Server) endPauseRequest(ctx context.Context, slug, run string) error {
 		return nil
 	}
 	return b.EndPauseRequest(ctx, slug, run)
+}
+
+// decisionLineMax bounds the pause decision's message. The line is one sentence
+// a person reads in a log viewer, and the tried list is the only part that can
+// grow with the project's bundle, so a long one is cut rather than allowed to
+// push the sentence past a screen.
+const decisionLineMax = 200
+
+// decisionLine is the one Info line a pause decision writes, as one sentence:
+// the run it was decided for, the stage that met it, the instant every source
+// is usable again, and every credential the selection tried with the class it
+// was dropped for. Those are the facts an operator could not read from the
+// pause alone (the pauses of 2026-12-08, adb9/d00a/6d17/28a9), and the same
+// facts are on the record's own fields beside it. Names and classes, never a
+// value.
+func decisionLine(slug, run, stage string, action runstore.PauseAction, reset time.Time, tried []Tried) string {
+	head := fmt.Sprintf("credsvc: a pause was decided for %s run %s at stage %s: reset %s, action %s",
+		slug, run, stage, reset.UTC().Format(time.RFC3339), action)
+	names := triedLine(tried)
+	if names == "" {
+		return head
+	}
+	room := decisionLineMax - len(head) - len("; tried ")
+	if room <= 0 {
+		return head
+	}
+	if len(names) > room {
+		names = strings.ToValidUTF8(names[:room], "")
+	}
+	return head + "; tried " + names
 }
 
 // whyOrDash renders a why for a log line: the cause, or "-" when the answer

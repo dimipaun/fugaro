@@ -40,8 +40,8 @@ import (
 // out on are held in it, the repository's own agent.auth is one the service
 // serves — the cascade, and since B2.3 an `api-key` or `oauth` one — and, for
 // those two, the project's published budget mode is `observe` or `enforce`, the
-// modes the gateway that reaches the service exists in (D2071,
-// infra.CredentialsServiceServes).
+// modes the gateway that reaches the service exists in (D2071, the repository's
+// switch).
 //
 // The tests here are the CLI's half of that — what `fugaro update` records and
 // what a launch is handed. The plan's half, which accessors and mounts a
@@ -58,7 +58,7 @@ func TestTheSwitchTurnsOnForACascadeRepositoryWithAReadyBundle(t *testing.T) {
 	plain, _ := launchWithCredentialsService(t, cascadeLaunchYAML, launchCredsURL, true)
 	want := envCredentialsServiceURL + "=" + launchCredsURL
 	if len(plain) != 1 || plain[0] != want {
-		t.Fatalf("the launch's plain Env = %v, want exactly [%s]: the installation has the service, the record vouches for its bundle and the repository is a cascade one — the three conditions of infra.CredentialsServiceServes — so the job is what the service is for\n", plain, want)
+		t.Fatalf("the launch's plain Env = %v, want exactly [%s]: the installation has the service, the record vouches for its bundle and the repository is a cascade one — the three conditions of the switch — so the job is what the service is for\n", plain, want)
 	}
 }
 

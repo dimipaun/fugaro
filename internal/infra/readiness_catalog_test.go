@@ -136,7 +136,7 @@ func TestReadinessRefusesAContextEntryBeforeTheGateIsFlipped(t *testing.T) {
 		}
 	}
 	f2, spec2 := contextCatalogSpec(t)
-	key, err := gcp.CatalogRecordKey(spec2.Slug, "base")
+	key, err := gcp.CatalogLegacyRecordKey(spec2.Slug, "base")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestReadinessRefusesAContextEntryBeforeTheGateIsFlipped(t *testing.T) {
 // imageCatalogShipped's, which covers every catalog entry there is.
 func TestReadinessDoesNotRefuseAnEntryWithNoContext(t *testing.T) {
 	f, spec := catalogSpec(t)
-	key, err := gcp.CatalogRecordKey(spec.Slug, "base")
+	key, err := gcp.CatalogLegacyRecordKey(spec.Slug, "base")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestReadinessAcceptsABuiltCatalogImage(t *testing.T) {
 		seed func(t *testing.T, f *cloud, spec RepoSpec)
 	}{
 		{"the build record", func(t *testing.T, f *cloud, spec RepoSpec) {
-			key, err := gcp.CatalogRecordKey(spec.Slug, "base")
+			key, err := gcp.CatalogLegacyRecordKey(spec.Slug, "base")
 			if err != nil {
 				t.Fatal(err)
 			}

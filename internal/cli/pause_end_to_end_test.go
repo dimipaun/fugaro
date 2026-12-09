@@ -37,6 +37,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -246,10 +247,7 @@ func (w *pauseWorld) pauseAnswers() {
 	if err != nil {
 		t.Fatalf("the fixture's credentials service's front door could not be built: %v", err)
 	}
-	scope, err := credentialsIdentityScope(w.db, map[string]string{
-		chainSlug(t, chainProviderA, chainAppRepo):   chainCanonical(t, chainProviderA, chainAppRepo),
-		chainSlug(t, chainProviderB, chainOtherRepo): chainCanonical(t, chainProviderB, chainOtherRepo),
-	}, nil, "aurora")
+	scope, err := credentialsIdentityScope(w.db, nil, "aurora")
 	if err != nil {
 		t.Fatalf("the fixture's launch-scope check could not be built: %v", err)
 	}
@@ -286,10 +284,6 @@ func (w *pauseWorld) pauseAnswers() {
 		JobAccounts: []credsvc.JobAccount{
 			{Email: chainAppAccount, Slug: chainSlug(t, chainProviderA, chainAppRepo), Repo: chainCanonical(t, chainProviderA, chainAppRepo)},
 			{Email: chainOtherAccount, Slug: chainSlug(t, chainProviderB, chainOtherRepo), Repo: chainCanonical(t, chainProviderB, chainOtherRepo)},
-		},
-		Repos: map[string]string{
-			chainSlug(t, chainProviderA, chainAppRepo):   chainCanonical(t, chainProviderA, chainAppRepo),
-			chainSlug(t, chainProviderB, chainOtherRepo): chainCanonical(t, chainProviderB, chainOtherRepo),
 		},
 	})
 	if err != nil {
@@ -513,7 +507,8 @@ func (w *pauseWorld) ticket(t *testing.T, slug string, spec *task.Spec) string {
 	i := &launchIssuer{service: w.svc.address(), now: w.now,
 		identity: func(context.Context, string) (personMint, error) { return personMint{Token: w.launcherToken()}, nil }}
 	ans, err := launchAskTicket(context.Background(), i, identitywire.TicketRequest{
-		Slug: slug, Run: spec.RunID, Account: chainAppAccount, Launcher: pauseOwner,
+		Slug: slug, Repo: chainCanonical(t, chainProviderA, chainAppRepo),
+		Run: spec.RunID, Account: chainAppAccount, Launcher: pauseOwner,
 		Branch: "fugaro/" + spec.RunID, MaxRuntimeSeconds: int(pauseTicketRuntime / time.Second),
 		Workflow: spec.Workflow, Purpose: identitywire.PurposeCode,
 	})
@@ -1183,6 +1178,11 @@ func (w *pauseWorld) recordPauseFixtures(t *testing.T, slug string, rec *runstor
 	// fixture's.
 	node.ResumeAt = pauseFixtureInstant.
 		Add(time.UnixMilli(node.ResumeAt).Sub(rec.StartedAt).Round(time.Second)).UnixMilli()
+	// The cause is a sentence with a wall-clock instant inside it, like the
+	// record's reason — and unlike the reason it is KEPT, because it is the fact
+	// VS4's fixture exists to carry: the instant inside it is shifted onto the
+	// fixture's clock and every other byte is the service's own.
+	node.Why = shiftCauseInstant(node.Why, at)
 
 	repo := chainCanonical(t, chainProviderA, chainAppRepo)
 	title := "Add the thing"
@@ -1269,6 +1269,27 @@ func (w *pauseWorld) recordPauseFixtures(t *testing.T, slug string, rec *runstor
 		t.Fatal(err)
 	}
 	pauseFixture(t, "paused.json", append(mobileDoc, '\n'))
+}
+
+// causeInstant is the instant a cause's sentence carries: an RFC3339 UTC stamp
+// is the only shape this service writes, in every head it can build (usageLimit
+// Why's reset, pauseCause's own sentence), and matching the shape rather than a
+// position is what keeps a credential's name from being read as one.
+var causeInstant = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z`)
+
+// shiftCauseInstant moves every instant a cause's sentence carries onto the
+// fixture's clock, leaving the rest of the sentence as the service wrote it: a
+// golden compared byte for byte cannot hold the real clock's second, and the
+// sentence is what the fixture is read for. A cause that names no instant is
+// returned unchanged.
+func shiftCauseInstant(why string, at func(time.Time) time.Time) string {
+	return causeInstant.ReplaceAllStringFunc(why, func(s string) string {
+		tm, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			return s
+		}
+		return at(tm).Format(time.RFC3339)
+	})
 }
 
 // ---------------------------------------------------------------------------

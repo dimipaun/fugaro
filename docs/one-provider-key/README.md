@@ -1,6 +1,6 @@
 # One provider key per provider
 
-**Status: plan only; nothing is implemented; no task approved.** Spec owner: Dimi Paun (the owner). Date: 2026-12-02. Checked against `origin/main` at `7e6b92a8d`.
+**Status: implemented (7/7); the owner's live check passed 2026-12-08 on the installation `fugaro` (the equal-entry collapse is covered by tests, not observed live).** Spec owner: Dimi Paun (the owner). Date: 2026-12-02. Checked against `origin/main` at `7e6b92a8d`.
 
 A provider key (OpenRouter's, for one) is held once for the project instead of once per repository, and `fugaro update` collapses the per-repository copies it proves equal. It amends D3008 of [keys-through-service](../keys-through-service/README.md).
 

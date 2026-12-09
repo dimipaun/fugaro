@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -133,25 +132,22 @@ func TestContextRefusalNamesNoAuth(t *testing.T) {
 }
 
 // TestServiceAddressKeepsTheUnreadArm is F21's kept arm and F5's same answer:
-// on a repository's own job the address is decided exactly as it was before
-// the key was retired, so a `vertex` repository and a launch that could read
-// no document (`""`) are handed the same answer — the installation's block,
-// and its table, judge them and the auth is the fourth fact beside them.
+// on a repository's own job the address is decided by the installation's block
+// alone, so a launch that could read no document (`""`) is handed the same
+// answer — the auth is not a fact of it (RA27, R1).
 func TestServiceAddressKeepsTheUnreadArm(t *testing.T) {
 	lc := &localcfg.Config{
 		CredentialsService: &localcfg.CredentialsService{URL: launchCredsURL},
 		Repos:              map[string]localcfg.Repo{"acme/app": {Provider: "github"}},
 	}
 	want := []string{envCredentialsServiceURL + "=" + launchCredsURL}
-	for _, auth := range []string{"", config.DefaultAgentAuth} {
-		if got := credentialsServiceLaunchEnv(lc, "", "acme/app", auth, "", false); !slices.Equal(got, want) {
-			t.Errorf("a repository's own job, auth %q: credentialsServiceLaunchEnv = %v, want %v: the own-job arm is unchanged (F5, F21)", auth, got, want)
-		}
+	if got := credentialsServiceLaunchEnv(lc, "", "acme/app", "", false); !slices.Equal(got, want) {
+		t.Errorf("a repository's own job: credentialsServiceLaunchEnv = %v, want %v: the own-job arm is unchanged (F5, F21)", got, want)
 	}
 	// The unread arm is the `""` arm and not a way past the installation's
 	// block: an installation with no service hands nothing, as before.
 	none := &localcfg.Config{Repos: map[string]localcfg.Repo{"acme/app": {Provider: "github"}}}
-	if got := credentialsServiceLaunchEnv(none, "", "acme/app", "", "", false); got != nil {
+	if got := credentialsServiceLaunchEnv(none, "", "acme/app", "", false); got != nil {
 		t.Errorf("an installation with no service handed %v, want none: the `\"\"` arm keeps F21's answer and the block is still its first condition", got)
 	}
 }

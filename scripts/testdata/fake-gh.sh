@@ -26,6 +26,9 @@
 #                    the first N calls per check name (CI not started yet)
 #   FAKE_GH_ADVANCE_AFTER_MERGE  non-empty: another commit lands on main
 #                    right after the squash merge
+#   FAKE_GH_MERGE_SUBJECT  the squash commit's subject (default: the branch tip's,
+#                    `release: vX.Y.Z`, which the gate reads on the commit's
+#                    parent; any other subject is read on the commit itself)
 #   FAKE_GH_CORRUPT_MERGE  non-empty: the merge commit lacks the plugin bump
 #   FAKE_GH_AUTOMERGE_FAIL  non-empty: "gh pr merge" fails (auto-merge off)
 #   FAKE_GH_PR_CREATE_FAIL  non-empty: "gh pr create" fails
@@ -92,7 +95,7 @@
 # ones before it. The invocation itself is still recorded in workflow_run, one
 # line per call, so a test can assert what was dispatched and against which ref.
 # The api asserts that, once a PR has merged, it is only asked about the
-# merge commit and that PR's head (checks and tree).
+# merge commit, its first parent and that PR's head (checks and tree).
 # A required check name with no arm above -- one added to release-gate.sh's
 # `names` that no test here sets up -- is an **error**, not a default
 # `success`: a fake that vouched for any name it did not recognise kept every
@@ -164,7 +167,7 @@ do_merge() {
   git clone --quiet "$FAKE_GH_ORIGIN" "$work"
   git -C "$work" fetch --quiet origin "$branch"
   git -C "$work" checkout --quiet main
-  subject=$(git -C "$work" log -1 --format=%s "origin/$branch")
+  subject=${FAKE_GH_MERGE_SUBJECT:-$(git -C "$work" log -1 --format=%s "origin/$branch")}
   git -C "$work" -c user.name=test -c user.email=test@example.invalid merge --squash --quiet "origin/$branch" >/dev/null
   if [ -n "${FAKE_GH_CORRUPT_MERGE:-}" ]; then
     git -C "$work" checkout --quiet HEAD -- plugin/.claude-plugin/plugin.json
@@ -495,7 +498,8 @@ case "$1 ${2:-}" in
         esac
       done
     fi
-    if [ -n "$merge" ] && [ "$sha" != "$merge" ]; then
+    # The merge commit's first parent too: a bump-only release commit is read on it.
+    if [ -n "$merge" ] && [ "$sha" != "$merge" ] && [ "$sha" != "$(git -C "$FAKE_GH_ORIGIN" rev-parse "$merge^" 2>/dev/null)" ]; then
       echo "fake-gh.sh: api asked about $sha, but the merge commit is $merge" >&2
       exit 1
     fi

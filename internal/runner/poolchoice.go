@@ -84,14 +84,6 @@ type poolChoice struct {
 	crafts map[string]craft.Effective
 }
 
-// poolVertexAuth is agent.auth's Vertex spelling, the way checkBudget and
-// config's own auth vocabulary write it. It is not config.DefaultAgentAuth:
-// that key is the *default* a file that names no auth gets, and D1624 keeps
-// "the default credential" a separate thing from the built-in vertex, so a
-// reader that means "this run's calls are the project's own GCP service" says
-// vertex and not "whatever the default is today".
-const poolVertexAuth = "vertex"
-
 // The two reasons a member is skipped rather than refused. They are sentences
 // because they are logged and, the first of them, refused with.
 const (
@@ -340,7 +332,10 @@ func (r *run) poolMemberHeld(m config.PoolMember) bool {
 		_, _, err := ProviderCredential(r.d.Env, p)
 		return err == nil
 	case config.CredentialTypeVertex:
-		return r.cfg != nil && r.cfg.Agent.Auth == poolVertexAuth
+		// The run's model path, never the file's own key: on a cloud run the
+		// resolution dropped agent.auth (D3762), and a local run's own auth is
+		// the exec hold's (modelAuth, R8).
+		return r.modelAuth() == "vertex"
 	}
 	return false
 }

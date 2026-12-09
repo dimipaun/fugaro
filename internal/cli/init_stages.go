@@ -1586,6 +1586,18 @@ func (e *initEngine) writeCarriedCredentials(ctx context.Context, doc []byte) ([
 		} else {
 			next = switched
 		}
+		// And the GitHub App ID table (D3813): the deploy is its only other
+		// writer, and every installation that has the service carries a block
+		// written before this release, so without this refresh the service
+		// reads no App ID for any repository and refuses a person's read that
+		// names none — at exactly the installations that have it. Refreshed
+		// from `next`, for the reason the two above are: a refusal there does
+		// not also cost this one.
+		if apps, err := infra.RefreshCredentialsServiceGitHubAppIDs(next, e.lc); err != nil {
+			fmt.Fprintf(e.r.w, "the credentials service's GitHub App ID table was not refreshed: %v\n", err)
+		} else {
+			next = apps
+		}
 	}
 	// And the intake, which the same apply deploys and which no earlier release
 	// wrote: an installation whose tfvars carry the service's block and no

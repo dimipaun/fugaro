@@ -24,11 +24,12 @@ package github
 // The App ID travels in the body, and it is the one field of this contract that
 // is neither the repository nor an identity. It is not a secret -- the platform
 // passes the same number to a job as FUGARO_GITHUB_APP_ID -- and it is the one
-// thing a caller must supply to a GitHub App mint (apptoken.go's own doc for
-// ServiceTokens says the same of the run's mint). The service's environment
-// does not hold it, so a person's read carries the project's own recorded value
-// (localcfg.Repo.GitHubAppID) and nothing reads an environment variable to find
-// it.
+// thing a GitHub App mint is signed as. It is OPTIONAL here: a call that names
+// one is minted as it, which is what a caller holding the project's own
+// recorded value (localcfg.Repo.GitHubAppID) still sends, and a call that names
+// none is minted as the App ID the credentials service records for the
+// repository (credsvc's Config.RepoAppIDs). The second is why a machine with no
+// configuration for the repository can read its Dockerfile at all.
 //
 // The API root is not this file's business and must never become so: the mint
 // is signed at the service, and the token this returns is the installation's.
@@ -43,6 +44,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -63,7 +65,7 @@ const ServiceReadPath = "/v1/github/read-token"
 // minted for.
 type serviceReadRequest struct {
 	Repository string `json:"repository"`
-	AppID      string `json:"app_id"`
+	AppID      string `json:"app_id,omitempty"`
 }
 
 type serviceReadAnswer struct {
@@ -81,11 +83,12 @@ var (
 	// GitHub App key of its own to fall back to.
 	ErrServiceRead = errors.New("github: the credentials service did not mint a read token")
 	// ErrServiceReadIdentity is this caller's inability to present what a read
-	// mint is verified by -- the service's URL, the repository's App ID and a
-	// Google ID token for it. It is a fact about how the command was run (no
-	// installation is configured for it, or its identity is not available) and
-	// never about the service.
-	ErrServiceReadIdentity = errors.New("github: a read mint needs the credentials service's URL, the App ID and the caller's own identity")
+	// mint is verified by -- the service's URL, the repository and a Google ID
+	// token for it. It is a fact about how the command was run (no installation
+	// is configured for it, or its identity is not available) and never about
+	// the service. The App ID is deliberately not one of them: a call that names
+	// none is minted as the one the service records for the repository.
+	ErrServiceReadIdentity = errors.New("github: a read mint needs the credentials service's URL, the repository and the caller's own identity")
 )
 
 // ServiceReadTokens is where a person's GitHub token comes from when the
@@ -112,7 +115,9 @@ type ServiceReadTokens struct {
 	// names it back for this client to check.
 	Repository string
 	// AppID is the App the mint is signed as, from the project's own recorded
-	// value (localcfg.Repo.GitHubAppID). It is not a secret.
+	// value (localcfg.Repo.GitHubAppID), and it may be EMPTY: the call then
+	// names none and the service signs as the App ID the project records for the
+	// repository. It is not a secret.
 	AppID string
 	// IDToken mints the caller's own Google ID token for URL, which is what the
 	// service verifies a person by. It is called on every mint and never cached
@@ -172,8 +177,9 @@ func (s *ServiceReadTokens) now() time.Time {
 // the call carries and what the answer is checked against.
 //
 // It is a constructor rather than fields a caller sets, so a caller cannot
-// leave the repository or the App ID empty and get a mint whose answer could
-// not be checked.
+// leave the repository empty or carry one repository's cache into another's
+// read. An EMPTY appID is allowed and means this client names none, which is
+// what a caller with no configuration of its own for the repository sends.
 func (s *ServiceReadTokens) Repo(repo, appID string) *ServiceReadTokens {
 	return &ServiceReadTokens{
 		URL:              s.URL,
@@ -209,13 +215,15 @@ func (s *ServiceReadTokens) Token(ctx context.Context, minValid time.Duration) (
 // mint makes one read mint call and returns its token.
 //
 // Nothing here can put a value in an error: the identity and the token are
-// never formatted into one, and the service's answer is read for the status and
-// the error code alone. The message beside that code is the service's text --
+// never formatted into one, and the service's answer is read for the status,
+// the error code and the refusal's own class and upstream status -- three
+// bounded words of this contract, which is what a command prints when the mint
+// fails (serviceReadRefused). The MESSAGE beside them is the service's text --
 // written for an operator's log and not for a command's output, and an answer's
 // body is another writer's to fill -- so it is dropped rather than relayed,
 // exactly as ServiceTokens drops it.
 func (s *ServiceReadTokens) mint(ctx context.Context, minValid time.Duration) (string, time.Time, error) {
-	if s.URL == "" || s.Repository == "" || s.AppID == "" || s.IDToken == nil {
+	if s.URL == "" || s.Repository == "" || s.IDToken == nil {
 		return "", time.Time{}, fmt.Errorf("%w: this command has no credentials service to mint at", ErrServiceReadIdentity)
 	}
 	// The URL is checked before anything is sent to it: a read mint presents
@@ -250,7 +258,7 @@ func (s *ServiceReadTokens) mint(ctx context.Context, minValid time.Duration) (s
 		}
 	}
 	if status != http.StatusOK {
-		return "", time.Time{}, fmt.Errorf("%w: the service answered %d%s", ErrServiceRead, status, refusalCode(data))
+		return "", time.Time{}, fmt.Errorf("%w: the service answered %d%s", ErrServiceRead, status, serviceReadRefused(data))
 	}
 	var ans serviceReadAnswer
 	if err := json.Unmarshal(data, &ans); err != nil {
@@ -290,9 +298,55 @@ func (s *ServiceReadTokens) identifyAndAsk(ctx context.Context, body []byte) (st
 	return id, status, data, nil
 }
 
+// serviceReadRefused is a refused answer as this client prints it: the service's
+// error code, and the refusal's own class and upstream status when it carries
+// them -- ", refused: state_unavailable (upstream, answered 401)".
+//
+// It is the read mint's own reader and not apptoken.go's refusalCode, which the
+// run's mint keeps: this is the one refusal a PERSON reads, and 503 with nothing
+// beside it is what told the owner of a read that failed "did not mint a read
+// token" and no more. The class is what a caller acts on (the service's own
+// state, or the host it called), and the number is how that host answered --
+// which is how a project whose recorded App ID GitHub refuses is told from a
+// service that cannot read its bundle.
+//
+// Both are held to the shape this contract writes -- a bounded lower-case word
+// and an HTTP status -- and a word outside it is dropped with the rest of an
+// answer this code did not write. The message beside them is never read at all:
+// it is another writer's sentence, an answer's body is that writer's to fill,
+// and the one thing that must not reach a command's output through it is a
+// value.
+func serviceReadRefused(data []byte) string {
+	var refusal struct {
+		Error          string `json:"error"`
+		Class          string `json:"class"`
+		UpstreamStatus int    `json:"upstream_status"`
+	}
+	if json.Unmarshal(data, &refusal) != nil || !serviceErrorCode.MatchString(refusal.Error) {
+		return ""
+	}
+	out := ", refused: " + refusal.Error
+	// The class is a word of the service's own closed set and this client cannot
+	// name the set -- credsvc imports this package and never the other way round
+	// -- so it prints the word as the service spelled it, held to the one shape
+	// every code and class of that contract has.
+	class := ""
+	if serviceErrorCode.MatchString(refusal.Class) {
+		class = refusal.Class
+	}
+	switch {
+	case class != "" && refusal.UpstreamStatus >= 100 && refusal.UpstreamStatus <= 599:
+		return out + " (" + class + ", answered " + strconv.Itoa(refusal.UpstreamStatus) + ")"
+	case class != "":
+		return out + " (" + class + ")"
+	}
+	return out
+}
+
 // ask makes one read mint call presenting one identity token and reads its
-// answer back, bounded. Nothing but the status and the error code of the answer
-// leaves here, so no token and no message of the service reaches a caller.
+// answer back, bounded. Nothing but the status, the error code and the
+// refusal's class and upstream status leave here, so no token and no message of
+// the service reaches a caller.
 func (s *ServiceReadTokens) ask(ctx context.Context, body []byte, id string) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(s.URL, "/")+ServiceReadPath, bytes.NewReader(body))
 	if err != nil {

@@ -706,7 +706,7 @@ func (d *orchestratorDaemon) holdForUpdate(ctx context.Context) error {
 		}
 		moved, err := d.handOver(ctx)
 		if err != nil {
-			fmt.Fprintf(d.warn, "orchestrator %s: the binary at %s could not be read: %s\n", safetext.Field(d.id), safetext.Field(d.binary), safetext.OneLine(err.Error()))
+			fmt.Fprintf(d.warn, "orchestrator %s: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 			continue
 		}
 		if moved {
@@ -1337,7 +1337,7 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 			}
 		}
 		if moved, err := d.handOver(ctx); err != nil {
-			fmt.Fprintf(d.warn, "orchestrator %s: the binary at %s could not be read: %s\n", safetext.Field(d.id), safetext.Field(d.binary), safetext.OneLine(err.Error()))
+			fmt.Fprintf(d.warn, "orchestrator %s: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 		} else if moved {
 			return d.stop(ctx)
 		}
@@ -1561,6 +1561,15 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 	}
 	if rep.ResumeErr != nil {
 		fmt.Fprintf(d.warn, "orchestrator %s: a pause could not be resumed: %s\n", safetext.Field(d.id), safetext.OneLine(rep.ResumeErr.Error()))
+	}
+	for _, r := range rep.UnreadableRepos {
+		// One line per repository, named with the cause in a few words: the
+		// read that decides its job's items could not be made, so this cycle
+		// left them out and served every other repository. The line is short
+		// and carries no token — the read's own refusal is what a launch makes
+		// of it, not this log.
+		fmt.Fprintf(d.warn, "orchestrator %s: a repository was skipped, its fugaro.yaml could not be read: %s (%s)\n",
+			safetext.Field(d.id), safetext.Field(r.Repo), safetext.OneLine(r.Why))
 	}
 }
 

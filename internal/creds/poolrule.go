@@ -132,9 +132,9 @@ func (p PoolRule) PickInPool(ctx context.Context, ref routing.PoolRef, run Run, 
 	// the top, and this answer is taken from that same reading, so the wait and
 	// the judgement above cannot be about two different states (select.go's own
 	// note on the window that leaves open).
-	if at, probe, ok := earliest(members, marks, leases, run, now, set); ok {
+	if at, held, about, probe, ok := earliest(members, marks, leases, run, now, set); ok {
 		wait := waitUntil(now, at)
-		return Credential{}, wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe}
+		return Credential{}, wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe, Held: held, Earliest: about}
 	}
 	return Credential{}, 0, ErrNoCredential
 }

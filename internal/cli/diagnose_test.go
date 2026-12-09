@@ -96,6 +96,71 @@ func TestDiagnose(t *testing.T) {
 	}
 }
 
+// TestDiagnoseShowsScopeFilter: a verify record's scope_filter — the -run
+// expression and packages the launch scoped its tests to — rides the diagnosis's
+// verify rows, so `diagnose --json` and the human screen both say a run's tests
+// were scoped and by what (S3). A record written before the field existed, and
+// an unscoped run's own, carry none and print exactly as before.
+func TestDiagnoseShowsScopeFilter(t *testing.T) {
+	f := newCloudFixture(t)
+	const id = "20261208-120000-e3f1"
+	seedRun(t, f, id, "", "someone@example.com", true)
+	ctx := context.Background()
+	b, _ := blob.OpenBucket(ctx, f.bucket)
+	defer b.Close()
+	rec := &runstore.Record{Version: 1, RunID: id, Repo: "acme/app", Workflow: "web",
+		Status: runstore.StatusSucceeded, Outcome: runstore.OutcomeReady, HeadSHA: "abc1234",
+		Verify: []verify.Record{{N: 1, Kind: verify.KindTest, HeadSHA: "abc1234", CleanTree: true, Passed: true,
+			Tests: 3, ScopeFilter: "-run ^TestDoctor on ./internal/cli"}}}
+	if err := runstore.Open(b, appSlug, id).WriteRecord(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+
+	out, _, err := execute(t, "diagnose", "--json", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d Diagnosis
+	if err := json.Unmarshal([]byte(out), &d); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if len(d.Verify) != 1 || d.Verify[0].ScopeFilter != "-run ^TestDoctor on ./internal/cli" {
+		t.Fatalf("verify rows = %+v, want the scope filter on the record", d.Verify)
+	}
+
+	human, _, err := execute(t, "diagnose", id)
+	if err != nil || !strings.Contains(human, "scoped: -run ^TestDoctor on ./internal/cli") {
+		t.Fatalf("human diagnose lacks the scope filter (%v):\n%s", err, human)
+	}
+
+	// The filter is the record's text, so the CLI's own environment secrets are
+	// redacted from it like every other string this screen prints: a value the
+	// launch put in verify_run must not come back out of diagnose.
+	const secret = "cli-env-secret-value"
+	t.Setenv("ANTHROPIC_API_KEY", secret)
+	rec.Verify[0].ScopeFilter = "-run ^TestDoctor" + secret + " on ./internal/cli"
+	if err := runstore.Open(b, appSlug, id).WriteRecord(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	out, _, err = execute(t, "diagnose", "--json", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, secret) {
+		t.Fatalf("diagnose --json prints the CLI's secret:\n%s", out)
+	}
+	if err := json.Unmarshal([]byte(out), &d); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if len(d.Verify) != 1 || !strings.Contains(d.Verify[0].ScopeFilter, "[REDACTED]") {
+		t.Fatalf("verify rows = %+v, want the filter redacted", d.Verify)
+	}
+	human, _, err = execute(t, "diagnose", id)
+	if err != nil || strings.Contains(human, secret) {
+		t.Fatalf("human diagnose prints the CLI's secret (%v):\n%s", err, human)
+	}
+}
+
 func TestDiagnoseWithoutTranscripts(t *testing.T) {
 	f := newCloudFixture(t)
 	seedRun(t, f, "20260927-110000-bbbb", "", "", true)
@@ -268,6 +333,23 @@ func TestDiagnosePauseWhy(t *testing.T) {
 		if got := string(doc["pause_why"]); got != `"`+why+`"` {
 			t.Errorf("pause_why on the wire = %s, want %q", got, why)
 		}
+		// The row carries the cause too, in its own pause block: a reader of the
+		// row (the console, the history) gets it without a second member to
+		// understand, and the block is absent rather than empty for a pause whose
+		// node named none (runview.Row.Pause).
+		var raw struct {
+			Row struct {
+				Pause *struct {
+					Cause string `json:"cause"`
+				} `json:"pause"`
+			} `json:"row"`
+		}
+		if err := json.Unmarshal([]byte(out), &raw); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if raw.Row.Pause == nil || raw.Row.Pause.Cause != why {
+			t.Errorf("row.pause on the wire = %+v, want its cause %q", raw.Row.Pause, why)
+		}
 	})
 
 	t.Run("the text says it under the status", func(t *testing.T) {
@@ -302,6 +384,22 @@ func TestDiagnosePauseWhy(t *testing.T) {
 		}
 		if d.PauseWhy != "" {
 			t.Errorf("pause_why = %q, want none", d.PauseWhy)
+		}
+		// The row's own pause block is absent and not empty: a reader that finds
+		// the key prints the cause it carries, and one that finds nothing prints
+		// nothing (runview.RowPause).
+		var raw struct {
+			Row struct {
+				Pause *struct {
+					Cause string `json:"cause"`
+				} `json:"pause"`
+			} `json:"row"`
+		}
+		if err := json.Unmarshal([]byte(out), &raw); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if raw.Row.Pause != nil {
+			t.Errorf("row.pause = %+v, want none for a node that carried no cause", raw.Row.Pause)
 		}
 	})
 }

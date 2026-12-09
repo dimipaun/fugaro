@@ -9,9 +9,11 @@ package runner
 //   - TestANoAuthRunGoesThroughTheService — a file naming no auth, on a job
 //     carrying the service's address, builds the service upstream; its agent's
 //     environment is the cascade's and reads no Vertex name.
-//   - TestAnUnservedVertexFileKeepsTheJobsIdentity — a file that still writes
-//     `auth: vertex` on a job with no address keeps the job's own GCP identity
-//     (R3, CS6).
+//   - TestABranchFileWithTheRetiredAuthRunsAsTheTableSays — a branch file that
+//     still writes `agent.auth` is dropped on the ref and named (RA11, D3762),
+//     so it goes the way a file without it goes: the service's where the job
+//     carries the address, refused with noAuthRefusal where it does not, never
+//     the job's own GCP identity (F4, F22).
 //   - TestNeitherServiceNorNamedAuthIsRefused — a file naming no auth on a job
 //     with no address has nothing left to call with and is refused, naming the
 //     fix.
@@ -19,9 +21,6 @@ package runner
 //     (judge-step) call goes out as an ordinary Anthropic one, on the gateway's
 //     per-run token, and is never refused for the CLOUD_ML_REGION and
 //     ANTHROPIC_VERTEX_PROJECT_ID names the job does not hold.
-//   - TestAVertexFileKeepsItsIdentityWithTheAddress — the same job, but a file
-//     that writes `auth: vertex`: the address does not move it, and it keeps
-//     the job's own GCP identity (R3).
 //   - TestALocalNoAuthRunIsStillRefusedAsAVertexBudget — a local `fugaro exec`
 //     run whose file names no auth goes to Vertex on the developer's own
 //     credentials, so under enforce it stays refused, never uncapped.
@@ -39,20 +38,12 @@ import (
 	"github.com/dimipaun/fugaro/internal/gateway"
 )
 
-// noAuthResolution is what config.ResolveKeepingRetired answers for a file that
-// writes no agent.auth: X2's default fills the auth in, and the retired notes
-// carry no agent.auth entry. An unmigrated file's resolution is its sibling
-// (vertexFileResolution).
+// noAuthResolution is what config.Resolve answers for a file that writes no
+// agent.auth: X2's default fills the auth in, and the retired notes carry no
+// agent.auth entry. A file that still writes the key resolves to the same
+// config with the key named as dropped (RA11, D3762).
 func noAuthResolution() *config.Resolution {
 	return &config.Resolution{Sources: map[string]string{}}
-}
-
-// vertexFileResolution is what ResolveKeepingRetired hands back for a file that
-// still writes `auth: vertex` (R3): the key is honoured on the ref, so the run's
-// auth is the file's own, and it is noted as retired.
-func vertexFileResolution() *config.Resolution {
-	return &config.Resolution{Sources: map[string]string{},
-		Retired: []config.RetiredKeyNote{{Path: "agent.auth"}}}
 }
 
 // TestANoAuthRunGoesThroughTheService: a file that names no auth of its own,
@@ -108,25 +99,82 @@ func TestANoAuthRunGoesThroughTheService(t *testing.T) {
 	}
 }
 
-// TestAnUnservedVertexFileKeepsTheJobsIdentity: a file that still writes
-// `auth: vertex` is the unmigrated repository (R3, CS6). Its job carries no
-// service address, and its Vertex calls are the job's own GCP identity — the
-// address alone never moves a file that names its auth, which is what the
-// unmigrated path rests on.
-func TestAnUnservedVertexFileKeepsTheJobsIdentity(t *testing.T) {
+// TestABranchFileWithTheRetiredAuthRunsAsTheTableSays (RA11, D3762): the runner
+// resolves a branch file with config.Resolve, so the agent.auth it still writes
+// is dropped on the ref and named, and the run takes the path a file that writes
+// none takes — the routing table's. The key decides nothing any more, on either
+// side of the address: a job carrying the service's address serves the run, and
+// one without refuses it at the upstream (noAuthRefusal) rather than sending it
+// to a Vertex identity release 2 no longer grants it (X8, F4, F22). The oauth
+// account walk, which the same key used to turn on, does not run either.
+func TestABranchFileWithTheRetiredAuthRunsAsTheTableSays(t *testing.T) {
+	ctx := context.Background()
+	for _, auth := range []string{"vertex", "api-key", "oauth", "cascade"} {
+		t.Run(auth, func(t *testing.T) {
+			r := resolvedRun(t, fixtureAuth(t, auth), false)
+			if r.accountWalkApplies() {
+				t.Fatal("the oauth account walk runs for a run whose file's auth was dropped")
+			}
+			if got := r.cfg.Agent.Auth; got != config.DefaultAgentAuth {
+				t.Fatalf("the resolved config's auth is %q, want the dropped key's default %s", got, config.DefaultAgentAuth)
+			}
+			if got := r.modelAuth(); got != config.DefaultAgentAuth {
+				t.Fatalf("modelAuth() = %q, want %s", got, config.DefaultAgentAuth)
+			}
+			if !namedInTheResolution(r.cfgRes, "agent.auth") {
+				t.Error("the dropped agent.auth is not named in the resolution a person reads")
+			}
+			// With the service's address the run is the service's, whatever the
+			// file wrote.
+			r.d.Env = append(r.d.Env, credentialsServiceURLEnv+"=https://creds.example.run.app")
+			r.sess = svcSession(t)
+			if !r.vertexThroughService() || r.servedAuth() != config.AuthCascade {
+				t.Fatalf("vertexThroughService=%v servedAuth=%q, want the service's cascade",
+					r.vertexThroughService(), r.servedAuth())
+			}
+			up, err := r.gatewayUpstream(ctx)
+			if err != nil || up.Kind != gateway.KindService {
+				t.Fatalf("gatewayUpstream = %+v, %v, want the credentials service", up, err)
+			}
+			// Without it there is no identity of the job's left for the run
+			// (X8), and the upstream says so rather than sending it to one.
+			withoutCredentialsService(r)
+			if _, err := r.gatewayUpstream(ctx); err == nil || err.Error() != noAuthRefusal {
+				t.Fatalf("gatewayUpstream with no service address = %v, want %q", err, noAuthRefusal)
+			}
+		})
+	}
+}
+
+// namedInTheResolution is whether the resolution names the key: what a person
+// reads of a file the run no longer honours (noteRetired).
+func namedInTheResolution(res *config.Resolution, key string) bool {
+	for _, n := range res.Retired {
+		if n.Path == key {
+			return true
+		}
+	}
+	return false
+}
+
+// TestARunWithNoResolutionIsReadAsTheFilesOwn: a fixture built from a
+// configuration directly has no resolution, and is read as the file's own —
+// which is what every such fixture means (vertexNamedByTheFile). A cloud run
+// with no service address and such a file's `auth: vertex` keeps the job's own
+// GCP identity; a real resolution never does (RA11).
+func TestARunWithNoResolutionIsReadAsTheFilesOwn(t *testing.T) {
 	r := withoutCredentialsService(codingRun(t, "vertex", "enforce"))
-	r.cfgRes = vertexFileResolution()
 	r.sess = svcSession(t)
 
 	if r.vertexThroughService() || r.serviceModelPath() {
-		t.Fatal("a file that writes auth: vertex with no service address is read as the service's")
+		t.Fatal("a fixture with no resolution is read as the service's")
 	}
 	up, err := r.gatewayUpstream(context.Background())
 	if err != nil {
 		t.Fatalf("gatewayUpstream: %v", err)
 	}
 	if up.Kind != "vertex" || up.Token == nil || up.Service != nil {
-		t.Errorf("an unmigrated vertex file's upstream is %+v, want the job's own GCP identity", up)
+		t.Errorf("a no-resolution vertex file's upstream is %+v, want the job's own GCP identity", up)
 	}
 }
 
@@ -202,32 +250,6 @@ func TestANoAuthRunsDirectCallNeverAsksForVertexNames(t *testing.T) {
 	}
 	if gotBody["model"] == nil {
 		t.Errorf("the call names no model: %v", gotBody)
-	}
-}
-
-// TestAVertexFileKeepsItsIdentityWithTheAddress: the launch hands the service's
-// address to a `vertex` repository for its workflow secrets (D3326), so the
-// address alone is not the fact that moves a run. A file that still writes
-// `auth: vertex` is the unmigrated repository and keeps the job's own GCP
-// identity (R3, CS6) — the guard vertexNamedByTheFile holds.
-func TestAVertexFileKeepsItsIdentityWithTheAddress(t *testing.T) {
-	// codingRun's job carries the credentials service's address.
-	r := codingRun(t, "vertex", "enforce")
-	r.cfgRes = vertexFileResolution()
-	r.sess = svcSession(t)
-
-	if r.vertexThroughService() || r.serviceModelPath() {
-		t.Fatal("a file that writes auth: vertex is read as the service's just because its job carries the address")
-	}
-	if got := r.servedAuth(); got != "vertex" {
-		t.Errorf("servedAuth() = %q, want vertex", got)
-	}
-	up, err := r.gatewayUpstream(context.Background())
-	if err != nil {
-		t.Fatalf("gatewayUpstream: %v", err)
-	}
-	if up.Kind != "vertex" || up.Token == nil || up.Service != nil {
-		t.Errorf("an unmigrated vertex file's upstream is %+v, want the job's own GCP identity", up)
 	}
 }
 

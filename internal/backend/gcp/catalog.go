@@ -389,25 +389,77 @@ func (b *Backend) JobImage(ctx context.Context, job string) (string, bool, error
 	return "", true, nil
 }
 
-// CatalogRecordKey is where a catalog build writes the entry's record and
-// the daily check reads it: builds/<slug>/catalog/<entry>/image.json.
+// catalogRecordObject is the record's own file name: the last segment of every
+// key a catalog entry's build record lives at (CatalogRecordKey,
+// CatalogLegacyRecordKey). It is what tells the record apart from the copied
+// definitions that share the catalog prefix — builds/catalog/<entry>/Dockerfile
+// and its siblings — which is the distinction CatalogRecordsCondition's grant
+// rests on.
+const catalogRecordObject = "image.json"
+
+// CatalogRecordKey is the project-wide key of a catalog entry's build record:
+// builds/catalog/<entry>/image.json. It is where a catalog build writes the
+// record and the daily check reads it — under the catalog's own prefix and
+// not a repository's, because an entry is the project's and its build runs as
+// the project's identity (D3812).
 //
-// It is under the repository's own builds/<slug>/, not beside the copied
-// definition, because that is where the repository's build account writes:
-// its catalog grant is read-only (CatalogReadCondition) and must stay so,
-// or a repository's build could rewrite a definition every other
-// repository's jobs run. The record holds the entry, the source commit, the
-// definition's generation and sha256, the image, its content tag, the base
-// and the pushed digest, and the check reads the fields it decides from
-// (imagecheck.CatalogRecordState). It makes no calls.
-func CatalogRecordKey(slug, entry string) (string, error) {
+// The record holds the entry, the source commit, the definition's generation
+// and sha256, the image, its content tag, the base and the pushed digest, and
+// the check reads the fields it decides from (imagecheck.CatalogRecordState).
+// It makes no calls.
+func CatalogRecordKey(entry string) (string, error) {
+	if _, err := config.CatalogDockerfileKey(entry); err != nil {
+		return "", err
+	}
+	return CatalogBucketPrefix + "/" + entry + "/" + catalogRecordObject, nil
+}
+
+// CatalogLegacyRecordKey is the per-repository key a release behind wrote for
+// a catalog entry's build record: builds/<slug>/catalog/<entry>/image.json.
+// The record lived under the repository's own builds/<slug>/ because that is
+// where the repository's build account wrote it. It is read for one release —
+// CatalogRecordReadKeys falls back to it — and is never written once the
+// catalog's records have moved to CatalogRecordKey (D3812).
+func CatalogLegacyRecordKey(slug, entry string) (string, error) {
 	if _, err := config.CatalogDockerfileKey(entry); err != nil {
 		return "", err
 	}
 	if !slugRE.MatchString(slug) {
 		return "", fmt.Errorf("the repository slug %q is not a storage slug", slug)
 	}
-	return "builds/" + slug + "/catalog/" + entry + "/image.json", nil
+	return "builds/" + slug + "/catalog/" + entry + "/" + catalogRecordObject, nil
+}
+
+// CatalogRecordReadKeys returns the keys a reader of entry's record tries, in
+// order: the project-wide key (CatalogRecordKey) first, then the
+// per-repository key a release behind wrote (CatalogLegacyRecordKey) for each
+// of slugs. The order is what makes a record at the project's key win once
+// one is written; the fallback is what lets an installation that has not yet
+// run update's migration still read a record its previous release wrote
+// (D3812). A caller reads each key in turn and stops at the first object it
+// finds, and never lists, so a reader needs no permission the record's own
+// name does not already cover.
+//
+// A slug that is not a storage slug contributes no key rather than failing
+// the read: the callers that carry a slug list each used to skip one they
+// could not spell (CatalogLegacyRecordKey's own refusal), and the project's
+// key — which needs no slug — is still tried. An entry outside the grammar is
+// refused, because it spells every key.
+func CatalogRecordReadKeys(slugs []string, entry string) ([]string, error) {
+	key, err := CatalogRecordKey(entry)
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0, len(slugs)+1)
+	keys = append(keys, key)
+	for _, slug := range slugs {
+		k, err := CatalogLegacyRecordKey(slug, entry)
+		if err != nil {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	return keys, nil
 }
 
 // slugRE is what a storage slug may be. The shape task.Slug derives is not
@@ -1026,7 +1078,8 @@ gcloud artifacts docker tags add "$$IMAGE@$$digest" "$$IMAGE:$$TAG" --quiet`},
 }
 
 // catalogRecordStep writes the entry's record where the daily check reads
-// it (CatalogRecordKey). The field names are imagecheck.CatalogRecordState's
+// it (CatalogLegacyRecordKey, until D3812's build task writes the project's
+// own). The field names are imagecheck.CatalogRecordState's
 // (and, where the meaning is the same, imagecheck.Record's): base_ref the
 // base as the build was given it, base_digest the digest of the base the
 // build ran FROM, and image_digest the digest latest was promoted to. Both
@@ -1090,7 +1143,12 @@ gcloud artifacts docker tags add "$$IMAGE@$$digest" "$$IMAGE:$$TAG" --quiet`},
 // the field names, the unescaped printf, the encoding and the upload — is the
 // same for both.
 func catalogRecordStep(s CatalogBuildSpec) *cloudbuild.BuildStep {
-	key, _ := CatalogRecordKey(s.Slug, s.Entry) // checked before this is called
+	// The build still writes the per-repository key: the identity's records
+	// grant covers builds/<slug>/catalog/ and nothing wider, and the grant
+	// moves to the project's prefix with the record itself (D3812). The
+	// project-wide CatalogRecordKey is what B1's build and A3's migration
+	// write; the reader falls back to this one until then.
+	key, _ := CatalogLegacyRecordKey(s.Slug, s.Entry) // checked before this is called
 	env := []string{
 		"BUCKET=" + s.Bucket, "KEY=" + key, "ENTRY=" + s.Entry, "IMAGE=" + cmp.Or(s.Prebuilt, s.Image),
 		"GENERATION=" + strconv.FormatInt(s.Definition.Generation, 10),

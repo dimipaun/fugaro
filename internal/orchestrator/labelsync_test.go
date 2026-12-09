@@ -217,9 +217,17 @@ func labelHost(repo string, prs ...fake.PRState) *fake.Provider {
 }
 
 // labelPR is one pull request of a test's host: its number, its state (empty is
-// open) and the labels it carries.
+// open) and the labels it carries. It is a READY pull request — not a draft —
+// which is the state a person leaves one in after the run behind it is done.
 func labelPR(number int, state gitprov.PRState, labels ...string) fake.PRState {
 	return fake.PRState{PR: gitprov.PR{Number: number}, State: state, Labels: labels}
+}
+
+// labelDraftPR is one open pull request of a test's host that is still a draft,
+// with the labels it carries: the state a run leaves its own pull request in
+// (F2), which is where `fugaro:failed` still belongs (D2441).
+func labelDraftPR(number int, labels ...string) fake.PRState {
+	return fake.PRState{PR: gitprov.PR{Number: number, Draft: true}, Labels: labels}
 }
 
 // labelCalls is one host's label calls as lines a test reads: the op, the pull
@@ -280,25 +288,30 @@ func closePR(t *testing.T, p *fake.Provider, number int, state gitprov.PRState) 
 	t.Fatalf("the host carries no pull request #%d", number)
 }
 
-// TestPhaseToLabels is R4: the status label each phase wants, and neither for
-// every other phase.
+// TestPhaseToLabels is R4: the status label each phase wants on a pull request
+// that is still a draft, and neither for every other phase or for a failed run
+// whose pull request a person has marked ready (D2441).
 func TestPhaseToLabels(t *testing.T) {
 	for _, tc := range []struct {
+		name  string
 		phase Phase
+		draft bool
 		want  []string
 	}{
-		{PhaseRunning, []string{labelRunning}},
-		{PhaseFailed, []string{labelFailed}},
-		{PhaseQueued, nil},
-		{PhaseReview, nil},
-		{PhaseBlocked, nil},
-		{PhaseDone, nil},
-		{PhaseCancelled, nil},
+		{"running-draft", PhaseRunning, true, []string{labelRunning}},
+		{"running-ready", PhaseRunning, false, []string{labelRunning}},
+		{"failed-draft", PhaseFailed, true, []string{labelFailed}},
+		{"failed-ready", PhaseFailed, false, nil},
+		{"queued", PhaseQueued, true, nil},
+		{"review", PhaseReview, true, nil},
+		{"blocked", PhaseBlocked, true, nil},
+		{"done", PhaseDone, true, nil},
+		{"cancelled", PhaseCancelled, true, nil},
 	} {
-		t.Run(string(tc.phase), func(t *testing.T) {
-			got := phaseToLabels(tc.phase)
+		t.Run(tc.name, func(t *testing.T) {
+			got := phaseToLabels(tc.phase, tc.draft)
 			if !slices.Equal(got, tc.want) {
-				t.Fatalf("the labels of a %s item are %q, want %q", tc.phase, got, tc.want)
+				t.Fatalf("the labels of a %s item (draft=%t) are %q, want %q", tc.phase, tc.draft, got, tc.want)
 			}
 			for _, name := range got {
 				if colour, description := labelText(name); colour == "" || description == "" {
@@ -504,12 +517,13 @@ func TestSyncClearsOnMergedPR(t *testing.T) {
 	)
 }
 
-// TestSyncFailedStaysUntilClose is D2433 and R8: a failed run's pull request
-// keeps fugaro:failed across ticks, and loses it when it closes. The item is
-// the one the fold leaves when the failure is not retried: the phase is failed,
-// and the attempt the run carries ended failed.
+// TestSyncFailedStaysUntilClose is D2433, R8 and D2441: a failed run's pull
+// request keeps fugaro:failed across ticks while it is still a draft, and loses
+// it when it closes. The item is the one the fold leaves when the failure is
+// not retried: the phase is failed, and the attempt the run carries ended
+// failed.
 func TestSyncFailedStaysUntilClose(t *testing.T) {
-	host := labelHost("o/a", labelPR(5, "", "spec:forge-labels"))
+	host := labelHost("o/a", labelDraftPR(5, "spec:forge-labels"))
 	s := labelState(workItem("item-a", "o/a", PhaseFailed, runA, "forge-labels"))
 	s.WorkItems[0].Attempts = 1
 	s.Intents = []Intent{labelAttempt("item-a", 1, runA, OutcomeFailed)}
@@ -551,7 +565,7 @@ func TestSyncFailedStaysUntilClose(t *testing.T) {
 // alone (F16).
 func TestSyncPerRunPullRequest(t *testing.T) {
 	host := labelHost("o/a",
-		labelPR(5, "", labelRunning),
+		labelDraftPR(5, labelRunning),
 		labelPR(7, ""),
 	)
 	s := labelState(workItem("item-a", "o/a", PhaseRunning, runB, "forge-labels"))
@@ -619,6 +633,85 @@ func TestSyncPerRunPullRequest(t *testing.T) {
 	if got := prLabels(t, host, 5); !slices.Equal(got, []string{"spec:forge-labels"}) {
 		t.Errorf("the closed superseded pull request carries %q", got)
 	}
+}
+
+// TestSyncClearsFailedOnReadyPR is D2441 and R4: a failed run's pull request
+// that a person has since marked ready — or a follow-up run left ready — is no
+// longer one whose last job the reader of the label list cares about, so
+// `fugaro:failed` comes off it and nothing else does (F23), with the one read
+// the cycle already takes and no second call for the draft state.
+func TestSyncClearsFailedOnReadyPR(t *testing.T) {
+	host := labelHost("o/a",
+		labelPR(5, "", "spec:forge-labels", labelFailed, "bug", "spec:someone-else"),
+	)
+	s := labelState(workItem("item-a", "o/a", PhaseFailed, runA, "forge-labels"))
+	s.WorkItems[0].Attempts = 1
+	s.Intents = []Intent{labelAttempt("item-a", 1, runA, OutcomeFailed)}
+	h := newLabelHarness(t, s, map[string]*fake.Provider{"o/a": host},
+		&labelPRs{numbers: map[string]int{runA: 5}})
+
+	h.step()
+	// One read of the repository, the failure removed and nothing read by
+	// number: the draft state came from the listing itself (F15, D2435).
+	wantCalls(t, host, "list", "remove #5 run="+runA+" fugaro:failed")
+	if got := prLabels(t, host, 5); !slices.Equal(got, []string{"spec:forge-labels", "bug", "spec:someone-else"}) {
+		t.Fatalf("the ready pull request carries %q, want the failed label gone and the person's labels kept", got)
+	}
+
+	// Nothing left to write, and still no per-pull-request read.
+	h.step()
+	wantCalls(t, host, "list", "remove #5 run="+runA+" fugaro:failed", "list")
+}
+
+// TestSyncClearsFailedForNewerRun is R8, D2441 and F17: two runs on one pull
+// request, the older ended failed and the newer one is still going or ended
+// well, and the newest is what the label follows — the failure it superseded
+// does not stay on the pull request.
+//
+// The pull request is a DRAFT on purpose: on a ready one the draft rule clears
+// `fugaro:failed` whatever the newer item's phase is, so a draft is the state
+// where the newest run's phase is the only thing that takes the label off, and
+// the one that pins the merge rather than a wholesale replacement (the older
+// item's failure would otherwise stand, its own pull request being a draft).
+//
+// The write names the OPENER's run id, not the newest run's: the pull request is
+// on the branch the run that opened it pushed, `fugaro/<that run id>`, and the
+// credentials service refuses a write whose head branch is not exactly that
+// (F17, O3). A newer run on the same pull request is a follow-up, whose branch is
+// its parent's, so a write carrying its id would be refused and the stale label
+// would stay.
+func TestSyncClearsFailedForNewerRun(t *testing.T) {
+	host := labelHost("o/a", labelDraftPR(5, "spec:forge-labels", labelFailed))
+	// The node holds both runs: the older item's attempt failed, and a newer
+	// item on the same pull request carries the run that replaced it, whose own
+	// ending is the one the pull request shows.
+	s := labelState(
+		workItem("item-a", "o/a", PhaseFailed, runA, "forge-labels"),
+		// The newer item may come from another plan: the pull request is still
+		// the opener's, so its spec label is the one that stays (R2).
+		workItem("item-b", "o/a", PhaseReview, runB, "other"),
+	)
+	s.WorkItems[0].Attempts = 1
+	s.WorkItems[1].Attempts = 1
+	s.Intents = []Intent{
+		labelAttempt("item-a", 1, runA, OutcomeFailed),
+		labelAttempt("item-b", 1, runB, ""),
+	}
+	h := newLabelHarness(t, s, map[string]*fake.Provider{"o/a": host},
+		&labelPRs{numbers: map[string]int{runA: 5, runB: 5}})
+
+	// The newer item is the one the pull request's label follows, so the failed
+	// label comes off — written with the id of the run whose branch the pull
+	// request is on, which is the opener's (F17, O3).
+	h.step()
+	wantCalls(t, host, "list", "remove #5 run="+runA+" fugaro:failed")
+	if got := prLabels(t, host, 5); !slices.Equal(got, []string{"spec:forge-labels"}) {
+		t.Fatalf("the pull request carries %q, want the superseded failure gone", got)
+	}
+
+	// The item that follows still ends well on the next tick: nothing written.
+	h.step()
+	wantCalls(t, host, "list", "remove #5 run="+runA+" fugaro:failed", "list")
 }
 
 // TestSyncFailureLogsOnce is the spec's best-effort rule: a failed label call

@@ -96,6 +96,13 @@ type prChain struct {
 	// expectation and not a guardrail (G6 keeps the cap out of it), so --tier
 	// replaces the kept one rather than being held to it.
 	Tier tier.Tier
+	// VerifyRun and VerifyPackages are the previous run's verify scope
+	// (task.Spec.VerifyRun/VerifyPackages): a follow-up keeps the chain's scope
+	// unless it names its own, so a chain that narrowed its verify stays narrow
+	// without the flags being repeated on every follow-up
+	// (docs/test-level-selection/verify-scope.md). Empty — no previous task, or
+	// one that named no scope — imposes nothing.
+	VerifyRun, VerifyPackages string
 }
 
 // readRunRecord reads a run's result.json; tests replace it.
@@ -227,6 +234,7 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	c.CompressionOff = prev.CompressionOff
 	c.Recipe = prev.Recipe
 	c.ChangeSet = prev.ChangeSet
+	c.VerifyRun, c.VerifyPackages = prev.VerifyRun, prev.VerifyPackages
 	c.Title = chainTitle(prev)
 	c.PrevReport = len(prev.DigestRuns) > 0
 	// The previous run's record, read once for the two things only it knows:
@@ -701,6 +709,8 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 		(o.rigor != "" && string(have.Rigor) != o.rigor) ||
 		(o.ownerRuled != "" && have.OwnerRuled != o.ownerRuled) ||
 		(o.tier != "" && string(have.Tier) != o.tier) ||
+		(o.verifyRun != "" && have.VerifyRun != o.verifyRun) ||
+		(o.verifyPackages != "" && have.VerifyPackages != o.verifyPackages) ||
 		(len(o.paths) > 0 && !slices.Equal(have.Paths, o.paths)) {
 		return nil, userErr("run ID %s already holds a different task", o.runID)
 	}
@@ -1003,7 +1013,8 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 		CompressionOff: c.CompressionOff,
 		Branch:         c.Branch, PR: o.pr[0], PreviousRun: c.Previous.RunID, RequestedBy: me, Batch: o.batch, Recipe: rcp,
 		OwnerRuled: o.ownerRuled, ChangeSet: c.ChangeSet,
-		Rigor: mode, Paths: promotePaths(promote, o.paths), Promote: promote, Tier: cmp.Or(tier.Tier(o.tier), c.Tier)}
+		Rigor: mode, Paths: promotePaths(promote, o.paths), Promote: promote, Tier: cmp.Or(tier.Tier(o.tier), c.Tier),
+		VerifyRun: cmp.Or(o.verifyRun, c.VerifyRun), VerifyPackages: cmp.Or(o.verifyPackages, c.VerifyPackages)}
 	if total > 0 {
 		spec.Overrides.TotalTimeout = total.String()
 	}
