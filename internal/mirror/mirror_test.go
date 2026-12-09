@@ -2,7 +2,9 @@ package mirror
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -863,5 +865,64 @@ func TestOwnEarlierRecognisesOnlyAPublishedRelease(t *testing.T) {
 	e.src.srv.Close()
 	if got := e.m.OwnEarlier(context.Background(), p); got != "" {
 		t.Errorf("an unreadable source proved %s", got)
+	}
+}
+
+// An earlier release's image whose manifest an earlier copy rewrote (a
+// re-pushed index, a single-platform manifest, a changed media type) still
+// carries the same config and layers, so OwnEarlier recognises it by what a
+// copy preserves rather than by the manifest's own digest.
+func TestOwnEarlierRecognisesARewrittenManifest(t *testing.T) {
+	e := newEnv(t)
+	old := makeImage("amd64", "an-earlier-release-layer")
+	e.sst.publishIndex(srcRepo, "1.2.2", map[string]image{"amd64": old})
+	// The destination holds that image with its manifest rewritten: same
+	// config and layers, different bytes and so a different digest.
+	var im map[string]any
+	if err := json.Unmarshal(old.manifest, &im); err != nil {
+		t.Fatal(err)
+	}
+	im["mediaType"] = mtDockerManif
+	rewritten, _ := json.Marshal(im)
+	if dg(rewritten) == old.digest {
+		t.Fatal("the rewrite did not change the manifest")
+	}
+	e.dst2.blobs[dg(old.cfg)] = old.cfg
+	for _, l := range old.layers {
+		e.dst2.blobs[dg(l)] = l
+	}
+	e.dst2.addManifest(rewritten, mtDockerManif)
+	e.dst2.tags[dstRepo+":1.2.3"] = dg(rewritten)
+	p, err := e.plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.m.OwnEarlier(context.Background(), p); got != "1.2.2" {
+		t.Errorf("OwnEarlier = %q, want 1.2.2 (a rewritten manifest of the earlier release's image)", got)
+	}
+}
+
+// OwnEarlier reads past any fixed number of releases: the source's tags are
+// paged, so an installation whose image was copied 45 releases back is still
+// recognised.
+func TestOwnEarlierPagesPastFortyReleases(t *testing.T) {
+	e := newEnv(t)
+	e.src.pageSize = 7
+	var oldest image
+	for i := 0; i < 45; i++ {
+		im := makeImage("amd64", fmt.Sprintf("release-%d", i))
+		e.sst.publishIndex(srcRepo, fmt.Sprintf("1.0.%d", i), map[string]image{"amd64": im})
+		if i == 0 {
+			oldest = im
+		}
+	}
+	e.dst2.put(oldest)
+	e.dst2.tags[dstRepo+":1.2.3"] = oldest.digest
+	p, err := e.plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.m.OwnEarlier(context.Background(), p); got != "1.0.0" {
+		t.Errorf("OwnEarlier = %q, want 1.0.0 (45 releases back, past any tag cap)", got)
 	}
 }

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +50,34 @@ func ownEarlierRig(t *testing.T) *convergeRig {
 // source tag, which is what an earlier `fugaro update` copy left there.
 func (r *convergeRig) holdAsCopied(t *testing.T, srcTag string) string {
 	t.Helper()
+	return r.holdCopied(t, srcTag, nil)
+}
+
+// holdAsRewritten is holdAsCopied with the copied manifest's bytes rewritten
+// (here re-encoded and given another media type), the way an earlier
+// release's copy or a registry may have: the config and layers are the same,
+// the digest is not.
+func (r *convergeRig) holdAsRewritten(t *testing.T, srcTag string) string {
+	t.Helper()
+	return r.holdCopied(t, srcTag, func(raw []byte) ([]byte, string) {
+		var m map[string]any
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		m["mediaType"] = "application/vnd.docker.distribution.manifest.v2+json"
+		out, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out, "application/vnd.docker.distribution.manifest.v2+json"
+	})
+}
+
+// holdCopied makes the registry hold history:latest as the amd64 image of the
+// source tag, with its manifest optionally rewritten (rewrite returns the new
+// bytes and media type).
+func (r *convergeRig) holdCopied(t *testing.T, srcTag string, rewrite func([]byte) ([]byte, string)) string {
+	t.Helper()
 	ix := r.src.mans[r.src.tags["dimipaun/fugaro-history:"+srcTag]]
 	var idx struct {
 		Manifests []struct{ Digest string } `json:"manifests"`
@@ -56,13 +85,18 @@ func (r *convergeRig) holdAsCopied(t *testing.T, srcTag string) string {
 	if err := json.Unmarshal(ix, &idx); err != nil || len(idx.Manifests) != 1 {
 		t.Fatalf("source index: %v %s", err, ix)
 	}
-	d := idx.Manifests[0].Digest
-	r.dst.mans[d], r.dst.types[d] = r.src.mans[d], r.src.types[d]
+	orig := idx.Manifests[0].Digest
+	raw, mt := r.src.mans[orig], r.src.types[orig]
+	if rewrite != nil {
+		raw, mt = rewrite(raw)
+	}
+	d := cdg(raw)
+	r.dst.mans[d], r.dst.types[d] = raw, mt
 	var im struct {
 		Config struct{ Digest string }
 		Layers []struct{ Digest string }
 	}
-	if err := json.Unmarshal(r.src.mans[d], &im); err != nil {
+	if err := json.Unmarshal(r.src.mans[orig], &im); err != nil {
 		t.Fatal(err)
 	}
 	r.dst.blobs[im.Config.Digest] = r.src.blobs[im.Config.Digest]
@@ -84,6 +118,46 @@ func TestUpdateReplacesAnEarlierReleasesHistoryImageByItself(t *testing.T) {
 	now := r.dst.tags[historyTag]
 	if now == prev || now == "" {
 		t.Fatalf("history:latest is %q, still the previous release's image %s", now, prev)
+	}
+	run.laterWrites(t, r)
+}
+
+// An earlier release's copy may have rewritten the manifest (a re-pushed
+// index, a single-platform manifest, a changed media type), so the registry
+// holds the image with a digest that matches no published tag. The update
+// still recognises it as Fugaro's own by what the copy preserves (the config
+// and layer digests) and converges with no flag.
+func TestUpdateReplacesAnEarlierReleasesRewrittenHistoryImage(t *testing.T) {
+	r := ownEarlierRig(t)
+	prev := r.holdAsRewritten(t, convergePrev)
+	run := startRunInFlight(t, r)
+
+	convergeOn(t, r, nil)
+
+	now := r.dst.tags[historyTag]
+	if now == prev || now == "" {
+		t.Fatalf("history:latest is %q, still the rewritten image of the previous release %s", now, prev)
+	}
+	run.laterWrites(t, r)
+}
+
+// An installation more than any fixed number of releases behind is still
+// recognised: the source's tags are paged, so an image copied 45 releases
+// back is not beyond a horizon. 0.18.0 to 0.37.0 is 50 releases, the case
+// the issue reports.
+func TestUpdateRecognisesAHistoryImageMoreThanFortyReleasesBehind(t *testing.T) {
+	r := ownEarlierRig(t)
+	for i := 0; i < 45; i++ {
+		r.src.publishLayer("dimipaun/fugaro-history", fmt.Sprintf("0.1.%d", i), fmt.Sprintf("history of 0.1.%d", i))
+	}
+	old := r.holdAsCopied(t, "0.1.0")
+	run := startRunInFlight(t, r)
+
+	convergeOn(t, r, nil)
+
+	now := r.dst.tags[historyTag]
+	if now == old || now == "" {
+		t.Fatalf("history:latest is %q, still the 45-releases-back image %s", now, old)
 	}
 	run.laterWrites(t, r)
 }

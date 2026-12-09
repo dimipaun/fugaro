@@ -313,54 +313,41 @@ func (m *Mirror) Copy(ctx context.Context, p *Plan) (Result, error) {
 	return res, nil
 }
 
-// maxEarlierReleases bounds how many of the source's older release tags
-// OwnEarlier reads: a destination more releases behind than this is left to
-// the person's own --replace-image.
-const maxEarlierReleases = 40
-
 var releaseTagRE = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
 // OwnEarlier says whether the destination tag the plan found (DestDigest)
 // is the image of an earlier release the plan's own source published, and
-// returns that release's version. It rests on the anchor the copy itself
-// rests on, the source's release tags, and on nothing else: the digest of
-// each older X.Y.Z tag is read from the source (the linux/amd64 image a copy
-// of it would write) and compared. A destination that matches none is a
-// customised or foreign image, and a source that cannot be listed or read
-// proves nothing, so both answer "" and the caller keeps its refusal.
+// returns that release's version. It rests on what a copy of the image
+// preserves — the config and the per-platform layer digests — and not on
+// the manifest's own digest, which an earlier copy may have rewritten (a
+// re-pushed index, a single-platform manifest, a changed media type) so that
+// it matches no published tag's digest. The destination's linux/amd64 image
+// is read and compared to the linux/amd64 image of every X.Y.Z tag the source
+// publishes, however far back (the listing is paged, so an installation more
+// than any fixed number of releases behind is still recognised). A
+// destination that matches none is a customised or foreign image, and a
+// destination or source that cannot be read proves nothing, so both answer ""
+// and the caller keeps its refusal.
 func (m *Mirror) OwnEarlier(ctx context.Context, p *Plan) string {
 	if p.DestDigest == "" || p.Present {
 		return ""
 	}
-	resp, err := m.srcGet(ctx, p.Source, "/tags/list", "")
-	if err != nil {
+	raw, ok := m.destImageManifest(ctx, p.Dest)
+	if !ok {
 		return ""
 	}
-	defer resp.Body.Close()
-	raw, err := readCapped(resp.Body, m.limits().Manifest)
-	if err != nil {
+	want, ok := imageKey(raw)
+	if !ok {
 		return ""
 	}
-	var list struct {
-		Tags []string `json:"tags"`
-	}
-	if json.Unmarshal(raw, &list) != nil {
-		return ""
-	}
-	var older []string
-	for _, t := range list.Tags {
-		if releaseTagRE.MatchString(t) && t != p.Source.Tag {
-			older = append(older, t)
-		}
-	}
-	sort.Slice(older, func(i, j int) bool { return releaseNewer(older[i], older[j]) })
-	if len(older) > maxEarlierReleases {
-		older = older[:maxEarlierReleases]
-	}
-	for _, t := range older {
+	for _, t := range m.sourceReleaseTags(ctx, p.Source, p.Source.Tag) {
 		ref := p.Source
 		ref.Tag = t
-		if d, err := m.imageDigest(ctx, ref); err == nil && d == p.DestDigest {
+		sraw, ok := m.imageManifest(ctx, ref)
+		if !ok {
+			continue
+		}
+		if key, ok := imageKey(sraw); ok && key == want {
 			return t
 		}
 	}
@@ -379,22 +366,168 @@ func releaseNewer(a, b string) bool {
 	return false
 }
 
-// imageDigest is the digest of the image manifest a copy of ref would write:
-// the tag's own, or the linux/amd64 entry of an index (Plan's rule).
-func (m *Mirror) imageDigest(ctx context.Context, ref Ref) (string, error) {
-	top, digest, mt, err := m.getManifest(ctx, ref, ref.Tag)
+// tagPageSize is how many tags one listing page asks for; maxTagPages bounds
+// how many pages are followed, so a registry that pages forever cannot spin.
+const (
+	tagPageSize = 100
+	maxTagPages = 100
+)
+
+// sourceReleaseTags lists every X.Y.Z release tag the source publishes,
+// newest first, following the registry's own pagination (a registry that
+// pages sends a Link header). skip is the source's own tag, which is not an
+// earlier release. A listing that fails part-way yields what was read, which
+// only ever proves less, never a false match.
+func (m *Mirror) sourceReleaseTags(ctx context.Context, src Ref, skip string) []string {
+	var out []string
+	path := "/tags/list?n=" + strconv.Itoa(tagPageSize)
+	for page := 0; page < maxTagPages; page++ {
+		resp, err := m.srcGet(ctx, src, path, "")
+		if err != nil {
+			return out
+		}
+		raw, err := readCapped(resp.Body, m.limits().Manifest)
+		next := nextTagPage(resp.Header.Get("Link"))
+		resp.Body.Close()
+		if err != nil {
+			return out
+		}
+		var list struct {
+			Tags []string `json:"tags"`
+		}
+		if json.Unmarshal(raw, &list) != nil {
+			return out
+		}
+		for _, t := range list.Tags {
+			if releaseTagRE.MatchString(t) && t != skip {
+				out = append(out, t)
+			}
+		}
+		if next == "" {
+			break
+		}
+		path = "/tags/list?" + next
+	}
+	sort.Slice(out, func(i, j int) bool { return releaseNewer(out[i], out[j]) })
+	return out
+}
+
+// nextTagPage reads a listing response's Link header and returns the query
+// for the next page, "" when there is none.
+func nextTagPage(link string) string {
+	for _, part := range strings.Split(link, ",") {
+		if !strings.Contains(part, `rel="next"`) {
+			continue
+		}
+		i, j := strings.Index(part, "<"), strings.Index(part, ">")
+		if i < 0 || j <= i {
+			return ""
+		}
+		u, err := url.Parse(part[i+1 : j])
+		if err != nil {
+			return ""
+		}
+		last := u.Query().Get("last")
+		if last == "" {
+			return ""
+		}
+		return "n=" + strconv.Itoa(tagPageSize) + "&last=" + url.QueryEscape(last)
+	}
+	return ""
+}
+
+// imageManifest reads the linux/amd64 image manifest a copy of ref would
+// write: the tag's own bytes, or the amd64 entry of an index (Plan's rule).
+func (m *Mirror) imageManifest(ctx context.Context, ref Ref) ([]byte, bool) {
+	top, _, mt, err := m.getManifest(ctx, ref, ref.Tag)
 	if err != nil {
-		return "", err
+		return nil, false
 	}
 	if !isIndex(mt) {
-		return digest, nil
+		return top, true
 	}
 	child, err := amd64Entry(top)
 	if err != nil {
-		return "", err
+		return nil, false
 	}
-	_, d, _, err := m.getChild(ctx, ref, child)
-	return d, err
+	raw, _, _, err := m.getChild(ctx, ref, child)
+	if err != nil {
+		return nil, false
+	}
+	return raw, true
+}
+
+// destImageManifest reads the destination tag's linux/amd64 image manifest
+// with the person's token, resolving an index the way a copy writes one.
+func (m *Mirror) destImageManifest(ctx context.Context, dst Ref) ([]byte, bool) {
+	raw, mt, err := m.destManifest(ctx, dst, dst.Tag)
+	if err != nil {
+		return nil, false
+	}
+	if !isIndex(mt) {
+		return raw, true
+	}
+	child, err := amd64Entry(raw)
+	if err != nil {
+		return nil, false
+	}
+	childRaw, mt2, err := m.destManifest(ctx, dst, child)
+	if err != nil || isIndex(mt2) {
+		return nil, false
+	}
+	return childRaw, true
+}
+
+// destManifest reads one manifest from the destination.
+func (m *Mirror) destManifest(ctx context.Context, dst Ref, ref string) (raw []byte, mediaType string, err error) {
+	resp, err := m.dstDo(ctx, dst, http.MethodGet, "/manifests/"+ref, map[string]string{"Accept": acceptManifest}, nil, 0)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("reading %s's manifest %s: HTTP %d", dst, ref, resp.StatusCode)
+	}
+	raw, err = readCapped(resp.Body, m.limits().Manifest)
+	if err != nil {
+		return nil, "", err
+	}
+	mediaType = strings.TrimSpace(strings.SplitN(resp.Header.Get("Content-Type"), ";", 2)[0])
+	switch mediaType {
+	case mtOCIManifest, mtOCIIndex, mtDockerManif, mtDockerList:
+	default:
+		return nil, "", fmt.Errorf("%s's manifest has the media type %q", dst, mediaType)
+	}
+	return raw, mediaType, nil
+}
+
+// imageKey is an image's identity by what a copy preserves, whatever the
+// manifest's bytes or media type: its config and its layers, in order. Two
+// manifests with the same key are the same image even when one was written
+// again (a re-pushed index, a single-platform manifest, a changed media
+// type) and so carries a different digest.
+func imageKey(raw []byte) (string, bool) {
+	var im struct {
+		Config struct {
+			Digest string `json:"digest"`
+		} `json:"config"`
+		Layers []struct {
+			Digest string `json:"digest"`
+		} `json:"layers"`
+	}
+	if json.Unmarshal(raw, &im) != nil || !digestRE.MatchString(im.Config.Digest) || len(im.Layers) == 0 {
+		return "", false
+	}
+	var b strings.Builder
+	b.WriteString(im.Config.Digest)
+	for _, l := range im.Layers {
+		if !digestRE.MatchString(l.Digest) {
+			return "", false
+		}
+		b.WriteByte('\n')
+		b.WriteString(l.Digest)
+	}
+	return b.String(), true
 }
 
 func (m *Mirror) checkSource(r Ref) error {

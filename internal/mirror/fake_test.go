@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -136,6 +137,9 @@ type reg struct {
 	locationHost   string
 	patches        int
 	extraHeader    func(w http.ResponseWriter, r *http.Request)
+	// pageSize, when > 0, makes /tags/list answer one page of that many
+	// sorted tags with a Link header, as a real registry does.
+	pageSize int
 }
 
 func newReg(t *testing.T, st *store) *reg {
@@ -208,6 +212,22 @@ func (r *reg) handle(w http.ResponseWriter, q *http.Request) {
 		for k := range r.st.tags {
 			if t, ok := strings.CutPrefix(k, repo+":"); ok {
 				tags = append(tags, t)
+			}
+		}
+		sort.Strings(tags)
+		if r.pageSize > 0 {
+			if last := q.URL.Query().Get("last"); last != "" {
+				i := sort.SearchStrings(tags, last)
+				if i < len(tags) && tags[i] == last {
+					tags = tags[i+1:]
+				} else {
+					tags = nil
+				}
+			}
+			if len(tags) > r.pageSize {
+				next := tags[r.pageSize-1]
+				tags = tags[:r.pageSize]
+				w.Header().Set("Link", fmt.Sprintf(`</v2/%s/tags/list?n=%d&last=%s>; rel="next"`, repo, r.pageSize, next))
 			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"name": repo, "tags": tags})
