@@ -430,8 +430,8 @@ const (
 // the named half of the allowlist move together once more and the rows without
 // a writer stay where they were.
 const (
-	cfmRegistryRows   = 550
-	cfmAllowlistNamed = 127
+	cfmRegistryRows   = 549
+	cfmAllowlistNamed = 126
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {
