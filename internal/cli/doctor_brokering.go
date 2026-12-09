@@ -290,8 +290,8 @@ func doctorCredentialsServiceDeployed(ctx context.Context, lc *localcfg.Config) 
 	// The fix names the other half of the grant as well, because an operator
 	// who reads the command alone would run it at a repository the switch is
 	// held off for and get no grant: the grant is written by a repository's own
-	// root and only where CredentialsServiceServes says the switch is on, so a
-	// repository has to hold the switch first — a record saying its root was
+	// root and only where its record says the switch is on, so a repository has
+	// to hold the switch first — a record saying its root was
 	// applied with the service on, and a bundle entry the service can serve its
 	// runs under. That state is worth saying in the problem too, and it is the
 	// one where the published policy's proxy: true reads as a promise the
@@ -1351,8 +1351,8 @@ func isBitbucketNotFound(err error) bool {
 //
 // A repository the owner DID proxy is only half the answer, because the flip
 // that takes the mount and the accessor away fires where the whole switch is
-// on (CredentialsServiceServes): the installation's block and this repository's
-// own record of a root applied with the service on. A proxied repository the
+// on (infra's chain arm): the installation's block and this repository's own
+// record of a root applied with the service on. A proxied repository the
 // switch holds off — no record — keeps its mount and its accessor by design,
 // exactly as a repository the node does not admit, and its line is
 // information for the same reason.

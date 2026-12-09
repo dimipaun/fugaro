@@ -263,6 +263,19 @@ func TestSelectCatalogFetchReachesPlugin(t *testing.T) {
 	}
 }
 
+func TestSelectAnAddedTestFileRunsTheLabelCheck(t *testing.T) {
+	out := selectFixture(t, "internal/cli/new_optin_test.go")
+	if out.Full {
+		t.Fatalf("Full = true: %s", out.Reason)
+	}
+	// A new unlabelled test file in an opted-in package must run the check that
+	// refuses it. ./internal/cli does not import ./internal/testlabels, and only
+	// the read map reaches one from the other.
+	if !selectHasPkg(out, "./internal/testlabels") {
+		t.Errorf("legs = %v, want ./internal/testlabels to run", selectLegPkgs(out))
+	}
+}
+
 func TestSelectFakeTerraformReachesCli(t *testing.T) {
 	out := selectFixture(t, "internal/infra/tf/faketerraform/main.go")
 	if out.Full {

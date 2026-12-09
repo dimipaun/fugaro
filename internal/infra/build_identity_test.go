@@ -638,10 +638,10 @@ func TestBuildIdentityBucketGrantsAreTheConditions(t *testing.T) {
 			t.Errorf("%s grants on bucket %q, want the runs bucket %q", addr, got, bucket)
 		}
 		cond := oneCondition(t, row)
-		if got, want := cond["title"], gcp.CatalogRecordsConditionTitle(slug); got != want {
+		if got, want := cond["title"], gcp.CatalogRepositoryRecordsConditionTitle(slug); got != want {
 			t.Errorf("%s titles its condition %q, want %q", addr, got, want)
 		}
-		if got, want := cond["expression"], gcp.CatalogRecordsCondition(bucket, slug); got != want {
+		if got, want := cond["expression"], gcp.CatalogRepositoryRecordsCondition(bucket, slug); got != want {
 			t.Errorf("%s conditions on %q, want %q: ONE repository's builds/<slug>/catalog/ and nothing else", addr, got, want)
 		}
 	}

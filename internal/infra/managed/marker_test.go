@@ -965,7 +965,7 @@ func TestRunAccountsHaveNoWritePathToTheMarker(t *testing.T) {
 	// check's) and never the bucket's root. The module is handed this
 	// condition in its tfvars (narrowingConditions below reads it), so these
 	// bytes are what stands between the grant and the root.
-	if got := startsWithPrefixes(gcp.CatalogRecordsCondition(testBucket, "web"), testBucket); !slices.Equal(got, []string{"builds/web/catalog/"}) {
+	if got := startsWithPrefixes(gcp.CatalogRepositoryRecordsCondition(testBucket, "web"), testBucket); !slices.Equal(got, []string{"builds/web/catalog/"}) {
 		t.Errorf("the catalog records condition grants %v", got)
 	}
 
@@ -2194,7 +2194,7 @@ var runAccountGrants = setOf(
 	// which does not contain fugaro/managed.json; objectViewer grants no write
 	// at all, so nothing here can rewrite ANY object, the marker's included. The records write is objectUser, which is a write role on the
 	// runs bucket, so what keeps it off the marker is the condition: ONE
-	// repository's builds/<slug>/catalog/ per grant (gcp.CatalogRecordsCondition,
+	// repository's builds/<slug>/catalog/ per grant (gcp.CatalogRepositoryRecordsCondition,
 	// the condition the catalog check job's own row above carries), never the
 	// bucket's root and never a project-wide builds/ prefix, and the set of
 	// slugs is the catalog check's own input rather than a second list. Neither
@@ -2405,7 +2405,7 @@ var runAccountGrants = setOf(
 	// definition could make every repository run an image of its choosing.
 	`google_storage_bucket_iam_member | "roles/storage.objectViewer" | bucket=google_storage_bucket.runs.name | google_service_account.catalog_check[0].member | for_each= | perms=`,
 	// One repository's build records and check state, builds/<slug>/catalog/
-	// (gcp.CatalogRecordsCondition, whose prefix is asserted at the top of this
+	// (gcp.CatalogRepositoryRecordsCondition, whose prefix is asserted at the top of this
 	// test): objectUser because the check writes its own check.json beside the
 	// record a build wrote, and nothing else — not builds/<slug>/<workflow>/,
 	// which is the repository's daily check's, and never the bucket's root,
@@ -4069,7 +4069,7 @@ var narrowingConditions = map[string]bool{
 	// gcp.ProjectBucketCondition, set by internal/infra/projectjobs.go.
 	"var.job.bucket_condition.expression": true,
 	// One repository's records condition, which the installation's input
-	// carries per repository (gcp.CatalogRecordsCondition, internal/backend/
+	// carries per repository (gcp.CatalogRepositoryRecordsCondition, internal/backend/
 	// gcp): the project's catalog check job writes one repository's check
 	// state beside its build records, under builds/<slug>/catalog/. That the
 	// bytes this names are the narrow ones is asserted above, on the builder

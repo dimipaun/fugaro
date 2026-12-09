@@ -433,7 +433,7 @@ func TestStorageTokenRechecksThePublishedAdmission(t *testing.T) {
 		}
 	})
 
-	t.Run("a project that publishes no policy keeps the table's answer", func(t *testing.T) {
+	t.Run("a project that publishes no policy admits no repository", func(t *testing.T) {
 		root, downscoped := fakeCred(t, "root"), fakeCred(t, "downscoped")
 		sts := &stsFake{status: http.StatusOK, token: downscoped, expiresIn: 3600}
 		s := storageSvc(t, root, sts)
@@ -441,18 +441,16 @@ func TestStorageTokenRechecksThePublishedAdmission(t *testing.T) {
 		rec, body := storageCall(t, s, sts, func(r *http.Request) {
 			r.Header.Set(HeaderRunIdentity, s.runToken(claim))
 		})
-		if rec.Code != http.StatusOK {
-			t.Fatalf("the route answered %d, want the table's answer: %s", rec.Code, body)
+		// The table that answered the admission in phase 1 is gone (T8, R5),
+		// so with no allow_repos published there is nothing to mint under.
+		if rec.Code != StatusUnverified {
+			t.Fatalf("the route answered %d, want %d: %s", rec.Code, StatusUnverified, body)
 		}
-		var ans StorageTokenResponse
-		if err := json.Unmarshal(body, &ans); err != nil {
-			t.Fatalf("the answer is not this contract's: %v (%s)", err, body)
+		if e := refusal(t, rec.Code, body); e.Error != ErrorUnverifiedRunIdentity {
+			t.Errorf("the refusal is %q, want %q", e.Error, ErrorUnverifiedRunIdentity)
 		}
-		if ans.Token != downscoped {
-			t.Error("the answer does not carry the token the security token service issued")
-		}
-		if made := storageExchanges(sts); made != 1 {
-			t.Errorf("the service made %d exchanges, want exactly one", made)
+		if made := storageExchanges(sts); made != 0 {
+			t.Errorf("the service made %d exchanges under a policy that admits nothing, want none", made)
 		}
 	})
 

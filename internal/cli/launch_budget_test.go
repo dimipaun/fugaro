@@ -1037,7 +1037,7 @@ func proxiedLaunchSpec() (string, *task.Spec) {
 //
 // The judge is the one every *Since gate uses, against the release whose
 // runner carries the service half (serviceAuthSince — B2.2's gatewayUpstream
-// and ServiceSwitchedAuth, which is the release BEFORE the flip's own), and
+// and the service switch, which is the release BEFORE the flip's own), and
 // the rows are the switch's conditions taken one at a time: both auths the
 // list carries are refused on the image below it, and a repository whose
 // record says its root was never applied with the service on and an
@@ -1139,7 +1139,7 @@ const tableOtherRepoYAML = `model_routing:
 
 // tableLaunchYAML is the repository file X1's gate is judged for: `agent.auth:
 // vertex`, the one auth the credentials service's bridge does not serve
-// (infra.CredentialsServiceServes admits cascade, api-key and oauth), so a
+// (the release-1 bridge serves cascade, api-key and oauth), so a
 // refusal on this path is the table's own gate's and never serviceAuthGate's
 // bridge arm. It is oauthLaunchYAML's shape with the one word the auth differs
 // in, which is what the two files it is compared with carry too.
@@ -1311,7 +1311,7 @@ func TestProxySinceHasAReleaseBullet(t *testing.T) {
 
 // TestServiceAuthSinceHasAReleaseBullet: serviceAuthSince names 0.25.0, the
 // release that carries the runner half — B2.2's gatewayUpstream and
-// ServiceSwitchedAuth — and NOT the release the flip itself ships in
+// the service switch — and NOT the release the flip itself ships in
 // (0.26.0, B2.7), which is the pair D2072 splits across two releases. The
 // number is one release off from the obvious answer, so docs/release.md's
 // Before-you-tag list is the only thing that holds it to the release actually

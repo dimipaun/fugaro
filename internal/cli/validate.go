@@ -67,7 +67,7 @@ func needsAnthropicKey(lc *localcfg.Config, cfg *config.Config, repo string) boo
 	mode := policy.Merge(ceilingLayer(lc), runner.FileLayer(cfg)).Mode
 	layer := cfg.Layer
 	providers, _, _ := layerRoutes(lc, layer, repo)
-	return config.AnthropicKeyNeeded(cfg.Agent, providers, repo, mode, accountServedStages(lc, cfg, repo))
+	return config.AnthropicKeyNeeded(cfg.Agent, providers, repo, mode, nil)
 }
 
 // repoModelSecretsServed is the switch asked of a repository the
@@ -77,12 +77,11 @@ func needsAnthropicKey(lc *localcfg.Config, cfg *config.Config, repo string) boo
 // takes its keys from the service, so every reader that is about to ask the
 // owner for one of those keys asks here first.
 //
-// It is the plan's own rule and not a second one: the same two inputs infra's
+// It is the plan's own rule and not a second one: the same inputs infra's
 // resolve reads for the spec -- the installation's block, this repository's
 // record of a root applied with the service on (localcfg.Repo.CredentialsServiceOn),
-// and the routing table of the project's published policy (CredentialsServiceServesChains,
-// which does not read agent.auth at all) -- through the same two predicates.
-// The extra arm of that resolve is not this question's: a `vertex`
+// and the routing table of the project's published policy
+// (CredentialsServiceServesChains) -- through the same predicate. A `vertex`
 // repository is handed the address and keeps its mounts, so the service serves
 // it no model credential and this answers false for it.
 //
@@ -95,46 +94,7 @@ func repoModelSecretsServed(lc *localcfg.Config, cfg *config.Config, repo string
 	}
 	installed := lc.CredentialsService != nil
 	plan := infra.ChainPlanFor(lc, repo)
-	return infra.CredentialsServiceServes(installed, cfg.Agent.Auth) ||
-		infra.CredentialsServiceServesChains(installed, plan)
-}
-
-// accountServedStages are the mix stages of this configuration that a Claude OAuth
-// account serves, and so the stages whose call goes direct to Anthropic on the
-// account's own token rather than on the stored key: they are the stages
-// config.NeedsAnthropicKey is not asked about (docs/mixed-credentials/spec.md
-// §11). It is the resolution the launch, the run and the job set each take,
-// read here where the CLI decides the key.
-//
-// The two rungs are the run's own: rung 2 is the stage's own
-// stages.<stage>.claude_account, and rung 4 the project's
-// default_claude_account where that stage's model is an Anthropic one and no
-// stage key names another account (infra.MixedDefaultAccount, the job set's own
-// reading of the ruling). A key naming an account this repository may not use
-// is not one of these either: no job of the set carries that token
-// (infra.MixedStageAccounts), and validate refuses the key by name.
-func accountServedStages(lc *localcfg.Config, cfg *config.Config, repo string) []string {
-	if lc == nil || cfg == nil || cfg.Agent.Auth != config.AuthAPIKey {
-		return nil
-	}
-	allowed := config.AllowedClaudeAccounts(lc.ClaudeAccounts, repo)
-	def := infra.MixedDefaultAccount(cfg, lc, repo)
-	var out []string
-	for _, stage := range config.MixedAccountStages {
-		if name, _ := lc.ResolveAccount(lc.ClaudeAccountStages[stage].ClaudeAccount); name != "" {
-			if slices.Contains(allowed, name) {
-				out = append(out, stage)
-			}
-			continue
-		}
-		// Rung 4 serves the stage where its own model is an Anthropic one
-		// (r.mixedDefaultAccount, internal/runner): a stage a provider serves
-		// keeps that route, account or no account.
-		if def != "" && config.IsClaudeModel(config.MixedStageModel(cfg.Agent, stage)) {
-			out = append(out, stage)
-		}
-	}
-	return out
+	return infra.CredentialsServiceServesChains(installed, plan)
 }
 
 // ceilingLayer is the owner's ceiling as the runner builds it from the job
@@ -436,7 +396,7 @@ func budgetProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config
 	}
 	routes := runner.ProvidersFor(claimed, repo)
 	sw := claudeSwitchOf(lc.Routing)
-	reach, _ := routingReachOf(sw, cfg.Agent.Auth)
+	reach, _ := routingReachOf(sw)
 	// runPins is what checkProviderModels leaves the pins of the run that
 	// carries a: the agent as applyRouting left it (routedAgent), with its
 	// background derived from those pins over the routes that run carries
@@ -485,18 +445,16 @@ func budgetProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config
 		// message is the fix path, and no rule below may judge a table
 		// that was refused (the run would not start).
 		problems = append(problems, config.Problem{Path: "providers", Message: err.Error() + " (in the project config)"})
-	} else if cfg.Agent.Auth != "oauth" {
-		// An oauth run has no gateway: nothing is priced or pinned.
-		//
+	} else {
 		// The pins priced are the runs' own (runPins), for the same reason the
 		// allow-list is asked of them: CheckPins is the run's own second half of
 		// this gate, over the agent applyRouting and checkProviderModels left
-		// and only with the gateway on — which for auth other than "oauth" is
-		// the mode being on, the check above (checkBudget). The pins the switch
-		// rewrote are left to routingProblems, which judges exactly those with
-		// the run's own provider checks (its routed-pin block): one pin's price
-		// said twice, in two near-identical sentences, is noise dedupeLines
-		// cannot drop, its key being path and message both.
+		// and only with the gateway on — which is the mode being on, the check
+		// above (checkBudget). The pins the switch rewrote are left to
+		// routingProblems, which judges exactly those with the run's own
+		// provider checks (its routed-pin block): one pin's price said twice, in
+		// two near-identical sentences, is noise dedupeLines cannot drop, its
+		// key being path and message both.
 		pins := func(a config.Agent, takesRoute bool) []config.Problem {
 			var ps []config.Problem
 			for _, q := range config.CheckPins(a, prices) {
@@ -510,13 +468,6 @@ func budgetProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Config
 		p, n := splitByReach(reach, pins(runPins(routed), true), pins(runPins(cfg.Agent), false))
 		problems = append(problems, p...)
 		notes = append(notes, n...)
-	}
-	if cfg.Agent.Auth == "api-key" && e.Mode == policy.ModeEnforce && e.PerRunUSD <= 0 {
-		// The database's caps are what the rules compare against (D6): a
-		// per-run cap set anywhere in it bounds the run, and only a
-		// database with none on any of the three sides halts it.
-		warnings = append(warnings, config.Problem{Path: "budget.per_run_usd",
-			Message: "the mode is enforce but no per-run cap is set in the project config or here; the database's effective per-run cap still bounds the run when one is set anywhere (the repository's own, the default for repositories without one, or the project's global one), and the run halts (no_cap) only when all three are unset"})
 	}
 	return problems, warnings, notes
 }
@@ -602,19 +553,10 @@ func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Conf
 	agent := cfg.Agent
 	agent.Models.Background = config.EffectiveBackground(agent, claimed)
 	mode := policy.Merge(ceilingLayer(lc), runner.FileLayer(cfg)).Mode
-	// A provider-served pin is judged by the mode the run resolves, and a run
-	// with no gateway resolves none: internal/runner's checkProviderModels
-	// substitutes observe for one, so the pin is refused here exactly as the
-	// run refuses it (C1, R3). The visible half of "has a gateway" is the
-	// credential (runner.GatewayOn), the same approximation routingReachOf
-	// makes: whether the installation has switched this repository on is a
-	// fact about its job's environment, which no command holding a
-	// configuration can read. Judging the pin by the ceiling's mode alone
-	// would print a file valid that every run of it halts on.
-	pinMode := policy.ModeObserve
-	if runner.GatewayOn(cfg.Agent.Auth) {
-		pinMode = mode
-	}
+	// A provider-served pin is judged by the mode the run resolves: every run
+	// this command judges has a gateway (the vertex arm, R1), so the pin is
+	// refused here exactly as the run refuses it (C1, R3).
+	pinMode := mode
 	problems = append(problems, config.CheckProviderGateway(agent, agent.Models.Background, claimed, pinMode)...)
 	// The run needs the Anthropic API key when a call goes to Anthropic:
 	// config.AnthropicKeyNeeded, the rule init asks too, over the same
@@ -624,7 +566,7 @@ func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Conf
 	// stored is another, so this is a note, never a warning or a refusal:
 	// the gateway refuses such a call by name when no key is stored (design
 	// docs/project-centric/spec.md §6.1).
-	if config.AnthropicKeyNeeded(cfg.Agent, claimed, repo, mode, accountServedStages(lc, cfg, repo)) {
+	if config.AnthropicKeyNeeded(cfg.Agent, claimed, repo, mode, nil) {
 		msg := anthropicKeyNeeded
 		if mode != policy.ModeEnforce {
 			// The sharper reason, and the sharper fix: with no route to a
@@ -633,9 +575,7 @@ func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Conf
 		}
 		notes = append(notes, config.Problem{Path: "agent.auth", Message: msg})
 	}
-	if runner.GatewayOn(cfg.Agent.Auth) {
-		warnings = append(warnings, config.PinWarnings(agent, prices)...)
-	}
+	warnings = append(warnings, config.PinWarnings(agent, prices)...)
 	return problems, warnings, notes
 }
 
@@ -802,8 +742,8 @@ func craftOnly(ps []config.Problem, crafts []config.CraftModel) []config.Problem
 // is not the document the run reads (cascadeRefConfig). "" leaves the merge's
 // own label.
 //
-// The price rule runs where the run's gateway does (runner.GatewayOn): a run
-// with no gateway is charged for nothing, and a table that was refused is not
+// The price rule runs where the run's gateway does: every run this command
+// judges has one (the vertex arm, R1), and a table that was refused is not
 // judged on (budgetProblems has already said why it was refused).
 func craftModelProblems(cfg *config.Config, lc *localcfg.Config, repo string, claimed map[string]config.ModelProvider,
 	fileSubject string, crafts []config.CraftModel) []config.Problem {
@@ -825,16 +765,14 @@ func craftModelProblems(cfg *config.Config, lc *localcfg.Config, repo string, cl
 	}
 	routes := runner.ProvidersFor(claimed, repo)
 	ps := config.CheckAllowed(cfg.Agent, e, ceiling.AllowedModels, lc.Routing, routes, crafts...)
-	if runner.GatewayOn(cfg.Agent.Auth) {
-		// The table is the run's own — lc.Providers' rows and the owner's
-		// model_prices — and a refused one is left alone: budgetProblems and
-		// providerProblems have already reported why (a malformed catalog, a
-		// route the switches cannot price), and a craft model "without a price"
-		// counted off another table would be that refusal's fault rather than
-		// the file's.
-		if prices, _, err := priceTable(lc, budgetNow()); err == nil && prices != nil {
-			ps = append(ps, config.CheckPins(cfg.Agent, prices, crafts...)...)
-		}
+	// The table is the run's own — lc.Providers' rows and the owner's
+	// model_prices — and a refused one is left alone: budgetProblems and
+	// providerProblems have already reported why (a malformed catalog, a
+	// route the switches cannot price), and a craft model "without a price"
+	// counted off another table would be that refusal's fault rather than
+	// the file's.
+	if prices, _, err := priceTable(lc, budgetNow()); err == nil && prices != nil {
+		ps = append(ps, config.CheckPins(cfg.Agent, prices, crafts...)...)
 	}
 	ps = append(ps, config.CheckCraftAccess(crafts, config.CraftAccess{
 		Repo: repo, Credentials: lc.Credentials, Pools: lc.Pools, Accounts: lc.ClaudeAccounts, Providers: claimed,
@@ -1283,7 +1221,7 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 	// runner's own decision (routingReachOf) and used by every line below: the
 	// switch's reach is the same for each pin, and the pins differ only in
 	// whether a route carries them.
-	reach, why := routingReachOf(sw, cfg.Agent.Auth)
+	reach, why := routingReachOf(sw)
 	// The switch's own list, judged over the routes this run carries and
 	// before the pins, because that is the run's own order: applyRouting calls
 	// config.CheckRouting(block, r.modelProviders(), "routing") over every ID
@@ -1400,7 +1338,7 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 			} else {
 				notes = append(notes, config.Problem{Path: "routing.claude", Message: fmt.Sprintf("%s -> direct (no switch names it: D1b's default)", p.model)})
 			}
-			if msg := claudeDirectKeyNote(cfg.Agent, p, routes, ownProviders, repo, mode, accountServedStages(lc, cfg, repo)); msg != "" {
+			if msg := claudeDirectKeyNote(cfg.Agent, p, routes, ownProviders, repo, mode); msg != "" {
 				notes = append(notes, config.Problem{Path: p.path, Message: msg})
 			}
 		case rerr != nil:
@@ -1413,7 +1351,7 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 			// for the same reason).
 			notes = append(notes, config.Problem{Path: "routing.claude", Message: fmt.Sprintf(
 				"%s unresolved: the routes a run carries are the ones its repository may send code to (allow_data_to), and this checkout's origin could not be read (%v), so no repository can be said to carry the switch's route; run validate in the checkout, or from one whose origin names owner/name", p.model, rerr)})
-			if msg := claudeDirectKeyNote(cfg.Agent, p, routes, ownProviders, repo, mode, accountServedStages(lc, cfg, repo)); msg != "" {
+			if msg := claudeDirectKeyNote(cfg.Agent, p, routes, ownProviders, repo, mode); msg != "" {
 				notes = append(notes, config.Problem{Path: p.path, Message: msg})
 			}
 		case !ok:
@@ -1441,15 +1379,10 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 		default:
 			// The route the switch licenses, said with what a run of this
 			// configuration does with it: the reach is the runner's own
-			// decision, and where it depends on the job's stored Anthropic API
-			// key — a fact this command does not read — the line names both
-			// states instead of picking one. A resolution printed as the run's
-			// where no run takes it is the false confidence doctor's check
-			// stopped giving.
+			// decision. A resolution printed as the run's where no run takes it
+			// is the false confidence doctor's check stopped giving.
 			line := fmt.Sprintf("%s -> %s, sent as %s", p.model, route, sent)
 			switch {
-			case reach == routingKeyless:
-				notes = append(notes, config.Problem{Path: "routing.claude", Message: line + " with no Anthropic API key stored in the job, and -> direct with one (via: auto is key-presence driven: D1b)"})
 			case why == runner.RoutingInertAutoVertex:
 				// via: auto's answer for a Vertex run is the direct route, and
 				// that is the switch's own reading of the credential rather
@@ -1505,11 +1438,10 @@ func routingProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Confi
 			ps = append(ps, config.CheckProviderPolicy(a, allowed, repo, routes, prices)...)
 			// The mode is the run's own: this block is reached only where a
 			// run takes the route, and a route is taken only with the gateway
-			// on (routingAlways and routingKeyless are both a credential that
-			// carries one), so there is no no-gateway answer to substitute
-			// here the way providerProblems substitutes one.
+			// on, so there is no no-gateway answer to substitute here the way
+			// providerProblems substitutes one.
 			ps = append(ps, config.CheckProviderGateway(a, bg, routes, mode)...)
-			if prices != nil && runner.GatewayOn(cfg.Agent.Auth) {
+			if prices != nil {
 				// CheckPins is the runner's other price rule, and it runs only
 				// with the gateway on (checkBudget). A routed pin is the route's
 				// own ID and is claimed by the entry that resolved it, so
@@ -1676,14 +1608,7 @@ const (
 	// routingInert: no run of this configuration reaches the switch. Its pins
 	// keep their Claude IDs and a switch it cannot resolve does not halt it.
 	routingInert routingReach = iota
-	// routingKeyless: via: auto, whose reach is key-presence driven — a run
-	// with no Anthropic API key stored takes the route, and one with a key
-	// stored keeps the pins direct (D1b). validate reads this file's credential
-	// and this machine's budget, never the job's environment, so it can say
-	// only that both runs exist.
-	routingKeyless
-	// routingAlways: every run of this configuration that has a gateway reaches
-	// the switch.
+	// routingAlways: every run of this configuration reaches the switch.
 	routingAlways
 )
 
@@ -1693,38 +1618,24 @@ const (
 // report a halt no run makes (first the gateway, then via: auto under a Vertex
 // credential) and a resolution no run takes.
 //
-// The one fact this command cannot read is whether the job has an Anthropic API
-// key stored: that is a secret version in the cloud, not a line in this file.
-// The question is therefore asked twice, with the key and without it, and the
-// state where the two answers differ — via: auto under api-key auth — is its
-// own answer rather than one of the two guessed at. A credential that is
-// neither api-key nor vertex (oauth, or nothing at all) is no gateway whichever
-// key the job holds, so it is inert either way.
-//
-// The budget mode is not an argument (AB1b, I1, D3009): whether a run has a
-// gateway is a fact about its auth and nothing else, and a caller that passed a
-// mode passed a string that decided nothing — for a mode left unset, the word
-// that is not a mode any more.
-func routingReachOf(sw *config.RoutingClaude, auth string) (routingReach, runner.RoutingInert) {
-	gateway := runner.GatewayOn(auth)
-	why := runner.RoutingInertReason(sw, auth, gateway, false)
-	switch {
-	case runner.RoutingInertReason(sw, auth, gateway, true) == runner.RoutingActs:
-		// A run with a key stored reaches the switch too, so the key is not
-		// what this configuration's answer hangs on.
+// The configuration this command judges is the vertex arm (R1): the resolution
+// drops the retired agent.auth on every ref (D3762), so the credential is the
+// vertex default and the gateway is on. The states the api-key and oauth arms
+// used to answer are not this command's to judge — a cloud run's model path is
+// the vertex arm or the served one — and the vertex arm never reaches via:
+// auto's key-presence arm, so the answer is the same whether the job holds a
+// key or not.
+func routingReachOf(sw *config.RoutingClaude) (routingReach, runner.RoutingInert) {
+	why := runner.RoutingInertReason(sw, config.DefaultAgentAuth, true, false)
+	if why == runner.RoutingActs {
 		return routingAlways, why
-	case why == runner.RoutingActs:
-		return routingKeyless, why
-	default:
-		return routingInert, why
 	}
+	return routingInert, why
 }
 
 // routingInertWhy words the runner's own reason for a switch that reaches no
 // run of this configuration (runner.RoutingInert). why must be a reason
-// RoutingInertReason gave for a run that does not act — the states
-// routingKeyless covers have no single sentence and are worded where they are
-// used.
+// RoutingInertReason gave for a run that does not act.
 //
 // No arm reads an auth, so none takes one (RA6): the budget mode is not one of
 // the facts it words either (AB1b, D3009) — every run has a gateway but the
@@ -1745,8 +1656,6 @@ func routingInertWhy(why runner.RoutingInert) string {
 		return "via: auto does not route a Vertex run (Vertex serves Claude under the project's own credential, and its jobs carry no Anthropic API key)"
 	case runner.RoutingInertNoSwitch:
 		return "no switch is published, which is D1b's default"
-	case runner.RoutingInertAutoKey:
-		return "via: auto keeps the pins direct when the job has an Anthropic API key stored (D1b)"
 	default:
 		return "the switch routes nothing itself (via: direct)"
 	}
@@ -1756,8 +1665,7 @@ func routingInertWhy(why runner.RoutingInert) string {
 // can carry out ends with: what the switch's reach makes of it. halt is true
 // where the clause is a problem — every run of this configuration reaches the
 // switch, so every run of it halts — and false where the line is a note,
-// because some run does not: via: auto's reach hangs on the key the job holds
-// (routingKeyless), and the other reasons say the switch reaches no run at all.
+// because no run does: the other reasons say the switch reaches no run at all.
 //
 // Two rules end a sentence with it: the pin rule, for a model the switch names
 // and cannot resolve, and the switch's own list. They say it through one
@@ -1769,10 +1677,6 @@ func switchVerdict(reach routingReach, why runner.RoutingInert) (verdict string,
 	switch reach {
 	case routingAlways:
 		return ". A run of this repository halts with \"the project's routing switch is not usable\"", true
-	case routingKeyless:
-		// The one fact that decides it is not this command's to read, so the
-		// sentence names both runs rather than picking one.
-		return ". via: auto is key-presence driven, so which run this halts is a fact this command does not read: a run of this repository with no Anthropic API key stored halts with \"the project's routing switch is not usable\", and one with a key stored keeps the pins direct", false
 	default:
 		return ". The switch reaches no run of this configuration (" + routingInertWhy(why) + "), so nothing halts here and the pins keep their Claude IDs", false
 	}
@@ -1786,60 +1690,14 @@ func switchVerdict(reach routingReach, why runner.RoutingInert) (verdict string,
 //     routed run's findings are the configuration's — problems.
 //   - routingInert: no run reaches the switch, so the pins are the file's own
 //     and the direct run's findings are.
-//   - routingKeyless (via: auto with an api-key credential, where a stored
-//     Anthropic API key turns the run back to the direct path): both runs exist
-//     and which one a job is is not a fact this command reads, so a finding
-//     *both* runs make is a problem — every run of this configuration halts on
-//     it, which is the rule switchVerdict states for the routing lines — and
-//     one only one of them makes is a note naming which run halts. The note is
-//     the owner's ruling on the same question (the no-key Claude pin): name
-//     both states rather than pick one.
-//
-// The two runs' findings are keyed by path, not by message: one pin refused by
-// both runs is one defect even where the two name different IDs for it (the
-// file's spelling and the route's are the same model). The routed run's line is
-// the one reported where both make it, because that is the run the switch's own
-// lines talk about.
 func splitByReach(reach routingReach, routed, direct []config.Problem) (problems, notes []config.Problem) {
 	switch reach {
 	case routingAlways:
 		return routed, nil
-	case routingInert:
+	default:
 		return direct, nil
 	}
-	byPath := func(ps []config.Problem) map[string]bool {
-		m := make(map[string]bool, len(ps))
-		for _, p := range ps {
-			m[p.Path] = true
-		}
-		return m
-	}
-	routedPaths, directPaths := byPath(routed), byPath(direct)
-	for _, p := range routed {
-		if directPaths[p.Path] {
-			problems = append(problems, p)
-			continue
-		}
-		notes = append(notes, config.Problem{Path: p.Path, Message: p.Message + noKeyRunHalts})
-	}
-	for _, p := range direct {
-		if routedPaths[p.Path] {
-			continue // said above, once, with the routed run's own words
-		}
-		notes = append(notes, config.Problem{Path: p.Path, Message: p.Message + keyRunHalts})
-	}
-	return problems, notes
 }
-
-// The two clauses splitByReach ends a note with under via: auto: which of the
-// two runs the finding belongs to, and what the other one does instead. Both
-// runs are named because the fact that decides it — the Anthropic API key
-// stored in the job — is not a fact validate reads offline (the owner's ruling
-// on the no-key Claude pin).
-const (
-	noKeyRunHalts = " (via: auto, which this depends on: a run of this repository with no Anthropic API key stored takes the switch's route, and this is refused there, so that run halts; one with a key stored keeps the pins direct and does not)"
-	keyRunHalts   = " (via: auto, which this depends on: a run of this repository with an Anthropic API key stored keeps the pins direct, and this is refused there, so that run halts; one with no key stored takes the switch's route and does not)"
-)
 
 // switchListFilteredClause is the clause a switch-list line gets where the model
 // does resolve over the operator's own table but not over the routes a run of
@@ -2007,11 +1865,6 @@ func claudeSwitchOf(r *config.Routing) *config.RoutingClaude {
 // call goes to Anthropic, and a route that would take it), and that pair is what
 // this note turns on.
 //
-// A third reading joins them: a Claude pin one of the mix stages runs on a
-// Claude OAuth account is no direct call on the stored key at all, so there is
-// nothing to say about it here either -- accountServedStages is that list, and
-// config.AnthropicKeyNeeded reads it the same way it reads the routes.
-//
 // The two provider tables it asks are two different questions. routes is the
 // table the run will have, which is what "does this run need the key" is about
 // (config.AnthropicKeyNeeded, the rule providerProblems' own note asks). own is
@@ -2030,14 +1883,14 @@ func claudeSwitchOf(r *config.Routing) *config.RoutingClaude {
 // "write the switch" is not advice that run can take — and that filter is asked
 // first, for the entry's name; the written question is then asked of the
 // operator's entry by that name.
-func claudeDirectKeyNote(a config.Agent, p claudePin, routes, own map[string]config.ModelProvider, repo, mode string, onAccount []string) string {
+func claudeDirectKeyNote(a config.Agent, p claudePin, routes, own map[string]config.ModelProvider, repo, mode string) string {
 	if mode != policy.ModeEnforce {
 		// Without a gateway there is no routing at all: nothing is sent to a
 		// provider, and "write the switch" would be advice this run cannot take
 		// (the same reading providerProblems' key note gives that state).
 		return ""
 	}
-	if !config.AnthropicKeyNeeded(a, routes, repo, mode, onAccount) {
+	if !config.AnthropicKeyNeeded(a, routes, repo, mode, nil) {
 		// The run does not need the key on this configuration (an oauth run
 		// brings its own token): nothing is missing.
 		return ""

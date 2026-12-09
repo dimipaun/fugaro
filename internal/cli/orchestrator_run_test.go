@@ -964,9 +964,9 @@ func TestTheDaemonLogsWhatACycleSwallowed(t *testing.T) {
 
 	// The error the resident daemon really met: a node over its size target,
 	// wrapped over two lines by the time it reaches the loop.
-	d.report(orchestrator.Report{}, errors.New("the state is over its size target:\n16546 bytes, the target is 16384"))
+	d.report(orchestrator.Report{}, errors.New("the state is over its size target:\n33800 bytes, the target is 32768"))
 	said := out.String()
-	if !strings.Contains(said, "a cycle failed") || !strings.Contains(said, "16546 bytes") {
+	if !strings.Contains(said, "a cycle failed") || !strings.Contains(said, "33800 bytes") {
 		t.Errorf("a failed cycle printed %q, and the daemon says what failed and why", said)
 	}
 	if lines := strings.Count(strings.TrimSuffix(said, "\n"), "\n") + 1; lines != 1 {
@@ -976,9 +976,9 @@ func TestTheDaemonLogsWhatACycleSwallowed(t *testing.T) {
 	// A node the cycle could not compact: named, with the bytes it stands at,
 	// so the person knows which document to look at.
 	out.Reset()
-	d.report(orchestrator.Report{Capped: []orchestrator.Capped{{Node: "job-model", Bytes: 16546}}}, nil)
+	d.report(orchestrator.Report{Capped: []orchestrator.Capped{{Node: "job-model", Bytes: 33800}}}, nil)
 	said = out.String()
-	if !strings.Contains(said, "job-model") || !strings.Contains(said, "16546 bytes") {
+	if !strings.Contains(said, "job-model") || !strings.Contains(said, "33800 bytes") {
 		t.Errorf("a cycle that skipped an over-cap node's writes printed %q, and it names the node and its bytes", said)
 	}
 

@@ -6,14 +6,19 @@ package cli
 // that present the result — the label route (its own file's tests) and the
 // merge mint a provider's ready and merge calls are made with (E10b).
 //
-// No test here runs a real gcloud or mints a real credential: the mint's two
-// process seams are the person id's (personGcloudStub), because the two mints
-// run the same binary through the same two functions.
+// No test here runs a real gcloud or mints a real credential: the mint is a Go
+// token source built from application-default credentials, and both seams it is
+// built through (orchestratorDefaultCredentials and
+// orchestratorImpersonatedIDToken) are replaced here. The machine's own
+// credentials cannot be read by accident: TestMain points
+// GOOGLE_APPLICATION_CREDENTIALS at a path that does not exist (main_test.go),
+// and every test that does not need the gcloud seams forbids them.
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +26,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/google"
+	"google.golang.org/api/impersonate"
+	"google.golang.org/api/option"
 
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -37,17 +47,105 @@ const (
 	identityURL     = "https://fugaro-credentials-abc-uc.a.run.app"
 	identityProject = "proj-1234"
 	identityAccount = infra.OrchestratorAccountID + "@" + identityProject + ".iam.gserviceaccount.com"
+
+	// identityADCToken and identityMintedToken are what the two seams hand the
+	// mint: obviously fixtures, because a token is a credential and a literal
+	// shaped like a real one is a defect whether or not it is one.
+	identityADCToken    = "a-fixture-adc-access-token"
+	identityMintedToken = "a-fixture-daemon-id-token"
 )
 
-// TestOrchestratorIDTokenIsTheDaemonsOwnImpersonatedMint is the argv rule the
-// whole path rests on: the token has to be the DAEMON's and not the operator's,
-// and it has to be minted for the service's own URL — the audience the class
-// checks (credsvc's VerifyOrchestrator) — which is what --impersonate-service-account
-// and --audiences give it, with --include-email for the email claim an
+// gcloudForbidden makes the daemon's gcloud process seams fail the test if the
+// mint reaches them: the daemon mints in-process from application-default
+// credentials, so it runs no gcloud and looks none up on PATH.
+func gcloudForbidden(t *testing.T) {
+	t.Helper()
+	oldLookPath, oldRun := reviewGcloudLookPath, reviewGcloudRun
+	reviewGcloudLookPath = func(string) (string, error) {
+		t.Error("the daemon looked up gcloud on PATH: it mints from application-default credentials in-process")
+		return "", errors.New("gcloud was looked up")
+	}
+	reviewGcloudRun = func(context.Context, ...string) ([]byte, error) {
+		t.Error("the daemon ran gcloud: it mints from application-default credentials in-process")
+		return nil, errors.New("gcloud was run")
+	}
+	t.Cleanup(func() { reviewGcloudLookPath, reviewGcloudRun = oldLookPath, oldRun })
+}
+
+// orchestratorMintStub replaces the two seams the mint's token source is built
+// through: the application-default credentials lookup and impersonate's ID
+// token source. It records how many times each was asked and the config the
+// second was given, which is the whole of what the daemon's identity rests on.
+type orchestratorMintStub struct {
+	adcErr    error
+	adcCalls  int
+	cfgCalls  int
+	cfg       impersonate.IDTokenConfig
+	source    func(context.Context) oauth2.TokenSource
+	sourceErr error
+}
+
+func (s *orchestratorMintStub) use(t *testing.T) *orchestratorMintStub {
+	t.Helper()
+	oldADC, oldImp := orchestratorDefaultCredentials, orchestratorImpersonatedIDToken
+	orchestratorDefaultCredentials = func(context.Context, ...string) (*google.Credentials, error) {
+		s.adcCalls++
+		if s.adcErr != nil {
+			return nil, s.adcErr
+		}
+		return &google.Credentials{TokenSource: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: identityADCToken})}, nil
+	}
+	orchestratorImpersonatedIDToken = func(ctx context.Context, cfg impersonate.IDTokenConfig, _ ...option.ClientOption) (oauth2.TokenSource, error) {
+		s.cfgCalls++
+		s.cfg = cfg
+		if s.sourceErr != nil {
+			return nil, s.sourceErr
+		}
+		if s.source != nil {
+			return s.source(ctx), nil
+		}
+		return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: identityMintedToken}), nil
+	}
+	t.Cleanup(func() { orchestratorDefaultCredentials, orchestratorImpersonatedIDToken = oldADC, oldImp })
+	return s
+}
+
+// fixedTokenSource is a token source a test answers Token from, and it can be
+// made to wait for a context: that is how the mint's deadline is measured
+// without a network.
+type fixedTokenSource struct {
+	tok  *oauth2.Token
+	err  error
+	wait context.Context
+}
+
+func (s *fixedTokenSource) Token() (*oauth2.Token, error) {
+	if s.wait != nil {
+		<-s.wait.Done()
+		return nil, s.wait.Err()
+	}
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.tok, nil
+}
+
+// TestOrchestratorIDTokenIsTheDaemonsOwnImpersonatedMint is the rule the whole
+// path rests on: the token has to be the DAEMON's and not the operator's, and
+// it has to be minted for the service's own URL — the audience the class checks
+// (credsvc's VerifyOrchestrator) — which is what impersonate.IDTokenSource's
+// TargetPrincipal and Audience give it, with IncludeEmail for the email claim an
 // impersonated mint leaves out by default and the service looks the caller up
-// by.
+// by. It mints from the machine's application-default credentials, in-process:
+// no gcloud is run and none is looked up.
 func TestOrchestratorIDTokenIsTheDaemonsOwnImpersonatedMint(t *testing.T) {
-	s := (&personGcloudStub{tokenOut: "the-daemons-token\n"}).use(t)
+	gcloudForbidden(t)
+	s := (&orchestratorMintStub{source: func(ctx context.Context) oauth2.TokenSource {
+		if dl, ok := ctx.Deadline(); !ok || time.Until(dl) > reviewIdentityTimeout {
+			t.Errorf("the token source was built with no deadline inside reviewIdentityTimeout (%v): %v, %v", reviewIdentityTimeout, dl, ok)
+		}
+		return &fixedTokenSource{tok: &oauth2.Token{AccessToken: "the-daemons-token"}}
+	}}).use(t)
 	id := orchestratorIdentity{account: identityAccount, url: identityURL}
 
 	tok, err := orchestratorIDToken(context.Background(), id)
@@ -57,26 +155,28 @@ func TestOrchestratorIDTokenIsTheDaemonsOwnImpersonatedMint(t *testing.T) {
 	if tok != "the-daemons-token" {
 		t.Errorf("the mint answered %q, want the trimmed token", tok)
 	}
-	want := []string{"auth", "print-identity-token",
-		"--impersonate-service-account=" + identityAccount,
-		"--audiences=" + identityURL,
-		"--include-email",
-		"--quiet",
+	if s.adcCalls != 1 {
+		t.Errorf("the mint read application-default credentials %d times, want exactly once", s.adcCalls)
 	}
-	if len(s.args) != 1 || strings.Join(s.args[0], " ") != strings.Join(want, " ") {
-		t.Fatalf("the mint ran %q, want exactly one call: %q", s.args, want)
+	if s.cfgCalls != 1 {
+		t.Errorf("the mint built %d token sources, want exactly one", s.cfgCalls)
+	}
+	want := impersonate.IDTokenConfig{Audience: identityURL, TargetPrincipal: identityAccount, IncludeEmail: true}
+	if s.cfg.Audience != want.Audience || s.cfg.TargetPrincipal != want.TargetPrincipal || s.cfg.IncludeEmail != want.IncludeEmail || len(s.cfg.Delegates) != 0 {
+		t.Errorf("the mint impersonated %+v, want %+v", s.cfg, want)
 	}
 }
 
 // TestOrchestratorIDTokenRefusesWithoutAUsableCredential: every state in which
-// the daemon cannot present its own identity is a refusal naming what to run,
-// and none of them carries a value: the token is a credential and gcloud's own
-// words are another writer's.
+// the daemon cannot present its own identity is one refusal naming what to run,
+// and none of them carries a value: the token is a credential.
 //
 // The impersonation refusal is the one that matters most here: this
 // installation grants nobody the right to mint a token for its daemon account
 // on purpose, so the refusal has to say which grant makes it work rather than
-// leaving the operator with a daemon that labels nothing.
+// leaving the operator with a daemon that labels nothing. A machine with no
+// application-default credentials at all is a DIFFERENT refusal, and it is one
+// line naming the one login that answers it.
 //
 // Mutation (run, restore): return the raw output where the checks refuse — a
 // token that is not one header value reaches the service's Authorization
@@ -85,16 +185,23 @@ func TestOrchestratorIDTokenRefusesWithoutAUsableCredential(t *testing.T) {
 	id := orchestratorIdentity{account: identityAccount, url: identityURL}
 	for _, tc := range []struct {
 		name string
-		stub *personGcloudStub
+		stub *orchestratorMintStub
 		want []string
 	}{
-		{"no gcloud on PATH", &personGcloudStub{lookPathErr: errors.New("not found")}, []string{"is not on PATH", "auth login"}},
-		{"the mint fails", &personGcloudStub{tokenErr: errors.New("gcloud said no")},
-			[]string{"could not be minted", identityAccount, "roles/iam.serviceAccountTokenCreator", "auth login"}},
-		{"an empty answer", &personGcloudStub{tokenOut: "  \n"}, []string{"no usable identity token"}},
-		{"an answer with a newline inside", &personGcloudStub{tokenOut: "one\ntwo\n"}, []string{"no usable identity token"}},
+		{"no application-default credentials", &orchestratorMintStub{adcErr: errors.New("no adc")},
+			[]string{"application-default login"}},
+		{"the impersonation is refused", &orchestratorMintStub{source: func(context.Context) oauth2.TokenSource {
+			return &fixedTokenSource{err: errors.New("impersonate: status code 403: refused")}
+		}}, []string{"could not be minted", identityAccount, "roles/iam.serviceAccountTokenCreator", "fugaro update", "application-default login"}},
+		{"an empty answer", &orchestratorMintStub{source: func(context.Context) oauth2.TokenSource {
+			return &fixedTokenSource{tok: &oauth2.Token{AccessToken: "  "}}
+		}}, []string{"no usable token"}},
+		{"an answer with a newline inside", &orchestratorMintStub{source: func(context.Context) oauth2.TokenSource {
+			return &fixedTokenSource{tok: &oauth2.Token{AccessToken: "one\ntwo"}}
+		}}, []string{"no usable token"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			gcloudForbidden(t)
 			tc.stub.use(t)
 			tok, err := orchestratorIDToken(context.Background(), id)
 			if ExitCode(err) != ExitUserError {
@@ -108,10 +215,225 @@ func TestOrchestratorIDTokenRefusesWithoutAUsableCredential(t *testing.T) {
 			if tok != "" {
 				t.Errorf("the refused mint answered %q, want no token at all", tok)
 			}
-			if strings.Contains(err.Error(), "gcloud said no") {
-				t.Errorf("the refusal carries the child process's own words: %v", err)
+			if strings.Contains(err.Error(), "403") {
+				t.Errorf("the refusal carries the impersonation's own words: %v", err)
 			}
 		})
+	}
+
+	// The no-application-default-credentials refusal is the one line a person
+	// with no login reads, and it is short: what the daemon needs, and the one
+	// command that gives it.
+	t.Run("the no-credentials refusal is one short line", func(t *testing.T) {
+		gcloudForbidden(t)
+		(&orchestratorMintStub{adcErr: errors.New("no adc")}).use(t)
+		_, err := orchestratorIDToken(context.Background(), id)
+		if err == nil {
+			t.Fatal("a machine with no application-default credentials answered no refusal")
+		}
+		if n := len(err.Error()); n > 140 {
+			t.Errorf("the refusal is %d characters, want under 140: %q", n, err.Error())
+		}
+		if !strings.Contains(err.Error(), "`gcloud auth application-default login`") {
+			t.Errorf("the refusal does not name the one command to run: %v", err)
+		}
+	})
+}
+
+// TestOrchestratorIDTokenRespectsTheContextDeadline: the mint is bounded by the
+// caller's context and by reviewIdentityTimeout, and a source that never answers
+// is refused rather than held. It is the property the gcloud child had when
+// CommandContext killed it, kept for the in-process mint.
+func TestOrchestratorIDTokenRespectsTheContextDeadline(t *testing.T) {
+	gcloudForbidden(t)
+	(&orchestratorMintStub{source: func(ctx context.Context) oauth2.TokenSource {
+		return &fixedTokenSource{wait: ctx}
+	}}).use(t)
+	id := orchestratorIdentity{account: identityAccount, url: identityURL}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	tok, err := orchestratorIDToken(ctx, id)
+	if ExitCode(err) != ExitUserError {
+		t.Fatalf("mint = %q, %v, want a user error", tok, err)
+	}
+	if tok != "" {
+		t.Errorf("a mint that ran out of time answered %q", tok)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Errorf("the mint held for %s after its context was done, want it to return at the deadline", elapsed)
+	}
+}
+
+// TestOrchestratorIDTokenSourceBoundsTheRealImpersonationCall drives the REAL
+// impersonate.IDTokenSource — the one orchestratorIDTokenSource builds — against
+// a transport that never answers, and pins the two halves of the bound the
+// library leaves to its caller: it builds its request with http.NewRequest and
+// never applies the context it was handed (idtoken.go), so the mint's context
+// has to be stamped onto the request, and the client's own Timeout stands as the
+// backstop under that. The deadline test above measures the stub seam; this one
+// measures the library, where deleting either half leaves the call unbounded and
+// no other test green.
+func TestOrchestratorIDTokenSourceBoundsTheRealImpersonationCall(t *testing.T) {
+	gcloudForbidden(t)
+	oldADC, oldImp, oldBase := orchestratorDefaultCredentials, orchestratorImpersonatedIDToken, orchestratorTransportBase
+	orchestratorDefaultCredentials = func(context.Context, ...string) (*google.Credentials, error) {
+		return &google.Credentials{TokenSource: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: identityADCToken})}, nil
+	}
+	orchestratorImpersonatedIDToken = impersonate.IDTokenSource
+	started := make(chan struct{})
+	orchestratorTransportBase = blockingTransport{started: started}
+	t.Cleanup(func() {
+		orchestratorDefaultCredentials, orchestratorImpersonatedIDToken, orchestratorTransportBase = oldADC, oldImp, oldBase
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	src, err := orchestratorIDTokenSource(ctx, orchestratorIdentity{account: identityAccount, url: identityURL})
+	if err != nil {
+		t.Fatalf("building the impersonation source: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := src.Token(); done <- err }()
+	select {
+	case <-started:
+	case <-time.After(reviewIdentityTimeout):
+		t.Fatal("the impersonation call never reached the transport")
+	}
+	start := time.Now()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a call that never answered returned a token")
+		}
+		if elapsed := time.Since(start); elapsed > reviewIdentityTimeout/2 {
+			t.Errorf("the call ran %s past its own context, want it stopped at the deadline", elapsed)
+		}
+	case <-time.After(reviewIdentityTimeout):
+		t.Fatal("the impersonation call outlived reviewIdentityTimeout: the mint's context reaches no request and nothing bounds the client")
+	}
+}
+
+// TestOrchestratorBaseClientPinsTheMintsTimeBound pins the one bound that does
+// not depend on the transport honouring a context: impersonate builds its
+// request with http.NewRequest, so a transport that ignored the request's
+// context — a proxy, a middleware — would leave the call unbounded if this
+// Timeout were zero, and a zero Timeout means no bound at all.
+func TestOrchestratorBaseClientPinsTheMintsTimeBound(t *testing.T) {
+	c := orchestratorBaseClient(context.Background(), oauth2.StaticTokenSource(&oauth2.Token{AccessToken: identityADCToken}), "")
+	if c.Timeout != reviewIdentityTimeout {
+		t.Fatalf("the mint's client has Timeout %v, want %v: it is the only bound left when nothing honours the request's context", c.Timeout, reviewIdentityTimeout)
+	}
+}
+
+// blockingTransport never answers: it reports that the request arrived and then
+// waits for the request's own context, which is the only thing that can stop it
+// — what the library's request would do against an endpoint that never replies.
+// A request whose context was never stamped waits for ever.
+type blockingTransport struct{ started chan struct{} }
+
+func (b blockingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	select {
+	case b.started <- struct{}{}:
+	default:
+	}
+	<-req.Context().Done()
+	return nil, req.Context().Err()
+}
+
+// TestOrchestratorMintSendsTheQuotaProjectTheLibraryLeavesOff drives the REAL
+// impersonate.IDTokenSource against a transport that records what it sends. The
+// library's client comes in through option.WithHTTPClient, which htransport
+// returns unchanged, so the X-Goog-User-Project header its own transport would
+// have filled — from the client option, GOOGLE_CLOUD_QUOTA_PROJECT, or the ADC
+// file's quota_project_id — never leaves, and iamcredentials refuses an
+// end-user credential with no quota project in words that blame the operators'
+// TokenCreator grant instead. The mint's own transport sets it, and this is the
+// test that reads it off the request.
+func TestOrchestratorMintSendsTheQuotaProjectTheLibraryLeavesOff(t *testing.T) {
+	gcloudForbidden(t)
+	for _, tc := range []struct {
+		name    string
+		account string
+		adcJSON string
+		env     string
+		want    string
+	}{
+		{"the installation's project, over both others", identityAccount, `{"quota_project_id":"adc-quota"}`, "env-quota", identityProject},
+		{"GOOGLE_CLOUD_QUOTA_PROJECT over the ADC file", "someone@example.com", `{"quota_project_id":"adc-quota"}`, "env-quota", "env-quota"},
+		{"the ADC file's own quota_project_id", "someone@example.com", `{"quota_project_id":"adc-quota"}`, "", "adc-quota"},
+		{"nothing to send, and so no header", "someone@example.com", `{}`, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			oldADC, oldImp, oldBase := orchestratorDefaultCredentials, orchestratorImpersonatedIDToken, orchestratorTransportBase
+			orchestratorDefaultCredentials = func(context.Context, ...string) (*google.Credentials, error) {
+				return &google.Credentials{
+					TokenSource: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: identityADCToken}),
+					JSON:        []byte(tc.adcJSON),
+				}, nil
+			}
+			orchestratorImpersonatedIDToken = impersonate.IDTokenSource
+			rec := &mintHeaderTransport{token: identityMintedToken}
+			orchestratorTransportBase = rec
+			t.Cleanup(func() {
+				orchestratorDefaultCredentials, orchestratorImpersonatedIDToken, orchestratorTransportBase = oldADC, oldImp, oldBase
+			})
+			t.Setenv(orchestratorQuotaProjectEnv, tc.env)
+
+			src, err := orchestratorIDTokenSource(context.Background(), orchestratorIdentity{account: tc.account, url: identityURL})
+			if err != nil {
+				t.Fatalf("building the impersonation source: %v", err)
+			}
+			tok, err := src.Token()
+			if err != nil {
+				t.Fatalf("the impersonation call: %v", err)
+			}
+			if tok.AccessToken != identityMintedToken {
+				t.Fatalf("the mint answered %q, want the token the transport sent", tok.AccessToken)
+			}
+			if got := rec.sent.Get(orchestratorQuotaProjectHeader); got != tc.want {
+				t.Errorf("the mint sent X-Goog-User-Project %q, want %q: an end-user credential with no quota project is a call iamcredentials refuses", got, tc.want)
+			}
+		})
+	}
+}
+
+// mintHeaderTransport answers the mint with a token and records the headers of
+// the request the real impersonate library built, so a test reads what went on
+// the wire with no network.
+type mintHeaderTransport struct {
+	token string
+	sent  http.Header
+}
+
+func (r *mintHeaderTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.sent = req.Header.Clone()
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(`{"token":"` + r.token + `"}`)),
+		Request:    req,
+	}, nil
+}
+
+// TestOrchestratorIDTokenCachesNothingPastTheCallsOwnToken: the daemon asks the
+// token source per call and holds no token of its own, so no call can present
+// one the library has let expire. It is deliberately not a cache: a remembered
+// token would be one presented until this code learned it was dead, and the
+// library's source is already the one that knows the expiry.
+func TestOrchestratorIDTokenCachesNothingPastTheCallsOwnToken(t *testing.T) {
+	gcloudForbidden(t)
+	s := (&orchestratorMintStub{}).use(t)
+	id := orchestratorIdentity{account: identityAccount, url: identityURL}
+
+	for i := 0; i < 2; i++ {
+		if tok, err := orchestratorIDToken(context.Background(), id); err != nil || tok != identityMintedToken {
+			t.Fatalf("mint %d = %q, %v, want the token", i, tok, err)
+		}
+	}
+	if s.adcCalls != 2 || s.cfgCalls != 2 {
+		t.Errorf("two calls read credentials %d times and built %d sources, want one of each per call: nothing is held between calls", s.adcCalls, s.cfgCalls)
 	}
 }
 
@@ -286,7 +608,8 @@ func TestAnInstallationWithoutTheOrchestratorBlockInstallsNoMergeMint(t *testing
 // state every installation without a credentials service is in, and the reason
 // a daemon there builds no label seams and installs no merge mint.
 func TestOrchestratorIdentityTokenIsNilWithoutAService(t *testing.T) {
-	(&personGcloudStub{tokenOut: "a-token\n"}).use(t)
+	gcloudForbidden(t)
+	(&orchestratorMintStub{}).use(t)
 	for _, id := range []orchestratorIdentity{
 		{},
 		{account: identityAccount},
@@ -301,7 +624,7 @@ func TestOrchestratorIdentityTokenIsNilWithoutAService(t *testing.T) {
 		t.Fatal("orchestratorIdentityToken is nil for a whole identity")
 	}
 	got, err := tok(context.Background())
-	if err != nil || got != "a-token" {
+	if err != nil || got != identityMintedToken {
 		t.Errorf("the seam minted %q, %v, want the mint's own token", got, err)
 	}
 }

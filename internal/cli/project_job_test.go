@@ -601,8 +601,8 @@ workflows:
 `
 
 // projectJobCascadeRepoYAML is the same clone checkout under agent.auth:
-// cascade, the one mode the credentials service serves (config.AuthCascade,
-// infra.CredentialsServiceServes). It is what a repository launched on an
+// cascade, the one auth the credentials service's bridge serves (config.AuthCascade).
+// It is what a repository launched on an
 // installation whose switch is on carries, which is the shape a test about
 // everything else the switch reads has to spell.
 const projectJobCascadeRepoYAML = `version: 1
@@ -2519,7 +2519,7 @@ func TestReviewJobVariantIsHandedNoToken(t *testing.T) {
 	// which is why the nil below is this rule and not a config with no
 	// service in it. The other two halves of the switch are the record above
 	// and the cascade repository a checked-out launch reads its auth from.
-	if env := credentialsServiceLaunchEnv(lc, "", "acme/app", config.AuthCascade, "", false); len(env) != 1 || env[0] != providers.EnvCredentialsServiceURL+"="+credentialsServiceFixtureURL {
+	if env := credentialsServiceLaunchEnv(lc, "", "acme/app", "", false); len(env) != 1 || env[0] != providers.EnvCredentialsServiceURL+"="+credentialsServiceFixtureURL {
 		t.Fatalf("a repository launch on this config is handed %v, want the service's address alone: the fixture is not an opted-in installation", env)
 	}
 	for _, account := range []string{"acme-personal", ""} {
@@ -2536,7 +2536,7 @@ func TestReviewJobVariantIsHandedNoToken(t *testing.T) {
 			t.Errorf("the launcher resolves the review job %s, which the installation does not deploy (%v): a launcher cannot launch a job that does not exist", job.Name, slices.Sorted(maps.Keys(deployed)))
 			continue
 		}
-		if env := credentialsServiceLaunchEnv(lc, job.Name, "acme/app", config.AuthCascade, "", true); env != nil {
+		if env := credentialsServiceLaunchEnv(lc, job.Name, "acme/app", "", true); env != nil {
 			t.Errorf("a launch on the review job %s hands the execution %v: the variant carries the service's address from its deployment, and a per-launch entry is a value an execution object records", job.Name, env)
 		}
 		if got := v.Env[providers.EnvCredentialsServiceURL]; got != credentialsServiceFixtureURL {

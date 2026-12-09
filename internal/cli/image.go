@@ -669,10 +669,9 @@ func buildServiceURL(lc *localcfg.Config, repo string, plan bool) (string, error
 // config holds, and the record of that root's last apply.
 //
 // The record is the plan's own answer to the switch, written by the apply that
-// made it, and the four conditions of infra.CredentialsServiceServes are
-// inside it — the published node's mode included, which a build that read this
-// machine's own budget.mode would get wrong for an `api-key` or `oauth`
-// repository (D2071). A repository whose entry says off, and one this config
+// made it, and the published node's mode is inside it — which a build that read
+// this machine's own budget.mode would get wrong for a repository the service
+// serves (D2071). A repository whose entry says off, and one this config
 // holds no entry for, are both repositories the service does not serve: an
 // unswitched repository keeps every accessor and every mount (G9, D147).
 //

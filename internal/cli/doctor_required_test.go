@@ -90,7 +90,7 @@ func TestDoctorReportsCLIBelowRequired(t *testing.T) {
 		// And the default view prints it as an item, with the update class's own
 		// one line (doctorUpdateFixes), which is the whole point of the class.
 		view, _, _ := execute(t, "doctor", "--dir", t.TempDir())
-		const head = "warning cli-below-required: this project requires a newer Fugaro release than this binary."
+		const head = "! cli-below-required  this project requires a newer Fugaro release than this binary."
 		if !strings.Contains(view, head) {
 			t.Errorf("the default view does not print the stamp warning:\n%s", view)
 		}

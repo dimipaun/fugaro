@@ -22,7 +22,7 @@ func writeEntryBaseRecord(t *testing.T, f *cloudFixture, slug, entry, baseRef st
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := gcp.CatalogRecordKey(slug, entry)
+	key, err := gcp.CatalogLegacyRecordKey(slug, entry)
 	if err != nil {
 		t.Fatal(err)
 	}

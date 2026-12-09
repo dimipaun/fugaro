@@ -157,7 +157,7 @@ func catalogStaleRig(t *testing.T, server, worker catalogBuild) (*convergeRig, *
 // records are read through, as the fixture states it.
 func putCatalogRecord(t *testing.T, slug, entry string, b catalogBuild) {
 	t.Helper()
-	key, err := gcp.CatalogRecordKey(slug, entry)
+	key, err := gcp.CatalogLegacyRecordKey(slug, entry)
 	if err != nil {
 		t.Fatal(err)
 	}

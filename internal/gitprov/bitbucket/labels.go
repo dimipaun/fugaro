@@ -44,7 +44,9 @@ func (p *Provider) RemoveLabels(_ context.Context, _ int, _ string, _ []string) 
 // told the host has no labels — but it does not invent a state either, and an
 // empty listing cannot be mistaken for a repository whose pull requests carry
 // no labels, which would have every one of them in the map with an empty list.
-func (p *Provider) ListOpenPRLabels(_ context.Context) (map[int][]string, error) { return nil, nil }
+func (p *Provider) ListOpenPRLabels(_ context.Context) (map[int]gitprov.OpenPR, error) {
+	return nil, nil
+}
 
 // PRLabels implements gitprov.Labeler as a no-op. Its state is the empty one,
 // which is no state a pull request has: this host cannot answer, and answering

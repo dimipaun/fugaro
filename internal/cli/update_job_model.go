@@ -304,10 +304,11 @@ func (e *initEngine) dropJobModelMapping() {
 // the switch waits for the build: the update that starts one (IM7's own
 // startJobModelBuilds) is the one that makes the next update switch.
 //
-// The record may live under the slug of any repository the project declares and
-// not only the workflow's own: D3608 folds identical sources into one entry,
-// built from one of the repositories it is defined in, and doctor's catalog
-// check reads the record the same way (entrySlugs). An entry with no record
+// The record lives at the project's key (gcp.CatalogRecordKey), with a
+// fallback to the slug of any repository the project declares — not only the
+// workflow's own, since D3608 folds identical sources into one entry built
+// from one of the repositories it is defined in, and doctor's catalog check
+// reads the record the same way (entrySlugs). An entry with no record
 // anywhere is unbuilt.
 //
 // A mapped entry whose image this installation already holds and no build
@@ -331,12 +332,12 @@ func (e *initEngine) jobModelUnbuiltEntry(ctx context.Context) (string, error) {
 		if prebuilt[entry] {
 			continue
 		}
+		keys, err := gcp.CatalogRecordReadKeys(slugs, entry)
+		if err != nil {
+			continue
+		}
 		built := false
-		for _, slug := range slugs {
-			key, err := gcp.CatalogRecordKey(slug, entry)
-			if err != nil {
-				continue
-			}
+		for _, key := range keys {
 			_, _, err = b.Read(ctx, key)
 			if errors.Is(err, blobx.ErrNotExist) {
 				continue

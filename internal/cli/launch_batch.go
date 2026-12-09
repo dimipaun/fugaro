@@ -78,7 +78,7 @@ func batchLaunchRefusal(ctx context.Context, env *cloudEnv, spec *task.Spec) err
 	if err := batchOptInLaunchRefusal(env.lc, spec); err != nil {
 		return err
 	}
-	if len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, "", env.policyMode(ctx), false)) > 0 {
+	if len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, env.policyMode(ctx), false)) > 0 {
 		return nil
 	}
 	return userErr("a run of %s on cloud-batch needs the credentials service, and this installation does not serve it: run '%s update' or use cloud-run",

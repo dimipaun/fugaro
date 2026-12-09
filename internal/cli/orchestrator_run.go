@@ -706,7 +706,7 @@ func (d *orchestratorDaemon) holdForUpdate(ctx context.Context) error {
 		}
 		moved, err := d.handOver(ctx)
 		if err != nil {
-			fmt.Fprintf(d.warn, "orchestrator %s: the binary at %s could not be read: %s\n", safetext.Field(d.id), safetext.Field(d.binary), safetext.OneLine(err.Error()))
+			fmt.Fprintf(d.warn, "orchestrator %s: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 			continue
 		}
 		if moved {
@@ -1337,7 +1337,7 @@ func (d *orchestratorDaemon) loop(ctx context.Context) error {
 			}
 		}
 		if moved, err := d.handOver(ctx); err != nil {
-			fmt.Fprintf(d.warn, "orchestrator %s: the binary at %s could not be read: %s\n", safetext.Field(d.id), safetext.Field(d.binary), safetext.OneLine(err.Error()))
+			fmt.Fprintf(d.warn, "orchestrator %s: %s\n", safetext.Field(d.id), safetext.OneLine(err.Error()))
 		} else if moved {
 			return d.stop(ctx)
 		}

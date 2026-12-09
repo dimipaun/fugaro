@@ -1117,8 +1117,7 @@ func installationCredentialsService(lc *localcfg.Config) *CredentialsService {
 // provider, a size, a timeout and its mounts, and WHICH auth its runs use is a
 // fact about each repository's fugaro.yaml — so the deployer reads it where the
 // installation records it: localcfg.Repo.CredentialsServiceReady, the record a
-// repository's own root is applied under, written as
-// CredentialsServiceServes(installed, bundle is ready, that repository's auth)
+// repository's own root is applied under, written as the switch's answer
 // (internal/cli's recordCredentialsServiceReady) and backfilled for every entry
 // from the installation's own state on each `fugaro update`. A record that says
 // on is therefore a repository whose auth is one the service serves AND whose
