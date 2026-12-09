@@ -618,10 +618,12 @@ func TestVerifyFlakyIsNotFixed(t *testing.T) {
 
 // TestVerifyPackageFailureRerunsPackage: a package-level id — "[build failed]"
 // or "[no test results]", what a package that never produced a case writes —
-// names no test to filter, so commands.rerun_failed is handed the package
-// instead and re-runs its whole build; only a fresh case of that package clears
-// the id (compareRerun). Here the re-run writes the package's case, so the
-// bracketed result reads flaky rather than failed.
+// goes to commands.rerun_failed exactly as the record holds it, in the
+// gotestjunit shape, and that command is what re-runs the package (scripts/
+// verify-rerun.sh parses the bracketed id). The id names no case a later report
+// can carry, so only a fresh case of that package clears it (compareRerun);
+// here the re-run writes the package's case, and the bracketed result reads
+// flaky rather than failed.
 func TestVerifyPackageFailureRerunsPackage(t *testing.T) {
 	f := setup(t)
 	failing := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
@@ -646,8 +648,8 @@ func TestVerifyPackageFailureRerunsPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(string(argsData)); got != "pkg" {
-		t.Fatalf("the rerun command was handed %q, want the package the bracketed id stands for", got)
+	if got := strings.TrimSpace(string(argsData)); got != "pkg.[build failed]" {
+		t.Fatalf("the rerun command was handed %q, want the raw gotestjunit id the record holds", got)
 	}
 	if !slices.Equal(rec.Flaky, []string{"pkg.[build failed]"}) || len(rec.Failed) != 0 {
 		t.Fatalf("record = %+v, want the build-failed package cleared and flaky", rec)

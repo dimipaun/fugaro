@@ -555,16 +555,14 @@ func shortSHA(sha string) string {
 	return sha
 }
 
-// RerunCommand builds rf.Command followed by rf.Each for every test ID. A
-// package-level ID ("[build failed]", "[no test results]") names no test the
-// command can select, so its package is named instead: the package is what the
-// failure was, and a fresh case of it is what clears the ID (compareRerun).
+// RerunCommand builds rf.Command followed by rf.Each for every test ID. The ID
+// goes as the record holds it, in the gotestjunit shape a report writes it:
+// commands.rerun_failed is handed the raw ID, and its own command knows how to
+// re-run what it names — including a package-level ID ("[build failed]", "[no
+// test results]"), which is that package's build again.
 func RerunCommand(rf config.RerunFailed, ids []string) string {
 	parts := []string{rf.Command}
 	for _, id := range ids {
-		if packageResult(id) {
-			id = packageOf(id)
-		}
 		parts = append(parts, strings.ReplaceAll(rf.Each, "{id}", shellQuote(id)))
 	}
 	return strings.Join(parts, " ")
