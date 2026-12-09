@@ -58,9 +58,9 @@
 import { measured, unavailable } from '../../shared/availability'
 import type { Reading } from '../../shared/availability'
 import type { TextClass } from '../../shared/sanitize'
-import { reachAt } from '../manage/kinds/read'
 import { putReading, putText } from '../app'
 import type { ElementLike } from '../app'
+import { reachAt } from '../manage/kinds/read'
 
 // ---------------------------------------------------------------------------
 // The two reads, the six checks, and the sentences a reader is owed.
