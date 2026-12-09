@@ -303,7 +303,15 @@ func (l stalledLaunch) Launch(ctx context.Context, spec Spec, runID string) (str
 // with a question, because no cycle changes what the host answered and the item
 // must not poll it every cycle; a host that did not answer is a warning, and
 // the next cycle tries again.
+//
+// A held item is not merged: the hold is the pause a person or a session puts
+// on the item (HoldFactKey), and a merge is the one act of the daemon's on it
+// that cannot be taken back. The pull request is left where it is, and the
+// cycle that follows the release finds the same reading and lands it then.
 func (c *cycle) stalledLand(ctx context.Context, w WorkItem, read StalledReading) error {
+	if c.state.Holds(w.ID) {
+		return nil
+	}
 	err := c.tick.Stalled.Land.LandStalled(ctx, w, read.PRNumber, read.Head)
 	if err == nil {
 		c.rep.Stalled++

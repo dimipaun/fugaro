@@ -110,7 +110,7 @@ type catalogCheckRepo struct {
 	// Repo is the repository (owner/name) and Slug the storage slug this
 	// fugaro derives for it (task.Slug): the record, the check state and the
 	// build's own record all live under builds/<slug>/, and the build runs as
-	// that slug's build account.
+	// the project's build identity (B6).
 	Repo string `json:"repo"`
 	Slug string `json:"slug"`
 	// Provider, RepoURL and BaseBranch are the repository as a build clones
@@ -118,10 +118,10 @@ type catalogCheckRepo struct {
 	// with — the repository's own, never the job's. GitSecretID no longer
 	// reaches the build of an entry as a secret since IS8 (D3330): the build
 	// fetches the credential from the installation's credentials service and
-	// names no secret of its own, so the field is carried (and required, since
-	// gcp.CatalogBuildSpec.check reads it) only because a deployed job's spec
-	// decodes strictly and dropping it would refuse the spec of a job an
-	// update has not re-deployed yet.
+	// names no secret of its own, so the field is read only because
+	// gcp.CatalogBuildSpec.check still asks for it, and it is no longer
+	// required here (D3815): a spec an older job's update wrote without it is
+	// read rather than refused.
 	Provider    string `json:"provider"`
 	RepoURL     string `json:"repo_url"`
 	BaseBranch  string `json:"base_branch"`
@@ -134,11 +134,12 @@ type catalogCheckRepo struct {
 	// workflow, as the manual path passes for the same reason.
 	Workflow string `json:"workflow"`
 	// BuildServiceAccount is the email of the repository's own build account,
-	// as internal/infra derived it when it wrote this spec. It is a drift check
-	// and not the account a build runs as: every build this job submits runs as
-	// the project's build identity (B6), so the check below compares this field
-	// against the account this fugaro derives for the repository, and a
-	// mismatch is an installed job this binary does not agree with.
+	// as an earlier release's update wrote it. Nothing reads it (D3815): every
+	// build this job submits runs as the project's build identity (B6), never
+	// a repository's account, so there is no account left for this fugaro to
+	// disagree with. The field stays in the wire shape because a job whose
+	// spec an update has not rewritten yet still carries it, and a reader
+	// ignores what it does not use.
 	BuildServiceAccount string `json:"build_service_account"`
 	// Entries are the catalog entries this repository builds.
 	Entries []string `json:"entries"`
@@ -173,12 +174,13 @@ func readCatalogJobEnv() (catalogJobEnv, error) {
 		return e, fmt.Errorf("%s is incomplete: %s", catalogCheckSpecEnv, catalogNotInstalledReason)
 	}
 	for _, r := range s.Repositories {
-		// GitSecretID is in this list because a build of the repository cannot
-		// clone without one: gcp.CatalogBuildSpec.check refuses a spec without
-		// it, and refusing it here says the same thing once at startup, with
-		// the reason that names the fix, instead of per entry at submit time.
+		// Neither the repository's own build account nor its git credential is
+		// required any more (D3815): every build this job submits runs as the
+		// project's build identity (B6) and clones through the credentials
+		// service (IS8), so a spec an earlier update wrote, carrying either,
+		// is read and both are ignored.
 		if r.Repo == "" || r.Slug == "" || r.Provider == "" || r.RepoURL == "" || r.BaseBranch == "" ||
-			r.GitSecretID == "" || r.Workflow == "" || r.BuildServiceAccount == "" || len(r.Entries) == 0 {
+			r.Workflow == "" || len(r.Entries) == 0 {
 			return e, fmt.Errorf("%s: the repository %s is incomplete: %s", catalogCheckSpecEnv, pluginwire.Printable(r.Repo), catalogNotInstalledReason)
 		}
 	}
@@ -207,7 +209,33 @@ type catalogCheckTarget struct {
 	// base is the installation's base image, and baseDigest its digest now
 	// ("" when it could not be read, which the entry's build inputs record).
 	base, baseDigest string
-	warn             func(string)
+	// service is the credentials service a build of this target names, when the
+	// target is not the job's own: the job reads its environment
+	// (checkServiceURL), and a resubmitter built by fugaro update carries the
+	// installation's published address instead, which is a local config's fact
+	// and not a variable of that process (credentialsService).
+	service string
+	warn    func(string)
+}
+
+// credentialsService is the address a rebuild of this target names: its own
+// when it carries one (the resubmitter's, read from the installation's
+// config), and the job's own environment otherwise. A job whose environment
+// names none has nothing to submit: the request names no secret of its own any
+// more (IS8, D3330), so a build submitted without the address would hold no
+// credential at all.
+func (t *catalogCheckTarget) credentialsService() (string, error) {
+	if t.service != "" {
+		return t.service, nil
+	}
+	service, on, err := checkServiceURL()
+	if err != nil {
+		return "", err
+	}
+	if !on {
+		return "", fmt.Errorf("this job's environment names no credentials service (%s), and a catalog entry's build clones its source through it: the request names no secret of its own any more, so a rebuild submitted without the address would hold no credential at all. Run %s at the installation's own checkout — that records the service's address and re-deploys this job — and then let the next tick rebuild the entry", providers.EnvCredentialsServiceURL, selfCommand()+" update")
+	}
+	return service, nil
 }
 
 // readBaseDigest reads the base image's digest, which the entry's build inputs
@@ -534,17 +562,14 @@ func (t *catalogCheckTarget) submit(ctx context.Context, e config.Entry, r catal
 	if err != nil {
 		return "", "", err
 	}
-	// The address is read once, before the request is built: a job whose
+	// The address is read once, before the request is built: a target whose
 	// environment names one that is not the service's own URL has nothing to
 	// submit, and neither has one that names none. The sentence for the
 	// absent one names the command that puts it there, because the job's own
 	// environment is written by an apply and not by a person (IS8, D3330).
-	service, on, err := checkServiceURL()
+	service, err := t.credentialsService()
 	if err != nil {
 		return "", "", err
-	}
-	if !on {
-		return "", "", fmt.Errorf("this job's environment names no credentials service (%s), and a catalog entry's build clones its source through it: the request names no secret of its own any more, so a rebuild submitted without the address would hold no credential at all. Run %s at the installation's own checkout — that records the service's address and re-deploys this job — and then let the next tick rebuild the entry", providers.EnvCredentialsServiceURL, selfCommand()+" update")
 	}
 	// An entry that names a context is built at the commit the copy staged it
 	// from — the definition is read there too, since the copy wrote both from
@@ -816,12 +841,14 @@ func runImageCheckCatalogJob(cmd *cobra.Command, o imageCheckOptions) error {
 	s := e.spec
 	warn := func(msg string) { fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", msg) }
 
-	// The spec's assignment, and the two cross-checks that say the installed
+	// The spec's assignment, and the one cross-check that says the installed
 	// job and this fugaro agree: the slug is this fugaro's own derivation
-	// (task.Slug), and the build account the spec records for that repository
-	// is the one this fugaro derives for the same slug. A mismatch is the whole
-	// job's rather than one entry's: the spec was written by a fugaro that names
-	// a repository differently from this one, so nothing is submitted.
+	// (task.Slug). A mismatch is the whole job's rather than one entry's: the
+	// spec was written by a fugaro that names a repository differently from
+	// this one, so nothing is submitted. The build account the spec used to
+	// record is not checked any more (D3815): every build runs as the
+	// project's build identity (B6), so there is no account left for the two
+	// to disagree about.
 	var work []catalogAssignment
 	assigned := map[string]bool{}
 	for _, r := range s.Repositories {
@@ -832,10 +859,6 @@ func runImageCheckCatalogJob(cmd *cobra.Command, o imageCheckOptions) error {
 		if slug != r.Slug {
 			return catalogFailAll(cmd, ctx, lg, e, nil, fmt.Errorf("the installed catalog check job names the repository %s as %s, but this fugaro names it %s: %s",
 				pluginwire.Printable(r.Repo), pluginwire.Printable(r.Slug), slug, catalogNotInstalledReason), now, o.dryRun)
-		}
-		if want := gcp.BuildServiceAccountID(slug) + "@" + e.gcpProject + ".iam.gserviceaccount.com"; r.BuildServiceAccount != want {
-			return catalogFailAll(cmd, ctx, lg, e, nil, fmt.Errorf("the installed catalog check job builds %s as %s, but %s's build account is %s: %s",
-				pluginwire.Printable(r.Repo), pluginwire.Printable(r.BuildServiceAccount), pluginwire.Printable(r.Repo), want, catalogNotInstalledReason), now, o.dryRun)
 		}
 		for _, name := range r.Entries {
 			// An entry built twice in one run would submit two builds of the same

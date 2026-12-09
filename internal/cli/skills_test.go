@@ -114,6 +114,10 @@ func init() {
 	add("runs ls", lsDoc{}, "index_complete", "folded_through")
 	add("diagnose", Diagnosis{}, "row", "row.pr_url", "row.reason", "row.cost.route_by", "row.cost.reported_usd",
 		"row.base_branch",
+		// The pause a run ended in, which the diagnose reference reads to say
+		// why the credentials service suspended it: the row member (a run that
+		// did not pause has none) and the cause inside it.
+		"row.pause", "row.pause.cause",
 		"row.project_layer", "row.project_layer.sha256", "row.project_layer.generation", "row.project_layer.applied", "row.config_sha256",
 		"row.oauth_account", "halt", "verify", "failed", "flaky", "findings", "agent_message",
 		"log_tail", "draft_note", "report_path", "follow_up", "comments_path", "route_by", "reported_usd",

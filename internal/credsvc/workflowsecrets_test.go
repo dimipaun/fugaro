@@ -1372,11 +1372,14 @@ func TestWorkflowSecretsV2RefusesEachOtherClass(t *testing.T) {
 		resp, body := fetchWorkflowSecretsBody(t, review, workflowBodyV2(testSharedName), review.reviewRunToken(), review.reviewJobToken(), review.job)
 		assertRefusedV2(t, "a review job", resp, body, review, reads, StatusUnverified, 1, ErrorUnverifiedRunIdentity)
 	})
-	t.Run("a build identity", func(t *testing.T) {
-		b := newBuildCredsSvc(t)
-		mine := b.rows[testRepoPath]
-		resp, body := fetchWorkflowSecretsBody(t, b.svc, workflowBodyV2(testSharedName), b.runToken(), b.token(mine), b.job)
-		assertRefusedV2(t, "a repository's build", resp, body, b.svc, b.reads, StatusUnverified, 0, ErrorUnverifiedJobIdentity)
+	t.Run("a repository's build account", func(t *testing.T) {
+		f := newWorkflowSvc(t)
+		// The account D3815 removed: its address is derived here exactly as the
+		// repository root deployed it, and a token naming it is an unknown class
+		// the route refuses.
+		removed := serviceAccountEmail(gcp.BuildServiceAccountID(githubSlug(t, testRepoPath)), testFirebase)
+		resp, body := fetchWorkflowSecretsBody(t, f.svc, workflowBodyV2(testSharedName), f.runToken(), f.jobToken(func(c map[string]any) { c["email"] = removed }), f.job)
+		assertRefusedV2(t, "a repository's build account", resp, body, f.svc, f.workflowReads, StatusUnverified, 0, ErrorUnverifiedJobIdentity)
 	})
 	t.Run("the coordinator", func(t *testing.T) {
 		s, _ := coordinatorSvc(t, testCoordinatorAccount)

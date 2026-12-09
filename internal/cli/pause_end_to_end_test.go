@@ -37,6 +37,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -1177,6 +1178,11 @@ func (w *pauseWorld) recordPauseFixtures(t *testing.T, slug string, rec *runstor
 	// fixture's.
 	node.ResumeAt = pauseFixtureInstant.
 		Add(time.UnixMilli(node.ResumeAt).Sub(rec.StartedAt).Round(time.Second)).UnixMilli()
+	// The cause is a sentence with a wall-clock instant inside it, like the
+	// record's reason — and unlike the reason it is KEPT, because it is the fact
+	// VS4's fixture exists to carry: the instant inside it is shifted onto the
+	// fixture's clock and every other byte is the service's own.
+	node.Why = shiftCauseInstant(node.Why, at)
 
 	repo := chainCanonical(t, chainProviderA, chainAppRepo)
 	title := "Add the thing"
@@ -1263,6 +1269,27 @@ func (w *pauseWorld) recordPauseFixtures(t *testing.T, slug string, rec *runstor
 		t.Fatal(err)
 	}
 	pauseFixture(t, "paused.json", append(mobileDoc, '\n'))
+}
+
+// causeInstant is the instant a cause's sentence carries: an RFC3339 UTC stamp
+// is the only shape this service writes, in every head it can build (usageLimit
+// Why's reset, pauseCause's own sentence), and matching the shape rather than a
+// position is what keeps a credential's name from being read as one.
+var causeInstant = regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z`)
+
+// shiftCauseInstant moves every instant a cause's sentence carries onto the
+// fixture's clock, leaving the rest of the sentence as the service wrote it: a
+// golden compared byte for byte cannot hold the real clock's second, and the
+// sentence is what the fixture is read for. A cause that names no instant is
+// returned unchanged.
+func shiftCauseInstant(why string, at func(time.Time) time.Time) string {
+	return causeInstant.ReplaceAllStringFunc(why, func(s string) string {
+		tm, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			return s
+		}
+		return at(tm).Format(time.RFC3339)
+	})
 }
 
 // ---------------------------------------------------------------------------

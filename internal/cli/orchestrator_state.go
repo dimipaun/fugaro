@@ -154,6 +154,10 @@ type orchestratorStateItem struct {
 	// rather than parsing the capped summary's prose (SF5, D3625). Absent for an
 	// item that carries none.
 	Note string `json:"note,omitempty"`
+	// Held is the pause standing on the item: the brief says so in the item's
+	// line, and this is the same fact for a consumer that reads the items and
+	// not the prose. Absent for an item no one has paused.
+	Held bool `json:"held,omitempty"`
 }
 
 func orchestratorStateItems(s orchestrator.State) []orchestratorStateItem {
@@ -162,6 +166,7 @@ func orchestratorStateItems(s orchestrator.State) []orchestratorStateItem {
 		items = append(items, orchestratorStateItem{
 			ID: w.ID, Phase: string(w.Phase), RunID: w.RunID, Attempts: w.Attempts, Repo: w.Repo, Spec: w.Spec,
 			Digest: string(orchestrator.SpecDigest(w)), Note: w.Note,
+			Held: s.Holds(w.ID),
 		})
 	}
 	return items
