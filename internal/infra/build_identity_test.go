@@ -484,10 +484,8 @@ func TestBuildIdentityHoldsOnlyTheRegistryRoles(t *testing.T) {
 		defsRead   = "module.installation.google_storage_bucket_iam_member.build_identity_definitions[0]"
 		logWriter  = "module.installation.google_project_iam_member.build_identity_log_writer[0]"
 		openID     = "module.installation.google_service_account_iam_member.build_identity_openid_token[0]"
+		recordsRow = "module.installation.google_storage_bucket_iam_member.build_identity_records[0]"
 	)
-	recordsAddr := func(slug string) string {
-		return "module.installation.google_storage_bucket_iam_member.build_identity_records[\"" + slug + "\"]"
-	}
 	got := map[string]string{}
 	for addr, row := range p.rows {
 		// The account's own row carries the same member (the provider renders
@@ -509,11 +507,9 @@ func TestBuildIdentityHoldsOnlyTheRegistryRoles(t *testing.T) {
 		baseReader: "roles/artifactregistry.reader",
 		ghcrReader: "roles/artifactregistry.reader",
 		defsRead:   "roles/storage.objectViewer",
+		recordsRow: "roles/storage.objectUser",
 		logWriter:  "roles/logging.logWriter",
 		openID:     "roles/iam.serviceAccountOpenIdTokenCreator",
-	}
-	for _, r := range p.repos {
-		want[recordsAddr(r.Slug)] = "roles/storage.objectUser"
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("the plan grants the build identity %v, want exactly %v: the writer and the tag mover are the two roles the per-repository build account held on the shared registry, the invoker bit is the build route's class, the two readers are the registries a build's own steps pull from, the definitions read and the records write are what a catalog build's own steps make as the account it runs as, and logging.logWriter is the one project-level role its own step logs need — a further grant here would be a reach this task did not carry over, and a secretAccessor would be the mount this task took away (IS8, D3330)", got, want)
