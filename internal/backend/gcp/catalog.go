@@ -1110,13 +1110,13 @@ gcloud artifacts docker tags add "$$IMAGE@$$digest" "$$IMAGE:$$TAG" --quiet`},
 // It writes with one objects.create — the JSON API's media upload, which
 // names the object in its own URL — and never with `gcloud storage cp`: cp
 // lists the destination before it copies, which is a storage.objects.list on
-// the bucket, and the build account's write grant is an objectUser condition
-// on the catalog's prefix (CatalogRecordsCondition, build_identity.tf in the
-// installation module), which covers an object under that prefix and no
-// bucket-level list. objects.create on that same name is exactly what the
-// grant covers, so the write needs no list and no wider role; asking for one
-// instead would widen what a repository's build may reach in the
-// installation's bucket, which every other object's record and every run's
+// the bucket, and the build identity's write grant is one objectUser
+// condition on the project's own builds/catalog/ (gcp.CatalogRecordsCondition,
+// build_identity.tf in the installation module), which covers the record under
+// that prefix and no bucket-level list. objects.create on that same name is
+// exactly what the grant covers, so the write needs no grant
+// change; asking for one instead would widen what a catalog build may list in
+// the installation's bucket, which every other object's record and every run's
 // task lives in.
 //
 // The upload carries no ifGenerationMatch, which is the step's own behaviour
@@ -1143,14 +1143,13 @@ gcloud artifacts docker tags add "$$IMAGE@$$digest" "$$IMAGE:$$TAG" --quiet`},
 // the field names, the unescaped printf, the encoding and the upload — is the
 // same for both.
 func catalogRecordStep(s CatalogBuildSpec) *cloudbuild.BuildStep {
-	// The build still writes the per-repository key: the identity's records
-	// grant covers builds/<slug>/catalog/ and nothing wider, and the grant
-	// moves to the project's prefix with the record itself (D3812, A2).
-	// CatalogRecordKey is what A3's migration copies a record to and A2's
-	// grant will cover; flipping this key while the grant stays per-repository
-	// refuses every build — manual and nightly — at this step, and leaves the
-	// reader's fallback looking at a key nothing writes.
-	key, _ := CatalogLegacyRecordKey(s.Slug, s.Entry) // checked before this is called
+	// The record lives at the project's own key (D3812): the identity's ONE
+	// records grant covers builds/catalog/<entry>/image.json and nothing
+	// wider, so the per-repository key this step wrote would be a 403 — the
+	// grant that covered it left with the per-repository shape. The reader
+	// still falls back to CatalogLegacyRecordKey for one release, so a record
+	// the release behind wrote is read until A3's copy has run.
+	key, _ := CatalogRecordKey(s.Entry) // checked before this is called
 	env := []string{
 		"BUCKET=" + s.Bucket, "KEY=" + key, "ENTRY=" + s.Entry, "IMAGE=" + cmp.Or(s.Prebuilt, s.Image),
 		"GENERATION=" + strconv.FormatInt(s.Definition.Generation, 10),

@@ -37,6 +37,24 @@ locals {
   # a guess (the variable's validation refuses a value that is not a project
   # ID, so unset is the only empty case).
   catalog_lease_on = var.catalog_check != null && var.catalog_check.firebase_project != null
+
+  # The check job's records reach, built HERE and not taken from the input,
+  # because it is the runs bucket's own layout and no repository's fact: the
+  # record a build writes at the project's key (builds/catalog/<entry>/image.json,
+  # gcp.CatalogRecordsCondition) and the check state the job writes beside a
+  # repository's entries (builds/<slug>/catalog/<entry>/check.json,
+  # imagecheck.CatalogCheckKey), with one release of the legacy record key
+  # (gcp.CatalogLegacyRecordKey) readable as well. Two name tests keep that off
+  # everything else the bucket holds: the builds/ prefix, and a catalog segment
+  # whose own end names one of those two files — so the daily
+  # builds/<slug>/<workflow>/ records, the copied definitions
+  # (builds/catalog/<entry>/Dockerfile and its siblings) and every other
+  # repository's run records, tokens and locks are outside it. NO slug appears,
+  # and that is the change (D3812): one grant covers every repository's catalog
+  # area, so adding or removing a repository is never a Terraform change. The
+  # bytes are mirrored in internal/infra/tf's CatalogCheckRecordsCondition,
+  # which is what refuses a plan carrying any other condition for this account.
+  catalog_check_records_condition = "resource.name.startsWith(\"projects/_/buckets/${var.runs_bucket}/objects/builds/\") && (resource.name.extract(\"/catalog/{rest}\").endsWith(\"/check.json\") || resource.name.extract(\"/catalog/{rest}\").endsWith(\"/image.json\"))"
 }
 
 # The builds it submits: cloudbuild.builds.create to submit one and
@@ -86,23 +104,27 @@ resource "google_storage_bucket_iam_member" "catalog_check_definitions" {
   }
 }
 
-# One repository's build records and check state, inside the repository's own
-# prefix: builds/<slug>/catalog/ and nothing else — never
-# builds/<slug>/<workflow>/, which is the repository's daily check's. objectUser
-# is the whole of it: the check reads the record a build wrote and writes its
-# own check.json beside it. The condition is the input byte for byte
-# (gcp.CatalogRepositoryRecordsCondition), one member per repository, so no entry of one
-# repository can reach another's state.
+# The build records a catalog entry's build writes and the check state this job
+# writes beside them: the project's own key (builds/catalog/<entry>/image.json)
+# and any repository's catalog area (builds/<slug>/catalog/), which is what the
+# local above names and nothing wider — never builds/<slug>/<workflow>/, which
+# is the repository's daily check's, and never the copied definitions
+# (builds/catalog/<entry>/Dockerfile and its siblings), which the read-only
+# grant above is for. objectUser is the whole of it: the check reads the record
+# a build wrote and writes its own check.json beside it. ONE grant, with no
+# slug and no for_each (D3812): a repository added to or removed from the
+# catalog is never a Terraform change, and the condition is what keeps the
+# grant to the catalog's own objects whatever the assignment names.
 resource "google_storage_bucket_iam_member" "catalog_check_records" {
-  for_each = var.catalog_check == null ? {} : { for r in var.catalog_check.repositories : r.slug => r }
+  count = var.catalog_check == null ? 0 : 1
 
   bucket = google_storage_bucket.runs.name
   role   = "roles/storage.objectUser"
   member = google_service_account.catalog_check[0].member
 
   condition {
-    title      = each.value.records_condition.title
-    expression = each.value.records_condition.expression
+    title      = "fugaro-catalog-records-${google_service_account.catalog_check[0].account_id}"
+    expression = local.catalog_check_records_condition
   }
 }
 
