@@ -4159,7 +4159,7 @@ Flags:
 Subcommands:
 
 - `fugaro image add` -- Add an image catalog entry to this machine's project config
-- `fugaro image build` -- Build a catalog entry's image with Cloud Build, or the workflow's derived image; --local builds the derived one with local Docker
+- `fugaro image build` -- Build a catalog entry's image with Cloud Build
 - `fugaro image check` -- Decide whether each workflow's image needs a rebuild (the daily check; locally it only prints the decision)
 - `fugaro image ls` -- List the project's image catalog entries, or the shared-image lock's with --shared
 - `fugaro image map` -- Map a repository to an image catalog entry (the project's repo_images)
@@ -4226,7 +4226,7 @@ This command has no subcommands.
 
 ## `fugaro image build`
 
-Build a catalog entry's image with Cloud Build, or the workflow's derived image; --local builds the derived one with local Docker
+Build a catalog entry's image with Cloud Build
 
 Build an image with Cloud Build.
 
@@ -4237,23 +4237,18 @@ An entry whose source is a Dockerfile or an inline definition is built:
 the definition is copied into the project's bucket, the build reads that
 one object, mounts the workflow's secrets as file secrets, smoke-tests
 the candidate without network and promotes it into the installation's
-shared registry with a content tag naming the definition it built. An
-entry whose source is a prebuilt image is not built: its run is the
-smoke of that reference against the runtime contract alone, and the
-record it writes is what fugaro doctor reads back — --no-smoke has
-nothing to leave out of it. Run it from the checkout of the entry's own
-repository: the build account, the provider credential and the secrets
-are that repository's.
+shared registry with a content tag naming the definition it built. The
+build runs as the project's build identity: a catalog build holds no
+repository account and no repository secret, whoever's Dockerfile the
+entry names, and it runs from any directory. An entry whose source is a
+prebuilt image is not built: its run is the smoke of that reference
+against the runtime contract alone, and the record it writes is what
+fugaro doctor reads back — --no-smoke has nothing to leave out of it.
 
-Without a catalog — or with --workflow, which selects the per-workflow
-case — Cloud Build builds the workflow's derived image from the
-repository's base branch as the repository's build account (cloning with
-its bitbucket-token, or a read-only token its GitHub App mints) and
-pushes it to the repository's own registry, which fugaro update
-creates. It pushes a candidate, smoke-tests it without network, and only
-then points latest at it and records what it was built from, unless a
-newer build is already recorded. Run it from the repository's checkout:
-the checkout's fugaro.yaml and origin say what to build.
+A project that has published no image catalog has nothing to build:
+fugaro image add writes an entry, and a workflow names it with
+image_name:. Every image is a catalog entry, built as the project's
+build identity (D3817).
 
 A Cloud Build is billable, so it asks nothing: the build's estimated cost
 is reserved against the project's budget before it is submitted, the way a
@@ -4288,7 +4283,6 @@ Flags:
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--repo` | string | "" | no | owner/name (or a path inside its checkout) of the repository to build with Cloud Build (default: the checkout's origin, which it must match) |
 | `--tag` | string | "" | no | tag for the built image (default fugaro-<dir>-<workflow>:local) |
-| `--workflow` | string | "" | no | workflow to build; optional when fugaro.yaml defines one |
 
 Subcommands:
 
@@ -4306,17 +4300,14 @@ Run from a checkout, it uses your own git access and ADC and only prints each
 workflow's decision: it never submits a build (--dry-run is accepted, and is what
 it always does). Start a rebuild with fugaro image build.
 
-With --job, as the repository's daily check job runs it (it refuses to submit
-unless CLOUD_RUN_JOB or CLOUD_RUN_EXECUTION is set, as Cloud Run sets them;
---dry-run is always allowed), it reads the job's spec from FUGARO_CHECK_SPEC,
-submits a Cloud Build rebuild when a trigger fires (not with --dry-run), writes
-builds/<slug>/<workflow>/check.json, and logs one JSON line per workflow. It exits
-2 when the check itself failed.
+With --job the repository's own check job is gone (D3817): this prints a
+notice and exits 0, and the project's catalog check job is the one
+--job --catalog runs.
 
 With --job --catalog it is the project's catalog check job instead (D1148): one
 run of the project's own job, reading its spec from FUGARO_CATALOG_CHECK_SPEC,
 deciding every entry of the project's image catalog and submitting at most one
-Cloud Build per entry that fires, as that entry's own repository's build account.
+Cloud Build per entry that fires, as the entry's own repository's build account.
 It writes builds/<slug>/catalog/<entry>/check.json and logs one JSON line per
 entry it decides (an entry a prebuilt image answers has nothing to build).
 
@@ -4332,7 +4323,7 @@ Flags:
 | `--force` | bool | `false` | no | decide rebuild whatever the triggers say (with --job: a build is submitted) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for check |
-| `--job` | bool | `false` | no | run as the repository's daily check job (reads FUGARO_CHECK_SPEC; submits rebuilds) |
+| `--job` | bool | `false` | no | run as a Cloud Run job: with --catalog the project's catalog check job; the repository's own daily check job is gone |
 | `--json` | bool | `false` | no | print machine-readable output (locally; the job always logs JSON) |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |

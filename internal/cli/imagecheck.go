@@ -59,9 +59,9 @@ func newImageCheckCmd() *cobra.Command {
 			"Run from a checkout, it uses your own git access and ADC and only prints each\n" +
 			"workflow's decision: it never submits a build (--dry-run is accepted, and is what\n" +
 			"it always does). Start a rebuild with fugaro image build.\n\n" +
-			"With --job it is a Cloud Run job that fugaro update deploys: the repository's\n" +
-			"own check job is gone (D3817), so this prints that and exits 0, and the\n" +
-			"project's catalog check job is the one --job --catalog runs.\n\n" +
+			"With --job the repository's own check job is gone (D3817): this prints a\n" +
+			"notice and exits 0, and the project's catalog check job is the one\n" +
+			"--job --catalog runs.\n\n" +
 			"With --job --catalog it is the project's catalog check job instead (D1148): one\n" +
 			"run of the project's own job, reading its spec from " + catalogCheckSpecEnv + ",\n" +
 			"deciding every entry of the project's image catalog and submitting at most one\n" +

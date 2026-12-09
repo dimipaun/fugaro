@@ -59,10 +59,9 @@ func runImageBuildFromCatalog(cmd *cobra.Command, name string, o imageBuildOptio
 	}
 	cat, catErr := effectiveCatalog(ctx, env)
 	if catErr != nil {
-		// The published node is what decides between two different things
-		// here — the entry the operator named and the checkout's derived
-		// image — so a node this machine cannot read is said out loud rather
-		// than taken for an empty catalog.
+		// The published node is what says whether the project has a catalog,
+		// so a node this machine cannot read is said out loud rather than
+		// taken for an empty catalog.
 		fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: could not read the project's published policy (%s), so this machine's own configuration is what says whether the project has an image catalog\n", oneLine(catErr.Error()))
 	}
 	if cat != nil && len(cat.Entries) > 0 {
@@ -83,7 +82,7 @@ func runImageBuildFromCatalog(cmd *cobra.Command, name string, o imageBuildOptio
 	if o.ref != "" {
 		return refWithoutASource()
 	}
-	return userErr("this project has published no image catalog, so there is nothing to build: fugaro image add writes an entry, and a workflow runs it by naming it with image_name:")
+	return userErr("this project has published no image catalog: fugaro image add writes an entry, and image_name: points a workflow at it")
 }
 
 // runImageBuildCatalog submits one Cloud Build per entry of cat (D1144):
