@@ -66,12 +66,15 @@ func TestNoJobPerAccount(t *testing.T) {
 		t.Errorf("WorkflowAccounts = %v, want the allow-listed account bmb: the bundle readiness gate reads this list, and a repository whose bundle lacks that account's token would be recorded served", got)
 	}
 
+	// The table is one row per repository and names no workflow (J5d-a): the
+	// variant row (web_bmb) is what this checks is gone, and a row that still
+	// named a workflow would be one.
 	jobs, err := CredentialsJobAccounts(in.LC)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, j := range jobs {
-		if j.Workflow != "web" {
+		if j.Workflow != "" {
 			t.Errorf("the credentials service's job table plans the row %q: no job per account", j.Workflow)
 		}
 	}

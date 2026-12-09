@@ -83,6 +83,7 @@ func wireRoutes(t *testing.T, g *gw, models []string, pricesJSON string, script 
 		Secret: "openrouter-api-key", Models: models, AllowDataTo: allow,
 	}}
 	g.deps.Providers = providers
+	g.prices = pricesJSON
 	// The job's environment carries the same routes (fugaro update writes
 	// FUGARO_MODEL_PROVIDERS from the owner's local config) and the run's
 	// price table is built from them (P5): without a route no model is

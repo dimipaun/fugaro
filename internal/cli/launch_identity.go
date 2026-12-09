@@ -68,12 +68,9 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/identitywire"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -553,44 +550,20 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 // launch cannot ask as one account and write a slip its execution can never
 // claim (slipIsThisRuns, D1937).
 //
-// A profile job's runs all claim the one shared account (identitywire's
-// ProfileJobAccount, spec item 5, J2a); a launch the mapping does not name runs
-// on a per-account shared job, whose account is one per (profile, provider,
-// account) (gcp.ProjectServiceAccountID); a per-repository launch falls back to
-// one account per (slug, workflow) (gcp.ServiceAccountID); and a review launch
-// runs on the review-only variant, whose account carries the variant's suffix
-// over the coding job's own axis (credsvc.ReviewServiceAccountID). A review-only
-// variant carries neither its profile and provider nor its account on the
-// launchProjectJob (projectJobReviewFor keeps its name and timeout alone), so
-// the pair is read from the coding job it was derived from, or from the
-// installation's own implicit review job where the launch resolved no shared
-// coding job.
+// Every launch runs on a profile job (J5d-a), whose runs all claim the one
+// shared account (identitywire's ProfileJobAccount, spec item 5, J2a). A named
+// account is never a job axis, so no per-account account is derived for it, and
+// a review is a run on the ordinary profile job rather than a job of its own
+// (spec item 7) — which is why reviewJob decides the class a run may act as and
+// never the account it runs as.
 func (e *cloudEnv) runAccount(ctx context.Context, slug string, spec *task.Spec, codingJob, job *launchProjectJob, reviewJob bool, variant string) (string, error) {
-	var id string
-	switch {
-	case reviewJob && codingJob != nil:
-		id = credsvc.ReviewServiceAccountID(codingJob.Profile, codingJob.Provider, infra.ReviewVariantAccount(codingJob.Account))
-	case reviewJob:
-		provider, ok := runner.ProviderForSlug(slug, spec.Repo)
-		if !ok {
-			return "", userErr("this launch was made for the slug %s, and that is not the slug of the repository its task names (%s) under any provider kind (%s): the account it runs as is the review job's of the repository's own provider, and there is none to derive. Nothing was launched", slug, spec.Repo, strings.Join(runner.ProviderKinds(), ", "))
-		}
-		j, ok := e.implicitReviewJob(provider)
-		if !ok {
-			return "", userErr("this launch resolved the installation's implicit review-only job of the provider %s and the installation composes none: nothing was launched", provider)
-		}
-		id = credsvc.ReviewServiceAccountID(j.Profile, provider, j.Account)
-	case job != nil && job.ProfileJob:
-		// A profile job's runs all claim the one shared account (spec item 5,
-		// J2a): a named account is never a job axis, so no per-account account
-		// is derived for it.
-		id = identitywire.ProfileJobAccountID
-	case job != nil:
-		id = gcp.ProjectServiceAccountID(job.Profile, job.Provider, job.Account)
-	default:
-		id = gcp.ServiceAccountID(slug, variant)
+	if job == nil || !job.ProfileJob {
+		// A launch that resolved no profile job is refused before this
+		// (launchProjectJobFor, J5d-a), so this is a caller that never launched
+		// anything: the one account a run can claim is a profile job's.
+		return "", userErr("this launch resolved no profile job, and every run claims the one profile-job account (nothing was launched): run `fugaro update` in %s's checkout to migrate its workflow onto a profile job, then launch again", spec.Repo)
 	}
-	return id + "@" + e.lc.GCPProject + ".iam.gserviceaccount.com", nil
+	return identitywire.ProfileJobAccountID + "@" + e.lc.GCPProject + ".iam.gserviceaccount.com", nil
 }
 
 // askRetry makes the ask, and makes it again while nothing answered it (R1).

@@ -13,13 +13,17 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 )
 
-// Repo, Slug and Workflow are the launch spec every conformance run uses.
-// Factory must return a backend for which a job under Slug and Workflow
-// can already launch (as fugaro update would have created it).
+// Repo, Slug, Workflow and Job are the launch spec every conformance run uses.
+// Factory must return a backend for which that deployed job can already launch
+// (as fugaro update would have created it). Job is the profile job a launch
+// names (J5d-a): nothing derives a job per repository any more, so the suite's
+// spec names one, and a backend that needs a job's account recorded for it
+// records this name's.
 const (
 	Repo     = "acme/app"
 	Slug     = "acme-app"
 	Workflow = "web"
+	Job      = "fugaro-p-standard-github-team-a"
 )
 
 // Factory builds one backend ready for the suite. Run calls it once per
@@ -28,7 +32,7 @@ const (
 type Factory func(t *testing.T) backend.Backend
 
 func spec() backend.LaunchSpec {
-	return backend.LaunchSpec{Repo: backend.RepoRef{Repo: Repo, Slug: Slug}, Workflow: Workflow, RunID: "20260927-100000-abcd"}
+	return backend.LaunchSpec{Repo: backend.RepoRef{Repo: Repo, Slug: Slug}, Workflow: Workflow, RunID: "20260927-100000-abcd", Job: Job}
 }
 
 // Run exercises Launch, Execution, List, Logs, Cancel, LongestTaskTimeout
