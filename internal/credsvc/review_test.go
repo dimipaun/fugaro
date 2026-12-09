@@ -114,7 +114,7 @@ func newAnthropicKeyReviewSvc(t *testing.T, extra ...func(*svc, *Config)) *svc {
 				`"default": {"allow_repos": ["`+testRepo+`"]},
 					"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]},
 					"`+config.AnthropicKeyAccount+`": {"allow_repos": ["`+testRepo+`"]}`))
-			s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.AnthropicKeyAccount))
+			admitOnly(t, s, testRepo, config.AnthropicKeyAccount)
 		},
 	}, extra...)...)
 }
@@ -188,8 +188,8 @@ func TestReviewAccountIsAdmittedOnTheModelPathForItsOwnAccount(t *testing.T) {
 	if strings.Contains(auth, fakeCred(t, "default")) {
 		t.Error("the call carried an account the pairing did not resolve")
 	}
-	if got := s.policy.readAdmissions(); !slices.Equal(got, []string{s.slug}) {
-		t.Errorf("the admissions read were %v, want just the run identity's repository", got)
+	if got := s.policy.readAdmissions(); len(got) != 0 {
+		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 	}
 }
 
@@ -233,8 +233,8 @@ func TestReviewPairingMayNameTheProjectsAnthropicKey(t *testing.T) {
 	if got := req.Header.Get("Authorization"); got != "" {
 		t.Error("the call carried an Authorization header a tier-B call must not have")
 	}
-	if got := s.policy.readAdmissions(); !slices.Equal(got, []string{s.slug}) {
-		t.Errorf("the admissions read were %v, want just the run identity's repository", got)
+	if got := s.policy.readAdmissions(); len(got) != 0 {
+		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 	}
 
 	// The key reaches Anthropic and nowhere else: the destination is read off
@@ -327,7 +327,7 @@ func TestReviewRowsCarryEachAxisValueOfItsOwn(t *testing.T) {
 // "for its own account only" means on this route.
 func TestReviewAccountIsRefusedTheModelPathForAnotherAccount(t *testing.T) {
 	s := newReviewSvc(t)
-	s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default"))
+	admitOnly(t, s, testRepo, "default")
 	resp, body := s.callTokens(t, callBody("review-other-account"), s.reviewRunToken(), s.reviewJobToken(), s.job)
 	if resp.StatusCode != StatusUnverified {
 		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
@@ -443,7 +443,7 @@ func TestPairReviewAdmitsTheDefaultAccountWithNoProfiles(t *testing.T) {
 			cfg.ReviewAccounts = []ReviewJobAccount{row}
 			s.policy.shared = decodeTestPolicy(t, doc)
 			if admit {
-				s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount))
+				admitOnly(t, s, testRepo, config.DefaultClaudeAccount)
 			} else {
 				delete(s.policy.admissions, s.slug)
 			}
@@ -617,9 +617,11 @@ func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 			t.Error("the call carried the unsuffixed account's credential, which is not the one the pairing admitted")
 		}
 		// The admission is the class's own and it is read for the run identity's
-		// repository, exactly as it is for a review caller of a named account.
-		if got := s.policy.readAdmissions(); !slices.Equal(got, []string{s.slug}) {
-			t.Errorf("the admissions read were %v, want just the run identity's repository", got)
+		// repository, exactly as it is for a review caller of a named account —
+		// and it is the shared node it is read from, never a per-repository
+		// record (T2, R1).
+		if got := s.policy.readAdmissions(); len(got) != 0 {
+			t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 		}
 	})
 	t.Run("the child admits another account and not the default one", func(t *testing.T) {
@@ -720,7 +722,7 @@ func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 		// project's default account stands for nothing here.
 		s := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
 			s.policy.shared = decodeTestPolicy(t, defaultAccountPolicyDoc(block, testAccount))
-			s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(testAccount))
+			admitOnly(t, s, testRepo, testAccount)
 		})
 		admitted, err := s.server.admittedAccounts(context.Background(), Identity{
 			JobClass: ClassShared, Slug: s.slug, Profile: sharedCodingProfile,
@@ -1243,7 +1245,7 @@ func TestReviewClaimGetsReadOnly(t *testing.T) {
 func TestReviewMintRefusesARepositoryTheAccountIsNotAdmittedFor(t *testing.T) {
 	t.Run("the repository's node does not name the account", func(t *testing.T) {
 		s, gh := reviewMintSvc(t)
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default"))
+		admitOnly(t, s, testRepo, "default")
 		resp, body := s.mintTokens(t, mintBody(testAppID), s.reviewRunToken(), s.reviewJobToken(), s.job)
 		if resp.StatusCode != StatusUnverified {
 			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
@@ -1381,7 +1383,7 @@ func TestMintRefusalsAreAuditedAndCarryNoToken(t *testing.T) {
 			errType: ErrorUnverifiedRunIdentity,
 			call: func(t *testing.T) (*svc, *ghFake, *http.Response, []byte) {
 				s, gh := reviewMintSvc(t)
-				s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default"))
+				admitOnly(t, s, testRepo, "default")
 				resp, body := s.mintTokens(t, mintBody(testAppID), s.reviewRunToken(), s.reviewJobToken(), s.job)
 				return s, gh, resp, body
 			},
@@ -1623,8 +1625,8 @@ func TestSharedCodingCallerServedForAProfileRepository(t *testing.T) {
 	}
 	// The admission is read for the RUN IDENTITY's repository (the class's
 	// pairing), exactly as it is for a review caller's.
-	if got := s.policy.readAdmissions(); !slices.Equal(got, []string{s.slug}) {
-		t.Errorf("the admissions read were %v, want just the run identity's repository", got)
+	if got := s.policy.readAdmissions(); len(got) != 0 {
+		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 	}
 	// The line names the shared job's own account, which is what an operator
 	// searches the class by: the account is the caller's, and the job name the
@@ -1993,7 +1995,7 @@ func TestSharedCodingCallerRefusedWhenThePolicyIsUnreadable(t *testing.T) {
 func TestSharedCodingCallerServedTheAccountTheRepositoryAdmits(t *testing.T) {
 	s := newSharedCodingSvc(t, func(s *svc, cfg *Config) {
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocOneProfile(sharedCodingProfile, config.AnthropicKeyAccount))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(testAccount))
+		admitOnly(t, s, testRepo, testAccount)
 	})
 	resp, body := s.callTokens(t, callBody("shared-profile-accounts"), s.sharedRunToken(), s.sharedJobToken(), s.job)
 	if resp.StatusCode != http.StatusOK {
@@ -2051,8 +2053,8 @@ func TestReviewCallerUnchanged(t *testing.T) {
 	if auth := s.up.Seen()[0].Header.Get("Authorization"); !strings.Contains(auth, fakeCred(t, testReviewAccount)) {
 		t.Error("the call did not carry the account the pairing resolved")
 	}
-	if got := s.policy.readAdmissions(); !slices.Equal(got, []string{s.slug}) {
-		t.Errorf("the admissions read were %v, want just the run identity's repository", got)
+	if got := s.policy.readAdmissions(); len(got) != 0 {
+		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 	}
 }
 
