@@ -38,12 +38,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/imagebake"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -135,57 +133,8 @@ func twoProvBitbucketConfig(t *testing.T, f *cloudFixture) {
 // TestRepoImagesEndToEnd is acceptance criterion 1: a project with a GitHub and
 // a Bitbucket acme/app, each mapped to its own entry, and every reader of the
 // map answering the Bitbucket repository with the Bitbucket key's entry —
-// launch, `update`'s job images, the bake, doctor and `repos view`.
+// `update`'s job images, the bake, doctor and `repos view`.
 func TestRepoImagesEndToEnd(t *testing.T) {
-	// The launch reads the map under the provider the repository is onboarded
-	// on, and a job deployed with the OTHER entry's image is then a job the
-	// project no longer gives this repository: the launch refuses it rather
-	// than start a run on an image the project moved away from. A reader on the
-	// bare name finds no key at all and speaks for no entry of the catalog's,
-	// so it admits as the project's own both jobs — the one it must refuse, and
-	// the one no mapping names.
-	t.Run("the launch", func(t *testing.T) {
-		for _, tc := range []struct {
-			name     string
-			deployed string
-			refused  bool
-		}{
-			{"the Bitbucket key's entry", twoProvBitbucketEntry, false},
-			{"the GitHub key's entry", twoProvGitHubEntry, true},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				f := newCloudFixture(t)
-				twoProvBitbucketConfig(t, f)
-				f.appendConfig(t, twoProvCatalogYAML)
-				f.appendConfig(t, twoProvMapYAML)
-				twoProvBitbucketCheckout(t, twoProvBitbucketYAML)
-				env := fileEnv(t, f)
-				env.be = &mappedJob{codec: backend.CloudRunCodec(), image: catalogImageOf(tc.deployed)}
-				spec := &task.Spec{Version: 1, RunID: "20261127-100000-a1b2", Repo: twoProvRepo, Ref: "main", Workflow: "web", Task: "Add a feature"}
-
-				entry, speaks, _, err := deployedCatalogEntry(context.Background(), env, mustSlug(gitprov.KindBitbucket, twoProvRepo), spec)
-
-				if tc.refused {
-					if err == nil {
-						t.Fatalf("the launch of the Bitbucket %s on the image of %s was admitted (entry %q): repo_images gives %s the entry %s, so that job is one the project moved off",
-							twoProvRepo, twoProvGitHubEntry, entry.Name, twoProvBitbucketRepo, twoProvBitbucketEntry)
-					}
-					if !strings.Contains(err.Error(), "no longer gives it") {
-						t.Errorf("the refusal does not name the project's map as the reason: %v", err)
-					}
-					return
-				}
-				if err != nil {
-					t.Fatalf("the launch of the Bitbucket %s on the image of %s was refused: %v", twoProvRepo, twoProvBitbucketEntry, err)
-				}
-				if !speaks || entry.Name != twoProvBitbucketEntry {
-					t.Errorf("the launch reads the deployed image as entry %q (speaks=%v), want %q: the Bitbucket repository's key is what the map is read under",
-						entry.Name, speaks, twoProvBitbucketEntry)
-				}
-			})
-		}
-	})
-
 	// `update`'s job-images step resolves each repository's workflows through
 	// the same resolver a deploy uses (infra.Repo), so a job whose deployed
 	// image is not the one the map names for THIS repository is moved onto it.

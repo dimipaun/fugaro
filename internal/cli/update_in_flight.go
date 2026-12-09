@@ -951,14 +951,10 @@ func (e *initEngine) sharedRootRetires(ctx context.Context) bool {
 // plan. It is named because the delete takes the executions on the job with it,
 // and the job a run in flight is on is the one this step must not destroy.
 //
-// Two rules reach a job here, and either one naming a job the listing answers is
-// the whole of the answer. The configuration's own (issue #3686): the job of a
-// (profile, provider, account) this machine's config declares no more. And the
-// job model's (J5a): once the switch is whole — its mapping names every
-// workflow every declared repository carries (jobModelSwitchOn) — every
-// per-account job, coding and review twin alike, is this update's to delete
-// whatever the config still declares, so a switched installation with such a
-// job left in the cloud is one this step reaches.
+// Every per-account job the listing answers is this update's to delete (J5d-a):
+// the job model retired the whole axis, coding and review twin alike, whatever
+// the config still declares, so a job left in the cloud is one this step
+// reaches.
 //
 // The read is the CLOUD's, and it is the retirement's own
 // (infra.LiveProjectJobs): a project job carries its triple in its own labels,
@@ -980,23 +976,7 @@ func (e *initEngine) projectJobRetires(ctx context.Context) bool {
 	if !answered {
 		return false
 	}
-	// Once the switch is on, every shared project job the listing answers is one
-	// this update deletes, whatever the config declares: the clause needs no
-	// second question, and a job a carry keeps is one it names over a step that
-	// then does nothing, as below.
-	if jobModelSwitchOn(lc) {
-		return len(jobs) > 0
-	}
-	for _, j := range jobs {
-		pr, declared := lc.Profiles[j.Profile]
-		if !declared || pr.Provider != j.Provider {
-			return true
-		}
-		if !slices.Contains(config.ProjectJobAccounts(pr), projectJobAxisAccount(j.Account)) {
-			return true
-		}
-	}
-	return false
+	return len(jobs) > 0
 }
 
 // projectJobAxisAccount is the account a live job's own label names, as the

@@ -509,7 +509,9 @@ func TestAttachRefusesDuplicateBaseNames(t *testing.T) {
 func TestAttachNeedsAResolvableRepo(t *testing.T) {
 	t.Run("the origin is enough", func(t *testing.T) {
 		f := artifactAttachFixture(t)
-		appRepoCheckout(t, nil)
+		// The launch reads the ref's file, so the workflow it names carries the recipe's render step.
+		appRepoCheckout(t, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\n" +
+			"workflows:\n  web: { commands: { build: sh build.sh, render: sh render.sh, test: sh test.sh } }\n"})
 		shot := attachShot(t, "shot.png", "png")
 		if _, _, err := execute(t, "run", "--recipe", "sizzle", "--run-id", "20261015-100000-abcd", "--attach", shot, "Render the nightly bundle"); err != nil {
 			t.Fatal(err)

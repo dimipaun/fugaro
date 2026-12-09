@@ -387,6 +387,7 @@ func TestDoctorLayerChecksFailOnlyUnderStrict(t *testing.T) {
 	}
 	dir := gitCheckout(t, filepath.Join(r.dir, "app"), minimalAnchored)
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 
 	o := doctorJSON(t)

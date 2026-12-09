@@ -330,36 +330,32 @@ func TestConvergesFromReleaseN(t *testing.T) {
 	}
 }
 
-// TestUpdateKeepsOldJobsWhenAWorkflowIsUnmapped is the one workflow short of a
-// switch: the mapping names acme/app's app workflow and leaves its api one
-// alone, so the launcher still sends api to the repository's per-account job
-// (project_job.go) and the plan declines mixing the two job models inside one
-// repository (D3604). Nothing is retired, no state row leaves, and the run says
-// why — the alternative is deleting a job a launch still needs, which no later
-// update could undo.
-func TestUpdateKeepsOldJobsWhenAWorkflowIsUnmapped(t *testing.T) {
+// TestUpdateRetiresOldJobsWhenAWorkflowIsUnmapped: the mapping names acme/app's
+// app workflow and leaves its api one alone, which used to hold the retirement
+// back (D3604: the launcher still sent api to the per-account job). J5d-a
+// removed that path — nothing launches on a per-account job any more, and a
+// launch of the unmapped workflow is refused naming the migration — so the old
+// jobs are retired whatever the mapping names, exactly as with a whole one.
+func TestUpdateRetiresOldJobsWhenAWorkflowIsUnmapped(t *testing.T) {
 	j := switchedJobsWithMapping(t, "workflow_images: {github/acme/app/app: base}\n")
 	r := j.rig
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
 	for _, name := range []string{j.gone, j.kept, j.goneReview, j.keptReview} {
-		if !r.run.HasJob(name) {
-			t.Errorf("the %s job is gone: an unmapped workflow still launches on the per-account jobs", name)
+		if r.run.HasJob(name) {
+			t.Errorf("the %s job survives: nothing launches on a per-account job any more, whatever the mapping names", name)
 		}
 	}
-	if deletes := r.run.JobDeletes(); len(deletes) > 0 {
-		t.Errorf("deleted jobs = %v; want none: a switch one workflow short is not a switch", deletes)
+	if deletes := r.run.JobDeletes(); len(deletes) != 4 {
+		t.Errorf("deleted jobs = %v; want all four: an unmapped workflow no longer holds the retirement back", deletes)
 	}
-	if removed := stateRemovals(t, r); len(removed) > 0 {
-		t.Errorf("terraform state rm was handed %v; want nothing: no instance is retired", removed)
-	}
-	if !strings.Contains(out, "the job switch does not name every workflow") {
-		t.Errorf("the run did not say why the old jobs stay:\n%s", out)
+	if !strings.Contains(out, "retired project jobs: 4 deleted, 0 left for a later update") {
+		t.Errorf("the run did not retire the old jobs:\n%s", out)
 	}
 	for _, key := range []string{infra.ProjectJobsKey, infra.ProjectReviewJobsKey} {
-		if _, ok := r.tfvars(t)[key]; !ok {
-			t.Errorf("the document this run planned lost %s, which still has launchable instances: %v", key, r.tfvars(t))
+		if _, ok := r.tfvars(t)[key]; ok {
+			t.Errorf("the document this run planned still declares %s: %v", key, r.tfvars(t)[key])
 		}
 	}
 }
@@ -454,163 +450,6 @@ func switchedJobsWithMapping(t *testing.T, mapping string) switchedJobs {
 	return switchedJobs{rig: r, gone: gone, kept: kept, goneReview: goneReview, keptReview: keptReview}
 }
 
-// TestUpdateRetiresAProjectJobTheConfigStoppedDeclaring is the acceptance end
-// to end: one `fugaro update` on an installation whose profile moved from
-// team-a to team-b deletes the team-a job through the Cloud Run API, takes its
-// three addresses out of Terraform's state (the job alone is protected, so it
-// is the job alone that leaves — the account and the grant are the apply's),
-// leaves the team-b job and its own state rows exactly as they were, and says
-// both halves in one line each.
-func TestUpdateRetiresAProjectJobTheConfigStoppedDeclaring(t *testing.T) {
-	r, gone, kept := retireJobsRig(t)
-	seedSwitchOffSharedRows(t, r, "team-a", "team-b")
-
-	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-
-	deletes := r.run.JobDeletes()
-	if !slices.Contains(deletes, gone) {
-		t.Errorf("deleted jobs = %v; want %s, the job of the triple the profile no longer names", deletes, gone)
-	}
-	if slices.Contains(deletes, kept) {
-		t.Errorf("deleted jobs = %v; want %s kept: the configuration still declares its triple", deletes, kept)
-	}
-	if !r.run.HasJob(kept) {
-		t.Errorf("the %s job is gone: a job the configuration still declares is not this step's to delete", kept)
-	}
-
-	// The state removal names the job's address alone: the service account and
-	// the grant are not protected, so an ordinary apply deletes them and an
-	// address taken out of the state is an address nothing destroys.
-	wantGone := `module.project["` + gone + `"].google_cloud_run_v2_job.this`
-	if removed := stateRemovals(t, r); !slices.Equal(removed, []string{wantGone}) {
-		t.Errorf("terraform state rm was handed %v; want %s alone", removed, wantGone)
-	}
-
-	if !strings.Contains(out, "removed 1 retired project job from Terraform's state; nothing was destroyed") {
-		t.Errorf("the run did not report the state removal:\n%s", out)
-	}
-	if !strings.Contains(out, "retired project jobs: 1 deleted, 0 left for a later update") {
-		t.Errorf("the run did not report the retirement:\n%s", out)
-	}
-	// The credentials service forgets the retired job's account with the switch
-	// OFF too (R1): the row of the triple the profile no longer names leaves the
-	// shared job table, the row of the job the configuration still declares
-	// stays, and the run says which row it forgot.
-	shared := credentialsTable(t, r, "shared_job_accounts")
-	if credentialRow(shared, "team-a") {
-		t.Errorf("the shared job table still admits team-a, whose job %s this update retired: %v", gone, shared)
-	}
-	if !credentialRow(shared, "team-b") {
-		t.Errorf("the shared job table dropped team-b, whose job %s the configuration still declares: %v", kept, shared)
-	}
-	if !strings.Contains(out, "the credentials service forgot 1 row of retired jobs: standard") {
-		t.Errorf("the run did not say which row it forgot:\n%s", out)
-	}
-}
-
-// TestUpdateKeepsAProjectJobARunIsInFlightOn is the rule the whole step rests
-// on: deleting a job cancels the executions on it, and the run behind one is a
-// person's work going away with no report anywhere. So a job with an execution
-// that has not finished is left exactly as it is — its labels, its state rows
-// and the job itself — and because its name is out of the document this run
-// writes, the next update finds it in the cloud by those labels and retires it
-// then.
-//
-// "Exactly as it is" is the whole instance, and the state rows are the half a
-// reader cannot see from the cloud: an apply is free to destroy anything the
-// plan produces and the state does not hold, and what the instance owns beside
-// the job — the service account, and the runs-bucket and Vertex grants — is
-// what the run in flight reaches through. So no row of it leaves the state and
-// its job goes back into the document this run plans, whole, out of the record
-// this machine holds of the installation (carryKeptProjectJobs); the plan then
-// produces no address of it at all.
-//
-// The installation here is the one the step meets in the field: the release
-// behind declared team-a's triple and its record names the job, and what this
-// run is handed is a profile that moved to team-b alone.
-func TestUpdateKeepsAProjectJobARunIsInFlightOn(t *testing.T) {
-	r, gone, kept := retireJobsRig(t)
-	seedSwitchOffSharedRows(t, r, "team-a", "team-b")
-	declaring(t, r, "team-a", "team-b")
-	fakeTerminal(t)
-	if out, errOut, err := executeStdin(t, "aurora\n", "update"); err != nil {
-		t.Fatalf("the update that deployed both jobs was refused: %v\n%s\n%s", err, out, errOut)
-	}
-	recorded, _ := r.tfvars(t)[infra.ProjectJobsKey].(map[string]any)[gone].(map[string]any)
-	if recorded == nil {
-		t.Fatalf("the first update recorded no %s job: %v", gone, r.tfvars(t)[infra.ProjectJobsKey])
-	}
-	// The run that onboarded the repository left its anchor in the checkout's
-	// working tree, and a checkout whose fugaro.yaml is not the default
-	// branch's is the one thing the repository stage stops for. Committing the
-	// anchor and moving origin/main onto it is what merging that pull request
-	// does, and the second run below is a run over such a checkout.
-	enrolLanded(t)
-
-	// The profile moves to team-b alone: team-a's triple is no longer declared,
-	// so its instance is a retirement — and a run is on that job, which is the
-	// one thing that stops it.
-	declaring(t, r, "team-b")
-	r.run.Start(gone)
-
-	out, errOut, err := executeStdin(t, "aurora\n", "update")
-	s := out + errOut
-	if err != nil {
-		t.Fatalf("the update with a run on %s was refused: %v\n%s", gone, err, s)
-	}
-
-	if d := r.run.JobDeletes(); len(d) != 0 {
-		t.Errorf("deleted jobs = %v; want none: a run in flight is on %s", d, gone)
-	}
-	for _, name := range []string{gone, kept} {
-		if !r.run.HasJob(name) {
-			t.Errorf("the %s job is gone; want a job a run is on left exactly as it is", name)
-		}
-	}
-	if !strings.Contains(out, "a run in flight is on it, so it is not destroyed; a later update retires it") {
-		t.Errorf("the run did not say why the job stayed:\n%s", out)
-	}
-	if !strings.Contains(out, "retired project jobs: 0 deleted, 1 left for a later update") {
-		t.Errorf("the run did not report the job it left:\n%s", out)
-	}
-	// Nothing of the instance leaves Terraform's state, the job's own row
-	// included: the row is what the plan below stops producing, and an apply
-	// whose plan produces the service account and the grants of an instance the
-	// job still sits in destroys what the run in flight reads and writes
-	// through.
-	if removed := stateRemovals(t, r); len(removed) != 0 {
-		t.Errorf("terraform state rm was handed %v; want nothing: every row of an instance a run is on stays", removed)
-	}
-	// And the document this run plans names the job again, whole, as the
-	// installation's own record states it: the plan produces no address of the
-	// instance at all.
-	if doc, _ := r.tfvars(t)[infra.ProjectJobsKey].(map[string]any)[gone].(map[string]any); !reflect.DeepEqual(doc, recorded) {
-		t.Errorf("the document this run planned holds %v for %s; want the installation's own record of it, %v\n%s", doc, gone, recorded, s)
-	}
-	// And a job a run is on keeps its admission too: the carry puts the job back
-	// into the document, so the row the credentials service admits it by stays
-	// (R3). Its review twin is a job of its own, with no run on it and no longer
-	// declared, so that row goes — the one row this update forgets, which is the
-	// review table's half of the same rule (CR11).
-	shared := credentialsTable(t, r, "shared_job_accounts")
-	if !credentialRow(shared, "team-a") {
-		t.Errorf("the shared job table dropped team-a, the account of %s, a job a run is on: %v", gone, shared)
-	}
-	if !credentialRow(shared, "team-b") {
-		t.Errorf("the shared job table dropped team-b, whose job %s the configuration still declares: %v", kept, shared)
-	}
-	review := credentialsTable(t, r, "review_job_accounts")
-	if credentialRow(review, "team-a") {
-		t.Errorf("the review job table still admits team-a, whose twin of %s no configuration declares any more: %v", gone, review)
-	}
-	if !credentialRow(review, "team-b") {
-		t.Errorf("the review job table dropped team-b, whose twin of %s the configuration still declares: %v", kept, review)
-	}
-	if !strings.Contains(s, "the credentials service forgot 1 row of retired jobs: standard") {
-		t.Errorf("the run did not say which row it forgot:\n%s", s)
-	}
-}
-
 // TestUpdateKeepsAProjectJobWhoseLabelsMovedOffTheStates: the delete is judged
 // by the labels the STATE row carries and never by the ones the listing found
 // the job by — those are the pairs the listing filtered on, so a delete judged
@@ -630,8 +469,8 @@ func TestUpdateKeepsAProjectJobWhoseLabelsMovedOffTheStates(t *testing.T) {
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	if d := r.run.JobDeletes(); len(d) != 0 {
-		t.Errorf("deleted jobs = %v; want none: the live job does not carry the labels its state row records", d)
+	if d := r.run.JobDeletes(); slices.Contains(d, gone) {
+		t.Errorf("deleted jobs = %v; want not %s: the live job does not carry the labels its state row records", d, gone)
 	}
 	if !r.run.HasJob(gone) {
 		t.Errorf("the %s job is gone: a job whose labels the state does not record is not this run's to delete", gone)
@@ -639,11 +478,14 @@ func TestUpdateKeepsAProjectJobWhoseLabelsMovedOffTheStates(t *testing.T) {
 	if !strings.Contains(out, "it does not carry") {
 		t.Errorf("the run did not say the live job's labels are not the recorded ones:\n%s", out)
 	}
-	if !strings.Contains(out, "retired project jobs: 0 deleted, 1 left for a later update") {
+	// The other job of the old axes has nothing on it, so it is retired.
+	if !strings.Contains(out, "retired project jobs: 1 deleted, 1 left for a later update") {
 		t.Errorf("the run did not report the job it left:\n%s", out)
 	}
-	if removed := stateRemovals(t, r); len(removed) != 0 {
-		t.Errorf("terraform state rm was handed %v; want nothing: the instance whose delete was refused stays whole", removed)
+	for _, addr := range stateRemovals(t, r) {
+		if strings.Contains(addr, gone) {
+			t.Errorf("terraform state rm was handed %v; want nothing of %s: the instance whose delete was refused stays whole", addr, gone)
+		}
 	}
 }
 
@@ -695,16 +537,14 @@ func TestUpdateKeepsEveryProjectJobWhenTheirListingFails(t *testing.T) {
 	if removed := stateRemovals(t, r); len(removed) != 0 {
 		t.Errorf("terraform state rm was handed %v; want nothing from a run that could not read the installation's jobs", removed)
 	}
-	if !strings.Contains(out, "retired project jobs: 0 deleted, 1 left for a later update") {
-		t.Errorf("the run did not report the job it left:\n%s", out)
+	if !strings.Contains(out, "retired project jobs: 0 deleted, 2 left for a later update") {
+		t.Errorf("the run did not report the jobs it left:\n%s", out)
 	}
 }
 
-// TestUpdateLeavesAProjectJobItsConfigStillDeclares: the other direction, and
-// the one a step that read the cloud alone would get wrong. Both instances are
-// in the state, both jobs are running, and the document declares team-b's
-// triple — so nothing is deleted and nothing leaves the state. Without this a
-// retirement that fired on every live job would read as the feature.
+// TestUpdateLeavesAProjectJobItsConfigStillDeclares: the old project axes are
+// retired whole (J5d-a), so a job whose triple the profile still names is
+// retired too: nothing launches on it, whatever the configuration declares.
 func TestUpdateLeavesAProjectJobItsConfigStillDeclares(t *testing.T) {
 	r := newConvergeRigYAML(t, v7Node(), retireCopiesYAML)
 	// The profile still serves team-a: the whole axis is declared, so no job of
@@ -722,19 +562,14 @@ func TestUpdateLeavesAProjectJobItsConfigStillDeclares(t *testing.T) {
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	if d := r.run.JobDeletes(); len(d) != 0 {
-		t.Errorf("deleted jobs = %v; want none: the profile names that triple", d)
+	if d := r.run.JobDeletes(); !slices.Contains(d, live) {
+		t.Errorf("deleted jobs = %v; want %s: the old axes are retired even where the profile names the triple", d, live)
 	}
-	if !r.run.HasJob(live) {
-		t.Errorf("the %s job is gone: the configuration still declares its triple", live)
+	if removed := stateRemovals(t, r); len(removed) == 0 {
+		t.Errorf("terraform state rm was handed nothing; want the row of %s", live)
 	}
-	for _, c := range r.calls(t) {
-		if len(c) > 1 && c[0] == "state" && c[1] == "rm" {
-			t.Errorf("terraform was handed %v; want no state removal for a job the config declares", c)
-		}
-	}
-	if strings.Contains(out, "retired project jobs:") {
-		t.Errorf("the run reported a retirement with nothing to retire:\n%s", out)
+	if !strings.Contains(out, "retired project jobs: 1 deleted, 0 left for a later update") {
+		t.Errorf("the run did not report the retirement:\n%s", out)
 	}
 }
 
@@ -746,50 +581,45 @@ func TestUpdateLeavesAProjectJobItsConfigStillDeclares(t *testing.T) {
 // belongs to the retirement step, which runs the filter over the document it
 // has just composed whether or not it retired anything.
 func TestUpdateDropsStaleSharedRowsFromThePreviousRelease(t *testing.T) {
-	r, kept := staleRowsRig(t)
+	r := staleRowsRig(t)
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	// Nothing is retired: the job of the stale row left the installation on an
-	// earlier update, so neither the state nor the cloud holds an instance of
-	// it, and the drop must not depend on one being there.
-	if d := r.run.JobDeletes(); len(d) != 0 {
-		t.Errorf("deleted jobs = %v; want none: the installation holds no job of the stale row", d)
-	}
-	if removed := stateRemovals(t, r); len(removed) != 0 {
-		t.Errorf("terraform state rm was handed %v; want nothing", removed)
+	// The stale row of team-a names no job the installation holds; team-b's job
+	// is retired with the old axes, and both rows go.
+	if d := r.run.JobDeletes(); slices.Contains(d, gcp.ProjectJobName("standard", "github", "team-a")) {
+		t.Errorf("deleted jobs = %v; want nothing of team-a, whose job the installation never held", d)
 	}
 	shared := credentialsTable(t, r, "shared_job_accounts")
 	if credentialRow(shared, "team-a") {
 		t.Errorf("the shared job table still carries the stale row of team-a, whose job the installation no longer holds: %v", shared)
 	}
-	if !credentialRow(shared, "team-b") {
-		t.Errorf("the shared job table dropped team-b, whose job %s the installation still declares: %v", kept, shared)
+	if credentialRow(shared, "team-b") {
+		t.Errorf("the shared job table still carries the stale row of team-b, whose job the old axes retired: %v", shared)
 	}
-	if !strings.Contains(out, "the credentials service forgot 1 row of retired jobs: standard") {
+	if !strings.Contains(out, "of retired jobs: standard") {
 		t.Errorf("the run did not say which stale row it forgot:\n%s", out)
 	}
 }
 
 // staleRowsRig is the installation a release before this one left behind for
 // TestUpdateDropsStaleSharedRowsFromThePreviousRelease: the state and the cloud
-// hold the job the profile still declares and nothing else — an earlier update
-// already retired team-a's — while the credentials service's table still
-// carries a row for team-a's account, the leftover that outlived its job.
-func staleRowsRig(t *testing.T) (r *convergeRig, kept string) {
+// hold team-b's job, which the update retires with the old axes, while the
+// credentials service's table still carries a row for each account.
+func staleRowsRig(t *testing.T) *convergeRig {
 	t.Helper()
-	r = newConvergeRigYAML(t, v7Node(), retireCopiesYAML)
+	r := newConvergeRigYAML(t, v7Node(), retireCopiesYAML)
 	r.appendConfig(t, retireJobsAccountYAML)
 	registerInstallation(t, r.initRig)
 	seedAccountTokens(t, r, "team-a", "team-b")
-	kept = gcp.ProjectJobName("standard", "github", "team-b")
+	kept := gcp.ProjectJobName("standard", "github", "team-b")
 	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
 		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")})}
 	r.run.AddProjectJob(kept, "standard", "github", "team-b", "2", "8Gi")
 	r.run.SetJob(kept, projectJobStateLabels("standard", "github", "team-b"), "image")
 	r.save(t)
 	seedSwitchOffSharedRows(t, r, "team-a", "team-b")
-	return r, kept
+	return r
 }
 
 // TestUpdateDoesNotRetireAProjectJobInASession is the half of the rule D2097
@@ -826,8 +656,8 @@ func TestUpdateDoesNotRetireAProjectJobInASession(t *testing.T) {
 // instance's addresses out of Terraform's state, the job through the Cloud Run
 // API, in one update, with no refusal and no half-applied destroy.
 //
-// The project jobs are all declared here, so the profile job is the only
-// retirement and the run's own report of it is the whole of what it says.
+// The old-axis project jobs are retired beside it (J5d-a); the profile family's
+// own report is what is read.
 func TestUpdateRetiresAProfileJobTheConfigStoppedDeclaring(t *testing.T) {
 	r, _, kept := retireJobsRig(t)
 	declaring(t, r, "team-a", "team-b")
@@ -844,14 +674,11 @@ func TestUpdateRetiresAProfileJobTheConfigStoppedDeclaring(t *testing.T) {
 	if deletes := r.run.JobDeletes(); !slices.Contains(deletes, gone) {
 		t.Errorf("deleted jobs = %v; want %s, the job of the pair the config no longer declares", deletes, gone)
 	}
-	if !r.run.HasJob(kept) {
-		t.Errorf("the %s job is gone: the configuration still declares its triple", kept)
-	}
-	// A profile job owns nothing beside the job: the one address that leaves
-	// the state is the job's own.
+	// A profile job owns nothing beside the job: the one profile address that
+	// leaves the state is the job's own (the old-axis project job leaves too).
 	wantGone := `module.profile_job["` + gone + `"].google_cloud_run_v2_job.this`
-	if removed := stateRemovals(t, r); !slices.Equal(removed, []string{wantGone}) {
-		t.Errorf("terraform state rm was handed %v; want %s alone", removed, wantGone)
+	if removed := stateRemovals(t, r); !slices.Contains(removed, wantGone) {
+		t.Errorf("terraform state rm was handed %v; want %s among them", removed, wantGone)
 	}
 	if !strings.Contains(out, "removed 1 retired profile job from Terraform's state; nothing was destroyed") {
 		t.Errorf("the run did not report the state removal:\n%s", out)
@@ -887,8 +714,8 @@ func TestUpdateKeepsAProfileJobARunIsInFlightOn(t *testing.T) {
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	if d := r.run.JobDeletes(); len(d) != 0 {
-		t.Errorf("deleted jobs = %v; want none: a run in flight is on %s", d, gone)
+	if d := r.run.JobDeletes(); slices.Contains(d, gone) {
+		t.Errorf("deleted jobs = %v; want not %s: a run in flight is on it", d, gone)
 	}
 	if !r.run.HasJob(gone) {
 		t.Errorf("the %s job is gone; want a job a run is on left exactly as it is", gone)
@@ -899,8 +726,10 @@ func TestUpdateKeepsAProfileJobARunIsInFlightOn(t *testing.T) {
 	if !strings.Contains(out, "retired profile jobs: 0 deleted, 1 left for a later update") {
 		t.Errorf("the run did not report the job it left:\n%s", out)
 	}
-	if removed := stateRemovals(t, r); len(removed) != 0 {
-		t.Errorf("terraform state rm was handed %v; want nothing: the row of an instance a run is on stays", removed)
+	for _, addr := range stateRemovals(t, r) {
+		if strings.Contains(addr, gone) {
+			t.Errorf("terraform state rm was handed %v; want nothing of %s: the row of an instance a run is on stays", addr, gone)
+		}
 	}
 }
 

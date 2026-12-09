@@ -91,7 +91,10 @@ func configSkewCheckout(t *testing.T, f *cloudFixture, repoYAML string) string {
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
 	body := anchoredText(repoYAML)
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": body, "build.sh": "true\n", "test.sh": "true\n"})
+	// The launch reads the committed file, which may decide no model (D3237):
+	// the pins it names are the layer's, published below.
+	committed, _ := testutil.TakeFilePins(body, config.LiftedKeyPaths())
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": committed, "build.sh": "true\n", "test.sh": "true\n"})
 	// The fixture layer prices the run — its agent block names the three roles
 	// (S1, D3237: a repository's file may decide no model) — and carries no
 	// other lifted key. The keys these tests write in the file are not
@@ -103,6 +106,7 @@ func configSkewCheckout(t *testing.T, f *cloudFixture, repoYAML string) string {
 		publishedLayer(t, f, testProjectLayer)
 	}
 	commitRef(t, dir, "develop")
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	return dir
 }
@@ -113,7 +117,7 @@ func configSkewCheckout(t *testing.T, f *cloudFixture, repoYAML string) string {
 func commitRef(t *testing.T, dir, ref string) {
 	t.Helper()
 	testutil.Git(t, dir, "add", "-A")
-	testutil.Git(t, dir, "commit", "-q", "-m", "the ref's files")
+	testutil.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "the ref's files")
 	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/"+ref, "HEAD")
 }
 

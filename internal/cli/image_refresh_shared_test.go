@@ -71,6 +71,7 @@ func TestRunStartsSharedCheckoutUnmigrated(t *testing.T) {
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/app.git")
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\nworkflows:\n" +
 		"  web: { checkout: shared, commands: { build: sh build.sh, test: sh test.sh } }\n"})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	_, _, err := execute(t, "run", "A task")
 	if err != nil && strings.Contains(err.Error(), config.SharedCheckoutRefusal) {
