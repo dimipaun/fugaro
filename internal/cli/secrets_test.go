@@ -184,6 +184,7 @@ func appCheckout(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 }
 

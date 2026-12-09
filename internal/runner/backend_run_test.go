@@ -1048,6 +1048,12 @@ func TestMidRunEnforceStopsAnObservingRun(t *testing.T) {
 	b := newBK(t, gwConfig(t, ""), "observe", "", capScript(2)...)
 	micros, small := budget.Micros(1_000), budget.Micros(50_000)
 	b.db.Set(budget.PathLimits, budget.Limits{MaxReserveMicros: &small}) // small leases: the second call tops up
+	// config/limits is a parent of the rules marker (config/limits/policyRules)
+	// and the fake's Set replaces the whole subtree, so the marker the policy
+	// read gates on (projectpolicy.Read) is written back: the run is in a
+	// profile job (J5d-a), and a job whose policy cannot be read is not one it
+	// can be placed in.
+	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	b.db.Set(budget.PathCapsGlobal, budget.GlobalCaps{DailyMicros: &micros, PerRunMicros: &micros})
 	b.db.Set(budget.PathCapsRepo(repoSlug), budget.RepoCaps{DailyMicros: &micros, PerRunMicros: &micros})
 	var st []int
@@ -1093,7 +1099,20 @@ func TestWrongDatabaseIsAnInfraError(t *testing.T) {
 // other half — a value that *carries* the URL or the marker, whose loss is what
 // the old reading was dangerous for.
 func TestAMalformedBackendEnvThatDescribesNoBackendStopsTheRun(t *testing.T) {
+	// A local invocation (fugaro exec --task-file): the state is the job
+	// environment's, and AB1a makes every run read it, the cloud's and the
+	// local one's alike. It is the local run that carries this state alone
+	// now: on a Cloud Run job a damaged environment that describes no backend
+	// leaves the project's policy unreadable, and a run that cannot read the
+	// policy is not one a profile job can be placed in (J5d-a) — it stops on
+	// that instead, before this check. The local invocation has no job
+	// identity to place and reaches the backend read itself.
 	b := newBK(t, gwConfig(t, ""), "off", "")
+	b.deps.Local, b.deps.Execution = true, ""
+	// cloneHost moves the fixture's bare repository and leaves Deps.Remote at
+	// the path it emptied (a project job clones the URL it computes); a local
+	// run clones Deps.Remote, so it is pointed at the repository where it is.
+	b.deps.Remote = b.remote
 	b.deps.Backend = runner.Backend{}
 	b.deps.BackendErr = errors.New("FUGARO_BUDGET_GRACE: it must be a duration between 5s and 3m")
 	rec, err := b.run(t, implement("feature"), review("ship", 0))

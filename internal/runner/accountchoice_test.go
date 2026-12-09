@@ -36,7 +36,7 @@ func autoNode(t *testing.T, auto string, names ...string) string {
 	for _, name := range names {
 		block[name] = map[string]any{"allow_repos": []string{"github/acme/app"}}
 	}
-	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}}
+	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}, "profiles": policyProfiles()}
 	if auto != "" {
 		doc["claude_account_auto"] = json.RawMessage(auto)
 	}
@@ -45,6 +45,15 @@ func autoNode(t *testing.T, auto string, names ...string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// policyProfiles is the profile block every walk test's node carries: the
+// fixture run is in a profile job (J5d-a), and a policy that defines no profile
+// computes no profile job for it to be placed in.
+func policyProfiles() map[string]any {
+	return map[string]any{
+		projectpolicy.DefaultProfileName: json.RawMessage(`{"provider":"github",` + profileShape + `}`),
+	}
 }
 
 // autoRun is a local OAuth run against a published policy node: the world the
@@ -67,6 +76,8 @@ func autoRun(t *testing.T, node string) *bk {
 	b := oauthBK(t, "off")
 	b.gw.deps.Local = true
 	b.gw.deps.Execution = ""
+	// cloneHost moved the bare repository; a local run clones Deps.Remote.
+	b.gw.deps.Remote = b.remote
 	b.noTicket()
 	b.gw.deps.Env = filterEnv(filterEnv(b.gw.deps.Env, runner.CredentialsServiceURLEnv), runner.MetadataHostEnv)
 	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
@@ -83,7 +94,7 @@ func autoNodeAdmitting(t *testing.T, auto string, repos map[string][]string) str
 	for name, list := range repos {
 		block[name] = map[string]any{"allow_repos": list}
 	}
-	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}}
+	doc := map[string]any{"version": projectpolicy.Version, "accounts": block, "allow_repos": []string{"github/acme/app"}, "profiles": policyProfiles()}
 	if auto != "" {
 		doc["claude_account_auto"] = json.RawMessage(auto)
 	}

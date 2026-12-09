@@ -1445,6 +1445,32 @@ func TestUpdateConvergesANodeThatLacksTheAccountChoiceKeys(t *testing.T) {
 	}
 }
 
+// TestUpdateConvergesWithAnEmptiedAccount: a config whose account lists no
+// repository (the 2026-12-08 stall) is published without it, because the release
+// behind refuses an empty list node-wide, and the next update has nothing to do.
+func TestUpdateConvergesWithAnEmptiedAccount(t *testing.T) {
+	f := accountChoiceFixture(t)
+	rewriteProjectConfig(t, f, "claude_accounts:\n  team-b:\n    allow_data_to: [acme/app]\n  idle:\n    allow_data_to: []\n"+
+		"default_claude_account: team-b\nstages:\n  review:\n    claude_account: team-b\n"+
+		"")
+	h := typedRig(t, f)
+	if out, err := h.apply(t, false); err != nil {
+		t.Fatalf("update refused an emptied account: %v\n%s", err, out)
+	}
+	p := publishedPolicy(t, f)
+	if _, ok := p.Accounts["idle"]; ok {
+		t.Errorf("the emptied account is published: %v", p.AccountNames())
+	}
+	next := newMigrationRig(t, f, &initOptions{})
+	st, err := next.s.Check(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != initflow.Done {
+		t.Errorf("the run after the publish says %s %q, want done", st.State, st.Detail)
+	}
+}
+
 // TestUpdateTakesTheStageOffAnAccountTheFileNoLongerNames is the other
 // direction of the same comparison, and it is carried because the publisher
 // copies these members from the file rather than keeping the node's: a node that
@@ -1916,7 +1942,7 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 		},
 		{
 			name: "the node's account list is what the config derives",
-			node: node(map[string]projectpolicy.Account{"team-a": {AllowRepos: []string{"github/owner/repo-a"}}}, profile(nil)),
+			node: node(map[string]projectpolicy.Account{"team-a": projectpolicy.NewAccount([]string{"github/owner/repo-a"})}, profile(nil)),
 			want: nil,
 		},
 		{
@@ -1938,7 +1964,7 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 		},
 		{
 			name: "the profile's own allow_repos is the node's, not the config's",
-			node: node(map[string]projectpolicy.Account{"team-a": {AllowRepos: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.AllowRepos = []string{"github/owner/other"} })),
+			node: node(map[string]projectpolicy.Account{"team-a": projectpolicy.NewAccount([]string{"github/owner/repo-a"})}, profile(func(pr *projectpolicy.Profile) { pr.AllowRepos = []string{"github/owner/other"} })),
 			want: nil,
 		},
 	}

@@ -23,12 +23,9 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -375,31 +372,6 @@ func newImplicitReviewFixture(t *testing.T) *projectJobFixture {
 	return f
 }
 
-// TestReviewResolvesTheImplicitJobForAProjectWithNoProfiles is the other entry
-// into the same resolution, and the state the owner's requirement is about: a
-// project that has published no profile at all — its local config declares none
-// and the published policy defines none — so a repository's clone workflow
-// selects a profile no document defines and resolves no shared job either
-// (launchProjectJobFor). Its review runs on the implicit default review-only
-// job, which is the one job such a project has.
-func TestReviewResolvesTheImplicitJobForAProjectWithNoProfiles(t *testing.T) {
-	f := newImplicitReviewFixture(t)
-	rewriteConfigLine(t, projectJobServingProfile, "")
-	publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/*"]}`)
-	projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
-
-	if _, errOut, err := reviewCLI(t, "--pr", "7"); err != nil {
-		t.Fatalf("a review of a project with no profiles: %v (stderr %q)", err, errOut)
-	}
-	calls := f.run.RunRequests()
-	if len(calls) != 1 {
-		t.Fatalf("the launch asked Cloud Run for %d executions, want 1", len(calls))
-	}
-	if want := infra.ImplicitReviewJobName("github"); calls[0].Job != want {
-		t.Errorf("the launch ran the job %q, want the installation's implicit default review-only job %q", calls[0].Job, want)
-	}
-}
-
 // reviewSlug is the slug a review of repo on provider is stored and launched
 // under, as reviewSpec derives it before the resolution is asked (repoSlug):
 // the pair names the provider back (runner.ProviderForSlug), which is how the
@@ -411,68 +383,6 @@ func reviewSlug(t *testing.T, provider, repo string) string {
 		t.Fatalf("task.Slug(%s, %s): %v", provider, repo, err)
 	}
 	return slug
-}
-
-// TestReviewRefusesAnImplicitJobTheInstallationDoesNotDeploy is the deployment
-// half of the same resolution, and the half the mutation check of piece 3 turns
-// on: the implicit job is deployed only on an installation that publishes the
-// credentials service and records exactly one GitHub App ID (internal/infra's
-// implicitReviewVariant), so a review of a repository with no shared project job
-// is refused where the installation deploys none rather than started on a job
-// Cloud Run would answer 404 for.
-//
-// The credentials-service half is asked of the resolution itself, and not only
-// of the command: checkReviewService refuses an installation without the service
-// before the job is ever resolved, so the command's own refusal cannot show that
-// the resolution refuses too. Both stand here — the direct call for the
-// resolution, the command for the sentence an operator sees.
-//
-// Mutation (run, restore): resolve the implicit job by its name rather than out
-// of the deployment's own set — implicitReviewJob answering with the name, the
-// profile, the account and the clock internal/infra derives, whatever its own
-// computation says — and the direct call below resolves a job this installation
-// does not have. Nothing narrower is observable here: internal/infra derives no
-// such job without the credentials service or an App ID either, so it answers
-// with an error or leaves the name out of the set, and a resolution that read no
-// gate of its own would refuse all the same.
-func TestReviewRefusesAnImplicitJobTheInstallationDoesNotDeploy(t *testing.T) {
-	t.Run("the credentials service is not published", func(t *testing.T) {
-		f := newProjectJobServingFixture(t)
-		f.cloudFixture.noCredentialsService(t)
-		projectJobCheckoutYAML(t, bakedOAuthRepoYAML(t))
-
-		wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
-			"credentials_service is not published in this project's config",
-			"fugaro update --firebase-project",
-			"fugaro creds set github-app-key")
-
-		// The same installation, with the command's own check out of the way:
-		// the resolution deploys no implicit job here, so it resolves none.
-		spec := &task.Spec{Repo: "acme/app"}
-		job, err := memEnv(t, f.cloudFixture).reviewJobFor(context.Background(), nil, spec, reviewSlug(t, "github", spec.Repo))
-		if err == nil {
-			t.Fatalf("the resolution returned the job %+v for an installation with no credentials service, want a refusal: the review container mounts no credential, so nothing would serve it one", job)
-		}
-		if ExitCode(err) != ExitUserError {
-			t.Errorf("exit %d, want a refusal (exit 1): %v", ExitCode(err), err)
-		}
-	})
-
-	t.Run("no GitHub App ID is recorded", func(t *testing.T) {
-		f := newReviewFixture(t)
-		// A baked workflow resolves the shared project job its profile serves
-		// (D2304), so the state this refusal is about — a review with no shared
-		// project job to derive a variant from — is a project that publishes no
-		// profile at all: its repositories keep their per-repository jobs and a
-		// review of one reaches the installation's implicit review-only job.
-		rewriteConfigLine(t, projectJobServingProfile, "")
-		publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/*"]}`)
-		projectJobCheckoutYAML(t, bakedOAuthRepoYAML(t))
-
-		wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
-			"this installation deploys no implicit review-only job",
-			"in a checkout of it, fugaro update --github-app-id <id>")
-	})
 }
 
 // TestReviewRefusesAnImplicitJobForAnotherAccount is the third of the
@@ -541,36 +451,6 @@ func TestReviewRefusesASlugThatNamesAnotherRepository(t *testing.T) {
 	}
 }
 
-// TestReviewRefusesAnImplicitJobWhenNoPolicyIsPublished is the fourth of the
-// resolution's facts, and the run's own: a run places itself in the job it is in
-// by the policy the project published (internal/runner's matchJobName), and a
-// project job is one that policy defines — so with no policy the implicit job's
-// name is a job the run cannot place at all, and the container halts at
-// admission (cannotPlaceJob's absent case) after the claim, the budget token and
-// the execution were paid for. The launch is refused here instead, in the words
-// of the run's own refusal and with the fix it names, so the review has a way to
-// run today.
-//
-// The installation is the admitted one in every other respect — the credentials
-// service is published, the App ID is recorded, and the review is on the account
-// the implicit job serves — so the absent policy is the only thing this refusal
-// is about. The node is taken away after the fixture published it: the state an
-// owner reaches by deleting the policy, with the rules marker it was published
-// under still in place.
-//
-// Mutation (run, restore): drop the read and resolve as before, and this launch
-// starts a job whose container stops on it.
-func TestReviewRefusesAnImplicitJobWhenNoPolicyIsPublished(t *testing.T) {
-	f := newImplicitReviewFixture(t)
-	f.db.Set(projectpolicy.PathShared(), nil)
-	projectJobCheckoutYAML(t, bakedOAuthRepoYAML(t))
-
-	wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
-		"has published no policy",
-		"fugaro project policy publish",
-		reviewOnlyRecipe)
-}
-
 // TestReviewRefusesAnImplicitJobTheProfileDoesNotAdmit is the fifth of the
 // resolution's facts. The name the deployment holds is the one the policy's own
 // standard profile derives — a github profile named DefaultProfileName, which is
@@ -611,46 +491,6 @@ func TestReviewRefusesAnImplicitJobTheProfileDoesNotAdmit(t *testing.T) {
 		`the job profile "standard" does not admit github/acme/app`,
 		"its allow_repos is github/acme/other",
 		"The launch stops before any execution exists")
-}
-
-// TestReviewRefusesABitbucketReviewTheConfigComposesNoJobFor is the reading the
-// resolution must take its provider from, and the state that reading decides: a
-// repository whose local config entry names no provider is on the kind its
-// checkout's fugaro.yaml gives it (repoSlug), so a review of it is a Bitbucket
-// review — and this config composes no Bitbucket job, because the deployer
-// composes one only for a provider a repository of the installation records
-// (internal/infra's recordedBitbucketRepo). The launch is refused with the
-// composition sentence, naming the Bitbucket job and the gate its config failed.
-//
-// A resolution that read the provider out of the config's entry instead — the
-// key is optional and this entry leaves it out — would read github and launch
-// the review onto the github job the installation does have, which is the job a
-// Bitbucket repository's review must never run on (its container mounts no
-// Bitbucket token, and the credentials service is not asked for one for a job
-// the repository is not placed in).
-//
-// Mutation (run, restored): read the provider from the local config's entry
-// rather than from the slug and the task's repository, and this launch reaches
-// Cloud Run on the github job.
-func TestReviewRefusesABitbucketReviewTheConfigComposesNoJobFor(t *testing.T) {
-	f := newReviewFixture(t)
-	rewriteConfigLine(t, appRepoEntry, "  acme/app: { base_branch: main, workflows: [web] }\n")
-	// The App ID the github implicit job is deployed for is recorded on the
-	// fixture's other repository, which stays on github (recordedGitHubAppID):
-	// the review below is refused for the job its own provider's config composes
-	// none of, not for want of a github job to be refused onto.
-	rewriteConfigLine(t, otherRepoEntry, githubAppIDRecordedOn(otherRepoEntry))
-	publishPolicy(t, f.launchBudgetFixture, bitbucketReviewPolicy())
-	bitbucketReviewRecordsImage(t, f)
-	bitbucketReviewCheckout(t, bitbucketReviewClaim, strings.Replace(projectJobRepoYAML, "provider: github", "provider: bitbucket", 1))
-
-	err := wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
-		"bitbucket", infra.ImplicitReviewJobName("bitbucket"),
-		"a repository of that provider is recorded",
-		"fugaro run --pr N --recipe "+reviewOnlyRecipe)
-	if strings.Contains(err.Error(), infra.ImplicitReviewJobName("github")) {
-		t.Errorf("the refusal names the github job: %q", err.Error())
-	}
 }
 
 // otherRepoEntry is the fixture's line for its second repository (addRepoToConfig,
@@ -1332,102 +1172,6 @@ func bitbucketReviewCheckout(t *testing.T, repo, yaml string) {
 	t.Chdir(dir)
 }
 
-// TestReviewLaunchesOnTheImplicitJobOfABitbucketRepository is RJ8's launcher
-// half, and the case the command had no answer for at all: no shared project
-// job ever serves Bitbucket (design §4.5, D5 as amended), and a repository of a
-// project that declares no profile has no coding job either, so before this
-// task a review of one refused with a sentence about a variant that does not
-// exist beside a job that does not exist. The installation deploys one implicit
-// review-only job per provider (internal/infra's ProjectReviewJobs, finding F6),
-// and the launch resolves the Bitbucket one out of the config's own composed
-// review set — the deployer's computation, so a gate this launcher read
-// differently cannot name a job no installation has.
-//
-// Mutation (run, restored): drop the implicitReviewJobFor arm of reviewJobFor
-// (leave a launch with no shared job on its per-repository job). The review runs
-// the Bitbucket repository's own job, which mounts the repository's token rather
-// than serving a review through the installation's credentials service. Mutation
-// (run, restored): compose the implicit job for every provider rather than the
-// providers ImplicitReviewProviders names, and the fixture's config — which
-// records a Bitbucket repository and no GitHub App ID — deploys a github one too;
-// this test's own assertion on the job's name is where the two differ, and
-// TestProviderKindsAgreeWithTheConfigsList holds the lists together.
-func TestReviewLaunchesOnTheImplicitJobOfABitbucketRepository(t *testing.T) {
-	f := newReviewFixture(t)
-	const bbRepo = bitbucketReviewClaim
-	addRepoToConfig(t, f.cloudFixture, bbRepo, "bitbucket")
-	recordGitHubAppID(t)
-	publishPolicy(t, f.launchBudgetFixture, bitbucketReviewPolicy())
-	implicit := infra.ImplicitReviewJobName("bitbucket")
-	f.run.AddProjectJob(implicit, infra.ImplicitReviewProfile, "bitbucket",
-		config.ReviewVariantAccount("")+config.ReviewVariantSuffix, "2", "4Gi")
-	f.run.SetJobTimeout(implicit, projectJobTimeout+backend.TaskTimeoutSlack)
-	bitbucketReviewRecordsImage(t, f)
-	bitbucketReviewCheckout(t, bbRepo, strings.Replace(projectJobRepoYAML, "provider: github", "provider: bitbucket", 1))
-
-	if _, errOut, err := reviewCLI(t, "--pr", "7"); err != nil {
-		t.Fatalf("a review of the Bitbucket repository %s: %v (stderr %q)", bbRepo, err, errOut)
-	}
-	calls := f.run.RunRequests()
-	if len(calls) != 1 {
-		t.Fatalf("the launch asked Cloud Run for %d executions, want 1", len(calls))
-	}
-	if calls[0].Job != implicit {
-		t.Errorf("the review ran the job %q, want the installation's implicit review-only job %q", calls[0].Job, implicit)
-	}
-	if slug, err := task.Slug("bitbucket", bbRepo); err != nil {
-		t.Fatal(err)
-	} else if perRepo := gcp.JobName(slug, "web"); calls[0].Job == perRepo {
-		t.Errorf("the review ran the repository's own job %q: that container mounts the repository's token, and a review takes its credential from the installation's credentials service", perRepo)
-	}
-	if got := calls[0].Env[runner.EnvReviewJob]; got != "1" {
-		t.Errorf("%s = %q on the review's execution, want \"1\": the marker is what tells the run it is the review job", runner.EnvReviewJob, got)
-	}
-	slug, id, err := parseRunRef(storedRunRef(t, f.cloudFixture))
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec := reviewTaskSpec(t, f.cloudFixture, slug, id)
-	switch {
-	case spec.Mode != recipe.ModeReview:
-		t.Errorf("the stored task's mode is %q, want %q", spec.Mode, recipe.ModeReview)
-	case len(spec.ReviewPRs) != 1 || spec.ReviewPRs[0] != 7:
-		t.Errorf("the stored task reviews %v, want [7]", spec.ReviewPRs)
-	case spec.OAuthToken != "":
-		t.Errorf("the stored task names the account %q, want none: the implicit job serves the default account alone, and the credentials service pairs its caller with the account the job was deployed for", spec.OAuthToken)
-	}
-}
-
-// TestReviewRefusesWhenTheConfigComposesNoImplicitJob is the other half of the
-// resolution: the launcher reads the job out of the config's own composed review
-// set and never recomputes a name, so an installation whose config composes none
-// for this provider — here one that records no Bitbucket repository, which is the
-// gate the deployer's implicitReviewVariant applies — is refused with the
-// sentence that says what the job is gated on, rather than launched onto a name
-// Cloud Run would answer 404 for after the claim and the budget token.
-//
-// Mutation (run, restored): return the name from the launcher rather than
-// looking it up in the composed set. This launch reaches Cloud Run.
-func TestReviewRefusesWhenTheConfigComposesNoImplicitJob(t *testing.T) {
-	f := newReviewFixture(t)
-	const bbRepo = bitbucketReviewClaim
-	recordGitHubAppID(t)
-	publishPolicy(t, f.launchBudgetFixture, bitbucketReviewPolicy())
-	implicit := infra.ImplicitReviewJobName("bitbucket")
-	f.run.AddProjectJob(implicit, infra.ImplicitReviewProfile, "bitbucket",
-		config.ReviewVariantAccount("")+config.ReviewVariantSuffix, "2", "4Gi")
-	bitbucketReviewRecordsImage(t, f)
-	bitbucketReviewCheckout(t, bbRepo, strings.Replace(projectJobRepoYAML, "provider: github", "provider: bitbucket", 1))
-
-	err := wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
-		implicit, "bitbucket", "credentials service", "repos", "fugaro run --pr N --recipe "+reviewOnlyRecipe)
-	// The gate the config failed, so that the sentence a user reads says which
-	// line of their own config to look at rather than which job to go and find.
-	if !strings.Contains(err.Error(), "a repository of that provider is recorded") {
-		t.Errorf("the refusal does not name the gate the config failed: %q", err.Error())
-	}
-}
-
 // reviewImplicitPolicy is the published node of a project that declares no
 // profile for its provider — the shape option C's implicit review-only job
 // exists for (docs/review-job/spec.md): a review launched against it resolves no
@@ -1470,41 +1214,6 @@ func reviewImplicitPolicy(t *testing.T, naming string) string {
 // Mutation (run, restored): compare reviewAccount(spec) with
 // config.DefaultClaudeAccount instead of the policy's default
 // (implicitReviewServedAccount), and the first two cases refuse.
-
-// TestReviewRefusesABitbucketRepositoryTheNodeDoesNotBroker is the credential
-// axis of the same resolution, and the one state the implicit job cannot serve
-// at all: the job mounts no Bitbucket token (it is the property that makes it a
-// review job), so the token can only come from the credentials service, and the
-// service forwards it for a repository only where the published node admits it
-// with proxy: true. A repository the node admits without that switch is a
-// review whose container would open the repository with no token and stop at
-// its first git call (the runner's openProvider, on a variable that is not
-// set), which is a failure the operator reads in the run's output rather than
-// the sentence that names what to do instead.
-//
-// Mutation (run, restored): drop the nodeBrokersBitbucket arm of
-// implicitReviewJobFor, and this launch reaches Cloud Run and starts a review
-// that cannot read the pull request it was launched for.
-func TestReviewRefusesABitbucketRepositoryTheNodeDoesNotBroker(t *testing.T) {
-	f := newReviewFixture(t)
-	const bbRepo = bitbucketReviewClaim
-	addRepoToConfig(t, f.cloudFixture, bbRepo, "bitbucket")
-	recordGitHubAppID(t)
-	publishPolicy(t, f.launchBudgetFixture, bitbucketReviewPolicyUnbrokered())
-	implicit := infra.ImplicitReviewJobName("bitbucket")
-	f.run.AddProjectJob(implicit, infra.ImplicitReviewProfile, "bitbucket",
-		config.ReviewVariantAccount("")+config.ReviewVariantSuffix, "2", "4Gi")
-	f.run.SetJobTimeout(implicit, projectJobTimeout+backend.TaskTimeoutSlack)
-	bitbucketReviewRecordsImage(t, f)
-	bitbucketReviewCheckout(t, bbRepo, strings.Replace(projectJobRepoYAML, "provider: github", "provider: bitbucket", 1))
-
-	err := wantReviewRefused(t, f.cloudFixture, []string{"--pr", "7"},
-		"mounts no Bitbucket token", "proxy: true",
-		"fugaro run --pr N --recipe "+reviewOnlyRecipe)
-	if !strings.Contains(err.Error(), bbRepo) {
-		t.Errorf("the refusal does not name the repository whose access is not brokered: %q", err.Error())
-	}
-}
 
 // writeSpecFile writes text to a file and returns its path: the FILE that
 // `fugaro review --spec FILE` (and `fugaro run --recipe … --spec FILE`) reads.

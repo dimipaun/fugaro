@@ -46,6 +46,7 @@ func oauthCheckout(t *testing.T, f *cloudFixture, agentLines string) {
 	yaml := "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nagent:\n  auth: oauth\n" + agentLines +
 		"workflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": yaml})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 }
 

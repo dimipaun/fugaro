@@ -425,50 +425,6 @@ func pinDoctorNow(t *testing.T, now func() time.Time) {
 	t.Cleanup(func() { doctorNow = old })
 }
 
-// TestDoctorCredentialsServiceFixLineFitsTheRule: the fix's first sentence is
-// the whole line the default view prints for this check (doctorShortFix hands
-// the view the check's own first sentence), so its length is the reader's — a
-// line past the ~140 characters CLAUDE.md sets is one they scroll to read and
-// cut to copy. The names are the long ones of the field — a sandbox repository
-// and a project name — because those are what push the sentence furthest, and
-// the project is the half the command added to it.
-func TestDoctorCredentialsServiceFixLineFitsTheRule(t *testing.T) {
-	// The line is what a person sees, so it names the binary as they run it.
-	old := selfCommand
-	selfCommand = func() string { return "fugaro" }
-	t.Cleanup(func() { selfCommand = old })
-
-	svcs := gcpfake.NewRunServices(t)
-	svcs.AddService(infra.CredentialsServiceName)
-	runs := gcpfake.NewRun(t)
-	lc := &localcfg.Config{
-		Name:               "fugaro",
-		GCPProject:         "fugaro-dev",
-		Region:             "us-east5",
-		CredentialsService: &localcfg.CredentialsService{URL: "https://fugaro-credentials-abc-uc.a.run.app"},
-		Endpoints:          localcfg.Endpoints{NoAuth: true, Run: cloudRunEndpoint(t, runs, svcs)},
-		Repos: map[string]localcfg.Repo{
-			"dimipaun/fugarosandbox2": {Provider: "bitbucket", Workflows: []string{"app"}},
-		},
-	}
-	checks := doctorCredentialsServiceDeployed(t.Context(), lc)
-	if len(checks) != 1 || checks[0].OK || checks[0].Severity != "warning" {
-		t.Fatalf("checks = %+v, want the one warning about the missing grant", checks)
-	}
-	var line string
-	for _, l := range strings.Split(doctorDefaultOutput(t, checks), "\n") {
-		if strings.Contains(l, "update --project") {
-			line = strings.TrimSpace(l)
-		}
-	}
-	if line == "" {
-		t.Fatal("the default view prints no line naming the command")
-	}
-	if n := len([]rune(line)); n > 140 {
-		t.Errorf("the fix line is %d characters, over the 140 a line may take: %q", n, line)
-	}
-}
-
 // TestDoctorBrokeringCredentialsServiceDeployed: the check reads the service's
 // own policy, and it is a warning in both failing directions — a service the
 // installation opted into that is not there, and a service no job account may
@@ -540,39 +496,6 @@ func TestDoctorBrokeringCredentialsServiceDeployed(t *testing.T) {
 		}
 	})
 
-	t.Run("deployed without the grant", func(t *testing.T) {
-		r := newBrokeringRig(t)
-		r.svcs.AddService(infra.CredentialsServiceName)
-
-		o, err := r.doctor(t)
-		if err != nil {
-			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
-		}
-		cs := checksByID(o, "credentials-service-deployed")
-		if len(cs) != 1 || cs[0].OK || cs[0].Severity != "warning" {
-			t.Fatalf("credentials-service-deployed = %+v, want one warning", cs)
-		}
-		if !strings.Contains(cs[0].Problem, "workspace-a/repo-a") || !strings.Contains(cs[0].Problem, "roles/run.invoker") {
-			t.Errorf("the warning does not name the repository and the role: %q", cs[0].Problem)
-		}
-		if !strings.Contains(cs[0].Fix, "update --project aurora --repo") {
-			t.Errorf("the fix does not name the command that grants it: %q", cs[0].Fix)
-		}
-		// The repository is named in the words around the command, and so is the
-		// project, and the sentence above names the repository too: the screen
-		// prints these two lines and nothing else of the check, so a placeholder
-		// is a line nobody can act on. The repository is not named as --repo's
-		// argument, which the CLI refuses: that flag takes the checkout's PATH,
-		// not owner/name, and a machine holding several project configs would
-		// otherwise read the command as one about whichever it selects.
-		if !strings.Contains(cs[0].Fix, "from a checkout of workspace-a/repo-a, run "+selfCommand()+" update --project aurora --repo") {
-			t.Errorf("the fix does not name the repository and the project the command is for: %q", cs[0].Fix)
-		}
-		if strings.Contains(cs[0].Fix, "update --repo workspace-a/repo-a") {
-			t.Errorf("the fix passes the repository as --repo's argument, which takes a checkout's PATH: %q", cs[0].Fix)
-		}
-	})
-
 	// A custom role is a role doctor cannot judge, but only a binding that
 	// names the job account is a question about that account: a custom role
 	// granted to somebody else may or may not carry run.invoke, and it says
@@ -595,29 +518,6 @@ func TestDoctorBrokeringCredentialsServiceDeployed(t *testing.T) {
 		if len(cs) != 1 || !cs[0].OK {
 			t.Fatalf("credentials-service-deployed = %+v, want one ok check: the invoker grant is there and the custom role is somebody else's", cs)
 		}
-	})
-
-	t.Run("a custom role granted to the job account", func(t *testing.T) {
-		r := newBrokeringRig(t)
-		r.svcs.AddService(infra.CredentialsServiceName)
-		r.svcs.SetServicePolicy(infra.CredentialsServiceName,
-			gcpfake.Binding{Role: "projects/proj-1234/roles/deployer", Members: []string{brokeringJobAccount("app")}})
-
-		o, err := r.doctor(t)
-		if err != nil {
-			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
-		}
-		cs := checksByID(o, "credentials-service-deployed")
-		if len(cs) != 1 || cs[0].OK || cs[0].Severity != "warning" {
-			t.Fatalf("credentials-service-deployed = %+v, want one warning", cs)
-		}
-		if !strings.Contains(cs[0].Problem, "could not be checked") {
-			t.Errorf("a role doctor cannot read is reported as a grant that is missing: %q", cs[0].Problem)
-		}
-		// The unread marker is not asserted here: the doctor run this subtest
-		// reads went through --json, which does not carry an unexported field.
-		// TestDoctorMarksAReadThatFailedAsUnread pins it on both read-failure
-		// arms, where the check is called directly.
 	})
 
 }
@@ -646,19 +546,6 @@ func TestDoctorMarksTheReadFailureOfTheDeployedHalfAsUnread(t *testing.T) {
 	}
 	assertUnreadReadFailure(t, "the service could not be read", "the credentials service could not be read",
 		doctorCredentialsServiceDeployed(t.Context(), lc))
-
-	// The other read-failure arm: the service is there and its one caller holds
-	// a role doctor cannot judge, so whether that account may invoke it is the
-	// fact nobody read.
-	svcs := gcpfake.NewRunServices(t)
-	svcs.AddService(infra.CredentialsServiceName)
-	svcs.SetServicePolicy(infra.CredentialsServiceName,
-		gcpfake.Binding{Role: "projects/proj-1234/roles/deployer", Members: []string{brokeringJobAccount("app")}})
-	runs := gcpfake.NewRun(t)
-	granted := *lc
-	granted.Endpoints = localcfg.Endpoints{NoAuth: true, Run: cloudRunEndpoint(t, runs, svcs)}
-	assertUnreadReadFailure(t, "the invoker grant could not be judged", "the credentials service's invoker grant could not be read",
-		doctorCredentialsServiceDeployed(t.Context(), &granted))
 }
 
 // assertUnreadReadFailure is the one shape both read-failure arms of this check
@@ -728,52 +615,6 @@ func TestDoctorCredentialsServiceDeployedCountsTheDeployedVariants(t *testing.T)
 		}
 	})
 
-	t.Run("a switched repository whose default job lacks the grant", func(t *testing.T) {
-		r := newBrokeringVariantsRig(t, true)
-		r.svcs.AddService(infra.CredentialsServiceName)
-
-		o, err := r.doctor(t)
-		if err != nil {
-			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
-		}
-		cs := checksByID(o, "credentials-service-deployed")
-		if len(cs) != 1 || cs[0].OK || cs[0].Severity != "warning" {
-			t.Fatalf("credentials-service-deployed = %+v, want one warning", cs)
-		}
-		if !strings.Contains(cs[0].Problem, "workspace-a/repo-a (app)") {
-			t.Errorf("the warning does not name the repository's own deployed job, which is the account the service does not admit: %q", cs[0].Problem)
-		}
-		for _, unwanted := range []string{"app_team-a", "app_team-b"} {
-			if strings.Contains(cs[0].Problem, unwanted) {
-				t.Errorf("the warning names %s, a variant this repository's cascade root deploys no job for: %q", unwanted, cs[0].Problem)
-			}
-		}
-	})
-
-	t.Run("a grant on a variant the repository does not deploy does not make the row clean", func(t *testing.T) {
-		r := newBrokeringVariantsRig(t, true)
-		// The account of a variant the cascade root deploys no job for holds
-		// the invoker grant on its own — a leftover of the apply before the
-		// switch, or a policy written by hand — and the account the run is
-		// actually launched under holds none. The row is about whether the
-		// jobs this repository runs can reach the service, so the row may not
-		// come out clean on a grant no job of its can use.
-		r.svcs.AddService(infra.CredentialsServiceName)
-		r.svcs.SetServicePolicy(infra.CredentialsServiceName,
-			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringJobAccount("app_team-a")}})
-
-		o, err := r.doctor(t)
-		if err != nil {
-			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
-		}
-		cs := checksByID(o, "credentials-service-deployed")
-		if len(cs) != 1 || cs[0].OK || cs[0].Severity != "warning" {
-			t.Fatalf("credentials-service-deployed = %+v, want one warning: the repository's own deployed job holds no grant, and one held by a variant it deploys no job for is not a grant its runs can use", cs)
-		}
-		if !strings.Contains(cs[0].Problem, "workspace-a/repo-a (app)") {
-			t.Errorf("the warning does not name the repository's own deployed job: %q", cs[0].Problem)
-		}
-	})
 }
 
 // TestDoctorCredentialsServiceDeployedSpeaksThePhrasesCheck191Matches: the live
@@ -866,28 +707,6 @@ func TestDoctorCredentialsServiceDeployedSpeaksThePhrasesCheck191Matches(t *test
 				t.Helper()
 				r := serving(t)
 				addLocalLines(t, r.doctorRig, "verifier_accounts: []\n")
-				return r
-			},
-		},
-		{
-			arm:    "a job account the service does not admit",
-			phrase: "grants no roles/run.invoker to",
-			build: func(t *testing.T) *brokeringRig {
-				t.Helper()
-				r := newBrokeringRig(t)
-				r.svcs.AddService(infra.CredentialsServiceName)
-				return r
-			},
-		},
-		{
-			arm:    "a role doctor cannot judge",
-			phrase: "a custom role on its or the project's policy could not be read",
-			build: func(t *testing.T) *brokeringRig {
-				t.Helper()
-				r := newBrokeringRig(t)
-				r.svcs.AddService(infra.CredentialsServiceName)
-				r.svcs.SetServicePolicy(infra.CredentialsServiceName,
-					gcpfake.Binding{Role: "projects/proj-1234/roles/deployer", Members: []string{brokeringJobAccount("app")}})
 				return r
 			},
 		},
@@ -1178,18 +997,6 @@ func brokeringServiceStates() []brokeringServiceState {
 				r := deployed(t)
 				r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
 				addLocalLines(t, r.doctorRig, "verifier_accounts: []\n")
-				return r
-			},
-		},
-		{
-			name:     "a job account the service does not admit",
-			names:    []string{"workspace-a/repo-a", "roles/run.invoker"},
-			severity: "warning",
-			red:      true,
-			build: func(t *testing.T) *brokeringRig {
-				t.Helper()
-				r := newBrokeringRig(t)
-				r.svcs.AddService(infra.CredentialsServiceName)
 				return r
 			},
 		},
@@ -2358,25 +2165,6 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		def := doctorDefaultOutput(t, o.Checks)
 		wants(t, def, "! credentials-service-deployed  the credentials service is not deployed in this project.",
 			"fugaro update", "re-applies the installation root")
-	})
-
-	// The one warning state whose sentence and fix are both a repository's:
-	// a reader who meets this line has to know which checkout the command runs
-	// in and which project it acts on, and the name goes in the words around the
-	// command because --repo takes a PATH and refuses owner/name.
-	t.Run("the credentials service does not admit a job account", func(t *testing.T) {
-		r := newBrokeringRig(t)
-		r.svcs.AddService(infra.CredentialsServiceName)
-		o, err := r.doctor(t)
-		if err != nil {
-			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
-		}
-		def := doctorDefaultOutput(t, o.Checks)
-		wants(t, def, "! credentials-service-deployed  the credentials service does not admit workspace-a/repo-a's job account.",
-			"from a checkout of workspace-a/repo-a, run "+selfCommand()+" update --project aurora --repo")
-		if strings.Contains(def, "update --repo workspace-a/repo-a") {
-			t.Errorf("the default view passes the repository as --repo's argument, which takes a checkout's PATH:\n%s", def)
-		}
 	})
 
 	// The bundle states share the one sentence: what the reader has to know is

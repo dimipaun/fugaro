@@ -29,9 +29,11 @@ import (
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // This file is the pair launch's own fixture: a project whose runs bucket is a
@@ -189,6 +191,27 @@ type abLaunchFixture struct {
 	db     *gcpfake.RTDB
 }
 
+// abLaunchPolicy is the policy the fixture publishes: one github profile, every
+// acme repository admitted and the mapping that places acme/app's web workflow
+// on its job.
+const abLaunchPolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
+	`"workflow_images":{"github%2Facme%2Fapp%2Fweb":"app-web"},` +
+	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
+
+// abLaunchRepoYAML is the checkout's fugaro.yaml: the layer's web profile as the web workflow. agent.recipe is set so
+// that --recipe default is carried in the task, which the pair planner needs to sample it.
+const abLaunchRepoYAML = `version: 1
+project: aurora
+gcp_project: proj-1234
+git:
+  provider: github
+  base_branch: main
+agent: { recipe: default }
+workflows:
+  web:
+    profile: web
+`
+
 func newABLaunch(t *testing.T) *abLaunchFixture {
 	t.Helper()
 	return newABLaunchLayer(t, abLaunchLayerText(abLaunchPairBlock))
@@ -246,7 +269,7 @@ func newABLaunchBase(t *testing.T, layer, base, recordBase string) *abLaunchFixt
 		// launch is handed the address for through its record (ServiceHeldKey),
 		// and every test here is about a sampled pair.
 		"credentials_service:\n  url: " + svc.URL + "\n" +
-		"model_routing:\n  - match: \"deepseek/*\"\n    chain:\n      - kind: anthropic\n        admit: [acme/app]\n"
+		"model_routing:\n  - match: \"deepseek/*\"\n    chain:\n      - kind: anthropic\n        admit: [acme/app]\n  - match: \"claude-*\"\n    chain:\n      - kind: anthropic\n        admit: [acme/app]\n"
 	f.writeConfigDir(t, cfg)
 	run.AddJob(gcp.JobName(slug, "web"), "4", "8Gi")
 	// The database the job reaches through its own environment: every launch of
@@ -255,6 +278,13 @@ func newABLaunchBase(t *testing.T, layer, base, recordBase string) *abLaunchFixt
 	// environment — is refused with `fugaro update --repo`'s own fix (R6, U6),
 	// so the fixture's job is one an update onto this installation deployed.
 	run.SetJobEnv(gcp.JobName(slug, "web"), map[string]string{
+		runner.RTDBURLEnv:          db.URL,
+		abCredentialsServiceURLEnv: svc.URL,
+	})
+	// The profile job the published mapping places the workflow on (J5d-a).
+	profileJob := gcp.ProfileJobName("standard", "app-web")
+	run.AddJob(profileJob, "2", "4Gi")
+	run.SetJobEnv(profileJob, map[string]string{
 		runner.RTDBURLEnv:          db.URL,
 		abCredentialsServiceURLEnv: svc.URL,
 	})
@@ -267,6 +297,8 @@ func newABLaunchBase(t *testing.T, layer, base, recordBase string) *abLaunchFixt
 	db.Set("config/caps/global", map[string]any{"dailyMicros": 100 * abLaunchUSD, "perRunMicros": 10 * abLaunchUSD})
 	db.Set("config/caps/defaults", map[string]any{"repoDailyMicros": 50 * abLaunchUSD, "repoPerRunMicros": 5 * abLaunchUSD})
 	db.Set("config/limits", map[string]any{"maxReserveMicros": 5 * abLaunchUSD})
+	db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+	db.Set(projectpolicy.PathShared(), json.RawMessage(abLaunchPolicy))
 	f.writeBuildRecord(t, recordBase)
 	// A launch from outside the repository's checkout resolves the layer the
 	// task carries (launchLayerConfig), so the agent the launch judges — and
@@ -294,6 +326,16 @@ func (f *abLaunchFixture) writeConfigDir(t *testing.T, cfg string) {
 	if err := os.MkdirAll(cwd, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// Every launch reads the repository's fugaro.yaml at its ref to place the
+	// workflow on a profile job (J5d-a), so the working directory is acme/app's
+	// checkout.
+	testutil.IsolateGit(t)
+	testutil.Git(t, cwd, "init", "-q")
+	testutil.Git(t, cwd, "remote", "add", "origin", "git@github.com:acme/app.git")
+	testutil.WriteFiles(t, cwd, map[string]string{"fugaro.yaml": abLaunchRepoYAML})
+	testutil.Git(t, cwd, "add", "fugaro.yaml")
+	testutil.Git(t, cwd, "commit", "-q", "-m", "the repository's fugaro.yaml")
+	testutil.Git(t, cwd, "update-ref", "refs/remotes/origin/main", "HEAD")
 	t.Chdir(cwd)
 	xdg := filepath.Join(f.dir, "xdg")
 	t.Setenv("XDG_CONFIG_HOME", xdg)
