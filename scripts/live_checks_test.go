@@ -984,6 +984,7 @@ var liveCheckScripts = []struct {
 	{"check800.sh", "check800_test.sh"},
 	{"check1022.sh", "check1022_test.sh"},
 	{"check1023.sh", "check1023_test.sh"},
+	{"check1024.sh", "check1024_test.sh"},
 	{"check1040.sh", "check1040_test.sh"},
 }
 
