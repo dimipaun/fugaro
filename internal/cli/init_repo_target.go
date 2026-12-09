@@ -294,7 +294,12 @@ func defaultBranchParse(ctx context.Context, root string) defaultBranchResult {
 			if updateLeavesTheRemoval(ctx) {
 				data, _ = fugaroYAMLWithoutRemovedMode(data)
 			}
-			result.cfg, result.problems = parseCheckoutFugaroYAML(ctx, data, selectedProjectConfig(ctx))
+			lc := selectedProjectConfig(ctx)
+			opts := layerOptions{Lenient: true}
+			if fl, ok := cachedProjectLayer(ctx, root, lc); ok {
+				opts.Found = &fl
+			}
+			result.cfg, result.problems = parseCheckoutFugaroYAMLWith(ctx, data, lc, opts)
 		}
 	}
 	if cache != nil {

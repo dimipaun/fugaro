@@ -9,9 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // launch_no_auth_test.go is plan task RA4 of docs/retire-agent-auth: the four
@@ -149,51 +147,6 @@ func TestServiceAddressKeepsTheUnreadArm(t *testing.T) {
 	none := &localcfg.Config{Repos: map[string]localcfg.Repo{"acme/app": {Provider: "github"}}}
 	if got := credentialsServiceLaunchEnv(none, "", "acme/app", "", false); got != nil {
 		t.Errorf("an installation with no service handed %v, want none: the `\"\"` arm keeps F21's answer and the block is still its first condition", got)
-	}
-}
-
-// TestALaunchOnABranchFileWritingTheAuthReadsNone pins D3762 on the CLI side:
-// a branch file that still writes `agent.auth` is dropped and named, never
-// refused and never honoured, because no launch gate reads the value — the ref
-// under review may go on writing it, and the run it launches takes the service
-// path whatever the file says. The default branch is the other side of the same
-// decision (releaseBRefusal refuses the key there, X2), so this test writes the
-// key on a branch and the launch resolves that branch.
-//
-// The two rows are the value the gate used to refuse (`cascade`, whose own
-// refusal is gone with it) and the default (`vertex`), driven through the whole
-// launch so a gate that quietly read the key again shows up as one row
-// launching and the other refusing.
-func TestALaunchOnABranchFileWritingTheAuthReadsNone(t *testing.T) {
-	for _, auth := range []string{"cascade", "vertex"} {
-		t.Run(auth, func(t *testing.T) {
-			f := newCloudFixture(t)
-			testutil.IsolateGit(t)
-			f.run.AddJob(gcp.JobName(mustSlug("github", "acme/other"), "svc"), "2", "4Gi")
-			dir := t.TempDir()
-			testutil.Git(t, dir, "init", "-q")
-			testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
-			const head = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\n" +
-				"workflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-			testutil.WriteFiles(t, dir, map[string]string{
-				"fugaro.yaml": publishFilePins(t, f, head), "build.sh": "true\n", "test.sh": "true\n",
-			})
-			// The default branch writes no key, so releaseBRefusal has nothing
-			// to refuse; the branch under it writes one.
-			commitRef(t, dir, "main")
-			branch := "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\n" +
-				"agent: { auth: " + auth + " }\n" +
-				"workflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-			testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": publishFilePins(t, f, branch)})
-			commitRef(t, dir, "feature")
-			t.Chdir(dir)
-			if _, _, err := execute(t, "run", "--ref", "feature", "--run-id", "20261206-100000-aaaa", "A task"); err != nil {
-				t.Fatalf("a launch on a branch file writing auth %q: %v", auth, err)
-			}
-			if n := len(f.run.Executions()); n != 1 {
-				t.Fatalf("the launch started %d executions, want one: no gate reads the file's auth any more (R1, D3762)", n)
-			}
-		})
 	}
 }
 

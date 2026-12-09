@@ -48,6 +48,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
@@ -80,10 +81,6 @@ const (
 	// orchestrator starts to continue it.
 	pauseRunID    = "20261130-120000-9a11"
 	pauseResumeID = "20261130-130000-9a22"
-	// pauseJobName is the Cloud Run job the run is in. The service places a run
-	// by the job its call reports, so this is the name Deps.Execution carries
-	// and the name the metadata stand-in answers with.
-	pauseJobName = "fugaro-acme-app-app-97863ad4761e"
 	// pauseOrchestrator is the installation's resident orchestrator: the service
 	// account class whose grant is the only one a `resumes` may travel on
 	// (D3186, D3189). Its presence in the roster is what makes the service
@@ -168,6 +165,12 @@ type pauseWorld struct {
 // version's config migrated by the real update door, the local config read back,
 // the service side built) with the service rebuilt over the same database with
 // this file's roster and orchestrator switch.
+// pauseJobName is the Cloud Run job the run is in: the profile job the
+// published mapping gives the workflow (J5d-a). The service places a run by the
+// job its call reports, so this is the name Deps.Execution carries and the
+// name the metadata stand-in answers with.
+var pauseJobName = gcp.ProfileJobName("standard", "app-web")
+
 func pauseWorldUp(t *testing.T) *pauseWorld {
 	t.Helper()
 	f, roots := chainInstallation(t)
@@ -202,6 +205,8 @@ func pauseWorldUp(t *testing.T) *pauseWorld {
 	appSlug := chainSlug(t, chainProviderA, chainAppRepo)
 	f.db.Set(budget.PathCapsRepo(appSlug), budget.RepoCaps{
 		DailyMicros: micros(60_000_000), PerRunMicros: micros(20_000_000), Repo: chainAppRepo})
+	// After the seeds above: they replace the config subtree the marker lives in.
+	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	w.host(t)
 	return w
 }
@@ -216,6 +221,21 @@ func (w *pauseWorld) publish(t *testing.T, mutate ...func(node map[string]any)) 
 		t.Fatalf("the migration published no policy node at %s, so there is nothing to turn on", projectpolicy.PathShared())
 	}
 	node["orchestrator_enabled"] = w.orchestrator
+	// Every run is in a profile job, which only a profile and the workflow's
+	// mapping place (J5d-a).
+	// The policy is read now that the run is placed, so its allow-list names the
+	// reviewer the layer pins as well.
+	if b, ok := node["budget"].(map[string]any); ok {
+		b["allowed_models"] = []string{chainModel, "claude-opus-5"}
+	}
+	if node["workflow_images"] == nil {
+		key, err := projectpolicy.WorkflowImageKey(chainProviderA, chainAppRepo, "app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		node["profiles"] = map[string]any{"standard": map[string]any{"provider": chainProviderA, "cpu": 2, "memory": "4Gi", "timeout_class": "6h"}}
+		node["workflow_images"] = map[string]any{strings.ReplaceAll(key, "/", "%2F"): "app-web"}
+	}
 	if w.pauseBlock != nil {
 		node["pause"] = w.pauseBlock
 	}

@@ -48,6 +48,7 @@ func l8Checkout(t *testing.T, f *cloudFixture, files map[string]string) {
 	}
 	testutil.WriteFiles(t, dir, all)
 	commitRef(t, dir, "main")
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 }
 

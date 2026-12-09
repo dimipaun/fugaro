@@ -41,16 +41,15 @@ var vertexLaunchYAML = strings.Replace(oauthLaunchYAML, "auth: oauth", "auth: ve
 func TestLaunchPutsAddressForVertexRepo(t *testing.T) {
 	want := envCredentialsServiceURL + "=" + launchCredsURL
 	for name, tc := range map[string]struct {
-		yaml      string
-		url       string
-		mode      string
-		published bool
-		ready     bool
+		yaml  string
+		url   string
+		mode  string
+		ready bool
 	}{
-		"a vertex repository whose root no apply recorded": {vertexLaunchYAML, launchCredsURL, "", false, false},
-		"a vertex repository whose record vouches":         {vertexLaunchYAML, launchCredsURL, config.BudgetEnforce, true, true},
+		"a vertex repository whose root no apply recorded": {vertexLaunchYAML, launchCredsURL, "", false},
+		"a vertex repository whose record vouches":         {vertexLaunchYAML, launchCredsURL, config.BudgetEnforce, true},
 	} {
-		plain, secret := launchWithCredentialsServiceMode(t, tc.yaml, tc.url, tc.ready, tc.mode, tc.published)
+		plain, secret := launchWithCredentialsServiceMode(t, tc.yaml, tc.url, tc.ready, tc.mode)
 		var noTicket []string
 		for _, kv := range plain {
 			if !strings.HasPrefix(kv, identitywire.TicketEnv+"=") {

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 )
@@ -195,17 +196,28 @@ func TestPlanOnlyWritesNoFingerprint(t *testing.T) {
 // next run skip the installation root before the step that finishes the
 // retirement is reached, and the retirement would never converge.
 func TestDeferredChangeWritesNoFingerprint(t *testing.T) {
-	r, gone, _ := retireJobsRig(t)
+	r, _, kept := retireJobsRig(t)
 	declaring(t, r, "team-a", "team-b")
 	fakeTerminal(t)
 	if out, errOut, err := executeStdin(t, "aurora\n", "update"); err != nil {
-		t.Fatalf("the update that deployed both jobs was refused: %v\n%s\n%s", err, out, errOut)
+		t.Fatalf("the first update was refused: %v\n%s\n%s", err, out, errOut)
 	}
 	// The first update settled the root, so a record exists; the second must
 	// leave it as it was.
 	before, _, hadBefore := storedRootFingerprint(t, r.initRig)
 	enrolLanded(t)
-	declaring(t, r, "team-b")
+	// A profile job the config no longer declares, with a run on it: the one
+	// retirement an update leaves for a later one (J5a).
+	gone := gcp.ProfileJobName("legacy", "base")
+	r.script["show -json@installation"] = map[string]any{"stdout": projectJobStateDoc(t,
+		projectJobState{Name: kept, Labels: projectJobStateLabels("standard", "github", "team-b")},
+		projectJobState{Name: gone, Profile: true, Labels: profileJobStateLabels("legacy", "base")})}
+	r.run.AddJob(gone, "2", "8Gi")
+	r.run.SetJob(gone, profileJobStateLabels("legacy", "base"), "image")
+	writePrevVars(t, r, map[string]any{infra.ProfileJobsKey: map[string]any{
+		gone: map[string]any{"profile": "legacy", "entry": "base", "job": gone},
+	}})
+	r.save(t)
 	r.run.Start(gone)
 
 	out, errOut, err := executeStdin(t, "aurora\n", "update")
