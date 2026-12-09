@@ -488,12 +488,12 @@ func projectJobs(lc *localcfg.Config, bucket string, vertex bool, carried []stri
 			jobEnv := maps.Clone(env)
 			sharedJobServedEnv(jobEnv, served)
 			jobEnv[runner.SecretEnvsVar] = redactionEnvs(jobSecrets)
-			saID := gcp.ProjectServiceAccountID(name, pr.Provider, account)
+			saID := gcp.LegacyProjectServiceAccountID(name, pr.Provider, account)
 			if err := addProjectJob(out, ProjectJob{
 				Profile:        name,
 				Provider:       pr.Provider,
 				Account:        account,
-				Job:            gcp.ProjectJobName(name, pr.Provider, account),
+				Job:            gcp.LegacyProjectJobName(name, pr.Provider, account),
 				ServiceAccount: ServiceAccount{AccountID: saID, DisplayName: gcp.ProjectSADisplayName(name, pr.Provider, account)},
 				Image:          image,
 				CPU:            strconv.Itoa(pr.CPU),
@@ -894,11 +894,11 @@ func implicitReviewVariant(lc *localcfg.Config, coding map[string]ProjectJob, bu
 	// address and no Vertex grant) are stated in one place and not twice. Its
 	// bucket and token conditions are the installation's own, which is what the
 	// retitling in reviewVariant derives the variant's from.
-	saID := gcp.ProjectServiceAccountID(ImplicitReviewProfile, provider, "")
+	saID := gcp.LegacyProjectServiceAccountID(ImplicitReviewProfile, provider, "")
 	twin := ProjectJob{
 		Profile:        ImplicitReviewProfile,
 		Provider:       provider,
-		Job:            gcp.ProjectJobName(ImplicitReviewProfile, provider, ""),
+		Job:            gcp.LegacyProjectJobName(ImplicitReviewProfile, provider, ""),
 		ServiceAccount: ServiceAccount{AccountID: saID, DisplayName: gcp.ProjectSADisplayName(ImplicitReviewProfile, provider, "")},
 		Image:          image,
 		CPU:            strconv.Itoa(config.DefaultCPU),

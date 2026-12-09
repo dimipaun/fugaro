@@ -261,7 +261,7 @@ func doctorCredentialsServiceDeployed(ctx context.Context, lc *localcfg.Config) 
 			// worth saying, and a job account cannot be derived here.
 			continue
 		}
-		member := "serviceAccount:" + gcp.ServiceAccountID(slug, j.Workflow) + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
+		member := "serviceAccount:" + gcp.LegacyServiceAccountID(slug, j.Workflow) + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
 		granted, unknown := invokerGranted(bindings, member)
 		switch {
 		case granted:
@@ -1411,7 +1411,7 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 		if !ok {
 			continue
 		}
-		jobs[gcp.JobName(repoSlug, variant)] = true
+		jobs[gcp.LegacyJobName(repoSlug, variant)] = true
 	}
 	env := config.ReservedSecrets[config.BitbucketSecret]
 	var (

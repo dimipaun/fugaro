@@ -1422,7 +1422,7 @@ func ForgetUndeclaredJobRows(vars []byte) ([]byte, []CredentialsSharedJob, []Cre
 	var droppedShared []CredentialsSharedJob
 	keptShared := make([]CredentialsSharedJob, 0, len(foundShared))
 	for _, r := range foundShared {
-		if declared[ProjectJobAxis][gcp.ProjectJobName(r.Profile, r.Provider, r.Account)] {
+		if declared[ProjectJobAxis][gcp.LegacyProjectJobName(r.Profile, r.Provider, r.Account)] {
 			keptShared = append(keptShared, r)
 			continue
 		}

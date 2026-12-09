@@ -78,7 +78,7 @@ func (b *Backend) StartJob(ctx context.Context, job string, args []string) (stri
 
 // JobPath is the full resource name of the Cloud Run job of (slug, workflow).
 func (b *Backend) JobPath(slug, workflow string) string {
-	return b.location() + "/jobs/" + JobName(slug, workflow)
+	return b.location() + "/jobs/" + LegacyJobName(slug, workflow)
 }
 
 // nameRE is what every part of a name the backend follows must look like:
@@ -403,7 +403,7 @@ func (b *Backend) LongestTaskTimeout(ctx context.Context) (time.Duration, error)
 func (b *Backend) TaskTimeout(ctx context.Context, slug, workflow string) (time.Duration, error) {
 	j, err := retryRead(ctx, b.run.Projects.Locations.Jobs.Get(b.JobPath(slug, workflow)).Context(ctx))
 	if err != nil {
-		return 0, apiError("reading job "+JobName(slug, workflow), err)
+		return 0, apiError("reading job "+LegacyJobName(slug, workflow), err)
 	}
 	if j.Template == nil || j.Template.Template == nil || j.Template.Template.Timeout == "" {
 		return backend.DefaultTaskTimeout, nil

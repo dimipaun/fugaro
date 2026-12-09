@@ -412,7 +412,7 @@ func JobAccountsFor(fugaroProject, gcpProject, provider string, jobs []RepoJob) 
 			return nil, fmt.Errorf("credsvc: job accounts for %q: %w", j.Repo, err)
 		}
 		out = append(out, JobAccount{
-			Email:    serviceAccountEmail(gcp.ServiceAccountID(slug, j.Workflow), gcpProject),
+			Email:    serviceAccountEmail(gcp.LegacyServiceAccountID(slug, j.Workflow), gcpProject),
 			Slug:     slug,
 			Repo:     canonical,
 			Workflow: j.Workflow,
@@ -494,7 +494,7 @@ func SharedJobAccountsFor(p *projectpolicy.Policy, gcpProject string) []SharedJo
 // one, which the axis spells as it is).
 func SharedJobAccountFor(profile, provider, account string, repos []string, gcpProject string) SharedJobAccount {
 	return SharedJobAccount{
-		Email:   serviceAccountEmail(gcp.ProjectServiceAccountID(profile, provider, account), gcpProject),
+		Email:   serviceAccountEmail(gcp.LegacyProjectServiceAccountID(profile, provider, account), gcpProject),
 		Profile: profile,
 		Repos:   slices.Clone(repos),
 	}

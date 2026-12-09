@@ -1542,7 +1542,7 @@ func (c *repoCtx) workflow(name string) (WorkflowSpec, error) {
 		return WorkflowSpec{}, userErr("workflow %s: resources.%s: %s", name, issues[0].Field, issues[0].Message)
 	}
 	lc, slug := c.lc, c.slug
-	saID := gcp.ServiceAccountID(slug, name)
+	saID := gcp.LegacyServiceAccountID(slug, name)
 	// The job's image is the resolver's answer (catalog.JobImage, D1900), told
 	// in this repository's own references: the installation's base image for a
 	// checkout: clone job, which has no per-repository derived image at all
@@ -1566,7 +1566,7 @@ func (c *repoCtx) workflow(name string) (WorkflowSpec, error) {
 	})
 	warnings, entry := sel.Warnings, sel.Entry
 	ws := WorkflowSpec{
-		Job:            gcp.JobName(slug, name),
+		Job:            gcp.LegacyJobName(slug, name),
 		ServiceAccount: ServiceAccount{AccountID: saID, DisplayName: gcp.JobSADisplayName(slug, name)},
 		Image:          image,
 		CPU:            strconv.Itoa(w.Resources.CPU),

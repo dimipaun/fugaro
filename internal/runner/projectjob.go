@@ -172,7 +172,7 @@ func (t jobTriple) name() string {
 	if t.profileJob() {
 		return gcp.ProfileJobName(t.Profile, t.Entry)
 	}
-	return gcp.ProjectJobName(t.Profile, t.Provider, t.Account)
+	return gcp.LegacyProjectJobName(t.Profile, t.Provider, t.Account)
 }
 
 // reviewClassJob reports whether the review class's model path may be served
@@ -412,11 +412,11 @@ func (r *run) checkJobClass(id jobTriple) error {
 	}
 	if class == classReview {
 		return fmt.Errorf("this run is a review or a diagnosis, and it is in the Cloud Run job %s, which is the shared project job of the profile %q: a run of that class runs on the review-only variant of that job, %s, whose container mounts no App key and no Claude token, and never on the shared job, whose container holds both. What class a run is, is the launcher's marker (the task's mode: review, or the review class a diagnosis's launch writes) and the job the run is in, never the job's name. The run stops before any git credential is requested",
-			gcp.ProjectJobName(id.Profile, id.Provider, id.Account), id.Profile,
-			gcp.ProjectJobName(id.Profile, id.Provider, reviewVariantAccount(id.Account)))
+			gcp.LegacyProjectJobName(id.Profile, id.Provider, id.Account), id.Profile,
+			gcp.LegacyProjectJobName(id.Profile, id.Provider, reviewVariantAccount(id.Account)))
 	}
 	return fmt.Errorf("this run is in the Cloud Run job %s, which is the review-only variant of the project job of the profile %q: the variant exists for a review that reads a pull request, or for a diagnosis that reads its own evidence, and pushes nothing either way; its container mounts no App key and no Claude token, and this run is neither a review nor a diagnosis. Every other run of the profile belongs on the shared project job of that profile. What class a run is, is the launcher's marker (the task's mode: review, or the review class a diagnosis's launch writes) and the job the run is in, never the job's name: this name is not read back out of the job. The run stops before any git credential is requested",
-		gcp.ProjectJobName(id.Profile, id.Provider, id.Account), id.Profile)
+		gcp.LegacyProjectJobName(id.Profile, id.Provider, id.Account), id.Profile)
 }
 
 // jobName is the name of the deployed job this run is a run of — the one name
@@ -541,13 +541,13 @@ func matchJobName(job string, p *projectpolicy.Policy, found bool, slug, workflo
 			return jobTriple{Profile: profile, Entry: entry}, true, nil
 		}
 		for _, c := range projectJobCandidates(p) {
-			if gcp.ProjectJobName(c.Profile, c.Provider, c.Account) == job {
+			if gcp.LegacyProjectJobName(c.Profile, c.Provider, c.Account) == job {
 				return c, true, nil
 			}
 		}
 	}
 	for _, c := range implicitReviewCandidates() {
-		if gcp.ProjectJobName(c.Profile, c.Provider, c.Account) == job {
+		if gcp.LegacyProjectJobName(c.Profile, c.Provider, c.Account) == job {
 			return c, true, nil
 		}
 	}
@@ -641,10 +641,10 @@ func projectJobCandidates(p *projectpolicy.Policy) []jobTriple {
 		}
 	}
 	for _, imp := range implicitReviewCandidates() {
-		name := gcp.ProjectJobName(imp.Profile, imp.Provider, imp.Account)
+		name := gcp.LegacyProjectJobName(imp.Profile, imp.Provider, imp.Account)
 		derived := false
 		for _, c := range out {
-			if gcp.ProjectJobName(c.Profile, c.Provider, c.Account) == name {
+			if gcp.LegacyProjectJobName(c.Profile, c.Provider, c.Account) == name {
 				derived = true
 				break
 			}
@@ -722,7 +722,7 @@ func ProjectJobOfPolicy(p *projectpolicy.Policy, job string) (profile, provider,
 		return "", "", "", false
 	}
 	for _, c := range projectJobCandidates(p) {
-		if gcp.ProjectJobName(c.Profile, c.Provider, c.Account) == job {
+		if gcp.LegacyProjectJobName(c.Profile, c.Provider, c.Account) == job {
 			return c.Profile, c.Provider, c.Account, true
 		}
 	}
@@ -823,7 +823,7 @@ func ProjectJobIsImplicitReviewJob(p *projectpolicy.Policy, job string) bool {
 		return false
 	}
 	for _, c := range projectJobCandidates(p) {
-		if gcp.ProjectJobName(c.Profile, c.Provider, c.Account) == job {
+		if gcp.LegacyProjectJobName(c.Profile, c.Provider, c.Account) == job {
 			return c.Implicit
 		}
 	}
@@ -867,13 +867,13 @@ func cannotPlaceJob(job string, p *projectpolicy.Policy, found bool, slug, workf
 			implicit := implicitReviewCandidates()
 			jobNames := make([]string, 0, len(implicit))
 			for _, c := range implicit {
-				jobNames = append(jobNames, gcp.ProjectJobName(c.Profile, c.Provider, c.Account))
+				jobNames = append(jobNames, gcp.LegacyProjectJobName(c.Profile, c.Provider, c.Account))
 			}
 			detail = fmt.Sprintf("This project's published policy defines no job profiles at all, so the only project jobs it derives are the installation's implicit review-only jobs %s — review jobs — and that is not the job this run is in: every other project job is gcp.ProjectJobName of a (profile, provider, account) triple of a profile this policy defines, and a policy with no profiles defines none", strings.Join(jobNames, ", "))
 		}
 	}
 	return fmt.Errorf("this run is in the Cloud Run job %s, and that is neither a project job of this project's policy nor the per-repository job of this run (%s for the slug %s and the workflow %s): a job the run cannot place may be another installation's, a job of a module version this policy no longer describes, or one created by hand, and the run adopts no identity from it. %s. %s",
-		job, gcp.JobName(slug, workflow), slug, workflow, detail, fix)
+		job, gcp.LegacyJobName(slug, workflow), slug, workflow, detail, fix)
 }
 
 // checkProjectCheckoutOrigin settles the checkout a project job works on when

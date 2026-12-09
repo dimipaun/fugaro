@@ -1421,7 +1421,7 @@ func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, ac
 	if err != nil {
 		return err
 	}
-	job := gcp.ProjectJobName(profile, provider, account)
+	job := gcp.LegacyProjectJobName(profile, provider, account)
 	secret := config.ClaudeAccountSecret(tokenAccount)
 	source := "claude_accounts." + tokenAccount + ".allow_data_to"
 	if tokenAccount == config.DefaultClaudeAccount {

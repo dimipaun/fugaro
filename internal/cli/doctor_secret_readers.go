@@ -421,7 +421,7 @@ func fugaroSecretReaderMembers(lc *localcfg.Config) map[string]bool {
 			if serr != nil {
 				continue
 			}
-			out[email(gcp.ServiceAccountID(slug, j.Workflow))] = true
+			out[email(gcp.LegacyServiceAccountID(slug, j.Workflow))] = true
 		}
 	}
 	// The shared project jobs' accounts, one per (profile, provider, account):
@@ -432,7 +432,7 @@ func fugaroSecretReaderMembers(lc *localcfg.Config) map[string]bool {
 	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
 		pr := lc.Profiles[name]
 		for _, account := range config.ProjectJobAccounts(pr) {
-			out[email(gcp.ProjectServiceAccountID(name, pr.Provider, account))] = true
+			out[email(gcp.LegacyProjectServiceAccountID(name, pr.Provider, account))] = true
 		}
 	}
 	if lc.Terraform.Coordinator {

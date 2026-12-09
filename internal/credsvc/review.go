@@ -108,13 +108,13 @@ const (
 // service and the deployer (internal/infra/projectjobs.go) cannot spell the
 // variant's names differently.
 func ReviewJobName(profile, provider, account string) string {
-	return gcp.ProjectJobName(profile, provider, account+config.ReviewVariantSuffix)
+	return gcp.LegacyProjectJobName(profile, provider, account+config.ReviewVariantSuffix)
 }
 
 // ReviewServiceAccountID is the review-only variant's service account ID, the
 // name ReviewJobName's job runs as.
 func ReviewServiceAccountID(profile, provider, account string) string {
-	return gcp.ProjectServiceAccountID(profile, provider, account+config.ReviewVariantSuffix)
+	return gcp.LegacyProjectServiceAccountID(profile, provider, account+config.ReviewVariantSuffix)
 }
 
 // ReviewJobAccount is one review job: the service account it runs as, and the

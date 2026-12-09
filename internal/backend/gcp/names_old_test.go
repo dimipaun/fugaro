@@ -1,130 +1,104 @@
 package gcp
 
-// names_old_test.go is job-model J5d's ratchet over the names J5d deletes:
-// JobName, ServiceAccountID and ProjectJobName's triple.
+// names_old_test.go is job-model J5d-b1's check over the four names J5d
+// deletes: JobName, ServiceAccountID and ProjectJobName's and
+// ProjectServiceAccountID's (profile, provider, account) triple.
 //
-// It is a *budget* and not a census like names_variant_test.go, because the
-// property J5d is — no caller left — does not hold yet: the functions are
-// still reached by code that ships, and every caller that is left reads a job
-// this installation deployed rather than launching, placing or admitting one.
-// J5d-a removed the last of those: the launcher's fallback for a workflow the
-// mapping does not name, launchJobName and the identity window's
-// per-repository read, the runner's matchJobName and its per-repository tail,
-// and the Batch backend's deployedJobName and perRepositoryJobAccount (a file
-// that loses its last caller leaves this list in the same change, which is
-// what makes the list a step and not a wish). What remains is the deployment
-// and retirement of the old names (internal/infra/projectjobs.go,
-// internal/infra/spec.go, the update's retirement) plus the reporting that
-// names a still-deployed old job (internal/cli's doctor*, history and tell),
-// and the review variants' own names, which the review class still admits.
-// What this test does is hold the surface: the file list below is the whole of
-// it, a file that joins it fails the test, and a file that leaves it fails
-// too, so the list can only be made shorter on purpose.
+// It replaces J5d's ratchet (TestOldJobNamesOnlyShrink, which named the files
+// that carried the four and could only shrink): the property J5d-b needs — no
+// caller left — holds once this test passes, so it is the check that arms the
+// deletion rather than a budget that records the debt. It counts *calls* and
+// not prose: a comment or a message that names the four is a sentence about
+// the derivation, while a call is what stops the function being deleted. The
+// one user-facing message that names ProjectJobName (the runner's
+// cannotPlaceJob detail) is deliberately left alone here, because the deletion
+// changes no message a person reads.
 //
-// The plan names TestNoOldJobNames for J5d's own check — that the functions,
-// internal/infra/projectjobs.go and deploy/terraform/gcp/modules/project/ are
-// gone — and that check is J5d-b's to write when the deletion lands. This file
-// reads the names alone.
-//
-// Each offence names the file and the name it carries, so the fix is the file
-// and not a guess.
+// The whole surface is two files: names.go, which defines the four, and
+// legacy_names.go, the one helper every remaining caller reads an old name
+// from. A call in any other shipping file is the defect, and J5d-b2 deletes
+// the four and legacy_names.go together when this stays green.
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
 )
 
-// oldJobNameFiles is the whole surface of the names J5d deletes: for each one,
-// every non-test .go file that still names it, either as gcp.<name> or — in
-// this package, where the name needs no qualifier — as <name>(. It is sorted
-// so the diff of a shrinking list reads as one.
-var oldJobNameFiles = map[string][]string{
-	"JobName": {
-		"internal/backend/batch/batch.go",
-		"internal/backend/codec.go",
-		"internal/backend/deployedjob.go",
-		"internal/backend/gcp/names.go",
-		"internal/backend/gcp/run.go",
-		"internal/budget/sweep.go",
-		"internal/cli/doctor_brokering.go",
-		"internal/cli/history.go",
-		"internal/infra/spec.go",
-		"internal/runner/projectjob.go",
-	},
-	"ServiceAccountID": {
-		"internal/backend/batch/account.go",
-		"internal/backend/batch/batch.go",
-		"internal/backend/gcp/names.go",
-		"internal/cli/credentials_serve.go",
-		"internal/cli/doctor.go",
-		"internal/cli/doctor_brokering.go",
-		"internal/cli/doctor_secret_readers.go",
-		"internal/cli/project_status.go",
-		"internal/cli/run.go",
-		"internal/credsvc/review.go",
-		"internal/credsvc/server.go",
-		"internal/infra/spec.go",
-		"internal/infra/tf/cover.go",
-		"internal/infra/tfvars.go",
-	},
-	"ProjectJobName": {
-		"internal/backend/backend.go",
-		"internal/backend/batch/account.go",
-		"internal/backend/batch/batch.go",
-		"internal/backend/deployedjob.go",
-		"internal/backend/gcp/names.go",
-		"internal/cli/project_job.go",
-		"internal/config/claude_accounts.go",
-		"internal/credsvc/review.go",
-		"internal/gcpfake/run.go",
-		"internal/infra/projectjobs.go",
-		"internal/infra/tfvars.go",
-		"internal/runner/projectjob.go",
-		"internal/sharedjob/sharedjob.go",
-		"internal/watch/facts.go",
-	},
-	"ProjectServiceAccountID": {
-		"internal/backend/gcp/names.go",
-		"internal/cli/doctor_secret_readers.go",
-		"internal/cli/project_job.go",
-		"internal/cli/run.go",
-		"internal/cli/tell.go",
-		"internal/credsvc/review.go",
-		"internal/credsvc/server.go",
-		"internal/infra/projectjobs.go",
-		"internal/infra/tf/cover.go",
-		"internal/infra/tfvars.go",
-		"internal/sharedjob/sharedjob.go",
-	},
+// oldJobNames is the four names J5d deletes, and oldJobNameOwners is the only
+// two non-test .go files allowed to reach them: the file that defines them and
+// the one helper the transition's callers read them from.
+var (
+	oldJobNames      = []string{"JobName", "ServiceAccountID", "ProjectJobName", "ProjectServiceAccountID"}
+	oldJobNameOwners = map[string]bool{
+		"internal/backend/gcp/names.go":        true,
+		"internal/backend/gcp/legacy_names.go": true,
+	}
+)
+
+// oldJobNameCalls is every call of one of the four names in one parsed file:
+// gcp.<name> wherever it appears (a call, a function value, a composite
+// literal field), and the bare <name> only inside this package, where the
+// qualifier would be a self-reference. A string literal that spells the name,
+// and a comment, are not calls and are not counted.
+func oldJobNameCalls(f *ast.File) []string {
+	inThisPackage := f.Name != nil && f.Name.Name == "gcp"
+	var out []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch e := n.(type) {
+		case *ast.SelectorExpr:
+			id, ok := e.X.(*ast.Ident)
+			if ok && id.Name == "gcp" && isOldJobName(e.Sel.Name) {
+				out = append(out, "gcp."+e.Sel.Name)
+			}
+		case *ast.Ident:
+			if inThisPackage && isOldJobName(e.Name) && callsIt(f, e) {
+				out = append(out, e.Name)
+			}
+		}
+		return true
+	})
+	return out
 }
 
-// oldJobNameRE matches one name the way another package carries it. The word
-// boundaries are what keep the four apart: ProjectServiceAccountID does not
-// name ServiceAccountID, and ProjectJobName does not name JobName.
-func oldJobNameRE(name string) *regexp.Regexp {
-	return regexp.MustCompile(`\bgcp\.` + name + `\b`)
+func isOldJobName(name string) bool {
+	for _, n := range oldJobNames {
+		if n == name {
+			return true
+		}
+	}
+	return false
 }
 
-// oldJobNameBareRE matches one name as this package carries it, where the
-// qualifier would be a self-reference. It is scoped to this package and never
-// applied to another: identitywire.JobName is another package's function, and
-// a comment elsewhere that writes the name bare is prose about this one, not a
-// caller.
-func oldJobNameBareRE(name string) *regexp.Regexp {
-	return regexp.MustCompile(`\b` + name + `\(`)
+// callsIt reports whether ident is the function of a call, so that a bare
+// identifier used as a name — a field, a parameter, a type — is not counted.
+// The four are functions, and only a call site stops the deletion.
+func callsIt(f *ast.File, ident *ast.Ident) bool {
+	called := false
+	ast.Inspect(f, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			if id, ok := c.Fun.(*ast.Ident); ok && id == ident {
+				called = true
+			}
+		}
+		return !called
+	})
+	return called
 }
 
-func TestOldJobNamesOnlyShrink(t *testing.T) {
+func TestNoOldJobNames(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := make(map[string][]string, len(oldJobNameFiles))
+	fset := token.NewFileSet()
+	found := map[string]map[string]bool{}
 	scanned := 0
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -152,11 +126,18 @@ func TestOldJobNamesOnlyShrink(t *testing.T) {
 			rel = path
 		}
 		rel = filepath.ToSlash(rel)
-		inThisPackage := strings.HasPrefix(rel, "internal/backend/gcp/")
-		for name := range oldJobNameFiles {
-			if oldJobNameRE(name).Match(body) || (inThisPackage && oldJobNameBareRE(name).Match(body)) {
-				found[name] = append(found[name], rel)
+		if oldJobNameOwners[rel] {
+			return nil
+		}
+		file, err := parser.ParseFile(fset, path, body, 0)
+		if err != nil {
+			return err
+		}
+		for _, name := range oldJobNameCalls(file) {
+			if found[name] == nil {
+				found[name] = map[string]bool{}
 			}
+			found[name][rel] = true
 		}
 		return nil
 	})
@@ -169,32 +150,21 @@ func TestOldJobNamesOnlyShrink(t *testing.T) {
 	if scanned < 100 {
 		t.Fatalf("the census read %d non-test .go files, which is too few for this repository", scanned)
 	}
-
 	var offences []string
-	for name, want := range oldJobNameFiles {
-		got := found[name]
-		sort.Strings(got)
-		wantSet := make(map[string]bool, len(want))
-		for _, f := range want {
-			wantSet[f] = true
+	for name, files := range found {
+		sorted := make([]string, 0, len(files))
+		for f := range files {
+			sorted = append(sorted, f)
 		}
-		gotSet := make(map[string]bool, len(got))
-		for _, f := range got {
-			gotSet[f] = true
-		}
-		for _, f := range got {
-			if !wantSet[f] {
-				offences = append(offences, f+" now names "+name+", which J5d deletes: the surface may only shrink, so a new caller is a defect")
-			}
-		}
-		for _, f := range want {
-			if !gotSet[f] {
-				offences = append(offences, f+" no longer names "+name+": delete it from oldJobNameFiles, which is the list J5d is emptying")
-			}
+		sort.Strings(sorted)
+		for _, f := range sorted {
+			offences = append(offences, f+" calls "+name)
 		}
 	}
-	if len(offences) > 0 {
-		t.Fatalf("the old job names leave with their last callers (job-model J5d, F1, F11, F30: a job is a profile and a catalog entry, and a Claude account is a run's identity, not a job axis). JobName, ServiceAccountID and ProjectJobName's triple are still reached, on purpose, until every installation has run the job model's migration; the list in oldJobNameFiles is the whole of that surface and may only shrink:\n  %s",
-			strings.Join(offences, "\n  "))
+	if len(offences) == 0 {
+		return
 	}
+	sort.Strings(offences)
+	t.Fatalf("the old job names leave with their last callers (job-model J5d-b, F1, F11, F30: a job is a profile and a catalog entry). JobName, ServiceAccountID and ProjectJobName's triple may only be reached from names.go, which defines them, and legacy_names.go, the one helper the transition's callers read them from; J5d-b2 deletes the four with that helper:\n  %s",
+		strings.Join(offences, "\n  "))
 }

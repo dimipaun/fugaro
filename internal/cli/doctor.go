@@ -2027,7 +2027,7 @@ func projectSecretAccountOwners(lc *localcfg.Config) map[string]string {
 			continue
 		}
 		for _, w := range lc.Repos[repo].Workflows {
-			out["serviceAccount:"+email(gcp.ServiceAccountID(slug, w))] = repo
+			out["serviceAccount:"+email(gcp.LegacyServiceAccountID(slug, w))] = repo
 		}
 	}
 	return out

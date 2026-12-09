@@ -351,7 +351,7 @@ func tellTokenReadFor(ctx context.Context, env *cloudEnv, s *runstore.Store, slu
 		return tellTokenRead{}, fmt.Errorf("the job this run launched on could not be placed: %w", err)
 	}
 	if shared {
-		saID := gcp.ProjectServiceAccountID(pj.Profile, pj.Provider, pj.Account)
+		saID := gcp.LegacyProjectServiceAccountID(pj.Profile, pj.Provider, pj.Account)
 		member := "serviceAccount:" + saID + "@" + env.lc.GCPProject + ".iam.gserviceaccount.com"
 		return tellTokenRead{
 			expression: gcp.ProjectTokenBucketCondition(bucket),

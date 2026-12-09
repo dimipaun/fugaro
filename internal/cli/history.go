@@ -236,7 +236,7 @@ func runHistorySweep(ctx context.Context, cmd *cobra.Command, getenv func(string
 	}
 	sweepWarn := func(s string) { fmt.Fprintln(cmd.ErrOrStderr(), "sweep: "+oneLine(s)) }
 	sw := &budget.Sweeper{
-		DB: db, Execs: be, JobOf: gcp.JobName, Now: now,
+		DB: db, Execs: be, JobOf: gcp.LegacyJobName, Now: now,
 		Auth: &budget.AuthAdmin{Endpoint: idURL, Project: env[envFirebaseFP], HTTP: authHTTP},
 		Warn: sweepWarn,
 		// The listing is bounded by the longest a run may be live

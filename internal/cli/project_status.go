@@ -789,7 +789,7 @@ func reposStatusRowJobGrantOf(ctx context.Context, lc *localcfg.Config, row repo
 			continue
 		}
 		matched = true
-		member := "serviceAccount:" + gcp.ServiceAccountID(slug, j.Workflow) + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
+		member := "serviceAccount:" + gcp.LegacyServiceAccountID(slug, j.Workflow) + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
 		yes, unread := invokerGranted(bindings, member)
 		if unread || unknown {
 			return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
