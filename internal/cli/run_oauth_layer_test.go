@@ -29,16 +29,6 @@ import (
 // run carries, and a credential that cannot be resolved at all refuses the
 // launch rather than guessing.
 
-// projectJobOAuthLayer is a project layer whose defaults put every workflow
-// that resolves over it on `the oauth value`, for the fixture's anchored checkout
-// (acme/app, the checkout: clone workflow web the local config names).
-const projectJobOAuthLayer = `version: 1
-project: aurora
-gcp_project: proj-1234
-defaults:
-  agent: { auth: oauth }
-`
-
 // projectJobAnchoredRepoYAML is projectJobRepoYAML with the two lines every
 // project layer needs before it applies to a file at all (config.LayerAnchor:
 // a real project: and gcp_project: pair). Its own agent block is deliberately
@@ -78,12 +68,6 @@ workflows:
       test: sh test.sh
     timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
 `
-
-// projectJobProfiledOAuthLayer is projectJobOAuthLayer plus the template
-// projectJobProfiledRepoYAML's workflow selects: the copy that applies to the
-// checkout is a complete one, so the launcher's own resolution of it succeeds
-// and the launch reaches the resolution this test is about.
-const projectJobProfiledOAuthLayer = projectJobOAuthLayer + "profiles:\n  p: { checkout: clone }\n"
 
 // TestSharedJobRefusalWhenTheCheckoutCannotBeFound is the arm of
 // projectJobAgentAuth that has no checkout to read out of: A3 gives a launch
