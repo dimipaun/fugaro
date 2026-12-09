@@ -172,10 +172,11 @@ var settingsGenericKeys = map[string]bool{
 	// named apart rather than reached by a `pause.` prefix, the orchestrator
 	// block's rule: a prefix is not the reason a row resolves, and the block
 	// has no member this path refuses.
-	"pause.mode":        true,
-	"pause.wait_in_job": true,
-	"pause.min_pause":   true,
-	"pause.max_pause":   true,
+	"pause.mode":         true,
+	"pause.wait_in_job":  true,
+	"pause.min_pause":    true,
+	"pause.max_pause":    true,
+	"pause.on_exhausted": true,
 	// The pattern above is the registry's shape and this is every stage of the
 	// closed set beside it, one spelling per config.RunStages name: the registry
 	// carries a row for each (internal/settings' stageAccountRows), and a row no
@@ -1008,6 +1009,11 @@ var settingsHintListKeys = map[string]bool{
 	"git.pr.labels":                true, // config.PRSettings.Labels
 	"git.pr.reviewers":             true, // config.PRSettings.Reviewers
 	"layer.defaults.git.pr.labels": true, // config.LayerPR.Labels
+	// The pause block's step list (C1 of docs/credsrv-on-exhausted/): the steps
+	// a run takes when a credential is exhausted past the in-job floor, each
+	// held to `halt` or `pause` (projectpolicy.Pause.OnExhausted), so a scalar
+	// word is one the loader refuses and --add is the only spelling it has.
+	"pause.on_exhausted": true, // projectpolicy.Pause.OnExhausted
 	// The installation's verifier accounts (R1 of docs/config-ownership): a
 	// list of bare addresses in the machine's own config, each held to
 	// policy.ValidVerifierAccounts — so a scalar write is one the loader always

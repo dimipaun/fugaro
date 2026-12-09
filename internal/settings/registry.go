@@ -1340,6 +1340,7 @@ var localRows = []Row{
 	// mode's default is the word itself, the two values being the block's own
 	// (projectpolicy.PauseModeOn, PauseModeOff).
 	locLocal("pause.mode", "on: a run whose credential is exhausted beyond wait_in_job suspends itself, and a written off makes it halt at once with no_credential instead (projectpolicy.PauseModeOn)", "settings set", docRouting),
+	locLocal("pause.on_exhausted", "the list [pause]: the steps a run takes, in order, when a credential is exhausted past the in-job floor, each halt or pause (projectpolicy.PauseStepHalt, D3853)", "settings set", docRouting),
 	locLocal("pause.wait_in_job", "5m: a reset nearer than this is waited out inside the job and a farther one suspends the run (projectpolicy.DefaultWaitInJob, D3184)", "settings set", docRouting),
 	locLocal("pause.min_pause", "30m: a pause is never shorter than this (projectpolicy.DefaultMinPause, D3190 as amended)", "settings set", docRouting),
 	locLocal("pause.max_pause", "6h: the longest one chain may stay paused in total, and a reset beyond it halts the run at once (projectpolicy.DefaultMaxPause, D3187)", "settings set", docRouting),
