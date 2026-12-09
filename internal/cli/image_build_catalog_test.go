@@ -2214,12 +2214,13 @@ func TestImageBuildCatalogFromAScratchDirectory(t *testing.T) {
 	if subs["_BASE_BRANCH"] != "main" {
 		t.Errorf("_BASE_BRANCH = %v, want the repository's base branch", subs["_BASE_BRANCH"])
 	}
-	// The record is the entry's, under the repository it is built in: the
-	// identity's records grant covers builds/<slug>/catalog/ until A2 moves
-	// key and grant together (D3812), so the step writes the repository's own
-	// key here and the project-wide one is A3's migration and A2's grant.
-	if got := catalogBuildStepEnv(t, fb, "catalog-record", "KEY="); got != mustLegacyKey(t, mustSlug(gitprov.KindBitbucket, "acme/app"), "base") {
-		t.Errorf("the record step writes %q, want the entry's record under the repository it was built in", got)
+	// The record is the entry's, at the project's key (D3812).
+	want, err := gcp.CatalogRecordKey("base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := catalogBuildStepEnv(t, fb, "catalog-record", "KEY="); got != want {
+		t.Errorf("the record step writes %q, want the entry's record at the project's key", got)
 	}
 }
 
@@ -2300,8 +2301,12 @@ func TestImageBuildCatalogOtherRepoEntry(t *testing.T) {
 	if got, _ := catalogCopy(t, gcs, "other"); got != catalogBuildFetched {
 		t.Errorf("the copy is %q, want the definition the entry's repository holds", got)
 	}
-	if got := catalogBuildStepEnv(t, fb, "catalog-record", "KEY="); got != mustLegacyKey(t, mustSlug(gitprov.KindBitbucket, "acme/other"), "other") {
-		t.Errorf("the record step writes %q, want the entry's record under the repository it was built in", got)
+	want, err := gcp.CatalogRecordKey("other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := catalogBuildStepEnv(t, fb, "catalog-record", "KEY="); got != want {
+		t.Errorf("the record step writes %q, want the entry's record at the project's key", got)
 	}
 	// No refusal names another repository: the build runs as the project's own
 	// identity (B6) and the repository is only where the source is read from.
