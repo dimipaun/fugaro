@@ -438,6 +438,38 @@ func TestValidateAppliesPinsWhenBudgetOn(t *testing.T) {
 	}
 }
 
+// TestValidateNamesTheUnappliedProjectLayer: a file that names a project but no
+// gcp_project: resolves with no project layer (decision L9), so every role the
+// layer pinned reads as unset. The line said "set it, or agent.model" — a pin
+// the project layer was to supply, sent back to the repository to write — and
+// nothing named the layer that did not apply. The cause is said once, first, in
+// the words `fugaro config layer` uses, and the finding it explains says so
+// instead.
+func TestValidateNamesTheUnappliedProjectLayer(t *testing.T) {
+	path := budgetProject(t, "budget: { mode: enforce, per_run_usd: 5 }\n", "  model: sonnet")
+	anchored := readFileString(t, path)
+	// budgetProject's file carries the anchor its layer is matched by; taking it
+	// back out is the state this test is about.
+	body := strings.Replace(anchored, "gcp_project: "+testutil.PinsGCPProject+"\n", "", 1)
+	if body == anchored {
+		t.Fatal("the fixture's file carries no anchor to remove")
+	}
+	out, err := validateProblems(t, writeRawConfig(t, body))
+	if ExitCode(err) != ExitUserError {
+		t.Fatalf("exit %d, want %d (err %v)\n%s", ExitCode(err), ExitUserError, err, out)
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	if !strings.Contains(first, "project layer: no project layer applies to this checkout (its fugaro.yaml needs gcp_project:") {
+		t.Errorf("the first line does not name the unapplied layer and the key the file lacks: %q\n%s", first, out)
+	}
+	if !strings.Contains(out, "agent.models.coder: is required with a budget: no project layer applies") {
+		t.Errorf("the missing-model finding does not point at the cause:\n%s", out)
+	}
+	if strings.Contains(out, "set it, or agent.model") {
+		t.Errorf("a finding the layer explains still sends the operator to a pin:\n%s", out)
+	}
+}
+
 // TestValidateDoesNotClampTheProjectLayersGovernance: the ceiling a run's
 // governance keys are merged under still carries the project layer's block
 // (resolvePolicy puts it in the runner's first layer), but a build that links
