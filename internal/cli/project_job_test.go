@@ -2020,7 +2020,7 @@ func TestRunnerCandidatesMatchTheLauncher(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newProjectJobFixture(t)
-			policy := tc.policy
+			policy := tc.policy // the mapping is part of every fixture policy
 			if tc.provider == "bitbucket" {
 				admitSharedJobProvider(t, tc.provider)
 				addRepoToConfig(t, f.cloudFixture, tc.repo, tc.provider)
@@ -2028,7 +2028,6 @@ func TestRunnerCandidatesMatchTheLauncher(t *testing.T) {
 				// A baked workflow's job runs the repository's own derived image,
 				// so the policy's image gate judges that image's build record.
 				writeBuildRecord(t, f.cloudFixture, mustSlug("bitbucket", tc.repo), "web", nodeRelease)
-				policy = mappedPolicy(t, policy, tc.provider, tc.repo)
 			} else {
 				baked := strings.Replace(projectJobRepoYAML, "checkout: clone", "checkout: baked", 1)
 				projectJobCheckoutYAML(t, baked)
