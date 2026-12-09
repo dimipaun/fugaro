@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -465,6 +466,11 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	// One price lookup for the whole command: every entry's lease is priced
 	// from the same catalog read (buildPricerCache's own note).
 	pricers := &buildPricerCache{}
+	// The repositories these builds' leases moved away from: each target's own,
+	// whose per-repository family a release behind charged them under. This
+	// command's reclaim gives an abandoned lease left there back, so the move to
+	// the project's key orphans nothing (D3811, D3812).
+	leaseSlugs := catalogLeaseSlugs(targets)
 	for _, t := range targets {
 		e := t.entry
 		// What this build's own plan carries is this target's repository: an
@@ -495,24 +501,15 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 		// below is what the build reads, and a build no cap has room for is
 		// refused before the bucket learns there was one. What the lease
 		// reserved is settled after the build, and given back when the
-		// submission failed. It is charged to the entry's own repository — the
-		// same t.spec.Slug the build is submitted under — because that is whose
-		// cap and whose day counter this build is counted against, whichever
-		// directory this command was run from (D3811).
-		//
-		// The lease stays per-repository, where the acceptance's "the record and
-		// lease use the project key" asks for the project's. Deferred, not
-		// dropped: the record's project key waits on A2 too (the identity's
-		// records grant still covers the per-repository prefix, D3812), and the
-		// lease family is shaped per-repository throughout —
-		// budget.PathBuildLeases/PathBuildLease take a slug and nothing else —
-		// and update's retirement hold reads a build lease OF A REPOSITORY
-		// (D3816, F1), so giving a catalog build a project-keyed lease is a
-		// budget-package change that has to land with F1's reader, not a flag
-		// flipped here. The entry still leases under the repository its
-		// assignment names, never the checkout's, so the figure is the same from
-		// anywhere (D3811).
-		lease, err := openBuildLease(ctx, cmd.ErrOrStderr(), lc, t.spec.Repo, t.spec.Slug, pricers)
+		// submission failed. It is charged to the project's key, the same key
+		// the record uses (budget.CatalogBuildLeasesSlug, D3812), because an
+		// entry is the project's and its build is submitted as the project's own
+		// identity: the figure is the same whichever directory this command was
+		// run from and whichever repository the entry's inputs live in (D3811).
+		// The refusal names no repository for the same reason (image_cost.go's
+		// repoDailyCommand), and leaseSlugs' families are reclaimed beside it so
+		// the move leaves none of these builds' leases behind.
+		lease, err := openBuildLease(ctx, cmd.ErrOrStderr(), lc, "", budget.CatalogBuildLeasesSlug, leaseSlugs, pricers)
 		if err != nil {
 			if !began {
 				return err
@@ -1133,6 +1130,21 @@ func catalogTargets(at map[string]infra.CatalogCheckRepoSpec, entries []config.E
 	out := make([]catalogTarget, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, catalogTarget{entry: e, spec: at[e.Name], co: co, ref: ref})
+	}
+	return out
+}
+
+// catalogLeaseSlugs is the repositories these builds' leases moved away from:
+// each target's own repository, whose per-repository lease family a release
+// behind charged a catalog build under. The command's reclaim closes an
+// abandoned lease left there too, so moving the key to the project's (D3812)
+// orphans nothing (D3811).
+func catalogLeaseSlugs(targets []catalogTarget) []string {
+	var out []string
+	for _, t := range targets {
+		if s := t.spec.Slug; s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
 	}
 	return out
 }

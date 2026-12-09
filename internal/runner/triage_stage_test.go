@@ -1149,6 +1149,11 @@ func TestTriageOnARoutedClaudeModelStillCalls(t *testing.T) {
 	wireRoutes(t, g, claimedRoutes(), claimPricesJSON, nil)
 	g.deps.Env = filterEnv(g.deps.Env, "ANTHROPIC_API_KEY")
 	b := attachBackend(t, g, "enforce")
+	// The node the backend published carries the route this run's claim needs:
+	// on a profile job the node's providers are the run's whole route table
+	// (resolvePolicy, J5d-a), so a node published before the fixture wired its
+	// provider is a run whose route serves nothing.
+	publishNode(t, b, fixtureJobPolicy)
 	rec, err := b.run(t,
 		implement("feature"),
 		reviewScored("changes", blockingFinding()),

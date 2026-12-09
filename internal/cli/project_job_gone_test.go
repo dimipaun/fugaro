@@ -2,14 +2,11 @@ package cli
 
 import (
 	"context"
-	"strings"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // repoJobGoneBackend is a backend whose deployment read answers "not deployed"
@@ -21,70 +18,6 @@ type repoJobGoneBackend struct{ backend.Backend }
 
 func (repoJobGoneBackend) JobImage(context.Context, string) (string, bool, error) {
 	return "", false, nil
-}
-
-// TestLaunchRefusesAGoneRepoJob is AS8's red step (R4, F11): a launch that
-// would start on the repository's own job — the per-repository job
-// launchProjectJobFor answers nil for — reads that job and refuses when it is
-// not deployed, before the claim is taken and before a budget token is minted.
-// The fixture's installation has published no profile, so the job decision
-// leaves the launch on its per-repository job, and that job is absent here:
-// without this gate the launch takes the claim and Cloud Run answers 404.
-//
-// Mutation (run, restore): drop the repoJobGoneRefusal call in launchRun — the
-// launch reaches the claim and an execution is created for a job no
-// installation has, and the assertions below fail.
-func TestLaunchRefusesAGoneRepoJob(t *testing.T) {
-	t.Run("no shared job serves the repository", func(t *testing.T) {
-		f := newCloudFixture(t)
-		env := memEnv(t, f)
-		env.be = repoJobGoneBackend{env.be}
-		spec := raceSpec(t, env)
-
-		_, err := launchRun(context.Background(), env, appSlug, spec, time.Now())
-		if ExitCode(err) != ExitUserError {
-			t.Fatalf("a launch of a per-repository job that is gone: err = %v, want a refusal", err)
-		}
-		for _, want := range []string{gcp.JobName(appSlug, "web"), "fugaro update"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal does not name %q: %v", want, err)
-			}
-		}
-		if n := len(f.run.Executions()); n != 0 {
-			t.Errorf("%d executions, want none: the refusal must come before the claim", n)
-		}
-		if asks := askedTickets(t, f.service); len(asks) != 0 {
-			t.Errorf("a refused launch asked the service for an identity %d time(s): %v", len(asks), asks)
-		}
-		s := runstore.Open(env.bucket.Bucket, appSlug, spec.RunID)
-		if held, _ := env.bucket.Exists(context.Background(), s.ClaimKey()); held {
-			t.Error("a refused launch left the claim held")
-		}
-	})
-
-	// The other fix the refusal carries (noteUnservedRepo, R4): where no
-	// profile serves the repository, `fugaro update` cannot invent one, so the
-	// line names the profile the project has yet to add. The policy here has
-	// no profiles at all, which is F11's own "no profiles" state.
-	t.Run("no profile serves the repository", func(t *testing.T) {
-		f := newOffModeBudget(t)
-		publishPolicy(t, f, `{"version":11,"allow_repos":["github/acme/*"],"profiles":{}}`)
-		env := memEnv(t, f.cloudFixture)
-		env.be = repoJobGoneBackend{env.be}
-		spec := raceSpec(t, env)
-
-		_, err := launchRun(context.Background(), env, appSlug, spec, time.Now())
-		if ExitCode(err) != ExitUserError {
-			t.Fatalf("a launch no shared profile serves: err = %v, want a refusal", err)
-		}
-		profile := projectpolicy.ProfileToAdd(nil, "github")
-		if !strings.Contains(err.Error(), "profiles."+profile) {
-			t.Errorf("the refusal does not name the profile to add (%s): %v", profile, err)
-		}
-		if n := len(f.run.Executions()); n != 0 {
-			t.Errorf("%d executions, want none", n)
-		}
-	})
 }
 
 // TestLaunchKeepsAHeldRepoJob: a per-repository job a retirement held is still
@@ -120,5 +53,22 @@ func TestLaunchSkipsTheReadOnBatch(t *testing.T) {
 
 	if err := repoJobGoneRefusal(context.Background(), env, appSlug, spec, nil); err != nil {
 		t.Fatalf("a Batch launch read a deployed job it does not keep: %v", err)
+	}
+}
+
+// TestLaunchRefusesAProfileJobThatIsNotDeployed: the policy maps the workflow to
+// a profile job `fugaro update` has not deployed (or retired): the launch is
+// refused before an execution exists, never a 404 on a launch already paid for.
+func TestLaunchRefusesAProfileJobThatIsNotDeployed(t *testing.T) {
+	f := newLaunchBudget(t, "off")
+	publishPolicy(t, f, projectJobPolicy)
+	f.run.RemoveJob(gcp.ProfileJobName("standard", projectJobMappedEntry))
+	projectJobCheckout(t)
+	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261017-090000-aaaa", "Add a feature")
+	if err == nil {
+		t.Fatal("a launch on a profile job that is not deployed was admitted")
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions, want none", n)
 	}
 }

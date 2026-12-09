@@ -186,6 +186,7 @@ func cloneCheckout(t *testing.T, f *cloudFixture, base, agentLines string, extra
 		files[k] = v
 	}
 	testutil.WriteFiles(t, dir, files)
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 }
 
@@ -201,11 +202,13 @@ func appRepoCheckout(t *testing.T, files map[string]string) {
 	dir := t.TempDir()
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/app.git")
-	all := map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\n"}
+	all := map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\nworkflows:\n" + cloudRepoWorkflows}
 	for k, v := range files {
 		all[k] = v
 	}
 	testutil.WriteFiles(t, dir, all)
+	// Only the file a launch reads at its ref: the rest stays uncommitted.
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 }
 

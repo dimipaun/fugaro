@@ -1716,6 +1716,7 @@ func TestLsDerivesAPreemptedRunFromTheBatchJob(t *testing.T) {
 		Repo:     backend.RepoRef{Repo: backendtest.Repo, Slug: backendtest.Slug},
 		Workflow: backendtest.Workflow,
 		RunID:    runID,
+		Job:      backendtest.Job,
 	})
 	if err != nil {
 		t.Fatalf("Launch: %v", err)
@@ -2975,6 +2976,7 @@ func TestLsLeavesARunUnDerivedWhenTheJobCannotSaySo(t *testing.T) {
 			Repo:     backend.RepoRef{Repo: backendtest.Repo, Slug: backendtest.Slug},
 			Workflow: backendtest.Workflow,
 			RunID:    runID,
+			Job:      backendtest.Job,
 		})
 		if err != nil {
 			t.Fatalf("Launch: %v", err)

@@ -42,6 +42,18 @@ func PathBuildLease(slug, id string) string {
 	return PathBuildLeases(slug) + "/" + seg("build lease id", id)
 }
 
+// CatalogBuildLeasesSlug is the key a catalog entry's build lease is under: the
+// project's, not a repository's. An entry is the project's and its build runs
+// as the project's own identity (D3812), so its reservation is charged to the
+// project and to no one repository. It is the segment the record's
+// project-wide key uses (gcp.CatalogRecordKey), and no repository slug can
+// equal it: task.Slug always ends in a hash, so no repository can collide with
+// the project's counter and lease family (D3811).
+const CatalogBuildLeasesSlug = "catalog"
+
+// PathCatalogBuildLeases is every catalog build lease the project holds.
+func PathCatalogBuildLeases() string { return PathBuildLeases(CatalogBuildLeasesSlug) }
+
 // The three states a lease is in. An open lease holds its reservation; a
 // settled one has recorded what the build spent and given the rest back; a
 // released one gave everything back, either because the build never started or

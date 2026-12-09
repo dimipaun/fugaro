@@ -22,14 +22,73 @@ import (
 // value. The token's logical name is a pure function of the account's name
 // (config.ClaudeAccountSecret), and the node is readable by every run token of
 // the job (§5(2)).
+//
+// The list is the account's OWN allow_data_to, and never a union of it with a
+// profile's or a repository's account list: the account is the credential, and
+// its own data rule is the whole of its reach (docs/no-repo-credential-tie,
+// D3800/D3801). An entry may be empty: an account that serves nobody is a state
+// a node may state (D3807), and Reach answers it as the empty list.
 type Account struct {
-	// AllowRepos are the canonical repositories (Canonical) whose runs may use
-	// this account's token. Never empty, never a wildcard: the list is derived
-	// from the account's own allow_data_to in the project's local config — or,
-	// for the project's own Anthropic API key, from the profiles that name it
-	// (DeriveAccounts) — and a wildcard would make the subset rule below
-	// undecidable.
+	// AllowDataTo are the canonical repositories (Canonical) whose runs may use
+	// this account's token, spelled the way the account's own record spells
+	// them. This release reads it where a node carries it (Reach) and does not
+	// write it: the release behind decodes an account entry strictly and knows
+	// only AllowRepos, so publishing this spelling now would cost every run in
+	// flight the whole node (MarshalJSON, D3801).
+	AllowDataTo []string `json:"allow_data_to"`
+	// AllowRepos is the mirror of AllowDataTo, and the one spelling this release
+	// publishes (MarshalJSON): the release behind's reader knows it alone, and a
+	// run in flight on that image keeps its account by reading it (D3801).
+	// Reach answers it where the node states no AllowDataTo, which is every node
+	// written by the release behind.
+	//
+	// The name is the retired one (D3800: one word for one thing), and it goes
+	// with the mirror in the release after this one, which starts writing
+	// AllowDataTo and bumps Version (D3802).
 	AllowRepos []string `json:"allow_repos"`
+}
+
+// MarshalJSON writes an account the way this release's node carries it: the
+// allow_repos mirror alone, never allow_data_to beside it (D3801, F6). The
+// release behind decodes an account entry strictly and refuses a member it does
+// not know, so a node carrying allow_data_to is refused whole — the run in
+// flight on the previous image, the credentials service and an older member's
+// CLI all lose it — which is the failure the mirror exists to prevent. This
+// release reads both spellings (Reach) and writes the one every reader already
+// knows; the release after writes allow_data_to and drops the mirror, with the
+// Version bump that refuses an image which could not read it (D3802).
+//
+// It is here rather than in a step of the writer for the reason
+// Profile.MarshalJSON gives: two writers build the node by marshalling a Policy
+// (publish and update), and a property of what this type writes is one neither
+// of them can forget.
+func (a Account) MarshalJSON() ([]byte, error) {
+	type wire struct {
+		AllowRepos []string `json:"allow_repos"`
+	}
+	return json.Marshal(wire{AllowRepos: a.Reach()})
+}
+
+// Reach is the repositories this account may serve: its own allow_data_to when
+// it states one, else the allow_repos mirror a release-behind writer published
+// (D3801, R6). It is the one reader of the record, so no caller chooses between
+// the two spellings itself and none can read the mirror where the account's own
+// word is present.
+func (a Account) Reach() []string {
+	if len(a.AllowDataTo) > 0 {
+		return a.AllowDataTo
+	}
+	return a.AllowRepos
+}
+
+// NewAccount is the one writer of the record: it sets the account's own
+// allow_data_to and the allow_repos mirror to the same list, cloned so the two
+// fields never share a backing array (D3801). Every derivation builds through
+// it, so the two spellings cannot drift — and what the node then carries is the
+// mirror of the two alone (MarshalJSON), so the list this release writes is one
+// the release behind reads.
+func NewAccount(list []string) Account {
+	return Account{AllowDataTo: slices.Clone(list), AllowRepos: slices.Clone(list)}
 }
 
 // RepoAccount is one repository's own account list: the local config's
@@ -51,8 +110,8 @@ type Account struct {
 //
 // The key is the repository as the local config spells it (owner/name, the
 // same spelling a claude_accounts allow_data_to entry and a profile's
-// allow_repos are matched against), which is also what the D3 subset rule
-// below is decided on.
+// allow_repos are matched against), which is what the coverage check below is
+// decided on.
 type RepoAccount struct {
 	// Provider is the git provider kind the repository's own repos entry names
 	// (config.Providers). It qualifies the repository into the canonical name
@@ -76,18 +135,24 @@ var accountMembers = carrierMembers(reflect.TypeOf(Account{}))
 // decodeAccountBlock reads the accounts block off the node, refusing a key
 // inside an entry that this Fugaro does not know, for the reason
 // decodeProfileBlock gives for the profiles block: a misspelt key here is not
-// a dropped field but an enforced one gone quiet. A misspelt allow_repos
+// a dropped field but an enforced one gone quiet. A misspelt allow_data_to
 // decodes to the nil slice, and what a run then holds is an account whose list
 // of repositories is empty — the gate the job's token is bounded by, absent
-// while the node appears to state it. Unknown *top-level* keys keep the P8
-// tolerance; a newer field inside an entry bumps Version, which is what
-// refuses a node this binary cannot read.
+// while the node appears to state it (an empty list is itself legal, D3807, so
+// a dropped one is silent). Unknown *top-level* keys keep the P8 tolerance; a
+// newer field inside an entry bumps Version, which is what refuses a node this
+// binary cannot read.
+//
+// An entry decodes whether it carries allow_data_to, the allow_repos mirror, or
+// both: this release writes the mirror alone (MarshalJSON), the release behind
+// wrote only allow_repos, and the release after writes allow_data_to and drops
+// the mirror. Reach is what a reader asks.
 //
 // The member names are held to the documented spelling too
 // (checkMemberNames' duplicate half, plus spelledMember against
 // accountMembers): encoding/json folds case, so a strict decode alone would
-// read {"allow_repos": [...], "Allow_Repos": null} as whichever of the two the
-// document wrote last.
+// read {"allow_data_to": [...], "Allow_Data_To": null} as whichever of the two
+// the document wrote last.
 func decodeAccountBlock(raw json.RawMessage) (map[string]Account, error) {
 	var entries map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &entries); err != nil {
@@ -130,7 +195,7 @@ func decodeAccountBlock(raw json.RawMessage) (map[string]Account, error) {
 // document rather than the decoded value: the spelling of an entry's members.
 // It is decodeAccountBlock's twin of checkWrittenProfileFields, in the same
 // shape and for the same reason — a name that differs only in case is matched
-// by encoding/json and by nothing else here, so a misspelt allow_repos leaves
+// by encoding/json and by nothing else here, so a misspelt allow_data_to leaves
 // the nil slice, and what a run then holds is an account whose list of
 // repositories is empty while the node appears to state it.
 //
@@ -164,88 +229,99 @@ func checkWrittenAccountFields(name string, raw json.RawMessage) error {
 }
 
 // validAccounts checks the accounts block, entry by entry: each key an account
-// name, and each value a non-empty list of exact, provider-qualified
-// repositories.
+// name, and each value a list of exact, provider-qualified repositories.
 //
-// Every rule here is about the account's list being the *answer* to "may this
-// token be used by this repository", and each one is a way of losing that
+// An empty list is legal on the READ path (D3807): an account that serves nobody
+// is a state the node may state, and one it must not stall an update over. The
+// WRITE path still refuses it this release (strict), exactly as
+// validProfileAccounts keeps the subset rule: the release behind refuses an
+// empty allow_repos node-wide (F6), and DeriveOwnAccounts publishes an entry
+// with an empty list for an emptied account — so a node this release wrote with
+// one would cost every run in flight, the credentials service and every older
+// CLI the whole policy (D3801). Release N+1 drops the refusal here, beside the
+// allow_repos mirror.
+//
+// The rules that remain are about the account's list being the *answer* to "may
+// this token be used by this repository", and each one is a way of losing that
 // answer rather than stating it:
 //
-//   - an empty list admits nothing, and a block that publishes one is an
-//     account a profile cannot legally name (the subset rule) — the honest
-//     spelling of a token that may be used nowhere is not listing the account
-//     at all;
-//   - "*" admits everything the profile admits, at a stroke, which is the
-//     opposite of what an account's list is for: it is the per-repository
-//     decision (D3), and the derivation cannot even write one (DeriveAccounts
-//     refuses a slug carrying a wildcard, which project_secrets allows for a
-//     list that only decides mounts — its own refusal is the sentence saying
-//     why the two lists differ);
-//   - an entry that is not a canonical, provider-qualified repository name is
-//     a repository nothing matches: MatchRepo compares segment against
-//     segment, and a two-segment "acme/app" would name no repository this
-//     reader could look up.
-func validAccounts(accounts map[string]Account) error {
+//   - "*" admits every repository at a stroke, which is the opposite of what an
+//     account's list is for: it is the account's own per-repository data rule
+//     (D3), and the derivation cannot even write one (a wildcard is not a
+//     repository Canonical can spell);
+//   - an entry that is not a canonical, provider-qualified repository name is a
+//     repository nothing matches: MatchRepo compares segment against segment,
+//     and a two-segment "acme/app" would name no repository this reader could
+//     look up.
+//
+// Both spellings are held to the same rules, because a release-behind reader
+// reads the allow_repos mirror and this one reads allow_data_to: a node whose
+// mirror carries a wildcard or a duplicate is refused here rather than read as
+// one whose account reaches nothing.
+func validAccounts(accounts map[string]Account, strict bool) error {
 	for _, name := range sortedStringKeys(accounts) {
 		at := fmt.Sprintf("projectpolicy: accounts.%s", name)
 		if msg := config.ValidClaudeAccountRef(name); msg != "" {
 			return fmt.Errorf("%s: %s", at, msg)
 		}
 		acct := accounts[name]
-		if len(acct.AllowRepos) == 0 {
-			return fmt.Errorf("%s.allow_repos: an account must name the repositories its token may be used by, and this list is empty (a written null reads the same way): a profile may serve only repositories its accounts cover, so an account list that admits nothing is one no profile can list. Publish derives it from %s in the project's local config — which must name at least one repository for a profile to be able to serve it", at, accountSourcePhrase(name))
+		if strict && len(acct.Reach()) == 0 {
+			return fmt.Errorf("%s.allow_repos: an account's list is empty (a written null reads the same way), and the release behind refuses an empty list node-wide — so publishing one would cost every run in flight the whole policy. Name the repositories this token may be used by, or leave the account out", at)
 		}
-		seen := map[string]bool{}
-		for i, repo := range acct.AllowRepos {
-			if err := ValidPattern(repo); err != nil {
-				return fmt.Errorf("%s.allow_repos[%d]: %w", at, i, err)
+		for _, field := range []struct {
+			key  string
+			list []string
+		}{
+			{"allow_data_to", acct.AllowDataTo},
+			{"allow_repos", acct.AllowRepos},
+		} {
+			seen := map[string]bool{}
+			for i, repo := range field.list {
+				if err := ValidPattern(repo); err != nil {
+					return fmt.Errorf("%s.%s[%d]: %w", at, field.key, i, err)
+				}
+				if strings.Contains(repo, "*") {
+					return fmt.Errorf("%s.%s[%d]: %q carries a wildcard, and an account's list is exact: it names the repositories whose runs may use that token, and a wildcard admits every repository at a stroke. Write the repositories themselves", at, field.key, i, repo)
+				}
+				if seen[repo] {
+					return fmt.Errorf("%s.%s[%d]: %q is listed twice; list each repository once", at, field.key, i, repo)
+				}
+				seen[repo] = true
 			}
-			if strings.Contains(repo, "*") {
-				return fmt.Errorf("%s.allow_repos[%d]: %q carries a wildcard, and an account's list is exact: it is the per-repository decision of which runs may use that token (D3), and a wildcard makes the profile-side subset rule undecidable. Write the repositories themselves, or publish the account's list from %s", at, i, repo, accountSourcePhrase(name))
-			}
-			if seen[repo] {
-				return fmt.Errorf("%s.allow_repos[%d]: %q is listed twice; list each repository once", at, i, repo)
-			}
-			seen[repo] = true
 		}
 	}
 	return nil
 }
 
 // validProfileAccounts holds one profile that lists Claude accounts to the
-// rules of D3 and D4. It is the gate's definition (design
-// project-named-oauth-tokens §4.1, plan Task 1): everything a run of an
-// account's job is bounded by is decided between this profile and the accounts
-// block, and every rule below is a way for the pair to disagree.
+// rules that bind it: every listed account is an account the policy defines,
+// listed once, and no Anthropic API key is mounted beside it (D4). It is the
+// gate's definition (design project-named-oauth-tokens §4.1).
 //
-//   - Every listed account is an account the policy defines. An account's
-//     policy list is what says which repositories its token may be used by, so
-//     a profile naming an account with no entry names a token whose
-//     repositories are undecidable — and, on the job side, a job whose
-//     account segment the deployer cannot compute. Each account once: a
-//     repeated entry is the same account twice, and the two would have to
-//     agree.
-//   - The subset rule (D3): the profile writes its own allow_repos, exactly,
-//     and every account it lists covers every repository on that list. A
-//     profile's list may only narrow what its accounts cover: the account is
-//     the credential, and a repository the account does not cover is one whose
-//     run the token must never reach. An absent list means the project's
-//     (§4.1), which no account's list is required to cover, so it cannot be
-//     decided and is refused; a wildcard makes the same question undecidable,
-//     which is why both ends are exact.
-//   - No Anthropic API key beside the accounts (D4): an account's job holds
-//     its token, and a key mounted on the same profile would be a credential
-//     no OAuth run of that job can use — and would make "which credential does
-//     this job serve" unanswerable from the profile.
+// The subset rule (D3) is kept where a node is WRITTEN and relaxed where one is
+// read (strict, D3805, R6). D3805 removes it: a profile no longer writes its own
+// exact allow_repos, and no account is asked to cover one — the account's own
+// allow_data_to is the whole of its reach (DeriveOwnAccounts), and the
+// per-account job guard reads it at launch. But the release behind still applies
+// the rule to a node it reads, and it refuses the whole node over one profile
+// (F6): a node this release published without the rule would cost every run in
+// flight, the credentials service and every older CLI the whole policy (D3801,
+// the reason Account.MarshalJSON still writes the allow_repos mirror). So the
+// publish path and the `project profile` guard keep the rule one more release,
+// and only the read path drops it now — release N+1 removes it here and from the
+// publisher's gate, beside the allow_data_to write R1 defers.
 //
-// The secrets refusal (isClaudeOAuthSecret) is deliberately NOT relaxed here:
-// this field is the permission, and a Claude OAuth token stays something an
-// operator never lists among a profile's mounts (§4.1).
-func validProfileAccounts(at string, pr Profile, accounts map[string]Account) error {
+// Membership stays because a profile still names the accounts it serves: one job
+// is deployed per (profile, provider, account), so a name the block does not
+// define is a job whose account nothing describes. The secrets refusal
+// (isClaudeOAuthSecret) is deliberately NOT relaxed here: this field is the
+// permission, and a Claude OAuth token stays something an operator never lists
+// among a profile's mounts (§4.1).
+func validProfileAccounts(at string, pr Profile, accounts map[string]Account, strict bool) error {
 	if len(pr.ClaudeAccounts) == 0 {
 		// A profile that lists no account serves none — the state of every
 		// profile today. Its secrets are then the only credential it mounts,
-		// and the rules below are about a list that is not there.
+		// and the rule below is about a list that is not there.
 		return nil
 	}
 	seen := make(map[string]bool, len(pr.ClaudeAccounts))
@@ -254,7 +330,7 @@ func validProfileAccounts(at string, pr Profile, accounts map[string]Account) er
 			return fmt.Errorf("%s.claude_accounts[%d]: %s", at, i, msg)
 		}
 		if _, ok := accounts[ref]; !ok {
-			return fmt.Errorf("%s.claude_accounts[%d]: the policy defines no account %q: accounts.<name> is what says which repositories that account's token may be used by, and a profile may serve only an account the policy defines (one job is deployed per (profile, provider, account), so this entry names a job whose account nothing describes). Publish derives the block from the project's local config — %s — so this node was hand-written, or published from a config whose account was removed since",
+			return fmt.Errorf("%s.claude_accounts[%d]: the policy defines no account %q: one job is deployed per (profile, provider, account), and accounts.<name> is what says which repositories that account's token may be used by, so this entry names a job whose account nothing describes. Publish derives the block from the project's local config (%s) — so this node was hand-written, or published from a config whose account was removed since",
 				at, i, ref, accountSourcePhrase(ref))
 		}
 		if seen[ref] {
@@ -270,7 +346,11 @@ func validProfileAccounts(at string, pr Profile, accounts map[string]Account) er
 			return fmt.Errorf("%s.secrets[%d]: a profile that lists claude_accounts may not also mount an Anthropic API key (D4): an account job holds its account's token, and a key beside it is a credential no OAuth run of that job can use — and which credential the job serves would stop being answerable from the profile. Drop the entry, or the claude_accounts list", at, i)
 		}
 	}
-	// D3: the profile's own list, exact, and covered by every account.
+	// D3, on the write path alone (see the doc): the profile's own list, exact,
+	// and covered by every account it names. The read path has dropped it.
+	if !strict {
+		return nil
+	}
 	if len(pr.AllowRepos) == 0 {
 		return fmt.Errorf("%s.claude_accounts: a profile that lists accounts must write its own allow_repos: an absent list means the project's (%s.allow_repos is not written), and no account is required to cover the project's whole enrollment — so which repositories this profile admits is undecidable against the accounts it serves. Write the repositories this profile admits, exactly, with no wildcard",
 			at, at)
@@ -283,19 +363,18 @@ func validProfileAccounts(at string, pr Profile, accounts map[string]Account) er
 	for _, ref := range pr.ClaudeAccounts {
 		acct := accounts[ref]
 		for _, repo := range pr.AllowRepos {
-			if !AdmitRepo(acct.AllowRepos, repo) {
+			if !AdmitRepo(acct.Reach(), repo) {
 				return fmt.Errorf("%s.claude_accounts: the profile admits %s, and the account %q does not: accounts.%s.allow_repos is %s and profiles.%s.allow_repos is %s, so %s is on the profile's list and not on the account's. An account's list is derived from the project's local config (%s) — add the repository there and publish again, or take it off the profile's allow_repos",
-					at, repo, ref, ref, strings.Join(acct.AllowRepos, ", "), profileNameOf(at), strings.Join(pr.AllowRepos, ", "), repo, accountSourcePhrase(ref))
+					at, repo, ref, ref, strings.Join(acct.Reach(), ", "), profileNameOf(at), strings.Join(pr.AllowRepos, ", "), repo, accountSourcePhrase(ref))
 			}
 		}
 	}
 	return nil
 }
 
-// profileNameOf is the profile name in a path this package spells
-// "projectpolicy: profiles.<name>" (and "...profiles.<name>...."), so a refusal
-// can name the profile and the keys it is about without a second parameter
-// carrying the same string.
+// profileNameOf answers a profile's name from the "projectpolicy: profiles.<name>"
+// path a refusal is built with, so the coverage refusal can name the profile's
+// own list as the operator's config spells it.
 func profileNameOf(at string) string {
 	name := strings.TrimPrefix(at, "projectpolicy: profiles.")
 	if i := strings.IndexByte(name, '.'); i >= 0 {
@@ -384,7 +463,7 @@ func DeriveAccounts(profiles map[string]Profile, accounts map[string]config.Clau
 				return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: the project's own Anthropic API key may serve no repository, and an account's policy list cannot be empty: accounts.%s.allow_repos is profiles.%s.allow_repos — the repositories the profiles naming the key admit — kept where project_secrets.%s.allow_data_to reaches them, and that list is empty. Write the repositories this profile admits, or take the key off the profile",
 					named[ref][0], ref, named[ref][0], config.AnthropicSecret)
 			}
-			out[ref] = Account{AllowRepos: list}
+			out[ref] = NewAccount(list)
 			continue
 		}
 		if ref == config.ProviderKeyAccount {
@@ -402,7 +481,7 @@ func DeriveAccounts(profiles map[string]Profile, accounts map[string]config.Clau
 				return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: the project's provider key may serve no repository, and an account's policy list cannot be empty: accounts.%s.allow_repos is profiles.%s.allow_repos, the repositories the profiles naming it admit, and that list is empty — the provider key is the credentials service's own credential, held once for the project, so no project_secrets entry narrows it. Write the repositories this profile admits, or take the provider key off the profile",
 					named[ref][0], ref, named[ref][0])
 			}
-			out[ref] = Account{AllowRepos: list}
+			out[ref] = NewAccount(list)
 			continue
 		}
 		slugs, source, err := accountSlugs(ref, accounts, projectSecrets, named[ref][0])
@@ -431,12 +510,12 @@ func DeriveAccounts(profiles map[string]Profile, accounts map[string]config.Clau
 					// (config.ProjectSecret.AllowsData, owner ruling of
 					// 2026-10-27), and the default account's list is the one
 					// that reaches a published policy node. It cannot here:
-					// accounts.<name>.allow_repos is exact by D3, because the
-					// subset rule against a profile's own allow_repos is
-					// decided repository by repository. Refused by name, since
-					// Canonical's own sentence would call a pattern that
-					// ValidateProjectSecrets accepts "not a repository".
-					return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: %s holds %q, a pattern, and this account's list is published as accounts.%s.allow_repos, which is exact: a wildcard there makes the subset rule against the profile's own allow_repos undecidable (D3). Name the repositories themselves in %s, or take the account off the profile", profileName, source, slug, ref, source)
+					// accounts.<name>.allow_repos is exact (validAccounts
+					// refuses a wildcard), because a run decides one repository
+					// at a time. Refused by name, since Canonical's own sentence
+					// would call a pattern that ValidateProjectSecrets accepts
+					// "not a repository".
+					return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: %s holds %q, a pattern, and this account's list is published as accounts.%s.allow_repos, which is exact: a wildcard admits every repository at a stroke, and an account's list names the repositories whose runs may use its token (D3). Name the repositories themselves in %s, or take the account off the profile", profileName, source, slug, ref, source)
 				}
 				canonical, err := Canonical(provider, slug)
 				if err != nil {
@@ -448,7 +527,7 @@ func DeriveAccounts(profiles map[string]Profile, accounts map[string]config.Clau
 			}
 		}
 		slices.Sort(list)
-		out[ref] = Account{AllowRepos: list}
+		out[ref] = NewAccount(list)
 	}
 	// The repositories' own entries are the union's other half, and they are
 	// merged last so that an account a profile also names keeps what the
@@ -457,7 +536,7 @@ func DeriveAccounts(profiles map[string]Profile, accounts map[string]config.Clau
 	// (its own D3 check is against the account's list, not against the
 	// profile's).
 	for _, ref := range sortedStringKeys(repoAccounts) {
-		out[ref] = Account{AllowRepos: unionRepos(out[ref].AllowRepos, repoAccounts[ref].AllowRepos)}
+		out[ref] = NewAccount(unionRepos(out[ref].AllowRepos, repoAccounts[ref].AllowRepos))
 	}
 	return out, nil
 }
@@ -480,15 +559,16 @@ func unionRepos(a, b []string) []string {
 // contributing the one canonical name of the repository it is written on to
 // every account it names.
 //
-// The D3 subset rule is asked here, repository by repository, in the shape
-// validProfileAccounts asks it of a profile: an account may serve only what
-// its own list covers — claude_accounts.<n>.allow_data_to for a named account,
-// the project_secrets entry for the default account, the reach
+// The coverage check is asked here, repository by repository: an account may
+// serve only what its own list covers — claude_accounts.<n>.allow_data_to for a
+// named account, the project_secrets entry for the default account, the reach
 // ProjectSecretReaches answers for the axis's two non-account values — so an
 // entry naming an account that does not cover its repository is refused rather
 // than published. The account is the credential, and a repository it does not
 // cover is one whose runs the token must never reach; the refusal names the
-// repository, the account and the block the operator edits.
+// repository, the account and the block the operator edits. This is the one
+// subset rule that survives D3805: it decides a repository's own account entry,
+// never a profile's list.
 //
 // The provider is required and is the entry's own (providerRequired): an
 // allow_repos entry is provider-qualified, and a per-repository job's runs are
@@ -524,21 +604,20 @@ func deriveRepoAccounts(repos map[string]RepoAccount, accounts map[string]config
 			if err := repoAccountCovers(ref, repo, accounts, projectSecrets); err != nil {
 				return nil, fmt.Errorf("%s: %w", one, err)
 			}
-			out[ref] = Account{AllowRepos: append(out[ref].AllowRepos, canonical)}
+			out[ref] = NewAccount(append(out[ref].AllowRepos, canonical))
 		}
 	}
 	for _, ref := range sortedStringKeys(out) {
 		list := out[ref].AllowRepos
 		slices.Sort(list)
-		out[ref] = Account{AllowRepos: slices.Compact(list)}
+		out[ref] = NewAccount(slices.Compact(list))
 	}
 	return out, nil
 }
 
-// repoAccountCovers is D3 for one repository entry: whether the account it
-// names covers the repository at all, and, when it does not, the refusal naming
-// the list the operator edits. It is the same rule validProfileAccounts decides
-// between a profile and the accounts it names, asked here between a repository
+// repoAccountCovers is the coverage rule for one repository entry: whether the
+// account it names covers the repository at all, and, when it does not, the
+// refusal naming the list the operator edits. It is asked between a repository
 // entry and the accounts it names, and it reads each account's own source the
 // way accountSlugs does: a named account's claude_accounts entry, the default
 // account's project_secrets entry, and for the axis's two non-account values the
@@ -609,8 +688,7 @@ func repoAccountCovers(ref, repo string, accounts map[string]config.ClaudeAccoun
 // A repository the value does not reach is left off and never admitted: this
 // list is what a review call of that repository may be served by, and a
 // repository the value's own entry excludes is one the operator said it is not
-// for. D3 then refuses the pair (validProfileAccounts), which is the operator's
-// answer — narrow the profile, or list the repository in the entry.
+// for.
 func nonAccountSlugs(ref, subject, short string, named []string, profiles map[string]Profile, projectSecrets map[string]config.ProjectSecret) ([]string, error) {
 	var list []string
 	for _, profileName := range named {
@@ -623,12 +701,11 @@ func nonAccountSlugs(ref, subject, short string, named []string, profiles map[st
 		// and not here.
 		for _, canonical := range profiles[profileName].AllowRepos {
 			if strings.Contains(canonical, "*") {
-				// A profile that lists accounts must write exact repositories
-				// (validProfileAccounts), and it is refused there too; refused
-				// here first, because this is where the list is built and a
-				// pattern that reached the block would make the subset rule
-				// undecidable.
-				return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: profiles.%s.allow_repos holds %q, a pattern, and %s's list is published as accounts.%s.allow_repos, which is exact: a wildcard there makes the subset rule undecidable (D3). Name the repositories themselves, or take %s off the profile",
+				// A published accounts entry is exact (validAccounts refuses a
+				// wildcard), and a pattern that reached the block would admit
+				// every repository at a stroke. Refused here because this is
+				// where the list is built.
+				return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: profiles.%s.allow_repos holds %q, a pattern, and %s's list is published as accounts.%s.allow_repos, which is exact: a wildcard admits every repository at a stroke, and an account's list names the repositories whose runs may use its token (D3). Name the repositories themselves, or take %s off the profile",
 					profileName, profileName, canonical, subject, ref, short)
 			}
 			if err := ValidPattern(canonical); err != nil {

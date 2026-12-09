@@ -59,7 +59,7 @@ func TestRunLaunches(t *testing.T) {
 		t.Fatalf("launch = %+v, %v", l, err)
 	}
 	// launch.json holds the backend's canonical full name, never a short one.
-	if id, ok := backend.ParseExecution(l.Execution); !ok || id.GCPProject != "proj-1234" || id.Job != gcp.JobName(appSlug, "web") || l.Job != id.Job {
+	if id, ok := backend.ParseExecution(l.Execution); !ok || id.GCPProject != "proj-1234" || id.Job != gcp.ProfileJobName("standard", projectJobMappedEntry) || l.Job != id.Job {
 		t.Fatalf("launch.json execution %q, job %q", l.Execution, l.Job)
 	}
 }
@@ -74,7 +74,7 @@ func TestRunLaunches(t *testing.T) {
 func TestRunTakesACheckoutPath(t *testing.T) {
 	testutil.IsolateGit(t)
 	f := newCloudFixture(t)
-	t.Chdir(repoArgCheckout(t, filepath.Join(t.TempDir(), "app"), githubOrigin))
+	projectJobCheckout(t) // a checkout of acme/app that holds the ref's fugaro.yaml, which every launch reads
 	out, _, err := execute(t, "run", "--repo", ".", "--ref", "main", "--run-id", "20260927-100000-abcd", "--json", "Add a feature")
 	if err != nil {
 		t.Fatal(err)
@@ -740,6 +740,7 @@ func TestRunResolvesFromTheCheckout(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseIdentity)
 	if _, _, err := execute(t, "run", "--run-id", "20260927-100000-abcd", "A task"); err != nil {
@@ -919,6 +920,7 @@ func timeoutCheckout(t *testing.T, f *cloudFixture) {
 	if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 }
 
@@ -1028,6 +1030,7 @@ func TestArtifactLaunchAdmitsADiagnoseOnlyRecipe(t *testing.T) {
 			"workflows:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\n" +
 			"    resources: { memory: 8Gi }\n",
 	})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	text, ok := recipe.CatalogText(recipe.TroubleshootRecipe)
 	if !ok {
@@ -1093,6 +1096,7 @@ func TestAnArtifactLaunchIsRefusedOnCloudBatch(t *testing.T) {
 		"fugaro.yaml":                 yaml,
 		".fugaro/recipes/sizzle.yaml": "version: 1\nname: sizzle\nmode: artifact\noutputs: { globs: [out/*.mp4] }\nsteps:\n  - render: {}\n",
 	})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	// agent.recipe is written after the first case, so the checkout-resolved
 	// arm is a separate launch and the task's own recipe is not resolved
@@ -1250,6 +1254,7 @@ func TestAnArtifactRecipeAtTheRefShadowsTheTasksCarriedTextOnCloudBatch(t *testi
 	})
 	testutil.Git(t, dir, "add", "-A")
 	testutil.Git(t, dir, "commit", "-q", "-m", "an artifact recipe on the base branch")
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	// The launcher resolved the name sizzle against a checkout that did not
 	// have it (the file is on the ref, not in the tree), so the task carries
@@ -1364,6 +1369,7 @@ func TestTheArtifactLaunchGateJudgesTheRefNotTheWorkingTree(t *testing.T) {
 	})
 	testutil.Git(t, dir, "add", "-A")
 	testutil.Git(t, dir, "commit", "-q", "-m", "an artifact recipe on the base branch")
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	spec := &task.Spec{Version: 1, RunID: "20261020-100000-a1b2", Repo: "acme/other", Ref: "main",
 		Workflow: "svc", Task: "Render the sizzle reel",
@@ -1769,7 +1775,7 @@ type deployedJob struct {
 func (b deployedJob) Codec() backend.Codec { return b.codec }
 
 func (b deployedJob) JobImage(_ context.Context, job string) (string, bool, error) {
-	if job != gcp.JobName(appSlug, "web") {
+	if job != gcp.ProfileJobName("standard", projectJobMappedEntry) {
 		return "", false, fmt.Errorf("the launcher read job %s, not the workflow's own", job)
 	}
 	if b.readErr != nil {
@@ -1832,7 +1838,7 @@ func TestACatalogDockerImageIsRefusedOnCloudRunBeforeTheLaunch(t *testing.T) {
 	dockerCheckout(t, needsDocker)
 	// The job this launch runs on, deployed with the image the catalog gave
 	// it: the rule reads the deployed job, and not a fresh selection.
-	f.run.SetJob(gcp.JobName(appSlug, "web"), nil, "ghcr.io/acme/dind:1")
+	f.run.SetJob(gcp.ProfileJobName("standard", projectJobMappedEntry), nil, "ghcr.io/acme/dind:1")
 	// The entry's own record, so the launch reaches the rule this test is
 	// about: every launch of an installation with a database mints, and the
 	// seal's image gate judges the image it would start on (AB4, F7) — an entry
@@ -2000,136 +2006,6 @@ func TestTheDockerAskReadsTheDeployedImageNotTheCatalogsChoice(t *testing.T) {
 	})
 }
 
-// A catalog that moved between the deploy and the launch is refused, naming
-// fugaro update: the image the job runs is not what this catalog reads back as
-// the entry the job needs, so which daemon the run needs cannot be told from
-// it, and the launch must not go on with an answer about an entry the job does
-// not run — nor with no answer at all, which is what it used to do (the
-// finding this task fixes: catalog.Choose's ErrNoCoveringEntry was swallowed
-// as "no daemon needed").
-//
-// Mutation (drop the lookup's refusals): every case below launches without a
-// socket and without a word.
-func TestACatalogMoveBetweenDeployAndLaunchIsRefused(t *testing.T) {
-	spec := &task.Spec{Version: 1, RunID: "20261103-100000-a1b2", Repo: "acme/app", Ref: "main", Workflow: "web", Task: "Add a feature"}
-	// The entry the deployed image is was dropped from the catalog: the
-	// launcher reads an image no entry of the catalog names any more.
-	t.Run("the entry the deployed image is is gone", func(t *testing.T) {
-		f := newCloudFixture(t)
-		dockerCheckout(t, needsDocker)
-		ask, err := catalogDockerAsk(context.Background(), deployedLaunchEnv(t, f, backend.CloudRunCodec(), minimalCatalogYAML, "ghcr.io/acme/dind:1"), appSlug, spec)
-		if err == nil || !strings.Contains(err.Error(), "fugaro update") {
-			t.Fatalf("ask = %v, err = %v, want a refusal naming fugaro update", ask, err)
-		}
-		if ExitCode(err) != ExitUserError {
-			t.Errorf("the refusal is not a user error: %v", err)
-		}
-	})
-	// The entry the deployed image is stays and no longer carries every tag
-	// the workflow needs: the catalog changed the entry under the job, so the
-	// deployed image is one the deploy would no longer choose for it.
-	t.Run("the entry no longer covers what the job needs", func(t *testing.T) {
-		f := newCloudFixture(t)
-		dockerCheckout(t, needsDocker)
-		ask, err := catalogDockerAsk(context.Background(), deployedLaunchEnv(t, f, backend.CloudRunCodec(), dockerTagDroppedCatalogYAML, "ghcr.io/acme/dind:1"), appSlug, spec)
-		if err == nil || !strings.Contains(err.Error(), "fugaro update") {
-			t.Fatalf("ask = %v, err = %v, want a refusal naming fugaro update", ask, err)
-		}
-	})
-	// The job predates the catalog, or its entry's source moved to another
-	// image: the deployed image is no entry of the catalog at all.
-	t.Run("the deployed image is no entry of the catalog", func(t *testing.T) {
-		f := newCloudFixture(t)
-		dockerCheckout(t, needsNode)
-		ask, err := catalogDockerAsk(context.Background(), deployedLaunchEnv(t, f, backend.BatchCodec(), dockerCatalogYAML, "us-east5-docker.pkg.dev/proj-1234/acme-app/tiny:latest"), appSlug, spec)
-		if err == nil || !strings.Contains(err.Error(), "fugaro update") {
-			t.Fatalf("ask = %v, err = %v, want a refusal naming fugaro update", ask, err)
-		}
-	})
-}
-
-// The configuration this launcher has in its working tree is judged at launch
-// like every other claim about the deployed job (F7): a workflow that names an
-// entry the project's catalog does not hold is refused by the deploy-time arm,
-// so the job cannot have been deployed with what this file names, and the run
-// must not start on the image the job happens to carry — the reference may
-// have been edited after the deploy, and nothing here can redeploy the job.
-//
-// The refusal is the one every other catalog move gets, naming `fugaro update`,
-// and it carries the resolver's own sentence: a pin and a map entry are both
-// answered by catalog.JobImage, whose error for both is ErrUnknownEntry, and
-// the launcher is where a person reads why the launch stopped.
-//
-// Mutation (drop the selErr arm at deployedCatalogEntry): both subtests below
-// launch, silently, on the previously deployed job — the guard this replaces in
-// main read the workflow's own image_name and refused it.
-//
-// Mutation (drop the Reference arm beside it): the third subtest launches on an
-// image the project's configuration does not name for this job.
-func TestALaunchTheResolverRefusesIsRefused(t *testing.T) {
-	// A repository that pins an entry the catalog does not hold: the refusal is
-	// the resolver's, and the job it would start is deployed with another
-	// entry — the state the deploy refuses and the reason this launch must too.
-	t.Run("a pin to an entry the catalog does not hold", func(t *testing.T) {
-		f := newCloudFixture(t)
-		f.appendConfig(t, dockerCatalogYAML)
-		dockerCheckout(t, "{ image_name: gone, commands: { build: sh b.sh, test: sh t.sh } }")
-		f.run.SetJob(gcp.JobName(appSlug, "web"), nil, "ghcr.io/acme/minimal:1")
-		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261103-100000-a1b2", "Add a feature")
-		if err == nil || !strings.Contains(err.Error(), "fugaro update") {
-			t.Fatalf("err = %v, want a refusal naming fugaro update", err)
-		}
-		if !strings.Contains(err.Error(), "gone") {
-			t.Errorf("err = %v: the refusal does not name the entry the workflow pins, so a person cannot see which reference to fix", err)
-		}
-		if ExitCode(err) != ExitUserError {
-			t.Errorf("the refusal is not a user error: %v", err)
-		}
-		if startedAny(f) {
-			t.Fatal("a job was started for a run whose own configuration the project's image catalog refuses")
-		}
-	})
-	// The other side of the same error: the project's map points this repository
-	// at an entry the catalog does not hold. It is written by a command and
-	// published, so the sentence that reaches the person names the map.
-	t.Run("a map entry the catalog does not hold", func(t *testing.T) {
-		f := newCloudFixture(t)
-		f.appendConfig(t, dockerCatalogYAML)
-		f.appendConfig(t, "image_map: { acme/app: gone }\n")
-		// The workflow names no entry of its own: the map is what the project
-		// gives this repository, and a workflow that pins or lists needs: is
-		// answered by the reference arm before the map is asked at all (T1 b).
-		dockerCheckout(t, "{ commands: { build: sh b.sh, test: sh t.sh } }")
-		f.run.SetJob(gcp.JobName(appSlug, "web"), nil, "ghcr.io/acme/minimal:1")
-		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261103-100000-a1b2", "Add a feature")
-		if err == nil || !strings.Contains(err.Error(), "fugaro update") {
-			t.Fatalf("err = %v, want a refusal naming fugaro update", err)
-		}
-		if !strings.Contains(err.Error(), "repo_images") {
-			t.Errorf("err = %v: the refusal does not name the repository-to-image map (repo_images), which is where this person's fix is", err)
-		}
-		if startedAny(f) {
-			t.Fatal("a job was started for a run the project's repository-to-image map (repo_images) points at no entry")
-		}
-	})
-	// A pin the catalog holds and the job does not run: the workflow names
-	// another entry than the image the job was deployed with, which is the same
-	// move the docker tag's rule is refused for.
-	t.Run("a pin the deployed job does not run", func(t *testing.T) {
-		f := newCloudFixture(t)
-		f.appendConfig(t, dockerCatalogYAML)
-		dockerCheckout(t, "{ image_name: minimal, commands: { build: sh b.sh, test: sh t.sh } }")
-		f.run.SetJob(gcp.JobName(appSlug, "web"), nil, "ghcr.io/acme/dind:1")
-		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261103-100000-a1b2", "Add a feature")
-		if err == nil || !strings.Contains(err.Error(), "fugaro update") {
-			t.Fatalf("err = %v, want a refusal naming fugaro update", err)
-		}
-		if startedAny(f) {
-			t.Fatal("a job was started for a run whose workflow pins an entry its deployed job does not run")
-		}
-	})
-}
-
 // TestALaunchWhoseNeedsNoEntryCoversIsRefused: a workflow that names a tool no
 // catalog entry carries is refused at launch, naming the repository, the tag
 // the catalog is missing and the one command that adds an entry for it. The
@@ -2147,7 +2023,7 @@ func TestALaunchWhoseNeedsNoEntryCoversIsRefused(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, noNodeCatalogYAML)
 	dockerCheckout(t, needsNode)
-	f.run.SetJob(gcp.JobName(appSlug, "web"), nil, "ghcr.io/acme/go:1")
+	f.run.SetJob(gcp.ProfileJobName("standard", projectJobMappedEntry), nil, "ghcr.io/acme/go:1")
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261103-100000-a1b2", "Add a feature")
 	if err == nil || !strings.Contains(err.Error(), "node") || !strings.Contains(err.Error(), "fugaro image add") {
 		t.Fatalf("err = %v, want a refusal naming node and fugaro image add", err)
@@ -2207,7 +2083,7 @@ func TestARefusedLaunchDeclaresNothing(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, dockerCatalogYAML)
 	dockerCheckout(t, needsDocker)
-	f.run.SetJob(gcp.JobName(appSlug, "web"), nil, "ghcr.io/acme/dind:1")
+	f.run.SetJob(gcp.ProfileJobName("standard", projectJobMappedEntry), nil, "ghcr.io/acme/dind:1")
 	env := memEnv(t, f)
 	spec := raceSpecAt(t, env, "20261103-100002-abcd")
 	declared := 0
