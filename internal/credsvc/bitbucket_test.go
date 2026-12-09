@@ -205,11 +205,9 @@ func bitbucketSvcWith(t *testing.T, mutate func(*svc, *Config), people ...string
 			t.Fatalf("NewAuthenticator: %v", err)
 		}
 		cfg.Auth = a
-		cfg.Repos = map[string]string{bitbucketSlug(t, testBitbucketRepo): testCanonical(t, testBitbucketRepo)}
-		// The project's published policy is the fixture's admission from phase 1
-		// on (D3741): the read mint is asked about repositories of one workspace,
-		// and the table below is what a project with NO published policy falls
-		// back to.
+		// The project's published policy is the fixture's admission (D3741): the
+		// read mint is asked about repositories of one workspace, and since T8 the
+		// policy is the only thing that admits one.
 		s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(testCanonical(t, testBitbucketRepo)))
 		cfg.Client = f.exchange()
 		s.src.docs = [][]byte{doc}
@@ -561,8 +559,7 @@ func TestReadMintRefusesWriteScopes(t *testing.T) {
 // consumer is scoped to, and nothing is exchanged.
 func TestReadMintRefusesAnotherWorkspace(t *testing.T) {
 	other := testElsewhereRepo
-	s, f := bitbucketSvcWith(t, func(s *svc, cfg *Config) {
-		cfg.Repos[bitbucketSlug(t, other)] = testCanonical(t, other)
+	s, f := bitbucketSvcWith(t, func(s *svc, _ *Config) {
 		// The other workspace's repository is admitted too, so what refuses it is
 		// the consumer's workspace (G11) and not admission (D3741).
 		s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(
@@ -1038,21 +1035,20 @@ func TestNewRoutesAuditConsumerKind(t *testing.T) {
 
 // TestReadMintAdmitsByThePublishedPolicy: the read mint resolves its repository
 // with AdmitRepo against the project's published allow_repos per call (D3741,
-// R3) and not off the installation's table.
+// R3) and not off any installation table, which T8 removed.
 //
-// A repository only the policy admits is served — the table holds an unrelated
-// row — one the policy has stopped admitting is refused, and an unreadable
-// policy is the service's own failure. A project with no published policy keeps
-// the table's answer (R5, phase 1).
+// A repository the policy admits is served, one it has stopped admitting is
+// refused, an unreadable policy is the service's own failure, and a project
+// with no published policy admits nothing (T8: the table's answer is gone, so
+// an unpublished project is fail-closed).
 func TestReadMintAdmitsByThePublishedPolicy(t *testing.T) {
-	t.Run("a repository only the policy admits is served", func(t *testing.T) {
-		s, f := bitbucketSvcWith(t, func(s *svc, cfg *Config) {
-			cfg.Repos = map[string]string{bitbucketSlug(t, testElsewhereRepo): testCanonical(t, testElsewhereRepo)}
+	t.Run("a repository the policy admits is served", func(t *testing.T) {
+		s, f := bitbucketSvcWith(t, func(s *svc, _ *Config) {
 			s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(testCanonical(t, testBitbucketRepo)))
 		}, testPersonAccount)
 		resp, body := s.readMint(t, testBitbucketRepo, testPersonAccount)
 		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("the policy admits %s and the table does not hold it: HTTP %d %s", testBitbucketRepo, resp.StatusCode, body)
+			t.Fatalf("the policy admits %s: HTTP %d %s", testBitbucketRepo, resp.StatusCode, body)
 		}
 		if n := len(f.seen()); n != 1 {
 			t.Errorf("the service exchanged the read consumer %d times, want exactly one", n)
@@ -1065,7 +1061,7 @@ func TestReadMintAdmitsByThePublishedPolicy(t *testing.T) {
 		}, testPersonAccount)
 		resp, body := s.readMint(t, testBitbucketRepo, testPersonAccount)
 		if resp.StatusCode != StatusRequestRefused {
-			t.Fatalf("the table holds %s and the policy does not admit it, and the read was answered: HTTP %d %s", testBitbucketRepo, resp.StatusCode, body)
+			t.Fatalf("the policy does not admit %s and the read was answered: HTTP %d %s", testBitbucketRepo, resp.StatusCode, body)
 		}
 		if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, ErrReadUnknownRepository.Error()) {
 			t.Errorf("the refusal is %q, want it to name the class it refused (%s)", e.Message, ErrReadUnknownRepository.Error())
@@ -1091,15 +1087,16 @@ func TestReadMintAdmitsByThePublishedPolicy(t *testing.T) {
 		}
 	})
 
-	t.Run("with no published policy the table answers", func(t *testing.T) {
-		s, _ := bitbucketSvcWith(t, func(s *svc, _ *Config) {
+	t.Run("with no published policy every repository is refused", func(t *testing.T) {
+		s, f := bitbucketSvcWith(t, func(s *svc, _ *Config) {
 			s.policy.sharedFound = false
 		}, testPersonAccount)
-		if resp, body := s.readMint(t, testBitbucketRepo, testPersonAccount); resp.StatusCode != http.StatusOK {
-			t.Fatalf("with no published policy the table holds %s and the read was refused: HTTP %d %s", testBitbucketRepo, resp.StatusCode, body)
+		resp, body := s.readMint(t, testBitbucketRepo, testPersonAccount)
+		if resp.StatusCode != StatusRequestRefused {
+			t.Fatalf("with no published policy %s was answered: HTTP %d %s", testBitbucketRepo, resp.StatusCode, body)
 		}
-		if resp, body := s.readMint(t, testElsewhereRepo, testPersonAccount); resp.StatusCode != StatusRequestRefused {
-			t.Fatalf("with no published policy a repository the table does not hold was answered: HTTP %d %s", resp.StatusCode, body)
+		if n := len(f.seen()); n != 0 {
+			t.Errorf("the service exchanged the read consumer %d times with no published policy, want none", n)
 		}
 	})
 }

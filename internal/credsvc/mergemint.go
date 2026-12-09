@@ -401,7 +401,7 @@ func (s *Server) mergeMint(ctx context.Context, w http.ResponseWriter, r *http.R
 			"the credentials service is stopped by the "+which+" kill switch")
 		return
 	}
-	br, admitted, err := admittedBodyRepo(ctx, s.cfg.Policy, s.cfg.Repos, gitprov.KindGitHub, req.Repository)
+	br, admitted, err := admittedBodyRepo(ctx, s.cfg.Policy, gitprov.KindGitHub, req.Repository)
 	if err != nil {
 		s.refuseMergeMint(ctx, w, caller, "", StatusUnavailable, ErrorStateUnavailable, err.Error())
 		return

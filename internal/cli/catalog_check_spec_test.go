@@ -213,8 +213,8 @@ func TestCatalogCheckSpecRoundTripsThroughItsReader(t *testing.T) {
 		t.Fatalf("the tfvars carry %d repositories, and the spec assigns %d", len(cc.Repositories), len(e.spec.Repositories))
 	}
 	for _, r := range cc.Repositories {
-		if r.Records.Expression != gcp.CatalogRecordsCondition(bucket, r.Slug) || r.Records.Title != gcp.CatalogRecordsConditionTitle(r.Slug) {
-			t.Errorf("the records grant of %s is %+v, want %s under the title for %s", r.Slug, r.Records, gcp.CatalogRecordsCondition(bucket, r.Slug), r.Slug)
+		if r.Records.Expression != gcp.CatalogRepositoryRecordsCondition(bucket, r.Slug) || r.Records.Title != gcp.CatalogRepositoryRecordsConditionTitle(r.Slug) {
+			t.Errorf("the records grant of %s is %+v, want %s under the title for %s", r.Slug, r.Records, gcp.CatalogRepositoryRecordsCondition(bucket, r.Slug), r.Slug)
 		}
 	}
 }

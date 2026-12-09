@@ -341,8 +341,8 @@ func catalogCheckSpec(lc *localcfg.Config, bucket string, paused bool, container
 			Slug:           r.Slug,
 			GitSecretID:    r.grantedGitSecretID,
 			RecordsCondition: Condition{
-				Title:      gcp.CatalogRecordsConditionTitle(r.Slug),
-				Expression: gcp.CatalogRecordsCondition(bucket, r.Slug),
+				Title:      gcp.CatalogRepositoryRecordsConditionTitle(r.Slug),
+				Expression: gcp.CatalogRepositoryRecordsCondition(bucket, r.Slug),
 			},
 		})
 	}

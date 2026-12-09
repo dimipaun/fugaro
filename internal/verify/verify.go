@@ -52,6 +52,16 @@ type Settings struct {
 	// describes a repository that never wrote them.
 	ReportsDeclared bool `json:"reports_declared,omitempty"`
 	TimeoutS        int  `json:"timeout_s"`
+	// VerifyRun and VerifyPackages are the launch's verify scope
+	// (docs/test-level-selection/verify-scope.md): the -run filter and the
+	// packages it applies to, from the task's verify_run/verify_packages. A
+	// test verify hands them to the command as EnvRun/EnvPackages beside
+	// EnvBase and EnvScope; both empty (the common case, and every settings
+	// file written before the fields) is no scope, and a command that reads
+	// neither behaves as it always has. A build and a lint are handed neither,
+	// as they are handed no selection at all.
+	VerifyRun      string `json:"verify_run,omitempty"`
+	VerifyPackages string `json:"verify_packages,omitempty"`
 }
 
 // WriteSettings stores settings in stateDir and prepares the records directory.
@@ -137,9 +147,16 @@ const (
 // command: the commit to measure the change from, and how far back that
 // measurement reaches. A command that reads neither behaves as it did before
 // they existed, and a build and a lint are handed neither.
+//
+// EnvRun and EnvPackages carry the launch's verify scope beside them: the -run
+// filter and the packages it applies to, empty unless the task named a scope
+// (docs/test-level-selection/verify-scope.md). A command that reads neither
+// runs its whole selection, and a build and a lint are handed neither.
 const (
-	EnvBase  = "FUGARO_VERIFY_BASE"
-	EnvScope = "FUGARO_VERIFY_SCOPE"
+	EnvBase     = "FUGARO_VERIFY_BASE"
+	EnvScope    = "FUGARO_VERIFY_SCOPE"
+	EnvRun      = "FUGARO_VERIFY_RUN"
+	EnvPackages = "FUGARO_VERIFY_PACKAGES"
 )
 
 // Record is the result of one `fugaro verify` invocation.
@@ -318,7 +335,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 				selection = sinceSelection(base)
 			}
 		}
-		env = envWithSelection(env, base, scope)
+		env = envWithSelection(env, base, scope, s.VerifyRun, s.VerifyPackages)
 	case KindLint:
 		if o.Rerun {
 			return Record{}, errors.New("--rerun-failed only applies to test")
@@ -697,22 +714,29 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head stri
 }
 
 // envWithSelection is env with EnvBase and EnvScope set — base may be empty,
-// which says the command measures from the base branch. An entry the
+// which says the command measures from the base branch — and, when the launch
+// scoped its verify, EnvRun and EnvPackages beside them. An entry the
 // environment already carries is replaced rather than left beside the new one:
 // a command must see the value this verify computed, never one an outer verify
 // left behind. Nothing is written through to env.
-func envWithSelection(env []string, base string, scope Scope) []string {
-	return append(withoutSelection(env), EnvBase+"="+base, EnvScope+"="+string(scope))
+func envWithSelection(env []string, base string, scope Scope, verifyRun, verifyPackages string) []string {
+	out := append(withoutSelection(env), EnvBase+"="+base, EnvScope+"="+string(scope))
+	if verifyRun != "" || verifyPackages != "" {
+		out = append(out, EnvRun+"="+verifyRun, EnvPackages+"="+verifyPackages)
+	}
+	return out
 }
 
-// withoutSelection is env with EnvBase and EnvScope removed: a command that
-// makes no selection of its own is handed neither variable, never the pair an
-// outer verify left in this process's environment. Nothing is written through
-// to env.
+// withoutSelection is env with EnvBase, EnvScope, EnvRun and EnvPackages
+// removed: a command that makes no selection of its own is handed none of them,
+// never the pair an outer verify left in this process's environment. Nothing is
+// written through to env.
 func withoutSelection(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, e := range env {
-		if name, _, _ := strings.Cut(e, "="); name == EnvBase || name == EnvScope {
+		name, _, _ := strings.Cut(e, "=")
+		switch name {
+		case EnvBase, EnvScope, EnvRun, EnvPackages:
 			continue
 		}
 		out = append(out, e)

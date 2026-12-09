@@ -341,7 +341,7 @@ func (r *psRig) serve(t *testing.T) {
 		// The row's Repo is the CANONICAL repository (projectpolicy.Canonical),
 		// which is what the pairing hands the fence and what ownerName strips
 		// the provider segment off: a slug here is a repository the record's
-		// owner/name patterns can never match (installationRepos).
+		// owner/name patterns can never match.
 		JobAccounts: []credsvc.JobAccount{{
 			Email: psAccount, Slug: psSlug, Repo: psCanonical, Workflow: psWorkflow,
 		}},

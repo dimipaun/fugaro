@@ -165,9 +165,9 @@ type Identity struct {
 	Slug string
 	// Repo is the canonical "<provider>/<owner>/<name>" the launcher signed
 	// into this identity as the frp claim (D3740), re-validated here
-	// (ValidateRepoClaim) and empty on an identity that carries none — every
-	// launcher of the release behind, whose repository is resolved from the
-	// scope's table instead (ResolveRepo, R1).
+	// (ValidateRepoClaim). Since T8 it is the whole of the repository's
+	// resolution: the table that stood in for an identity carrying none is gone
+	// (R1), so an identity with no claim is refused (ErrRepoUnresolved).
 	Repo string
 	// Run is the run id (the fr claim).
 	Run string
@@ -754,15 +754,6 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		return nil, errors.New("credsvc: no Firebase project: the run identity's aud and iss could not be checked")
 	case cfg.Audience == "":
 		return nil, errors.New("credsvc: no audience: the caller's Google ID token could not be checked")
-	case len(cfg.JobAccounts) == 0 && len(cfg.SharedJobAccounts) == 0 && len(cfg.ReviewJobAccounts) == 0 && profileJobProject == "":
-		// All four classes and not the per-repository one alone: a deployment
-		// whose per-repository jobs the job model's switch retired (J5c) has
-		// an empty table of its own and serves its runs as shared and review
-		// jobs — and one whose shared and review tables the switch then
-		// emptied serves them as the profile class, whose project it spells in
-		// GCPProject — while a service with no class at all admits no run and is
-		// one an operator would read as healthy (D143).
-		return nil, errors.New("credsvc: no job service account of any class: the service would admit no run at all")
 	case cfg.Keys == nil:
 		return nil, errors.New("credsvc: no key source: the run identity's signature could not be checked")
 	case cfg.JobKeys == nil:
@@ -2053,13 +2044,13 @@ func contextRepoClaims(claims map[string]any) ([]string, error) {
 // slug (ValidateRepoClaim), so a claim naming another run's repository is the
 // refusal the shape check's own.
 //
-// An identity minted without the claim answers empty and no error: every
-// launcher of the release behind minted none, and its repository is resolved
-// from the scope's table instead (ResolveRepo, R1). What is NOT optional is a
-// claim that IS present: an frp that is not a string, or not a canonical name
-// hashing to this slug, is refused rather than read as none, the rule
-// contextRepoClaims and runScopeClaims keep — the two answers differ, and the
-// one a launcher meant is not this service's to guess.
+// An identity minted without the claim answers empty and no error, and the
+// repository is then unresolved: the table that stood in for the claim in phase
+// 1 is gone (T8, R1), so a caller of one is refused (ErrRepoUnresolved). What is
+// NOT optional is a claim that IS present: an frp that is not a string, or not a
+// canonical name hashing to this slug, is refused rather than read as none, the
+// rule contextRepoClaims and runScopeClaims keep — the two answers differ, and
+// the one a launcher meant is not this service's to guess.
 //
 // No value is repeated in a refusal: the name is caller text, and the rules it
 // broke are the whole of what an operator needs to read.

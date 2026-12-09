@@ -18,8 +18,8 @@ package runner
 // a `vertex` run can carry it while its Vertex calls are still the job's own.
 // The CLI's halves of the same rule (validate, update --repo) read the local
 // config, which a run has no document for, and this release leaves them
-// refusing: a `vertex` run never takes the service here (ServiceSwitchedAuth),
-// so a gate lifting the refusal would green-light a run this file's
+// refusing: a `vertex` run never takes the service here (the switch serves it
+// none), so a gate lifting the refusal would green-light a run this file's
 // TestLegacyVertexIsStillRefusedUnderEnforce refuses. CS6 moves both, and
 // internal/cli's TestTheVertexRefusalAgreesWithTheRunner holds the two answers
 // on one fixture.

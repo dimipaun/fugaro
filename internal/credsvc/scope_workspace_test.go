@@ -277,11 +277,12 @@ func newWS2Scope(t *testing.T, node *wsNode, mutate ...func(*WorkspaceScopeConfi
 
 // onRepo is the run identity of the same member's job naming another
 // repository: the identity Verify holds to the uid, so the three claims move
-// together.
-func onRepo(slug string) func(map[string]any) {
+// together — the slug the uid is built from, and the name the run carries.
+func onRepo(canonical string) func(map[string]any) {
+	slug := mustSlug(canonical)
 	return func(c map[string]any) {
 		uid := "r~" + slug + "~" + strings.TrimPrefix(c["user_id"].(string), "r~"+wsSlug+"~")
-		c["sub"], c["user_id"], c["fs"] = uid, uid, slug
+		c["sub"], c["user_id"], c["fs"], c["frp"] = uid, uid, slug, canonical
 	}
 }
 
@@ -767,7 +768,7 @@ func TestWorkspaceScopeHoldsTheSlugToTheCallingAccount(t *testing.T) {
 	// The run on the other repository is a call the scope will not serve: the
 	// slug is not in the table, so the front door's pairing refuses it (see
 	// TestAnUnlistedRepositoryNamesTheFix for the refusal itself).
-	sc = s.served(t, MessagesPath, wsAccountA, onRepo(wsSlugOther))
+	sc = s.served(t, MessagesPath, wsAccountA, onRepo(wsRepoOther))
 	if _, ok := sc.Repos()[wsSlugOther]; ok {
 		t.Error("Repos() holds a repository the calling account is not declared on: the workspace owner's declaration is what the run is held to")
 	}
@@ -794,7 +795,7 @@ func TestWorkspaceScopeHoldsTheSlugToTheCallingAccount(t *testing.T) {
 	node.Members[0].JobAccountRepos[1].Repos = []string{wsRepoOther}
 	s = newWS2Scope(t, wsPublished(node))
 	s.serveOn(wsMemberA, []string{wsRepo, wsRepoOther}, wsPoolName)
-	sc = s.served(t, MessagesPath, wsAccountA2, onRepo(wsSlugOther))
+	sc = s.served(t, MessagesPath, wsAccountA2, onRepo(wsRepoOther))
 	if canonical, ok := sc.Repos()[wsSlugOther]; !ok || canonical != wsRepoOther {
 		t.Errorf("Repos() for the member's second account = %v, want the repository ITS declaration names", sc.Repos())
 	}
@@ -850,7 +851,7 @@ func TestWorkspaceScopeFenceChecksTheNameAgainstTheCallingAccountsOwnList(t *tes
 	// is what makes the refusal above the account's declaration and not the
 	// workspace's: the name is checked against the list of the account the call
 	// verified from.
-	scOther := s.served(t, MessagesPath, wsAccountA2, onRepo(wsSlugOther))
+	scOther := s.served(t, MessagesPath, wsAccountA2, onRepo(wsRepoOther))
 	if got, err := scOther.Forge().Covers(ctx, wsRepoOther); err != nil || !got {
 		t.Errorf("Covers(%q) for the member's second account = (%v, %v), want true: its own declaration holds it", wsRepoOther, got, err)
 	}
@@ -881,7 +882,7 @@ func TestWorkspaceScopeServesASharedProjectJob(t *testing.T) {
 		{"the second repository", wsSlugOther, wsRepoOther},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sc := s.served(t, MessagesPath, wsAccountA2, onRepo(tc.slug))
+			sc := s.served(t, MessagesPath, wsAccountA2, onRepo(tc.repo))
 			if len(sc.Repos()) != 2 {
 				t.Errorf("Repos() = %v, want both of the shared job's repositories: the declaration is a list, and both of its runs resolve through it", sc.Repos())
 			}
@@ -924,7 +925,7 @@ func TestAnUnlistedRepositoryNamesTheFix(t *testing.T) {
 		t.Fatalf("the call on the declared repository = %d, want 200: %s", resp.StatusCode, body)
 	}
 
-	resp, body = svc.callPath(t, MessagesPath, callBody("ws2-unlisted"), s.hdr(wsAccountA, onRepo(wsSlugOther)))
+	resp, body = svc.callPath(t, MessagesPath, callBody("ws2-unlisted"), s.hdr(wsAccountA, onRepo(wsRepoOther)))
 	if resp.StatusCode != StatusUnverified {
 		t.Errorf("the call on an undeclared repository = %d, want %d", resp.StatusCode, StatusUnverified)
 	}

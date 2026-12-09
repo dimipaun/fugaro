@@ -4,16 +4,17 @@
 // policy is keyed by (projectpolicy.Canonical). The launcher names it, the
 // ticket route validates it and the issuer signs it into the run identity as
 // the frp claim (token.ClaimRepo, D3740), and every route resolves it here:
-// from the claim where the identity carries one, and from the scope's table
-// where it does not (the phase-1 fallback of R1). One resolution, so the
-// pairing a route was admitted by and the run's own claim cannot disagree
-// about one run.
+// from the claim, and from nothing else. One resolution, so the pairing a
+// route was admitted by and the run's own claim cannot disagree about one run.
 //
-// The table is a lookup for an installation and a FENCE for a workspace: a
-// workspace member's table holds only the repositories the workspace owner
-// declared for the calling job account, so a claim that disagrees with it is
-// refused rather than allowed to widen it (R7). This file changes no route;
-// it is the one place every reader that must move to the claim moves to
+// The installation's slug table is gone (T8, R1): the service starts with no
+// table at all, and a run identity that carries no claim names no repository
+// and is refused rather than looked up. What is left of a table is a
+// workspace's, and that one is a FENCE and not a lookup: a workspace member's
+// table holds only the repositories the workspace owner declared for the
+// calling job account, so a claim that disagrees with it is refused rather
+// than allowed to widen it (R7). This file changes no route; it is the one
+// place every reader that must move to the claim moves to
 // (docs/credentials-identity-repo/repo-claim.md lists them).
 package credsvc
 
@@ -25,9 +26,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
-// ErrRepoUnresolved is the refusal of a run whose repository neither its claim
-// nor the scope's table answers: no route serves it, and the caller answers
-// its own refusal rather than guessing a name from the slug's text.
+// ErrRepoUnresolved is the refusal of a run whose identity carries no
+// repository claim: no route serves it, and the caller answers its own refusal
+// rather than guessing a name from the slug's text.
 var ErrRepoUnresolved = errors.New("credsvc: the run's repository is unresolved")
 
 // ErrRepoFence is the refusal of a claim that disagrees with a scope whose
@@ -67,31 +68,30 @@ func ValidateRepoClaim(slug, name string) error {
 	return nil
 }
 
-// ResolveRepo answers the canonical repository a run's route acts on: the claim
-// where the identity carries one, the scope's table where it is absent, and a
-// refusal where neither answers.
+// ResolveRepo answers the canonical repository a run's route acts on: the
+// claim the identity carries, and a refusal where it carries none.
 //
-// The claim is preferred because it is what phase 2 serves from (R1): a
-// repository covered only by an allow_repos glob has no table row, and the
-// signed name is the only place it is written. The table is the phase-1
-// fallback, for an identity minted before the claim existed.
+// The claim is the whole answer since T8 (R1): the installation's slug table
+// is gone, so a repository covered only by an allow_repos glob — one the table
+// never held — is served exactly as one it did, and an identity that carries no
+// name names no repository this service can act on. That identity is a run
+// minted before the phase-2 release, which R1's in-flight check is what keeps
+// from existing.
 //
-// fence says whether the table is the OWNER's fence rather than a lookup — a
-// workspace member's table, which holds only the repositories the workspace
-// owner declared for the calling job account. Where it is, the table is a bound
-// and not a fallback: a claim that disagrees with it, and a slug it does not
-// hold, are refused rather than served, so a claim can never widen what the
-// owner declared (R7).
+// table is the only table left, and fence says what it is: a workspace
+// member's, which holds only the repositories the workspace owner declared for
+// the calling job account. Where it is, the table is a BOUND and not a lookup:
+// a claim that disagrees with it, and a slug it does not hold, are refused
+// rather than served, so a claim can never widen what the owner declared (R7).
+// An installation answers nil here and fence false (Scope.Repos).
 func ResolveRepo(claimed, slug string, table map[string]string, fence bool) (string, error) {
-	tabled, hasTable := table[slug]
 	if claimed == "" {
-		if hasTable && tabled != "" {
-			return tabled, nil
-		}
 		return "", ErrRepoUnresolved
 	}
-	if fence && (!hasTable || tabled != claimed) {
-		return "", ErrRepoFence
+	if fence {
+		if tabled, held := table[slug]; !held || tabled != claimed {
+			return "", ErrRepoFence
+		}
 	}
 	return claimed, nil
 }

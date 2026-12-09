@@ -141,4 +141,21 @@ func TestLocalExecKeepsItsAuth(t *testing.T) {
 	if got := cloud.modelAuth(); got != config.DefaultAgentAuth {
 		t.Errorf("a cloud run's modelAuth() = %q, want %s", got, config.DefaultAgentAuth)
 	}
+	// The two arms the review asked this test to pin beside the auth, both read
+	// off the same raw auth and so both moved by the hold (R8, D3764): the
+	// account walk a local oauth run stands on, and the built-in Vertex member
+	// a local vertex run holds and a local api-key run does not.
+	if !resolvedRun(t, fixtureAuth(t, "oauth"), true).accountWalkApplies() {
+		t.Error("a local oauth run does not stand on the account walk: its own subscription is what its stages' accounts are chosen from")
+	}
+	if cloud.accountWalkApplies() {
+		t.Error("a cloud run stands on the account walk: its model path is the vertex arm and the service holds the accounts (D3171)")
+	}
+	vertexMember := config.PoolMember{Name: "vertex", Type: config.CredentialTypeVertex}
+	if resolvedRun(t, fixtureAuth(t, "api-key"), true).poolMemberHeld(vertexMember) {
+		t.Error("a local api-key run holds the built-in Vertex member: it authenticates with its own key and holds no service account")
+	}
+	if !resolvedRun(t, fixtureAuth(t, "vertex"), true).poolMemberHeld(vertexMember) {
+		t.Error("a local vertex run does not hold the built-in Vertex member: it authenticates as the developer's own identity, which is what the member names")
+	}
 }

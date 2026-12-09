@@ -497,6 +497,13 @@ type runOptions struct {
 	usedUSD, usedTokens, usedTime, usedReviewRounds string
 	// used is the four figures above, parsed.
 	used chainUsedFigures
+	// verifyRun and verifyPackages are --verify-run and --verify-packages: the
+	// launch's verify scope, a -run regular expression and the packages it
+	// applies to (docs/test-level-selection/verify-scope.md). Both empty (the
+	// default) is the workflow's whole test command, and the launch writes no
+	// field. They are validated together (verifyScopeFlag) before the cloud is
+	// opened, stored in the task and handed to every test verify of the run.
+	verifyRun, verifyPackages string
 }
 
 func newRunCmd() *cobra.Command {
@@ -602,6 +609,8 @@ func newRunCmd() *cobra.Command {
 	f.StringArrayVar(&o.paths, "path", nil, "declare a path this run will touch, matched against the rigor.areas rules in effect (the repository's, and the project layer's beside them): repeatable; a run that declares none matches no area rule")
 	f.StringArrayVar(&o.contextRepos, "context", nil, "a repository this run reads and never writes, as owner/name: repeatable, at most "+fmt.Sprint(task.MaxContextRepos)+", each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the read-only token a context repository is cloned with is the installation's credentials service's, which needs the GitHub App installed on it. Refused for a Bitbucket repository and where the installation's credentials service does not serve the repository")
 	f.StringVar(&o.tier, "tier", "", "the expectation tier to dispatch this run at: "+tier.List()+". It is what the run is expected to cost and take (governance.tiers in fugaro.yaml and the project layer), and never a cap: the run's own budget cap stays the ceiling. A --pr follow-up keeps the tier its PR's runs recorded; without this flag a run carries no expectation at all")
+	f.StringVar(&o.verifyRun, "verify-run", "", "scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own")
+	f.StringVar(&o.verifyPackages, "verify-packages", "", "the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe")
 	f.StringVar(&o.reviewLevelsPath, "review-levels", "", "read the run's own review levels from this YAML file, or - for stdin: the block the task stores as review_levels (l1, l2, l3, each of model, effort, none and focus), decoded strictly, with no key on no level meaning the configuration decides it. Asking for levels needs a job image whose runner acts on them, so a launch on an older one is refused and names fugaro image refresh; without the flag the run resolves its levels from its configuration and its mode alone")
 	// Hidden: see the field's own note on the generated reference.
 	f.StringVar(&o.reviewRun, "review-run", "", "carry the findings of review RUN (<repo-slug>/<run-id> or a run ID) into this fix round's brief; needs --pr, and refused with a mode: review recipe")
@@ -620,7 +629,7 @@ func newRunCmd() *cobra.Command {
 }
 
 // taskFlags are the flags --retry excludes: the stored task.json supplies them.
-var taskFlags = []string{"repo", "change-set", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "security", "no-compression", "review-levels", "review-run", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
+var taskFlags = []string{"repo", "change-set", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "security", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
 
 // prFlags are the flags --pr excludes: the previous run on the PR supplies them.
 var prFlags = []string{"ref", "workflow"}
@@ -723,6 +732,13 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 		// --tier, resolved the same way and for the same reason: the
 		// vocabulary is closed, and a launch that names none writes no field.
 		if err = tierFlag(o); err != nil {
+			return err
+		}
+		// --verify-run and --verify-packages, validated here with the flags
+		// above and for the same reason: the expression is the caller's own
+		// text, and both a missing half and one that does not compile are
+		// refused before the cloud is opened (verifyScopeFlag).
+		if err = verifyScopeFlag(o); err != nil {
 			return err
 		}
 		// --context, validated here with the two above and for the same
@@ -931,6 +947,13 @@ func runRun(cmd *cobra.Command, o *runOptions, args []string) error {
 				// both write it, and --retry refuses the flag outright.
 				if o.promote != "" {
 					return userErr("--promote raises an area of the repository's own code, and --recipe %s reviews a pull request instead of raising one (fugaro run --promote <area> --mode <level> launches the promote pass, with no --recipe)", rr.Name)
+				}
+				// --verify-run and --verify-packages are refused here for the
+				// same reason: a review run reviews a pull request and runs no
+				// verify of its own, so reviewSpec builds no field for the
+				// scope and the filter would reach nothing.
+				if err := refuseVerifyScopeOnReview(o, rr.Name); err != nil {
+					return err
 				}
 				if lo, hi, ok := recipe.ReviewPRRange(rr.Name); ok {
 					if n := len(o.pr); n < lo || n > hi {
@@ -1792,7 +1815,7 @@ func plannedRun(ctx context.Context, env *cloudEnv, o *runOptions, slug string, 
 		Providers:      mixRoutes(env, spec.Repo, cfg),
 		Prices:         prices,
 		ModelRouting:   table,
-		ServiceHeldKey: serviceHoldsAppKey(env.lc, spec.Repo, len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, "", env.policyMode(ctx), false)) > 0),
+		ServiceHeldKey: serviceHoldsAppKey(env.lc, spec.Repo, len(credentialsServiceLaunchEnv(env.lc, "", spec.Repo, env.policyMode(ctx), false)) > 0),
 	}
 	eff, _ := chainLimitPolicyOf(ctx, env, spec, cfg).merge(o.limits.layer())
 	run.Policy = eff
@@ -2829,7 +2852,8 @@ func buildAttemptSpec(plan *attemptPlan, o *runOptions, text string) (string, *t
 	// area's rule decides for exactly the paths it raises (promotePaths).
 	spec := &task.Spec{Version: 1, RunID: runID, Repo: plan.repo, Ref: plan.ref, BaseBranch: plan.base, Workflow: plan.workflow, Task: text, Title: o.title,
 		PlanTask: o.planTask, RequestedBy: plan.me, Batch: o.batch, Recipe: plan.recipe, Mode: plan.mode,
-		Rigor: rigor.Rigor(o.rigor), Paths: promotePaths(plan.promote, o.paths), Promote: plan.promote, Tier: tier.Tier(o.tier), DigestRuns: plan.digestRuns}
+		Rigor: rigor.Rigor(o.rigor), Paths: promotePaths(plan.promote, o.paths), Promote: plan.promote, Tier: tier.Tier(o.tier), DigestRuns: plan.digestRuns,
+		VerifyRun: o.verifyRun, VerifyPackages: o.verifyPackages}
 	if plan.totalOverride != "" {
 		spec.Overrides.TotalTimeout = plan.totalOverride
 	}
@@ -3663,17 +3687,6 @@ func defaultBranchPolicyLayer(ctx context.Context, repo string) policy.Layer {
 		AllowedModels: p.AllowedModels, MaxOutputCoder: p.MaxOutputTokens.Coder, MaxOutputReviewer: p.MaxOutputTokens.Reviewer}
 }
 
-// checkoutAgentAuth answers the pair credentialsServiceLaunchEnv judges the
-// service switch with. The launch reads no auth (R1, D3762), so every document
-// takes the arm a documentless launch takes — the address on a repository's own
-// job wherever the installation carries the service, which is the answer a
-// `vertex` one took (F5) — and the helper answers that arm for every caller.
-// The signature stays because launch_budget.go, launch_batch.go and
-// launch_identity.go still call it; RA27 deletes it with the parameter.
-func checkoutAgentAuth(co *config.Config) string {
-	return ""
-}
-
 // claudeAccountAllowed refuses name (already resolved: flag, agent.oauth_token
 // or an inherited follow-up value) unless it is the repository's default
 // account. Checked before any network call, build-record read or task.json
@@ -4058,7 +4071,7 @@ func contextReposRefusal(ctx context.Context, env *cloudEnv, slug string, spec *
 	if job != nil && spec.Mode != recipe.ModeReview {
 		jobName, jobProfile = job.Name, job.Profile
 	}
-	if len(credentialsServiceLaunchEnv(env.lc, jobProfile, spec.Repo, "", env.policyMode(ctx), false)) == 0 {
+	if len(credentialsServiceLaunchEnv(env.lc, jobProfile, spec.Repo, env.policyMode(ctx), false)) == 0 {
 		if jobName != "" {
 			// The shared job's refusal answers the two things that can leave
 			// such a job without an address now that its profile's own answer is
@@ -4698,6 +4711,13 @@ func createTask(ctx context.Context, env *cloudEnv, s *runstore.Store, spec *tas
 	// it is the one place a task whose runner cannot upgrade itself is caught
 	// whatever built the spec.
 	if err := refuseBelowRunnerFloor(ctx, env, s.Slug(), spec, warn); err != nil {
+		return err
+	}
+	// The verify scope's own gate, asked at the same one place and for the
+	// same reason: a task carrying verify_run/verify_packages onto an image
+	// whose runner cannot read them dies at bootstrap (F5), so the launch is
+	// refused here rather than writing it.
+	if err := refuseVerifyScopeOnOlderImage(ctx, env, s.Slug(), spec, warn); err != nil {
 		return err
 	}
 	err := s.CreateTask(ctx, spec)
@@ -5808,7 +5828,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if job != nil {
 		jobProfile = job.Profile
 	}
-	lspec.Env = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, "", env.policyMode(ctx), reviewJob)
+	lspec.Env = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, env.policyMode(ctx), reviewJob)
 	// A launch on a shared project job writes no model environment: the job is
 	// shared by every repository of its profile, so the routes, the prices and
 	// the allow-list a run goes by are the owner's published policy node's, and
@@ -5964,17 +5984,6 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	return done(l, "launched") // the claim stays in place for good
 }
 
-// repoServiceAuth answers the pair credentialsServiceLaunchEnv judges the
-// switch's third condition with. The launch reads no auth (R1, D3762), so the
-// arm it takes is the documentless one — a repository's own job is handed the
-// address wherever the installation carries the service, which is the answer a
-// `vertex` repository took (F5, F21) — and this helper answers that arm for
-// every caller. The signature stays because launch_identity.go, launch_budget.go
-// and launch_batch.go still call it; RA27 deletes it with the parameter.
-func (e *cloudEnv) repoServiceAuth(ctx context.Context, spec *task.Spec) string {
-	return ""
-}
-
 // servicesLaunchEnv is the launch entry that stamps the services the job's
 // own catalog entry declares: backend.ServicesEnv set to the entry's list,
 // space separated, which is exactly the value `fugaro-services` reads.
@@ -5999,30 +6008,24 @@ func servicesLaunchEnv(entry config.Entry) string {
 // service's URL, under the one name the runner and the keyless GitHub path
 // both read, or nothing at all. sharedProfile is the PROFILE of the shared
 // project job this launch resolved, or "" for a repository's own job, and repo
-// is the repository the run works on. auth is kept for the signature alone
-// (RA27 deletes it with the parameter): the launch reads no agent.auth (R1,
-// D3762), so every caller passes "" and both arms take the arm a documentless
-// launch takes.
+// is the repository the run works on.
 //
 // THE ADDRESS DECIDES, and it is the same function the plan decides with
-// (infra.CredentialsServiceAddress, which is infra.CredentialsServiceServes for
-// every auth and the installation's own block for a `vertex` one, D3326/F17):
-// the installation has the block — and this repository's own record and this
-// machine's tfvars of its root stand in where the document could not be read
-// (deployed, below). The URL is not a hint: the same variable is what opens the
-// git provider keyless (internal/gitprov/providers/providers.go), which reads no
-// App key at all once it is set, and what makes a Bitbucket repository a
-// proxied one (proxiedRepo). A job that still mounts its own model credential
-// and is handed the address of a service that cannot serve it would lose the
-// credential it has and get nothing in its place.
+// (infra.CredentialsServiceAddress): the installation has the block, and the
+// URL is what opens the git provider keyless
+// (internal/gitprov/providers/providers.go), which reads no App key at all once
+// it is set, and what makes a Bitbucket repository a proxied one (proxiedRepo).
+// A job that still mounts its own model credential and is handed the address of
+// a service that cannot serve it would lose the credential it has and get
+// nothing in its place.
 //
 // The launch reads no agent.auth (R1, D3762), so the arm every document takes is
 // the one A VERTEX REPOSITORY always took (D3326): the address is what its
 // runner fetches its workflow secrets through (internal/runner's
 // fetchWorkflowSecrets), and an installation that carries the block hands it to
-// every repository's own job. A `vertex` repository is told without being served
-// — the service holds no credential of its — and the F21 arm below is what tells
-// a documentless launch apart from it.
+// every repository's own job — a repository the switch serves no credential of
+// is told without being served, because the address is the installation's own
+// block and not the switch (D3326, F17).
 //
 // That is the answer for a repository's OWN job. A launch on a shared project
 // job is judged on its PROFILE (below), because that is the switch its mounts
@@ -6133,7 +6136,7 @@ func servicesLaunchEnv(entry config.Entry) string {
 // review says this launch runs on a shared job's review-only variant
 // (spec.Mode's review mode), which the caller resolves before it calls this:
 // such a launch is told nothing, whatever the job and the config say.
-func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, auth, mode string, review bool) []string {
+func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, mode string, review bool) []string {
 	if lc == nil || review {
 		return nil
 	}
@@ -6164,21 +6167,12 @@ func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, auth,
 			config.ProviderKeysServedEnv + "=" + config.ServedValue,
 		}
 	}
-	// Two arms, one answer, exactly as the repository root's plan reads them
-	// (internal/infra's resolve): the address, which is the release-1 bridge
-	// with the vertex arm beside it, and the table, which does not read
-	// agent.auth at all. A repository the table serves is told about the
-	// service whatever its file names — whose chain the service serves on its
-	// own identity (D3174) — and a repository the bridge would serve, or a
-	// `vertex` one of an installation that has the block, keeps its answer.
-	serves := infra.CredentialsServiceAddress(installed, auth) ||
-		infra.CredentialsServiceServesChains(installed, infra.ChainPlanFor(lc, repo))
-	if auth == "" && !serves {
-		// No document this launcher could read: the service is on wherever the
-		// installation has it, so the address goes out (D143).
-		serves = installed
-	}
-	if !serves {
+	// A repository's own job is handed the address wherever the installation
+	// carries the block, and on nothing else (D3326, F17): the address is the
+	// installation's own block, so a repository the switch serves no credential
+	// of is told without being served, and a repository the switch holds off is
+	// still told where the service is.
+	if !installed {
 		return nil
 	}
 	return []string{envCredentialsServiceURL + "=" + lc.CredentialsService.URL}

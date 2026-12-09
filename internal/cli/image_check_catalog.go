@@ -294,16 +294,24 @@ func (t *catalogCheckTarget) evaluate(ctx context.Context, e config.Entry, r cat
 		return ev, fmt.Errorf("the catalog entry %s is built from %s's Dockerfile, but the installed catalog check job assigns it to %s: %s",
 			pluginwire.Printable(e.Name), pluginwire.Printable(e.Source.Repo), pluginwire.Printable(r.Repo), catalogNotInstalledReason)
 	}
-	recKey, err := gcp.CatalogRecordKey(slug, e.Name)
+	recKeys, err := gcp.CatalogRecordReadKeys([]string{slug}, e.Name)
 	if err != nil {
 		return ev, err
 	}
-	data, _, err := t.bucket.Read(ctx, recKey)
-	switch {
-	case errors.Is(err, blobx.ErrNotExist):
-	case err != nil:
-		return ev, fmt.Errorf("reading %s: %w", recKey, err)
-	default:
+	var data []byte
+	var recKey string
+	for _, key := range recKeys {
+		d, _, rerr := t.bucket.Read(ctx, key)
+		switch {
+		case errors.Is(rerr, blobx.ErrNotExist):
+			continue
+		case rerr != nil:
+			return ev, fmt.Errorf("reading %s: %w", key, rerr)
+		}
+		data, recKey = d, key
+		break
+	}
+	if recKey != "" {
 		rec, perr := imagecheck.ParseCatalogRecordState(data)
 		if perr != nil {
 			// A workflow's unreadable record is replaced by the build's own

@@ -1016,33 +1016,9 @@ func TestCredentialsServiceConfigBuildsFromAFullEnvironment(t *testing.T) {
 	if len(cfg.JobAccounts) != 1 || cfg.JobAccounts[0] != want[0] {
 		t.Fatalf("job accounts = %+v, want %+v", cfg.JobAccounts, want)
 	}
-	// The repository table is the same rows read the other way round
-	// (RepositoryTableFor), and it is pinned by value for the same reason the
-	// accounts are: it is what resolves a review caller's slug to the
-	// repository the pairing is made against, so a table that lost a row would
-	// refuse review calls for a repository this installation serves.
-	wantRepos := map[string]string{"acme-webapp-cf67624405f4121a": "github/acme/webapp"}
-	if len(cfg.Repos) != len(wantRepos) {
-		t.Fatalf("repository table = %v, want %v", cfg.Repos, wantRepos)
-	}
-	for slug, repo := range wantRepos {
-		if got := cfg.Repos[slug]; got != repo {
-			t.Errorf("repository table[%q] = %q, want %q", slug, got, repo)
-		}
-	}
-	// The App ID table (D3813) is keyed by that same slug, because it is the key
-	// the read route resolves a repository to before it signs a mint: a table
-	// keyed by anything else would leave the route with nothing to sign as, and
-	// it is pinned by value for the reason the two tables above are.
-	wantAppIDs := map[string]string{"acme-webapp-cf67624405f4121a": "1234"}
-	if len(cfg.RepoAppIDs) != len(wantAppIDs) {
-		t.Fatalf("App ID table = %v, want %v", cfg.RepoAppIDs, wantAppIDs)
-	}
-	for slug, id := range wantAppIDs {
-		if got := cfg.RepoAppIDs[slug]; got != id {
-			t.Errorf("App ID table[%q] = %q, want %q", slug, got, id)
-		}
-	}
+	// The repository table the configuration used to carry is gone (T8, R1):
+	// the repository is the run identity's own signed name, so the row above
+	// is the whole of what this document says about one.
 	// Every piece NewServer requires is built here, and the one set that is
 	// deliberately left empty is the shared project jobs' accounts (Global
 	// Constraint 6: per-repository jobs only until C3.9).
@@ -1127,17 +1103,8 @@ func TestCredentialsServiceConfigReadsARepositoryRow(t *testing.T) {
 	if len(cfg.JobAccounts) != 0 {
 		t.Errorf("job accounts = %+v, want none: a row that names no workflow is a repository and no job, and an account derived from it is one no deployment creates", cfg.JobAccounts)
 	}
-	wantRepos := map[string]string{"acme-webapp-cf67624405f4121a": "github/acme/webapp"}
-	if len(cfg.Repos) != len(wantRepos) {
-		t.Fatalf("repository table = %v, want %v: the row still names the repository, which is what a run's slug is resolved with", cfg.Repos, wantRepos)
-	}
-	for slug, repo := range wantRepos {
-		if got := cfg.Repos[slug]; got != repo {
-			t.Errorf("repository table[%q] = %q, want %q", slug, got, repo)
-		}
-	}
 	if _, err := credsvc.NewServer(cfg); err != nil {
-		t.Fatalf("NewServer refused a switched installation's configuration, whose per-repository class is empty and whose repository table is not: %v", err)
+		t.Fatalf("NewServer refused a switched installation's configuration, whose per-repository class is empty: %v", err)
 	}
 }
 
@@ -1254,11 +1221,6 @@ func TestCredentialsServiceConfigRefusesAMalformedVariable(t *testing.T) {
 		{
 			name:  "the job accounts are an object",
 			set:   map[string]string{envJobAccounts: `{"provider":"github"}`},
-			names: []string{envJobAccounts},
-		},
-		{
-			name:  "the job accounts are empty",
-			set:   map[string]string{envJobAccounts: `[]`},
 			names: []string{envJobAccounts},
 		},
 		{
@@ -2268,5 +2230,26 @@ func TestWorkspaceModeWithoutARosterGrantsNothing(t *testing.T) {
 	}
 	if _, err := credsvc.NewServer(cfg); err != nil {
 		t.Fatalf("NewServer refused the configuration of a workspace with no roster node: %v", err)
+	}
+}
+
+// The converged installation (J5c): the job document holds repository rows
+// alone and the shared and review documents are empty, so the profile-job
+// class is the only one that serves its runs. The service must start on it.
+func TestCredentialsServiceStartsOnAConvergedEnvironment(t *testing.T) {
+	for _, n := range credentialsServiceEnvNames {
+		t.Setenv(n, credentialsServeEnv[n])
+	}
+	t.Setenv(envJobAccounts, `[{"provider":"github","repo":"acme/webapp"}]`)
+	t.Setenv(envSharedJobAccounts, "")
+	t.Setenv(envReviewJobAccounts, "")
+	fakeCredentialsService(t)
+
+	cfg, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
+	if err != nil {
+		t.Fatalf("credentialsServiceConfig on a converged environment: %v", err)
+	}
+	if _, err := credsvc.NewServer(cfg); err != nil {
+		t.Fatalf("NewServer refused a converged environment: %v", err)
 	}
 }

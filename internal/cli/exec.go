@@ -433,8 +433,8 @@ func storedStamp(ctx context.Context, store *runstore.Store) string {
 // writes Claude Code's real managed settings whatever any layer says.
 //
 // A run whose repository is on the switch takes the installation's own
-// credentials service as its upstream (F30, serviceSwitched) and so has no
-// --gateway-upstream to give: the service's address is what stands in for it,
+// credentials service as its upstream and so has no --gateway-upstream to
+// give: the service's address is what stands in for it,
 // and a rig that serves the service on loopback is the test upstream this
 // check is about. A real service is never on loopback.
 func checkTestHooks(o execOptions) error {

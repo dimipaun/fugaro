@@ -194,10 +194,20 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
 			requestRefused+"the ask names no run id of this installation's shape")
 		return
-	case req.Repo != "" && ValidateRepoClaim(req.Slug, req.Repo) != nil:
-		// T7/D3740: the name the ask carries is the run's repository, and it
-		// is held to the two rules a table entry is held to — the canonical
-		// form (no `*`) and its hash equalling the slug — BEFORE it is used
+	case req.Repo == "":
+		// R2: the repository name is the launcher's to send, and the
+		// installation's slug table that answered an ask which named none is
+		// gone (T8). A slug is a hash and names its repository back only
+		// against a table, so an ask that carries no name can be signed no
+		// repository at all. The ask is a launcher of the release behind, and
+		// the code is one it does not know: its own answer names the one fix.
+		s.refuseTicket(ctx, w, caller, StatusUnverified, identitywire.RefusalRepoRequired, ReasonNotAdmitted,
+			"the ask names no repository, and this installation resolves none from a slug: run `fugaro update`")
+		return
+	case ValidateRepoClaim(req.Slug, req.Repo) != nil:
+		// D3740: the name the ask carries is the run's repository, and it is
+		// held to the two rules a table entry was held to — the canonical form
+		// (no `*`) and its hash equalling the slug — BEFORE it is used
 		// anywhere, so an ask can never be signed a name its own slug does not
 		// name. The refusal repeats no value: the name is caller text.
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused,
@@ -243,31 +253,11 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		return
 	}
 	sc := scopeOfCall(ctx, s)
-	canonical, inTable := sc.Repos()[req.Slug]
-	switch {
-	case inTable:
-		// R4: the repository is one the installation has a job for, and the
-		// table is the installation's own (RepositoryTableFor, which every other
-		// route resolves a call's repository through). It answers where it
-		// holds the slug, and it wins over the ask's own name.
-	case req.Repo != "":
-		// T7/D3740: the table has no answer for the slug, so the ask's own
-		// name is what the issuer signs — the phase-2 path the table still
-		// answers for this release (R1). It was held to ValidateRepoClaim above,
-		// and ticketRepoClaim holds it to the project's published allow-list.
-		canonical = req.Repo
-	default:
-		// No table entry AND no name on the ask: the release behind's ask, for
-		// a slug this installation does not serve. It is refused and never
-		// guessed from the call's own text (D1066) — and it is answered as the
-		// launch-scope refusal, because "this installation serves no such
-		// repository" and "you may not launch it" are one thing for a caller:
-		// it gets no ticket, and what to do about it is the same (`fugaro
-		// update`, or the roles a person holds).
-		s.refuseTicket(ctx, w, caller, StatusUnverified, identitywire.RefusalNoLaunchScope, ReasonNotAdmitted,
-			"this installation serves no repository of this ask's slug, so it issues no ticket for it")
-		return
-	}
+	// R2: the ask's own name is the repository the issuer signs, and it is the
+	// only source of one — the installation's table is gone (T8). It was held
+	// to ValidateRepoClaim above, and ticketRepoClaim holds it to the project's
+	// published allow-list.
+	canonical := req.Repo
 	// R4: the caller holds the launch action on that repository, by the resolver
 	// the CLI gate uses (LM23's ScopeCheck, with the orchestrator's class judged
 	// by LM24 behind the same hook). It is asked ONCE per ask, after the class is
@@ -323,17 +313,15 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 			fmt.Sprintf("%sthe ask names a runtime of %d seconds and this installation issues at most %d, and it is refused rather than clamped", requestRefused, req.MaxRuntimeSeconds, maxSeconds))
 		return
 	}
-	// D3740: the repository the identity will carry is the canonical name this
-	// installation's own table holds for the ask's slug, or — where the table
-	// has no answer — the name the ask itself carries (T7), and either way it
-	// is held to the form and the hash (ValidateRepoClaim) and to the project's
-	// published allow-list (AdmitRepo, read through the scope's own policy
-	// hook). A name the table lacks is signed only where a policy is published
-	// and admits it: with no policy there is no list to admit an ask's own
-	// word, and the ask is refused (R5). R8: the orchestrator's class is judged
+	// D3740: the repository the identity will carry is the name the ask itself
+	// carries (T7), held to the form and the hash (ValidateRepoClaim) and to
+	// the project's published allow-list (AdmitRepo, read through the scope's
+	// own policy hook). It is signed only where a policy is published and
+	// admits it: with no policy there is no list to admit an ask's own word,
+	// and the ask is refused (R5, T8). R8: the orchestrator's class is judged
 	// here and by nothing else, so this is the one place its repository meets
 	// the allow-list.
-	repo, err := ticketRepoClaim(ctx, sc, req.Slug, canonical, inTable)
+	repo, err := ticketRepoClaim(ctx, sc, req.Slug, canonical)
 	if err != nil {
 		var repoFault *ScopeFault
 		if errors.As(err, &repoFault) {
@@ -368,8 +356,8 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		ContextRepos: append([]string(nil), req.ContextRepos...),
 		// D3740: the repository the run belongs to, resolved above and signed
 		// with the rest. It is what a reader resolves the run's repository from
-		// once the installation's table is gone (R1), and the table still
-		// answers for this release.
+		// (R1), and since T8 it is the only source of one — so it is never
+		// dropped, and a set that does not fit the cap is refused below.
 		Repo: repo,
 		// RS7: the three ingredients the run-scope contract reads off the
 		// identity — the workflow it implements, whether it codes or reviews,
@@ -382,7 +370,11 @@ func (s *Server) identityTicket(ctx context.Context, w http.ResponseWriter, call
 		Purpose:    string(req.Purpose),
 		ProfileJob: req.ProfileJob,
 	}
-	claims = ticketClaimsForSigning(claims)
+	// No field of the set is dropped. Phase 1 dropped the repository claim when
+	// it was what tipped the set over the cap a custom token may carry (F6),
+	// because the installation's table still answered for a run that carried
+	// none; the table is gone (T8, R1), so a name that does not fit is a run
+	// with no repository at all and the ask is refused instead.
 	if err := signableClaims(claims); err != nil {
 		s.refuseTicket(ctx, w, caller, StatusRequestRefused, identitywire.RefusalIdentityRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
@@ -597,49 +589,34 @@ func installationProject(s *Server) (string, bool) {
 }
 
 // ticketRepoClaim is the canonical repository a run's identity will carry
-// (D3740): the name the installation's own table holds for the ask's slug where
-// it holds one, and the name the ask itself carries where the table has no
-// answer (T7). Either way it is held to the two rules the claim is signed under
-// — ValidateRepoClaim's form and hash, and the project's published allow-list
-// read through the scope's own policy hook (AdmitRepo, R5).
+// (D3740): the name the ask itself carries, held to the two rules the claim is
+// signed under — ValidateRepoClaim's form and hash, and the project's published
+// allow-list read through the scope's own policy hook (AdmitRepo, R5).
 //
-// inTable says the name came from the installation's table. It decides three
-// answers, and each is R5's or D3740's:
+// Two answers, and each is R5's:
 //
 //   - a policy that cannot be read is this service's own failure and never a
 //     verdict: a node nobody could read is not a node that admits nothing, and
 //     answering it "not admitted" would tell a person they hold no scope when
 //     the service could not tell (the reading profileJobAccountAdmitted's own
 //     unreadable case gets);
-//   - a project with NO published policy signs the TABLE's name and asks
-//     nothing of allow_repos, which is what the launch scope does today (its
-//     `published` false): phase 1 serves such a project exactly as before. A
-//     name the table lacks is the opposite, and R5: with no allow_repos
-//     published there is no list that could admit the ask's own word, so the
-//     ask is refused rather than signed a name nothing published admits;
-//   - a published policy that does not admit the name is the launch scope's own
+//   - a project with NO published policy signs nothing (T8, R5): the table
+//     that answered such a project in phase 1 is gone, and there is no
+//     allow_repos list to admit the ask's own word, so the ask is refused.
+//     A published policy that does not admit the name is the launch scope's own
 //     refusal, worded once for both readers (notAdmitted).
 //
-// A TABLE entry that is not canonical, or does not hash to the slug it is filed
-// under, is the installation's own table being wrong and never the caller's ask,
-// so it is a fault — a refusal would tell a person they hold no scope over a
-// repository this service could not even name. A name the ASK carries is the
-// caller's own, and it was already held to ValidateRepoClaim at the route's
-// shape check; a failure here is the caller's ask and a plain refusal.
-func ticketRepoClaim(ctx context.Context, sc Scope, slug, canonical string, inTable bool) (string, error) {
+// The name is the caller's own, and it was already held to ValidateRepoClaim at
+// the route's shape check; a failure here is the caller's ask and a plain
+// refusal.
+func ticketRepoClaim(ctx context.Context, sc Scope, slug, canonical string) (string, error) {
 	if err := ValidateRepoClaim(slug, canonical); err != nil {
-		if !inTable {
-			return "", fmt.Errorf("%w: the repository the ask names is not the canonical name of its own slug", ErrNoLaunchScope)
-		}
-		return "", &ScopeFault{What: "the installation's repository table", Err: err}
+		return "", fmt.Errorf("%w: the repository the ask names is not the canonical name of its own slug", ErrNoLaunchScope)
 	}
 	reader := sc.Policy()
 	if reader == nil {
 		// A deployment whose scope answers no policy reader has no allow-list
 		// to read, which is the "no policy published" state and not a fault.
-		if inTable {
-			return canonical, nil
-		}
 		return "", noPublishedPolicyForName()
 	}
 	p, found, err := reader.Shared(ctx)
@@ -647,9 +624,6 @@ func ticketRepoClaim(ctx context.Context, sc Scope, slug, canonical string, inTa
 		return "", &ScopeFault{What: "the project's published policy (" + projectpolicy.PathShared() + ")", Err: err}
 	}
 	if !found {
-		if inTable {
-			return canonical, nil
-		}
 		return "", noPublishedPolicyForName()
 	}
 	if !projectpolicy.AdmitRepo(p.AllowRepos, canonical) {
@@ -659,34 +633,10 @@ func ticketRepoClaim(ctx context.Context, sc Scope, slug, canonical string, inTa
 }
 
 // noPublishedPolicyForName is R5's refusal for an ask that names its own
-// repository where the project has published no policy: the table has no row to
-// answer for the slug, and there is no allow_repos list to admit the ask's word,
-// so no name can be signed.
+// repository where the project has published no policy: there is no allow_repos
+// list to admit the ask's word, so no name can be signed.
 func noPublishedPolicyForName() error {
-	return fmt.Errorf("%w: this installation's table has no repository of this ask's slug, and this project has published no policy whose allow_repos could admit the name the ask carries", ErrNoLaunchScope)
-}
-
-// ticketClaimsForSigning is the claim set the record will hold, after the one
-// rule that can drop a field: the repository claim is omitted when it is what
-// tips the set over the cap a custom token may carry (F6).
-//
-// The name is dropped rather than the ask refused, and that is phase 1's rule
-// and not a preference: the installation's table still answers for this
-// release, so a launch whose claim set sits at the cap keeps working exactly as
-// it did before the name existed and falls back to the table, where refusing it
-// would break a launch that works today for a claim nothing reads yet. The set
-// the drop leaves is measured again by signableClaims, so a set over the cap
-// without the name is still refused there — which is what phase 2 becomes, when
-// a name that does not fit leaves the run with no repository at all.
-//
-// It drops the name and nothing else: every other claim is one the run's own
-// behaviour is decided by, and a set over the cap with all of them is a launch
-// the launcher has to fix.
-func ticketClaimsForSigning(c token.Claims) token.Claims {
-	if c.Repo != "" && token.ClaimsSize(c) > token.MaxClaimsBytes {
-		c.Repo = ""
-	}
-	return c
+	return fmt.Errorf("%w: this project has published no policy whose allow_repos could admit the name the ask carries", ErrNoLaunchScope)
 }
 
 // ticketAccountAdmitted reports whether the account an ask names is one the

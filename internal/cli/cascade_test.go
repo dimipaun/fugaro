@@ -207,7 +207,7 @@ func TestValidateRefusesCascadeWithBudgetOff(t *testing.T) {
 // The test that stood here — TestValidateCascadeSwitchReasonNeverBlamesTheGateway,
 // which asked validate's line for a cascade run under a budget whose mode is off
 // to name the credentials service and to assert no halt — is gone with the mode
-// (AB1b, D3009): runner.GatewayOn answers true for a cascade run in every mode,
+// (AB1b, D3009): a cascade run has a gateway in every mode,
 // so no mode leaves one without a gateway, the switch reaches every cascade run
 // that a mode could describe, and the cascade arm of routingInertWhy's
 // RoutingInertNoGateway case is a line no file reaches. The refusal such a file

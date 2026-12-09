@@ -670,6 +670,7 @@ func (r *e2eMemberRun) runToken(t *testing.T, now time.Time) string {
 		"user_id": uid,
 		"fs":      r.slug,
 		"fr":      r.run,
+		"frp":     r.canonical,
 		"fp":      r.member,
 		"fb":      r.branch(),
 		"iat":     now.Unix(),
@@ -874,7 +875,6 @@ func startE2EProjectService(t *testing.T, s *e2eService, st *e2eStand, side *e2e
 		{Email: st.bb.account, Slug: st.bb.slug, Repo: st.bb.canonical},
 		{Email: st.gh.account, Slug: st.gh.slug, Repo: st.gh.canonical},
 	}
-	cfg.Repos = map[string]string{st.bb.slug: st.bb.canonical, st.gh.slug: st.gh.canonical}
 	auth, err := credsvc.NewAuthenticator(credsvc.AuthConfig{
 		Project:         st.bb.member,
 		FirebaseProject: st.bb.firebase,

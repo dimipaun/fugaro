@@ -7563,6 +7563,7 @@
         "internal/rtdb/**",
         "internal/rtdb/client.go",
         "internal/runner/**",
+        "internal/testlabels/**",
         "internal/testutil/**",
         "internal/testutil/build.go",
         "internal/testutil/fixture.go",
@@ -7941,6 +7942,8 @@
         "docs/forge-authorship-images/implementation-plan.md",
         "docs/forge-authorship-images/reconciliation.md",
         "docs/forge-authorship-images/shared-images.md",
+        "docs/forge-labels/reconciliation.md",
+        "docs/forge-labels/spec.md",
         "docs/fugaro-reviews/**",
         "docs/gcp-live-checklist.md",
         "docs/gcp-setup.md",
@@ -21888,7 +21891,10 @@
     {
       "package": "./internal/testlabels",
       "reads": [
-        "docs/test-labels/map.json"
+        "**/*_test.go",
+        "docs/test-labels/map.json",
+        "internal/testlabels/**/*_test.go",
+        "internal/testlabels/optin_test.go"
       ]
     },
     {
@@ -24241,6 +24247,13 @@
         "website/src/pages/community.astro"
       ],
       "any": true
+    },
+    {
+      "package": "./scripts/ci-affected",
+      "reads": [
+        "docs/ci-affected-tests/read-map.json",
+        "docs/test-labels/map.json"
+      ]
     },
     {
       "package": "./scripts/orchdigest",

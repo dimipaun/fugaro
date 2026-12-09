@@ -27,14 +27,14 @@ const providerFactModel = "deepseek/deepseek-v4-flash"
 // shape is present.
 const providerFactKey = "sk-or-v1-0123456789abcdef-not-a-real-key"
 
-// providerFactRun is the minimal run the fact is read on: a run whose model
-// calls reach the credentials service (auth cascade, not local), one provider
-// serving every pin this run has, and the job's environment exactly as the case
-// spells it.
+// providerFactRun is the minimal run the fact is read on: a resolved run whose
+// model path is the service's where its job carries the address (a cloud run is
+// the vertex arm, RA27, R1), one provider serving every pin this run has, and
+// the job's environment exactly as the case spells it.
 func providerFactRun(env ...string) *run {
 	return &run{
+		cfgRes: noAuthResolution(),
 		cfg: &config.Config{Agent: config.Agent{
-			Auth: config.AuthCascade,
 			Models: config.ModelRoles{
 				Coder: providerFactModel, Reviewer: providerFactModel, Background: providerFactModel,
 			},
@@ -86,9 +86,10 @@ func TestARunWithoutTheFactUsesItsMount(t *testing.T) {
 		// Anthropic calls go straight out, where a served route would be a
 		// route the gateway cannot start with.
 		{"the fact, local", providerFactEnv(key), func(r *run) { r.d.Local = true }},
-		{"the fact, and auth no switch carries", providerFactEnv(key), func(r *run) {
-			r.cfg.Agent.Auth = "api-key"
-		}},
+		// A cloud run the job hands no service address is the vertex arm and
+		// reaches no service: the file's auth is dropped on every ref (RA27,
+		// R1), so there is no auth left to carry a switch.
+		{"the fact, and the job carries no service address", providerFactEnv(key), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := providerFactRun(tc.env...)
@@ -139,9 +140,9 @@ func TestARunWithoutTheFactUsesItsMount(t *testing.T) {
 // pool member of that provider counts as available by the fact rather than by
 // a key in the environment (poolMemberHeld).
 //
-// Both ways a run reaches the service are pinned: a cascade run's model path,
-// and a switched repository's run (the case R12's fact is really about), whose
-// service upstream is the one the gateway was already built with.
+// One way a run reaches the service is left (RA27, R1): a cloud run is the
+// vertex arm and reaches the service through the address its job carries, which
+// is the case R12's fact is really about.
 //
 // Hand mutations this fails on: building the route through GatewayRoute with a
 // credential it cannot read (the run fails before its gateway starts);
@@ -151,22 +152,20 @@ func TestARunWithoutTheFactUsesItsMount(t *testing.T) {
 func TestProviderKeysServedRoutesThroughTheService(t *testing.T) {
 	mount := config.ProviderKeyEnv("openrouter-api-key") + "=" + providerFactKey
 
+	// One way a run reaches the service is left (RA27, R1): a cloud run is the
+	// vertex arm and reaches the service through the address its job carries
+	// (vertexThroughService) — the file's auth is dropped on every ref, and the
+	// cascade is a review class run's model path alone. The mount is present and
+	// unread, which is the point of the fact.
 	for _, tc := range []struct {
 		name string
 		env  []string
-		edit func(*run)
 	}{
-		{"a cascade run", providerFactEnv(), nil},
-		{"a switched repository's run", providerFactEnv(mount), func(r *run) {
-			r.cfg.Agent.Auth = "api-key"
-			r.d.Env = append(r.d.Env, credentialsServiceURLEnv+"=https://creds.example")
-		}},
+		{"a run whose job carries the service's address",
+			providerFactEnv(mount, credentialsServiceURLEnv+"=https://creds.example")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := providerFactRun(tc.env...)
-			if tc.edit != nil {
-				tc.edit(r)
-			}
 			if !r.providerKeysThroughService() {
 				t.Fatal("a job carrying the fact on the service path is not served by it")
 			}

@@ -72,7 +72,6 @@ func TestIdentityRepoEndToEnd(t *testing.T) {
 	// the run's repository from its identity once the table is gone.
 	t.Run("a repository only a glob covers is served through the ticket route with the launcher's name and an empty table", func(t *testing.T) {
 		f := newTickets(t, func(s *svc, cfg *Config) {
-			cfg.Repos = map[string]string{}
 			s.policy.shared.AllowRepos = []string{"github/acme/*"}
 		})
 		ask := f.goodAsk()
