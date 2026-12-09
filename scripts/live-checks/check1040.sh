@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Check 1040 -- what Anthropic answers for a subscription account past its
+# included usage with extra usage on: the HTTP status, the unified rate-limit
+# headers and the billed class. Run by YOU.
+#
+# It settles D3852 of docs/credsrv-on-exhausted/reconciliation.md: `continue:<token>`
+# (that work's task T6) is only worth writing if an account with extra usage on
+# is SERVED rather than refused with a 429, and the headers the answer carries
+# are what the credentials service would read. One POST /v1/messages on the
+# account's own subscription token is the whole check; that the account is past
+# its included usage with extra usage on is the state you arrange, not something
+# this script can set.
+#
+# The token is read from CLAUDE_CODE_OAUTH_TOKEN only. It is never printed,
+# logged or put on a command line: it reaches curl through a --config file
+# (mode 0600, removed on exit) written by a shell builtin. No header value here
+# is a credential: the unified headers are figures and instants.
+#
+# Usage:   export CLAUDE_CODE_OAUTH_TOKEN=...   # the account's subscription token
+#          bash scripts/live-checks/check1040.sh [--model <id>]
+#          bash scripts/live-checks/check1040.sh --help
+# Needs:   bash, curl, mktemp.
+# Costs:   ONE model call, made past the included usage: it spends the account's
+#          extra usage. A cheap model is the default for that reason.
+# Runs:    by YOU. No agent runs any step of it: the script refuses a coding
+#          agent's session. Its test (check1040_test.sh) drives it against a fake
+#          curl on PATH, with no network and no real token.
+# Exit:    0 the call was made and the answer read, whatever its status;
+#          2 the check could not run (agent session, no token, a tool missing,
+#          a bad argument, or curl could not reach the endpoint).
+set -Eeuo pipefail
+{ set +x; } 2>/dev/null
+unset BASH_XTRACEFD 2>/dev/null || true
+
+PROG=${0##*/}
+MESSAGES_URL=${CHECK1040_URL:-https://api.anthropic.com/v1/messages}
+MODEL=${CHECK1040_MODEL:-claude-haiku-4-5-20251001}
+
+die() {
+  printf '%s: %s\n' "$PROG" "$*" >&2
+  exit 2
+}
+
+usage() {
+  cat <<'USAGE'
+Check 1040 -- the answer Anthropic gives a subscription account past its
+included usage with extra usage on. It makes ONE model call and prints the HTTP
+status, every anthropic-ratelimit-unified-* header and the billed class.
+
+Usage:
+  export CLAUDE_CODE_OAUTH_TOKEN=...   # the account's subscription token
+  bash scripts/live-checks/check1040.sh [--model <id>]
+  bash scripts/live-checks/check1040.sh --help
+
+It prints, one per line:
+  check1040: HTTP status: <code>
+  check1040: unified header: <name>: <value>   (one per header)
+  check1040: billed class: extra|included|unknown (<why>)
+  check1040: reading: <what the status says>
+
+--model is any Anthropic model id (default claude-haiku-4-5-20251001, the
+cheapest, since the call is billed). CHECK1040_URL overrides the endpoint. The
+token is read from CLAUDE_CODE_OAUTH_TOKEN only and never printed.
+USAGE
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --model)
+    [ $# -ge 2 ] || die "--model needs a model id"
+    MODEL=$2
+    shift 2
+    ;;
+  --model=*)
+    MODEL=${1#--model=}
+    shift
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  *) die "unknown argument: $1 (usage: check1040.sh [--model <id>], or --help)" ;;
+  esac
+done
+
+for name in CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_REMOTE CURSOR_AGENT AI_AGENT; do
+  if [ -n "${!name:-}" ]; then
+    die "${name} is set, so this is a coding agent's session: Check 1040 is yours to run at your own terminal, and no agent runs any step of it"
+  fi
+done
+
+[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || die "CLAUDE_CODE_OAUTH_TOKEN is not set: export the account's subscription token in this shell, then run this again"
+for tool in curl mktemp; do
+  command -v "$tool" >/dev/null 2>&1 || die "$tool is not on PATH, and this reads the answer with it"
+done
+
+umask 077
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/check1040.XXXXXX") || die "cannot make a scratch directory"
+trap 'rm -rf "$scratch"' EXIT
+cfg=$scratch/curl.cfg
+hdrs=$scratch/headers
+body=$scratch/body
+printf 'header = "Authorization: Bearer %s"\n' "$CLAUDE_CODE_OAUTH_TOKEN" >"$cfg"
+chmod 600 "$cfg"
+
+payload=$(printf '{"model":"%s","max_tokens":16,"messages":[{"role":"user","content":"Reply with the single word: ok"}]}' "$MODEL")
+
+# The Authorization header travels only in the --config file, so the token never
+# reaches argv (world-readable in ps). The other headers are the OAuth call's
+# own: anthropic-version is the one Check 90 proved mandatory, and
+# oauth-2025-04-20 is what a subscription token's call carries.
+status=$(curl -sS --config "$cfg" -D "$hdrs" -o "$body" -w '%{http_code}' \
+  -X POST \
+  -H 'content-type: application/json' \
+  -H 'anthropic-version: 2023-06-01' \
+  -H 'anthropic-beta: oauth-2025-04-20' \
+  --data "$payload" "$MESSAGES_URL" 2>"$scratch/curl.err") || status=000
+if [ "$status" = 000 ]; then
+  die "the call to $MESSAGES_URL could not be made: $(tr '\n\t' '  ' <"$scratch/curl.err" | tr -s ' ' | head -c 200). No answer was read, so nothing is settled"
+fi
+
+printf 'check1040: POST %s (model %s)\n' "$MESSAGES_URL" "$MODEL"
+printf 'check1040: HTTP status: %s\n' "$status"
+
+# Every unified header the answer carried, in the order it carried them. The
+# value is a figure or an instant and never a credential.
+n=0
+while IFS= read -r line; do
+  [ -n "$line" ] || continue
+  n=$((n + 1))
+  printf 'check1040: unified header: %s\n' "$line"
+done < <(grep -iE '^anthropic-ratelimit-unified-' "$hdrs" 2>/dev/null | sed -e 's/\r$//' || true)
+[ "$n" -gt 0 ] || printf 'check1040: unified header: (none -- the answer carried no anthropic-ratelimit-unified-* header)\n'
+
+# unified_value prints the last value the answer carried for one unified header,
+# or the empty string. `|| true` because a header the answer did not carry makes
+# grep exit 1, which `set -o pipefail` would otherwise turn into an exit here.
+unified_value() { # unified_value <name>
+  grep -iE "^anthropic-ratelimit-unified-${1}:" "$hdrs" 2>/dev/null |
+    tail -n 1 | sed -e 's/^[^:]*:[[:space:]]*//' -e 's/\r$//' -e 's/[[:space:]]*$//' || true
+}
+
+rep=$(unified_value representative-claim)
+overage=$(grep -iE '^anthropic-ratelimit-unified-[^:]*overage' "$hdrs" 2>/dev/null | head -n 1 | sed -e 's/\r$//' || true)
+if [ "$rep" = "overage" ]; then
+  cls=extra
+  why="the answer's representative claim is overage"
+elif [ "$rep" = "five_hour" ] || [ "$rep" = "seven_day" ]; then
+  cls=included
+  why="the answer's representative claim is ${rep}"
+elif [ -n "$overage" ]; then
+  cls=extra
+  why="the answer carries an overage header (${overage})"
+else
+  cls=unknown
+  why="the answer names no overage claim and no representative claim this reads: read the headers above"
+fi
+printf 'check1040: billed class: %s (%s)\n' "$cls" "$why"
+
+case "$status" in
+2??) reading="the call was served; whether the account was really past its included usage is the state you arranged" ;;
+429) reading="the call was refused with 429 even with extra usage on: the unified headers above are what a usage limit carries" ;;
+*) reading="neither a serve nor a 429: read the status and the headers above" ;;
+esac
+printf 'check1040: reading: %s\n' "$reading"
