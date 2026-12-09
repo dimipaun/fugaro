@@ -734,6 +734,9 @@ func TestVerifyFinalAfterFailureIsFullScope(t *testing.T) {
 	if len(rec.Retried) != 0 {
 		t.Fatalf("the final verify re-ran failures by name: %v", rec.Retried)
 	}
+	if !slices.Equal(rec.Flaky, []string{"pkg.Suite.beta"}) {
+		t.Fatalf("record flaky = %v, want the test that failed before and passes now, never dropped as fixed", rec.Flaky)
+	}
 	if !rec.Passed {
 		t.Fatalf("record = %+v, want the full selection to pass", rec)
 	}
