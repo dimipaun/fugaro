@@ -252,7 +252,7 @@ func TestSpecFromTheTable(t *testing.T) {
 // stands: the file's own auth, the release-1 bridge.
 func TestAVertexRecordFollowsTheTableOnceOneGoverns(t *testing.T) {
 	// An empty agent block is a file naming no auth: it resolves to
-	// config.DefaultAgentAuth (vertex), which is the default this test exists for.
+	// "vertex" (vertex), which is the default this test exists for.
 	const noAuth = ""
 	for _, tc := range []struct {
 		name  string
@@ -415,35 +415,21 @@ func chainProjectLC(budget string) string {
 	return m4LocalConfig + repo + m5Additions + budget + credentialsServiceLCBlock + projectProfilesLCBlock
 }
 
-// TestServiceSwitchIsTheChainArm is F5's clause and RA12's red step: the
-// repository's switch is the table's arm alone — CredentialsServiceServesChains
-// — and its address is what a `vertex` repository gets, the installation's own
-// block handed to every repository of it (CredentialsServiceAddress(installed,
-// "vertex"), D3326/F17).
+// TestServiceSwitchIsTheChainArm is F5's clause: the repository's switch is
+// the table's arm alone — CredentialsServiceServesChains — and its address is
+// what a `vertex` repository gets, the installation's own block handed to every
+// repository of it (CredentialsServiceAddress(installed, "vertex"), D3326/F17).
 //
-// The premise is A2: a repository's file can no longer set agent.auth, so
-// config.Resolve drops the key and every Config a file resolves to reads
-// `vertex` — the release-1 bridge that read the auth answered false for every
-// run on main. The fixtures below therefore set the auth on the resolved Config,
-// which is the only way a Config still carries one (a hand-built spec, or a
-// reader of the raw document), and the switch is what must not read it: a
-// repository the table serves is served whatever its Config says, and one the
-// table places nowhere is not served even when its Config names `api-key`, the
-// one auth the old bridge answered true for.
-//
-// That last fixture is the red step: before this change the bridge's arm alone
-// served it, so the assertion below fails while the switch still reads the auth
-// its Config carries.
+// A repository's file could once set agent.auth and the release-1 bridge read
+// it; the key is retired and the field is gone (RA20, A2, R1), so the switch
+// has nothing left to read but the table.
 func TestServiceSwitchIsTheChainArm(t *testing.T) {
-	// spec plans the fixture with the auth set on the Config after the file was
-	// resolved, which is what an auth in a Config means now.
-	spec := func(auth, lc string) RepoSpec {
+	spec := func(lc string) RepoSpec {
 		t.Helper()
 		in := repoRootInputs(t, "")
 		in.LC = parseLC(t, lc)
 		in.Installation.CredentialsService = credentialsService()
 		in.Policy = &projectpolicy.Policy{Budget: projectpolicy.Budget{Mode: config.BudgetObserve}}
-		in.Cfg.Agent.Auth = auth
 		rs, err := Repo(in)
 		if err != nil {
 			t.Fatal(err)
@@ -452,36 +438,17 @@ func TestServiceSwitchIsTheChainArm(t *testing.T) {
 	}
 
 	// The table's own arm.
-	if served := spec("", chainTableLC); !served.CredentialsServiceServed() {
+	if served := spec(chainTableLC); !served.CredentialsServiceServed() {
 		t.Error("the table serves this repository and the spec does not say so")
 	}
-	// The bridge's arm is gone: a repository the table places nowhere is not
-	// served, although its Config names `api-key`.
-	if spec(config.AuthAPIKey, chainElsewhereLC).CredentialsServiceServed() {
-		t.Error("a repository the table places nowhere is served: the switch still reads the auth its Config carries")
+	// A repository the table places nowhere is not served.
+	if spec(chainElsewhereLC).CredentialsServiceServed() {
+		t.Error("a repository the table places nowhere is served")
 	}
 	// The address is not the switch: the installation's block reaches a
 	// repository the service serves no credential of, and the fact travelling
 	// beside it is false (D3326, F17).
-	if spec(config.AuthAPIKey, chainElsewhereLC).Installation.CredentialsService == nil {
+	if spec(chainElsewhereLC).Installation.CredentialsService == nil {
 		t.Error("a repository the table places nowhere is handed no service block: the address is the installation's, and a run fetches its workflow secrets through it")
-	}
-	// And the auth is read nowhere in either answer: Configs that differ only in
-	// the auth they carry get the same switch and the same address.
-	for _, tc := range []struct{ auth, lc string }{
-		{config.AuthAPIKey, chainElsewhereLC},
-		{"vertex", chainElsewhereLC},
-		{"", chainElsewhereLC},
-		{config.AuthCascade, chainTableLC},
-		{"", chainTableLC},
-	} {
-		got := spec(tc.auth, tc.lc)
-		want := spec("vertex", tc.lc)
-		if got.CredentialsServiceServed() != want.CredentialsServiceServed() {
-			t.Errorf("auth %q: the switch answers %v, and the same repository with auth `vertex` answers %v: it still reads the auth", tc.auth, got.CredentialsServiceServed(), want.CredentialsServiceServed())
-		}
-		if (got.Installation.CredentialsService == nil) != (want.Installation.CredentialsService == nil) {
-			t.Errorf("auth %q: the address answers %v, and the same repository with auth `vertex` answers %v: it still reads the auth", tc.auth, got.Installation.CredentialsService != nil, want.Installation.CredentialsService != nil)
-		}
 	}
 }

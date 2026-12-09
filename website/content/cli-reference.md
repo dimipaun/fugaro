@@ -4284,6 +4284,7 @@ Flags:
 | `--no-wait` | bool | `false` | no | submit the Cloud Build build and return without waiting for it |
 | `--platform` | string | `linux/amd64` | no | image platform; Cloud Run runs linux/amd64 |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--ref` | string | "" | no | git ref (branch or tag) of the entry's source repository to read the entry at (default: its default branch) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--repo` | string | "" | no | owner/name (or a path inside its checkout) of the repository to build with Cloud Build (default: the checkout's origin, which it must match) |
 | `--tag` | string | "" | no | tag for the built image (default fugaro-<dir>-<workflow>:local) |

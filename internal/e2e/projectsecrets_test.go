@@ -689,7 +689,7 @@ type psVerifier struct{}
 
 func (psVerifier) Verify(context.Context, credsvc.Request) (credsvc.Identity, error) {
 	return credsvc.Identity{
-		Slug: psSlug, Run: runID, Project: initRepoProjectName, Job: psJob(),
+		Slug: psSlug, Repo: psCanonical, Run: runID, Project: initRepoProjectName, Job: psJob(),
 		JobAccount: psAccount, JobClass: credsvc.ClassRepository,
 	}, nil
 }

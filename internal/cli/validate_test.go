@@ -541,7 +541,7 @@ func TestBudgetProblemsSkipPinsWhenPricesAreUnreadable(t *testing.T) {
 		Budget:      &localcfg.Budget{Mode: localcfg.BudgetObserve},
 		ModelPrices: map[string]localcfg.ModelPrice{"sonnet": {InputPerM: one(1), OutputPerM: one(5)}},
 	}
-	cfg := &config.Config{Project: "aurora", Agent: config.Agent{Auth: "api-key", Model: "claude-acme-1", Models: config.ModelRoles{Background: "claude-haiku-4-5"}}}
+	cfg := &config.Config{Project: "aurora", Agent: config.Agent{Model: "claude-acme-1", Models: config.ModelRoles{Background: "claude-haiku-4-5"}}}
 	ps, _, _ := budgetProblems(context.Background(), cfg, lc, lc.Providers)
 	if len(ps) != 1 || ps[0].Path != "model_prices" {
 		t.Fatalf("problems = %v, want only the model_prices one", ps)
@@ -697,7 +697,7 @@ func TestValidateWarnsPerDayIsClientEnforced(t *testing.T) {
 		t.Fatalf("err %v out %q stderr %q", err, out, errOut)
 	}
 	// With no project config the warning stays.
-	cfg := &config.Config{Project: "aurora", Agent: config.Agent{Auth: "api-key"}, Budget: &config.Budget{PerDayUSD: 10}}
+	cfg := &config.Config{Project: "aurora", Agent: config.Agent{}, Budget: &config.Budget{PerDayUSD: 10}}
 	if _, ws, _ := budgetProblems(context.Background(), cfg, nil, nil); len(ws) != 1 || ws[0].Path != "budget.per_day_usd" {
 		t.Fatalf("warnings = %v", ws)
 	}
@@ -1151,16 +1151,15 @@ func TestValidateDoesNotPriceAClaimedIDFromTheCatalog(t *testing.T) {
 }
 
 // init asks for the Anthropic key from needsAnthropicKey, the one rule
-// validate notes and the runner's gateway applies, so a claim the checkout's
-// layer holds must turn that question off there too: with every pin on the
-// claimed route a run never calls Anthropic, and init has no reason to prompt
-// for a key it would not use (or to list it as still missing). The rule reads
-// the layer the file resolved over (cfg.Layer).
+// validate notes and the runner's gateway applies. Its answer is the vertex
+// arm's now (R1): every run reaches Anthropic as the job's own service account,
+// so no run needs the key and neither the pins nor a claim the checkout's layer
+// holds can change that. The layer-claim row this test opened with belonged to
+// the arm that is gone, and the answer is false in both states.
 //
-// Mutation that makes this fail: pass lc.Providers to config.AnthropicKeyNeeded
-// in needsAnthropicKey (the claim becomes invisible, so the pins read as direct
-// Anthropic calls and init asks for a key that gates nothing).
-func TestNeedsAnthropicKeySeesTheLayerClaim(t *testing.T) {
+// Mutation that makes this fail: give AnthropicKeyNeeded back a body that reads
+// the pins (the enforcing half below turns true for the file's own pins).
+func TestNeedsAnthropicKeyAnswersTheVertexArm(t *testing.T) {
 	const id = "anthropic/claude-sonnet-5.5"
 	layer, ps := config.ParseProjectLayer([]byte(testProjectLayer+"claude_models:\n  openrouter: [\""+id+"\"]\n"),
 		config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"})
@@ -1172,14 +1171,14 @@ func TestNeedsAnthropicKeySeesTheLayerClaim(t *testing.T) {
 			Secret: "openrouter-api-key", Models: []string{"deepseek/*"}, AllowDataTo: []string{"acme/other"}},
 	}}
 	cfg := &config.Config{Project: "aurora", Budget: &config.Budget{Mode: "enforce", PerRunUSD: 2},
-		Agent: config.Agent{Auth: "api-key", Model: "claude-sonnet-5-5",
+		Agent: config.Agent{Model: "claude-sonnet-5-5",
 			Models: config.ModelRoles{Coder: id, Reviewer: id}}}
-	if !needsAnthropicKey(lc, cfg, "acme/other") {
-		t.Error("no layer: the pins name Claude models no route claims, so the run calls Anthropic")
+	if needsAnthropicKey(lc, cfg, "acme/other") {
+		t.Error("no layer: needsAnthropicKey = true for a Claude pin, and every run reaches Anthropic as the job's own service account")
 	}
 	cfg.Layer = layer
 	if needsAnthropicKey(lc, cfg, "acme/other") {
-		t.Error("the layer claims every pin: the run never calls Anthropic, so init must not ask for a key")
+		t.Error("the layer claims every pin: needsAnthropicKey = true, and the claim cannot change the vertex arm's answer")
 	}
 }
 
@@ -1346,7 +1345,6 @@ func TestValidateLevelsSameModel(t *testing.T) {
 func TestValidateLevelsRefusalIsSanitised(t *testing.T) {
 	const esc = "a\x1b[31mb"
 	cfg := &config.Config{Project: "aurora"}
-	cfg.Agent.Auth = "api-key"
 	cfg.Agent.FirstLineReview = "on"
 	cfg.Agent.Models = config.ModelRoles{Coder: esc, Reviewer: esc}
 	ps, _ := reviewLevelProblems("", cfg, nil, nil, nil, nil)
@@ -1765,7 +1763,7 @@ func TestValidateNotesTheCredentialsServicePrecondition(t *testing.T) {
 // The plan's red step — this test failing on the cascade-gateway line before the
 // change — was unsatisfiable, and is recorded here rather than shown. That rule
 // was already unreachable on main: `cascadeProblems` guards on
-// `cfg.Agent.Auth != config.AuthCascade`, and `config.Resolve` already dropped
+// `cfg.Agent.Auth != "cascade"`, and `config.Resolve` already dropped
 // the retired key while `applyDefaults` gave the run `vertex`, so validate
 // printed no cascade-gateway line on main either. This test therefore passes
 // before and after the deletion, which is what makes the deletion safe; what it

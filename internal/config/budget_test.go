@@ -154,7 +154,7 @@ version: 7
 mystery: [1, 2]
 git: nonsense
 agent:
-  auth: not-an-auth
+  models: { coder: not-a-model }
   review_rounds: 99
   max_run_tokens: 1000
   max_output_tokens: { coder: 64000 }
@@ -229,7 +229,7 @@ func TestPolicyOfStrictInsideBlocks(t *testing.T) {
 		}
 	}
 	// Other agent keys, and unknown keys elsewhere, stay lenient.
-	if _, err := PolicyOf([]byte("surprise: 1\nagent: { auth: x, review_rounds: 99, max_run_tokens: 5 }\nbudget: { mode: observe }")); err != nil {
+	if _, err := PolicyOf([]byte("surprise: 1\nagent: { models: { coder: not-a-model }, review_rounds: 99, max_run_tokens: 5 }\nbudget: { mode: observe }")); err != nil {
 		t.Errorf("lenient parts: %v", err)
 	}
 }

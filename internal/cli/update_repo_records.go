@@ -79,7 +79,7 @@ func (r *initRun) convergeSharedEnrolments(ctx context.Context, lc *localcfg.Con
 		// that records another one. The auth the record is judged on is the
 		// default branch's own — it refuses the retired key, so the auth is
 		// always the vertex arm the reader collapsed to (R1).
-		r.recordCredentialsServiceReady(ctx, lc, outs, cfg, policy, repo, cfg.Git.Provider, authVertex, infra.WorkflowAccounts(cfg, lc, repo), policyBudgetMode(policy))
+		r.recordCredentialsServiceReady(ctx, lc, outs, cfg, policy, repo, cfg.Git.Provider, "vertex", infra.WorkflowAccounts(cfg, lc, repo), policyBudgetMode(policy))
 		// The spec is built a second time after the record, on purpose: the
 		// record is what says whether this repository's jobs mount the
 		// provider keys or take them from the service, and the spec reads that

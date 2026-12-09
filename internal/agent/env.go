@@ -172,7 +172,7 @@ func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err er
 	// this run's model path is spelled as.
 	auth := spec.Auth
 	if spec.ChainServed {
-		auth = config.AuthCascade
+		auth = "cascade"
 	}
 	for _, k := range spec.Secrets {
 		if config.IsProviderKeyEnv(k) {
@@ -184,11 +184,11 @@ func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err er
 			continue
 		}
 		switch {
-		case auth == config.AuthCascade:
+		case auth == "cascade":
 			// A cascade run's agent gets no model credential at all (D143):
 			// the credentials service holds them and attaches one per call,
 			// so a declared mount of one is refused rather than mounted.
-			return nil, nil, fmt.Errorf("secret %s is a model credential and agent.auth is %s, which holds none: the credentials service attaches a credential per call and this agent never gets one (D143)", k, config.AuthCascade)
+			return nil, nil, fmt.Errorf("secret %s is a model credential and agent.auth is %s, which holds none: the credentials service attaches a credential per call and this agent never gets one (D143)", k, "cascade")
 		case k == "ANTHROPIC_API_KEY" && (spec.Gateway != nil || auth == "api-key"):
 			// The key's own arm is the api-key one (AB1b): under a gateway the
 			// mount is registered for redaction below and put in no
@@ -263,7 +263,7 @@ func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err er
 			return nil, nil, fmt.Errorf("auth: oauth never goes through the gateway")
 		}
 		secretNames = append([]string{"CLAUDE_CODE_OAUTH_TOKEN"}, secretNames...)
-	case config.AuthCascade:
+	case "cascade":
 		// A cascade run carries no credential of its own: the credentials
 		// service holds every model credential and attaches one per call
 		// (D143), so there is no secret to require, nothing to mount, and
@@ -272,7 +272,7 @@ func BuildEnv(parent []string, spec EnvSpec) (env, secretValues []string, err er
 		// below; a real key the runner's environment happens to hold is
 		// registered for redaction here and never handed to the agent.
 		if spec.Gateway == nil {
-			return nil, nil, fmt.Errorf("auth: %s runs through the gateway, and this agent has none: a cascade run has no credential of its own to fall back to (D143)", config.AuthCascade)
+			return nil, nil, fmt.Errorf("auth: %s runs through the gateway, and this agent has none: a cascade run has no credential of its own to fall back to (D143)", "cascade")
 		}
 		if realKey := p["ANTHROPIC_API_KEY"]; realKey != "" {
 			if len(realKey) < 4 {
@@ -438,7 +438,7 @@ func GatewayVars(auth string, g Gateway, parent map[string]string) (map[string]s
 		out["ANTHROPIC_UNIX_SOCKET"] = g.Socket
 	}
 	switch auth {
-	case "api-key", config.AuthCascade:
+	case "api-key", "cascade":
 		// The api-key half is a local run's alone: a job is spelled the
 		// cascade's or the vertex arm, so no job is handed this case as api-key
 		// (R8, D3764).

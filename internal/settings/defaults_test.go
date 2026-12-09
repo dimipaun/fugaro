@@ -150,7 +150,7 @@ func TestRegistryDefaultsMatchApplyDefaults(t *testing.T) {
 // and claim no built-in default value: a repository has no auth mode any more,
 // the project's routing table and pools decide a model call's credential, and
 // what each row reads is an "unset means" sentence rather than the `vertex` it
-// used to read from config.DefaultAgentAuth (RA15).
+// used to read from "vertex" (RA15).
 func TestRetiredAuthRowsCarryNoDefault(t *testing.T) {
 	for _, key := range []string{"agent.auth", "layer.defaults.agent.auth"} {
 		r, ok := Lookup(key)

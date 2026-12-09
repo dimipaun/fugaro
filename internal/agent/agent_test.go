@@ -1210,7 +1210,7 @@ func TestCascadeAgentEnvHoldsNoCredential(t *testing.T) {
 		"CLAUDE_CODE_OAUTH_TOKEN=" + oauthToken,
 		"CLAUDE_CODE_OAUTH_TOKEN_WORK=" + oauthToken,
 	}
-	env, secrets, err := BuildEnv(parent, EnvSpec{Auth: config.AuthCascade, Gateway: gw})
+	env, secrets, err := BuildEnv(parent, EnvSpec{Auth: "cascade", Gateway: gw})
 	if err != nil {
 		t.Fatalf("a cascade run's agent env: %v", err)
 	}
@@ -1238,17 +1238,17 @@ func TestCascadeAgentEnvHoldsNoCredential(t *testing.T) {
 	// A declared mount of a model credential is refused rather than mounted:
 	// the service holds it, and this job has no reason to (D143).
 	for _, logical := range []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"} {
-		if _, _, err := BuildEnv(parent, EnvSpec{Auth: config.AuthCascade, Gateway: gw, Secrets: []string{logical}}); err == nil {
+		if _, _, err := BuildEnv(parent, EnvSpec{Auth: "cascade", Gateway: gw, Secrets: []string{logical}}); err == nil {
 			t.Errorf("a cascade run mounted %s", logical)
 		}
 	}
 	// A cascade run with no gateway is refused: there is nothing to carry its
 	// calls and no credential of its own.
-	if _, _, err := BuildEnv(parent, EnvSpec{Auth: config.AuthCascade}); err == nil {
+	if _, _, err := BuildEnv(parent, EnvSpec{Auth: "cascade"}); err == nil {
 		t.Error("a cascade run's agent env was built with no gateway")
 	}
 	// GatewayVars is the same answer where the managed settings file is written.
-	vars, err := GatewayVars(config.AuthCascade, *gw, nil)
+	vars, err := GatewayVars("cascade", *gw, nil)
 	if err != nil {
 		t.Fatalf("GatewayVars for cascade: %v", err)
 	}

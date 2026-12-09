@@ -97,6 +97,12 @@ func PolicyOf(data []byte) (Policy, error) {
 		if agentNode.Kind != yaml.MappingNode {
 			return Policy{}, fmt.Errorf("policy: agent: must be a mapping")
 		}
+		// The retired agent auth key goes before the strict decode (RA20): the
+		// field is gone, and the runner reads the default branch's file here,
+		// so a repository the migration has not yet rewritten would be refused
+		// for a key no release honours as an unknown one instead of being read
+		// as the file it is.
+		agentNode, _ = dropRetiredAuthNode(agentNode)
 		// Only unknown keys are refused here: values of the agent's other
 		// keys are not the policy's to judge.
 		if err := strictDecode(agentNode, &a); err != nil {

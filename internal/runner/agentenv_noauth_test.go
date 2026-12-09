@@ -19,7 +19,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agent"
-	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // TestCloudRunEnvironmentReadsNoFileAuth: the files that build a cloud run's
@@ -30,9 +29,9 @@ import (
 // run's model path delivers.
 //
 // There is one arm per row and no auth loop (RA27, R1): a cloud run reads no
-// agent.auth, so its environment is the vertex arm where its job carries no
-// credentials service and the served arm where it does — the file's key makes
-// no difference to either.
+// agent.auth — the field is gone (RA20) — so its environment is the vertex arm
+// where its job carries no credentials service and the served arm where it
+// does.
 func TestCloudRunEnvironmentReadsNoFileAuth(t *testing.T) {
 	for _, name := range []string{"agentenv.go", "directcall.go"} {
 		assertReadsNoFileAuth(t, name)
@@ -58,16 +57,13 @@ func TestCloudRunEnvironmentReadsNoFileAuth(t *testing.T) {
 		// served is whether this job carries the credentials service's address,
 		// which is the whole of what tells the two arms apart (serviceModelPath).
 		served bool
-		// file is the retired auth the file writes, dropped on every ref: it
-		// changes neither arm (R1).
-		file string
 	}{
-		{name: "a job with no service is the vertex arm", file: "api-key"},
-		{name: "a job the service serves is the served arm", served: true, file: config.AuthCascade},
+		{name: "a job with no service is the vertex arm"},
+		{name: "a job the service serves is the served arm", served: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Deps.Local is false: a cloud run, never a local invocation.
-			r := svcRun(t, c.file, func(r *run) {
+			r := svcRun(t, func(r *run) {
 				if c.served {
 					r.cfgRes = noAuthResolution()
 					r.d.Env = append(parent, credentialsServiceURLEnv+"=https://creds.example")

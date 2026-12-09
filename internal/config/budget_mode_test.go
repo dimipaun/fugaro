@@ -133,7 +133,7 @@ func TestTheRepositorySchemaListsTwoModes(t *testing.T) {
 // Mutation (run, restored): answer the empty mode with the sentence it had for
 // off — the two messages differ and the test fails on the one it read.
 func TestAnEmptyModeIsNotOffForTheProviderCheck(t *testing.T) {
-	a := Agent{Auth: "api-key", Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash"}}
+	a := Agent{Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash"}}
 	ps := providers(nil)
 
 	empty := problemsText(CheckProviderGateway(a, "", ps, ""))

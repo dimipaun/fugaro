@@ -904,6 +904,10 @@ if cmd == "doctor":
     print(json.dumps(doc))
     sys.exit(status)
 if cmd == "update":
+    if F.env("FAKE_UPDATE_NEEDS_TTY") and not (os.isatty(0) and os.isatty(1)):
+        sys.stderr.write("fugaro: the confirmation of this step needs a real terminal: "
+                         "run it in your own terminal window, not a pipe\n")
+        sys.exit(1)
     if F.env("FAKE_UPDATE_ASKS"):
         print("Publish the policy now? [y/N] ")
     if F.env("FAKE_UPDATE_FAIL"):
@@ -1063,6 +1067,22 @@ prepare() { # prepare DIR
   : >"$dir/logs/gcloud.calls"
   : >"$dir/logs/docker.calls"
   : >"$dir/logs/fugaro.calls"
+}
+
+hide_script() { # hide_script DIR — DIR/noscript holds every PATH tool but `script`
+  local dir=$1 src name
+  mkdir -p "$dir/noscript"
+  for src in /usr/bin /bin /usr/local/bin /opt/homebrew/bin; do
+    if [ -d "$src" ]; then
+      for name in "$src"/*; do
+        if [ -e "$name" ]; then
+          if [ "$(basename "$name")" != script ]; then
+            ln -sf "$name" "$dir/noscript/$(basename "$name")" 2>/dev/null || true
+          fi
+        fi
+      done
+    fi
+  done
 }
 
 run_check() { # run_check DIR ENV... [-- ARGS...]
@@ -1454,6 +1474,33 @@ test_update_that_asks_a_question() {
   assert_row build FAIL "an update that asks: the build is not reached"
 }
 
+test_the_update_runs_at_a_terminal() {
+  if ! command -v script >/dev/null 2>&1; then
+    echo "note: this host has no 'script' on PATH, so the pseudo-terminal case cannot run here" >&2
+    return 0
+  fi
+  local dir=$work/pty
+  prepare "$dir"
+  run_check "$dir" FAKE_UPDATE_NEEDS_TTY=1 CHECK292_ENTRY=$trace_entry
+  expect_status "$status" 0 "an update that needs a terminal"
+  assert_row update PASS "an update that needs a terminal"
+  expect_contains "$(row update)" "at a terminal" "the row says the update had a terminal"
+  assert_row restore PASS "an update that needs a terminal: the restore republishes at a terminal too"
+}
+
+test_a_host_without_script() {
+  local dir=$work/no-script
+  prepare "$dir"
+  hide_script "$dir"
+  run_check "$dir" PATH="$dir/bin:$dir/noscript" CHECK292_ENTRY=$trace_entry
+  expect_status "$status" 3 "a host without script"
+  assert_row update UNVERIFIED "a host without script"
+  expect_contains "$(row update)" "the 'script' command is not on PATH" "the update row names the tool that is missing"
+  assert_row build FAIL "a host without script: nothing is published, so the build is not reached"
+  expect_absent "$(cat "$dir/logs/fugaro.calls")" "image build" "a host without script: nothing is built"
+  expect_absent "$(cat "$dir/logs/gcloud.calls")" "run jobs execute" "a host without script: no check job is run"
+}
+
 test_update_that_stages_an_object() {
   local dir=$work/update-stages
   prepare "$dir"
@@ -1791,6 +1838,8 @@ t test_happy_path
 t test_another_context_directory
 t test_update_fails_on_the_version_gate
 t test_update_that_asks_a_question
+t test_the_update_runs_at_a_terminal
+t test_a_host_without_script
 t test_update_that_stages_an_object
 t test_the_published_node_drops_the_context
 t test_the_published_node_omits_the_entry

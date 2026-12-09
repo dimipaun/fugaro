@@ -74,12 +74,15 @@ type catalogCheckVars struct {
 		Title      string `json:"title"`
 		Expression string `json:"expression"`
 	} `json:"definitions_condition"`
+	// The build identity's records grant, which is the PROJECT's own and no
+	// repository's any more (D3812): one condition in the input, rendered once
+	// for the identity, so the repository list below carries none.
+	RecordsCondition struct {
+		Title      string `json:"title"`
+		Expression string `json:"expression"`
+	} `json:"records_condition"`
 	Repositories []struct {
-		Slug    string `json:"slug"`
-		Records struct {
-			Title      string `json:"title"`
-			Expression string `json:"expression"`
-		} `json:"records_condition"`
+		Slug string `json:"slug"`
 	} `json:"repositories"`
 }
 
@@ -222,10 +225,15 @@ func TestCatalogCheckSpecRoundTripsThroughItsReader(t *testing.T) {
 	if len(cc.Repositories) != len(e.spec.Repositories) {
 		t.Fatalf("the tfvars carry %d repositories, and the spec assigns %d", len(cc.Repositories), len(e.spec.Repositories))
 	}
-	for _, r := range cc.Repositories {
-		if r.Records.Expression != gcp.CatalogRepositoryRecordsCondition(bucket, r.Slug) || r.Records.Title != gcp.CatalogRepositoryRecordsConditionTitle(r.Slug) {
-			t.Errorf("the records grant of %s is %+v, want %s under the title for %s", r.Slug, r.Records, gcp.CatalogRepositoryRecordsCondition(bucket, r.Slug), r.Slug)
-		}
+	// ONE records condition for the whole project (D3812): the record a build
+	// writes lives at the project's own key, so the identity's grant carries the
+	// project's condition and not one per repository — this single input is what
+	// the module renders once, and the repository list beside it carries no
+	// condition a later repository would move. The tfvars golden pins that the
+	// per-repository key is gone from the bytes and not merely ignored here
+	// (TestCatalogCheckTfvarsGolden).
+	if got, want := cc.RecordsCondition, gcp.CatalogRecordsCondition(bucket); got.Expression != want || got.Title != gcp.CatalogRepositoryRecordsConditionTitlePrefix+tf.BuildIdentityAccountID {
+		t.Errorf("the identity's records condition is %+v, want %s under the title for %s", got, want, tf.BuildIdentityAccountID)
 	}
 }
 

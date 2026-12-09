@@ -125,7 +125,7 @@ func TestStorageAskRefreshesTheRunIdentityPastTheHour(t *testing.T) {
 
 	svc := newStorageAskFake(t)
 	meta := gitMetadataFake(t, gitServiceIDToken)
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.slug, r.runID = svcSlug, svcRunID
 		r.ident.tok = id
 		r.d.Now = clk.Now
@@ -199,7 +199,7 @@ func TestStorageAskReusesALiveIdentity(t *testing.T) {
 
 	svc := newStorageAskFake(t)
 	meta := gitMetadataFake(t, gitServiceIDToken)
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.slug, r.runID = svcSlug, svcRunID
 		r.ident.tok = id
 		r.d.Now = clk.Now

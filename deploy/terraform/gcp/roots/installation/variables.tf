@@ -194,12 +194,12 @@ variable "catalog_check" {
       title      = string
       expression = string
     })
+    records_condition = object({
+      title      = string
+      expression = string
+    })
     repositories = list(object({
-      slug = string
-      records_condition = object({
-        title      = string
-        expression = string
-      })
+      slug              = string
       git_secret_id     = optional(string)
       own_git_secret_id = optional(string)
     }))

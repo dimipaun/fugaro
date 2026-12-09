@@ -96,14 +96,12 @@ func TestRegistryEntryCarriesTheJobTitle(t *testing.T) {
 // an entry an older image wrote still decodes (RA26 reads its oauth mark), and
 // the rules keep its leaf while such an image can run.
 func TestRegistryEntryCarriesNoAuth(t *testing.T) {
-	for _, auth := range []string{config.AuthOAuth, config.AuthAPIKey, config.AuthCascade, config.DefaultAgentAuth} {
-		r := &run{
-			spec: &task.Spec{Repo: "acme/app", Task: "x"},
-			cfg:  &config.Config{Agent: config.Agent{Auth: auth}}, rec: &runstore.Record{},
-		}
-		if got := r.registryEntry().Auth; got != "" {
-			t.Fatalf("a %s run's entry names the auth %q, want none", auth, got)
-		}
+	r := &run{
+		spec: &task.Spec{Repo: "acme/app", Task: "x"},
+		cfg:  &config.Config{}, rec: &runstore.Record{},
+	}
+	if got := r.registryEntry().Auth; got != "" {
+		t.Fatalf("the entry names the auth %q, want none", got)
 	}
 }
 
