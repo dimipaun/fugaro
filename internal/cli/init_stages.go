@@ -3007,6 +3007,9 @@ func newInstallation2Stage(e *initEngine) *engineStage {
 			e.spec.CatalogCheck = next.CatalogCheck
 			e.spec.Reports = next.Reports
 			e.spec.ProjectJobs = next.ProjectJobs
+			// The profile jobs run the same default entry's image, so they lag
+			// the same way if left on the spec built before the pin.
+			e.spec.ProfileJobs = next.ProfileJobs
 			// F29: the history job is this stage's own apply where this run has
 			// the Firebase root's outputs, whether the flag asked for them or
 			// the no-flag arm adopted or created the database.
