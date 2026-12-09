@@ -26,6 +26,11 @@ func TestCloneURLAcceptsThisRepository(t *testing.T) {
 		{"github, mixed case", "github", "acme/app", "https://github.com/ACME/App.git", "https://github.com/ACME/App.git"},
 		{"github, trailing slash", "github", "acme/app", "https://github.com/acme/app/", "https://github.com/acme/app/"},
 		{"bitbucket", "bitbucket", "acme/app", "https://bitbucket.org/acme/app.git", "https://bitbucket.org/acme/app.git"},
+		// Bitbucket's SSH host (ssh.bitbucket.org) is bitbucket's too, so a URL
+		// naming it is this repository on this provider's host. Fugaro builds no
+		// such URL itself (ProviderHost stays on bitbucket.org), but a given one
+		// is not refused for its host.
+		{"bitbucket, ssh host", "bitbucket", "acme/app", "https://ssh.bitbucket.org/acme/app.git", "https://ssh.bitbucket.org/acme/app.git"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := repourl.CloneURL(tc.provider, tc.repo, tc.given)
@@ -59,6 +64,23 @@ func TestCloneURLWithoutAGivenURL(t *testing.T) {
 		}
 		if got != tc.want {
 			t.Errorf("CloneURL(%q, %q, \"\") = %q, want %q", tc.provider, tc.repo, got, tc.want)
+		}
+	}
+}
+
+// ProviderHost is the one host a provider's clone URLs are built on, and it is
+// the https host: Bitbucket clones from bitbucket.org, never from the SSH host a
+// checkout's origin may name (ssh.bitbucket.org), because Fugaro clones over
+// https. The table is internal/gitprov's, so a third forge adds no literal here.
+func TestProviderHost(t *testing.T) {
+	for _, tc := range []struct{ kind, want string }{
+		{"github", "github.com"},
+		{"bitbucket", "bitbucket.org"},
+		{"gitlab", ""},
+		{"", ""},
+	} {
+		if got := repourl.ProviderHost(tc.kind); got != tc.want {
+			t.Errorf("ProviderHost(%q) = %q, want %q", tc.kind, got, tc.want)
 		}
 	}
 }

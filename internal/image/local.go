@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/verify"
 )
 
@@ -175,7 +176,7 @@ func BuildLocal(ctx context.Context, o LocalOptions) (*LocalResult, error) {
 	if problem := originProblem(res.Origin); problem != "" {
 		return res, errors.New(problem)
 	}
-	if u, err := url.Parse(res.Origin); err == nil && u.Scheme == "https" && u.Hostname() != "github.com" && u.Hostname() != "bitbucket.org" {
+	if u, err := url.Parse(res.Origin); err == nil && u.Scheme == "https" && gitprov.KindForHost(u.Hostname()) == "" {
 		fmt.Fprintf(o.Log, "fugaro: the origin host %s is neither github.com nor bitbucket.org, so runs must set FUGARO_GIT_PROVIDER\n", u.Hostname())
 	}
 

@@ -91,9 +91,11 @@ func CloneURL(provider, repo, given string) (string, error) {
 // from: github.com for github, bitbucket.org for bitbucket, "" for any other
 // kind. The runner holds a launcher-set remote to exactly this host (review
 // C3 of plan task 3.3), since the git credential is scoped to the remote's
-// host and an alias spelling names a repository it cannot verify.
+// host and an alias spelling names a repository it cannot verify. The table is
+// internal/gitprov's (HostForKind), which also reads Bitbucket's SSH host
+// (ssh.bitbucket.org) as bitbucket; a clone URL stays on the canonical host.
 func ProviderHost(kind string) string {
-	return map[string]string{gitprov.KindGitHub: "github.com", gitprov.KindBitbucket: "bitbucket.org"}[kind]
+	return gitprov.HostForKind(kind)
 }
 
 // redactURL is a URL as a refusal may quote it: without its userinfo, so a
