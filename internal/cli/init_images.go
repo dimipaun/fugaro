@@ -106,7 +106,7 @@ var resolvePinnedBase = func(ctx context.Context, source, kind, version string) 
 		return "", err
 	}
 	m := &mirror.Mirror{Token: oauth2.ReuseTokenSource(nil, ts), Allow: []string{source}}
-	ref, err := basepin.Resolve(ctx, basepin.MirrorResolver{M: m}, basepin.CosignVerifier{}, owner, repo, source, kind, version)
+	ref, err := basepin.Resolve(ctx, basepin.MirrorResolver{M: m}, basepin.CosignVerifier{What: verifiedWhat(kind)}, owner, repo, source, kind, version)
 	if err != nil {
 		return "", err
 	}
@@ -115,6 +115,21 @@ var resolvePinnedBase = func(ctx context.Context, source, kind, version string) 
 		return "", userErr("verifying %s: no digest came back", ref)
 	}
 	return digest, nil
+}
+
+// verifiedWhat is the artifact a missing cosign's message names for a kind
+// resolved through resolvePinnedBase, and "" for a base image's own wording.
+//
+// The credentials service's image is resolved exactly as a base kind's is, and
+// it is not a base: `--base-image` avoids verifying a base image and does
+// nothing for this one, so a message offering it sends the operator after a
+// flag that cannot help. The base wording stays where a base image is what is
+// verified, which is every other kind.
+func verifiedWhat(kind string) string {
+	if kind == credentialsKind {
+		return "the credentials service's image"
+	}
+	return ""
 }
 
 // basepinSource splits an allowed source prefix into the GitHub owner whose
