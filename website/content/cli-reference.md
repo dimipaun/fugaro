@@ -10056,12 +10056,17 @@ a workspace or project access token project-wide, which the
 project_secrets.bitbucket-token allow-list opens).
 --project-wide is accepted as a synonym, so existing scripts keep working.
 
+A workflow's own secret (workflows.<n>.secrets, stored once for the project
+through the intake) is listed too, with SCOPE workflow: it lives in its own
+container (fugaro_p_<name>) rather than the project-wide ones above.
+
 --repo (or a bare --repo, for this checkout's origin) lists one repository
 instead: its own containers, each with SCOPE repo (the repository's own
 container), project (a project-wide container this repository may use and
-has no copy of), or "project, repo override stored" (both exist; the
-repository's own version wins). Nothing about a repository is listed
-without --repo: the project's containers are not one repository's.
+has no copy of), workflow (a project workflow secret this repository may
+read, which a shared job is served), or "project, repo override stored"
+(both exist; the repository's own version wins). Nothing about a repository
+is listed without --repo: the project's containers are not one repository's.
 
 In a --repo listing, MISSING marks a name a job of that repository needs
 and no enabled version resolves for: the answer to "which required secret
