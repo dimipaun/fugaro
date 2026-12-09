@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
@@ -374,18 +373,6 @@ func TestRosterServiceAccountOverlapIsRefused(t *testing.T) {
 			name: "the installation's catalog-build identity",
 			overlap: func(cfg *AuthConfig) {
 				cfg.BuildAccounts = []string{testBuildSA}
-				cfg.LauncherServiceAccounts = []string{testBuildSA}
-			},
-		},
-		{
-			name: "a repository's build account",
-			overlap: func(cfg *AuthConfig) {
-				cfg.RepoBuildAccounts = []RepoBuildAccount{{
-					Email:    testBuildSA,
-					Slug:     testSlug(t, testRepoPath),
-					Repo:     testRepo,
-					Provider: gitprov.KindGitHub,
-				}}
 				cfg.LauncherServiceAccounts = []string{testBuildSA}
 			},
 		},

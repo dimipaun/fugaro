@@ -6527,7 +6527,13 @@ somebody else has since changed is refused rather than landed on top of it.
 
 A session lands every op of the vocabulary — approving a work item or a plan's
 items, setting the goal, closing a decision — on the person's behalf, whose
-name an approval is recorded with. Nothing here asks for a confirmation, and
+name an approval is recorded with. Stopping an item nothing is running is
+yours too: a work_item_cancel moves a queued, failed or blocked item to
+cancelled with the reason it was stopped for, and work_item_archive then takes
+it out of the work list. Pausing one item needs no op of its own: an upsert
+carrying hold true holds it, so the daemon's launch selection starts nothing
+for it, and hold false releases it, with the approval already standing.
+Nothing here asks for a confirmation, and
 --json, a pipe and a coding agent's session work like any other command.
 An approval carries the digest of the spec it approves, which
 `fugaro orchestrator state --json` prints for each item: an approval whose

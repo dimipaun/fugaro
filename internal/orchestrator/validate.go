@@ -672,6 +672,7 @@ var opPayloads = map[OpKind]string{
 	OpWorkItemUpsert:  "work_item",
 	OpWorkItemApprove: "approve",
 	OpPlanApprove:     "plan_approve",
+	OpWorkItemCancel:  "cancel",
 	OpWorkItemArchive: "archive",
 	OpDecisionAdd:     "decision",
 	OpDecisionResolve: "resolve",
@@ -692,6 +693,7 @@ func validateOp(op Op) error {
 		{"work_item", op.WorkItem != nil},
 		{"approve", op.Approve != nil},
 		{"plan_approve", op.PlanApprove != nil},
+		{"cancel", op.Cancel != nil},
 		{"archive", op.Archive != nil},
 		{"decision", op.Decision != nil},
 		{"resolve", op.Resolve != nil},
@@ -749,6 +751,16 @@ func validateOp(op Op) error {
 			if !DigestKnown(it.Digest) {
 				return fmt.Errorf("%w: an approval carries the digest of the spec the person read, and %q carries none", ErrInvalid, safetext.OneLine(it.ID))
 			}
+		}
+	case OpWorkItemCancel:
+		if !idRE.MatchString(op.Cancel.ID) {
+			return fmt.Errorf("%w: the cancelled item id %q is not a name", ErrInvalid, safetext.OneLine(op.Cancel.ID))
+		}
+		if cleanLine(op.Cancel.Reason, MaxOutcomeRunes) == "" {
+			return fmt.Errorf("%w: a cancelled work item carries why it was stopped", ErrInvalid)
+		}
+		if over(op.Cancel.Reason, MaxOutcomeRunes) {
+			return fmt.Errorf("%w: a cancel reason is over %d runes", ErrTooLarge, MaxOutcomeRunes)
 		}
 	case OpWorkItemArchive:
 		if !idRE.MatchString(op.Archive.ID) {

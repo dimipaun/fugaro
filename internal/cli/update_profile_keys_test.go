@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -142,6 +143,87 @@ func releaseNNode(t *testing.T) json.RawMessage {
 		t.Fatalf("the fixture is not a node this release reads (found=%v): %v\n%s", found, err, raw)
 	}
 	return raw
+}
+
+// retiredProfileKeysYAML is a local config whose standard profile still carries
+// claude_accounts — the state the file of an installation of the release behind
+// is in, and the state the reported loop was observed in: one named account the
+// profile serves, over the repositories it admits (D3), so the publish derives
+// the account block from the list and the file is one this release loads.
+const retiredProfileKeysYAML = "claude_accounts:\n" +
+	"  team-a: { allow_data_to: [acme/app] }\n" +
+	"profiles:\n" +
+	"  standard: { provider: github, cpu: 1, memory: 2Gi, timeout_class: 6h, allow_repos: [github/acme/app], claude_accounts: [team-a] }\n"
+
+// TestUpdatePreviousVersionWithRetiredProfileKeysConverges: an installation a
+// release behind whose local config still lists an account on a profile
+// converges in ONE `fugaro update` — the policy stage migrates the node, writes
+// the profile this same run deploys, and the tail step takes the retired
+// claude_accounts out in place — and because the fix is the drift's and not the
+// file's (reconciliation F8), the operator's own file keeps the key.
+func TestUpdatePreviousVersionWithRetiredProfileKeysConverges(t *testing.T) {
+	r := newConvergeRig(t, staleNode(t))
+	r.appendConfig(t, retiredProfileKeysYAML)
+	// The operator's profile goes in before the copy the door reads is taken:
+	// the rig clears FUGARO_CONFIG, so the config `fugaro update` reads and
+	// writes is the one this rig left in the XDG projects directory.
+	registerInstallation(t, r.initRig)
+	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+
+	if got := convergeNode(t, r).Version; got != projectpolicy.Version {
+		t.Fatalf("the published node is version %d after one update, want this binary's %d:\n%s", got, projectpolicy.Version, out)
+	}
+	members, ok := publishedProfiles(t, r)[projectpolicy.DefaultProfileName]
+	if !ok {
+		t.Fatalf("the migration left profiles.%s out of the node the same update published:\n%s", projectpolicy.DefaultProfileName, out)
+	}
+	for _, key := range projectpolicy.RetiredProfileKeys {
+		if _, ok := members[key]; ok {
+			t.Errorf("profiles.%s still writes %s after the update: the retired keys are the update's to remove in place, with no version bump\n%s",
+				projectpolicy.DefaultProfileName, key, out)
+		}
+	}
+	if lc := updatedConfig(t).Profiles[projectpolicy.DefaultProfileName]; len(lc.ClaudeAccounts) == 0 {
+		t.Errorf("the local config lost its claude_accounts: the retired key leaves the published node, and the operator's own file is the operator's")
+	}
+}
+
+// TestUpdateStopsRepublishingRetiredProfileKeys: the second update right after
+// the first finds nothing to publish for the retired keys. The first update
+// republishes the node whole — Profile.MarshalJSON writes claude_accounts back
+// for a release N−1 reader (P1) — and the tail step takes it out again, so a
+// drift that compared the file's list against the node the run leaves behind
+// would fire on every later update and never converge (the second command the
+// HARD RULE forbids). The fix is the drift's: a retired key the node is
+// correctly missing is not a difference.
+func TestUpdateStopsRepublishingRetiredProfileKeys(t *testing.T) {
+	r := newConvergeRig(t, staleNode(t))
+	r.appendConfig(t, retiredProfileKeysYAML)
+	registerInstallation(t, r.initRig)
+	first := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
+	// The precondition: the first update really did publish the key and take it
+	// out, so the node the second update reads is one the retired key has left.
+	if !strings.Contains(first, "from every policy profile") {
+		t.Fatalf("the first update removed no retired key, so this test may not have run the step it is about:\n%s", first)
+	}
+
+	// The checkout the first run wrote its pin removal into is committed first,
+	// the way the person's own step after an update leaves it (the repository
+	// stage reads the working tree), so the second run reaches the policy stage
+	// this test is about.
+	commit(t, r.root, "the first run's own change to the checkout")
+	fetched(t, r.root)
+	out, errOut, err := executeStdin(t, "", "update")
+	s := out + errOut
+	if err != nil {
+		t.Fatalf("the second update did not converge: %v\n%s", err, s)
+	}
+	if strings.Contains(s, "profiles."+projectpolicy.DefaultProfileName+".claude_accounts") {
+		t.Errorf("the second update plans a policy publish for claude_accounts, a retired key the node is correctly missing, so the run never settles:\n%s", s)
+	}
+	if strings.Contains(s, "from every policy profile") {
+		t.Errorf("the second update removes a retired key the first already took out, so the run did not converge:\n%s", s)
+	}
 }
 
 // releaseNNodeWithoutProvider is the same node with the provider left out, the

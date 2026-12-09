@@ -180,6 +180,13 @@ workflows:
         # invocation) room under 8192 MiB. 6 GiB, the usual 80% of a container, is above the
         # peak and does nothing.
         export GOMEMLIMIT=3GiB
+        # The container's high-water memory since it started, the agent and the build cache
+        # included (Cloud Run keeps the disk in memory): the number to size resources.memory by.
+        peak() {
+          for f in /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory/memory.max_usage_in_bytes; do
+            if [ -r "$f" ]; then echo "peak memory: $(( $(cat "$f") / 1048576 )) MiB ($f)"; break; fi
+          done
+        }
         # What this change can reach (scripts/ci-affected): the working tree's diff against
         # the commit below, mapped through the reverse import graph and the committed read
         # map. The packages it names are what runs; an empty answer is the whole tree, which
@@ -210,6 +217,70 @@ workflows:
           since|retry) if [ -n "${FUGARO_VERIFY_BASE:-}" ]; then base=$FUGARO_VERIFY_BASE; fi ;;
         esac
         reached=$(go run ./scripts/ci-affected --base "$base")
+        # The launch's verify scope (docs/test-level-selection/verify-scope.md, D3830): a task
+        # confined to one area arrives as FUGARO_VERIFY_RUN, a -run expression, beside the
+        # FUGARO_VERIFY_PACKAGES it applies to. The scope is the launcher's claim and never a
+        # licence to run less than the change can break, so it is used only where the whole
+        # change is already inside the named packages and nothing shared moved; every other
+        # answer runs the full selection below and says why in one line. A -run that selects
+        # no test would run nothing, and a green run of nothing is worse than a wide one, and
+        # internal/cli's ^TestU tests are not narrowed by name before Check 1023 (D3833), so
+        # a filter that would run any of them is no scope either.
+        if [ -n "${FUGARO_VERIFY_RUN:-}" ] && [ -n "${FUGARO_VERIFY_PACKAGES:-}" ]; then
+          swwhy=
+          if [ -z "$reached" ]; then
+            swwhy="the change reaches no package the selector can place"
+          fi
+          for p in $reached; do
+            case " $FUGARO_VERIFY_PACKAGES " in
+              *" $p "*) ;;
+              *) swwhy="$p is not in the scope" ;;
+            esac
+            [ -z "$swwhy" ] || break
+          done
+          # The shared files, beside this command: a change to one of them is no scope's to
+          # run, however the launch named its packages. The list is the selector's own
+          # always-full set -- the module's pins, the selector and the read map -- plus the
+          # files a named package cannot stand for: this command and its rerun helper.
+          if [ -z "$swwhy" ]; then
+            changed=$(git diff --name-only --no-renames "$base" 2>/dev/null) || swwhy="the diff against the base could not be read"
+          fi
+          if [ -z "$swwhy" ]; then
+            for f in $changed; do
+              case "$f" in
+                go.mod|go.sum|mise.toml|fugaro.yaml|scripts/ci-affected/*|scripts/verify-rerun.sh|internal/ciselect/*|internal/testlabels/*|docs/ci-affected-tests/*)
+                  swwhy="$f is a shared file" ;;
+              esac
+              [ -z "$swwhy" ] || break
+            done
+          fi
+          # go test splits a -run expression at unescaped '/', one element per
+          # name level, and -list answers for the top-level name alone: a filter
+          # whose first element reaches a ^TestU test says nothing about it when
+          # a subtest element follows, so both checks below ask -list with that
+          # first element and never with the whole expression.
+          swtop=${FUGARO_VERIFY_RUN%%/*}
+          if [ -z "$swwhy" ]; then
+            if ! go test -list "$swtop" $FUGARO_VERIFY_PACKAGES 2>/dev/null | grep -q '^Test'; then
+              swwhy="the -run expression matches no test"
+            fi
+          fi
+          if [ -z "$swwhy" ]; then
+            case " $FUGARO_VERIFY_PACKAGES " in
+              *" ./internal/cli "*|*" ./internal/cli/"*)
+                if go test -list "$swtop" ./internal/cli 2>/dev/null | grep -q '^TestU'; then
+                  swwhy="the -run expression matches a ^TestU test"
+                fi ;;
+            esac
+          fi
+          if [ -n "$swwhy" ]; then
+            echo "verify scope not used: $swwhy; running the full selection" >&2
+          else
+            w --junitfile reports/scope.xml go test $json -timeout 30m -p 2 -skip '^TestLiveCheckScripts$' -run "$FUGARO_VERIFY_RUN" $FUGARO_VERIFY_PACKAGES || rc=$?
+            peak
+            exit $rc
+          fi
+        fi
         # The four are dropped from the answer rather than the answer being dropped for
         # them, the way the whole tree below drops them: a change that reaches one of them
         # usually reaches others too, and those are this step's to run -- dropping the whole
@@ -254,11 +325,7 @@ workflows:
           w --junitfile reports/cli-rest-b.xml go test $json -timeout 20m -p 2 -run '^Test[^A-MU]' ./internal/cli/ || rc=$?
         fi
         for pid in $pids; do wait "$pid" || rc=$?; done
-        # The container's high-water memory since it started, the agent and the build cache
-        # included (Cloud Run keeps the disk in memory): the number to size resources.memory by.
-        for f in /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory/memory.max_usage_in_bytes; do
-          if [ -r "$f" ]; then echo "peak memory: $(( $(cat "$f") / 1048576 )) MiB ($f)"; break; fi
-        done
+        peak
         exit $rc
       # What `fugaro verify test` runs when the step before it failed: every failed test ID
       # of that record, one argument, through scripts/verify-rerun.sh -- the Go ID shape

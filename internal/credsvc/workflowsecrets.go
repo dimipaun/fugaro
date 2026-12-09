@@ -622,8 +622,7 @@ type projectSecretRefusal struct {
 // refusal and not in what the fence decides, and no caller has to ask a second
 // time whether there is a reader at all. Every input is the service's own: name
 // and container are the call's, held to the grammar before this is reached, and
-// repo is the VERIFIED caller's (JobAccount.Repo or RepoBuildAccount.Repo, never
-// a field of a call).
+// repo is the VERIFIED caller's (JobAccount.Repo, never a field of a call).
 //
 // The order is fail-closed, and each step is answered before the next is
 // reached: the reader, the record, the allow-list, the marker read, the marker.

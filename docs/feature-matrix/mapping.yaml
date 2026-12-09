@@ -506,4 +506,10 @@ excluded:
     reason: "Makes update drop stale rows of a retired job: plumbing under the update already mapped."
   - spec: coupling-rigidity-audit
     reason: "Internal: an audit of the code's own structure, with nothing a user runs."
+  - spec: catalog-builds-are-the-projects
+    reason: "Plumbing under the catalog builds already mapped: whose account and record a build uses, with nothing a user configures."
+  - spec: no-repo-credential-tie
+    reason: "Plumbing under the credentials already mapped: where an account's reach is enforced, with no new surface of its own."
+  - spec: test-level-selection
+    reason: "Not mapped yet: a plan still being worked through; scoped verify flags land with its tasks."
 retired: []

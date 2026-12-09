@@ -20,7 +20,9 @@
 #
 #   * `fugaro update` publishes the member and asks nothing new: the entry whose
 #     source carries `context:` is in the published node
-#     (`fugaro project policy show --json`), the update ran with its input closed
+#     (`fugaro project policy show --json`), the update ran at a terminal — the
+#     publish step's policy stage is confirmed by a person's terminal, so this one
+#     step is wrapped in `script` and every other command keeps its input closed —
 #     and printed no question, and it staged NOTHING under the entry's own prefix
 #     in the runs bucket. What stages the definition, the pinned commit and the
 #     context's digest is the copy in the build below, which is the plan's own
@@ -62,7 +64,10 @@
 #             the built image), gcloud (authenticated as YOU: the staged objects,
 #             the record, the cancelled build and the check job are read and run
 #             with it) and fugaro (the installed release: every step this check
-#             drives is one you could type yourself).
+#             drives is one you could type yourself). `script` wraps the two
+#             `fugaro update` publishes in a pseudo-terminal, so the update sees
+#             the terminal its policy stage is confirmed by; a host without it
+#             reads the update row UNVERIFIED rather than trying to publish.
 # Where:      your own machine, the **sandbox installation** and the **sandbox
 #             repository** only. A project, region, installation, repository or
 #             path naming belong (or edge-devel-dimi, or edgeappinc) is refused
@@ -96,8 +101,11 @@
 #             criterion that was measured held. 1: a measured criterion did not
 #             hold. 2: a row could not be measured for a reason that is this
 #             check's own setup rather than the release (the block says which, by
-#             name). A key the run never reached reads `FAIL — not reached`,
-#             which is a row that was NOT measured.
+#             name). 3: a row could not be VERIFIED — the host has no `script`
+#             form to give the publish a terminal, so the update was not run and
+#             its reading is not taken (that row reads UNVERIFIED, never FAIL).
+#             A key the run never reached reads `FAIL — not reached`, which is a
+#             row that was NOT measured.
 #
 # A NOTE ON WHAT IS NEVER PRINTED: no token, no key, no credential value and no
 # build log. Every fact below is a NAME — an entry's name, a commit, a digest, a
@@ -147,7 +155,7 @@ stop() {
 }
 
 FACTS_FILE=""
-fact() { # fact KEY PASS|FAIL|INFO "detail"
+fact() { # fact KEY PASS|FAIL|UNVERIFIED|INFO "detail"
   [ -n "$FACTS_FILE" ] || return 0
   printf '%s|%s|%s\n' "$1" "$2" "$3" >>"$FACTS_FILE"
 }
@@ -159,6 +167,15 @@ UNMEASURED_KEYS=""
 unmeasured() { # unmeasured KEY "detail"
   fact "$1" FAIL "$2"
   UNMEASURED_KEYS="${UNMEASURED_KEYS:+$UNMEASURED_KEYS }$1"
+}
+
+# unverified: a row the check could NOT verify, for a reason that is neither the
+# release's nor a finding about it — the host cannot give the publish a terminal.
+# The row reads UNVERIFIED — not FAIL, which would blame the release — and the
+# check ends as one that could not verify (exit 3), which is what says the reading
+# was not taken rather than that it did not hold.
+unverified() { # unverified KEY "detail"
+  fact "$1" UNVERIFIED "$2"
 }
 
 # flat TEXT: one borrowed string as a fact detail may hold it — no newline and no
@@ -437,32 +454,22 @@ entry_exists() { # entry_exists FILE NAME
   awk -F'\t' -v name="$2" '$1 == "entry" && $2 == name { print "yes"; exit }' "$1" 2>/dev/null || true
 }
 
-# run_bounded SECONDS KEY DIR CMD...: run one command from the directory it has
-# to be run in, under a bound, with its input closed. The input is closed in
-# every child: no command this check drives may wait for a person, and a check
-# that let one read this terminal would be the prompt the whole point of it is
-# to report.
+# wait_bounded PID SECONDS: wait for PID under the bound described below, and end
+# it (TERM, then KILL) when it overruns. Sets BOUNDED_TIMED_OUT.
 #
-# The child execs, so the pid the bound kills IS the command: a hung cloud call
-# would otherwise outlive the check that gave up on it. The ERR trap is dropped
-# in it too: this check runs commands whose failing exit status is one of its own
-# readings, and a trap inherited here would turn each of them into "an internal
-# error" and a status of 2 before the step could report it.
-run_bounded() { # run_bounded SECONDS KEY DIR CMD...
-  local secs=$1 key=$2 dir=$3
-  shift 3
+# The bound is a tick count, not a wall clock: a tick that overruns under load
+# stretches the ceiling rather than shortening it, so a loaded machine cannot
+# turn a slow cloud call into a false failure. CHECK292_TICK_MS is the poll
+# interval — the suite lowers it, so a fake that answers at once costs a tick
+# and not a whole second — and the ceiling is SECONDS either way: TICKS of
+# TICK_SECONDS is SECONDS.
+wait_bounded() { # wait_bounded PID SECONDS
+  local pid=$1 secs=$2
   BOUNDED_TIMED_OUT=no
-  ( trap - ERR; cd "$dir" || exit 1; exec "$@" ) </dev/null >>"$SCRATCH/$key.out" 2>>"$SCRATCH/$key.err" &
-  # The bound is a tick count, not a wall clock: a tick that overruns under load
-  # stretches the ceiling rather than shortening it, so a loaded machine cannot
-  # turn a slow cloud call into a false failure. CHECK292_TICK_MS is the poll
-  # interval — the suite lowers it, so a fake that answers at once costs a tick
-  # and not a whole second — and the ceiling is SECONDS either way: TICKS of
-  # TICK_SECONDS is SECONDS.
   local tick_ms=${CHECK292_TICK_MS:-1000}
   local tick
   tick=$(printf '%d.%03d' $((tick_ms / 1000)) $((tick_ms % 1000)))
-  local pid=$! waited=0 ticks=$((secs * 1000 / tick_ms))
+  local waited=0 ticks=$((secs * 1000 / tick_ms))
   while kill -0 "$pid" 2>/dev/null; do
     [ "$waited" -lt "$ticks" ] || break
     sleep "$tick"
@@ -474,8 +481,127 @@ run_bounded() { # run_bounded SECONDS KEY DIR CMD...
     sleep 2
     kill -KILL "$pid" 2>/dev/null || true
   fi
+}
+
+# run_bounded SECONDS KEY DIR CMD...: run one command from the directory it has
+# to be run in, under a bound, with its input closed. The input is closed in
+# every child but the publish's (run_pty below): no command this check drives may
+# wait for a person, and a check that let one read this terminal would be the
+# prompt the whole point of it is to report.
+#
+# The child execs, so the pid the bound kills IS the command: a hung cloud call
+# would otherwise outlive the check that gave up on it. The ERR trap is dropped
+# in it too: this check runs commands whose failing exit status is one of its own
+# readings, and a trap inherited here would turn each of them into "an internal
+# error" and a status of 2 before the step could report it.
+run_bounded() { # run_bounded SECONDS KEY DIR CMD...
+  local secs=$1 key=$2 dir=$3
+  shift 3
+  ( trap - ERR; cd "$dir" || exit 1; exec "$@" ) </dev/null >>"$SCRATCH/$key.out" 2>>"$SCRATCH/$key.err" &
+  local pid=$!
+  wait_bounded "$pid" "$secs"
   BOUNDED_STATUS=0
   wait "$pid" 2>/dev/null || BOUNDED_STATUS=$?
+}
+
+# shell_quote WORD...: the words as one string a POSIX shell runs again, for the
+# command `script` is handed as a single string (the Linux form) or behind
+# `sh -c` (the macOS form).
+shell_quote() { # shell_quote WORD...
+  local out="" word
+  for word in "$@"; do
+    out="$out$(printf '%q ' "$word")"
+  done
+  printf '%s' "${out% }"
+}
+
+# probe_script: which `script` invocation puts a command on a real terminal, and
+# records it in SCRIPT_FORM — `c` for Linux util-linux (`script -qec CMD
+# /dev/null`), `q` for macOS/BSD (`script -q /dev/null CMD...`), `absent` when the
+# command is not on PATH and `none` when it is but neither form answers. SCRIPT_WHY
+# says, for the row, why the terminals are not available; a probe that finds one
+# leaves it empty. It runs a command that prints a marker and reads it back, so a
+# `script` that is present but does not relay its child's output is `none` rather
+# than a wrapper that silently swallows the publish.
+SCRIPT_FORM=""
+SCRIPT_WHY=""
+probe_script() {
+  case "$SCRIPT_FORM" in
+  c | q) return 0 ;;
+  absent | none) return 1 ;;
+  esac
+  if ! command -v script >/dev/null 2>&1; then
+    SCRIPT_FORM=absent
+    SCRIPT_WHY="the 'script' command is not on PATH, so the publish cannot be given a terminal"
+    return 1
+  fi
+  local out=""
+  if out=$(script -qec 'printf chk292-pty' /dev/null 2>/dev/null) && [ "${out#*chk292-pty}" != "$out" ]; then
+    SCRIPT_FORM=c
+    return 0
+  fi
+  if out=$(script -q /dev/null printf chk292-pty 2>/dev/null) && [ "${out#*chk292-pty}" != "$out" ]; then
+    SCRIPT_FORM=q
+    return 0
+  fi
+  SCRIPT_FORM=none
+  SCRIPT_WHY="this host's 'script' answers neither the macOS form (script -q /dev/null cmd) nor the Linux one (script -qec cmd /dev/null), so the publish cannot be given a terminal"
+  return 1
+}
+
+# run_pty SECONDS KEY DIR CMD...: run one command under a pseudo-terminal, which
+# is what `fugaro update` needs and no other command here does. The publish's
+# policy stage confirms itself by a person's terminal and refuses with "the
+# confirmation of this step needs a real terminal" without one, so a publish run
+# with its input closed (what run_bounded does) can never take its reading. It is
+# wrapped in `script`, which puts the command on a fresh pty: stdin is still
+# /dev/null, but the child's own stdin, stdout and stderr are the pty, so the
+# terminal the CLI tests for is there and nothing is asked.
+#
+# It sets BOUNDED_STATUS and BOUNDED_TIMED_OUT the way run_bounded does, reading
+# the status the wrapped command records for itself (macOS's `script` does not
+# return the child's — only Linux's -e does), and returns 1 with PTY_WHY set when
+# the host has no `script` form to wrap with, so the caller records the row
+# UNVERIFIED rather than blaming the release.
+PTY_WHY=""
+run_pty() { # run_pty SECONDS KEY DIR CMD...
+  local secs=$1 key=$2 dir=$3
+  shift 3
+  PTY_WHY=""
+  if ! probe_script; then
+    PTY_WHY="$SCRIPT_WHY"
+    return 1
+  fi
+  local status_file="$SCRATCH/$key.status" inner
+  rm -f "$status_file"
+  inner="$(shell_quote "$@") ; printf '%s' \"\$?\" > $(shell_quote "$status_file")"
+  case "$SCRIPT_FORM" in
+  c)
+    ( trap - ERR; cd "$dir" || exit 1; exec script -qec "$inner" /dev/null ) \
+      </dev/null >>"$SCRATCH/$key.out" 2>>"$SCRATCH/$key.err" &
+    ;;
+  q)
+    ( trap - ERR; cd "$dir" || exit 1; exec script -q /dev/null sh -c "$inner" ) \
+      </dev/null >>"$SCRATCH/$key.out" 2>>"$SCRATCH/$key.err" &
+    ;;
+  *)
+    PTY_WHY="$SCRIPT_WHY"
+    return 1
+    ;;
+  esac
+  local pid=$!
+  wait_bounded "$pid" "$secs"
+  BOUNDED_STATUS=0
+  wait "$pid" 2>/dev/null || BOUNDED_STATUS=$?
+  if [ "$BOUNDED_TIMED_OUT" != yes ] && [ -r "$status_file" ]; then
+    local recorded
+    recorded=$(tr -d ' \r\n' <"$status_file" 2>/dev/null || true)
+    case "$recorded" in
+    '' | *[!0-9]*) ;;
+    *) BOUNDED_STATUS=$recorded ;;
+    esac
+  fi
+  return 0
 }
 
 # out_of KEY...: the combined output of the named runs, for the readers that look
@@ -910,30 +1036,35 @@ step_entry() {
 # inside a build (writeCatalogDockerfile, whose one caller is `fugaro image
 # build`), so the prefix the entry's own objects live under has to be EMPTY after
 # the update — which is the reading the plan's step 1 has the other way round.
-# The update runs with its input closed and under a bound: a command that asked a
-# question could not be answered here, and its own refusal (the version gate that
-# refuses a node carrying a context: it does not know) is a finding this row
-# reports rather than one a person meets at a prompt.
+# The update runs under a bound and at a terminal (run_pty): its policy stage
+# confirms itself by a person's terminal and refuses with "the confirmation of
+# this step needs a real terminal" without one, so a run with its input closed
+# never reaches the publish. It may still ask nothing, and its own refusal (the
+# version gate that refuses a node carrying a context: it does not know) is a
+# finding this row reports rather than one a person meets at a prompt.
 PROMPT_RE='\(y/N\)|\(Y/n\)|\(y/n\)|\(yes/no\)|\(Y/N\)|\[y/N\]|\[Y/n\]|Type .yes.|type yes|Press [Ee]nter|press [Ee]nter'
 step_update() {
   if [ "$REPO_ADDED" != yes ]; then
     unmeasured update "no entry was added, so there is nothing to publish: the row above says why"
     return 0
   fi
-  say "publishing the entry: fugaro update (in ${SANDBOX}; minutes of Terraform, and it asks nothing)"
-  run_bounded "$UPDATE_TIMEOUT" update "$SANDBOX" "$FUGARO_BIN" update
+  say "publishing the entry: fugaro update (in ${SANDBOX}; minutes of Terraform, at a terminal, and it asks nothing)"
+  if ! run_pty "$UPDATE_TIMEOUT" update "$SANDBOX" "$FUGARO_BIN" update; then
+    unverified update "the publish could not be run at a terminal: ${PTY_WHY}. its policy stage confirms itself by a person's terminal and refuses with 'the confirmation of this step needs a real terminal' when there is none, so this check cannot take its reading of fugaro update — the rows below are read in an installation whose node it is. Nothing was published, and the entry it added is taken back out in the Restore"
+    return 0
+  fi
   if [ "$BOUNDED_TIMED_OUT" = yes ]; then
     unmeasured update "fugaro update did not finish inside ${UPDATE_TIMEOUT}s and was ended: this check cannot say whether the node it publishes carries the entry's context, and every row below is read in an installation whose node it is. Its output is in $SCRATCH/update.out and $SCRATCH/update.err"
     return 0
   fi
   if [ "$BOUNDED_STATUS" != 0 ]; then
-    fact update FAIL "fugaro update exited ${BOUNDED_STATUS} in ${SANDBOX}, so the entry's context: member is not known to be published: $(flat "$(tail -n 3 "$SCRATCH/update.err" 2>/dev/null | head -n 2)"). A refusal naming the version gate (imageContextShipped: no released fugaro reads the key yet) is a run on the release BEHIND 0.26.0 — take the current CLI and run its fugaro update, which is the whole move. What it printed is in $SCRATCH/update.out and $SCRATCH/update.err"
+    fact update FAIL "fugaro update exited ${BOUNDED_STATUS} in ${SANDBOX}, so the entry's context: member is not known to be published: $(flat "$(tail -n 3 "$SCRATCH/update.out" 2>/dev/null | head -n 2)"). A refusal naming the version gate (imageContextShipped: no released fugaro reads the key yet) is a run on the release BEHIND 0.26.0 — take the current CLI and run its fugaro update, which is the whole move. What it printed is in $SCRATCH/update.out and $SCRATCH/update.err"
     return 0
   fi
   local asked
   asked=$(cat "$SCRATCH/update.out" "$SCRATCH/update.err" 2>/dev/null | grep -En "$PROMPT_RE" | head -n 1 || true)
   if [ -n "$asked" ]; then
-    fact update FAIL "fugaro update ran to a question — '$(flat "$(printf '%s' "$asked" | cut -c1-200)")' — with its input closed: publishing an entry whose source names a context: must ask nothing new, and a line that waits for a person is one this check cannot answer. It exited ${BOUNDED_STATUS} and its output is in $SCRATCH/update.out and $SCRATCH/update.err"
+    fact update FAIL "fugaro update ran to a question — '$(flat "$(printf '%s' "$asked" | cut -c1-200)")' — at a terminal: publishing an entry whose source names a context: must ask nothing new, and a line that waits for a person is one this check cannot answer. It exited ${BOUNDED_STATUS} and its output is in $SCRATCH/update.out and $SCRATCH/update.err"
     return 0
   fi
   UPDATED=yes
@@ -976,7 +1107,7 @@ step_update() {
     fact update FAIL "fugaro update staged objects under the entry's own prefix: $(flat "$(printf '%s' "$BUCKET_LS_OBJECTS" | head -n 4 | tr '\n' ' ')"). What stages a definition, the commit it was read at and the context's digest is the COPY inside a build (internal/cli/catalog_copy.go's writeCatalogDockerfile, whose one caller is 'fugaro image build'), and the plan's own step 1 has that the other way round — so an update that staged them is the reading this row exists to take, and it did not hold"
     return 0
   fi
-  fact update PASS "the published node carries ${ENTRY} with context: ${CONTEXT}/ (read back with fugaro project policy show --json), fugaro update ran with its input closed, exited 0 and printed no question, and it staged NOTHING under gs://${BUCKET}/builds/catalog/${ENTRY}/ — the prefix the copy in a build writes — so what stages the definition, the pinned commit and the context's digest is the build below and not the update"
+  fact update PASS "the published node carries ${ENTRY} with context: ${CONTEXT}/ (read back with fugaro project policy show --json), fugaro update ran at a terminal, exited 0 and printed no question, and it staged NOTHING under gs://${BUCKET}/builds/catalog/${ENTRY}/ — the prefix the copy in a build writes — so what stages the definition, the pinned commit and the context's digest is the build below and not the update"
 }
 
 # step_build: the build that counts. One Cloud Build of the entry, from the
@@ -1640,11 +1771,13 @@ restore() {
       RESTORE_VERDICT=FAIL
       why="${why:+$why; }the entry ${ENTRY} is still in ${CFG}: 'fugaro image rm ${ENTRY} --no-apply' exited ${BOUNDED_STATUS} ($(flat "$(tail -n 2 "$SCRATCH/rm.err" 2>/dev/null | head -n 1)")) — remove it by hand, or with 'fugaro image rm ${ENTRY}' from ${SANDBOX}, and run 'fugaro update'"
     else
-      say "publishing the catalog without the entry: fugaro update (in ${SANDBOX})"
-      run_bounded "$UPDATE_TIMEOUT" rmupdate "$SANDBOX" "$FUGARO_BIN" update
-      if [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
+      say "publishing the catalog without the entry: fugaro update (in ${SANDBOX}, at a terminal)"
+      if ! run_pty "$UPDATE_TIMEOUT" rmupdate "$SANDBOX" "$FUGARO_BIN" update; then
+        if [ "$RESTORE_VERDICT" = PASS ]; then RESTORE_VERDICT=UNVERIFIED; fi
+        why="${why:+$why; }the entry is out of ${CFG} but the node was not republished: ${PTY_WHY}"
+      elif [ "$BOUNDED_TIMED_OUT" = yes ] || [ "$BOUNDED_STATUS" != 0 ]; then
         RESTORE_VERDICT=FAIL
-        why="${why:+$why; }the entry is out of ${CFG} but the node was not republished: 'fugaro update' exited ${BOUNDED_STATUS} ($(flat "$(tail -n 2 "$SCRATCH/rmupdate.err" 2>/dev/null | head -n 1)")) — run it again from ${SANDBOX}"
+        why="${why:+$why; }the entry is out of ${CFG} but the node was not republished: 'fugaro update' exited ${BOUNDED_STATUS} ($(flat "$(tail -n 2 "$SCRATCH/rmupdate.out" 2>/dev/null | head -n 1)")) — run it again from ${SANDBOX}"
       fi
     fi
   fi
@@ -1702,14 +1835,24 @@ finish() {
   else
     facts="${facts}"$'\n'"scratch-removed|$([ "$SCRATCH_REMOVED" = yes ] && echo PASS || echo FAIL)|the scratch directory $([ "$SCRATCH_REMOVED" = yes ] && echo "is gone" || echo "is still there, at $SCRATCH")"
   fi
-  local key verdict failed=no
+  local key verdict failed=no unverified=""
   while IFS='|' read -r key verdict _; do
+    if [ "$verdict" = UNVERIFIED ]; then
+      unverified="${unverified:+$unverified }$key"
+      continue
+    fi
     [ "$verdict" = FAIL ] || continue
     case " ${UNMEASURED_KEYS:-} " in *" $key "*) continue ;; esac
     failed=yes
   done <<<"$facts"
   if [ "$failed" = yes ] && [ "$status" = 0 ]; then status=1; fi
-  if [ -n "$UNMEASURED_KEYS" ] && [ "$status" = 0 ]; then
+  # A row that could not be VERIFIED is the more specific answer than one that
+  # could not be measured, so it wins: the host has no way to run the publish,
+  # which is why nothing below it was measured either.
+  if [ "$status" = 0 ] && [ -n "$unverified" ]; then
+    say "this run could NOT verify ${unverified// /, }: read the UNVERIFIED row(s) above, settle it, and run the check again"
+    status=3
+  elif [ -n "$UNMEASURED_KEYS" ] && [ "$status" = 0 ]; then
     say "this run could NOT measure ${UNMEASURED_KEYS// /, }: read the FAIL row(s) above, settle it, and run the check again"
     status=2
   fi
@@ -1722,7 +1865,7 @@ plan() {
   say "CHECK 292 plan (dry run: nothing below is run, and no row in the block was measured)"
   say "  [read] fugaro doctor --json in ${SANDBOX} — the installation, the project, the region and the base image"
   say "  [local write] fugaro image add ${ENTRY:-<entry>} --dockerfile <repo>:${CONTEXT}/Dockerfile --branch chk292-<hex> --tags context-check --no-apply, then the source.context member edited into the project config"
-  say "  [network, writes the project config and the published node] fugaro update — minutes of Terraform, and it must ask nothing and stage nothing"
+  say "  [network, writes the project config and the published node] fugaro update at a terminal — minutes of Terraform, and it must ask nothing and stage nothing"
   say "  [network, BILLABLE] one Cloud Build — fugaro image build ${ENTRY:-<entry>} from ${SANDBOX}"
   say "  [read] gcloud storage — the entry's record, and the three objects the copy staged under the entry's own prefix"
   say "  [local, pulls when needed] docker run --entrypoint cat <image>@<digest> <the copied file>, and docker inspect of the revision label"
