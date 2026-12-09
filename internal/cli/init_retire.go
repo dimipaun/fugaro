@@ -575,8 +575,14 @@ func (r *initRun) retirePlan(ctx context.Context, c *infra.Clients, t *tf.TF, wd
 	//    destroy plan of a tree that carries it aborts.
 	var changed bool
 	if r.retireWholeRoot {
-		if err := infra.LiftRegistryPreventDestroy(wd); err != nil {
-			return leftover(userErr("%v", err))
+		// The lift is the copy's own: it rewrites the module file the release
+		// behind wrote. A root this run prepared itself (retireFromStateOnly)
+		// carries no module and no block to lift, and asking for the file that
+		// is not there would refuse the very retirement #5124 makes.
+		if !r.retireFromStateOnly {
+			if err := infra.LiftRegistryPreventDestroy(wd); err != nil {
+				return leftover(userErr("%v", err))
+			}
 		}
 		changed, err = t.PlanDestroy(ctx, infra.PlanFile)
 	} else {
@@ -802,29 +808,35 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 	// cloud's, and a repository whose state object the listing did not find
 	// has no root to plan. Since ground-rules UO6 the tree is the one the
 	// release behind wrote into this workdir rather than one this binary
-	// ships, so a workdir that holds none has nothing to retire either — the
-	// state object is that release's, and a machine with no copy of the tree
-	// it was applied with is the manual removal the release notes name
-	// (D3457). That case is one line and never the update's failure.
+	// ships, so a workdir that holds none has no such tree to plan from — and
+	// since #5124 that is not the end of it: the state the listing DID find
+	// names every address the root manages, and a destroy plan takes that set
+	// apart from a root of this release's own (infra.PrepareRepoDestroyWorkdir).
+	// The machine's missing copy of the old tree is the configuration half of
+	// the plan, not the retirement.
 	wd, t, err := r.repoRootTerraform(bin, rdir)
+	if err != nil && !errors.Is(err, infra.ErrNoTree) {
+		// Any error but a missing tree is a read that failed -- a workdir this
+		// user cannot stat, a plugin cache that would not resolve -- and holding
+		// on it would report the wrong cause: it goes on as the error it is (R2).
+		return err
+	}
 	if err != nil {
-		// Only a missing tree means the machine never ran that release for
-		// this repository, which is the hold D3457 asks for. Any other error
-		// is a read that failed -- a workdir this user cannot stat, a plugin
-		// cache that would not resolve -- and holding on it would report the
-		// wrong cause: it goes on as the error it is (R2).
-		if !errors.Is(err, infra.ErrNoTree) {
+		if wd, t, err = r.repoDestroyTerraform(bin, rdir, spec); err != nil {
 			return err
 		}
-		r.noteRootRetireHold(spec, "this machine holds no copy of the tree it was applied with", "the release notes say how to remove it by hand")
-		return nil
-	}
-	vars, err := infra.RepoRootVars(spec, opts)
-	if err != nil {
-		return initErr(err)
-	}
-	if err := wd.WriteVars(vars); err != nil {
-		return userErr("writing the tfvars: %v", err)
+		// The workdir holds no copy of the module the registry's guard would be
+		// lifted out of, and this root carries no guard of its own: retirePlan
+		// skips the lift for exactly this case.
+		r.retireFromStateOnly = true
+	} else {
+		vars, err := infra.RepoRootVars(spec, opts)
+		if err != nil {
+			return initErr(err)
+		}
+		if err := wd.WriteVars(vars); err != nil {
+			return userErr("writing the tfvars: %v", err)
+		}
 	}
 	backend, err := wd.WriteBackend(stateBucket, infra.RepoStatePrefix(slug))
 	if err != nil {
