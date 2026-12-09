@@ -88,6 +88,18 @@ func TestRetiredAuthIsDroppedOnEveryRef(t *testing.T) {
 	if _, err := PolicyOf([]byte("version: 1\nagent: { auth: api-key, max_run_tokenz: 5 }\n")); err == nil {
 		t.Errorf("PolicyOf accepted a misspelt agent key beside the retired one")
 	}
+	// What the drop removes is the scalar the key always held: a list at it is
+	// no value any release read, and it is refused as the unknown field the key
+	// now is — which is what stops a write of one from landing and reporting
+	// success (`settings set agent.auth --add`, D3766's row).
+	listFile := []byte("version: 1\nproject: aurora\ngit: { provider: github }\n" +
+		"agent: { auth: [api-key] }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
+	if _, _, ps := Resolve(listFile, nil); len(ps) == 0 {
+		t.Errorf("Resolve dropped a list written at the retired key")
+	}
+	if _, err := PolicyOf(listFile); err == nil {
+		t.Errorf("PolicyOf dropped a list written at the retired key")
+	}
 	// The key is still retired: the table names it.
 	if _, ok := scopeRow("agent.auth"); !ok {
 		t.Errorf("agent.auth left the retired-key table (D3761)")

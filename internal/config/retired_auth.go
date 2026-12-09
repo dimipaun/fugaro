@@ -86,7 +86,11 @@ func dropRetiredAuthNode(n *yaml.Node) *yaml.Node {
 			break
 		}
 		if k := n.Content[i]; k.Kind == yaml.ScalarNode && k.Value == "auth" {
-			continue
+			// The scalar the key held goes; a list or a map at it stays for the
+			// strict decode to refuse (retiredAuthShape).
+			if v := deref(n.Content[i+1]); v.Kind == yaml.ScalarNode {
+				continue
+			}
 		}
 		out.Content = append(out.Content, n.Content[i], n.Content[i+1])
 	}
@@ -97,15 +101,35 @@ func dropRetiredAuthNode(n *yaml.Node) *yaml.Node {
 // says whether the key was there. An agent: block the drop empties is left
 // standing: a file that wrote nothing but the key resolves as one that wrote an
 // empty block, which is the same configuration.
+//
+// The key is the scalar it always held (retiredAuthShape): a list or a map at
+// it is no value any release read, and the drop leaves it standing so the
+// strict decode refuses it as the unknown field the key now is.
 func dropRetiredAuth(tree map[string]any) (map[string]any, bool) {
 	agent, ok := tree["agent"].(map[string]any)
 	if !ok {
 		return tree, false
 	}
-	if _, ok := agent["auth"]; !ok {
+	v, ok := agent["auth"]
+	if !ok || !retiredAuthShape(v) {
 		return tree, false
 	}
 	out := copyTree(tree)
 	delete(out["agent"].(map[string]any), "auth")
 	return out, true
+}
+
+// retiredAuthShape reports whether v is a value the retired key could hold: the
+// scalar it was written with, or the null a bare `agent.auth:` leaves. What it
+// rules out is a sequence or a mapping, which the key never took and which no
+// reader would drop as the key: a write of one lands in the file, so the drop
+// leaving it for the strict decode to refuse is what keeps a key no run honours
+// out of reach of a command that would otherwise write it and report success
+// (`settings set agent.auth --add`, whose row the registry keeps, D3766).
+func retiredAuthShape(v any) bool {
+	if v == nil {
+		return true
+	}
+	n, ok := v.(*yaml.Node)
+	return ok && n.Kind == yaml.ScalarNode
 }
