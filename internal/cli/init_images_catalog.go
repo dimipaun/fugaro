@@ -532,13 +532,14 @@ func (s *imagesStage) catalogLeases(ctx context.Context) catalogLeaseEnv {
 
 // rebuildCatalog runs the entries' rebuilds, four at a time, and returns one
 // result per entry in the entries' order. Each runs in this process the way
-// `fugaro image build <entry>` does — the entry's Dockerfile is copied out of
-// this checkout, the build runs as this repository's build account with its
-// credential and secrets, it is bounded by its own lease, and the record it
-// writes carries this release's base for the next check to read — on a command
-// of its own that shares the run's flags and its input. The input is what the
-// managed gate reads a person at a terminal by, so the build is judged as it
-// would be on the run's own command.
+// `fugaro image build <entry>` does — the resubmitter reads the definition the
+// runs bucket holds and the commit the entry's record names, opening no
+// checkout, and the build runs as the project's build identity (D3811); it is
+// bounded by its own lease and, in a managed project, the gate's own verdict,
+// and the record it writes carries this release's base for the next check to
+// read — on a command of its own that shares the run's flags and its input.
+// The input is what the managed gate reads a person at a terminal by, so the
+// build is judged as it would be on the run's own command.
 //
 // Every one of them is waited for: an entry is in this set because its image
 // is on a base the launcher may refuse, and the run that hands it out before
