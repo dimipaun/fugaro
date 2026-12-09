@@ -197,11 +197,11 @@ func TestUpdateStopsRepublishingMode(t *testing.T) {
 		// place by the first run, and the publish the drift asked for behind
 		// that migration is the run after it: the project's default profiles,
 		// which the first run's installation stage wrote into this machine's
-		// config after the policy stage had read it. That is every version-12
-		// installation's and not this task's — a node that starts at this
-		// version publishes the same profiles on its first run — and it is why
-		// the assertion that the node as a whole does not move is read a repeat
-		// later, from the installation the two runs have settled.
+		// config after the policy stage had read it. The row that asks for them
+		// is the profiles' own and not the switch's — a node at this version
+		// whose file never said the switch publishes them on its first run —
+		// and it is why the assertion that the node as a whole does not move is
+		// read a repeat later, from the installation the two runs have settled.
 		before, err := json.Marshal(r.db.Value(projectpolicy.PathShared()))
 		if err != nil {
 			t.Fatal(err)
