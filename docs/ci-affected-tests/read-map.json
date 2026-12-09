@@ -5803,6 +5803,7 @@
         "*",
         "cmd/fugaro/**",
         "deploy/terraform/**",
+        "deploy/terraform/gcp/modules/project/**",
         "docs/ci-affected-tests/read-map.json",
         "docs/plans/*",
         "docs/release-streams.yaml",
