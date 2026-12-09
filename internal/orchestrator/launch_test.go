@@ -117,11 +117,19 @@ type o6Launcher struct {
 	started []string
 	refuse  error
 	wrongID string
+	// refuseRepos is the per-repository refusal: a launch whose spec names
+	// one of these repositories fails with the error beside it, which is how
+	// a test puts one unreadable repository beside a readable one. Everything
+	// else about the launch is the launcher's ordinary behaviour.
+	refuseRepos map[string]error
 }
 
 func (l *o6Launcher) Launch(_ context.Context, spec orchestrator.Spec, runID string) (string, error) {
 	l.asked = append(l.asked, runID)
 	l.specs = append(l.specs, spec)
+	if err, ok := l.refuseRepos[spec.Repo]; ok {
+		return "", err
+	}
 	if l.wrongID != "" {
 		return l.wrongID, nil
 	}

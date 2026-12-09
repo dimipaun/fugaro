@@ -342,6 +342,18 @@ type Report struct {
 	// takes, where a read that did not happen warns rather than ending the
 	// cadence. It is what the loop's log reads.
 	StalledErr error
+	// UnreadableRepos is every repository this cycle skipped because its own
+	// configuration could not be read (RepoUnavailable): the repository and the
+	// cause in a few words, one entry each, and the loop's log prints one line
+	// per entry. It never fails the cycle: the repository's items are that
+	// repository's turn, and the items beside them — in this repository and in
+	// every other the node names — are other work, so a cycle that served them
+	// is a cycle that did something and must not count toward the breaker's
+	// streak over one unreadable repository (the trip of 2026-12-08). What is
+	// recorded here is only ever a skip; a failure that is the whole project's
+	// (the identity cannot be minted, the state node cannot be read) still ends
+	// the cycle as it always did.
+	UnreadableRepos []RepoUnavailable
 	// Capped is every node this cycle found over its size target with nothing
 	// left to drop, named (Capped). It never fails the cycle: that node's own
 	// writes are skipped and the fold, the pause resume and the launches of the
@@ -537,11 +549,95 @@ type cycle struct {
 	// item whose claim was settled between two cycles is that cycle's work
 	// again.
 	held map[string]bool
+	// unreadable is every repository this cycle has found its own configuration
+	// unreadable for, by repository: the repositories whose items the plan now
+	// leaves out, kept so that one repository's read failure adds one line to
+	// the report however many of its items the pass reached (carry). It reads
+	// across the whole cycle for held's own reason: one repository's items may
+	// sit in several of the nodes this cycle works.
+	unreadable map[string]bool
 	// cross is what this cycle's own items' cross references resolved to
 	// (D3208), read once for the whole cycle: the plan and the ladder of every
 	// node read it, and it is the reading the cycle's own writes leave alone —
 	// a reference is another orchestrator's item, and nothing here writes one.
 	cross crossPhases
+}
+
+// skipUnreadableRepo records one repository whose own configuration a launch
+// could not read (RepoUnavailable), so that the pass goes on with the items
+// beside them rather than ending the cycle. It answers whether err was that
+// failure at all: anything else is the cycle's own and the caller returns it.
+//
+// The item is not this cycle's to start right now, and the pass goes on with
+// the items beside it. It is not a claim's skip (Skipped) and it is not counted
+// as one: a claim's skip is another daemon's work going on somewhere, and this
+// is work nobody can read. What the cycle is left with is what outcome decides:
+// one unreadable repository beside a readable one is a cycle that carried the
+// rest, and a cycle whose every repository was unreadable carried nothing at
+// all and reaches the breaker's question like the failed cycle it replaced.
+// The line the loop logs is one per repository, named with the cause in a few
+// words and never a token (RepoUnavailable).
+//
+// A repository this cycle has already recorded adds nothing: one repository
+// whose read failed is one line and one record, however many of its items the
+// pass reached (repoIsUnreadable is what keeps the later ones off the launcher).
+func (c *cycle) skipUnreadableRepo(err error) bool {
+	var unreadable *RepoUnavailable
+	if !errors.As(err, &unreadable) {
+		return false
+	}
+	if c.unreadable == nil {
+		c.unreadable = map[string]bool{}
+	}
+	if c.unreadable[unreadable.Repo] {
+		return true
+	}
+	c.unreadable[unreadable.Repo] = true
+	c.rep.UnreadableRepos = append(c.rep.UnreadableRepos, *unreadable)
+	return true
+}
+
+// openIntentElsewhere answers whether the state holds an attempt that has not
+// reported for an item outside the repositories this cycle could not read. An
+// intent of one of those is the record of the launch this cycle refused — the
+// intent is committed before the launch is made (Starter.begin), so a refused
+// launch leaves one behind — and it is not work going anywhere: every cycle
+// that meets it leaves the same refusal, and read as in-flight it would hold a
+// project whose every repository is unreadable at "in flight" for as long as
+// the outage lasts, with no question ever asked (outcome).
+//
+// An intent outside them is in flight as it always was: it belongs to a
+// repository whose configuration was read, and a run may be going on it. A
+// cycle that read every repository it met is the plain reading of the state,
+// which is what this is outside one.
+func (c *cycle) openIntentElsewhere(s State) bool {
+	if len(c.unreadable) == 0 {
+		return hasOpenIntent(s)
+	}
+	for _, it := range s.Intents {
+		if it.Outcome != "" {
+			continue
+		}
+		if w, ok := s.Item(IntentItem(it.ID)); ok && c.unreadable[w.Repo] {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// repoIsUnreadable answers whether the action's own repository is one this
+// cycle has already found unreadable. The plan is made from the node before
+// any of it is carried out, so a repository with several items in it offers
+// each of them to the launcher; the second would spend a mint and leave the
+// attempt its own refusal recorded, for the one cause the cycle already knows
+// and has already said.
+func (c *cycle) repoIsUnreadable(a Action) bool {
+	if len(c.unreadable) == 0 {
+		return false
+	}
+	w, ok := c.state.Item(a.ItemID)
+	return ok && c.unreadable[w.Repo]
 }
 
 // nodeName is the name a cycle reports one of its nodes under: the state
@@ -1781,6 +1877,13 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 		}
 		skipped := false
 		for _, a := range actions {
+			if c.repoIsUnreadable(a) {
+				// This repository's read already failed in this cycle, and the
+				// plan was made before that was known: its other items are the
+				// same repository's, and the one line the report carries is
+				// about the repository and not about each item of it.
+				continue
+			}
 			next, err := starter.Start(ctx, c.state, a, c.now)
 			if errors.Is(err, ErrItemClaimed) {
 				c.rep.Skipped++
@@ -1819,6 +1922,22 @@ func (c *cycle) carry(ctx context.Context, view RunView) error {
 				}
 			}
 			if err != nil {
+				// A repository whose own configuration could not be read is
+				// that repository's items' turn and not the cycle's: the
+				// others are other work, and a daemon that stopped on one
+				// unreadable repository is a daemon a person has to restart by
+				// hand (the trip of 2026-12-08). It is a skip, and the report
+				// carries the one line the loop logs.
+				//
+				// The plan is not made again over the skip the way a claim's
+				// skip makes it (skipped, below): nothing was handed back, and
+				// a re-plan would offer the same attempt again for every cycle
+				// of the loop's own — the item's own read has not changed
+				// within one cycle (repoIsUnreadable).
+				c.state = next
+				if c.skipUnreadableRepo(err) {
+					continue
+				}
 				return err
 			}
 			c.state = next
@@ -1896,13 +2015,18 @@ func (c *cycle) resume(ctx context.Context) error {
 // is a call is read by what the call came to: a call that failed or answered
 // nothing is what the breaker counts (G10), and a cycle that also folded a run
 // is progress whatever the call beside it came to.
+//
+// A repository whose own configuration could not be read is the case nothing
+// above covers: a cycle that carried the project's other repositories is
+// progress, and one whose every repository was unreadable has nothing going and
+// counts toward the breaker as the failed cycle it replaced (openIntentElsewhere).
 func (c *cycle) outcome() CycleOutcome {
 	switch {
 	case c.rep.Folded > 0 || c.rep.Carried > 0 || c.rep.Triaged > 0 || c.rep.Escalated > 0 || c.rep.Stalled > 0 || c.rep.Decided > 0 || c.rep.Merged > 0 || c.rep.Blocked > 0 || c.rep.Resumed > 0 || c.rep.Closed > 0:
 		return CycleProgress
 	case c.rep.DecideOutcome != "":
 		return c.rep.DecideOutcome
-	case c.anyNode(func(s State) bool { return hasOpenIntent(s) || hasReviewWait(s) }) || c.rep.Waited > 0 || c.rep.Skipped > 0:
+	case c.anyNode(func(s State) bool { return c.openIntentElsewhere(s) || hasReviewWait(s) }) || c.rep.Waited > 0 || c.rep.Skipped > 0:
 		return CycleInFlight
 	}
 	return CycleEmpty

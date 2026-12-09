@@ -12147,6 +12147,7 @@
         "internal/cli/project_enroll.go",
         "internal/cli/project_enroll_converge.go",
         "internal/cli/project_enroll_starter.go",
+        "internal/cli/project_job.go",
         "internal/cli/project_status.go",
         "internal/cli/review.go",
         "internal/cli/reviewverify.go",
