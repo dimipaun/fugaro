@@ -4247,8 +4247,9 @@ fugaro doctor reads back — --no-smoke has nothing to leave out of it.
 
 A project that has published no image catalog has nothing to build:
 fugaro image add writes an entry, and a workflow names it with
-image_name:. Every image is a catalog entry, built as the project's
-build identity (D3817).
+image_name:. There is no per-workflow build any more, and every
+image is a catalog entry, built as the project's build identity
+(D3817).
 
 A Cloud Build is billable, so it asks nothing: the build's estimated cost
 is reserved against the project's budget before it is submitted, the way a

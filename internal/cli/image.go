@@ -200,8 +200,9 @@ func newImageBuildCmd() *cobra.Command {
 			"fugaro doctor reads back — --no-smoke has nothing to leave out of it.\n\n" +
 			"A project that has published no image catalog has nothing to build:\n" +
 			"fugaro image add writes an entry, and a workflow names it with\n" +
-			"image_name:. Every image is a catalog entry, built as the project's\n" +
-			"build identity (D3817).\n\n" +
+			"image_name:. There is no per-workflow build any more, and every\n" +
+			"image is a catalog entry, built as the project's build identity\n" +
+			"(D3817).\n\n" +
 			"A Cloud Build is billable, so it asks nothing: the build's estimated cost\n" +
 			"is reserved against the project's budget before it is submitted, the way a\n" +
 			"run's is, and a build no cap has room for is refused with the cap, what the\n" +
