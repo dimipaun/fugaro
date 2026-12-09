@@ -118,16 +118,28 @@ func misses(ctx context.Context, root, base string, cmd testlabels.Command, fail
 	var out []failure
 	for _, f := range failed {
 		// A package the selector runs whole runs every test of it; a package it
-		// never names runs none; a narrowed one runs only what it lists.
+		// never names runs none; a narrowed one runs only what it lists. The
+		// selector lists top-level names and its -run pattern is anchored at the
+		// top level alone, so naming a test runs its subtests too: a failed
+		// subtest is inside the selection when its top-level name is.
 		if whole[f.Package] {
 			continue
 		}
-		if set, ok := narrowed[f.Package]; ok && set[f.Test] {
+		if set, ok := narrowed[f.Package]; ok && set[topLevel(f.Test)] {
 			continue
 		}
 		out = append(out, f)
 	}
 	return sortedUnique(out)
+}
+
+// topLevel is a go-test name's top-level test: the part before the first "/",
+// which is the name the selector lists and whose -run pattern runs the subtests.
+func topLevel(name string) string {
+	if i := strings.IndexByte(name, '/'); i >= 0 {
+		return name[:i]
+	}
+	return name
 }
 
 // replayMisses groups the entries by the change they were measured over and

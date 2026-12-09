@@ -120,6 +120,22 @@ func TestMissReportPrintsTheMissedFailure(t *testing.T) {
 	}
 }
 
+// TestMissReportASelectedTestCoversItsSubtests: the selector names top-level
+// tests and its -run pattern runs their subtests, so a failed subtest whose
+// parent is selected is no miss; one whose parent is not selected still is.
+func TestMissReportASelectedTestCoversItsSubtests(t *testing.T) {
+	root, base := appRepo(t)
+	write(t, root, "app/doctor.go", "package app\n\n// changed\n")
+	stubPackages(t, "./app")
+	failed := failedFile(t,
+		"github.com/dimipaun/fugaro/app\tTestDoctor/one",
+		"github.com/dimipaun/fugaro/app\tTestOther/two",
+	)
+	if got, want := report(t, root, base, failed), "./app TestOther/two"; got != want {
+		t.Fatalf("out = %q, want %q", got, want)
+	}
+}
+
 // TestMissReportWholePackageIsNoMiss: a package the selector runs whole runs
 // every test of it, so nothing is missed.
 func TestMissReportWholePackageIsNoMiss(t *testing.T) {
