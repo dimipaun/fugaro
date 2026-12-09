@@ -28,6 +28,18 @@ image=${1:?usage: scan.sh [--secrets] IMAGE}
 cache=${TRIVY_CACHE_DIR:-$HOME/.cache/trivy}
 mkdir -p "$cache"
 here=$(cd "$(dirname "$0")" && pwd)
+# The findings report, when SCAN_REPORT names a file: one finding per line —
+# the rule id, the path inside the image it matched at and the rule's severity
+# — and never what the rule matched, so a finding's value stays out of the
+# report and out of every line, log and document a caller prints from it. A
+# catalog build sets it to the step's own output, which Cloud Build hands back
+# to the CLI (internal/backend/gcp's catalog-scan step); a run outside one
+# (CI, a machine's own scan.sh) leaves it empty and writes no report.
+report=${SCAN_REPORT:-}
+note() {
+  [ -n "$report" ] || return 0
+  printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$report"
+}
 # Pinned by digest (not just the 0.76.2 tag, which is mutable): checked on
 # 2026-11-08 through the registry's manifest API, the read `docker inspect
 # aquasec/trivy:0.76.2 --format '{{index .RepoDigests 0}}'` makes -- the same
@@ -119,6 +131,9 @@ leaks() {
     printf '%s\n' "$name" >> "$work/named"
   done < "$work/env"
   if named=$(sort -u "$work/named") && [ -n "$named" ]; then
+    printf '%s\n' "$named" | while IFS= read -r name; do
+      note fugaro-env-credential "$name" CRITICAL
+    done
     echo "scan.sh: $image sets a credential in its environment: $(printf '%s' "$named" | tr '\n' ' ')" >&2
     echo "scan.sh: a value a build needs belongs in a BuildKit secret file mount, never in an ENV" >&2
     exit 1
@@ -132,6 +147,9 @@ leaks() {
     exit 1
   }
   if found=$(grep -E '(^|/)(\.netrc|_netrc|\.git-credentials)$' "$work/names") && [ -n "$found" ]; then
+    printf '%s\n' "$found" | while IFS= read -r file; do
+      note fugaro-credential-file "/$file" CRITICAL
+    done
     echo "scan.sh: $image bakes a credential file: $(printf '%s' "$found" | tr '\n' ' ')" >&2
     exit 1
   fi
@@ -140,6 +158,7 @@ leaks() {
     [ -n "$config" ] || continue
     docker cp "$cid:/$config" "$work/config" 2>/dev/null || continue
     if grep -Eiq "$git_config_credential" "$work/config"; then
+      note fugaro-git-config-credential "/$config" CRITICAL
       echo "scan.sh: $image bakes a git config that carries a credential: $config" >&2
       echo "scan.sh: a git config baked into an image carries no credential" >&2
       exit 1
@@ -193,6 +212,7 @@ leaks() {
       case "$first" in
         '{'|'['|'') continue ;;
       esac
+      note fugaro-unreadable-layer "$entry" CRITICAL
       echo "scan.sh: $image holds a layer this cannot decode: $entry" >&2
       exit 1
     fi
@@ -201,10 +221,12 @@ leaks() {
     while IFS= read -r member; do
       [ -n "$member" ] || continue
       tar -xOf "$work/layer" "$member" 2>/dev/null > "$work/config" || {
+        note fugaro-unreadable-git-config "/$member" CRITICAL
         echo "scan.sh: $image holds a git config this cannot read: $member" >&2
         exit 1
       }
       if grep -Eiq "$git_config_credential" "$work/config"; then
+        note fugaro-git-config-credential "/$member" CRITICAL
         echo "scan.sh: $image bakes a git config that carries a credential: $member (in a layer of the image)" >&2
         echo "scan.sh: a git config baked into an image carries no credential" >&2
         exit 1
@@ -218,9 +240,26 @@ leaks() {
   fi
 }
 if [ "$mode" = secrets ]; then
-  trivy --scanners secret --image-config-scanners secret --secret-config /trivy-secret.yaml --exit-code 1
-  leaks
-  exit 0
+  status=0
+  if [ -n "$report" ]; then
+    # The report names the rule, the target and the severity and never the
+    # matched text; the same lines reach the log so the build's log says what
+    # the caller will print, and a catalog build refuses an image on any of
+    # them (--exit-code 1).
+    trivy --scanners secret --image-config-scanners secret --secret-config /trivy-secret.yaml \
+      --format template \
+      --template '{{- range .}}{{- $t := .Target}}{{- range .Secrets}}{{printf "%s\t%s\t%s\n" .RuleID $t .Severity}}{{end}}{{end}}' \
+      --output "$report" --exit-code 1 || status=$?
+    if [ -s "$report" ]; then
+      while IFS= read -r line; do
+        printf 'scan.sh: %s\n' "$(printf '%s' "$line" | tr '\t' ' ')" >&2
+      done < "$report"
+    fi
+  else
+    trivy --scanners secret --image-config-scanners secret --secret-config /trivy-secret.yaml --exit-code 1 || status=$?
+  fi
+  leaks || status=$?
+  exit "$status"
 fi
 trivy --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 0
 trivy --scanners vuln --ignore-unfixed --severity CRITICAL --exit-code 1 --quiet

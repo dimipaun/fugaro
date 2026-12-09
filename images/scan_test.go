@@ -107,6 +107,13 @@ esac
 
 func runScan(t *testing.T, f scanFixture, exit string, args ...string) (string, string, error) {
 	t.Helper()
+	return runScanEnv(t, f, exit, nil, args...)
+}
+
+// runScanEnv is runScan with extra environment set for the scan, for a test
+// that drives a knob of its own: SCAN_REPORT, which only a catalog build sets.
+func runScanEnv(t *testing.T, f scanFixture, exit string, extraEnv []string, args ...string) (string, string, error) {
+	t.Helper()
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(scanFakeDocker), 0o755); err != nil {
@@ -158,9 +165,37 @@ func runScan(t *testing.T, f scanFixture, exit string, args ...string) (string, 
 	cmd.Env = append(envWithPath(dir+string(os.PathListSeparator)+os.Getenv("PATH")),
 		"FAKE_LOG="+log, "FAKE_EXIT="+exit, "FAKE_ROOTFS="+rootfs, "FAKE_SAVE="+save,
 		"FAKE_ENV="+envFile, "FAKE_LAYERS="+layers, "TRIVY_CACHE_DIR="+t.TempDir())
+	cmd.Env = append(cmd.Env, extraEnv...)
 	out, err := cmd.CombinedOutput()
 	logged, _ := os.ReadFile(log)
 	return string(out), string(logged), err
+}
+
+// TestScanReportsTheFindingsForABuildReadsThem is the report a catalog build
+// hands its caller (internal/backend/gcp's catalog-scan step copies SCAN_REPORT
+// to the step's builder output): one "<rule>\t<path>\t<severity>" line per
+// finding of the scan's own checks, and never the text a check matched, which
+// the build prints. The Trivy half of the report is a template the fake docker
+// never runs, and images/scan_catalog_docker_test.go pins it against the real
+// Trivy.
+func TestScanReportsTheFindingsForABuildReadsThem(t *testing.T) {
+	f := cleanFixture
+	f.files = map[string]string{"root/.netrc": "machine github.com login fugaro password secret-value\n"}
+	report := filepath.Join(t.TempDir(), "scan-findings")
+	if _, _, err := runScanEnv(t, f, "0", []string{"SCAN_REPORT=" + report}, "--secrets", "fugaro-base:ci"); err == nil {
+		t.Fatal("an image carrying a .netrc passed the scan")
+	}
+	body, err := os.ReadFile(report)
+	if err != nil {
+		t.Fatalf("the scan wrote no report to SCAN_REPORT: %v", err)
+	}
+	want := "fugaro-credential-file\t/root/.netrc\tCRITICAL\n"
+	if string(body) != want {
+		t.Errorf("the report is %q, want %q", body, want)
+	}
+	if strings.Contains(string(body), "secret-value") {
+		t.Errorf("the report carries the text the check matched: %q", body)
+	}
 }
 
 // writeRootfs writes the fixture's files as the tar `docker export` streams.

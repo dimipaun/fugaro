@@ -706,6 +706,75 @@ func TestCatalogBuildNeverPutsASecretInALogOrAnError(t *testing.T) {
 	}
 }
 
+// TestCatalogBuildNamesTheFindingsAFailedScanRefused: a catalog build that
+// stops at its leak scan prints one line per finding — the rule that matched,
+// the path inside the image and the rule's severity — and never a value a rule
+// matched. The findings reach the CLI in the scan step's own builder output
+// (images/scan.sh writes them to SCAN_REPORT, one tab-separated line each), and
+// the build's failure line stays as it was: the report is context under it.
+func TestCatalogBuildNamesTheFindingsAFailedScanRefused(t *testing.T) {
+	value := "s3cr3t-" + strings.Repeat("7", 32)
+	fb, _, _ := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
+	fb.FailStep = "catalog-scan"
+	fb.ScanReport = "fugaro-git-config-credential\t/src/.git/config\tCRITICAL\n" +
+		"aws-access-key-id\t/app/config.json\tHIGH\n"
+
+	out, stderr, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
+	if err == nil {
+		t.Fatalf("the build's scan failed and the command exited zero:\n%s%s", out, stderr)
+	}
+	for _, want := range []string{
+		"[CRITICAL] /src/.git/config: fugaro-git-config-credential",
+		"[HIGH] /app/config.json: aws-access-key-id",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the failure does not print %q:\n%s", want, out)
+		}
+	}
+	for what, text := range map[string]string{"stdout": out, "stderr": stderr} {
+		if strings.ContainsAny(text, "\t") {
+			t.Errorf("%s carries the report's own tab-separated line rather than the finding it names", what)
+		}
+		if strings.Contains(text, value) {
+			t.Errorf("%s carries a finding's value", what)
+		}
+	}
+}
+
+// TestCatalogBuildSaysWhenTheScanReportCouldNotBeRead: a build that stopped at
+// its leak scan whose report the API did not hand back says so in one line,
+// with the build's log link — the real cause — rather than reading as a scan
+// that refused nothing.
+func TestCatalogBuildSaysWhenTheScanReportCouldNotBeRead(t *testing.T) {
+	fb, _, _ := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
+	fb.FailStep = "catalog-scan"
+
+	out, stderr, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
+	if err == nil {
+		t.Fatalf("the scan failed with no report and the command exited zero:\n%s%s", out, stderr)
+	}
+	if !strings.Contains(out, "the scan's findings could not be read back") || !strings.Contains(out, "log is at ") {
+		t.Errorf("the failure does not say the report could not be read and name the log:\n%s", out)
+	}
+}
+
+// TestCatalogBuildPassingScanPrintsNoFindings: a build whose scan passed prints
+// no finding and no report line, only what it did.
+func TestCatalogBuildPassingScanPrintsNoFindings(t *testing.T) {
+	_, _, _ = catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
+
+	out, stderr, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
+	if err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if strings.Contains(out, "could not be read back") || strings.Contains(out, "[CRITICAL]") || strings.Contains(out, "[HIGH]") {
+		t.Errorf("a passing scan printed a finding:\n%s", out)
+	}
+}
+
 // TestCatalogBuildCopiesNothingOverCap: the copies are written after the lease
 // the build takes (T4), so a build a cap refuses — here the default daily cap a
 // catalog build falls back on, since its lease is the project's key and names no

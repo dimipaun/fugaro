@@ -783,8 +783,10 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 				// on a status read, or on a cancelled context, leaves a build
 				// that may still be running, and the whole reservation is what
 				// the day counts for one (buildLease.settle, and the same
-				// decision image.go makes for its own wait).
-				return failStep(rep.rep, step, withLease(remote(waitErr), lease.settle(ctx, gcp.TerminalStatus(done.Status))))
+				// decision image.go makes for its own wait). A build that
+				// stopped at its leak scan prints the findings it refused,
+				// under the failure line (scanReportContext).
+				return failStep(rep.rep, step, withLease(remote(waitErr), lease.settle(ctx, gcp.TerminalStatus(done.Status))), scanReportContext(res)...)
 			}
 		}
 		// The lease closes before the step is reported done: a settle that
@@ -827,6 +829,23 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 // answer must not hold a command that is otherwise ready to submit, and the
 // read is a small one (one ref advertisement) wherever the host does answer.
 const commitCheckRemoteTimeout = 20 * time.Second
+
+// scanReportContext is the lines a failed leak scan prints under the step that
+// stopped the build: the rule, the path inside the image and the severity of
+// each finding, and never a value a rule matched (the report carries none).
+// nil for a build that stopped anywhere else, so a passing scan or another
+// step's failure prints nothing new. A build that stopped at the scan whose
+// report could not be read back says so with the build's log link — the real
+// cause — rather than reading as a scan that refused nothing.
+func scanReportContext(res gcp.BuildResult) []string {
+	if !res.ScanFailed {
+		return nil
+	}
+	if lines := image.ScanFindingLines(image.ParseScanFindings(res.ScanReport)); len(lines) > 0 {
+		return lines
+	}
+	return []string{"the scan's findings could not be read back; its log is at " + oneLine(res.LogURL)}
+}
 
 // refuseUnpushedCommit refuses a build whose clone cannot fetch the commit it
 // is pinned to. The clone step fetches that commit by id, so a commit the
