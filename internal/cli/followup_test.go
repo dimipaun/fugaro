@@ -198,7 +198,10 @@ func TestRunPRTakesACheckoutPath(t *testing.T) {
 	testutil.IsolateGit(t)
 	f := newCloudFixture(t)
 	seedRoot(t, f, rootID, time.Now().Add(-72*time.Hour))
-	t.Chdir(repoArgCheckout(t, filepath.Join(t.TempDir(), "app"), githubOrigin))
+	dir := repoArgCheckout(t, filepath.Join(t.TempDir(), "app"), githubOrigin)
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\nworkflows:\n" + cloudRepoWorkflows})
+	commitCheckoutRefs(t, dir, "fugaro.yaml")
+	t.Chdir(dir)
 	out, _, err := execute(t, "run", "--repo", ".", "--pr", "7", "--run-id", fuID, "--json", "also rename x")
 	if err != nil {
 		t.Fatal(err)

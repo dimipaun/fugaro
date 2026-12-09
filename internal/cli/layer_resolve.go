@@ -34,6 +34,9 @@ type layerOptions struct {
 	// failing. An invalid object still fails. Launches and builds are
 	// strict (decision L16).
 	Lenient bool
+	// Found is a layer this command already resolved for the same checkout
+	// (cachedProjectLayer): used as is, so the bucket is read once per launch.
+	Found *foundLayer
 }
 
 // foundLayer is the project layer that applies to a checkout's fugaro.yaml.
@@ -318,9 +321,14 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 // runner will (decision L16): over the project layer findLayer finds for
 // it. Every in-checkout command goes through here.
 func resolveFugaroYAML(ctx context.Context, data []byte, lc *localcfg.Config, o layerOptions) (resolvedFile, error) {
-	fl, err := findLayer(ctx, getenvOS, data, lc, o, time.Now())
-	if err != nil {
-		return resolvedFile{}, err
+	var fl foundLayer
+	if o.Found != nil {
+		fl = *o.Found
+	} else {
+		var err error
+		if fl, err = findLayer(ctx, getenvOS, data, lc, o, time.Now()); err != nil {
+			return resolvedFile{}, err
+		}
 	}
 	cfg, res, ps := config.Resolve(data, fl.Layer)
 	if fl.Unknown {
@@ -436,7 +444,11 @@ func claimsOverCarried(providers, merged map[string]config.ModelProvider) map[st
 // its project layer, for the commands that want only the config and its
 // problems. A failure to read the layer is one problem.
 func parseCheckoutFugaroYAML(ctx context.Context, data []byte, lc *localcfg.Config) (*config.Config, []config.Problem) {
-	rf, err := resolveFugaroYAML(ctx, data, lc, layerOptions{Lenient: true})
+	return parseCheckoutFugaroYAMLWith(ctx, data, lc, layerOptions{Lenient: true})
+}
+
+func parseCheckoutFugaroYAMLWith(ctx context.Context, data []byte, lc *localcfg.Config, o layerOptions) (*config.Config, []config.Problem) {
+	rf, err := resolveFugaroYAML(ctx, data, lc, o)
 	if err != nil {
 		return nil, []config.Problem{{Path: "project layer", Message: oneLineCLI(err.Error())}}
 	}

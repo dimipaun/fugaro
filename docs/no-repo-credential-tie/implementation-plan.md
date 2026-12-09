@@ -30,7 +30,7 @@ It is phased (D3801): **release N** (T1 to T12, I1) adds the account's own recor
 ## Slice 1 (release N): the account's own record, every reader moved
 
 ### T1: account-record (tier medium)
-- Acceptance: `Account` carries `allow_data_to`; `Account.Reach()` returns it, else the old `allow_repos`; `NewAccount(list)` sets both (the mirror, D3801); decode accepts either; an empty list is legal (D3807); `DeriveOwnAccounts` builds name to repositories from `claude_accounts.<n>.allow_data_to` and `project_secrets` only, with the two sentinels per D3804, never from a profile or `repos.<r>.claude_accounts`. The profile subset rule (`validProfileAccounts`) is removed (D3805).
+- Acceptance: `Account` carries `allow_data_to`; `Account.Reach()` returns it, else the old `allow_repos`; `NewAccount(list)` sets both (the mirror, D3801); decode accepts either; the empty list and the removed subset rule take effect with the new field in N+1 (owner, 2026-12-09), so release N publishes the mirror alone, keeps the write-side refusals, and `DeriveOwnAccounts` leaves an emptied account out so it cannot stall `update`; `DeriveOwnAccounts` builds name to repositories from `claude_accounts.<n>.allow_data_to` and `project_secrets` only, with the two sentinels per D3804, never from a profile or `repos.<r>.claude_accounts`. The profile subset rule (`validProfileAccounts`) is removed in N+1 (D3805).
 - Files: `internal/projectpolicy/accounts.go`, `internal/projectpolicy/accounts_test.go`, `internal/projectpolicy/accounts_own.go` (new), `internal/projectpolicy/accounts_own_test.go` (new).
 - Interfaces: produces `Account.Reach`, `NewAccount`, `DeriveOwnAccounts`, the one reader and writer of the record.
 - Tests: `TestAccountReachPrefersAllowDataTo`, `TestAccountDecodesOldFieldOnly`, `TestEmptyAccountDecodes`, `TestDeriveOwnAccountsIgnoresProfilesAndRepos`.
@@ -90,7 +90,7 @@ It is phased (D3801): **release N** (T1 to T12, I1) adds the account's own recor
 - Reviewer tier: opus.
 
 ### T6: publish-silent (tier medium)
-- Acceptance: `project policy publish` and `update` print no `admits <slug>` line and no repository beside an account; each account prints one count line (D3803); the node carries `allow_data_to` and the mirror; the children are still written and tightened, silently, for a workspace service a release behind (D3801); `project repos rm` keeps narrowing a child quietly.
+- Acceptance: `project policy publish` and `update` print no `admits <slug>` line and no repository beside an account; each account prints one count line (D3803); the node carries the mirror alone until N+1 (the release behind refuses an unknown field), and no emptied account; the children are still written and tightened, silently, for a workspace service a release behind (D3801); `project repos rm` keeps narrowing a child quietly.
 - Files: `internal/cli/init_policy_publish.go`, `internal/cli/project_cmd.go`, `internal/cli/update_route.go`, `internal/cli/project_repos_rm.go`, `internal/cli/project_publish_quiet_test.go` (new).
 - Tests: `TestPublishPrintsNoRepositoryAccountPair`, `TestPublishWritesMirrorAndChildren`, existing `TestTightenAdmissions*` re-pinned.
 - Command: `go test ./internal/cli/ -run 'TestPublishPrints|TestPublishWrites|TestTightenAdmissions|TestWidenAdmissions' -count=1`.

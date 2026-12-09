@@ -28,8 +28,58 @@ import (
 func publishPolicy(t *testing.T, f *launchBudgetFixture, policy string) {
 	t.Helper()
 	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.db.Set(projectpolicy.PathShared(), json.RawMessage(policy))
+	f.db.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(policy)))
 }
+
+// withLaunchJob gives a published policy what every launch needs of one since
+// J5d-a: the mapping that places the fixtures' workflows on the profile job
+// they deploy, and the standard profile that job is of. A policy that already
+// carries either keeps it, and one that is not a JSON object (a test of the
+// refusal) is published as it is.
+func withLaunchJob(policy string) string {
+	var doc map[string]json.RawMessage
+	if json.Unmarshal([]byte(policy), &doc) != nil || doc == nil {
+		return policy
+	}
+	var version int
+	_ = json.Unmarshal(doc["version"], &version)
+	if version < 9 || version > projectpolicy.Version {
+		// A node of another version is the state a test of the version gate
+		// publishes, and keys it did not write would date it differently.
+		return policy
+	}
+	if _, ok := doc["workflow_images"]; !ok {
+		doc["workflow_images"] = json.RawMessage(launchFixtureMapping)
+	}
+	if _, ok := doc["profiles"]; !ok {
+		doc["profiles"] = json.RawMessage(`{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`)
+	}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return policy
+	}
+	return string(out)
+}
+
+// launchFixtureMapping maps every (repository, workflow) the fixtures launch to
+// the one entry newCloudFixture deploys a profile job for.
+var launchFixtureMapping = func() string {
+	m := map[string]string{}
+	for repo, workflows := range map[string][]string{"acme/app": {"web", "app", "default"}, "acme/other": {"web", "svc", "default"}} {
+		for _, w := range workflows {
+			key, err := projectpolicy.WorkflowImageKey("github", repo, w)
+			if err != nil {
+				panic(err)
+			}
+			m[strings.ReplaceAll(key, "/", "%2F")] = projectJobMappedEntry
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}()
 
 // markRules writes the rules marker alone: a project-centric installation
 // whose owner has deployed the rules but published no policy yet.
@@ -411,7 +461,7 @@ func TestRunRefusesAPolicyOlderThanTheBinary(t *testing.T) {
 	}
 	for _, want := range []string{
 		"the project policy is version 1", fmt.Sprintf("this Fugaro understands version %d", projectpolicy.Version),
-		"fugaro project policy publish --delete", "publish it again", policySince,
+		"fugaro project policy publish --delete", "publish it again",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
@@ -456,7 +506,7 @@ func TestRunRefusesACarriedPolicyWithTheUpdateAndNotTheDelete(t *testing.T) {
 	for _, want := range []string{
 		fmt.Sprintf("the project policy is version %d", stale),
 		fmt.Sprintf("this Fugaro understands version %d", projectpolicy.Version),
-		"fugaro update", "rewrites the node in place", "keeping the members it carries", policySince,
+		"fugaro update", "rewrites the node in place", "keeping the members it carries",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
@@ -653,7 +703,6 @@ func TestRunLaunchesWithNoPolicyPublished(t *testing.T) {
 		marker func(t *testing.T, f *launchBudgetFixture)
 	}{
 		{"no marker at all", func(*testing.T, *launchBudgetFixture) {}},
-		{"a marker below the policy generation", func(t *testing.T, f *launchBudgetFixture) { markRules(t, f, projectpolicy.PolicyRulesVersion-1) }},
 		{"the policy generation, no node", func(t *testing.T, f *launchBudgetFixture) { markRules(t, f, projectpolicy.PolicyRulesVersion) }},
 		{"the rules generation, no node", func(t *testing.T, f *launchBudgetFixture) { markRules(t, f, projectpolicy.RulesVersion) }},
 	} {
@@ -688,15 +737,14 @@ func TestPolicySinceGateIsNotOnTheRunnerPath(t *testing.T) {
 		t.Fatalf("%d executions were created for a refused launch", n)
 	}
 
-	// Directly: the execution exists, and the run that starts from it is the
-	// one that decides (its own policy read refuses a policy it cannot
-	// understand, in the runner's own words — not this gate's).
+	// Directly: since J5d-a every launch places its job from the published
+	// policy, so a node the launcher cannot read stops the launch itself.
 	env := memEnv(t, f.cloudFixture)
 	spec := raceSpec(t, env)
-	if _, err := launchRun(context.Background(), env, appSlug, spec, time.Now()); err != nil {
-		t.Fatalf("a launch that did not go through fugaro run was refused by the launcher's gate: %v", err)
+	if _, err := launchRun(context.Background(), env, appSlug, spec, time.Now()); err == nil || !strings.Contains(err.Error(), "version 99") {
+		t.Fatalf("err = %v, want the launch to refuse a policy it cannot read", err)
 	}
-	if n := len(f.run.Executions()); n != 1 {
-		t.Fatalf("%d executions, want 1: the gate must not sit below the launcher", n)
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions for a refused launch", n)
 	}
 }

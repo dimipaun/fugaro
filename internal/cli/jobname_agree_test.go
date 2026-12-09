@@ -58,7 +58,7 @@ func TestLauncherRunnerInfraAgree(t *testing.T) {
 
 	// The runner's answer over the published policy the launcher read: the
 	// (profile, entry) it places the launched name on.
-	p, found, err := projectpolicy.Decode([]byte(projectJobMappedPolicy))
+	p, found, err := projectpolicy.Decode([]byte(projectJobPolicy))
 	if err != nil || !found {
 		t.Fatalf("the fixture's policy document is not one Decode accepts: %v", err)
 	}

@@ -72,6 +72,9 @@ func newLaunchBudgetWith(t *testing.T, mode string, members ...string) *launchBu
 	// — a fixture that published this release's node onto an older image is a
 	// run that halts at bootstrap, which is the state that gate refuses.
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releasePolicy)
+	// The seeds above replace the config subtree newCloudFixture published the
+	// migrated project's policy into.
+	publishPolicy(t, f, `{"version":9,"allow_repos":["github/acme/*"]}`)
 	return f
 }
 
@@ -168,7 +171,7 @@ func TestTheLauncherMintsWhateverTheModeAndThePolicy(t *testing.T) {
 	// an empty allow_repos is deny-all (plan task 1.5), so a policy that names
 	// no repository would refuse the launch before the ask these subtests are
 	// about.
-	policy := `{"version":9,"budget":{"mode":"enforce","per_run_usd":5},"allow_repos":["github/acme/*"]}`
+	policy := projectJobPolicy
 
 	t.Run("nothing published, an ask", func(t *testing.T) {
 		f := newOffModeBudget(t)
@@ -684,8 +687,10 @@ func TestPrecheckUnreadableExits2(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
 	f.db.Refuse(503, "UNAVAILABLE", "", "down")
 	_, _, err := runBudget(t)
-	if ExitCode(err) != ExitRemoteError || err == nil || !strings.Contains(err.Error(), "fail closed") {
-		t.Fatalf("err = %v", err)
+	// Every launch reads the policy first now (J5d-a), so the unreadable
+	// database is refused there, before the pre-check's own read.
+	if ExitCode(err) != ExitRemoteError || err == nil || !strings.Contains(err.Error(), "503") {
+		t.Fatalf("err = %v (exit %d)", err, ExitCode(err))
 	}
 	if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
 		t.Fatal("an unreadable database must not launch or ask for an identity")
@@ -802,61 +807,25 @@ func askedWindow(t *testing.T, f *launchBudgetFixture, launch time.Time) time.Ti
 	return launch.Add(time.Duration(oneAskedTicket(t, f.cloudFixture).MaxRuntimeSeconds) * time.Second)
 }
 
-// The identity's window follows the TARGET job's task timeout, not the
-// longest of every Fugaro job.
-func TestTheAskedWindowFollowsTheTargetJobTimeout(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		target time.Duration
-		other  time.Duration
-		want   time.Duration // fx - launch, before queueing and slack
-	}{
-		{"short target, long other job", 30 * time.Minute, 30 * time.Hour, 30 * time.Minute},
-		{"long target, short other job", 6 * time.Hour, 20 * time.Minute, 6 * time.Hour},
-		{"no timeout on the job: Cloud Run's 10m default", 0, 30 * time.Hour, 10 * time.Minute},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newLaunchBudget(t, "enforce")
-			other := gcp.JobName("github--acme-other", "svc")
-			f.run.AddJob(other, "1", "512Mi")
-			f.run.SetJobTimeout(other, tc.other)
-			if tc.target > 0 {
-				f.run.SetJobTimeout(gcp.JobName(appSlug, "web"), tc.target)
-			}
-			start := time.Now()
-			if _, _, err := runBudget(t); err != nil {
-				t.Fatal(err)
-			}
-			got := askedWindow(t, f, start).Sub(start)
-			lo := tc.want
-			if got < lo || got > lo+2*time.Minute {
-				t.Fatalf("the asked window is %v, want about %v", got, lo)
-			}
-		})
-	}
-}
-
 // TestANamedAccountNeverLaunchesTheRetiredVariantJob is JX6's audit of the
 // launch a named account used to make: a Claude account is a run's credential
 // and no job axis, so a launch naming one targets no per-account variant job —
-// it is refused on a per-repository installation before the claim, and the
-// retired variant the release behind deployed is never started.
+// it runs on the workflow's profile job (J5d-a), and the retired variant the
+// release behind deployed is never started.
 func TestANamedAccountNeverLaunchesTheRetiredVariantJob(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
 	f.appendConfig(t, "claude_accounts:\n  acme-personal:\n    allow_data_to: [acme/app]\n")
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
-	f.run.AddJob(gcp.JobName(appSlug, "web"), "4", "8Gi")
-	f.run.SetJobTimeout(gcp.JobName(appSlug, "web"), 30*time.Minute)
 	const variant = "web_acme-personal"
 	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
 	f.run.SetJobTimeout(gcp.JobName(appSlug, variant), 6*time.Hour)
 
-	_, _, err := runBudget(t, "--token", "acme-personal")
-	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f.cloudFixture)
-	for _, c := range f.run.RunRequests() {
-		if c.Job == gcp.JobName(appSlug, variant) {
-			t.Fatalf("the launch started the retired per-account variant job %q", c.Job)
-		}
+	if _, _, err := runBudget(t, "--token", "acme-personal"); err != nil {
+		t.Fatalf("launch: %v", err)
+	}
+	calls := f.run.RunRequests()
+	if len(calls) != 1 || calls[0].Job != gcp.ProfileJobName("standard", projectJobMappedEntry) {
+		t.Fatalf("the launch asked Cloud Run for %+v, want the one profile job and never the retired variant %q", calls, variant)
 	}
 }
 
@@ -1382,15 +1351,5 @@ func TestOlderCLIIsToldToUpgrade(t *testing.T) {
 		if strings.Contains(msg, bad) {
 			t.Errorf("policySkewRefusal of a version-%d node over a version-%d binary says %q, which is another state's remedy: %s", ve.Found, ve.Understood, bad, msg)
 		}
-	}
-}
-
-func wantNamedAccountOnAPerRepositoryJobRefused(t *testing.T, err error, f *cloudFixture) {
-	t.Helper()
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro update") {
-		t.Fatalf("err = %v, want the launch refused, naming `fugaro update`", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none: the account's token is mounted by no per-repository job", n)
 	}
 }

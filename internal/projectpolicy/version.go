@@ -230,7 +230,31 @@ import (
 // `fugaro update`'s policy stage moves it in place, and a job image of the
 // release behind is refused a version-12 node (policyImageGate) rather than
 // serving runs whose policy it would refuse.
-const Version = 12
+// Version 13 (the on-exhausted list, D3853 of
+// docs/credsrv-on-exhausted/reconciliation.md) makes the pause block an ordered
+// list of steps: `pause.on_exhausted` says what the credentials service does
+// when a credential is exhausted past the in-job floor — halt the run or
+// suspend it — and an absent or empty list reads as the one-element [pause]
+// every release has behaved as, which is why the member is safe by default and
+// the step from 12 is shape-free. It is the second version whose node a reader
+// of the release behind REFUSES rather than ignores, and what the bump buys is
+// exactly that refusal, because the block is read the other way: the `pause`
+// block's reader is TOLERANT — it skips a member it does not know (R11, and
+// `Decode` is what a service of version 12 reads the node with) — so a
+// credentials service of the release behind would read a node carrying
+// `on_exhausted` as one that pauses, the wrong answer silently rather than an
+// error. The bump turns that silence into the documented refusal: a node
+// written in version 13 makes a service of the release behind refuse it by
+// version (its `ReadsVersion(13)` is false), with the sentence that names the
+// node, the version that reader understands and the upgrade.
+//
+// **The step from 12 is shape-free**: a version-12 node is a version-13 node in
+// everything but the number — a node that states no `on_exhausted` is a project
+// that pauses exactly as every release has — so it keeps its bytes while
+// `fugaro update`'s policy stage moves it in place, and a job image of the
+// release behind is refused a version-13 node (policyImageGate) rather than
+// serving runs whose policy it would refuse.
+const Version = 13
 
 // VersionSince names, for each policy version, the fugaro release that
 // introduced it: 1 is the model itself (0.8.0, internal/cli's policySince), 2
@@ -240,7 +264,8 @@ const Version = 12
 // block's carrier in the project's own config (0.26.0), 9 the one-path pool
 // (0.26.0), 10 the project's designated repository for committed reports
 // (0.26.0), 11 the version an identity-issuing installation publishes
-// (0.30.0) and 12 the version that carries the pause switch (0.36.0). It sits beside
+// (0.30.0), 12 the version that carries the pause switch (0.36.0) and 13 the
+// version that makes the pause an on-exhausted list (0.38.0). It sits beside
 // Version because a bump of Version adds its row in the same change
 // (TestVersionSinceCoversEveryVersion fails until it does), and it is
 // read by every message about a node *ahead* of its reader (SkewSentence, so
@@ -266,6 +291,7 @@ var VersionSince = map[int]string{
 	10: "0.26.0",
 	11: "0.30.0",
 	12: "0.36.0",
+	13: "0.38.0",
 }
 
 // VersionRelease is the release that introduced policy version v, and false

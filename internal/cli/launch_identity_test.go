@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -798,7 +799,7 @@ func TestTicketCarriesPurposeAndJob(t *testing.T) {
 	} {
 		spec := *r.spec
 		arm.mut(&spec)
-		readOnly, err := r.env.launchTicketRequest(context.Background(), appSlug, &spec, account, nil, "")
+		readOnly, err := r.env.launchTicketRequest(context.Background(), appSlug, &spec, account, &launchProjectJob{Name: gcp.ProfileJobName("standard", projectJobMappedEntry), Profile: "standard", Timeout: time.Hour}, "")
 		if err != nil {
 			t.Fatalf("%s asks for no ticket: %v", arm.name, err)
 		}

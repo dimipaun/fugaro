@@ -214,7 +214,8 @@ func TestExecUpgradesToStamp(t *testing.T) {
 	if got := r.count(); got != 2 {
 		t.Fatalf("%d requests: want checksums.txt and the archive, and nothing else", got)
 	}
-	if !strings.Contains(err.Error(), "holds no checkout and this run has no remote") {
+	// No policy is published, so the run is refused at placement: past the upgrade.
+	if !strings.Contains(err.Error(), "neither a project job of this project's policy") {
 		t.Fatalf("err = %v: the run did not go on past the upgrade", err)
 	}
 	// The upgrade is what a run on an older image logs, with its seconds
@@ -316,7 +317,8 @@ func TestExecUpgradesOnce(t *testing.T) {
 	if got := r.count(); got != 0 {
 		t.Fatalf("%d requests for a process that already upgraded", got)
 	}
-	if !strings.Contains(err.Error(), "holds no checkout and this run has no remote") {
+	// No policy is published, so the run is refused at placement: past the upgrade.
+	if !strings.Contains(err.Error(), "neither a project job of this project's policy") {
 		t.Fatalf("err = %v: the run did not go on past the upgrade check", err)
 	}
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"maps"
 	"os"
 	"reflect"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -34,16 +36,18 @@ func updatedConfig(t *testing.T) *localcfg.Config {
 	return parseLocalConfigBytes(t, readFile(t, installationConfigPath()))
 }
 
-// installationProjectJobs is the job set the installation stage wrote into its
-// variables, keyed by the job's own name: one job per (profile, provider,
-// Claude account) of every profile the local config names, which is what a run
-// resolves and what the launcher places a run on.
-func installationProjectJobs(t *testing.T, r *convergeRig) map[string]any {
+// installationProfileJobs is the job set the installation stage wrote into its
+// variables, keyed by the job's own name: one job per (profile, catalog entry)
+// the local config and the mapping declare, which is what a run resolves and
+// what the launcher places a run on (J2b). It is the profile jobs, not the two
+// legacy per-account axes: J5d-a retires those whole, so the installation stage
+// writes none of them.
+func installationProfileJobs(t *testing.T, r *convergeRig) map[string]any {
 	t.Helper()
 	vars := r.tfvars(t)
-	jobs, ok := vars["project_jobs"].(map[string]any)
+	jobs, ok := vars[infra.ProfileJobsKey].(map[string]any)
 	if !ok {
-		t.Fatalf("the installation's variables carry no project_jobs: %v", vars)
+		t.Fatalf("the installation's variables carry no profile_jobs: %v", vars)
 	}
 	return jobs
 }
@@ -58,8 +62,8 @@ func TestUpdateDeploysTheDefaultProfilesJobInTheSameUpdate(t *testing.T) {
 	r := newConvergeRig(t, currentNode()) // doctor appends policy-vs-jobs only for a node it reads, and that check is this fixture's staleness
 	out := convergeOn(t, r, []string{"policy-vs-jobs"})
 
-	want := gcp.ProjectJobName(projectpolicy.DefaultProfileName, "github", "")
-	jobs := installationProjectJobs(t, r)
+	want := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
+	jobs := installationProfileJobs(t, r)
 	if _, ok := jobs[want]; !ok {
 		t.Fatalf("the same update deployed no %s job, so a GitHub run naming no profile has no shared job to land on: %v\n%s",
 			want, slices.Sorted(maps.Keys(jobs)), out)
@@ -256,11 +260,11 @@ func TestUpdateKeepsTheDefaultProfilesJobWhenTheConfigCannotComposeIt(t *testing
 	if _, errOut, err := executeStdin(t, "", "update"); err != nil {
 		t.Fatalf("the run that wrote the default profile and deployed its job failed: %v\n%s", err, errOut)
 	}
-	name := gcp.ProjectJobName(projectpolicy.DefaultProfileName, "github", "")
-	deployed, _ := r.tfvars(t)["project_jobs"].(map[string]any)[name].(map[string]any)
+	name := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
+	deployed, _ := r.tfvars(t)[infra.ProfileJobsKey].(map[string]any)[name].(map[string]any)
 	if deployed == nil {
 		t.Fatalf("the update that wrote profiles.%s deployed no %s job: %v",
-			projectpolicy.DefaultProfileName, name, r.tfvars(t)["project_jobs"])
+			projectpolicy.DefaultProfileName, name, r.tfvars(t)[infra.ProfileJobsKey])
 	}
 	// The repository moves to Bitbucket and the config records no App ID at
 	// all, which is one of the two ordinary acts that leave the profile with
@@ -275,7 +279,7 @@ func TestUpdateKeepsTheDefaultProfilesJobWhenTheConfigCannotComposeIt(t *testing
 	if err != nil {
 		t.Fatalf("the update was refused, so this installation needs a second command: %v\n%s", err, s)
 	}
-	kept, _ := r.tfvars(t)["project_jobs"].(map[string]any)[name].(map[string]any)
+	kept, _ := r.tfvars(t)[infra.ProfileJobsKey].(map[string]any)[name].(map[string]any)
 	if !reflect.DeepEqual(kept, deployed) {
 		t.Errorf("the job the installation holds is\n%v\nwant it unchanged from\n%v\nthe job the record holds is the job the state holds, and a document that rewrites it is a plan that replaces it\n%s",
 			kept, deployed, s)
@@ -322,8 +326,8 @@ func TestUpdateKeepsTheDefaultProfilesJobWhenTheConfigCannotComposeIt(t *testing
 func TestUpdateKeepsTheDefaultProfilesJobThroughTheRepositoryStage(t *testing.T) {
 	r := newConvergeRig(t, currentNode()) // doctor appends policy-vs-jobs only for a node it reads, and that check is this fixture's staleness
 	convergeOn(t, r, []string{"policy-vs-jobs"})
-	name := gcp.ProjectJobName(projectpolicy.DefaultProfileName, "github", "")
-	deployed := installationProjectJobs(t, r)
+	name := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
+	deployed := installationProfileJobs(t, r)
 	if _, ok := deployed[name]; !ok {
 		t.Fatalf("the update that wrote profiles.%s deployed no %s job: %v",
 			projectpolicy.DefaultProfileName, name, slices.Sorted(maps.Keys(deployed)))
@@ -344,10 +348,17 @@ func TestUpdateKeepsTheDefaultProfilesJobThroughTheRepositoryStage(t *testing.T)
 	if stepLineOf(reportLines(s), initflow.Installation) == "" {
 		t.Errorf("the run's account says nothing about the installation stage having planned, so this test may not have run the converge it is about:\n%s", s)
 	}
-	kept := installationProjectJobs(t, r)
+	kept := installationProfileJobs(t, r)
 	withoutImages(deployed)
 	withoutImages(kept)
 	if !reflect.DeepEqual(kept, deployed) {
+		for _, k := range slices.Sorted(maps.Keys(kept)) {
+			if !reflect.DeepEqual(kept[k], deployed[k]) {
+				kb, _ := json.Marshal(kept[k])
+				db, _ := json.Marshal(deployed[k])
+				t.Errorf("%s differs\nkept:     %s\ndeployed: %s", k, kb, db)
+			}
+		}
 		t.Errorf("the door wrote a job set of its own for a profile it cannot compose:\n--- written\n%v\n--- the record the installation holds\n%v\nthe job the record holds is the job the state holds, and a document that rewrites it is a plan that replaces it\n%s",
 			slices.Sorted(maps.Keys(kept)), slices.Sorted(maps.Keys(deployed)), s)
 	}
@@ -360,6 +371,13 @@ func withoutImages(jobs map[string]any) {
 	for _, v := range jobs {
 		if job, ok := v.(map[string]any); ok {
 			delete(job, "image")
+			// The first update flags the repository Vertex after its installation
+			// stage planned, so the second adds the two Vertex variables to the
+			// shared env: a convergence, not a rewrite of the job.
+			if env, ok := job["env"].(map[string]any); ok {
+				delete(env, "ANTHROPIC_VERTEX_PROJECT_ID")
+				delete(env, "CLOUD_ML_REGION")
+			}
 		}
 	}
 }

@@ -763,19 +763,6 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 			notWant: []string{"budget mode", "policy:", "retirement"},
 		},
 		{
-			// The other direction, and the one a clause that fired on every
-			// live job would get wrong: the profile is declared and it names
-			// the job's own triple, so this installation owes no retirement at
-			// all. Without this row a line printed over every live job would
-			// read as the feature.
-			name: "the shared project job a profile still names", mode: budget.ModeEnforce,
-			extra: "claude_accounts:\n  team-a: { allow_data_to: [acme/app] }\n" +
-				"profiles:\n  standard: { provider: github, allow_repos: [github/acme/app], claude_accounts: [team-a] }\n",
-			live:    []liveProjectJob{{profile: "standard", provider: "github", account: "team-a"}},
-			want:    []string{"1 run in flight", "no step reaches them"},
-			notWant: []string{"shared jobs", "budget mode", "policy:", "retirement"},
-		},
-		{
 			// The same job, one release later: the mapping the switch published
 			// is in this run's config, so the per-account jobs have no caller
 			// left and this update deletes them whatever the config declares —

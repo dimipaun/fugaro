@@ -5256,7 +5256,11 @@ func deployedCatalogEntry(ctx context.Context, env *cloudEnv, slug string, spec 
 		// not one — the image gate judges the base image next, and the launch's
 		// own step refuses a job that is not deployed at all.
 		if entry, ok := catalogEntryOf(*cat, image); ok {
-			return entry, true, false, nil
+			// The services stamp reads the same side the entry came from, as below.
+			if env.lc.ImageCatalog == nil {
+				entry.Services = pol.ServicesFor(entry.Name)
+			}
+			return entry, true, throughFile, nil
 		}
 		return config.Entry{}, false, false, nil
 	}
