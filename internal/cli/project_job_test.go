@@ -1704,7 +1704,13 @@ func TestLaunchRefusesABitbucketProfileWithNoSharedJob(t *testing.T) {
 // per-repository path) — the launch goes through, on a job the run may not
 // belong to.
 func TestRunRepoWithoutItsCheckoutErrorsClearly(t *testing.T) {
-	newProjectJobFixture(t)
+	f := newProjectJobFixture(t)
+	f.cloudFixture.noCredentialsService(t)
+	addRepoAppIDToFixture(t, f.cloudFixture)
+	// The harness answers the launch's read so that most fixtures need no
+	// service (stubRepoConfigRead); this test is about the installation that
+	// has none, so the real read stands — and it is the one that refuses.
+	readRepoConfigAtRef = serviceReadRepoConfigAtRef
 	isolateCache(t)
 	testutil.IsolateGit(t)
 	t.Chdir(t.TempDir())
@@ -2296,6 +2302,12 @@ func TestCheckoutWithoutTheFileStillResolvesTheRefsWorkflow(t *testing.T) {
 // repository needs to know which document placed (or failed to place) a run.
 func TestNoCheckoutGitHubRefusalNamesTheCheckoutAndTheRef(t *testing.T) {
 	f := newProjectJobFixture(t)
+	f.cloudFixture.noCredentialsService(t)
+	addRepoAppIDToFixture(t, f.cloudFixture)
+	// The harness answers the launch's read so that most fixtures need no
+	// service (stubRepoConfigRead); this test is about the installation that
+	// has none, so the real read stands — and it is the one that refuses.
+	readRepoConfigAtRef = serviceReadRepoConfigAtRef
 	isolateCache(t)
 	testutil.IsolateGit(t)
 	t.Chdir(t.TempDir())
@@ -2326,7 +2338,13 @@ func TestNoCheckoutGitHubRefusalNamesTheCheckoutAndTheRef(t *testing.T) {
 // Mutation (run, restore): make one message serve both causes — one of the
 // two assertions below fails, whichever text is kept.
 func TestRefusalMessagesAreNotInterchanged(t *testing.T) {
-	newProjectJobFixture(t)
+	f := newProjectJobFixture(t)
+	f.cloudFixture.noCredentialsService(t)
+	addRepoAppIDToFixture(t, f.cloudFixture)
+	// The harness answers the launch's read so that most fixtures need no
+	// service (stubRepoConfigRead); this test is about the installation that
+	// has none, so the real read stands — and it is the one that refuses.
+	readRepoConfigAtRef = serviceReadRepoConfigAtRef
 
 	// Neither cause has a checkout to name: the working directory holds
 	// nothing of the repository.
