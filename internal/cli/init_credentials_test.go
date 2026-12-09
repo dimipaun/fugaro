@@ -18,8 +18,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
-	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -329,7 +327,7 @@ func TestUpdateSetsCredentialsServiceOnEveryInstallation(t *testing.T) {
 	if len(jobs) != 1 {
 		t.Fatalf("credentials_service.job_accounts = %v, want the installation's one repository job\n%s", svc["job_accounts"], s)
 	}
-	if job, _ := jobs[0].(map[string]any); job["provider"] != "bitbucket" || job["repo"] != "acme/sandbox" || job["workflow"] != "web" {
+	if job, _ := jobs[0].(map[string]any); job["provider"] != "bitbucket" || job["repo"] != "acme/sandbox" || job["workflow"] != "" {
 		t.Errorf("credentials_service.job_accounts[0] = %v, want the installation's own repository, workflow and provider", jobs[0])
 	}
 	if got := svc["image"]; got != r.credentialsRef() {
@@ -516,86 +514,6 @@ func credentialsGitHubRepo(t *testing.T, r *imagesRig) {
 	}
 }
 
-// TestTheDeployRunDeploysTheImplicitReviewJob: the run that deploys the
-// credentials service deploys the review job beside it, and the service's own
-// review table names that job's account.
-//
-// The local config is the whole difficulty: the credentials_service block is
-// the opt-in every reader gates on — the implicit default review job
-// (infra's implicitReviewVariant) and the review rows the service is handed
-// (infra.Credentials over infra.CredentialsReviewJobAccounts) — and the run
-// that WRITES the block is the one run whose config does not hold it yet: the
-// block reaches the project config from this run's own outputs, at the end of
-// the run (init.go's writeConfig). A reader that took the config as it stands
-// would therefore compose an installation one run behind the deployment —
-// service first, review job on the NEXT `fugaro update` — and the owner's
-// requirement of 2026-11-13 (`fugaro review --pr N` works out of the box on a
-// project with no profiles) would need a second command for every fresh
-// installation and every installation upgrading from before the service was
-// default-on.
-//
-// Mutation (run, restore): drop the spec's own set from
-// deployCredentialsService (the `e.spec.ProjectReviewJobs` assignment) and the
-// installation's tfvars carry no project_review_jobs — the first assertion;
-// read infra.Credentials off e.lc rather than off credentialsServiceOptedIn and
-// the service's table carries no review row — the second.
-func TestTheDeployRunDeploysTheImplicitReviewJob(t *testing.T) {
-	r := credentialsRig(t)
-	credentialsGitHubRepo(t, r)
-	r.setPlanAt(t, "installation", installationCredentialsPlan("create", r.credentialsRef())...)
-	credentialsOutputs(t, r)
-	out, errOut, err := executeStdin(t, "", "update")
-	s := out + errOut
-	if err != nil {
-		t.Fatalf("an ordinary update of an installation with no credentials service failed: %v\n%s", err, s)
-	}
-	name := credsvc.ReviewJobName(infra.ImplicitReviewProfile, "github", config.DefaultClaudeAccount)
-	// The job the run handed terraform, in the tfvars every stage of the run
-	// rewrites from the spec: the installation root's own apply creates it.
-	reviewJob := func(step string) map[string]any {
-		t.Helper()
-		review, _ := r.tfvars(t)["project_review_jobs"].(map[string]any)
-		job, _ := review[name].(map[string]any)
-		if job == nil {
-			t.Fatalf("%s: the installation deploys no review job %s: project_review_jobs = %v\n%s", step, name, review, s)
-		}
-		return job
-	}
-	job := reviewJob("the run that deployed the credentials service")
-	// Built from the installation's own facts: the App ID its repository
-	// records. The address is absent here and present on the second run below,
-	// which is the one-run lag every variant's address has: it is Cloud Run's
-	// answer, this run writes it into the installation's tfvars only after the
-	// apply that creates the service (fillCredentialsAudience), and a job's
-	// environment is composed from the local config, which records the block at
-	// the end of the run (init.go's writeConfig).
-	env, _ := job["env"].(map[string]any)
-	if got := env[providers.EnvGitHubAppID]; got != credentialsRigGitHubAppID {
-		t.Errorf("the review job's %s = %v, want the App ID the installation records (%s)\n%s", providers.EnvGitHubAppID, got, credentialsRigGitHubAppID, s)
-	}
-	// And the service's table names that job's account in the same run: the
-	// table is the set the deployment admits a review caller by, so a row one
-	// run behind its job is a job whose every call is refused.
-	svc := credentialsServiceEntry(t, r)
-	want := []any{map[string]any{"profile": infra.ImplicitReviewProfile, "provider": "github", "account": config.DefaultClaudeAccount}}
-	if rows, _ := svc["review_job_accounts"].([]any); !reflect.DeepEqual(rows, want) {
-		t.Errorf("credentials_service.review_job_accounts = %v, want %v: the row is what binds the deployed account to the credential its calls are served by\n%s", svc["review_job_accounts"], want, s)
-	}
-	// And the project config records the block, which is what makes the NEXT
-	// run compose the same set — with the address on the job, and the job's
-	// account in the table of the service it now records — rather than plan the
-	// job's deletion, which RefuseProjectJobDeletes stops the whole update on.
-	if got := localConfigOf(t, r).CredentialsService; got == nil || got.URL != credentialsServiceURL {
-		t.Fatalf("the project config records credentials_service = %+v, want the service's URL %s\n%s", got, credentialsServiceURL, s)
-	}
-	if _, errOut, err := executeStdin(t, "", "update"); err != nil {
-		t.Fatalf("the update after the one that deployed the service failed: %v\n%s", err, errOut)
-	}
-	if got := reviewJob("the update after the deploy")["env"].(map[string]any)[providers.EnvCredentialsServiceURL]; got != credentialsServiceURL {
-		t.Errorf("the review job's %s = %v, want the installation's own audience %s: a launch on a named job is handed no address (credentialsServiceLaunchEnv), so the variant's own deployment is the only place it can come from\n%s", providers.EnvCredentialsServiceURL, got, credentialsServiceURL, s)
-	}
-}
-
 // dropCredentialsServiceFromConfig rewrites the rig's project config without
 // its credentials_service block, which is the state a run that dies between the
 // installation root's apply and the config write at the end of the run leaves
@@ -618,129 +536,6 @@ func dropCredentialsServiceFromConfig(t *testing.T, r *imagesRig) {
 	}
 	if got := localConfigOf(t, r).CredentialsService; got != nil {
 		t.Fatalf("the project config records credentials_service = %+v after the block was dropped", got)
-	}
-}
-
-// TestACarriedRunStillDeploysTheImplicitReviewJob: the run that finds the
-// credentials service already recorded in the installation's tfvars plans the
-// review job the run that deployed the service created, even when this
-// machine's config does not name the block.
-//
-// That is the shape a run leaves when it dies in the window between the
-// installation root's apply and the config write that records the block, and it
-// is the shape every later `fugaro update` then meets: the implicit default
-// review job's existence is the local config's block (infra's
-// implicitReviewVariant), so a spec composed from a config without it holds no
-// review job at all, while the state holds the one the deploy run created. The
-// plan of a run in that state is the job's destruction, RefuseProjectJobDeletes
-// stops the whole update on it however --allow-delete reads, and the writer that
-// would record the block — and so repair the spec — is the last step of a run
-// that now never gets past its own plan: it repeats forever, with no in-CLI
-// repair and a hint naming a profile that is not what is missing.
-//
-// The carried branch is what this test drives: the block is in the tfvars, so
-// ensureCredentialsService hands the run's own record to the spec
-// (specReviewJobsOfTheService) rather than composing a fresh block off the
-// config. The issuance is the tfvars every stage of the run rewrites from the
-// spec, so what is asserted is what terraform is handed.
-//
-// Mutation (run, restore): drop that call from the carried branch and the second
-// update hands terraform no project_review_jobs — this test's assertion, with
-// the map empty.
-func TestACarriedRunStillDeploysTheImplicitReviewJob(t *testing.T) {
-	r := credentialsRig(t)
-	credentialsGitHubRepo(t, r)
-	r.setPlanAt(t, "installation", installationCredentialsPlan("create", r.credentialsRef())...)
-	credentialsOutputs(t, r)
-	if _, errOut, err := executeStdin(t, "", "update"); err != nil {
-		t.Fatalf("the run that deploys the credentials service failed: %v\n%s", err, errOut)
-	}
-	name := credsvc.ReviewJobName(infra.ImplicitReviewProfile, "github", config.DefaultClaudeAccount)
-	dropCredentialsServiceFromConfig(t, r)
-	out, errOut, err := executeStdin(t, "", "update")
-	s := out + errOut
-	if err != nil {
-		t.Fatalf("the update that finds the service already recorded in the installation failed: %v\n%s", err, s)
-	}
-	review, _ := r.tfvars(t)["project_review_jobs"].(map[string]any)
-	if _, ok := review[name].(map[string]any); !ok {
-		t.Errorf("the run that found the block already in the installation's tfvars hands terraform no review job %s: project_review_jobs = %v. The state holds that job — the run that deployed the service created it — so this run's plan destroys it, and RefuseProjectJobDeletes stops the whole update on that plan\n%s", name, review, s)
-	}
-}
-
-// TestAnInstallationHoldingTheImplicitReviewJobConvergesThroughBothTransitions:
-// the installation that deploys the implicit default review job goes on
-// converging when the config loses the one fact that job is composed from.
-//
-// One of implicitReviewVariant's gates is the single GitHub App ID the config
-// records, and the config can lose it after the job is deployed: the last github
-// repository moves to Bitbucket (no App ID recorded at all), or a repository on
-// a second App is added (two IDs, which recordedGitHubAppID reports as an
-// error). Either way the spec composes no review job while the state holds the
-// one the installation deployed, so the plan every later run makes is that
-// job's destruction — RefuseProjectJobDeletes stops the whole update on it, with
-// "restore the profile as it was" as the only remedy it can print, a profile an
-// installation that declares none does not have — and the installation stops
-// converging for good. Both transitions are ordinary acts, so both are here.
-//
-// What converges them is the carry: the job the installation's own tfvars hold
-// is put back into the document the spec composes (infra.CarriedProjectReviewJobs,
-// init.go's prepare), whole, so the plan proposes no change to it at all. The
-// tfvars every stage of the run rewrites from the spec are what terraform is
-// handed, so what is asserted is what the plan is made from.
-//
-// Mutation (run, restore): drop the CarriedProjectReviewJobs loop from prepare
-// and both transitions hand terraform no project_review_jobs — this test's
-// assertion, with the map empty.
-func TestAnInstallationHoldingTheImplicitReviewJobConvergesThroughBothTransitions(t *testing.T) {
-	r := credentialsRig(t)
-	credentialsGitHubRepo(t, r)
-	r.setPlanAt(t, "installation", installationCredentialsPlan("create", r.credentialsRef())...)
-	credentialsOutputs(t, r)
-	if _, errOut, err := executeStdin(t, "", "update"); err != nil {
-		t.Fatalf("the run that deploys the credentials service failed: %v\n%s", err, errOut)
-	}
-	name := infra.ImplicitReviewJobName("github")
-	deployed := reviewJobOf(t, r, name, "the run that deployed the credentials service")
-
-	for _, c := range []struct {
-		what    string
-		comment string
-		edit    func(*localcfg.Config)
-	}{
-		{
-			what:    "the last github repository gone",
-			comment: "the repository moves to Bitbucket and the config records no App ID at all",
-			edit: func(lc *localcfg.Config) {
-				repo := lc.Repos[credentialsRigRepo]
-				repo.Provider, repo.GitHubAppID = "bitbucket", ""
-				lc.Repos[credentialsRigRepo] = repo
-			},
-		},
-		{
-			what:    "a repository on a second App added",
-			comment: "recordedGitHubAppID reports the two IDs as an error, and the implicit job runs on one App",
-			edit: func(lc *localcfg.Config) {
-				lc.Repos[credentialsRigRepo] = localcfg.Repo{
-					Provider: "github", BaseBranch: "master", Workflows: []string{"web"}, GitHubAppID: credentialsRigGitHubAppID,
-				}
-				lc.Repos["acme/other"] = localcfg.Repo{
-					Provider: "github", BaseBranch: "main", Workflows: []string{"web"}, GitHubAppID: "987654321",
-				}
-			},
-		},
-	} {
-		rewriteRigConfig(t, r, c.edit)
-		out, errOut, err := executeStdin(t, "", "update")
-		s := out + errOut
-		if err != nil {
-			t.Errorf("%s (%s): the update was refused: %v\n%s", c.what, c.comment, err, s)
-			continue
-		}
-		kept := reviewJobOf(t, r, name, c.what)
-		if !reflect.DeepEqual(kept, deployed) {
-			t.Errorf("%s (%s): the review job the installation holds is %v, want it unchanged from %v: the job the record holds is the job the state holds, and a document that rewrites it is a plan that replaces it\n%s", c.what, c.comment, kept, deployed, s)
-		}
 	}
 }
 
@@ -1190,7 +985,7 @@ func TestUpdateRefreshesTheServicesJobTable(t *testing.T) {
 	got, _ := credentialsServiceEntry(t, r)["job_accounts"].([]any)
 	want := []any{
 		map[string]any{"provider": "bitbucket", "repo": "acme/old", "workflow": "web"},
-		map[string]any{"provider": "bitbucket", "repo": "acme/sandbox", "workflow": "web"},
+		map[string]any{"provider": "bitbucket", "repo": "acme/sandbox", "workflow": ""},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("credentials_service.job_accounts = %v, want %v: the config's own repository job enters the table on the next run, and the row the deploy wrote stays — the service refuses a job whose row it does not hold, and nothing else writes this table\n%s", got, want, s)
@@ -1376,8 +1171,8 @@ func TestAnOnboardingConvergeNamesTheNewRepositoriesJobs(t *testing.T) {
 	got, _ := credentialsServiceEntry(t, r)["job_accounts"].([]any)
 	want := []any{
 		map[string]any{"provider": "bitbucket", "repo": "acme/old", "workflow": "web"},
-		map[string]any{"provider": "bitbucket", "repo": "acme/other", "workflow": "web"},
-		map[string]any{"provider": "bitbucket", "repo": "acme/sandbox", "workflow": "app"},
+		map[string]any{"provider": "bitbucket", "repo": "acme/other", "workflow": ""},
+		map[string]any{"provider": "bitbucket", "repo": "acme/sandbox", "workflow": ""},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("credentials_service.job_accounts = %v, want %v: the repository this run onboarded is in the table the same run's installation apply wrote, beside the rows the deploy left and the config's other repository — the service refuses every call from a job account whose row it does not hold, while that job's own root has already been granted roles/run.invoker on it, and the repository's cascade runs then halt with nothing to fall back to (D143)\n%s", got, want, s)

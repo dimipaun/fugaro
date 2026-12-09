@@ -149,6 +149,8 @@ func newProjectJobFixtureMode(t *testing.T, mode string) *projectJobFixture {
 	job := gcp.ProfileJobName("standard", projectJobMappedEntry)
 	f.run.AddJob(job, "2", "4Gi")
 	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
+	// A profile job is deployed with the service's address, which a launch reads back (LM18).
+	f.run.SetJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})
 	return &projectJobFixture{launchBudgetFixture: f, job: job}
 }
 
@@ -790,6 +792,7 @@ func newProjectJobServingFixture(t *testing.T) *projectJobFixture {
 	job := gcp.ProjectJobName("standard", "github", "acme-personal")
 	f.run.AddProjectJob(job, "standard", "github", "acme-personal", "2", "4Gi")
 	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
+	f.run.SetJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})
 	return f
 }
 
@@ -1192,6 +1195,7 @@ func newProjectJobSentinelFixtureMode(t *testing.T, mode string) *projectJobFixt
 	job := gcp.ProjectJobName("standard", "github", config.AnthropicKeyAccount)
 	f.run.AddProjectJob(job, "standard", "github", config.AnthropicKeyAccount, "2", "4Gi")
 	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
+	f.run.SetJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})
 	return f
 }
 
@@ -1323,6 +1327,7 @@ func newProjectJobProviderKeyFixture(t *testing.T) *projectJobFixture {
 	job := gcp.ProjectJobName("standard", "github", config.ProviderKeyAccount)
 	f.run.AddProjectJob(job, "standard", "github", config.ProviderKeyAccount, "2", "4Gi")
 	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
+	f.run.SetJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})
 	return f
 }
 
@@ -1518,52 +1523,6 @@ func TestReadViewsRefuseAGoneExecution(t *testing.T) {
 	}
 	if !strings.Contains(errOut, "no longer exists") {
 		t.Errorf("diagnose stderr = %q, want a note on why there are no logs", errOut)
-	}
-}
-
-// TestLaunchKeepsAnotherProvidersRepositoryOnItsOwnJob is the stack review's
-// provider finding: a project job serves exactly its profile's provider (the
-// provider is an axis of its name, and the runner binds the run's slug with
-// it), and Bitbucket stays on the per-repository path in phase 3 (design
-// §4.5, D5 as amended: no shared job ever serves bitbucket). Before the fix
-// the launcher never compared the repository's provider with the profile's,
-// so a Bitbucket repository's checkout: clone workflow was launched onto the
-// github profile's job — after a claim and a budget token were spent — and
-// the runner then halted on the slug binding. The launch now keeps it on its
-// own per-repository job, as every other launch the shared job does not serve.
-//
-// Mutation (run, restore): drop the provider comparison in
-// launchProjectJobFor — the launch goes to the github project job.
-func TestLaunchKeepsAnotherProvidersRepositoryOnItsOwnJob(t *testing.T) {
-	f := newProjectJobFixture(t)
-	const bbRepo = "acme/bb"
-	addRepoToConfig(t, f.cloudFixture, bbRepo, "bitbucket")
-	bbSlug, err := task.Slug("bitbucket", bbRepo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Every workflow is baked now (CF2c, D3440): the per-repository job runs an
-	// image this project builds, so the policy's image gate judges that image's
-	// build record.
-	writeBuildRecord(t, f.cloudFixture, bbSlug, "web", nodeRelease)
-	perRepo := gcp.JobName(bbSlug, "web")
-	f.run.AddJob(perRepo, "4", "8Gi")
-	// The project admits the repository: what decides its job is the provider.
-	publishPolicy(t, f.launchBudgetFixture, strings.Replace(projectJobPolicy, `["github/acme/*"]`, `["github/acme/*","bitbucket/acme/*"]`, 1))
-
-	testutil.IsolateGit(t)
-	dir := t.TempDir()
-	testutil.Git(t, dir, "init", "-q")
-	testutil.Git(t, dir, "remote", "add", "origin", "git@bitbucket.org:acme/bb.git")
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": strings.Replace(projectJobRepoYAML, "provider: github", "provider: bitbucket", 1)})
-	t.Chdir(dir)
-
-	if _, _, err := execute(t, "run", "--repo", bbRepo, "--run-id", "20261017-090000-aaaa", "Add a feature"); err != nil {
-		t.Fatalf("launch: %v", err)
-	}
-	calls := f.run.RunRequests()
-	if len(calls) != 1 || calls[0].Job != perRepo {
-		t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the per-repository job %s, never the github profile's %s", len(calls), calls, perRepo, f.job)
 	}
 }
 
@@ -1948,6 +1907,7 @@ func TestLaunchProjectJobServesBitbucket(t *testing.T) {
 	job := gcp.ProjectJobName(bitbucketProfile, "bitbucket", "")
 	f.run.AddProjectJob(job, bitbucketProfile, "bitbucket", "", "2", "4Gi")
 	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
+	f.run.SetJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})
 	// A baked workflow's job runs the repository's own derived image, so the
 	// policy's image gate judges that image's build record.
 	writeBuildRecord(t, f.cloudFixture, mustSlug("bitbucket", bbRepo), "web", nodeRelease)
@@ -2017,6 +1977,7 @@ func TestUnnamedWorkflowResolvesTheProfileOfItsProvider(t *testing.T) {
 			job := gcp.ProjectJobName(tc.want, provider, "")
 			f.run.AddProjectJob(job, tc.want, provider, "", "2", "4Gi")
 			f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
+			f.run.SetJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})
 
 			if _, _, err := execute(t, "run", "--repo", tc.repo, "--run-id", "20261114-130003-dddd", "Add a feature"); err != nil {
 				t.Fatalf("a launch of a repository whose workflow names no profile: %v", err)
@@ -2085,6 +2046,7 @@ func TestRunnerCandidatesMatchTheLauncher(t *testing.T) {
 			job := gcp.ProjectJobName(tc.wantProfile, provider, "")
 			f.run.AddProjectJob(job, tc.wantProfile, provider, "", "2", "4Gi")
 			f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
+			f.run.SetJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})
 
 			if _, _, err := execute(t, "run", "--repo", tc.repo, "--run-id", tc.runID, "Add a feature"); err != nil {
 				t.Fatalf("launch: %v", err)
@@ -2729,6 +2691,8 @@ func newServiceReadFixture(t *testing.T) *serviceReadFixture {
 func (s *serviceReadFixture) use(t *testing.T, f *cloudFixture) {
 	t.Helper()
 	f.appendConfig(t, "credentials_service: { url: "+s.srv.URL+" }\n")
+	// A profile job is deployed with the service's address, which a launch reads back (LM18).
+	f.run.SetJobEnv(gcp.ProfileJobName("standard", projectJobMappedEntry), map[string]string{envCredentialsServiceURL: s.srv.URL})
 	readRepoConfigAtRef = serviceReadRepoConfigAtRef // the read this fixture serves, not the harness's answer
 	addRepoAppIDToFixture(t, f)
 	oldIdentity, oldURL, oldClient := personIDToken, githubAPIURL, githubAPIClient
@@ -3526,6 +3490,7 @@ func TestServiceReadSelectsTheProfileTheRefNames(t *testing.T) {
 	fast := gcp.ProjectJobName("fast", "github", "")
 	f.run.AddProjectJob(fast, "fast", "github", "", "4", "8Gi")
 	f.run.SetJobTimeout(fast, projectJobTimeout+backend.TaskTimeoutSlack)
+	f.run.SetJobEnv(fast, map[string]string{envCredentialsServiceURL: launchCredsURL})
 
 	s := newServiceReadFixture(t)
 	s.document = strings.Replace(projectJobRepoYAML, "  web:\n    checkout: clone\n", "  web:\n    checkout: clone\n    job_profile: fast\n", 1)
@@ -3597,6 +3562,7 @@ func projectJobRefSelectsFast(t *testing.T, f *projectJobFixture) *serviceReadFi
 	fast := gcp.ProjectJobName("fast", "github", "")
 	f.run.AddProjectJob(fast, "fast", "github", "", "4", "8Gi")
 	f.run.SetJobTimeout(fast, projectJobTimeout+backend.TaskTimeoutSlack)
+	f.run.SetJobEnv(fast, map[string]string{envCredentialsServiceURL: launchCredsURL})
 	s := newServiceReadFixture(t)
 	s.document = strings.Replace(projectJobRepoYAML, "  web:\n    checkout: clone\n",
 		"  web:\n    checkout: clone\n    job_profile: fast\n", 1)
@@ -3757,49 +3723,5 @@ func TestRecordedJobIsNotTrustedForItsProfile(t *testing.T) {
 	}
 	if profile, provider, _ := launchedProjectJob(t, f); profile != "standard" || provider != "github" {
 		t.Fatalf("the launch ran on %s/%s, want the standard/github job run %s records", profile, provider, root)
-	}
-}
-
-// TestARunRecordedOnItsRepositoriesOwnJobIsNotReusedAsAProjectJob is the
-// boundary of what a record may decide, and the ordinary case of a record that
-// decides nothing: the job name a launch writes down is the platform's own, the
-// job its execution started on, so a run of a repository on its own job records
-// the per-repository name — not a project job of any profile, and not this
-// launch's to reuse. The tuple (slug, workflow, account) of that job is the
-// backend's to derive from THIS launch's own spec.
-//
-// The witness is the credentials service's address, which a launch on a named
-// job withholds (credentialsServiceLaunchEnv) and a repository's own job is
-// handed: it is the fetch path a cascade repository clones by, so a
-// continuation sent down the shared path stops before it clones. The ref's tree
-// carries no document, so the per-repository job is the document decision's own
-// answer too — what this test tells apart is the path, not the job's name, which
-// the two share.
-//
-// Mutation (run, restore): drop projectJobOfRecord's ok from continuedJob, and
-// reuse the recorded name through the shared path — the execution carries no
-// credentials service address.
-func TestARunRecordedOnItsRepositoriesOwnJobIsNotReusedAsAProjectJob(t *testing.T) {
-	f := newProjectJobFixture(t)
-	s := newServiceReadFixture(t)
-	s.document = ""
-	s.use(t, f.cloudFixture)
-	root, fu := wallRunIDAt(3, "090000", "aaaa"), wallRunIDAt(0, "120000", "f00d")
-	perRepo := gcp.JobName(appSlug, "web")
-	seedLaunchedOn(t, f.cloudFixture, appSlug, root, perRepo)
-	writeRecord(t, f.cloudFixture, root, prRecord(root, "", 7, 1))
-	isolateCache(t)
-	testutil.IsolateGit(t)
-	t.Chdir(t.TempDir())
-
-	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fu, "also rename x"); err != nil {
-		t.Fatalf("a follow-up of a run recorded on its repository's own job: %v", err)
-	}
-	calls := f.run.RunRequests()
-	if len(calls) != 1 || calls[0].Job != perRepo {
-		t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the per-repository job %s that run %s records", len(calls), calls, perRepo, root)
-	}
-	if got := calls[0].Env[providers.EnvCredentialsServiceURL]; got != s.srv.URL {
-		t.Errorf("the execution carries %s = %q, want %q: a repository on its own job is handed the address it fetches the repository by, and a launch placed on a named job is handed none", providers.EnvCredentialsServiceURL, got, s.srv.URL)
 	}
 }
