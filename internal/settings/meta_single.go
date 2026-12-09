@@ -241,6 +241,12 @@ var singleMeta = map[string]Meta{
 		Type:        TypeEnum,
 		Enum:        []string{"on", "off"},
 	},
+	"pause.on_exhausted": {
+		Label:       "When a credential runs out",
+		Description: "The steps a run takes, in order, when a credential is exhausted past the in-job floor.",
+		Group:       GroupRuns,
+		Type:        TypeString,
+	},
 	"pause.wait_in_job": {
 		Label:       "Wait in the job",
 		Description: "How long a run waits inside its own job for an exhausted credential's reset before it pauses.",

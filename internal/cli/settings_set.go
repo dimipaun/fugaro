@@ -172,10 +172,11 @@ var settingsGenericKeys = map[string]bool{
 	// named apart rather than reached by a `pause.` prefix, the orchestrator
 	// block's rule: a prefix is not the reason a row resolves, and the block
 	// has no member this path refuses.
-	"pause.mode":        true,
-	"pause.wait_in_job": true,
-	"pause.min_pause":   true,
-	"pause.max_pause":   true,
+	"pause.mode":         true,
+	"pause.wait_in_job":  true,
+	"pause.min_pause":    true,
+	"pause.max_pause":    true,
+	"pause.on_exhausted": true,
 	// The pattern above is the registry's shape and this is every stage of the
 	// closed set beside it, one spelling per config.RunStages name: the registry
 	// carries a row for each (internal/settings' stageAccountRows), and a row no

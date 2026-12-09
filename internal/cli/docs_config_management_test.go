@@ -423,9 +423,15 @@ const (
 // 2026-12-07) is one `pause.` row the generic writer names, so the registry and
 // the named half of the allowlist move together and the rows without a writer
 // stay where they were.
+//
+// C1 of docs/credsrv-on-exhausted/ is the last mover, by one row and by one: the
+// pause block's `on_exhausted` (D3853, the list a run's steps are read from) is
+// one `pause.` row the generic writer names beside `mode`, so the registry and
+// the named half of the allowlist move together once more and the rows without
+// a writer stay where they were.
 const (
-	cfmRegistryRows   = 549
-	cfmAllowlistNamed = 126
+	cfmRegistryRows   = 550
+	cfmAllowlistNamed = 127
 )
 
 func TestDocsConfigManagementIsWritten(t *testing.T) {

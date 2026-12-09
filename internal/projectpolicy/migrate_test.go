@@ -274,8 +274,8 @@ func TestMigrateRefusesAMalformedNodeUntouched(t *testing.T) {
 // and not its own.
 func TestMigrateCurrentIsANoOp(t *testing.T) {
 	for _, raw := range [][]byte{
-		[]byte(`{"version":12,"budget":{"mode":"enforce"},"allow_repos":["github/owner/repo-a"]}`),
-		[]byte(`{"version":12,"allow_repos":["nope"]}`),
+		[]byte(`{"version":13,"budget":{"mode":"enforce"},"allow_repos":["github/owner/repo-a"]}`),
+		[]byte(`{"version":13,"allow_repos":["nope"]}`),
 	} {
 		migrated, changes, err := Migrate(raw)
 		if err != nil {
@@ -560,7 +560,7 @@ func TestMigrateWritesTheMarkerOnlyWhereItIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate = %v", err)
 	}
-	if len(changes) != 8 || changes[0].Changed != "the version field: 4 to 5" || changes[1].Changed != "the version field: 5 to 6" || changes[2].Changed != "the version field: 6 to 7" || changes[3].Changed != "the version field: 7 to 8" || changes[4].Changed != "the version field: 8 to 9" || changes[5].Changed != "the version field: 9 to 10" || changes[6].Changed != "the version field: 10 to 11" || changes[7].Changed != "the version field: 11 to 12" {
+	if len(changes) != 9 || changes[0].Changed != "the version field: 4 to 5" || changes[1].Changed != "the version field: 5 to 6" || changes[2].Changed != "the version field: 6 to 7" || changes[3].Changed != "the version field: 7 to 8" || changes[4].Changed != "the version field: 8 to 9" || changes[5].Changed != "the version field: 9 to 10" || changes[6].Changed != "the version field: 10 to 11" || changes[7].Changed != "the version field: 11 to 12" || changes[8].Changed != "the version field: 12 to 13" {
 		t.Fatalf("changes = %+v, want the step to report the version field alone: no pool of this node needed a marker, and none of them crosses the two halves", changes)
 	}
 	if !slices.Contains(changes[0].Kept, "craft_pools") {

@@ -21,6 +21,16 @@ import (
 // release that ships the fields, so a scoped launch passes the gate.
 func scopeImage() string { return floorBase(verifyScopeSince) }
 
+// olderScopeImage is a job image one release before the fields: its runner
+// cannot read the task's verify scope, so a scoped launch is refused naming it.
+// It is not releaseIdentity, which is this tree's own release — and the policy
+// node's version moved to 13 in the same release the fields shipped, so this
+// tree's release no longer predates them.
+func olderScopeImage(t *testing.T) string {
+	t.Helper()
+	return floorBase(shiftRelease(t, verifyScopeSince, -1))
+}
+
 // TestRunVerifyScopeStoresBoth: the two flags are stored in the task and on
 // the wire under the names the runner reads.
 //
@@ -74,13 +84,14 @@ func TestRunVerifyScopeRefusesAnInvalidRegex(t *testing.T) {
 // with the image's release named and stores nothing.
 func TestRunVerifyScopeRefusedOnOlderImage(t *testing.T) {
 	f := newCloudFixture(t)
-	writeBuildRecord(t, f, appSlug, "web", releaseIdentity) // this tree's release, before the fields
+	older := olderScopeImage(t)
+	writeBuildRecord(t, f, appSlug, "web", older) // one release before the fields
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261018-120000-abcd",
 		"--verify-run", "^TestDoctor", "--verify-packages", "./internal/cli", "Add a feature")
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v, want a refusal", err)
 	}
-	if !strings.Contains(err.Error(), verifyScopeSince) || !strings.Contains(err.Error(), releaseIdentity) {
+	if !strings.Contains(err.Error(), verifyScopeSince) || !strings.Contains(err.Error(), older) {
 		t.Fatalf("refusal does not name the image's release and the release it needs: %v", err)
 	}
 	if !noTaskFor(t, f, appSlug, "20261018-120000-abcd") {
