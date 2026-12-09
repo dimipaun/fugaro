@@ -765,7 +765,6 @@ func TestBacklogAddRefusesAnotherInstallationsDatabase(t *testing.T) {
 // submit the build, lease and all.
 func TestImageBuildRefusesAnotherInstallationsDatabase(t *testing.T) {
 	fb, _, f := catalogBuildWorld(t)
-	slug := mustSlug("bitbucket", "acme/app")
 	// The installation's own marked database: the build is submitted, and what
 	// it leaves in the database is the baseline the refusals below are read
 	// against — an assertion that nothing was written says nothing at all if the
@@ -777,10 +776,10 @@ func TestImageBuildRefusesAnotherInstallationsDatabase(t *testing.T) {
 	if posts != 1 {
 		t.Fatalf("builds submitted = %d, want the first one to have gone through", posts)
 	}
-	if f.db.Value(budget.PathBuildLeases(slug)) == nil {
+	if f.db.Value(budget.PathCatalogBuildLeases()) == nil {
 		t.Fatal("the submitted build left no lease behind, so this test's baseline is empty and its assertions below are vacuous")
 	}
-	leases, spend := f.db.Value(budget.PathBuildLeases(slug)), f.db.Value(budget.PathSpendGlobal(today()))
+	leases, spend := f.db.Value(budget.PathCatalogBuildLeases()), f.db.Value(budget.PathSpendGlobal(today()))
 
 	// Another installation's mark.
 	f.db.Set(budget.PathMark, birchMark())
@@ -792,7 +791,7 @@ func TestImageBuildRefusesAnotherInstallationsDatabase(t *testing.T) {
 	if buildPosts(fb) != posts {
 		t.Error("a refused build still reached Cloud Build")
 	}
-	if !reflect.DeepEqual(f.db.Value(budget.PathBuildLeases(slug)), leases) {
+	if !reflect.DeepEqual(f.db.Value(budget.PathCatalogBuildLeases()), leases) {
 		t.Error("the refused build wrote a lease into the other installation's database")
 	}
 	if !reflect.DeepEqual(f.db.Value(budget.PathSpendGlobal(today())), spend) {
@@ -803,7 +802,7 @@ func TestImageBuildRefusesAnotherInstallationsDatabase(t *testing.T) {
 	f.db.Set(budget.PathMark, nil)
 	_, _, err = executeBuild(t, "image", "build", "tools", "--base", "b:1")
 	refusedByTheOwnershipCheck(t, "image build", err, "nothing was built")
-	if !reflect.DeepEqual(f.db.Value(budget.PathBuildLeases(slug)), leases) {
+	if !reflect.DeepEqual(f.db.Value(budget.PathCatalogBuildLeases()), leases) {
 		t.Error("the refused build wrote a lease into the unmarked database")
 	}
 	if buildPosts(fb) != posts {
@@ -834,7 +833,6 @@ func TestImageBuildRefusesAnotherInstallationsDatabase(t *testing.T) {
 // to hold (TestImageBuildRefusesAnotherInstallationsDatabase holds the other).
 func TestImageBuildRefusesADatabaseNamingAnotherProject(t *testing.T) {
 	fb, _, f := catalogBuildWorld(t)
-	slug := mustSlug("bitbucket", "acme/app")
 	// The installation's own database, name and mark both its own: the baseline
 	// the refusals below are read against, so that "nothing was written" is a
 	// statement about a path that does write.
@@ -845,10 +843,10 @@ func TestImageBuildRefusesADatabaseNamingAnotherProject(t *testing.T) {
 	if posts != 1 {
 		t.Fatalf("builds submitted = %d, want the first one to have gone through", posts)
 	}
-	if f.db.Value(budget.PathBuildLeases(slug)) == nil {
+	if f.db.Value(budget.PathCatalogBuildLeases()) == nil {
 		t.Fatal("the submitted build left no lease behind, so this test's baseline is empty and its assertions below are vacuous")
 	}
-	leases, spend := f.db.Value(budget.PathBuildLeases(slug)), f.db.Value(budget.PathSpendGlobal(today()))
+	leases, spend := f.db.Value(budget.PathCatalogBuildLeases()), f.db.Value(budget.PathSpendGlobal(today()))
 
 	f.db.Set(budget.PathProject, "birch")
 	_, _, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
@@ -864,7 +862,7 @@ func TestImageBuildRefusesADatabaseNamingAnotherProject(t *testing.T) {
 	if buildPosts(fb) != posts {
 		t.Error("a refused build still reached Cloud Build")
 	}
-	if !reflect.DeepEqual(f.db.Value(budget.PathBuildLeases(slug)), leases) {
+	if !reflect.DeepEqual(f.db.Value(budget.PathCatalogBuildLeases()), leases) {
 		t.Error("the refused build wrote a lease into the database naming another project")
 	}
 	if !reflect.DeepEqual(f.db.Value(budget.PathSpendGlobal(today())), spend) {

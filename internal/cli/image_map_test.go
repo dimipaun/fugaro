@@ -260,6 +260,12 @@ func TestImageMapSetTakesAnAdmittedOtherProvider(t *testing.T) {
 // dropped with its line, which is what a person reads to notice it.
 func TestImageMapSetMigratesALegacyMapFirst(t *testing.T) {
 	f := newCloudFixture(t)
+	// The fixture's published policy admits every repository (the shared rig
+	// J5d-a gave it, so that every launch finds its job), and a wildcard admits
+	// the name below the migration is about: this test names the repositories
+	// the migration can place, so that one it cannot is one it really drops.
+	f.budget.DB.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["github/acme/app","bitbucket/acme/sandbox"]}`))
 	f.appendConfig(t, "  acme/sandbox: { provider: bitbucket, workflows: [web] }\n")
 	f.appendConfig(t, catalogYAML)
 	f.appendConfig(t, "image_map:\n  acme/sandbox: base\n  acme/ghost: base\n")
@@ -364,7 +370,11 @@ func TestImageMapSetTakesACheckoutPath(t *testing.T) {
 // are one mistake to the reader, so they are one sentence: the form a key takes,
 // and the command that enrols a repository.
 func TestImageMapSetRefusesUnenrolled(t *testing.T) {
-	catalogFixture(t)
+	f := catalogFixture(t)
+	// The same reason as the migration test's: a fixture's policy admits every
+	// repository, and a name admitted at one provider only is the case here.
+	f.budget.DB.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["github/acme/app"]}`))
 	path := os.Getenv("FUGARO_CONFIG")
 	before := readFileString(t, path)
 	for _, arg := range []string{"acme/other", "gitlab/acme/app", "bitbucket/acme/app"} {

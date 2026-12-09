@@ -280,7 +280,7 @@ func TestCloudBuildSpecUsesPassedGitSecretID(t *testing.T) {
 // exit code zero either way.
 func TestImageBuildCountsWhatAWatchedBuildSpent(t *testing.T) {
 	fb, _, f := catalogBuildWorld(t)
-	slug := mustSlug("bitbucket", "acme/app")
+	key := budget.CatalogBuildLeasesSlug
 	out, stderr, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
 	if err != nil {
 		t.Fatalf("%v (%s)", err, stderr)
@@ -294,7 +294,7 @@ func TestImageBuildCountsWhatAWatchedBuildSpent(t *testing.T) {
 	// Hermetically the wait lasts milliseconds, and Cloud Build bills a partial
 	// minute as a whole one: the figure is the first minute of the lease's hour.
 	rate := buildRate(t)
-	countedOnTheDay(t, f.db, slug, rate.MicrosPerMinute,
+	countedOnTheDay(t, f.db, key, rate.MicrosPerMinute,
 		"for a build this command watched to SUCCESS: the minute the watch measured is what it spent, while the whole reservation is what the arms that never watched one leave")
 	// And the rest of the reservation is back with the caps: the lease keeps
 	// what the build spent and reads as settled.
@@ -303,7 +303,7 @@ func TestImageBuildCountsWhatAWatchedBuildSpent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Get(context.Background(), budget.PathBuildLeases(slug), &leases); err != nil {
+	if _, err := client.Get(context.Background(), budget.PathCatalogBuildLeases(), &leases); err != nil {
 		t.Fatal(err)
 	}
 	if len(leases) != 1 {
@@ -371,15 +371,15 @@ func TestImageBuildSettlesItsLeaseWhenTheContextIsCancelled(t *testing.T) {
 	if buildPosts(fb) != 1 {
 		t.Fatalf("the build was submitted %d times, want the one the interrupt is about", buildPosts(fb))
 	}
-	slug := mustSlug("bitbucket", "acme/app")
-	wholeReservationCounted(t, f.db, slug, "for a build interrupted while this command watched it")
+	key := budget.CatalogBuildLeasesSlug
+	wholeReservationCounted(t, f.db, key, "for a build interrupted while this command watched it")
 	// And the lease is closed, not left open for a later command's reclaim.
 	var leases map[string]budget.BuildLease
 	client, err := newBudgetClient(context.Background(), f.db.URL, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Get(context.Background(), budget.PathBuildLeases(slug), &leases); err != nil {
+	if _, err := client.Get(context.Background(), budget.PathCatalogBuildLeases(), &leases); err != nil {
 		t.Fatal(err)
 	}
 	if len(leases) != 1 {
@@ -435,12 +435,12 @@ func TestImageBuildWithoutABudgetBackendBuildsUncounted(t *testing.T) {
 	}
 	// The database the fixture's block pointed at is still up, and it is the
 	// one place a lease would have gone: nothing may be in it.
-	slug := mustSlug("bitbucket", "acme/app")
-	if v := f.db.Value(budget.PathBuildLeases(slug)); v != nil {
-		t.Errorf("a build with no lease to take wrote %v at %s", v, budget.PathBuildLeases(slug))
+	key := budget.CatalogBuildLeasesSlug
+	if v := f.db.Value(budget.PathCatalogBuildLeases()); v != nil {
+		t.Errorf("a build with no lease to take wrote %v at %s", v, budget.PathCatalogBuildLeases())
 	}
-	if v := f.db.Value(budget.PathSpendRepo(today(), slug)); v != nil {
-		t.Errorf("a build with nothing reserved counted %v at %s", v, budget.PathSpendRepo(today(), slug))
+	if v := f.db.Value(budget.PathSpendRepo(today(), key)); v != nil {
+		t.Errorf("a build with nothing reserved counted %v at %s", v, budget.PathSpendRepo(today(), key))
 	}
 }
 
