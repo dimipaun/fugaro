@@ -820,6 +820,15 @@ import (
 // the finding the row exists for, that a binary of the release behind prints the
 // upgrade sentence the tree spells, and that no token, ticket or pairing payload
 // ever reaches the block.
+// Check 1040 is the credsrv-on-exhausted work's owner-run check, the one that
+// reads what Anthropic answers for a subscription account past its included
+// usage with extra usage on. Its fake is a fake `curl` alone, recording its argv
+// and the 0600 `--config` file the check handed it and serving the case's own
+// status, headers and body -- so a case says that the status, the unified
+// headers and the billed class are read off the answer, that a 429 is a finding
+// and not a failure, that a call which reached nothing is incomplete, and that
+// the account's token travels only through the config file and never onto a
+// command line or into the block.
 var liveCheckScripts = []struct {
 	name string
 	test string
@@ -975,6 +984,7 @@ var liveCheckScripts = []struct {
 	{"check800.sh", "check800_test.sh"},
 	{"check1022.sh", "check1022_test.sh"},
 	{"check1023.sh", "check1023_test.sh"},
+	{"check1040.sh", "check1040_test.sh"},
 }
 
 // liveCheckTimeout is each shard's own deadline. The scripts are independent
