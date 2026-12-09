@@ -91,7 +91,7 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	routes := []string{MessagesPath, CountTokensPath, MintPath, ContextTokenPath, SignPath, VerifyPath,
 		BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath, SlipPath, SlipClaimPath,
 		PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath,
-		WorkflowSecretsPath, BuildTokenPath, BuildCredentialsPath, WorkspaceKeepWarmPath,
+		WorkflowSecretsPath, BuildTokenPath, WorkspaceKeepWarmPath,
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath,
 		identitywire.ProbePath,
 		BitbucketProxyPrefix + "acme/aurora.git/info/refs"}
@@ -101,7 +101,7 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 		}
 	}
 	early := []string{VerifyPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, BuildTokenPath,
-		BuildCredentialsPath, IssuePath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath,
+		IssuePath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath,
 		PauseCancelPath, PauseResumePath, PauseRequestPath,
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath,
 		identitywire.ProbePath}
