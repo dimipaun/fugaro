@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"testing"
 	"time"
 
@@ -52,5 +53,22 @@ func TestLaunchSkipsTheReadOnBatch(t *testing.T) {
 
 	if err := repoJobGoneRefusal(context.Background(), env, appSlug, spec, nil); err != nil {
 		t.Fatalf("a Batch launch read a deployed job it does not keep: %v", err)
+	}
+}
+
+// TestLaunchRefusesAProfileJobThatIsNotDeployed: the policy maps the workflow to
+// a profile job `fugaro update` has not deployed (or retired): the launch is
+// refused before an execution exists, never a 404 on a launch already paid for.
+func TestLaunchRefusesAProfileJobThatIsNotDeployed(t *testing.T) {
+	f := newLaunchBudget(t, "off")
+	publishPolicy(t, f, projectJobPolicy)
+	f.run.RemoveJob(gcp.ProfileJobName("standard", projectJobMappedEntry))
+	projectJobCheckout(t)
+	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261017-090000-aaaa", "Add a feature")
+	if err == nil {
+		t.Fatal("a launch on a profile job that is not deployed was admitted")
+	}
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions, want none", n)
 	}
 }

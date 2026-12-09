@@ -309,3 +309,21 @@ func contextCascadeSharedPolicy() string {
 		`"budget":{"mode":"enforce","per_run_usd":5,"allowed_models":["claude-sonnet-5-5"]},` +
 		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 }
+
+// TestRunContextRefusedWithNoPolicy: with no policy published no workflow has a
+// profile job (J5d-a), so a launch naming a context repository is refused before
+// the task is stored or a claim is minted.
+func TestRunContextRefusedWithNoPolicy(t *testing.T) {
+	f := contextLaunchFixture(t)
+	f.db.Set(projectpolicy.PathShared(), nil)
+	_, _, err := contextRun(t, f, "acme/lib")
+	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "no profile job") {
+		t.Fatalf("a context repository with no policy published: err = %v (exit %d), want the no-profile-job refusal", err, ExitCode(err))
+	}
+	if launchedAny(f) {
+		t.Fatal("a refused launch started an execution")
+	}
+	if storedTask(t, f.cloudFixture) {
+		t.Error("the refused launch stored its task")
+	}
+}

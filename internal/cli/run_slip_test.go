@@ -636,3 +636,34 @@ func TestASlipNeverNamesAnAccessNoLayerHolds(t *testing.T) {
 		t.Errorf("the warning repeats the access the config wrote: %q — the position is what an operator needs, and the name is what must not travel (R7)", warned)
 	}
 }
+
+// TestALaunchWhoseRefCarriesNoReadableFileAsksForNoSlip: the slip's names are
+// resolved from the document the run will read — the one at the ref it clones —
+// and a launch that cannot read that one has no stand-in: the launcher's own
+// working tree is a document the run never reads (run.go's cascadeRefConfig),
+// so a file left on another branch or carrying an uncommitted edit can name a
+// set the run will not ask for. Here the ref carries no file at all while the
+// working tree carries one, and the launch starts without a slip, saying so,
+// rather than filing the working tree's set and meeting the run's first call as
+// a refusal with no way back (R9).
+//
+// Mutation (verified, run and restored): read the document with launchFileConfig
+// — whose checkout stands in when the ref cannot be read — and this fails on the
+// grant call it makes from the working tree's file the run never sees.
+func TestALaunchWhoseRefCarriesNoReadableFileAsksForNoSlip(t *testing.T) {
+	r := newSlipLaunchRigOver(t, func(t *testing.T, _ *launchBudgetFixture) { slipCheckoutRefWithoutTheFile(t, cascadeLaunchYAML) })
+	// A profile job's launch reads the file at the ref before anything else (J5d-a), so
+	// a ref with none is refused outright; it still never asks for a slip from the working tree.
+	prev := slipGrant
+	slipGrant = func(_ context.Context, _ string, req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+		r.calls++
+		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
+	}
+	t.Cleanup(func() { slipGrant = prev })
+	if _, err := launchRun(context.Background(), r.env, appSlug, r.spec, time.Now()); err == nil {
+		t.Fatal("a launch whose ref carries no readable fugaro.yaml was admitted")
+	}
+	if r.calls != 0 {
+		t.Errorf("the launch made %d grant calls, want none: the run reads the file at the ref it clones and never the working tree's", r.calls)
+	}
+}

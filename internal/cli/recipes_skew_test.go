@@ -1157,3 +1157,19 @@ func configSkewWorkspaceBeat(value string) string {
 // The pinned phrases are that account: the version of the route by name, the
 // container the version-1 way names, the one-release pair the plan ships, and
 // the "refuses too late" failure a value below the release buys.
+
+// TestLaunchNeedsNoImageAgeGate is CV3's red step: with the runner upgrading
+// itself to the task's stamp before it reads anything (VS5, D3446), no launch
+// refuses a task because the job image's release is older than a key it
+// carries. The launch below writes the oldest release an image can name and a
+// task carrying several keys a runner of that release would refuse at
+// bootstrap (a title, and a fugaro.yaml with a rigor: block), and it must
+// launch.
+func TestLaunchNeedsNoImageAgeGate(t *testing.T) {
+	f := newCloudFixture(t)
+	configSkewCheckout(t, f, configSkewReviewAgainstTask("true")+configSkewWorkflow)
+	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:0.4.0")
+	if _, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "--title", "a titled task", "A task"); err != nil {
+		t.Fatalf("a job image older than a key its task carries must no longer gate the launch: %v", err)
+	}
+}

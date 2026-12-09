@@ -1199,3 +1199,10 @@ func (f *Run) AddJobEnv(job string, kv map[string]string) {
 	maps.Copy(j.env, kv)
 	j.raw = nil
 }
+
+// RemoveJob deletes job: the state after an update retired it.
+func (f *Run) RemoveJob(job string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.jobs, job)
+}
