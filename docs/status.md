@@ -106,6 +106,7 @@ As of 2026-12-08 (US Eastern), read from `main` at `eab14e0904`, the pull reques
 
 | Spec | State |
 | --- | --- |
+| credsrv-on-exhausted | plan only: 0/12 merged; no task approved; D3850 to D3853 answered 2026-12-09; slice 2 (`continue:<token>`) waits on owner Check 1040 and open items O1, O2 |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
