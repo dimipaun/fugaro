@@ -91,7 +91,7 @@ const KeptSecret = "fugaro never deletes a secret or a secret version: this addr
 // repository's modules do not use, or under this one after the repository
 // stopped running an image of its own: Addresses produces
 // module.repo.google_artifact_registry_repository.images[0] only while
-// RepoSpec.DerivedImage (IM3/R4), so a repository the catalog covers no longer
+// RunsOwnImage (IM3/R4), so a repository the catalog covers no longer
 // names it and a state that still holds one is a set difference. The row stays
 // because the alternative direction is the dangerous one: a registry address
 // this package cannot classify would be a retirement with no promise attached,
@@ -423,7 +423,7 @@ func retirement(addr string, spec RepoSpec) Retirement {
 		r.Cause = registryCause(spec)
 		// A registry the repository no longer plans is recreatable (D3430):
 		// the module destroys it, so the row promises nothing survives it.
-		if spec.DerivedImage {
+		if spec.RunsOwnImage() {
 			r.Kept = KeptRegistry
 		}
 	case "google_artifact_registry_repository_iam_member":
@@ -568,13 +568,13 @@ func checkCause(spec RepoSpec) string {
 
 // registryCause is why the registry's address retired, in the user's words
 // (KeptRegistry). The spec produces it only while the repository runs an image
-// of its own (RepoSpec.DerivedImage, IM3/R4), so a repository the catalog
+// of its own (RunsOwnImage, IM3/R4), so a repository the catalog
 // covers plans no registry at all and that is the cause. Anything else is an
 // address from a root this repository's modules do not use, which keeps the
 // words this row always had. The counted form of this address is not a third
 // cause: Retirements leaves it out of the set at all.
 func registryCause(spec RepoSpec) string {
-	if !spec.DerivedImage {
+	if !spec.RunsOwnImage() {
 		return "the repository runs no image of its own, so it plans no registry"
 	}
 	return "the repository's registry path changed"

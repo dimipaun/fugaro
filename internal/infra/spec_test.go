@@ -2174,23 +2174,19 @@ workflows:
 	}
 }
 
-// TestNoDerivedImagePlanned is IM3 (R4): a repository whose every workflow
-// runs the project's image — a catalog entry, or the installation's base
-// image — plans no per-repository image machinery at all: no registry, no
-// build account, no daily check job and no Scheduler. The catalog is the
-// project's now, and the image the job runs is the entry's, so the tag, the
-// account that writes it and the check that rebuilds it are nothing this
-// repository has.
+// TestRepoSpecHasNoBuildAccount is D3815: a repository whose every workflow
+// runs the project's image — a catalog entry, or the installation's base image
+// — plans no per-repository image machinery at all: no registry, no build
+// account, no daily check job and no Scheduler. The catalog is the project's
+// now, and the image the job runs is the entry's, so the tag, the account that
+// writes it and the check that rebuilds it are nothing this repository has.
+// The account's name is gcp.BuildServiceAccountID's, and nothing of this
+// repository's spec carries it any more.
 //
-// A repository that still runs an image of its own — here, one whose project
-// publishes no catalog, so every workflow falls back to the repository's own
-// tag (O4 b) — keeps all of it, which is the half that makes the assertion
-// about the catalog mean something rather than a spec that plans nothing.
-//
-// Mutation (run, restore): drop the DerivedImage gate in Repo() (or the
-// `derived_image` gate on registry.tf, build.tf or check.tf), and the
-// catalog-covered fixture plans a registry again.
-func TestNoDerivedImagePlanned(t *testing.T) {
+// Mutation (run, restore): drop the gate in Repo() (or the `derived_image`
+// gate on registry.tf, build.tf or check.tf), and the catalog-covered fixture
+// plans a registry again.
+func TestRepoSpecHasNoBuildAccount(t *testing.T) {
 	t.Run("the catalog covers the repository", func(t *testing.T) {
 		spec, err := Repo(budgetInputs(t, catalogBlock))
 		if err != nil {
@@ -2203,8 +2199,11 @@ func TestNoDerivedImagePlanned(t *testing.T) {
 				t.Fatalf("workflow %s's image is %s, want the catalog entry's: the fixture must pin nothing of its own", name, ws.Image)
 			}
 		}
-		if spec.DerivedImage {
-			t.Error("a repository the catalog covers still carries a derived image")
+		if spec.RunsOwnImage() {
+			t.Error("a repository the catalog covers still carries an image of its own")
+		}
+		if spec.BuildBucketCondition != (Condition{}) {
+			t.Errorf("a repository the catalog covers plans bucket condition %+v, want none", spec.BuildBucketCondition)
 		}
 		if spec.Registry != (Registry{}) || spec.RegistryPath != "" {
 			t.Errorf("a repository the catalog covers plans registry %+v (%q), want none", spec.Registry, spec.RegistryPath)
@@ -2255,25 +2254,48 @@ func TestNoDerivedImagePlanned(t *testing.T) {
 			}
 		}
 	})
+}
 
-	t.Run("the repository keeps its own image", func(t *testing.T) {
-		spec, err := Repo(budgetInputs(t, ""))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !spec.DerivedImage {
-			t.Fatal("a repository whose project publishes no catalog runs no image of its own, want the O4 b fallback")
-		}
-		if spec.Registry.RepositoryID == "" || spec.RegistryPath == "" {
-			t.Error("a repository that runs its own image plans no registry")
-		}
-		if spec.BuildServiceAccount.AccountID == "" || spec.BuildServiceAccountEmail == "" {
-			t.Error("a repository that runs its own image plans no build account")
-		}
-		if spec.Check == nil {
-			t.Error("a repository with a checked workflow plans no check job")
-		}
-	})
+// TestNoDerivedImagePlanned is the other half of that gate, and the reason the
+// fact is still planned at all after D3817: a repository whose project
+// publishes no catalog yet falls back to the repository's own tag (O4 b), and
+// the release-behind root the retirement applies must keep planning the
+// registry, the build account and the check job that tag needs. The same spec
+// also carries the tfvars' derived_image, which is what that root's module
+// gates the machinery on.
+func TestNoDerivedImagePlanned(t *testing.T) {
+	spec, err := Repo(budgetInputs(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !spec.RunsOwnImage() {
+		t.Fatal("a repository whose project publishes no catalog runs no image of its own, want the O4 b fallback")
+	}
+	if spec.Registry.RepositoryID == "" || spec.RegistryPath == "" {
+		t.Error("a repository that runs its own image plans no registry")
+	}
+	if spec.BuildServiceAccount.AccountID == "" || spec.BuildServiceAccountEmail == "" {
+		t.Error("a repository that runs its own image plans no build account")
+	}
+	if spec.Check == nil {
+		t.Error("a repository with a checked workflow plans no check job")
+	}
+	// The key the release-behind module reads says the same thing.
+	vars, err := RepoVars(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Repo struct {
+			DerivedImage bool `json:"derived_image"`
+		} `json:"repo"`
+	}
+	if err := json.Unmarshal(vars, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !doc.Repo.DerivedImage {
+		t.Error("the tfvars of a repository that runs its own image say derived_image is false: the release-behind module would plan its registry away")
+	}
 }
 
 // No spec's addresses name a job's Vertex grant: X8's release 2 plans no job's

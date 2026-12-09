@@ -3595,12 +3595,26 @@ type repoVars struct {
 	Region        string           `json:"region"`
 	Installation  RepoInstallation `json:"installation"`
 	GitHubAppID   *string          `json:"github_app_id"`
-	Repo          RepoSpec         `json:"repo"`
+	Repo          repoVarsRepo     `json:"repo"`
+}
+
+// repoVarsRepo is the tfvars' repo object: the spec, and the one key it no
+// longer carries a field for. derived_image is what the repository module of
+// the release behind gates its per-repository image machinery on — the
+// registry, the build account and the daily check job — and it is written on
+// every plan, because an omitted key reads true there (the module's optional
+// default): the retirement of that root applies the module with these vars, so
+// a repository the catalog covers whose key went missing would have it plan
+// the machinery back. Nothing in this binary reads it (D3817).
+type repoVarsRepo struct {
+	RepoSpec
+	DerivedImage bool `json:"derived_image"`
 }
 
 // RepoVars is the repository root's terraform.tfvars.json for spec.
 func RepoVars(spec RepoSpec) ([]byte, error) {
-	v := repoVars{Project: spec.GCPProject, FugaroProject: spec.Installation.ProjectName, Region: spec.Region, Installation: spec.Installation, Repo: spec}
+	v := repoVars{Project: spec.GCPProject, FugaroProject: spec.Installation.ProjectName, Region: spec.Region, Installation: spec.Installation,
+		Repo: repoVarsRepo{RepoSpec: spec, DerivedImage: spec.RunsOwnImage()}}
 	if spec.GitHubAppID != "" {
 		id := spec.GitHubAppID
 		v.GitHubAppID = &id

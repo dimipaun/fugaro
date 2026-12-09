@@ -675,17 +675,12 @@ type RepoSpec struct {
 	Slug     string            `json:"slug"`
 	Label    string            `json:"label"`
 	Secrets  map[string]string `json:"secrets"` // logical name → secret ID
-	// DerivedImage is whether this repository still runs an image this project
-	// builds for it: true while any workflow resolves to the repository's own
-	// tag (catalog.SourceRepo), false once every workflow runs a catalog entry
-	// or the installation's base image. It is the fact the repository module
-	// gates its per-repository image machinery on — the registry, the build
-	// account and the daily check job — so a repository the catalog covers
-	// plans none of them (IM3, R4). The key is always written, and an omitted
-	// one reads true (the module's optional default): a tfvars written before
-	// the fact existed is the repository this project built for, which is the
-	// shape every plan had.
-	DerivedImage         bool                    `json:"derived_image"`
+	// Whether this repository still runs an image this project builds for it is
+	// RunsOwnImage, of the registry the literal below names and clears with the
+	// rest of the per-repository image machinery. It is no field: the tfvars'
+	// derived_image is written by RepoVars from that answer alone, for the
+	// repository module of the release behind, which is the one reader of the
+	// key (D3817).
 	Registry             Registry                `json:"registry"`
 	BuildServiceAccount  ServiceAccount          `json:"build_service_account"`
 	BuildSecrets         []string                `json:"build_secrets"` // logical names
@@ -1984,12 +1979,13 @@ func Repo(in Inputs) (RepoSpec, error) {
 	rs.BuildSecrets = slices.Compact(rs.BuildSecrets)
 	// The per-repository image machinery — the registry, the build account and
 	// the daily check job — is planned only while this repository runs an image
-	// the project builds for it: a workflow on the repository's own tag. A
-	// repository the catalog covers (every workflow an entry or the
-	// installation's base image) plans none of it, so the spec names no
-	// registry and no build account for it and no check follows (IM3, R4).
-	rs.DerivedImage = derivedImage
-	if !rs.DerivedImage {
+	// the project builds for it: a workflow on the repository's own tag, which
+	// since D3817 is the release-behind fallback alone (a project that has
+	// published no catalog). A repository the catalog covers (every workflow an
+	// entry or the installation's base image) plans none of it, so the spec
+	// names no registry and no build account for it and no check follows (IM3,
+	// R4).
+	if !derivedImage {
 		rs.Registry = Registry{}
 		rs.BuildServiceAccount = ServiceAccount{}
 		rs.BuildBucketCondition = Condition{}
@@ -2004,6 +2000,21 @@ func Repo(in Inputs) (RepoSpec, error) {
 	rs.ProjectSecretCandidates, rs.ProjectSecretNodeOnly = c.projectSecretCandidates(rs)
 	return rs, nil
 }
+
+// RunsOwnImage is whether this repository still runs an image this project
+// builds for it: true while a workflow's job resolves to the repository's own
+// tag, false once every workflow runs a catalog entry or the installation's
+// base image. Since D3817 that true arm is the release-behind fallback alone —
+// a project that has published no catalog, whose jobs run the tag the release
+// behind built — and every other repository reads false.
+//
+// It is read off the spec's own registry, which Repo clears with the rest of
+// the per-repository image machinery — the build account, its grants and the
+// daily check job — so one answer is what the plan, the retirement and the
+// imports all ask. Nothing outside the tfvars writes the fact down any more:
+// the repository module of the release behind gates on the derived_image key
+// RepoVars writes from this method (D3817).
+func (rs RepoSpec) RunsOwnImage() bool { return rs.RegistryPath != "" }
 
 // projectSecretCandidates are the logical names this repository is eligible
 // to use project-wide, mapped to the project secret ID each would resolve
@@ -2514,9 +2525,9 @@ func (rs RepoSpec) Addresses() []string {
 	// modules/repo/registry.tf
 	// The repository's own registry, and the build account that writes it,
 	// are planned only while the repository still runs an image of its own
-	// (RepoSpec.DerivedImage, IM3/R4): a repository the catalog covers plans
+	// (RunsOwnImage, IM3/R4): a repository the catalog covers plans
 	// neither, so their addresses are not this spec's.
-	if rs.DerivedImage {
+	if rs.RunsOwnImage() {
 		add(root + "google_artifact_registry_repository.images[0]")
 		for _, member := range operators {
 			add(root + "google_artifact_registry_repository_iam_member.operator_images[" + q(member) + "]")
@@ -2538,7 +2549,7 @@ func (rs RepoSpec) Addresses() []string {
 		add(root + "google_artifact_registry_repository_iam_member.job_shared[" + q(key) + "]")
 	}
 	// modules/repo/build.tf
-	if rs.DerivedImage {
+	if rs.RunsOwnImage() {
 		add(root + "google_service_account.build[0]")
 		for _, logical := range rs.BuildSecrets {
 			add(root + "google_secret_manager_secret_iam_member.build[" + q(logical) + "]")
@@ -2579,7 +2590,7 @@ func (rs RepoSpec) Addresses() []string {
 		}
 	}
 	// modules/repo/check.tf
-	if rs.DerivedImage && rs.Check != nil && rs.Check.DeployJob {
+	if rs.RunsOwnImage() && rs.Check != nil && rs.Check.DeployJob {
 		add(root + "google_cloud_run_v2_job.check[0]")
 		add(root + "google_cloud_run_v2_job_iam_member.check_invoker[0]")
 		add(root + "google_cloud_scheduler_job.check[0]")

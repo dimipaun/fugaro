@@ -371,9 +371,9 @@ func (r *initRun) refreshBuilds(ctx context.Context, p *refreshPlan, t *refreshT
 	// nothing to rebuild, and nothing that could rebuild it. The entries its
 	// jobs run are the project's, rebuilt per project (M7's own line above).
 	// One decision read two ways inside one run cannot disagree: this is the
-	// fact the repository stage of the same run plans from (spec.DerivedImage),
+	// fact the repository stage of the same run plans from (spec.RunsOwnImage),
 	// so it is the fact this step reads.
-	if !t.spec.DerivedImage {
+	if !t.spec.RunsOwnImage() {
 		fmt.Fprintf(w, "  %s runs no image of its own (every workflow is a catalog entry or the installation's base image): this run rebuilds none of them\n", oneLineCLI(t.spec.Name))
 		return errors.Join(sharedErr, cloneErr)
 	}

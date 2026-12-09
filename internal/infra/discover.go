@@ -998,9 +998,9 @@ func DiscoverRepo(ctx context.Context, c *Clients, spec RepoSpec) (Imports, Exis
 	}
 
 	// The repository's image registry, and the build account: a repository the
-	// catalog covers has neither (RepoSpec.DerivedImage), so there is nothing
+	// catalog covers has neither (RunsOwnImage), so there is nothing
 	// to import and nothing to judge foreign.
-	if spec.DerivedImage {
+	if spec.RunsOwnImage() {
 		repoMarks := map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label}
 		r, err := d.registry(spec.Region, spec.Registry.RepositoryID)
 		if err != nil {
@@ -1293,7 +1293,7 @@ func (d *discovery) noteExtraAccessors(spec RepoSpec, extras map[string]string, 
 			plan(logical, ws.ServiceAccountEmail)
 		}
 	}
-	if spec.DerivedImage {
+	if spec.RunsOwnImage() {
 		for _, logical := range spec.BuildSecrets {
 			plan(logical, spec.BuildServiceAccountEmail)
 		}
