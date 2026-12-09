@@ -84,24 +84,35 @@ func TestPublishDerivesDefaultFromProjectSecrets(t *testing.T) {
 	}
 }
 
-// TestPublishIgnoresAProfilesCoverageOfItsAccounts: the subset rule is gone
-// (D3805). A profile that admits github/acme/app while the account it names may
-// be used by acme/tools only is no longer a publish refusal: the account's own
-// allow_data_to is the whole of its reach, and the profile's list is no longer
-// paired with it. What publish writes for the account is its own list, and a run
-// that reaches it is gated at launch by the account's own record.
-func TestPublishIgnoresAProfilesCoverageOfItsAccounts(t *testing.T) {
+// TestPublishRefusesAProfileItsAccountsDoNotCover: the subset rule at the
+// publisher, end to end — through the command an operator runs. The profile
+// admits github/acme/app while its account may be used by acme/tools only, and
+// publish must refuse rather than write a node under which a run of acme/app
+// holds a token its owner said may not be used there.
+//
+// The rule is kept on the publish path for this release even though the read
+// path has dropped it (D3805): the release behind still refuses the whole node
+// over one such pair (F6), so a run in flight would lose the whole policy
+// (D3801). It is release N+1 work, beside the allow_data_to write.
+//
+// The refusal names both lists and the repository (design §4.4 row 2), and no
+// node is written.
+func TestPublishRefusesAProfileItsAccountsDoNotCover(t *testing.T) {
 	f := newProjectFixture(t, "claude_accounts:\n"+
 		"  ops: { allow_data_to: [acme/tools] }\n"+
 		"profiles:\n"+
 		"  standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, claude_accounts: [ops], allow_repos: [\"github/acme/app\"] }\n")
 	out, _, err := execute(t, "project", "policy", "publish")
-	if err != nil {
-		t.Fatalf("publishing a profile admitting a repository its account does not cover: %v\n%s", err, out)
+	if err == nil {
+		t.Fatalf("publishing a profile admitting a repository its account does not cover succeeded:\n%s", out)
 	}
-	p := publishedPolicy(t, f)
-	if got := p.Accounts["ops"].Reach(); len(got) != 1 || got[0] != "github/acme/tools" {
-		t.Fatalf("accounts.ops reach = %v, want the account's own allow_data_to", got)
+	for _, want := range []string{"profiles.standard.claude_accounts", "github/acme/app", "accounts.ops.allow_repos", "profiles.standard.allow_repos"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+	if f.db.Value(projectpolicy.PathShared()) != nil {
+		t.Error("a refused publish wrote the node")
 	}
 }
 

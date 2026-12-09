@@ -239,6 +239,29 @@ func TestProjectProfileRefusesInAnAgentSession(t *testing.T) {
 	}
 }
 
+// projectProfileAccountExtra is a config whose profile admits one repository
+// and whose account reaches another: a state that publishes, and one an edit
+// naming the account on the profile turns into a node the publisher refuses.
+//
+// The subset rule is kept on this guard for this release even though the read
+// path has dropped it (D3805): the release behind still refuses the whole node
+// over one such pair (F6, D3801). It is release N+1 work, beside the
+// allow_data_to write.
+const projectProfileAccountExtra = `
+claude_accounts:
+  team-a:
+    allow_data_to:
+      - acme/other
+profiles:
+  standard:
+    provider: github
+    cpu: 2
+    memory: 4Gi
+    timeout_class: 6h
+    allow_repos:
+      - github/acme/widgets
+`
+
 // projectProfileBitbucketExtra is a bitbucket profile with its own exact list,
 // and the token's block reaching a different repository. Mounting the token on
 // the profile is the edit that breaks it.
@@ -263,13 +286,15 @@ profiles:
 // would refuse to publish is refused here, with nothing written and the
 // publisher's own sentence carried in the refusal.
 //
-// The Bitbucket half is a property of two blocks together — a profile mounting
-// bitbucket-token admits only what bitbucket_token.allow_repos admits — and it
-// is the half that reads the token block, so a guard that asked only the
-// profile's own rules would let it through and the next `fugaro update` would
-// refuse the publish. The account half is gone: a profile's allow_repos is no
-// longer paired with the accounts it names (D3805), so naming an account can no
-// longer make a profile unpublishable.
+// Both halves of the profiles rule are asked, and each case is an edit that
+// CREATES the break — the config publishes before it, so what the refusal names
+// is the change the command was asked for and not a state the fixture was in.
+// The account half is the profile's list against the account's, which the node
+// derives from claude_accounts; the Bitbucket half is a property of two blocks
+// together — a profile mounting bitbucket-token admits only what
+// bitbucket_token.allow_repos admits — and it is the half that reads the token
+// block, so a guard that asked only the profile's own rules would let it
+// through and the next `fugaro update` would refuse the publish.
 func TestProjectProfileRefusesAConfigThePublisherWouldRefuse(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -277,6 +302,12 @@ func TestProjectProfileRefusesAConfigThePublisherWouldRefuse(t *testing.T) {
 		args  []string
 		want  []string
 	}{
+		{
+			name:  "an account that does not cover the profile's repositories",
+			extra: projectProfileAccountExtra,
+			args:  []string{"project", "profile", "set", "standard", "claude_accounts", "team-a"},
+			want:  []string{"would not publish as a policy", "team-a", "github/acme/widgets"},
+		},
 		{
 			name:  "the Bitbucket token mounted outside its block's reach",
 			extra: projectProfileBitbucketExtra,

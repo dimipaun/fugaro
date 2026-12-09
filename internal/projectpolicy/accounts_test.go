@@ -294,18 +294,169 @@ func decodeNode(t *testing.T, raw string) (*Policy, error) {
 	return p, nil
 }
 
+// decodeStrictNode decodes a policy node through the WRITER's gate — the read
+// publish makes before it lands bytes (DecodeStrict), which applies the rules
+// Decode has dropped.
+func decodeStrictNode(t *testing.T, raw string) (*Policy, error) {
+	t.Helper()
+	p, found, err := DecodeStrict([]byte(raw))
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		t.Fatal("DecodeStrict found no policy")
+	}
+	return p, nil
+}
+
 // coveredAccounts is an accounts block defining the one account the profile
 // below it names: the shape every refusal test breaks one field of. It carries
 // the allow_repos mirror alone, which is the node the release behind writes and
 // this release still reads.
 const coveredAccounts = `{"ops":{"allow_repos":["github/acme/app","github/acme/tools"]}}`
 
-// coveredProfile is a profile that serves that account over the repositories it
-// names, which is all a profile needs to state: the subset rule that once
-// required the profile's own allow_repos to be covered by every account it names
-// is gone (D3805), so the list is optional and unpaired.
+// coveredProfile is a profile that serves that account over exactly the
+// repositories the account covers: the pair the subset rule accepts, and so the
+// shape that publishes under either reader — the read path has dropped the rule
+// (D3805) and the write path keeps it one more release (D3801).
 const coveredProfile = `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
 	`"claude_accounts":["ops"],"allow_repos":["github/acme/app","github/acme/tools"]}}`
+
+// TestProfileAllowReposMustBeCoveredByAccount is the subset rule (D3) where
+// this release still applies it: the WRITE path (strict, DecodeStrict), which
+// is the publisher's own gate and the rules CheckProfiles hands the deployer
+// and the `project profile` guard. A profile's own allow_repos may only narrow
+// what the accounts it serves cover, never widen it: the account is the
+// credential and a repository the account does not cover is one the token must
+// never reach. The mutation is deleting the coverage loop: the node then lands
+// under which a run of that repository holds a token whose owner said it may not
+// be used there.
+//
+// The read path has dropped the rule (D3805), which is why every case below
+// names DecodeStrict: the same bytes Decode now accepts are the bytes the writer
+// refuses, and the two lines in TestPublishedProfilesReadByTheReleaseBehind are
+// that pair.
+//
+// The refusal must name both lists and the repository that is in one and not
+// the other (design §4.4 row 2), because the fix differs with which list is
+// wrong.
+func TestProfileAllowReposMustBeCoveredByAccount(t *testing.T) {
+	profile := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
+		`"claude_accounts":["ops"],"allow_repos":["github/acme/app","github/acme/other"]}}`
+	raw := accountsNode(coveredAccounts, profile)
+	_, _, err := DecodeStrict([]byte(raw))
+	if err == nil {
+		t.Fatal("a profile admitting a repository its account does not cover was accepted by the writer's gate")
+	}
+	for _, want := range []string{
+		"profiles.standard.claude_accounts",
+		"github/acme/other",             // the repository in one list and not the other
+		"accounts.ops.allow_repos",      // the account's list, by name
+		"profiles.standard.allow_repos", // the profile's list, by name
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+	// The read path has dropped the rule: the same bytes decode.
+	if _, err := decodeNode(t, raw); err != nil {
+		t.Errorf("the read path refused a profile the rule no longer holds it to: %v", err)
+	}
+	// A subset is covered: the profile's list narrows the account's.
+	subset := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
+		`"claude_accounts":["ops"],"allow_repos":["github/acme/app"]}}`
+	if _, err := decodeStrictNode(t, accountsNode(coveredAccounts, subset)); err != nil {
+		t.Fatalf("a profile narrower than its account was refused: %v", err)
+	}
+	// And the covered case itself lands.
+	if _, err := decodeStrictNode(t, accountsNode(coveredAccounts, coveredProfile)); err != nil {
+		t.Fatalf("the covered profile was refused: %v", err)
+	}
+	// Two accounts: EVERY one must cover the profile, not just one of them. A
+	// profile served by two accounts is two jobs, and the repository reaches
+	// whichever the run selects.
+	two := `{"ops":{"allow_repos":["github/acme/app","github/acme/tools"]},"narrow":{"allow_repos":["github/acme/app"]}}`
+	profileTwo := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
+		`"claude_accounts":["narrow","ops"],"allow_repos":["github/acme/app","github/acme/tools"]}}`
+	_, _, err = DecodeStrict([]byte(accountsNode(two, profileTwo)))
+	if err == nil || !strings.Contains(err.Error(), "accounts.narrow.allow_repos") {
+		t.Fatalf("a profile admitted by one account and not the other was accepted: %v", err)
+	}
+}
+
+// TestProfileWithAccountsNeedsOwnExactAllowRepos: a profile that serves an
+// account must write its own allow_repos, exactly, on the write path. An absent
+// list means the project's (§4.1), which no account is required to cover — so
+// the subset rule cannot be decided against it — and a wildcard makes the same
+// question undecidable from the other end. The mutation is reading an absent
+// list as the project's and skipping the rule: the profile then admits every
+// repository the project enrolls while its accounts cover some of them, which is
+// precisely the widening the rule exists to prevent.
+func TestProfileWithAccountsNeedsOwnExactAllowRepos(t *testing.T) {
+	noList := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","claude_accounts":["ops"]}}`
+	_, _, err := DecodeStrict([]byte(accountsNode(coveredAccounts, noList)))
+	if err == nil || !strings.Contains(err.Error(), "profiles.standard.claude_accounts") {
+		t.Fatalf("a profile serving an account with no allow_repos of its own: %v", err)
+	}
+	if !strings.Contains(err.Error(), "must write its own allow_repos") {
+		t.Errorf("the refusal does not name the missing list: %v", err)
+	}
+	// The read path has dropped the rule: the same bytes decode.
+	if _, err := decodeNode(t, accountsNode(coveredAccounts, noList)); err != nil {
+		t.Errorf("the read path refused an absent profile list: %v", err)
+	}
+
+	wildcard := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
+		`"claude_accounts":["ops"],"allow_repos":["github/acme/*"]}}`
+	_, _, err = DecodeStrict([]byte(accountsNode(coveredAccounts, wildcard)))
+	if err == nil || !strings.Contains(err.Error(), "profiles.standard.allow_repos[0]") {
+		t.Fatalf("a profile serving an account with a wildcard list: %v", err)
+	}
+	if !strings.Contains(err.Error(), "carries a wildcard") {
+		t.Errorf("the refusal does not name the wildcard: %v", err)
+	}
+	// A profile that serves NO account is untouched by both rules: the
+	// project's list applies, wildcards and all, which is every profile of
+	// this release's predecessor — and both readers take it.
+	plain := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["github/acme/*"]}}`
+	if _, err := decodeStrictNode(t, accountsNode(coveredAccounts, plain)); err != nil {
+		t.Fatalf("a profile serving no account was refused by the writer's gate: %v", err)
+	}
+	if _, err := decodeNode(t, accountsNode(coveredAccounts, plain)); err != nil {
+		t.Fatalf("a profile serving no account was refused by the read path: %v", err)
+	}
+}
+
+// TestPublishedProfilesReadByTheReleaseBehind is the profile half of the pin
+// D3801 exists for. The release behind applies the subset rule when it reads a
+// node, and it refuses the whole node over one profile (F6) — so this release
+// must not publish a profile/account pair the rule rejects, or a run in flight,
+// the credentials service and every older CLI lose the whole policy. That is why
+// the write path keeps the rule one more release while the read path drops it:
+// the node the writer lands is the node the release behind can read, and the
+// node release N+1 writes is the node this release's runs read.
+func TestPublishedProfilesReadByTheReleaseBehind(t *testing.T) {
+	uncovered := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
+		`"claude_accounts":["ops"],"allow_repos":["github/acme/app","github/acme/other"]}}`
+	raw := accountsNode(coveredAccounts, uncovered)
+	p, err := decodeNode(t, raw)
+	if err != nil {
+		t.Fatalf("the read path refused a node it has dropped the rule for: %v", err)
+	}
+	// Both write-path gates refuse it: the publisher's own gate on the bytes
+	// (DecodeStrict), and the values the `project profile` guard and the
+	// deployer's validation are held to (CheckProfiles).
+	if _, _, err := DecodeStrict([]byte(raw)); err == nil {
+		t.Error("the publisher's gate accepted a profile its account does not cover: the release behind refuses the whole node over it")
+	}
+	if err := CheckProfiles(p.Profiles, p.Accounts); err == nil {
+		t.Error("CheckProfiles accepted a profile its account does not cover")
+	}
+	// The pair the writer does land is one both readers take.
+	if _, err := decodeStrictNode(t, accountsNode(coveredAccounts, coveredProfile)); err != nil {
+		t.Errorf("the writer's gate refused the covered profile: %v", err)
+	}
+}
 
 // TestProfileAccountMustBeInTheAccountsBlock: an account's policy list is what
 // says which repositories its token may be used by, so a profile naming an

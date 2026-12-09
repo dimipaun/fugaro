@@ -914,13 +914,15 @@ func TestLauncherAccountDerivationSharedFunction(t *testing.T) {
 // repositories may use that token. A repository it does not cover is refused
 // where the job is chosen, before the claim and before the token.
 //
-// It is a values-level test by necessity: a *decoded* policy cannot reach this
-// refusal, because projectpolicy's subset rule holds a profile listing accounts
-// to a list every one of its accounts covers exactly (validProfileAccounts) —
-// so a repository the profile admits is one the account covers. The refusal is
-// the second door on the one rule that bounds the token, and this is the test
-// that it is still a door: what it is handed is a policy value the decoder
-// would have refused.
+// It is a values-level test by necessity: a *published* policy cannot reach
+// this refusal, because the publisher's gate holds a profile listing accounts
+// to a list every one of its accounts covers exactly (validProfileAccounts on
+// the write path, DecodeStrict) — so a repository the profile admits is one the
+// account covers. The read path has dropped that rule (D3805), so a decoded
+// policy can carry such a pair, which is why the value this test hands the
+// function is one the writer would have refused. The refusal is the second door
+// on the one rule that bounds the token, and this is the test that it is still
+// a door.
 //
 // Mutation (run, restore): return nil instead of refusing when the account's
 // list does not admit the repository — the launch is admitted onto a job whose
@@ -972,9 +974,9 @@ func TestProjectJobOAuthRefusedRepoNotAllowed(t *testing.T) {
 // holding a token its account's list does not admit this repository to.
 //
 // Values-level, for the reason its sibling above is: the subset rule
-// (projectpolicy.validProfileAccounts) means no *decoded* policy can state a
-// profile admitting a repository its default account does not cover, so this is
-// the backstop's own door.
+// (projectpolicy.validProfileAccounts, kept on the write path) means no
+// *published* policy can state a profile admitting a repository its default
+// account does not cover, so this is the backstop's own door.
 //
 // Mutation (run, restore): ask the coverage rule only of an OAuth run
 // (`if servesToken && auth == "oauth"` in projectJobAccountFor, or an early

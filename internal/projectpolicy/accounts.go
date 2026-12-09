@@ -282,15 +282,23 @@ func validAccounts(accounts map[string]Account) error {
 	return nil
 }
 
-// validProfileAccounts holds one profile that lists Claude accounts to the two
-// rules that survive D3805: every listed account is an account the policy
-// defines, listed once, and no Anthropic API key is mounted beside it (D4).
+// validProfileAccounts holds one profile that lists Claude accounts to the
+// rules that bind it: every listed account is an account the policy defines,
+// listed once, and no Anthropic API key is mounted beside it (D4). It is the
+// gate's definition (design project-named-oauth-tokens §4.1).
 //
-// The subset rule (D3) is gone (D3805): a profile no longer writes its own exact
-// allow_repos, and no account is asked to cover one. The account's own
-// allow_data_to is the whole of its reach now (DeriveOwnAccounts), and the
-// per-account job guard reads it at launch, so publish has no repository to pair
-// with an account and nothing left to decide between the two lists.
+// The subset rule (D3) is kept where a node is WRITTEN and relaxed where one is
+// read (strict, D3805, R6). D3805 removes it: a profile no longer writes its own
+// exact allow_repos, and no account is asked to cover one — the account's own
+// allow_data_to is the whole of its reach (DeriveOwnAccounts), and the
+// per-account job guard reads it at launch. But the release behind still applies
+// the rule to a node it reads, and it refuses the whole node over one profile
+// (F6): a node this release published without the rule would cost every run in
+// flight, the credentials service and every older CLI the whole policy (D3801,
+// the reason Account.MarshalJSON still writes the allow_repos mirror). So the
+// publish path and the `project profile` guard keep the rule one more release,
+// and only the read path drops it now — release N+1 removes it here and from the
+// publisher's gate, beside the allow_data_to write R1 defers.
 //
 // Membership stays because a profile still names the accounts it serves: one job
 // is deployed per (profile, provider, account), so a name the block does not
@@ -298,7 +306,7 @@ func validAccounts(accounts map[string]Account) error {
 // (isClaudeOAuthSecret) is deliberately NOT relaxed here: this field is the
 // permission, and a Claude OAuth token stays something an operator never lists
 // among a profile's mounts (§4.1).
-func validProfileAccounts(at string, pr Profile, accounts map[string]Account) error {
+func validProfileAccounts(at string, pr Profile, accounts map[string]Account, strict bool) error {
 	if len(pr.ClaudeAccounts) == 0 {
 		// A profile that lists no account serves none — the state of every
 		// profile today. Its secrets are then the only credential it mounts,
@@ -327,7 +335,41 @@ func validProfileAccounts(at string, pr Profile, accounts map[string]Account) er
 			return fmt.Errorf("%s.secrets[%d]: a profile that lists claude_accounts may not also mount an Anthropic API key (D4): an account job holds its account's token, and a key beside it is a credential no OAuth run of that job can use — and which credential the job serves would stop being answerable from the profile. Drop the entry, or the claude_accounts list", at, i)
 		}
 	}
+	// D3, on the write path alone (see the doc): the profile's own list, exact,
+	// and covered by every account it names. The read path has dropped it.
+	if !strict {
+		return nil
+	}
+	if len(pr.AllowRepos) == 0 {
+		return fmt.Errorf("%s.claude_accounts: a profile that lists accounts must write its own allow_repos: an absent list means the project's (%s.allow_repos is not written), and no account is required to cover the project's whole enrollment — so which repositories this profile admits is undecidable against the accounts it serves. Write the repositories this profile admits, exactly, with no wildcard",
+			at, at)
+	}
+	for i, pattern := range pr.AllowRepos {
+		if strings.Contains(pattern, "*") {
+			return fmt.Errorf("%s.allow_repos[%d]: %q carries a wildcard, and a profile that lists accounts must write exact repositories: whether an account covers this profile is decided repository by repository (an account's own allow_repos may hold no wildcard either), and a wildcard makes the subset rule undecidable. Write the repositories themselves", at, i, pattern)
+		}
+	}
+	for _, ref := range pr.ClaudeAccounts {
+		acct := accounts[ref]
+		for _, repo := range pr.AllowRepos {
+			if !AdmitRepo(acct.Reach(), repo) {
+				return fmt.Errorf("%s.claude_accounts: the profile admits %s, and the account %q does not: accounts.%s.allow_repos is %s and profiles.%s.allow_repos is %s, so %s is on the profile's list and not on the account's. An account's list is derived from the project's local config (%s) — add the repository there and publish again, or take it off the profile's allow_repos",
+					at, repo, ref, ref, strings.Join(acct.Reach(), ", "), profileNameOf(at), strings.Join(pr.AllowRepos, ", "), repo, accountSourcePhrase(ref))
+			}
+		}
+	}
 	return nil
+}
+
+// profileNameOf answers a profile's name from the "projectpolicy: profiles.<name>"
+// path a refusal is built with, so the coverage refusal can name the profile's
+// own list as the operator's config spells it.
+func profileNameOf(at string) string {
+	name := strings.TrimPrefix(at, "projectpolicy: profiles.")
+	if i := strings.IndexByte(name, '.'); i >= 0 {
+		name = name[:i]
+	}
+	return name
 }
 
 // DeriveAccounts is the policy's accounts block, derived from the operator's
