@@ -299,7 +299,7 @@ func newCloudRig(t *testing.T, claudeScript string, cancelPoll time.Duration, op
 	if err := os.WriteFile(file, []byte(strings.Replace(string(doc), "  auth: api-key\n", "", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	testutil.Git(t, r.checkout, "commit", "-q", "-am", "no auth mode")
+	testutil.Git(t, r.checkout, "commit", "-q", "-am", "no auth setting")
 	testutil.Git(t, r.checkout, "update-ref", "refs/remotes/origin/main", "HEAD")
 	r.gitConfig = cloneRewrite(t, dir, r.remote)
 	// A job deployed by an update that had a database carries its address (AB4).
