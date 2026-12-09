@@ -179,6 +179,40 @@ func TestCascadeRefusesOutsideAllowRepos(t *testing.T) {
 	}
 }
 
+// TestCascadeServesAPersonalSlipOutsideEveryAccount is R7 read against the
+// refusal above, and the reason the refusal is the LAST thing the call path
+// does: a slip naming a person's own token is served that token even where no
+// account of the published node reaches the repository and the bundle holds no
+// key to fall to. The admission is about the SHARED entries and the token is
+// not one of them (D2974, D3144), so the class the shared list would earn must
+// not be answered over the candidate the slip earns.
+func TestCascadeServesAPersonalSlipOutsideEveryAccount(t *testing.T) {
+	personalSwitch(t, true, nil)
+	s := newPersonalSvc(t, false, nil)
+	own := personalName(t)
+	// oauth-only and no paid key: the shared list is the only thing this call
+	// could have been served by, so an empty one is exactly the case the
+	// refusal exists for and the case that must not reach it here.
+	s.dyn.doc = []byte(config.ClaudeOAuthToken + ": " + fakeCred(t, "default") + "\n" +
+		config.ClaudeOAuthTokenPrefix + testAccount + ": " + fakeCred(t, testAccount) + "\n")
+	s.dyn.values[own] = fakeCred(t, "own")
+	s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("oauth-only",
+		reachAccount("default", "allow_data_to", testOtherRepo)+", "+
+			reachAccount(testAccount, "allow_data_to", testOtherRepo)))
+
+	sl := s.claimedSlip(t, 3600, own)
+	resp, body := s.slipCall(t, sl, "personal-outside-every-account")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the call is answered %d, want 200: %s", resp.StatusCode, body)
+	}
+	if got := resp.Header.Get(HeaderCredential); got != own {
+		t.Errorf("%s = %q, want the slip's own token %q", HeaderCredential, got, own)
+	}
+	if got, want := s.servedBy(t, 0), s.dyn.values[own]; got != want {
+		t.Error("the upstream was handed a value that is not the person's own container")
+	}
+}
+
 // TestCascadeNoCandidateNamesNoAccount is D3807's halt: the node carries
 // accounts and every one of them serves somebody else, so no account may serve
 // this repository at all. The sentence names the repository and the one command

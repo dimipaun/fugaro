@@ -200,35 +200,6 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 		}
 		out = append(out, c)
 	}
-	// No account of the published node serves this repository at all, and the
-	// call has no tier-B or tier-C credential to be served by instead. It is
-	// refused HERE rather than as an empty list handed to the selector, for the
-	// two reasons the class exists: the selector's sentence for an empty list is
-	// about the bundle — the one document that is not at fault — and the list it
-	// would carry names the accounts that do NOT serve the repository, which is
-	// what the operator already knows and not what they need (D3807, R4). The
-	// sentence this refusal carries names the repository and the command that
-	// fixes it, and no account.
-	//
-	// The emptiness is the ADMISSION's and not the list's: an account the
-	// admission admits that this call's pool does not hold is not this case, and
-	// neither is a bundle with no tier-A credential at all (hasA) — that call
-	// never asked the admission, and its refusal is the bundle's own.
-	//
-	// The tried list travels beside the sentence and is NOT what the sentence
-	// lists: the run's halt is built from the reasons it carries (the gateway's
-	// noCredentialDetail, which renders a reason and never a name), and an empty
-	// list there reads as a bundle that holds no credential at all — the one
-	// mis-diagnosis this class exists to end. So the accounts the admission
-	// dropped are named where they belong, in the operator's own line and in
-	// the run's log, and never in the sentence an operator acts on.
-	if hasA && len(admitted) == 0 && len(out) == 0 {
-		return nil, creds.StrategyFailover, "", nil, &poolRefusal{
-			class:   ErrorNoCandidateCredentials,
-			message: noAccountServesMessage(shared, canonical),
-			tried:   skipped,
-		}
-	}
 	// What this call is served by is the tier's own order and nothing a
 	// repository RECORDED: a Claude call takes a tier-A account where one is
 	// available and the project's tier-B key otherwise (creds' tiers, R4), and
@@ -263,6 +234,39 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 	} else if ok {
 		out = append([]creds.Credential{personal}, out...)
 		exclusive = personal.Name
+	}
+	// No account of the published node serves this repository at all, and the
+	// call has no tier-B or tier-C credential to be served by instead. It is
+	// refused HERE rather than as an empty list handed to the selector, for the
+	// two reasons the class exists: the selector's sentence for an empty list is
+	// about the bundle — the one document that is not at fault — and the list it
+	// would carry names the accounts that do NOT serve the repository, which is
+	// what the operator already knows and not what they need (D3807, R4). The
+	// sentence this refusal carries names the repository and the command that
+	// fixes it, and no account.
+	//
+	// The emptiness is the ADMISSION's and not the list's: an account the
+	// admission admits that this call's pool does not hold is not this case, and
+	// neither is a bundle with no tier-A credential at all (hasA) — that call
+	// never asked the admission, and its refusal is the bundle's own. The check
+	// is the LAST thing before the answer on purpose: a slip's own token is not
+	// a shared entry and no admission has anything to say about it (R7), so a
+	// call served by one is a call this class never reaches, whatever the
+	// published node admits (D2974, D3144).
+	//
+	// The tried list travels beside the sentence and is NOT what the sentence
+	// lists: the run's halt is built from the reasons it carries (the gateway's
+	// noCredentialDetail, which renders a reason and never a name), and an empty
+	// list there reads as a bundle that holds no credential at all — the one
+	// mis-diagnosis this class exists to end. So the accounts the admission
+	// dropped are named where they belong, in the operator's own line and in
+	// the run's log, and never in the sentence an operator acts on.
+	if hasA && len(admitted) == 0 && len(out) == 0 {
+		return nil, creds.StrategyFailover, "", nil, &poolRefusal{
+			class:   ErrorNoCandidateCredentials,
+			message: noAccountServesMessage(shared, canonical),
+			tried:   skipped,
+		}
 	}
 	return out, strategy, exclusive, skipped, nil
 }
