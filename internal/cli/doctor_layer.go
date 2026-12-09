@@ -246,6 +246,16 @@ func localLayerState(lc *localcfg.Config, project string, pub *config.ProjectLay
 		st.Recorded = lc.LayerGeneration
 	}
 	if pub == nil {
+		// A file that is exactly the minimal shell `fugaro update` writes
+		// (init_layer_stage.go's writeShell) is not the owner's document: it is
+		// the landing pad a project-layer write needs, and a project that has
+		// published no layer is one `fugaro update` has already been run on. So
+		// every reader treats it as no file of the owner's, and doctor and
+		// settings do not name a publish that would rewrite the shell from
+		// itself and change nothing.
+		if lc != nil && st.Exists && isLayerShell(lc, data) {
+			st.Exists, st.SHA256 = false, ""
+		}
 		return st
 	}
 	st.Published, st.PublishedSHA, st.Generation = true, pub.SHA256, gen
