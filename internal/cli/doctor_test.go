@@ -1090,7 +1090,8 @@ func TestDoctorIsDeterministic(t *testing.T) {
 }
 
 // doctorApp is a doctor rig whose config records the GitHub repository
-// acme/app with App 12345, its key stored in the fake Secret Manager, and a
+// acme/app with App 12345, its key stored project-wide in the fake Secret
+// Manager (the App-key check resolves the project's copy only, D3815), and a
 // GitHub that answers the installation lookup.
 func doctorApp(t *testing.T, status int, perms map[string]string) (*doctorRig, *[]string) {
 	t.Helper()
@@ -1104,7 +1105,7 @@ func doctorApp(t *testing.T, status int, perms map[string]string) (*doctorRig, *
 	if err := os.WriteFile(path, append(data, "repos:\n  acme/app: { provider: github, github_app_id: \"12345\", workflows: [app] }\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	putSecret(t, r.sm, "proj-1234", mustSlug("github", "acme/app"), "github-app-key", []byte(appKeyPEM(t)))
+	putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte(appKeyPEM(t)))
 	auth := gitHubAppServer(t, status, perms)
 	return r, auth
 }
@@ -1116,36 +1117,33 @@ func doctorAppChecks(t *testing.T) []doctorCheck {
 	return doctorJSON(t, "--check-github-app").Checks
 }
 
-// grantBuildAccount grants the project-wide secret's accessor role to repo's
-// build service account, as the apply that resolved that name to the
-// project copy did (grantedTo is true) -- or to nothing at all, the
-// pre-first-apply state, when it is false.
-func grantBuildAccount(t *testing.T, r *doctorRig, secretID, repo string, grantedTo bool) {
+// grantBuildAccount grants secretID's accessor role to repo's build service
+// account, the member an installation at the release behind still holds. It is
+// how a test shows the App-key check no longer consults a repository's build
+// account: the check resolves the project's secret whatever this grant names.
+func grantBuildAccount(t *testing.T, r *doctorRig, secretID, repo string) {
 	t.Helper()
 	member := buildAccountMember(gcp.BuildServiceAccountID(mustSlug("github", repo)) + "@" + initProject + ".iam.gserviceaccount.com")
-	var bindings []gcpfake.Binding
-	if grantedTo {
-		bindings = []gcpfake.Binding{{Role: gcp.SecretAccessorRole, Members: []string{member}}}
-	}
-	r.sm.SetPolicy(secretID, bindings)
+	r.sm.SetPolicy(secretID, []gcpfake.Binding{{Role: gcp.SecretAccessorRole, Members: []string{member}}})
 }
 
-// The doctor GitHub App check reads the key live state resolves for
-// github-app-key, not the repository's own ID unconditionally (small item
-// 5): with the repository's own copy holding no version and the project
-// copy holding one -- and the build account's grant already naming the
-// project copy -- the check signs with the PROJECT secret's value and
-// reports the App fine, where the old hard-coded repo ID would have
-// reported "its private key is not stored yet".
-func TestDoctorGitHubAppCheckResolvesLive(t *testing.T) {
+// The doctor GitHub App check resolves the project's own github-app-key secret
+// and nothing else (D3815): a catalog build belongs to the project, so no
+// repository has a build account and the resolution is not compared against a
+// build-account grant, and a repository copy with an enabled version does not
+// win. With the project copy holding the key and the repository copy holding
+// something that is not one, the check signs with the project copy and reports
+// the App fine -- where resolving live would have read the repository's
+// unusable copy and warned.
+func TestDoctorGitHubAppCheckResolvesTheProjectSecretOnly(t *testing.T) {
 	r := projectSecretsRig(t)
 	r.sm.AllowAccess()
 	slug := mustSlug("github", "acme/app")
-	repoID := gcp.SecretID(slug, "github-app-key")
-	r.sm.Seed(repoID, map[string]string{
-		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: repoLabel(t, slug), gcp.LabelSecret: "github-app-key"}, nil)
+	// A repository override that is not a key, and an old build-account grant
+	// naming it: the check must ignore both.
+	repoID := putSecretID(t, r.sm, slug, "github-app-key", []byte("not-a-key"))
 	projectID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte(appKeyPEM(t)))
-	grantBuildAccount(t, r, projectID, "acme/app", true)
+	grantBuildAccount(t, r, repoID, "acme/app")
 	gitHubAppServer(t, 200, fullPerms)
 
 	checks := doctorAppChecks(t)
@@ -1153,31 +1151,11 @@ func TestDoctorGitHubAppCheckResolvesLive(t *testing.T) {
 	if !ok || !c.OK {
 		t.Fatalf("github-app:acme/app = %+v (%v)", c, ok)
 	}
+	if slices.Contains(r.sm.Accessed(), repoID) {
+		t.Fatalf("doctor read the repository's own copy %s: the App-key check resolves the project's secret only", repoID)
+	}
 	if !slices.Contains(r.sm.Accessed(), projectID) {
-		t.Fatalf("doctor read %v, want the project-wide copy %s (the repository's own %s has no version)", r.sm.Accessed(), projectID, repoID)
-	}
-}
-
-// B1 at doctor's call site: the live resolution and the build account's own
-// grant disagree (a repository override stored since the last apply), so
-// the check is a warning naming both IDs and the apply that fixes it,
-// rather than silently signing with whichever one resolved live.
-func TestDoctorGitHubAppCheckRefusesOnGrantMismatch(t *testing.T) {
-	r := projectSecretsRig(t)
-	r.sm.AllowAccess()
-	slug := mustSlug("github", "acme/app")
-	repoID := putSecretID(t, r.sm, slug, "github-app-key", []byte(appKeyPEM(t))) // the override: versioned
-	projectID := seedProjectSecret(t, r.sm, "aurora", "github-app-key")
-	grantBuildAccount(t, r, projectID, "acme/app", true) // the grant still names the project copy
-	gitHubAppServer(t, 200, fullPerms)
-
-	checks := doctorAppChecks(t)
-	c, ok := doctorCheckByID(checks, "github-app:acme/app")
-	if !ok || c.OK || c.Severity != "warning" {
-		t.Fatalf("github-app:acme/app = %+v (%v)", c, ok)
-	}
-	if !strings.Contains(c.Problem, repoID) || !strings.Contains(c.Problem, projectID) || !strings.Contains(c.Fix, "update in") {
-		t.Fatalf("the warning names neither ID nor the fix: %+v", c)
+		t.Fatalf("doctor read %v, want the project-wide copy %s", r.sm.Accessed(), projectID)
 	}
 }
 
@@ -2716,9 +2694,9 @@ func TestDoctorFlagsExtraProjectSecretAccessor(t *testing.T) {
 }
 
 // TestDoctorNoExtraAccessorWhenTheRepoIsAllowed: the repository the policy
-// grants is the one the allow-list names. Nothing to say -- and the
-// installation's own build account, which the same project-wide container
-// legitimately grants, is never mistaken for an extra one.
+// grants is the one the allow-list names. Nothing to say -- and an old
+// repository build account's grant, which no repository has any more (D3815),
+// is of something that is not ours and attributes to no repository.
 func TestDoctorNoExtraAccessorWhenTheRepoIsAllowed(t *testing.T) {
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
