@@ -239,6 +239,20 @@ test_a_selection_too_long_to_pass_is_unmeasured() {
   expect_clean_scratch "too long"
 }
 
+# The default body of a big package is capped under the exec limit, so the check
+# measures instead of stopping: 10000 names (~190 KB) against a 128 KiB limit.
+test_the_default_body_is_capped_under_the_limit() {
+  local dir=$work/capped i
+  prepare "$dir"
+  : >"$dir/state/all.txt"
+  for i in $(seq 1 10000); do printf 'TestOther%s\n' "$i" >>"$dir/state/all.txt"; done
+  run_env=(FAKE_GO_ARG_LIMIT=131072)
+  run1023 "$dir" ok
+  expect_status "$status" 0 "capped: the verdict"
+  expect_contains "$out" "(the argument limit caps it)" "capped: the row says so"
+  expect_clean_scratch "capped"
+}
+
 # B flaked and the control did not: that is D3833's fear holding, and it is
 # recorded as the answer rather than failing the check.
 test_b_flakes() {
@@ -356,6 +370,7 @@ t test_dry_run
 t test_no_flakiness
 t test_others_narrows_the_body
 t test_others_zero_is_refused
+t test_the_default_body_is_capped_under_the_limit
 t test_a_selection_too_long_to_pass_is_unmeasured
 t test_b_flakes
 t test_the_control_was_unstable

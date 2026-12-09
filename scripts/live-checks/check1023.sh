@@ -177,6 +177,11 @@ could_not_run() {
   grep -q 'Argument list too long' "$2" 2>/dev/null || return 1
 }
 
+# head_bytes keeps whole lines up to ARG_BUDGET bytes: Linux refuses one argument
+# over 128 KiB (MAX_ARG_STRLEN), and the whole of internal/cli is ~378 KB.
+ARG_BUDGET=${CHECK1023_ARG_BUDGET:-100000}
+head_bytes() { awk -v max="$ARG_BUDGET" '{ n += length($0) + 1; if (n > max) exit; print }'; }
+
 # build_selection writes B's -run expression from the package's own tests and
 # prints it: every ^TestU test, then the package's other top-level tests -- all
 # of them, or the first OTHERS where OTHERS is a number -- each anchored by name
@@ -185,9 +190,9 @@ build_selection() {
   local updates others
   updates=$(printf '%s\n' "$UPDATE_TESTS" | sort -u | sed 's/^/^/;s/$/$/' | paste -sd'|' -)
   if [ "$OTHERS" = all ]; then
-    others=$(printf '%s\n' "$ALL_TESTS" | grep -v '^TestU' | sort -u | sed 's/^/^/;s/$/$/' | paste -sd'|' -)
+    others=$(printf '%s\n' "$ALL_TESTS" | grep -v '^TestU' | sort -u | sed 's/^/^/;s/$/$/' | head_bytes | paste -sd'|' -)
   else
-    others=$(printf '%s\n' "$ALL_TESTS" | grep -v '^TestU' | sort -u | sed -n "1,${OTHERS}p" | sed 's/^/^/;s/$/$/' | paste -sd'|' -)
+    others=$(printf '%s\n' "$ALL_TESTS" | grep -v '^TestU' | sort -u | sed -n "1,${OTHERS}p" | sed 's/^/^/;s/$/$/' | head_bytes | paste -sd'|' -)
   fi
   if [ -n "$others" ]; then printf '%s|%s' "$updates" "$others"; else printf '%s' "$updates"; fi
 }
@@ -256,7 +261,16 @@ main() {
   SELECTION=$(build_selection)
   fact selection PASS "B: -run '$SELECTION'"
   fact rounds PASS "$ROUNDS rounds, alternating A (^TestU) and B; A's expression is ^TestU"
-  fact others PASS "B names the package's $([ "$OTHERS" = all ] && echo "every other top-level test" || echo "first $OTHERS other top-level tests") beside the update ones"
+  local named total
+  named=$(printf '%s\n' "$SELECTION" | tr '|' '\n' | grep -vc '^^TestU')
+  total=$(printf '%s\n' "$ALL_TESTS" | grep -vc '^TestU')
+  if [ "$OTHERS" = all ] && [ "$named" -ge "$total" ]; then
+    fact others PASS "B names the package's every other top-level test beside the update ones"
+  elif [ "$OTHERS" = all ] || [ "$named" -lt "$OTHERS" ]; then
+    fact others PASS "B names the package's first $named of $total other top-level tests beside the update ones (the argument limit caps it)"
+  else
+    fact others PASS "B names the package's first $OTHERS other top-level tests beside the update ones"
+  fi
 
   local a_fail=0 b_fail=0 i astatus bstatus astart bstart
   for i in $(seq 1 "$ROUNDS"); do
