@@ -191,7 +191,7 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 // enrolledRootsYAML is a repository's default branch: the project's own file,
 // with the workflow the project's config entry for it names.
 const enrolledRootsYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\n" +
-	"git: { provider: bitbucket, base_branch: main }\nagent: { auth: oauth }\n" +
+	"git: { provider: bitbucket, base_branch: main }\n" +
 	"workflows:\n  app:\n    commands: { build: sh build.sh, test: sh test.sh }\n"
 
 // readViews is the project's repositories as the reader answers: one view per

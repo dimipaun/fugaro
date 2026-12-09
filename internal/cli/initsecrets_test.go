@@ -578,7 +578,7 @@ func TestInitNeverPromptsForWorkflowDeclaredClaudeOAuthName(t *testing.T) {
 	r.e.lc.ClaudeAccounts = map[string]config.ClaudeAccount{
 		"other-team": {AllowDataTo: []string{"acme/other"}}, // not this repository
 	}
-	r.writeConfig(t, "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n"+
+	r.writeConfig(t, "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n"+
 		"  app: { commands: { build: sh build.sh, test: sh test.sh }, secrets: [{ name: claude-oauth-token-other-team, env: FOO_TOKEN }] }\n")
 	res, err := r.run(t)
 	if err != nil || len(res.Left) != 1 {
