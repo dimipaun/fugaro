@@ -1,0 +1,305 @@
+{
+  "schema_version": 3,
+  "plan": "docs/credsrv-on-exhausted/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "C1",
+      "title": "the policy contract: pause.on_exhausted",
+      "run": null,
+      "version": null,
+      "size": 2,
+      "tier": "small",
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/policy.go",
+          "internal/projectpolicy/version.go",
+          "internal/projectpolicy/pause_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T1",
+      "title": "the migration inside fugaro update",
+      "run": null,
+      "version": null,
+      "size": 3,
+      "tier": "medium",
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/migrate.go",
+          "internal/localcfg/localcfg.go",
+          "internal/cli/update_release13.go",
+          "internal/cli/update_release13_test.go",
+          "internal/projectpolicy/migrate_test.go",
+          "internal/cli/update_converge_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "the service decides from on_exhausted",
+      "run": null,
+      "version": null,
+      "size": 2,
+      "tier": "small",
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/pause.go",
+          "internal/credsvc/pause_test.go",
+          "internal/credsvc/inflight_test.go",
+          "internal/runner/projectpolicy_test.go",
+          "scripts/live-checks/check791_test.sh"
+        ]
+      }
+    },
+    {
+      "id": "T3a",
+      "title": "delete the retired readers in the service",
+      "run": null,
+      "version": null,
+      "size": 3,
+      "tier": "medium",
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/creds/state.go",
+          "internal/creds/select.go",
+          "internal/credsvc/cascade.go",
+          "internal/runner/creds_wait.go",
+          "internal/creds/select_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3b",
+      "title": "delete the retired readers in the CLI",
+      "run": null,
+      "version": null,
+      "size": 3,
+      "tier": "medium",
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_cascade.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/project_routing.go",
+          "internal/cli/settings_cloud.go",
+          "internal/cli/writers_cascade.go",
+          "internal/cli/testdata/writer_gaps.golden"
+        ]
+      }
+    },
+    {
+      "id": "T3c",
+      "title": "the retired members leave settings and schema",
+      "run": null,
+      "version": null,
+      "size": 2,
+      "tier": "small",
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/settings/registry.go",
+          "internal/settings/meta_git.go",
+          "internal/cli/init_policy_publish.go",
+          "schemas/settings.schema.json",
+          "internal/settings/registry_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "the repository docs",
+      "run": null,
+      "version": null,
+      "size": 2,
+      "tier": "small",
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/credentials-service/runbook.md",
+          "docs/credentials-service/default-on.md",
+          "docs/project-layer.md",
+          "docs/model-credentials-routing/contract-pause.md",
+          "internal/cli/docs_credentials_state_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4b",
+      "title": "the website and plugin docs",
+      "run": null,
+      "version": null,
+      "size": 2,
+      "tier": "small",
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "website/content/cli-reference.md",
+          "docs/multi-model.md",
+          "plugin/skills/working/reference/diagnose.md"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "Check 1040: the extra-usage response",
+      "run": null,
+      "version": null,
+      "size": 2,
+      "tier": "small",
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/live-checks/check1040.sh",
+          "scripts/live_checks_test.go",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "continue:<token>",
+      "run": null,
+      "version": null,
+      "size": 3,
+      "tier": "medium",
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/policy.go",
+          "internal/credsvc/cascade.go",
+          "internal/credsvc/pause.go",
+          "internal/runstore/cost.go",
+          "internal/credsvc/continue_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "the settings surface for on_exhausted",
+      "run": null,
+      "version": null,
+      "size": 2,
+      "tier": "small",
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/settings/registry.go",
+          "internal/settings/meta_single.go",
+          "internal/cli/settings_set.go",
+          "schemas/settings.schema.json",
+          "internal/cli/settings_set_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "the three outcomes end to end",
+      "run": null,
+      "version": null,
+      "size": 2,
+      "tier": "small",
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/pause_end_to_end_test.go",
+          "internal/cli/testdata/pause_e2e/paused.json"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T1",
+      "needs": "C1",
+      "reason": "the member and the version"
+    },
+    {
+      "task": "T2",
+      "needs": "C1",
+      "reason": "OnExhaustedSteps"
+    },
+    {
+      "task": "T4",
+      "needs": "C1",
+      "reason": "the member's name"
+    },
+    {
+      "task": "T4b",
+      "needs": "C1",
+      "reason": "the member's name"
+    },
+    {
+      "task": "T7",
+      "needs": "C1",
+      "reason": "the member's name"
+    },
+    {
+      "task": "T3a",
+      "needs": "T1",
+      "reason": "the migration lands first"
+    },
+    {
+      "task": "T3a",
+      "needs": "T2",
+      "reason": "the new decision replaces the old reader"
+    },
+    {
+      "task": "T3b",
+      "needs": "T1",
+      "reason": "the migration lands first"
+    },
+    {
+      "task": "T3b",
+      "needs": "T2",
+      "reason": "the new decision replaces the old reader"
+    },
+    {
+      "task": "T3c",
+      "needs": "T1",
+      "reason": "the migration lands first"
+    },
+    {
+      "task": "T3c",
+      "needs": "T7",
+      "reason": "registry.go and the schema are shared"
+    },
+    {
+      "task": "T6",
+      "needs": "C1",
+      "reason": "the validator"
+    },
+    {
+      "task": "T6",
+      "needs": "T2",
+      "reason": "the decision it extends"
+    },
+    {
+      "task": "T6",
+      "needs": "T3a",
+      "reason": "cascade.go is shared"
+    },
+    {
+      "task": "T6",
+      "needs": "T5",
+      "reason": "the live check's result"
+    },
+    {
+      "task": "I1",
+      "needs": "T2",
+      "reason": "halt and pause"
+    },
+    {
+      "task": "I1",
+      "needs": "T6",
+      "reason": "continue"
+    }
+  ],
+  "contract_changes": [],
+  "decoupling": null
+}
