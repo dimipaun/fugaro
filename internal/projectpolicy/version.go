@@ -265,7 +265,7 @@ const Version = 13
 // (0.26.0), 10 the project's designated repository for committed reports
 // (0.26.0), 11 the version an identity-issuing installation publishes
 // (0.30.0), 12 the version that carries the pause switch (0.36.0) and 13 the
-// version that makes the pause an on-exhausted list (0.37.0). It sits beside
+// version that makes the pause an on-exhausted list (0.38.0). It sits beside
 // Version because a bump of Version adds its row in the same change
 // (TestVersionSinceCoversEveryVersion fails until it does), and it is
 // read by every message about a node *ahead* of its reader (SkewSentence, so
@@ -291,7 +291,7 @@ var VersionSince = map[int]string{
 	10: "0.26.0",
 	11: "0.30.0",
 	12: "0.36.0",
-	13: "0.37.0",
+	13: "0.38.0",
 }
 
 // VersionRelease is the release that introduced policy version v, and false
