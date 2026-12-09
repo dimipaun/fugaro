@@ -40,10 +40,11 @@ credentials service does when a credential is exhausted past the in-job floor �
 ([credsrv-on-exhausted/](credsrv-on-exhausted/) D3853). A node that states none pauses as every
 release has — the one-element `[pause]` — so **the step from 12 is shape-free**: it keeps its bytes
 while `fugaro update`'s policy stage moves it in place. A credentials service of the release behind
-reads the block strictly and refuses the whole node once it carries `on_exhausted`, so the bump is
-the lockstep that bounds that refusal: the node it refuses is a version 13 one, and `fugaro update`
-— the one command the upgrade is — raises the node and moves the service in the same run, naming
-the window the two stages leave, a call in between refused.
+reads the block tolerantly — it skips a member it does not know — so without the bump it would read
+a node carrying `on_exhausted` as one that pauses. The bump is the lockstep that turns that silence
+into a refusal: the service refuses a version 13 node by version, and `fugaro update` — the one
+command the upgrade is — raises the node and moves the service in the same run, naming the window
+the two stages leave, a call in between refused.
 Version 12 adds the `pause` block's `mode` member: a project that writes `pause: {mode: off}` makes
 a run halt at once on an exhausted credential, with the credential's reset time in the message,
 instead of suspending until it recovers ([model-credentials-routing/](model-credentials-routing/)

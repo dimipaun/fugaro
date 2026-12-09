@@ -1330,11 +1330,12 @@ func migrateV11ToV12(raw json.RawMessage) (json.RawMessage, Change, error) {
 //
 // The bump itself is about the node this release PUBLISHES rather than the one
 // a step meets: a release-behind credentials service refuses the whole policy
-// once it carries `on_exhausted`, because the `pause` block decodes strictly in
-// every release that shipped it, and version.go's paragraph on version 13 has
-// the whole argument. The step is shape-free for that reason and for version
-// 12's: `fugaro update`'s own window — the policy stage behind the image builds
-// — cannot leave a reader of this release meeting a node it refuses.
+// once it carries `on_exhausted` — by version, since its `pause` reader is
+// tolerant and would otherwise skip the member and read the node as one that
+// pauses — and version.go's paragraph on version 13 has the whole argument. The
+// step is shape-free for that reason and for version 12's: `fugaro update`'s own
+// window — the policy stage behind the image builds — cannot leave a reader of
+// this release meeting a node it refuses.
 //
 // It carries no Note: there is nothing for the operator to republish for, and
 // nothing to republish *with* that the node does not already hold.

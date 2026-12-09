@@ -237,13 +237,15 @@ import (
 // suspend it — and an absent or empty list reads as the one-element [pause]
 // every release has behaved as, which is why the member is safe by default and
 // the step from 12 is shape-free. It is the second version whose node a reader
-// of the release behind REFUSES rather than ignores, and for version 12's
-// reason: the `pause` block decodes strictly in every release that shipped it
-// (F49), so a credentials service of the release behind answers a node carrying
-// `on_exhausted` with an error for the WHOLE policy and every run of the
-// project halts at its next lease. The bump is the lockstep that turns that
-// into the documented refusal — a node written in version 13 makes a service of
-// the release behind refuse it by version, with the sentence that names the
+// of the release behind REFUSES rather than ignores, and what the bump buys is
+// exactly that refusal, because the block is read the other way: the `pause`
+// block's reader is TOLERANT — it skips a member it does not know (R11, and
+// `Decode` is what a service of version 12 reads the node with) — so a
+// credentials service of the release behind would read a node carrying
+// `on_exhausted` as one that pauses, the wrong answer silently rather than an
+// error. The bump turns that silence into the documented refusal: a node
+// written in version 13 makes a service of the release behind refuse it by
+// version (its `ReadsVersion(13)` is false), with the sentence that names the
 // node, the version that reader understands and the upgrade.
 //
 // **The step from 12 is shape-free**: a version-12 node is a version-13 node in

@@ -447,45 +447,74 @@ type pauseV12 struct {
 	MaxPause  string `json:"max_pause"`
 }
 
-// pauseV12Read is the reader that release is: it knows the `pause` key and
-// decodes the block strictly, so a member it does not model is an error for the
-// WHOLE policy — a run of that release meets a node carrying one and halts.
-func pauseV12Read(t *testing.T, node string) error {
+// pauseV12Read is the reader that release is, modelled on what it really does.
+// It refuses a node ahead of it BY VERSION, before it reads any block: its gate
+// is this release's (policy.go's `p.Version != Version && !ReadsVersion(
+// p.Version)`), and a reader at 12 has no shape-free step to 13, so a version-13
+// node is a VersionError for the whole policy. The `pause` block it does read is
+// TOLERANT, as R11 made it: it skips a member it does not model, so a node that
+// carried `on_exhausted` at a version it understands would read as one that
+// pauses rather than fail — the silence the bump is what breaks.
+func pauseV12Read(t *testing.T, node string) (*pauseV12, error) {
 	t.Helper()
-	var doc map[string]json.RawMessage
+	var doc struct {
+		Version int       `json:"version"`
+		Pause   *pauseV12 `json:"pause"`
+	}
 	if err := json.Unmarshal([]byte(node), &doc); err != nil {
-		t.Fatalf("the fixture node is not an object: %v", err)
+		t.Fatalf("the fixture node is not a policy object: %v", err)
 	}
-	raw, ok := doc["pause"]
-	if !ok {
-		return nil
+	const understood = 12
+	if doc.Version > understood {
+		return nil, &VersionError{Found: doc.Version, Understood: understood}
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	var block pauseV12
-	return dec.Decode(&block)
+	return doc.Pause, nil
 }
 
 // TestTheReleaseBehindRefusesOnExhausted is the hazard the bump to version 13
 // is written under (F5), asked of the reader that carries it: the release
-// behind knows the `pause` key — it shipped with it — and decodes the block
-// strictly, so a member inside the block it does not model is refused whole,
-// and every run of the project halts on a policy it cannot read.
+// behind knows the `pause` key — it shipped with it — but reads it TOLERANTLY
+// (R11), so a member inside the block it does not model is skipped, not refused:
+// it would read a node carrying `on_exhausted` as one that pauses, silently,
+// which is the wrong answer the bump has to turn into a refusal. The refusal it
+// does have is the version gate: the node this release publishes is version 13,
+// and a reader at 12 refuses it whole, naming the two versions and no member.
 //
-// The node this release publishes for a project that states nothing is the
-// members that reader reads; the same node carrying `on_exhausted` is refused,
-// naming the member. This release's own reader is the other answer, and it is
-// the one the node is read by from here on.
+// This release's own reader is the other answer, and it is the one the node is
+// read by from here on.
 func TestTheReleaseBehindRefusesOnExhausted(t *testing.T) {
-	if err := pauseV12Read(t, pauseNode(`{"wait_in_job": "2m", "min_pause": "30m", "max_pause": "6h"}`)); err != nil {
-		t.Errorf("the release behind refused the block it shipped with: %v", err)
+	// The release behind reads the block it shipped with, tolerantly.
+	block, err := pauseV12Read(t, `{"version": 12, "pause": {"wait_in_job": "2m", "min_pause": "30m", "max_pause": "6h"}}`)
+	if err != nil || block == nil || block.WaitInJob != "2m" {
+		t.Fatalf("the release behind did not read the block it shipped with: (%+v, %v)", block, err)
 	}
-	err := pauseV12Read(t, pauseNode(`{"on_exhausted": ["halt"], "wait_in_job": "2m"}`))
-	if err == nil {
-		t.Fatal("the release behind's reader read a node carrying on_exhausted: its decode of the block is strict, and the whole policy is what it answers that error for")
+	// A member it does not model is skipped, not refused — the durations are
+	// read and the list is dropped, which is the silence the bump breaks.
+	block, err = pauseV12Read(t, `{"version": 12, "pause": {"on_exhausted": ["halt"], "wait_in_job": "2m"}}`)
+	if err != nil {
+		t.Fatalf("the release behind's block read refused a member it does not model, and its reader is tolerant: %v", err)
 	}
-	if !strings.Contains(err.Error(), "on_exhausted") {
-		t.Errorf("the refusal does not name the member the reader does not know: %v", err)
+	if block == nil || block.WaitInJob != "2m" {
+		t.Fatalf("the release behind read no durations from a node carrying on_exhausted: %+v", block)
+	}
+	// The refusal is the version: the node this release publishes is version 13,
+	// and a reader at 12 refuses it whole.
+	_, err = pauseV12Read(t, pauseNode(`{"on_exhausted": ["halt"]}`))
+	ve, ok := err.(*VersionError)
+	if !ok {
+		t.Fatalf("the release behind answered the version-13 node with %v, want a VersionError: a reader at 12 has no shape-free step to 13", err)
+	}
+	if ve.Found != Version || ve.Understood != 12 {
+		t.Errorf("the refusal names Found=%d, Understood=%d, want %d and 12", ve.Found, ve.Understood, Version)
+	}
+	sentence := SkewSentence(ve, ReaderRunner)
+	for _, want := range []string{itoa(Version), "12"} {
+		if !strings.Contains(sentence, want) {
+			t.Errorf("the refusal sentence %q does not name %s", sentence, want)
+		}
+	}
+	if strings.Contains(sentence, "on_exhausted") {
+		t.Errorf("the refusal sentence %q names a member, and the refusal is by version, not by member", sentence)
 	}
 	// This release's reader is the other answer: the same node is read whole and
 	// the list with it.
