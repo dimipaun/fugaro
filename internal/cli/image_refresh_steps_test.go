@@ -592,7 +592,7 @@ func buildTargetOpts(t *testing.T, r *anchorModeRig, o *initOptions) (*initEngin
 		t.Fatal(problems)
 	}
 	slug := mustSlug("github", "acme/app")
-	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, DerivedImage: true, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
+	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
 		Workflows: map[string]infra.WorkflowSpec{"app": {}, "api": {}}}}
 	return e, tg
 }
@@ -696,7 +696,7 @@ func TestRefreshBuildsSaysNoChangesWhenEveryImageIsAtTheNewerPin(t *testing.T) {
 
 // A repository the catalog covers — every workflow of it resolves to a
 // catalog entry (or to the installation's base image), which is what
-// infra.RepoSpec.DerivedImage answers (IM3) — runs no image of its own, so
+// infra.RepoSpec.RunsOwnImage answers (IM3) — runs no image of its own, so
 // step 4 has nothing to rebuild and submits nothing. The entries its jobs run
 // are the project's, rebuilt per project.
 //
@@ -720,7 +720,6 @@ func TestRefreshBuildsSubmitsNoBuildForARepositoryTheCatalogCovers(t *testing.T)
 	r := newAnchorModeRig(t, refreshYAML, true)
 	fb := useFakeBuilder(t)
 	e, tg := buildTarget(t, r)
-	tg.spec.DerivedImage = false
 	tg.spec.RegistryPath = ""
 	tg.spec.BuildServiceAccountEmail = ""
 	tg.spec.Workflows = map[string]infra.WorkflowSpec{
@@ -744,7 +743,7 @@ func TestRefreshBuildsSubmitsNoBuildForARepositoryTheCatalogCovers(t *testing.T)
 }
 
 // The same skip, one workflow at a time: a repository still in the middle of
-// the move has a derived image (DerivedImage is true, so the registry and the
+// the move has an image of its own (RunsOwnImage, so the registry and the
 // build account are planned and the tags it already builds are rebuilt), and
 // one of its workflows has already been pointed at a catalog entry. That
 // workflow's job runs the entry, so the record this step looks for is one no
@@ -815,7 +814,7 @@ func TestRefreshBuildsOnTheBaseKind(t *testing.T) {
 		t.Fatal(problems)
 	}
 	slug := mustSlug("github", "acme/app")
-	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, DerivedImage: true, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
+	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
 		Workflows: map[string]infra.WorkflowSpec{"app": {}}}}
 	p := &refreshPlan{workflows: []string{"app"}}
 	atTerminal(t, e, initProjectName+"\n")

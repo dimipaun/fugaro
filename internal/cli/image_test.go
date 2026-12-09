@@ -786,7 +786,6 @@ func TestRepoImageCommandsRefused(t *testing.T) {
 	repoImagesOff = true
 
 	for _, args := range [][]string{
-		{"image", "build", "--workflow", "app"},
 		{"image", "build", "--local"},
 		{"image", "check"},
 		{"image", "refresh"},
@@ -829,6 +828,38 @@ func TestRepoImageCommandsRefused(t *testing.T) {
 	}
 	if n := buildPosts(fb); n != 0 {
 		t.Fatalf("the build submitted %d Cloud Builds, want none", n)
+	}
+}
+
+// TestImageBuildHasNoWorkflowArm: the derived per-workflow build is gone
+// (D3817). `image build` builds a catalog entry and nothing else, so
+// --workflow is not a flag of it any more: the command refuses it as unknown
+// rather than building a repository's own image, and nothing is submitted.
+// The help says what a catalog build runs as, which is the half a person
+// needs: the project's build identity, no repository account and no
+// repository secret.
+func TestImageBuildHasNoWorkflowArm(t *testing.T) {
+	fb, _, _ := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	if newImageBuildCmd().Flags().Lookup("workflow") != nil {
+		t.Fatal("image build still carries --workflow: the derived build it selected is gone (D3817)")
+	}
+	out, _, err := executeBuild(t, "image", "build", "--workflow", "app")
+	if err == nil {
+		t.Fatalf("image build --workflow was answered %q, want a refusal", out)
+	}
+	if !strings.Contains(err.Error(), "unknown flag: --workflow") {
+		t.Fatalf("image build --workflow: %v", err)
+	}
+	if n := buildPosts(fb); n != 0 {
+		t.Fatalf("the refused build submitted %d Cloud Builds, want none", n)
+	}
+	// The help is wrapped for the terminal, so the sentences are matched
+	// against it with its line breaks collapsed.
+	help := strings.Join(strings.Fields(newImageBuildCmd().Long), " ")
+	for _, want := range []string{"a catalog build holds no repository account and no repository secret", "no per-workflow build any more"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("image build's help lacks %q:\n%s", want, help)
+		}
 	}
 }
 

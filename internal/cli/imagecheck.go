@@ -537,7 +537,7 @@ func runImageCheckLocal(cmd *cobra.Command, o imageCheckOptions) error {
 			case imagecheck.CheckFailed:
 				line += ": " + r.Error
 			case imagecheck.Rebuild:
-				line += "; the daily check would submit a rebuild. This command never builds: fugaro image build --workflow " + r.Workflow + " starts one (billable)"
+				line += "; the daily check would submit a rebuild. This command never builds: fugaro image build " + cfg.Workflows[r.Workflow].CatalogEntryOrDefault() + " starts one (billable)"
 			case imagecheck.RebuildFailedLast:
 				line += "; the last rebuild " + r.LastBuildID + " ended " + r.LastBuildStatus + " on these same inputs without clearing the triggers, so the daily check won't submit it again until something changes"
 			}
