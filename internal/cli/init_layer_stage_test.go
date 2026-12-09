@@ -286,23 +286,46 @@ func TestUpdateSeedWritesNothingWhenTheLocalFileExists(t *testing.T) {
 	}
 }
 
-// TestUpdateSeedWritesNothingWhenNoLayerIsPublished: the first update of a
-// project that has never published a layer leaves no file behind — there is
-// nothing to seed it from, and an empty one would be a layer the owner's next
-// edit publishes by accident.
-func TestUpdateSeedWritesNothingWhenNoLayerIsPublished(t *testing.T) {
+// TestUpdateWritesTheMinimalLayerFileWhenNoneIsPublished: the first update of a
+// project that has never published a layer leaves the three-anchor file behind
+// (writeShell) — the file `fugaro models use` writes into and `fugaro rigor
+// set` edits, which no command created before this one — and publishes
+// nothing: an empty object in front of every repository of the project is not a
+// layer anyone wrote. The file is not the owner's document but the shell a
+// project-layer write lands in, so a second update reads it as no file of the
+// owner's and leaves both it and the bucket exactly as they are.
+func TestUpdateWritesTheMinimalLayerFileWhenNoneIsPublished(t *testing.T) {
 	r := newLayerRig(t, "")
 	fakeTerminal(t)
+	path := localLayerPath(t)
+	shell := "version: 1\nproject: " + initProjectName + "\ngcp_project: " + initProject + "\n"
 
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil {
 		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
 	}
-	if _, rerr := os.Stat(localLayerPath(t)); !errors.Is(rerr, os.ErrNotExist) {
-		t.Errorf("a local layer file was written with nothing to seed it from: %v", rerr)
+	if data, rerr := os.ReadFile(path); rerr != nil || string(data) != shell {
+		t.Errorf("the minimal layer file was not written: %v\n%q", rerr, data)
 	}
 	if _, ok := layerObject(t, r); ok {
 		t.Error("an object was published with nothing published before it")
+	}
+	if all := out + errOut + newestLog(t, "update"); !strings.Contains(all, "wrote the minimal local layer file "+path) {
+		t.Errorf("the run does not say what it wrote:\n%s", all)
+	}
+
+	out, errOut, err = executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("the second fugaro update: %v\n%s%s", err, out, errOut)
+	}
+	if data, rerr := os.ReadFile(path); rerr != nil || string(data) != shell {
+		t.Errorf("a second update rewrote the minimal layer file: %v\n%q", rerr, data)
+	}
+	if _, ok := layerObject(t, r); ok {
+		t.Error("a second update published the minimal layer file")
+	}
+	if all := out + errOut + newestLog(t, "update"); !strings.HasPrefix(planRowOf(all, "layer"), markSkipped+" skipped") {
+		t.Errorf("the second update does not leave the shell as it is:\n%s", all)
 	}
 }
 
@@ -434,7 +457,7 @@ func TestUpdateLayerStageIsANoOpWhenNothingChanged(t *testing.T) {
 	if _, log := onlyLog(t, "update"); !strings.Contains(log, "the local layer file "+path+" is the published project layer") {
 		t.Errorf("the run does not say the file is already the published layer:\n%s", log)
 	}
-	for _, what := range []string{layerPublishWhat, layerSeedWhat, layerReseedWhat} {
+	for _, what := range []string{layerPublishWhat, layerSeedWhat, layerReseedWhat, layerShellWhat} {
 		if strings.Contains(all, what) {
 			t.Errorf("a run with nothing to do asked to write:\n%s", all)
 		}
@@ -447,76 +470,31 @@ func TestUpdateLayerStageIsANoOpWhenNothingChanged(t *testing.T) {
 	}
 }
 
-// TestUpdateLayerStageSkipsWhenNoLayerFile: there is no local layer file, so
-// there is nothing this stage may publish — the object is the project's, and a
-// run with no file of the owner's never writes one. With nothing published
-// either, the whole stage is skipped and said to be; with a published layer,
-// what stays is the publish (the object is left exactly as it is, generation
-// and all) and the seed D830 gives the owner a file to edit. The publish half
-// is the one this test owns: it may never write an object it did not read from
-// a local file.
-func TestUpdateLayerStageSkipsWhenNoLayerFile(t *testing.T) {
-	t.Run("nothing is published", func(t *testing.T) {
-		r := newLayerRig(t, "")
-		fakeTerminal(t)
-
-		out, errOut, err := executeStdin(t, "", "update")
-		if err != nil {
-			t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
-		}
-		all := out + errOut + newestLog(t, "update")
-		if row := planRowOf(all, "layer"); !strings.HasPrefix(row, markSkipped+" skipped") {
-			t.Errorf("the layer stage is not skipped: %q\n%s", row, all)
-		}
-		if _, ok := layerObject(t, r); ok {
-			t.Error("an object was published with no local layer file behind it")
-		}
-		if _, rerr := os.Stat(localLayerPath(t)); !errors.Is(rerr, os.ErrNotExist) {
-			t.Errorf("a local layer file was written with nothing to seed it from: %v", rerr)
-		}
-	})
-
-	t.Run("the project has published one", func(t *testing.T) {
-		r := newLayerRig(t, testProjectLayer)
-		fakeTerminal(t)
-
-		out, errOut, err := executeStdin(t, "", "update")
-		if err != nil {
-			t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
-		}
-		all := out + errOut
-		if !strings.Contains(all, layerSeedWhat) {
-			t.Errorf("the run does not ask the seed's own question:\n%s", all)
-		}
-		if _, log := onlyLog(t, "update"); !strings.Contains(log, "this run seeds it from the published project layer") {
-			t.Errorf("the stage does not do the one thing it can do without a file:\n%s", log)
-		}
-		if got, ok := layerObject(t, r); !ok || got != layerAfterUpdate(t, testProjectLayer) {
-			t.Errorf("the run published with no local layer file: %q", got)
-		}
-		if data, rerr := os.ReadFile(localLayerPath(t)); rerr != nil || string(data) != layerAfterUpdate(t, testProjectLayer) {
-			t.Errorf("the published layer was not seeded into the local file: %v\n%s", rerr, data)
-		}
-	})
-}
-
-// TestUpdateLayerStageSkipsWithNoLocalFileAndNoPublishedLayer: the one state
-// with nothing to seed from and nothing to publish is said in a sentence, and
-// the stage is skipped rather than done.
-func TestUpdateLayerStageSkipsWithNoLocalFileAndNoPublishedLayer(t *testing.T) {
-	newLayerRig(t, "")
+// TestUpdateLayerStageWithNoLayerFile: with a published layer and no local
+// layer file, what the stage does is the seed D830 gives the owner a file to
+// edit, and the publish of what it read — the object is left exactly as it is,
+// generation and all. The publish half is the one this test owns: it may never
+// write an object it did not read from a local file.
+func TestUpdateLayerStageWithNoLayerFile(t *testing.T) {
+	r := newLayerRig(t, testProjectLayer)
 	fakeTerminal(t)
 
 	out, errOut, err := executeStdin(t, "", "update")
 	if err != nil {
 		t.Fatalf("fugaro update: %v\n%s%s", err, out, errOut)
 	}
-	all := out + errOut + newestLog(t, "update")
-	if row := planRowOf(all, "layer"); !strings.HasPrefix(row, markSkipped+" skipped") {
-		t.Errorf("the layer stage is not skipped: %q\n%s", row, all)
+	all := out + errOut
+	if !strings.Contains(all, layerSeedWhat) {
+		t.Errorf("the run does not ask the seed's own question:\n%s", all)
 	}
-	if _, log := onlyLog(t, "update"); !strings.Contains(log, "no local layer file at "+localLayerPath(t)) {
-		t.Errorf("the stage's whole reason is not in the log:\n%s", log)
+	if _, log := onlyLog(t, "update"); !strings.Contains(log, "this run seeds it from the published project layer") {
+		t.Errorf("the stage does not do the one thing it can do without a file:\n%s", log)
+	}
+	if got, ok := layerObject(t, r); !ok || got != layerAfterUpdate(t, testProjectLayer) {
+		t.Errorf("the run published with no local layer file: %q", got)
+	}
+	if data, rerr := os.ReadFile(localLayerPath(t)); rerr != nil || string(data) != layerAfterUpdate(t, testProjectLayer) {
+		t.Errorf("the published layer was not seeded into the local file: %v\n%s", rerr, data)
 	}
 }
 

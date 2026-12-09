@@ -1194,7 +1194,7 @@ func settingsResolveTarget(ctx context.Context, row settings.Row, o settingsWrit
 			return settingsTarget{}, userErr("%v", err)
 		}
 		if _, err := os.Stat(path); err != nil {
-			return settingsTarget{}, userErr("no local project layer file at %s: fugaro update seeds it from the published layer; nothing was written", path)
+			return settingsTarget{}, projectLayerWriteRefusal(ctx, lc, path)
 		}
 		return settingsTarget{
 			layer:   layer,
@@ -1211,6 +1211,22 @@ func settingsResolveTarget(ctx context.Context, row settings.Row, o settingsWrit
 		}
 		return settingsTarget{layer: layer, kind: settingsDocRepo, path: path, keyPath: strings.Split(row.Key, "."), project: lc.Name}, nil
 	}
+}
+
+// projectLayerWriteRefusal is what a write into this machine's project layer
+// file says when the file is not there: the one command that creates it, and
+// whether there is a published layer to seed it from. `fugaro update` creates
+// the file either way — from the published object when the project has one, and
+// as the minimal three-anchor file when it has published none (the layer
+// stage's writeShell) — so the sentence names it in both states rather than
+// promising a seed a project with no layer cannot give. The read is best
+// effort: a bucket that cannot be read leaves the seed sentence, which is the
+// one true of the common state.
+func projectLayerWriteRefusal(ctx context.Context, lc *localcfg.Config, path string) error {
+	if _, _, exists, err := layerPublishedRead(ctx, lc, recordReadURL(lc)); err == nil && !exists {
+		return userErr("no local project layer file at %s and this project has published no layer: fugaro update seeds a minimal one; nothing was written", path)
+	}
+	return userErr("no local project layer file at %s: fugaro update seeds it from the published layer; nothing was written", path)
 }
 
 // settingsRepoFile is the fugaro.yaml a `--layer repo` write lands in: the

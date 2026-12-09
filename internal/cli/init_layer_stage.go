@@ -36,12 +36,14 @@ import (
 // publishes a layer ends the one command with no file at the path D830 names,
 // and the owner's next step is a file they have never seen.
 
-// layerSeedWhat, layerPublishWhat and layerReseedWhat are the three things this
-// stage asks before it writes, in the words the operator reads.
+// layerSeedWhat, layerPublishWhat, layerReseedWhat and layerShellWhat are the
+// four things this stage asks before it writes, in the words the operator
+// reads.
 const (
 	layerSeedWhat    = "this writes your local layer file from the published project layer: it is the file you edit, and the file fugaro update publishes"
 	layerPublishWhat = "this rewrites the published project layer from your local layer file: every repository of the project resolves against it, and so does every run of them"
 	layerReseedWhat  = "this re-seeds your local layer file from the published project layer: the file you have now is kept beside it"
+	layerShellWhat   = "this creates your local layer file: this project has published no layer, so it starts from the three anchor keys"
 )
 
 // confirmWrite is the confirmation of this stage's three writes: nothing at all
@@ -144,6 +146,14 @@ type layerPlan struct {
 	// owed (initflow.Status.Undone). The other skip — no local layer file and
 	// no published object — is nothing to do and leaves this false.
 	skipUndone bool
+	// shell: there is no local file of the owner's and the project has
+	// published none, so this run writes the minimal file (version, project,
+	// gcp_project) a project-layer write needs and leaves it unpublished.
+	shell bool
+	// shellHere says the file at the path is already that minimal shell: a
+	// steady state, not a file to write again. A shell is not the owner's
+	// document, so a reader treats it as no file of the owner's (isLayerShell).
+	shellHere bool
 	// seed: there is no local file and the project has published one.
 	seed bool
 	// publish: the local file is there and differs from the published object.
@@ -372,9 +382,24 @@ func layerPlanFor(ctx context.Context, lc *localcfg.Config, mode rigor.Rigor) (*
 		p.publish, p.adopted = true, !hasRecord
 		return p, nil
 	}
+	// A local layer file that is exactly the minimal shell `fugaro update`
+	// writes for a project that has published no layer is not the owner's
+	// document: it carries the layer format's three anchors and nothing else,
+	// and its whole purpose is that a project-layer write has a file to land
+	// in. Every decision below is the one an absent file gets, so a project
+	// that publishes a layer later seeds over the shell rather than publishing
+	// the shell over the layer.
+	if p.exists && isLayerShell(p.lc, p.local) {
+		p.shellHere = true
+		p.exists, p.local, p.l = false, nil, nil
+	}
 	switch {
 	case !p.exists && !p.pubExists:
-		p.skip = fmt.Sprintf("there is no local layer file at %s and this project has published no layer: there is nothing to seed the file from and nothing to publish", p.path)
+		if p.shellHere {
+			p.skip = fmt.Sprintf("the local layer file %s is the minimal one fugaro update writes: this project has published no layer, so edit it and run %s to publish it", p.path, selfCommand()+" update")
+			break
+		}
+		p.shell = true
 	case !p.exists:
 		p.seed = true
 	case !p.pubExists:
@@ -485,6 +510,8 @@ func (s *layerStage) Check(ctx context.Context) (initflow.Status, error) {
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the wizard's rigor answer (%s) is written into %s: this run writes it and leaves the project layer unpublished, because %s. The next step for the unpublished layer is %s", p.rigor.mode, p.path, p.pubSkip, selfCommand()+" update")}, nil
 	case p.rigor != nil:
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("the wizard's rigor answer (%s) is written into %s: this run writes it and publishes the project layer, after your confirmation", p.rigor.mode, p.path)}, nil
+	case p.shell:
+		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("there is no local layer file at %s and this project has published no layer: this run writes the minimal one (version, project, gcp_project)", p.path)}, nil
 	case p.seed:
 		return initflow.Status{State: initflow.Todo, Detail: fmt.Sprintf("there is no local layer file at %s: this run seeds it from the published project layer (generation %d)", p.path, p.gen)}, nil
 	case p.stale != nil:
@@ -522,6 +549,8 @@ func (p *layerPlan) planDetail() string {
 		return fmt.Sprintf("write the wizard's rigor answer (%s) into %s and leave the project layer unpublished (%s)", p.rigor.mode, p.path, p.pubSkip)
 	case p.rigor != nil:
 		return fmt.Sprintf("write the wizard's rigor answer (%s) into %s and publish the project layer, after your confirmation", p.rigor.mode, p.path)
+	case p.shell:
+		return fmt.Sprintf("write the minimal local layer file at %s (version, project, gcp_project), after your confirmation", p.path)
 	case p.seed:
 		return fmt.Sprintf("seed %s from the published project layer (generation %d), after your confirmation", p.path, p.gen)
 	case p.stale != nil:
@@ -570,6 +599,8 @@ func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 			return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("wrote the wizard's rigor answer (%s) into %s, which is left unpublished", p.rigor.mode, p.path)}, nil
 		}
 		return s.publish(ctx, env, p)
+	case p.shell:
+		return s.writeShell(env, p)
 	case p.seed:
 		return s.seed(env, p)
 	case p.stale != nil:
@@ -662,6 +693,39 @@ func (s *layerStage) clearRigorPending(p *layerPlan) error {
 	fmt.Fprintf(s.e.r.w, "cleared the wizard's rigor answer from %s: the project layer carries the mode now (backup at %s)\n", p.configPath, backup)
 	p.lc.RigorPending = ""
 	return nil
+}
+
+// writeShell writes the minimal local layer file (version, project,
+// gcp_project) for a project that has published no layer: it is the file
+// `fugaro models use --layer project` writes into and `fugaro rigor set` edits,
+// and `fugaro update` is the one command that creates it — an installation
+// whose project has published no layer otherwise ends the upgrade with no file
+// at all, and a project-layer write refuses naming a command that would seed
+// nothing. The file is left unpublished: it carries nothing the owner wrote, so
+// publishing it would put an empty layer in front of every repository of the
+// project, and the owner's first edit is what `fugaro update` publishes.
+func (s *layerStage) writeShell(env initflow.Env, p *layerPlan) (initflow.Outcome, error) {
+	w := s.e.r.w
+	if err := s.e.r.asking(func() error { return s.confirmWrite(p.lc, env, layerShellWhat) }); err != nil {
+		return initflow.Outcome{}, err
+	}
+	if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
+		return initflow.Outcome{}, userErr("creating %s: %v", p.path, err)
+	}
+	if err := writeFileAtomic(p.path, layerRigorShell(p.lc)); err != nil {
+		return initflow.Outcome{}, userErr("creating %s: %v", p.path, err)
+	}
+	fmt.Fprintf(w, "wrote the minimal local layer file %s: this project has published no layer, so edit it and run %s to publish it\n", p.path, selfCommand()+" update")
+	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("wrote the minimal local layer file %s", p.path)}, nil
+}
+
+// isLayerShell reports whether data is exactly the minimal layer file
+// writeShell leaves: the layer format's three anchor keys and nothing else
+// (layerRigorShell). Such a file is not the owner's document — its whole
+// purpose is that a project-layer write has a file to land in — so a reader
+// that finds one treats it as no file of the owner's.
+func isLayerShell(lc *localcfg.Config, data []byte) bool {
+	return bytes.Equal(data, layerRigorShell(lc))
 }
 
 // seed writes the published object's bytes to the local layer file, which is

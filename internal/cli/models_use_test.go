@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -257,6 +259,51 @@ func TestModelsUseAsksNothing(t *testing.T) {
 	if after := readFileString(t, path); !strings.Contains(after, "coder: deepseek/deepseek-v4-pro") {
 		t.Errorf("the switch did not land:\n%s", after)
 	}
+}
+
+// TestModelsUseNamesTheCommandThatCreatesTheLayerFile: with no local layer file
+// the write is refused either way, and the sentence has to name the one command
+// that creates it. `fugaro update` is that command in both states — its Layer
+// stage seeds the file from the published object, and writes the minimal one
+// when the project has published none — so a project that never published a
+// layer is not sent to a seed that would write nothing.
+func TestModelsUseNamesTheCommandThatCreatesTheLayerFile(t *testing.T) {
+	t.Run("no layer is published", func(t *testing.T) {
+		modelsWriteHomeWith(t, modelsUseLayerProject)
+		rigorPublishedLayer(t, false, nil)
+		path := localLayerPath(t)
+
+		_, _, err := execute(t, "models", "use", "coder", "deepseek/deepseek-v4-flash")
+		if err == nil || ExitCode(err) != ExitUserError {
+			t.Fatalf("a write with no layer file was not refused: %v", err)
+		}
+		all := err.Error()
+		if !strings.Contains(all, "no local project layer file at "+path) || !strings.Contains(all, "published no layer") {
+			t.Errorf("the refusal does not name the file and the state: %s", all)
+		}
+		if !strings.Contains(all, "fugaro update") {
+			t.Errorf("the refusal does not name the command that creates the file: %s", all)
+		}
+		if strings.Contains(all, "seeds it from the published layer") {
+			t.Errorf("the refusal promises a seed this project cannot give: %s", all)
+		}
+		if _, rerr := os.Stat(path); !errors.Is(rerr, os.ErrNotExist) {
+			t.Errorf("the refusal wrote the layer file: %v", rerr)
+		}
+	})
+
+	t.Run("a layer is published", func(t *testing.T) {
+		modelsWriteHomeWith(t, modelsUseLayerProject)
+		rigorPublishedLayer(t, true, nil)
+
+		_, _, err := execute(t, "models", "use", "coder", "deepseek/deepseek-v4-flash")
+		if err == nil || ExitCode(err) != ExitUserError {
+			t.Fatalf("a write with no layer file was not refused: %v", err)
+		}
+		if all := err.Error(); !strings.Contains(all, "seeds it from the published layer") {
+			t.Errorf("the refusal does not name the seed the published layer makes real: %s", all)
+		}
+	})
 }
 
 // TestModelsUseRefusesAModelNoRouteOpensToTheRepository: the switch is judged
