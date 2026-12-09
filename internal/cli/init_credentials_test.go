@@ -968,6 +968,7 @@ func TestUpdateKeepsAnOptedInInstallationsServiceUnchanged(t *testing.T) {
 	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
 	credentialsOutputs(t, r)
 	seedCredentialsService(t, r, oldCredentialsRef("1.2.2"))
+	seedRepoClaimDeploy(t, r)
 	out, errOut, err := executeStdin(t, "", "update")
 	s := out + errOut
 	if err != nil {
