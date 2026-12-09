@@ -2220,7 +2220,10 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine, l *ini
 			r.warn(fmt.Sprintf("%s's own root is not retired here: its spec could not be composed from its default branch (%v); an update in its checkout retires it", oneLineCLI(s.view.Repo), err))
 			continue
 		}
-		r.retired, r.retireWholeRoot, r.retireSet = false, false, nil
+		// The whole-root state is per repository, and the walk is one initRun:
+		// a flag left set for the repository before this one would skip its
+		// lift or its own reading of the tree (retireFromStateOnly).
+		r.retired, r.retireWholeRoot, r.retireFromStateOnly, r.retireSet = false, false, false, nil
 		if err := r.retireSharedRoot(ctx, c, e.bin, rdir, lc, policy, policyHoldCause, spec, inst.StateBucket, slug, infra.RepoRootOptions{}, true); err != nil {
 			holdRepo(l, s.view.Repo, "its own root is not retired here: "+err.Error())
 			continue
