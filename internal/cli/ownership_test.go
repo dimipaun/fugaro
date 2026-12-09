@@ -764,13 +764,13 @@ func TestBacklogAddRefusesAnotherInstallationsDatabase(t *testing.T) {
 // pipe and a coding agent's session open no gate at all (openBuildManaged) and
 // submit the build, lease and all.
 func TestImageBuildRefusesAnotherInstallationsDatabase(t *testing.T) {
-	fb, f := cloudBuildCheckout(t, false)
+	fb, _, f := catalogBuildWorld(t)
 	slug := mustSlug("bitbucket", "acme/app")
 	// The installation's own marked database: the build is submitted, and what
 	// it leaves in the database is the baseline the refusals below are read
 	// against — an assertion that nothing was written says nothing at all if the
 	// lease never wrote anything in the first place.
-	if _, _, err := executeBuild(t, "image", "build", "--base", "b:1"); err != nil {
+	if _, _, err := executeBuild(t, "image", "build", "tools", "--base", "b:1"); err != nil {
 		t.Fatalf("a build against the installation's own marked database was refused: %v", err)
 	}
 	posts := buildPosts(fb)
@@ -784,7 +784,7 @@ func TestImageBuildRefusesAnotherInstallationsDatabase(t *testing.T) {
 
 	// Another installation's mark.
 	f.db.Set(budget.PathMark, birchMark())
-	_, _, err := executeBuild(t, "image", "build", "--base", "b:1")
+	_, _, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
 	refusedByTheOwnershipCheck(t, "image build", err, "nothing was built")
 	if err != nil && !strings.Contains(err.Error(), "one Firebase project serves one installation") {
 		t.Errorf("the refusal is not the shared one (the mark it found): %v", err)
@@ -801,7 +801,7 @@ func TestImageBuildRefusesAnotherInstallationsDatabase(t *testing.T) {
 
 	// Data and no mark at all: the other half of the same answer.
 	f.db.Set(budget.PathMark, nil)
-	_, _, err = executeBuild(t, "image", "build", "--base", "b:1")
+	_, _, err = executeBuild(t, "image", "build", "tools", "--base", "b:1")
 	refusedByTheOwnershipCheck(t, "image build", err, "nothing was built")
 	if !reflect.DeepEqual(f.db.Value(budget.PathBuildLeases(slug)), leases) {
 		t.Error("the refused build wrote a lease into the unmarked database")
@@ -833,12 +833,12 @@ func TestImageBuildRefusesAnotherInstallationsDatabase(t *testing.T) {
 // build below is the name and nothing else, which is the call this test exists
 // to hold (TestImageBuildRefusesAnotherInstallationsDatabase holds the other).
 func TestImageBuildRefusesADatabaseNamingAnotherProject(t *testing.T) {
-	fb, f := cloudBuildCheckout(t, false)
+	fb, _, f := catalogBuildWorld(t)
 	slug := mustSlug("bitbucket", "acme/app")
 	// The installation's own database, name and mark both its own: the baseline
 	// the refusals below are read against, so that "nothing was written" is a
 	// statement about a path that does write.
-	if _, _, err := executeBuild(t, "image", "build", "--base", "b:1"); err != nil {
+	if _, _, err := executeBuild(t, "image", "build", "tools", "--base", "b:1"); err != nil {
 		t.Fatalf("a build against a database naming its own project was refused: %v", err)
 	}
 	posts := buildPosts(fb)
@@ -851,7 +851,7 @@ func TestImageBuildRefusesADatabaseNamingAnotherProject(t *testing.T) {
 	leases, spend := f.db.Value(budget.PathBuildLeases(slug)), f.db.Value(budget.PathSpendGlobal(today()))
 
 	f.db.Set(budget.PathProject, "birch")
-	_, _, err := executeBuild(t, "image", "build", "--base", "b:1")
+	_, _, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
 	if err == nil {
 		t.Fatal("a build leased into a database naming another project succeeded")
 	}
