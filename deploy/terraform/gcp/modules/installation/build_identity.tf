@@ -184,13 +184,15 @@ resource "google_artifact_registry_repository_iam_member" "build_identity_ghcr_r
 # credential the build cloned with, is not this account's any more and not any
 # account's: the build fetches it from the credentials service (IS8, D3330).
 #
-# Both the set of repositories and the two conditions are the catalog check's
-# own input (var.catalog_check), and that is the honest carrier rather than a
-# second list beside it: its repositories are exactly the repositories whose
-# catalog entries this project builds, which is exactly whose definitions a
-# build reads and whose record it writes. A repository the catalog does not
-# build needs neither, and a repository added to the catalog is a tfvars change
-# the same `fugaro update` that re-renders the check's grants applies.
+# The two conditions are the catalog check's own input (var.catalog_check), and
+# that is the honest carrier rather than a second list beside it: the catalog
+# check and the catalog's builds share the copied definitions and the record one
+# of them writes and the other reads, so the input those grants are scoped by is
+# the one that already knows both. Neither grant keys on a repository any more
+# (D3812): the catalog's own input still lists its repositories, and that list
+# is what the job's assignment is, but neither grant is written per repository —
+# so a repository added to or removed from the catalog is a tfvars change of the
+# assignment alone and never of an IAM resource.
 #
 # The definitions read is objectViewer and not objectUser, for the reason
 # catalogcheck.tf's own grant gives: a build that could rewrite a definition
@@ -212,24 +214,28 @@ resource "google_storage_bucket_iam_member" "build_identity_definitions" {
   }
 }
 
-# The build record the catalog check reads back: one repository's
-# builds/<slug>/catalog/ and nothing else, under that repository's own
-# condition byte for byte (gcp.CatalogRecordsCondition) — the grant
-# catalogcheck.tf makes to the check job, made to the account that now writes
-# the record instead. One grant per repository, so the identity's reach is the
-# union of the repositories this project's catalog builds and never a
-# project-wide builds/ prefix, which would reach every other repository's
-# records, its check state and the definitions beside them.
+# The build record the catalog check reads back: the project's own
+# builds/catalog/<entry>/image.json and nothing else, under the one condition
+# that key is built for (gcp.CatalogRecordsCondition, D3812), which the input
+# carries and the plan review reads. ONE grant with no slug and no for_each:
+# an entry's record is the project's, so adding or removing a repository from
+# the catalog never touches this resource. The per-repository form it replaces
+# was the record key's own shape — the record lived under the repository that
+# wrote it — and the condition is what keeps the grant off everything the
+# prefix holds beside the record: the copied definitions
+# (builds/catalog/<entry>/Dockerfile and its siblings), which the account reads
+# and never writes (the grant above), and every repository's own check state,
+# which is the check job's and not a build's.
 resource "google_storage_bucket_iam_member" "build_identity_records" {
-  for_each = local.credentials_service_on && var.catalog_check != null ? { for r in var.catalog_check.repositories : r.slug => r } : {}
+  count = local.credentials_service_on && var.catalog_check != null ? 1 : 0
 
   bucket = google_storage_bucket.runs.name
   role   = "roles/storage.objectUser"
   member = google_service_account.build_identity[0].member
 
   condition {
-    title      = each.value.records_condition.title
-    expression = each.value.records_condition.expression
+    title      = var.catalog_check.records_condition.title
+    expression = var.catalog_check.records_condition.expression
   }
 }
 

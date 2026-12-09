@@ -490,6 +490,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		{ts.Promote != nil, "a promote pass"},
 		{ts.Batch != "", "a batch label"},
 		{ts.ReviewLevels != nil, "review levels"},
+		{ts.VerifyRun != "" || ts.VerifyPackages != "", "a verify scope"},
 		{ts.ExpectedScope != nil, "an expected scope"},
 		{ts.FollowUpOf != nil, "a follow-up link"},
 		{ts.ModelGrade != "", "a model grade"},
@@ -608,17 +609,40 @@ func (l *orchestratorLauncher) Launch(ctx context.Context, spec orchestrator.Spe
 	// briefForAttempt is what tells the two apart.
 	brief, err := l.briefForAttempt(ctx, spec, runID)
 	if err != nil {
-		return "", err
+		return "", repoLaunchRefusal(spec, err)
 	}
 	slug, ts, err := l.prepare(ctx, spec, brief, runID)
 	if err != nil {
-		return "", err
+		return "", repoLaunchRefusal(spec, err)
 	}
 	res, err := launchRun(ctx, l.env, slug, ts, time.Now())
 	if err != nil {
-		return "", err
+		return "", repoLaunchRefusal(spec, err)
 	}
 	return res.RunID, nil
+}
+
+// repoLaunchRefusal is a launch failure a daemon's cycle skips rather than
+// fails on: one repository's own fugaro.yaml at the ref could not be read
+// (repoReadRefused, project_job.go), so the job this item's run would land on
+// cannot be decided. The repository's items are that repository's turn and
+// nothing else — the items beside them, in this repository and in every other
+// the node names, are other work — so the cycle records the line
+// (orchestrator.RepoUnavailable) and carries on, instead of failing the whole
+// cycle every tick over a repository nobody can read (the trip of 2026-12-08).
+//
+// Every other failure is returned as it is: the whole installation's (an
+// identity that cannot be minted, a service that mints a token no read admits)
+// fails the cycle as it always did, and so does a launch path's own fault.
+func repoLaunchRefusal(spec orchestrator.Spec, err error) error {
+	repo, why, ok := repoReadCause(err)
+	if !ok {
+		return err
+	}
+	if repo == "" {
+		repo = spec.Repo
+	}
+	return &orchestrator.RepoUnavailable{Repo: repo, Why: why, Refusal: err}
 }
 
 // briefForAttempt is the brief this launch uses: the one the run already

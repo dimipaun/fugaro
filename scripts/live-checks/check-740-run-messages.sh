@@ -64,8 +64,9 @@
 #             owner/name (the form `fugaro run --repo` takes from anywhere, so
 #             this check needs no checkout of it). It is a REAL launch of that
 #             repository: the run pushes a branch and opens a pull request, and
-#             the task is a two-line file, so pick a repository whose pull
-#             requests you do not mind seeing.
+#             its task reads every `*.md` file in it, so the implement stage runs
+#             for minutes and the messages below land inside it; pick a
+#             repository whose pull requests you do not mind seeing.
 # Needs:      bash, mktemp, python3, gcloud and fugaro on PATH. Nothing is
 #             installed and nothing is fetched; a missing tool stops the run
 #             with one line naming it. Every call gets CHECK740_CALL_SECONDS
@@ -1137,12 +1138,18 @@ step_bound() {
 # a run whose task is the path itself, with the brief this check wrote never
 # reaching it — and a run doing that on a one-line sentence is not the run these
 # rows are readings of.
+#
+# The task is deliberately long: it reads every `*.md` file in the repository, so
+# the implement stage runs for minutes and the messages below land inside it. The
+# one-small-file task it replaced finished in about a minute, and both messages
+# arrived after the stage had ended.
 step_launch() {
   cat >"$SCRATCH/task.md" <<'TASK_EOF'
-# Task: check 740 — one small file for the run-messages check
+# Task: check 740 — keep the implement stage going
 
-Create a file named CHECK740.md at the repository root whose whole content is
-the single line:
+Read every `*.md` file in the repository, in path order. Write `CHECK740.md` at
+the repository root with one line per file, naming the file and its first
+heading — or `none` when it has no heading — and end the file with the line:
 
     check 740
 
@@ -1423,7 +1430,7 @@ step_messages() {
         fi
         ;;
       undelivered:*)
-        fact message-plain FAIL "message ${SEQ_PLAIN} (no flag) was never delivered: the record's reason is '$(msg_field "$SEQ_PLAIN" 5 "$SCRATCH/record.txt")', which is the runner saying no coder stage was left to carry it. A message sent into a running implement stage rides the same stop as the --now message beside it, so this is the channel losing a message that was pending while a coder stage was going — read the record yourself with 'fugaro runs show ${RUN_ID} --json'"
+        fact message-plain FAIL "message ${SEQ_PLAIN} (no flag) was never delivered: the record's reason is '$(msg_field "$SEQ_PLAIN" 5 "$SCRATCH/record.txt")', which is the runner saying no coder stage was left to carry it. The likeliest cause is a run that ended before the message could ride a stop — re-run the check. Read the record yourself with 'fugaro runs show ${RUN_ID} --json'"
         ;;
       refused:* | missing:*)
         fact message-plain FAIL "message ${SEQ_PLAIN} (no flag) reads ${state} in the record: the runner refused it or could not read the object at all. The reason it wrote: '$(msg_field "$SEQ_PLAIN" 5 "$SCRATCH/record.txt")'"
@@ -1916,9 +1923,10 @@ What the run will do, in this order:
   2. probe the build offline — 'fugaro version' and 'fugaro tell --help' — and stop
      if it carries no run-messages channel, because the messages below could not be
      sent at all;
-  3. launch ONE real run of ${REPO} with 'fugaro run --repo ${REPO} --json', whose task asks
-     for one small file: the run pushes a branch and opens a pull request, and its
-     own spend is the money this check commits;
+  3. launch ONE real run of ${REPO} with 'fugaro run --repo ${REPO} --json', whose task reads
+     every .md file in the repository so its implement stage runs for minutes: the run
+     pushes a branch and opens a pull request, and its own spend is the money this
+     check commits;
   4. wait for that run's implement stage ('fugaro runs ls --json'), send it a plain
      message with 'fugaro tell <run> "…"', wait a few seconds, and send it a second
      message with --now: the plain one is pending when the stop fires, so the stop
@@ -2027,9 +2035,9 @@ main() {
   DOCTOR_SECONDS=${CHECK740_DOCTOR_SECONDS:-300}
   LAUNCH_SECONDS=${CHECK740_LAUNCH_SECONDS:-1800}
   RUN_SECONDS=${CHECK740_RUN_SECONDS:-5400}
-  POLL_SECONDS=${CHECK740_POLL_SECONDS:-20}
+  POLL_SECONDS=${CHECK740_POLL_SECONDS:-5}
   IMPLEMENT_SECONDS=${CHECK740_IMPLEMENT_SECONDS:-1800}
-  SEND_GAP_SECONDS=${CHECK740_SEND_GAP_SECONDS:-20}
+  SEND_GAP_SECONDS=${CHECK740_SEND_GAP_SECONDS:-5}
   RUNS_LIMIT=${CHECK740_RUNS_LIMIT:-50}
   JOBS_LIMIT=${CHECK740_JOBS_LIMIT:-200}
   if [ "${CHECK740_DRY_RUN:-}" = yes ]; then DRY_RUN=yes; fi

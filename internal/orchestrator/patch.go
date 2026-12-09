@@ -49,6 +49,7 @@ const (
 	OpWorkItemUpsert  OpKind = "work_item_upsert"
 	OpWorkItemApprove OpKind = "work_item_approve"
 	OpPlanApprove     OpKind = "plan_approve"
+	OpWorkItemCancel  OpKind = "work_item_cancel"
 	OpWorkItemArchive OpKind = "work_item_archive"
 	OpDecisionAdd     OpKind = "decision_add"
 	OpDecisionResolve OpKind = "decision_resolve"
@@ -60,11 +61,11 @@ const (
 
 // OpKinds is the whole vocabulary.
 var OpKinds = []OpKind{
-	OpWorkItemUpsert, OpWorkItemApprove, OpPlanApprove, OpWorkItemArchive,
+	OpWorkItemUpsert, OpWorkItemApprove, OpPlanApprove, OpWorkItemCancel, OpWorkItemArchive,
 	OpDecisionAdd, OpDecisionResolve, OpFactSet, OpFactDelete, OpGoalSet, OpCompact,
 }
 
-// Known reports whether k is one of the ten ops.
+// Known reports whether k is one of the eleven ops.
 func (k OpKind) Known() bool {
 	for _, o := range OpKinds {
 		if o == k {
@@ -83,6 +84,7 @@ type Op struct {
 	WorkItem    *WorkItemOp    `json:"work_item,omitempty"`
 	Approve     *ApproveOp     `json:"approve,omitempty"`
 	PlanApprove *PlanApproveOp `json:"plan_approve,omitempty"`
+	Cancel      *CancelOp      `json:"cancel,omitempty"`
 	Archive     *ArchiveOp     `json:"archive,omitempty"`
 	Decision    *DecisionOp    `json:"decision,omitempty"`
 	Resolve     *ResolveOp     `json:"resolve,omitempty"`
@@ -110,6 +112,17 @@ type WorkItemOp struct {
 	// so writing one is an edit and an edit revokes a standing approval.
 	BodySHA256 *string `json:"body_sha256,omitempty"`
 	PlanTask   *string `json:"plan_task,omitempty"`
+	// Hold is the pause a person or a session puts on one item, carried here
+	// rather than as a field of WorkItem because the state document is closed:
+	// a field added to it is a node the release behind refuses, while this is
+	// stored as the item's hold fact (HoldFactKey), which no reader has to know
+	// to carry. While it stands the daemon's launch selection skips the item,
+	// and clearing it lets the work go on. It is not digested — it is a fact,
+	// not a declaration — so holding an approved item does not revoke the
+	// approval and releasing it needs no new one. It is the person's or their
+	// session's rather than the daemon's: pausing and resuming one item is what
+	// a session acting for a person does, and it moves no phase.
+	Hold *bool `json:"hold,omitempty"`
 
 	Phase           *Phase      `json:"phase,omitempty"`
 	RunID           *string     `json:"run_id,omitempty"`
@@ -158,6 +171,14 @@ type ApproveOp struct {
 type ArchiveOp struct {
 	ID      string `json:"id"`
 	Outcome string `json:"outcome"`
+}
+
+// CancelOp stops one work item that nothing is running: the item moves to
+// cancelled with the reason it was stopped for, and a later archive takes it
+// out of the work list like any other finished item.
+type CancelOp struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
 }
 
 // DecisionOp raises a question and names the class that has to answer it.
@@ -266,6 +287,8 @@ func applyOp(s *State, op Op, a Actor) error {
 		return applyApprove(s, *op.Approve, a)
 	case OpPlanApprove:
 		return applyPlanApprove(s, *op.PlanApprove, a)
+	case OpWorkItemCancel:
+		return applyCancel(s, *op.Cancel, a)
 	case OpWorkItemArchive:
 		return applyArchive(s, *op.Archive, a)
 	case OpDecisionAdd:
@@ -311,6 +334,16 @@ func applyCompact(s *State, a Actor) error {
 // a dependency done, forge a spent approval or steer an item into rung 3,
 // where a merge happens (G12).
 func applyUpsert(s *State, op WorkItemOp, a Actor) error {
+	// Holding an item and releasing one are the stop direction, like a cancel:
+	// they are the person's, or a session's for them. The daemon moves phases
+	// through the fields below and the decision agent proposes, and neither
+	// pauses or releases an item — an agent that could clear a hold a session
+	// placed would put back the work that session stopped, and one that could
+	// set it would stop the plan's work, which is the power applyCancel refuses
+	// it too.
+	if op.Hold != nil && !mayActForAPerson(a.Class) {
+		return fmt.Errorf("%w: a %s may not hold or release a work item, which is a person's or a session's", ErrActorNotAllowed, a.Class)
+	}
 	daemonOnly := op.Phase != nil || op.RunID != nil || op.SpentApprovalAt != nil || op.Attempts != nil ||
 		op.Intent != nil || op.Escalation != nil || op.External != nil || op.Adopted != nil || op.ClearApproval != nil
 	if daemonOnly && a.Class != Daemon {
@@ -369,6 +402,16 @@ func applyUpsert(s *State, op WorkItemOp, a Actor) error {
 	}
 	if op.DependsOn != nil {
 		w.DependsOn = copyOf(*op.DependsOn)
+	}
+	if op.Hold != nil {
+		// Written as the item's hold fact, which is where a reader that does not
+		// model a hold carries it too: the pause is a person's, or a session's
+		// for one, and the class fence above is why. It is not digested, so
+		// setting or clearing it leaves an approval where it is, and it is not a
+		// phase, so it moves the item nowhere.
+		if err := writeHold(s, w.ID, *op.Hold, a); err != nil {
+			return err
+		}
 	}
 
 	if SpecDigest(w) != before {
@@ -591,6 +634,55 @@ func applyApprove(s *State, op ApproveOp, a Actor) error {
 	return nil
 }
 
+// applyCancel stops an item nothing is running: queued, failed or blocked —
+// the moves CanMoveTo already allows into cancelled — land as cancelled with
+// the reason they were stopped for, recorded where an archive's outcome goes,
+// and a later work_item_archive takes the item out of the work list.
+//
+// It is the stop direction only, like applyArchive: it starts nothing, requeues
+// nothing and revokes nothing a person approved. An item a run is in flight for
+// is refused by name rather than cancelled under the run — the run is the thing
+// to stop, and `fugaro cancel` stops it — and an item already finished is
+// refused because there is nothing left to stop. A session lands it for the
+// person whose credentials it holds; the decision agent may not, for the same
+// reason it decides nothing: it proposes.
+//
+// The phase write is why this is an op of its own rather than an upsert: a
+// session may not set a phase (applyUpsert), and a stop that can only be typed
+// by a person at a terminal is a stop nobody can make from the session where
+// the stale item was found.
+func applyCancel(s *State, op CancelOp, a Actor) error {
+	if !mayActForAPerson(a.Class) {
+		return fmt.Errorf("%w: a %s may not cancel a work item", ErrActorNotAllowed, a.Class)
+	}
+	i, ok := s.indexOf(op.ID)
+	if !ok {
+		return fmt.Errorf("%w: no work item %q", ErrNotFound, safetext.OneLine(op.ID))
+	}
+	reason := cleanLine(op.Reason, MaxOutcomeRunes)
+	if reason == "" {
+		return fmt.Errorf("%w: a cancelled work item carries why it was stopped", ErrInvalid)
+	}
+	w := s.WorkItems[i]
+	switch w.Phase {
+	case PhaseQueued, PhaseFailed, PhaseBlocked:
+	case PhaseRunning, PhaseReview:
+		return fmt.Errorf("%w: %q is %s and a run is in flight: stop the run with `fugaro cancel`", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
+	default:
+		return fmt.Errorf("%w: %q is already %s, and there is nothing to stop", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
+	}
+	// A cancelled item may go, and an approval left standing would be one
+	// nextAttempt could still launch under: the same clearing the daemon's own
+	// phase write to a Done phase does (applyUpsert).
+	w.Phase = PhaseCancelled
+	w.Approved = nil
+	w.Note = reason
+	s.WorkItems[i] = w
+	// The item is stopped for good, so a pause on it has nothing left to hold.
+	dropHold(s, w.ID)
+	return nil
+}
+
 // applyArchive moves an item out of the work list. What may leave is what
 // archivable says may, so retention and this op agree on every item, and the
 // refusal a caller gets names the reason: a phase that is not finished, a run
@@ -616,6 +708,7 @@ func applyArchive(s *State, op ArchiveOp, a Actor) error {
 	}
 	s.Archived = append(s.Archived, Archived{ID: w.ID, Outcome: outcome, At: stamp(a.Now)})
 	s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
+	dropHold(s, w.ID)
 	return nil
 }
 
@@ -697,6 +790,9 @@ func applyDecisionResolve(s *State, op ResolveOp, a Actor) error {
 }
 
 func applyFactSet(s *State, op FactOp, a Actor) error {
+	if err := notAHoldFact(op.Key); err != nil {
+		return err
+	}
 	value := cleanLine(op.Value, MaxFactValueRunes)
 	if value == "" {
 		return fmt.Errorf("%w: a fact carries a value, and deleting one is fact_delete", ErrInvalid)
@@ -709,11 +805,55 @@ func applyFactSet(s *State, op FactOp, a Actor) error {
 }
 
 func applyFactDelete(s *State, op FactOp) error {
+	if err := notAHoldFact(op.Key); err != nil {
+		return err
+	}
 	if _, ok := s.Facts[op.Key]; !ok {
 		return fmt.Errorf("%w: no fact %q", ErrNotFound, safetext.OneLine(op.Key))
 	}
 	delete(s.Facts, op.Key)
 	return nil
+}
+
+// notAHoldFact refuses the key of a hold through the two op kinds that take a
+// fact by name. A hold is an item's, and its key is one a reader outside the
+// daemon acts on: writing it here would set or clear a pause without naming the
+// item it pauses, and without the class fence applyUpsert keeps for it.
+func notAHoldFact(key string) error {
+	if strings.HasPrefix(key, HoldFactPrefix) {
+		return fmt.Errorf("%w: %q is a work item's hold, and work_item_upsert carrying hold writes it", ErrInvalid, safetext.OneLine(key))
+	}
+	return nil
+}
+
+// writeHold sets or clears the item's pause. It is the hold fact and nothing
+// else: the item is not touched, which is why holding one that is approved
+// leaves the approval standing and releasing it needs no new one.
+//
+// The key is the item's id under the prefix the readers go by (HoldFactKey), so
+// an id too long to key is refused rather than written — the fact would fail
+// the key's own shape and take the whole node down with it.
+func writeHold(s *State, id string, hold bool, a Actor) error {
+	key := HoldFactKey(id)
+	if !hold {
+		delete(s.Facts, key)
+		return nil
+	}
+	if !idRE.MatchString(key) {
+		return fmt.Errorf("%w: %q is too long to hold, a hold's key being hold_<id>", ErrInvalid, safetext.OneLine(id))
+	}
+	if s.Facts == nil {
+		s.Facts = map[string]Fact{}
+	}
+	s.Facts[key] = Fact{Value: holdFactValue, By: a.Class}
+	return nil
+}
+
+// dropHold forgets the pause on an item that is leaving the work list. A hold
+// never stops an archive — it is not what archivable asks — but the fact names
+// one item, and one left behind is a key a later item could be handed.
+func dropHold(s *State, id string) {
+	delete(s.Facts, HoldFactKey(id))
 }
 
 // applyGoalSet writes the standing aim. Only a person's own word sets it, and

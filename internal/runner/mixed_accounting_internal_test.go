@@ -20,15 +20,22 @@ import (
 )
 
 // accountStagesRun is the least a run needs to answer which stages a
-// stage-scoped Claude OAuth account serves (resolveMixedStages): the agent it
-// resolved (its auth, the models its stages run on, the levels that pin them),
-// the providers that claim them, the mode the run resolved, and the published
-// node. No gateway, no session: the question is the resolution's own.
+// stage-scoped Claude OAuth account serves (resolveMixedStages): the models the
+// run's stages run on and the levels that pin them, the providers that claim
+// them, the mode the run resolved, and the published node. No gateway, no
+// session: the question is the resolution's own.
+//
+// The run is a local `fugaro exec` one holding the provider key the mix exists
+// for (d.Local, rawAuth): after RA27 a cloud run's model path is the vertex arm
+// whatever its file says, so the api-key arm the mix is written for is the exec
+// hold's alone (R8, D3764), and these fixtures read the resolution at the only
+// entry that still reaches it.
 func accountStagesRun(agent config.Agent, providers map[string]config.ModelProvider, mode string, p *projectpolicy.Policy) *run {
 	r := &run{
-		cfg:   &config.Config{Agent: agent},
-		d:     Deps{Providers: providers, Log: slog.New(slog.DiscardHandler)},
-		spend: Spend{Mode: mode},
+		cfg:     &config.Config{Agent: agent},
+		d:       Deps{Local: true, Providers: providers, Log: slog.New(slog.DiscardHandler)},
+		rawAuth: "api-key",
+		spend:   Spend{Mode: mode},
 	}
 	if p != nil {
 		p.Version = projectpolicy.Version
@@ -49,7 +56,6 @@ func mixedStagesNode(stages map[string]string, def string) *projectpolicy.Policy
 // models — the shape every rung of the mix is judged on.
 func mixAccountModels(coder, reviewer string) config.Agent {
 	return config.Agent{
-		Auth:   "api-key",
 		Models: config.ModelRoles{Coder: coder, Reviewer: reviewer},
 	}
 }
@@ -76,10 +82,12 @@ func claudeAccountModels(reviewer string) config.Agent {
 // stage of a run that must not hold one.
 func TestResolveMixedStagesOnlyUnderTheRunsOwnKey(t *testing.T) {
 	stages := map[string]string{"review": "team-a"}
-	for _, auth := range []string{"oauth", "vertex", config.AuthCascade, ""} {
+	for _, auth := range []string{"oauth", "vertex", "cascade", ""} {
 		r := accountStagesRun(mixAccountModels("vendor/model-a", "claude-opus-5"), nil, policy.ModeEnforce,
 			mixedStagesNode(stages, ""))
-		r.cfg.Agent.Auth = auth
+		// The local run's own file's auth, which is the raw read the exec hold
+		// keeps (modelAuth, R8, D3764).
+		r.rawAuth = auth
 		got, err := r.resolveMixedStages(context.Background())
 		if err != nil {
 			t.Errorf("auth %q: resolveMixedStages = %v", auth, err)
@@ -293,7 +301,7 @@ func rtdbMicros(t *testing.T, db *gcpfake.RTDB, path string) int64 {
 func TestReportNotionalIsTheAccountStagesAlone(t *testing.T) {
 	const accountUSD = 0.42
 	db := gcpfake.NewRTDB(t)
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.rec = &runstore.Record{Version: 1, RunID: svcRunID, Repo: "acme/app", Status: runstore.StatusRunning}
 		r.spend = Spend{Mode: "enforce", Prices: pricing.Embedded()}
 		r.sess = svcSessionOn(t, db)
@@ -331,7 +339,7 @@ func TestReportNotionalIsTheAccountStagesAlone(t *testing.T) {
 
 // TestReportNotionalStaysForOauthRuns is the other half of that gate, and the
 // one it is easiest to take away while adding the account stage's. An oauth
-// run has no gateway at all (GatewayOn: an oauth token never goes through
+// run has no gateway at all (an oauth token never goes through
 // one), so every stage of it is Claude Code's own, every figure is notional,
 // and every stage reports -- exactly as it did before a mixed run existed.
 //
@@ -341,10 +349,15 @@ func TestReportNotionalIsTheAccountStagesAlone(t *testing.T) {
 // stay at zero for the subscription's whole spend, in silence. r.spend.Mode is
 // "enforce" here to make the point that the mode is not what silences a stage:
 // the gateway is, and only for the stages it serves.
+//
+// The run is a local `fugaro exec` one: after RA27 a cloud run's model path is
+// the vertex arm whatever its file says, so oauth — the auth whose token never
+// goes through the gateway — is the exec hold's alone (R8, D3764).
 func TestReportNotionalStaysForOauthRuns(t *testing.T) {
 	const stageUSD = 0.42
 	db := gcpfake.NewRTDB(t)
-	r := svcRun(t, "oauth", func(r *run) {
+	r := svcRun(t, func(r *run) {
+		r.d.Local, r.rawAuth = true, "oauth"
 		r.rec = &runstore.Record{Version: 1, RunID: svcRunID, Repo: "acme/app", Status: runstore.StatusRunning}
 		r.spend = Spend{Mode: "enforce", Prices: pricing.Embedded()}
 		r.sess = svcSessionOn(t, db)
@@ -373,7 +386,7 @@ func TestReportNotionalStaysForOauthRuns(t *testing.T) {
 // ledger's figures are zero there, so a figure written from them alone would
 // replace what the implement stage had already cost.
 func TestAccountStageCostKeepsEarlierDollarsWithNoGateway(t *testing.T) {
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.rec = &runstore.Record{Version: 1, RunID: svcRunID, Repo: "acme/app", Status: runstore.StatusRunning, CostUSD: 1}
 		r.gw = nil
 	})

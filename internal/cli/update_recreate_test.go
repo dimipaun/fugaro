@@ -250,7 +250,7 @@ func catalogImageEntry(ref string) string {
 // digest the registry read asks about.
 func putLostImageRecord(t *testing.T, slug, entry string, reg *recreatedRegistry) {
 	t.Helper()
-	key, err := gcp.CatalogRecordKey(slug, entry)
+	key, err := gcp.CatalogLegacyRecordKey(slug, entry)
 	if err != nil {
 		t.Fatal(err)
 	}

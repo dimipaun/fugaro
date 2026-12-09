@@ -1098,6 +1098,10 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 			CleanTree: true, ExitCode: 1, TimedOut: true, Tests: 3, Failures: 1, Skipped: 1,
 			Failed: []string{"pkg.A"}, Flaky: []string{"pkg.B"}, Retried: []string{"pkg.A"},
 			Selection: "the tests that failed", Warning: "w", StartedAt: at, DurationS: 1.5,
+			// The launch's verify scope (docs/test-level-selection S3), which
+			// a scoped launch's record carries: a field the runner writes and
+			// the schema does not name is a record the schema rejects.
+			ScopeFilter: "-run ^TestDoctor on ./internal/cli",
 		}, {
 			// The selection an in-between verify measured from (D3501):
 			// every test verify that is not a rerun carries a scope, so a

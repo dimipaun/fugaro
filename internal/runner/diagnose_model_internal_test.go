@@ -17,7 +17,6 @@ import (
 func diagnoseRouteRun(diagnose bool, diagnoseModel string) *run {
 	r := &run{
 		cfg: &config.Config{Agent: config.Agent{
-			Auth: "api-key",
 			Models: config.ModelRoles{
 				Coder: "claude-sonnet-5-5", Reviewer: "claude-sonnet-5-5",
 				Background: "claude-sonnet-5-5", Diagnose: diagnoseModel,

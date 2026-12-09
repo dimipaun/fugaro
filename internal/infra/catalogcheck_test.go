@@ -223,16 +223,19 @@ func TestCatalogCheckAssignsEveryEntry(t *testing.T) {
 	if got, want := cc.DefinitionsCondition.Title, gcp.CatalogReadConditionTitle(tf.CatalogCheckAccountID); got != want {
 		t.Errorf("the definitions title is %q, want %q", got, want)
 	}
+	// The records grant the plan review reads, ONE for the project (D3812):
+	// the key a catalog build writes its record at, under the title built for
+	// the account the grant is written for. It carries no repository, and
+	// neither does any repository entry below, which is what makes adding or
+	// removing one a change of the assignment alone.
 	if len(cc.Repositories) != 2 {
-		t.Fatalf("the tfvars carry the records grant of %d repositories, want one per repository the spec names", len(cc.Repositories))
+		t.Fatalf("the tfvars carry %d repositories, want one per repository the spec names", len(cc.Repositories))
 	}
-	for _, r := range cc.Repositories {
-		if want := gcp.CatalogRecordsCondition("fugaro-runs-proj-1234", r.Slug); r.RecordsCondition.Expression != want {
-			t.Errorf("the records condition of %s is %q, want %q", r.Slug, r.RecordsCondition.Expression, want)
-		}
-		if want := gcp.CatalogRecordsConditionTitle(r.Slug); r.RecordsCondition.Title != want {
-			t.Errorf("the records title of %s is %q, want %q", r.Slug, r.RecordsCondition.Title, want)
-		}
+	if got, want := cc.RecordsCondition.Expression, gcp.CatalogRecordsCondition("fugaro-runs-proj-1234"); got != want {
+		t.Errorf("the records condition is %q, want %q", got, want)
+	}
+	if got, want := cc.RecordsCondition.Title, gcp.CatalogRepositoryRecordsConditionTitlePrefix+BuildIdentityAccountID; got != want {
+		t.Errorf("the records title is %q, want %q", got, want)
 	}
 	// The job reads its whole assignment from its environment, and an
 	// installation that carries the spec without the platform variables would
@@ -762,5 +765,68 @@ func TestCatalogCheckFollowsTheOwnCopyThatHoldsTheToken(t *testing.T) {
 		if gcp.SecretID(r.Slug, config.GitHubAppKeySecret) == ownID && r.GitSecretID != ownID {
 			t.Errorf("the job's spec names %s, want the repository's own %s", r.GitSecretID, ownID)
 		}
+	}
+}
+
+// catalogCheckRecordsRow is one of the per-repository records grants D3812
+// takes away, as the installation root's plan spells it: the check job's own
+// grant on one repository's builds/<slug>/catalog/ of the runs bucket, keyed by
+// the repository's records slug.
+func catalogCheckRecordsRow(key string) string {
+	return `module.installation.google_storage_bucket_iam_member.catalog_check_records["` + key + `"]`
+}
+
+// catalogCheckRecordsChange is one such row as a plan carries it.
+func catalogCheckRecordsChange(addr string, actions ...string) tf.ResourceChange {
+	return tf.ResourceChange{Address: addr, Type: "google_storage_bucket_iam_member", Change: tf.Change{
+		Actions: actions,
+		Before: map[string]any{
+			"member": "serviceAccount:fugaro-catalog-check@fp-1234.iam.gserviceaccount.com",
+			"role":   "roles/storage.objectUser",
+		},
+	}}
+}
+
+// TestCatalogCheckRecordsRowsAllowDelete is the check job's half of
+// TestBuildIdentityRecordsRowsAllowDelete: the grant moved with the identity's
+// (D3812), so the plan that lands the change deletes one row per repository and
+// CatalogCheckRecordsRowsAllowDelete names exactly those and nothing the module
+// keeps.
+func TestCatalogCheckRecordsRowsAllowDelete(t *testing.T) {
+	plain, own := catalogCheckRecordsRow("acme/app"), catalogCheckRecordsRow("acme/app/own")
+	neighbour := "module.installation.google_storage_bucket_iam_member.catalog_check_records_extra[0]"
+	// The count = 1 row that stays, and the check job's read-only definitions
+	// grant beside it: neither is this change's removal.
+	kept := "module.installation.google_storage_bucket_iam_member.catalog_check_records[0]"
+	definitions := "module.installation.google_storage_bucket_iam_member.catalog_check_definitions[0]"
+	plan := &tf.Plan{ResourceChanges: []tf.ResourceChange{
+		catalogCheckRecordsChange(plain, "delete"),
+		catalogCheckRecordsChange(own, "delete"),
+		catalogCheckRecordsChange(neighbour, "delete"),
+		catalogCheckRecordsChange(kept, "delete"),
+		catalogCheckRecordsChange(definitions, "delete"),
+		catalogCheckRecordsChange(kept, "create"),
+	}}
+	want := []string{plain, own}
+	if got := CatalogCheckRecordsRowsAllowDelete(plan); !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	judged := tf.WithoutRemovals(plan, want)
+	for _, addr := range want {
+		for _, rc := range judged.ResourceChanges {
+			if rc.Address == addr && slices.Contains(rc.Change.Actions, "delete") {
+				t.Errorf("the plan the guard reads still removes %s, which the list names", addr)
+			}
+		}
+	}
+	only := &tf.Plan{ResourceChanges: []tf.ResourceChange{
+		catalogCheckRecordsChange(plain, "delete"),
+		catalogCheckRecordsChange(own, "delete"),
+	}}
+	if err := tf.Guard(only, tf.RemovalFacts{}); err != nil {
+		t.Fatalf("the guard refused the update's own deletes: %v", err)
+	}
+	if got := CatalogCheckRecordsRowsAllowDelete(nil); got != nil {
+		t.Fatalf("the list named %q for no plan", got)
 	}
 }

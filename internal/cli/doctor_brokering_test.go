@@ -43,7 +43,7 @@ workflows:
 
 // brokeringCascadeBitbucketYAML is that checkout with the agent.auth the
 // credentials service serves, which is the third condition of the flip's own
-// switch (infra.CredentialsServiceServes, read live from this file). A rig
+// switch (the routing table, read live from this file). A rig
 // whose repository is not served keeps its mount by design, which is a state
 // of its own.
 const brokeringCascadeBitbucketYAML = `version: 1
@@ -65,7 +65,7 @@ const brokeringConfig = "project_secrets:\n  bitbucket-token:\n    allow_data_to
 // workspace-a/repo-a may run a workflow under, and — when on — the repository
 // recorded as applied with the credentials service ON. The record is what an
 // ordinary `fugaro update --repo` writes for a root its apply deployed with the
-// service on (localcfg.RecordSwitch over infra.CredentialsServiceServes), and a
+// service on (localcfg.RecordSwitch over the repository's own switch), and a
 // record that is true is an apply whose agent.auth was cascade; a cascade
 // repository's root deploys the default variant of its workflow and no other
 // (infra.WorkflowAccounts), so team-a and team-b are the variants that
@@ -694,8 +694,8 @@ func assertUnreadReadFailure(t *testing.T, what, sentence string, checks []docto
 // since a row no run is ever minted for is the fail-closed direction
 // (infra.CredentialsJobAccounts). What holds a grant is narrower: a repository
 // ON the switch is a cascade one (the record the local config carries is
-// infra.CredentialsServiceServes as the apply that wrote it built it, so a
-// record that is true is an apply whose auth was config.AuthCascade), and a
+// the switch as the apply that wrote it built it, so a
+// record that is true is an apply whose auth was "cascade"), and a
 // cascade repository's root deploys the default variant of each workflow and no
 // other (infra.WorkflowAccounts). Counting the named variants' accounts
 // reported a working installation as one whose service admits nobody — the
@@ -1785,7 +1785,7 @@ func TestDoctorChecksEveryStoredBitbucketToken(t *testing.T) {
 	// a reader who passed the flag sees which token is dead rather than a
 	// sentence about "the token".
 	def := doctorDefaultOutput(t, o.Checks)
-	if !strings.Contains(def, "warning bitbucket-token-valid--ci: Bitbucket refuses this typed Bitbucket token, or could not be asked about it.") {
+	if !strings.Contains(def, "! bitbucket-token-valid--ci  Bitbucket refuses this typed Bitbucket token, or could not be asked about it.") {
 		t.Errorf("the typed token's warning is not on the one screen in its own words:\n%s", def)
 	}
 }
@@ -1824,7 +1824,7 @@ func TestDoctorNamesBrokenBitbucketToken(t *testing.T) {
 		t.Errorf("the fix does not name the command that replaces it: %q", cs[0].Fix)
 	}
 	def := doctorDefaultOutput(t, o.Checks)
-	if !strings.Contains(def, "warning bitbucket-token-broken: a stored Bitbucket token was refused with 401 and the credential state holds it as broken.") {
+	if !strings.Contains(def, "! bitbucket-token-broken  a stored Bitbucket token was refused with 401 and the credential state holds it as broken.") {
 		t.Errorf("the broken token is not on the one screen:\n%s", def)
 	}
 
@@ -1893,7 +1893,7 @@ func TestDoctorNamesUncoveredAllowedRepository(t *testing.T) {
 		t.Errorf("the bundle's line does not name the typed token it holds: %q", bs[0].Problem)
 	}
 	def := doctorDefaultOutput(t, o.Checks)
-	if !strings.Contains(def, "warning bitbucket-tokens-uncovered: a proxied repository no stored Bitbucket token covers is refused before its first git call.") {
+	if !strings.Contains(def, "! bitbucket-tokens-uncovered  a proxied repository no stored Bitbucket token covers is refused before its first git…") {
 		t.Errorf("the uncovered repository is not on the one screen:\n%s", def)
 	}
 }
@@ -1937,7 +1937,7 @@ func TestDoctorWarnsTokenNearExpiry(t *testing.T) {
 				t.Errorf("the fix does not name the command that replaces the token: %q", cs[0].Fix)
 			}
 			def := doctorDefaultOutput(t, o.Checks)
-			if !strings.Contains(def, "warning bitbucket-token-expiry: a stored Bitbucket token's recorded expiry is near or past.") {
+			if !strings.Contains(def, "! bitbucket-token-expiry  a stored Bitbucket token's recorded expiry is near or past.") {
 				t.Errorf("the expiry is not on the one screen:\n%s", def)
 			}
 		})
@@ -2356,7 +2356,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
 		}
 		def := doctorDefaultOutput(t, o.Checks)
-		wants(t, def, "warning credentials-service-deployed: the credentials service is not deployed in this project.",
+		wants(t, def, "! credentials-service-deployed  the credentials service is not deployed in this project.",
 			"fugaro update", "re-applies the installation root")
 	})
 
@@ -2372,7 +2372,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
 		}
 		def := doctorDefaultOutput(t, o.Checks)
-		wants(t, def, "warning credentials-service-deployed: the credentials service does not admit workspace-a/repo-a's job account.",
+		wants(t, def, "! credentials-service-deployed  the credentials service does not admit workspace-a/repo-a's job account.",
 			"from a checkout of workspace-a/repo-a, run "+selfCommand()+" update --project aurora --repo")
 		if strings.Contains(def, "update --repo workspace-a/repo-a") {
 			t.Errorf("the default view passes the repository as --repo's argument, which takes a checkout's PATH:\n%s", def)
@@ -2392,7 +2392,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
 		}
 		def := doctorDefaultOutput(t, o.Checks)
-		wants(t, def, "warning credentials-service-deployed: the credentials service has nothing in its bundle to serve a run.",
+		wants(t, def, "! credentials-service-deployed  the credentials service has nothing in its bundle to serve a run.",
 			"creds set NAME")
 	})
 
@@ -2446,7 +2446,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		}
 		def := doctorDefaultOutput(t, o.Checks)
 		wants(t, def,
-			"warning bundle-bitbucket-token: the credentials service's bundle holds no Bitbucket token, or could not be read.",
+			"! bundle-bitbucket-token  the credentials service's bundle holds no Bitbucket token, or could not be read.",
 			"creds set "+config.BitbucketSecret)
 	})
 
@@ -2462,7 +2462,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		}
 		def := doctorDefaultOutput(t, o.Checks)
 		wants(t, def,
-			"warning bitbucket-token-valid: Bitbucket refuses the bundle's Bitbucket token, or could not be asked about it.",
+			"! bitbucket-token-valid  Bitbucket refuses the bundle's Bitbucket token, or could not be asked about it.",
 			"creds set "+config.BitbucketSecret)
 	})
 
@@ -2521,7 +2521,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		}
 		def := doctorDefaultOutput(t, o.Checks)
 		wants(t, def,
-			"warning bitbucket-direct: a job of a proxied Bitbucket repository still mounts its own token, or that could not be read.",
+			"! bitbucket-direct  a job of a proxied Bitbucket repository still mounts its own token, or that could not be read.",
 			"update in workspace-a/repo-a's checkout")
 		if strings.Contains(def, "update --repo workspace-a/repo-a") {
 			t.Errorf("the fix passes the repository as --repo's argument, which takes a checkout's PATH:\n%s", def)

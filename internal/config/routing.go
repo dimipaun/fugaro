@@ -22,8 +22,8 @@ const (
 	// the provider's — and the caller that knows whether a key version exists
 	// is the one that prefers the direct path (Task 1b.3).
 	RouteAuto = "auto"
-	// RouteCascade turns the credential cascade on for a workflow whose
-	// agent.auth is cascade (D133, D150, O3): an exhausted shared subscription
+	// RouteCascade turns the credential cascade on for a workflow that asks
+	// for it (D133, D150, O3): an exhausted shared subscription
 	// token is replaced by the next usable credential *inside the credentials
 	// service*, so the switch changes which credential carries a call and never
 	// which route it takes. Tier C for Claude is off (C3.6), so every call
@@ -35,7 +35,7 @@ const (
 	// It is one switch with one key, as D150 requires: `routing.claude` stays
 	// the one place a Claude call's destination is written, and this value is
 	// the operator's way of saying "the cascade decides the credential here".
-	// For every other agent.auth the value routes nothing — like direct — and
+	// For every other run the value routes nothing — like direct — and
 	// `via: auto` keeps exactly its old meaning (O3).
 	RouteCascade = "cascade"
 )

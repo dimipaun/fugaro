@@ -86,7 +86,13 @@ type imageBuildOptions struct {
 	// own: the build opens its own run when its first entry proceeds.
 	run                                 *stepRun
 	repo, workflow, base, tag, platform string
-	local, noSmoke, noWait, asJSON      bool
+	// ref pins the git ref a catalog entry's source repository is read at
+	// (D3811): the entry's default branch is what a build from anywhere reads
+	// when it names none, and this is the one other ref it may name. It applies
+	// to a catalog entry's source alone -- the per-workflow path clones the
+	// checkout's base branch and reads no ref -- and "" is the default branch.
+	ref                            string
+	local, noSmoke, noWait, asJSON bool
 	// submitted, when set, is called with the Cloud Build's ID as soon as the
 	// submission is out and before anything waits for it: `fugaro update`'s
 	// images stage holds the entry's build lease and names the build in it, so
@@ -230,6 +236,7 @@ func newImageBuildCmd() *cobra.Command {
 	f.BoolVar(&o.local, "local", false, "build with the local Docker daemon from the checkout you are in")
 	f.StringVar(&o.repo, "repo", "", "owner/name (or a path inside its checkout) of the repository to build with Cloud Build (default: the checkout's origin, which it must match)")
 	f.StringVar(&o.workflow, "workflow", "", "workflow to build; optional when fugaro.yaml defines one")
+	f.StringVar(&o.ref, "ref", "", "git ref (branch or tag) of the entry's source repository to read the entry at (default: its default branch)")
 	f.StringVar(&o.base, "base", "", "base image (default: for a Cloud Build build the local config's base_images entry for the workflow's base, else the published fugaro-base matching this fugaro version)")
 	f.StringVar(&o.tag, "tag", "", "tag for the built image (default fugaro-<dir>-<workflow>:local)")
 	f.StringVar(&o.platform, "platform", "linux/amd64", "image platform; Cloud Run runs linux/amd64")
@@ -244,6 +251,9 @@ func runImageBuild(cmd *cobra.Command, name string, o imageBuildOptions) error {
 	if o.local {
 		if name != "" {
 			return &ExitError{Code: ExitUserError, Err: errors.New("a catalog entry is built by Cloud Build; --local builds the derived image of the workflow you are in")}
+		}
+		if o.ref != "" {
+			return refWithoutASource()
 		}
 		if repoImagesOff {
 			return repoImagesRemoved()
@@ -263,12 +273,24 @@ func runImageBuild(cmd *cobra.Command, name string, o imageBuildOptions) error {
 		if name != "" {
 			return &ExitError{Code: ExitUserError, Err: errors.New("--workflow names a workflow's derived image and a positional name names a catalog entry: give one of them, not both")}
 		}
+		if o.ref != "" {
+			return refWithoutASource()
+		}
 		if repoImagesOff {
 			return repoImagesRemoved()
 		}
 		return runImageBuildCloud(cmd, o)
 	}
 	return runImageBuildCatalogOrDerived(cmd, name, o)
+}
+
+// refWithoutASource is what --ref answers where the build reads no catalog
+// entry's source: --local builds the checkout's derived image with Docker, and
+// --workflow selects the per-workflow Cloud Build, whose clone reads the
+// checkout's base branch and nothing else. Both read no entry at all, so a ref
+// given with either pins nothing and is refused rather than ignored.
+func refWithoutASource() error {
+	return userErr("--ref pins the git ref a catalog entry's source is read at, and this build reads no catalog source: drop --ref")
 }
 
 // runImageBuildLocal builds the derived image of the workflow the checkout
@@ -669,10 +691,9 @@ func buildServiceURL(lc *localcfg.Config, repo string, plan bool) (string, error
 // config holds, and the record of that root's last apply.
 //
 // The record is the plan's own answer to the switch, written by the apply that
-// made it, and the four conditions of infra.CredentialsServiceServes are
-// inside it — the published node's mode included, which a build that read this
-// machine's own budget.mode would get wrong for an `api-key` or `oauth`
-// repository (D2071). A repository whose entry says off, and one this config
+// made it, and the published node's mode is inside it — which a build that read
+// this machine's own budget.mode would get wrong for a repository the service
+// serves (D2071). A repository whose entry says off, and one this config
 // holds no entry for, are both repositories the service does not serve: an
 // unswitched repository keeps every accessor and every mount (G9, D147).
 //

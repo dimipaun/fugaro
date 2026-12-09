@@ -589,49 +589,6 @@ const GitHubAppKeySecret = "github-app-key"
 // per job (F7, D461).
 var ServiceHeldSecretNames = []string{}
 
-// ServiceServedAuths are the agent.auth values whose repositories reach the
-// credentials service besides the cascade (B2.1–B2.7, D498): the auths the
-// service's own cascade serves a run's model calls for, once the installation
-// has opted in, the repository's root has been re-applied with the switch on
-// and its budget mode is a gateway one.
-//
-// It is the FLIP LIST of D2072's second step, not a condition of the switch:
-// the switch admits `api-key` and `oauth` from the release that hands them the
-// service's address (B2.3), and this list is what decides whether their jobs
-// still MOUNT the model credential the service now serves them
-// (infra's dropModelMounts, which takes every model mount of a repository this
-// list serves — R10, KS13).
-//
-// IT IS FILLED BY B2.7'S FLIP — the owner's go of 2026-11-18, with Check 193's
-// before-flip half and its PASS waived and the check's own runs moved after
-// this release (implementation-plan.md, B2.7/B2.8). A switched `api-key` or
-// `oauth` repository's job therefore mounts no `ANTHROPIC_API_KEY` and no
-// `CLAUDE_CODE_OAUTH_TOKEN` from the release that carries this value, and
-// reaches the service for both; the mounts come back for a repository the
-// switch does not serve, and a provider's key (`FUGARO_PROVIDER_KEY_*`) is a
-// mount no arm of this list ever takes away (R6, D1634: the route that spends
-// it forwards the value rather than attaching it). G17's rule is the order
-// that made this a list rather than a condition of the switch: a job never
-// loses a mount before the service serves that credential to the image it
-// runs, which the address hand-out (B2.3) and the launcher's image gate
-// (internal/cli's serviceAuthSince) are the two halves of.
-//
-// A name in it is a name the credentials service can serve a model call under,
-// and the two that belong here — "api-key" and "oauth" — are the two whose
-// runs the service's cascade and pool serve. `vertex` is not one of them: a
-// Vertex workflow's calls go to Vertex AI on the job's own service account,
-// which is not a credential this service holds. `cascade` is not one either,
-// and never will be: a cascade job has no model mount at all (the cascade is
-// served at every credentialsServiceOn, before this list is asked), so there is
-// no mount for a flip to take away.
-//
-// deploy/terraform's mirror tests hold the module's own lists to this package;
-// the model mounts are no longer one of them (KS14 removed the module's
-// model_secrets_served input and the clauses that read it), so this list is
-// read by Go alone: dropModelMounts takes every model mount of a repository the
-// service serves, which is the same answer the switch gives.
-var ServiceServedAuths = []string{"api-key", "oauth"}
-
 // IsServiceHeldModelSecret is the model half of the drop asked of a LOGICAL
 // secret name rather than of the variable a job mounts it as: whether the
 // credentials service serves the model credential to a repository the service
@@ -717,13 +674,12 @@ const VaultSecretClassWorkflow = "workflow"
 // G22's shape, one list at a time: this is a class list of its own, and it says
 // nothing about ServiceHeldSecretNames (the App key, held for every job of an
 // opted-in installation), ProxiedGitSecretNames (one repository's git
-// credential, held for that repository alone) or ServiceServedAuths (which
-// auths get an arm of the MODEL flip) — three switches that keep their own
+// credential, held for that repository alone) — switches that keep their own
 // values and their own conditions whatever this one says. The CLASS is what
 // this one decides, and a class is a property of the secret rather than of a
-// repository: which repositories are switched at all is
-// infra.CredentialsServiceServes' answer, read where the drop happens, and the
-// same answer the runner reads off its own environment.
+// repository: which repositories are switched at all is the table's answer,
+// read where the drop happens, and the same answer the runner reads off its
+// own environment.
 //
 // It is a list rather than a boolean so that a class can be added or held back
 // one at a time, and it carries VaultSecretClassWorkflow alone since the flip's
@@ -793,9 +749,9 @@ const (
 // from instead.
 //
 // G22's shape, one list at a time, exactly as VaultFetchedSecretClasses is: it
-// says nothing about ServiceHeldSecretNames, ProxiedGitSecretNames,
-// ServiceServedAuths or VaultFetchedSecretClasses, and which repositories are
-// switched at all is infra.CredentialsServiceServes' answer, read where the
+// says nothing about ServiceHeldSecretNames, ProxiedGitSecretNames or
+// VaultFetchedSecretClasses, and which repositories are switched at all is
+// the table's answer, read where the
 // drop happens (internal/infra's spec, and the build paths in internal/cli
 // that hand a build its service address).
 //
@@ -853,17 +809,17 @@ const SharedJobClassModel = "model"
 // G22's shape, one list at a time, exactly as VaultFetchedSecretClasses and
 // BuildServedSecretClasses are: it says nothing about ServiceHeldSecretNames
 // (the GitHub App's key, whose drop is its own flip, #907), ProxiedGitSecretNames
-// (a proxied repository's git credential), ServiceServedAuths or the two lists
-// above, and which profiles are switched at all is
+// (a proxied repository's git credential) or the two lists above, and which
+// profiles are switched at all is
 // projectJobServesTheCredentialsService' answer, read where the drop happens.
 //
 // The carrying class is the model credentials, and it is the WHOLE class on a
 // shared job: a profile's repositories are served as a profile rather than one
-// by one (B5.1, B5.2), so there is no per-repository auth arm here as
-// ModelSecretServedAll/Anthropic/None is for a repository's own job, and no
-// stage-account exception either — the stages that reach Anthropic on their own
-// job's token are a repository's, and a shared job mounts the token of the
-// ACCOUNT its name carries, which is the run's own credential on every stage.
+// by one (B5.1, B5.2), so no per-repository arm stands here as one does for a
+// repository's own job, and no stage-account exception either — the stages that
+// reach Anthropic on their own job's token are a repository's, and a shared job
+// mounts the token of the ACCOUNT its name carries, which is the run's own
+// credential on every stage.
 //
 // The App key is deliberately not here, and that is G22 rather than an
 // oversight: it is ServiceHeldSecretNames' own name, its drop is that list's
@@ -1268,8 +1224,9 @@ func checkProviderURL(s string) error {
 // The credential is not read here, and no rule of this package refuses a
 // provider-served pin for one (the owner's ruling of 2026-11-28; the check that
 // did, CheckProviderAuth, is gone — credentials belong to models' CM16, D3007).
-// A repository's own agent.auth names the credential its other calls go out on;
-// which credential carries a provider's call is the project's routing's to say.
+// The retired key a repository's file wrote named the credential its other
+// calls went out on; which credential carries a provider's call is the
+// project's routing's to say.
 //
 // mode is the run's effective budget mode, and the answer is the vocabulary's
 // (AB2, R3): an unset mode is observe, not the off it was read as, so a run
@@ -1450,20 +1407,20 @@ func NeedsAnthropicKey(a Agent, providers map[string]ModelProvider, repo string,
 }
 
 // AnthropicKeyNeeded is the whole rule, and the one both callers ask: does a
-// run on this configuration need the Anthropic API key stored? Only an
-// api-key run ever does (oauth has its own token, Vertex the job's account),
-// and only when a call actually goes to Anthropic: only enforce routes a call
-// to a provider (CheckProviderGateway refuses a provider model in any other
-// mode), so under any other mode every call goes to Anthropic whatever the
-// pins are -- and under enforce it is the pins, exactly as NeedsAnthropicKey
-// reads them. mode is the effective one (the project's ceiling merged with the
-// file), the same value the runner and validate compute, and onAccount is
-// NeedsAnthropicKey's own list of the mix stages a Claude OAuth account serves.
+// run on this configuration need the Anthropic API key stored? Every run takes
+// the vertex arm (R1): it reaches Anthropic as the job's own service account,
+// so no run needs the key, whatever the mode says and whatever the pins name.
+// The rule it opened with was read off the run's own credential -- only the
+// key's own arm ever needed it -- and that field is gone (RA20), so the answer
+// is the vertex arm's and the pins are no longer a fact it is asked of
+// (NeedsAnthropicKey is that rule, and the launch's attach warning asks it of
+// the models directly). mode is the effective one (the project's ceiling merged
+// with the file) and onAccount is NeedsAnthropicKey's own list of the mix
+// stages a Claude OAuth account serves; both stay in the signature for the
+// callers that ask this one function, so init and validate cannot disagree
+// about when the owner is asked for the key.
 func AnthropicKeyNeeded(a Agent, providers map[string]ModelProvider, repo, mode string, onAccount []string) bool {
-	if a.Auth != "api-key" {
-		return false
-	}
-	return mode != policy.ModeEnforce || NeedsAnthropicKey(a, providers, repo, onAccount)
+	return false
 }
 
 // EffectiveBackground is the model of Claude Code's background (haiku-role)

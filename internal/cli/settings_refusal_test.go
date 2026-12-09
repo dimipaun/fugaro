@@ -116,6 +116,40 @@ func TestRefusalForAKeyWithoutAWriterKeepsTheFamilySentence(t *testing.T) {
 	}
 }
 
+// TestRetiredAgentAuthIsRefusedByTheGenericPath: the retired `agent.auth` row
+// stays for the read (D3766, D3761) and the generic path writes it no more
+// (RA20). Its owner is the routing family's, so `settings set` refuses it and
+// names the command that writes what replaced it — the same shape the grades'
+// access rows take — and the read draws it `writable: false` rather than a
+// pencil onto a key no release honours. A repo-layer write would otherwise land
+// a file the repository's own default branch then refuses (F12), which is what
+// the file-unchanged half pins.
+func TestRetiredAgentAuthIsRefusedByTheGenericPath(t *testing.T) {
+	if _, err := settingsWriteRow("agent.auth"); err == nil {
+		t.Fatal("the generic path writes the retired agent.auth")
+	} else if !strings.Contains(err.Error(), "is written by "+settingsFamilyCommands["routing"]) {
+		t.Errorf("the refusal is %v, and the retired row keeps the routing family's sentence", err)
+	}
+
+	settingsWriteHome(t)
+	rows := readSettingsWritability(t)
+	if row := writableRowOf(t, rows, "agent.auth", "project"); row.Writable == nil || *row.Writable {
+		t.Errorf("the read offers the retired agent.auth for edit: %+v", row)
+	} else if row.Owner == nil || *row.Owner != settingsOwnerCommands["routing"] {
+		t.Errorf("the read names %v as the writer of the retired agent.auth, want %q", row.Owner, settingsOwnerCommands["routing"])
+	}
+
+	path := settingsWriteCheckout(t, settingsRepoYAML(""))
+	before := readFileString(t, path)
+	out, _, err := execute(t, "settings", "set", "agent.auth", "api-key", "--layer", "repo")
+	if err == nil {
+		t.Fatalf("a repo-layer write of the retired agent.auth was accepted:\n%s", out)
+	}
+	if readFileString(t, path) != before {
+		t.Error("the file changed under a refused write of the retired key")
+	}
+}
+
 // TestRefusalNeverSendsTheUserToUpdateAsAStep is the sentence's own fence
 // (item 6, the plugin lint's rule): a refusal may name `fugaro update` or
 // `fugaro setup` as the fix for a stale installation and never as the step that

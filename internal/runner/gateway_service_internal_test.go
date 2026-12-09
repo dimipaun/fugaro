@@ -63,12 +63,15 @@ const (
 	plantedKey = "sk-ant-LOCALTESTKEY-0123456789abcdefghijklmnop"
 )
 
-// svcRun is a run whose only business is its gateway upstream: the file's
-// auth, the platform's report of the execution, and the job's environment.
-func svcRun(t *testing.T, auth string, edit func(*run)) *run {
+// svcRun is a run whose only business is its gateway upstream: the platform's
+// report of the execution and the job's environment. It is a cloud run
+// (Deps.Local is false), so its model path is the vertex arm whatever a file
+// writes (RA20): a fixture that needs another arm sets d.Local and rawAuth
+// itself.
+func svcRun(t *testing.T, edit func(*run)) *run {
 	t.Helper()
 	r := &run{
-		cfg: &config.Config{Agent: config.Agent{Auth: auth}},
+		cfg: &config.Config{},
 		d: Deps{
 			Execution: svcExecution,
 			Env:       []string{},
@@ -162,8 +165,9 @@ func TestExecUnchanged(t *testing.T) {
 	t.Run("a local cascade run is refused, not routed", func(t *testing.T) {
 		// Even with a service in the environment, and a session in hand: the
 		// refusal is about what a local invocation is.
-		r := svcRun(t, config.AuthCascade, func(r *run) {
+		r := svcRun(t, func(r *run) {
 			r.d.Local = true
+			r.rawAuth = "cascade"
 			r.d.Env = []string{credentialsServiceURLEnv + "=https://creds.example"}
 		})
 		r.sess = svcSession(t)
@@ -177,8 +181,9 @@ func TestExecUnchanged(t *testing.T) {
 	})
 
 	t.Run("a local api-key run is what it always was", func(t *testing.T) {
-		r := svcRun(t, "api-key", func(r *run) {
+		r := svcRun(t, func(r *run) {
 			r.d.Local = true
+			r.rawAuth = "api-key"
 			r.d.Env = []string{"ANTHROPIC_API_KEY=" + plantedKey}
 		})
 		up, err := r.gatewayUpstream(context.Background())
@@ -191,7 +196,7 @@ func TestExecUnchanged(t *testing.T) {
 	})
 
 	t.Run("a local vertex run is what it always was", func(t *testing.T) {
-		r := svcRun(t, "vertex", func(r *run) {
+		r := svcRun(t, func(r *run) {
 			r.d.Local = true
 			r.d.Env = []string{"ANTHROPIC_VERTEX_PROJECT_ID=proj-1234", "CLOUD_ML_REGION=us-east5"}
 			r.d.VertexTokens = oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "ya29.test"})
@@ -208,8 +213,9 @@ func TestExecUnchanged(t *testing.T) {
 	t.Run("a local run never points at a service", func(t *testing.T) {
 		// A developer's environment can hold anything, the service's URL
 		// included; what matters is that no local upstream is a service one.
-		r := svcRun(t, "api-key", func(r *run) {
+		r := svcRun(t, func(r *run) {
 			r.d.Local = true
+			r.rawAuth = "api-key"
 			r.d.Env = []string{"ANTHROPIC_API_KEY=" + plantedKey, credentialsServiceURLEnv + "=https://creds.example"}
 		})
 		up, err := r.gatewayUpstream(context.Background())
@@ -222,21 +228,26 @@ func TestExecUnchanged(t *testing.T) {
 	})
 }
 
-// TestCascadeWithoutTheServiceIsRefused: a cascade run in a job that has no
-// credentials service is refused before any call, naming what is missing --
-// the installation has not opted in (D147) -- and it never reaches for a key
-// of its own instead (D143).
-func TestCascadeWithoutTheServiceIsRefused(t *testing.T) {
-	r := svcRun(t, config.AuthCascade, nil)
+// TestAResolvedRunWithoutTheServiceIsRefused (RA27, R1): a resolved cloud run
+// whose job carries no credentials service has no model path left — release 2
+// grants no job account the Vertex permission (X8) — so it is refused rather
+// than sent to an identity it does not hold, and the sentence names the fix the
+// launcher has.
+//
+// The cascade file is no longer a case of its own here: a cloud run reads no
+// agent.auth (RA10, R1), so a run the service would serve is refused for the
+// missing address whatever its file says. serviceUpstream's own D147 sentence
+// is reached only where the address is there and the upstream is built, which
+// is the review class's arm (modelAuth) rather than a coding run's.
+func TestAResolvedRunWithoutTheServiceIsRefused(t *testing.T) {
+	r := svcRun(t, func(r *run) { r.cfgRes = noAuthResolution() })
 	r.sess = svcSession(t) // the run's identity is here: the service is what is missing
 	_, err := r.gatewayUpstream(context.Background())
 	if err == nil {
-		t.Fatal("a cascade run with no credentials service was given an upstream")
+		t.Fatal("a resolved cloud run with no credentials service was given an upstream")
 	}
-	for _, want := range []string{credentialsServiceURLEnv, "D147", "D143"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal doesn't mention %s: %v", want, err)
-		}
+	if err.Error() != noAuthRefusal {
+		t.Errorf("the refusal is %q, want %q", err, noAuthRefusal)
 	}
 	if strings.Contains(err.Error(), svcAPIKey) {
 		t.Errorf("the refusal carries the fixture's key: %v", err)
@@ -247,7 +258,8 @@ func TestCascadeWithoutTheServiceIsRefused(t *testing.T) {
 // installation's own service and nothing else, so a run handed a test
 // upstream as well is told rather than quietly sent to one of them.
 func TestCascadeRefusesATestUpstream(t *testing.T) {
-	r := svcRun(t, config.AuthCascade, func(r *run) {
+	r := svcRun(t, func(r *run) {
+		r.cfgRes = noAuthResolution()
 		r.d.Env = []string{credentialsServiceURLEnv + "=https://creds.example"}
 		r.d.GatewayUpstream = "http://127.0.0.1:1"
 	})
@@ -265,7 +277,8 @@ func TestCascadeRefusesATestUpstream(t *testing.T) {
 // identity the budget backend admitted it with (C1.10), so a run without one
 // is refused rather than presented under the job's identity alone.
 func TestCascadeNeedsTheRunsOwnIdentity(t *testing.T) {
-	r := svcRun(t, config.AuthCascade, func(r *run) {
+	r := svcRun(t, func(r *run) {
+		r.cfgRes = noAuthResolution()
 		r.d.Env = []string{credentialsServiceURLEnv + "=https://creds.example"}
 	})
 	// No session at all: r.sess is nil.
@@ -281,7 +294,8 @@ func TestCascadeNeedsTheRunsOwnIdentity(t *testing.T) {
 // cannot name its job -- the platform reported no execution, and this is not
 // a local invocation -- stops here rather than at the gateway.
 func TestCascadeNeedsAJobName(t *testing.T) {
-	r := svcRun(t, config.AuthCascade, func(r *run) {
+	r := svcRun(t, func(r *run) {
+		r.cfgRes = noAuthResolution()
 		r.d.Env = []string{credentialsServiceURLEnv + "=https://creds.example"}
 		r.d.Execution = ""
 	})
@@ -334,7 +348,8 @@ func TestServiceUpstreamCarriesTheRunsIdentityAndTheJobsIDToken(t *testing.T) {
 		return rep
 	}
 
-	r := svcRun(t, config.AuthCascade, func(r *run) {
+	r := svcRun(t, func(r *run) {
+		r.cfgRes = noAuthResolution()
 		r.d.Env = []string{
 			credentialsServiceURLEnv + "=" + svc.URL,
 			metadataHostEnv + "=" + strings.TrimPrefix(meta.URL, "http://"),
@@ -631,7 +646,8 @@ func TestServiceAnswerReachesTheRunsWait(t *testing.T) {
 	}))
 	defer meta.Close()
 
-	r := svcRun(t, config.AuthCascade, func(r *run) {
+	r := svcRun(t, func(r *run) {
+		r.cfgRes = noAuthResolution()
 		r.d.Env = []string{
 			credentialsServiceURLEnv + "=" + svc.URL,
 			metadataHostEnv + "=" + strings.TrimPrefix(meta.URL, "http://"),
@@ -739,7 +755,8 @@ func svcServedRunWith(t *testing.T, answer func() (http.Header, pricing.Usage), 
 	}))
 	t.Cleanup(meta.Close)
 
-	r := svcRun(t, config.AuthCascade, func(r *run) {
+	r := svcRun(t, func(r *run) {
+		r.cfgRes = noAuthResolution()
 		r.d.Env = []string{
 			credentialsServiceURLEnv + "=" + svc.URL,
 			metadataHostEnv + "=" + strings.TrimPrefix(meta.URL, "http://"),
@@ -905,7 +922,7 @@ func TestCascadeWritesCurrentCredentialName(t *testing.T) {
 		r.rec = &runstore.Record{}
 	})
 	sess := svcSessionOn(t, db, 20*time.Millisecond)
-	if err := sess.Start(context.Background(), budget.AgentEntry{Repo: "acme/app", Auth: config.AuthCascade}); err != nil {
+	if err := sess.Start(context.Background(), budget.AgentEntry{Repo: "acme/app", Auth: "cascade"}); err != nil {
 		t.Fatalf("starting the run's registry entry: %v", err)
 	}
 	t.Cleanup(func() { sess.Finish(context.Background(), "succeeded") })
@@ -951,8 +968,8 @@ func TestCascadeWritesCurrentCredentialName(t *testing.T) {
 	// session's own heartbeat, and nothing about the credential's value is the
 	// run's to write.
 	e := entry()
-	if e["auth"] != config.AuthCascade {
-		t.Errorf("the entry's auth is %v, want %s", e["auth"], config.AuthCascade)
+	if e["auth"] != "cascade" {
+		t.Errorf("the entry's auth is %v, want %s", e["auth"], "cascade")
 	}
 	if r.rec.OAuthAccount != "repo-shared-b" {
 		t.Errorf("the record names %q, want the credential the run is using now", r.rec.OAuthAccount)
@@ -1064,7 +1081,8 @@ func wsSlipRun(t *testing.T, f wsSlipFixture, edit func(*run)) *run {
 	if f.workspaceSlip != "" {
 		env = append(env, creds.PersonSlipEnv+"="+f.workspaceSlip)
 	}
-	r := svcRun(t, config.AuthCascade, func(r *run) {
+	r := svcRun(t, func(r *run) {
+		r.cfgRes = noAuthResolution()
 		r.d.Env = env
 		r.d.Bucket = blobs
 		r.d.Store = runstore.Open(bucket, svcSlug, svcRunID)

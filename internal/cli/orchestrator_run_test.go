@@ -964,9 +964,9 @@ func TestTheDaemonLogsWhatACycleSwallowed(t *testing.T) {
 
 	// The error the resident daemon really met: a node over its size target,
 	// wrapped over two lines by the time it reaches the loop.
-	d.report(orchestrator.Report{}, errors.New("the state is over its size target:\n16546 bytes, the target is 16384"))
+	d.report(orchestrator.Report{}, errors.New("the state is over its size target:\n33800 bytes, the target is 32768"))
 	said := out.String()
-	if !strings.Contains(said, "a cycle failed") || !strings.Contains(said, "16546 bytes") {
+	if !strings.Contains(said, "a cycle failed") || !strings.Contains(said, "33800 bytes") {
 		t.Errorf("a failed cycle printed %q, and the daemon says what failed and why", said)
 	}
 	if lines := strings.Count(strings.TrimSuffix(said, "\n"), "\n") + 1; lines != 1 {
@@ -976,9 +976,9 @@ func TestTheDaemonLogsWhatACycleSwallowed(t *testing.T) {
 	// A node the cycle could not compact: named, with the bytes it stands at,
 	// so the person knows which document to look at.
 	out.Reset()
-	d.report(orchestrator.Report{Capped: []orchestrator.Capped{{Node: "job-model", Bytes: 16546}}}, nil)
+	d.report(orchestrator.Report{Capped: []orchestrator.Capped{{Node: "job-model", Bytes: 33800}}}, nil)
 	said = out.String()
-	if !strings.Contains(said, "job-model") || !strings.Contains(said, "16546 bytes") {
+	if !strings.Contains(said, "job-model") || !strings.Contains(said, "33800 bytes") {
 		t.Errorf("a cycle that skipped an over-cap node's writes printed %q, and it names the node and its bytes", said)
 	}
 
@@ -988,6 +988,37 @@ func TestTheDaemonLogsWhatACycleSwallowed(t *testing.T) {
 	said = out.String()
 	if !strings.Contains(said, "a pause could not be resumed") || !strings.Contains(said, "is not paused") {
 		t.Errorf("a refused resume printed %q, and the daemon says which pause and why", said)
+	}
+}
+
+// TestTheDaemonLogsASkippedRepository: a cycle that left one repository's items
+// out says which repository and why, once, where a person watching the daemon
+// reads the cycles — the whole of what a skip may cost them, and the only
+// record that the repository a person expected work in is the one the daemon
+// cannot read (the trip of 2026-12-08).
+//
+// The line carries no token and no read's whole refusal, which names a checkout
+// and runs long: what it is, is one repository and a cause in a few words.
+func TestTheDaemonLogsASkippedRepository(t *testing.T) {
+	var out strings.Builder
+	d := &orchestratorDaemon{id: "fugaro~night", out: &out, warn: &out}
+	d.report(orchestrator.Report{
+		Outcome: orchestrator.CycleProgress,
+		Skipped: 1,
+		UnreadableRepos: []orchestrator.RepoUnavailable{
+			{Repo: "edgeappinc/fugarosandbox", Why: "no github_app_id recorded for it"},
+		},
+	}, nil)
+
+	said := out.String()
+	if !strings.Contains(said, "edgeappinc/fugarosandbox") || !strings.Contains(said, "no github_app_id recorded for it") {
+		t.Errorf("the daemon printed %q, and a cycle that skipped a repository names it and why", said)
+	}
+	if strings.Contains(said, readTokenFixture) || strings.Contains(said, identityTokenFixture) {
+		t.Errorf("the line carries a credential: %q", said)
+	}
+	if lines := strings.Count(strings.TrimSuffix(said, "\n"), "\n") + 1; lines != 2 {
+		t.Errorf("a skipped repository printed %d line(s), and the log keeps the cycle's own line and one about the repository: %q", lines, said)
 	}
 }
 

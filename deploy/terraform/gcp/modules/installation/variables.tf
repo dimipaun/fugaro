@@ -334,7 +334,7 @@ variable "history" {
 }
 
 variable "catalog_check" {
-  description = "The project's catalog check job (PIC4, D1148 task (ii)), or null on an installation whose project publishes no catalog: the one scheduled Cloud Run job that runs `fugaro image check --job --catalog` over every entry of the project's image catalog and submits at most one build per entry that fires, each build running as the build account of the repository the entry belongs to (modules/repo/catalogcheck.tf grants the actAs). Its job name must start with fugarochk-: fugaro runs ls and max_parallel count the fugaro- jobs, and the alert policies match ^fugarochk- (alert.tf). env is internal/infra's, and carries FUGARO_CATALOG_CHECK_SPEC — the whole run's assignment as JSON, which the job refuses to start without — beside the platform variables every job has. The two IAM conditions are the input's (the definitions read under builds/catalog/, internal/backend/gcp's gcp.CatalogReadCondition, and one records condition per repository, gcp.CatalogRecordsCondition): what makes a grant narrow here is its condition, and it is the bytes the plan review reads. paused is the schedule's own state and defaults to false, so a project that publishes a catalog deploys the schedule running and the installation that wants it stopped writes a true. firebase_project is the installation's Firebase project and not this one on a two-project installation: it is where the job's build leases are written and where its own database role is created and bound (catalogcheck.tf, D1554), and it is unset on an installation with no Firebase backend, where the job submits its builds unleased."
+  description = "The project's catalog check job (PIC4, D1148 task (ii)), or null on an installation whose project publishes no catalog: the one scheduled Cloud Run job that runs `fugaro image check --job --catalog` over every entry of the project's image catalog and submits at most one build per entry that fires, each build running as the project's build identity (B6, D2301). Its job name must start with fugarochk-: fugaro runs ls and max_parallel count the fugaro- jobs, and the alert policies match ^fugarochk- (alert.tf). env is internal/infra's, and carries FUGARO_CATALOG_CHECK_SPEC — the whole run's assignment as JSON, which the job refuses to start without — beside the platform variables every job has. The input's two IAM conditions are the project's build identity's, and the check job's own definitions and records grants are the module's: what makes a grant narrow here is its condition, and it is the bytes the plan review reads. The records condition is ONE for the project and carries no repository (D3812): an entry's build record is the project's own builds/catalog/<entry>/image.json, so adding or removing a repository from the catalog is never a Terraform change. paused is the schedule's own state and defaults to false, so a project that publishes a catalog deploys the schedule running and the installation that wants it stopped writes a true. firebase_project is the installation's Firebase project and not this one on a two-project installation: it is where the job's build leases are written and where its own database role is created and bound (catalogcheck.tf, D1554), and it is unset on an installation with no Firebase backend, where the job submits its builds unleased."
   type = object({
     account_id       = string
     job              = string
@@ -349,12 +349,19 @@ variable "catalog_check" {
       title      = string
       expression = string
     })
+    # The project's build identity's ONE records grant (D3812), which is the
+    # input's for definitions_condition's own reason: its bytes are
+    # internal/infra's to build (gcp.CatalogRecordsCondition) and the plan
+    # review's to read, byte for byte. There is no slug in it — the record
+    # lives at the project's own builds/catalog/<entry>/image.json — and the
+    # title names the account the grant is written for
+    # (internal/infra's buildIdentityRecordsConditionTitle).
+    records_condition = object({
+      title      = string
+      expression = string
+    })
     repositories = list(object({
       slug = string
-      records_condition = object({
-        title      = string
-        expression = string
-      })
       # The repository's provider credential (internal/infra's
       # CatalogCheckRepository.GitSecretID), which this module granted the
       # project's build identity a secretAccessor on until IS8 (D3330): a
@@ -392,13 +399,12 @@ variable "catalog_check" {
       length(var.catalog_check.image) > 0 &&
       length(var.catalog_check.repositories) > 0 &&
       alltrue([for r in var.catalog_check.repositories : can(regex("^[a-z0-9-]+$", r.slug))]) &&
-      alltrue([for r in var.catalog_check.repositories :
-        length(r.records_condition.title) > 0 && length(r.records_condition.expression) > 0
-      ]) &&
+      length(var.catalog_check.records_condition.title) > 0 &&
+      length(var.catalog_check.records_condition.expression) > 0 &&
       length(var.catalog_check.definitions_condition.title) > 0 &&
       length(var.catalog_check.definitions_condition.expression) > 0
     )
-    error_message = "catalog_check needs the service account ID fugaro-catalog-check — the one internal/infra/tf reads as this job's own kind of principal, so a job-account-shaped ID would be covered by the rows that accept those — an image, a job name that starts with fugarochk- (ls counts the fugaro- ones as workflow jobs, and the alert policies match ^fugarochk-), a Scheduler job name and region, and at least one repository with a slug and the two IAM conditions."
+    error_message = "catalog_check needs the service account ID fugaro-catalog-check — the one internal/infra/tf reads as this job's own kind of principal, so a job-account-shaped ID would be covered by the rows that accept those — an image, a job name that starts with fugarochk- (ls counts the fugaro- ones as workflow jobs, and the alert policies match ^fugarochk-), a Scheduler job name and region, at least one repository with a slug, and the two IAM conditions the project's build identity's grants carry."
   }
 
   # firebase_project names a project the job's lease role is created in and

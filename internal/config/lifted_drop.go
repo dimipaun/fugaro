@@ -191,6 +191,10 @@ func dropLifted(m map[string]any, path string) ([]RetiredKeyNote, bool) {
 // expected and carries no line of either file — the layer arm's own decode
 // says so in the same words.
 func decodeTree(tree map[string]any) (*Config, []Problem) {
+	// The retired agent auth key is dropped here too (RA20): the keep-retired arm
+	// still carries it for the migration, and AgentOf decodes a tree that still
+	// writes it, so the field would be refused as an unknown key without this.
+	tree, _ = dropRetiredAuth(tree)
 	out, err := yaml.Marshal(tree)
 	if err != nil {
 		return nil, []Problem{{Message: "resolving: " + err.Error()}}

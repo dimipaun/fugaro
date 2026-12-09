@@ -144,6 +144,7 @@ func reportWithMessages(rec *runstore.Record, location string, tail *LogTail, fu
 	b.WriteString(triageStatusLine(rec))
 	b.WriteString(stageTable(rec))
 	b.WriteString(verifyTable(rec))
+	b.WriteString(verifyScopeLine(rec))
 	if rec.Outcome == runstore.OutcomeArtifacts {
 		b.WriteString(artifactsSection(rec))
 	}
@@ -284,6 +285,26 @@ func verifyTimeLine(rec *runstore.Record, total float64) string {
 		line += fmt.Sprintf(", %.0f%% of the run's %s wall clock", 100*total/wall, secsText(wall))
 	}
 	return line + "\n\n"
+}
+
+// verifyScopeLine is the report's one line naming the launch's verify scope:
+// the -run filter and the packages it applied to, from the newest verify record
+// that carries one, under the verify table. A launch names one scope for its
+// whole run, so the line is said once however many of the run's records carry
+// it. "" when no record does, which is every unscoped run and every record
+// written before the field existed.
+//
+// The filter is the record's own text, and the record is a file the run's own
+// agent can rewrite, so it goes through inlineText: a newline in it would end
+// the line the report wrote — and the line after it would read as the report's
+// own — and a mention or a marker in it must not reach the body as either.
+func verifyScopeLine(rec *runstore.Record) string {
+	for i := len(rec.Verify) - 1; i >= 0; i-- {
+		if rec.Verify[i].ScopeFilter != "" {
+			return "**Verify scoped to** `" + inlineText(rec.Verify[i].ScopeFilter) + "`\n\n"
+		}
+	}
+	return ""
 }
 
 // wallClockSeconds is the run's elapsed time as its record states it: what

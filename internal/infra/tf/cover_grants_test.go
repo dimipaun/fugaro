@@ -1961,63 +1961,81 @@ func TestCatalogCheckAccountIsItsOwnPrincipalKind(t *testing.T) {
 }
 
 // TestCatalogCheckRecordsGrant: the one row that accepts the project's catalog
-// check job (D1148) accepts ONE grant, and the CONDITION is what makes it the
-// modules' own. The ID and the project name the account; the reach is the
-// condition, which the module builds from its own input, one entry per
-// repository (catalogcheck.tf's catalog_check_records:
-// gcp.CatalogRecordsConditionTitle over gcp.CatalogRecordsCondition). That
-// check is what keeps the row to the module's own condition: without it the row
-// covers a records condition retitled for another repository, one naming
-// another run's bucket, and one widened past the catalog segment. The
-// per-repository job's prefix, the build account's read and the launchers'
-// condition are a different check's subject — the objectUser branch refuses
-// this account's name under any condition that is not the module's records
-// grant, before it reads a condition at all — and each of those shapes is a
-// case below too.
+// check job (D1148) and the project's build identity (B6, D2301) accepts TWO
+// grants between them, one per account, and the CONDITION is what makes each of
+// them the modules' own. The ID and the project name the account; the reach is
+// the condition, and since D3812 neither condition carries a repository: the
+// identity writes a catalog entry's record at the project's own key
+// (build_identity.tf's build_identity_records, over gcp.CatalogRecordsCondition,
+// titled gcp.CatalogRepositoryRecordsConditionTitlePrefix +
+// BuildIdentityAccountID), and the check job reads it and writes its own check
+// state beside any repository's entries (catalogcheck.tf's catalog_check_records,
+// over CatalogCheckRecordsCondition, titled with the same prefix and its own
+// account). Which account a title names is what says WHICH of the two a grant
+// claims to be, so a plan cannot read one account's grant as the other's.
 //
-// Both spellings of the member are admitted, for their own reasons: the plan
-// that first deploys the job computes it from the account the same module
-// creates (nothing in that plan names the account, and a named member would be
-// an account no resource in it makes), and the plan that adds a repository to
-// an installation that already has the job names it, because the account is
-// already applied.
+// The check is also what retires the old shape: a records grant titled for a
+// repository, and the per-repository expression under it, was the modules' own
+// until D3812 and is refused here now, with the account's own other spellings
+// and the catalog-read condition.
 //
-// Everything else is refused, one case each: no condition, another condition of
-// this codebase's own (a repository job's prefix, the build account's read of
-// the copied definitions, the launchers'), the records condition retitled for
-// another repository, on another bucket, widened past the catalog segment, with
-// a description, another kind of principal (a repository's job account, a build
-// account, a person on the review screen, a lookalike account in another
-// project, a computed member from an account this one is not), and another role
-// (objectAdmin under the records condition, objectAdmin with none — the shape
-// the modules DO grant objectAdmin in, to people — and objectViewer under the
-// records condition).
+// Both spellings of each member are admitted, for their own reasons: the plan
+// that first deploys the account computes the member from the account the same
+// module creates (nothing in that plan names the account, and a named member
+// would be an account no resource in it makes), and any later plan names it,
+// because the account is already applied. The identity's named form additionally
+// requires the plan to HOLD the account the title names — an update plan lists
+// it as a no-op — which is buildIdentityGrantAccount's rule and not the job
+// account's.
+//
+// Everything else is refused, one case each: no condition, a title naming
+// something that is not either account (a repository's slug, the retired
+// shape's own title included), one account's title over the other's condition,
+// the records condition on another bucket, with a description, another
+// condition of this codebase's own (a repository job's prefix, the build
+// account's read of the copied definitions, the launchers'), another kind of
+// principal (a repository's job account, a build account, a person on the
+// review screen, a lookalike account in another project, a computed member from
+// an account this one is not), and another role (objectAdmin under the records
+// condition, objectAdmin with none — the shape the modules DO grant objectAdmin
+// in, to people — and objectViewer under the records condition).
 //
 // Mutations (each run, then restored):
 //
 //   - Drop the expression comparison from catalogRecordsGrant, so any condition
-//     under the title's slug passes: the retitled, on-another-bucket and
-//     widened cases pass. The job-prefix, catalog-read and launcher cases stay
-//     refused, because their titles fail the prefix cut before the comparison
-//     is reached — what catches them is the objectUser branch's guard on this
-//     account's name. Dropping catalogRecordsGrant whole (the member alone)
-//     fails the same three cases and no others, and dropping that guard instead
-//     lets the job-prefix, catalog-read and launcher cases pass while every
-//     other case here still refuses.
-//   - Give roles/storage.objectAdmin the toCatalogCheck bit: both objectAdmin
-//     cases pass, on the role table's own check.
-//   - Drop the slug check from catalogRecordsGrant, so any title after the
-//     prefix counts as a slug: the two injected-title cases pass, because the
-//     expression is built from that same title, and every other case here stays
-//     refused.
-//   - Give roles/storage.objectViewer the bit: the objectViewer case is refused
-//     anyway, under the tokens/ sentence rather than this one, so what catches
-//     that widening is the row-pin loop in
-//     TestCatalogCheckAccountIsItsOwnPrincipalKind — which fails under the two
-//     bit-granting mutations and not under the first.
+//     passes for an account the title names: one account's title over the
+//     other's condition passes, and so does the on-another-bucket case, for the
+//     account whose title still fits. The job-prefix, catalog-read and launcher
+//     cases stay refused, because their titles fail the prefix cut before the
+//     comparison is reached — what catches them is the objectUser branch's guard
+//     on the check job's name — and the slug-titled cases stay refused at the
+//     switch's default arm.
+//   - Read the title's ID as the check job's account whatever it is (drop the
+//     switch's default arm, so every title after the prefix counts as that
+//     account): the retitled cases pass, because the expression is compared
+//     against that account's condition, and no other case here changes.
+//   - Give roles/storage.objectAdmin the toCatalogCheck or the toBuildIdentity
+//     bit: both objectAdmin cases pass, on the role table's own check.
+//   - Give roles/storage.objectViewer either bit: the objectViewer case is
+//     refused anyway, under the tokens/ sentence rather than this one, so what
+//     catches that widening is the row-pin loop in
+//     TestCatalogCheckAccountIsItsOwnPrincipalKind — which fails under the
+//     bit-granting mutations and not under the first two.
 func TestCatalogCheckRecordsGrant(t *testing.T) {
-	const slug = "acme-web-0123456789abcdef"
-	records := gcp.CatalogRecordsCondition(cbBucket, slug)
+	const (
+		slug = "acme-web-0123456789abcdef"
+		// The two accounts, their members, and the title each grant is written
+		// under (the prefix every records grant carries plus the account).
+		identityMember = "serviceAccount:" + BuildIdentityAccountID + "@proj-1.iam.gserviceaccount.com"
+		identityTitle  = gcp.CatalogRepositoryRecordsConditionTitlePrefix + BuildIdentityAccountID
+		checkTitle     = gcp.CatalogRepositoryRecordsConditionTitlePrefix + CatalogCheckAccountID
+	)
+	identityRecords := gcp.CatalogRecordsCondition(cbBucket)
+	checkRecords := CatalogCheckRecordsCondition(cbBucket)
+	// The retired shape, whole: the title and the expression of one
+	// repository's records grant, which the modules wrote until D3812.
+	retiredTitle := gcp.CatalogRepositoryRecordsConditionTitle(slug)
+	retiredExpr := gcp.CatalogRepositoryRecordsCondition(cbBucket, slug)
 	// proj-1 first — the installation's own project, which isCatalogCheckMember
 	// reads — with proj-1234 beside it, so the other kinds of principal below
 	// are read as accounts of this run rather than as strangers.
@@ -2026,6 +2044,7 @@ func TestCatalogCheckRecordsGrant(t *testing.T) {
 	for name, tc := range map[string]struct {
 		member  string // "" for the computed member a first plan writes
 		sa      string // the account ID the grant's module creates beside it, "" for none
+		held    string // the account ID the plan finds already applied (a no-op), "" for none
 		role    string
 		noCond  bool // the grant carries no condition block at all
 		title   string
@@ -2034,15 +2053,45 @@ func TestCatalogCheckRecordsGrant(t *testing.T) {
 		covered bool
 		want    string
 	}{
-		"the modules' grant, the job's account named outright": {
+		"the identity's grant, the account named outright": {
+			member: identityMember, held: BuildIdentityAccountID, role: "roles/storage.objectUser",
+			title: identityTitle, expr: identityRecords, covered: true},
+		"the identity's grant, the member computed from the account the module creates": {
+			sa: BuildIdentityAccountID, role: "roles/storage.objectUser",
+			title: identityTitle, expr: identityRecords, covered: true},
+		"the check job's grant, the account named outright": {
 			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, covered: true},
-		"the modules' grant, the member computed from the account the module creates": {
+			title: checkTitle, expr: checkRecords, covered: true},
+		"the check job's grant, the member computed from the account the module creates": {
 			sa: CatalogCheckAccountID, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, covered: true},
+			title: checkTitle, expr: checkRecords, covered: true},
 		"no condition at all": {
 			member: catalogCheckMember, role: "roles/storage.objectUser", noCond: true,
 			want: "no condition"},
+		"the identity's title over the check job's wider condition": {
+			member: identityMember, held: BuildIdentityAccountID, role: "roles/storage.objectUser",
+			title: identityTitle, expr: checkRecords, want: "condition"},
+		"the check job's title over the identity's condition": {
+			member: catalogCheckMember, role: "roles/storage.objectUser",
+			title: checkTitle, expr: identityRecords, want: "catalog check job"},
+		"the retired per-repository grant of the identity": {
+			member: identityMember, held: BuildIdentityAccountID, role: "roles/storage.objectUser",
+			title: retiredTitle, expr: retiredExpr, want: "condition"},
+		"the retired per-repository grant of the check job": {
+			member: catalogCheckMember, role: "roles/storage.objectUser",
+			title: retiredTitle, expr: retiredExpr, want: "catalog check job"},
+		"the identity's condition retitled for a repository": {
+			member: identityMember, held: BuildIdentityAccountID, role: "roles/storage.objectUser",
+			title: retiredTitle, expr: identityRecords, want: "condition"},
+		"the records condition on another bucket": {
+			member: identityMember, held: BuildIdentityAccountID, role: "roles/storage.objectUser",
+			title: identityTitle, expr: gcp.CatalogRecordsCondition("fugaro-runs-other"), want: "condition"},
+		"the check job's condition on another bucket": {
+			member: catalogCheckMember, role: "roles/storage.objectUser",
+			title: checkTitle, expr: CatalogCheckRecordsCondition("fugaro-runs-other"), want: "catalog check job"},
+		"the records condition with a description": {
+			member: catalogCheckMember, role: "roles/storage.objectUser",
+			title: checkTitle, expr: checkRecords, desc: "x", want: "description"},
 		"a repository job's prefix condition": {
 			member: catalogCheckMember, role: "roles/storage.objectUser", title: "fugaro-x",
 			expr: gcp.BucketCondition(cbBucket, gcp.JobBucketPrefixes, slug), want: "catalog check job"},
@@ -2054,64 +2103,31 @@ func TestCatalogCheckRecordsGrant(t *testing.T) {
 			member: catalogCheckMember, role: "roles/storage.objectUser",
 			title: gcp.LauncherBucketConditionTitle, expr: gcp.LauncherBucketCondition(cbBucket),
 			want: "catalog check job"},
-		"the records condition retitled for another repository": {
-			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle("some-other-repo-0123456789abcdef"), expr: records,
-			want: "catalog check job"},
-		"the records condition on another bucket": {
-			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: gcp.CatalogRecordsCondition("fugaro-runs-other", slug),
-			want: "catalog check job"},
-		"the records condition widened past the catalog segment": {
-			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug),
-			expr:  gcp.BucketCondition(cbBucket, []string{"builds"}, slug), want: "catalog check job"},
-		// The title and the expression are BOTH the plan's words, and the
-		// module builds the expression from the slug the title carries, so a
-		// slug that is not a slug builds whatever condition the plan asks for
-		// and the comparison below admits it. These two are that attack: the
-		// first closes the clause's string literal and opens a condition that
-		// matches nearly the whole bucket (every repository's builds/, runs/
-		// and tokens/ with it), which is what this account's row exists to
-		// refuse; the second walks a path out of the catalogue's own prefix.
-		"a title whose slug closes the condition's string literal": {
-			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(`") || !resource.name.endsWith("`),
-			expr:  gcp.CatalogRecordsCondition(cbBucket, `") || !resource.name.endsWith("`),
-			want:  "catalog check job"},
-		"a title whose slug walks out of the catalog segment": {
-			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(`x/../../tokens/y`),
-			expr:  gcp.CatalogRecordsCondition(cbBucket, `x/../../tokens/y`),
-			want:  "catalog check job"},
-		"the records condition with a description": {
-			member: catalogCheckMember, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, desc: "x", want: "description"},
 		"another kind of principal: a repository's job account": {
 			member: cbJobSA, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, want: "condition"},
+			title: checkTitle, expr: checkRecords, want: "condition"},
 		"another kind of principal: a build account": {
 			member: cbBuildSA, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, want: "condition"},
+			title: checkTitle, expr: checkRecords, want: "condition"},
 		"another kind of principal: a person on the review screen": {
 			member: cbPerson, role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, want: "to a person"},
+			title: checkTitle, expr: checkRecords, want: "to a person"},
 		"another kind of principal: a lookalike account in another project": {
 			member: "serviceAccount:" + CatalogCheckAccountID + "@fp-2.iam.gserviceaccount.com",
-			role:   "roles/storage.objectUser", title: gcp.CatalogRecordsConditionTitle(slug), expr: records,
+			role:   "roles/storage.objectUser", title: checkTitle, expr: checkRecords,
 			want: "not on the review screen"},
 		"another kind of principal: an account the module creates for something else": {
 			sa: "fugaro-history", role: "roles/storage.objectUser",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, want: "condition"},
+			title: identityTitle, expr: identityRecords, want: "condition"},
 		"another role: objectAdmin under the records condition": {
 			member: catalogCheckMember, role: "roles/storage.objectAdmin",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, want: "the installation's modules do not grant it to"},
+			title: checkTitle, expr: checkRecords, want: "the installation's modules do not grant it to"},
 		"another role: objectAdmin with no condition": {
 			member: catalogCheckMember, role: "roles/storage.objectAdmin", noCond: true,
 			want: "the installation's modules do not grant it to"},
 		"another role: objectViewer under the records condition": {
 			member: catalogCheckMember, role: "roles/storage.objectViewer",
-			title: gcp.CatalogRecordsConditionTitle(slug), expr: records, want: "the installation's modules do not grant it to"},
+			title: checkTitle, expr: checkRecords, want: "the installation's modules do not grant it to"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			after := map[string]any{"bucket": cbBucket, "member": tc.member, "role": tc.role}
@@ -2130,10 +2146,14 @@ func TestCatalogCheckRecordsGrant(t *testing.T) {
 				Type:    "google_storage_bucket_iam_member",
 				Change:  Change{Actions: []string{"create"}, After: after, AfterUnknown: unk},
 			}}
-			if tc.sa != "" {
+			if tc.sa != "" || tc.held != "" {
+				id, action := tc.sa, "create"
+				if tc.held != "" {
+					id, action = tc.held, "no-op"
+				}
 				changes = append([]ResourceChange{{
 					Address: "module.installation.google_service_account.catalog_check", Type: "google_service_account",
-					Change: Change{Actions: []string{"create"}, After: map[string]any{"account_id": tc.sa}},
+					Change: Change{Actions: []string{action}, After: map[string]any{"account_id": id}},
 				}}, changes...)
 			}
 			got := c.NotCovered(&Plan{ResourceChanges: changes}, nil)

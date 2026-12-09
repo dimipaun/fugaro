@@ -671,6 +671,7 @@ flag	image build	value		--config
 flag	image build	value		--gcp-project
 flag	image build	value		--platform
 flag	image build	value		--project
+flag	image build	value		--ref
 flag	image build	value		--region
 flag	image build	value		--repo
 flag	image build	value		--tag
@@ -1253,6 +1254,8 @@ flag	run	value		--used-review-rounds
 flag	run	value		--used-time
 flag	run	value		--used-tokens
 flag	run	value		--used-usd
+flag	run	value		--verify-packages
+flag	run	value		--verify-run
 flag	run	value		--workflow
 flag	runs	bool	-h	--help
 flag	runs	bool	-v	--verbose

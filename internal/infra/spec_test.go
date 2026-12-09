@@ -2041,7 +2041,7 @@ const repoRootMixedLC = repoRootAPIKeyLC + `stages:
 `
 
 // repoRootCascadeAgent is the one agent block the credentials service serves
-// (config.AuthCascade, CredentialsServiceServes): the repository a switch-on
+// ("cascade"): the repository a switch-on
 // installation may turn onto the service at all.
 const repoRootCascadeAgent = `agent: { auth: cascade }`
 
@@ -2357,7 +2357,7 @@ type repoRootFixture struct {
 // (independent security review of the implementation, m2). The cascade is the
 // switch's own condition, not a preference: the drop of the job's accessors on
 // the model credentials happens only for a repository the service serves, and
-// a cascade job mounts none of them (D143, CredentialsServiceServes).
+// a cascade job mounts none of them (D143).
 var repoRootFixtures = map[string]repoRootFixture{
 	"repo_root":        {agent: repoRootOAuthAgent},
 	"repo_root_vertex": {agent: repoRootVertexAgent},
@@ -2655,15 +2655,13 @@ func repoRootDeployed(t *testing.T, agent, lc, mode string) RepoSpec {
 // fact beside the block is false and not true.
 //
 // The switch is what the address is NOT read from, and the reason is
-// mechanical: localcfg.Repo.CredentialsServiceReady is documented as the
-// switch's own answer and is written from CredentialsServiceServes, which
-// answers false for `vertex` by construction — its model calls are the
-// project's own GCP service — so a root that waited for the switch would carry
-// no block and grant nothing.
+// mechanical: the service serves no `vertex` repository's own credentials — its
+// model calls are the project's own GCP service — so a root that waited for the
+// switch would carry no block and grant nothing.
 //
 // It was written red, and the red step is the first assertion: before
-// CredentialsServiceAddress, repoCredentialsService read CredentialsServiceServes,
-// and a vertex repository's root named no
+// CredentialsServiceAddress, repoCredentialsService read the switch, and a
+// vertex repository's root named no
 // google_cloud_run_v2_service_iam_member.credentials address at all.
 func TestWorkflowSecretsServedForVertex(t *testing.T) {
 	serveBuildClass(t)
@@ -2673,12 +2671,6 @@ func TestWorkflowSecretsServedForVertex(t *testing.T) {
 	on, err := Repo(in)
 	if err != nil {
 		t.Fatal(err)
-	}
-	// The premise: the switch really does answer false for this repository, so
-	// what the assertions below pin is the address arm and not a switch that
-	// happened to be on (CredentialsServiceServes).
-	if CredentialsServiceServes(true, "vertex") {
-		t.Fatal("CredentialsServiceServes(installed, vertex) = true: the switch serves no vertex repository, and a change there would make the vertex arm below say nothing")
 	}
 
 	const invoker = `google_cloud_run_v2_service_iam_member.credentials[0]`
@@ -2855,7 +2847,7 @@ func ownSecretNames(ws WorkflowSpec) []string {
 // claudeMountsOf are the two Claude mounts of a model-mount list: the pair the
 // credentials service serves whole for an `api-key` or `oauth` repository — the
 // Anthropic key and the OAuth token — and therefore the pair the switch takes
-// away (config.ServiceServedAuths). A provider's key is deliberately not
+// away (the service's serve list). A provider's key is deliberately not
 // one of them: it is spent on a route the service forwards rather than attaches
 // (R6, D1634).
 func claudeMountsOf(mounts []string) []string {
@@ -2885,7 +2877,7 @@ func withoutClaudeMounts(mounts []string) []string {
 // withoutModelMounts is mounts with every model credential taken out — the two
 // Claude names and every provider key — which is what a switched repository's
 // job mounts from KS13 on: the `all` arm behind an auth in
-// config.ServiceServedAuths, where before it the two Claude names alone went
+// the service's serve list, where before it the two Claude names alone went
 // (withoutClaudeMounts, the bridge's `anthropic` arm).
 func withoutModelMounts(mounts []string) []string {
 	var out []string
@@ -3491,7 +3483,7 @@ func publishedNode(t *testing.T, proxy bool, repos ...string) *projectpolicy.Pol
 // sandboxChainTable is the routing table that puts the sandbox on the
 // credentials service, which is what a proxied token needs: the service is the
 // process that forwards it, so a repository the switch holds off keeps the
-// token mounted and keeps its account's accessor on it (CredentialsServiceServes).
+// token mounted and keeps its account's accessor on it.
 // The switch is the table alone now (F5) — a repository's file may no longer
 // name one (X2) — so a fixture that needs the service on for this repository
 // writes the table. The launcher's own pool is the source that admits every

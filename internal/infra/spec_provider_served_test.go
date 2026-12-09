@@ -24,8 +24,8 @@ import (
 //
 // Both facts are hung off the SWITCH here and not merely written beside it: a
 // fact is planned only where the same record's switch is on, which is the same
-// value the job's model mounts and its invoker grant are planned from
-// (CredentialsServiceServes). A record that says a fact is on for a repository
+// value the job's model mounts and its invoker grant are planned from. A
+// record that says a fact is on for a repository
 // this plan holds off is therefore inert rather than wrong — the job has no
 // address to a service holding the key and no accessor to reach it — which is
 // what lets the installation door's backfill write the switch alone
@@ -43,7 +43,7 @@ import (
 // reads it, and the record is where the two agree.
 func servedFactsInputs(t *testing.T, facts func(*localcfg.Repo)) Inputs {
 	t.Helper()
-	in := repoRootInputs(t, `agent: { auth: `+config.AuthAPIKey+` }`)
+	in := repoRootInputs(t, `agent: { auth: `+"api-key"+` }`)
 	in.LC = parseLC(t, repoRootAPIKeyLC)
 	serviceReady(t, in.LC, in.Repo)
 	entry := in.LC.Repos[in.Repo]
@@ -60,8 +60,8 @@ func servedFactsInputs(t *testing.T, facts func(*localcfg.Repo)) Inputs {
 
 // servedFactsRig plans that fixture with the switch ON: the credentials service
 // in the installation's outputs, which is what the plan's own first condition
-// of the switch reads (and, for this repository, the rest of them: an api-key
-// auth on a project publishing observe is served, CredentialsServiceServes).
+// of the switch reads (and, for this repository, the rest of them: the table
+// serves it).
 func servedFactsRig(t *testing.T, facts func(*localcfg.Repo)) RepoSpec {
 	t.Helper()
 	in := servedFactsInputs(t, facts)

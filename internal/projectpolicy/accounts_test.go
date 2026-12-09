@@ -321,26 +321,16 @@ func TestPublishedAccountsReadByTheReleaseBehind(t *testing.T) {
 			t.Errorf("the release behind reads accounts.%s.allow_repos = %v, want %v", name, old.AllowRepos, want)
 		}
 	}
-	// The emptied account: DeriveOwnAccounts publishes an entry with an empty
-	// list for it (D3807), and the release behind refuses an empty allow_repos
-	// node-wide (F6) — so the writer's gate refuses the same node, and publish
-	// cannot land it until N+1.
+	// The emptied account is left out of the derived block, because the release
+	// behind refuses an empty allow_repos node-wide (F6).
 	emptied, err := DeriveOwnAccounts(
 		map[string]config.ClaudeAccount{"ops": {}},
 		nil, map[string]RepoAccount{"acme/app": {Provider: "github"}})
 	if err != nil {
 		t.Fatalf("DeriveOwnAccounts: %v", err)
 	}
-	node.Accounts = emptied
-	raw, err = json.Marshal(node)
-	if err != nil {
-		t.Fatalf("marshalling the emptied node: %v", err)
-	}
-	if _, err := readByTheReleaseBehind(accountBlockOf(t, raw)["ops"]); err == nil {
-		t.Error("the release behind read an emptied account's entry, want the node-wide refusal")
-	}
-	if _, _, err := DecodeStrict(raw); err == nil {
-		t.Error("the publisher's gate landed an account with an empty list, which the release behind refuses node-wide")
+	if _, ok := emptied["ops"]; ok {
+		t.Error("an emptied account is derived, want it left out")
 	}
 }
 

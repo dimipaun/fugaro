@@ -40,7 +40,7 @@ func TestParseAppliesDefaults(t *testing.T) {
 	// The two round knobs are 0 here on purpose: their default is per rigor
 	// mode, which no layer of this file knows, so the unset value is what
 	// travels to the run (applyDefaults, rigor.DefaultRounds).
-	if cfg.Agent.Auth != "vertex" || cfg.Agent.ReviewRounds != 0 || cfg.Agent.FirstLineRounds != 0 || cfg.Agent.MaxBudgetUSD != 25 {
+	if cfg.Agent.ReviewRounds != 0 || cfg.Agent.FirstLineRounds != 0 || cfg.Agent.MaxBudgetUSD != 25 {
 		t.Errorf("agent defaults = %+v", cfg.Agent)
 	}
 	w := cfg.Workflows["server"]
@@ -1138,8 +1138,8 @@ func TestAgentOf(t *testing.T) {
 			if !ok {
 				return
 			}
-			if a.Auth != DefaultAgentAuth || a.OAuthToken != "" {
-				t.Errorf("AgentOf = {auth: %q, oauth_token: %q}, want the retired keys dropped", a.Auth, a.OAuthToken)
+			if a.OAuthToken != "" {
+				t.Errorf("AgentOf = {oauth_token: %q}, want the retired keys dropped", a.OAuthToken)
 			}
 		})
 	}

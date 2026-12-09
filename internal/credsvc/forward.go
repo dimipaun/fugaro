@@ -1884,7 +1884,7 @@ func (s *Server) providerCall(ctx context.Context, w http.ResponseWriter, r *htt
 		// be served by (the class rule and the provider tie — checkCandidates),
 		// Check 50's gate for a Claude model, a wait on an entry the owner's own
 		// marks hold, and an unreadable state.
-		s.refuseSelection(ctx, w, id, err, nil, cl.stageName, cl.why)
+		s.refuseSelection(ctx, w, sel, id, err, nil, cl.stageName, cl.why)
 		return
 	}
 	ans, err := s.send(ctx, cl, e)

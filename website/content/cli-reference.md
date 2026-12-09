@@ -3798,9 +3798,10 @@ check the Fugaro skills run at the start of a session.
 With no local Fugaro installation configured, doctor says so and names
 fugaro setup as the fix, rather than guessing at a project.
 
-What doctor prints is a verdict and then only what to do: one sentence and one
-fix per item, each item fugaro update puts right ending in that command.
---all prints every check, the informational lines included, and --security the
+What doctor prints is a verdict and then only what to do: one line per finding
+with its command under it, the findings fugaro update puts right on one line of
+their ids, and a check's repeated findings on one counted line. --all prints
+every check, the informational lines included, and --security the
 IAM and security sweep (who can read a stored credential, who can sign a
 budget token, what a launcher may start). The default view never hides a
 security finding that is a warning, and it says how many findings it left out
@@ -4283,6 +4284,7 @@ Flags:
 | `--no-wait` | bool | `false` | no | submit the Cloud Build build and return without waiting for it |
 | `--platform` | string | `linux/amd64` | no | image platform; Cloud Run runs linux/amd64 |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--ref` | string | "" | no | git ref (branch or tag) of the entry's source repository to read the entry at (default: its default branch) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--repo` | string | "" | no | owner/name (or a path inside its checkout) of the repository to build with Cloud Build (default: the checkout's origin, which it must match) |
 | `--tag` | string | "" | no | tag for the built image (default fugaro-<dir>-<workflow>:local) |
@@ -6525,7 +6527,13 @@ somebody else has since changed is refused rather than landed on top of it.
 
 A session lands every op of the vocabulary — approving a work item or a plan's
 items, setting the goal, closing a decision — on the person's behalf, whose
-name an approval is recorded with. Nothing here asks for a confirmation, and
+name an approval is recorded with. Stopping an item nothing is running is
+yours too: a work_item_cancel moves a queued, failed or blocked item to
+cancelled with the reason it was stopped for, and work_item_archive then takes
+it out of the work list. Pausing one item needs no op of its own: an upsert
+carrying hold true holds it, so the daemon's launch selection starts nothing
+for it, and hold false releases it, with the approval already standing.
+Nothing here asks for a confirmation, and
 --json, a pipe and a coding agent's session work like any other command.
 An approval carries the digest of the spec it approves, which
 `fugaro orchestrator state --json` prints for each item: an approval whose
@@ -9174,6 +9182,8 @@ Flags:
 | `--used-time` | string | "" | no | state that the chain has already used this much wall time, as a duration such as 45m: tighten-only like --used-usd |
 | `--used-tokens` | string | "" | no | state that the chain has already used N tokens, such as 400000: tighten-only like --used-usd, and the one figure a chain whose budget is off reads for the token dimension, which no run record carries |
 | `--used-usd` | string | "" | no | state that the chain has already used X dollars, such as 3 or 2.5: it may only raise what the engine read from the chain's runs (fugaro refuses a figure below it, naming both), which is how a caller accounts for spend the chain's own runs do not hold |
+| `--verify-packages` | string | "" | no | the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe |
+| `--verify-run` | string | "" | no | scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own |
 | `--workflow` | string | "" | no | workflow to run (default: the repo's only workflow) |
 
 Subcommands:

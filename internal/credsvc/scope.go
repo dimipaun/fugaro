@@ -129,23 +129,19 @@ type Scope interface {
 	Outcomes() OutcomeReader
 	// Repos is the repository table this call's repository is resolved
 	// through: the slug a run identity carries (task.Slug) to the canonical
-	// repository name the published policy speaks (projectpolicy.Canonical). A
-	// slug the table does not hold is refused at the pairing and never guessed
-	// from the slug's own text (D1066).
-	//
-	// Two readers resolve through it, and they are one resolution: the pairing
-	// the route was admitted by, and the run's own claim set where a route is
-	// scoped by it instead (C-RS's `repo`, RS2b). A table that answered one and
-	// not the other would be a service whose two answers about one run disagree.
+	// repository name the published policy speaks (projectpolicy.Canonical).
+	// Since T8 it is a WORKSPACE's table alone and a FENCE rather than a lookup
+	// — an installation answers nil and its runs' repositories come from the
+	// identity's own claim (ResolveRepo, R1). A slug the table does not hold is
+	// refused and never guessed from the slug's own text (D1066).
 	//
 	// **The table is the CALLER's, and that is a narrowing a workspace needs.**
-	// An installation's table is every repository it serves (RepositoryTableFor
-	// over its job accounts); a workspace's holds the repositories of the
-	// CALLING job account and no other, which is how a member's run is held to
-	// the repositories the workspace owner declared for that account — one for
-	// a repository's own job, several for a shared project job (R6, D2992) —
-	// and how a repository outside the list is refused with the typed reason
-	// that names the workspace owner's `fugaro update` (R19, F28).
+	// A workspace's table holds the repositories of the CALLING job account and
+	// no other, which is how a member's run is held to the repositories the
+	// workspace owner declared for that account — one for a repository's own
+	// job, several for a shared project job (R6, D2992) — and how a repository
+	// outside the list is refused with the typed reason that names the
+	// workspace owner's `fugaro update` (R19, F28).
 	Repos() map[string]string
 	// Offering is the pool this call may be served from. See OfferingReader.
 	Offering() OfferingReader

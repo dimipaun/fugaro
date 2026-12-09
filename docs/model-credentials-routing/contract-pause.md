@@ -150,12 +150,20 @@ above, the in-job wait is unchanged, and `pause.min_pause` and `pause.max_pause`
 pause.
 
 `why` (`runstore.PauseMemberWhy`) is the cause of the exhaustion, one short closed line a person
-reads, and rides with every action: the credential's name (never a value), the upstream status and
-error type, and the reset source — one of `unified-header`, `retry-after`, `backoff` or `quota`.
+reads, and rides with every action. It names a credential, never a value, and it has two shapes.
+When the call that met the exhaustion wrote the mark itself, it carries that mark's own evidence:
+the credential's name, the upstream status and error type, and the reset source — one of
+`unified-header`, `retry-after`, `backoff` or `quota`. When the exhaustion was already marked —
+every call after the first, the shape the pauses of 2026-12-08 came in — the call has no fresh
+evidence to name, so the cause reads the class off the mark the earliest reset belongs to and
+appends the credentials the selection tried: `usage limit on bmb until 2026-12-08T18:59Z; tried:
+bmb, default`, where a mark held without a named reset reads `backoff` instead of `usage limit`.
+
 It is optional and absent when the service has none to name; a reader that does not know it ignores
 it. The runner keeps it in the pause record's own `why`, in the pause's reason, and in the sentence
-a halted-for-credential run ends with, and `fugaro diagnose` and `runs show` print it on a paused
-or halted-for-credential run.
+a halted-for-credential run ends with; `fugaro diagnose --json` exposes it as `row.pause.cause` and
+`runs show` prints it on a paused or halted-for-credential run, and the service logs the same
+sentence on the one line it writes when it decides a pause.
 
 **These members are sent only to a caller that sent the stage header** (R24, F57). The member is
 added to the answer for a caller that declared its stage and is absent from the answer to one that

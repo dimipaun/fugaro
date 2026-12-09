@@ -369,23 +369,24 @@ func TestCatalogBuildMountsItsSecretAsAFileNeverAnEnv(t *testing.T) {
 }
 
 // TestCatalogBuildWritesARecordTheCheckReads: the build writes the entry's
-// record under builds/<slug>/, the prefix the daily check already reads, and
-// the record holds what the build itself measured: the copied object's generation, the sha256 of the
+// record at the project's own key (builds/catalog/<entry>/image.json, D3812),
+// which is what the identity's ONE records grant covers and what the daily
+// check reads first, and the record holds what the build itself measured: the
+// copied object's generation, the sha256 of the
 // bytes it built, the commit the copy was taken from and the pushed digest.
-// A record key under builds/catalog/ would need a write grant this task
-// deliberately does not give a build (its catalog grant is read-only).
+// The per-repository key the build wrote before is the check's fallback for one
+// release and not a key any build writes: no grant covers it any more.
 func TestCatalogBuildWritesARecordTheCheckReads(t *testing.T) {
 	s := catalogBuildSpec(t)
-	slug := catalogSlug(t)
-	key, err := CatalogRecordKey(slug, "agent")
+	key, err := CatalogRecordKey("agent")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "builds/" + slug + "/catalog/agent/image.json"; key != want {
+	if want := "builds/catalog/agent/image.json"; key != want {
 		t.Fatalf("CatalogRecordKey = %q, want %q", key, want)
 	}
-	if !strings.HasPrefix(key, "builds/"+slug+"/") {
-		t.Fatalf("the record key %q is outside the repository's own prefix", key)
+	if strings.HasPrefix(key, "builds/"+catalogSlug(t)+"/") {
+		t.Fatalf("the record key %q is under a repository's own prefix, which the identity's grant no longer covers", key)
 	}
 	b, err := CatalogBuildRequest("proj-1234", s)
 	if err != nil {
@@ -795,7 +796,7 @@ func TestCatalogReadConditionCoversEveryCopy(t *testing.T) {
 			t.Fatalf("the read step's key %q is not under the prefix the grant names (%s): %q", key, CatalogBucketPrefix, cond)
 		}
 	}
-	key, err := CatalogRecordKey(catalogSlug(t), "agent")
+	key, err := CatalogLegacyRecordKey(catalogSlug(t), "agent")
 	if err != nil {
 		t.Fatal(err)
 	}

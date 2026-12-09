@@ -1286,9 +1286,8 @@ func (r *run) policyCloneURL(ctx context.Context, kind, where string) (string, e
 // identity and the policy come from admissionCheck, which runs before any git
 // credential exists.
 //
-// auth is the run's own configuration's auth, handed in by runner.go and not
-// read here: this door is the arm a `vertex` file takes (R1), and a cloud run
-// reads no auth at all. RA27 deletes the parameter.
+// It reads no auth: this door is the arm a `vertex` file takes (R1), and a cloud
+// run reads no auth at all.
 //
 // Three rules, and each is a way for the job and the run to disagree:
 //
@@ -1326,13 +1325,13 @@ func (r *run) policyCloneURL(ctx context.Context, kind, where string) (string, e
 // read at all: the variant holds no token whose account the policy could bound,
 // and the job it is in may be the installation's implicit default review-only
 // job, whose profile no policy need define.
-func (r *run) checkProjectJobAccount(ctx context.Context, auth string) error {
+func (r *run) checkProjectJobAccount(ctx context.Context) error {
 	job, project := r.projectJob()
 	if !project {
 		return nil
 	}
 	if job.profileJob() {
-		return r.checkProjectJobServed(job, auth)
+		return r.checkProjectJobServed(job)
 	}
 	if job.Class == classReview {
 		// The review arm is asked before the policy is, because nothing it
@@ -1351,7 +1350,7 @@ func (r *run) checkProjectJobAccount(ctx context.Context, auth string) error {
 		// (internal/infra's reviewVariant clones it), so a served profile's
 		// review job carries this fact too — an arm asked first would admit
 		// the very run the review arm exists to refuse.
-		return r.checkProjectJobServed(job, auth)
+		return r.checkProjectJobServed(job)
 	}
 	p, found, err := r.projectPolicy(ctx)
 	if err != nil {
@@ -1522,7 +1521,7 @@ func mountedModelEnv(env []string) bool {
 //     job's own GCP identity — and a run that reaches neither is refused
 //     upstream instead (noAuthRefusal), with the sentence that names the fix
 //     the launcher has.
-func (r *run) checkProjectJobServed(job jobTriple, auth string) error {
+func (r *run) checkProjectJobServed(job jobTriple) error {
 	return nil
 }
 

@@ -28,9 +28,10 @@ import (
 // repository the config does not enroll is left off: it is not a repository
 // this project serves, so no account needs to reach it.
 //
-// An account whose allow_data_to is empty is published with an empty list, not
-// dropped: an account that serves nobody is a state the node may state (D3807),
-// and its emptiness must not stall an update.
+// An account whose allow_data_to is empty is left out of the block: the release
+// behind refuses an empty allow_repos node-wide, so publishing one would stall
+// every update and cost a run in flight the policy. The empty list the node may
+// state (D3807) waits for the release after, with the allow_data_to field.
 //
 // The two non-account values of the axis (config.AnthropicKeyAccount,
 // config.ProviderKeyAccount) are read per D3804: the project's own Anthropic API
@@ -49,6 +50,9 @@ func DeriveOwnAccounts(accounts map[string]config.ClaudeAccount, projectSecrets 
 		if err != nil {
 			return nil, fmt.Errorf("projectpolicy: claude_accounts.%s.allow_data_to: %w", ref, err)
 		}
+		if len(list) == 0 {
+			continue
+		}
 		out[ref] = NewAccount(list)
 	}
 	// The default account's reach is project_secrets': "default" is reserved in
@@ -64,7 +68,9 @@ func DeriveOwnAccounts(accounts map[string]config.ClaudeAccount, projectSecrets 
 		if err != nil {
 			return nil, fmt.Errorf("projectpolicy: project_secrets.%s.allow_data_to: %w", defaultSecret, err)
 		}
-		out[config.DefaultClaudeAccount] = NewAccount(list)
+		if len(list) > 0 {
+			out[config.DefaultClaudeAccount] = NewAccount(list)
+		}
 	}
 	// The axis's two non-account values (D3804). Each is published only when it
 	// reaches at least one enrolled repository: an entry that serves nobody is

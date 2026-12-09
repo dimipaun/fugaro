@@ -64,8 +64,8 @@ func TestDeriveOwnAccountsIgnoresProfilesAndRepos(t *testing.T) {
 // provider key reaches every repository the project enrolls, because its
 // credential is the credentials service's own and no entry narrows it; and the
 // default account's reach is the project_secrets entry that stores its token
-// project-wide. An account with no allow_data_to is published empty, not dropped
-// (D3807).
+// project-wide. An account with no allow_data_to is left out of the block: the
+// release behind refuses an empty list node-wide.
 func TestDeriveOwnAccountsPublishesTheAxisValues(t *testing.T) {
 	accounts := map[string]config.ClaudeAccount{
 		"emptied": {},
@@ -84,13 +84,15 @@ func TestDeriveOwnAccountsPublishesTheAxisValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]string{
-		"emptied":                   {},
 		config.DefaultClaudeAccount: {"github/acme/app", "github/acme/tools"},
 		config.AnthropicKeyAccount:  {"github/acme/app"},
 		config.ProviderKeyAccount:   {"github/acme/app", "github/acme/other", "github/acme/tools"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("derived %v, want the entries %v", sortedStringKeys(got), sortedStringKeys(want))
+	}
+	if _, ok := got["emptied"]; ok {
+		t.Errorf("accounts.emptied is published, want it left out")
 	}
 	for name, list := range want {
 		acct, ok := got[name]

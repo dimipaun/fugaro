@@ -100,19 +100,29 @@ type CatalogCheckSpec struct {
 	// catalog definitions (builds/catalog/), byte for byte the condition
 	// gcp builds and the installation module writes.
 	DefinitionsCondition Condition `json:"definitions_condition"`
-	// Repositories is one entry per repository whose build records and check
-	// state the job may reach (builds/<slug>/catalog/), each under its own
-	// condition: one repository's entries and no other's.
+	// RecordsCondition is the project's build identity's write of a catalog
+	// entry's build record (builds/catalog/<entry>/image.json): the ONE
+	// conditional records grant that account holds, byte for byte
+	// gcp.CatalogRecordsCondition, whose title names the account it is written
+	// for (buildIdentityRecordsConditionTitle). It is one condition and not one
+	// per repository (D3812): an entry's record is the project's, so a
+	// repository added to or removed from the catalog is a tfvars change of the
+	// job's assignment alone and never of a grant.
+	RecordsCondition Condition `json:"records_condition"`
+	// Repositories is one entry per repository whose entries the catalog
+	// builds: the slug the job's own check state of those entries lives under,
+	// and the provider credential a build of one of them clones with.
 	Repositories []CatalogCheckRepository `json:"repositories"`
 }
 
-// CatalogCheckRepository is one repository's records grant: the storage slug
-// the job's build records live under, the IAM condition scoping the grant to
-// that slug's catalog area, and the provider credential a build of one of its
-// entries clones with.
+// CatalogCheckRepository is one repository the catalog's entries build in: the
+// storage slug the entries' check state lives under
+// (builds/<slug>/catalog/<entry>/check.json) and the provider credential a
+// build of one of them clones with. It carries no IAM condition of its own any
+// more (D3812): the two grants the records reach are the project's, and the
+// slug here is what the job's assignment is keyed by.
 type CatalogCheckRepository struct {
-	Slug             string    `json:"slug"`
-	RecordsCondition Condition `json:"records_condition"`
+	Slug string `json:"slug"`
 	// GitSecretID is the repository's provider credential — the secret a build
 	// of one of its entries resolves through AvailableSecrets, and the same
 	// value CatalogCheckRepoSpec carries for the job's own submissions
@@ -329,6 +339,10 @@ func catalogCheckSpec(lc *localcfg.Config, bucket string, paused bool, container
 			Title:      gcp.CatalogReadConditionTitle(tf.CatalogCheckAccountID),
 			Expression: gcp.CatalogReadCondition(bucket),
 		},
+		RecordsCondition: Condition{
+			Title:      buildIdentityRecordsConditionTitle,
+			Expression: gcp.CatalogRecordsCondition(bucket),
+		},
 		Repositories: make([]CatalogCheckRepository, 0, len(repos)),
 	}
 	for _, r := range repos {
@@ -340,10 +354,6 @@ func catalogCheckSpec(lc *localcfg.Config, bucket string, paused bool, container
 			OwnGitSecretID: own,
 			Slug:           r.Slug,
 			GitSecretID:    r.grantedGitSecretID,
-			RecordsCondition: Condition{
-				Title:      gcp.CatalogRecordsConditionTitle(r.Slug),
-				Expression: gcp.CatalogRecordsCondition(bucket, r.Slug),
-			},
 		})
 	}
 	return out, nil
@@ -484,8 +494,10 @@ func CatalogRepos(lc *localcfg.Config) ([]CatalogCheckRepoSpec, error) {
 // a night instead of building it as some other repository's account. The
 // reasons a repository is left out are the ones the repository root refuses or
 // skips for: no provider kind the config names, no workflow to render the
-// smoke's spec for, no git credential for its provider, a GitHub repository
-// with no App ID, or a name no provider could address.
+// smoke's spec for, no git credential for its provider, or a name no provider
+// could address. A GitHub repository that records no App ID is NOT one of them:
+// the credential step takes the App ID from the credentials service's own
+// record of the repository (D3813).
 func catalogCheckRepos(lc *localcfg.Config, cat *config.Catalog, containers map[string]string, own map[string]bool) ([]CatalogCheckRepoSpec, error) {
 	var out []CatalogCheckRepoSpec
 	// at resolves a canonical repository name to the repository that answers for
@@ -634,12 +646,13 @@ func catalogCheckRepo(lc *localcfg.Config, name string, containers map[string]st
 		gitUser = bitbucket.GitUsername
 	case gitprov.KindGitHub:
 		gitUser = githubGitUser
-		if !appIDRE.MatchString(r.GitHubAppID) {
-			// The repository root refuses this too (--github-app-id): a GitHub
-			// build with no App ID cannot mint the installation token it clones
-			// with.
-			return CatalogCheckRepoSpec{}, false, nil
-		}
+		// A repository that records no App ID is assigned like any other: the
+		// App ID is the credential's own fact and not the assignment's, D3813's
+		// read mint needs none from the caller, and the value here is "" to the
+		// spec. Left out, every GitHub entry of a project that records no App
+		// ID was passed over -- and D3811 makes the assignment the only answer
+		// to whose build an entry is, so passing one over silently is a wrong
+		// answer rather than a smaller one.
 	default:
 		return CatalogCheckRepoSpec{}, false, nil
 	}
@@ -681,4 +694,49 @@ func catalogCheckRepo(lc *localcfg.Config, name string, containers map[string]st
 		Workflow:            workflows[0],
 		BuildServiceAccount: serviceAccountEmail(gcp.BuildServiceAccountID(slug), lc.GCPProject),
 	}, true, nil
+}
+
+// catalogCheckRecordsRowPrefix is the address of the catalog check job's
+// per-repository records grants until D3812: one instance per repository whose
+// entries the catalog builds, keyed by the repository's slug and scoped to that
+// repository's builds/<slug>/catalog/ (modules/installation/catalogcheck.tf's
+// for_each, one count = 1 after the task). The grant is the project's own now —
+// the record it reads lives under the project's key, and the check state it
+// writes under any repository's is reached by the catalog segment rather than
+// by a slug — so the state of an installation at the release behind is a plan
+// of deletes at these addresses and at no others.
+//
+// The opening bracket and the quote that follows it are both part of the
+// prefix, for the two reasons buildIdentityRecordsRowPrefix gives: the bracket
+// keeps a differently named row out, and the quote keeps out the count = 1 row
+// the module declares after the task (catalog_check_records[0]), whose delete
+// is the check job losing its records reach and not this change.
+const catalogCheckRecordsRowPrefix = "module.installation.google_storage_bucket_iam_member.catalog_check_records[\""
+
+// CatalogCheckRecordsRowsAllowDelete is the guard's allow-list for p when the
+// catalog check job's per-repository records grants leave with D3812: each
+// delete in p at one of those addresses, and nothing else.
+//
+// It exists for the reason infra.BuildIdentityRecordsRowsAllowDelete gives —
+// the delete is this program's own decision and must not cost the operator a
+// second command (CLAUDE.md's HARD RULE about `fugaro update`) — and it is the
+// other half of that change: the two grants moved together, one per account,
+// and the gate reads the two lists together (init's gateStep). It takes no
+// switch for that list's own reason, and it is the plan's own beside that: an
+// address p does not delete is not named.
+func CatalogCheckRecordsRowsAllowDelete(p *tf.Plan) []string {
+	if p == nil {
+		return nil
+	}
+	var out []string
+	for _, rc := range p.ResourceChanges {
+		if !slices.Contains(rc.Change.Actions, "delete") {
+			continue
+		}
+		if strings.HasPrefix(rc.Address, catalogCheckRecordsRowPrefix) {
+			out = append(out, rc.Address)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

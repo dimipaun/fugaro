@@ -20,7 +20,7 @@ import (
 // the rule reads a file the launcher may already have replaced.
 func TestTheStubAccessorAnswersTheHandedEntryAndTheRule(t *testing.T) {
 	in := craft.LegacyInput{
-		Auth:        config.AuthOAuth,
+		Auth:        "oauth",
 		OAuthToken:  "alice",
 		Credentials: []config.Credential{{Name: "alice", Type: config.CredentialTypeClaudeOAuth}},
 	}

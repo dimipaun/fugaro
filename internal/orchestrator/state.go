@@ -84,10 +84,11 @@ const (
 // The node's bounds. They are the client-side half of D1241: the rules refuse
 // a token writer outright, so a document that exists was written by the
 // person's own credential — which IAM lets past the rules — and this is where
-// its shape and its size are checked. The size target is about four thousand
-// tokens of JSON; Retain is what brings a grown state back inside it.
+// its shape and its size are checked. The size target is about eight thousand
+// tokens of JSON; Retain is what brings a grown state back inside it. The cap
+// exists because the decision agent's brief carries the node.
 const (
-	MaxStateBytes = 16 << 10
+	MaxStateBytes = 32 << 10
 
 	MaxWorkItems = 100
 	MaxDecisions = 100
@@ -496,8 +497,8 @@ func (d Decision) Resolved() bool { return d.ResolvedAt != nil }
 // daemon derived.
 //
 // Facts are free key/value pairs — there is no vocabulary and no list of
-// names this package refuses — but two of the keys are what a reader outside
-// the daemon goes by, so they are the two the daemon writes on purpose:
+// names this package refuses — but three of the keys are what a reader
+// outside the daemon goes by, so they are the three written on purpose:
 //
 //   - `plan_in_flight` names a plan one of the runs the daemon adopted at
 //     start-up belongs to, so the session that opens a checkout afterwards
@@ -507,9 +508,42 @@ func (d Decision) Resolved() bool { return d.ResolvedAt != nil }
 //     began (D2709, D2710). It is a fact rather than a new field because the
 //     graph is repaired on the item's next attempt and what is worth keeping
 //     is the note that the graph was wrong.
+//   - `hold` is the pause a person or a session puts on one item, and the one
+//     key of the three the daemon does not write (HoldFactKey). It is a fact
+//     rather than a field of WorkItem because this document is closed: a field
+//     added to it is a node the release behind refuses, while a key in the
+//     facts map it already reads is one it carries without knowing it — so the
+//     pause costs no schema version and no migration, and the item's spec, its
+//     digest and its approval are untouched by it.
 type Fact struct {
 	Value string `json:"value"`
 	By    Class  `json:"by"`
+}
+
+// HoldFactPrefix starts the key of the fact that pauses one work item:
+// `hold_<item id>`. holdFactValue is what that fact says, so a person reading
+// the node's facts sees what it does rather than a flag's name.
+const (
+	HoldFactPrefix = "hold_"
+	holdFactValue  = "nothing starts for this item until the hold is cleared"
+)
+
+// HoldFactKey is the key of the fact that pauses the work item id, and the one
+// key a reader of this package goes by that no daemon writes: `work_item_upsert`
+// carrying a hold writes it (a person's, or a session's for them) and carrying
+// the release drops it, and nextAttempt skips an item whose key stands. The
+// prefix is a constant because two readers go by it — the payload's class fence
+// in applyFactSet, and the retention that must never drop a hold — and a second
+// spelling of it would be a hold one of them could not see.
+func HoldFactKey(id string) string { return HoldFactPrefix + id }
+
+// Holds reports whether the pause stands on the work item id: the fact is
+// there, whatever it says. The two readers outside this file go by it — the
+// brief a session reads and `fugaro orchestrator state`'s items — as does
+// nextAttempt, which is the one place the pause changes what happens.
+func (s State) Holds(id string) bool {
+	_, ok := s.Facts[HoldFactKey(id)]
+	return ok
 }
 
 // Counters is how many decision-agent calls the state records inside the
@@ -1007,6 +1041,11 @@ const (
 // An item that has left the work list protects nothing: nothing relaunches
 // under its approval, so its intents age out with the window like any other.
 //
+// A hold is a control rather than history, so the trim never drops one
+// (retainFacts, shrinkOne); what it forgets is the hold of an item that has
+// left the list, because a hold naming no item is a key a later item handed
+// that id would come back paused by (pruneOrphanHolds).
+//
 // A session that inflates facts, items or decisions therefore cannot push an
 // in-window intent out; it can only spend the room the node has. If the node
 // is still over the target once everything droppable is gone, Retain leaves
@@ -1019,6 +1058,7 @@ func Retain(s State, now time.Time) State {
 	// longer matches what is stored, down to a digest it hands a launcher.
 	s = s.Clone()
 	s.WorkItems, s.Archived, _ = retainItems(s, now)
+	pruneOrphanHolds(&s)
 	s.Decisions = retainDecisions(s.Decisions, now)
 	s.Facts = retainFacts(s.Facts)
 	s.Intents = retainIntents(s, now)
@@ -1124,20 +1164,50 @@ func countedDecision(d Decision, now time.Time) bool {
 // dayStart is the boundary DecisionCalls reads the day's count from.
 func dayStart(now time.Time) time.Time { return now.UTC().Truncate(24 * time.Hour) }
 
-// retainFacts keeps the facts whose keys sort first past keptFacts. A fact has
-// no age to sort by — the document keeps none, a fact being durable by
-// definition — so the order is the key order, which is at least the same
-// answer everywhere and at every run.
+// retainFacts keeps the facts whose keys sort first past keptFacts, and every
+// hold whatever its key sorts as. A fact has no age to sort by — the document
+// keeps none, a fact being durable by definition — so the order is the key
+// order, which is at least the same answer everywhere and at every run; but a
+// hold is a control rather than history, and a compaction that dropped one
+// would start work a person stopped.
 func retainFacts(facts map[string]Fact) map[string]Fact {
 	if len(facts) <= keptFacts {
 		return facts
 	}
-	keys := sortedKeys(facts)
 	kept := make(map[string]Fact, keptFacts)
-	for _, k := range keys[:keptFacts] {
+	for k, f := range facts {
+		if strings.HasPrefix(k, HoldFactPrefix) {
+			kept[k] = f
+		}
+	}
+	for _, k := range sortedKeys(facts) {
+		if len(kept) >= keptFacts {
+			break
+		}
+		if _, ok := kept[k]; ok {
+			continue
+		}
 		kept[k] = facts[k]
 	}
 	return kept
+}
+
+// pruneOrphanHolds forgets the pauses of items the work list no longer carries.
+// An item leaves on purpose through an archive or a cancel, and both forget its
+// hold where they take it (dropHold); aging and the cap shrink are the two that
+// take a batch of items without naming them, so the pause is cleared here over
+// whatever the list is left holding. A hold naming no item is not a pause: it is
+// a key a later item handed that id would inherit, and one nobody placed.
+func pruneOrphanHolds(s *State) {
+	for k := range s.Facts {
+		id, ok := strings.CutPrefix(k, HoldFactPrefix)
+		if !ok {
+			continue
+		}
+		if _, exists := s.Item(id); !exists {
+			delete(s.Facts, k)
+		}
+	}
 }
 
 // retainIntents drops the oldest intents that may be dropped — the ones the
@@ -1196,8 +1266,9 @@ func protectedIntent(s State, it Intent, now time.Time) bool {
 //
 // It stops at what the node is for: an open decision, a resolved one inside
 // the window a call count is derived over, an item something still waits on
-// (agedOut), a protected intent and the goal are never dropped, so a node over
-// the target with nothing but those left stays over it and OverCap says so.
+// (agedOut), a protected intent, a hold and the goal are never dropped, so a
+// node over the target with nothing but those left stays over it and OverCap
+// says so.
 // That is the fail closed direction: the daemon stops spawning rather than a
 // count moving.
 //
@@ -1226,6 +1297,7 @@ func shrinkOne(s *State, now time.Time) (string, bool) {
 	for i, w := range s.WorkItems {
 		if agedOut(s.WorkItems, s.Intents, s.Decisions, w, now) == nil {
 			s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
+			pruneOrphanHolds(s)
 			return "items", true
 		}
 	}
@@ -1237,8 +1309,13 @@ func shrinkOne(s *State, now time.Time) (string, bool) {
 	}
 	if len(s.Facts) > 0 {
 		keys := sortedKeys(s.Facts)
-		delete(s.Facts, keys[len(keys)-1])
-		return "facts", true
+		for i := len(keys) - 1; i >= 0; i-- {
+			if strings.HasPrefix(keys[i], HoldFactPrefix) {
+				continue
+			}
+			delete(s.Facts, keys[i])
+			return "facts", true
+		}
 	}
 	return "", false
 }

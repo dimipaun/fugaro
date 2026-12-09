@@ -25,7 +25,7 @@ func TestRecordAgentModelTokensOnlyWithoutAGateway(t *testing.T) {
 	res := agent.Result{ModelUsage: map[string]agent.Usage{
 		"claude-sonnet-5-5": {Input: 1000, CacheCreation: 700, CacheRead: 250, Output: 300},
 	}}
-	withGateway := svcRun(t, "api-key", func(r *run) { r.gw = &gateway.Server{} })
+	withGateway := svcRun(t, func(r *run) { r.gw = &gateway.Server{} })
 	withGateway.rec = &runstore.Record{Version: 1, RunID: svcRunID, Status: runstore.StatusRunning}
 	withGateway.recordAgentModelTokens(res)
 	withGateway.updateCost()
@@ -36,7 +36,7 @@ func TestRecordAgentModelTokensOnlyWithoutAGateway(t *testing.T) {
 		t.Fatalf("the record's model_tokens = %+v, want none on a gateway run: the ledger fills them, and it has not been read yet", withGateway.rec.Cost)
 	}
 
-	direct := svcRun(t, "oauth", nil)
+	direct := svcRun(t, nil)
 	direct.recordAgentModelTokens(res)
 	want := runstore.ModelTokenCounts{Input: 1000, Output: 300, CacheRead: 250, CacheWrite5m: 700}
 	if got := direct.modelTokens["claude-sonnet-5-5"]; got != want {

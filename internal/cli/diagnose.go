@@ -505,7 +505,8 @@ func diagnose(ctx context.Context, env *cloudEnv, s *runstore.Store, l *runstore
 		d.Verify = rec.Verify
 		for i := range d.Verify {
 			v := &d.Verify[i]
-			v.Warning, v.Failed, v.Flaky = red(v.Warning), redactAll(v.Failed, red), redactAll(v.Flaky, red)
+			v.Warning, v.ScopeFilter = red(v.Warning), red(v.ScopeFilter)
+			v.Failed, v.Flaky = redactAll(v.Failed, red), redactAll(v.Flaky, red)
 		}
 		if t, ok := lastTest(d.Verify); ok {
 			d.Failed, d.Flaky = t.Failed, t.Flaky
@@ -1776,6 +1777,13 @@ func printDiagnosis(w io.Writer, d *Diagnosis, asJSON bool) error {
 	}
 	if t, ok := lastTest(d.Verify); ok {
 		fmt.Fprintf(&b, "\nTests\n  %s\n", oneLine(t.Summary()))
+		// A scoped launch narrowed the run's tests, and the record says by what
+		// (S3): the line sits under the test record it belongs to, so a reader
+		// knows the counts above it are of a filtered selection and not the
+		// whole suite.
+		if t.ScopeFilter != "" {
+			fmt.Fprintf(&b, "  scoped: %s\n", oneLine(t.ScopeFilter))
+		}
 		for _, n := range d.Failed {
 			fmt.Fprintf(&b, "  failed: %s\n", oneLine(n))
 		}

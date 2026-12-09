@@ -18,8 +18,8 @@ package runner
 // a `vertex` run can carry it while its Vertex calls are still the job's own.
 // The CLI's halves of the same rule (validate, update --repo) read the local
 // config, which a run has no document for, and this release leaves them
-// refusing: a `vertex` run never takes the service here (ServiceSwitchedAuth),
-// so a gate lifting the refusal would green-light a run this file's
+// refusing: a `vertex` run never takes the service here (the switch serves it
+// none), so a gate lifting the refusal would green-light a run this file's
 // TestLegacyVertexIsStillRefusedUnderEnforce refuses. CS6 moves both, and
 // internal/cli's TestTheVertexRefusalAgreesWithTheRunner holds the two answers
 // on one fixture.
@@ -84,7 +84,7 @@ func TestVertexInAChainIsAcceptedUnderEnforce(t *testing.T) {
 	// The `vertex` file's own arm, which reaches the same answer the other way:
 	// a review class run's model path is the service's (modelAuth), so its
 	// Vertex calls are the service's too, whatever its file says.
-	r, _ = poolRun(t, poolSpec{auth: "vertex", access: "with-vertex", pools: []config.Pool{vertexPool()},
+	r, _ = poolRun(t, poolSpec{access: "with-vertex", pools: []config.Pool{vertexPool()},
 		creds: poolCreds("acct-one"), model: poolDirectModel, env: vertexServiceEnv()})
 	r.spec.Mode = recipe.ModeReview
 	r.job = jobTriple{Profile: "standard", Provider: "github", Account: "default-review", Class: classReview}
@@ -117,7 +117,7 @@ func TestLegacyVertexIsStillRefusedUnderEnforce(t *testing.T) {
 		{"a job carrying the address", vertexServiceEnv(), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, _ := poolRun(t, poolSpec{auth: "vertex", model: poolDirectModel, env: tc.env})
+			r, _ := poolRun(t, poolSpec{model: poolDirectModel, env: tc.env})
 			if got := r.vertexServedByTheService(); got != tc.served {
 				t.Fatalf("vertexServedByTheService = %v, want %v", got, tc.served)
 			}
@@ -125,7 +125,7 @@ func TestLegacyVertexIsStillRefusedUnderEnforce(t *testing.T) {
 			if err := r.checkBudget(ctx); vertexRefused(err) == tc.served {
 				t.Fatalf("checkBudget under enforce: %v (served %v)", err, tc.served)
 			}
-			r, _ = poolRun(t, poolSpec{auth: "vertex", access: "with-vertex", pools: []config.Pool{vertexPool()},
+			r, _ = poolRun(t, poolSpec{access: "with-vertex", pools: []config.Pool{vertexPool()},
 				creds: poolCreds("acct-one"), model: poolDirectModel, env: tc.env})
 			r.spend = enforceSpend()
 			got := r.vertexPoolRefusal(ctx)

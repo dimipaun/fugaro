@@ -8,8 +8,13 @@ import (
 	"github.com/dimipaun/fugaro/internal/routing"
 )
 
+// retiredAgentAuths is the four values the retired `agent.auth` took, in the
+// order the validator listed them (RA20): the vocabulary a document of that
+// era still names, and the whole of it.
+var retiredAgentAuths = []string{"vertex", "api-key", "oauth", "cascade"}
+
 // TestDocsCredentialsAuthListNamesCascade: agent.auth gained a fourth value
-// (config.AuthCascade, plan Task C1.1), and the sweep that updated the code's
+// ("cascade", plan Task C1.1), and the sweep that updated the code's
 // copies of the list left prose copies behind — the credentials bundle's own
 // reconciliation, whose §1.2 declared the list "three values, not four"; the
 // setup skill's decisions and its reference's §2 table; and the CLI's own
@@ -31,12 +36,11 @@ import (
 // reconciliation still carries is the retired list, and the pin on it stands
 // until DOC2/DOC3 rewrite that document.
 //
-// The list is read from config.AgentAuths (internal/config/defaults.go) — the
-// one list the validator, the layer's own defaults.agent.auth key and the
-// launcher's check of a run's spec all read — rather than spelled out here, so
-// a fifth value fails this test in the documents that still name it at once
-// rather than leaving them to be found by eye. The sources are read from
-// routing.Kinds for the same reason.
+// The list is the four values the retired key took, spelled out here
+// (retiredAgentAuths): it had no fifth value and can gain none — the field is
+// gone (RA20) and the reconciliation below is the document that still records
+// the vocabulary. The sources are read from routing.Kinds, the live
+// vocabulary.
 //
 // Mutation (run, restored): drop a value from the reconciliation's §1.2
 // sentence, restore §1.2's "has three values, not four" heading, or drop a
@@ -45,11 +49,7 @@ import (
 // internal/config/example.yaml's agent block and the third section fails on the
 // retired key it offers.
 func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
-	auths := quoted(sourceValues(t, "internal/config/defaults.go", readDoc(t, "internal/config/defaults.go"),
-		`AgentAuths = \[\]string\{([^}]*)\}`)[0])
-	if len(auths) < 4 {
-		t.Fatalf("config.AgentAuths parsed as %v; this scan is no longer reading defaults.go", auths)
-	}
+	auths := retiredAgentAuths
 
 	// 1. The setup skill's own decision list, which is what the skill asks the
 	// user to choose between. Since DOC4 of docs/model-credentials-routing it
@@ -83,7 +83,7 @@ func TestDocsCredentialsAuthListNamesCascade(t *testing.T) {
 		t.Fatal("docs/credentials-service/reconciliation.md carries no §1.2 heading: the section moved and this scan no longer reads it")
 	}
 	if strings.Contains(heading, "three values") {
-		t.Errorf("docs/credentials-service/reconciliation.md's §1.2 heading still counts the values as three (%q), and the list is %d long (config.AgentAuths): the document that wins over spec.md would tell a reader the cascade value does not exist", heading, len(auths))
+		t.Errorf("docs/credentials-service/reconciliation.md's §1.2 heading still counts the values as three (%q), and the list is %d long (retiredAgentAuths): the document that wins over spec.md would tell a reader the cascade value does not exist", heading, len(auths))
 	}
 	if body == "" {
 		t.Fatal("docs/credentials-service/reconciliation.md's §1.2 no longer says what the validator accepts: the sentence moved and this scan no longer reads it")
@@ -188,7 +188,7 @@ func namesEveryAuth(t *testing.T, where, text string, auths []string) {
 	t.Helper()
 	for _, auth := range auths {
 		if !strings.Contains(text, auth) {
-			t.Errorf("%s does not name %q (config.AgentAuths): %q", where, auth, text)
+			t.Errorf("%s does not name %q (retiredAgentAuths): %q", where, auth, text)
 		}
 	}
 }
@@ -252,7 +252,7 @@ func TestDocsMultiModelDocumentsTheCascadeSwitch(t *testing.T) {
 		// does not carry is the other agent.auth modes'" and told the operator
 		// to run such a project's workflows with `agent.auth: cascade`, on the
 		// ground that only a cascade run's calls go through the service. That
-		// was false when it was written: CredentialsServiceServes admits
+		// was false when it was written: the switch admits
 		// api-key and oauth under a live budget mode (B2.3, D2071) and the
 		// launch hands them the address (credentialsServiceLaunchEnv), and
 		// SECURITY.md's own section says their runs' calls are the service's

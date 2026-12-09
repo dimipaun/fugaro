@@ -45,10 +45,7 @@ import (
 // deployment it reads: every route, every reader, one caller — and the model
 // path serving a call through it exactly as it did before the seam existed.
 func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
-	// The inventory whose slug→canonical row the scope's Repos answers from:
-	// the same map the body routes read a repository out of (bodyRepoOf),
-	// which is why it is the deployment's answer rather than a second table.
-	s := newSvcWith(t, func(sv *svc, cfg *Config) { cfg.Repos = map[string]string{sv.slug: testRepo} })
+	s := newSvcWith(t, nil)
 	ctx := context.Background()
 
 	// A call the shared parse answers, resolved the way ServeHTTP resolves it.
@@ -77,11 +74,12 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	if call.JobClass != ClassRepository {
 		t.Errorf("the scope's caller is of class %q, want %q for a workflow job of one repository", call.JobClass, ClassRepository)
 	}
-	// The canonical repository the pairing resolved, read the way the front
-	// door reads it: the run identity's own slug through the CALLER's table
-	// (Repos, D1066), never guessed from the slug's own text.
-	if canonical, found := sc.Repos()[call.Slug]; !found || canonical != testRepo {
-		t.Errorf("the scope's table resolves %q to %q/%v, want the job account's repository %q", call.Slug, canonical, found, testRepo)
+	// An installation answers no repository table at all (T8, R1): the
+	// repository a call is keyed by is the run identity's own signed claim,
+	// which is what reposAreAFence distinguishes, and the deployment's own row
+	// below is the job account's binding.
+	if sc.Repos() != nil {
+		t.Errorf("the installation's scope answers a table (%v), and an installation has none (T8)", sc.Repos())
 	}
 	if ja, found := s.server.jobs[call.JobAccount]; !found || ja.Slug != s.slug || ja.Repo != testRepo {
 		t.Errorf("the deployment's row for %q is %+v/%v, want the configured job bound to %s", call.JobAccount, ja, found, testRepo)
@@ -93,7 +91,7 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	routes := []string{MessagesPath, CountTokensPath, MintPath, ContextTokenPath, SignPath, VerifyPath,
 		BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath, SlipPath, SlipClaimPath,
 		PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath,
-		WorkflowSecretsPath, BuildTokenPath, BuildCredentialsPath, WorkspaceKeepWarmPath,
+		WorkflowSecretsPath, BuildTokenPath, WorkspaceKeepWarmPath,
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath,
 		identitywire.ProbePath,
 		BitbucketProxyPrefix + "acme/aurora.git/info/refs"}
@@ -103,7 +101,7 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 		}
 	}
 	early := []string{VerifyPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, BuildTokenPath,
-		BuildCredentialsPath, IssuePath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath,
+		IssuePath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath,
 		PauseCancelPath, PauseResumePath, PauseRequestPath,
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath,
 		identitywire.ProbePath}
@@ -173,11 +171,11 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	if sc.Forge().Bitbucket() == nil {
 		t.Error("the installation's forge reader answered no Bitbucket token store, and an installation that wired none answers the legacy selector EXPLICITLY rather than nil (C1's rule 10: nil means refuse in both modes)")
 	}
+	// The coverage: the installation's reader adds no fence of its own, so it
+	// answers true and reads no document — the admission the proxy asks on the
+	// same snapshot is the whole of what covers a repository here (T8, R3).
 	if covered, err := sc.Forge().Covers(ctx, testRepo); err != nil || !covered {
-		t.Errorf("the installation's forge reader covers %s with %v/%v, want the repository its own table holds", testRepo, covered, err)
-	}
-	if covered, err := sc.Forge().Covers(ctx, "acme/no-such-repository"); err != nil || covered {
-		t.Errorf("the installation's forge reader covers a repository its table does not hold with %v/%v, want none", covered, err)
+		t.Errorf("the installation's forge reader covers %s with %v/%v, want true and no read", testRepo, covered, err)
 	}
 
 	// And the call itself: the model path serves the fixture's run through the
@@ -707,66 +705,42 @@ func policySharedReads(p *fakePolicy) int {
 	return p.sharedReads
 }
 
-// TestScopeCoversReadsTheSignedNameAndThePolicy: the installation's forge
-// coverage is the project's published allow_repos where a policy is published
-// (R3) and the deployment's own table where none is (R5), so a repository the
-// table has no row for — one only the call's signed claim and an allow_repos
-// glob can name — is served, and a policy that cannot be read is answered as
-// unavailable rather than as a repository nothing covers (C1's ForgeReader).
+// TestScopeCoversAddsNoSecondFence: the installation's forge reader answers
+// true for every name and reads nothing at all (T8, R3). The coverage a call
+// passes is the project's published admission, and that admission is asked by
+// the proxy on the same snapshot immediately before this reader
+// (bitbucketproxy.go's AdmitRepo) — so a policy read here would be a second
+// read of one document for one request, and the two reads could disagree about
+// one repository.
 //
-// The table is asked first, which is what keeps a one-snapshot request (the
-// Bitbucket proxy) reading one document: a repository the table holds is
-// covered without the policy being read a second time.
-func TestScopeCoversReadsTheSignedNameAndThePolicy(t *testing.T) {
+// What keeps this from being a hole is that the route refuses before it: the
+// proxy's own refusal of a repository the policy does not admit is pinned in
+// bitbucketproxy_test.go (ReasonNotAdmitted), and this test pins that no read
+// happens here — the read count is the whole of the assertion.
+func TestScopeCoversAddsNoSecondFence(t *testing.T) {
 	ctx := context.Background()
-	const (
-		globbed = "github/acme/globbed"
-		denied  = "github/zeta/denied"
-	)
-
-	accounts := `"default": {"allow_repos": ["github/acme/globbed"]},
-		"` + testAccount + `": {"allow_repos": ["github/acme/globbed"]}`
-	s := newSvcWith(t, func(sv *svc, cfg *Config) {
-		cfg.Repos = map[string]string{}
-		sv.policy = &fakePolicy{
-			shared:      decodeTestPolicy(t, testPolicyDocAllowRepos(`["github/acme/*"]`, accounts)),
-			sharedFound: true,
-		}
-		cfg.Policy = sv.policy
-	})
+	s := newSvcWith(t, nil)
 	forge := installationForge{s.server}
 
-	if covered, err := forge.Covers(ctx, globbed); err != nil || !covered {
-		t.Errorf("Covers(%q) = %v/%v, want covered: the published policy admits it by glob", globbed, covered, err)
+	for _, canonical := range []string{testRepo, "github/acme/globbed", "github/zeta/denied"} {
+		if covered, err := forge.Covers(ctx, canonical); err != nil || !covered {
+			t.Errorf("Covers(%q) = %v/%v, want true: the admission is the caller's and this reader adds nothing", canonical, covered, err)
+		}
 	}
-	if covered, err := forge.Covers(ctx, denied); err != nil || covered {
-		t.Errorf("Covers(%q) = %v/%v, want not covered: the policy does not admit it", denied, covered, err)
-	}
-
-	// No published policy: the deployment's table is the phase-1 answer, and a
-	// name the table does not hold is not covered.
-	s.policy.sharedFound = false
-	if covered, err := forge.Covers(ctx, globbed); err != nil || covered {
-		t.Errorf("Covers(%q) with no policy = %v/%v, want not covered: the table does not hold it", globbed, covered, err)
-	}
-	table := newSvcWith(t, func(sv *svc, cfg *Config) {
-		cfg.Repos = map[string]string{sv.slug: testRepo}
-		sv.policy.sharedFound = false
-	})
-	tableForge := installationForge{table.server}
-	if covered, err := tableForge.Covers(ctx, testRepo); err != nil || !covered {
-		t.Errorf("Covers(%q) with no policy = %v/%v, want covered: the table holds it", testRepo, covered, err)
+	if reads := policySharedReads(s.policy); reads != 0 {
+		t.Errorf("the coverage reader read the project's policy %d times, want none: the caller's admission is the whole answer", reads)
 	}
 
-	// A policy that cannot be read is not a policy that admits nothing.
+	// A policy that cannot be read is not this reader's question either: the
+	// caller's read fails first and it is the caller's refusal that is
+	// answered (the same test above, and R3).
 	broken := newSvcWith(t, func(sv *svc, cfg *Config) {
-		cfg.Repos = map[string]string{}
 		sv.policy.sharedFound = false
 		sv.policy.sharedErr = errors.New("the node could not be read")
 	})
 	brokenForge := installationForge{broken.server}
-	if covered, err := brokenForge.Covers(ctx, globbed); err == nil || covered {
-		t.Errorf("Covers(%q) over an unreadable policy = %v/%v, want an error and not covered", globbed, covered, err)
+	if covered, err := brokenForge.Covers(ctx, "github/acme/globbed"); err != nil || !covered {
+		t.Errorf("Covers over an unreadable policy = %v/%v, want true and no error: the read is the caller's", covered, err)
 	}
 }
 
@@ -842,9 +816,24 @@ func (r resolverWithout) Resolve(ctx context.Context, req *http.Request) (Scope,
 	if err != nil {
 		return nil, err
 	}
-	return scopeWithout{Scope: sc, path: r.path, noCaller: r.noCaller, noSlip: r.noSlip,
-		policy: r.policy, kills: r.kills, state: r.state, offering: r.offering}, nil
+	w := scopeWithout{Scope: sc, path: r.path, noCaller: r.noCaller, noSlip: r.noSlip,
+		policy: r.policy, kills: r.kills, state: r.state, offering: r.offering}
+	// The wrapper embeds the Scope INTERFACE, so a capability the concrete
+	// scope declares is not promoted through it and reposAreAFence would read
+	// an installation's nil table as a fence and refuse every claim (T8). The
+	// marker is forwarded rather than declared, because a wrapper that always
+	// claimed it would be wrong for a workspace's table.
+	if _, lookup := sc.(repoTableIsALookup); lookup {
+		return scopeWithoutLookup{w}, nil
+	}
+	return w, nil
 }
+
+// scopeWithoutLookup is scopeWithout with the wrapped scope's own answer about
+// its table, for the scope whose table is a lookup.
+type scopeWithoutLookup struct{ scopeWithout }
+
+func (scopeWithoutLookup) repoTableIsALookup() {}
 
 type scopeWithout struct {
 	Scope
@@ -958,9 +947,10 @@ func (s fenceScope) Repos() map[string]string { return s.repos }
 // and not a lookup, so a run whose identity signs a name the table does not
 // hold — a claim hashing to its own slug but naming another repository, or one
 // whose slug the table has no row for — is refused, while a claim that matches
-// the row and a claimless run the table can answer are both served. It fails if
-// reposAreAFence stops reading the workspace's table as a fence, or if the
-// workspace's scope starts declaring repoTableIsALookup.
+// the row is served. A claimless run is refused everywhere (T8, R1): the table
+// is never a lookup for one. It fails if reposAreAFence stops reading the
+// workspace's table as a fence, or if the workspace's scope starts declaring
+// repoTableIsALookup.
 func TestWorkspaceFenceHoldsTheSignedClaim(t *testing.T) {
 	if !reposAreAFence(fenceScope{}) {
 		t.Fatal("a scope whose table is its owner's fence is read as a lookup: a claim could widen the declaration")
@@ -969,7 +959,7 @@ func TestWorkspaceFenceHoldsTheSignedClaim(t *testing.T) {
 		t.Fatal("the workspace's table is read as a lookup: a member's claim could widen the workspace owner's declaration (R7)")
 	}
 	if reposAreAFence(installationScope{}) {
-		t.Fatal("the installation's table is read as a fence: the phase-1 fallback would refuse every unclaimed run")
+		t.Fatal("the installation's table is read as a fence: an installation answers none (T8)")
 	}
 
 	// claimedRepository itself, against a fence holding one row.
@@ -987,8 +977,8 @@ func TestWorkspaceFenceHoldsTheSignedClaim(t *testing.T) {
 	if canonical, ok := direct(Identity{Repo: testRepo}, map[string]string{}); ok {
 		t.Errorf("claimedRepository served %q for a claim the fence has no row for: the claim widened the owner's declaration", canonical)
 	}
-	if canonical, ok := direct(Identity{}, map[string]string{slug: testRepo}); !ok || canonical != testRepo {
-		t.Errorf("claimedRepository with no claim = %q, %v, want the fence's own answer %q, true", canonical, ok, testRepo)
+	if canonical, ok := direct(Identity{}, map[string]string{slug: testRepo}); ok {
+		t.Errorf("claimedRepository served %q for a claimless run: the fence is a bound and never a lookup (T8)", canonical)
 	}
 
 	// The same fence at the gate: a run token whose claim hashes to its slug.
@@ -1004,7 +994,7 @@ func TestWorkspaceFenceHoldsTheSignedClaim(t *testing.T) {
 		{"matching claim", map[string]string{slug: testRepo}, claim, http.StatusOK},
 		{"disagreeing claim", map[string]string{slug: testOtherRepo}, claim, StatusUnverified},
 		{"unheld claim", map[string]string{}, claim, StatusUnverified},
-		{"no claim, fence answers", map[string]string{slug: testRepo}, nil, http.StatusOK},
+		{"no claim at all", map[string]string{slug: testRepo}, []func(map[string]any){func(c map[string]any) { delete(c, "frp") }}, StatusUnverified},
 	} {
 		s := newSvcWith(t, nil)
 		s.server.resolver = fenceResolver{inner: installationResolver{s: s.server}, repos: tc.repos}

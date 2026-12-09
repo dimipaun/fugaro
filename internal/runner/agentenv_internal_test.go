@@ -18,14 +18,13 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
-// stagePinsRun builds the minimal run stagePins needs: the gateway on
-// (api-key auth, budget enforcing) with coder, reviewer and background
-// models, and providers claiming whichever of them start with "vendor/".
+// stagePinsRun builds the minimal run stagePins needs: the gateway on (budget
+// enforcing) with coder, reviewer and background models, and providers claiming
+// whichever of them start with "vendor/".
 func stagePinsRun(t *testing.T, coder, reviewer, background string) *run {
 	t.Helper()
 	return &run{
 		cfg: &config.Config{Agent: config.Agent{
-			Auth:   "api-key",
 			Models: config.ModelRoles{Coder: coder, Reviewer: reviewer, Background: background},
 		}},
 		spend: Spend{Mode: "enforce"},
@@ -100,9 +99,11 @@ func TestStagePinsProviderRouteVars(t *testing.T) {
 	// Without the gateway, no pins at all, provider or not. What decides
 	// whether a run has one is its credential and not its mode (AB1b,
 	// D3009): oauth is the credential the gateway does not carry, and no mode
-	// takes a gateway away from the others.
+	// takes a gateway away from the others. It is a local `fugaro exec` run
+	// that reaches the oauth arm (R8, D3764): a cloud run is the vertex arm
+	// whatever its file says (RA27, R1).
 	r = stagePinsRun(t, "vendor/model-a", "claude-opus-5", "")
-	r.cfg.Agent.Auth = "oauth"
+	r.d.Local, r.rawAuth = true, "oauth"
 	if pins := r.stagePins("implement"); pins != nil {
 		t.Errorf("no gateway (oauth): pins = %+v, want nil", pins)
 	}
@@ -151,6 +152,10 @@ const gatewayToken = "gateway-token-abcdef"
 // environment (r.env) is what agent.BuildEnv built for the run's stages — the
 // gateway's routing and no token — and the runner's environment (r.d.Env)
 // holds the account's token the way the job's mount puts it there.
+//
+// The run is a local `fugaro exec` one (d.Local, rawAuth): the mix's api-key
+// gate is the exec hold's alone after RA27 (R8, D3764), a cloud run's model
+// path being the vertex arm whatever its file says.
 func mixedStageRun(t *testing.T, stages map[string]string) *run {
 	t.Helper()
 	parent := []string{"PATH=/bin", "CLAUDE_CODE_OAUTH_TOKEN=" + mixedToken}
@@ -160,10 +165,11 @@ func mixedStageRun(t *testing.T, stages map[string]string) *run {
 		t.Fatal(err)
 	}
 	r := &run{
-		cfg: &config.Config{Agent: config.Agent{Auth: "api-key",
+		cfg: &config.Config{Agent: config.Agent{
 			Models: config.ModelRoles{Coder: "vendor/model-a", Reviewer: "claude-opus-5"}}},
-		spend: Spend{Mode: "enforce"},
-		d: Deps{Env: parent, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		rawAuth: "api-key",
+		spend:   Spend{Mode: "enforce"},
+		d: Deps{Local: true, Env: parent, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 			ManagedSettingsPath: filepath.Join(t.TempDir(), "managed-settings.json")},
 		rec: &runstore.Record{Version: 1, RunID: "20261105-065113-dbfc"},
 		env: env,
@@ -503,8 +509,9 @@ func TestDenyBinaryReadsIsOnlyAnsweredWhereTheGatewayCarriesTheStage(t *testing.
 	// The same run on the credential the gateway does not carry reaches no
 	// gateway and writes no managed settings file: nothing refuses the image
 	// and nothing denies it. The mode is not what decides that any more
-	// (AB1b, D3009): off is not a state a run can be in, and oauth is.
-	r.cfg.Agent.Auth = "oauth"
+	// (AB1b, D3009): off is not a state a run can be in, and oauth is. A local
+	// `fugaro exec` run is the one that reaches oauth (R8, D3764).
+	r.d.Local, r.rawAuth = true, "oauth"
 	if r.denyBinaryReads("implement") {
 		t.Error("a coder whose calls reach no gateway is denied its image reads")
 	}

@@ -62,8 +62,6 @@ type poolSpec struct {
 	// for; the tests set what it returned, which is the fact every rule below is
 	// a consequence of.
 	spread bool
-	// auth is the run's own credential (agent.auth), "" for api-key.
-	auth string
 	// model is the coder's pin, "" for the routed one.
 	model string
 	// node is the run's policy as the PUBLISHED DOCUMENT decodes it
@@ -73,9 +71,11 @@ type poolSpec struct {
 	node *projectpolicy.Policy
 }
 
-// poolRun builds the run and the buffer it logs into: the named auth with the
-// named providers mounted, the coder pinned to the given model, and the owner's
-// node carrying the crafts, the credentials and the pools.
+// poolRun builds the run and the buffer it logs into: the named providers
+// mounted, the coder pinned to the given model, and the owner's node carrying
+// the crafts, the credentials and the pools. The run is a cloud one, so its own
+// credential is the vertex arm (RA20); a test that needs another arm sets
+// d.Local and rawAuth itself.
 //
 // It stands on the walk's own fixture (newAutoFakeRun) for the store and the
 // task spec a run reads its repository and its slug from, and it means to: a
@@ -85,10 +85,7 @@ type poolSpec struct {
 // use.
 func poolRun(t *testing.T, s poolSpec) (*run, *bytes.Buffer) {
 	t.Helper()
-	auth, model := s.auth, s.model
-	if auth == "" {
-		auth = "api-key"
-	}
+	model := s.model
 	if model == "" {
 		model = poolCoderModel
 	}
@@ -111,7 +108,7 @@ func poolRun(t *testing.T, s poolSpec) (*run, *bytes.Buffer) {
 	}
 	h := newAutoFakeRun(t, false, false, p, "", nil)
 	r := h.r
-	r.cfg = &config.Config{Agent: config.Agent{Auth: auth, Models: config.ModelRoles{Coder: model}}}
+	r.cfg = &config.Config{Agent: config.Agent{Models: config.ModelRoles{Coder: model}}}
 	r.d.Log = slog.New(slog.NewTextHandler(h.logs, nil))
 	r.d.Providers, r.d.Env = s.providers, s.env
 	r.projPolicy = policyRead{done: true, found: true, policy: p}
@@ -431,7 +428,7 @@ func TestSubscriptionPoolInertWithoutSwitch(t *testing.T) {
 	pool := config.Pool{Name: "subs", Members: []string{"acct-one", "acct-two"}}
 
 	off, _ := poolRun(t, poolSpec{access: "subs", pools: []config.Pool{pool}, creds: creds, spread: false,
-		auth: poolVertexAuth, model: poolDirectModel})
+		model: poolDirectModel})
 	member, reason := off.checkStagePool(ctx, "implement")
 	if member.Name != "" || !strings.Contains(reason, "serves nothing yet") || !strings.Contains(reason, "subscription_spread") {
 		t.Fatalf("a pool of two subscriptions served a stage with the switch off, got %q", reason)
@@ -447,7 +444,7 @@ func TestSubscriptionPoolInertWithoutSwitch(t *testing.T) {
 	// ones the repository is admitted to, so what stops the stage is the job's
 	// own credential and not an admission.
 	on, _ := poolRun(t, poolSpec{access: "subs", pools: []config.Pool{pool}, creds: creds, spread: true,
-		accounts: []string{"acct-one", "acct-two"}, auth: poolVertexAuth, model: poolDirectModel})
+		accounts: []string{"acct-one", "acct-two"}, model: poolDirectModel})
 	if e := on.stageCrafts(ctx)[config.CraftCoder]; e.Inert {
 		t.Fatalf("the pool is still inert with the switch on: %+v", e)
 	}
@@ -463,7 +460,7 @@ func TestSubscriptionPoolInertWithoutSwitch(t *testing.T) {
 	// at all, so a run that never held the account is asked nothing about it.
 	mixed := config.Pool{Name: "mixed", Members: []string{"acct-one", "vertex"}}
 	mixedRun, log := poolRun(t, poolSpec{access: "mixed", pools: []config.Pool{mixed},
-		creds: poolCreds("acct-one"), spread: false, auth: poolVertexAuth, model: poolDirectModel})
+		creds: poolCreds("acct-one"), spread: false, model: poolDirectModel})
 	if e := mixedRun.stageCrafts(ctx)[config.CraftCoder]; e.Inert {
 		t.Fatalf("a subscription beside another kind made the whole pool inert: %+v", e)
 	}
@@ -494,17 +491,20 @@ func TestPoolStopsAtAMemberTheJobDoesNotHold(t *testing.T) {
 	// An api-key run holds its provider's key and not the project's own GCP
 	// service, which is what the built-in vertex credential is: the subscription
 	// is the credentials service's path and the vertex member is one this job
-	// does not hold, so the stage is refused and both members are named.
+	// does not hold, so the stage is refused and both members are named. The run
+	// is a local `fugaro exec` one (R8, D3764): a cloud run is the vertex arm
+	// whatever its file says, and holds vertex (RA27, R1).
 	r, _ := poolRun(t, spec)
+	r.d.Local, r.rawAuth = true, "api-key"
 	member, reason := r.checkStagePool(ctx, "implement")
 	if member.Name != "" || !strings.Contains(reason, "acct-one") || !strings.Contains(reason, "does not hold") || !strings.Contains(reason, "vertex") {
 		t.Fatalf("the run did not stop at the members this job does not hold, got %+v / %q", member, reason)
 	}
 
-	// The same pool in a run authenticating as vertex: the built-in credential
-	// is the project's own service account, which that run holds, and the
-	// subscription member is still stepped over — this path never serves it.
-	spec.auth = poolVertexAuth
+	// The same pool in a run authenticating as vertex — the cloud run's own
+	// arm: the built-in credential is the project's own service account, which
+	// that run holds, and the subscription member is still stepped over — this
+	// path never serves it.
 	r, log := poolRun(t, spec)
 	member, reason = r.checkStagePool(ctx, "implement")
 	if reason != "" {

@@ -136,7 +136,7 @@ is while `repoImagesOff` holds; docs/repo-image-removal retires it.
 - Red step: `TestSharedTableUnionsDeployedRows` finds a row dropped when this machine's config omits it.
 - Depends on: UP3 (one file: `init_stages.go`). **Waits outside this plan:** Check 960 showing that the
   service's shared table is what changes on a repeat run (U1). If it shows another input, this task is
-  rewritten before launch.
+  rewritten before launch. The 2026-12-08 reading showed the service did not redeploy on a repeat run (see U1), so this task stays held until a second machine shows the shared-table churn, or the owner rules it out.
 - Commit: `update-overhaul NU4: the credentials service's shared table only grows between machines (D3472)`
 - Reviewer tier: opus (the credentials service).
 

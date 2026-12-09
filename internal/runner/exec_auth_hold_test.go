@@ -40,7 +40,7 @@ func fixtureAuth(t *testing.T, auth string) []byte {
 // and a cloud run reads none of them.
 func resolvedRun(t *testing.T, data []byte, local bool) *run {
 	t.Helper()
-	r := svcRun(t, "", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Local = local
 		r.d.Project = "aurora"
 		r.spec = &task.Spec{Version: 1, RunID: "20261207-165119-f6a7", Repo: "acme/app",
@@ -95,11 +95,12 @@ func TestLocalExecKeepsItsAuth(t *testing.T) {
 				r.gwAgent = &agent.Gateway{BaseURL: "http://127.0.0.1:1", Token: "gw-run-token"}
 			}
 			// The key is dropped from the config a run carries on every ref
-			// (D3762) ...
-			if got := r.cfg.Agent.Auth; got != config.DefaultAgentAuth {
-				t.Fatalf("the resolved config's auth is %q, want the dropped key's default %s", got, config.DefaultAgentAuth)
+			// (D3762) and the resolution a person reads names it ...
+			if !namedInTheResolution(r.cfgRes, "agent.auth") {
+				t.Fatal("the resolved config does not name the dropped agent.auth")
 			}
-			// ... and held for the local run alone, so every arm is main's.
+			// ... and it is held for the local run alone, so every arm is
+			// main's.
 			if got := r.modelAuth(); got != tc.auth {
 				t.Fatalf("modelAuth() = %q, want the file's own %q", got, tc.auth)
 			}
@@ -138,7 +139,30 @@ func TestLocalExecKeepsItsAuth(t *testing.T) {
 	if cloud.rawAuth != "" {
 		t.Errorf("a cloud run kept the file's raw auth %q", cloud.rawAuth)
 	}
-	if got := cloud.modelAuth(); got != config.DefaultAgentAuth {
-		t.Errorf("a cloud run's modelAuth() = %q, want %s", got, config.DefaultAgentAuth)
+	if got := cloud.modelAuth(); got != "vertex" {
+		t.Errorf("a cloud run's modelAuth() = %q, want %s", got, "vertex")
 	}
+	// The two arms the review of RA11 asked this test to pin beside the auth,
+	// both read off the same raw auth and so both moved by the hold (R8,
+	// D3764): the account walk a local oauth run stands on, and the built-in
+	// Vertex member a local vertex run holds and a local api-key run does not.
+	// Restoring cfg.Agent.Auth in accountWalkApplies or poolMemberHeld must
+	// fail here: a local run's auth is the file's own bytes (modelAuth), never
+	// the dropped key the configuration it carries holds (D3762).
+	t.Run("the exec hold keeps the account walk and the pool check", func(t *testing.T) {
+		localOAuth := resolvedRun(t, fixtureAuth(t, "oauth"), true)
+		if !localOAuth.accountWalkApplies() {
+			t.Error("a local oauth run does not stand on the account walk: its own subscription is what its stages' accounts are chosen from")
+		}
+		if cloud.accountWalkApplies() {
+			t.Error("a cloud run stands on the account walk: its model path is the vertex arm and the service holds the accounts (D3171)")
+		}
+		vertexMember := config.PoolMember{Name: "vertex", Type: config.CredentialTypeVertex}
+		if resolvedRun(t, fixtureAuth(t, "api-key"), true).poolMemberHeld(vertexMember) {
+			t.Error("a local api-key run holds the built-in Vertex member: it authenticates with its own key and holds no service account")
+		}
+		if !resolvedRun(t, fixtureAuth(t, "vertex"), true).poolMemberHeld(vertexMember) {
+			t.Error("a local vertex run does not hold the built-in Vertex member: it authenticates as the developer's own identity, which is what the member names")
+		}
+	})
 }

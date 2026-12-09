@@ -146,34 +146,22 @@ func TestDocsConsoleStylingDesignIsWritten(t *testing.T) {
 	if !strings.Contains(projects, "reachable by no feed today") {
 		t.Errorf("%s: §2.5 no longer says `projects-accounts-note` is reachable from no document the CLI produces, which is why it cannot be keyed on", path)
 	}
-	// §2.3's two derived attributes are not "a formatted percent" in general:
-	// `bar()` writes `data-fill` from the same percent reading it writes
-	// `data-state` from, so that one is a measured percent or `n/a`; the
-	// sparkline's heights are built as a measured share or a gap, so `data-height`
-	// is a measured percent or the em dash and never `n/a`.
+	// §2.3's attribute table is the set *this screen* emits, and the sparkline
+	// bars it once listed left the screen with the repository blocks (D3704):
+	// `live.ts` no longer builds `ol.live-hour`, writes no `data-height` and
+	// writes no `data-segments`, and the row list behind them is gone. A row left
+	// in this table sends a rule to an element no Live frame draws.
 	liveSection := mdBetween(t, path, doc, "### 2.3 Live", "### 2.4 Spend")
 	if fill := mdRow(t, path, liveSection, "| `data-fill` |"); !strings.Contains(fill, "and **nothing else**") {
 		t.Errorf("%s: §2.3's `data-fill` row does not give the attribute's real value set; a percent reading is measured or unavailable, so a marked form or the em dash cannot appear", path)
 	}
-	if height := mdRow(t, path, liveSection, "| `data-height` |"); !strings.Contains(height, "never `n/a`") {
-		t.Errorf("%s: §2.3's `data-height` row does not say it is never `n/a`; a sparkline bar's height is a measured share or a gap", path)
-	}
-	// The same row's other half: "each sparkline bar" is one bar too many. The
-	// empty-sparkline branch draws its one bar outside the loop that writes the
-	// attribute, so a rule keyed on `[data-height]` misses exactly that bar.
-	if height := mdRow(t, path, liveSection, "| `data-height` |"); !strings.Contains(height, "no `data-height` at all") {
-		t.Errorf("%s: §2.3's `data-height` row claims every sparkline bar carries the attribute; the empty sparkline's single bar sets only `data-state`, so a `[data-height]` rule selects nothing on it", path)
-	}
-	// The row's construction has to name the function that holds it. The heights
-	// are built in `sparkline()` (`live.ts` 472-490) as `gap(...)` or
-	// `measured(share)`; `spark()` (896-925) only draws those bars and copies each
-	// height's state into the attribute. A row that credits `spark()` with the
-	// construction sends a reader to the wrong function to check it — the
-	// conclusion ("a bar is `measured` or `gap`") survives either way, which is
-	// exactly why this misattribution is worth pinning rather than trusting.
-	if height := mdRow(t, path, liveSection, "| `data-height` |"); !strings.Contains(height, "`sparkline()` builds every one") ||
-		strings.Contains(height, "`spark()` builds every one") {
-		t.Errorf("%s: §2.3's `data-height` row does not credit `sparkline()` with building the bar heights (`live.ts` 472-490); `spark()` draws the bars and reads `point.height.state`, so naming it as the constructor sends a reader to the wrong function", path)
+	for _, gone := range []struct{ row, because string }{
+		{"| `data-height` |", "the attribute survives on Spend's chart bars alone (§2.4), and Live's one percent bar carries `data-fill`"},
+		{"| `data-segments` |", "no screen writes it: it was the sparkline's segment count, and the sparkline left the screen with the repository block (D3704)"},
+	} {
+		if strings.Contains(liveSection, gone.row) {
+			t.Errorf("%s: §2.3's attribute table still lists %s; %s", path, strings.TrimSpace(gone.row), gone.because)
+		}
 	}
 	// `data-silence`'s value set is narrower than `formatReading`'s, because the
 	// banner is drawn only for a stale feed and a stale feed always has a
@@ -383,14 +371,14 @@ func TestDocsConsoleStylingDesignIsWritten(t *testing.T) {
 	}
 
 	// §2.9's state table, row by row against the two screens it names: `unavailable`
-	// is what a Live **cap bar** carries (`bar()`, a percent reading) and never a
-	// sparkline bar, whose state is the bar's own height — `measured` or `gap`
-	// (`spark()`, 896-925); and Spend's `notional`/`estimated` is the **account's**
-	// state (`microsReading` switches on `SPEND_ACCOUNTS`, 512-536), not the
-	// breakdown on the axis, which is what `data-dimension` carries.
+	// is what a Live **cap bar** carries (`bar()`, a percent reading) — the two
+	// bars of the fleet budget panel, and no other bar, because the repository
+	// block left the screen (D3704); and Spend's `notional`/`estimated` is the
+	// **account's** state (`microsReading` switches on `SPEND_ACCOUNTS`, 512-536),
+	// not the breakdown on the axis, which is what `data-dimension` carries.
 	variants := mdBetween(t, path, doc, "### 2.9 ", "### 2.10 ")
 	for _, want := range []struct{ row, has, because string }{
-		{"| unavailable |", "**Not the sparkline's bars**", "§2.9's unavailable row sends `data-state=\"unavailable\"` to the sparkline's bars; `spark()` writes `measured` or `gap` there, so no burn-window bar carries it"},
+		{"| unavailable |", "the fleet budget panel's two cap bars", "§2.9's unavailable row must name the Live elements that carry `data-state=\"unavailable\"`: the cap bars `bar()` draws, since the repository's own bar left the screen with the repository block (D3704)"},
 		{"| notional / estimated |", "the **account's** state, not the breakdown on the axis", "§2.9's notional row names the chart's dimension as what drives Spend's `data-state`; the state is the account's, and `data-dimension` is the axis's word"},
 	} {
 		if row := mdRow(t, path, variants, want.row); !strings.Contains(row, want.has) {
@@ -398,27 +386,30 @@ func TestDocsConsoleStylingDesignIsWritten(t *testing.T) {
 		}
 	}
 	for _, stale := range []struct{ row, claim string }{
-		{"| unavailable |", "and the sparkline's bars)"},
+		{"| unavailable |", "sparkline"},
 		{"| notional / estimated |", "when the chart's dimension is"},
 	} {
 		if row := mdRow(t, path, variants, stale.row); strings.Contains(row, stale.claim) {
-			t.Errorf("%s: §2.9's %s row still carries %q; the source contradicts it (§2.3's `spark()` and §2.4's `microsReading`)", path, strings.TrimSpace(stale.row), stale.claim)
+			t.Errorf("%s: §2.9's %s row still carries %q; the sparkline left the Live screen with the repository block (D3704), so no burn-window bar exists, and Spend's `data-state` is `microsReading`'s account state, not the chart's dimension (§2.3, §2.4)", path, strings.TrimSpace(stale.row), stale.claim)
 		}
 	}
 
-	// §2.3's own two rows: the repository region's own hook is in the vocabulary,
-	// and `data-state`'s five words are the attribute's whole vocabulary rather
+	// §2.3's own two rows: the run list's own hook is in the vocabulary, and
+	// `data-state`'s five words are the attribute's whole vocabulary rather
 	// than what this screen writes.
 	live := mdBetween(t, path, doc, "### 2.3 Live", "### 2.4 Spend")
-	if row := mdRow(t, path, live, "| Repository |"); !strings.Contains(row, "`live-repos`") {
-		t.Errorf("%s: §2.3's Repository vocabulary row does not list `live-repos`; `renderLive` creates the `ol` with that class (1118) and its `li.live-repo` children are the row's own hooks, so a rule for the region has no hook to select", path)
+	if row := mdRow(t, path, live, "| Run list |"); !strings.Contains(row, "`live-runs`") {
+		t.Errorf("%s: §2.3's Run list vocabulary row does not list `live-runs`; the flat table is drawn inside that `div` (D3704), so a rule for the region has no other hook to select", path)
+	}
+	if strings.Contains(live, "| Repository |") {
+		t.Errorf("%s: §2.3 still carries a Repository vocabulary row; the Live screen draws one flat run list with no repository block (D3704)", path)
 	}
 	stateRow := mdRow(t, path, live, "| `data-state` |")
-	if !strings.Contains(stateRow, "three of the contract's five words reach this screen") {
-		t.Errorf("%s: §2.3's `data-state` row does not say which of the five words this screen can write; `bar()` writes `measured` or `unavailable` and the sparkline's bars write `measured` or `gap`, so `notional` and `estimated` are vocabulary the screen never draws", path)
+	if !strings.Contains(stateRow, "two of the contract's five words reach this screen") {
+		t.Errorf("%s: §2.3's `data-state` row does not say which of the five words this screen can write; `bar()` writes `measured` or `unavailable` and nothing else on Live is drawn from an availability reading — the sparkline bars that wrote `gap` left the screen with the repository block (D3704) — so `notional`, `estimated` and `gap` are vocabulary the screen never draws", path)
 	}
 	if strings.Contains(stateRow, "writes the five availability words") {
-		t.Errorf("%s: §2.3's `data-state` row says `bar()` (and the sparkline's bars) write the five availability words; no Live element writes more than one of three — `notional`/`estimated` reach the attribute on Spend alone", path)
+		t.Errorf("%s: §2.3's `data-state` row says `bar()` writes the five availability words; no Live element writes more than one of two — `notional`/`estimated` reach the attribute on Spend alone, and `gap` on no element at all", path)
 	}
 }
 

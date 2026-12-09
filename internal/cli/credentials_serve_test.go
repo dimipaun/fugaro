@@ -543,70 +543,6 @@ profiles:
 	}
 }
 
-// TestCredentialsServiceRepoBuildAccountsReachTheAuthenticator is the same
-// wiring test for the repository build class (B4.3, R5, D2076, G20): the rows
-// the build-credentials route admits are derived from FUGARO_JOB_ACCOUNTS —
-// the same document the job bindings come from, read a third way — and a class
-// quietly dropped on the way to AuthConfig would look exactly like an
-// installation that runs no repository's build. Only the route's answer would
-// differ, and reaching it takes a Google ID token.
-//
-// The class's own overlap rule is what makes the wiring reachable: one address
-// may not be both a repository's build service account and one of the
-// installation's verifiers, because one caller would then be two classes
-// (auth.go). The address below is DERIVED from the document this file's
-// environment holds, by the function the command derives it with, so the
-// refusal exists ONLY if the rows arrived at the authenticator — a service
-// built with RepoBuildAccounts dropped starts, and one built with the rows
-// refuses. The refusal names the variable and never an account, which is this
-// process's own no-echo rule.
-//
-// The second half is the empty half of the same wiring: an empty job document
-// is refused by name (a table that binds nothing admits nobody), and the
-// derivation is over the SAME per-provider list the job accounts come from, so
-// there is no state in which a repository has a build class and no jobs.
-//
-// Mutation (verified, run and restored): dropping RepoBuildAccounts from the
-// AuthConfig literal in credentialsServiceConfig — this test fails on the
-// first half, the configuration building with the verifier admitted and no
-// build class configured.
-func TestCredentialsServiceRepoBuildAccountsReachTheAuthenticator(t *testing.T) {
-	for _, n := range credentialsServiceEnvNames {
-		t.Setenv(n, credentialsServeEnv[n])
-	}
-	// The one repository this file's environment names, read the way the
-	// command reads it: the derived row is the deployment's own account and not
-	// a second spelling of it.
-	rows, err := credsvc.RepoBuildAccountsFor(credentialsServeEnv[envGCPProject], "github",
-		[]credsvc.RepoJob{{Repo: "acme/webapp", Workflow: "api"}})
-	if err != nil {
-		t.Fatalf("RepoBuildAccountsFor over the document this file's environment holds: %v", err)
-	}
-	if len(rows) != 1 {
-		t.Fatalf("the derived rows = %+v, want one for the one repository the document names", rows)
-	}
-	buildAccount := rows[0].Email
-	t.Setenv(envVerifierAccounts, `["`+buildAccount+`"]`)
-	fakeCredentialsService(t)
-
-	_, err = credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want a user error: one address that is both a verifier and a repository's build service account must refuse the process rather than be dropped on the way to it", err)
-	}
-	if !strings.Contains(err.Error(), "cannot verify its callers") || !strings.Contains(err.Error(), "build service account") {
-		t.Fatalf("err = %v, want the refusal that says the service cannot verify its callers because the address is also a repository's build service account, which is reachable only if the build rows reached the authenticator", err)
-	}
-	if strings.Contains(err.Error(), buildAccount) {
-		t.Errorf("err = %v, which carries the derived build account itself: the refusal names the variable and never an account", err)
-	}
-
-	t.Setenv(envVerifierAccounts, "")
-	t.Setenv(envJobAccounts, "[]")
-	if _, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard); err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want a user error: a job document that names no job binds no run to a repository and is refused by name", err)
-	}
-}
-
 // TestCredentialsServiceReviewJobAccountsAreOneTableWhateverTheDocumentsOrder:
 // the document is a deployment's own text, so its order is not a fact about the
 // installation and the same rows written twice are one account -- the table
@@ -1080,33 +1016,9 @@ func TestCredentialsServiceConfigBuildsFromAFullEnvironment(t *testing.T) {
 	if len(cfg.JobAccounts) != 1 || cfg.JobAccounts[0] != want[0] {
 		t.Fatalf("job accounts = %+v, want %+v", cfg.JobAccounts, want)
 	}
-	// The repository table is the same rows read the other way round
-	// (RepositoryTableFor), and it is pinned by value for the same reason the
-	// accounts are: it is what resolves a review caller's slug to the
-	// repository the pairing is made against, so a table that lost a row would
-	// refuse review calls for a repository this installation serves.
-	wantRepos := map[string]string{"acme-webapp-cf67624405f4121a": "github/acme/webapp"}
-	if len(cfg.Repos) != len(wantRepos) {
-		t.Fatalf("repository table = %v, want %v", cfg.Repos, wantRepos)
-	}
-	for slug, repo := range wantRepos {
-		if got := cfg.Repos[slug]; got != repo {
-			t.Errorf("repository table[%q] = %q, want %q", slug, got, repo)
-		}
-	}
-	// The App ID table (D3813) is keyed by that same slug, because it is the key
-	// the read route resolves a repository to before it signs a mint: a table
-	// keyed by anything else would leave the route with nothing to sign as, and
-	// it is pinned by value for the reason the two tables above are.
-	wantAppIDs := map[string]string{"acme-webapp-cf67624405f4121a": "1234"}
-	if len(cfg.RepoAppIDs) != len(wantAppIDs) {
-		t.Fatalf("App ID table = %v, want %v", cfg.RepoAppIDs, wantAppIDs)
-	}
-	for slug, id := range wantAppIDs {
-		if got := cfg.RepoAppIDs[slug]; got != id {
-			t.Errorf("App ID table[%q] = %q, want %q", slug, got, id)
-		}
-	}
+	// The repository table the configuration used to carry is gone (T8, R1):
+	// the repository is the run identity's own signed name, so the row above
+	// is the whole of what this document says about one.
 	// Every piece NewServer requires is built here, and the one set that is
 	// deliberately left empty is the shared project jobs' accounts (Global
 	// Constraint 6: per-repository jobs only until C3.9).
@@ -1165,11 +1077,9 @@ func TestCredentialsServiceConfigBuildsFromAFullEnvironment(t *testing.T) {
 // is on, the document this installation writes names no per-repository job and
 // still names every repository — one row per repository, with no workflow in it
 // (internal/infra's CredentialsJobAccounts). This command is its only reader,
-// and the two answers it must give are the whole of what such a row is for: it
-// binds NO caller (no job account is derived from it), so the service admits no
-// account of a job no root plans, and it is still the repository the launch
-// scope resolves a run's slug with and whose build the build-credentials route
-// admits.
+// and the whole of what such a row is for: it binds NO caller (no job account
+// is derived from it), so the service admits no account of a job no root plans,
+// and it is still the repository the launch scope resolves a run's slug with.
 //
 // The installation is the one the complete-environment test builds, with the
 // job document replaced and nothing else: the review class's table is what is
@@ -1193,28 +1103,53 @@ func TestCredentialsServiceConfigReadsARepositoryRow(t *testing.T) {
 	if len(cfg.JobAccounts) != 0 {
 		t.Errorf("job accounts = %+v, want none: a row that names no workflow is a repository and no job, and an account derived from it is one no deployment creates", cfg.JobAccounts)
 	}
-	wantRepos := map[string]string{"acme-webapp-cf67624405f4121a": "github/acme/webapp"}
-	if len(cfg.Repos) != len(wantRepos) {
-		t.Fatalf("repository table = %v, want %v: the row still names the repository, which is what a run's slug is resolved with", cfg.Repos, wantRepos)
+	if _, err := credsvc.NewServer(cfg); err != nil {
+		t.Fatalf("NewServer refused a switched installation's configuration, whose per-repository class is empty: %v", err)
 	}
-	for slug, repo := range wantRepos {
-		if got := cfg.Repos[slug]; got != repo {
-			t.Errorf("repository table[%q] = %q, want %q", slug, got, repo)
-		}
+}
+
+// TestCredentialsServiceConfigSpellsTheProjectForAConvergedInstallation: the
+// job model's switch, run to its end (J5c), leaves an installation with no
+// per-repository job, no shared project job and no review job -- the document
+// names its repositories alone. Nothing is then left to derive the profile-job
+// class's project from, so the configuration must SPELL it (Config.GCPProject)
+// or the service refuses to start the one class that serves a switched
+// installation's runs, and the ticket route refuses every ask a run of it
+// makes.
+//
+// Both halves of that wiring are the CLI's to hold, and both are here: the
+// environment builds, and the project it carries is the deployment's own
+// FUGARO_GCP_PROJECT. Mutation (verified, run and restored): dropping
+// GCPProject from the AuthConfig literal in credentialsServiceConfig fails this
+// test on the build, the converged configuration refused as a service with no
+// job account of any class; dropping it from the returned credsvc.Config fails
+// on the project the test reads back, which is the line the ticket route's
+// domain check reads.
+func TestCredentialsServiceConfigSpellsTheProjectForAConvergedInstallation(t *testing.T) {
+	for _, n := range credentialsServiceEnvNames {
+		t.Setenv(n, credentialsServeEnv[n])
 	}
-	// The build class is the same row read a third way (B4.3): the repository's
-	// build exists exactly where its jobs are read, so the row that binds no
-	// caller still admits the repository's own build.
-	_, _, builds, err := credentialsServiceJobAccounts(
-		`[{"provider":"github","repo":"acme/webapp"}]`, credentialsServeEnv[envProject], credentialsServeEnv[envGCPProject])
+	// The converged state (J5c): every account class is empty -- the document
+	// names its repositories and no job -- so the project is the only thing
+	// left that says where the installation's accounts live.
+	t.Setenv(envJobAccounts, `[{"provider":"github","repo":"acme/webapp"}]`)
+	for _, n := range []string{envVerifierAccounts, envReviewJobAccounts, envSharedJobAccounts, envPersonAccounts} {
+		t.Setenv(n, "")
+	}
+	fakeCredentialsService(t)
+
+	cfg, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
 	if err != nil {
-		t.Fatalf("credentialsServiceJobAccounts over a repository row: %v", err)
+		t.Fatalf("credentialsServiceConfig for a converged installation: %v (its job tables are empty by design, so the project the deployment spells is the profile-job class's only source)", err)
 	}
-	if len(builds) != 1 {
-		t.Fatalf("build class = %+v, want one row: a repository whose job the switch took away still has its build", builds)
+	if cfg.GCPProject != credentialsServeEnv[envGCPProject] {
+		t.Errorf("cfg.GCPProject = %q, want %q: the profile-job project is the deployment's own %s", cfg.GCPProject, credentialsServeEnv[envGCPProject], envGCPProject)
+	}
+	if len(cfg.JobAccounts) != 0 || len(cfg.SharedAccounts) != 0 || len(cfg.ReviewAccounts) != 0 {
+		t.Errorf("the converged installation holds account rows (%d job, %d shared, %d review), want none", len(cfg.JobAccounts), len(cfg.SharedAccounts), len(cfg.ReviewAccounts))
 	}
 	if _, err := credsvc.NewServer(cfg); err != nil {
-		t.Fatalf("NewServer refused a switched installation's configuration, whose per-repository class is empty and whose repository table is not: %v", err)
+		t.Fatalf("NewServer refused a converged installation's configuration: %v", err)
 	}
 }
 
@@ -1286,11 +1221,6 @@ func TestCredentialsServiceConfigRefusesAMalformedVariable(t *testing.T) {
 		{
 			name:  "the job accounts are an object",
 			set:   map[string]string{envJobAccounts: `{"provider":"github"}`},
-			names: []string{envJobAccounts},
-		},
-		{
-			name:  "the job accounts are empty",
-			set:   map[string]string{envJobAccounts: `[]`},
 			names: []string{envJobAccounts},
 		},
 		{
@@ -2300,5 +2230,26 @@ func TestWorkspaceModeWithoutARosterGrantsNothing(t *testing.T) {
 	}
 	if _, err := credsvc.NewServer(cfg); err != nil {
 		t.Fatalf("NewServer refused the configuration of a workspace with no roster node: %v", err)
+	}
+}
+
+// The converged installation (J5c): the job document holds repository rows
+// alone and the shared and review documents are empty, so the profile-job
+// class is the only one that serves its runs. The service must start on it.
+func TestCredentialsServiceStartsOnAConvergedEnvironment(t *testing.T) {
+	for _, n := range credentialsServiceEnvNames {
+		t.Setenv(n, credentialsServeEnv[n])
+	}
+	t.Setenv(envJobAccounts, `[{"provider":"github","repo":"acme/webapp"}]`)
+	t.Setenv(envSharedJobAccounts, "")
+	t.Setenv(envReviewJobAccounts, "")
+	fakeCredentialsService(t)
+
+	cfg, err := credentialsServiceConfig(context.Background(), os.Getenv, io.Discard)
+	if err != nil {
+		t.Fatalf("credentialsServiceConfig on a converged environment: %v", err)
+	}
+	if _, err := credsvc.NewServer(cfg); err != nil {
+		t.Fatalf("NewServer refused a converged environment: %v", err)
 	}
 }

@@ -295,20 +295,20 @@ JQ
 # (modules/installation/catalogcheck.tf, D1148) planned against the state one
 # repository earlier, which is the plan `fugaro update` writes when a
 # repository is added to it — the one the gate refused (a step it cannot be
-# typed past, D1012) and the one internal/infra/tf's catalogRecordsGrant is
-# about. Two real steps, offline throughout, the same machinery
-# repo-scope-move uses:
+# typed past, D1012). Since D3812 it holds no create, delete or replace at
+# all: the catalog's records grants are the project's own, so the added
+# repository lands in the two jobs' environment and nowhere else
+# (internal/infra/tf's TestCatalogRepositoryChangeIsNoPlan). Two real steps,
+# offline throughout, the same machinery repo-scope-move uses:
 #
 # 1. state_from_plan turns the installation root's fresh plan of
 #    installation-catalog.tfvars.json (the same installation before the
 #    repository) into the state a real apply of it would have written. The
 #    catalog check account's identity needs no help here: the provider
 #    computes google_service_account's email and member during plan, so the
-#    state carries the account's real name and the grants referencing it stay
-#    no-ops in step 2 (`member` is the string the new repository's grant
-#    carries — the whole point of this golden, since the account already
-#    exists by then; the alternative spelling, a member computed at apply, is
-#    the one a first deploy plans).
+#    state carries the account's real name and the records grant referencing
+#    it stays a no-op in step 2 (the alternative spelling, a member computed
+#    at apply, is the one a first deploy plans).
 # 2. terraform plan -refresh=false -state=<that state> against
 #    installation-catalog-added.tfvars.json (the same installation one
 #    repository later, and one catalog entry later) reads nothing from the

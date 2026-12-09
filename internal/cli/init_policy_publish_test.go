@@ -1445,6 +1445,32 @@ func TestUpdateConvergesANodeThatLacksTheAccountChoiceKeys(t *testing.T) {
 	}
 }
 
+// TestUpdateConvergesWithAnEmptiedAccount: a config whose account lists no
+// repository (the 2026-12-08 stall) is published without it, because the release
+// behind refuses an empty list node-wide, and the next update has nothing to do.
+func TestUpdateConvergesWithAnEmptiedAccount(t *testing.T) {
+	f := accountChoiceFixture(t)
+	rewriteProjectConfig(t, f, "claude_accounts:\n  team-b:\n    allow_data_to: [acme/app]\n  idle:\n    allow_data_to: []\n"+
+		"default_claude_account: team-b\nstages:\n  review:\n    claude_account: team-b\n"+
+		"")
+	h := typedRig(t, f)
+	if out, err := h.apply(t, false); err != nil {
+		t.Fatalf("update refused an emptied account: %v\n%s", err, out)
+	}
+	p := publishedPolicy(t, f)
+	if _, ok := p.Accounts["idle"]; ok {
+		t.Errorf("the emptied account is published: %v", p.AccountNames())
+	}
+	next := newMigrationRig(t, f, &initOptions{})
+	st, err := next.s.Check(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.State != initflow.Done {
+		t.Errorf("the run after the publish says %s %q, want done", st.State, st.Detail)
+	}
+}
+
 // TestUpdateTakesTheStageOffAnAccountTheFileNoLongerNames is the other
 // direction of the same comparison, and it is carried because the publisher
 // copies these members from the file rather than keeping the node's: a node that
@@ -1871,6 +1897,12 @@ func TestUpdatePublishUnchangedNodeAsksNothingNew(t *testing.T) {
 // other members are the node's own (`fugaro project repos add` writes its
 // allow_repos), so a node whose profile differs only there is not a reason to
 // rewrite what every run of the project is admitted by.
+//
+// The profile's own list is compared only while the node carries it. It is a
+// retired key (P2), so the node this release leaves behind carries none, and a
+// drift that fired on the missing side would republish the node on every update
+// — the publish writing it back for a release N−1 reader and the tail taking it
+// out again — without ever converging.
 func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 	lc := func() *localcfg.Config {
 		return &localcfg.Config{
@@ -1914,9 +1946,21 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 			want: nil,
 		},
 		{
-			name: "the profile does not say it serves the account",
-			node: node(map[string]projectpolicy.Account{"team-a": projectpolicy.NewAccount([]string{"github/owner/repo-a"})}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = nil })),
+			name: "the node's profile list differs from the config's",
+			node: node(map[string]projectpolicy.Account{"team-a": {AllowRepos: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = []string{"team-b"} })),
 			want: []string{"profiles.standard.claude_accounts"},
+		},
+		{
+			// The state this release's own tail step leaves: claude_accounts is
+			// retired (P2, update_profile_keys.go), so every profile of the node an
+			// update leaves behind carries none — and a file that still lists one
+			// is not a difference, because the publish would write the key back
+			// only for the tail to take it out again (reconciliation F8). The
+			// account itself still reaches the node: it is the derived block above
+			// that carries it, which is what the A2 red step is about.
+			name: "the node's profile is correctly missing the retired key",
+			node: node(map[string]projectpolicy.Account{"team-a": {AllowRepos: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = nil })),
+			want: nil,
 		},
 		{
 			name: "the profile's own allow_repos is the node's, not the config's",

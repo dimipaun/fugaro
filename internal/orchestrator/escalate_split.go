@@ -51,6 +51,13 @@ func (s BeyondSeams) split(ctx context.Context, item WorkItem, step escalation.S
 	if cur, ok := st.Item(item.ID); ok {
 		item = cur
 	}
+	if st.Holds(item.ID) {
+		// Rung 4 stops the item — the one act of the ladder that moves a phase —
+		// so a hold covers it as it covers the rung that merges: the split waits
+		// for the release, asks nobody about a pause the person placed, and is
+		// the same wait rather than a cycle that did nothing (merge).
+		return LadderWaiting, nil
+	}
 	mr, err := s.Read.MergeAt(ctx, item, read.HeadSHA)
 	if err != nil {
 		return LadderIdle, err

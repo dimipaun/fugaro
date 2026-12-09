@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
@@ -44,12 +43,12 @@ import (
 const catalogKeyRead = "fugaro image build"
 
 // repoGitHubAppID is the GitHub App ID a command names repo's provider with --
-// the catalog build that copies an entry's Dockerfile, and `fugaro followups`
-// reading a run's merged parent pull request: the repository's own, which the
-// local config records (localcfg.Repo.GitHubAppID, read through the storedAppID
-// the repository stage resolves the checkout's own repository with, so a config
-// that names the repository another way still answers), else
-// FUGARO_GITHUB_APP_ID.
+// today `fugaro followups` reading a run's merged parent pull request, and the
+// order it reads in is the one a catalog build answers for itself (appID): the
+// repository's own, which the local config records (localcfg.Repo.GitHubAppID,
+// read through the storedAppID the repository stage resolves the checkout's own
+// repository with, so a config that names the repository another way still
+// answers), else FUGARO_GITHUB_APP_ID.
 //
 // The configured ID wins over a different value in the environment, and the
 // environment is only the fallback when the config holds none. The config is
@@ -157,14 +156,14 @@ func repoServiceURL(lc *localcfg.Config, repo string) string {
 }
 
 // catalogProviderEnv is the environment a catalog build hands OpenProvider for
-// the copy it makes of an entry's Dockerfile (issue #1701): the process
-// environment, with the credential the repository's provider needs added to it
-// when the environment holds none of its own -- the App ID and the App's
-// private key for GitHub, the access token for Bitbucket.
+// one repository it reads (issue #1701): the process environment, with the
+// credential that repository's provider needs added to it when the environment
+// holds none of its own -- the App ID and the App's private key for GitHub, the
+// access token for Bitbucket.
 //
-// The App ID is rs's own: repoGitHubAppID resolved it for this repository
-// (config first, environment only when the config holds none) and infra.Repo
-// carried that same answer into the spec, so the credential this command reads
+// The App ID is rs's own: the caller resolved it for this repository
+// (repoGitHubAppID: config first, environment only when the config holds none)
+// and the same answer goes into the spec, so the credential this command reads
 // the Dockerfile with and the one the submitted build clones with cannot
 // differ. Either credential stays overridable: an exported one wins and no
 // secret is read at all. The read is with the person's own credentials, in
@@ -182,18 +181,20 @@ func repoServiceURL(lc *localcfg.Config, repo string) string {
 // refusals of their own (the App key is not a value the operator can export a
 // second way without the command still failing), so they stay errors.
 //
-// Only an entry whose source is a Dockerfile in a repository opens a provider
-// (an inline definition is copied with no repository read at all), so a build
-// whose entries are all inline takes the environment as it stands and reads no
-// secret. Neither does a GitHub build whose installation serves this
-// repository: the key the service holds is the one the provider uses, so no key
-// of this command's is read and no notice about reading one is printed
+// It opens a provider for one repository at a time, and the caller says which:
+// an entry whose source is a Dockerfile is read from its own repository, and
+// since D3811 an entry built from outside its checkout reads its source ref
+// there too, so a build read from anywhere opens a provider per repository its
+// entries name. A build read from a checkout opens one for that checkout at
+// most. read is false only for a build with nothing to read at all, and then
+// the environment is taken as it stands and no secret is read. A GitHub
+// repository the installation serves reads no key of this command's either: the
+// key the service holds is the one the provider uses, so no key of this
+// command's is read and no notice about reading one is printed
 // (githubProviderEnv's own arm).
-func catalogProviderEnv(ctx context.Context, w io.Writer, lc *localcfg.Config, rs infra.RepoSpec, entries []config.Entry, getenv func(string) string, stdinTerminal bool, node *projectpolicy.Policy) ([]string, string, error) {
+func catalogProviderEnv(ctx context.Context, w io.Writer, lc *localcfg.Config, rs infra.RepoSpec, read bool, getenv func(string) string, stdinTerminal bool, node *projectpolicy.Policy) ([]string, string, error) {
 	env := os.Environ()
-	if !slices.ContainsFunc(entries, func(e config.Entry) bool {
-		return e.Source.Kind == config.SourceDockerfile
-	}) {
+	if !read {
 		return env, "", nil
 	}
 	return repoProviderEnv(ctx, w, lc, rs, env, catalogKeyRead, getenv, stdinTerminal, node)
@@ -231,9 +232,10 @@ func repoProviderEnv(ctx context.Context, w io.Writer, lc *localcfg.Config, rs i
 
 // githubProviderEnv is repoProviderEnv's GitHub half.
 func githubProviderEnv(ctx context.Context, w io.Writer, lc *localcfg.Config, rs infra.RepoSpec, env []string, who string, getenv func(string) string, stdinTerminal bool, node *projectpolicy.Policy) ([]string, string, error) {
-	// rs.GitHubAppID is the one answer repoGitHubAppID gave for this
-	// repository, which the spec the build is submitted with carries too: the
-	// ID is appended after the process environment, so it is the one
+	// rs.GitHubAppID is the one answer this command resolved for the
+	// repository — the config's own, else the environment's (repoGitHubAppID's
+	// order) — which the spec the build is submitted with carries too: the ID
+	// is appended after the process environment, so it is the one
 	// providers.envVars keeps of the two, and the credential this command
 	// reads the Dockerfile with cannot be named differently from the one the
 	// build clones with.

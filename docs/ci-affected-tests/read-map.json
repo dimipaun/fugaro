@@ -7563,6 +7563,7 @@
         "internal/rtdb/**",
         "internal/rtdb/client.go",
         "internal/runner/**",
+        "internal/testlabels/**",
         "internal/testutil/**",
         "internal/testutil/build.go",
         "internal/testutil/fixture.go",
@@ -7941,6 +7942,8 @@
         "docs/forge-authorship-images/implementation-plan.md",
         "docs/forge-authorship-images/reconciliation.md",
         "docs/forge-authorship-images/shared-images.md",
+        "docs/forge-labels/reconciliation.md",
+        "docs/forge-labels/spec.md",
         "docs/fugaro-reviews/**",
         "docs/gcp-live-checklist.md",
         "docs/gcp-setup.md",
@@ -12144,6 +12147,7 @@
         "internal/cli/project_enroll.go",
         "internal/cli/project_enroll_converge.go",
         "internal/cli/project_enroll_starter.go",
+        "internal/cli/project_job.go",
         "internal/cli/project_status.go",
         "internal/cli/review.go",
         "internal/cli/reviewverify.go",
@@ -12160,10 +12164,8 @@
         "internal/creds/**",
         "internal/creds/route.go",
         "internal/credsvc/**",
-        "internal/credsvc/auth.go",
         "internal/credsvc/bitbucket.go",
         "internal/credsvc/bitbucketproxy.go",
-        "internal/credsvc/build.go",
         "internal/credsvc/buildtoken.go",
         "internal/credsvc/bundle_workspace.go",
         "internal/credsvc/github.go",
@@ -21890,7 +21892,10 @@
     {
       "package": "./internal/testlabels",
       "reads": [
-        "docs/test-labels/map.json"
+        "**/*_test.go",
+        "docs/test-labels/map.json",
+        "internal/testlabels/**/*_test.go",
+        "internal/testlabels/optin_test.go"
       ]
     },
     {
@@ -24243,6 +24248,13 @@
         "website/src/pages/community.astro"
       ],
       "any": true
+    },
+    {
+      "package": "./scripts/ci-affected",
+      "reads": [
+        "docs/ci-affected-tests/read-map.json",
+        "docs/test-labels/map.json"
+      ]
     },
     {
       "package": "./scripts/orchdigest",

@@ -33,6 +33,14 @@ type contentsServer struct {
 	mainBranch string
 	redirect   string // when set, every request is answered with a redirect to it
 
+	// The two reads an absent file is confirmed against (Contents' own
+	// srcReadAnswer): the repository object and the commit a ref names. Both
+	// answer 200 unless the case sets a status, which is how a test says which
+	// 404 the src endpoint's own is.
+	repoStatus   int
+	commitStatus int
+	commitHash   string
+
 	// seen is every request's method, escaped path and Authorization header,
 	// in the order the server received them.
 	seen []contentsCall
@@ -45,6 +53,7 @@ func newContentsServer(t *testing.T) *contentsServer {
 	f := &contentsServer{
 		tok: "fake-token-not-a-real-credential", status: http.StatusOK,
 		ctype: "application/octet-stream", body: []byte("FROM scratch\n"), mainBranch: "main",
+		commitHash: "0123456789abcdef0123456789abcdef01234567",
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.hits.Add(1)
@@ -55,7 +64,20 @@ func newContentsServer(t *testing.T) *contentsServer {
 		}
 		if strings.HasSuffix(r.URL.Path, "/repositories/acme/web") {
 			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprintf(w, `{"mainbranch":{"name":%q}}`, f.mainBranch)
+			if f.repoStatus != 0 {
+				w.WriteHeader(f.repoStatus)
+				return
+			}
+			fmt.Fprintf(w, `{"is_private":false,"mainbranch":{"name":%q}}`, f.mainBranch)
+			return
+		}
+		if strings.Contains(r.URL.Path, "/commit/") {
+			w.Header().Set("Content-Type", "application/json")
+			if f.commitStatus != 0 {
+				w.WriteHeader(f.commitStatus)
+				return
+			}
+			fmt.Fprintf(w, `{"hash":%q}`, f.commitHash)
 			return
 		}
 		w.Header().Set("Content-Type", f.ctype)
@@ -337,5 +359,79 @@ func TestContentsUsesTokenSource(t *testing.T) {
 	}
 	if len(f.seen) != 1 || f.seen[0].auth != "Bearer "+minted {
 		t.Fatalf("the read presented %v, want the source's own token", f.seen)
+	}
+}
+
+// TestContentsMissingFileIsTheAbsentFileRow: a 404 from the src endpoint is
+// the read's own absent-file answer — the row a caller acts on by selecting
+// nothing (spec.md §7, a ref whose tree carries no document keeps the
+// per-repository job) — and only once the two things that make it that row
+// have answered: the repository is one this token reaches, and the ref
+// resolves.
+//
+// The status alone cannot say any of it. Bitbucket answers the same 404 for a
+// path the ref does not carry, for a ref that does not exist, and for a
+// repository the token cannot see, and reading the last two as the first
+// places a run by a document nobody read (D905). So the read asks rather than
+// believes, the way the GitHub read's own confirmAbsent does.
+func TestContentsMissingFileIsTheAbsentFileRow(t *testing.T) {
+	f := newContentsServer(t)
+	f.status = http.StatusNotFound
+	f.ctype = "application/json"
+	f.body = []byte(`{"type":"error","error":{"message":"Not Found"}}`)
+	p := f.provider(t)
+	_, err := p.Contents(ctx, "fugaro.yaml", "main")
+	if !errors.Is(err, ErrFileNotFound) {
+		t.Fatalf("a file the repository does not hold at a ref it has: err = %v, want ErrFileNotFound", err)
+	}
+	if errors.Is(err, ErrRefNotFound) {
+		t.Errorf("the absent file is answered as the absent ref: %v", err)
+	}
+	// The two reads were made, and neither is a write.
+	if len(f.seen) != 3 {
+		t.Fatalf("the read made %d requests (%+v), want the file read and the two confirmations", len(f.seen), f.seen)
+	}
+	for _, c := range f.seen[1:] {
+		if c.method != http.MethodGet {
+			t.Errorf("a confirmation went out as %s, want a read", c.method)
+		}
+	}
+}
+
+// TestContentsARefThatDoesNotResolveIsTheAbsentRefRow: the same 404 with a ref
+// the repository does not have is spec.md §3's row, not the absent file's — a
+// deleted or mistyped branch is not a reason to read another one, and a caller
+// that read it as the absent file would place the run by a document nobody
+// read.
+func TestContentsARefThatDoesNotResolveIsTheAbsentRefRow(t *testing.T) {
+	f := newContentsServer(t)
+	f.status = http.StatusNotFound
+	f.commitStatus = http.StatusNotFound
+	p := f.provider(t)
+	_, err := p.Contents(ctx, "fugaro.yaml", "gone")
+	if !errors.Is(err, ErrRefNotFound) {
+		t.Fatalf("a ref the repository does not have: err = %v, want ErrRefNotFound", err)
+	}
+	if errors.Is(err, ErrFileNotFound) {
+		t.Errorf("the absent ref is answered as the absent file: %v", err)
+	}
+}
+
+// TestContentsA404TheForgesRepositoryDoesNotAnswerIsARefusal: the third 404
+// the src endpoint answers is a repository the token cannot reach — a name
+// that is not this installation's repository, one deleted after the mint, a
+// token minted for a different one — and it is a refusal, never the row that
+// selects nothing and leaves the run on the repository's own job.
+func TestContentsA404TheForgesRepositoryDoesNotAnswerIsARefusal(t *testing.T) {
+	f := newContentsServer(t)
+	f.status = http.StatusNotFound
+	f.repoStatus = http.StatusNotFound
+	p := f.provider(t)
+	_, err := p.Contents(ctx, "fugaro.yaml", "main")
+	if err == nil {
+		t.Fatal("Contents accepted a 404 for a repository the forge does not answer about")
+	}
+	if errors.Is(err, ErrFileNotFound) || errors.Is(err, ErrRefNotFound) {
+		t.Fatalf("err = %v, and an unconfirmed 404 is neither of the read's own answers", err)
 	}
 }

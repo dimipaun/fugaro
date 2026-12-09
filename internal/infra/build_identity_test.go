@@ -484,10 +484,8 @@ func TestBuildIdentityHoldsOnlyTheRegistryRoles(t *testing.T) {
 		defsRead   = "module.installation.google_storage_bucket_iam_member.build_identity_definitions[0]"
 		logWriter  = "module.installation.google_project_iam_member.build_identity_log_writer[0]"
 		openID     = "module.installation.google_service_account_iam_member.build_identity_openid_token[0]"
+		recordsRow = "module.installation.google_storage_bucket_iam_member.build_identity_records[0]"
 	)
-	recordsAddr := func(slug string) string {
-		return "module.installation.google_storage_bucket_iam_member.build_identity_records[\"" + slug + "\"]"
-	}
 	got := map[string]string{}
 	for addr, row := range p.rows {
 		// The account's own row carries the same member (the provider renders
@@ -509,11 +507,9 @@ func TestBuildIdentityHoldsOnlyTheRegistryRoles(t *testing.T) {
 		baseReader: "roles/artifactregistry.reader",
 		ghcrReader: "roles/artifactregistry.reader",
 		defsRead:   "roles/storage.objectViewer",
+		recordsRow: "roles/storage.objectUser",
 		logWriter:  "roles/logging.logWriter",
 		openID:     "roles/iam.serviceAccountOpenIdTokenCreator",
-	}
-	for _, r := range p.repos {
-		want[recordsAddr(r.Slug)] = "roles/storage.objectUser"
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("the plan grants the build identity %v, want exactly %v: the writer and the tag mover are the two roles the per-repository build account held on the shared registry, the invoker bit is the build route's class, the two readers are the registries a build's own steps pull from, the definitions read and the records write are what a catalog build's own steps make as the account it runs as, and logging.logWriter is the one project-level role its own step logs need — a further grant here would be a reach this task did not carry over, and a secretAccessor would be the mount this task took away (IS8, D3330)", got, want)
@@ -570,14 +566,15 @@ func TestBuildIdentityHoldsOnlyTheRegistryRoles(t *testing.T) {
 // Read whole, because each half is a different kind of narrowing: the bucket,
 // the role, the member, and the condition's title AND expression. The
 // expression is the one internal/backend/gcp builds for that grant's own
-// target — the copied definitions for the read, one repository's
-// builds/<slug>/catalog/ for each record — which is what keeps the identity
-// out of every other repository's records, out of the repositories' daily
-// check state beside them, and out of writing the definitions at all: this is
-// the grant modules/repo/catalogcheck.tf makes to the check job, made to the
-// account that now writes the record instead. The title is the one gcp builds
-// for THIS account and not the check job's, because the input carries the
-// job's title and a grant is read by whose it is.
+// target — the copied definitions for the read, the project's own
+// builds/catalog/<entry>/image.json for the record — which is what keeps the
+// identity out of the repositories' daily check state, out of their run
+// records, tokens and locks, and out of writing the definitions at all. The
+// records grant is ONE (D3812): the record a build writes is the project's, so
+// it carries no slug and no for_each, and a repository added to or removed
+// from the catalog is a tfvars change of the job's assignment alone. The title
+// is the one gcp builds for THIS account and not the check job's, because the
+// input carries the job's title and a grant is read by whose it is.
 func TestBuildIdentityBucketGrantsAreTheConditions(t *testing.T) {
 	p := newCatalogCheckIdentityPlan(t)
 	runsRow, ok := p.rows["module.installation.google_storage_bucket.runs"]
@@ -589,7 +586,7 @@ func TestBuildIdentityBucketGrantsAreTheConditions(t *testing.T) {
 		t.Fatalf("%s is %q, want the installation's own %q", runsRow.Address, bucket, p.runsBucket)
 	}
 	if len(p.repos) == 0 {
-		t.Fatal("the fixture's catalog names no repository, so the per-repository grants below are not exercised")
+		t.Fatal("the fixture's catalog names no repository, so the input below is not the one a real plan carries")
 	}
 
 	const defsRead = "module.installation.google_storage_bucket_iam_member.build_identity_definitions[0]"
@@ -617,36 +614,41 @@ func TestBuildIdentityBucketGrantsAreTheConditions(t *testing.T) {
 		t.Errorf("%s conditions on %q, want %q: the copied catalog definitions (gcp.CatalogBucketPrefix) and nothing else, byte for byte what the input carries", defs.Address, got, want)
 	}
 
-	// One records grant per repository the catalog names, and no more: the
-	// union of these is the honest reading of "the repositories whose entries
-	// this project builds", while one project-wide builds/ grant would be every
-	// repository's records, their check state and the definitions beside them.
+	// ONE records grant, at the project's own key and with no repository in it
+	// (D3812): the record a catalog build writes is the project's, so a
+	// repository added to or removed from the catalog changes no resource
+	// here. The count in the address is the whole of that: the grant is a
+	// count = 1 and not a for_each over the catalog's repositories, and the
+	// condition is the ONE key every entry's record lives at.
+	const recordsRow = "module.installation.google_storage_bucket_iam_member.build_identity_records[0]"
 	records := 0
-	for addr, row := range p.rows {
-		if !strings.HasPrefix(addr, "module.installation.google_storage_bucket_iam_member.build_identity_records[") {
-			continue
-		}
-		records++
-		slug := forEachKey(t, addr)
-		if role, _ := row.After["role"].(string); role != "roles/storage.objectUser" {
-			t.Errorf("%s grants %q, want roles/storage.objectUser: the record step writes the record the check reads back", addr, role)
-		}
-		if got, _ := row.After["member"].(string); got != p.identityMember {
-			t.Errorf("%s grants to %q, want %q", addr, got, p.identityMember)
-		}
-		if got, _ := row.After["bucket"].(string); got != bucket {
-			t.Errorf("%s grants on bucket %q, want the runs bucket %q", addr, got, bucket)
-		}
-		cond := oneCondition(t, row)
-		if got, want := cond["title"], gcp.CatalogRecordsConditionTitle(slug); got != want {
-			t.Errorf("%s titles its condition %q, want %q", addr, got, want)
-		}
-		if got, want := cond["expression"], gcp.CatalogRecordsCondition(bucket, slug); got != want {
-			t.Errorf("%s conditions on %q, want %q: ONE repository's builds/<slug>/catalog/ and nothing else", addr, got, want)
+	for addr := range p.rows {
+		if strings.HasPrefix(addr, "module.installation.google_storage_bucket_iam_member.build_identity_records[") {
+			records++
+			if addr != recordsRow {
+				t.Errorf("the plan carries %s, want the one project-wide grant %s", addr, recordsRow)
+			}
 		}
 	}
-	if records != len(p.repos) {
-		t.Errorf("the plan carries %d records grants, want one per repository the catalog names (%d): %v", records, len(p.repos), p.repos)
+	if records != 1 {
+		t.Fatalf("the plan carries %d records grants, want the one project-wide grant %s", records, recordsRow)
+	}
+	row := p.rows[recordsRow]
+	if role, _ := row.After["role"].(string); role != "roles/storage.objectUser" {
+		t.Errorf("%s grants %q, want roles/storage.objectUser: the record step writes the record the check reads back", recordsRow, role)
+	}
+	if got, _ := row.After["member"].(string); got != p.identityMember {
+		t.Errorf("%s grants to %q, want %q", recordsRow, got, p.identityMember)
+	}
+	if got, _ := row.After["bucket"].(string); got != bucket {
+		t.Errorf("%s grants on bucket %q, want the runs bucket %q", recordsRow, got, bucket)
+	}
+	cond := oneCondition(t, row)
+	if got, want := cond["title"], gcp.CatalogRepositoryRecordsConditionTitlePrefix+BuildIdentityAccountID; got != want {
+		t.Errorf("%s titles its condition %q, want %q: the prefix every records grant carries and the account this grant is written for", recordsRow, got, want)
+	}
+	if got, want := cond["expression"], gcp.CatalogRecordsCondition(bucket); got != want {
+		t.Errorf("%s conditions on %q, want %q: the project's own builds/catalog/<entry>/image.json and nothing else", recordsRow, got, want)
 	}
 
 	// And no Secret Manager reach, which is the point of the account (IS8,
@@ -689,15 +691,4 @@ func oneCondition(t *testing.T, row plannedResource) map[string]string {
 		out[k] = v
 	}
 	return out
-}
-
-// forEachKey is the for_each key of an instance address
-// (…[<"slug">]) — the repository the grant is for.
-func forEachKey(t *testing.T, addr string) string {
-	t.Helper()
-	open := strings.LastIndex(addr, "[")
-	if open < 0 {
-		t.Fatalf("%s is not a for_each instance address", addr)
-	}
-	return strings.Trim(strings.TrimSuffix(addr[open+1:], "]"), "\"")
 }

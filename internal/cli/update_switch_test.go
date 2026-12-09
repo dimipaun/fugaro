@@ -13,7 +13,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
-	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -40,8 +39,8 @@ import (
 // out on are held in it, the repository's own agent.auth is one the service
 // serves — the cascade, and since B2.3 an `api-key` or `oauth` one — and, for
 // those two, the project's published budget mode is `observe` or `enforce`, the
-// modes the gateway that reaches the service exists in (D2071,
-// infra.CredentialsServiceServes).
+// modes the gateway that reaches the service exists in (D2071, the repository's
+// switch).
 //
 // The tests here are the CLI's half of that — what `fugaro update` records and
 // what a launch is handed. The plan's half, which accessors and mounts a
@@ -58,7 +57,7 @@ func TestTheSwitchTurnsOnForACascadeRepositoryWithAReadyBundle(t *testing.T) {
 	plain, _ := launchWithCredentialsService(t, cascadeLaunchYAML, launchCredsURL, true)
 	want := envCredentialsServiceURL + "=" + launchCredsURL
 	if len(plain) != 1 || plain[0] != want {
-		t.Fatalf("the launch's plain Env = %v, want exactly [%s]: the installation has the service, the record vouches for its bundle and the repository is a cascade one — the three conditions of infra.CredentialsServiceServes — so the job is what the service is for\n", plain, want)
+		t.Fatalf("the launch's plain Env = %v, want exactly [%s]: the installation has the service, the record vouches for its bundle and the repository is a cascade one — the three conditions of the switch — so the job is what the service is for\n", plain, want)
 	}
 }
 
@@ -380,71 +379,12 @@ func switchReposOntoGitHub(t *testing.T, r *initRig, names ...string) {
 // install writes the config's block out of these): a rig carrying the block in
 // its config carries it here too, or the two say different things about the
 // installation, which is the state the door below is judged against.
-// servedCallConfig is the checkout document the door's own call takes, built
-// from the fields these tests drive the switch with: the provider and the
-// agent.auth. The two facts KS19 records beside the switch are not what the
-// callers below are about, and no fixture here publishes an allow-list, so
-// they are left off (the nil policy is the door's "the project publishes no
-// allow-list" state).
-func servedCallConfig(provider, auth string) *config.Config {
-	return &config.Config{Git: config.Git{Provider: provider}, Agent: config.Agent{Auth: auth}}
-}
-
 func switchOutputs() infra.InstallationOutputs {
 	return infra.InstallationOutputs{CredentialsService: &infra.CredentialsService{
 		Name:   infra.CredentialsServiceName,
 		Region: "us-east5",
 		URL:    credentialsServiceURL,
 	}}
-}
-
-func recordForRepo(t *testing.T, r *initRig, auth string) *localcfg.Config {
-	return recordForRepoOutputs(t, r, auth, switchOutputs())
-}
-
-// recordForRepoOutputs is recordForRepo over outputs a test chooses, which is
-// what pins the record's first condition: the installation the SPEC is built
-// for is the one these outputs describe.
-func recordForRepoOutputs(t *testing.T, r *initRig, auth string, outs infra.InstallationOutputs) *localcfg.Config {
-	return recordForRepoDoc(t, r, checkoutYAML("bitbucket", auth, "aurora", ""), "", outs)
-}
-
-// recordForRepoDoc is recordForRepoOutputs over the checkout's own document,
-// which is where the door reads the switch's two remaining conditions from: the
-// account an `oauth` repository's runs go out on (agent.oauth_token) and the
-// node's budget mode, passed here as the door passes what repoPolicyRead gave
-// it. The rigs of these tests hold no published node, so every other caller
-// passes "" — the mode a repository is held off under.
-func recordForRepoDoc(t *testing.T, r *initRig, yaml, mode string, outs infra.InstallationOutputs) *localcfg.Config {
-	t.Helper()
-	e := rigEngine(t, r, &initOptions{yes: true})
-	cfg, problems := config.Parse([]byte(yaml))
-	if cfg == nil {
-		t.Fatalf("the fixture's fugaro.yaml does not parse: %v", problems)
-	}
-	e.r.recordCredentialsServiceReady(t.Context(), e.lc, outs, cfg, providerServedPolicy(), "acme/sandbox", cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, e.lc, "acme/sandbox"), mode)
-	spec := infra.RepoSpec{Name: "acme/sandbox", Provider: "bitbucket", BaseBranch: "master"}
-	if err := e.r.writeRepoConfig(t.Context(), e.lc, spec, cfg, r.cfg, e.old); err != nil {
-		t.Fatalf("the repository stage's config write failed: %v", err)
-	}
-	lc, err := localcfg.Load(r.cfg)
-	if err != nil {
-		t.Fatalf("the project config does not parse: %v", err)
-	}
-	return lc
-}
-
-// oauthRepoYAML is the door's own document for an `oauth` repository whose
-// workflows name account: agent.oauth_token, which is the name the bundle holds
-// that subscription's token under (config.ClaudeAccountSecret). Account "" is a
-// repository that names none, which goes out on the default account.
-func oauthRepoYAML(account string) string {
-	if account == "" {
-		return checkoutYAML("bitbucket", config.AuthOAuth, "aurora", "")
-	}
-	return "version: 1\nproject: aurora\ngit: { provider: bitbucket }\n" +
-		"agent: { auth: " + config.AuthOAuth + ", oauth_token: " + account + " }\n" +
-		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 }
 
 // oauthAccountAllowed adds account to the rig's allow-list for acme/sandbox,
