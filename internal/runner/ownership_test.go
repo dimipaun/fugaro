@@ -140,8 +140,8 @@ func TestCreateErrorWithNoRecordIsFatalAndWritesNothing(t *testing.T) {
 // but the record landed. Reading it back finds this execution, which owns
 // the run.
 func TestCreateCommittedDespiteAnErrorIsOwned(t *testing.T) {
-	g := newBK(t, "", "off", "")
-	h := g.harness
+	h := newHarness(t, "", nil)
+	withBucket(h)
 	runner.SetCreateRecord(t, func(s *runstore.Store, ctx context.Context, rec *runstore.Record) error {
 		if err := s.CreateRecord(ctx, rec); err != nil {
 			return err
@@ -157,8 +157,7 @@ func TestCreateCommittedDespiteAnErrorIsOwned(t *testing.T) {
 // TestRecordWritesAreBounded: every record write has a deadline
 // of its own, so a stalled bucket can't hold the runner.
 func TestRecordWritesAreBounded(t *testing.T) {
-	g := newBK(t, "", "off", "")
-	h := g.harness
+	h := newHarness(t, "", nil)
 	h.deps.Execution = exec1
 	var mu sync.Mutex
 	var unbounded, n int

@@ -248,7 +248,7 @@ func TestClientsIgnoreSDKDebugLogging(t *testing.T) {
 	}
 	b, fr, _ := newTestBackend(t)
 	fr.AddJob(webJob, "4", "8Gi")
-	ref, err := b.Launch(ctx, launchSpec())
+	ref, err := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
 	if err != nil {
 		t.Fatal(err)
 	}

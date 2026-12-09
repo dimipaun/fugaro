@@ -64,15 +64,10 @@ type projectJobFixture struct {
 }
 
 // projectJobPolicy is the policy the fixture publishes: the standard profile
-// serving github, every repository of the fixture's owner admitted to it, and
-// the workflow-to-image mapping the fixture's own workflow (IM7). The profile
-// lists no Claude account, so a run carries no named one. The mapping is part
-// of the fixture rather than a test's own addition because since J5d-a a
-// workflow the mapping does not name has no job to launch on at all
-// (noProfileJobRefusal): a launch test's world is the migrated one, and a test
-// that wants the refusal publishes a policy without the key.
+// serving github, and every repository of the fixture's owner admitted to it.
+// The profile lists no Claude account, so its job runs as no account and the
+// job's account segment is empty (config.ProjectJobAccounts).
 const projectJobPolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
-	`"workflow_images":{"` + projectJobMappedKey + `":"` + projectJobMappedEntry + `"},` +
 	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 
 // projectJobTimeout is the profile's task timeout: what a project job's
@@ -153,11 +148,10 @@ func newProjectJobFixtureMode(t *testing.T, mode string) *projectJobFixture {
 			"base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:"+nodeRelease+" }\n")
 	publishPolicy(t, f, projectJobPolicy)
 	// The name is the caller's to compute (the fake cannot import
-	// internal/backend/gcp: that package's own tests import the fake), and the
-	// profile job the published mapping selects is what a launch lands on
-	// (J5d-a) — and so what a test reads back out of it.
-	job := gcp.ProfileJobName("standard", projectJobMappedEntry)
-	f.run.AddJob(job, "2", "4Gi")
+	// internal/backend/gcp: that package's own tests import the fake), and
+	// the triple is what a test reads back out of it.
+	job := gcp.ProjectJobName("standard", "github", "")
+	f.run.AddProjectJob(job, "standard", "github", "", "2", "4Gi")
 	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
 	return &projectJobFixture{launchBudgetFixture: f, job: job}
 }
@@ -437,52 +431,40 @@ func TestLaunchAsksTheSelectedJobsTimeout(t *testing.T) {
 	}
 }
 
-// projectJobMappedKey is the mapping's own key for the fixture's workflow: the
-// canonical repository with its workflow, escaped as RTDB holds a key that
-// carries a "/" (projectpolicy's WorkflowImages) — the shape a real
-// installation publishes.
-const projectJobMappedKey = "github%2Facme%2Fapp%2Fweb"
-
 // projectJobMappedEntry is the catalog entry the project's mapping gives the
-// fixture's own workflow: the entry half of the name of the job an installation
-// deployed for it.
+// fixture's own workflow (projectJobMappedPolicy): the entry half of the name
+// of the job a switched installation deployed for it.
 const projectJobMappedEntry = "app-web"
 
-// newMappedProjectJobFixture is newProjectJobFixture, which publishes the
-// project's workflow-to-image mapping (IM7) itself: since J5d-a a launch
-// resolves the profile job the mapping names, so a migrated project is the
-// fixture's own world. The name is kept for the tests that are about the
-// mapping.
+// projectJobMappedPolicy is projectJobPolicy with the project's
+// workflow-to-image mapping published, as IM7's migration leaves it: the
+// catalog entry the workflow `web` of github/acme/app runs. The key is written
+// escaped — what RTDB holds for a key carrying a "/" (projectpolicy's
+// WorkflowImages) — so the node is the shape a real installation publishes.
+const projectJobMappedPolicy = `{"version":9,"allow_repos":["github/acme/*"],` +
+	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}},` +
+	`"workflow_images":{"github%2Facme%2Fapp%2Fweb":"` + projectJobMappedEntry + `"}}`
+
+// newMappedProjectJobFixture is the installation a project that has migrated is
+// in: the shared-job fixture with the project's workflow-to-image mapping
+// published (IM7). No profile job is registered: a test that wants the launch
+// to land on one registers it (mappedProjectJob), and a test that wants the
+// refusal of a pair no `fugaro update` deployed a job for registers none.
 func newMappedProjectJobFixture(t *testing.T) *projectJobFixture {
 	t.Helper()
-	return newProjectJobFixture(t)
+	f := newProjectJobFixture(t)
+	publishPolicy(t, f.launchBudgetFixture, projectJobMappedPolicy)
+	return f
 }
 
-// mappedProjectJob is the job the installation deploys for the fixture's mapped
-// workflow — gcp.ProfileJobName of the profile and the entry — which the fixture
-// registered, so a launch that targets it starts an execution.
+// mappedProjectJob is the job the switch deploys for the fixture's mapped
+// workflow — gcp.ProfileJobName of the profile and the entry — registered with
+// the fake, so a launch that targets it starts an execution.
 func mappedProjectJob(t *testing.T, f *projectJobFixture) string {
 	t.Helper()
-	return f.job
-}
-
-// mappedPolicy is policy — a published policy JSON — with the workflow-to-image
-// mapping published for the workflow "web" of repo on provider: the key `fugaro
-// update` writes (IM7), and since J5d-a the only thing that places a launch on a
-// profile job at all. The key is written escaped, as RTDB holds one carrying a
-// "/" (projectpolicy's WorkflowImages), and the entry is the fixture's own.
-func mappedPolicy(t *testing.T, policy, provider, repo string) string {
-	t.Helper()
-	key, err := projectpolicy.WorkflowImageKey(provider, repo, "web")
-	if err != nil {
-		t.Fatalf("the policy's own repository %s/%s is not canonical: %v", provider, repo, err)
-	}
-	key = strings.ReplaceAll(key, "/", "%2F")
-	mapping := `"workflow_images":{"` + key + `":"` + projectJobMappedEntry + `"},`
-	if !strings.Contains(policy, `"profiles":`) {
-		t.Fatalf("the policy %s names no profiles block for the mapping to go before", policy)
-	}
-	return strings.Replace(policy, `"profiles":`, mapping+`"profiles":`, 1)
+	job := gcp.ProfileJobName("standard", projectJobMappedEntry)
+	f.run.AddJob(job, "2", "4Gi")
+	return job
 }
 
 // TestTimeoutFromWorkflow is J3's second acceptance, and F7's change: the job a
@@ -821,53 +803,21 @@ func rewriteProfileLine(t *testing.T, f *cloudFixture, profile string) {
 	}
 }
 
-// launchedProjectJob is the (profile, provider, account) of the job the launch
-// made, read back out of the published policy and the fake: the triple is what
-// the launcher had to resolve, so a test never compares against a name it
-// computed itself. The job a launch resolves is the profile job the published
-// mapping names (J5d-a), so the profile and the provider come from the policy
-// the runner's own reader places the name with (runner.ProfileJobOfPolicy);
-// the per-account reader stays for the fixtures that still deploy one.
-func launchedProjectJob(t *testing.T, f *projectJobFixture) (profile, provider, account string) {
+// launchedProjectJob is the (profile, provider, account) of the project job the
+// launch made, read back out of the fake: the triple is what the launcher had
+// to resolve, so a test never compares against a name it computed itself.
+func launchedProjectJob(t *testing.T, f *cloudFixture) (profile, provider, account string) {
 	t.Helper()
 	calls := f.run.RunRequests()
 	if len(calls) == 0 {
 		t.Fatal("the launch asked Cloud Run for no job at all")
 	}
 	last := calls[len(calls)-1]
-	if p := fixturePublishedPolicy(t, f.launchBudgetFixture); p != nil {
-		if prof, _, ok := runner.ProfileJobOfPolicy(p, last.Job); ok {
-			pr, err := p.ProfileFor(prof)
-			if err != nil {
-				t.Fatalf("the job the launch ran (%s) names the profile %s, which the fixture's policy does not define", last.Job, prof)
-			}
-			return prof, pr.Provider, ""
-		}
-	}
 	profile, provider, account, ok := f.run.ProjectJobOf(last.Job)
 	if !ok {
-		t.Fatalf("the launch ran the job %q, which is neither a profile job of the fixture's published policy nor one of its shared project jobs", last.Job)
+		t.Fatalf("the launch ran the job %q, which is not one of the fixture's shared project jobs", last.Job)
 	}
 	return profile, provider, account
-}
-
-// fixturePublishedPolicy is the policy the fixture has published, nil when it has
-// published none.
-func fixturePublishedPolicy(t *testing.T, f *launchBudgetFixture) *projectpolicy.Policy {
-	t.Helper()
-	v := f.db.Value(projectpolicy.PathShared())
-	if v == nil {
-		return nil
-	}
-	raw, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("the fixture's published policy does not marshal back: %v", err)
-	}
-	p, found, err := projectpolicy.Decode(raw)
-	if err != nil || !found {
-		t.Fatalf("the fixture's published policy does not decode: %v", err)
-	}
-	return p
 }
 
 // TestProjectJobOAuthAllowedWhenAccountCovered is the gate's admit case (plan
@@ -1119,7 +1069,7 @@ func TestNonOAuthNeverTargetsAccountJob(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261018-160000-cccc", "Add a feature"); err != nil {
 		t.Fatalf("an api-key launch on a profile that serves Claude accounts: %v", err)
 	}
-	profile, provider, account := launchedProjectJob(t, f)
+	profile, provider, account := launchedProjectJob(t, f.cloudFixture)
 	if profile != "standard" || provider != "github" || account != "" {
 		t.Errorf("the api-key launch ran the project job of (%s, %s, %q), want (standard, github, \"\") — the profile's no-account job", profile, provider, account)
 	}
@@ -1665,18 +1615,19 @@ func TestLaunchRefusesARepositoryTheProfileDoesNotAdmit(t *testing.T) {
 // profile of a provider no shared job serves is one no launch runs on, and a
 // repository selecting it keeps the job it has always had — exactly as a
 // repository selecting no profile the policy defines does. The runner needs
-// refused rather than kept on the per-repository job (J5d-a): a Bitbucket
-// workflow whose profile the installation deploys no shared job for has no job
-// left to launch on, and the refusal names the migration instead of sending the
-// run to a job the retirement is about to delete.
+// nothing: on a per-repository job the selected profile is only checked to be
+// defined in the policy (internal/runner's checkJobProfile), and a Bitbucket
+// profile is defined — which is why the policy layer admits one
+// (projectpolicy's validProfiles, and TestProfileAdmitsOnlyItsOwnProvider).
 //
-// Mutation (run, restore): fall back to the per-repository job — the launch goes
-// through on a job no installation deploys any more.
+// Mutation (run, restore): make the comparison the whole rule again — drop
+// the infra.SharedJobProvider(pr.Provider) half of the guard — and the launch
+// is made on the Bitbucket profile's job, which no installation has.
 //
 // Bitbucket is withheld from the shared-job list for the length of this test:
 // I1 admitted it, so the state this pins is the one an installation whose list
 // is narrower than the tree's is in (withholdSharedJobProvider).
-func TestLaunchRefusesABitbucketProfileWithNoSharedJob(t *testing.T) {
+func TestLaunchKeepsABitbucketProfileOnThePerRepositoryJob(t *testing.T) {
 	withholdSharedJobProvider(t, "bitbucket")
 	f := newProjectJobFixture(t)
 	const bbRepo = "acme/bb"
@@ -1685,11 +1636,12 @@ func TestLaunchRefusesABitbucketProfileWithNoSharedJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Every workflow is baked now (CF2c, D3440): the job runs an image this
-	// project builds, so the policy's image gate judges that image's build
-	// record.
+	// Every workflow is baked now (CF2c, D3440): the per-repository job runs an
+	// image this project builds, so the policy's image gate judges that image's
+	// build record.
 	writeBuildRecord(t, f.cloudFixture, bbSlug, "web", nodeRelease)
-	f.run.AddJob(gcp.JobName(bbSlug, "web"), "4", "8Gi")
+	perRepo := gcp.JobName(bbSlug, "web")
+	f.run.AddJob(perRepo, "4", "8Gi")
 	// A policy a project with repositories on both providers publishes: the
 	// github standard profile, and the Bitbucket one a Bitbucket workflow
 	// selects. The project admits the Bitbucket repository, and the Bitbucket
@@ -1716,20 +1668,12 @@ func TestLaunchRefusesABitbucketProfileWithNoSharedJob(t *testing.T) {
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": yaml})
 	t.Chdir(dir)
 
-	_, _, err = execute(t, "run", "--repo", bbRepo, "--run-id", "20261017-090000-aaaa", "Add a feature")
-	if err == nil {
-		t.Fatal("the launch went through: nothing deploys the Bitbucket profile's job and no launch runs on a per-repository one any more")
+	if _, _, err := execute(t, "run", "--repo", bbRepo, "--run-id", "20261017-090000-aaaa", "Add a feature"); err != nil {
+		t.Fatalf("launch: %v", err)
 	}
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want a user error", err)
-	}
-	for _, want := range []string{bbRepo, "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if calls := f.run.RunRequests(); len(calls) != 0 {
-		t.Fatalf("the refused launch still made %d jobs.run calls (%+v)", len(calls), calls)
+	calls := f.run.RunRequests()
+	if len(calls) != 1 || calls[0].Job != perRepo {
+		t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the per-repository job %s, never the Bitbucket profile's %s, which no installation deploys", len(calls), calls, perRepo, never)
 	}
 }
 
@@ -1774,7 +1718,7 @@ func TestRunRepoFromItsCheckoutUnchanged(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "Add a feature"); err != nil {
 		t.Fatalf("launch: %v", err)
 	}
-	if profile, provider, _ := launchedProjectJob(t, f); profile != "standard" || provider != "github" {
+	if profile, provider, _ := launchedProjectJob(t, f.cloudFixture); profile != "standard" || provider != "github" {
 		t.Fatalf("the launch ran on %s/%s, want the standard/github project job", profile, provider)
 	}
 }
@@ -1784,13 +1728,14 @@ func TestRunRepoFromItsCheckoutUnchanged(t *testing.T) {
 // fugaro.yaml cannot be read, and the two are not one case: the second has
 // objects to read (D909), and a repository whose document is nowhere — not in
 // the working tree and not at the ref either, which is this checkout — has no
-// clone workflow and no profile for a file to select. Its launch is refused
-// rather than kept on the per-repository job (J5d-a): nothing places a run on
-// one any more, and the fix the refusal names is `fugaro update`, not a return
-// to the checkout it is already standing in (spec.md §2, §7; D905 refuses a
+// clone workflow and no profile for a file to select. Its launch therefore
+// keeps the per-repository job, the answer the checkout path gives for a
+// workflow the repository's own document does not define, and it is never
+// sent back to the checkout it is standing in (spec.md §2, §7; D905 refuses a
 // read that *failed*, not a repository that has no document to read).
-func TestRunRepoInItsCheckoutWithNoFugaroYAMLIsRefused(t *testing.T) {
+func TestRunRepoInItsCheckoutWithNoFugaroYAMLKeepsThePerRepositoryJob(t *testing.T) {
 	f := newProjectJobFixture(t)
+	perRepo := gcp.JobName(appSlug, "web")
 	isolateCache(t)
 	testutil.IsolateGit(t)
 	dir := t.TempDir()
@@ -1801,20 +1746,12 @@ func TestRunRepoInItsCheckoutWithNoFugaroYAMLIsRefused(t *testing.T) {
 	testutil.Git(t, dir, "commit", "-q", "-m", "no fugaro.yaml yet")
 	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 	t.Chdir(dir)
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261110-094000-ffff", "Add a feature")
-	if err == nil {
-		t.Fatal("a launch of a repository whose fugaro.yaml is nowhere went through: no launch runs on a per-repository job any more")
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261110-094000-ffff", "Add a feature"); err != nil {
+		t.Fatalf("a launch of a repository whose fugaro.yaml is nowhere: %v", err)
 	}
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want a user error", err)
-	}
-	for _, want := range []string{"acme/app", "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if calls := f.run.RunRequests(); len(calls) != 0 {
-		t.Fatalf("the refused launch still made %d jobs.run calls (%+v)", len(calls), calls)
+	calls := f.run.RunRequests()
+	if len(calls) != 1 || calls[0].Job != perRepo {
+		t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the per-repository job %s", len(calls), calls, perRepo)
 	}
 }
 
@@ -2118,12 +2055,12 @@ func TestRunnerCandidatesMatchTheLauncher(t *testing.T) {
 	}
 }
 
-// With no profiles published there is no job to launch on, and with no checkout
-// there is no document to read one from either, so the launch is refused rather
-// than sent to a per-repository job (J5d-a). Both shapes of "no profiles" are
-// pinned: an installation that has published no policy at all, and one whose
-// policy defines no profile.
-func TestRunRepoWithoutItsCheckoutIsRefusedWithNoProfiles(t *testing.T) {
+// With no profiles published the per-repository job is not a guess — it is
+// the only job there is — so a launch from outside the checkout still takes
+// it. Both shapes of "no profiles" are pinned: an installation that has
+// published no policy at all, and one whose policy defines no profile.
+func TestRunRepoWithoutItsCheckoutKeepsThePerRepositoryJob(t *testing.T) {
+	perRepo := gcp.JobName(appSlug, "web")
 	for _, tc := range []struct {
 		name  string
 		build func(t *testing.T) *launchBudgetFixture
@@ -2142,41 +2079,39 @@ func TestRunRepoWithoutItsCheckoutIsRefusedWithNoProfiles(t *testing.T) {
 			isolateCache(t)
 			testutil.IsolateGit(t)
 			t.Chdir(t.TempDir())
-			_, _, err := execute(t, "run", "--repo", "acme/app", "Add a feature")
-			if err == nil {
-				t.Fatal("the launch went through: no launch runs on a per-repository job any more")
+			if _, _, err := execute(t, "run", "--repo", "acme/app", "Add a feature"); err != nil {
+				t.Fatalf("launch: %v", err)
 			}
-			if ExitCode(err) != ExitUserError {
-				t.Fatalf("err = %v, want a user error", err)
-			}
-			for _, want := range []string{"acme/app", "fugaro update"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("the refusal does not say %q: %v", want, err)
-				}
-			}
-			if calls := f.run.RunRequests(); len(calls) != 0 {
-				t.Fatalf("the refused launch still made %d jobs.run calls (%+v)", len(calls), calls)
+			calls := f.run.RunRequests()
+			if len(calls) != 1 || calls[0].Job != perRepo {
+				t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the per-repository job %s", len(calls), calls, perRepo)
 			}
 		})
 	}
 }
 
-// TestNoCheckoutBitbucketIsRefused is the first question a launch with no
-// checkout asks, and it no longer has an answer that places a run: no shared
-// job serves Bitbucket (infra.SharedJobProvider: a Bitbucket credential cannot
-// be scoped to one project's repositories, the owner's ruling of 2026-10-15),
-// and nothing places a per-repository job any more (J5d-a), so a Bitbucket
-// launch from outside its checkout — which is every launch the console makes,
-// from its own private directory (F9) — is refused, naming the migration.
+// TestNoCheckoutBitbucketKeepsItsPerRepositoryJob is the first question a
+// launch with no checkout asks, asked before anything is read: whether a
+// shared project job is possible for this repository at all. No shared job
+// serves Bitbucket (infra.SharedJobProvider: a Bitbucket credential cannot be
+// scoped to one project's repositories, the owner's ruling of 2026-10-15), so
+// the per-repository job is not a guess about a document nobody read — it is
+// the answer the checkout path gives for the same repository, from the same
+// fact (D908). Before this the provider was never consulted on that path: the
+// no-checkout refusal fired first, for a project that had published a profile,
+// and every Bitbucket launch from outside its checkout — which is every launch
+// the console makes, from its own private directory (F9) — was refused for a
+// question with exactly one answer.
 //
-// Mutation (run, restore): fall back to the per-repository job — the launch
-// goes through on a job the retirement is about to delete, from a directory
-// that never read the repository's own document to select a profile from.
+// Mutation (run, restore): read the policy before the provider, and let the
+// profile question refuse a launch whose provider no shared job serves — the
+// launch is refused and no jobs.run call is made.
 //
 // Bitbucket is withheld from the shared-job list for the length of this test,
-// the state it was written against: I1 admitted it, and this question is asked
+// the state it was written against: I1 admitted it, and a launch of a
+// repository whose provider has no shared job still asks this question first,
 // whatever the list holds (withholdSharedJobProvider).
-func TestNoCheckoutBitbucketIsRefused(t *testing.T) {
+func TestNoCheckoutBitbucketKeepsItsPerRepositoryJob(t *testing.T) {
 	withholdSharedJobProvider(t, "bitbucket")
 	f := newProjectJobFixture(t)
 	const bbRepo = "acme/bb"
@@ -2185,10 +2120,14 @@ func TestNoCheckoutBitbucketIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.run.AddJob(gcp.JobName(bbSlug, "web"), "4", "8Gi")
-	// The build record the fixture's own repository has: the launch reads the
-	// policy the fixture publishes, so the record's base is the release that
-	// introduced the node's version (releasePolicy, not releaseIdentity).
+	perRepo := gcp.JobName(bbSlug, "web")
+	f.run.AddJob(perRepo, "4", "8Gi")
+	// The build record the fixture's own repository has: a launch on a
+	// per-repository job mints the sealed budget token, which the job's image
+	// has to know how to read (launch_seal_test.go's fixture writes the same
+	// record for acme/app's web workflow) — and the launch reads the policy the
+	// fixture publishes, so the record's base is the release that introduced
+	// the node's version (releasePolicy, not releaseIdentity).
 	writeBuildRecord(t, f.cloudFixture, bbSlug, "web", releasePolicy)
 	// The project publishes a profile (the fixture's own github one, which is
 	// what makes the refusal fire) and admits the Bitbucket repository, so
@@ -2198,20 +2137,12 @@ func TestNoCheckoutBitbucketIsRefused(t *testing.T) {
 	isolateCache(t)
 	testutil.IsolateGit(t)
 	t.Chdir(t.TempDir())
-	_, _, err = execute(t, "run", "--repo", bbRepo, "--run-id", "20261110-090000-aaaa", "Add a feature")
-	if err == nil {
-		t.Fatal("the launch went through: no launch runs on a per-repository job any more")
+	if _, _, err := execute(t, "run", "--repo", bbRepo, "--run-id", "20261110-090000-aaaa", "Add a feature"); err != nil {
+		t.Fatalf("launch: %v", err)
 	}
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want a user error", err)
-	}
-	for _, want := range []string{bbRepo, "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if calls := f.run.RunRequests(); len(calls) != 0 {
-		t.Fatalf("the refused launch still made %d jobs.run calls (%+v)", len(calls), calls)
+	calls := f.run.RunRequests()
+	if len(calls) != 1 || calls[0].Job != perRepo {
+		t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the per-repository job %s, which is the same job the checkout path gives this repository", len(calls), calls, perRepo)
 	}
 }
 
@@ -2235,7 +2166,7 @@ func TestCheckoutWithoutTheFileReadsTheRefsObjects(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261110-091000-bbbb", "Add a feature"); err != nil {
 		t.Fatalf("a launch from a checkout whose working tree has no fugaro.yaml: %v", err)
 	}
-	if profile, provider, _ := launchedProjectJob(t, f); profile != "standard" || provider != "github" {
+	if profile, provider, _ := launchedProjectJob(t, f.cloudFixture); profile != "standard" || provider != "github" {
 		t.Fatalf("the launch ran on %s/%s, want the standard/github project job the ref's fugaro.yaml selects", profile, provider)
 	}
 }
@@ -2932,7 +2863,7 @@ func TestLaunchWithoutCheckoutReadsTheRefThroughTheService(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261110-130000-aaaa", "Add a feature"); err != nil {
 		t.Fatalf("a launch from outside the checkout, on an installation with a credentials service: %v", err)
 	}
-	if profile, provider, _ := launchedProjectJob(t, f); profile != "standard" || provider != "github" {
+	if profile, provider, _ := launchedProjectJob(t, f.cloudFixture); profile != "standard" || provider != "github" {
 		t.Fatalf("the launch ran on %s/%s, want the standard/github project job the ref's fugaro.yaml selects", profile, provider)
 	}
 	if mints, reads := s.counts(); mints != 1 || reads != 1 {
@@ -2971,10 +2902,8 @@ func TestLaunchWithoutCheckoutReadsABitbucketRefThroughBitbucket(t *testing.T) {
 	testutil.IsolateGit(t)
 	t.Chdir(t.TempDir())
 
-	// Nothing places the per-repository job any more (J5d-a), so the launch is
-	// refused after the read: the read is what this test is about.
-	if _, _, err := execute(t, "run", "--repo", "acme/sandbox", "--run-id", "20261110-130009-abcd", "Add a feature"); err == nil {
-		t.Fatal("a Bitbucket launch went through with no profile job to place it on")
+	if _, _, err := execute(t, "run", "--repo", "acme/sandbox", "--run-id", "20261110-130009-abcd", "Add a feature"); err != nil {
+		t.Fatalf("a launch of a Bitbucket repository from a directory that holds no checkout of it: %v", err)
 	}
 	if mints, reads, repo := s.bitbucketCounts(); mints != 1 || reads != 1 || repo != "acme/sandbox" {
 		t.Errorf("the read made %d Bitbucket mint(s) and %d Bitbucket read(s) for %q, want one of each for acme/sandbox", mints, reads, repo)
@@ -2984,10 +2913,10 @@ func TestLaunchWithoutCheckoutReadsABitbucketRefThroughBitbucket(t *testing.T) {
 	}
 }
 
-// TestLaunchWithoutCheckoutOnABitbucketRefWithNoDocumentIsRefused
+// TestLaunchWithoutCheckoutOnABitbucketRefWithNoDocumentKeepsThePerRepositoryJob
 // is that same row at the repository's own forge: a Bitbucket repository whose
 // ref carries no fugaro.yaml selects no clone workflow and no profile, so the
-// launch is refused there too — the row the change that read
+// per-repository job is the answer there too — the row the change that read
 // Bitbucket through Bitbucket left out, where the 404 came back as the API's
 // own status and every document-less Bitbucket ref was refused (or, in a
 // daemon, skipped) instead.
@@ -3001,7 +2930,7 @@ func TestLaunchWithoutCheckoutReadsABitbucketRefThroughBitbucket(t *testing.T) {
 // Mutation (run, restore): drop bitbucket.ErrFileNotFound from
 // repoConfigAtTheRef's absent-file case — the launch is refused instead of
 // running on its own job.
-func TestLaunchWithoutCheckoutOnABitbucketRefWithNoDocumentIsRefused(t *testing.T) {
+func TestLaunchWithoutCheckoutOnABitbucketRefWithNoDocumentKeepsThePerRepositoryJob(t *testing.T) {
 	f := newProjectJobFixture(t)
 	addRepoToConfig(t, f.cloudFixture, "acme/sandbox", "bitbucket")
 	publishPolicy(t, f.launchBudgetFixture, projectJobBitbucketPolicy)
@@ -3018,11 +2947,13 @@ func TestLaunchWithoutCheckoutOnABitbucketRefWithNoDocumentIsRefused(t *testing.
 	testutil.IsolateGit(t)
 	t.Chdir(t.TempDir())
 
-	if _, _, err := execute(t, "run", "--repo", "acme/sandbox", "--run-id", "20261110-130010-abcd", "Add a feature"); err == nil {
-		t.Fatal("a Bitbucket launch whose ref carries no fugaro.yaml went through: no launch runs on a per-repository job any more")
+	if _, _, err := execute(t, "run", "--repo", "acme/sandbox", "--run-id", "20261110-130010-abcd", "Add a feature"); err != nil {
+		t.Fatalf("a Bitbucket launch whose ref carries no fugaro.yaml: %v", err)
 	}
-	if calls := f.run.RunRequests(); len(calls) != 0 {
-		t.Fatalf("the refused launch made %d jobs.run calls (%+v)", len(calls), calls)
+	perRepo := gcp.JobName(sandbox, "web")
+	calls := f.run.RunRequests()
+	if len(calls) != 1 || calls[0].Job != perRepo {
+		t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the per-repository job %s: a repository with no document selects no profile", len(calls), calls, perRepo)
 	}
 	if mints, reads, repo := s.bitbucketCounts(); mints != 1 || reads != 1 || repo != "acme/sandbox" {
 		t.Errorf("the read made %d Bitbucket mint(s) and %d Bitbucket read(s) for %q, want one of each for acme/sandbox", mints, reads, repo)
@@ -3032,19 +2963,24 @@ func TestLaunchWithoutCheckoutOnABitbucketRefWithNoDocumentIsRefused(t *testing.
 	}
 }
 
-// TestLaunchWithoutCheckoutOnARefWithNoDocumentIsRefused is spec.md §7's other
-// source-3 row: the read answered, and the ref's tree carries no fugaro.yaml at
-// all. A repository with no document selects no clone workflow and no profile —
-// the project layer is never resolved on its own — and nothing places the
-// per-repository job any more (J5d-a), so the launch is refused. The read still
-// happened first: the refusal is the placement's, not the read's.
+// TestLaunchWithoutCheckoutOnARefWithNoDocumentKeepsThePerRepositoryJob is
+// spec.md §7's other source-3 row: the read answered, and the ref's tree
+// carries no fugaro.yaml at all. A repository with no document selects no
+// clone workflow and no profile — the project layer is never resolved on its
+// own — so the per-repository job is not a fallback here but the answer, the
+// same one the checkout path gives for a repository whose file defines no
+// workflow.
 //
 // It is reachable only where the absent file is CONFIRMED: FileAt answers
 // ErrFileNotFound for a 404 whose body says "Not Found" and only after the
 // repository and the ref have been asked about (github's confirmAbsent), so
 // the fixture answers both — a fixture that answers neither leaves every
-// absent file a refusal of its own, and this test would not be about placement.
-func TestLaunchWithoutCheckoutOnARefWithNoDocumentIsRefused(t *testing.T) {
+// absent file a refusal, which is the direction that halts a launch rather
+// than the one that places a run.
+//
+// Mutation (run, restore): drop the ErrFileNotFound case from
+// repoConfigAtTheRef — the launch is refused instead of running on its own job.
+func TestLaunchWithoutCheckoutOnARefWithNoDocumentKeepsThePerRepositoryJob(t *testing.T) {
 	f := newProjectJobFixture(t)
 	s := newServiceReadFixture(t)
 	s.document = ""
@@ -3053,20 +2989,13 @@ func TestLaunchWithoutCheckoutOnARefWithNoDocumentIsRefused(t *testing.T) {
 	testutil.IsolateGit(t)
 	t.Chdir(t.TempDir())
 
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261110-130006-beef", "Add a feature")
-	if err == nil {
-		t.Fatal("the launch went through: no launch runs on a per-repository job any more")
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261110-130006-beef", "Add a feature"); err != nil {
+		t.Fatalf("a launch whose ref carries no fugaro.yaml: %v", err)
 	}
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want a user error", err)
-	}
-	for _, want := range []string{"acme/app", "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if calls := f.run.RunRequests(); len(calls) != 0 {
-		t.Fatalf("the refused launch still made %d jobs.run calls (%+v)", len(calls), calls)
+	perRepo := gcp.JobName(appSlug, "web")
+	calls := f.run.RunRequests()
+	if len(calls) != 1 || calls[0].Job != perRepo {
+		t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the per-repository job %s: a repository with no document selects no profile", len(calls), calls, perRepo)
 	}
 	if mints, reads := s.counts(); mints != 1 || reads != 1 {
 		t.Errorf("the launch made %d mint(s) and %d read(s), want one of each: one read, held for the command and written nowhere", mints, reads)
@@ -3224,7 +3153,7 @@ func TestLaunchWithoutCheckoutFoldsTheRepositoryKeyTheConfigRecords(t *testing.T
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261110-130010-abcd", "Add a feature"); err != nil {
 		t.Fatalf("a launch of acme/app whose entry is spelled acme/app.git: %v", err)
 	}
-	profile, provider, _ := launchedProjectJob(t, f)
+	profile, provider, _ := launchedProjectJob(t, f.cloudFixture)
 	if profile != "standard" || provider != "github" {
 		t.Fatalf("the launch ran on %s/%s, want the standard/github project job", profile, provider)
 	}
@@ -3328,7 +3257,7 @@ func TestLaunchWithACheckoutNeverReadsTheService(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261110-130001-bbbb", "Add a feature"); err != nil {
 		t.Fatalf("a launch from the repository's own checkout: %v", err)
 	}
-	if profile, provider, _ := launchedProjectJob(t, f); profile != "standard" || provider != "github" {
+	if profile, provider, _ := launchedProjectJob(t, f.cloudFixture); profile != "standard" || provider != "github" {
 		t.Fatalf("the launch ran on %s/%s, want the standard/github project job", profile, provider)
 	}
 	if mints, reads := s.counts(); mints != 0 || reads != 0 {
@@ -3544,7 +3473,7 @@ func TestServiceReadSelectsTheProfileTheRefNames(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261110-130005-ffff", "Add a feature"); err != nil {
 		t.Fatalf("launch: %v", err)
 	}
-	if profile, provider, _ := launchedProjectJob(t, f); profile != "fast" || provider != "github" {
+	if profile, provider, _ := launchedProjectJob(t, f.cloudFixture); profile != "fast" || provider != "github" {
 		t.Fatalf("the launch ran on %s/%s, want the fast/github job the ref's job_profile names", profile, provider)
 	}
 }
@@ -3641,7 +3570,7 @@ func TestRetryFromOutsideTheCheckoutReusesTheRecordedJob(t *testing.T) {
 	if _, _, err := execute(t, "run", "--retry", fu); err != nil {
 		t.Fatalf("a --retry of a run that continues one which launched on the shared job, from a directory with no checkout: %v", err)
 	}
-	if profile, provider, _ := launchedProjectJob(t, f); profile != "standard" || provider != "github" {
+	if profile, provider, _ := launchedProjectJob(t, f.cloudFixture); profile != "standard" || provider != "github" {
 		t.Fatalf("the launch ran on %s/%s, want the standard/github job run %s records", profile, provider, root)
 	}
 	if calls := f.run.RunRequests(); len(calls) != 1 || calls[0].Env["FUGARO_RUN"] != appSlug+"/"+fu {
@@ -3670,7 +3599,7 @@ func TestFollowUpFromOutsideTheCheckoutReusesThePreviousRunsJob(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fu, "also rename x"); err != nil {
 		t.Fatalf("a --pr follow-up of a run that launched on the shared job, from a directory with no checkout: %v", err)
 	}
-	if profile, provider, _ := launchedProjectJob(t, f); profile != "standard" || provider != "github" {
+	if profile, provider, _ := launchedProjectJob(t, f.cloudFixture); profile != "standard" || provider != "github" {
 		t.Fatalf("the launch ran on %s/%s, want the standard/github job run %s records", profile, provider, root)
 	}
 	if spec := readSpec(t, f.cloudFixture, fu); spec.PreviousRun != root || spec.PR != 7 {
@@ -3722,7 +3651,7 @@ func TestRetryOfARunThatNeverLaunchedFallsThroughToTheOtherSources(t *testing.T)
 		if _, _, err := execute(t, "run", "--retry", run); err != nil {
 			t.Fatalf("a --retry of a run that never launched, on an installation with a credentials service: %v", err)
 		}
-		if profile, provider, _ := launchedProjectJob(t, f); profile != "standard" || provider != "github" {
+		if profile, provider, _ := launchedProjectJob(t, f.cloudFixture); profile != "standard" || provider != "github" {
 			t.Fatalf("the launch ran on %s/%s, want the standard/github job the ref's fugaro.yaml selects", profile, provider)
 		}
 		if mints, reads := s.counts(); mints != 1 || reads != 1 {
@@ -3759,7 +3688,7 @@ func TestRecordedJobIsNotTrustedForItsProfile(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fu, "also rename x"); err != nil {
 		t.Fatalf("a follow-up of a run recorded on a job whose profile no longer admits this repository: %v", err)
 	}
-	if profile, provider, _ := launchedProjectJob(t, f); profile != "standard" || provider != "github" {
+	if profile, provider, _ := launchedProjectJob(t, f.cloudFixture); profile != "standard" || provider != "github" {
 		t.Fatalf("the launch ran on %s/%s, want the standard/github job run %s records", profile, provider, root)
 	}
 }

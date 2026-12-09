@@ -4,27 +4,49 @@ package gcp
 // JobName, ServiceAccountID and ProjectJobName's triple.
 //
 // It is a *budget* and not a census like names_variant_test.go, because the
-// property J5d is — no caller left — does not hold yet: the functions are
-// still reached by code that ships, and every caller that is left reads a job
-// this installation deployed rather than launching, placing or admitting one.
-// J5d-a removed the last of those: the launcher's fallback for a workflow the
-// mapping does not name, launchJobName and the identity window's
-// per-repository read, the runner's matchJobName and its per-repository tail,
-// and the Batch backend's deployedJobName and perRepositoryJobAccount (a file
-// that loses its last caller leaves this list in the same change, which is
-// what makes the list a step and not a wish). What remains is the deployment
-// and retirement of the old names (internal/infra/projectjobs.go,
-// internal/infra/spec.go, the update's retirement) plus the reporting that
-// names a still-deployed old job (internal/cli's doctor*, history and tell),
-// and the review variants' own names, which the review class still admits.
-// What this test does is hold the surface: the file list below is the whole of
-// it, a file that joins it fails the test, and a file that leaves it fails
-// too, so the list can only be made shorter on purpose.
+// property J5d is — no caller left — does not hold yet: all four functions are
+// still reached by code that ships, 61 call sites in 29 files, and every one of
+// them is the path J5a keeps for an installation whose workflow-to-entry
+// mapping is not whole — a per-repository or per-account job a switch-off
+// installation still launches on, and a run already executing on one that the
+// runner still has to place. JX6, JX7, JX9 and J5c removed only the
+// named-account variant, which is why their censuses pass while these names
+// remain. What this test does is hold the surface: the file list below is the
+// whole of it, a file that joins it fails the test, and a file that leaves it
+// fails too, so the list can only be made shorter on purpose.
 //
 // The plan names TestNoOldJobNames for J5d's own check — that the functions,
 // internal/infra/projectjobs.go and deploy/terraform/gcp/modules/project/ are
-// gone — and that check is J5d-b's to write when the deletion lands. This file
-// reads the names alone.
+// gone — and that check is J5d's to write when the deletion lands. This file
+// reads the names alone, and is the red step J5d can have today.
+//
+// The callers, and why each one is live:
+//
+//   - JobName and ServiceAccountID are the per-repository job and its account.
+//     A repository whose own root has not been re-applied with the job model's
+//     switch keeps its workflow job (G9, D147), and `fugaro update` retires
+//     those jobs only once the whole project has switched (J5c, J5a). Until
+//     every installation has, the launcher still names the job
+//     (internal/cli/launch_budget.go, internal/cli/doctor*), the plan still
+//     renders it (internal/infra/spec.go), the Batch backend still launches it
+//     (internal/backend/batch, F11) and the backend still reads its task
+//     timeout (internal/backend/gcp/run.go's TaskTimeout and JobPath).
+//
+//   - ProjectJobName and ProjectServiceAccountID are the per-account shared
+//     project job and its account, the shape of a launch into a project whose
+//     published policy maps no workflow onto a catalog entry
+//     (internal/cli/project_job.go's own fallback: "a workflow the mapping
+//     does not name keeps that job"). That is a project that has not run the
+//     job model's migration, which a CLI newer than its installation still
+//     launches into; the same triple is what the credentials service admits
+//     (internal/credsvc) and what `fugaro update` deploys
+//     (internal/infra/projectjobs.go, modules/project).
+//
+// The one place to start is internal/infra/projectjobs.go and
+// deploy/terraform/gcp/modules/project/: nothing else may drop the triple
+// before the deployment that creates those jobs stops creating them, and the
+// retirement machinery (internal/infra/retirejobs.go) is what has to carry an
+// installation at the previous release across in the same `fugaro update`.
 //
 // Each offence names the file and the name it carries, so the fix is the file
 // and not a guess.
@@ -46,6 +68,7 @@ import (
 var oldJobNameFiles = map[string][]string{
 	"JobName": {
 		"internal/backend/batch/batch.go",
+		"internal/backend/batch/env.go",
 		"internal/backend/codec.go",
 		"internal/backend/deployedjob.go",
 		"internal/backend/gcp/names.go",
@@ -53,6 +76,7 @@ var oldJobNameFiles = map[string][]string{
 		"internal/budget/sweep.go",
 		"internal/cli/doctor_brokering.go",
 		"internal/cli/history.go",
+		"internal/cli/launch_budget.go",
 		"internal/infra/spec.go",
 		"internal/runner/projectjob.go",
 	},
@@ -64,6 +88,7 @@ var oldJobNameFiles = map[string][]string{
 		"internal/cli/doctor.go",
 		"internal/cli/doctor_brokering.go",
 		"internal/cli/doctor_secret_readers.go",
+		"internal/cli/launch_identity.go",
 		"internal/cli/project_status.go",
 		"internal/cli/run.go",
 		"internal/credsvc/review.go",
@@ -91,6 +116,7 @@ var oldJobNameFiles = map[string][]string{
 	"ProjectServiceAccountID": {
 		"internal/backend/gcp/names.go",
 		"internal/cli/doctor_secret_readers.go",
+		"internal/cli/launch_identity.go",
 		"internal/cli/project_job.go",
 		"internal/cli/run.go",
 		"internal/cli/tell.go",

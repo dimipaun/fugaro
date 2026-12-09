@@ -779,29 +779,13 @@ func TestAnUnreadableCommittedReadingRefusesButStillShips(t *testing.T) {
 func keepUpWithBase(h *harness, base, path, own string) step {
 	return func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
 		advanceBranch(t, h.remote, base, map[string]string{path: string(imageBytes(512))})
-		shell(t, req, fetchBase(t, h, base)+" && git merge -q --no-edit origin/"+base)
+		shell(t, req, "git fetch -q origin "+base+" && git merge -q --no-edit origin/"+base)
 		if own != "" {
 			writeImage(t, req, own, 512)
 			shell(t, req, "git add -A && git commit -qm \"Add the run's own asset\"")
 		}
 		return implement("feature")(t, ctx, req)
 	}
-}
-
-// fetchBase is the command a step uses to fetch the base branch for itself,
-// with the fixture's bare repository standing in for the origin the run
-// computes.
-//
-// A profile job's clone URL is an https one (cloneURL) and cloneHost makes it
-// local with a process-wide `url.<bare>.insteadOf` rewrite, which reaches every
-// git call gitops makes and none of the agent's: a stage's commands run with
-// the agent's own environment (agent.BuildEnv), whose allow-list carries no
-// GIT_CONFIG_GLOBAL. So a step whose work fetches the branch a person moved
-// carries the same rewrite for the one command that needs it.
-func fetchBase(t *testing.T, h *harness, base string) string {
-	t.Helper()
-	return "git -c url." + h.remote + ".insteadOf=" + providerCloneURL(t, "github", "acme/app") +
-		" fetch -q origin " + base
 }
 
 // TestABaseBranchsOwnBinaryIsNotRefusedForTheRun: the base branch moves on
@@ -845,7 +829,7 @@ func TestABaseBranchsOwnBinaryIsNotRefusedForTheRun(t *testing.T) {
 	rec, err = rebasing.run(t, committing(func(t *testing.T, req agent.Request) {
 		shell(t, req, "git add -A && git commit -qm 'Add feature'")
 		advanceBranch(t, rebasing.harness.remote, "main", map[string]string{baseBinary: string(imageBytes(512))})
-		shell(t, req, fetchBase(t, rebasing.harness, "main")+" && git rebase -q origin/main")
+		shell(t, req, "git fetch -q origin main && git rebase -q origin/main")
 	}), review("ship", 0))
 	if err != nil {
 		t.Fatal(err)

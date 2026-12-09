@@ -39,7 +39,7 @@ func TestLaunchAndInspect(t *testing.T) {
 	fr.AddJob(webJob, "4", "8Gi")
 	var gotEnv map[string]string
 	fr.OnRun = func(c gcpfake.RunCall) { gotEnv = c.Env }
-	ref, err := b.Launch(ctx, launchSpec())
+	ref, err := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestLaunchCarriesTheSpecEnv(t *testing.T) {
 	fr.AddJob(webJob, "4", "8Gi")
 	var gotEnv map[string]string
 	fr.OnRun = func(c gcpfake.RunCall) { gotEnv = c.Env }
-	spec := backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd", Job: webJob,
+	spec := backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd",
 		Env: []string{"FUGARO_BUDGET_TOKEN=1"}}
 	if _, err := b.Launch(ctx, spec); err != nil {
 		t.Fatal(err)
@@ -148,7 +148,7 @@ func TestNamesAreCanonicalWhateverTheAPISends(t *testing.T) {
 	b, fr, _ := newTestBackend(t)
 	fr.ProjectNumber = "123456789"
 	fr.AddJob(webJob, "4", "8Gi")
-	ref, err := b.Launch(ctx, launchSpec())
+	ref, err := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
 	if err != nil || !strings.HasPrefix(ref.Name, "projects/proj-1234/") {
 		t.Fatalf("ref = %+v, %v (want the project ID form)", ref, err)
 	}
@@ -169,7 +169,7 @@ func TestNamesAreCanonicalWhateverTheAPISends(t *testing.T) {
 
 func TestLaunchMissingJob(t *testing.T) {
 	b, _, _ := newTestBackend(t)
-	_, err := b.Launch(context.Background(), launchSpec())
+	_, err := b.Launch(context.Background(), backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
 	if !errors.Is(err, backend.ErrNotFound) || !errors.Is(err, backend.ErrRejected) || !strings.Contains(err.Error(), webJob) ||
 		!strings.Contains(err.Error(), "fugaro update") || strings.Contains(err.Error(), "bootstrap") {
 		t.Fatalf("err = %v", err)
@@ -183,7 +183,7 @@ func TestLaunchRefusesDocker(t *testing.T) {
 	b, fr, _ := newTestBackend(t)
 	fr.AddJob(webJob, "4", "8Gi")
 	_, err := b.Launch(context.Background(), backend.LaunchSpec{
-		Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd", Job: webJob, Docker: true})
+		Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd", Docker: true})
 	if !errors.Is(err, backend.ErrRejected) || !strings.Contains(err.Error(), "docker") {
 		t.Fatalf("Launch(docker: true) = %v, want a refusal naming docker", err)
 	}
@@ -192,7 +192,8 @@ func TestLaunchRefusesDocker(t *testing.T) {
 	}
 	// The same workflow without docker: true launches: the refusal is about
 	// the ask, not about the job.
-	if _, err := b.Launch(context.Background(), launchSpec()); err != nil {
+	if _, err := b.Launch(context.Background(), backend.LaunchSpec{
+		Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"}); err != nil {
 		t.Fatalf("Launch(no docker): %v", err)
 	}
 }
@@ -202,13 +203,13 @@ func TestLaunchAmbiguousErrorsAreNotRejected(t *testing.T) {
 	fr.AddJob(webJob, "4", "8Gi")
 	for _, code := range []int{429, 500, 503} {
 		fr.FailRunWith = code
-		_, err := b.Launch(context.Background(), launchSpec())
+		_, err := b.Launch(context.Background(), backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
 		if err == nil || errors.Is(err, backend.ErrRejected) {
 			t.Errorf("HTTP %d: err = %v (must be ambiguous, not rejected)", code, err)
 		}
 	}
 	fr.FailRunWith = 403
-	if _, err := b.Launch(context.Background(), launchSpec()); !errors.Is(err, backend.ErrRejected) {
+	if _, err := b.Launch(context.Background(), backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"}); !errors.Is(err, backend.ErrRejected) {
 		t.Errorf("HTTP 403: err = %v", err)
 	}
 }
@@ -271,7 +272,7 @@ func TestListedExecutionsCarryTheirOwnRegion(t *testing.T) {
 	fr.AddJob(webJob, "4", "8Gi")
 	fr.AddJob(apiJob, "4", "8Gi")
 	for _, wf := range []string{"web", "api"} {
-		if _, err := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: wf, RunID: "20260927-10000" + wf[:1] + "-abcd", Job: JobName("acme-app", wf)}); err != nil {
+		if _, err := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: wf, RunID: "20260927-10000" + wf[:1] + "-abcd"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -387,7 +388,7 @@ func TestParseCPU(t *testing.T) {
 }
 
 func launchSpec() backend.LaunchSpec {
-	return backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd", Job: webJob}
+	return backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"}
 }
 
 func TestLaunchCancelledRequestIsAmbiguous(t *testing.T) {
@@ -631,7 +632,7 @@ func TestExecutionReportsRun(t *testing.T) {
 	ctx := context.Background()
 	b, fr, _ := newTestBackend(t)
 	fr.AddJob(webJob, "1", "2Gi")
-	ref, err := b.Launch(ctx, launchSpec())
+	ref, err := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -657,7 +658,7 @@ func TestLaunchCarriesTheSecretEnvInTheOverride(t *testing.T) {
 	var gotEnv map[string]string
 	fr.OnRun = func(c gcpfake.RunCall) { gotEnv = c.Env }
 	v := strings.Repeat("k", 43)
-	spec := backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd", Job: webJob,
+	spec := backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd",
 		SecretEnv: []string{"FUGARO_BUDGET_TOKEN=" + v}}
 	if _, err := b.Launch(ctx, spec); err != nil {
 		t.Fatal(err)

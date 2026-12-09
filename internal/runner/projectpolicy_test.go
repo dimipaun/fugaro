@@ -24,23 +24,11 @@ import (
 func policyRun(t *testing.T, cfg, mode, capUSD, policy string, script ...anthropicfake.Reply) *bk {
 	t.Helper()
 	b := newBK(t, cfg, mode, capUSD, script...)
-	publishNode(t, b, policy)
-	return b
-}
-
-// publishNode is policyRun's publish, after the harness exists: the rules
-// marker the owner's deploy writes and config/policy/shared, the node carrying
-// the harness's own wired routes and price overrides (nodeWithTheHarnessRoutes)
-// — what a run on a profile job takes its routes and its price table from,
-// since the job's environment contributes neither (resolvePolicy, J5d-a). A
-// fixture that wires its provider after building its harness republishes here
-// once it has (provider_policy_test.go's TestPolicyPricesKeepTheJobsRoutes).
-func publishNode(t *testing.T, b *bk, policy string) {
-	t.Helper()
 	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	if policy != "" {
-		b.db.Set(projectpolicy.PathShared(), admittingTheFixture(t, nodeWithTheHarnessRoutes(t, b.gw, policy)))
+		b.db.Set(projectpolicy.PathShared(), admittingTheFixture(t, policy))
 	}
+	return b
 }
 
 // admittingTheFixture is the node policyRun publishes, with the fixture's own
@@ -58,30 +46,12 @@ func publishNode(t *testing.T, b *bk, policy string) {
 // is a node that names an empty list).
 func admittingTheFixture(t *testing.T, policy string) json.RawMessage {
 	t.Helper()
-	return admittingTheFixtureOn(t, policy, "github")
-}
-
-// admittingTheFixtureOn is admittingTheFixture with the default profile
-// serving provider — the provider a run of these fixtures is for, which the
-// profile job's admission gates on (projectpolicy.Admits). A node that is
-// silent about profiles is one that places no profile job at all under J5d-a,
-// so the profile is added the same way the list is: a caller's own profiles
-// block is the caller's, and one that carries none gets the fixture's.
-func admittingTheFixtureOn(t *testing.T, policy, provider string) json.RawMessage {
-	t.Helper()
 	var node map[string]any
 	if err := json.Unmarshal([]byte(policy), &node); err != nil {
 		t.Fatalf("the fixture's policy node is not an object: %v", err)
 	}
 	if _, ok := node["allow_repos"]; !ok {
 		node["allow_repos"] = []string{"github/acme/*"}
-	}
-	if _, ok := node["profiles"]; !ok {
-		var base map[string]any
-		if err := json.Unmarshal([]byte(projectPolicyServingProvider(provider, `["*"]`)), &base); err != nil {
-			t.Fatalf("the fixture's profile block is not an object: %v", err)
-		}
-		node["profiles"] = base["profiles"]
 	}
 	out, err := json.Marshal(node)
 	if err != nil {
@@ -148,6 +118,30 @@ func TestRunnerUsesEnvCeilingWhenTheNodeIsAbsent(t *testing.T) {
 	}
 	if rec.Budget == nil || rec.Budget.Mode != "enforce" {
 		t.Fatalf("budget record = %+v", rec.Budget)
+	}
+}
+
+// The finding-1 regression test: before the policy rules are deployed no policy
+// can have been published here, so a denied read of the node is not an error
+// and the installation runs as it always has (a node is published only with the
+// marker, and the deploy that publishes it grants the read).
+func TestRunnerWithoutTheMarkerTreatsADeniedReadAsLegacy(t *testing.T) {
+	b := policyRun(t, gwConfig(t, ""), "enforce", "50", `{"version":9,"budget":{"mode":"enforce","per_run_usd":0.05}}`, capScript(3)...)
+	// The pre-policy rules deny the node as they deny everything under
+	// config/policy: the read is the same read, and only the marker tells the
+	// two situations apart.
+	b.db.Set(projectpolicy.PathRulesMarker(), nil)
+	b.db.DenyRead(projectpolicy.PathShared())
+	var st []int
+	rec, err := b.run(t, calling(&st, implement("feature"), call{sonnet, 4000}, call{sonnet, 4000}, call{sonnet, 4000}), review("ship", 0))
+	if err != nil || rec.Status != runstore.StatusSucceeded {
+		t.Fatalf("a denied read without the marker must take the legacy path: rec = %+v, err = %v", rec, err)
+	}
+	if s := sourceOf(t, rec, "per_run_usd"); s != "ceiling" {
+		t.Errorf("per_run_usd source = %q, want ceiling", s)
+	}
+	if len(st) != 3 || st[2] != 200 {
+		t.Fatalf("statuses = %v: the environment's $50 cap must apply", st)
 	}
 }
 
@@ -657,9 +651,9 @@ func TestPolicyPricesReplaceTheEnvOverrides(t *testing.T) {
 // place, because the same job with no policy published boots fine.
 func TestPolicyPricesKeepTheJobsRoutes(t *testing.T) {
 	use := pricing.Usage{Input: 1000, Output: 500}
-	b := newBK(t, providerPinned(t), "enforce", "50")
+	b := policyRun(t, providerPinned(t), "enforce", "50",
+		`{"version":9,"budget":{"mode":"enforce","per_run_usd":5},"model_prices":{"`+sonnet+`":{"input_per_m":1,"output_per_m":2}}}`)
 	wireProviders(t, b.gw, []anthropicfake.Reply{anthropicfake.Compat{}.MessageOK(deepseek, use)}, "acme/app")
-	publishNode(t, b, `{"version":9,"budget":{"mode":"enforce","per_run_usd":5},"model_prices":{"`+sonnet+`":{"input_per_m":1,"output_per_m":2}}}`)
 	var status int
 	var body string
 	rec, err := b.run(t, callDeepseek(&status, &body, implement("feature")), review("ship", 0))

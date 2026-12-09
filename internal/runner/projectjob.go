@@ -362,10 +362,8 @@ func (r *run) jobIdentity(ctx context.Context) (profile, provider, account strin
 		return "", "", "", err
 	}
 	if !project {
-		// A matched name with no identity. Nothing reaches this today —
-		// matchJobName halts every name it does not compute a job triple for
-		// (J5d-a) — and it is here so that a candidate set that ever admits a
-		// name without a triple returns without adopting one.
+		// The per-repository path, unchanged: nothing is adopted, and
+		// admissionCheck derives the provider as it does today.
 		return "", "", "", nil
 	}
 	if err := r.checkJobClass(id); err != nil {
@@ -518,23 +516,26 @@ func (r *run) batchDeployedJob() (string, error) {
 }
 
 // matchJobName decides which job job is, on values alone: the triple of the
-// project job whose computed name it is (project = true), or a halt.
+// project job whose computed name it is (project = true), or the per-repository
+// job of (slug, workflow) (project = false), or a halt.
 //
-// The order is the plan's: the profile jobs first, then the per-account ones.
-// A profile job is the model's own and the only kind of project job that
-// survives J5 (spec item 2), and matching it first is what lets a run in one be
-// placed: the name it carries is (profile, catalog entry) and nothing else
+// The order is the plan's: the profile jobs first, then the per-account ones,
+// then the run's own per-repository name. A profile job is the model's own and
+// the only kind of project job that survives J5 (spec item 2), and matching it
+// first is what lets a run in one be placed whether or not its project has
+// migrated: the name it carries is (profile, catalog entry) and nothing else
 // (F13). The two namespaces cannot collide — ProfileJobName hashes the pair
 // under its own "profile\0" domain and ProjectJobName the triple under joined
-// NULs — so the order decides nothing about a name either could compute. Then
-// the per-account names: a profile's coding job and its review twin, and the
-// installation's implicit review-only job of this run's provider, which is in
-// the set whether or not a policy is published (implicitReviewCandidates).
-//
-// The per-repository branch is gone (J5d-a): nothing launches on one any more —
-// the launcher's fallback for a workflow its project's mapping does not name
-// was the last caller — so a name that is neither a profile job nor one of the
-// per-account ones is a halt rather than a job the run is told it is in.
+// NULs — so the order decides nothing about a name either could compute, and
+// the entries are the same job either way. Then the per-account names, which
+// carry an identity and are the ones a policy need not derive itself: the
+// installation's implicit review-only job of this run's provider is in the set
+// whether or not a policy is published (implicitReviewCandidates), and a
+// profile the policy defines under the same name wins, which is the same job
+// the deployer's collision gate leaves standing (internal/infra's
+// implicitReviewVariant); then the run's own per-repository job name, of the
+// workflow its task names: a named OAuth run is no longer a job of its own, so
+// the plain workflow is the one name to compare (JX9, spec item 4).
 func matchJobName(job string, p *projectpolicy.Policy, found bool, slug, workflow string) (jobTriple, bool, error) {
 	if found {
 		if profile, entry, ok := ProfileJobOfPolicy(p, job); ok {
@@ -551,7 +552,31 @@ func matchJobName(job string, p *projectpolicy.Policy, found bool, slug, workflo
 			return c, true, nil
 		}
 	}
+	if err := usableRepoJobWorkflow(job, workflow, slug); err != nil {
+		return jobTriple{}, false, err
+	}
+	if job == gcp.JobName(slug, workflow) {
+		return jobTriple{}, false, nil
+	}
 	return jobTriple{}, false, cannotPlaceJob(job, p, found, slug, workflow)
+}
+
+// usableRepoJobWorkflow refuses the workflow a per-repository job cannot be
+// named from: an empty one, which a per-repository job's name is computed from
+// so a run whose task.json names none cannot be placed, and one outside
+// config.WorkflowNameRE, which an unvalidated --workflow flag, a stored task
+// another process wrote or bucket data a launcher wrote directly can carry.
+// Both are refused rather than passed to gcp.JobName, whose name would be one
+// no deployer computed (the empty workflow) or a name outside the charset a job
+// could have been built from.
+func usableRepoJobWorkflow(job, workflow, slug string) error {
+	if workflow == "" {
+		return fmt.Errorf("this run is in the Cloud Run job %s, and its task.json names no workflow for the repository %s: a per-repository job's name is computed from the slug the run is bound to and the workflow, so a run that names neither cannot be placed in the job it is in. The run stops rather than assuming the workflow its repository happens to have", job, slug)
+	}
+	if !config.WorkflowNameRE.MatchString(workflow) {
+		return fmt.Errorf("this run is in the Cloud Run job %s, and the workflow %q its task.json names is not a workflow name a job could have been built from (%s): the run stops rather than assuming another workflow", job, workflow, config.WorkflowNameRE)
+	}
+	return nil
 }
 
 // profileJobCandidates is every (profile, catalog entry) the published policy's

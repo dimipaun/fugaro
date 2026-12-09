@@ -301,8 +301,8 @@ func TestNoBakeClones(t *testing.T) {
 			if err != nil || rec.Status != runstore.StatusSucceeded {
 				t.Fatalf("rec = %+v, err = %v", rec, err)
 			}
-			if got := testutil.Git(t, h.deps.WorkDir, "config", "remote.origin.url"); got != providerCloneURL(t, "github", "acme/app") {
-				t.Errorf("the checkout's origin = %q, want the computed clone URL %q", got, providerCloneURL(t, "github", "acme/app"))
+			if got := testutil.Git(t, h.deps.WorkDir, "config", "remote.origin.url"); got != h.remote {
+				t.Errorf("the checkout's origin = %q, want the job's own remote %q", got, h.remote)
 			}
 			if v := testutil.Git(t, h.deps.WorkDir, "config", "remote.origin.partialclonefilter"); v != "blob:none" {
 				t.Errorf("the checkout's filter = %q, want blob:none", v)
@@ -321,21 +321,18 @@ func TestNoBakeClones(t *testing.T) {
 // repository stops the run even when the run made that checkout itself. A fresh
 // clone carries nothing a repository could write into it, so the rewrite this
 // test plants is the environment's: a git configuration file (GIT_CONFIG_GLOBAL)
-// with a url.<other>.pushInsteadOf rule matching the URL the run clones from —
-// the one it computes for its own repository (cloneURL) — beside the insteadOf
-// rule that lands that URL on the fixture's own remote. The run refuses before
-// it pushes anything, and nothing lands in the repository the rewrite names.
+// with a url.<other>.pushInsteadOf rule matching the job's own remote. The run
+// refuses before it pushes anything, and nothing lands in the repository the
+// rewrite names.
 //
 // Mutation (run, restore): check the binding before the clone only — this test
 // fails: the run opens the fresh clone, pushes the branch through the rewrite
 // and succeeds.
 func TestPushBindingOnFreshClone(t *testing.T) {
 	h := jobHarness(t, nil)
-	computed := providerCloneURL(t, "github", "acme/app")
 	elsewhere := "file://" + testutil.NewRemote(t, map[string]string{"README.md": "other\n"})
 	cfg := filepath.Join(t.TempDir(), "gitconfig")
-	rule := "[url \"" + elsewhere + "\"]\n\tpushInsteadOf = " + computed + "\n" +
-		"[url \"" + h.remote + "\"]\n\tinsteadOf = " + computed + "\n"
+	rule := "[url \"" + elsewhere + "\"]\n\tpushInsteadOf = " + h.remote + "\n"
 	if err := os.WriteFile(cfg, []byte(rule), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -155,16 +155,14 @@ func CheckRunExecution(x backend.Execution, slug, runID string) error {
 	return nil
 }
 
-// jobFor is the job a launch runs: the one the spec names (the profile job
-// the launcher resolved, J5d-a). A spec that names none is refused rather than
-// sent to the per-repository job of its slug and workflow: nothing launches on
-// one any more, and a run started on a job no update deploys is a run that dies
-// with nothing to report.
-func (b *Backend) jobFor(spec backend.LaunchSpec) (string, error) {
-	if spec.Job == "" {
-		return "", fmt.Errorf("launching %s/%s: this launch names no deployed job, and nothing launches a per-repository job any more: %w", spec.Repo.Slug, spec.Workflow, backend.ErrRejected)
+// jobFor is the job a launch runs: the one the spec names (the shared
+// project job of the profile the workflow selects, plan task 3.4 step 1),
+// else the per-repository job of the slug and the workflow.
+func (b *Backend) jobFor(spec backend.LaunchSpec) string {
+	if spec.Job != "" {
+		return b.location() + "/jobs/" + spec.Job
 	}
-	return b.location() + "/jobs/" + spec.Job, nil
+	return b.JobPath(spec.Repo.Slug, spec.Workflow)
 }
 
 // Launch starts one execution of the workflow's job with FUGARO_RUN set.
@@ -179,10 +177,7 @@ func (b *Backend) Launch(ctx context.Context, spec backend.LaunchSpec) (backend.
 	if spec.Docker {
 		return backend.ExecutionRef{}, fmt.Errorf("launching %s/%s: this workflow asks for docker: true, and Cloud Run cannot give a run a Docker daemon: it has no VM to mount one from. Run it on a backend that has VMs, or drop docker: true: %w", spec.Repo.Slug, spec.Workflow, backend.ErrRejected)
 	}
-	job, err := b.jobFor(spec)
-	if err != nil {
-		return backend.ExecutionRef{}, err
-	}
+	job := b.jobFor(spec)
 	// The spec's own variables (the launcher's budget marker) go in the same
 	// override as FUGARO_RUN: the API merges these into the job's environment.
 	// A secret entry (the marker of a launch that sealed its token, whose

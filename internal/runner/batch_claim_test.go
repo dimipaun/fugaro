@@ -13,6 +13,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/batch"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -86,7 +87,7 @@ func onBatchMeta(t *testing.T, b *bk, meta http.HandlerFunc) {
 	b.deps.Env = append(filterEnv(filterEnv(filterEnv(filterEnv(b.deps.Env, backend.BackendEnv),
 		backend.DeployedJobEnv), "BATCH_TASK_INDEX"), runner.MetadataHostEnv),
 		backend.BackendEnv+"="+backend.CloudBatch,
-		backend.DeployedJobEnv+"="+fixtureProfileJob(),
+		backend.DeployedJobEnv+"="+gcp.JobName(repoSlug, "app"),
 		"BATCH_TASK_INDEX=0", "BATCH_TASK_COUNT=1",
 		runner.MetadataHostEnv+"="+strings.TrimPrefix(srv.URL, "http://"))
 }

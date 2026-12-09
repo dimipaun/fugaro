@@ -2440,21 +2440,10 @@ func heldDefaultProfiles(o *initOptions, lc *localcfg.Config) []string {
 	if err != nil {
 		return nil
 	}
-	// Both axes are asked, and the profile job is the one that carries the
-	// answer once J5d-a's retirement has taken the per-account jobs out of the
-	// document: the profile's shared job IS its profile job now, so a run that
-	// read the legacy axis alone would answer "this installation holds no job
-	// of that profile" for every profile and refuse every later update of an
-	// installation whose config can no longer compose one — the HARD RULE this
-	// fallback exists for.
-	profileJobs, err := infra.ProfileJobProfilesOf(prev)
-	if err != nil {
-		return nil
-	}
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
 		pr := lc.Profiles[name]
-		if !infra.SharedJobProvider(pr.Provider) || (!deployed[name] && !profileJobs[name]) {
+		if !infra.SharedJobProvider(pr.Provider) || !deployed[name] {
 			continue
 		}
 		// The default names alone, as this step writes them (D2310, R8): the

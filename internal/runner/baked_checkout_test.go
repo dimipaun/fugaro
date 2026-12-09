@@ -310,17 +310,15 @@ func TestBakedCheckoutPerSlugPathRecordsItsOwnCommit(t *testing.T) {
 
 // TestBakedMissingFallsBackToClone (IS8): the image's per-slug layout holds
 // another repository's checkout and none for this run's repository, so nothing
-// is baked for this run to work on: it clones the URL it computes for its own
-// repository (cloneURL, which on a profile job is the policy's and not the
-// job's environment) into the work directory — and the other repository's
-// checkout is not left beside it either (D2309, review F23): it is a repository
-// this run is not, so it goes before the agent starts, exactly as it does on a
-// project job. The run is a job, as the removal is a job's (F24): a local
-// invocation's work directory is its caller's and nothing beside it is removed
+// is baked for this run to work on: it clones its own remote into the work
+// directory — and the other repository's checkout is not left beside it either
+// (D2309, review F23): it is a repository this run is not, so it goes before
+// the agent starts, exactly as it does on a project job. The run is a job, as
+// the removal is a job's (F24): a local invocation's work directory is its
+// caller's and nothing beside it is removed
 // (TestLocalRunLeavesTheCallersBakedRootAlone).
 func TestBakedMissingFallsBackToClone(t *testing.T) {
 	h := jobHarness(t, nil)
-	computed := providerCloneURL(t, "github", "acme/app")
 	other := bakedDir(t, h.harness, mustSlug("github", "evil/other"))
 	testutil.Git(t, filepath.Dir(other), "clone", "--quiet", h.remote, other)
 	// The other repository's own origin, so a run that opened this checkout
@@ -330,8 +328,8 @@ func TestBakedMissingFallsBackToClone(t *testing.T) {
 	if err != nil || rec.Status != runstore.StatusSucceeded {
 		t.Fatalf("rec = %+v, err = %v", rec, err)
 	}
-	if got := testutil.Git(t, h.deps.WorkDir, "config", "remote.origin.url"); got != computed {
-		t.Errorf("the checkout's origin = %q, want the computed clone URL %q", got, computed)
+	if got := testutil.Git(t, h.deps.WorkDir, "config", "remote.origin.url"); got != h.remote {
+		t.Errorf("the checkout's origin = %q, want the job's own remote %q", got, h.remote)
 	}
 	if _, err := os.Stat(filepath.Join(h.deps.WorkDir, "feature.txt")); err != nil {
 		t.Errorf("the run did not work in the checkout it cloned: %v", err)

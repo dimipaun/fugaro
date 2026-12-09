@@ -9,6 +9,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/backendtest"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 )
 
 // deployedJobEnv is the installation's values as a launcher hands them to this
@@ -81,11 +82,17 @@ func TestABatchJobNamesItsDeployedJob(t *testing.T) {
 		t.Fatalf("Launch: %v", err)
 	}
 	vars := object(t, bf.Creates()[0].Job, "taskGroups", "0", "taskSpec", "environment", "variables")
-	// The deployed job the run stands in for is the one the launch names
-	// (LaunchSpec.Job): nothing derives a name per repository any more (J5d-a).
-	want := projectJob()
+	want := gcp.JobName(backendtest.Slug, backendtest.Workflow)
 	if got := vars[backend.DeployedJobEnv]; got != want {
-		t.Errorf("the task's %s = %v, want %q: the deployed job the run stands in for", backend.DeployedJobEnv, got, want)
+		t.Errorf("the task's %s = %v, want %q: the per-repository workflow job the run stands in for", backend.DeployedJobEnv, got, want)
+	}
+	// A workflow that belongs to a shared project job stands in for that job,
+	// whose name the launch already names (LaunchSpec.Job): BR10 is the task
+	// that lets such a launch reach a job at all, and this is the name its
+	// environment carries once it does.
+	project := "fugaro-p-default-github-acme"
+	if got := deployedJobName(backend.LaunchSpec{Repo: backend.RepoRef{Repo: backendtest.Repo, Slug: backendtest.Slug}, Workflow: backendtest.Workflow, Job: project}); got != project {
+		t.Errorf("deployedJobName on a project job = %q, want %q", got, project)
 	}
 }
 

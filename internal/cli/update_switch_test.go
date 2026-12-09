@@ -78,16 +78,18 @@ func TestTheSwitchTurnsOnForACascadeRepositoryWithAReadyBundle(t *testing.T) {
 func TestTheSwitchRecordIsUnchangedForObserveAndEnforce(t *testing.T) {
 	want := envCredentialsServiceURL + "=" + launchCredsURL
 	for _, tc := range []struct {
-		name string
-		yaml string
-		mode string
+		name      string
+		yaml      string
+		mode      string
+		published bool
 	}{
-		{name: "an oauth repository on a node that says observe", yaml: oauthLaunchYAML, mode: config.BudgetObserve},
-		{name: "an oauth repository on a node that says enforce", yaml: oauthLaunchYAML, mode: config.BudgetEnforce},
-		{name: "an api-key repository on a node that says observe", yaml: apiKeyLaunchYAML, mode: config.BudgetObserve},
-		{name: "an api-key repository on a node that says enforce", yaml: apiKeyLaunchYAML, mode: config.BudgetEnforce},
+		{name: "an oauth repository on a node that says observe", yaml: oauthLaunchYAML, mode: config.BudgetObserve, published: true},
+		{name: "an oauth repository on a node that says enforce", yaml: oauthLaunchYAML, mode: config.BudgetEnforce, published: true},
+		{name: "an api-key repository on a node that says observe", yaml: apiKeyLaunchYAML, mode: config.BudgetObserve, published: true},
+		{name: "an api-key repository on a node that says enforce", yaml: apiKeyLaunchYAML, mode: config.BudgetEnforce, published: true},
+		{name: "an oauth repository on a project that published no policy", yaml: oauthLaunchYAML, published: false},
 	} {
-		plain, _ := launchWithCredentialsServiceMode(t, tc.yaml, launchCredsURL, true, tc.mode)
+		plain, _ := launchWithCredentialsServiceMode(t, tc.yaml, launchCredsURL, true, tc.mode, tc.published)
 		if len(plain) != 1 || plain[0] != want {
 			t.Errorf("%s: the launch's plain Env = %v, want exactly [%s]: with the block deployed, the repository's record kept and the bundle ready, the auth is the whole of what the switch asks beside them — the mode it used to ask is read nowhere (AB15, D3009)", tc.name, plain, want)
 		}
