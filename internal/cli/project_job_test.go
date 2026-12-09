@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -665,6 +666,7 @@ func projectJobCheckoutYAMLAt(t *testing.T, working, committed string) string {
 	testutil.Git(t, dir, "commit", "-q", "-m", "the repository's fugaro.yaml")
 	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": working})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	return dir
 }
@@ -714,6 +716,7 @@ func TestSharedJobLaunchRefusesACheckoutWithoutTheRef(t *testing.T) {
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/app.git")
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": projectJobRefRepoYAML("api-key")})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 
 	claimed := false
@@ -801,11 +804,11 @@ func rewriteProfileLine(t *testing.T, f *cloudFixture, profile string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const old = "profiles: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h } }\n"
-	if !strings.Contains(string(data), old) {
-		t.Fatalf("the fixture's local config no longer holds %q:\n%s", old, data)
+	profiles := regexp.MustCompile(`(?m)^profiles: .*\n`)
+	if !profiles.Match(data) {
+		t.Fatalf("the fixture's local config declares no profiles:\n%s", data)
 	}
-	if err := os.WriteFile(path, []byte(strings.Replace(string(data), old, profile, 1)), 0o600); err != nil {
+	if err := os.WriteFile(path, profiles.ReplaceAllLiteral(data, []byte(profile)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1629,6 +1632,7 @@ func TestLaunchRefusesARepositoryTheProfileDoesNotAdmit(t *testing.T) {
 	testutil.Git(t, dir, "add", "fugaro.yaml")
 	testutil.Git(t, dir, "commit", "-q", "-m", "the repository's fugaro.yaml")
 	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	if _, _, err := execute(t, "run", "--repo", otherRepo, "--run-id", "20261017-110001-dddd", "Add a feature"); err != nil {
 		t.Fatalf("launch of the repository the profile admits: %v", err)
@@ -1789,6 +1793,7 @@ func TestRunRepoInItsCheckoutWithNoFugaroYAMLIsRefused(t *testing.T) {
 	testutil.Git(t, dir, "add", "README.md")
 	testutil.Git(t, dir, "commit", "-q", "-m", "no fugaro.yaml yet")
 	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261110-094000-ffff", "Add a feature")
 	if err == nil {

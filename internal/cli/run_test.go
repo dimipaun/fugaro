@@ -740,6 +740,7 @@ func TestRunResolvesFromTheCheckout(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", releaseIdentity)
 	if _, _, err := execute(t, "run", "--run-id", "20260927-100000-abcd", "A task"); err != nil {
@@ -919,6 +920,7 @@ func timeoutCheckout(t *testing.T, f *cloudFixture) {
 	if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 }
 
@@ -1028,6 +1030,7 @@ func TestArtifactLaunchAdmitsADiagnoseOnlyRecipe(t *testing.T) {
 			"workflows:\n  svc:\n    commands: { build: sh build.sh, test: sh test.sh }\n" +
 			"    resources: { memory: 8Gi }\n",
 	})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	text, ok := recipe.CatalogText(recipe.TroubleshootRecipe)
 	if !ok {
@@ -1093,6 +1096,7 @@ func TestAnArtifactLaunchIsRefusedOnCloudBatch(t *testing.T) {
 		"fugaro.yaml":                 yaml,
 		".fugaro/recipes/sizzle.yaml": "version: 1\nname: sizzle\nmode: artifact\noutputs: { globs: [out/*.mp4] }\nsteps:\n  - render: {}\n",
 	})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	// agent.recipe is written after the first case, so the checkout-resolved
 	// arm is a separate launch and the task's own recipe is not resolved
@@ -1250,6 +1254,7 @@ func TestAnArtifactRecipeAtTheRefShadowsTheTasksCarriedTextOnCloudBatch(t *testi
 	})
 	testutil.Git(t, dir, "add", "-A")
 	testutil.Git(t, dir, "commit", "-q", "-m", "an artifact recipe on the base branch")
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	// The launcher resolved the name sizzle against a checkout that did not
 	// have it (the file is on the ref, not in the tree), so the task carries
@@ -1364,6 +1369,7 @@ func TestTheArtifactLaunchGateJudgesTheRefNotTheWorkingTree(t *testing.T) {
 	})
 	testutil.Git(t, dir, "add", "-A")
 	testutil.Git(t, dir, "commit", "-q", "-m", "an artifact recipe on the base branch")
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	spec := &task.Spec{Version: 1, RunID: "20261020-100000-a1b2", Repo: "acme/other", Ref: "main",
 		Workflow: "svc", Task: "Render the sizzle reel",

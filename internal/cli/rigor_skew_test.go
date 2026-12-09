@@ -103,6 +103,7 @@ func configSkewCheckout(t *testing.T, f *cloudFixture, repoYAML string) string {
 		publishedLayer(t, f, testProjectLayer)
 	}
 	commitRef(t, dir, "develop")
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	return dir
 }

@@ -29,6 +29,7 @@ func refCheckout(t *testing.T, branch string, onOrigin ...string) {
 	if branch != "main" {
 		testutil.Git(t, dir, "checkout", "-q", "-b", branch)
 	}
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 }
 

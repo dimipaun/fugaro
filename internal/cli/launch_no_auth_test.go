@@ -186,6 +186,7 @@ func TestALaunchOnABranchFileWritingTheAuthReadsNone(t *testing.T) {
 				"workflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 			testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": publishFilePins(t, f, branch)})
 			commitRef(t, dir, "feature")
+			commitCheckoutRefs(t, dir)
 			t.Chdir(dir)
 			if _, _, err := execute(t, "run", "--ref", "feature", "--run-id", "20261206-100000-aaaa", "A task"); err != nil {
 				t.Fatalf("a launch on a branch file writing auth %q: %v", auth, err)

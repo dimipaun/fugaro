@@ -422,8 +422,21 @@ func layerCheckout(t *testing.T, f *cloudFixture, repoYAML string) string {
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
 	body := publishFilePins(t, f, repoYAML)
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": body, "build.sh": "true\n", "test.sh": "true\n", "package-lock.json": "{}\n"})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	return dir
+}
+
+// commitCheckoutRefs commits a fixture checkout's files under the base refs a
+// test names: a launch reads the repository's fugaro.yaml at its base ref out
+// of the checkout (J5d-a).
+func commitCheckoutRefs(t *testing.T, dir string) {
+	t.Helper()
+	testutil.Git(t, dir, "add", "-A")
+	testutil.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "fixture")
+	for _, ref := range []string{"main", "develop"} {
+		testutil.Git(t, dir, "update-ref", "refs/remotes/origin/"+ref, "HEAD")
+	}
 }
 
 // publishFilePinsHere publishes a repository file's own lifted keys as aurora's

@@ -53,6 +53,7 @@ func reportRecipeCheckout(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(recipes, "report.yaml"), []byte(digestRepoRecipe), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 }
 

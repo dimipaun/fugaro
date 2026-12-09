@@ -177,7 +177,7 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 	// policy and its workflow mapping place: the migrated project is every
 	// fixture's world, and a test that wants the refusal publishes another.
 	f.budget.DB.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(strings.Replace(projectJobPolicy, `["github/acme/*"]`, `["*"]`, 1)))
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(`{"version":9,"allow_repos":["*"]}`)))
 	profileJob := gcp.ProfileJobName("standard", projectJobMappedEntry)
 	f.run.AddJob(profileJob, "2", "4Gi")
 	f.run.SetJobTimeout(profileJob, projectJobTimeout+backend.TaskTimeoutSlack)

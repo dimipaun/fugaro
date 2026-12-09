@@ -384,6 +384,7 @@ func TestLsUsesTheCheckoutForAProviderlessRepo(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	got, errOut := lsJSON(t)
 	if len(got.Runs) != 1 || got.Runs[0].RunID != id || strings.Contains(errOut, "skipping") {

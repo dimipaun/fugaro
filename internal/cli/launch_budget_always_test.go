@@ -2,12 +2,10 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
 )
 
@@ -38,6 +36,7 @@ func launchFixtureForMode(t *testing.T, mode string) *launchBudgetFixture {
 	f.appendConfig(t, "budget: { mode: "+mode+", per_run_usd: 5, firebase_project: proj-1234, rtdb_url: "+f.db.URL+
 		", token_signer: "+testSigner+", firebase_api_key: "+settingsFakeAPIKey+" }\n")
 	f.db.Set("config/mode", "enforce")
+	publishPolicy(t, f, projectJobPolicy)
 	return f
 }
 
@@ -68,8 +67,7 @@ func TestEveryLaunchAsks(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				f := launchFixtureForMode(t, mode)
 				if published {
-					f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-					f.db.Set(projectpolicy.PathShared(), json.RawMessage(policy))
+					publishPolicy(t, f, policy)
 				}
 				if _, _, err := runBudget(t); err != nil {
 					t.Fatalf("err = %v, want a launch: every launch of a configuration that names a budget database asks for its identity (AB4, F7)", err)
@@ -175,14 +173,14 @@ func TestALaunchOnAJobThatPredatesTheDatabaseIsRefused(t *testing.T) {
 	// deployed it: no address, no key. The config names the database, which is
 	// the state `fugaro update --firebase-project` leaves behind for one
 	// repository at a time.
-	f.run.SetJobEnv(gcp.JobName(appSlug, "web"), nil)
+	f.run.SetJobEnv(gcp.ProfileJobName("standard", projectJobMappedEntry), nil)
 	for _, args := range [][]string{nil, {"--no-budget-check"}} {
 		_, _, err := runBudget(t, args...)
 		if err == nil || ExitCode(err) != ExitUserError {
 			t.Fatalf("err = %v (exit %d), want the launch refused", err, ExitCode(err))
 		}
 		for _, want := range []string{
-			gcp.JobName(appSlug, "web"),
+			gcp.ProfileJobName("standard", projectJobMappedEntry),
 			runner.RTDBURLEnv,
 			"fugaro update in",
 			"acme/app",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -221,7 +221,7 @@ func TestNoTokenHeldStartsTheRunAsBefore(t *testing.T) {
 	// an account the service may bind the slip to and the run never claim
 	// (R3, D1937). It is the same string the run's slip names, which is why one
 	// derivation serves both.
-	wantAccount := gcp.ServiceAccountID(appSlug, "web") + "@" + r.env.lc.GCPProject + ".iam.gserviceaccount.com"
+	wantAccount := identitywire.ProfileJobAccountID + "@" + r.env.lc.GCPProject + ".iam.gserviceaccount.com"
 	if r.req.Account != wantAccount {
 		t.Errorf("the grant call named the account %q, want this launch's own (%q): the workspace holds the grant to the account the execution will call as, and a slip bound to any other is one this run can never claim (R3)", r.req.Account, wantAccount)
 	}

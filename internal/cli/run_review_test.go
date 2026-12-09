@@ -181,6 +181,7 @@ func TestRunReviewModeRefusesLeftoverAllowForks(t *testing.T) {
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nagent:\n" +
 		"review:\n  allow_forks: true\n" +
 		"workflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n"})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	other := mustSlug("github", "acme/other")
 	writeBuildRecord(t, f, other, "svc", release070)

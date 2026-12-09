@@ -265,6 +265,8 @@ func newBatchLaunchWorld(t *testing.T, answers map[string]ticketAnswer) *batchLa
 	f.db.Set(budget.PathMark, auroraMark())
 	f.db.Set("config/mode", "enforce")
 	seedLaunchCaps(f.db)
+	// The seeds above replace the policy the fixture published (J5d-a).
+	publishPolicy(t, f, projectJobPolicy)
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
 	// The service that issues the ticket, and the two facts that make this
 	// repository one it serves: the installation's block addresses it, and the
@@ -273,7 +275,17 @@ func newBatchLaunchWorld(t *testing.T, answers map[string]ticketAnswer) *batchLa
 	f.appendConfig(t, batchBlockOptedIn+"credentials_service:\n  url: "+svc.serviceURL()+"\n")
 
 	env := fileEnv(t, f.cloudFixture)
-	be, err := backend.Open(context.Background(), backend.CloudBatch, cloudOpeners(env.lc, gcp.Options{}))
+	// Nothing fills the backend's job accounts yet (batch/account.go), so the
+	// world records the profile job's, the job every launch stands in for (J5d-a).
+	openers := cloudOpeners(env.lc, gcp.Options{})
+	openers[backend.CloudBatch] = func(ctx context.Context) (backend.Backend, error) {
+		o := batchOptions(env.lc)
+		o.JobAccounts = map[string]string{
+			gcp.ProfileJobName("standard", projectJobMappedEntry): identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com",
+		}
+		return batchpkg.New(ctx, o)
+	}
+	be, err := backend.Open(context.Background(), backend.CloudBatch, openers)
 	if err != nil {
 		t.Fatalf("opening the Batch backend the world's config selects: %v", err)
 	}
@@ -374,7 +386,7 @@ func TestTheTicketNamesTheJob(t *testing.T) {
 
 	// R18's other half: a Cloud Run launch names no job at all.
 	run := servedTicketWorld(t, releaseIdentity, ticketAnswers(expires))
-	if _, err := run.env.launchTicketFor(context.Background(), appSlug, run.spec, batchAskAccount, variantOf(t, run.spec), nil, false, time.Now()); err != nil {
+	if _, err := run.env.launchTicketFor(context.Background(), appSlug, run.spec, batchAskAccount, variantOf(t, run.spec), &launchProjectJob{Name: gcp.ProfileJobName("standard", projectJobMappedEntry), ProfileJob: true, Timeout: time.Hour}, false, time.Now()); err != nil {
 		t.Fatalf("a Cloud Run launch of the same repository was refused: %v", err)
 	}
 	runAsked := run.svc.asked()

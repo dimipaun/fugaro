@@ -257,6 +257,7 @@ func TestCheckoutParseResolvesTheLayerForTheSelectedProject(t *testing.T) {
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": minimalAnchored})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	cfg, problems := checkoutParse(context.Background(), "acme/other")
 	if cfg == nil || len(problems) != 0 {
@@ -320,6 +321,7 @@ func TestCheckoutParseCachesTheLayerReadPerCommand(t *testing.T) {
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": minimalAnchored})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 
 	reads := 0
@@ -362,6 +364,7 @@ func TestRunMemoizesTheLayerReadThroughTheRealCommand(t *testing.T) {
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": "version: 1\nproject: aurora\ngcp_project: proj-1234\n" +
 		"git: { provider: github, base_branch: develop }\nagent:\n" +
 		"workflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n"})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	// The job image every launch of this installation needs a build record for
 	// (AB4, F7: a launch that mints is judged by the seal's image gate).

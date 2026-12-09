@@ -186,6 +186,7 @@ func cloneCheckout(t *testing.T, f *cloudFixture, base, agentLines string, extra
 		files[k] = v
 	}
 	testutil.WriteFiles(t, dir, files)
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 }
 
@@ -206,6 +207,7 @@ func appRepoCheckout(t *testing.T, files map[string]string) {
 		all[k] = v
 	}
 	testutil.WriteFiles(t, dir, all)
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 }
 

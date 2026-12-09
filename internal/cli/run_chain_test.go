@@ -132,7 +132,7 @@ func TestRunGrantsByTheTable(t *testing.T) {
 	if got := r.req.Sources; !slices.Equal(got, want) {
 		t.Errorf("the grant asked for %+v, want %+v: the sources the run's models reach by the table, minus the ones this repository is not admitted to", got, want)
 	}
-	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL, envSlip + "=" + fakeSlipID}; !slices.Equal(plain, want) {
+	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL, config.ProviderKeysServedEnv + "=" + config.ServedValue, envSlip + "=" + fakeSlipID}; !slices.Equal(plain, want) {
 		t.Errorf("the launch handed the job %v, want %v: a run the table serves is told about the service and carries its slip", plain, want)
 	}
 	if r.warned.Len() != 0 {
