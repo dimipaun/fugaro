@@ -2983,38 +2983,44 @@ func TestSettingsTypedWriteCoversTheEntryBlocksThatWiden(t *testing.T) {
 	}
 }
 
-// TestSettingsSetWritesThePauseSwitch is the owner's door to the pause block
-// (R11 of docs/model-credentials-routing, the owner's answer of 2026-12-07):
-// the switch is the local config's and `settings set` is the command that
-// writes it, so the write lands, the block the credentials service reads is the
-// halt the switch means (localcfg's own load reads it as such), and a word that
-// is neither of the two is refused naming them both and leaves the file alone.
-func TestSettingsSetWritesThePauseSwitch(t *testing.T) {
+// TestSettingsSetWritesThePauseSteps is the owner's door to the pause block
+// (R11 of docs/model-credentials-routing; T7 of docs/credsrv-on-exhausted/):
+// `pause.on_exhausted` is the one setting of what a run does when a credential
+// is exhausted, `settings set` is the command that writes it, so the write
+// lands, the file carries the list the credentials service reads (localcfg's
+// own load answers OnExhaustedSteps), and a step that is neither of the two the
+// release serves is refused naming them both and leaves the file alone. The
+// retired switch is not a setting any more, so its name is refused.
+func TestSettingsSetWritesThePauseSteps(t *testing.T) {
 	_, localPath := settingsWriteHome(t)
 
-	out, errOut, err := execute(t, "settings", "set", "pause.mode", "off", "--layer", "local", "--no-apply")
+	out, errOut, err := execute(t, "settings", "set", "pause.on_exhausted", "--add", "halt", "--layer", "local", "--no-apply")
 	if err != nil {
-		t.Fatalf("settings set pause.mode off: %v\n%s%s", err, out, errOut)
+		t.Fatalf("settings set pause.on_exhausted --add halt: %v\n%s%s", err, out, errOut)
 	}
 	lc, err := localcfg.Load(localPath)
 	if err != nil {
 		t.Fatalf("the file the write left does not load: %v", err)
 	}
-	if lc.Pause == nil || !lc.Pause.HaltsOnExhaustion() {
-		t.Fatalf("after `settings set pause.mode off`, the block the file loads as = %+v: want the halt the switch means, read as the member that replaced it", lc.Pause)
+	if lc.Pause == nil || len(lc.Pause.OnExhaustedSteps()) != 1 || lc.Pause.OnExhaustedSteps()[0] != "halt" {
+		t.Fatalf("after `settings set pause.on_exhausted --add halt`, the file's pause block = %+v: want the list [halt]", lc.Pause)
 	}
 
 	before := readFileString(t, localPath)
-	out, errOut, err = execute(t, "settings", "set", "pause.mode", "maybe", "--layer", "local", "--no-apply")
+	out, errOut, err = execute(t, "settings", "set", "pause.on_exhausted", "--add", "maybe", "--layer", "local", "--no-apply")
 	if err == nil {
-		t.Fatalf("a word that is neither on nor off was written:\n%s%s", out, errOut)
+		t.Fatalf("a step that is neither halt nor pause was written:\n%s%s", out, errOut)
 	}
-	for _, want := range []string{"pause.mode", "on", "off"} {
+	for _, want := range []string{"pause.on_exhausted", "halt", "pause"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
 	}
 	if after := readFileString(t, localPath); after != before {
 		t.Errorf("a refused write changed the file:\n%s", after)
+	}
+
+	if _, _, err := execute(t, "settings", "set", "pause.mode", "off", "--layer", "local", "--no-apply"); err == nil {
+		t.Error("settings set pause.mode off landed, and pause.mode is no longer a setting: on_exhausted replaced it")
 	}
 }

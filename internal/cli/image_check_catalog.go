@@ -676,7 +676,7 @@ func (t *catalogCheckTarget) submitAll(ctx context.Context, e catalogJobEnv, due
 // that never ran is not money spent.
 func (t *catalogCheckTarget) submitOne(ctx context.Context, e catalogJobEnv, r *catalogRun) catalogSubmission {
 	var sub catalogSubmission
-	lease, lerr := openCatalogJobLease(ctx, &sub.notes, e, t.spec, r.w.repo.Repo, r.w.slug)
+	lease, lerr := openCatalogJobLease(ctx, &sub.notes, e, t.spec, []string{r.w.slug})
 	if lerr != nil {
 		sub.err = fmt.Errorf("leasing the rebuild: %s", oneLine(lerr.Error()))
 		return sub

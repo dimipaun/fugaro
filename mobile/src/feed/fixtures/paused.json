@@ -21,7 +21,7 @@
     "repo": "acme/app",
     "workflow": "app",
     "oauth_account": "repo-credential--acme-app-dc4d4e59e884fc44--anthropic-api-key--project",
-    "execution": "projects/proj-1234/locations/us-east5/jobs/fugaro-acme-app-app-97863ad4761e/executions/fugaro-acme-app-app-97863ad4761e-aaaaa",
+    "execution": "projects/proj-1234/locations/us-east5/jobs/fugaro-p-standard-app-web-f5085610807e/executions/fugaro-p-standard-app-web-f5085610807e-aaaaa",
     "status": "paused",
     "stage": "writeback",
     "outcome": "none",
@@ -74,12 +74,17 @@
     "finalize_reserve_s": 300,
     "policy": {
       "effective": {
-        "per_run_usd": 17,
-        "mode": "observe"
+        "per_run_usd": 5,
+        "mode": "enforce",
+        "allowed_models": [
+          "claude-haiku-4-5",
+          "claude-opus-5"
+        ]
       },
       "sources": {
-        "mode": "ceiling",
-        "per_run_usd": "ceiling"
+        "allowed_models": "policy",
+        "mode": "policy",
+        "per_run_usd": "policy"
       }
     },
     "recipe": {
@@ -94,9 +99,9 @@
     "config_sha256": "3e934e3d3fee4128ba9d054ed4abc1025219c7b5bf00b9ab2c7853aff789c4ba",
     "budget": {
       "day": 20787,
-      "granted_micros": 2000000,
-      "released_micros": 1999978,
-      "mode": "observe",
+      "granted_micros": 250000,
+      "released_micros": 249978,
+      "mode": "enforce",
       "backend": "rtdb"
     },
     "changed_files": {

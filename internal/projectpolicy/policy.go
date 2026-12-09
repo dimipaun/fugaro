@@ -1726,7 +1726,16 @@ type Pause struct {
 	// and still applies when pausing is off. Any other value is refused
 	// (ValidPause). A written min_pause or max_pause beside PauseModeOff is
 	// accepted and ignored, because a halt reads neither.
-	Mode string `json:"mode,omitempty" yaml:"mode,omitempty"`
+	//
+	// The yaml tag names no key, so the settings registry's walk of the local
+	// config (TestRegistryCoversEveryConfigField) does not carry `pause.mode`:
+	// `pause.on_exhausted` is the one setting of this decision (D3853), and the
+	// member stays only for the migration that reads an older file's switch. It
+	// is not a settings key of its own any more (T7 of
+	// docs/credsrv-on-exhausted/). yaml.v3 falls back to the lowercased field
+	// name, so the local file's `mode:` still decodes and a node's `"mode"`
+	// still carries it for the migration.
+	Mode string `json:"mode,omitempty" yaml:",omitempty"`
 	// WaitInJob is the in-job floor (D3184): a credential whose reset is nearer
 	// than this is waited out inside the run's own job rather than suspending it.
 	// Absent is DefaultWaitInJob. A written value at or above min_pause is

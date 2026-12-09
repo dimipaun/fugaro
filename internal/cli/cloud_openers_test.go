@@ -15,6 +15,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -72,7 +73,15 @@ func newBatchRig(t *testing.T, gid int) *batchRig {
 // openers is the map openCloudFor builds for this rig, with the Cloud Run
 // entry pointed at the run fake (which the tests that open it need).
 func (r *batchRig) openers(runOpts gcp.Options) map[string]backend.Opener {
-	return cloudOpeners(r.lc, runOpts)
+	openers := cloudOpeners(r.lc, runOpts)
+	// Nothing fills the backend's job accounts yet (batch/account.go), so the rig
+	// records the account of the profile job every launch stands in for (J5d-a).
+	openers[backend.CloudBatch] = func(ctx context.Context) (backend.Backend, error) {
+		o := batchOptions(r.lc)
+		o.JobAccounts = map[string]string{backendtest.Job: identitywire.ProfileJobAccountID + "@" + r.lc.GCPProject + ".iam.gserviceaccount.com"}
+		return batch.New(ctx, o)
+	}
+	return openers
 }
 
 // batchBackend is the Batch backend this rig opens.
@@ -281,6 +290,7 @@ func TestDockerRunNeedsARecordedGid(t *testing.T) {
 				Repo:     backend.RepoRef{Repo: backendtest.Repo, Slug: backendtest.Slug},
 				Workflow: backendtest.Workflow,
 				RunID:    "20260919-120000-abcd",
+				Job:      backendtest.Job,
 				Docker:   true,
 			}
 			_, err := be.Launch(ctx, spec)
@@ -338,6 +348,7 @@ func TestLaunchRecordNamesTheBackendTheLaunchRanOn(t *testing.T) {
 		Repo:     backend.RepoRef{Repo: backendtest.Repo, Slug: backendtest.Slug},
 		Workflow: backendtest.Workflow,
 		RunID:    runID,
+		Job:      backendtest.Job,
 	}
 	ref, err := be.Launch(ctx, spec)
 	if err != nil {
