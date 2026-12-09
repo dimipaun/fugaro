@@ -1356,14 +1356,14 @@ var doctorShorts = map[string]doctorShort{
 	//
 	// credentials-service-deployed has no entry here, and it is the one that
 	// must not: it is a single ID with six states a reader has to tell apart —
-	// the service not deployed, a job account of a named repository it does not
-	// admit, a grant that could not be read, and the two halves of having
-	// nothing to serve (an empty bundle, a newest version Secret Manager will
-	// not serve) — so a sentence keyed by the ID could only be their union
-	// ("not deployed, does not admit a job account, or has nothing in its
-	// bundle"), which left a reader to guess which state they were in, under
-	// the fix of one of them. The check words its own first sentence per state
-	// instead, which is what every entry here is a shorter stand-in for.
+	// the service not deployed, the profile jobs' account it does not admit, a
+	// grant that could not be read, and the two halves of having nothing to
+	// serve (an empty bundle, a newest version Secret Manager will not serve) —
+	// so a sentence keyed by the ID could only be their union ("not deployed,
+	// does not admit the profile jobs' account, or has nothing in its bundle"),
+	// which left a reader to guess which state they were in, under the fix of
+	// one of them. The check words its own first sentence per state instead,
+	// which is what every entry here is a shorter stand-in for.
 	"secret-rotation-age":    {"a stored secret is past the rotation period or the expiry the local config records for it.", ""},
 	"bundle-bitbucket-token": {"the credentials service's bundle holds no Bitbucket token, or could not be read.", ""},
 	"bitbucket-token-valid":  {"Bitbucket refuses the bundle's Bitbucket token, or could not be asked about it.", ""},

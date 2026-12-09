@@ -24,6 +24,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -144,8 +145,8 @@ func newBrokeringNoServiceRig(t *testing.T) *brokeringRig {
 
 // newBrokeringVariantsRig is the same checkout with two named Claude accounts
 // allowed for the repository, and with the switch's own record written (on) or
-// left out (off): the row's accounts are the ones a repository's root deploys,
-// so the two names matter only where that root deploys no job for them.
+// left out (off): a repository whose config names variants is where a check
+// that reads a repository's accounts rather than the project's would go wrong.
 func newBrokeringVariantsRig(t *testing.T, on bool) *brokeringRig {
 	t.Helper()
 	r := newBrokeringCheckout(t, true)
@@ -266,13 +267,13 @@ func TestDoctorBrokeringMountedTokenOnFlippedInstallation(t *testing.T) {
 	}
 }
 
-// brokeringJobAccount is the account the workflow module grants
-// roles/run.invoker to on the credentials service: the job's own
-// (modules/workflow/sa.tf), named the way infra.CredentialsJobAccounts and
-// gcp.ServiceAccountID derive it.
-func brokeringJobAccount(workflow string) string {
-	slug := mustSlug("bitbucket", "workspace-a/repo-a")
-	return "serviceAccount:" + gcp.ServiceAccountID(slug, workflow) + "@proj-1234.iam.gserviceaccount.com"
+// brokeringProfileJobAccount is the account the installation root grants
+// roles/run.invoker to on the credentials service (main.tf's
+// profile_job_invoker): the one account every profile job runs as
+// (identitywire.ProfileJobAccount, spec item 5), which is the account doctor
+// judges once per installation.
+func brokeringProfileJobAccount() string {
+	return "serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"
 }
 
 // brokeringBundleDoc is the bundle document the credentials service holds, in
@@ -425,6 +426,38 @@ func pinDoctorNow(t *testing.T, now func() time.Time) {
 	t.Cleanup(func() { doctorNow = old })
 }
 
+// TestDoctorCredentialsServiceFixLineFitsTheRule: the fix's first sentence is
+// the whole line the default view prints for this check (doctorShortFix hands
+// the view the check's own first sentence), so its length is the reader's — a
+// line past the ~140 characters CLAUDE.md sets is one they scroll to read and
+// cut to copy. The account's own name is the long half of it, which is why the
+// fix names the ordinary update and lets the problem carry the account.
+func TestDoctorCredentialsServiceFixLineFitsTheRule(t *testing.T) {
+	// The line is what a person sees, so it names the binary as they run it.
+	old := selfCommand
+	selfCommand = func() string { return "fugaro" }
+	t.Cleanup(func() { selfCommand = old })
+
+	svcs := gcpfake.NewRunServices(t)
+	svcs.AddService(infra.CredentialsServiceName)
+	runs := gcpfake.NewRun(t)
+	lc := &localcfg.Config{
+		Name:               "fugaro",
+		GCPProject:         "fugaro-dev",
+		Region:             "us-east5",
+		CredentialsService: &localcfg.CredentialsService{URL: "https://fugaro-credentials-abc-uc.a.run.app"},
+		Endpoints:          localcfg.Endpoints{NoAuth: true, Run: cloudRunEndpoint(t, runs, svcs)},
+	}
+	checks := doctorCredentialsServiceDeployed(t.Context(), lc)
+	if len(checks) != 1 || checks[0].OK || checks[0].Severity != "warning" {
+		t.Fatalf("checks = %+v, want the one warning about the missing grant", checks)
+	}
+	line := firstSentence(checks[0].Fix)
+	if n := len([]rune(line)); n > 140 {
+		t.Errorf("the fix line is %d characters, over the 140 a line may take: %q", n, line)
+	}
+}
+
 // TestDoctorBrokeringCredentialsServiceDeployed: the check reads the service's
 // own policy, and it is a warning in both failing directions — a service the
 // installation opted into that is not there, and a service no job account may
@@ -436,7 +469,7 @@ func TestDoctorBrokeringCredentialsServiceDeployed(t *testing.T) {
 	t.Run("deployed with the grant", func(t *testing.T) {
 		r := newBrokeringRig(t)
 		r.svcs.AddService(infra.CredentialsServiceName)
-		r.svcs.SetServicePolicy(infra.CredentialsServiceName, gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringJobAccount("app")}})
+		r.svcs.SetServicePolicy(infra.CredentialsServiceName, gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
 		// The bundle holds a version, so the grant is the only question this
 		// rig leaves open: a bundle with nothing in it is a state of its own
 		// (TestDoctorReportsTheServiceStateInOneLine).
@@ -462,7 +495,7 @@ func TestDoctorBrokeringCredentialsServiceDeployed(t *testing.T) {
 	t.Run("deployed with no verifier_accounts written", func(t *testing.T) {
 		r := newBrokeringRig(t)
 		r.svcs.AddService(infra.CredentialsServiceName)
-		r.svcs.SetServicePolicy(infra.CredentialsServiceName, gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringJobAccount("app")}})
+		r.svcs.SetServicePolicy(infra.CredentialsServiceName, gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
 		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
 
 		o, err := r.doctor(t)
@@ -496,6 +529,30 @@ func TestDoctorBrokeringCredentialsServiceDeployed(t *testing.T) {
 		}
 	})
 
+	// The service is there and nothing in its policy grants the profile jobs'
+	// account the role: one grant serves every job of the installation, so the
+	// check asks once and names no repository — the account is the one every
+	// run claims, and a run placed here fails at its first model call.
+	t.Run("deployed without the grant", func(t *testing.T) {
+		r := newBrokeringRig(t)
+		r.svcs.AddService(infra.CredentialsServiceName)
+
+		o, err := r.doctor(t)
+		if err != nil {
+			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
+		}
+		cs := checksByID(o, "credentials-service-deployed")
+		if len(cs) != 1 || cs[0].OK || cs[0].Severity != "warning" {
+			t.Fatalf("credentials-service-deployed = %+v, want one warning", cs)
+		}
+		if !strings.Contains(cs[0].Problem, "roles/run.invoker") || !strings.Contains(cs[0].Problem, brokeringProfileJobAccount()) {
+			t.Errorf("the warning does not name the role and the account the service does not admit: %q", cs[0].Problem)
+		}
+		if !strings.Contains(cs[0].Fix, "update") {
+			t.Errorf("the fix does not name the command that grants it: %q", cs[0].Fix)
+		}
+	})
+
 	// A custom role is a role doctor cannot judge, but only a binding that
 	// names the job account is a question about that account: a custom role
 	// granted to somebody else may or may not carry run.invoke, and it says
@@ -506,7 +563,7 @@ func TestDoctorBrokeringCredentialsServiceDeployed(t *testing.T) {
 		r := newBrokeringRig(t)
 		r.svcs.AddService(infra.CredentialsServiceName)
 		r.svcs.SetServicePolicy(infra.CredentialsServiceName,
-			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringJobAccount("app")}},
+			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}},
 			gcpfake.Binding{Role: "projects/proj-1234/roles/deployer", Members: []string{"serviceAccount:someone-else@proj-1234.iam.gserviceaccount.com"}})
 		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
 
@@ -518,6 +575,33 @@ func TestDoctorBrokeringCredentialsServiceDeployed(t *testing.T) {
 		if len(cs) != 1 || !cs[0].OK {
 			t.Fatalf("credentials-service-deployed = %+v, want one ok check: the invoker grant is there and the custom role is somebody else's", cs)
 		}
+	})
+
+	// The other direction: a custom role granted to the profile jobs' own
+	// account is a role doctor cannot judge, so whether that account may
+	// invoke the service is a fact nobody read — reported as such, never as a
+	// grant that is missing.
+	t.Run("a custom role granted to the job account", func(t *testing.T) {
+		r := newBrokeringRig(t)
+		r.svcs.AddService(infra.CredentialsServiceName)
+		r.svcs.SetServicePolicy(infra.CredentialsServiceName,
+			gcpfake.Binding{Role: "projects/proj-1234/roles/deployer", Members: []string{brokeringProfileJobAccount()}})
+
+		o, err := r.doctor(t)
+		if err != nil {
+			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
+		}
+		cs := checksByID(o, "credentials-service-deployed")
+		if len(cs) != 1 || cs[0].OK || cs[0].Severity != "warning" {
+			t.Fatalf("credentials-service-deployed = %+v, want one warning", cs)
+		}
+		if !strings.Contains(cs[0].Problem, "could not be checked") {
+			t.Errorf("a role doctor cannot read is reported as a grant that is missing: %q", cs[0].Problem)
+		}
+		// The unread marker is not asserted here: the doctor run this subtest
+		// reads went through --json, which does not carry an unexported field.
+		// TestDoctorMarksTheReadFailureOfTheDeployedHalfAsUnread pins it on both
+		// read-failure arms, where the check is called directly.
 	})
 
 }
@@ -532,8 +616,8 @@ func TestDoctorBrokeringCredentialsServiceDeployed(t *testing.T) {
 // state prints and --strict is where it becomes a failure — nothing was read.
 func TestDoctorMarksTheReadFailureOfTheDeployedHalfAsUnread(t *testing.T) {
 	// No Cloud Run endpoint: the check cannot look at the service at all, which
-	// is the closure every read this half makes goes through — the job accounts,
-	// the API, the service's own policy.
+	// is the closure every read this half makes goes through — the API and the
+	// service's own policy.
 	lc := &localcfg.Config{
 		Name:               "fugaro",
 		GCPProject:         "proj-1234",
@@ -546,6 +630,19 @@ func TestDoctorMarksTheReadFailureOfTheDeployedHalfAsUnread(t *testing.T) {
 	}
 	assertUnreadReadFailure(t, "the service could not be read", "the credentials service could not be read",
 		doctorCredentialsServiceDeployed(t.Context(), lc))
+
+	// The other read-failure arm: the service is there and its one caller holds
+	// a role doctor cannot judge, so whether that account may invoke it is the
+	// fact nobody read.
+	svcs := gcpfake.NewRunServices(t)
+	svcs.AddService(infra.CredentialsServiceName)
+	svcs.SetServicePolicy(infra.CredentialsServiceName,
+		gcpfake.Binding{Role: "projects/proj-1234/roles/deployer", Members: []string{brokeringProfileJobAccount()}})
+	runs := gcpfake.NewRun(t)
+	granted := *lc
+	granted.Endpoints = localcfg.Endpoints{NoAuth: true, Run: cloudRunEndpoint(t, runs, svcs)}
+	assertUnreadReadFailure(t, "the invoker grant could not be judged", "the credentials service's invoker grant could not be read",
+		doctorCredentialsServiceDeployed(t.Context(), &granted))
 }
 
 // assertUnreadReadFailure is the one shape both read-failure arms of this check
@@ -575,33 +672,28 @@ func assertUnreadReadFailure(t *testing.T, what, sentence string, checks []docto
 	}
 }
 
-// TestDoctorCredentialsServiceDeployedCountsTheDeployedVariants: the row
-// compares the service's caller table with the invoker grants, and the table is
-// every account the local config allows a repository — deliberately a superset,
-// since a row no run is ever minted for is the fail-closed direction
-// (infra.CredentialsJobAccounts). What holds a grant is narrower: a repository
-// ON the switch is a cascade one (the record the local config carries is
-// the switch as the apply that wrote it built it, so a
-// record that is true is an apply whose auth was "cascade"), and a
-// cascade repository's root deploys the default variant of each workflow and no
-// other (infra.WorkflowAccounts). Counting the named variants' accounts
-// reported a working installation as one whose service admits nobody — the
-// false warning the live Check 191 stopped on — while a repository OFF the
-// switch keeps the whole allowed set, which is the warning that says
-// proxy: true is inert for it.
-func TestDoctorCredentialsServiceDeployedCountsTheDeployedVariants(t *testing.T) {
-	// deployed is the service itself, up and serving, with the grant the
-	// repository's DEFAULT job account holds: neither named account of the rig
-	// is on the policy at all, which is what a cascade root leaves.
+// TestDoctorCredentialsServiceDeployedJudgesTheOneProfileJobAccount: the grant
+// is the one account every profile job runs as (identitywire.ProfileJobAccount,
+// spec item 5), so the answer does not follow the local config's repositories or
+// their named variants — one binding serves every job of the installation, and a
+// repository's own variant accounts are no callers this check waits on. The
+// shared account is what the installation root grants (main.tf's
+// profile_job_invoker); a per-repository account the cascade roots no longer
+// deploy is not a grant a profile job's runs can use.
+func TestDoctorCredentialsServiceDeployedJudgesTheOneProfileJobAccount(t *testing.T) {
 	deployed := func(t *testing.T, r *brokeringRig) {
 		t.Helper()
 		r.svcs.AddService(infra.CredentialsServiceName)
 		r.svcs.SetServicePolicy(infra.CredentialsServiceName,
-			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringJobAccount("app")}})
+			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
 		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
 	}
 
-	t.Run("a switched repository counts its default variant alone", func(t *testing.T) {
+	// A repository with two named Claude accounts: the shared account holds the
+	// grant, so the check is OK even though neither named account is on the
+	// policy at all — the false warning the live Check 191 stopped on before
+	// J5d-a.
+	t.Run("the config's named variants do not change the answer", func(t *testing.T) {
 		r := newBrokeringVariantsRig(t, true)
 		deployed(t, r)
 
@@ -611,10 +703,26 @@ func TestDoctorCredentialsServiceDeployedCountsTheDeployedVariants(t *testing.T)
 		}
 		cs := checksByID(o, "credentials-service-deployed")
 		if len(cs) != 1 || !cs[0].OK {
-			t.Fatalf("credentials-service-deployed = %+v, want one ok check: the repository is on the switch and its default job holds the grant, and an account of a variant its cascade root deploys no job for can never hold one", cs)
+			t.Fatalf("credentials-service-deployed = %+v, want one ok check: the shared profile-job account holds the grant, and a repository's named variant accounts are no callers the check waits on", cs)
 		}
 	})
 
+	// The same configuration with the shared account's grant gone: the answer
+	// flips without the config changing at all, because the account judged is
+	// the project's own and not a repository's.
+	t.Run("the same config without the grant", func(t *testing.T) {
+		r := newBrokeringVariantsRig(t, true)
+		r.svcs.AddService(infra.CredentialsServiceName)
+
+		o, err := r.doctor(t)
+		if err != nil {
+			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
+		}
+		cs := checksByID(o, "credentials-service-deployed")
+		if len(cs) != 1 || cs[0].OK || cs[0].Severity != "warning" {
+			t.Fatalf("credentials-service-deployed = %+v, want one warning", cs)
+		}
+	})
 }
 
 // TestDoctorCredentialsServiceDeployedSpeaksThePhrasesCheck191Matches: the live
@@ -655,7 +763,7 @@ func TestDoctorCredentialsServiceDeployedSpeaksThePhrasesCheck191Matches(t *test
 		r := newBrokeringRig(t)
 		r.svcs.AddService(infra.CredentialsServiceName)
 		r.svcs.SetServicePolicy(infra.CredentialsServiceName,
-			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringJobAccount("app")}})
+			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
 		return r
 	}
 	// serving is the same service with a version in its bundle, which is the one
@@ -711,7 +819,29 @@ func TestDoctorCredentialsServiceDeployedSpeaksThePhrasesCheck191Matches(t *test
 			},
 		},
 		{
-			// The catch-all arm for a read that failed before the service was
+			arm:    "the profile jobs' account the service does not admit",
+			phrase: "grants no roles/run.invoker to",
+			build: func(t *testing.T) *brokeringRig {
+				t.Helper()
+				r := newBrokeringRig(t)
+				r.svcs.AddService(infra.CredentialsServiceName)
+				return r
+			},
+		},
+		{
+			arm:    "a role doctor cannot judge",
+			phrase: "a custom role on its or the project's policy could not be read",
+			build: func(t *testing.T) *brokeringRig {
+				t.Helper()
+				r := newBrokeringRig(t)
+				r.svcs.AddService(infra.CredentialsServiceName)
+				r.svcs.SetServicePolicy(infra.CredentialsServiceName,
+					gcpfake.Binding{Role: "projects/proj-1234/roles/deployer", Members: []string{brokeringProfileJobAccount()}})
+				return r
+			},
+		},
+		{
+			// The catch-all arm for a read that failed before the grant was
 			// ever looked at. Its sentence carries "whether its callers may
 			// invoke it could not be checked", which is why the custom-role
 			// needle above is that arm's own clause and not that tail: a check
@@ -720,11 +850,10 @@ func TestDoctorCredentialsServiceDeployedSpeaksThePhrasesCheck191Matches(t *test
 			unplaced: true,
 			build: func(t *testing.T) *brokeringRig {
 				t.Helper()
-				r := newBrokeringCheckout(t, true)
-				// A repository whose provider the local config does not name:
-				// infra.CredentialsJobAccounts refuses it, which is this arm.
-				addLocalLines(t, r.doctorRig, "repos:\n  workspace-a/repo-a: { workflows: [app] }\n")
-				putProjectSecret(t, r.sm, "aurora", config.BitbucketSecret, []byte("bundle-token-value"))
+				r := newBrokeringRig(t)
+				// The service's own IAM policy read fails: this is the arm for a
+				// read that did not answer, which settles nothing about the grant.
+				r.svcs.Refuse(http.StatusInternalServerError, "INTERNAL", "internal", "boom")
 				return r
 			},
 		},
@@ -793,7 +922,7 @@ func TestDoctorVerifierListIsTheDeployedOne(t *testing.T) {
 		r := newBrokeringRig(t)
 		r.svcs.AddService(infra.CredentialsServiceName)
 		r.svcs.SetServicePolicy(infra.CredentialsServiceName,
-			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringJobAccount("app")}})
+			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
 		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
 		return r
 	}
@@ -915,17 +1044,17 @@ type brokeringServiceState struct {
 // whose service is not deployed, the deployed service whose bundle holds no
 // version, the deployed service whose newest bundle version is disabled, the
 // deployed service whose verifier list admits nobody, and the deployed service
-// with a job account missing its invoker grant.
+// with the profile jobs' account missing its invoker grant.
 func brokeringServiceStates() []brokeringServiceState {
 	// deployed is the service every state after the first two starts from:
-	// there, admitting this installation's one job account, with the bundle
+	// there, admitting the profile jobs' one account, with the bundle
 	// container its own apply creates (and no version in it).
 	deployed := func(t *testing.T) *brokeringRig {
 		t.Helper()
 		r := newBrokeringRig(t)
 		r.svcs.AddService(infra.CredentialsServiceName)
 		r.svcs.SetServicePolicy(infra.CredentialsServiceName,
-			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringJobAccount("app")}})
+			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
 		return r
 	}
 	return []brokeringServiceState{
@@ -1000,6 +1129,22 @@ func brokeringServiceStates() []brokeringServiceState {
 				return r
 			},
 		},
+		{
+			// The one grant the whole installation rides on: the service is
+			// deployed and its policy grants the profile jobs' account nothing,
+			// so every run of every repository fails at its first model call.
+			// One account, one binding, one line — no repository is named.
+			name:     "the profile jobs' account the service does not admit",
+			names:    []string{infra.CredentialsServiceName, "roles/run.invoker"},
+			severity: "warning",
+			red:      true,
+			build: func(t *testing.T) *brokeringRig {
+				t.Helper()
+				r := newBrokeringRig(t)
+				r.svcs.AddService(infra.CredentialsServiceName)
+				return r
+			},
+		},
 	}
 }
 
@@ -1058,7 +1203,7 @@ func TestDoctorCountsABundleItCouldNotRead(t *testing.T) {
 	r := newBrokeringRig(t)
 	r.svcs.AddService(infra.CredentialsServiceName)
 	r.svcs.SetServicePolicy(infra.CredentialsServiceName,
-		gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringJobAccount("app")}})
+		gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
 	// The Secret Manager API the bundle read goes through, pointed at a port
 	// nothing answers on: the state under test is the read failing, which is
 	// not the bundle being empty, and the line may not report one as the other.
@@ -2174,7 +2319,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		r := newBrokeringRig(t)
 		r.svcs.AddService(infra.CredentialsServiceName)
 		r.svcs.SetServicePolicy(infra.CredentialsServiceName,
-			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringJobAccount("app")}})
+			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
 		o, err := r.doctor(t)
 		if err != nil {
 			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
@@ -2188,7 +2333,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		r := newBrokeringRig(t)
 		r.svcs.AddService(infra.CredentialsServiceName)
 		r.svcs.SetServicePolicy(infra.CredentialsServiceName,
-			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringJobAccount("app")}})
+			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
 		// A version in the bundle: the rig's container is empty, and an
 		// installation whose service has nothing to serve out of is a warning
 		// of its own (brokeringServiceStates), not the serving state this case
@@ -2201,6 +2346,21 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		if def := doctorDefaultOutput(t, o.Checks); strings.Contains(def, "credentials-service-deployed") {
 			t.Errorf("a check that passed is an item of the default view:\n%s", def)
 		}
+	})
+
+	// The service is deployed and nothing grants the profile jobs' account:
+	// one account serves every job of the installation, so the sentence names
+	// no repository and the fix names the ordinary update.
+	t.Run("the credentials service does not admit the profile jobs' account", func(t *testing.T) {
+		r := newBrokeringRig(t)
+		r.svcs.AddService(infra.CredentialsServiceName)
+		o, err := r.doctor(t)
+		if err != nil {
+			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
+		}
+		def := doctorDefaultOutput(t, o.Checks)
+		wants(t, def, "! credentials-service-deployed  the credentials service does not admit the profile jobs' account.",
+			selfCommand()+" update")
 	})
 
 	// The flag's own answer: the bundle holds the token, and Bitbucket accepts
@@ -2332,7 +2492,7 @@ func TestDoctorBrokeringCleanInstallationIsOneLine(t *testing.T) {
 	r.serveTheRepository(t)
 	r.svcs.AddService(infra.CredentialsServiceName)
 	r.svcs.SetServicePolicy(infra.CredentialsServiceName,
-		gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringJobAccount("app")}})
+		gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
 	r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
 	srv, _ := bitbucketFake(t, http.StatusOK)
 	useBitbucketRoot(t, srv.URL, srv.Client())
@@ -2400,7 +2560,7 @@ func TestDoctorBrokeringStrictFailsTheWarnings(t *testing.T) {
 			setup: func(t *testing.T, r *brokeringRig) {
 				r.svcs.AddService(infra.CredentialsServiceName)
 				r.svcs.SetServicePolicy(infra.CredentialsServiceName, gcpfake.Binding{
-					Role: "roles/run.invoker", Members: []string{brokeringJobAccount("app")}})
+					Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
 				// The bundle holds a version: a deployed service with nothing
 				// to serve out of is a warning of its own (the row in
 				// brokeringServiceStates), and this case is the serving state.
