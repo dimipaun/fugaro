@@ -134,13 +134,21 @@ const (
 	// whole change against the base branch, which is the selection a run that
 	// knows nothing of scopes has always made.
 	ScopeRun Scope = "run"
-	// ScopeRetry is a test verify that follows a failed one: the tests that
-	// failed, re-run first, and then the change since that record's head. It
-	// stands for the whole change the way a pending failure always did — the
-	// failures are exactly the tests the last verification did not clear, and
-	// the change since covers what was committed after it — but it does not
-	// run the failing step's selection a second time.
+	// ScopeRetry is an explicit `fugaro verify test --rerun-failed`: the tests
+	// that failed, re-run on the commit that recorded them, which a rerun
+	// requires to be the current one with a clean tree. It stands for the whole
+	// change the way a pending failure always did — the failures are exactly the
+	// tests the last verification did not clear, and a rerun on that same commit
+	// has nothing committed since it — but it does not run the failing step's
+	// selection a second time.
 	ScopeRetry Scope = "retry"
+	// ScopeFailed is a test verify between fix rounds that follows a failed one
+	// on an earlier head: it re-runs only the tests that failed, and nothing
+	// else. It does not stand for the whole change — the change since the failing
+	// record was never run, so a test it reaches that never ran is unaccounted
+	// for — and latestVerifiedTest skips it as it skips `since`. The run's final
+	// verify runs the whole scope (`run`) instead.
+	ScopeFailed Scope = "failed"
 )
 
 // EnvBase and EnvScope carry the selection to the repository's own test
@@ -298,19 +306,18 @@ func Run(ctx context.Context, o Options) (Record, error) {
 	}
 	// What the command is told to measure (D3501), and what the record says it
 	// ran. A build and a lint make no selection of their own: they are handed
-	// neither variable and record no scope. A test verify makes one of three.
-	// `run` is the run's last verify, the whole change against the base
-	// branch. `since` is the change since the newest passing record, empty
-	// when there is none, which the command reads as the whole change.
-	// `retry` follows a record that failed and a head it no longer is: the
-	// tests that failed run first, and then the change since that record's
-	// head. The retry is what keeps a fix from re-running the failing step's
-	// whole selection, and it covers the same change a `run` verify covers:
-	// the failures are the only tests that record left unpassed, and the
-	// change since it is everything that followed. With the failing record on
-	// this very commit there is no such change, so the second phase has
-	// nothing to measure and the verify makes no retry: it runs the selection
-	// it would have run before a failing step could hand it anything.
+	// neither variable and record no scope. A test verify makes one of four.
+	// `run` is the run's last verify, the whole change against the base branch,
+	// which it makes even after a failure so that "tests passed on the final
+	// commit" stays a statement about the whole selection. `since` is the change
+	// since the newest passing record, empty when there is none, which the
+	// command reads as the whole change. `retry` is an explicit rerun of a
+	// failure on the current commit, and `failed` follows a record that failed
+	// on an earlier head: a fix round re-runs only the tests that failed, so the
+	// record measures the failures alone and never stands for the whole change.
+	// A failure on this very commit has nothing committed since it and makes no
+	// `failed` verify: the verify runs the selection it would have run before a
+	// failing step could hand it anything.
 	scope := Scope("")
 	base := ""
 	selection := ""
@@ -337,13 +344,22 @@ func Run(ctx context.Context, o Options) (Record, error) {
 				return Record{}, err
 			}
 			switch {
-			case prev != nil:
-				scope, base = ScopeRetry, prev.HeadSHA
-				command = retryCommand(s, prev)
-				selection = retrySelection(base)
 			case o.Final:
-				scope = ScopeRun
+				// The run's last verify runs the whole change even after an
+				// earlier failure: "tests passed on the final commit" is only
+				// ever answered by a record that ran the whole selection
+				// (latestVerifiedTest). prev is still read below, so a test
+				// that failed earlier and passes now is recorded flaky rather
+				// than dropped as fixed, but nothing was re-run by name.
+				scope, base, retried = ScopeRun, "", nil
 				selection = selectionWholeChange
+			case prev != nil:
+				// Between rounds, a fix round re-runs only the failures: the
+				// change since the failing record was never run, so the record
+				// must not stand for the whole change.
+				scope, base = ScopeFailed, prev.HeadSHA
+				command = RerunCommand(*s.RerunFailed, prev.Failed)
+				selection = selectionFailed
 			default:
 				scope = ScopeSince
 				if base, err = lastPassingHead(ctx, repo, o.StateDir, sha); err != nil {
@@ -486,13 +502,14 @@ func rerunCommand(stateDir string, s Settings, sha string, clean bool) (*Record,
 	return prev, RerunCommand(*s.RerunFailed, prev.Failed), nil
 }
 
-// retryAfterFailure is the record a plain test verify retries after: the
-// newest test record, when it failed and left failures, ran on a clean tree
+// retryAfterFailure is the failed record a between-rounds test verify follows:
+// the newest test record, when it failed and left failures, ran on a clean tree
 // and on a commit this HEAD has moved past. A record that passed, a tree that
-// carried uncommitted changes when it ran -- nothing it passed then vouches
-// for its commit --, a record on this very commit (a retry measures the change
-// since one, and there is none) and a repository without commands.rerun_failed
-// (which cannot re-run a failure) are all no retry.
+// carried uncommitted changes when it ran -- nothing it passed then vouches for
+// its commit --, a record on this very commit (a failure there has nothing
+// committed since it, so the verify runs the selection it always would) and a
+// repository without commands.rerun_failed (which cannot re-run a failure) are
+// all no such record.
 func retryAfterFailure(ctx context.Context, repo *gitops.Repo, stateDir string, s Settings, head string) (*Record, []string, error) {
 	if s.RerunFailed == nil {
 		return nil, nil, nil
@@ -514,16 +531,6 @@ func retryAfterFailure(ctx context.Context, repo *gitops.Repo, stateDir string, 
 	return prev, prev.Failed, nil
 }
 
-// retryCommand is what a retry runs: the failed tests first, and then, only
-// when those pass, the repository's own test command, which the engine has
-// told to measure the change since the failing record's head. What those
-// failures leave behind still stands -- the tests that did not run, and the
-// packages nothing re-ran -- so a retry whose failures still fail stops there
-// and costs one re-run of them rather than a second whole selection.
-func retryCommand(s Settings, prev *Record) string {
-	return RerunCommand(*s.RerunFailed, prev.Failed) + " && " + s.Test
-}
-
 // The words a record uses to say what a test verify measured.
 const (
 	selectionWholeChange = "the whole change against the base branch"
@@ -539,12 +546,6 @@ func sinceSelection(base string) string {
 	return "the change since " + shortSHA(base)
 }
 
-// retrySelection names what a retry measured: the failures, and then the
-// change since the failing record's head.
-func retrySelection(prevHead string) string {
-	return selectionFailed + ", then the change since " + shortSHA(prevHead)
-}
-
 // shortSHA is a commit as a selection line names one: enough to tell two
 // apart, short enough to read.
 func shortSHA(sha string) string {
@@ -554,10 +555,16 @@ func shortSHA(sha string) string {
 	return sha
 }
 
-// RerunCommand builds rf.Command followed by rf.Each for every test ID.
+// RerunCommand builds rf.Command followed by rf.Each for every test ID. A
+// package-level ID ("[build failed]", "[no test results]") names no test the
+// command can select, so its package is named instead: the package is what the
+// failure was, and a fresh case of it is what clears the ID (compareRerun).
 func RerunCommand(rf config.RerunFailed, ids []string) string {
 	parts := []string{rf.Command}
 	for _, id := range ids {
+		if packageResult(id) {
+			id = packageOf(id)
+		}
 		parts = append(parts, strings.ReplaceAll(rf.Each, "{id}", shellQuote(id)))
 	}
 	return strings.Join(parts, " ")
@@ -708,8 +715,11 @@ func Records(stateDir string) ([]Record, error) {
 // lastPassingHead is the commit an in-between verify measures from: the head
 // of the newest passing test record on a commit head still contains, so a
 // record an amend or a rebase left off the branch is skipped rather than
-// measured from. No such record yields "", which the command reads the way it
-// reads an unset variable.
+// measured from. A record of scope failed is skipped too: it re-ran only the
+// failures of the record it followed, not the change since that record's head,
+// so its own tree is not certified and a later verify based on it would be
+// short by the fix committed after the failure. No such record yields "", which
+// the command reads the way it reads an unset variable.
 func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head string) (string, error) {
 	recs, err := Records(stateDir)
 	if err != nil {
@@ -717,7 +727,7 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head stri
 	}
 	for i := len(recs) - 1; i >= 0; i-- {
 		r := recs[i]
-		if r.Kind != KindTest || !r.Passed || r.HeadSHA == "" {
+		if r.Kind != KindTest || !r.Passed || r.Scope == ScopeFailed || r.HeadSHA == "" {
 			continue
 		}
 		on, err := repo.IsAncestor(ctx, r.HeadSHA, head)

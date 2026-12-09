@@ -1109,6 +1109,12 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 			// records.
 			N: 2, Kind: verify.KindTest, Scope: verify.ScopeSince, HeadSHA: "abcdef1234567", CleanTree: true,
 			Passed: true, Tests: 3, StartedAt: at, DurationS: 1.5,
+		}, {
+			// The failed-only scope between fix rounds (S5, D3860): a fix
+			// round's record re-runs only the tests that failed, so the enum
+			// and the record shape have to name it too.
+			N: 3, Kind: verify.KindTest, Scope: verify.ScopeFailed, HeadSHA: "abcdef1234567", CleanTree: true,
+			Passed: true, Tests: 3, Retried: []string{"pkg.A"}, StartedAt: at, DurationS: 1.5,
 		}},
 		CostUSD: 4.12, Cost: &cost,
 		// The chain members ride along for the same reason the artifact ones
