@@ -1,8 +1,8 @@
 # Test-level selection: implementation plan
 
-Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), which wins where they differ. **Nothing is implemented and no task is approved:** each needs the owner's explicit go. Shaped by D3830-D3833 (answered) and D3834-D3835 (resolutions).
+Builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), which wins where they differ. **Nothing is implemented and no task is approved:** each needs the owner's explicit go. Shaped by D3830-D3833 and D3860 (answered) and D3834-D3835 (resolutions).
 
-Two stages. **Stage 1** (S1-S4, I1, O1c) is the stopgap: a launch scopes its verify with `--verify-run` and `--verify-packages`. **Stage 2** (T1-T6, I2, O2c, O3c, O4c) is file-level test labels selected from the diff; T4 waits for Checks 1023 and 1024.
+Two stages. **Stage 1** (S1-S5, I1, O1c) is the stopgap: a launch scopes its verify with `--verify-run` and `--verify-packages`. **Stage 2** (T1-T6, I2, O2c, O3c, O4c) is file-level test labels selected from the diff; T4 waits for Checks 1023 and 1024.
 
 ## Conventions
 
@@ -67,6 +67,16 @@ Two stages. **Stage 1** (S1-S4, I1, O1c) is the stopgap: a launch scopes its ver
 - Depends on: S1 (the flags must exist for the plugin test).
 - Commit: `plugin: the working skill names the verify-scope flags (S4)`.
 - Reviewer tier: opus, independent (plugin skill).
+
+### S5: a fix round re-runs only the failures (tier medium)
+- Acceptance (D3860, F9): a non-final test verify after a failed record on an earlier head runs `commands.rerun_failed` on the failed IDs and nothing else, and records scope `failed` (a new name; `retry` keeps its meaning); `latestVerifiedTest` skips a `failed` record, so it never stands for the final commit; a final verify runs the full scope (`run`) even after a failure, and still lists a test that failed before and passes now under `flaky`, never as fixed; a package-level ID (`[build failed]`, `[no test results]`) or a failure naming no test re-runs its package, as `compareRerun` already clears it; a repository with no `commands.rerun_failed` behaves as today; CI is untouched.
+- Files: `internal/verify/verify.go`, `internal/verify/verify_test.go`, `internal/runner/outcome.go`, `internal/runner/outcome_test.go`, `schemas/result.schema.json` (the `scope` value, if the schema lists them).
+- Interfaces: consumes S2's scoped command (the final verify runs it with the launch's scope).
+- Red step: a retry today appends `commands.test`, and a final verify after a failure is a retry.
+- Tests: `TestVerifyFailedOnlyBetweenRounds`, `TestVerifyFinalAfterFailureIsFullScope`, `TestVerifyFailedRecordIsNotVerified`, `TestVerifyFlakyIsNotFixed`, `TestVerifyPackageFailureRerunsPackage`. Command: `go test ./internal/verify/ ./internal/runner/ -run 'VerifyFailedOnly|VerifyFinalAfterFailure|VerifyFailedRecord|VerifyFlakyIsNotFixed|VerifyPackageFailure|LatestVerifiedTest' -count=1 -timeout 30m`.
+- Depends on: S2.
+- Commit: `verify: a fix round re-runs only the failures; the final verify runs the full scope (S5)`.
+- Reviewer tier: opus, independent (the landing rule rests on it).
 
 ### I1: the stage joined (integration; tier small)
 - Acceptance: one test launches a fake run with the flags, runs the repository's test block against a fixture tree with a fake `go`, and asserts (a) the scoped filter ran, (b) a diff outside the packages ran the full selection, (c) the record and `runs show` name the filter.
@@ -169,18 +179,18 @@ Levels (tasks in one level run at once; the owner-run checks O1c-O4c are not gra
 | --- | --- |
 | 1 | S1, T1 |
 | 2 | S2, S3, S4, T2, T5 |
-| 3 | I1, T3 |
+| 3 | I1, T3, S5 |
 | 4 | T4, T6 |
 | 5 | I2 |
 
-The graph's critical path is S1, S3, T3, T4, I2. T4 also waits for Checks 1023 (O2c, after I1) and 1024 (O4c, after T6 and T3), so its real start is the owner's measurements. Stage 1 alone ends at I1, then O1c.
+The graph's critical path is S1, S3, T3, T4, I2. T4 also waits for Checks 1023 (O2c, after I1) and 1024 (O4c, after T6 and T3), so its real start is the owner's measurements. Stage 1 alone ends at I1 and S5, then O1c.
 
 ### Shared files
 
 | File | Writers, by level |
 | --- | --- |
 | `fugaro.yaml` | S2 (2), T4 (4) |
-| `internal/verify/verify.go` | S1 (1), S3 (2) |
+| `internal/verify/verify.go` | S1 (1), S3 (2), S5 (3) |
 | `docs/test-labels/map.json` | T1 (1), T3 (3) |
 | `scripts/live_checks_test.go`, `docs/gcp-live-checklist.md` | I1 (3), T6 (4, after I1) |
 | `internal/testlabels/*` | T1 (1), T2 (2), T5 (2: its own file) |
@@ -193,7 +203,7 @@ The graph's critical path is S1, S3, T3, T4, I2. T4 also waits for Checks 1023 (
 
 ## The dependencies the plan broke and kept
 
-The contract pass found no edge worth breaking. S2 needs S1's two variable names and the two flags, and T2 and T4 need T1's grammar and the selector's output form, which are interface only; but each interface is a handful of constants or one document, so a contract task would be as large as the work it unblocks and add two integration tasks (the I1 and I2 below are end-to-end tests, not contract integrations). Kept, with their reasons: S2, S3 and S4 need S1's names; T2, T3 and T5 need T1's grammar and parser; T3 goes after S1 and S3 (all three edit cli tests); T4 needs T2's output, T3's labels, S2's file and Checks 1023 and 1024; T6 needs T2's selector.
+The contract pass found no edge worth breaking. S2 needs S1's two variable names and the two flags, and T2 and T4 need T1's grammar and the selector's output form, which are interface only; but each interface is a handful of constants or one document, so a contract task would be as large as the work it unblocks and add two integration tasks (the I1 and I2 below are end-to-end tests, not contract integrations). Kept, with their reasons: S2, S3 and S4 need S1's names; S5 needs S2's command only; T2, T3 and T5 need T1's grammar and parser; T3 goes after S1 and S3 (all three edit cli tests); T4 needs T2's output, T3's labels, S2's file and Checks 1023 and 1024; T6 needs T2's selector.
 
 `S2` and `T2` both may touch `scripts/ci-affected/main.go`; they are one level apart in writing order only if both need it, so the plan holds `S2`'s change to the repository's command unless a `--within` flag proves necessary, in which case it lands first.
 
