@@ -231,11 +231,19 @@ func checkWrittenAccountFields(name string, raw json.RawMessage) error {
 // validAccounts checks the accounts block, entry by entry: each key an account
 // name, and each value a list of exact, provider-qualified repositories.
 //
-// An empty list is legal (D3807): an account that serves nobody is a state the
-// node may state, and one it must not stall an update over. The rules that
-// remain are about the account's list being the *answer* to "may this token be
-// used by this repository", and each one is a way of losing that answer rather
-// than stating it:
+// An empty list is legal on the READ path (D3807): an account that serves nobody
+// is a state the node may state, and one it must not stall an update over. The
+// WRITE path still refuses it this release (strict), exactly as
+// validProfileAccounts keeps the subset rule: the release behind refuses an
+// empty allow_repos node-wide (F6), and DeriveOwnAccounts publishes an entry
+// with an empty list for an emptied account — so a node this release wrote with
+// one would cost every run in flight, the credentials service and every older
+// CLI the whole policy (D3801). Release N+1 drops the refusal here, beside the
+// allow_repos mirror.
+//
+// The rules that remain are about the account's list being the *answer* to "may
+// this token be used by this repository", and each one is a way of losing that
+// answer rather than stating it:
 //
 //   - "*" admits every repository at a stroke, which is the opposite of what an
 //     account's list is for: it is the account's own per-repository data rule
@@ -250,13 +258,16 @@ func checkWrittenAccountFields(name string, raw json.RawMessage) error {
 // reads the allow_repos mirror and this one reads allow_data_to: a node whose
 // mirror carries a wildcard or a duplicate is refused here rather than read as
 // one whose account reaches nothing.
-func validAccounts(accounts map[string]Account) error {
+func validAccounts(accounts map[string]Account, strict bool) error {
 	for _, name := range sortedStringKeys(accounts) {
 		at := fmt.Sprintf("projectpolicy: accounts.%s", name)
 		if msg := config.ValidClaudeAccountRef(name); msg != "" {
 			return fmt.Errorf("%s: %s", at, msg)
 		}
 		acct := accounts[name]
+		if strict && len(acct.Reach()) == 0 {
+			return fmt.Errorf("%s.allow_repos: an account's list is empty (a written null reads the same way), and the release behind refuses an empty list node-wide — so publishing one would cost every run in flight the whole policy. Name the repositories this token may be used by, or leave the account out", at)
+		}
 		for _, field := range []struct {
 			key  string
 			list []string

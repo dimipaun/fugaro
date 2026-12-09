@@ -1890,11 +1890,13 @@ func Decode(raw []byte) (*Policy, bool, error) {
 // than by the run that cannot start (checkPolicyBytes, the publisher's own
 // gate).
 //
-// The two answers differ in three places: `model_routing` and `pause`, whose
-// members are read strictly, with a routing table held to RT3's checks; and the
+// The two answers differ in four places: `model_routing` and `pause`, whose
+// members are read strictly, with a routing table held to RT3's checks; the
 // profile subset rule, which the writer still applies and the reader has dropped
-// (validProfileAccounts, D3805) so that a node the writer would refuse to land
-// is never one the release behind must read. Everything else is Decode, and the
+// (validProfileAccounts, D3805); and an account's empty list, which the reader
+// takes (D3807) and the writer still refuses (validAccounts) — both kept on the
+// write path one more release so that a node the writer would refuse to land is
+// never one the release behind must read. Everything else is Decode, and the
 // rule the pair states is the one every wire this tree writes is held to — a
 // reader tolerates what it does not know, a writer lands only what it does.
 func DecodeStrict(raw []byte) (*Policy, bool, error) {
@@ -1917,7 +1919,8 @@ func decodeWithKeys(raw []byte, keys map[string]bool) (*Policy, bool, error) {
 // reading — the answer differs in `model_routing` and `pause`, whose members
 // only a writer refuses when this release does not model them, and a routing
 // table only a writer is held to RT3's checks about, and in the profile subset
-// rule, which only a writer still applies (validProfileAccounts, D3805).
+// rule (validProfileAccounts) and an account's empty list (validAccounts), both
+// kept on the write path one more release (D3805, D3807).
 func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool, error) {
 	if IsNull(raw) {
 		return nil, false, nil
@@ -2142,7 +2145,7 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			return nil, true, err
 		}
 		p.Accounts = as
-		if err := validAccounts(p.Accounts); err != nil {
+		if err := validAccounts(p.Accounts, strict); err != nil {
 			return nil, true, err
 		}
 	}

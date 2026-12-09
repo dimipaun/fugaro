@@ -3,6 +3,7 @@ package projectpolicy
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -113,8 +114,9 @@ func TestAccountsBlockStrictDecode(t *testing.T) {
 // spellings are held to the same rules, because a release-behind reader reads
 // allow_repos and this one reads allow_data_to.
 //
-// An empty list is NOT one of them any more: an account that serves nobody is a
-// state the node may state (D3807), and TestEmptyAccountDecodes pins it.
+// An empty list is NOT one of them: an account that serves nobody is a state the
+// node may state (D3807), and TestEmptyAccountDecodes pins both halves — the
+// read path takes it and the write path refuses it one more release.
 func TestAccountListExact(t *testing.T) {
 	for name, tc := range map[string]struct{ accounts, want string }{
 		"a wildcard":                      {`{"ops":{"allow_data_to":["github/acme/*"]}}`, "carries a wildcard"},
@@ -198,15 +200,20 @@ func TestAccountDecodesOldFieldOnly(t *testing.T) {
 }
 
 // TestEmptyAccountDecodes: an account that serves nobody is a state a node may
-// state (D3807) — an emptied account must not stall an update — so an empty,
-// null or absent list decodes and Reach answers the empty list. What stays
-// refused is a wildcard or a non-canonical entry (TestAccountListExact): those
-// are a different list, not an empty one.
+// state on the READ path (D3807) — an emptied account must not stall an update —
+// so an empty, null or absent list decodes and Reach answers the empty list. The
+// WRITE path refuses the same bytes this release, exactly as it keeps the subset
+// rule: the release behind refuses an empty allow_repos node-wide (F6), so a
+// node this release published with one would cost every run in flight the whole
+// policy (D3801). What stays refused on both paths is a wildcard or a
+// non-canonical entry (TestAccountListExact): those are a different list, not an
+// empty one.
 func TestEmptyAccountDecodes(t *testing.T) {
 	for name, accounts := range map[string]string{
 		"an empty allow_data_to": `{"ops":{"allow_data_to":[]}}`,
 		"an empty allow_repos":   `{"ops":{"allow_repos":[]}}`,
 		"a null allow_data_to":   `{"ops":{"allow_data_to":null}}`,
+		"a null allow_repos":     `{"ops":{"allow_repos":null}}`,
 		"no list at all":         `{"ops":{}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -216,6 +223,13 @@ func TestEmptyAccountDecodes(t *testing.T) {
 			}
 			if got := node.Accounts["ops"].Reach(); len(got) != 0 {
 				t.Errorf("Reach = %v, want the empty list", got)
+			}
+			_, _, err = DecodeStrict([]byte(accountsNode(accounts, "")))
+			if err == nil {
+				t.Fatalf("the writer's gate accepted %s, which the release behind refuses node-wide", accounts)
+			}
+			if !strings.Contains(err.Error(), "accounts.ops.allow_repos") {
+				t.Errorf("the refusal does not name the empty list: %v", err)
 			}
 		})
 	}
@@ -229,14 +243,55 @@ type previousAccountEntry struct {
 	AllowRepos []string `json:"allow_repos"`
 }
 
+// readByTheReleaseBehind reads one account entry the way the release behind
+// does: its own field set strictly (decodeAccountBlock), and the empty-list
+// refusal its validAccounts applies (F6). An entry it refuses costs the whole
+// node, which is why this release still refuses to write one.
+func readByTheReleaseBehind(raw json.RawMessage) (previousAccountEntry, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var old previousAccountEntry
+	if err := dec.Decode(&old); err != nil {
+		return old, err
+	}
+	if len(old.AllowRepos) == 0 {
+		return old, errEmptyAccountList
+	}
+	return old, nil
+}
+
+// errEmptyAccountList is the release behind's refusal of an empty allow_repos,
+// modelled so the pin below can ask it of a marshalled entry.
+var errEmptyAccountList = errors.New("the release behind refuses an empty allow_repos")
+
+// accountBlockOf is the accounts block of a marshalled node, entry by entry.
+func accountBlockOf(t *testing.T, raw []byte) map[string]json.RawMessage {
+	t.Helper()
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		t.Fatal(err)
+	}
+	block, ok := members["accounts"]
+	if !ok {
+		t.Fatalf("the published node carries no accounts block: %s", raw)
+	}
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(block, &entries); err != nil {
+		t.Fatal(err)
+	}
+	return entries
+}
+
 // TestPublishedAccountsReadByTheReleaseBehind is the pin D3801 exists for: a
 // node this release publishes must be one the release behind can still read,
 // because a run in flight holds that image and an account entry it cannot read
 // costs the whole node — bootstrap stops, and the run with it. So this release
 // writes the allow_repos mirror alone (Account.MarshalJSON) and never
-// allow_data_to beside it; the mutation this test kills is marshal writing the
-// new spelling, which the strict reader below refuses with `unknown field
-// "allow_data_to"`.
+// allow_data_to beside it, and refuses an empty list; the mutations this test
+// kills are marshal writing the new spelling, which the strict reader below
+// refuses with `unknown field "allow_data_to"`, and validAccounts dropping the
+// empty-list refusal, which would let DeriveOwnAccounts' entry for an emptied
+// account land a node the release behind refuses whole.
 func TestPublishedAccountsReadByTheReleaseBehind(t *testing.T) {
 	derived, err := DeriveAccounts(
 		map[string]Profile{"standard": {JobProfile: config.JobProfile{Provider: "github", ClaudeAccounts: []string{"ops"}}}},
@@ -253,31 +308,39 @@ func TestPublishedAccountsReadByTheReleaseBehind(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshalling the published node: %v", err)
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
-		t.Fatal(err)
-	}
-	block, ok := members["accounts"]
-	if !ok {
-		t.Fatalf("the published node carries no accounts block: %s", raw)
-	}
-	var entries map[string]json.RawMessage
-	if err := json.Unmarshal(block, &entries); err != nil {
-		t.Fatal(err)
-	}
+	entries := accountBlockOf(t, raw)
 	if len(entries) == 0 {
 		t.Fatalf("the published accounts block is empty: %s", raw)
 	}
 	for _, name := range sortedStringKeys(entries) {
-		dec := json.NewDecoder(bytes.NewReader(entries[name]))
-		dec.DisallowUnknownFields()
-		var old previousAccountEntry
-		if err := dec.Decode(&old); err != nil {
+		old, err := readByTheReleaseBehind(entries[name])
+		if err != nil {
 			t.Errorf("accounts.%s is not readable by the release behind: %v", name, err)
 		}
 		if want := derived[name].Reach(); !slices.Equal(old.AllowRepos, want) {
 			t.Errorf("the release behind reads accounts.%s.allow_repos = %v, want %v", name, old.AllowRepos, want)
 		}
+	}
+	// The emptied account: DeriveOwnAccounts publishes an entry with an empty
+	// list for it (D3807), and the release behind refuses an empty allow_repos
+	// node-wide (F6) — so the writer's gate refuses the same node, and publish
+	// cannot land it until N+1.
+	emptied, err := DeriveOwnAccounts(
+		map[string]config.ClaudeAccount{"ops": {}},
+		nil, map[string]RepoAccount{"acme/app": {Provider: "github"}})
+	if err != nil {
+		t.Fatalf("DeriveOwnAccounts: %v", err)
+	}
+	node.Accounts = emptied
+	raw, err = json.Marshal(node)
+	if err != nil {
+		t.Fatalf("marshalling the emptied node: %v", err)
+	}
+	if _, err := readByTheReleaseBehind(accountBlockOf(t, raw)["ops"]); err == nil {
+		t.Error("the release behind read an emptied account's entry, want the node-wide refusal")
+	}
+	if _, _, err := DecodeStrict(raw); err == nil {
+		t.Error("the publisher's gate landed an account with an empty list, which the release behind refuses node-wide")
 	}
 }
 
