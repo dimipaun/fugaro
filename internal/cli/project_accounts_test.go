@@ -85,10 +85,15 @@ func TestPublishDerivesDefaultFromProjectSecrets(t *testing.T) {
 }
 
 // TestPublishRefusesAProfileItsAccountsDoNotCover: the subset rule at the
-// publisher, end to end — the plan's red step, through the command an operator
-// runs. The profile admits github/acme/app while its account may be used by
-// acme/tools only, and publish must refuse rather than write a node under
-// which a run of acme/app holds a token its owner said may not be used there.
+// publisher, end to end — through the command an operator runs. The profile
+// admits github/acme/app while its account may be used by acme/tools only, and
+// publish must refuse rather than write a node under which a run of acme/app
+// holds a token its owner said may not be used there.
+//
+// The rule is kept on the publish path for this release even though the read
+// path has dropped it (D3805): the release behind still refuses the whole node
+// over one such pair (F6), so a run in flight would lose the whole policy
+// (D3801). It is release N+1 work, beside the allow_data_to write.
 //
 // The refusal names both lists and the repository (design §4.4 row 2), and no
 // node is written.

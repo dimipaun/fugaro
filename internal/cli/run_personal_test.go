@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -175,7 +176,7 @@ func TestNoGrantIsAskedOnAProjectRoute(t *testing.T) {
 			if r.calls != 0 {
 				t.Errorf("the launch made %d grant calls, want none", r.calls)
 			}
-			if len(plain) != 0 {
+			if !slices.Equal(plain, []string{config.ProviderKeysServedEnv + "=" + config.ServedValue}) {
 				t.Errorf("the launch handed the job %v, want no entry: nothing was granted", plain)
 			}
 			if r.warned.Len() != 0 {
@@ -221,11 +222,11 @@ func TestNoTokenHeldStartsTheRunAsBefore(t *testing.T) {
 	// an account the service may bind the slip to and the run never claim
 	// (R3, D1937). It is the same string the run's slip names, which is why one
 	// derivation serves both.
-	wantAccount := gcp.ServiceAccountID(appSlug, "web") + "@" + r.env.lc.GCPProject + ".iam.gserviceaccount.com"
+	wantAccount := identitywire.ProfileJobAccountID + "@" + r.env.lc.GCPProject + ".iam.gserviceaccount.com"
 	if r.req.Account != wantAccount {
 		t.Errorf("the grant call named the account %q, want this launch's own (%q): the workspace holds the grant to the account the execution will call as, and a slip bound to any other is one this run can never claim (R3)", r.req.Account, wantAccount)
 	}
-	if len(plain) != 0 {
+	if !slices.Equal(plain, []string{config.ProviderKeysServedEnv + "=" + config.ServedValue}) {
 		t.Errorf("the launch handed the job %v, want no entry: no token is held, so there is no slip", plain)
 	}
 	if r.warned.Len() != 0 {
@@ -311,7 +312,7 @@ func TestAFailedGrantStartsTheRunWithoutIt(t *testing.T) {
 	// why, and an execution that started anyway.
 	check := func(t *testing.T, r *personalLaunchRig, plain []string, why string) {
 		t.Helper()
-		if len(plain) != 0 {
+		if !slices.Equal(plain, []string{config.ProviderKeysServedEnv + "=" + config.ServedValue}) {
 			t.Errorf("the launch handed the job %v, want no entry: no slip was granted", plain)
 		}
 		said := r.warned.String()
@@ -494,7 +495,7 @@ func TestAServiceAccountLaunchAsksForNoGrant(t *testing.T) {
 				t.Errorf("the launch made %d grant calls, want none", r.calls)
 			}
 			for _, kv := range plain {
-				if !strings.HasPrefix(kv, envCredentialsServiceURL+"=") {
+				if !strings.HasPrefix(kv, envCredentialsServiceURL+"=") && !strings.HasPrefix(kv, config.ProviderKeysServedEnv+"=") {
 					t.Errorf("the launch handed the job %v, want no entry beside the service's address", plain)
 				}
 			}

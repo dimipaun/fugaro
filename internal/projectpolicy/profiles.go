@@ -60,14 +60,12 @@ func IsDefaultProfileName(name, provider string) bool {
 // what the operator's file says and the managed scope guardrail still reads
 // it.
 //
-// Two rules do require a profile to state a list, and there the list is the
-// operator's scope after all — so those profiles keep gating on it, here and
-// everywhere else: a profile naming claude_accounts writes the repositories it
-// serves exactly, and every account it names must cover them (D3,
-// validProfileAccounts); and a profile mounting the Bitbucket credential
-// writes them exactly, and the token's own block must cover them
-// (validBitbucketProfile). Reading either as derived would admit a repository
-// the profile's own credential does not reach.
+// A profile naming claude_accounts keeps gating on its own list, and so does a
+// profile mounting the Bitbucket credential (which writes its repositories
+// exactly, and the token's own block must cover them, validBitbucketProfile):
+// each list bounds where a job holding that profile's credential serves, so
+// reading it as derived would land a repository the operator did not write
+// there on that job.
 func DerivedProfileScope(name string, pr Profile) bool {
 	if len(pr.AllowRepos) == 0 || !IsDefaultProfileName(name, pr.Provider) {
 		return false
@@ -363,11 +361,13 @@ func providerRequired(at string) error {
 //
 // The accounts block is the fourth thing a profile is judged against, and the
 // rules that hold a profile listing accounts to it are validProfileAccounts':
-// every listed account is an account the policy defines, the profile writes
-// its own exact allow_repos, every account covers every repository that list
-// admits, and no Anthropic API key is mounted beside them (design
-// project-named-oauth-tokens §4.1, D3 and D4).
-func validProfiles(profiles map[string]Profile, accounts map[string]Account) error {
+// every listed account is an account the policy defines, and no Anthropic API
+// key is mounted beside them (D4). The subset rule that once paired a profile's
+// own allow_repos with the accounts it serves is decided by strict: the read
+// path has dropped it (D3805), and the write path — the publisher's gate and the
+// `project profile` guard — keeps it one more release, because the release
+// behind still refuses the whole node over one such pair (D3801, F6).
+func validProfiles(profiles map[string]Profile, accounts map[string]Account, strict bool) error {
 	if len(profiles) == 0 {
 		// A block that carries nothing defines nothing — not even the profile
 		// every workflow defaults to. Leaving the key out is how a policy says
@@ -489,11 +489,9 @@ func validProfiles(profiles map[string]Profile, accounts map[string]Account) err
 		if err := validBitbucketProfile(at, pr); err != nil {
 			return err
 		}
-		// The accounts the profile serves, judged last: validProfileAccounts'
-		// subset rule reads the profile's own allow_repos, and this is the
-		// point at which that list has been checked — so a refusal about a
-		// pattern is about the pattern, and not about what the accounts cover.
-		if err := validProfileAccounts(at, pr, accounts); err != nil {
+		// The accounts the profile serves, judged last: a name the block does
+		// not define is a job whose account nothing describes.
+		if err := validProfileAccounts(at, pr, accounts, strict); err != nil {
 			return err
 		}
 	}
@@ -519,9 +517,9 @@ func validProfiles(profiles map[string]Profile, accounts map[string]Account) err
 // because it holds a profile to these rules through CheckProfiles before it
 // builds a job.
 //
-// The list is the profile's own and it is exact, for the reason
-// validProfileAccounts' is: bitbucket_token.allow_repos is what the token may
-// reach, and a profile's list is the narrower per-job half of that decision
+// The list is the profile's own and it is exact: bitbucket_token.allow_repos is
+// what the token may reach, and a profile's list is the narrower per-job half of
+// that decision
 // (Admits intersects the two). An absent list would fall back to the project's
 // wider enrollment, which this token is not bounded by, and a wildcard would
 // make the subset rule against the block undecidable — so neither is a state
@@ -697,8 +695,12 @@ func sortedProfileNames(entries map[string]json.RawMessage) []string {
 // empty one would make every profile listing an account fail the membership
 // rule below, with a sentence about a policy that was never published, on a
 // `fugaro update` that has the account in hand.
+//
+// It is the WRITE path (strict), so it keeps the subset rule this release has
+// already dropped from the read path (D3805): a caller here is about to land or
+// deploy a profile the release behind would refuse whole over one such pair.
 func CheckProfiles(profiles map[string]Profile, accounts map[string]Account) error {
-	return validProfiles(profiles, accounts)
+	return validProfiles(profiles, accounts, true)
 }
 
 // CheckBitbucketProfileRepos is validBitbucketProfileRepos for the same kind of

@@ -1,7 +1,9 @@
 package projectpolicy
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -103,26 +105,29 @@ func TestAccountsBlockStrictDecode(t *testing.T) {
 	}
 }
 
-// TestAccountAllowReposExactNonEmpty: an account's list is the answer to "may
-// this token be used by this repository" (D3), and each mutation below is a
-// way of losing that answer rather than stating it: an empty or null list
-// admits nothing (and a profile may not name such an account at all), a
-// wildcard admits everything the profile admits at a stroke — which is the
-// opposite of a per-repository decision, and is not what the derivation can
-// even write — and an entry that is not a canonical provider-qualified
-// repository names a repository nothing matches.
-func TestAccountAllowReposExactNonEmpty(t *testing.T) {
+// TestAccountListExact: an account's list is the answer to "may this token be
+// used by this repository" (D3), and each mutation below is a way of losing
+// that answer rather than stating it: a wildcard admits every repository at a
+// stroke — the opposite of a per-repository decision, and not what the
+// derivation can even write — and an entry that is not a canonical
+// provider-qualified repository names a repository nothing matches. Both
+// spellings are held to the same rules, because a release-behind reader reads
+// allow_repos and this one reads allow_data_to.
+//
+// An empty list is NOT one of them: an account that serves nobody is a state the
+// node may state (D3807), and TestEmptyAccountDecodes pins both halves — the
+// read path takes it and the write path refuses it one more release.
+func TestAccountListExact(t *testing.T) {
 	for name, tc := range map[string]struct{ accounts, want string }{
-		"an empty list":                   {`{"ops":{"allow_repos":[]}}`, "accounts.ops.allow_repos"},
-		"a null list":                     {`{"ops":{"allow_repos":null}}`, "accounts.ops.allow_repos"},
-		"a missing list":                  {`{"ops":{}}`, "accounts.ops.allow_repos"},
-		"a wildcard":                      {`{"ops":{"allow_repos":["github/acme/*"]}}`, "carries a wildcard"},
-		"the every-repository wildcard":   {`{"ops":{"allow_repos":["*"]}}`, "carries a wildcard"},
-		"a wildcard inside a segment":     {`{"ops":{"allow_repos":["github/acme/app-*"]}}`, "carries a wildcard"},
-		"no provider":                     {`{"ops":{"allow_repos":["acme/app"]}}`, "must name a provider"},
-		"an unknown provider":             {`{"ops":{"allow_repos":["gitlab/acme/app"]}}`, "is not a git provider kind"},
-		"a repository written twice":      {`{"ops":{"allow_repos":["github/acme/app","github/acme/app"]}}`, "listed twice"},
-		"an account name that is not one": {`{"Ops":{"allow_repos":["github/acme/app"]}}`, "account name"},
+		"a wildcard":                      {`{"ops":{"allow_data_to":["github/acme/*"]}}`, "carries a wildcard"},
+		"the every-repository wildcard":   {`{"ops":{"allow_data_to":["*"]}}`, "carries a wildcard"},
+		"a wildcard inside a segment":     {`{"ops":{"allow_data_to":["github/acme/app-*"]}}`, "carries a wildcard"},
+		"a wildcard in the mirror":        {`{"ops":{"allow_repos":["github/acme/*"]}}`, "carries a wildcard"},
+		"no provider":                     {`{"ops":{"allow_data_to":["acme/app"]}}`, "must name a provider"},
+		"an unknown provider":             {`{"ops":{"allow_data_to":["gitlab/acme/app"]}}`, "is not a git provider kind"},
+		"a repository written twice":      {`{"ops":{"allow_data_to":["github/acme/app","github/acme/app"]}}`, "listed twice"},
+		"a repeat in the mirror":          {`{"ops":{"allow_repos":["github/acme/app","github/acme/app"]}}`, "listed twice"},
+		"an account name that is not one": {`{"Ops":{"allow_data_to":["github/acme/app"]}}`, "account name"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, _, err := Decode([]byte(accountsNode(tc.accounts, ""))); err == nil {
@@ -135,8 +140,197 @@ func TestAccountAllowReposExactNonEmpty(t *testing.T) {
 	// The default account is a legal KEY here (D5): a profile lists it as
 	// "default", and its entry is derived from project_secrets. It is
 	// reserved in claude_accounts, not in the policy.
-	if _, _, err := Decode([]byte(accountsNode(`{"default":{"allow_repos":["github/acme/app"]}}`, ""))); err != nil {
+	if _, _, err := Decode([]byte(accountsNode(`{"default":{"allow_data_to":["github/acme/app"]}}`, ""))); err != nil {
 		t.Fatalf("an accounts entry for the default account was refused: %v", err)
+	}
+}
+
+// TestAccountReachPrefersAllowDataTo: Reach is the one reader of an account's
+// record. It answers the account's own allow_data_to when the node states one,
+// and falls back to the allow_repos mirror only for a node the release behind
+// wrote (D3800/D3801, R6) — so no caller chooses between the two spellings, and
+// none reads the mirror where the account's own word is present.
+func TestAccountReachPrefersAllowDataTo(t *testing.T) {
+	both := Account{AllowDataTo: []string{"github/acme/app"}, AllowRepos: []string{"github/acme/old"}}
+	if got := both.Reach(); !slices.Equal(got, []string{"github/acme/app"}) {
+		t.Errorf("Reach = %v, want the account's own allow_data_to", got)
+	}
+	mirrorOnly := Account{AllowRepos: []string{"github/acme/old"}}
+	if got := mirrorOnly.Reach(); !slices.Equal(got, []string{"github/acme/old"}) {
+		t.Errorf("Reach = %v, want the allow_repos mirror", got)
+	}
+	// NewAccount writes the two spellings as one list, so the record a reader of
+	// either release holds answers the same list.
+	written := NewAccount([]string{"github/acme/app", "github/acme/tools"})
+	if got := written.Reach(); !slices.Equal(got, []string{"github/acme/app", "github/acme/tools"}) {
+		t.Errorf("Reach of a written account = %v", got)
+	}
+	if !slices.Equal(written.AllowRepos, written.AllowDataTo) {
+		t.Errorf("NewAccount wrote allow_data_to = %v and allow_repos = %v, want the same list", written.AllowDataTo, written.AllowRepos)
+	}
+	// The two fields never share a backing array: mutating the slice a caller
+	// passed must not move the published record.
+	list := []string{"github/acme/app"}
+	written = NewAccount(list)
+	list[0] = "github/acme/other"
+	if written.AllowDataTo[0] != "github/acme/app" || written.AllowRepos[0] != "github/acme/app" {
+		t.Errorf("NewAccount aliased its input: %v", written)
+	}
+}
+
+// TestAccountDecodesOldFieldOnly: a node the release behind wrote carries only
+// allow_repos, and this release must read it — that is the whole point of the
+// mirror (D3801). The entry decodes, and Reach answers the mirror; the new
+// spelling alone decodes too, and when both are present Reach prefers it.
+func TestAccountDecodesOldFieldOnly(t *testing.T) {
+	node, err := decodeNode(t, accountsNode(`{"ops":{"allow_repos":["github/acme/app"]}}`, ""))
+	if err != nil {
+		t.Fatalf("a node with only the old field was refused: %v", err)
+	}
+	if got := node.Accounts["ops"].Reach(); !slices.Equal(got, []string{"github/acme/app"}) {
+		t.Errorf("Reach = %v, want the mirror", got)
+	}
+	node, err = decodeNode(t, accountsNode(`{"ops":{"allow_data_to":["github/acme/app"]}}`, ""))
+	if err != nil {
+		t.Fatalf("a node with only the new field was refused: %v", err)
+	}
+	if got := node.Accounts["ops"].Reach(); !slices.Equal(got, []string{"github/acme/app"}) {
+		t.Errorf("Reach = %v, want allow_data_to", got)
+	}
+}
+
+// TestEmptyAccountDecodes: an account that serves nobody is a state a node may
+// state on the READ path (D3807) — an emptied account must not stall an update —
+// so an empty, null or absent list decodes and Reach answers the empty list. The
+// WRITE path refuses the same bytes this release, exactly as it keeps the subset
+// rule: the release behind refuses an empty allow_repos node-wide (F6), so a
+// node this release published with one would cost every run in flight the whole
+// policy (D3801). What stays refused on both paths is a wildcard or a
+// non-canonical entry (TestAccountListExact): those are a different list, not an
+// empty one.
+func TestEmptyAccountDecodes(t *testing.T) {
+	for name, accounts := range map[string]string{
+		"an empty allow_data_to": `{"ops":{"allow_data_to":[]}}`,
+		"an empty allow_repos":   `{"ops":{"allow_repos":[]}}`,
+		"a null allow_data_to":   `{"ops":{"allow_data_to":null}}`,
+		"a null allow_repos":     `{"ops":{"allow_repos":null}}`,
+		"no list at all":         `{"ops":{}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			node, err := decodeNode(t, accountsNode(accounts, ""))
+			if err != nil {
+				t.Fatalf("Decode refused %s: %v", accounts, err)
+			}
+			if got := node.Accounts["ops"].Reach(); len(got) != 0 {
+				t.Errorf("Reach = %v, want the empty list", got)
+			}
+			_, _, err = DecodeStrict([]byte(accountsNode(accounts, "")))
+			if err == nil {
+				t.Fatalf("the writer's gate accepted %s, which the release behind refuses node-wide", accounts)
+			}
+			if !strings.Contains(err.Error(), "accounts.ops.allow_repos") {
+				t.Errorf("the refusal does not name the empty list: %v", err)
+			}
+		})
+	}
+}
+
+// previousAccountEntry is the release behind's account entry, read the way that
+// release's decodeAccountBlock read one: allow_repos alone, strictly, with every
+// other member refused. It is the field set a run in flight, the credentials
+// service and an older member's CLI still hold (F5/F6).
+type previousAccountEntry struct {
+	AllowRepos []string `json:"allow_repos"`
+}
+
+// readByTheReleaseBehind reads one account entry the way the release behind
+// does: its own field set strictly (decodeAccountBlock), and the empty-list
+// refusal its validAccounts applies (F6). An entry it refuses costs the whole
+// node, which is why this release still refuses to write one.
+func readByTheReleaseBehind(raw json.RawMessage) (previousAccountEntry, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var old previousAccountEntry
+	if err := dec.Decode(&old); err != nil {
+		return old, err
+	}
+	if len(old.AllowRepos) == 0 {
+		return old, errEmptyAccountList
+	}
+	return old, nil
+}
+
+// errEmptyAccountList is the release behind's refusal of an empty allow_repos,
+// modelled so the pin below can ask it of a marshalled entry.
+var errEmptyAccountList = errors.New("the release behind refuses an empty allow_repos")
+
+// accountBlockOf is the accounts block of a marshalled node, entry by entry.
+func accountBlockOf(t *testing.T, raw []byte) map[string]json.RawMessage {
+	t.Helper()
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		t.Fatal(err)
+	}
+	block, ok := members["accounts"]
+	if !ok {
+		t.Fatalf("the published node carries no accounts block: %s", raw)
+	}
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(block, &entries); err != nil {
+		t.Fatal(err)
+	}
+	return entries
+}
+
+// TestPublishedAccountsReadByTheReleaseBehind is the pin D3801 exists for: a
+// node this release publishes must be one the release behind can still read,
+// because a run in flight holds that image and an account entry it cannot read
+// costs the whole node — bootstrap stops, and the run with it. So this release
+// writes the allow_repos mirror alone (Account.MarshalJSON) and never
+// allow_data_to beside it, and refuses an empty list; the mutations this test
+// kills are marshal writing the new spelling, which the strict reader below
+// refuses with `unknown field "allow_data_to"`, and validAccounts dropping the
+// empty-list refusal, which would let DeriveOwnAccounts' entry for an emptied
+// account land a node the release behind refuses whole.
+func TestPublishedAccountsReadByTheReleaseBehind(t *testing.T) {
+	derived, err := DeriveAccounts(
+		map[string]Profile{"standard": {JobProfile: config.JobProfile{Provider: "github", ClaudeAccounts: []string{"ops"}}}},
+		map[string]config.ClaudeAccount{"ops": {AllowDataTo: []string{"acme/app"}}}, nil, nil)
+	if err != nil {
+		t.Fatalf("DeriveAccounts: %v", err)
+	}
+	node, err := decodeNode(t, accountsNode("", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	node.Accounts = derived
+	raw, err := json.Marshal(node)
+	if err != nil {
+		t.Fatalf("marshalling the published node: %v", err)
+	}
+	entries := accountBlockOf(t, raw)
+	if len(entries) == 0 {
+		t.Fatalf("the published accounts block is empty: %s", raw)
+	}
+	for _, name := range sortedStringKeys(entries) {
+		old, err := readByTheReleaseBehind(entries[name])
+		if err != nil {
+			t.Errorf("accounts.%s is not readable by the release behind: %v", name, err)
+		}
+		if want := derived[name].Reach(); !slices.Equal(old.AllowRepos, want) {
+			t.Errorf("the release behind reads accounts.%s.allow_repos = %v, want %v", name, old.AllowRepos, want)
+		}
+	}
+	// The emptied account is left out of the derived block, because the release
+	// behind refuses an empty allow_repos node-wide (F6).
+	emptied, err := DeriveOwnAccounts(
+		map[string]config.ClaudeAccount{"ops": {}},
+		nil, map[string]RepoAccount{"acme/app": {Provider: "github"}})
+	if err != nil {
+		t.Fatalf("DeriveOwnAccounts: %v", err)
+	}
+	if _, ok := emptied["ops"]; ok {
+		t.Error("an emptied account is derived, want it left out")
 	}
 }
 
@@ -153,22 +347,48 @@ func decodeNode(t *testing.T, raw string) (*Policy, error) {
 	return p, nil
 }
 
-// coveredAccounts is an accounts block whose one account covers the profile
-// below it: the shape every refusal test breaks one field of.
+// decodeStrictNode decodes a policy node through the WRITER's gate — the read
+// publish makes before it lands bytes (DecodeStrict), which applies the rules
+// Decode has dropped.
+func decodeStrictNode(t *testing.T, raw string) (*Policy, error) {
+	t.Helper()
+	p, found, err := DecodeStrict([]byte(raw))
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		t.Fatal("DecodeStrict found no policy")
+	}
+	return p, nil
+}
+
+// coveredAccounts is an accounts block defining the one account the profile
+// below it names: the shape every refusal test breaks one field of. It carries
+// the allow_repos mirror alone, which is the node the release behind writes and
+// this release still reads.
 const coveredAccounts = `{"ops":{"allow_repos":["github/acme/app","github/acme/tools"]}}`
 
 // coveredProfile is a profile that serves that account over exactly the
-// repositories it covers.
+// repositories the account covers: the pair the subset rule accepts, and so the
+// shape that publishes under either reader — the read path has dropped the rule
+// (D3805) and the write path keeps it one more release (D3801).
 const coveredProfile = `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
 	`"claude_accounts":["ops"],"allow_repos":["github/acme/app","github/acme/tools"]}}`
 
-// TestProfileAllowReposMustBeCoveredByAccount — THE RED STEP — is the subset
-// rule (D3): a profile's own allow_repos may only narrow what the accounts it
-// serves cover, never widen it, because the account is the credential and a
-// repository the account does not cover is one the token must never reach. The
-// mutation is deleting the coverage loop (the plan's red step): a profile then
-// admits a repository the account's list does not, and the run of that
-// repository holds a token whose owner said it may not be used there.
+// TestProfileAllowReposMustBeCoveredByAccount is the subset rule (D3) where
+// this release still applies it: the WRITE path (strict, DecodeStrict), which
+// is the publisher's own gate and the rules CheckProfiles hands the deployer
+// and the `project profile` guard. A profile's own allow_repos may only narrow
+// what the accounts it serves cover, never widen it: the account is the
+// credential and a repository the account does not cover is one the token must
+// never reach. The mutation is deleting the coverage loop: the node then lands
+// under which a run of that repository holds a token whose owner said it may not
+// be used there.
+//
+// The read path has dropped the rule (D3805), which is why every case below
+// names DecodeStrict: the same bytes Decode now accepts are the bytes the writer
+// refuses, and the two lines in TestPublishedProfilesReadByTheReleaseBehind are
+// that pair.
 //
 // The refusal must name both lists and the repository that is in one and not
 // the other (design §4.4 row 2), because the fix differs with which list is
@@ -176,9 +396,10 @@ const coveredProfile = `{"standard":{"provider":"github","cpu":2,"memory":"4Gi",
 func TestProfileAllowReposMustBeCoveredByAccount(t *testing.T) {
 	profile := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
 		`"claude_accounts":["ops"],"allow_repos":["github/acme/app","github/acme/other"]}}`
-	_, _, err := Decode([]byte(accountsNode(coveredAccounts, profile)))
+	raw := accountsNode(coveredAccounts, profile)
+	_, _, err := DecodeStrict([]byte(raw))
 	if err == nil {
-		t.Fatal("a profile admitting a repository its account does not cover was accepted")
+		t.Fatal("a profile admitting a repository its account does not cover was accepted by the writer's gate")
 	}
 	for _, want := range []string{
 		"profiles.standard.claude_accounts",
@@ -190,14 +411,18 @@ func TestProfileAllowReposMustBeCoveredByAccount(t *testing.T) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
 		}
 	}
+	// The read path has dropped the rule: the same bytes decode.
+	if _, err := decodeNode(t, raw); err != nil {
+		t.Errorf("the read path refused a profile the rule no longer holds it to: %v", err)
+	}
 	// A subset is covered: the profile's list narrows the account's.
 	subset := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
 		`"claude_accounts":["ops"],"allow_repos":["github/acme/app"]}}`
-	if _, err := decodeNode(t, accountsNode(coveredAccounts, subset)); err != nil {
+	if _, err := decodeStrictNode(t, accountsNode(coveredAccounts, subset)); err != nil {
 		t.Fatalf("a profile narrower than its account was refused: %v", err)
 	}
-	// And the covered case itself decodes.
-	if _, err := decodeNode(t, accountsNode(coveredAccounts, coveredProfile)); err != nil {
+	// And the covered case itself lands.
+	if _, err := decodeStrictNode(t, accountsNode(coveredAccounts, coveredProfile)); err != nil {
 		t.Fatalf("the covered profile was refused: %v", err)
 	}
 	// Two accounts: EVERY one must cover the profile, not just one of them. A
@@ -206,33 +431,37 @@ func TestProfileAllowReposMustBeCoveredByAccount(t *testing.T) {
 	two := `{"ops":{"allow_repos":["github/acme/app","github/acme/tools"]},"narrow":{"allow_repos":["github/acme/app"]}}`
 	profileTwo := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
 		`"claude_accounts":["narrow","ops"],"allow_repos":["github/acme/app","github/acme/tools"]}}`
-	_, _, err = Decode([]byte(accountsNode(two, profileTwo)))
+	_, _, err = DecodeStrict([]byte(accountsNode(two, profileTwo)))
 	if err == nil || !strings.Contains(err.Error(), "accounts.narrow.allow_repos") {
 		t.Fatalf("a profile admitted by one account and not the other was accepted: %v", err)
 	}
 }
 
 // TestProfileWithAccountsNeedsOwnExactAllowRepos: a profile that serves an
-// account must write its own allow_repos, exactly. An absent list means the
-// project's (§4.1), which no account is required to cover — so the subset rule
-// cannot be decided against it — and a wildcard makes the same question
-// undecidable from the other end. The mutation is reading an absent list as the
-// project's and skipping the rule: the profile then admits every repository the
-// project enrolls while its accounts cover some of them, which is precisely the
-// widening the rule exists to prevent.
+// account must write its own allow_repos, exactly, on the write path. An absent
+// list means the project's (§4.1), which no account is required to cover — so
+// the subset rule cannot be decided against it — and a wildcard makes the same
+// question undecidable from the other end. The mutation is reading an absent
+// list as the project's and skipping the rule: the profile then admits every
+// repository the project enrolls while its accounts cover some of them, which is
+// precisely the widening the rule exists to prevent.
 func TestProfileWithAccountsNeedsOwnExactAllowRepos(t *testing.T) {
 	noList := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","claude_accounts":["ops"]}}`
-	_, _, err := Decode([]byte(accountsNode(coveredAccounts, noList)))
+	_, _, err := DecodeStrict([]byte(accountsNode(coveredAccounts, noList)))
 	if err == nil || !strings.Contains(err.Error(), "profiles.standard.claude_accounts") {
 		t.Fatalf("a profile serving an account with no allow_repos of its own: %v", err)
 	}
 	if !strings.Contains(err.Error(), "must write its own allow_repos") {
 		t.Errorf("the refusal does not name the missing list: %v", err)
 	}
+	// The read path has dropped the rule: the same bytes decode.
+	if _, err := decodeNode(t, accountsNode(coveredAccounts, noList)); err != nil {
+		t.Errorf("the read path refused an absent profile list: %v", err)
+	}
 
 	wildcard := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
 		`"claude_accounts":["ops"],"allow_repos":["github/acme/*"]}}`
-	_, _, err = Decode([]byte(accountsNode(coveredAccounts, wildcard)))
+	_, _, err = DecodeStrict([]byte(accountsNode(coveredAccounts, wildcard)))
 	if err == nil || !strings.Contains(err.Error(), "profiles.standard.allow_repos[0]") {
 		t.Fatalf("a profile serving an account with a wildcard list: %v", err)
 	}
@@ -241,10 +470,44 @@ func TestProfileWithAccountsNeedsOwnExactAllowRepos(t *testing.T) {
 	}
 	// A profile that serves NO account is untouched by both rules: the
 	// project's list applies, wildcards and all, which is every profile of
-	// this release's predecessor.
+	// this release's predecessor — and both readers take it.
 	plain := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h","allow_repos":["github/acme/*"]}}`
+	if _, err := decodeStrictNode(t, accountsNode(coveredAccounts, plain)); err != nil {
+		t.Fatalf("a profile serving no account was refused by the writer's gate: %v", err)
+	}
 	if _, err := decodeNode(t, accountsNode(coveredAccounts, plain)); err != nil {
-		t.Fatalf("a profile serving no account was refused: %v", err)
+		t.Fatalf("a profile serving no account was refused by the read path: %v", err)
+	}
+}
+
+// TestPublishedProfilesReadByTheReleaseBehind is the profile half of the pin
+// D3801 exists for. The release behind applies the subset rule when it reads a
+// node, and it refuses the whole node over one profile (F6) — so this release
+// must not publish a profile/account pair the rule rejects, or a run in flight,
+// the credentials service and every older CLI lose the whole policy. That is why
+// the write path keeps the rule one more release while the read path drops it:
+// the node the writer lands is the node the release behind can read, and the
+// node release N+1 writes is the node this release's runs read.
+func TestPublishedProfilesReadByTheReleaseBehind(t *testing.T) {
+	uncovered := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
+		`"claude_accounts":["ops"],"allow_repos":["github/acme/app","github/acme/other"]}}`
+	raw := accountsNode(coveredAccounts, uncovered)
+	p, err := decodeNode(t, raw)
+	if err != nil {
+		t.Fatalf("the read path refused a node it has dropped the rule for: %v", err)
+	}
+	// Both write-path gates refuse it: the publisher's own gate on the bytes
+	// (DecodeStrict), and the values the `project profile` guard and the
+	// deployer's validation are held to (CheckProfiles).
+	if _, _, err := DecodeStrict([]byte(raw)); err == nil {
+		t.Error("the publisher's gate accepted a profile its account does not cover: the release behind refuses the whole node over it")
+	}
+	if err := CheckProfiles(p.Profiles, p.Accounts); err == nil {
+		t.Error("CheckProfiles accepted a profile its account does not cover")
+	}
+	// The pair the writer does land is one both readers take.
+	if _, err := decodeStrictNode(t, accountsNode(coveredAccounts, coveredProfile)); err != nil {
+		t.Errorf("the writer's gate refused the covered profile: %v", err)
 	}
 }
 
@@ -486,10 +749,9 @@ func TestDeriveAccounts(t *testing.T) {
 // TestDeriveAccountsRefusesAWildcardEntry: project_secrets.<name>.allow_data_to
 // accepts a segment wildcard (config.ProjectSecret.AllowsData, owner ruling of
 // 2026-10-27), and the DEFAULT account's entry is the one that reaches a
-// published policy node — so this is where a wildcard has to stop. The
-// policy's accounts.<name>.allow_repos is exact by D3 (the subset rule against
-// a profile's own allow_repos is decided repository by repository), and the
-// refusal names the block the operator edits rather than letting Canonical
+// published policy node — so this is where a wildcard has to stop. The policy's
+// accounts.<name>.allow_repos is exact (validAccounts refuses a wildcard), and
+// the refusal names the block the operator edits rather than letting Canonical
 // report a pattern ValidateProjectSecrets accepts as "not a repository".
 func TestDeriveAccountsRefusesAWildcardEntry(t *testing.T) {
 	profiles := map[string]Profile{
@@ -655,10 +917,9 @@ func TestDeriveAccountsPublishesTheProjectsAnthropicKey(t *testing.T) {
 		t.Errorf("accounts.%s.allow_repos = %v, want %v (the profile's own list as it stands)", sentinel, got[sentinel].AllowRepos, want)
 	}
 	// The derived block is what the node's own rules accept, written exactly as
-	// publish writes it: the profile lists the sentinel, the block carries it,
-	// and the subset rule (D3) is decided between them. This is the assertion
-	// the finding's "no supported path can write it" is about — a published
-	// node carrying the sentinel decodes.
+	// publish writes it: the profile lists the sentinel and the block carries
+	// it. This is the assertion the finding's "no supported path can write it"
+	// is about — a published node carrying the sentinel decodes.
 	block, err := json.Marshal(got)
 	if err != nil {
 		t.Fatal(err)
@@ -777,8 +1038,7 @@ func TestDeriveAccountsPublishesTheProjectsProviderKey(t *testing.T) {
 	}
 	// The derived block is what the node's own rules accept, and the profile's
 	// authority is unchanged: the entry is a reference (config.
-	// ValidClaudeAccountRef), the block is what makes it satisfiable, and the
-	// subset rule (D3) is decided between the two.
+	// ValidClaudeAccountRef), and the block is what makes it satisfiable.
 	block, err := json.Marshal(got)
 	if err != nil {
 		t.Fatal(err)

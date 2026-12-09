@@ -252,8 +252,8 @@ func TestInstallationCredentialsServiceVars(t *testing.T) {
 		t.Errorf("credentials_service carries firebase_project %q and rtdb_url %q, want the config's budget block (%s): the service reads the installation's own database and refuses to start without it",
 			got.FirebaseProject, got.RTDBURL, credentialsFP)
 	}
-	if got := doc.CredentialsService.JobAccounts; len(got) != 1 || got[0] != (CredentialsJob{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web"}) {
-		t.Errorf("credentials_service.job_accounts = %+v, want the config's one repository job (bitbucket acme/sandbox web): the service binds a caller to its repository through the triple", got)
+	if got := doc.CredentialsService.JobAccounts; len(got) != 1 || got[0] != (CredentialsJob{Provider: "bitbucket", Repo: "acme/sandbox"}) {
+		t.Errorf("credentials_service.job_accounts = %+v, want the config's one repository job (bitbucket acme/sandbox, naming no workflow, J5d-a): the service binds a caller to its repository through the row's provider and repository", got)
 	}
 	if doc.CredentialsService.URL != "" {
 		t.Errorf("credentials_service.url = %q, want it empty on the spec the stage writes to CREATE the service: Cloud Run assigns the URL, and the stage fills it on the apply after this one (fillAudience)", doc.CredentialsService.URL)
@@ -267,21 +267,22 @@ func TestInstallationCredentialsServiceVars(t *testing.T) {
 // names no repository at all (an EMPTY table and no error, T9,
 // docs/credentials-identity-repo: the service takes the repository from the
 // run's identity, so the empty table is a project with no repository and not
-// one that cannot have a service), and the workflow axis — one row per
-// workflow, named after it, with no row per named Claude account (JX7).
+// one that cannot have a service), and the axes that name nothing per job — one
+// row per repository, naming no workflow and no named Claude account (JX7,
+// J5d-a).
 func TestCredentialsJobAccountsDerivesTheTable(t *testing.T) {
 	lc := credentialsLC(t)
 	jobs, err := CredentialsJobAccounts(lc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(jobs) != 1 || jobs[0] != (CredentialsJob{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web"}) {
-		t.Errorf("jobs = %+v, want one row for the config's one repository workflow", jobs)
+	if len(jobs) != 1 || jobs[0] != (CredentialsJob{Provider: "bitbucket", Repo: "acme/sandbox"}) {
+		t.Errorf("jobs = %+v, want one row for the config's one repository, naming no workflow", jobs)
 	}
 
-	// Two workflows and a named Claude account: one row per workflow, named
-	// after it — the account adds no row, because it is no job of its own
-	// any more (JX7) — and the rows are sorted.
+	// Two workflows and a named Claude account: one row for the repository,
+	// naming no workflow — neither the workflow axis nor the account adds a
+	// row, because neither is a job of its own any more (JX7, J5d-a).
 	named := parseLC(t, credentialsBudgetYAML+`repos:
   acme/sandbox: { provider: bitbucket, base_branch: master, workflows: [web, docs] }
 claude_accounts: {bmb: {allow_data_to: ["acme/sandbox"]}}
@@ -290,12 +291,9 @@ claude_accounts: {bmb: {allow_data_to: ["acme/sandbox"]}}
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []CredentialsJob{
-		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "docs"},
-		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web"},
-	}
+	want := []CredentialsJob{{Provider: "bitbucket", Repo: "acme/sandbox"}}
 	if !slices.Equal(jobs, want) {
-		t.Errorf("jobs = %+v, want %+v (one row per workflow)", jobs, want)
+		t.Errorf("jobs = %+v, want %+v (one row per repository, no workflow)", jobs, want)
 	}
 
 	// A repository the config does not say the provider of: refused, with the

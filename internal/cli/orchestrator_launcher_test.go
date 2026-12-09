@@ -255,6 +255,7 @@ func TestRunLauncherResolvesThePlanWithoutACheckout(t *testing.T) {
 	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/develop", "HEAD")
 	testutil.Git(t, dir, "checkout", "-q", "-b", "feature-x")
 	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/feature-x", "HEAD")
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 
 	l := f.launcher(t)

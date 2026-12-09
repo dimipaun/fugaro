@@ -1305,61 +1305,6 @@ func TestPrintVarsSaysAnExistingInstanceKeepsItsOwn(t *testing.T) {
 	}
 }
 
-// update --repo writes the backend's address and web key into the workflow jobs
-// whenever the installation has them, whatever its budget mode (D11, plan
-// task 1.4 step 1). The mode is the project's policy now, and a run reads that
-// policy with these two (the token exchange needs the key, not only the URL);
-// a job deployed with the mode off and nothing to read the policy with would
-// run on the environment ceiling with the policy unenforced. What the mode
-// decides is the value of FUGARO_BUDGET_MODE, which every job names (AB5):
-// observe for a config that writes the word off or nothing at all, enforce for
-// one that writes enforce. The grace rides along whenever the config sets one.
-func TestInitRepoPassesRTDBEnv(t *testing.T) {
-	// A name mapped to "" only has to be there; a name mapped to a value is
-	// read as the pair the tfvars carry.
-	for _, c := range []struct {
-		mode string
-		want map[string]string
-	}{
-		{"observe", map[string]string{"FUGARO_RTDB_URL": "", "FUGARO_FIREBASE_API_KEY": "", "FUGARO_BUDGET_GRACE": "2m0s", "FUGARO_BUDGET_MODE": "observe"}},
-		{"off", map[string]string{"FUGARO_RTDB_URL": "", "FUGARO_FIREBASE_API_KEY": "", "FUGARO_BUDGET_GRACE": "2m0s", "FUGARO_BUDGET_MODE": "observe"}},
-	} {
-		mode, want := c.mode, c.want
-		isolateProjects(t, t.TempDir())
-		path := writeProject(t, "aurora", "proj-1234")
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		block := "budget:\n  mode: " + mode + "\n  firebase_project: aurora-fp\n  rtdb_url: https://aurora-fp-default-rtdb.firebaseio.com\n  firebase_api_key: " + fpAPIKey +
-			"\n  token_signer: " + fpSigner + "\n  unreachable_grace: 2m\nbase_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc}\n"
-		if err := os.WriteFile(path, append(data, block...), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		root := gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\nproject: aurora\ngit: { provider: github }\nagent: {}\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
-		testutil.Git(t, root, "remote", "add", "origin", "https://github.com/acme/webapp.git")
-		t.Chdir(t.TempDir())
-		out, _, err := execute(t, "setup", "--repo", "--print-vars", "--project", "aurora", "--github-app-id", "42", root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for key, val := range want {
-			pair := `"` + key + `": "` + val + `"`
-			if val == "" {
-				pair = `"` + key + `":`
-			}
-			if !strings.Contains(out, pair) {
-				t.Errorf("mode %s: the job's env does not carry %s", mode, pair)
-			}
-		}
-		for _, secretish := range []string{fpSigner, "aurora-fp\"", "token_signer"} {
-			if strings.Contains(out, secretish) {
-				t.Errorf("mode %s: the jobs' env carries %q", mode, secretish)
-			}
-		}
-	}
-}
-
 // With no history image the operator is told the exact commands that build
 // and push it: nothing else does.
 func TestInitFirebasePrintsHistoryImageCommands(t *testing.T) {

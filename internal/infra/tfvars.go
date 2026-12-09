@@ -1030,8 +1030,7 @@ func CredentialsGitHubAppIDs(lc *localcfg.Config) []CredentialsGitHubApp {
 
 // CredentialsJobAccounts is every job of the installation that may call the
 // credentials service, as the triples the module's var.credentials_service
-// carries: one row per repository and workflow — or, once the job model's switch is on, one row per
-// repository with no workflow in it at all (below).
+// carries: one row per repository with no workflow in it at all (below).
 //
 // It is the same set the repository roots grant roles/run.invoker to
 // (modules/workflow/sa.tf creates one job account per workflow), derived from
@@ -1058,39 +1057,26 @@ func CredentialsGitHubAppIDs(lc *localcfg.Config) []CredentialsGitHubApp {
 // is rendered as `[]` and never as `null`: the module decodes it as a list,
 // and an absent key is a plan it has no shape for.
 //
-// Once the job model's switch is on (ProjectJobModelSwitchOn), no repository
-// has a job of its own: the root plans none (J5c), so a row naming one would
-// bind the service to an account nothing deploys. What this table still owes
-// its readers is the REPOSITORY, and that is the row it carries then: one per
-// repository the config names with a workflow, naming no workflow at all. Such
-// a row binds no caller — the service derives no job service account from it —
-// and it is what the launch scope resolves a run's slug with and what the
-// repository's own build is admitted by. A repository whose config names no
-// workflow is left out, exactly as it is with the switch off: there has never
-// been a job of it to bind.
+// No repository has a job of its own: the root plans none (J5c), so a row
+// naming one would bind the service to an account nothing deploys. What this
+// table still owes its readers is the REPOSITORY, and that is the row it
+// carries: one per repository the config names with a workflow, naming no
+// workflow at all. Such a row binds no caller — the service derives no job
+// service account from it — and it is what the launch scope resolves a run's
+// slug with and what the repository's own build is admitted by. A repository
+// whose config names no workflow is left out: there has never been a job of it
+// to bind.
 //
 // The rows are sorted (provider, repo, workflow) and carry no duplicates.
 func CredentialsJobAccounts(lc *localcfg.Config) ([]CredentialsJob, error) {
-	switchOn := ProjectJobModelSwitchOn(lc)
 	out := []CredentialsJob{}
 	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
 		r := lc.Repos[repo]
 		if _, err := task.Slug(r.Provider, repo); err != nil {
 			return nil, userErr("the credentials service binds a caller to its repository through the git provider and the repository name, and the local config does not say which provider %s is on: add repos.%s.provider to it (or fix the repository's name) and run this stage again", repo, repo)
 		}
-		if switchOn {
-			if len(r.Workflows) > 0 {
-				out = append(out, CredentialsJob{Provider: r.Provider, Repo: repo})
-			}
-			continue
-		}
-		seen := map[string]bool{}
-		for _, w := range r.Workflows {
-			if seen[w] {
-				continue
-			}
-			seen[w] = true
-			out = append(out, CredentialsJob{Provider: r.Provider, Repo: repo, Workflow: w})
+		if len(r.Workflows) > 0 {
+			out = append(out, CredentialsJob{Provider: r.Provider, Repo: repo})
 		}
 	}
 	slices.SortFunc(out, func(a, b CredentialsJob) int { return strings.Compare(credentialsJobKey(a), credentialsJobKey(b)) })
@@ -1206,21 +1192,17 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	if svc == nil {
 		return nil, fmt.Errorf("the installation's terraform.tfvars.json carries no credentials_service to refresh the job table of")
 	}
-	// Once the job model's switch is on, the two legacy axes are retired whole
-	// (J5a, D3602) and the record this document is — the installation's own
-	// tfvars, every carry of the run included — names of them only the jobs a
-	// run in flight kept from that retirement. So the shared and review rows
-	// are dropped for every job the record does not name and kept for the ones
-	// it does (J5b), instead of the union below: a row the config still derives
-	// is a row for a job nobody deploys any more, and a service that admitted it
-	// would serve a caller whose job is gone while the job a run is on lost its
-	// own admission. The per-repository table is read by the same rule (J5c),
-	// and its rows are the union below: the jobs of them are retired with the
-	// repository's own ROOT, held whole while a run is executing on its jobs, so
-	// the document and the config cannot say which of them this run retires —
-	// the retirement itself says it, and drops them there. The drop of the two
-	// legacy tables is ForgetUndeclaredJobRows, applied to the composed document
-	// at the end of this function.
+	// The refresh composes out of the config and unions with what the document
+	// already carries, and it removes nothing: a row a machine's shorter config
+	// does not derive is a job the installation still deploys, and dropping it
+	// there would refuse a caller the deployment runs (D3472, and the failure
+	// that fails closed is the other way round). The drop is the retirement's
+	// own and only its own: `fugaro update` removes the two old project axes
+	// from the document this run plans (WithoutOldProjectJobs, J5d-a) and then
+	// holds the two legacy tables to what the document really declares
+	// (ForgetUndeclaredJobRows, applied by the caller), which drops a retired
+	// job's row and keeps the row of the job a run in flight carried back. The
+	// three tables here are the union below, the two legacy ones included.
 	var found []CredentialsJob
 	if raw, ok := svc["job_accounts"]; ok && raw != nil {
 		b, err := json.Marshal(raw)
@@ -1382,15 +1364,6 @@ func RefreshCredentialsServiceJobAccounts(vars []byte, lc *localcfg.Config) ([]b
 	}
 	doc["credentials_service"] = svc
 	out, err := sortedJSON(doc)
-	if err != nil {
-		return nil, err
-	}
-	// The union is the rule with the switch off, so only a switched installation
-	// holds the two legacy tables to the document's own declared jobs (J5b).
-	if !ProjectJobModelSwitchOn(lc) {
-		return out, nil
-	}
-	out, _, _, err = ForgetUndeclaredJobRows(out)
 	if err != nil {
 		return nil, err
 	}
@@ -2673,6 +2646,39 @@ func ProjectJobProfilesOf(vars []byte) (map[string]bool, error) {
 		return nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
 	}
 	jobs, _ := doc[ProjectJobsKey].(map[string]any)
+	out := make(map[string]bool, len(jobs))
+	for _, job := range jobs {
+		m, ok := job.(map[string]any)
+		if !ok {
+			continue
+		}
+		if profile, ok := m["profile"].(string); ok && profile != "" {
+			out[profile] = true
+		}
+	}
+	return out, nil
+}
+
+// ProfileJobProfilesOf is the same for the job model's own jobs (ProfileJobsKey,
+// J2b): the profiles whose profile job the document carries.
+//
+// It is the second half of the question ProjectJobProfilesOf answers, and it is
+// the half that survives J5d-a: a profile's shared job IS its profile job once
+// the per-account axes are retired, so a run asking whether the installation
+// holds the shared job of a profile the local config cannot compose
+// (internal/cli's heldDefaultProfiles) reads this axis too — reading the legacy
+// one alone answers "no" for every profile the moment the retirement has taken
+// the per-account jobs out of the document, and the fallback that keeps
+// `fugaro update` converging would never fire again.
+func ProfileJobProfilesOf(vars []byte) (map[string]bool, error) {
+	if vars == nil {
+		return nil, nil
+	}
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
+	}
+	jobs, _ := doc[ProfileJobsKey].(map[string]any)
 	out := make(map[string]bool, len(jobs))
 	for _, job := range jobs {
 		m, ok := job.(map[string]any)

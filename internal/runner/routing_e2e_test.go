@@ -2,6 +2,7 @@ package runner_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -28,28 +29,79 @@ import (
 // switch D1a delivers (routing.claude), beside the providers block the node's
 // own decode holds it against (projectpolicy.Decode validates the switch
 // against that block, so a node naming a route nothing in it claims is not
-// readable at all). The run routes by the *job's* copy of the routes rather
-// than by this block — the finding the docs were corrected for — which is why
-// the fixture gives the job the same route and the tests below read the pins.
+// readable at all). This node's route is written for every repository, and
+// publishPolicy replaces the block with the harness's own wired routes: on a
+// profile job the node's providers are the run's whole route table
+// (resolvePolicy, J5d-a), so the routes the run reads are the fixture's.
 func routedPolicyNode(via string, models ...string) string {
+	return routedPolicyNodeFor(via, []string{"*"}, models...)
+}
+
+// routedPolicyNodeFor is routedPolicyNode with the route's own allow_data_to
+// list: the repositories the route is written for, which is the filter a run's
+// route table is taken through (ProvidersFor, resolvePolicy). A node's own
+// block is never filtered by the node's decode, so a route written for another
+// repository can be the one that makes a switch readable and unresolvable at
+// once.
+func routedPolicyNodeFor(via string, allow []string, models ...string) string {
 	quoted := make([]string, len(models))
 	for i, m := range models {
 		quoted[i] = `"` + m + `"`
 	}
+	repos := make([]string, len(allow))
+	for i, a := range allow {
+		repos[i] = `"` + a + `"`
+	}
 	return `{"version":9,` +
 		`"providers":{"openrouter":{"kind":"anthropic-compat","base_url":"https://openrouter.ai/api/v1",` +
-		`"auth":"bearer","secret":"openrouter-key","models":["` + claimedSenior + `"],"allow_data_to":["*"]}},` +
+		`"auth":"bearer","secret":"openrouter-key","models":["` + claimedSenior + `"],"allow_data_to":[` + strings.Join(repos, ",") + `]}},` +
 		`"routing":{"claude":{"via":"` + via + `","models":[` + strings.Join(quoted, ",") + `]}}}`
 }
 
 // publishPolicy puts the node on the harness's database, with the rules marker
 // the owner's deploy writes, and attaches the budget backend the read needs.
+//
+// The node's providers and model_prices are the harness's own routes and
+// prices: a run on a profile job takes both from the node and the job's
+// environment contributes neither (resolvePolicy, J5d-a) — the node is the one
+// object a launcher cannot write, and one repository's routes in a shared job's
+// deployment would be every repository's. A fixture that wired its fake into
+// the job's environment alone would therefore route nothing and price nothing.
 func publishPolicy(t *testing.T, g *gw, policy string) *bk {
 	t.Helper()
 	b := attachBackend(t, g, "enforce")
 	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	b.db.Set(projectpolicy.PathShared(), admittingTheFixture(t, policy))
+	b.db.Set(projectpolicy.PathShared(), admittingTheFixture(t, nodeWithTheHarnessRoutes(t, g, policy)))
 	return b
+}
+
+// nodeWithTheHarnessRoutes is the policy node string with its providers
+// replaced by the harness's wired routes and its model_prices by the overrides
+// the fixture wired (wireRoutes) — the two things the node decides on a profile
+// job (publishPolicy). A harness with no routes (or no overrides) keeps the
+// node's own block, which is what a node whose providers are the point of the
+// test relies on.
+func nodeWithTheHarnessRoutes(t *testing.T, g *gw, policy string) string {
+	t.Helper()
+	var node map[string]any
+	if err := json.Unmarshal([]byte(policy), &node); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.deps.Providers) > 0 {
+		raw, err := json.Marshal(g.deps.Providers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		node["providers"] = json.RawMessage(raw)
+	}
+	if g.prices != "" {
+		node["model_prices"] = json.RawMessage(g.prices)
+	}
+	out, err := json.Marshal(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }
 
 // routedCall is a stage that asserts the pins it was given name the route's own
@@ -257,11 +309,14 @@ func callLines(logs string) string {
 }
 
 // TestUnresolvableRoutingSwitchHaltsBeforeAnyCall: the switch names a Claude ID
-// the run's routes do not claim (the node's own providers block claims it, so
-// the node is readable — the run's routes are the job's, which is the whole
-// point). The run halts at bootstrap, before the agent starts and before any
-// call reaches either upstream: D1b's default is what an *absent* switch means,
-// never what a written one means when its route is gone.
+// the run's routes do not claim. The node's own providers block claims it, so
+// the node is readable (projectpolicy.Decode holds the switch against that
+// block), and the block is written for another repository: the run's route table
+// is that block filtered to the repository the run is for (ProvidersFor,
+// resolvePolicy, J5d-a), which leaves nothing claiming the ID. The run halts at
+// bootstrap, before the agent starts and before any call reaches either
+// upstream: D1b's default is what an *absent* switch means, never what a written
+// one means when its route is gone.
 //
 // Hand mutation this fails on: resolve-or-ignore (the fall-through D1b exists to
 // prevent), which sends the call to Anthropic at the direct Claude rate for a
@@ -269,10 +324,13 @@ func callLines(logs string) string {
 // being skipped entirely in a real run.
 func TestUnresolvableRoutingSwitchHaltsBeforeAnyCall(t *testing.T) {
 	cfg := gwConfig(t, "  first_line_review: off\n")
-	// The job carries the provider route, but not one that claims the Claude ID
-	// the switch names.
+	// The node is published as it is written and not over the fixture's routes
+	// (publishPolicy): it is the one object in this test that carries a route.
 	g := routeRun(t, cfg, "enforce", "50", []string{"deepseek/*"}, "", nil, "acme/app")
-	b := publishPolicy(t, g, routedPolicyNode("openrouter", sonnet))
+	b := attachBackend(t, g, "enforce")
+	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+	b.db.Set(projectpolicy.PathShared(),
+		admittingTheFixture(t, routedPolicyNodeFor("openrouter", []string{"other/repo"}, sonnet)))
 
 	rec, err := b.run(t, implement("feature"))
 	if err == nil {

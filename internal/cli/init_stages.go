@@ -1352,8 +1352,13 @@ func (s *engineStage) with(ctx context.Context, env initflow.Env, planOnly bool)
 	// The installation root's own answer, cleared before this stage's run: a
 	// stage that never reaches that root has nothing to repeat, and the value
 	// the stage before it left would make it say "unchanged" about a root it
-	// never planned (D3464).
+	// never planned (D3464). The guard's deferral is the same kind of answer
+	// and is cleared with it (D3450): a stage whose run returns before the
+	// installation root — the Firebase stage's no-flag decline, which never
+	// plans one — would otherwise report the previous root's deferral line in
+	// place of the reason it declined.
 	s.e.r.rootSkipped = false
+	s.e.r.rootDeferred, s.e.r.rootDeferredLine = false, ""
 	if !s.isolate {
 		err := s.run(ctx)
 		s.applied, s.changes, s.unchanged = res.Applied, res.Changes, s.e.r.rootSkipped
@@ -1374,6 +1379,12 @@ func (s *engineStage) Plan(ctx context.Context, env initflow.Env) (initflow.Plan
 	if err := s.with(ctx, env, true); err != nil {
 		return initflow.Plan{}, err
 	}
+	// A root the guard left for a later update (D3450) says so rather than
+	// "No changes": the plan held a removal, and the reader has to know which
+	// job holds it. NothingToDo keeps the step from reading as work.
+	if line := s.e.r.deferredLine(); line != "" {
+		return initflow.Plan{NothingToDo: true, Detail: line}, nil
+	}
 	if s.unchanged {
 		return initflow.Plan{NothingToDo: true, Detail: "unchanged: nothing it plans with has moved"}, nil
 	}
@@ -1388,6 +1399,13 @@ func (s *engineStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 		return initflow.Outcome{}, err
 	}
 	switch {
+	// The guard's own line for a root it left for a later update (D3450): the
+	// step changed nothing, and what it says is which job the removal waits
+	// for — read before the arms below, whose "No changes" would hide it.
+	// (The retirement paths that set the same flag print their line as a note
+	// of their own, so their roots carry no line here.)
+	case s.e.r.deferredLine() != "":
+		return initflow.Outcome{Detail: s.e.r.deferredLine()}, nil
 	// A declined stage applied nothing at all — the line is set on the two arms
 	// that return before the first apply — so it is read FIRST: the run's own
 	// result accumulates what the stages BEFORE this one did (a `setup` from
@@ -2982,6 +3000,9 @@ func (e *initEngine) installationRootCovered(ctx context.Context) bool {
 		if _, err := prepare(e.wd, spec, im, verifiers, false); err != nil {
 			return false
 		}
+		if err := e.r.dropLegacyJobAxes(e.wd); err != nil {
+			return false
+		}
 		vars, err := e.wd.Vars()
 		if err != nil {
 			return false
@@ -3164,6 +3185,9 @@ func newInstallation2Stage(e *initEngine) *engineStage {
 			e.spec.CatalogCheck = next.CatalogCheck
 			e.spec.Reports = next.Reports
 			e.spec.ProjectJobs = next.ProjectJobs
+			// The profile jobs run the same default entry's image, so they lag
+			// the same way if left on the spec built before the pin.
+			e.spec.ProfileJobs = next.ProfileJobs
 			// F29: the history job is this stage's own apply where this run has
 			// the Firebase root's outputs, whether the flag asked for them or
 			// the no-flag arm adopted or created the database.

@@ -274,8 +274,8 @@ func TestMigrateRefusesAMalformedNodeUntouched(t *testing.T) {
 // and not its own.
 func TestMigrateCurrentIsANoOp(t *testing.T) {
 	for _, raw := range [][]byte{
-		[]byte(`{"version":12,"budget":{"mode":"enforce"},"allow_repos":["github/owner/repo-a"]}`),
-		[]byte(`{"version":12,"allow_repos":["nope"]}`),
+		[]byte(`{"version":13,"budget":{"mode":"enforce"},"allow_repos":["github/owner/repo-a"]}`),
+		[]byte(`{"version":13,"allow_repos":["nope"]}`),
 	} {
 		migrated, changes, err := Migrate(raw)
 		if err != nil {
@@ -560,7 +560,7 @@ func TestMigrateWritesTheMarkerOnlyWhereItIsMissing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate = %v", err)
 	}
-	if len(changes) != 8 || changes[0].Changed != "the version field: 4 to 5" || changes[1].Changed != "the version field: 5 to 6" || changes[2].Changed != "the version field: 6 to 7" || changes[3].Changed != "the version field: 7 to 8" || changes[4].Changed != "the version field: 8 to 9" || changes[5].Changed != "the version field: 9 to 10" || changes[6].Changed != "the version field: 10 to 11" || changes[7].Changed != "the version field: 11 to 12" {
+	if len(changes) != 9 || changes[0].Changed != "the version field: 4 to 5" || changes[1].Changed != "the version field: 5 to 6" || changes[2].Changed != "the version field: 6 to 7" || changes[3].Changed != "the version field: 7 to 8" || changes[4].Changed != "the version field: 8 to 9" || changes[5].Changed != "the version field: 9 to 10" || changes[6].Changed != "the version field: 10 to 11" || changes[7].Changed != "the version field: 11 to 12" || changes[8].Changed != "the version field: 12 to 13" {
 		t.Fatalf("changes = %+v, want the step to report the version field alone: no pool of this node needed a marker, and none of them crosses the two halves", changes)
 	}
 	if !slices.Contains(changes[0].Kept, "craft_pools") {
@@ -676,10 +676,10 @@ func TestMigrateToTheIdentityVersionIsShapeFree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate(a version-10 node) = %v, want the walk to carry it: the update's policy stage rewrites the node in place", err)
 	}
-	if len(changes) != 2 || changes[0].From != 10 || changes[0].To != 11 || changes[1].From != 11 || changes[1].To != 12 {
-		t.Fatalf("Migrate(a version-10 node) reported %+v, want the walk to this release: the step from 10, then the step from 11", changes)
+	if len(changes) != 3 || changes[0].From != 10 || changes[0].To != 11 || changes[1].From != 11 || changes[1].To != 12 || changes[2].From != 12 || changes[2].To != 13 {
+		t.Fatalf("Migrate(a version-10 node) reported %+v, want the walk to this release: the step from 10, the step from 11 and the step from 12", changes)
 	}
-	wantWalk := []byte(strings.Replace(string(want), `"version": 11`, `"version": 12`, 1))
+	wantWalk := []byte(strings.Replace(strings.Replace(string(want), `"version": 11`, `"version": 12`, 1), `"version": 12`, `"version": 13`, 1))
 	if !bytes.Equal(migrated, wantWalk) {
 		t.Errorf("Migrate(a version-10 node) = %s, want the node with its number moved", migrated)
 	}
@@ -709,11 +709,11 @@ func TestMigrateToTheIdentityVersionIsShapeFree(t *testing.T) {
 // back with the number moved and the block untouched, so nothing the owner set
 // changes), the walk, the tolerance the shape-free step buys (ReadsVersion(11):
 // the image builds and the stages between them cannot leave a reader of this
-// release meeting a node it refuses), and the row this release's own refusals
-// quote for the version it now publishes (`VersionSince[12]`).
+// release meeting a node it refuses), and the row a refusal quotes for the
+// version the step writes (`VersionSince[12]`).
 func TestMigrateToThePauseVersionIsShapeFree(t *testing.T) {
-	if Version != 12 {
-		t.Fatalf("Version = %d, and this test is about version 12 (the pause switch): update both together, deliberately", Version)
+	if Version < 12 {
+		t.Fatalf("Version = %d, below the version 12 this test is about (the pause switch, R11)", Version)
 	}
 	if !shapeFreeSteps[11] {
 		t.Fatal("shapeFreeSteps has no row for version 11: version 12 adds a member a node need not state, so the step from 11 moves the number and nothing else")
@@ -748,10 +748,14 @@ func TestMigrateToThePauseVersionIsShapeFree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Migrate(a version-11 node) = %v, want the walk to carry it: the update's policy stage rewrites the node in place", err)
 	}
-	if len(changes) != 1 || changes[0].From != 11 || changes[0].To != 12 {
-		t.Fatalf("Migrate(a version-11 node) reported %+v, want the one step from 11 to 12", changes)
+	// The step from 11 is the first of the walk, and every step above it follows
+	// (the step from 12 among them): the walk carries the node to this release's
+	// Version, so it reports the version-12 step first and nothing before it.
+	if len(changes) < 1 || changes[0].From != 11 || changes[0].To != 12 || changes[len(changes)-1].To != Version {
+		t.Fatalf("Migrate(a version-11 node) reported %+v, want the walk to this release: the step from 11 and every step above it to %d", changes, Version)
 	}
-	if !bytes.Equal(migrated, want) {
+	wantWalk := []byte(strings.Replace(string(want), `"version": 12`, `"version": 13`, 1))
+	if !bytes.Equal(migrated, wantWalk) {
 		t.Errorf("Migrate(a version-11 node) = %s, want the node with its number moved", migrated)
 	}
 	p, found, err := Decode(migrated)

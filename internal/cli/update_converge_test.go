@@ -1081,7 +1081,7 @@ func TestUpdatePolicyStagePublishesThePauseBlock(t *testing.T) {
 // putting a project's runs back on the defaults without anyone asking.
 func TestUpdateKeepsAHandWrittenPauseBlock(t *testing.T) {
 	node := currentNode()
-	node["pause"] = map[string]any{"wait_in_job": "2m", "min_pause": "40m", "max_pause": "8h"}
+	node["pause"] = map[string]any{"wait_in_job": "2m", "min_pause": "40m", "max_pause": "8h", "on_exhausted": []string{"halt"}}
 	r := newConvergeRig(t, node)
 	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 	p := convergeNode(t, r)
@@ -1094,6 +1094,9 @@ func TestUpdateKeepsAHandWrittenPauseBlock(t *testing.T) {
 	// pausing every release has had.
 	if p.Pause.Mode != "" || p.Pause.PauseOff() {
 		t.Errorf("after one fugaro update, the node's pause.mode = %q: a node that predates the switch must keep pausing, and a publish that wrote a mode onto it turned pausing off without anyone asking", p.Pause.Mode)
+	}
+	if got := p.Pause.OnExhaustedSteps(); !slices.Equal(got, []string{"halt"}) {
+		t.Errorf("after one fugaro update, the node's pause.on_exhausted = %v, want [halt]: a config that says nothing about the block must keep the steps the node carried", got)
 	}
 	for _, tc := range []struct {
 		member string
@@ -1120,7 +1123,7 @@ func TestUpdateKeepsAHandWrittenPauseBlock(t *testing.T) {
 // which is the second command the HARD RULE forbids.
 func TestUpdateCarriesThePauseSwitchOntoAnOlderNode(t *testing.T) {
 	node := currentNode()
-	node["pause"] = map[string]any{"wait_in_job": "2m", "min_pause": "40m", "max_pause": "8h"}
+	node["pause"] = map[string]any{"wait_in_job": "2m", "min_pause": "40m", "max_pause": "8h", "on_exhausted": []string{"halt"}}
 	r := newConvergeRig(t, node)
 	r.appendConfig(t, "pause:\n  mode: off\n")
 	registerInstallation(t, r.initRig)
@@ -1128,6 +1131,12 @@ func TestUpdateCarriesThePauseSwitchOntoAnOlderNode(t *testing.T) {
 	p := convergeNode(t, r)
 	if p.Pause == nil || !p.Pause.PauseOff() {
 		t.Fatalf("after one fugaro update, the node's pause = %+v: the switch the owner wrote did not reach the node", p.Pause)
+	}
+	// The member the file states is this machine's and the members it leaves out
+	// stay the node's, so a config that writes only the switch must not drop the
+	// node's own step list back to the [pause] every release behaves as.
+	if got := p.Pause.OnExhaustedSteps(); !slices.Equal(got, []string{"halt"}) {
+		t.Errorf("after one fugaro update, the node's pause.on_exhausted = %v, want [halt]: a config that states only the switch must not move the steps the node carried", got)
 	}
 	for _, tc := range []struct {
 		member string

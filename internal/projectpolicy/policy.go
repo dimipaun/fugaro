@@ -1689,6 +1689,16 @@ const (
 	PauseModeOff = "off"
 )
 
+// PauseStepHalt and PauseStepPause are the two steps `pause.on_exhausted` is
+// spelled with in this release (D3853): the steps a run may finish on. A list
+// ends in one of them, and the credentials service reads the list in order and
+// takes the first step it reaches. A `continue:<token>` step is the sequence
+// T6 adds; this release refuses it (ValidPause).
+const (
+	PauseStepHalt  = "halt"
+	PauseStepPause = "pause"
+)
+
 // Pause is the project's pause settings block (R11): whether pausing is on at
 // all, the in-job floor, the minimum and the maximum. Every member is optional
 // and every accessor below answers what an absent one means, so the two
@@ -1716,7 +1726,16 @@ type Pause struct {
 	// and still applies when pausing is off. Any other value is refused
 	// (ValidPause). A written min_pause or max_pause beside PauseModeOff is
 	// accepted and ignored, because a halt reads neither.
-	Mode string `json:"mode,omitempty" yaml:"mode,omitempty"`
+	//
+	// The yaml tag names no key, so the settings registry's walk of the local
+	// config (TestRegistryCoversEveryConfigField) does not carry `pause.mode`:
+	// `pause.on_exhausted` is the one setting of this decision (D3853), and the
+	// member stays only for the migration that reads an older file's switch. It
+	// is not a settings key of its own any more (T7 of
+	// docs/credsrv-on-exhausted/). yaml.v3 falls back to the lowercased field
+	// name, so the local file's `mode:` still decodes and a node's `"mode"`
+	// still carries it for the migration.
+	Mode string `json:"mode,omitempty" yaml:",omitempty"`
 	// WaitInJob is the in-job floor (D3184): a credential whose reset is nearer
 	// than this is waited out inside the run's own job rather than suspending it.
 	// Absent is DefaultWaitInJob. A written value at or above min_pause is
@@ -1735,6 +1754,15 @@ type Pause struct {
 	// away than it, and a pause that would take the chain's total past it, are
 	// both the halt the service answers. Absent is DefaultMaxPause.
 	MaxPause string `json:"max_pause,omitempty" yaml:"max_pause,omitempty"`
+	// OnExhausted is the ordered list of steps the credentials service takes
+	// when a credential is exhausted past the in-job floor (D3853): it reads the
+	// list in order and takes the first step it reaches. A step is PauseStepHalt
+	// (halt the run) or PauseStepPause (suspend it until the credential resets),
+	// the list ends in one of them, and a `continue:<token>` step is refused
+	// until the release that serves it (T6). Absent or empty is the one-element
+	// list [pause] — today's behaviour — which OnExhaustedSteps answers, so a
+	// project that writes nothing reads as it always has.
+	OnExhausted []string `json:"on_exhausted,omitempty" yaml:"on_exhausted,omitempty"`
 }
 
 // pauseMembers is the member names the block is spelled with, read from the
@@ -1747,7 +1775,7 @@ var pauseMembers = carrierMembers(reflect.TypeOf(Pause{}))
 // rule): a writer that round trips this policy writes no member for such a
 // block.
 func (p *Pause) SetsNothing() bool {
-	return p == nil || (p.Mode == "" && p.WaitInJob == "" && p.MinPause == "" && p.MaxPause == "")
+	return p == nil || (p.Mode == "" && p.WaitInJob == "" && p.MinPause == "" && p.MaxPause == "" && len(p.OnExhausted) == 0)
 }
 
 // PauseOff reports whether the project turns pausing off: a written
@@ -1788,6 +1816,46 @@ func (p *Pause) MaxPauseDuration() time.Duration {
 	return credentialsDuration(p.MaxPause, DefaultMaxPause)
 }
 
+// OnExhaustedSteps is the ordered list of steps the credentials service takes
+// when a credential is exhausted past the in-job floor (D3853): the written
+// list, or the one-element [pause] an absent or empty member means. It is what
+// a reader asks rather than the member, so the two spellings of "the operator
+// wrote nothing" — an absent member and an empty one — are one answer, exactly
+// as the duration accessors answer for their own members. The slice is the
+// caller's: a caller cannot mutate the policy's own list through it.
+func (p *Pause) OnExhaustedSteps() []string {
+	if p == nil || len(p.OnExhausted) == 0 {
+		return []string{PauseStepPause}
+	}
+	return slices.Clone(p.OnExhausted)
+}
+
+// validOnExhausted holds `pause.on_exhausted` to its two rules (D3853): the
+// list ends in a step a run may finish on — halt or pause — and every step is
+// one this release serves. The terminal rule is checked first, so a list whose
+// only step is a `continue:<token>` is refused as one that ends in neither of
+// the two (the step T6 makes a served, non-terminal one), and the membership
+// rule then names a step out of place earlier in the list. An empty list is
+// unset — OnExhaustedSteps answers [pause] for it — and is not judged.
+func validOnExhausted(steps []string, at string) error {
+	if len(steps) == 0 {
+		return nil
+	}
+	if last := steps[len(steps)-1]; last != PauseStepHalt && last != PauseStepPause {
+		return fmt.Errorf("projectpolicy: %s.on_exhausted: the list ends in %q; it must end in %q or %q",
+			at, last, PauseStepHalt, PauseStepPause)
+	}
+	for i, step := range steps {
+		switch step {
+		case PauseStepHalt, PauseStepPause:
+		default:
+			return fmt.Errorf("projectpolicy: %s.on_exhausted[%d]: %q is not a step this release serves; write %q or %q",
+				at, i, step, PauseStepHalt, PauseStepPause)
+		}
+	}
+	return nil
+}
+
 // ValidPause holds the block's own values to their rules: `mode` is one of its
 // two words, each duration member is a positive duration, and the three
 // durations are in order — the in-job floor under the minimum pause under the
@@ -1816,6 +1884,11 @@ func (p *Pause) MaxPauseDuration() time.Duration {
 // chain allowed one pause at exactly the minimum, and wait_in_job == min_pause
 // is a wait that is also the shortest pause — neither is a contradiction, and
 // refusing them would refuse a project that has stated its boundary once.
+//
+// on_exhausted is judged on its own rule and before the pausing-off branch
+// (validOnExhausted): it is the list the service walks, and its rule — the list
+// ends in halt or pause and every step is served — does not depend on `mode`,
+// so a written list is held to it whichever way the switch is set.
 func ValidPause(p *Pause, at string) error {
 	if p == nil {
 		return nil
@@ -1824,6 +1897,9 @@ func ValidPause(p *Pause, at string) error {
 	case "", PauseModeOn, PauseModeOff:
 	default:
 		return fmt.Errorf("projectpolicy: %s.mode: %q is not one of %q or %q", at, p.Mode, PauseModeOn, PauseModeOff)
+	}
+	if err := validOnExhausted(p.OnExhausted, at); err != nil {
+		return err
 	}
 	if _, err := validCredentialsDuration("projectpolicy: "+at+".wait_in_job", p.WaitInJob); err != nil {
 		return err
@@ -1890,11 +1966,15 @@ func Decode(raw []byte) (*Policy, bool, error) {
 // than by the run that cannot start (checkPolicyBytes, the publisher's own
 // gate).
 //
-// The two answers differ in two places, `model_routing` and `pause`: their
-// members are read strictly, and a routing table is held to RT3's checks.
-// Everything else is Decode, and the rule the pair states is the one every wire
-// this tree writes is held to — a reader tolerates what it does not know, a
-// writer lands only what it does.
+// The two answers differ in four places: `model_routing` and `pause`, whose
+// members are read strictly, with a routing table held to RT3's checks; the
+// profile subset rule, which the writer still applies and the reader has dropped
+// (validProfileAccounts, D3805); and an account's empty list, which the reader
+// takes (D3807) and the writer still refuses (validAccounts) — both kept on the
+// write path one more release so that a node the writer would refuse to land is
+// never one the release behind must read. Everything else is Decode, and the
+// rule the pair states is the one every wire this tree writes is held to — a
+// reader tolerates what it does not know, a writer lands only what it does.
 func DecodeStrict(raw []byte) (*Policy, bool, error) {
 	return decodePolicy(raw, knownTopLevelKeys, true)
 }
@@ -1914,7 +1994,9 @@ func decodeWithKeys(raw []byte, keys map[string]bool) (*Policy, bool, error) {
 // the reader being modelled knows, and strict is whether it is the writer
 // reading — the answer differs in `model_routing` and `pause`, whose members
 // only a writer refuses when this release does not model them, and a routing
-// table only a writer is held to RT3's checks about.
+// table only a writer is held to RT3's checks about, and in the profile subset
+// rule (validProfileAccounts) and an account's empty list (validAccounts), both
+// kept on the write path one more release (D3805, D3807).
 func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool, error) {
 	if IsNull(raw) {
 		return nil, false, nil
@@ -2139,7 +2221,7 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			return nil, true, err
 		}
 		p.Accounts = as
-		if err := validAccounts(p.Accounts); err != nil {
+		if err := validAccounts(p.Accounts, strict); err != nil {
 			return nil, true, err
 		}
 	}
@@ -2369,7 +2451,7 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			return nil, true, err
 		}
 		p.Profiles = ps
-		if err := validProfiles(p.Profiles, p.Accounts); err != nil {
+		if err := validProfiles(p.Profiles, p.Accounts, strict); err != nil {
 			return nil, true, err
 		}
 	}

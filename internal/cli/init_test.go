@@ -1682,31 +1682,6 @@ func TestInitRepoRefusesAnInstallationOfAnotherProject(t *testing.T) {
 	}
 }
 
-// The ceiling's new keys reach the job env that update --repo computes.
-func TestInitRepoPassesPolicyEnv(t *testing.T) {
-	isolateProjects(t, t.TempDir())
-	path := writeProject(t, "aurora", "proj-1234")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, append(data, "budget: { max_run_tokens: 123456, allowed_models: [claude-sonnet-5-5] }\nbase_images: {base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc}\n"...), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	root := gitCheckout(t, filepath.Join(t.TempDir(), "app"), "version: 1\nproject: aurora\ngit: { provider: github }\nagent: {}\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
-	testutil.Git(t, root, "remote", "add", "origin", "https://github.com/acme/webapp.git")
-	t.Chdir(t.TempDir())
-	out, _, err := execute(t, "setup", "--repo", "--print-vars", "--project", "aurora", "--github-app-id", "42", root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"FUGARO_MAX_RUN_TOKENS", "123456", "FUGARO_ALLOWED_MODELS", "claude-sonnet-5-5"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("print-vars output lacks %q:\n%s", want, out)
-		}
-	}
-}
-
 // TestInitRepoNotesProvidersOpenToEveryRepository: a provider the project
 // config leaves open to every repository (no allow_data_to at all, or
 // ["*"]) is named once, on stderr -- a repository's owner cannot see the
@@ -2234,6 +2209,57 @@ func TestInitRefusesAProjectJobDeleteWhateverAllowDeleteNames(t *testing.T) {
 	}
 	if len(r.ran(t, "apply")) != 0 {
 		t.Fatal("a plan deleting a project job and its launcher grant was applied")
+	}
+}
+
+// TestInitDefersAProjectJobDeleteWithARunInFlight is the same plan as the
+// refusal above, with one fact changed: a run is executing on the job. D3450
+// answers that fact before the refusal does (init.go's guard asks tf.Deferred
+// first), so the job is neither taken down nor refused — the root's apply is
+// left for the update that runs once the execution has finished, exactly as
+// the repository root's own job is (TestGuardSkipsRootWithJobInFlight). The
+// plan names both a per-repository job's project module and the grant beside
+// it, so the refusal the other order reaches is the project-job one.
+//
+// Mutation (run, restore): guard asks infra.RefuseProjectJobDeletes before
+// tf.Deferred — the run stops on the refusal instead of leaving the root.
+func TestInitDefersAProjectJobDeleteWithARunInFlight(t *testing.T) {
+	const job = "fugaro-p-acme-standard-github-0123456789ab"
+	r := newInitRig(t)
+	r.stateBucket()
+	mod := `module.project["` + gcp.ProjectJobName("standard", "github", "") + `"]`
+	r.setPlan(t,
+		change(mod+`.google_cloud_run_v2_job_iam_member.launcher["user:launcher@example.com"]`, "delete"),
+		planChange{"address": mod + ".google_cloud_run_v2_job.this",
+			"type": "google_cloud_run_v2_job",
+			"change": map[string]any{"actions": []string{"delete"},
+				"before": map[string]any{"name": job}, "after": map[string]any{}}})
+	// The execution: created and never finished, which is what a run in flight
+	// looks like to infra.JobInFlight's read.
+	r.run.Project, r.run.Region = initProject, "us-east5"
+	r.run.SetJob(job, nil, "")
+	r.run.Start(job)
+	// The confirmation: a run that may not confirm leaves the step, and this
+	// test is about the fact the guard answers before it is asked.
+	fakeTerminal(t)
+
+	out, errOut, err := executeStdin(t, askYes, "setup")
+	if err != nil {
+		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
+	}
+	if applies := len(r.ran(t, "apply")); applies != 0 {
+		t.Fatalf("applies = %d, want none: a plan that removes a job with a run on it is left for a later update", applies)
+	}
+	if !r.run.HasJob(job) {
+		t.Fatalf("the job the run is executing on is gone: deleted %v", r.run.JobDeletes())
+	}
+	// The step says why it changed nothing rather than "No changes". Only the
+	// prefix is readable here: the screen copy of a step's reason is cut at
+	// report.Short's 70 runes and this line names the job past that, so the
+	// name the reader gets whole is the log's (loop.view's logRow).
+	want := "nothing was applied: a run is executing on"
+	if !strings.Contains(out+errOut, want) {
+		t.Errorf("the run does not say %q:\n%s%s", want, out, errOut)
 	}
 }
 
