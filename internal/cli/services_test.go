@@ -155,7 +155,7 @@ func servicesLaunch(t *testing.T, f *cloudFixture, image string) *servicesLaunch
 	t.Helper()
 	env := memEnv(t, f)
 	rec := &servicesLaunchBackend{servicesLaunchJob: servicesLaunchJob{
-		Backend: env.be, job: gcp.JobName(appSlug, "web"), image: image}}
+		Backend: env.be, job: gcp.ProfileJobName("standard", projectJobMappedEntry), image: image}}
 	env.be = rec
 	spec := raceSpec(t, env)
 	if _, err := launchRun(context.Background(), env, appSlug, spec, time.Now()); err != nil {

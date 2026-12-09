@@ -5256,7 +5256,7 @@ func deployedCatalogEntry(ctx context.Context, env *cloudEnv, slug string, spec 
 		// not one — the image gate judges the base image next, and the launch's
 		// own step refuses a job that is not deployed at all.
 		if entry, ok := catalogEntryOf(*cat, image); ok {
-			return entry, true, false, nil
+			return entry, true, throughFile, nil
 		}
 		return config.Entry{}, false, false, nil
 	}
