@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 )
 
 // credentialsServiceEnv is where a run learns the address of its
@@ -84,9 +85,7 @@ func (b *Backend) jobVariables(spec backend.LaunchSpec, full, socket string) (ma
 	vars["FUGARO_RUN"] = spec.Repo.Slug + "/" + spec.RunID
 	vars["FUGARO_BACKEND"] = backend.CloudBatch
 	vars[backend.BatchJobEnv] = full
-	// The deployed job this run stands in for is the job the launch names
-	// (LaunchSpec.Job): nothing launches a per-repository job any more (J5d-a).
-	vars[backend.DeployedJobEnv] = spec.Job
+	vars[backend.DeployedJobEnv] = deployedJobName(spec)
 	if socket != "" {
 		// The agent's own docker commands read this rather than a compiled-in
 		// default path (design §2.2, §4.3); it is allowlisted on the agent's
@@ -137,4 +136,21 @@ func (b *Backend) jobVariables(spec backend.LaunchSpec, full, socket string) (ma
 		vars[name] = value
 	}
 	return vars, nil
+}
+
+// deployedJobName is the deployed job a Batch run stands in for: the shared
+// project job the launch names (LaunchSpec.Job) when the workflow belongs to
+// one, and the per-repository workflow job otherwise -- gcp.JobName(slug,
+// workflow), the name the launcher computes for a job it deploys
+// (internal/infra) and the runner matches against (internal/runner's
+// matchJobName). It is the value of backend.DeployedJobEnv (R6).
+//
+// The launcher computes it and not the backend, exactly as it computes
+// LaunchSpec.Job: which job a workflow belongs to is a fact about the
+// project's profiles, which this seam does not read.
+func deployedJobName(spec backend.LaunchSpec) string {
+	if spec.Job != "" {
+		return spec.Job
+	}
+	return gcp.JobName(spec.Repo.Slug, spec.Workflow)
 }

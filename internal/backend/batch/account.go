@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 )
 
 // jobAccount is the service account the run's VMs run as: the account of the
@@ -21,21 +22,25 @@ import (
 // account is not among the per-repository ones it is read from
 // (internal/cli's batchBlockAccount, internal/infra's JobRunAccounts).
 //
-// The deployed job's account comes from the job the run stands in for rather
-// than from the block: a shared project job's account is not derivable from its
-// name -- that name is written, never parsed, so no reader can recover the
-// (profile, provider, account) triple it hashes (gcp.ProjectJobName, R2-5) --
-// so it is recorded, keyed by the job's own name (Options.JobAccounts). A
-// project job this installation records no account for is refused, because
-// running it under the block's account would be exactly the identity the policy
-// did not choose.
+// The two classes of deployed job (R1) get their account two ways, and both
+// come from the job the run stands in for rather than from the block:
 //
-// The account a per-repository job used to derive from its own two facts
-// (gcp.ServiceAccountID(slug, workflow)) is gone with the job model (J5d-a):
-// nothing launches a per-repository job any more, so this reads only the
-// recorded account of the deployed job the launch names.
+//   - a shared project job's account is not derivable from its name -- that
+//     name is written, never parsed, so no reader can recover the
+//     (profile, provider, account) triple it hashes (gcp.ProjectJobName,
+//     R2-5) -- so it is recorded, keyed by the job's own name
+//     (Options.JobAccounts). A project job this installation records no
+//     account for is refused, because running it under the block's account
+//     would be exactly the identity the policy did not choose.
+//   - a per-repository job's account is a derivation of its own two facts: it
+//     is gcp.ServiceAccountID(slug, workflow), the account the repository
+//     root creates for that job and the Cloud Run job of the same workflow
+//     runs as (internal/infra's spec.go), and the address is that id in this
+//     installation's project. A recorded entry for that job wins, so an
+//     installation that knows better than the derivation is not fought
+//     (Options.JobAccounts' keys are both classes' job names).
 //
-// The derived account WAS one of the project's run-class accounts -- the
+// The derived account IS one of the project's run-class accounts -- the
 // repository root creates it under the display name JobRunAccounts matches
 // (gcp.JobSADisplayName), which is why doctor's membership check passes for it
 // -- but existing as a run account is not the same as the compute root having
@@ -44,7 +49,7 @@ import (
 // project at that moment, infra.JobRunAccounts), and F13 is that nothing
 // applies that root again: `fugaro update` applies it only once BR6 has
 // landed. A workflow or a token variant added after the last provisioning
-// therefore names an account the provisioned grants do not cover: the
+// therefore derives an account the provisioned grants do not cover: the
 // launchers hold no actAs on it, so creating a job that names it is refused,
 // and its VM holds neither batch.agentReporter nor logging.logWriter, so a
 // job that did get created sits until the queue deadline. This backend cannot
@@ -84,16 +89,28 @@ import (
 // created, so a launch it refuses leaves no execution behind. It names the
 // project job and never anything a launcher could have put in a secret's place.
 func (b *Backend) jobAccount(spec backend.LaunchSpec) (string, error) {
-	if spec.Job == "" {
-		return "", fmt.Errorf("launching %s/%s: this launch names no deployed job, and a Batch job's VMs run as the account of the deployed job the run stands in for; nothing was created", spec.Repo.Slug, spec.Workflow)
-	}
-	job := spec.Job
+	job := deployedJobName(spec)
 	account, recorded := b.o.JobAccounts[job]
 	if !recorded || account == "" {
-		return "", fmt.Errorf("launching %s/%s: the workflow runs on the shared project job %s, and this installation records no account for it: a Batch job's VMs run as the account of the deployed job the run stands in for, and the block's single account is not that job's to run under; nothing was created", spec.Repo.Slug, spec.Workflow, spec.Job)
+		if spec.Job != "" {
+			return "", fmt.Errorf("launching %s/%s: the workflow runs on the shared project job %s, and this installation records no account for it: a Batch job's VMs run as the account of the deployed job the run stands in for, and the block's single account is not that job's to run under; nothing was created", spec.Repo.Slug, spec.Workflow, spec.Job)
+		}
+		account = perRepositoryJobAccount(b.o.GCPProject, spec.Repo.Slug, spec.Workflow)
 	}
 	if defaultComputeServiceAccountRE.MatchString(account) {
 		return "", fmt.Errorf("launching %s/%s: the account recorded for the deployed job %s is the default Compute Engine service account (%s), which is Editor on the project: a run's VMs must never run as it, so nothing was created", spec.Repo.Slug, spec.Workflow, job, account)
 	}
 	return account, nil
+}
+
+// perRepositoryJobAccount is the address of the account a per-repository
+// deployed job runs as: gcp.ServiceAccountID(slug, workflow) in this
+// installation's project. It is the account the repository root creates for
+// that job and the one the Cloud Run job of the same workflow carries
+// (internal/infra's spec.go), so a Batch run of that workflow runs as the
+// identity a Cloud Run run of it has. It is a derivation of the job's own two
+// facts, which is why a per-repository workflow needs no account recorded
+// anywhere while a shared project job's does.
+func perRepositoryJobAccount(project, slug, workflow string) string {
+	return gcp.ServiceAccountID(slug, workflow) + "@" + project + ".iam.gserviceaccount.com"
 }

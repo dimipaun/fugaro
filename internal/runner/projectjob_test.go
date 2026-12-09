@@ -45,16 +45,6 @@ func cloudRunExecution(job string) string {
 	return "projects/aurora-fp/locations/europe-west1/jobs/" + job + "/executions/" + job + "-aaaaa"
 }
 
-// fixtureProfileJob is the job the shared harness's cloud fixtures are in:
-// gcp.ProfileJobName of the profile a workflow that names none runs on and the
-// default catalog entry, which is the name the fixture's published policy
-// (fixtureJobPolicy) computes for it. A per-repository job is gone (J5d-a), so
-// this is the only cloud job a fixture places a run in unless it is about
-// another shape on purpose (projectjob_test.go's own nodes).
-func fixtureProfileJob() string {
-	return gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
-}
-
 // projectJob is one run's job identity as a fixture builds it: the name the
 // platform reports an execution of and the two repositories the run's own
 // halves name — the slug it was launched for (FUGARO_RUN) and the repository
@@ -207,23 +197,6 @@ const profileShape = `"cpu":2,"memory":"4Gi","timeout_class":"6h"`
 func projectPolicyFor(project, profile string) string {
 	return projectPolicyNamed(projectpolicy.DefaultProfileName, project, profile)
 }
-
-// projectPolicyServingProvider is projectPolicyFor with the default profile
-// serving another provider. A profile job's admission gates on the provider the
-// profile pins (projectpolicy.Admits), so a fixture whose run is for a
-// bitbucket repository needs a node whose default profile serves bitbucket.
-func projectPolicyServingProvider(provider, project string) string {
-	return `{"version":9,"allow_repos":` + project + `,"profiles":{"` + projectpolicy.DefaultProfileName +
-		`":{"provider":"` + provider + `",` + profileShape + `}}}`
-}
-
-// fixtureJobPolicy is the node the shared harness publishes (backend_test.go's
-// attachBackend): the smallest node that puts a run in a profile job under
-// J5d-a — the default profile, serving the fixture's own provider, plus the
-// fixture's repository admitted — and it is silent about everything else, so
-// the job environment's ceiling still rules the budget. A test about another
-// list, another profile or another provider publishes its own node over it.
-var fixtureJobPolicy = projectPolicyFor(`["*"]`, "")
 
 // projectPolicyNamed is projectPolicyFor for a profile of another name. A
 // default profile's own list is a record of the day it was written and not a

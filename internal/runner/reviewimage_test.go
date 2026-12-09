@@ -188,10 +188,9 @@ func TestReviewOfAPullRequestThatAddsAPngSendsNoImage(t *testing.T) {
 	cfg = strings.Replace(cfg, "reviewer: "+sonnet, "reviewer: "+pngReviewer, 1)
 	cfg = strings.Replace(cfg, "background: "+haiku, "background: "+pngReviewer, 1)
 	prices := `{"` + pngReviewer + `": {"input_per_m": 1, "output_per_m": 2}}`
-	b := newBK(t, cfg, "enforce", "50")
+	b := policyRun(t, cfg, "enforce", "50", pngPolicyNode())
 	wireRoutes(t, b.gw, []string{"deepseek/*"}, prices,
 		[]anthropicfake.Reply{anthropicfake.Compat{}.MessageOK(pngReviewer, pricing.Usage{Input: 1000, Output: 500})}, "acme/app")
-	publishNode(t, b, pngPolicyNode())
 
 	// The reviewer's price row: the owner's token rates, and no image rate.
 	m, ok := b.deps.Spend.Prices.Lookup(pngReviewer)

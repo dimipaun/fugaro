@@ -27,10 +27,10 @@ const (
 	// (Options.ServiceAccount). Since BR10 nothing a launch creates runs as it:
 	// a job's VMs run as the account of the deployed job the run stands in for.
 	testSA = "fugaro-job-acme-app@fake-project.iam.gserviceaccount.com"
-	// testJobSA is the account of the deployed job these tests' launches stand
-	// in for: the account the installation records for that job, which is what
-	// its VMs run as (BR10, D3103). Nothing derives it from a workflow any more
-	// (J5d-a).
+	// testJobSA is the account of the per-repository deployed job these tests'
+	// launches stand in for: gcp.ServiceAccountID(slug, workflow) in this
+	// installation's project, which is the account the repository root creates
+	// for that job and the one its Cloud Run job runs as (BR10, D3103).
 	testJobSA = "fugaro-acme-app-web-2dc53d2b@fake-project.iam.gserviceaccount.com"
 	testImage = "fake-region-docker.pkg.dev/fake-project/fugaro-acme-app/acme-app:1"
 	// testSecret is a Secret Manager secret *name*, never a value: the job
@@ -95,16 +95,8 @@ func testOptions(t *testing.T) Options {
 		// The installation's socket: the gid the VM reported, and the path
 		// Batch mounts it at (design §2.2). A run asks for it with
 		// LaunchSpec.Docker.
-		Docker:   Docker{SocketGID: testSocketGID},
-		Timeouts: testTimeouts{task: 30 * time.Minute, longest: time.Hour},
-		// The deployed job the suite's spec names, with the account the
-		// installation records for it: a Batch job's VMs run as the account of
-		// the deployed job the run stands in for, and nothing derives one from
-		// a workflow any more (J5d-a, BR10).
-		JobAccounts: map[string]string{
-			projectJob():    testJobSA,
-			backendtest.Job: testJobSA,
-		},
+		Docker:    Docker{SocketGID: testSocketGID},
+		Timeouts:  testTimeouts{task: 30 * time.Minute, longest: time.Hour},
 		Endpoints: Endpoints{Batch: bf.URL + "/", Logging: lf.URL + "/", NoAuth: true},
 	}
 }
@@ -127,17 +119,12 @@ func newTestBackend(t *testing.T, tweak func(*Options)) (*Backend, *gcpfake.Batc
 	return be, bf, lf, &warns
 }
 
-// spec is the run every test launches, the conformance suite's own, on the
-// shared project job these tests record an account for (projectJob). Nothing
-// launches a per-repository job any more (J5d-a), so a spec names the deployed
-// job it stands in for rather than falling back to one derived from the slug
-// and the workflow.
+// spec is the run every test launches, the conformance suite's own.
 func spec() backend.LaunchSpec {
 	return backend.LaunchSpec{
 		Repo:     backend.RepoRef{Repo: backendtest.Repo, Slug: backendtest.Slug},
 		Workflow: backendtest.Workflow,
 		RunID:    "20260927-100000-abcd",
-		Job:      projectJob(),
 	}
 }
 
@@ -621,7 +608,7 @@ const (
           "variables": {
             "FUGARO_BACKEND": "cloud-batch",
             "FUGARO_BATCH_JOB": "projects/fake-project/locations/fake-region/jobs/fugaro-acme-app-web-f31eb908886f",
-            "FUGARO_DEPLOYED_JOB": "fugaro-p-standard-github-team-a-c25e18804500",
+            "FUGARO_DEPLOYED_JOB": "fugaro-acme-app-web-2dc53d2bf3a6",
             "FUGARO_GCP_PROJECT": "fake-project",
             "FUGARO_PROJECT": "acme",
             "FUGARO_REGION": "fake-region",
@@ -697,7 +684,7 @@ const (
             "DOCKER_HOST": "unix:///var/run/docker.sock",
             "FUGARO_BACKEND": "cloud-batch",
             "FUGARO_BATCH_JOB": "projects/fake-project/locations/fake-region/jobs/fugaro-acme-app-web-f31eb908886f",
-            "FUGARO_DEPLOYED_JOB": "fugaro-p-standard-github-team-a-c25e18804500",
+            "FUGARO_DEPLOYED_JOB": "fugaro-acme-app-web-2dc53d2bf3a6",
             "FUGARO_GCP_PROJECT": "fake-project",
             "FUGARO_PROJECT": "acme",
             "FUGARO_REGION": "fake-region",

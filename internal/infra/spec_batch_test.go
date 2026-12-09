@@ -9,6 +9,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/batch"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 )
 
@@ -103,18 +104,12 @@ func TestABatchJobCarriesEveryVariableADeployedJobDoes(t *testing.T) {
 		}
 	}
 
-	// The deployed job the launch names (J5d-a): nothing derives one from the
-	// repository, and a Batch job's VMs run as the account recorded for the
-	// job the run stands in for.
-	const job = "fugaro-p-standard-github-team-a"
-	const jobAccount = "fugaro-p-standard-github-team-a@proj-1234.iam.gserviceaccount.com"
 	bf, lf := gcpfake.NewBatch(t), gcpfake.NewLogging(t)
 	b, err := batch.New(context.Background(), batch.Options{
 		GCPProject:     "proj-1234",
 		Region:         "us-east5",
 		FugaroProject:  "aurora",
 		JobEnv:         jobEnv,
-		JobAccounts:    map[string]string{job: jobAccount},
 		Image:          "us-east5-docker.pkg.dev/proj-1234/fugaro-webapp/web:1",
 		ServiceAccount: "fugaro-job-webapp@proj-1234.iam.gserviceaccount.com",
 		MachineType:    "e2-standard-4",
@@ -131,7 +126,6 @@ func TestABatchJobCarriesEveryVariableADeployedJobDoes(t *testing.T) {
 		Repo:     backend.RepoRef{Repo: "acme/webapp", Slug: "acme-webapp"},
 		Workflow: "web",
 		RunID:    "20261121-000000-abcd",
-		Job:      job,
 	}); err != nil {
 		t.Fatalf("Launch: %v", err)
 	}
@@ -166,7 +160,7 @@ func TestABatchJobCarriesEveryVariableADeployedJobDoes(t *testing.T) {
 	for name, want := range map[string]string{
 		"FUGARO_RUN":           "acme-webapp/20261121-000000-abcd",
 		backend.BatchJobEnv:    creates[0].Name,
-		backend.DeployedJobEnv: job,
+		backend.DeployedJobEnv: gcp.JobName("acme-webapp", "web"),
 	} {
 		if got := vars[name]; got != want {
 			t.Errorf("the Batch job's %s = %v, want %q", name, got, want)

@@ -43,14 +43,25 @@ func RepoStatePrefix(slug string) string { return StatePrefixRepos + slug }
 type RepoRootOptions struct {
 	// AllowJobDelete lowers the jobs' deletion protection, for offboarding.
 	AllowJobDelete bool
+	// NoPerRepoJobs drops the repository's workflow set, so the root plans no
+	// per-repository job, job service account or secret mount (job-model J5c,
+	// the spec's "What goes"). It is the job model's switch: `fugaro update`
+	// sets it once the installation's launches moved to the profile jobs, and a
+	// repository whose own root was never re-applied with the switch keeps every
+	// job it has (G9, D147).
+	NoPerRepoJobs bool
 }
 
-// RepoRootSpec is the spec of the repository's OWN root: spec with the
-// repository's workflow set dropped, so the root names no per-repository job,
-// job service account or secret mount (J5c, J5d-a). Addresses stops producing
-// their addresses, Retirements reads each address the state still holds as one
-// — the guarded flow, never a plan that destroys a deletion-protected job — and
-// the tfvars the plan reads agree.
+// RepoRootSpec is the spec of the repository's OWN root: spec with the job
+// model's switch applied. NoPerRepoJobs drops the repository's workflow set,
+// and that is the whole of J5c: the root then names no per-repository job, job
+// service account or secret mount, so Addresses stops producing their
+// addresses, Retirements reads each address the state still holds as one — the
+// guarded flow, never a plan that destroys a deletion-protected job — and the
+// tfvars the plan reads agree with both. The switch is what makes the three
+// halves one answer, so it is applied to the spec and not to the vars alone. A
+// repository whose own root was never re-applied with it keeps every workflow
+// (G9, D147).
 //
 // An empty set and not a nil one: var.repo.workflows is the workflow module's
 // for_each, which a null would refuse, and the tfvars carry the key either way.
@@ -59,8 +70,8 @@ type RepoRootOptions struct {
 // check job, its secret containers and their grants — is not this step's and
 // stays (IM3, IM4, IM5): Readiness reads the emptied spec, so those are the
 // same addresses they were.
-func RepoRootSpec(spec RepoSpec) RepoSpec {
-	if len(spec.Workflows) == 0 {
+func RepoRootSpec(spec RepoSpec, o RepoRootOptions) RepoSpec {
+	if !o.NoPerRepoJobs || len(spec.Workflows) == 0 {
 		return spec
 	}
 	spec.Workflows = map[string]WorkflowSpec{}
@@ -68,16 +79,16 @@ func RepoRootSpec(spec RepoSpec) RepoSpec {
 }
 
 // RepoRootVars is the repository root's terraform.tfvars.json: RepoVars, with
-// the repository's workflow set dropped (RepoRootSpec) and allow_job_delete,
-// which is always written so that a run without --allow-job-delete puts the
-// protection back.
+// the job model's switch applied (RepoRootSpec) and allow_job_delete, which is
+// always written so that a run without --allow-job-delete puts the protection
+// back.
 //
-// The repository module instantiates the workflow module with for_each =
-// var.repo.workflows, so an empty set is a root that plans no per-repository
-// job, no job service account and no secret mount. Nothing else of the module
-// reads the workflow set but its two validations.
+// The repository module a release behind applied instantiates the workflow
+// module with for_each = var.repo.workflows, so an empty set is a root that
+// plans no per-repository job, no job service account and no secret mount.
+// Nothing else of the module reads the workflow set but its two validations.
 func RepoRootVars(spec RepoSpec, o RepoRootOptions) ([]byte, error) {
-	data, err := RepoVars(RepoRootSpec(spec))
+	data, err := RepoVars(RepoRootSpec(spec, o))
 	if err != nil {
 		return nil, err
 	}

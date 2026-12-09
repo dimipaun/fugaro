@@ -176,19 +176,15 @@ func (e *cloudEnv) launchConfigWhereTheTreeGivesNone(ctx context.Context, spec *
 	// The read below is only the question "has this project published profiles
 	// at all", and it is asked before any document is looked for because it
 	// decides whether there is anything to decide: with no profile published
-	// there is no job to place the workflow on, and the ref's own document
-	// decides nothing (noProfileJobRefusal, J5d-a).
-	//
-	// A policy this CLI cannot read is a refusal of its own, in the reader's
-	// own words (policyReadErr, the same mapping the checkout path applies
-	// below): the answer nil means "this project's policy selects no profile
-	// job" and never "the policy could not be read", so a read failure is said
-	// as what it is rather than as a placement the user would go looking for.
+	// the per-repository job is not a guess — it is the only job there is, and
+	// every launch runs on it — so a launch that cannot read a document is left
+	// on it rather than refused. A policy this CLI cannot read is not refused
+	// here either: that is the launch gate's and the runner's refusal, in their
+	// own words, and it is not this decision's — a launcher that calls jobs.run
+	// itself must not be stopped by a job it resolves
+	// (TestPolicySinceGateIsNotOnTheRunnerPath).
 	p, found, err := e.policy.read(ctx, e.lc)
-	if err != nil {
-		return nil, policyReadErr(err)
-	}
-	if !found || p == nil || len(p.Profiles) == 0 {
+	if err != nil || !found || p == nil || len(p.Profiles) == 0 {
 		return nil, nil
 	}
 	return e.launchDocumentAtTheRef(ctx, spec)
@@ -316,10 +312,10 @@ func (e *cloudEnv) projectJobOfRecord(ctx context.Context, job string) (*launchP
 		Timeout: timeout + backend.TaskTimeoutSlack}, true, nil
 }
 
-// launchProjectJobFor resolves the profile job spec runs on, or refuses the
-// launch when this project's published policy and mapping place the workflow on
-// none (noProfileJobRefusal, J5d-a). It never writes and never launches: it
-// decides, and every refusal of the launch itself is elsewhere.
+// launchProjectJobFor resolves the project job spec runs on, and returns nil
+// for the per-repository path — the job of (slug, workflow), which the backend
+// resolves itself. It never writes and never
+// launches: it decides, and every refusal of the launch itself is elsewhere.
 //
 // slug is the repository's storage slug, which the launch already resolved
 // (runstore.Open's own): the record of a run this launch continues is stored
@@ -360,8 +356,7 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 		// (launchConfigWhereTheTreeGivesNone), and its answer is nil for every
 		// state that selects nothing: a provider no shared job serves, a
 		// project that published no profile, and a ref whose tree carries no
-		// document. Every one of them leaves the workflow with no profile job,
-		// which is this launch's refusal (noProfileJobRefusal, J5d-a).
+		// document.
 		//
 		// The cache is installed here for a caller that reached this decision
 		// directly (a test, or a launch shape that installed none): this
@@ -375,13 +370,13 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 			return nil, err
 		}
 		if cfg == nil {
-			return nil, noProfileJobRefusal(spec.Repo, spec.Workflow)
+			return nil, nil
 		}
 		co = cfg
 	}
 	w, ok := co.Workflows[spec.Workflow]
 	if !ok {
-		return nil, noProfileJobRefusal(spec.Repo, spec.Workflow)
+		return nil, nil
 	}
 	// The checkout mode decides the image a run lands in and no longer which
 	// job it is (D2304): a `checkout: baked` workflow runs on a shared project
@@ -395,7 +390,7 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 		return nil, policyReadErr(err)
 	}
 	if !found || p == nil {
-		return nil, noProfileJobRefusal(spec.Repo, spec.Workflow)
+		return nil, nil
 	}
 	// The repository's provider, first, because it decides more than the job's
 	// provider axis now: a workflow that names no job profile runs on the
@@ -412,16 +407,19 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 		profile = runner.ProjectJobDefaultProfile(p, provider)
 	}
 	if profile == "" {
-		return nil, noProfileJobRefusal(spec.Repo, spec.Workflow)
+		return nil, nil
 	}
 	pr, err := p.ProfileFor(profile)
 	if err != nil {
-		// A profile the policy does not define is refused here, at the job
-		// decision, with the same words a workflow no profile names gets: an
-		// explicit selection the policy does not define would otherwise halt
-		// the run at the runner's own check (internal/runner's
-		// checkJobProfile, task 3.1), past the claim and the budget token.
-		return nil, noProfileJobRefusal(spec.Repo, spec.Workflow)
+		// A profile the policy does not define is not this launcher's to
+		// refuse, and falling back to the per-repository job is not falling
+		// back to another profile: an explicit selection the policy does not
+		// define is refused at run start by the runner's own check
+		// (internal/runner's checkJobProfile, task 3.1), and no profile at all
+		// is undefined only in a policy that defines no profiles — an
+		// installation that has not migrated, which runs on its own jobs
+		// exactly as it did.
+		return nil, nil
 	}
 	// A project job serves exactly its profile's provider: the provider is an
 	// axis of the job's name, and the runner binds the run's slug — computed
@@ -441,7 +439,7 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	// backend's missing job — for a repository that is supposed to keep the job
 	// it has always had (design §4.5, D5 as amended; docs/project-layer.md).
 	if provider != pr.Provider || !sharedJobProvider(pr.Provider) {
-		return nil, noProfileJobRefusal(spec.Repo, spec.Workflow)
+		return nil, nil
 	}
 	// The repository must be admitted to the profile, not only to the
 	// project's allow_repos the launch gate checked (run_allowlist.go's
@@ -473,6 +471,12 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	if err != nil {
 		return nil, err
 	}
+	// The timeout_class of a decoded policy is a duration: projectpolicy's
+	// strict decode validates every profile (validProfiles → validTimeoutClass)
+	// before this read can return one, which is why the error is dropped here
+	// as it is in internal/infra's ProjectJobs, the function that deployed the
+	// job with this same number.
+	timeout, _ := config.ParseDuration(pr.TimeoutClass)
 	// The choice this launch is, spelled as the contract spells it: the
 	// repository as the project's own canonical name (never the slug, which
 	// names no provider), the workflow as fugaro.yaml writes it, and the
@@ -495,41 +499,40 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	// the repository name launchCanonical just refused, so no refusal is owed
 	// here.
 	key, _ := projectpolicy.WorkflowImageKey(provider, spec.Repo, spec.Workflow)
-	entry, switched := p.WorkflowImages[key]
-	if !switched {
-		// A workflow the mapping does not name has no profile job: the
-		// job model retired the per-account job the launcher used to keep for
-		// it (J5d-a), so the launch is refused rather than sent to a job no
-		// installation deploys any more.
-		return nil, noProfileJobRefusal(spec.Repo, spec.Workflow)
+	if entry, switched := p.WorkflowImages[key]; switched {
+		// The job a switched installation deployed for this pair (J2b, F13),
+		// on Cloud Run's maximum timeout — so the run's own clock is its bound
+		// and the profile's class is no ceiling any run has to fit into
+		// (F7, F24). The name is the one derivation the installer deploys and
+		// the runner places a run with, and no side holds a second answer
+		// (TestLauncherRunnerInfraAgree). A workflow's total is never zero: a
+		// document that writes none is given the default three hours by
+		// config's own defaults, so no launch can bound an execution by the
+		// slack alone.
+		total := w.Timeouts.Total.Duration
+		return &launchProjectJob{
+			Name:       gcp.ProfileJobName(choice.Profile, entry),
+			ProfileJob: true,
+			Profile:    choice.Profile,
+			Provider:   pr.Provider,
+			Account:    account,
+			Timeout:    total + backend.TaskTimeoutSlack,
+			RunTimeout: total,
+		}, nil
 	}
-	// The job a switched installation deployed for this pair (J2b, F13), on
-	// Cloud Run's maximum timeout — so the run's own clock is its bound and the
-	// profile's class is no ceiling any run has to fit into (F7, F24). The name
-	// is the one derivation the installer deploys and the runner places a run
-	// with, and no side holds a second answer (TestLauncherRunnerInfraAgree). A
-	// workflow's total is never zero: a document that writes none is given the
-	// default three hours by config's own defaults, so no launch can bound an
-	// execution by the slack alone.
-	total := w.Timeouts.Total.Duration
+	// The name is computed from the choice, which is the profile the launch
+	// decided on: the provider and the account are its own two axes, so a name
+	// built from any other profile would be the name of a job nobody deployed
+	// (contract.md: the runner matches CLOUD_RUN_JOB against this same
+	// computation). A workflow the mapping does not name keeps that job, and
+	// this launch's request for it is what it was before the mapping existed.
 	return &launchProjectJob{
-		Name:       gcp.ProfileJobName(choice.Profile, entry),
-		ProfileJob: true,
-		Profile:    choice.Profile,
-		Provider:   pr.Provider,
-		Account:    account,
-		Timeout:    total + backend.TaskTimeoutSlack,
-		RunTimeout: total,
+		Name:     gcp.ProjectJobName(choice.Profile, pr.Provider, account),
+		Profile:  choice.Profile,
+		Provider: pr.Provider,
+		Account:  account,
+		Timeout:  timeout + backend.TaskTimeoutSlack,
 	}, nil
-}
-
-// noProfileJobRefusal refuses a launch whose workflow this project's published
-// policy and mapping do not place on a profile job (J5d-a): every launch runs
-// on a profile job now, so a repository or workflow the migration left behind
-// is refused rather than sent to a per-repository job nothing deploys any more.
-// The one fix is the migration.
-func noProfileJobRefusal(repo, workflow string) error {
-	return userErr("cannot place %s's workflow %q on a job: every launch runs on a profile job now, and this project's published policy names none for it. Run `fugaro update` in %s's checkout to migrate the workflow, then launch again", repo, workflow, repo)
 }
 
 // projectJobIndex places a run's Cloud Run job, for the readers that show it

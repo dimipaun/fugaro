@@ -10,7 +10,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -193,9 +192,9 @@ func TestUpdateWritesTheDefaultEntryOnlyWhenEveryRepoIsAdmitted(t *testing.T) {
 	// And the shared job of every profile is deployed on it: the entry is the
 	// image of a job whose repository names none (F21), which is every job the
 	// profile deploys until an operator curates a baked image into the entry.
-	jobs := installationProfileJobs(t, r)
+	jobs := installationProjectJobs(t, r)
 	if len(jobs) == 0 {
-		t.Fatalf("this update deployed no shared job at all: %v", r.tfvars(t)[infra.ProfileJobsKey])
+		t.Fatalf("this update deployed no shared job at all: %v", r.tfvars(t)["project_jobs"])
 	}
 	for _, name := range slices.Sorted(maps.Keys(jobs)) {
 		job, _ := jobs[name].(map[string]any)

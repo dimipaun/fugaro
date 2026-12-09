@@ -15,6 +15,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
@@ -22,7 +23,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -106,19 +106,7 @@ func attachBackend(t *testing.T, g *gw, mode string) *bk {
 	b.db.Set(budget.PathLimits, budget.Limits{MaxReserveMicros: micros(5_000_000)})
 	b.db.Set(budget.PathCapsGlobal, budget.GlobalCaps{DailyMicros: micros(150_000_000), PerRunMicros: micros(20_000_000)})
 	b.db.Set(budget.PathCapsRepo(repoSlug), budget.RepoCaps{DailyMicros: micros(60_000_000), PerRunMicros: micros(20_000_000), Repo: "acme/app"})
-	// The published policy a profile job needs: the marker the owner's rules
-	// deploy, and the node (fixtureJobPolicy) that names the profile the run's
-	// job is and admits the fixture's repository. A test about another node
-	// publishes its own over it (policyRun, admissionRunCfg, publishPolicy).
-	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	b.db.Set(projectpolicy.PathShared(), json.RawMessage(fixtureJobPolicy))
 	b.bucket = withBucket(g.harness)
-	// A project job's clone URL is computed from the policy (cloneURL) and not
-	// read from the job's environment (FUGARO_REMOTE stops being read on a
-	// project job), so the fixture makes the URL the run will compute resolve
-	// into its own bare repository — the same make-local every profile-job test
-	// does for itself (projectHost).
-	projectHost(t, b)
 	// A run whose job carries an identity is a job run, and its job names the
 	// installation's credentials service: `fugaro exec` is a local invocation
 	// that claims nothing and is handed no service address at all (D149), so
@@ -147,11 +135,7 @@ func attachBackend(t *testing.T, g *gw, mode string) *bk {
 	}
 	g.deps.Local = false
 	g.deps.Project = "aurora"
-	// The run is in a profile job (J5d-a): nothing places a per-repository job
-	// any more, so the name the platform reports is fixtureProfileJob's, and
-	// the project's published policy — which this fixture publishes below — is
-	// what places it.
-	g.deps.Execution = cloudRunExecution(fixtureProfileJob())
+	g.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
 	g.deps.GatewayUpstream = ""
 	if envValue(g.deps.Env, runner.CredentialsServiceURLEnv) == "" {
 		g.deps.Env = append(g.deps.Env, runner.CredentialsServiceURLEnv+"="+g.up)

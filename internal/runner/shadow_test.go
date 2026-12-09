@@ -652,32 +652,26 @@ func TestShadowBudgetBackendFailureIsInfraError(t *testing.T) {
 
 	t.Run("unwritable managed settings", func(t *testing.T) {
 		g, _ := armGW(t, armMigratedCfg(t), "50", challengerModel, armLayer)
+		g.deps.ManagedSettingsPath = filepath.Join(t.TempDir(), "absent", "managed-settings.json")
 		// The directory is the image's, so the run that takes the precondition
 		// is a cloud one: a local invocation has no image, holds no such
 		// directory to require, and takes neither the check nor the write
 		// (AB1b, D149; the #3481 finding, and
-		// TestALocalRunNeedsNoManagedSettingsDirectory). attachBackend is that
-		// shape — Deps.Local false, the project its job names, the run in the
-		// profile job the published policy places (J5d-a): a cloud run in a
-		// job the policy does not compute is refused before this check.
-		b := attachBackend(t, g, "enforce")
-		// The node the backend published carries the route the arm's model
-		// needs: on a profile job the node's providers are the run's whole
-		// route table (resolvePolicy, J5d-a), and the backend's own node is
-		// written before this fixture wires its provider.
-		publishNode(t, b, fixtureJobPolicy)
-		b.deps.ManagedSettingsPath = filepath.Join(t.TempDir(), "absent", "managed-settings.json")
-		b.deps.Env = append(b.deps.Env, "CLOUD_RUN_EXECUTION=exec-1")
-		pushes := countPushes(t, b.harness)
-		rec, err := b.run(t)
+		// TestALocalRunNeedsNoManagedSettingsDirectory).
+		g.deps.Local = false
+		g.deps.Project = "aurora"
+		g.deps.Execution = cloudRunExecution(fixtureJob())
+		g.deps.Env = append(g.deps.Env, "CLOUD_RUN_EXECUTION=exec-1")
+		pushes := countPushes(t, g.harness)
+		rec, err := g.run(t)
 		if err == nil || rec == nil || rec.Status != runstore.StatusInfraError || rec.Outcome != runstore.OutcomeNone {
 			t.Fatalf("record = %+v, err = %v; want an infra_error with outcome none", rec, err)
 		}
 		if !strings.Contains(rec.Reason, "can't hold Claude Code's managed settings") {
 			t.Fatalf("the reason does not name the managed settings: %q", rec.Reason)
 		}
-		if len(b.agent.calls) != 0 || pushes() != 0 {
-			t.Fatalf("a run that stopped at bootstrap ran a stage or pushed: calls %d, pushes %d", len(b.agent.calls), pushes())
+		if len(g.agent.calls) != 0 || pushes() != 0 {
+			t.Fatalf("a run that stopped at bootstrap ran a stage or pushed: calls %d, pushes %d", len(g.agent.calls), pushes())
 		}
 	})
 }

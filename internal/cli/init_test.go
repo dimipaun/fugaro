@@ -2237,57 +2237,6 @@ func TestInitRefusesAProjectJobDeleteWhateverAllowDeleteNames(t *testing.T) {
 	}
 }
 
-// TestInitDefersAProjectJobDeleteWithARunInFlight is the same plan as the
-// refusal above, with one fact changed: a run is executing on the job. D3450
-// answers that fact before the refusal does (init.go's guard asks tf.Deferred
-// first), so the job is neither taken down nor refused — the root's apply is
-// left for the update that runs once the execution has finished, exactly as
-// the repository root's own job is (TestGuardSkipsRootWithJobInFlight). The
-// plan names both a per-repository job's project module and the grant beside
-// it, so the refusal the other order reaches is the project-job one.
-//
-// Mutation (run, restore): guard asks infra.RefuseProjectJobDeletes before
-// tf.Deferred — the run stops on the refusal instead of leaving the root.
-func TestInitDefersAProjectJobDeleteWithARunInFlight(t *testing.T) {
-	const job = "fugaro-p-acme-standard-github-0123456789ab"
-	r := newInitRig(t)
-	r.stateBucket()
-	mod := `module.project["` + gcp.ProjectJobName("standard", "github", "") + `"]`
-	r.setPlan(t,
-		change(mod+`.google_cloud_run_v2_job_iam_member.launcher["user:launcher@example.com"]`, "delete"),
-		planChange{"address": mod + ".google_cloud_run_v2_job.this",
-			"type": "google_cloud_run_v2_job",
-			"change": map[string]any{"actions": []string{"delete"},
-				"before": map[string]any{"name": job}, "after": map[string]any{}}})
-	// The execution: created and never finished, which is what a run in flight
-	// looks like to infra.JobInFlight's read.
-	r.run.Project, r.run.Region = initProject, "us-east5"
-	r.run.SetJob(job, nil, "")
-	r.run.Start(job)
-	// The confirmation: a run that may not confirm leaves the step, and this
-	// test is about the fact the guard answers before it is asked.
-	fakeTerminal(t)
-
-	out, errOut, err := executeStdin(t, askYes, "setup")
-	if err != nil {
-		t.Fatalf("exit %d, err %v\n%s%s", ExitCode(err), err, out, errOut)
-	}
-	if applies := len(r.ran(t, "apply")); applies != 0 {
-		t.Fatalf("applies = %d, want none: a plan that removes a job with a run on it is left for a later update", applies)
-	}
-	if !r.run.HasJob(job) {
-		t.Fatalf("the job the run is executing on is gone: deleted %v", r.run.JobDeletes())
-	}
-	// The step says why it changed nothing rather than "No changes". Only the
-	// prefix is readable here: the screen copy of a step's reason is cut at
-	// report.Short's 70 runes and this line names the job past that, so the
-	// name the reader gets whole is the log's (loop.view's logRow).
-	want := "nothing was applied: a run is executing on"
-	if !strings.Contains(out+errOut, want) {
-		t.Errorf("the run does not say %q:\n%s%s", want, out, errOut)
-	}
-}
-
 // TestPrintCeilingDoesNotCarryGovernanceInAnUntaggedBuild: `update --repo`
 // states the ceiling the run will clamp against, and a build that links no
 // ee/ features has no governance in that ceiling whatever the project layer

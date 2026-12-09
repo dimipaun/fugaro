@@ -23,8 +23,8 @@ import (
 // a bucket that is gone -- fails the same way on the retry, which is where
 // the retry stops.
 func TestFinalRecordWriteIsRetriedWithAFreshToken(t *testing.T) {
-	g := newBK(t, "", "off", "")
-	h := g.harness
+	h := newHarness(t, "", nil)
+	withBucket(h)
 	h.deps.Execution = exec1
 	var mu sync.Mutex
 	var finals, failures int
@@ -59,8 +59,8 @@ func TestFinalRecordWriteIsRetriedWithAFreshToken(t *testing.T) {
 // is reported the same way the second time and the run still ends
 // infra_error, so the one retry cannot hide a write that will never land.
 func TestFinalRecordWriteIsNotRetriedForever(t *testing.T) {
-	g := newBK(t, "", "off", "")
-	h := g.harness
+	h := newHarness(t, "", nil)
+	withBucket(h)
 	h.deps.Execution = exec1
 	var mu sync.Mutex
 	var finals int

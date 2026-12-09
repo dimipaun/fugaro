@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -840,17 +841,34 @@ func budgetPRs(spec *task.Spec) []int {
 // release beside it gives the same launch.
 //
 // The window is the target job's own timeout (a long job elsewhere must not
-// lengthen it). The launch resolved it already (project_job.go: the workflow's
-// own timeouts.total on the job the installation deployed for (profile, entry),
-// the profile's timeout_class on the per-account one — the number each job is
-// bounded by, so there is nothing to read back from the API). A launch that
-// resolved no job is refused before this (launchProjectJobFor, J5d-a), so there
-// is no repository job to read a timeout from either.
+// lengthen it). On a shared project job the launch resolved it already
+// (project_job.go: the workflow's own timeouts.total on the job a switched
+// installation deployed for (profile, entry), the profile's timeout_class on
+// the per-account one — the number each job is bounded by, so there is nothing
+// to read back from the API). Elsewhere
+// it is the job a run actually starts, the repository's own job of the bare
+// workflow (repoJobVariant), not any account variant of it — the job carries no
+// account segment (JX6).
 func (e *cloudEnv) launchIdentityWindow(ctx context.Context, slug string, spec *task.Spec, job *launchProjectJob) (time.Duration, error) {
-	if job == nil {
-		return 0, userErr("this launch resolved no job to run on, and its identity's window is the job's own task timeout: nothing was launched. Run `fugaro update` in %s's checkout to migrate its workflow onto a profile job, then launch again", spec.Repo)
+	var jobTimeout time.Duration
+	var err error
+	switch {
+	case job != nil:
+		jobTimeout = job.Timeout
+	default:
+		if variant, ok := repoJobVariant(spec.Workflow); ok {
+			jobTimeout, err = e.be.TaskTimeout(ctx, slug, variant)
+		} else {
+			err = backend.ErrNotFound // not a workflow name: no job can match it either
+		}
+		if errors.Is(err, backend.ErrNotFound) {
+			// No such job: the launch itself reports that, after the mint.
+			jobTimeout, err = backend.DefaultTaskTimeout, nil
+		}
+		if err != nil {
+			return 0, remote(err)
+		}
 	}
-	jobTimeout := job.Timeout
 	if o := launchTimeoutOf(spec); o > 0 {
 		jobTimeout = max(jobTimeout, o+backend.TaskTimeoutSlack)
 	}
@@ -910,9 +928,10 @@ func (e *cloudEnv) budgetJobBackend(ctx context.Context, slug string, spec *task
 }
 
 // launchJobName is the deployed job this launch's execution lands on: the
-// profile job the launch resolved by name (J5d-a — every launch runs on one).
-// "" where this launch resolved none, which is a launch refused before any of
-// these reads (launchProjectJobFor).
+// shared project job the launch resolved by name, else the repository's own job
+// of the bare workflow, exactly as the backend derives it (gcp's jobFor). ""
+// where this launch names a workflow that is no job name, which the launch's
+// own steps refuse. The job carries no account segment (JX6).
 //
 // Two readers hold it — the mint's budget-database check and the identity ask's
 // own (executionServesTheService) — because both ask a deployed job's
@@ -921,6 +940,9 @@ func (e *cloudEnv) budgetJobBackend(ctx context.Context, slug string, spec *task
 func launchJobName(slug string, spec *task.Spec, job *launchProjectJob) string {
 	if job != nil {
 		return job.Name
+	}
+	if variant, ok := repoJobVariant(spec.Workflow); ok {
+		return gcp.JobName(slug, variant)
 	}
 	return ""
 }
