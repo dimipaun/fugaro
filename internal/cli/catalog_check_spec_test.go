@@ -2,15 +2,24 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
+	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -173,8 +182,12 @@ func TestCatalogCheckSpecRoundTripsThroughItsReader(t *testing.T) {
 	}
 
 	// And each repository's own facts are the ones the job cross-checks before
-	// it submits anything: this fugaro's slug, and the build account that slug
-	// has.
+	// it submits anything: this fugaro's slug, and the source a build of one of
+	// its entries clones. Neither the repository's own build account nor its
+	// git credential is among them any more (D3815): every build runs as the
+	// project's build identity (B6) and clones through the credentials service
+	// (IS8), so there is no account left for the job and this fugaro to
+	// disagree about, and neither field is required of a spec that names none.
 	for _, r := range e.spec.Repositories {
 		slug, err := task.Slug(r.Provider, r.Repo)
 		if err != nil {
@@ -183,10 +196,7 @@ func TestCatalogCheckSpecRoundTripsThroughItsReader(t *testing.T) {
 		if r.Slug != slug {
 			t.Errorf("the spec names %s as %s, and this fugaro names it %s: the job refuses the whole run over it", r.Repo, r.Slug, slug)
 		}
-		if want := gcp.BuildServiceAccountID(slug) + "@" + lc.GCPProject + ".iam.gserviceaccount.com"; r.BuildServiceAccount != want {
-			t.Errorf("the spec builds %s as %s, want %s", r.Repo, r.BuildServiceAccount, want)
-		}
-		if r.GitSecretID == "" || r.GitUser == "" || r.RepoURL == "" || r.BaseBranch == "" || r.Workflow == "" {
+		if r.RepoURL == "" || r.BaseBranch == "" || r.Workflow == "" {
 			t.Errorf("the spec's repository %s is incomplete: %+v", r.Repo, r)
 		}
 	}
@@ -216,6 +226,218 @@ func TestCatalogCheckSpecRoundTripsThroughItsReader(t *testing.T) {
 		if r.Records.Expression != gcp.CatalogRepositoryRecordsCondition(bucket, r.Slug) || r.Records.Title != gcp.CatalogRepositoryRecordsConditionTitle(r.Slug) {
 			t.Errorf("the records grant of %s is %+v, want %s under the title for %s", r.Slug, r.Records, gcp.CatalogRepositoryRecordsCondition(bucket, r.Slug), r.Slug)
 		}
+	}
+}
+
+// TestCatalogCheckSpecIgnoresOldAccountFields: the repository's own build
+// account and its git credential are not facts the job needs (D3815). Every
+// build it submits runs as the project's build identity (B6) and clones
+// through the installation's credentials service (IS8), so neither field
+// decides anything: a spec an earlier release's update wrote, carrying both, is
+// read as the catalog it names, and one carrying neither — the shape this
+// release's producer writes — is read too rather than refused for the absence.
+//
+// A value either field does carry reaches nothing, so the reader hands it back
+// as the bytes it was: nothing normalizes it and nothing compares it against
+// the project's own identity, which is what the cross-check that is gone did.
+func TestCatalogCheckSpecIgnoresOldAccountFields(t *testing.T) {
+	cc, lc := installationCatalogCheck(t, catalogProducerLocal, infra.InstallOptions{})
+	if cc == nil {
+		t.Fatal("the installation tfvars carry no catalog_check")
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(cc.Env[infra.CatalogCheckSpecEnv]), &doc); err != nil {
+		t.Fatalf("%s: %v", infra.CatalogCheckSpecEnv, err)
+	}
+	repos, ok := doc["repositories"].([]any)
+	if !ok || len(repos) != 2 {
+		t.Fatalf("the spec names the repositories %v, want the local config's two", doc["repositories"])
+	}
+	for _, name := range []string{infra.ProjectEnv, infra.GCPProjectEnv, infra.RegionEnv, infra.BucketEnv} {
+		t.Setenv(name, cc.Env[name])
+	}
+	read := func(t *testing.T, d map[string]any) catalogJobEnv {
+		t.Helper()
+		raw, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(catalogCheckSpecEnv, string(raw))
+		e, err := readCatalogJobEnv()
+		if err != nil {
+			t.Fatalf("the job refuses the spec (%v): an installation whose spec carries neither field would run no check at all", err)
+		}
+		return e
+	}
+
+	// The shape this release's producer writes: neither field anywhere.
+	for _, r := range repos {
+		m, ok := r.(map[string]any)
+		if !ok {
+			t.Fatalf("the spec's repository %v is not an object", r)
+		}
+		delete(m, "build_service_account")
+		delete(m, "git_secret_id")
+	}
+	e := read(t, doc)
+	if len(e.spec.Repositories) != 2 {
+		t.Fatalf("the reader read %d repositories, want the spec's two", len(e.spec.Repositories))
+	}
+	for _, r := range e.spec.Repositories {
+		if r.BuildServiceAccount != "" || r.GitSecretID != "" {
+			t.Errorf("the reader read %s's account and credential as %q and %q, want both empty", r.Repo, r.BuildServiceAccount, r.GitSecretID)
+		}
+	}
+
+	// And the shape an earlier update left: both present, the account another
+	// project's, and empty on the second repository — which is the value the
+	// requirement that is gone refused.
+	other := gcp.BuildServiceAccountID(mustSlug("bitbucket", "acme/app")) + "@proj-9999.iam.gserviceaccount.com"
+	for i, r := range repos {
+		m := r.(map[string]any)
+		m["build_service_account"], m["git_secret_id"] = other, "projects/proj-9999/secrets/elsewhere"
+		if i == 1 {
+			m["build_service_account"], m["git_secret_id"] = "", ""
+		}
+	}
+	e = read(t, doc)
+	if got := e.spec.Repositories[0].BuildServiceAccount; got != other {
+		t.Errorf("the reader read the account as %q, want the spec's own %q: nothing normalizes it", got, other)
+	}
+	if got := e.spec.Repositories[0].GitSecretID; got != "projects/proj-9999/secrets/elsewhere" {
+		t.Errorf("the reader read the credential as %q, want the spec's own", got)
+	}
+	if e.name != lc.Name || e.gcpProject != lc.GCPProject {
+		t.Errorf("the reader read the project as %s/%s, want %s/%s", e.name, e.gcpProject, lc.Name, lc.GCPProject)
+	}
+}
+
+// catalogResubmitLocal is the installation the resubmitter below is about: one
+// repository, one Dockerfile-sourced entry, and the credentials service address
+// an entry's build asks for the git credential it clones with (IS8). The
+// workflow is `app` so the smoke spec the rebuild submits is the one
+// catalogCheckSelftest renders.
+const catalogResubmitLocal = `version: 1
+name: aurora
+gcp_project: proj-1234
+region: us-east5
+runs_bucket: fugaro-runs-proj-1234
+registry: us-east5-docker.pkg.dev/proj-1234/fugaro
+registry_host: us-east5-docker.pkg.dev/proj-1234
+credentials_service: { url: https://credentials.example.com }
+user: test@example.com
+base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc }
+repos:
+  acme/app: { provider: bitbucket, workflows: [app] }
+image_catalog:
+  entries:
+    - name: tools
+      tags: [node]
+      source: { kind: dockerfile, repo: acme/app, path: .fugaro/tools.Dockerfile }
+`
+
+// TestCatalogResubmitterSubmitsAsTheIdentity: a rebuild `fugaro update` submits
+// is the job's own request (R1, B2) — the project's build identity (B6), the
+// installation's credentials service as the one place the clone step asks for
+// the git credential (IS8, D3330), the definition the runs bucket holds pinned
+// by generation and sha256, and the commit the entry's record names.
+//
+// Nothing on the path opens a checkout or reads a repository: the record is
+// read at the project-wide key A1 writes (builds/catalog/<entry>/image.json),
+// with no legacy record beside it, and the provider a checkout would be opened
+// through fails this test if it is asked for at all.
+func TestCatalogResubmitterSubmitsAsTheIdentity(t *testing.T) {
+	lc, err := localcfg.Parse([]byte(catalogResubmitLocal))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat := lc.ImageCatalogEffective(nil)
+	if cat == nil || len(cat.Entries) != 1 {
+		t.Fatalf("the local config's catalog = %+v", cat)
+	}
+	entry := cat.Entries[0]
+
+	fb, gcs := gcpfake.NewBuild(t), gcpfake.NewGCS(t)
+	oldBucket, oldEndpoints, oldProvider := openRecordBucket, checkEndpoints, openCatalogProvider
+	t.Cleanup(func() { openRecordBucket, checkEndpoints, openCatalogProvider = oldBucket, oldEndpoints, oldProvider })
+	openRecordBucket = func(_ context.Context, url string) (*blobx.Bucket, error) {
+		if url != lc.RecordBucketURL() {
+			t.Errorf("the resubmitter opened %s, want the runs bucket %s", url, lc.RecordBucketURL())
+		}
+		return gcs.Bucket(t, catalogBuildBucket), nil
+	}
+	checkEndpoints = gcp.Endpoints{CloudBuild: fb.URL + "/", NoAuth: true}
+	openCatalogProvider = func([]string, func(string)) (string, gitprov.Opener, error) {
+		t.Error("the resubmitter opened a repository: a rebuild reads the definition and the record from the runs bucket and nothing else")
+		return "", nil, errors.New("no repository")
+	}
+
+	// The definition the manual build copied, and the record that build left —
+	// at the project-wide key A1 reads first, with nothing under the legacy one.
+	defKey, err := config.CatalogDockerfileKey(entry.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcs.Put(catalogBuildBucket, defKey, []byte(catalogCheckAppDef))
+	_, gen, err := gcs.Bucket(t, catalogBuildBucket).Read(context.Background(), defKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(catalogCheckAppDef))
+	recKey, err := gcp.CatalogRecordKey(entry.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := json.Marshal(imagecheck.CatalogRecordState{
+		Version: imagecheck.CatalogRecordVersion, Entry: entry.Name, SourceCommit: catalogCheckCommit,
+		DefinitionGeneration: gen, DefinitionSHA256: hex.EncodeToString(sum[:]),
+		TemplateSalt: gcp.TemplateSalt(Version), BaseRef: checkBase, BaseDigest: checkBaseDigest,
+		Epoch: imagecheck.BaseEpoch, BuiltAt: time.Now().Add(-time.Hour).UTC(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcs.Put(catalogBuildBucket, recKey, rec)
+
+	id, err := newCatalogResubmitter(lc, cat).Resubmit(context.Background(), entry)
+	if err != nil {
+		t.Fatalf("Resubmit: %v", err)
+	}
+	if id != "b0001" {
+		t.Fatalf("the resubmitter answered the build %q, want the Cloud Build fake's first", id)
+	}
+
+	slug := mustSlug("bitbucket", "acme/app")
+	want, err := gcp.CatalogBuildRequest("proj-1234", gcp.CatalogBuildSpec{
+		Entry: entry.Name, Slug: slug,
+		GitProvider: "bitbucket", RepoURL: "https://bitbucket.org/acme/app.git", BaseBranch: "main",
+		GitSecretID: gcp.SecretID(slug, "bitbucket-token"), GitUser: bitbucket.GitUsername,
+		Base: lc.BaseImage(config.BaseKind), Image: catalogBuildImage(t, entry.Name),
+		Definition:            gcp.CatalogDefinition{SourceCommit: catalogCheckCommit, Generation: gen, SHA256: hex.EncodeToString(sum[:])},
+		ServiceAccount:        gcp.BuildIdentityEmail("proj-1234"),
+		MachineType:           lc.Build.MachineType,
+		Bucket:                "gs://" + catalogBuildBucket,
+		CredentialsServiceURL: "https://credentials.example.com",
+		TemplateSalt:          gcp.TemplateSalt(Version),
+		Epoch:                 imagecheck.BaseEpoch,
+		Selftest:              catalogCheckSelftest(t, "acme/app", catalogCheckCommit),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wantMap map[string]any
+	if err := json.Unmarshal(data, &wantMap); err != nil {
+		t.Fatal(err)
+	}
+	if got := fb.Last(); !reflect.DeepEqual(got, wantMap) {
+		t.Fatalf("request =\n%v\nwant\n%v", got, wantMap)
+	}
+	if got := fb.Last()["serviceAccount"]; got != "projects/proj-1234/serviceAccounts/"+gcp.BuildIdentityEmail("proj-1234") {
+		t.Errorf("the rebuild runs as %v, want the project's build identity and never a repository's account", got)
 	}
 }
 

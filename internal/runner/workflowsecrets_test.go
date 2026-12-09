@@ -281,6 +281,7 @@ type secretsRouteVerifier struct{}
 func (secretsRouteVerifier) Verify(context.Context, credsvc.Request) (credsvc.Identity, error) {
 	return credsvc.Identity{
 		Slug:       repoSlug,
+		Repo:       secretsSlug,
 		Run:        runID,
 		Project:    "aurora",
 		Job:        fixtureJob(),
@@ -308,9 +309,6 @@ func (secretsRouteVerifier) VerifyLauncher(context.Context, string) (credsvc.Lau
 }
 func (secretsRouteVerifier) VerifyBuildCaller(context.Context, string) (string, error) {
 	return "", errNoSecretsRouteClass
-}
-func (secretsRouteVerifier) VerifyRepoBuild(context.Context, string) (credsvc.RepoBuildAccount, error) {
-	return credsvc.RepoBuildAccount{}, errNoSecretsRouteClass
 }
 
 // secretsRoutePolicy is the published policy, which the workflow-secrets route

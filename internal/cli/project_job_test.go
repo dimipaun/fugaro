@@ -25,6 +25,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -78,6 +79,14 @@ const projectJobTimeout = 6 * time.Hour
 // (projectJobRepoYAML): the clock a launch of a switched installation bounds
 // its execution by (F7), where the profile's class used to be the bound.
 const projectJobWorkflowTotal = 5 * time.Minute
+
+// projectJobBitbucketPolicy is projectJobPolicy with the sandbox's own
+// Bitbucket repository admitted: the allow-list is the project's, and a
+// repository it does not admit is refused before anything is read, which is a
+// different test's subject. The profile stays the github one, so the repository
+// resolves no profile of its provider and keeps its per-repository job.
+const projectJobBitbucketPolicy = `{"version":9,"allow_repos":["github/acme/*","bitbucket/acme/sandbox"],` +
+	`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 
 // projectJobCascadePolicy is projectJobPolicy with the project's cascade
 // switch turned on and the allow-list a cascade run needs: O2's spelling of the
@@ -541,6 +550,25 @@ const projectJobRepoYAML = `version: 1
 project: aurora
 git:
   provider: github
+  base_branch: main
+agent:
+  review_rounds: 2
+workflows:
+  web:
+    checkout: clone
+    commands:
+      build: sh build.sh
+      test: sh test.sh
+    timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
+`
+
+// projectJobBitbucketRepoYAML is a repository document on the other provider:
+// what a Bitbucket repository's own fugaro.yaml says, and the file the read
+// this test is about comes back with.
+const projectJobBitbucketRepoYAML = `version: 1
+project: aurora
+git:
+  provider: bitbucket
   base_branch: main
 agent:
   review_rounds: 2
@@ -2614,6 +2642,15 @@ type serviceReadFixture struct {
 	notFound   string // the message of the contents route's 404 ("" is GitHub's own "Not Found")
 	status     int    // the contents answer's status (0: 200)
 	message    string // the body of that non-200 answer
+
+	// The Bitbucket half, for the repositories whose entry names that
+	// provider: the reads the same fixture answered on Bitbucket's own routes,
+	// kept apart from GitHub's so that a test can say which of the two a launch
+	// walked — the defect of 2026-12-08 is a Bitbucket repository read through
+	// the GitHub App's mint, which shows up here as a GitHub mint of one.
+	bitbucketMints int    // read-mint calls the service answered on the Bitbucket path
+	bitbucketReads int    // src calls the Bitbucket API answered
+	bitbucketRepo  string // the repository the Bitbucket mint's body named
 }
 
 func newServiceReadFixture(t *testing.T) *serviceReadFixture {
@@ -2640,6 +2677,33 @@ func (s *serviceReadFixture) use(t *testing.T, f *cloudFixture) {
 	}
 	githubAPIURL, githubAPIClient = s.srv.URL, s.srv.Client()
 	t.Cleanup(func() { personIDToken, githubAPIURL, githubAPIClient = oldIdentity, oldURL, oldClient })
+}
+
+// useBitbucket points the read at s for a repository whose entry names the
+// Bitbucket provider: the service's address is published, the operator's own
+// identity is the fixture's, and the API root the read asks is the fixture's
+// own server. No App ID is recorded and none is needed — the Bitbucket read
+// path has no App, which is the whole of what this test is about.
+func (s *serviceReadFixture) useBitbucket(t *testing.T, f *cloudFixture) {
+	t.Helper()
+	f.appendConfig(t, "credentials_service: { url: "+s.srv.URL+" }\n")
+	oldIdentity, oldURL, oldClient := personIDToken, bitbucketAPIURL, bitbucketAPIClient
+	personIDToken = func(ctx context.Context, url string) (personMint, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.serviceURL = url
+		return personMint{Token: identityTokenFixture}, nil
+	}
+	bitbucketAPIURL, bitbucketAPIClient = s.srv.URL, s.srv.Client()
+	t.Cleanup(func() { personIDToken, bitbucketAPIURL, bitbucketAPIClient = oldIdentity, oldURL, oldClient })
+}
+
+// bitbucketCounts is what the launch asked of the Bitbucket routes, read under
+// the same lock.
+func (s *serviceReadFixture) bitbucketCounts() (mints, reads int, repo string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.bitbucketMints, s.bitbucketReads, s.bitbucketRepo
 }
 
 // counts is what the launch asked the two servers, read under the lock the
@@ -2691,6 +2755,49 @@ func (s *serviceReadFixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		fmt.Fprintf(w, `{"token":%q,"expires_at":%q,"repository":%q}`,
 			readTokenFixture, time.Now().Add(time.Hour).UTC().Format(time.RFC3339), body.Repository)
+	case r.URL.Path == bitbucket.ServiceReadPath:
+		// The Bitbucket read mint (bitbucket.ServiceReadTokens): the same
+		// service, the same person class, a different route and a different
+		// forge. A GitHub mint asked for a Bitbucket repository is the defect
+		// this fixture's two counts exist to catch.
+		s.bitbucketMints++
+		s.identity = r.Header.Get("Authorization")
+		var body struct {
+			Repository string `json:"repository"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, `{"message":"the read mint's body is not JSON"}`, http.StatusBadRequest)
+			return
+		}
+		s.bitbucketRepo = body.Repository
+		fmt.Fprintf(w, `{"token":%q,"expires_at":%q,"repository":%q}`,
+			readTokenFixture, time.Now().Add(time.Hour).UTC().Format(time.RFC3339), body.Repository)
+	case strings.HasPrefix(r.URL.Path, "/repositories/acme/sandbox/src/"):
+		// The Bitbucket API's own file read (bitbucket.Provider.Contents, the
+		// src endpoint): the file's bytes and never the API's JSON. A document
+		// of "" is the ref that carries no file at all, which is the 404 the
+		// absent-file row is confirmed out of.
+		s.bitbucketReads++
+		if s.document == "" {
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"type":"error","error":{"message":"Not Found"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		fmt.Fprint(w, projectJobBitbucketRepoYAML)
+	case r.URL.Path == "/repositories/acme/sandbox":
+		// The repository an absent Bitbucket file is confirmed against
+		// (bitbucket.Provider.srcReadAnswer): the API answers the same 404 for
+		// a path the ref does not carry and for a repository this token cannot
+		// reach, and only the first is the absent-file row.
+		s.confirm++
+		fmt.Fprint(w, `{"is_private":false,"mainbranch":{"name":"master"}}`)
+	case strings.HasPrefix(r.URL.Path, "/repositories/acme/sandbox/commit/"):
+		// And the ref it is confirmed against: a 404 that still says 404 when
+		// the ref is gone is the absent-REF row, and it must not be read as a
+		// document-less ref (spec.md §3).
+		s.confirm++
+		fmt.Fprintf(w, `{"hash":%q}`, "0123456789abcdef0123456789abcdef01234567")
 	case strings.HasSuffix(r.URL.Path, "/contents/fugaro.yaml"):
 		s.reads++
 		if s.status != 0 {
@@ -2761,6 +2868,98 @@ func TestLaunchWithoutCheckoutReadsTheRefThroughTheService(t *testing.T) {
 	}
 	if mints, reads := s.counts(); mints != 1 || reads != 1 {
 		t.Errorf("the launch made %d mint(s) and %d read(s), want exactly one of each: one read, held for the command and written nowhere", mints, reads)
+	}
+}
+
+// TestLaunchWithoutCheckoutReadsABitbucketRefThroughBitbucket is the defect of
+// 2026-12-08 seen from `fugaro run`, and the other half of the fixture's
+// refusal: a repository the installation's local config records as Bitbucket
+// has no GitHub App and no App ID, and it is read at the forge its entry names
+// — the credentials service's Bitbucket read mint and the Bitbucket API's own
+// file at the ref — never through the App-signed read the GitHub path mints
+// (which is the refusal that failed every cycle of the sandbox's daemon).
+//
+// The repository's GitHub half stays exactly where it was: the same fixture
+// counts nothing on GitHub's routes for this launch, which is the assertion
+// that the two counts exist for.
+//
+// Mutation (run, restore): drop the provider dispatch from serviceReadAtTheForge
+// — the launch is refused for the App ID the entry cannot record
+// (errNoGitHubAppID), which is the outage.
+func TestLaunchWithoutCheckoutReadsABitbucketRefThroughBitbucket(t *testing.T) {
+	f := newProjectJobFixture(t)
+	addRepoToConfig(t, f.cloudFixture, "acme/sandbox", "bitbucket")
+	publishPolicy(t, f.launchBudgetFixture, projectJobBitbucketPolicy)
+	sandbox := mustSlug("bitbucket", "acme/sandbox")
+	writeBuildRecord(t, f.cloudFixture, sandbox, "web", releasePolicy)
+	// The repository's own job, deployed as the installation deploys it: the
+	// launch reads it before the claim is taken, and a repository on a provider
+	// the policy serves no profile for keeps its own (repoJobGoneRefusal).
+	f.run.AddJob(gcp.JobName(sandbox, "web"), "2", "4Gi")
+	s := newServiceReadFixture(t)
+	s.useBitbucket(t, f.cloudFixture)
+	isolateCache(t)
+	testutil.IsolateGit(t)
+	t.Chdir(t.TempDir())
+
+	if _, _, err := execute(t, "run", "--repo", "acme/sandbox", "--run-id", "20261110-130009-abcd", "Add a feature"); err != nil {
+		t.Fatalf("a launch of a Bitbucket repository from a directory that holds no checkout of it: %v", err)
+	}
+	if mints, reads, repo := s.bitbucketCounts(); mints != 1 || reads != 1 || repo != "acme/sandbox" {
+		t.Errorf("the read made %d Bitbucket mint(s) and %d Bitbucket read(s) for %q, want one of each for acme/sandbox", mints, reads, repo)
+	}
+	if mints, reads := s.counts(); mints != 0 || reads != 0 {
+		t.Errorf("the launch made %d GitHub mint(s) and %d GitHub read(s), and a Bitbucket repository has no App for one to be signed as", mints, reads)
+	}
+}
+
+// TestLaunchWithoutCheckoutOnABitbucketRefWithNoDocumentKeepsThePerRepositoryJob
+// is that same row at the repository's own forge: a Bitbucket repository whose
+// ref carries no fugaro.yaml selects no clone workflow and no profile, so the
+// per-repository job is the answer there too — the row the change that read
+// Bitbucket through Bitbucket left out, where the 404 came back as the API's
+// own status and every document-less Bitbucket ref was refused (or, in a
+// daemon, skipped) instead.
+//
+// It is reachable only where the absent file is CONFIRMED, which at Bitbucket
+// is the repository object and the commit its ref names (srcReadAnswer): the
+// fixture answers both, so a fixture that answered neither would leave every
+// absent file a refusal — the direction that halts a launch rather than the
+// one that places a run.
+//
+// Mutation (run, restore): drop bitbucket.ErrFileNotFound from
+// repoConfigAtTheRef's absent-file case — the launch is refused instead of
+// running on its own job.
+func TestLaunchWithoutCheckoutOnABitbucketRefWithNoDocumentKeepsThePerRepositoryJob(t *testing.T) {
+	f := newProjectJobFixture(t)
+	addRepoToConfig(t, f.cloudFixture, "acme/sandbox", "bitbucket")
+	publishPolicy(t, f.launchBudgetFixture, projectJobBitbucketPolicy)
+	sandbox := mustSlug("bitbucket", "acme/sandbox")
+	writeBuildRecord(t, f.cloudFixture, sandbox, "web", releasePolicy)
+	// The repository's own job, deployed as the installation deploys it: the
+	// launch reads it before the claim is taken, and a repository on a provider
+	// the policy serves no profile for keeps its own (repoJobGoneRefusal).
+	f.run.AddJob(gcp.JobName(sandbox, "web"), "2", "4Gi")
+	s := newServiceReadFixture(t)
+	s.document = ""
+	s.useBitbucket(t, f.cloudFixture)
+	isolateCache(t)
+	testutil.IsolateGit(t)
+	t.Chdir(t.TempDir())
+
+	if _, _, err := execute(t, "run", "--repo", "acme/sandbox", "--run-id", "20261110-130010-abcd", "Add a feature"); err != nil {
+		t.Fatalf("a Bitbucket launch whose ref carries no fugaro.yaml: %v", err)
+	}
+	perRepo := gcp.JobName(sandbox, "web")
+	calls := f.run.RunRequests()
+	if len(calls) != 1 || calls[0].Job != perRepo {
+		t.Fatalf("the launch made %d jobs.run calls (%+v), want one on the per-repository job %s: a repository with no document selects no profile", len(calls), calls, perRepo)
+	}
+	if mints, reads, repo := s.bitbucketCounts(); mints != 1 || reads != 1 || repo != "acme/sandbox" {
+		t.Errorf("the read made %d Bitbucket mint(s) and %d Bitbucket read(s) for %q, want one of each for acme/sandbox", mints, reads, repo)
+	}
+	if got := s.confirmations(); got != 2 {
+		t.Errorf("the absent file was confirmed against %d of the two things it takes (the repository and the ref), want both: an unconfirmed 404 is a refusal", got)
 	}
 }
 

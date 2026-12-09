@@ -53,6 +53,15 @@
         },
         {
           "type": "object",
+          "required": ["op", "cancel"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "work_item_cancel" },
+            "cancel": { "$ref": "#/$defs/cancel_op" }
+          }
+        },
+        {
+          "type": "object",
           "required": ["op", "archive"],
           "additionalProperties": false,
           "properties": {
@@ -174,6 +183,10 @@
           "type": "boolean",
           "description": "Set by the daemon to take a standing approval off an item it has stopped: the stalled-pull-request step records a stop as a note and a question, and an item a plan could still start from (queued, failed, blocked) must not be started by that plan in the same cycle — with nothing left to approve an attempt, the plan finds no action (D3623). The daemon's alone to write. It never changes the digest: the approval's own record is what moves, and the item's spec is not touched."
         },
+        "hold": {
+          "type": "boolean",
+          "description": "The pause a person or a session puts on one item, and clears the same way: `true` holds it, `false` releases it. It is stored as the item's hold fact — the key `hold_<id>` — rather than as a field of the item, so the node a held item is written in is one the release behind already reads, and the two ops that take a fact by name refuse that key. While it stands the daemon's launch selection skips the item, so nothing new starts for it, and releasing it lets the approval already standing start the work. It moves no digest, so holding an approved item revokes nothing and releasing it needs no new approval, and it moves no phase and touches no run in flight. The daemon and the decision agent may carry neither value — pausing and releasing are the stop direction, which work_item_cancel refuses them too."
+        },
         "phase": {
           "enum": ["queued", "running", "review", "done", "failed", "blocked", "cancelled"],
           "description": "The daemon's to write, like the fields below it: a patch from a session or a person that carries one of them is refused whole, so an approved item cannot be requeued by whoever is told to carry it out."
@@ -283,6 +296,15 @@
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "The digest of the spec the person read, as the import printed it. Apply skips the item unless it is the item's digest right then, which is what binds the approval to what was approved."
         }
+      }
+    },
+    "cancel_op": {
+      "type": "object",
+      "required": ["id", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Why it was stopped, in a line, recorded where an archive's outcome goes." }
       }
     },
     "archive_op": {

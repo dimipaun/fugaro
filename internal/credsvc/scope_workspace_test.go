@@ -1190,7 +1190,6 @@ func TestWorkspaceModeRefusesEveryOtherRoute(t *testing.T) {
 		{SlipClaimPath, true},
 		{WorkflowSecretsPath, true},
 		{BuildTokenPath, false},
-		{BuildCredentialsPath, false},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			svcBefore := len(lines(svc.audit))

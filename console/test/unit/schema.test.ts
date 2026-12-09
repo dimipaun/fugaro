@@ -888,7 +888,7 @@ describe('both document shapes decode', () => {
     // PR7 of model-credentials-routing's pair, named the same way: the row's
     // pause and its resumer arrived between `pr_state` and `pushed`, and the
     // comparison above cannot catch a key both sides lost together.
-    for (const found of ['resume_at', 'resumed_by']) {
+    for (const found of ['resume_at', 'resumed_by', 'pause']) {
       expect(fromTheStruct, `${found} is the arrival this pin names`).toContain(found)
     }
     expect([...RECORD_KEYS].sort()).toEqual([...fromTheStruct].sort())

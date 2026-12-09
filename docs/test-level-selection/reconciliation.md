@@ -28,6 +28,7 @@
 - **F6 (Gap).** `internal/cli` has 943 test files and no labels. *Consequence:* T3, a one-time scripted seed from file-name stems. A package opts in through the map (`packages`); in an opted-in package an unlabelled test file fails T1's check, so authors label (D3832), and in a package that has not opted in the selector runs the whole package.
 - **F7 (Rule, `amended after review`).** The spec's "nightly full run" exists: `ci.yml` has a scheduled full run (D3041) and a dispatch trigger, and no push trigger (an earlier draft of this document, misled by a stale line in `CLAUDE.md`, called it wrong). *Consequence:* D3835 rides on that run.
 - **F8 (Gap).** The task record, `fugaro runs show` and the run report carry no scope for a verify. *Consequence:* S3 records it, so a reader sees that a run's tests were scoped and by what.
+- **F9 (Gap).** A fix round does not re-run only the failures. `fugaro verify test` after a failed record on an earlier head already runs `commands.rerun_failed` on the failed IDs, then `commands.test` for the change since (`retryCommand`, `internal/verify/verify.go:524`); the record keeps `failed` (test IDs, `verify.go:176`) and `flaky` (`compareRerun`, `verify.go:590`, which clears a package-level `[build failed]` only by a fresh case of that package). The runner calls it at `internal/runner/gate.go:265` and `gate.go:484`; the agent's own `fugaro verify test` is the same call (`internal/runner/prompts.go:175`). Two gaps: the retry always continues into the since-selection, so a fix round is never failing-only; and the final verify after a failure is also a retry (`verify.go:340` tests `prev` before `Final`), so no verify runs the whole scope on the final commit, and `latestVerifiedTest` (`internal/runner/outcome.go:27`) counts a retry as the whole change. *Consequence:* D3860.
 
 ## Decisions
 
@@ -39,6 +40,7 @@
 | D3833 | Narrowing and the update tests | Keep `^TestU` in its own invocation; measure first | **As recommended** (2026-12-08) |
 | D3834 | An unlabelled file or an unmapped changed file | Resolution, no question: the selector runs the whole package (today's behaviour); a missing label only costs time | n/a |
 | D3835 | Where the missed-test report runs | Resolution, no question (F7): each shard of the scheduled and dispatched full run uploads its failed test names (a small `test-failed-*` artifact beside the `test-times-*` and `reads-*` it already uploads), and a follow-on step reads them and compares against what the selector would have chosen for the commits since the last green full run (the aggregating `test` job has no checkout and a five-minute limit, so it is not the place); the workflow is staged, never edited by an agent | n/a |
+| D3860 | Between fix rounds, re-run only the failures? | Yes, in the in-job verify only: a non-final test verify after a failed record re-runs only the failed tests (a new scope `failed`, which `latestVerifiedTest` skips as it skips `since`); the final verify after a failure runs the full scope (`run`) once on the final commit, so "tests pass on the final commit" stays true; a package that failed to build, or a failure naming no test, re-runs its whole package; a test that fails once and passes on re-run is recorded in `flaky`, never as fixed; CI on main stays full; builds on S2 (#5074) | **As recommended** (2026-12-09, the owner: "yes, I agree, write it") |
 
 ## Open items
 
@@ -48,4 +50,5 @@
 
 - **U1.** Whether a name-narrowed run of `internal/cli` flakes the update tests when they are selected beside others; Check 1023 measures it, owner-run.
 - **U2.** How far stage 1 narrows a typical one-area run, and how often a scoped run misses a failure CI finds; Check 1022 measures it over the first scoped runs.
+- **U4.** Whether re-running a build-failed package's whole suite fits the step's wall: `scripts/verify-rerun.sh` rebuilds that package's test binary only, because `internal/cli`'s whole suite at `-p 1` is about ten times the wall; S5 measures before it changes that.
 - **U3.** How often seeded file-name labels skip a test the change reaches; Check 1024 replays recent commits' labelled selections against full results, before T4 lands.

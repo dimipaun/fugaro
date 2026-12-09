@@ -689,7 +689,7 @@ type psVerifier struct{}
 
 func (psVerifier) Verify(context.Context, credsvc.Request) (credsvc.Identity, error) {
 	return credsvc.Identity{
-		Slug: psSlug, Run: runID, Project: initRepoProjectName, Job: psJob(),
+		Slug: psSlug, Repo: psCanonical, Run: runID, Project: initRepoProjectName, Job: psJob(),
 		JobAccount: psAccount, JobClass: credsvc.ClassRepository,
 	}, nil
 }
@@ -711,9 +711,6 @@ func (psVerifier) VerifyLauncher(context.Context, string) (credsvc.LauncherCalle
 }
 func (psVerifier) VerifyBuildCaller(context.Context, string) (string, error) {
 	return "", errPSNoClass
-}
-func (psVerifier) VerifyRepoBuild(context.Context, string) (credsvc.RepoBuildAccount, error) {
-	return credsvc.RepoBuildAccount{}, errPSNoClass
 }
 
 // psPolicy is the service's own reader of the published node, which the
