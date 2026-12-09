@@ -2986,9 +2986,9 @@ func TestSettingsTypedWriteCoversTheEntryBlocksThatWiden(t *testing.T) {
 // TestSettingsSetWritesThePauseSwitch is the owner's door to the pause block
 // (R11 of docs/model-credentials-routing, the owner's answer of 2026-12-07):
 // the switch is the local config's and `settings set` is the command that
-// writes it, so the write lands, the file carries the member the credentials
-// service reads (localcfg's own load answers PauseOff), and a word that is
-// neither of the two is refused naming them both and leaves the file alone.
+// writes it, so the write lands, the block the credentials service reads is the
+// halt the switch means (localcfg's own load reads it as such), and a word that
+// is neither of the two is refused naming them both and leaves the file alone.
 func TestSettingsSetWritesThePauseSwitch(t *testing.T) {
 	_, localPath := settingsWriteHome(t)
 
@@ -3000,8 +3000,8 @@ func TestSettingsSetWritesThePauseSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the file the write left does not load: %v", err)
 	}
-	if lc.Pause == nil || !lc.Pause.PauseOff() {
-		t.Fatalf("after `settings set pause.mode off`, the file's pause block = %+v: want a block that turns pausing off", lc.Pause)
+	if lc.Pause == nil || !lc.Pause.HaltsOnExhaustion() {
+		t.Fatalf("after `settings set pause.mode off`, the block the file loads as = %+v: want the halt the switch means, read as the member that replaced it", lc.Pause)
 	}
 
 	before := readFileString(t, localPath)
