@@ -197,6 +197,41 @@ func TestCatalogGitHubAppIDFromTheConfigOrTheEnvironment(t *testing.T) {
 	}
 }
 
+// TestCatalogTargetOpensTheGitHubProvider: an entry whose repository is
+// GitHub's is read through a provider that opens, which is what `fugaro image
+// build <entry>` does from anywhere the entry's repository is not the
+// directory's checkout (D3811). The App ID that opens it is the assignment's
+// own field -- what the project's config records for the repository, and the
+// same field the submitted build's spec clones with -- so the number the read
+// mints as and the number the clone runs as cannot differ. Left out of the
+// target's repository spec, every GitHub entry's read stopped at the provider
+// open, on "FUGARO_GITHUB_APP_ID is not set", however well the project knew
+// the ID (the review of #5078).
+func TestCatalogTargetOpensTheGitHubProvider(t *testing.T) {
+	catalogClearProviderEnv(t)
+	lc, _ := catalogProviderEnvRig(t)
+	tgt := catalogTarget{spec: infra.CatalogCheckRepoSpec{
+		Repo: "acme/app", Slug: mustSlug(gitprov.KindGitHub, "acme/app"),
+		Provider:    gitprov.KindGitHub,
+		GitHubAppID: lc.Repos["acme/app"].GitHubAppID,
+	}}
+	catalogStubKeyRead(t, []byte(appKey(t)), nil)
+	env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, tgt.repoSpec(), true, os.Getenv, true, nil)
+	if err != nil {
+		t.Fatalf("building the environment a GitHub entry's read is opened with: %v", err)
+	}
+	if got := envValue(env, providers.EnvGitHubAppID); got != catalogBuildAppID {
+		t.Fatalf("%s = %q in the environment the provider is opened with, want the App ID the project records for the entry's repository (%s)", providers.EnvGitHubAppID, got, catalogBuildAppID)
+	}
+	opener, err := openRepoProvider(openCatalogProvider, env, repoServiceURL(lc, tgt.spec.Repo), catalogDockerfileRead, func(string) {})
+	if err != nil {
+		t.Fatalf("opening the provider for the entry's repository: %v", err)
+	}
+	if _, _, err := opener(t.Context(), tgt.spec.Provider, tgt.spec.Repo); err != nil {
+		t.Errorf("the entry's own repository does not open: %v", err)
+	}
+}
+
 // TestCatalogProviderEnv: the environment a catalog build hands OpenProvider
 // carries the repository's App ID, and the App's private key from where it
 // actually is -- the environment's own copy when there is one, else the

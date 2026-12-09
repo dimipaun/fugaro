@@ -1097,6 +1097,13 @@ func catalogTargets(at map[string]infra.CatalogCheckRepoSpec, entries []config.E
 // repository, so the credential this command reads a definition with and the
 // one the submitted build clones with are one ID by construction.
 //
+// GitHubAppID is the assignment's own field -- the App ID the project's config
+// records for the repository (infra.catalogCheckRepo) and the one the submitted
+// build's spec carries -- so the provider this command reads the Dockerfile
+// with and the clone that build runs are named from one answer. Left out, every
+// GitHub entry's read stopped at the provider open, on FUGARO_GITHUB_APP_ID is
+// not set, however well the project knew the ID.
+//
 // BuildServiceAccountEmail is empty, which is what a repository the catalog
 // covers has today: infra empties it for a repository with no derived image of
 // its own (infra.Repo), and a catalog build runs as the project's own build
@@ -1104,10 +1111,11 @@ func catalogTargets(at map[string]infra.CatalogCheckRepoSpec, entries []config.E
 // against is not this build's.
 func (t catalogTarget) repoSpec() infra.RepoSpec {
 	rs := infra.RepoSpec{
-		Name:     t.spec.Repo,
-		Provider: t.spec.Provider,
-		Slug:     t.spec.Slug,
-		Secrets:  map[string]string{},
+		Name:        t.spec.Repo,
+		Provider:    t.spec.Provider,
+		Slug:        t.spec.Slug,
+		GitHubAppID: t.spec.GitHubAppID,
+		Secrets:     map[string]string{},
 	}
 	if logical, ok := infra.GitSecret(t.spec.Provider); ok {
 		rs.Secrets[logical] = gcp.SecretID(t.spec.Slug, logical)
