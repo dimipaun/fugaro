@@ -373,6 +373,14 @@ type Config struct {
 	// A pointer, so "this file says nothing about the pause" is a fact of its
 	// own, the cascade's rule: silence keeps the node's block and a written
 	// block is what this machine states (publishedPause, N4's merge).
+	//
+	// The `mode` member version 12 carried is read as the member that replaced
+	// it, in memory (foldRetiredPauseSwitch, T1 of docs/credsrv-on-exhausted/):
+	// a file that says `mode: off` is held as the `on_exhausted: [halt]` the
+	// switch meant, so this file's own readers and the publish see the one
+	// policy the node carries, and the update takes the member out of the file
+	// itself. The struct keeps the member until the release that stops reading
+	// the switch (T7), which is what lets a file that still says it load at all.
 	Pause *projectpolicy.Pause `yaml:"pause,omitempty"`
 	// ModelGrades is the escalation ladder's two model grades as this file
 	// states them (E2, D2039, D2607): which model each rung runs and which
@@ -2976,6 +2984,59 @@ func mappingValue(m *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
+// WrittenPauseSwitch answers whether a document's `pause` block writes the
+// retired `mode` member, the word it says, and whether the block already writes
+// the `on_exhausted` list that replaced it (T1 of docs/credsrv-on-exhausted/).
+// It reads the document's own text and nothing else — no validation, no
+// defaults — because its caller is `fugaro update`'s rewrite of the file, which
+// must answer before the config it read has been written.
+//
+// A document with no pause block, one whose block writes no `mode`, or one that
+// is not YAML at all answers ("", false, false): there is no member for the
+// update to take out.
+func WrittenPauseSwitch(data []byte) (word string, listed, ok bool) {
+	var top map[string]yaml.Node
+	if yaml.Unmarshal(data, &top) != nil {
+		return "", false, false
+	}
+	block, has := top["pause"]
+	if !has || block.Kind != yaml.MappingNode {
+		return "", false, false
+	}
+	mode := mappingValue(&block, "mode")
+	if mode == nil || mode.Kind != yaml.ScalarNode {
+		return "", false, false
+	}
+	return mode.Value, mappingValue(&block, "on_exhausted") != nil, true
+}
+
+// foldRetiredPauseSwitch reads the block's retired `mode` switch as the member
+// this release reads in its place: `mode: off` becomes the one-step
+// `on_exhausted: [halt]` list, and a written `mode: on` — the pausing an absent
+// member already means — becomes nothing at all. It is applied to the decoded
+// block, the other folds' pattern, and the member is left in the struct so a
+// document that still writes it loads.
+//
+// It exists so that the config's own readers and the publish see the one policy
+// the published node carries (the block's doc): a file held with `mode: off`
+// would otherwise reach the publisher as a `mode` the migrated node no longer
+// carries (pauseForPublish carries the file's member onto the node), and the
+// publish that followed would put the retired switch back into the node the
+// migration exists to take it out of. A block that writes the list as well keeps
+// its list: the list is the member this release reads.
+//
+// A word this release does not know is left where it is, because it is not this
+// fold's to judge: ValidPause refuses it by name, in the document's own key.
+func foldRetiredPauseSwitch(c *Config) {
+	if c == nil || c.Pause == nil || c.Pause.Mode == "" {
+		return
+	}
+	if c.Pause.Mode == projectpolicy.PauseModeOff && len(c.Pause.OnExhausted) == 0 {
+		c.Pause.OnExhausted = []string{projectpolicy.PauseStepHalt}
+	}
+	c.Pause.Mode = ""
+}
+
 // The local loader's own values, which Parse leaves in place for a file that
 // sets the key nowhere. They are named because the settings registry cites
 // them in the DEFAULT column (spec §2.4): the row for one of these keys is the
@@ -3084,6 +3145,10 @@ func Parse(data []byte) (*Config, error) {
 	if err := c.validate(); err != nil {
 		return &c, err
 	}
+	// The pause block's retired switch is read as what replaced it once the
+	// block has been judged, so the two spellings are one policy for every
+	// reader of the config and for the publish (foldRetiredPauseSwitch).
+	foldRetiredPauseSwitch(&c)
 	return &c, c.checkRegistryHostProject()
 }
 
