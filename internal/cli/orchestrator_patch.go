@@ -41,7 +41,13 @@ func newOrchestratorPatchCmd() *cobra.Command {
 			"somebody else has since changed is refused rather than landed on top of it.\n\n" +
 			"A session lands every op of the vocabulary — approving a work item or a plan's\n" +
 			"items, setting the goal, closing a decision — on the person's behalf, whose\n" +
-			"name an approval is recorded with. Nothing here asks for a confirmation, and\n" +
+			"name an approval is recorded with. Stopping an item nothing is running is\n" +
+			"yours too: a work_item_cancel moves a queued, failed or blocked item to\n" +
+			"cancelled with the reason it was stopped for, and work_item_archive then takes\n" +
+			"it out of the work list. Pausing one item needs no op of its own: an upsert\n" +
+			"carrying hold true holds it, so the daemon's launch selection starts nothing\n" +
+			"for it, and hold false releases it, with the approval already standing.\n" +
+			"Nothing here asks for a confirmation, and\n" +
 			"--json, a pipe and a coding agent's session work like any other command.\n" +
 			"An approval carries the digest of the spec it approves, which\n" +
 			"`fugaro orchestrator state --json` prints for each item: an approval whose\n" +
