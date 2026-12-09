@@ -1,30 +1,20 @@
 package gcp
 
-// names_old_test.go is job-model J5d's ratchet over the names J5d deletes:
-// JobName, ServiceAccountID and ProjectJobName's triple.
+// names_old_test.go is job-model J5d-b's check: JobName, ServiceAccountID,
+// ProjectJobName and ProjectServiceAccountID are deleted, and with them
+// internal/infra/projectjobs.go and deploy/terraform/gcp/modules/project/.
 //
-// It is a *budget* and not a census like names_variant_test.go, because the
-// property J5d is — no caller left — does not hold yet: the functions are
-// still reached by code that ships, and every caller that is left reads a job
-// this installation deployed rather than launching, placing or admitting one.
-// J5d-a removed the last of those: the launcher's fallback for a workflow the
-// mapping does not name, launchJobName and the identity window's
-// per-repository read, the runner's matchJobName and its per-repository tail,
-// and the Batch backend's deployedJobName and perRepositoryJobAccount (a file
-// that loses its last caller leaves this list in the same change, which is
-// what makes the list a step and not a wish). What remains is the deployment
-// and retirement of the old names (internal/infra/projectjobs.go,
-// internal/infra/spec.go, the update's retirement) plus the reporting that
-// names a still-deployed old job (internal/cli's doctor*, history and tell),
-// and the review variants' own names, which the review class still admits.
-// What this test does is hold the surface: the file list below is the whole of
-// it, a file that joins it fails the test, and a file that leaves it fails
-// too, so the list can only be made shorter on purpose.
-//
-// The plan names TestNoOldJobNames for J5d's own check — that the functions,
-// internal/infra/projectjobs.go and deploy/terraform/gcp/modules/project/ are
-// gone — and that check is J5d-b's to write when the deletion lands. This file
-// reads the names alone.
+// It cannot hold today. The names are still reached by code that ships — 33
+// call sites in 13 files, every one of them a task the plan lists separately
+// and that is not merged — so the four functions cannot go, and the plan's own
+// edge for J5d-b ("Depends on: J5d-a, behaviour: nothing calls the names")
+// does not hold: J5d-a left the launcher's reporting, the credentials service,
+// internal/infra/spec.go and the cli fixtures behind. What the test does
+// instead is hold the surface and arm itself: the file list below is the whole
+// of the callers left, a file that joins it fails the test, a file that leaves
+// it fails too, and the day the list is empty the test asserts the deletions
+// themselves. It is a budget and not a census like names_variant_test.go,
+// which is the shape JX6, JX7 and JX9's own checks carry.
 //
 // Each offence names the file and the name it carries, so the fix is the file
 // and not a guess.
@@ -119,7 +109,21 @@ func oldJobNameBareRE(name string) *regexp.Regexp {
 	return regexp.MustCompile(`\b` + name + `\(`)
 }
 
-func TestOldJobNamesOnlyShrink(t *testing.T) {
+// oldJobNamePaths are the two things J5d-b deletes beside the names, checked
+// the moment the last caller goes: the per-account deployer and the Terraform
+// module every installation's root still sources.
+var oldJobNamePaths = []string{
+	"internal/infra/projectjobs.go",
+	"deploy/terraform/gcp/modules/project",
+}
+
+// oldJobNameDefinitionRE matches one name's own declaration in this package,
+// which is what the deletion removes.
+func oldJobNameDefinitionRE(name string) *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^func ` + name + `\(`)
+}
+
+func TestNoOldJobNames(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -196,5 +200,39 @@ func TestOldJobNamesOnlyShrink(t *testing.T) {
 	if len(offences) > 0 {
 		t.Fatalf("the old job names leave with their last callers (job-model J5d, F1, F11, F30: a job is a profile and a catalog entry, and a Claude account is a run's identity, not a job axis). JobName, ServiceAccountID and ProjectJobName's triple are still reached, on purpose, until every installation has run the job model's migration; the list in oldJobNameFiles is the whole of that surface and may only shrink:\n  %s",
 			strings.Join(offences, "\n  "))
+	}
+
+	// The surface is not empty yet, so the names cannot go: say what is left
+	// rather than report a deletion that has not happened.
+	left := 0
+	for _, files := range oldJobNameFiles {
+		left += len(files)
+	}
+	if left > 0 {
+		t.Logf("the four old job names are still reached by %d files; J5d-b's deletion waits on the callers that ship, and this test asserts it the moment the list is empty", left)
+		return
+	}
+
+	// The last caller is gone: nothing may be left of the old model.
+	var owed []string
+	namesSrc, err := os.ReadFile(filepath.Join(root, "internal", "backend", "gcp", "names.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range oldJobNameFiles {
+		if oldJobNameDefinitionRE(name).Match(namesSrc) {
+			owed = append(owed, "internal/backend/gcp/names.go still defines "+name)
+		}
+	}
+	for _, rel := range oldJobNamePaths {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err == nil {
+			owed = append(owed, rel+" still exists")
+		} else if !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	if len(owed) > 0 {
+		t.Fatalf("no caller names the old job names any more, so the old model goes with them (job-model J5d-b):\n  %s",
+			strings.Join(owed, "\n  "))
 	}
 }
