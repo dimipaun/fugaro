@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
@@ -46,7 +48,14 @@ func runCatalogResubmit(cmd *cobra.Command, name string, o imageBuildOptions) er
 	lc := env.lc
 	cat, catErr := effectiveCatalog(ctx, env)
 	if catErr != nil {
-		return userErr("the project's published policy could not be read (%s), and a rebuild reads its entry from the catalog", oneLine(catErr.Error()))
+		// The published node is not what names the entry here — the stage read it
+		// from this machine's own configuration (staleCatalog) and hands it in —
+		// and effectiveCatalog leaves the local catalog standing when the node
+		// cannot be read, so a node this machine cannot read is said out loud and
+		// the rebuild goes on from the local catalog. Failing the update over it
+		// would stop every other stage for a read this rebuild does not depend on
+		// (the same reading runImageBuildCatalogOrDerived makes).
+		fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: could not read the project's published policy (%s), so this machine's own configuration is what names the entry to rebuild\n", oneLine(catErr.Error()))
 	}
 	if cat == nil || len(cat.Entries) == 0 {
 		return userErr("this project has no image catalog, so there is no entry %s to rebuild", pluginwire.Printable(name))
@@ -97,6 +106,11 @@ func runCatalogResubmit(cmd *cobra.Command, name string, o imageBuildOptions) er
 // the one-line not-rebuilt refusal for it (catalogOutcome) rather than failing
 // the update, the way it does for a session the managed gate refuses. cause is
 // the gate's own sentence, kept for the error value and never printed.
+//
+// Only a roster the caller is not in is this error (accessDenied): a roster or
+// a credential this machine could not read is a check that did not run, and it
+// keeps its own sentence and fails the stage rather than telling its reader to
+// ask for a grant that would change nothing.
 type catalogNotAdminError struct{ cause error }
 
 func (e *catalogNotAdminError) Error() string {
@@ -120,6 +134,14 @@ func (e *catalogNotAdminError) Unwrap() error { return e.cause }
 // (catalogOutcome, the owner's ruling of 2026-12-09).
 func admitCatalogResubmit(ctx context.Context, cmd *cobra.Command, env *cloudEnv, cat *config.Catalog, e config.Entry, at catalogCheckRepo, conds initflow.Conditions) (*buildManaged, error) {
 	if err := accessGateProject(ctx, env.lc, nil, "nothing was built", "rebuilding a catalog entry"); err != nil {
+		var denied *accessDenied
+		if !errors.As(err, &denied) {
+			// The gate did not run — a roster or a credential this machine could
+			// not read, or GODEBUG — and its own sentence is what says so. It is
+			// the stage's failure, not a caller the roster refuses, and the
+			// admin's line would name a cause that is not this one.
+			return nil, err
+		}
 		return nil, &catalogNotAdminError{cause: err}
 	}
 	m := openBuildManaged(ctx, env, conds)

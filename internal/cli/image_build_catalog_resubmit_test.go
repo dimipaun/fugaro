@@ -12,6 +12,7 @@ import (
 	managed "github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	managedmode "github.com/dimipaun/fugaro/internal/managed"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // image_build_catalog_resubmit.go's tests: the stage's own submission of a
@@ -170,5 +171,71 @@ func TestCatalogResubmitIsRefusedForANonAdmin(t *testing.T) {
 	}
 	if got := w.audits(t); len(got) != 0 {
 		t.Errorf("a caller the project-admin gate refuses left %d records (%+v)", len(got), got)
+	}
+}
+
+// TestCatalogResubmitIsNotANonAdminWhenTheGateCouldNotRun: the project-admin
+// gate's other answers are not a caller the roster refuses. A roster this
+// machine cannot read is a check that did not run, so it is the stage's own
+// failure and keeps its own sentence; reading it as a non-admin caller would
+// print the admin's line for a cause that is not one, and send the reader to
+// ask for a grant that cannot change the answer.
+func TestCatalogResubmitIsNotANonAdminWhenTheGateCouldNotRun(t *testing.T) {
+	_, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildThreeYAML)
+	w := managedBuildWorld(t, f, managedBuildMarker(1))
+	agentSession(t)
+	lc := fixtureConfig(t)
+	// A grants node that is there and cannot be read: the refusal is the
+	// database's, not the caller's (accessJudge).
+	w.db.Set(accesslib.PathNode, "not a grants node")
+	userPairAs(t, accessMember(t, "anyone@example.com"))
+
+	cmd := gateCmd()
+	out := &strings.Builder{}
+	cmd.SetOut(out)
+	cmd.SetErr(out)
+
+	_, err := admitCatalogResubmit(t.Context(), cmd, &cloudEnv{lc: lc}, directRulesCatalog("alpha"),
+		catalogResubmitEntry(), catalogResubmitCheckout(t),
+		initflow.Conditions{Agent: agentMarkers[0]})
+	if err == nil {
+		t.Fatal("a roster that could not be read admitted the rebuild")
+	}
+	var notAdmin *catalogNotAdminError
+	if errors.As(err, &notAdmin) {
+		t.Errorf("a gate that could not run was reported as a caller the roster refuses (%v): the stage prints the admin's line for a cause that is not one", err)
+	}
+}
+
+// TestCatalogResubmitSurvivesAnUnreadablePublishedNode: a published node this
+// machine cannot read is not a reason to fail the update's images stage. The
+// stage read the entry from this machine's own configuration and hands it in,
+// and effectiveCatalog leaves that catalog standing when the node cannot be
+// read, so the rebuild goes on from it and says the node was not read. Failing
+// here would stop the stage, and every stage after it, over a read this rebuild
+// does not depend on.
+func TestCatalogResubmitSurvivesAnUnreadablePublishedNode(t *testing.T) {
+	_, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildThreeYAML)
+	w := managedBuildWorld(t, f, managedBuildMarker(1))
+	agentSession(t)
+	lc := fixtureConfig(t)
+	// A deployed rules marker and a node that is there and is not one this
+	// reader reads: without the marker the node is never read at all
+	// (projectpolicy.readNode), so both are what make the read fail.
+	w.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.PolicyRulesVersion)
+	w.db.Set(projectpolicy.PathShared(), "not a policy node")
+
+	cmd := gateCmd()
+	cmd.SetContext(t.Context())
+	out := &strings.Builder{}
+	cmd.SetOut(out)
+	cmd.SetErr(out)
+
+	err := runCatalogResubmit(cmd, "alpha", imageBuildOptions{lc: lc})
+	if err != nil && strings.Contains(err.Error(), "a rebuild reads its entry from the catalog") {
+		t.Fatalf("an unreadable published policy failed the update's own rebuild: %v", err)
+	}
+	if !strings.Contains(out.String(), "could not read the project's published policy") {
+		t.Errorf("the rebuild did not say the published policy could not be read:\n%s", out.String())
 	}
 }
