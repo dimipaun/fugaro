@@ -133,9 +133,6 @@ func Validate(c *Config) []Problem {
 	if !validBranchName(c.Git.BaseBranch) {
 		add("git.base_branch", "must be a plain git branch name: letters, digits, '.', '_', '-' and '/', not starting with '-', '.' or '/', with no '..', '//', component starting with '.', or trailing '/', '.' or '.lock'")
 	}
-	if !KnownAgentAuth(c.Agent.Auth) {
-		add("agent.auth", "must be one of %s", strings.Join(AgentAuths, ", "))
-	}
 	// 0 is unset, and an unset knob takes the rigor mode's own default
 	// (internal/rigor's DefaultRounds): the value is resolved where the mode
 	// is, which this package does not read. Unset is not "fall through to the
@@ -204,10 +201,10 @@ func Validate(c *Config) []Problem {
 	}
 	// The proxy sits in front of api-key model calls only; a Vertex run routes
 	// its calls its own way and is refused outright rather than run without the
-	// compression the repository asked for (design §4). A repository's auth is
-	// retired and a run from the default branch resolves to vertex, so this is
-	// the one mode left (R1).
-	if c.Agent.Compression != "" && c.Agent.Auth == DefaultAgentAuth {
+	// compression the repository asked for (design §4). A repository has no auth
+	// mode any more and a run resolves to vertex, so this is the one mode left
+	// (R1) and the refusal stands for every run the key reaches.
+	if c.Agent.Compression != "" {
 		add("agent.compression", "cannot be combined with a vertex run: the proxy is refused for a run that routes its calls that way (docs/headroom-compression/spec.md §4)")
 	}
 	ps = append(ps, validateAgentModels(c.Agent)...)

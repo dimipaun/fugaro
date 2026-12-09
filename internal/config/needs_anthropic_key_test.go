@@ -140,39 +140,38 @@ func TestNeedsAnthropicKeyLevelModelServedByAProvider(t *testing.T) {
 	}
 }
 
-// TestAnthropicKeyNeeded: the mode decides whether the gateway exists at all
-// (only enforce builds one), so without it every call goes direct to Anthropic
-// however the pins read, and with it the pins decide -- NeedsAnthropicKey's
-// rule. Only api-key runs ever need the key: oauth has its own token and
-// Vertex the job's account. Both init and validate ask this one function, so
-// they cannot disagree about when the owner is asked for the key.
+// TestAnthropicKeyNeeded: the answer is the vertex arm's, in every mode and
+// whatever the pins name. The rule opened with a branch on the run's own
+// credential, and the mode-and-pins half belonged to the key's own arm alone;
+// every run takes the vertex arm now (R1), which on the tree before this task
+// answered false however the mode read. The rows the other arms owned are
+// deleted rather than ported (R1), and the vertex arm's own row is the one
+// left. Both init and validate ask this one function, so they cannot disagree
+// about when the owner is asked for the key.
 func TestAnthropicKeyNeeded(t *testing.T) {
 	open := map[string]ModelProvider{
 		"openrouter": {Kind: ModelProviderKind, BaseURL: "https://openrouter.ai/api", Auth: "bearer",
 			Secret: "openrouter-api-key", Models: []string{"deepseek/*"}, AllowDataTo: []string{"acme/app"}},
 	}
-	claudeAPI := Agent{Auth: "api-key", Model: "claude-sonnet-5-5"}
-	providerAPI := Agent{Auth: "api-key", Model: "deepseek/deepseek-v4-flash"}
+	claudePin := Agent{Model: "claude-sonnet-5-5"}
+	providerPin := Agent{Model: "deepseek/deepseek-v4-flash"}
 	for _, tc := range []struct {
 		name      string
 		agent     Agent
 		providers map[string]ModelProvider
 		repo      string
 		mode      string
-		want      bool
 	}{
-		{"a Claude pin, enforcing: the pin goes direct", claudeAPI, open, "acme/app", "enforce", true},
-		{"every pin served by a provider, enforcing", providerAPI, open, "acme/app", "enforce", false},
-		{"every pin served by a provider, observing: no gateway, so all direct", providerAPI, open, "acme/app", "observe", true},
-		{"every pin served by a provider, off: no gateway either", providerAPI, open, "acme/app", "off", true},
-		{"every pin served by a provider, no mode at all", providerAPI, open, "acme/app", "", true},
-		{"a Claude pin, oauth, observing", Agent{Auth: "oauth", Model: "claude-sonnet-5-5"}, nil, "acme/app", "observe", false},
-		{"a Claude pin, oauth, enforcing", Agent{Auth: "oauth", Model: "claude-sonnet-5-5"}, nil, "acme/app", "enforce", false},
-		{"Vertex, observing: the job's own account", Agent{Auth: "vertex", Model: "claude-sonnet-5-5"}, nil, "acme/app", "observe", false},
+		{"a Claude pin, enforcing", claudePin, open, "acme/app", "enforce"},
+		{"every pin served by a provider, enforcing", providerPin, open, "acme/app", "enforce"},
+		{"every pin served by a provider, observing", providerPin, open, "acme/app", "observe"},
+		{"every pin served by a provider, off", providerPin, open, "acme/app", "off"},
+		{"every pin served by a provider, no mode at all", providerPin, open, "acme/app", ""},
+		{"a Claude pin, a repository no route may see", claudePin, open, "acme/other", "enforce"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := AnthropicKeyNeeded(tc.agent, tc.providers, tc.repo, tc.mode, nil); got != tc.want {
-				t.Errorf("AnthropicKeyNeeded(mode %q) = %v, want %v", tc.mode, got, tc.want)
+			if got := AnthropicKeyNeeded(tc.agent, tc.providers, tc.repo, tc.mode, nil); got {
+				t.Errorf("AnthropicKeyNeeded(mode %q) = true, want false: every run reaches Anthropic as the job's own service account", tc.mode)
 			}
 		})
 	}
@@ -219,39 +218,6 @@ func TestNeedsAnthropicKeyReadsTheStageAccounts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := NeedsAnthropicKey(tc.agent, open, "acme/app", tc.onAccount); got != tc.want {
 				t.Errorf("NeedsAnthropicKey(on %v) = %v, want %v", tc.onAccount, got, tc.want)
-			}
-		})
-	}
-}
-
-// TestAnthropicKeyNeededReadsTheStageAccounts: the mode gates the same rule
-// (AnthropicKeyNeeded), and the stage accounts are the pins' own business --
-// a stage a Claude account serves is no direct call on the stored key at any
-// mode, and the modes that route nothing to a provider still need the key
-// whatever the accounts are.
-func TestAnthropicKeyNeededReadsTheStageAccounts(t *testing.T) {
-	open := map[string]ModelProvider{
-		"openrouter": {Kind: ModelProviderKind, BaseURL: "https://openrouter.ai/api", Auth: "bearer",
-			Secret: "openrouter-api-key", Models: []string{"deepseek/*"}, AllowDataTo: []string{"acme/app"}},
-	}
-	mixed := Agent{Auth: "api-key", Model: "deepseek/deepseek-v4-flash", Models: ModelRoles{Reviewer: "claude-opus-5-5"}}
-	all := []string{"review", "adversarial", "triage"}
-	for _, tc := range []struct {
-		name      string
-		agent     Agent
-		onAccount []string
-		mode      string
-		want      bool
-	}{
-		{"enforcing, every stage on the account", mixed, all, "enforce", false},
-		{"enforcing, no stage account", mixed, nil, "enforce", true},
-		{"observing: nothing routes to a provider", mixed, all, "observe", true},
-		{"off: no gateway at all", mixed, all, "off", true},
-		{"oauth: its own token owns every stage", Agent{Auth: "oauth", Model: "claude-sonnet-5-5"}, nil, "enforce", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := AnthropicKeyNeeded(tc.agent, open, "acme/app", tc.mode, tc.onAccount); got != tc.want {
-				t.Errorf("AnthropicKeyNeeded(mode %q, on %v) = %v, want %v", tc.mode, tc.onAccount, got, tc.want)
 			}
 		})
 	}

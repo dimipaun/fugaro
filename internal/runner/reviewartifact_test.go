@@ -218,7 +218,7 @@ func reviewJobRun(t *testing.T, edit func(*run)) (*run, *reviewService) {
 	svc := newReviewService(t)
 	setReviewSigner(t, svc.signer)
 	now := time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC)
-	r := svcRun(t, config.AuthCascade, func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Now = func() time.Time { return now }
 		r.d.Store = runstore.Open(bucket, svcSlug, svcRunID)
 		r.d.StateDir = t.TempDir()

@@ -30,7 +30,6 @@ import (
 
 	"gocloud.dev/blob/memblob"
 
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -91,7 +90,7 @@ func routeGitRun(t *testing.T, serviceURL string, record *creds.Route, proxied b
 	if proxied {
 		return proxiedRun(t, id, seed)
 	}
-	return svcRun(t, config.AuthCascade, func(r *run) {
+	return svcRun(t, func(r *run) {
 		r.d.Env = []string{}
 		r.env = []string{"PATH=/usr/bin"}
 		r.spec = &task.Spec{Version: 1, RunID: svcRunID, Repo: "acme/app", Ref: "main", Workflow: "app", Task: "Add a feature"}

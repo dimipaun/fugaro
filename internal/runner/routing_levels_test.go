@@ -47,7 +47,6 @@ func levelRoutes() map[string]config.ModelProvider {
 func TestRoutingL1ModelDistinctFromCoder(t *testing.T) {
 	const coder, reviewer, firstLine = "claude-sonnet-5-5", "claude-opus-5", "deepseek/deepseek-v4-pro"
 	r := levelsRun(config.Agent{
-		Auth:   "api-key",
 		Models: config.ModelRoles{Coder: coder, Reviewer: reviewer},
 		Levels: config.ReviewLevels{L1: &config.LevelSetting{Model: firstLine}},
 	}, nil)
@@ -78,7 +77,6 @@ func TestRoutingL1ModelDistinctFromCoder(t *testing.T) {
 func TestRoutingL3ProviderModelGetsRouteVars(t *testing.T) {
 	const coder, reviewer, adversarial = "claude-sonnet-5-5", "claude-opus-5", "deepseek/deepseek-v4-pro"
 	r := levelsRun(config.Agent{
-		Auth:   "api-key",
 		Models: config.ModelRoles{Coder: coder, Reviewer: reviewer},
 		Levels: config.ReviewLevels{L3: &config.LevelSetting{Model: adversarial}},
 	}, levelRoutes())
@@ -106,7 +104,7 @@ func TestRoutingL3ProviderModelGetsRouteVars(t *testing.T) {
 // model the allow-list refused and the run cannot go on and call it.
 func TestRoutingRefusesLevelModelOutsideAllowedModels(t *testing.T) {
 	const coder, reviewer, adversarial = "claude-sonnet-5-5", "claude-opus-5", "deepseek/deepseek-v4-pro"
-	r := levelsRun(config.Agent{Auth: "api-key", Models: config.ModelRoles{Coder: coder, Reviewer: reviewer}}, levelRoutes())
+	r := levelsRun(config.Agent{Models: config.ModelRoles{Coder: coder, Reviewer: reviewer}}, levelRoutes())
 	_, _, err := r.applyLevels(config.LevelInputs{
 		Mode:          rigor.Critical,
 		Task:          &config.ReviewLevels{L3: &config.LevelSetting{Model: adversarial}},
@@ -133,7 +131,7 @@ func TestRoutingRefusesLevelModelOutsideAllowedModels(t *testing.T) {
 // the gateway refuses a call whose model is not its stage's.
 func TestRoutingLevelsReachTheStageAndTheGateway(t *testing.T) {
 	const coder, reviewer, firstLine, adversarial = "claude-sonnet-5-5", "claude-opus-5", "deepseek/deepseek-v4-pro", "qwen/qwen3"
-	r := levelsRun(config.Agent{Auth: "api-key", Models: config.ModelRoles{Coder: coder, Reviewer: reviewer}}, levelRoutes())
+	r := levelsRun(config.Agent{Models: config.ModelRoles{Coder: coder, Reviewer: reviewer}}, levelRoutes())
 	levels, warns, err := r.applyLevels(config.LevelInputs{
 		Mode: rigor.Critical,
 		Task: &config.ReviewLevels{
@@ -345,7 +343,7 @@ func TestRoutingTriageRunsTheReviewersModel(t *testing.T) {
 // TestLevelModelNotInTheAllowListRefused.
 func TestRoutingApplyLevelsLeavesTheAllowListToTheRun(t *testing.T) {
 	const coder, reviewer, background, adversarial = "claude-sonnet-5-5", "claude-opus-5", "claude-haiku-4-5", "deepseek/deepseek-v4-pro"
-	r := levelsRun(config.Agent{Auth: "api-key", Models: config.ModelRoles{
+	r := levelsRun(config.Agent{Models: config.ModelRoles{
 		Coder: coder, Reviewer: reviewer, Background: background,
 	}}, levelRoutes())
 	// The merged list as resolvePolicy leaves it: the ceiling's, on the policy
@@ -380,7 +378,7 @@ func TestRoutingApplyLevelsLeavesTheAllowListToTheRun(t *testing.T) {
 // with the effort the owner asked for.
 func TestRoutingRefusesAProviderLevelModelWithAnEffort(t *testing.T) {
 	const coder, reviewer, adversarial = "claude-sonnet-5-5", "claude-opus-5", "deepseek/deepseek-v4-pro"
-	r := levelsRun(config.Agent{Auth: "api-key", Models: config.ModelRoles{Coder: coder, Reviewer: reviewer}}, levelRoutes())
+	r := levelsRun(config.Agent{Models: config.ModelRoles{Coder: coder, Reviewer: reviewer}}, levelRoutes())
 	_, _, err := r.applyLevels(config.LevelInputs{
 		Mode: rigor.Critical,
 		Task: &config.ReviewLevels{L3: &config.LevelSetting{Model: adversarial, Effort: "high"}},

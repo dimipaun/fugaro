@@ -558,9 +558,12 @@ func (r *initRun) gateNamesAnIAMCall(bucket string) string {
 // identity is the other half of the same fact (LM20, F25): the removals this
 // binary's own update makes out of the plan it is judging — the minter rows
 // infra.IdentityAllowDelete names when the launcher-does-not-mint switch is off,
-// and the catalog build identity's per-repository secret accessors
+// the catalog build identity's per-repository secret accessors
 // infra.BuildIdentityAccessorAllowDelete names once IS8 (D3330) takes the
-// resource away — which the gate admits as this binary's own removals beside the
+// resource away, and the catalog's per-repository records grants D3812 declares
+// once for the project — infra.BuildIdentityRecordsRowsAllowDelete for the build
+// identity's rows and infra.CatalogCheckRecordsRowsAllowDelete for the check
+// job's — which the gate admits as this binary's own removals beside the
 // upgrade's replaces and the record below names apart from them. Either list may
 // be empty and the other not; the two are one argument because the gate's
 // question is the same about both. It is the CALLER's to match out of the plan
@@ -1174,11 +1177,14 @@ func gateRefusalOf(err error) initflow.GateRefusal {
 // unless the rule says what the gate did. The empty case is the three sentences
 // every record this program wrote before the issues grant holds, unchanged.
 //
-// identity is the other half of the same fact (LM20): the minter rows this
-// update's switch turns off, as infra.IdentityAllowDelete named them out of the
-// plan, which the step passes to the gate as Spec.Upgrade's addresses beside
-// the launcher upgrade's replaces. A plan that carries one DID have a delete
-// the guard admitted, so the guard's own sentence above is false of it as well
+// identity is the other half of the same fact (LM20): the rows this binary's
+// own update removes — the minter rows this update's switch turns off, as
+// infra.IdentityAllowDelete named them out of the plan, and the catalog's
+// per-repository records grants D3812 takes away, as the lists named in the
+// caller's identity argument did — which the step passes to the gate as
+// Spec.Upgrade's addresses beside the launcher upgrade's replaces. A plan
+// that carries one DID have a delete the guard admitted, so the guard's own
+// sentence above is false of it as well
 // — the lists are read together for that sentence and named apart in the
 // rules, because a minter row's delete is not a replace of a grant and the
 // sentence that says it was would be one the owner cannot check.
@@ -1223,7 +1229,7 @@ func admittedRules(upgrade, identity, retired []string, warned bool) []string {
 		rules = append(rules, "the replaces this binary's own upgrade makes were matched out of this plan, both halves of each change compared before it was named (infra.LauncherGrantUpgrade): "+safetext.FieldListLine(upgrade))
 	}
 	if len(identity) > 0 {
-		rules = append(rules, "the rows this binary's own update removes were named out of this plan (infra.IdentityAllowDelete's minter rows, infra.BuildIdentityAccessorAllowDelete's catalog build identity accessors): "+safetext.FieldListLine(identity))
+		rules = append(rules, "the rows this binary's own update removes were named out of this plan (infra.IdentityAllowDelete's minter rows, infra.BuildIdentityAccessorAllowDelete's catalog build identity accessors, infra.BuildIdentityRecordsRowsAllowDelete's and infra.CatalogCheckRecordsRowsAllowDelete's per-repository records grants): "+safetext.FieldListLine(identity))
 	}
 	if len(retired) > 0 {
 		rules = append(rules, "the addresses of the project jobs this run retired are its own removals: the instances left Terraform's state before this plan, the jobs themselves were deleted through the Cloud Run API (a job with a run in flight is never destroyed), and what is left here is what they owned beside them (infra.ProjectJobRetirements): "+safetext.FieldListLine(retired))

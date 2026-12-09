@@ -46,7 +46,7 @@ func newAutoFakeRun(t *testing.T, local bool, reviewJob bool, p *projectpolicy.P
 			Local: local, Log: slog.New(slog.NewTextHandler(logs, nil)),
 			Store: runstore.Open(bucket, slug, "20261104-033534-1422"),
 		},
-		cfg:  &config.Config{Agent: config.Agent{Auth: "oauth"}},
+		cfg:  &config.Config{Agent: config.Agent{}},
 		spec: &task.Spec{Version: 1, RunID: "20261104-033534-1422", Repo: "acme/app", Ref: "main", Workflow: "app", OAuthToken: holds},
 		rec:  &runstore.Record{Version: 1, RunID: "20261104-033534-1422"},
 	}
@@ -232,7 +232,7 @@ func TestAccountFailoverIsClosedToTheAccountsOwnAllowance(t *testing.T) {
 		{"the API refusal of a spent token", "oauth", agent.Result{IsError: true, Text: `API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}`}, true},
 		{"a stage that reported no error", "oauth", agent.Result{Text: wall}, false},
 		{"the same words on an api-key run", "api-key", agent.Result{IsError: true, Text: wall}, false},
-		{"the same words on a cascade run", config.AuthCascade, agent.Result{IsError: true, Text: wall}, false},
+		{"the same words on a cascade run", "cascade", agent.Result{IsError: true, Text: wall}, false},
 		{"a resource limit, not the allowance", "oauth", agent.Result{IsError: true, Text: "the build failed: disk usage limit reached"}, false},
 		{"an ordinary API refusal", "oauth", agent.Result{IsError: true, Text: `API Error: 500 {"type":"error","error":{"type":"api_error"}}`}, false},
 		{"an error with no text at all", "oauth", agent.Result{IsError: true}, false},

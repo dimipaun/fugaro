@@ -17,7 +17,7 @@ import (
 )
 
 // noAuthRootsYAML is the walk fixture's default branch with no agent.auth, so
-// the file resolves to the vertex default (config.DefaultAgentAuth) — the cause
+// the file resolves to the vertex default ("vertex") — the cause
 // of the stale record.
 const noAuthRootsYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\n" +
 	"git: { provider: bitbucket, base_branch: main }\n" +

@@ -1,7 +1,7 @@
 package runner
 
 // A no-auth run's model path. X2 resolves a file that writes no agent.auth to
-// the default `vertex` (config.DefaultAgentAuth), and X8 has taken the Vertex
+// the default `vertex` ("vertex"), and X8 has taken the Vertex
 // permission from every job's account — so such a repository's models are the
 // routing table's, and the runner must not build the job's own Vertex identity
 // for it, nor ask its environment for the Vertex names the job no longer holds.
@@ -53,7 +53,7 @@ func noAuthResolution() *config.Resolution {
 // at all — which the environment's own build must not demand.
 func TestANoAuthRunGoesThroughTheService(t *testing.T) {
 	ctx := context.Background()
-	r := svcRun(t, "vertex", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		// No ANTHROPIC_VERTEX_PROJECT_ID and no CLOUD_ML_REGION: the job this
 		// run is in holds neither, and nothing of its model path may ask for
 		// one.
@@ -65,8 +65,8 @@ func TestANoAuthRunGoesThroughTheService(t *testing.T) {
 	if !r.vertexThroughService() || !r.serviceModelPath() {
 		t.Fatal("a file naming no auth on a job carrying the service's address is not read as the service's")
 	}
-	if got := r.servedAuth(); got != config.AuthCascade {
-		t.Errorf("servedAuth() = %q, want %s", got, config.AuthCascade)
+	if got := r.servedAuth(); got != "cascade" {
+		t.Errorf("servedAuth() = %q, want %s", got, "cascade")
 	}
 	if !r.chainServed() {
 		t.Error("the run's agent is not built as the chain's")
@@ -115,11 +115,8 @@ func TestABranchFileWithTheRetiredAuthRunsAsTheTableSays(t *testing.T) {
 			if r.accountWalkApplies() {
 				t.Fatal("the oauth account walk runs for a run whose file's auth was dropped")
 			}
-			if got := r.cfg.Agent.Auth; got != config.DefaultAgentAuth {
-				t.Fatalf("the resolved config's auth is %q, want the dropped key's default %s", got, config.DefaultAgentAuth)
-			}
-			if got := r.modelAuth(); got != config.DefaultAgentAuth {
-				t.Fatalf("modelAuth() = %q, want %s", got, config.DefaultAgentAuth)
+			if got := r.modelAuth(); got != "vertex" {
+				t.Fatalf("modelAuth() = %q, want %s", got, "vertex")
 			}
 			if !namedInTheResolution(r.cfgRes, "agent.auth") {
 				t.Error("the dropped agent.auth is not named in the resolution a person reads")
@@ -128,7 +125,7 @@ func TestABranchFileWithTheRetiredAuthRunsAsTheTableSays(t *testing.T) {
 			// file wrote.
 			r.d.Env = append(r.d.Env, credentialsServiceURLEnv+"=https://creds.example.run.app")
 			r.sess = svcSession(t)
-			if !r.vertexThroughService() || r.servedAuth() != config.AuthCascade {
+			if !r.vertexThroughService() || r.servedAuth() != "cascade" {
 				t.Fatalf("vertexThroughService=%v servedAuth=%q, want the service's cascade",
 					r.vertexThroughService(), r.servedAuth())
 			}
@@ -221,15 +218,15 @@ func TestANoAuthRunsDirectCallNeverAsksForVertexNames(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	r := svcRun(t, "vertex", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		// No ANTHROPIC_VERTEX_PROJECT_ID and no CLOUD_ML_REGION: the job holds
 		// neither, and this call must not ask for one.
 		r.d.Env = []string{credentialsServiceURLEnv + "=https://creds.example.run.app"}
 		r.cfgRes = noAuthResolution()
 	})
 	r.gwAgent = &agent.Gateway{BaseURL: srv.URL, Token: "gw-run-token"}
-	if got := r.servedAuth(); got != config.AuthCascade {
-		t.Fatalf("servedAuth() = %q, want %s", got, config.AuthCascade)
+	if got := r.servedAuth(); got != "cascade" {
+		t.Fatalf("servedAuth() = %q, want %s", got, "cascade")
 	}
 
 	ans, err := r.messages(ctx, r.gwAgent.BaseURL, r.gwAgent.Token, StepCall{Prompt: "judge this"}, 64)
@@ -259,7 +256,7 @@ func TestANoAuthRunsDirectCallNeverAsksForVertexNames(t *testing.T) {
 // Vertex on the developer's own credentials, which nothing caps. Under enforce
 // it stays refused — the budget gate's own sentence, before any upstream.
 func TestALocalNoAuthRunIsStillRefusedAsAVertexBudget(t *testing.T) {
-	r := svcRun(t, "vertex", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Local = true
 		r.cfgRes = noAuthResolution()
 		r.spend = Spend{Mode: "enforce"}

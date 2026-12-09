@@ -27,14 +27,13 @@ import (
 )
 
 // routedRun builds the minimal run the routing switch needs: a coder pin, the
-// gateway on (api-key auth, budget enforcing), one provider route claiming the
-// route's own Claude ID with allow_data_to written, and the switch delivered
-// through the policy node (D1a's only delivery path).
+// gateway on (budget enforcing), one provider route claiming the route's own
+// Claude ID with allow_data_to written, and the switch delivered through the
+// policy node (D1a's only delivery path).
 func routedRun(t *testing.T, sw *config.RoutingClaude, coder, reviewer string) *run {
 	t.Helper()
 	r := &run{
 		cfg: &config.Config{Agent: config.Agent{
-			Auth:   "api-key",
 			Models: config.ModelRoles{Coder: coder, Reviewer: reviewer},
 		}},
 		spend: Spend{Mode: "enforce"},
@@ -273,25 +272,25 @@ func TestRoutingInertReasonIsTheLadderTheRunWalks(t *testing.T) {
 		gatewayOn, keyStored bool
 		want                 RoutingInert
 	}{
-		{"a switch and a gateway", sw(config.RouteOpenRouter), config.DefaultAgentAuth, true, false, RoutingActs},
-		{"via: auto in a Vertex run", sw(config.RouteAuto), config.DefaultAgentAuth, true, false, RoutingInertAutoVertex},
+		{"a switch and a gateway", sw(config.RouteOpenRouter), "vertex", true, false, RoutingActs},
+		{"via: auto in a Vertex run", sw(config.RouteAuto), "vertex", true, false, RoutingInertAutoVertex},
 		// The served arm is what a cloud review class run's model path is
 		// (modelAuth), and it is not the vertex one: auto follows the credential
 		// the run has, and a review job carries no Anthropic key, so the switch
 		// reaches it and the pins take the route's IDs.
-		{"via: auto in a cascade run (the served arm)", sw(config.RouteAuto), config.AuthCascade, true, false, RoutingActs},
+		{"via: auto in a cascade run (the served arm)", sw(config.RouteAuto), "cascade", true, false, RoutingActs},
 		// The exec hold (R8, D3764): a local run's own credential is not the
 		// vertex one, so auto's key-presence answer is main's — the route with
 		// no key stored, the pins left alone with one.
-		{"via: auto in a local api-key run with no key stored", sw(config.RouteAuto), config.AuthAPIKey, true, false, RoutingActs},
-		{"via: auto in a local api-key run with a key stored", sw(config.RouteAuto), config.AuthAPIKey, true, true, RoutingInertAutoKey},
-		{"via: direct", sw(config.RouteDirect), config.DefaultAgentAuth, true, false, RoutingInertViaDirect},
-		{"no gateway (the credential is not one the gateway carries)", sw(config.RouteOpenRouter), config.AuthOAuth, false, false, RoutingInertNoGateway},
-		{"no switch at all", nil, config.DefaultAgentAuth, true, false, RoutingInertNoSwitch},
+		{"via: auto in a local api-key run with no key stored", sw(config.RouteAuto), "api-key", true, false, RoutingActs},
+		{"via: auto in a local api-key run with a key stored", sw(config.RouteAuto), "api-key", true, true, RoutingInertAutoKey},
+		{"via: direct", sw(config.RouteDirect), "vertex", true, false, RoutingInertViaDirect},
+		{"no gateway (the credential is not one the gateway carries)", sw(config.RouteOpenRouter), "oauth", false, false, RoutingInertNoGateway},
+		{"no switch at all", nil, "vertex", true, false, RoutingInertNoSwitch},
 		// The cascade acts only on the workflow that asked for it (C1.19, O2):
 		// every other credential of the same project keeps what it had.
-		{"via: cascade in a run that did not ask for it", sw(config.RouteCascade), config.DefaultAgentAuth, true, false, RoutingInertCascadeOtherAuth},
-		{"via: cascade in a cascade run", sw(config.RouteCascade), config.AuthCascade, true, true, RoutingActs},
+		{"via: cascade in a run that did not ask for it", sw(config.RouteCascade), "vertex", true, false, RoutingInertCascadeOtherAuth},
+		{"via: cascade in a cascade run", sw(config.RouteCascade), "cascade", true, true, RoutingActs},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := RoutingInertReason(tc.sw, tc.modelPath, tc.gatewayOn, tc.keyStored); got != tc.want {
@@ -521,7 +520,7 @@ func TestCascadeRoutesNoModelOfItsOwn(t *testing.T) {
 func TestLocalCascadeIsRefusedAsALocalRun(t *testing.T) {
 	r := cascadeRun(t, nil)
 	r.d.Local = true
-	r.rawAuth = config.AuthCascade
+	r.rawAuth = "cascade"
 	err := r.applyRouting(r.projPolicy.policy, false)
 	if err == nil {
 		t.Fatal("a local cascade run was admitted")
@@ -547,7 +546,7 @@ func TestLocalCascadeIsRefusedAsALocalRun(t *testing.T) {
 // holds every call it brings to.
 func reviewClassRun(t *testing.T, auth, mode string) *run {
 	t.Helper()
-	r := svcRun(t, auth, nil)
+	r := svcRun(t, nil)
 	r.d.Env = append(r.d.Env, credentialsServiceURLEnv+"="+reviewClassServiceURL)
 	r.spec = &task.Spec{Version: 1, RunID: "20261106-042141-abcd", Repo: "acme/app", Ref: "main",
 		Workflow: "app", Task: "Review the pull request", Mode: recipe.ModeReview}
@@ -589,7 +588,7 @@ const (
 // agent.auth: cascade, the two things spec.md §2 says a review job does not
 // need.
 func TestReviewRunIsGatewayOnWhateverItsAuth(t *testing.T) {
-	for _, auth := range []string{"oauth", config.AuthCascade} {
+	for _, auth := range []string{"oauth", "cascade"} {
 		t.Run(auth, func(t *testing.T) {
 			r := reviewClassRun(t, auth, policy.ModeEnforce)
 			if !r.gatewayOn() {
@@ -878,12 +877,12 @@ func TestReviewClassRunNeedsNoSwitch(t *testing.T) {
 	// The spoof: a coding-mode run in the shared job whose environment carries
 	// the marker. The marker never gives it the class, and its model path is the
 	// vertex arm.
-	spoof := codingRun(t, config.AuthCascade, policy.ModeEnforce)
+	spoof := codingRun(t, "cascade", policy.ModeEnforce)
 	spoof.d.Env = append(spoof.d.Env, EnvReviewJob+"=1")
 	if spoof.reviewClassRun() {
 		t.Fatal("a coding run whose environment carries the review marker was admitted to the class")
 	}
-	if got := spoof.modelAuth(); got != config.DefaultAgentAuth {
+	if got := spoof.modelAuth(); got != "vertex" {
 		t.Fatalf("the spoof's model path is %q, want the vertex arm: a cloud run reads no agent.auth (RA27, R1)", got)
 	}
 	if err := spoof.applyRouting(spoof.projPolicy.policy, false); err != nil {
@@ -906,7 +905,7 @@ func TestReviewClassRunNeedsNoSwitch(t *testing.T) {
 // run. Both cases are admitted and the reviewer's first call is refused by the
 // service instead.
 func TestReviewRunIsStillHeldToTheAllowList(t *testing.T) {
-	for _, auth := range []string{"oauth", config.AuthCascade} {
+	for _, auth := range []string{"oauth", "cascade"} {
 		t.Run(auth, func(t *testing.T) {
 			r := reviewClassRun(t, auth, policy.ModeEnforce)
 			r.projPolicy.policy.Budget.AllowedModels = nil
@@ -995,7 +994,7 @@ func TestCodingRunKeepsItsOwnModelPath(t *testing.T) {
 // but the class.
 func codingRun(t *testing.T, auth, mode string) *run {
 	t.Helper()
-	r := svcRun(t, auth, nil)
+	r := svcRun(t, nil)
 	r.d.Env = append(r.d.Env,
 		credentialsServiceURLEnv+"="+reviewClassServiceURL,
 		"ANTHROPIC_VERTEX_PROJECT_ID=aurora-fp", "CLOUD_ML_REGION=europe-west1")
@@ -1153,8 +1152,8 @@ func TestReviewJobModelPathIsKeyedOnTheRunClass(t *testing.T) {
 	if envLookup(r.d.Env, EnvReviewJob) != "" {
 		t.Fatalf("the fixture carries %s already", EnvReviewJob)
 	}
-	if got := r.modelAuth(); got != config.AuthCascade {
-		t.Errorf("a review class run with no marker: modelAuth() = %q, want %s", got, config.AuthCascade)
+	if got := r.modelAuth(); got != "cascade" {
+		t.Errorf("a review class run with no marker: modelAuth() = %q, want %s", got, "cascade")
 	}
 	// A run in the review variant whose mode is not review: the class check
 	// (CSR8) refuses it before any model path is chosen.
@@ -1168,8 +1167,8 @@ func TestReviewJobModelPathIsKeyedOnTheRunClass(t *testing.T) {
 	if err := notReview.checkJobClass(notReview.job); err == nil {
 		t.Fatal("a coding-mode run was admitted to the review variant's job")
 	}
-	if got := notReview.modelAuth(); got != config.DefaultAgentAuth {
-		t.Errorf("a run the class check refuses: modelAuth() = %q, want the vertex arm %s", got, config.DefaultAgentAuth)
+	if got := notReview.modelAuth(); got != "vertex" {
+		t.Errorf("a run the class check refuses: modelAuth() = %q, want the vertex arm %s", got, "vertex")
 	}
 	// The spoof: a coding-mode run in the shared job carrying the marker. The
 	// service's URL is taken out of its job so that the answer is the class's
@@ -1179,8 +1178,8 @@ func TestReviewJobModelPathIsKeyedOnTheRunClass(t *testing.T) {
 	if spoof.reviewClassRun() {
 		t.Errorf("a coding run carrying %s was given the class: the marker bought it the class", EnvReviewJob)
 	}
-	if got := spoof.modelAuth(); got != config.DefaultAgentAuth {
-		t.Errorf("a coding run carrying %s: modelAuth() = %q, want the vertex arm %s", EnvReviewJob, got, config.DefaultAgentAuth)
+	if got := spoof.modelAuth(); got != "vertex" {
+		t.Errorf("a coding run carrying %s: modelAuth() = %q, want the vertex arm %s", EnvReviewJob, got, "vertex")
 	}
 	// A review-mode run in a per-repository job has no admitted job triple, so
 	// no class check ran: the class is the task's mode AND the admitted job,
@@ -1191,8 +1190,8 @@ func TestReviewJobModelPathIsKeyedOnTheRunClass(t *testing.T) {
 	if perRepo.reviewClassRun() {
 		t.Error("a review-mode run with no admitted job was given the class: the mode alone bought it the class")
 	}
-	if got := perRepo.modelAuth(); got != config.DefaultAgentAuth {
-		t.Errorf("a review-mode run with no admitted job: modelAuth() = %q, want the vertex arm %s", got, config.DefaultAgentAuth)
+	if got := perRepo.modelAuth(); got != "vertex" {
+		t.Errorf("a review-mode run with no admitted job: modelAuth() = %q, want the vertex arm %s", got, "vertex")
 	}
 }
 
@@ -1216,8 +1215,8 @@ func TestDiagnosisTakesTheReviewModelPath(t *testing.T) {
 	if !r.reviewClassRun() {
 		t.Fatal("a diagnosis admitted to the review variant is not of its class")
 	}
-	if got := r.modelAuth(); got != config.AuthCascade {
-		t.Errorf("a diagnosis's modelAuth() = %q, want %s: its call is the credentials service's", got, config.AuthCascade)
+	if got := r.modelAuth(); got != "cascade" {
+		t.Errorf("a diagnosis's modelAuth() = %q, want %s: its call is the credentials service's", got, "cascade")
 	}
 	if !r.gatewayOn() {
 		t.Error("a diagnosis has no gateway: its call has no path to the class's credential")
@@ -1231,8 +1230,8 @@ func TestDiagnosisTakesTheReviewModelPath(t *testing.T) {
 	if err := plain.checkJobClass(plain.job); err == nil {
 		t.Fatal("an artifact run with no class marker was admitted to the review variant's job")
 	}
-	if got := plain.modelAuth(); got != config.DefaultAgentAuth {
-		t.Errorf("a run the class check refuses: modelAuth() = %q, want the vertex arm %s", got, config.DefaultAgentAuth)
+	if got := plain.modelAuth(); got != "vertex" {
+		t.Errorf("a run the class check refuses: modelAuth() = %q, want the vertex arm %s", got, "vertex")
 	}
 }
 
@@ -1257,7 +1256,7 @@ const visionTask = "Fix the console golden: docs/shot.png is out of date"
 // hands in its own.
 func visionRun(models config.ModelRoles, prices *pricing.Table) *run {
 	r := &run{
-		cfg:   &config.Config{Agent: config.Agent{Auth: "api-key", Models: models}},
+		cfg:   &config.Config{Agent: config.Agent{Models: models}},
 		spend: Spend{Mode: "enforce", Prices: prices},
 	}
 	r.spec = &task.Spec{Task: visionTask}
@@ -1401,7 +1400,6 @@ func TestAnArtifactRunIsReadForItsAttachmentsAlone(t *testing.T) {
 func TestTheVisionRewriteMovesNoFallback(t *testing.T) {
 	r := &run{
 		cfg: &config.Config{Agent: config.Agent{
-			Auth:   "api-key",
 			Model:  blindModel,
 			Models: config.ModelRoles{Vision: seerModel},
 		}},

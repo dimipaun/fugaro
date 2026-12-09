@@ -14,17 +14,17 @@ import (
 // for the task's grade where it names one (F38), which credential or pool the
 // calls go out on, which members it has and how each of them is served, whether
 // the credential was chosen or is the project's default account (F35), and the
-// interface every reader of the retired auth mode is moved onto.
+// interface every reader of the retired key is moved onto.
 //
 // # One seam (R1)
 //
-// Every reader of the auth mode is moved to one question, and this is it: no
+// Every reader of the retired key is moved to one question, and this is it: no
 // reader keeps a switch on four words. The types of the credential or of a
 // pool's members are config's own four (A2), so what a call goes out on is
 // decided from the type and from the half that walks the member
 // (config.PoolWalkPath — the serving path, config.CredentialServingPath, says
 // which half HOLDS it, which is a different question since KS11) and never from
-// an auth word.
+// a retired word.
 //
 // # The shape of the answer
 //
@@ -78,11 +78,12 @@ type Access struct {
 // IsPool is whether the access is a pool.
 func (a Access) IsPool() bool { return a.Kind == AccessPool }
 
-// Resolver answers the contract's question. It is what every reader of the auth
-// mode is moved onto (R1), and its real implementation is CM1's (craft.ByReach,
-// internal/craft/reach.go, which judges an unset access by what reaches the
-// craft's model); until that lands, the stub in access_stub.go answers the
-// migration's rule alone, so every side compiles and behaves as today.
+// Resolver answers the contract's question. It is what every reader of the
+// retired key is moved onto (R1), and its real implementation is CM1's
+// (craft.ByReach, internal/craft/reach.go, which judges an unset access by what
+// reaches the craft's model); until that lands, the stub in access_stub.go
+// answers the migration's rule alone, so every side compiles and behaves as
+// today.
 //
 // ok=false is the contract's "nothing here answers": a stage this vocabulary
 // has no craft for, or a file that writes none of the retired keys. It is never

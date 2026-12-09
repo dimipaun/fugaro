@@ -299,28 +299,6 @@ func TestAdmitReadsAnEmptyModeAsObserve(t *testing.T) {
 	}
 }
 
-// TestTheArmsAgentCarriesNoAuth: a challenger's arm is the run judged on the
-// challenger's model in the coder slot and nothing else, so the agent a launch
-// judges carries no auth. The layer below writes one on purpose and the file is
-// made to write each retired value, so both halves are about the read being
-// gone rather than about no value being set (F19, RA19): the launch's judged
-// agent carries none, and the admission answers the same way on the bridge
-// whatever the repository's file writes — which it does not while any arm but
-// the one every run takes is still read.
-func TestTheArmsAgentCarriesNoAuth(t *testing.T) {
-	layer := &config.ProjectLayer{Defaults: config.LayerDefaults{Agent: config.LayerAgent{Auth: "vertex"}}}
-	if got := launchAgent(config.Config{Layer: layer}); got.Auth != "" {
-		t.Errorf("the launch's judged agent carries auth %q, want none", got.Auth)
-	}
-	for _, auth := range []string{"", "vertex", "oauth", "api-key"} {
-		cfg := admitConfig()
-		cfg.Agent = config.Agent{Model: admitChampion, Auth: auth}
-		if model, ok, why := admitBridge(cfg, admitLayer(admitChallenger), admitPolicy(), admitProviders(), admitPrices()); ok || model != "" || why != ReasonNeedsAPIKey {
-			t.Errorf("a file writing %q: Admit = %q %v %q, want no model and %q", auth, model, ok, why, ReasonNeedsAPIKey)
-		}
-	}
-}
-
 // TestAdmitSkipsBitbucket pins the v1 limit A2.1 states: a challenger's clone
 // needs a read-only installation token, and Bitbucket has none, so a Bitbucket
 // repository is never sampled however good its challenger is.

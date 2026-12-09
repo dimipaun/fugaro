@@ -7994,18 +7994,12 @@ func TestDocsDesktopConsoleScrubVocabularyMatchesTheGoSource(t *testing.T) {
 	stages = append(stages, collect(queuedSrc, `\.Stage = "([a-z_]+)"`)...)
 	sameSet(t, "stage", stages, tsList(t, scrub, `\bstage: \[([^\]]*)\]`, "VOCAB.stage"))
 
-	// The auth values: the config's allowed set, which is the one a run is
-	// launched with, plus the dash the wall view writes for an empty one. The
-	// set is config.AgentAuths in defaults.go — validate.go's own check and the
-	// run's account gate both read it (config.KnownAgentAuth), so it is the one
-	// list, and this scan follows it there rather than reading a copy out of the
-	// validator's call site.
-	auth := sourceValues(t, "internal/config/defaults.go", readDoc(t, "internal/config/defaults.go"),
-		`AgentAuths = \[\]string\{([^}]*)\}`)
-	allowed := quoted(auth[0])
-	if len(allowed) == 0 {
-		t.Fatalf("internal/config/validate.go: the allowed-auth set parsed as empty")
-	}
+	// The auth values: the four the retired `agent.auth` took, which is what an
+	// entry an older image wrote may still carry (retiredAgentAuths, RA20), plus
+	// the dash the wall view writes for an empty one. RA26 stops a new run's
+	// entry carrying one; the vocabulary stays until the console stops reading
+	// it.
+	allowed := retiredAgentAuths
 	sameSet(t, "auth", append(allowed, "-"), tsList(t, scrub, `\bauth: \[([^\]]*)\]`, "VOCAB.auth"))
 
 	// The budget mode.

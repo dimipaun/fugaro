@@ -153,7 +153,7 @@ func mutationReview(t *testing.T, spec *task.Spec) (*run, string) {
 	}
 	state, tmp, cache := t.TempDir(), t.TempDir(), t.TempDir()
 	path := bin + string(os.PathListSeparator) + os.Getenv("PATH")
-	r := svcRun(t, config.AuthCascade, func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.repo, r.spec, r.review = repo, spec, true
 		r.reviewHeads = []reviewHead{{Number: 7, SHA: testutil.Git(t, work, "rev-parse", "HEAD")}}
 		r.d.WorkDir, r.d.StateDir = work, state
@@ -614,7 +614,7 @@ func TestMutationDenyRulesBelongToTheReviewJob(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "managed-settings.json")
-			r := svcRun(t, config.AuthCascade, func(r *run) {
+			r := svcRun(t, func(r *run) {
 				// A resolved cloud run whose job carries the service's address:
 				// the served arm is the one with a gateway (RA27, R1).
 				r.cfgRes = noAuthResolution()
@@ -744,7 +744,7 @@ func mutationOrderingRun(t *testing.T, spec *task.Spec, stage agent.Agent) (*run
 	managed := t.TempDir()
 	state, tmp, cache := t.TempDir(), t.TempDir(), t.TempDir()
 	now := time.Date(2026, 11, 2, 9, 30, 0, 0, time.UTC)
-	r := svcRun(t, config.AuthCascade, func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Now = func() time.Time { return now }
 		r.d.Store = runstore.Open(bucket, svcSlug, svcRunID)
 		r.d.StateDir, r.d.WorkDir = state, work

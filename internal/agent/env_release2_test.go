@@ -18,8 +18,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // TestNoCredentialInAnyEnvironment (X1): a declared mount of a model credential
@@ -46,7 +44,7 @@ func TestNoCredentialInAnyEnvironment(t *testing.T) {
 	// job reaches this function with the chain set (the runner passes it for
 	// every job, X1), and the release-1 shapes are kept as the rows that must
 	// hold anyway. The four spellings are the arms below and no others.
-	for _, auth := range []string{"oauth", "api-key", "vertex", config.AuthCascade} {
+	for _, auth := range []string{"oauth", "api-key", "vertex", "cascade"} {
 		for _, declared := range []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"} {
 			for _, chain := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/chain=%v", auth, declared, chain), func(t *testing.T) {

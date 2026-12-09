@@ -958,14 +958,19 @@ func TestRunAccountsHaveNoWritePathToTheMarker(t *testing.T) {
 	if got := startsWithPrefixes(gcp.LauncherBucketCondition(testBucket), testBucket); !slices.Equal(got, []string{"runs/", "tokens/", "issues/"}) {
 		t.Errorf("the launcher condition grants %v", got)
 	}
-	// The project's catalog check job (D1148) writes one repository's check
-	// state beside that repository's build records, and this is the assertion
-	// that the condition which lets it is the narrow one: the repository's own
-	// catalog area, never the repository's whole prefix (which is the daily
-	// check's) and never the bucket's root. The module is handed this
-	// condition in its tfvars (narrowingConditions below reads it), so these
-	// bytes are what stands between the grant and the root.
-	if got := startsWithPrefixes(gcp.CatalogRepositoryRecordsCondition(testBucket, "web"), testBucket); !slices.Equal(got, []string{"builds/web/catalog/"}) {
+	// The catalog's build records (D1148, D3812), written by the project's
+	// build identity and read back by its catalog check job, and this is the
+	// assertion that the condition the FIRST of the two grants carries is the
+	// narrow one: the project's own builds/catalog/ and nothing else — never
+	// the bucket's root and never a repository's daily builds/<slug>/ area.
+	// The module is handed this condition in its tfvars (narrowingConditions
+	// below reads it), so these bytes are what stands between the grant and
+	// the root. The check job's own grant is wider by two name tests rather
+	// than by a repository (its file's local, catalog_check_records_condition,
+	// also admitted below): a catalog segment, whose end names the record or
+	// the check state, either side of which is any repository's — so it still
+	// names no object outside builds/, where the root is not.
+	if got := startsWithPrefixes(gcp.CatalogRecordsCondition(testBucket), testBucket); !slices.Equal(got, []string{gcp.CatalogBucketPrefix + "/"}) {
 		t.Errorf("the catalog records condition grants %v", got)
 	}
 
@@ -2193,16 +2198,15 @@ var runAccountGrants = setOf(
 	// builds/catalog/ of the runs bucket and nothing else (gcp.CatalogReadCondition),
 	// which does not contain fugaro/managed.json; objectViewer grants no write
 	// at all, so nothing here can rewrite ANY object, the marker's included. The records write is objectUser, which is a write role on the
-	// runs bucket, so what keeps it off the marker is the condition: ONE
-	// repository's builds/<slug>/catalog/ per grant (gcp.CatalogRepositoryRecordsCondition,
-	// the condition the catalog check job's own row above carries), never the
-	// bucket's root and never a project-wide builds/ prefix, and the set of
-	// slugs is the catalog check's own input rather than a second list. Neither
-	// role carries a permission to grant a role, to act as another account or
-	// to mint a token, and the runs bucket is not a storage write of the
-	// managed configuration's own object path.
+	// runs bucket, so what keeps it off the marker is the condition: the
+	// project's own builds/catalog/ (gcp.CatalogRecordsCondition), never the
+	// bucket's root and never the whole builds/ prefix, and it is ONE grant
+	// since D3812 — no slug, no for_each, so nothing about it follows the
+	// catalog's assignment. Neither role carries a permission to grant a role,
+	// to act as another account or to mint a token, and the runs bucket is not
+	// a storage write of the managed configuration's own object path.
 	`google_storage_bucket_iam_member | "roles/storage.objectViewer" | bucket=google_storage_bucket.runs.name | google_service_account.build_identity[0].member | for_each= | perms=`,
-	`google_storage_bucket_iam_member | "roles/storage.objectUser" | bucket=google_storage_bucket.runs.name | google_service_account.build_identity[0].member | for_each=local.credentials_service_on && var.catalog_check != null ? { for r in var.catalog_check.repositories : r.slug => r } : {} [local.credentials_service_on=var.credentials_service != null] | perms=`,
+	`google_storage_bucket_iam_member | "roles/storage.objectUser" | bucket=google_storage_bucket.runs.name | google_service_account.build_identity[0].member | for_each= | perms=`,
 	// Reviewed for B6's other half: the project's catalog check job may act as
 	// that identity, which is what makes every build it submits run as the
 	// project's one build account rather than a repository's. actAs on ONE
@@ -2404,15 +2408,16 @@ var runAccountGrants = setOf(
 	// same reasoning as the entry above it. A job that could rewrite a
 	// definition could make every repository run an image of its choosing.
 	`google_storage_bucket_iam_member | "roles/storage.objectViewer" | bucket=google_storage_bucket.runs.name | google_service_account.catalog_check[0].member | for_each= | perms=`,
-	// One repository's build records and check state, builds/<slug>/catalog/
-	// (gcp.CatalogRepositoryRecordsCondition, whose prefix is asserted at the top of this
-	// test): objectUser because the check writes its own check.json beside the
-	// record a build wrote, and nothing else — not builds/<slug>/<workflow>/,
-	// which is the repository's daily check's, and never the bucket's root,
-	// which the condition's prefix keeps it off. The grant is per repository,
-	// so the job reaches one repository's records per member and its own
-	// account reaches no other repository's.
-	`google_storage_bucket_iam_member | "roles/storage.objectUser" | bucket=google_storage_bucket.runs.name | google_service_account.catalog_check[0].member | for_each=var.catalog_check == null ? {} : { for r in var.catalog_check.repositories : r.slug => r } | perms=`,
+	// The catalog's build records and check state
+	// (local.catalog_check_records_condition, whose prefix is asserted at the
+	// top of this test): objectUser because the check writes its own check.json
+	// beside the record a build wrote, and nothing else — not
+	// builds/<slug>/<workflow>/, which is the repository's daily check's, and
+	// never the bucket's root, which the condition's prefix keeps it off. ONE
+	// grant with no slug and no for_each (D3812): the catalog's area is the
+	// project's, so nothing about this resource follows the assignment and the
+	// job reaches the records of whatever repositories the catalog names.
+	`google_storage_bucket_iam_member | "roles/storage.objectUser" | bucket=google_storage_bucket.runs.name | google_service_account.catalog_check[0].member | for_each= | perms=`,
 	// Scheduler's call to run the job, on that job alone: roles/run.invoker,
 	// the same grant and the same reason as the repository check job's. The
 	// member is the installation's scheduler account, not the catalog check
@@ -4068,13 +4073,21 @@ var narrowingConditions = map[string]bool{
 	"var.launcher_bucket_condition.expression": true,
 	// gcp.ProjectBucketCondition, set by internal/infra/projectjobs.go.
 	"var.job.bucket_condition.expression": true,
-	// One repository's records condition, which the installation's input
-	// carries per repository (gcp.CatalogRepositoryRecordsCondition, internal/backend/
-	// gcp): the project's catalog check job writes one repository's check
-	// state beside its build records, under builds/<slug>/catalog/. That the
-	// bytes this names are the narrow ones is asserted above, on the builder
-	// itself.
-	"each.value.records_condition.expression": true,
+	// The catalog's records condition, which the installation's input carries
+	// once for the project (gcp.CatalogRecordsCondition, internal/backend/gcp)
+	// and the build identity's grant is bound under: the project's own
+	// builds/catalog/, no slug anywhere in it (D3812). That the bytes this
+	// names are the narrow ones is asserted above, on the builder itself.
+	"var.catalog_check.records_condition.expression": true,
+	// The catalog check job's own records condition, the second grant of the
+	// same change and the reason it is a local rather than an input: the two
+	// reaches differ (this one carries the check state the job writes beside
+	// the record), so the module builds it from its own var.runs_bucket, and
+	// it is admitted here as the credentials service's own local is below —
+	// read as one of the module's conditions rather than as a value the deploy
+	// hands in. It names builds/ and two name tests under it, and the prefix
+	// assertion above is what keeps it off the root.
+	"local.catalog_check_records_condition": true,
 	// The reports job's write grant (slice P, ruling E4): the module is handed
 	// gcp.ReportsWriteCondition, the objects under reports/ joined to the
 	// listing of reports/ itself. That the bytes this names are the narrow ones

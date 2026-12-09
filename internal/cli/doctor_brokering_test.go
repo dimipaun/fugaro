@@ -695,7 +695,7 @@ func assertUnreadReadFailure(t *testing.T, what, sentence string, checks []docto
 // (infra.CredentialsJobAccounts). What holds a grant is narrower: a repository
 // ON the switch is a cascade one (the record the local config carries is
 // the switch as the apply that wrote it built it, so a
-// record that is true is an apply whose auth was config.AuthCascade), and a
+// record that is true is an apply whose auth was "cascade"), and a
 // cascade repository's root deploys the default variant of each workflow and no
 // other (infra.WorkflowAccounts). Counting the named variants' accounts
 // reported a working installation as one whose service admits nobody — the
