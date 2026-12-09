@@ -98,7 +98,7 @@ var forgeKindGoSites = map[string]string{
 	"internal/identitywire/runscope.go":        "the run-scope contract's two forge spellings (Forge, ForgeGitHub and ForgeBitbucket), which are the claim a run's identity carries and not a host table: the kinds a launcher may claim are config.Providers', and a third forge's kind reaches this file as one more constant and one more row here",
 	"internal/infra/catalogcheck.go":           "the catalog check's credential per provider",
 	"internal/infra/discover_github.go":        "the kind every repository the App answers with carries",
-	"internal/infra/projectjobs.go":            "githubProvider, bitbucketProvider and sharedJobProviders: the shared coding jobs only GitHub has, and the implicit review job each kind gets",
+	"internal/infra/sharedjobs.go":             "githubProvider, bitbucketProvider and sharedJobProviders: the shared coding jobs only GitHub has, and the implicit review job each kind gets",
 	"internal/infra/spec.go":                   "GitSecret, the git user and the credential the spec mounts",
 	"internal/localcfg/localcfg.go":            "the owner's shared list's own kind: the two forge kinds spelled as the route record spells them (WorkspaceSharedBitbucket, WorkspaceSharedGitHub, R4), beside the model kind that is no forge at all",
 	"internal/localcfg/select.go":              "ProviderHosts, the host each kind is reached at",

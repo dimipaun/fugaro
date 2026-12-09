@@ -10,6 +10,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
@@ -283,4 +284,321 @@ func RefuseProjectJobDeletes(p *tf.Plan) error {
 	}
 	return userErr("the plan would delete or replace %d job(s) this run did not retire. Nothing was applied; run `fugaro update`, which retires a job the configuration no longer declares — a profile, provider and account for a shared job, a profile and catalog entry for a profile job:\n  %s",
 		len(refused), strings.Join(refused, "\n  "))
+}
+
+// ProjectJobAccount is one point of the shared jobs' account axis: the
+// (profile, provider, account) triple a job of ProjectJobs or ProjectReviewJobs
+// is deployed for, which that job states in its own entry (ProjectJob's first
+// three fields).
+//
+// It is a value of its own because one rule is about a triple rather than about
+// a job: the accounts this installation declares a KEY credential are composed
+// into no job at all (ProjectKeyAccountJobs), and the run that composes the
+// installation's spec names them so that the carry can keep the job an earlier
+// release deployed for one (CarriedProjectJobAccounts).
+type ProjectJobAccount struct {
+	Profile  string
+	Provider string
+	Account  string
+}
+
+// ProjectKeyAccountJobs is the shared jobs' account axis with the names this
+// installation declares a KEY credential left IN: the (profile, provider,
+// account) triples ProjectJobs composes no job for.
+//
+// It is the very filter that drops them, read to NAME what it drops
+// (config.ClaudeAccountTokenNames over config.ProjectJobAccounts, the two
+// functions the composer applies), because a run that composes a spec has to
+// carry the job an earlier release deployed for such a name from the
+// installation's own tfvars (CarriedProjectJobAccounts). That job is one the
+// installation holds, and a document rewritten without it is the plan of its
+// destruction: RefuseProjectJobDeletes stops the whole `fugaro update` on that
+// plan, with "restore the profile as it was" as the only remedy it can print —
+// and here that remedy does not exist, because putting the name back into the
+// profile's claude_accounts is exactly what the filter drops again. The
+// installation would stop converging for good (CLAUDE.md's HARD RULE).
+//
+// The profiles a carry holds whole (projectJobs' carried, which is
+// InstallOptions.CarriedJobProfiles) are not named here: every job of such a
+// profile, a key credential's included, is the deployed one CarriedProjectJobs
+// keeps, so naming its accounts again would be a second answer to one question.
+// A profile no shared job serves is not named either, and for the filter's own
+// reason: no job of its axis is composed, so none was deployed for a carry to
+// keep.
+func ProjectKeyAccountJobs(lc *localcfg.Config, carried []string) []ProjectJobAccount {
+	var out []ProjectJobAccount
+	for name, pr := range lc.Profiles {
+		if !SharedJobProvider(pr.Provider) || slices.Contains(carried, name) {
+			continue
+		}
+		axis := config.ProjectJobAccounts(pr)
+		kept := config.ClaudeAccountTokenNames(lc.Credentials, axis)
+		for _, account := range axis {
+			if slices.Contains(kept, account) {
+				continue
+			}
+			out = append(out, ProjectJobAccount{Profile: name, Provider: pr.Provider, Account: account})
+		}
+	}
+	// Sorted, so that the note a run computes is the same list on every run:
+	// the order the profiles and the axis arrive in is a map's.
+	slices.SortFunc(out, func(a, b ProjectJobAccount) int {
+		if c := strings.Compare(a.Profile, b.Profile); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.Provider, b.Provider); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Account, b.Account)
+	})
+	return out
+}
+
+// ReviewVariantAccount is config.ReviewVariantAccount, the mapping the
+// deployer here, the launcher (internal/cli's project job lookup) and the
+// runner that places a review run in its variant all derive the variant's names
+// over. It is kept as a name here because the deployer reads it in the
+// vocabulary of the jobs it builds, and it is the same function, never a second
+// spelling: a second one would name a job nobody deployed or a service account
+// nobody created.
+func ReviewVariantAccount(account string) string { return config.ReviewVariantAccount(account) }
+
+// ImplicitReviewProviders are the provider kinds an installation deploys an
+// implicit default review-only job for, in the order ProjectReviewJobs builds
+// them: the two kinds config.Providers carries.
+//
+// It is exported because the runner's own placement set has to be the same
+// kinds and cannot be computed from this package (internal/infra imports
+// internal/runner for runner.SecretEnvsVar, so the arrow cannot be turned
+// round): internal/runner's projectjob.go adds one implicit review candidate per
+// jobProviderKinds entry, and a test beside it holds the two lists equal — a
+// kind on one list and not the other is a job deployed that no run may be placed
+// in, or a name the runner places that no installation deployed.
+//
+// The github job is the owner's requirement of 2026-11-13; the Bitbucket one is
+// the owner's word of 2026-11-14 (D2383, D2385). D2383 answered that Bitbucket
+// review needs no workspace token in particular — the proxy serves each request
+// with the narrowest token covering the repository — so a review job that holds
+// no token at all serves a Bitbucket project exactly as it serves a github one.
+var ImplicitReviewProviders = []string{githubProvider, bitbucketProvider}
+
+// ImplicitReviewJobName is the name of the implicit default review-only job of
+// provider: the variant of the no-account job of ImplicitReviewProfile on it,
+// which is the name implicitReviewVariant deploys the job under — reviewVariant
+// over the twin it builds there, whose account is the axis's empty one, which
+// config.ReviewVariantAccount spells "default".
+//
+// It is named for the readers that have the installation's own record or config
+// in hand and not the job itself: CarriedProjectReviewJobs finds the job by this
+// name in the tfvars a run deployed it into, and internal/cli's
+// implicitReviewJobFor resolves a review onto it, and it is the same name the
+// deployment derives rather than a second spelling of it.
+func ImplicitReviewJobName(provider string) string {
+	return credsvc.ReviewJobName(ImplicitReviewProfile, provider, config.ReviewVariantAccount(""))
+}
+
+// githubProvider is the provider kind whose jobs carry the project's GitHub
+// App ID (config.Providers' spelling, and the value config.JobProfile.Provider
+// holds). It is one provider a shared job serves and not the only one: a
+// Bitbucket job is built by the same loop and is told apart from this one here,
+// because what a job carries differs by the provider it serves — the App's ID
+// for github, the credential proxy for one whose git credential the
+// installation does not hold.
+const githubProvider = "github"
+
+// bitbucketProvider is the other kind config.Providers carries, and the second
+// kind ImplicitReviewProviders names. Whether a shared coding job serves it is
+// SharedJobProvider's answer and not this constant's: the implicit review-only
+// job is deployed for a provider either way, because it mounts no credential at
+// all — its git token and its model credential both come from the credentials
+// service (D2383) — so a provider no shared coding job serves gets one too.
+const bitbucketProvider = "bitbucket"
+
+// recordedGitHubAppID is the one GitHub App ID the local config records, and
+// the refusal of a config that records two. It is projectJobGitHubAppID's
+// resolution without that function's refusal of "none": the coordinator's
+// aggregation job carries the ID too (Coordinator), but a project whose
+// repositories are all on bitbucket simply has no job to deploy rather than a
+// config to fix, and it is the caller that decides which of the two answers it
+// is looking at. Two IDs stay refused for both callers: either job holds one
+// App's ID and one App key, so a project that uses two Apps cannot run one.
+func recordedGitHubAppID(lc *localcfg.Config) (string, error) {
+	id, holder := "", ""
+	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
+		r := lc.Repos[name]
+		if r.Provider != githubProvider || r.GitHubAppID == "" {
+			continue
+		}
+		if id == "" {
+			id, holder = r.GitHubAppID, name
+			continue
+		}
+		if id != r.GitHubAppID {
+			return "", userErr("the local config records two GitHub Apps: %s has %s and %s has %s. A shared project job runs every repository admitted to its profile on one job, and that job holds one App's ID and one github-app-key secret, so a project that uses several Apps cannot share jobs (design docs/project-centric/spec.md §4.5): put the repositories a profile admits on one App, or keep the others on per-repository jobs (a profile is what a repository with checkout: clone selects, so a profile left out of the repository's fugaro.yaml keeps its own job)",
+				holder, id, name, r.GitHubAppID)
+		}
+	}
+	return id, nil
+}
+
+// projectAccountMount adds the one secret_env entry that delivers an account
+// job's Claude OAuth token: CLAUDE_CODE_OAUTH_TOKEN → the account's own
+// logical secret (config.ClaudeAccountSecret). It is the carrier the
+// per-repository path already uses (internal/infra's SecretMounts, `case
+// "oauth"`), so the project level has no second delivery path to maintain
+// (design project-named-oauth-tokens §4.3, D1).
+//
+// It is deliberately ONE function, and it is the seam the security service
+// replaces (§4.6). The credentials proxy has landed (B5.1, B5.2) and this is
+// where its flip arrives: served — the profile's own switch, B5.7's condition —
+// stops the entry being added, and nothing else moves: not the job's name (a
+// function of
+// the (profile, provider, account) triple, gcp.ProjectJobName, and of no
+// mount), not its profile, not the policy's accounts block, and not the grant
+// — modules/project/sa.tf's google_secret_manager_secret_iam_member.job
+// iterates the job's own secret_env, so the account job's secretAccessor
+// member on its own account's secret goes with this entry and with nothing
+// else. A second place that mounted the token would be a second thing to
+// remove, and a second thing to get wrong in the meantime.
+//
+// account is one entry of config.ProjectJobAccounts, so the empty one is the
+// profile's no-account job: it carries the default account's token exactly
+// when the profile lists "default" (D5), which is the same rule that function
+// states — a profile that lists no account mounts no Claude token anywhere.
+//
+// The account axis's non-account values (config.AnthropicKeyAccount, the
+// project's own Anthropic API key, and config.ProviderKeyAccount, the project's
+// provider key) are entries of config.ProjectJobAccounts like any other, and
+// the arm below is where they are answered: their jobs mount no token, because
+// each credential is held outside the installation — the platform's own key,
+// and the credentials service's provider key — and the container lookup this
+// function is otherwise made of would answer them with
+// claude_accounts.<value>.allow_data_to, a key config.ValidateClaudeAccounts
+// refuses.
+//
+// The mount is refused, rather than granted, when the installation creates no
+// container for it: a job whose secret_env names a container the root does not
+// create plans nothing, and the job then fails at run time, in the credential.
+// The configs that reach here are already refused earlier — publish and init
+// derive the accounts block through projectpolicy.DeriveAccounts, which
+// requires the account's own list (claude_accounts.<name>.allow_data_to, or
+// project_secrets.<claude-oauth-token>.allow_data_to for the default account)
+// to name at least one repository, and a non-empty list there is exactly what
+// projectSecretContainers turns into a container — so this is the backstop
+// that keeps the two rules from drifting apart, and the one that fires if
+// either stops holding.
+func projectAccountMount(lc *localcfg.Config, profile string, pr config.JobProfile, account string, secretEnv, env map[string]string, served bool) error {
+	// The axis's non-account values are the project's own Anthropic API key and
+	// the project's provider key (config.AnthropicKeyAccount,
+	// config.ProviderKeyAccount): each names a credential held outside the
+	// installation's own mounts, so its job mounts no token and the container
+	// lookup below is not its question — the value's logical name has no
+	// container to find, and the lookup's answer would prescribe a
+	// claude_accounts key config.ValidateClaudeAccounts refuses. The arm stands
+	// ahead of the lookup for that reason, as it did when these values were
+	// refused outright: the lookup's answer is a remedy nobody can carry out.
+	// Each one's review-only variant mounts nothing at all (reviewVariant),
+	// which is what makes the values deployable: the class's calls are the
+	// credentials service's, and the credentials it serves them with never ride
+	// a job (D1417, O1).
+	if config.AxisNonAccountValue(account) {
+		return nil
+	}
+	if account == "" && !slices.Contains(pr.ClaudeAccounts, config.DefaultClaudeAccount) {
+		return nil
+	}
+	logical := config.ClaudeAccountSecret(account)
+	if _, ok := projectSecretContainers(lc)[logical]; !ok {
+		// The block the operator edits differs by account: the default
+		// account is not definable in claude_accounts (its name is reserved
+		// there), so its list — and so its container — comes from the
+		// project_secrets entry that already decides whether a project-wide
+		// copy of claude-oauth-token exists at all (design §4.2, D6).
+		source, shown := "claude_accounts."+account+".allow_data_to", account
+		if account == "" {
+			source, shown = "project_secrets."+logical+".allow_data_to", config.DefaultClaudeAccount
+		}
+		return userErr("profiles.%s.claude_accounts: the account %q has no project-wide copy in this installation, so no shared job can mount its token: a job's secret_env names a container of the installation's project-wide secrets, and this installation creates none for %s. Give the account a non-empty list — %s, whose repositories are also what the account's policy list is derived from — and run fugaro update again",
+			profile, shown, logical, source)
+	}
+	v := config.ReservedSecrets[config.ClaudeOAuthToken]
+	if _, dup := env[v]; dup {
+		return userErr("profiles.%s: the secret variable %s collides with a variable the platform sets", profile, v)
+	}
+	// Never over another mount of the same variable: the profile rules refuse
+	// a Claude token among a profile's secrets, and a silent overwrite here
+	// would swap one credential for another if that rule ever moved.
+	if prev, dup := secretEnv[v]; dup {
+		return userErr("profiles.%s: the secret variable %s is already mounted from %s, so the account's token cannot be mounted as it", profile, v, prev)
+	}
+	// The S5 flip (B5.7): a profile the credentials service serves mounts no
+	// model credential, and this one is its own account's — the run's model
+	// calls are the service's for this profile's repositories (B5.1, B5.2), so
+	// the container this function used to name is the service's to read. The
+	// arm stands after the checks above and before the assignment, so a profile
+	// whose account has no project-wide copy is still refused here rather than
+	// deployed onto a container the service could not read either.
+	//
+	// It is a no-op while the class list is empty, which is the state this
+	// function is in before the flip's second commit, and for an account the
+	// class does not cover (a profile's own mounts are projectJobMounts'
+	// half of the same rule).
+	if served && config.IsSharedJobServedModelEnv(v) {
+		return nil
+	}
+	secretEnv[v] = logical
+	return nil
+}
+
+// projectSecretEnv is the variable a project-wide secret is mounted as: the
+// reserved name's own variable or a model provider's key variable. ok is
+// false for a name that is neither, whatever its shape. A Claude account's
+// token never reaches it: projectpolicy.validProfiles refuses such a profile
+// before ProjectJobs builds anything.
+func projectSecretEnv(lc *localcfg.Config, name string) (string, bool) {
+	if v, ok := config.ReservedSecrets[name]; ok {
+		return v, true
+	}
+	if _, ok := config.ProviderBySecret(lc.Providers, name); ok {
+		return config.ProviderKeyEnv(name), true
+	}
+	return "", false
+}
+
+// ProjectModelContainers is the installation's project-wide containers holding
+// a model credential a shared project job mounted: the provider keys, the
+// reserved model names an operator stored project-wide, and the Claude account
+// tokens, keyed by the logical name each is stored under.
+//
+// It is the container side of the drop the mounts move by — the same
+// config.IsSharedJobServedModelEnv read from projectJobSecrets' answer
+// (projectSecretEnv) and from an account's own token, the two ways a model
+// credential reaches a shared job. So every name here is one a served profile
+// no longer mounts (KS16, F27), and a name the drop does not reach — the
+// Bitbucket token, a workflow secret — is never one of them: the class is
+// model credentials alone, and the retirement built on it (KS15's rule) deletes
+// nothing else (D3005).
+//
+// Whether a job still mounts one is a fact about the cloud, asked where the
+// retirement is decided (DeployedSecretIDs): a container of a profile no
+// profile of this installation serves is in this map and mounted by nothing.
+func ProjectModelContainers(lc *localcfg.Config) map[string]string {
+	containers := projectSecretContainers(lc)
+	out := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(containers)) {
+		env, ok := projectSecretEnv(lc, name)
+		if !ok {
+			// An account's token is the second way a model credential reaches a
+			// shared job, and it is mounted by projectAccountMount rather than
+			// by projectSecretEnv (which deliberately answers for the reserved
+			// names and a provider's key alone).
+			if _, isAccount := config.ClaudeAccountBySecret(lc.ClaudeAccounts, name); isAccount {
+				env, ok = config.ModelSecretEnvs[0], true
+			}
+		}
+		if ok && config.IsSharedJobServedModelEnv(env) {
+			out[name] = containers[name]
+		}
+	}
+	return out
 }
