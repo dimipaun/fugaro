@@ -214,6 +214,28 @@ func TestEnrolledReposNameTheFix(t *testing.T) {
 		}
 	})
 
+	t.Run("no credentials service, read by the run itself", func(t *testing.T) {
+		// The run's own read is made before the credentials stage deploys the
+		// service (the preview Checks every stage first, and the list is
+		// memoized), so the fold's warning would otherwise tell the operator to
+		// run the command that is running: `fugaro update` from inside
+		// `fugaro update`.
+		lc := enrolledLC(map[string]localcfg.Repo{
+			"acme/app": {Provider: gitprov.KindGitHub, GitHubAppID: reviewHeadAppID},
+		})
+		stubEnrolledRead(t, nil, enrolledProvider)
+		views, _ := readEnrolledRepos(context.Background(), enrolledIn{LC: lc, InRun: true})
+		reason := onlyView(t, views).Unread
+		if strings.Contains(reason, "fugaro update") {
+			t.Errorf("the reason %q tells a run to run itself", reason)
+		}
+		for _, want := range []string{"credentials service", "read the repositories"} {
+			if !strings.Contains(reason, want) {
+				t.Errorf("the reason %q does not name %q", reason, want)
+			}
+		}
+	})
+
 	t.Run("no app id anywhere", func(t *testing.T) {
 		lc := enrolledLC(map[string]localcfg.Repo{
 			"acme/app": {Provider: gitprov.KindGitHub},
@@ -374,6 +396,7 @@ func TestEnrolledReposReasonsAreShort(t *testing.T) {
 	)
 	for _, c := range []struct{ name, prefix, reason string }{
 		{"no credentials service", opened, enrolledNoService},
+		{"no credentials service, read by the run itself", opened, enrolledNoServiceInRun},
 		{"no App ID", opened, enrolledNoAppID},
 		{"the mint refuses", unreadAt, enrolledMintRefusal},
 		{"no identity", unreadAt, enrolledIdentityRefusal},

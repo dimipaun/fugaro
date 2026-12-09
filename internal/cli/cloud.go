@@ -72,6 +72,12 @@ type cloudEnv struct {
 	// records is the bucket build records are read from, once opened,
 	// when it isn't bucket (see recordBucket).
 	records *blobx.Bucket
+	// enrolledInRun is whether the enrolled list is being read by the run
+	// itself, mid-update (enrolledIn.InRun, which readEnrolledRepos copies
+	// here). One reason varies by it: a project that publishes no credentials
+	// service, where the fix outside a run -- run `fugaro update` -- is the
+	// command a run is already running.
+	enrolledInRun bool
 	// noBudgetCheck is --no-budget-check: fugaro run skips the launch
 	// pre-check of the budget (nothing else).
 	noBudgetCheck bool
