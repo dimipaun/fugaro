@@ -1995,59 +1995,47 @@ func TestUnnamedWorkflowResolvesTheProfileOfItsProvider(t *testing.T) {
 
 // TestRunnerCandidatesMatchTheLauncher is C1's agreement on the launcher's own
 // side of it (contract.md: the launcher and the runner's candidate logic
-// "answer JobChoice over the same two facts and must agree name for name"):
-// the name this launcher computes is a name the runner's own computation
-// places, on the same (profile, provider, account) triple.
-//
-// The two are computed from different documents in different packages — the
-// launcher from the repository's own fugaro.yaml over the published policy,
-// the runner from the policy over the job's own environment — and the failure
-// this pins is the expensive one: a launch onto a job the runner then refuses
-// to place halts the run at its first decision, after an execution exists and
-// an attempt has been spent, with a message about a job whose name nobody
-// wrote down. Both of the rules this task changes are asked here, because they
-// are the two that decide a name: the provider-default rule (a Bitbucket
-// repository whose workflow names no profile) and the checkout mode that no
-// longer decides the job model (a baked workflow of the GitHub repository,
-// which now runs on the shared job like any other, D2304).
+// "answer the same two facts and must agree name for name"): the name this
+// launcher computes is a name the runner's own computation places, on the same
+// (profile, entry) pair. Every launch runs on a profile job (J5d-a), named by
+// the profile the workflow resolves (the provider-default rule for a Bitbucket
+// repository whose workflow names no profile) and the catalog entry the
+// project's mapping gives it.
 //
 // Mutation (run, restore): make ProjectJobDefaultProfile answer the project's
 // default profile whatever the provider is — the Bitbucket launch is made on
-// gcp.ProjectJobName("standard", "bitbucket", ""), which no profile of the
-// published policy computes, and the runner's own answer is false for it.
+// a profile no published profile of its provider computes, and the runner's
+// own answer is false for it.
 func TestRunnerCandidatesMatchTheLauncher(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		policy      string
 		repo        string
+		provider    string
 		runID       string
 		wantProfile string
 	}{
-		{"bitbucket, no profile named", githubFirstPolicy, "acme/bb", "20261114-130004-eeee", bitbucketProfile},
-		{"github, a baked workflow", projectJobPolicy, "acme/app", "20261114-130005-ffff", "standard"},
+		{"bitbucket, no profile named", githubFirstPolicy, "acme/bb", "bitbucket", "20261114-130004-eeee", bitbucketProfile},
+		{"github, a baked workflow", projectJobPolicy, "acme/app", "github", "20261114-130005-ffff", "standard"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newProjectJobFixture(t)
-			// Every workflow is baked now (CF2c, D3440), so both cases are the
-			// shared job's once the image switch admits them.
-			provider := "bitbucket"
-			if tc.repo == "acme/app" {
-				provider = "github"
-			}
-			if provider == "bitbucket" {
-				admitSharedJobProvider(t, provider)
-				addRepoToConfig(t, f.cloudFixture, tc.repo, provider)
+			policy := tc.policy
+			if tc.provider == "bitbucket" {
+				admitSharedJobProvider(t, tc.provider)
+				addRepoToConfig(t, f.cloudFixture, tc.repo, tc.provider)
 				bitbucketCheckout(t, tc.repo, "")
 				// A baked workflow's job runs the repository's own derived image,
 				// so the policy's image gate judges that image's build record.
 				writeBuildRecord(t, f.cloudFixture, mustSlug("bitbucket", tc.repo), "web", nodeRelease)
+				policy = mappedPolicy(t, policy, tc.provider, tc.repo)
 			} else {
 				baked := strings.Replace(projectJobRepoYAML, "checkout: clone", "checkout: baked", 1)
 				projectJobCheckoutYAML(t, baked)
 			}
-			publishPolicy(t, f.launchBudgetFixture, tc.policy)
-			job := gcp.ProjectJobName(tc.wantProfile, provider, "")
-			f.run.AddProjectJob(job, tc.wantProfile, provider, "", "2", "4Gi")
+			publishPolicy(t, f.launchBudgetFixture, policy)
+			job := gcp.ProfileJobName(tc.wantProfile, projectJobMappedEntry)
+			f.run.AddJob(job, "2", "4Gi")
 			f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
 			f.run.AddJobEnv(job, map[string]string{envCredentialsServiceURL: launchCredsURL})
 
@@ -2058,19 +2046,16 @@ func TestRunnerCandidatesMatchTheLauncher(t *testing.T) {
 			if len(calls) != 1 {
 				t.Fatalf("the launch made %d jobs.run calls (%+v), want one", len(calls), calls)
 			}
-			p, found, err := projectpolicy.Decode([]byte(tc.policy))
+			p, found, err := projectpolicy.Decode([]byte(policy))
 			if err != nil || !found {
 				t.Fatalf("the fixture's published policy does not decode: %v", err)
 			}
-			profile, from, account, ok := runner.ProjectJobOfPolicy(p, calls[0].Job)
+			profile, entry, ok := runner.ProfileJobOfPolicy(p, calls[0].Job)
 			if !ok {
 				t.Fatalf("the runner's candidate logic does not place the job the launch made (%s): a run in it would halt at its first decision, after an execution exists", calls[0].Job)
 			}
-			if profile != tc.wantProfile || from != provider {
-				t.Fatalf("the runner places %s as the job of %s/%s, and the launch meant %s/%s", calls[0].Job, profile, from, tc.wantProfile, provider)
-			}
-			if account != "" {
-				t.Fatalf("the runner places %s on the account %q, and the fixture's profile lists none", calls[0].Job, account)
+			if profile != tc.wantProfile || entry != projectJobMappedEntry {
+				t.Fatalf("the runner places %s on (%s, %s), and the launch meant (%s, %s)", calls[0].Job, profile, entry, tc.wantProfile, projectJobMappedEntry)
 			}
 		})
 	}
