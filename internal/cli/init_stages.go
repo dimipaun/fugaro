@@ -1744,7 +1744,7 @@ const repoClaimSince = "0.36.0"
 func (e *initEngine) credentialsClaimHeld(ctx context.Context) string {
 	rec := e.repoClaimDeployRecord()
 	if rec == "" {
-		return fmt.Sprintf("no claim-signing deploy is recorded here — update to %s and run 'fugaro update' first", repoClaimSince)
+		return fmt.Sprintf("no claim-signing deploy is recorded here — update to %s first", repoClaimSince)
 	}
 	at, err := time.Parse(time.RFC3339, rec)
 	if err != nil {
@@ -1754,7 +1754,7 @@ func (e *initEngine) credentialsClaimHeld(ctx context.Context) string {
 		return fmt.Sprintf("the runs in flight could not be read: %s", safetext.Clip(safetext.FieldErr(err).Error(), 60))
 	}
 	if n := runsStartedBefore(e.inFlightAgents, at) + e.inFlightPaused; n > 0 {
-		return fmt.Sprintf("%s started before the claim-signing deploy are still in flight", runsPhrase(n))
+		return fmt.Sprintf("%s in flight started before the claim-signing deploy", runsPhrase(n))
 	}
 	return ""
 }
