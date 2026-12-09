@@ -177,17 +177,21 @@ func namedInNotes(notes []RetiredKeyNote, key string) bool {
 	return false
 }
 
-// TestResolveKeepingRetiredHonoursTheKeyAndNamesIt: the runner's reader keeps an
-// unmigrated file's agent.auth where every other reader drops it, and the note of
-// what the file wrote travels either way.
-func TestResolveKeepingRetiredHonoursTheKeyAndNamesIt(t *testing.T) {
+// TestResolveKeepingRetiredDropsTheKeyAndNamesIt: the runner's reader is the one
+// that does not refuse a file's retired keys — the migration moves them — and it
+// names each. The auth is the exception the field's deletion makes (RA20): even
+// this arm drops it before its strict decode, and the migration reads the old
+// value from the document's own bytes (RetiredAuthOf, D3761).
+func TestResolveKeepingRetiredDropsTheKeyAndNamesIt(t *testing.T) {
 	data := []byte("version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: api-key }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
-	kept, res, ps := ResolveKeepingRetired(data, nil)
-	if len(ps) > 0 || kept.Agent.Auth != "api-key" || len(res.Retired) != 1 {
-		t.Fatalf("kept: auth %q, retired %v, problems %v", kept.Agent.Auth, res.Retired, ps)
+	if got := RetiredAuthOf(data); got != "api-key" {
+		t.Fatalf("RetiredAuthOf = %q, want the file's own value", got)
 	}
-	dropped, res, ps := Resolve(data, nil)
-	if len(ps) > 0 || dropped.Agent.Auth != DefaultAgentAuth || len(res.Retired) != 1 {
-		t.Fatalf("dropped: auth %q, retired %v, problems %v", dropped.Agent.Auth, res.Retired, ps)
+	kept, res, ps := ResolveKeepingRetired(data, nil)
+	if len(ps) > 0 || kept == nil || len(res.Retired) != 1 || !namedInNotes(res.Retired, "agent.auth") {
+		t.Fatalf("kept: retired %v, problems %v", res.Retired, ps)
+	}
+	if _, res, ps = Resolve(data, nil); len(ps) > 0 || len(res.Retired) != 1 {
+		t.Fatalf("dropped: retired %v, problems %v", res.Retired, ps)
 	}
 }

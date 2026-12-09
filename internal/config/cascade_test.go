@@ -25,22 +25,14 @@ workflows:
 `
 
 // TestValidateDropsTheRetiredCascadeAuth is X2's reading of Task C1.1's red
-// step in release 2: `cascade` is still one of the values AgentAuths holds —
-// the vocabulary the migration reads — but a repository's file may no longer
-// choose its auth (R3), so a file that writes `agent.auth: cascade` resolves
-// with the auth dropped to the default and is refused on the default branch.
+// step in release 2: a repository's file may no longer choose its auth (R3), so
+// a file that writes `agent.auth: cascade` is refused on the default branch.
 // The file as written is still judged, so a misspelt value is still refused at
-// agent.auth; a valid one is dropped and decides nothing.
+// agent.auth, and the drop itself is TestRetiredAuthIsDroppedOnEveryRef's
+// (RA20).
 func TestValidateDropsTheRetiredCascadeAuth(t *testing.T) {
-	if !KnownAgentAuth(AuthCascade) {
-		t.Fatalf("KnownAgentAuth(%q) = false: AgentAuths is the vocabulary the migration reads", AuthCascade)
-	}
-	cfg, problems := Parse([]byte(cascadeYAML))
-	if len(problems) > 0 {
+	if _, problems := Parse([]byte(cascadeYAML)); len(problems) > 0 {
 		t.Fatalf("a cascade file was refused at parse time: %s", problemsText(problems))
-	}
-	if cfg.Agent.Auth == AuthCascade {
-		t.Fatalf("agent.auth = %q, want it dropped: the file may no longer choose its auth", cfg.Agent.Auth)
 	}
 	if _, _, ps := ResolveDefaultBranch([]byte(cascadeYAML), nil); !RefusesRetiredKeys(ps) {
 		t.Fatalf("a default branch's cascade file is not refused: %v", ps)
@@ -72,17 +64,15 @@ defaults:
 // cascade run's provider route carries the credential the cascade chose — the
 // gateway attaches it — so a provider-served pin is admitted here like any
 // other, and the routing table's chain is what decides whether the call may go
-// out. The check that refused it under a non-api-key auth is gone.
+// out. The check that refused it under a non-api-key auth is gone, and so is
+// the auth that could have carried one (RA20).
 func TestCascadeProviderPinIsNotJudgedByTheAuth(t *testing.T) {
 	providers := map[string]ModelProvider{"openrouter": okProvider()}
-	pins := ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: "claude-opus-5-5", Background: "claude-haiku-4-5"}
-	for _, auth := range []string{"", AuthCascade, "vertex", "oauth"} {
-		a := Agent{Auth: auth, Models: pins}
-		if got := problemsText(CheckProviderPolicy(a, nil, "dimipaun/fugaro", providers, providerPrices(t))); got != "" {
-			t.Errorf("auth %q: a provider-served pin was refused: %s", auth, got)
-		}
-		if got := problemsText(CheckProviderGateway(a, "", providers, "enforce")); got != "" {
-			t.Errorf("auth %q: a provider-served pin was refused under enforce: %s", auth, got)
-		}
+	a := Agent{Models: ModelRoles{Coder: "deepseek/deepseek-v4-flash", Reviewer: "claude-opus-5-5", Background: "claude-haiku-4-5"}}
+	if got := problemsText(CheckProviderPolicy(a, nil, "dimipaun/fugaro", providers, providerPrices(t))); got != "" {
+		t.Errorf("a provider-served pin was refused: %s", got)
+	}
+	if got := problemsText(CheckProviderGateway(a, "", providers, "enforce")); got != "" {
+		t.Errorf("a provider-served pin was refused under enforce: %s", got)
 	}
 }

@@ -56,7 +56,6 @@ func mixedStagesNode(stages map[string]string, def string) *projectpolicy.Policy
 // models — the shape every rung of the mix is judged on.
 func mixAccountModels(coder, reviewer string) config.Agent {
 	return config.Agent{
-		Auth:   "api-key",
 		Models: config.ModelRoles{Coder: coder, Reviewer: reviewer},
 	}
 }
@@ -83,7 +82,7 @@ func claudeAccountModels(reviewer string) config.Agent {
 // stage of a run that must not hold one.
 func TestResolveMixedStagesOnlyUnderTheRunsOwnKey(t *testing.T) {
 	stages := map[string]string{"review": "team-a"}
-	for _, auth := range []string{"oauth", "vertex", config.AuthCascade, ""} {
+	for _, auth := range []string{"oauth", "vertex", "cascade", ""} {
 		r := accountStagesRun(mixAccountModels("vendor/model-a", "claude-opus-5"), nil, policy.ModeEnforce,
 			mixedStagesNode(stages, ""))
 		// The local run's own file's auth, which is the raw read the exec hold
@@ -302,7 +301,7 @@ func rtdbMicros(t *testing.T, db *gcpfake.RTDB, path string) int64 {
 func TestReportNotionalIsTheAccountStagesAlone(t *testing.T) {
 	const accountUSD = 0.42
 	db := gcpfake.NewRTDB(t)
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.rec = &runstore.Record{Version: 1, RunID: svcRunID, Repo: "acme/app", Status: runstore.StatusRunning}
 		r.spend = Spend{Mode: "enforce", Prices: pricing.Embedded()}
 		r.sess = svcSessionOn(t, db)
@@ -357,7 +356,7 @@ func TestReportNotionalIsTheAccountStagesAlone(t *testing.T) {
 func TestReportNotionalStaysForOauthRuns(t *testing.T) {
 	const stageUSD = 0.42
 	db := gcpfake.NewRTDB(t)
-	r := svcRun(t, "oauth", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Local, r.rawAuth = true, "oauth"
 		r.rec = &runstore.Record{Version: 1, RunID: svcRunID, Repo: "acme/app", Status: runstore.StatusRunning}
 		r.spend = Spend{Mode: "enforce", Prices: pricing.Embedded()}
@@ -387,7 +386,7 @@ func TestReportNotionalStaysForOauthRuns(t *testing.T) {
 // ledger's figures are zero there, so a figure written from them alone would
 // replace what the implement stage had already cost.
 func TestAccountStageCostKeepsEarlierDollarsWithNoGateway(t *testing.T) {
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.rec = &runstore.Record{Version: 1, RunID: svcRunID, Repo: "acme/app", Status: runstore.StatusRunning, CostUSD: 1}
 		r.gw = nil
 	})

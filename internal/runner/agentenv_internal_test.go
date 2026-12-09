@@ -18,14 +18,13 @@ import (
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
-// stagePinsRun builds the minimal run stagePins needs: the gateway on
-// (api-key auth, budget enforcing) with coder, reviewer and background
-// models, and providers claiming whichever of them start with "vendor/".
+// stagePinsRun builds the minimal run stagePins needs: the gateway on (budget
+// enforcing) with coder, reviewer and background models, and providers claiming
+// whichever of them start with "vendor/".
 func stagePinsRun(t *testing.T, coder, reviewer, background string) *run {
 	t.Helper()
 	return &run{
 		cfg: &config.Config{Agent: config.Agent{
-			Auth:   "api-key",
 			Models: config.ModelRoles{Coder: coder, Reviewer: reviewer, Background: background},
 		}},
 		spend: Spend{Mode: "enforce"},

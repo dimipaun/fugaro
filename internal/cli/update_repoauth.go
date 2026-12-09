@@ -7,12 +7,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/routing"
 )
 
-// authVertex is agent.auth's Vertex spelling, as config.AgentAuths holds it. The
-// config package names no constant for this one — the two consts beside it exist
-// for the readers that tell those values apart (config's AuthAPIKey, AuthOAuth)
-// — and the switch below is a third such reader.
-const authVertex = "vertex"
-
 // repoAuthSources is the sources one repository's runs go out on, in the table's
 // vocabulary.
 //
@@ -32,18 +26,18 @@ const authVertex = "vertex"
 // writes them (R4: `fallback: auto` is the key in the chain).
 func repoAuthSources(ready infra.RepoSpec, auth string, cfg *config.Config, lc *localcfg.Config) []routing.Source {
 	switch auth {
-	case config.AuthOAuth:
+	case "oauth":
 		accounts := infra.WorkflowAccounts(cfg, lc, ready.Name)
 		out := make([]routing.Source, 0, len(accounts))
 		for _, account := range accounts {
 			out = append(out, routing.Source{Kind: routing.KindPool, Pool: account})
 		}
 		return out
-	case config.AuthCascade:
+	case "cascade":
 		return []routing.Source{{Kind: routing.KindLauncherPool}, {Kind: routing.KindAnthropic}}
-	case config.AuthAPIKey:
+	case "api-key":
 		return []routing.Source{{Kind: routing.KindAnthropic}}
-	case authVertex:
+	case "vertex":
 		return []routing.Source{{Kind: routing.KindVertex}}
 	}
 	return nil

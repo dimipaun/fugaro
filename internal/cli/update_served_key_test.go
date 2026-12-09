@@ -32,7 +32,7 @@ const servedProviderKey = "openrouter-api-key"
 // service at all: false is the same world with the probe answering no block.
 func servedKeyRig(t *testing.T, served bool) *initRig {
 	t.Helper()
-	r := modelFlipRig(t, config.AuthAPIKey, config.AnthropicSecret, config.BudgetEnforce, served, modelAccessorAddr(config.AnthropicSecret))
+	r := modelFlipRig(t, "api-key", config.AnthropicSecret, config.BudgetEnforce, served, modelAccessorAddr(config.AnthropicSecret))
 	if served {
 		// The installation's block in the LOCAL config, which is where the
 		// CLI's own readers find it: the repository's record (written by this
@@ -95,6 +95,6 @@ func servedProviderKeyRig(t *testing.T) *imagesRig {
 	seedRepoRootVars(t, slug, `{"repo":{"model_secrets_served":"anthropic"}}`)
 	seedInstallationTfvars(t, &initEngine{lc: &localcfg.Config{GCPProject: initProject}}, credentialsImageAt(providerEntriesSince))
 	r.db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "project": initProjectName, "gcp_project": initProject, "version": 1})
-	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML(providerServedDoc, config.AuthAPIKey, "aurora", "")))
+	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML(providerServedDoc, "api-key", "aurora", "")))
 	return r
 }

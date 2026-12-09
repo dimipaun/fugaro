@@ -706,10 +706,10 @@ func TestSettingsSetUnknownKeyHintNamesOnlyKeysItCouldWrite(t *testing.T) {
 		{"budget.per_day_uds", "budget.per_day_usd"},
 		{"budget.per_dy_usd", "budget.per_day_usd"},
 		{"budget.mod", "budget.mode"},
-		// A row the models family owns is not the answer: agent.model is the
-		// family's, and the nearest names this command writes are the agent
-		// block's own.
-		{"agent.modl", "agent.auth"},
+		// A row a family owns is not the answer: agent.model is the models
+		// family's and agent.auth the routing family's (RA20), and the nearest
+		// names this command writes are the agent block's own.
+		{"agent.modl", "agent.review"},
 	} {
 		t.Run(c.key, func(t *testing.T) {
 			_, _, err := execute(t, "settings", "set", c.key, "1", "--layer", "local")

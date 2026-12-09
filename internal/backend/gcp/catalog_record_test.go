@@ -390,9 +390,9 @@ func TestCatalogRecordStepWritesOneObjectAndListsNothing(t *testing.T) {
 		t.Errorf("the upload sends %q, not a file", data)
 	}
 	// The step replaced the record before it and must keep doing so: the
-	// record is per entry and per repository, and a rebuild of an entry has
-	// to replace the record of the build it supersedes. A precondition would
-	// fail every rebuild of an entry with 412 instead.
+	// record is per entry, and a rebuild of an entry has to replace the record
+	// of the build it supersedes. A precondition would fail every rebuild of an
+	// entry with 412 instead.
 	if strings.Contains(strings.Join(args, " "), "ifGenerationMatch") {
 		t.Errorf("the upload carries a generation precondition, so a rebuild of an entry cannot replace its record: %q", args)
 	}
@@ -615,7 +615,7 @@ func TestCatalogRecordStepWritesAPrebuiltEntrysRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := gcp.CatalogLegacyRecordKey(spec.Slug, spec.Entry)
+	key, err := gcp.CatalogRecordKey(spec.Entry)
 	if err != nil {
 		t.Fatal(err)
 	}

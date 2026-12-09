@@ -172,9 +172,6 @@ func TestResolveDropsMCRRetiredKeys(t *testing.T) {
 		if len(ps) > 0 {
 			t.Fatalf("%s: %v", tc.what, ps)
 		}
-		if cfg.Agent.Auth == AuthCascade {
-			t.Errorf("%s: agent.auth is %q, want it dropped", tc.what, cfg.Agent.Auth)
-		}
 		if cfg.Agent.OAuthToken != "" {
 			t.Errorf("%s: agent.oauth_token is %q, want it dropped", tc.what, cfg.Agent.OAuthToken)
 		}
@@ -280,11 +277,8 @@ func TestAgentOfDropsLiftedKeys(t *testing.T) {
 	if got.Levels.L1 == nil || got.Levels.L1.Model != "" || got.Levels.L1.Effort != "high" {
 		t.Errorf("l1 reads %+v, want the effort alone", got.Levels.L1)
 	}
-	if got.Auth == AuthCascade {
-		t.Errorf("agent.auth reads %q, want it dropped: it is retired", got.Auth)
-	}
 	// A file whose agent block is nothing but lifted keys reads as one that
-	// writes no agent block, auth excepted, which carries the default.
+	// writes no agent block.
 	only := []byte("agent: {model: repo-9}\n" + liftFileHead + liftFileWorkflows)
 	gotOnly, ok := AgentOf(only)
 	if !ok {

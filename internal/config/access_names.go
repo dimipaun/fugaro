@@ -25,8 +25,8 @@ package config
 
 const (
 	// CredentialAnthropicKey is the credential the project's own Anthropic API
-	// key is declared under, and the access the retired `agent.auth: api-key`
-	// means (C1 (c), R7): the one credential whose value the platform holds and
+	// key is declared under, and the access the retired key's paid arm meant
+	// (C1 (c), R7): the one credential whose value the platform holds and
 	// every run of the project may be served, at tier B of the bundle.
 	//
 	// It is spelled as config.AnthropicSecret spells it, which is the bundle's
@@ -52,8 +52,8 @@ const (
 	CredentialAnthropicKey = AnthropicSecret
 
 	// PoolCascade is the name the migration gives the pool a cascade becomes
-	// (D3064 as amended, R7), and the access the retired `agent.auth: cascade`
-	// means (C1 (c)): the same members in the same order, marked as the
+	// (D3064 as amended, R7), and the access the retired key's cascade arm
+	// meant (C1 (c)): the same members in the same order, marked as the
 	// cascade's, published as an ordinary legacy_open pool (R15 (1)).
 	//
 	// It is a name and not an identification: whether a pool is the cascade's is
@@ -77,7 +77,7 @@ const (
 	// RegistryAccessMember is the member a new run's registry entry carries in
 	// place of `auth` (C1 (f), R6): the credentials and pools the run's crafts
 	// resolve to, sorted and without repeats, so `watch` and a console read what
-	// a run goes out on where they read a repository's auth mode before.
+	// a run goes out on where they read a repository's retired key before.
 	//
 	// `auth` is left out of a new entry and never reused (R6, D3070): a field
 	// never changes meaning, and `credential` keeps the meaning it has, the one

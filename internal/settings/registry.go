@@ -209,8 +209,12 @@ var yamlMeta = map[string]Row{
 	// `docs/credentials-service/` — and what replaced the key is the table).
 	// The row carries no default any more: a repository has no auth mode, so
 	// what a run authenticates with is the project's mapping's rather than a
-	// value the settings column could name (RA15).
-	"agent.auth":         {Default: unset("the project's routing table and pools"), Doc: docRouting},
+	// value the settings column could name (RA15). Its owner is the routing
+	// family's for the grades' access rows' reason: the generic path must not
+	// write a key no release honours — a repo-layer write would land a file the
+	// repository's own default branch then refuses (F12) — so `settings set`
+	// refuses it and names the command that writes what replaced it.
+	"agent.auth":         {Owner: routingOwnerToken, Default: unset("the project's routing table and pools"), Doc: docRouting},
 	"agent.model":        {Owner: "models", Default: unset("Fugaro's own model choice"), Doc: "docs/multi-model.md"},
 	"agent.models.coder": {Owner: "models", Default: unset("agent.model"), Doc: "docs/multi-model.md"},
 	"agent.models.reviewer": {

@@ -281,6 +281,7 @@ type secretsRouteVerifier struct{}
 func (secretsRouteVerifier) Verify(context.Context, credsvc.Request) (credsvc.Identity, error) {
 	return credsvc.Identity{
 		Slug:       repoSlug,
+		Repo:       secretsSlug,
 		Run:        runID,
 		Project:    "aurora",
 		Job:        fixtureJob(),

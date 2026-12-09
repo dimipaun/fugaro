@@ -16,7 +16,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
@@ -178,7 +177,7 @@ func slipRun(t *testing.T, svc *slipService, answer func(n int, r *http.Request,
 		_, _ = io.WriteString(w, slipFixtureToken+"\n")
 	}))
 	t.Cleanup(meta.Close)
-	r := svcRun(t, config.AuthCascade, func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Env = []string{
 			credentialsServiceURLEnv + "=" + svc.URL,
 			metadataHostEnv + "=" + strings.TrimPrefix(meta.URL, "http://"),
@@ -455,7 +454,7 @@ func TestSlipNotExportedToAgentEnv(t *testing.T) {
 	// runner's own environment in, the allow-list of what the agent may see
 	// out.
 	env, _, err := agent.BuildEnv(r.d.Env, agent.EnvSpec{
-		Auth:     config.AuthCascade,
+		Auth:     "cascade",
 		Set:      map[string]string{"FUGARO_STATE_DIR": r.d.StateDir},
 		Gateway:  r.gwAgent,
 		ImageEnv: nil,

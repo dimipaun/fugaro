@@ -613,8 +613,8 @@ func TestASlipNamesTheDefaultNotACraftAccessTheFileWrites(t *testing.T) {
 	if r.calls != 1 {
 		t.Fatalf("the launch made %d grant calls, want one: the file at the ref is readable here", r.calls)
 	}
-	if !slices.Contains(r.req.Credentials, config.DefaultAgentAuth) {
-		t.Errorf("the grant call asked for %v, want the default the run will ask for (%q): the file's own access is dropped on every ref (D3762)", r.req.Credentials, config.DefaultAgentAuth)
+	if !slices.Contains(r.req.Credentials, "vertex") {
+		t.Errorf("the grant call asked for %v, want the default the run will ask for (%q): the file's own access is dropped on every ref (D3762)", r.req.Credentials, "vertex")
 	}
 	for _, name := range []string{"ref-key", "tree-key"} {
 		if slices.Contains(r.req.Credentials, name) {

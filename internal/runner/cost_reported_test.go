@@ -13,7 +13,7 @@ import (
 // svcRun makes, plus the two fields updateCost reads.
 func costRun(t *testing.T) *run {
 	t.Helper()
-	r := svcRun(t, "api-key", func(r *run) { r.gw = &gateway.Server{} })
+	r := svcRun(t, func(r *run) { r.gw = &gateway.Server{} })
 	r.rec = &runstore.Record{Version: 1, RunID: svcRunID, Status: runstore.StatusRunning}
 	return r
 }
