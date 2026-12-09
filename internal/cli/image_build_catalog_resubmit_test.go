@@ -1,0 +1,132 @@
+package cli
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/config"
+	managed "github.com/dimipaun/fugaro/internal/infra/managed"
+	"github.com/dimipaun/fugaro/internal/initflow"
+	managedmode "github.com/dimipaun/fugaro/internal/managed"
+)
+
+// image_build_catalog_resubmit.go's tests: the stage's own submission of a
+// catalog rebuild (catalogRebuild's default, B2/D3811) is judged by the managed
+// gate exactly as the manual command's is, so the gate's verdict — and its
+// refusal — is what a coding agent's session reads for the rebuild the nightly
+// check would otherwise have made. The stage prints a returned AgentError as the
+// nightly check's fact (catalogOutcome, D3819), which is the acceptance the
+// update tests drive through a stub; these are the wiring that stub stands in
+// for, and breaking it (admitCatalogResubmit returning before admitEntry) leaves
+// no record and no line, which both tests below fail on.
+//
+// Why the world is the manual command's own (catalogBuildCheckout,
+// managedBuildWorld): admitCatalogResubmit makes the same admission
+// runImageBuildCatalog does, over the same one-entry document, so a test that
+// judged it anywhere else would be asserting about a gate the command never
+// reads.
+
+// catalogResubmitEntry is the one entry admitCatalogResubmit is judged for: the
+// inline entry directRulesCatalog holds, so the rule that admits it is the one
+// about the catalog and not another's.
+func catalogResubmitEntry() config.Entry {
+	return config.Entry{Name: "alpha", Source: config.Source{Kind: config.SourceInline}}
+}
+
+// catalogResubmitCheckout is the project assignment the rebuild restates: the
+// fixture's own repository, whose slug the plan is keyed by.
+func catalogResubmitCheckout(t *testing.T) catalogCheckRepo {
+	t.Helper()
+	return catalogCheckRepo{Repo: "acme/app", Slug: mustSlug("bitbucket", "acme/app")}
+}
+
+// TestCatalogResubmitIsAdmittedAndRecorded: a coding agent's session rebuilds a
+// stale entry through admitCatalogResubmit and the gate admits it — the session
+// reads that the verdict is what admits the rebuild (AgentProceeded), and the
+// submission's own record is written (oneRecord). A gate call skipped before
+// admitEntry leaves neither, so this is the wiring the update stub cannot
+// pin.
+func TestCatalogResubmitIsAdmittedAndRecorded(t *testing.T) {
+	_, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildThreeYAML)
+	w := managedBuildWorld(t, f, managedBuildMarker(1))
+	agentSession(t)
+	lc := fixtureConfig(t)
+
+	cmd := gateCmd()
+	out := &strings.Builder{}
+	cmd.SetOut(out)
+	cmd.SetErr(out)
+
+	m, err := admitCatalogResubmit(t.Context(), cmd, &cloudEnv{lc: lc}, directRulesCatalog("alpha"),
+		catalogResubmitEntry(), catalogResubmitCheckout(t),
+		initflow.Conditions{Agent: agentMarkers[0]})
+	if err != nil {
+		t.Fatalf("a coding agent's session was refused the rebuild the gate admits: %v", err)
+	}
+	if !strings.Contains(out.String(), initflow.AgentProceeded(agentMarkers[0])) {
+		t.Errorf("the session did not read that the gate's verdict is what admits the rebuild:\n%s", out.String())
+	}
+	if err := m.recorded(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rec := oneRecord(t, w, managedmode.AuditAdmitted)
+	if rec.AgentMarker != agentMarkers[0] {
+		t.Errorf("the record names the session %q, want %q: a managed project's audit names the session the rebuild was admitted for", rec.AgentMarker, agentMarkers[0])
+	}
+}
+
+// TestCatalogResubmitIsRefusedWhenTheVerdictDoesNotCome: the window the second
+// read exists for — the owner took the project's managed label away between the
+// door's read and the rebuild's admission (D1024) — is the acceptance's refusal,
+// reached through the real wiring rather than a stub. The session has no verdict
+// to proceed on, so it is refused with the marker's own answer, which the stage
+// prints as the nightly check's fact, and nothing is recorded.
+func TestCatalogResubmitIsRefusedWhenTheVerdictDoesNotCome(t *testing.T) {
+	_, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildThreeYAML)
+	w := managedBuildWorld(t, f, managedBuildMarker(1))
+	noAgentSession(t)
+	lc := fixtureConfig(t)
+
+	// The world the door read, so the revocation below is the only one between
+	// the two reads.
+	labelled(w.crmFake, initProject)
+	stamped, release := w.db.HoldNext(budget.PathKillGlobal)
+
+	cmd := gateCmd()
+	out := &strings.Builder{}
+	cmd.SetOut(out)
+	cmd.SetErr(out)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := admitCatalogResubmit(t.Context(), cmd, &cloudEnv{lc: lc}, directRulesCatalog("alpha"),
+			catalogResubmitEntry(), catalogResubmitCheckout(t),
+			initflow.Conditions{Agent: agentMarkers[0]})
+		done <- err
+	}()
+	select {
+	case <-stamped:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the admission never read the project's kill switch, so the gate was never reached")
+	}
+	w.crmFake.SetLabels(initProject, map[string]string{managed.ProjectLabelKey: "no"})
+	release()
+	err := <-done
+
+	var refused *initflow.AgentError
+	if !errors.As(err, &refused) {
+		t.Fatalf("a coding agent's session with no verdict to proceed on was not refused with the marker's own answer: %v", err)
+	}
+	if refused.Marker != agentMarkers[0] {
+		t.Errorf("the refusal names the marker %q, want %q", refused.Marker, agentMarkers[0])
+	}
+	if s := out.String(); strings.Contains(s, initflow.AgentProceeded(agentMarkers[0])) {
+		t.Errorf("a rebuild no verdict covered read a sentence that claims one:\n%s", s)
+	}
+	if got := w.audits(t); len(got) != 0 {
+		t.Errorf("a session the gate does not stand in for left %d records (%+v)", len(got), got)
+	}
+}
