@@ -1,0 +1,118 @@
+package cli
+
+import (
+	"context"
+	"os"
+
+	"github.com/spf13/cobra"
+
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/pluginwire"
+)
+
+// This file is the stage's own submission of a catalog rebuild, kept out of
+// init*.go for the reason the manual command's is (image_build_catalog.go): the
+// marker read here only wires the session into the gate (openBuildManaged), the
+// same read the manual path makes, and the gate's decision and refusal are
+// driven where that path's are (image_build_managed_test.go). init's own
+// agent-marker census (managed_test.go) scopes itself to init*.go, so a
+// submission hook does not belong in it.
+
+// runCatalogResubmit is catalogRebuild's default (B2, D3811): one stale
+// entry's rebuild, submitted from anywhere through R1's catalogResubmitter —
+// the nightly check's own request, pinned to the definition the runs bucket
+// holds and the commit the entry's record names, as the project's build
+// identity. It opens no checkout and reads no repository, so a machine that is
+// not the entry's checkout rebuilds it exactly as one that is.
+//
+// It is judged and waited for as `fugaro image build <entry>` is: the entry's
+// admission (admitEntry) is the one a managed project's build is submitted
+// under, and the build is waited for before it returns, so the stage's lease
+// covers the whole build. A session the gate refuses returns its refusal
+// (initflow.AgentError), which the stage prints as the nightly check's fact
+// rather than as a failure (catalogOutcome, D3819).
+func runCatalogResubmit(cmd *cobra.Command, name string, o imageBuildOptions) error {
+	ctx := cmd.Context()
+	env, err := openBuildCloud(ctx, o)
+	if err != nil {
+		return err
+	}
+	defer env.Close()
+	lc := env.lc
+	cat, catErr := effectiveCatalog(ctx, env)
+	if catErr != nil {
+		return userErr("the project's published policy could not be read (%s), and a rebuild reads its entry from the catalog", oneLine(catErr.Error()))
+	}
+	if cat == nil || len(cat.Entries) == 0 {
+		return userErr("this project has no image catalog, so there is no entry %s to rebuild", pluginwire.Printable(name))
+	}
+	e, ok := catalogEntryNamed(cat, name)
+	if !ok {
+		return userErr("this project's image catalog has no entry %s to rebuild", pluginwire.Printable(name))
+	}
+	at, assigned, err := catalogResubmitAssignment(lc, e)
+	if err != nil {
+		return userErr("%v", err)
+	}
+	if !assigned {
+		return userErr("the entry %s is built in %s, and this installation cannot build there: the nightly check rebuilds it once its key names a credential", pluginwire.Printable(name), pluginwire.Printable(e.Source.Repo))
+	}
+	conds := initflow.Conditions{Terminal: stdinIsTerminal(cmd.InOrStdin()), JSON: o.asJSON, Agent: agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))}
+	m, err := admitCatalogResubmit(ctx, cmd, env, cat, e, at, conds)
+	if err != nil {
+		return err
+	}
+	id, err := newCatalogResubmitter(lc, cat).Resubmit(ctx, e)
+	if err != nil {
+		return userErr("%v", err)
+	}
+	if o.submitted != nil {
+		o.submitted(id)
+	}
+	// The submission IS the write the gate's record is about, so it is written
+	// whatever the wait after it did — the build is out and keeps billing, and
+	// the record is the audit a managed project has instead of the confirmation
+	// (D1025, the manual path's own rule).
+	if err := m.recorded(ctx); err != nil {
+		return err
+	}
+	b, err := gcp.NewBuilder(ctx, gcp.Options{GCPProject: lc.GCPProject, Region: lc.Region, Endpoints: checkEndpoints}, lc.BuildRegion())
+	if err != nil {
+		return remote(err)
+	}
+	if _, err := b.Wait(ctx, id, 0); err != nil {
+		return remote(err)
+	}
+	return nil
+}
+
+// admitCatalogResubmit is the managed gate's judgement of one resubmitted
+// rebuild (D3818), made immediately before the submission the way
+// runImageBuildCatalog makes it for the manual command: the plan is the one
+// entry's, the account is the project's build identity, and the repository the
+// row restates is the project's own assignment (D3811). A nil *buildManaged is
+// the whole of the answer for every session the gate does not judge
+// (openBuildManaged), and its recorded is a no-op.
+func admitCatalogResubmit(ctx context.Context, cmd *cobra.Command, env *cloudEnv, cat *config.Catalog, e config.Entry, at catalogCheckRepo, conds initflow.Conditions) (*buildManaged, error) {
+	m := openBuildManaged(ctx, env, conds)
+	if !m.standsIn(conds) {
+		return m, nil
+	}
+	host, err := infra.RegistryHost(env.lc)
+	if err != nil {
+		return m, userErr("%v", err)
+	}
+	registry := host + "/" + gcp.SharedRegistryRepoID()
+	account := gcp.BuildIdentityEmail(env.lc.GCPProject)
+	base := env.lc.BaseImage(config.BaseKind)
+	plan := buildPlan{
+		Repo: at.Repo, Slug: at.Slug, Origin: at.Repo, Entry: e.Name, Entries: []string{e.Name},
+		Kind: config.BaseKind, Base: base, Account: account, Registry: registry,
+		Machine: env.lc.Build.MachineType,
+		What:    catalogBuildBanner([]config.Entry{e}, env.lc.Build.MachineType, account, registry),
+	}
+	return m, m.admitEntry(ctx, cmd, conds, cat, e, plan)
+}
