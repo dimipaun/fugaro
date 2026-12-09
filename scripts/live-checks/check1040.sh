@@ -141,19 +141,40 @@ unified_value() { # unified_value <name>
 }
 
 rep=$(unified_value representative-claim)
-overage=$(grep -iE '^anthropic-ratelimit-unified-[^:]*overage' "$hdrs" 2>/dev/null | head -n 1 | sed -e 's/\r$//' || true)
-if [ "$rep" = "overage" ]; then
+unified_status=$(unified_value status)
+overage_status=$(unified_value overage-status)
+case "$status" in 2??) served=yes ;; *) served=no ;; esac
+
+# The billed class is read from the status and the two status headers, and the
+# overage evidence comes first: a served answer past the included usage still
+# names the window it is past (five_hour or seven_day) as its representative
+# claim, so that claim alone must never read as included. An overage status of
+# allowed or allowed_warning is what says extra usage is being spent; a
+# representative claim of overage is the fallback; and the headers disagreeing
+# -- a served answer whose unified status is rejected with no overage active, or
+# an overage claim whose own status is rejected -- is unknown and never a class.
+if [ "$overage_status" = allowed ] || [ "$overage_status" = allowed_warning ]; then
   cls=extra
-  why="the answer's representative claim is overage"
+  why="the answer's overage status is ${overage_status}, so extra usage is being spent"
+elif [ "$rep" = "overage" ]; then
+  if [ "$overage_status" = rejected ]; then
+    cls=unknown
+    why="the answer's representative claim is overage and its overage status is rejected: the headers disagree, so read them above"
+  else
+    cls=extra
+    why="the answer's representative claim is overage"
+  fi
 elif [ "$rep" = "five_hour" ] || [ "$rep" = "seven_day" ]; then
-  cls=included
-  why="the answer's representative claim is ${rep}"
-elif [ -n "$overage" ]; then
-  cls=extra
-  why="the answer carries an overage header (${overage})"
+  if [ "$served" = yes ] && [ "$unified_status" = rejected ]; then
+    cls=unknown
+    why="the answer was served with unified status rejected and no overage active: the headers disagree, so read them above"
+  else
+    cls=included
+    why="the answer's representative claim is ${rep}"
+  fi
 else
   cls=unknown
-  why="the answer names no overage claim and no representative claim this reads: read the headers above"
+  why="the answer names no representative claim and no overage status this reads: read the headers above"
 fi
 printf 'check1040: billed class: %s (%s)\n' "$cls" "$why"
 

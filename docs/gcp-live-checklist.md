@@ -29218,7 +29218,7 @@ bash scripts/live-checks/check1040.sh            # add --model <id> to change th
 
 1. **The status.** `check1040: HTTP status: <code>`. **FACT:** the status, recorded verbatim. A **2xx** means the account was **served** past its included usage; a **429** means it was refused even with extra usage on. This is the fact D3852 makes `continue:` wait on.
 2. **The unified headers.** One `check1040: unified header: <name>: <value>` per `anthropic-ratelimit-unified-*` header, or `(none -- ...)`. **FACT:** the header list as printed — the figures and instants the credentials service would read.
-3. **The billed class.** `check1040: billed class: extra|included|unknown (<why>)`. **FACT:** the class and its reason — `extra` when the answer's representative claim is `overage` (or it carries an overage header), `included` when the claim is `five_hour` or `seven_day`.
+3. **The billed class.** `check1040: billed class: extra|included|unknown (<why>)`. **FACT:** the class and its reason — `extra` when the answer's **overage status** is `allowed` or `allowed_warning` (extra usage is being spent), whatever window the representative claim names, or its representative claim is `overage`; `included` when the representative claim is `five_hour` or `seven_day` and the answer was not served with a rejected unified status; and `unknown` when the headers disagree — a served answer whose unified status is `rejected` with no overage active, or an overage claim whose own status is `rejected`.
 
 **Passes when:** the call was made and the answer read — whatever its status — and the three readings are recorded. A **429** is a finding, not a failure of the check: it settles D3852 the other way.
 

@@ -4,8 +4,10 @@
 # fake records its argv and the --config file it was handed, so the cases assert
 # that the token never appears on a command line or in the output, and it serves
 # the case's own status and headers, so a case says what the check makes of a
-# 200 with an overage claim, a 429 with a unified reset, an answer with no
-# unified header at all, and a call that reached nothing.
+# 200 with an overage claim, a 200 served past a five-hour claim with the overage
+# status allowed, the same shape with the overage status rejected (the headers
+# disagree), a 429 with a unified reset, an answer with no unified header at all,
+# and a call that reached nothing.
 #
 # Usage: bash scripts/live-checks/check1040_test.sh
 set -euo pipefail
@@ -93,6 +95,12 @@ run_case() {
 }
 
 HDRS_EXTRA=$'HTTP/2 200\r\nanthropic-ratelimit-unified-status: allowed\r\nanthropic-ratelimit-unified-representative-claim: overage\r\nanthropic-ratelimit-unified-5h-status: allowed\r\nanthropic-ratelimit-unified-5h-reset: 2026-12-09T12:00:00Z\r\n'
+# A served answer past the included usage with extra usage on: the window it is
+# past is still the representative claim, and the overage status is what says
+# extra usage is being spent.
+HDRS_EXTRA_SERVED=$'HTTP/2 200\r\nanthropic-ratelimit-unified-status: rejected\r\nanthropic-ratelimit-unified-representative-claim: five_hour\r\nanthropic-ratelimit-unified-5h-status: rejected\r\nanthropic-ratelimit-unified-5h-reset: 2026-12-09T12:00:00Z\r\nanthropic-ratelimit-unified-overage-status: allowed\r\n'
+# The same shape with the overage status rejected: the headers disagree.
+HDRS_DISAGREE=$'HTTP/2 200\r\nanthropic-ratelimit-unified-status: rejected\r\nanthropic-ratelimit-unified-representative-claim: five_hour\r\nanthropic-ratelimit-unified-overage-status: rejected\r\n'
 HDRS_429=$'HTTP/2 429\r\nretry-after: 600\r\nanthropic-ratelimit-unified-representative-claim: five_hour\r\nanthropic-ratelimit-unified-5h-status: rejected\r\nanthropic-ratelimit-unified-5h-reset: 2026-12-09T12:00:00Z\r\n'
 HDRS_PLAIN=$'HTTP/2 200\r\ncontent-type: application/json\r\n'
 BODY_OK='{"content":[{"type":"text","text":"ok"}]}'
@@ -137,6 +145,21 @@ test_extra_usage_is_served_and_reported() {
   expect_absent "$all" "$TOKEN" "the token never appears in output or argv"
   expect_contains "$(cat "$cdir/config-seen")" "$TOKEN" "the token reached curl through the config file"
   [ -z "$(ls "$cdir"/check1040.* 2>/dev/null)" ] || fail "the scratch directory was left behind"
+}
+
+test_an_allowed_overage_status_reads_extra_whatever_the_claim() {
+  run_case extra-served 200 "$HDRS_EXTRA_SERVED" "$BODY_OK" CLAUDE_CODE_OAUTH_TOKEN=$TOKEN
+  expect_status "$status_code" 0 "a served answer is not a failure"
+  expect_contains "$out" "unified header: anthropic-ratelimit-unified-representative-claim: five_hour" "the five-hour claim is still printed"
+  expect_contains "$out" "billed class: extra" "an allowed overage status reads as extra usage, whatever the representative claim names"
+  expect_contains "$out" "overage status is allowed" "the reading names the overage status"
+}
+
+test_headers_that_disagree_read_unknown() {
+  run_case disagree 200 "$HDRS_DISAGREE" "$BODY_OK" CLAUDE_CODE_OAUTH_TOKEN=$TOKEN
+  expect_status "$status_code" 0 "a served answer is still read"
+  expect_contains "$out" "billed class: unknown" "a rejected overage status under a five-hour claim is a disagreement, not a class"
+  expect_contains "$out" "the headers disagree" "the reading says the headers disagree"
 }
 
 test_a_429_with_a_unified_reset_is_reported() {
@@ -214,6 +237,8 @@ t test_help_prints_usage
 t test_agent_sessions_are_refused
 t test_a_missing_token_is_refused
 t test_extra_usage_is_served_and_reported
+t test_an_allowed_overage_status_reads_extra_whatever_the_claim
+t test_headers_that_disagree_read_unknown
 t test_a_429_with_a_unified_reset_is_reported
 t test_no_unified_headers_reads_unknown
 t test_a_call_that_reached_nothing_is_incomplete
