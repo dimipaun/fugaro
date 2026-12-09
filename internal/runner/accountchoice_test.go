@@ -76,6 +76,8 @@ func autoRun(t *testing.T, node string) *bk {
 	b := oauthBK(t, "off")
 	b.gw.deps.Local = true
 	b.gw.deps.Execution = ""
+	// cloneHost moved the bare repository; a local run clones Deps.Remote.
+	b.gw.deps.Remote = b.remote
 	b.noTicket()
 	b.gw.deps.Env = filterEnv(filterEnv(b.gw.deps.Env, runner.CredentialsServiceURLEnv), runner.MetadataHostEnv)
 	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)

@@ -20,8 +20,8 @@ func refCheckout(t *testing.T, branch string, onOrigin ...string) {
 	dir := t.TempDir()
 	testutil.Git(t, dir, "init", "-q", "-b", "main")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/app.git")
-	testutil.WriteFiles(t, dir, map[string]string{"README.md": "app\n"})
-	testutil.Git(t, dir, "add", "README.md")
+	testutil.WriteFiles(t, dir, map[string]string{"README.md": "app\n", "fugaro.yaml": strings.Replace(cloudRepoYAML, "PROVIDER", "github", 1)})
+	testutil.Git(t, dir, "add", "README.md", "fugaro.yaml")
 	testutil.Git(t, dir, "commit", "-q", "-m", "init")
 	for _, b := range onOrigin {
 		testutil.Git(t, dir, "update-ref", "refs/remotes/origin/"+b, "HEAD")

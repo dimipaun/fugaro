@@ -59,7 +59,7 @@ func TestRunLaunches(t *testing.T) {
 		t.Fatalf("launch = %+v, %v", l, err)
 	}
 	// launch.json holds the backend's canonical full name, never a short one.
-	if id, ok := backend.ParseExecution(l.Execution); !ok || id.GCPProject != "proj-1234" || id.Job != gcp.JobName(appSlug, "web") || l.Job != id.Job {
+	if id, ok := backend.ParseExecution(l.Execution); !ok || id.GCPProject != "proj-1234" || id.Job != gcp.ProfileJobName("standard", projectJobMappedEntry) || l.Job != id.Job {
 		t.Fatalf("launch.json execution %q, job %q", l.Execution, l.Job)
 	}
 }
@@ -74,7 +74,7 @@ func TestRunLaunches(t *testing.T) {
 func TestRunTakesACheckoutPath(t *testing.T) {
 	testutil.IsolateGit(t)
 	f := newCloudFixture(t)
-	t.Chdir(repoArgCheckout(t, filepath.Join(t.TempDir(), "app"), githubOrigin))
+	projectJobCheckout(t) // a checkout of acme/app that holds the ref's fugaro.yaml, which every launch reads
 	out, _, err := execute(t, "run", "--repo", ".", "--ref", "main", "--run-id", "20260927-100000-abcd", "--json", "Add a feature")
 	if err != nil {
 		t.Fatal(err)

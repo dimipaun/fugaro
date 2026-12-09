@@ -140,17 +140,6 @@ func newProjectJobFixtureMode(t *testing.T, mode string) *projectJobFixture {
 	t.Helper()
 	f := newLaunchBudget(t, mode)
 	addRepoToConfig(t, f.cloudFixture, otherRepo, "github")
-	f.appendConfig(t,
-		"profiles: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h } }\n"+
-			// A checkout: clone workflow runs the installation's base image,
-			// which the launch gate holds to a release whose runner knows
-			// FUGARO_CHECKOUT, reads the sealed budget token and reads the
-			// policy node this release writes (internal/cli/recipes_skew.go:
-			// cloneSince and sealSince; policyImageGate: projectpolicy's
-			// VersionSince — the fixture publishes a policy, so a launch here
-			// mints whatever the local mode says, and the base has to be the
-			// release that introduced the node's version).
-			"base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:"+nodeRelease+" }\n")
 	publishPolicy(t, f, projectJobPolicy)
 	// The name is the caller's to compute (the fake cannot import
 	// internal/backend/gcp: that package's own tests import the fake), and the
@@ -2736,6 +2725,7 @@ func newServiceReadFixture(t *testing.T) *serviceReadFixture {
 func (s *serviceReadFixture) use(t *testing.T, f *cloudFixture) {
 	t.Helper()
 	f.appendConfig(t, "credentials_service: { url: "+s.srv.URL+" }\n")
+	readRepoConfigAtRef = serviceReadRepoConfigAtRef // the read this fixture serves, not the harness's answer
 	addRepoAppIDToFixture(t, f)
 	oldIdentity, oldURL, oldClient := personIDToken, githubAPIURL, githubAPIClient
 	personIDToken = func(ctx context.Context, url string) (personMint, error) {
@@ -2756,6 +2746,7 @@ func (s *serviceReadFixture) use(t *testing.T, f *cloudFixture) {
 func (s *serviceReadFixture) useBitbucket(t *testing.T, f *cloudFixture) {
 	t.Helper()
 	f.appendConfig(t, "credentials_service: { url: "+s.srv.URL+" }\n")
+	readRepoConfigAtRef = serviceReadRepoConfigAtRef // the read this fixture serves, not the harness's answer
 	oldIdentity, oldURL, oldClient := personIDToken, bitbucketAPIURL, bitbucketAPIClient
 	personIDToken = func(ctx context.Context, url string) (personMint, error) {
 		s.mu.Lock()
@@ -3160,6 +3151,7 @@ func TestLaunchWithoutCheckoutWithoutARecordedAppIDNamesTheRead(t *testing.T) {
 	// The service is published; the App ID the mint is signed as is not
 	// recorded, so there is nothing to ask the service with.
 	f.appendConfig(t, "credentials_service: { url: "+s.srv.URL+" }\n")
+	readRepoConfigAtRef = serviceReadRepoConfigAtRef // the read this fixture serves, not the harness's answer
 	old := personIDToken
 	personIDToken = func(ctx context.Context, url string) (personMint, error) {
 		t.Errorf("the identity was minted for %s although this launch records no App ID to read with", url)
