@@ -601,7 +601,7 @@ func projectProfileCheck(path string, lc *localcfg.Config) error {
 		return nil
 	}
 	profiles := policyProfiles(lc)
-	accounts, err := projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, policyRepos(lc))
+	accounts, err := lc.GateAccounts()
 	if err == nil {
 		err = projectpolicy.CheckProfiles(profiles, accounts)
 	}

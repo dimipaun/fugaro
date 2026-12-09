@@ -2551,6 +2551,83 @@ func (c *Config) PolicyRepoAccounts() map[string]projectpolicy.RepoAccount {
 	return out
 }
 
+// PolicyRepos is every repository the config enrolls, as
+// projectpolicy.DeriveOwnAccounts reads them: keyed by the repository as this
+// file spells it (owner/name), each with the provider its own repos entry
+// names. The derivation publishes each account's OWN allow_data_to, so it
+// resolves the provider of every repository an account may name — not only of
+// the entries that name accounts themselves (PolicyRepoAccounts).
+func (c *Config) PolicyRepos() map[string]projectpolicy.RepoAccount {
+	if len(c.Repos) == 0 {
+		return nil
+	}
+	out := make(map[string]projectpolicy.RepoAccount, len(c.Repos))
+	for repo, r := range c.Repos {
+		out[repo] = projectpolicy.RepoAccount{Provider: r.Provider}
+	}
+	return out
+}
+
+// GateAccounts is the accounts block the policy's profile rules are judged
+// against, at publish and at `fugaro update`: the account's own record
+// (projectpolicy.DeriveOwnAccounts), widened by the one thing the retained
+// subset rule (D3805) cannot decide by it.
+//
+// The record carries a repository only while the config enrolls one — the
+// provider is read off the repos entry, the only place the local config says
+// which provider a repository is on — and `fugaro project repos rm` drops the
+// enrollment and touches nothing else: the profile that admitted the repository
+// still names it, and the account's own allow_data_to still reaches it (T6
+// narrows the profile's list; until then both stand). The subset rule, kept one
+// more release, would then refuse a repository no account's own record can
+// carry, and `fugaro update` would stall on a config it must converge.
+//
+// So a repository the config no longer enrolls keeps the spelling the union
+// projectpolicy.DeriveAccounts still writes — the naming profile's provider,
+// which is the mirror the node publishes until N+1 — and the rule is judged
+// against that beside the record, so a repository the removal dropped cannot
+// stall update. A repository the config does enroll stays the record's alone:
+// its provider is the repos entry's, so a profile of another provider admitting
+// the same owner/name is still refused — the refusal the deploy moved to the
+// record for. T6 ends the first half, and N+1 drops the rule with it.
+//
+// Both the write guard (`project profile`) and the deploy gate (`fugaro update`)
+// read it here rather than each deriving its own, so the two cannot disagree
+// about one config.
+func (c *Config) GateAccounts() (map[string]projectpolicy.Account, error) {
+	profiles := make(map[string]projectpolicy.Profile, len(c.Profiles))
+	for name, pr := range c.Profiles {
+		profiles[name] = projectpolicy.Profile{JobProfile: pr}
+	}
+	own, err := projectpolicy.DeriveOwnAccounts(c.ClaudeAccounts, c.ProjectSecrets, c.PolicyRepos())
+	if err != nil {
+		return nil, err
+	}
+	union, err := projectpolicy.DeriveAccounts(profiles, c.ClaudeAccounts, c.ProjectSecrets, c.PolicyRepoAccounts())
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]projectpolicy.Account, len(own)+len(union))
+	for ref, a := range own {
+		out[ref] = a
+	}
+	for _, ref := range slices.Sorted(maps.Keys(union)) {
+		list := slices.Clone(own[ref].Reach())
+		for _, canonical := range union[ref].Reach() {
+			if _, enrolled := c.Repos[projectpolicy.RepoName(canonical)]; enrolled {
+				continue
+			}
+			list = append(list, canonical)
+		}
+		slices.Sort(list)
+		if list = slices.Compact(list); len(list) == 0 {
+			continue
+		}
+		out[ref] = projectpolicy.NewAccount(list)
+	}
+	return out, nil
+}
+
 // UsesVertex reports whether any repository the config records uses
 // Vertex AI.
 func (c *Config) UsesVertex() bool {

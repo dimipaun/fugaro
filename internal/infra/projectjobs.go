@@ -230,75 +230,6 @@ func catalogEntryImage(registryHost, sharedRegistry string, e config.Entry) stri
 	return registryHost + "/" + sharedRegistry + "/" + catalogImagePrefix + e.Name + ":latest"
 }
 
-// policyRepos is every repository the local config enrolls, as
-// projectpolicy.DeriveOwnAccounts reads them: keyed by the repository as the
-// local file spells it (owner/name), each with the provider its own repos entry
-// names. The derivation publishes each account's OWN allow_data_to, so it
-// resolves the provider of every repository an account may name — not only of
-// the entries that name accounts themselves (PolicyRepoAccounts), which is the
-// list it replaces.
-func policyRepos(lc *localcfg.Config) map[string]projectpolicy.RepoAccount {
-	if len(lc.Repos) == 0 {
-		return nil
-	}
-	out := make(map[string]projectpolicy.RepoAccount, len(lc.Repos))
-	for repo, r := range lc.Repos {
-		out[repo] = projectpolicy.RepoAccount{Provider: r.Provider}
-	}
-	return out
-}
-
-// gateAccounts is the accounts block the profile rules are judged against: the
-// account's own record (DeriveOwnAccounts), widened by the one thing the
-// retained subset rule (D3805) cannot decide by it.
-//
-// The record carries a repository only while the config enrolls one — the
-// provider is read off the repos entry, the only place the local config says
-// which provider a repository is on — and `fugaro project repos rm` drops the
-// enrollment and touches nothing else: the profile that admitted the repository
-// still names it, and the account's own allow_data_to still reaches it (T6
-// narrows the profile's list; until then both stand). The subset rule, kept one
-// more release, would then refuse a repository no account's own record can
-// carry, and `fugaro update` would stall on a config it must converge.
-//
-// So a repository the config no longer enrolls keeps the spelling the union
-// DeriveAccounts still writes — the naming profile's provider, which is the
-// mirror the node publishes until N+1 — and the rule is judged against that
-// beside the record, so a repository the removal dropped cannot stall update. A
-// repository the config does enroll stays the record's alone: its provider is
-// the repos entry's, so a profile of another provider admitting the same
-// owner/name is still refused — the refusal the deploy moved to the record for.
-// T6 ends the first half, and N+1 drops the rule with it.
-func gateAccounts(profiles map[string]projectpolicy.Profile, lc *localcfg.Config) (map[string]projectpolicy.Account, error) {
-	own, err := projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, policyRepos(lc))
-	if err != nil {
-		return nil, err
-	}
-	union, err := projectpolicy.DeriveAccounts(profiles, lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepoAccounts())
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]projectpolicy.Account, len(own)+len(union))
-	for ref, a := range own {
-		out[ref] = a
-	}
-	for _, ref := range slices.Sorted(maps.Keys(union)) {
-		list := slices.Clone(own[ref].Reach())
-		for _, canonical := range union[ref].Reach() {
-			if _, enrolled := lc.Repos[projectpolicy.RepoName(canonical)]; enrolled {
-				continue
-			}
-			list = append(list, canonical)
-		}
-		slices.Sort(list)
-		if list = slices.Compact(list); len(list) == 0 {
-			continue
-		}
-		out[ref] = projectpolicy.NewAccount(list)
-	}
-	return out, nil
-}
-
 // projectJobs is ProjectJobs with the named profiles carried: no job is
 // composed for them, and the installation's own document carries the job it
 // deployed for each instead (CarriedProjectJobs, and internal/cli's
@@ -344,14 +275,14 @@ func projectJobs(lc *localcfg.Config, bucket string, vertex bool, carried []stri
 	// refuse describes a job no workflow could ever select.
 	//
 	// The rules are the policy's own, and so is the accounts block they are
-	// judged against — gateAccounts, the account's own record with the one
-	// widening the retained subset rule (D3805) needs to keep converging (see
-	// it) — so a profile that names an account nothing defines, or admits a
-	// repository its account's own record does not cover, is refused at init
-	// with the sentence the publisher prints — and never deployed as a job
-	// whose token is bounded by a list no node states.
+	// judged against: lc.GateAccounts, which is the account's own record with
+	// the widening the retained subset rule (D3805) needs to keep converging
+	// (localcfg.GateAccounts says which), so a profile that names an account
+	// nothing defines, or admits a repository its account's own record does not
+	// cover, is refused at init with the sentence the publisher prints — and
+	// never deployed as a job whose token is bounded by a list no node states.
 	profiles := profilesAsPolicy(lc.Profiles)
-	accounts, err := gateAccounts(profiles, lc)
+	accounts, err := lc.GateAccounts()
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
