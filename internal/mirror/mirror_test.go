@@ -868,38 +868,55 @@ func TestOwnEarlierRecognisesOnlyAPublishedRelease(t *testing.T) {
 	}
 }
 
-// An earlier release's image whose manifest an earlier copy rewrote (a
-// re-pushed index, a single-platform manifest, a changed media type) still
-// carries the same config and layers, so OwnEarlier recognises it by what a
-// copy preserves rather than by the manifest's own digest.
+// An earlier release's image whose manifest an earlier copy rewrote — a
+// re-encoded single-platform manifest, a changed media type, or the whole
+// index rather than its amd64 entry — still carries the same config and
+// layers, so OwnEarlier recognises it by what a copy preserves rather than by
+// the manifest's own digest, which matches no published tag.
 func TestOwnEarlierRecognisesARewrittenManifest(t *testing.T) {
-	e := newEnv(t)
-	old := makeImage("amd64", "an-earlier-release-layer")
-	e.sst.publishIndex(srcRepo, "1.2.2", map[string]image{"amd64": old})
-	// The destination holds that image with its manifest rewritten: same
-	// config and layers, different bytes and so a different digest.
-	var im map[string]any
-	if err := json.Unmarshal(old.manifest, &im); err != nil {
+	rewrites := map[string]func(t *testing.T, e *env, old image) string{
+		"re-encoded": func(t *testing.T, e *env, old image) string {
+			return e.dst2.addManifest(reencode(t, old.manifest, mtOCIManifest), mtOCIManifest)
+		},
+		"changed media type": func(t *testing.T, e *env, old image) string {
+			return e.dst2.addManifest(reencode(t, old.manifest, mtDockerManif), mtDockerManif)
+		},
+		"the whole index": func(t *testing.T, e *env, old image) string {
+			return e.dst2.addManifest(e.sst.manifests[e.sst.tags[srcRepo+":1.2.2"]], mtOCIIndex)
+		},
+	}
+	for name, rewrite := range rewrites {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			old := makeImage("amd64", "an-earlier-release-layer")
+			e.sst.publishIndex(srcRepo, "1.2.2", map[string]image{"amd64": old})
+			e.dst2.put(old)
+			e.dst2.tags[dstRepo+":1.2.3"] = rewrite(t, e, old)
+			p, err := e.plan()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := e.m.OwnEarlier(context.Background(), p); got != "1.2.2" {
+				t.Errorf("OwnEarlier = %q, want 1.2.2 (a rewritten manifest of the earlier release's image)", got)
+			}
+		})
+	}
+}
+
+// reencode is a manifest with its media type set and its bytes written again,
+// so its digest differs while its config and layers do not.
+func reencode(t *testing.T, raw []byte, mt string) []byte {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	im["mediaType"] = mtDockerManif
-	rewritten, _ := json.Marshal(im)
-	if dg(rewritten) == old.digest {
-		t.Fatal("the rewrite did not change the manifest")
-	}
-	e.dst2.blobs[dg(old.cfg)] = old.cfg
-	for _, l := range old.layers {
-		e.dst2.blobs[dg(l)] = l
-	}
-	e.dst2.addManifest(rewritten, mtDockerManif)
-	e.dst2.tags[dstRepo+":1.2.3"] = dg(rewritten)
-	p, err := e.plan()
+	m["mediaType"] = mt
+	out, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := e.m.OwnEarlier(context.Background(), p); got != "1.2.2" {
-		t.Errorf("OwnEarlier = %q, want 1.2.2 (a rewritten manifest of the earlier release's image)", got)
-	}
+	return out
 }
 
 // OwnEarlier reads past any fixed number of releases: the source's tags are
