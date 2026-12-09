@@ -45,7 +45,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagebake"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 const (
@@ -282,18 +281,6 @@ func newBuildRoute(t *testing.T, imageMap projectpolicy.ImageMap) *buildRoute {
 	// The installation's repository table, in the key space the route reads a
 	// repository in (buildEntryRepos): the slug of a repository's name against
 	// the canonical name the published policy speaks.
-	repos := make(map[string]string, len(imageMap))
-	for name := range imageMap {
-		canonical, err := projectpolicy.Canonical(gitprov.KindGitHub, name)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		slug, err := task.Slug(gitprov.KindGitHub, name)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		repos[slug] = canonical
-	}
 	srv, err := credsvc.NewServer(credsvc.Config{
 		Auth:    r.verifier,
 		Bundles: &credsvc.BundleLoader{Source: buildRouteBundle{doc: buildRouteBundleDoc(t)}},
@@ -306,7 +293,6 @@ func newBuildRoute(t *testing.T, imageMap projectpolicy.ImageMap) *buildRoute {
 		State:       &creds.RTDBStore{DB: client},
 		Kills:       buildRouteKills{},
 		JobAccounts: []credsvc.JobAccount{{Email: buildE2EIdentity, Slug: mustSlug(gitprov.KindGitHub, "acme/app"), Repo: "acme/app"}},
-		Repos:       repos,
 		Client:      &http.Client{Transport: mintFixtureTransport{base: gh}},
 		Log:         slog.New(slog.NewTextHandler(io.Discard, nil)),
 		DB:          client,

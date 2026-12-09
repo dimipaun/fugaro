@@ -434,6 +434,7 @@ func TestMintForOwnRepositoryOnly(t *testing.T) {
 		otherSlug := testSlug(t, testOtherRepoPath)
 		other := s.runToken(func(c map[string]any) {
 			c["fs"] = otherSlug
+			c["frp"] = testOtherRepo
 			c["sub"] = "r~" + otherSlug + "~" + s.run
 			c["user_id"] = c["sub"]
 		})
@@ -500,6 +501,7 @@ func TestRepositoryMintKeepsNamingTheAccountsRepository(t *testing.T) {
 	})
 	other := s.runToken(func(c map[string]any) {
 		c["fs"] = otherSlug
+		c["frp"] = testOtherRepo
 		c["sub"] = "r~" + otherSlug + "~" + s.run
 		c["user_id"] = c["sub"]
 	})
@@ -1316,32 +1318,63 @@ func TestMintIsStoppedByTheKillSwitch(t *testing.T) {
 	}
 }
 
-// TestMintRefusesARepositoryThatIsNotGitHubs: the repository comes from the
-// deployment's binding table, and an installation whose jobs are Bitbucket's
-// has no GitHub repository to mint for. The refusal is the point: a canonical
-// name this code cannot read is a name it must not guess a repository out of,
-// because the token it mints is scoped to what those two strings say.
+// TestMintRefusesARepositoryThatIsNotGitHubs: the repository a mint is scoped
+// to is the run identity's own signed name (T8, R1), and this endpoint mints
+// GitHub tokens only. An installation whose jobs are Bitbucket's has no GitHub
+// repository to mint for, and the refusal is the point: a canonical name this
+// code cannot read is a name it must not guess a repository out of, because the
+// token it mints is scoped to what those two strings say.
 func TestMintRefusesARepositoryThatIsNotGitHubs(t *testing.T) {
-	for _, tc := range []struct{ name, repo string }{
-		{"another provider", "bitbucket/acme/aurora"},
-		{"a canonical name with no provider", testRepoPath},
-		{"a canonical name with four segments", "github/acme/nested/aurora"},
-		{"a canonical name with an empty repository", "github/acme/"},
+	slug := bitbucketSlug(t, testRepoPath)
+	const other = "bitbucket/" + testRepoPath
+	s, gh := mintSvc(t, func(s *svc, cfg *Config) {
+		cfg.JobAccounts = []JobAccount{{Email: testJobSA, Slug: slug, Repo: other}}
+		// The name is the project's own and its policy admits it, so what refuses
+		// the call is this route's forge rule and not the admission.
+		s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(other))
+	})
+	run := s.runToken(func(c map[string]any) {
+		c["fs"] = slug
+		c["frp"] = other
+		c["sub"] = "r~" + slug + "~" + s.run
+		c["user_id"] = c["sub"]
+	})
+	resp, body := s.mintTokens(t, mintBody(testAppID), run, s.jobToken(), s.job)
+	if resp.StatusCode != StatusUnavailable {
+		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+	}
+	if got := refusal(t, resp.StatusCode, body); !strings.Contains(got.Message, ErrMintRepository.Error()) {
+		t.Errorf("the refusal is %q, want the class %q", got.Message, ErrMintRepository)
+	}
+	if n := gh.count(); n != 0 {
+		t.Errorf("GitHub saw %d requests for a repository it does not host, want none", n)
+	}
+}
+
+// TestMintRefusesAClaimThatIsNotACanonicalName: the three names below reach
+// this service only in a claim, and a claim that is not a canonical
+// provider/owner/name is refused where every claim is — the identity's own
+// verification (ValidateRepoClaim, D3740) — so the mint never sees a repository
+// it would have to guess at. The name is never repeated in the refusal: it is
+// caller text.
+func TestMintRefusesAClaimThatIsNotACanonicalName(t *testing.T) {
+	for _, tc := range []struct{ name, claim string }{
+		{"a name with no provider", testRepoPath},
+		{"a name with four segments", "github/acme/nested/aurora"},
+		{"a name with an empty repository", "github/acme/"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, gh := mintSvc(t, func(s *svc, cfg *Config) {
-				cfg.JobAccounts = []JobAccount{{Email: testJobSA, Slug: s.slug, Repo: tc.repo}}
-			})
-			resp, body := s.mintCall(t, mintBody(testAppID))
-			if resp.StatusCode != StatusUnavailable {
-				t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+			s, gh := mintSvc(t, nil)
+			run := s.runToken(func(c map[string]any) { c["frp"] = tc.claim })
+			resp, body := s.mintTokens(t, mintBody(testAppID), run, s.jobToken(), s.job)
+			if resp.StatusCode != StatusUnverified {
+				t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
 			}
-			got := refusal(t, resp.StatusCode, body)
-			if !strings.Contains(got.Message, ErrMintRepository.Error()) {
-				t.Errorf("the refusal is %q, want the class %q", got.Message, ErrMintRepository)
+			if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity {
+				t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
 			}
 			if n := gh.count(); n != 0 {
-				t.Errorf("GitHub saw %d requests for a repository it does not host, want none", n)
+				t.Errorf("GitHub saw %d requests for a claim this service cannot read, want none", n)
 			}
 		})
 	}
@@ -1510,21 +1543,21 @@ func testClaimSet(repo string, mutate ...func(*identitywire.RunScope)) identityw
 }
 
 // TestGitTokenFromClaims: which repository an installation token is minted for
-// is the run's claim set's answer and never the calling job account's (F5), and
-// the claim set is the whole boundary (C-RS: "no identity, no token").
+// is the run identity's own signed name (T8, R1) and never the calling job
+// account's, and the claim set is the whole boundary for the facts only a
+// launcher can state (C-RS: "no identity, no token").
 //
 // The claim set here names the installation's OTHER repository while the run
-// identity names the fixture's own, and that is deliberate: the two are
-// different strings in every field (the slug shortens the path, the canonical
-// name carries the forge), so a mint that read the identity's slug — which is
-// what the pairing resolved the route on, one step earlier — answers a
-// different repository and each assertion below fails. A claim set that named
-// the identity's own repository could not tell the two readers apart.
+// identity carries the fixture's own, and that is deliberate: the two are
+// different strings (the slug shortens the path, the canonical name carries the
+// forge), so a mint that let a claim set move it answers a different repository
+// and each assertion below fails. A claim set that named the identity's own
+// repository could not tell the two apart.
 //
-// The other two halves are the table's and the contract's: a claim no row holds
-// names no repository this service serves, and a claim set that is present and
-// unreadable is refused rather than completed by the reader. The last sub-test
-// is the release-behind path, and it is the one this task's judgement call is
+// The other two halves are the contract's: a run identity that carries no name
+// resolves no repository (T8, R1), and one whose name the project's policy does
+// not admit is refused by the per-call admission (D3741). The last sub-test is
+// the release-behind path, and it is the one this task's judgement call is
 // about (see the PR body): the ZERO claim set — what the stub answers, and what
 // a launcher whose ticket carries no claims sends — keeps being served what the
 // verified identity itself carries, because the run-scope slice retires nothing
@@ -1532,34 +1565,39 @@ func testClaimSet(repo string, mutate ...func(*identitywire.RunScope)) identityw
 // updated (D3602, implementation-plan §Slices).
 func TestGitTokenFromClaims(t *testing.T) {
 	// otherSlug is the storage slug of the installation's second repository:
-	// what a run of it carries in its identity and what its launcher's claim
-	// set names.
+	// what a launcher's claim set names for a run of it.
 	otherSlug := testSlug(t, testOtherRepoPath)
 
-	t.Run("the claim set's repository is the one the token is minted for", func(t *testing.T) {
+	t.Run("the identity's own signed name is the one the token is minted for", func(t *testing.T) {
 		s, gh := mintSvc(t, nil)
 		withClaims(t, testClaimSet(otherSlug))
 		resp, body := s.mintCall(t, mintBody(testAppID))
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the answer is %d, want 200: %s", resp.StatusCode, body)
 		}
-		if ans := mintAnswer(t, body); ans.Repository != testOtherRepo {
-			t.Errorf("the answer's repository is %q, want the claim set's own %q", ans.Repository, testOtherRepo)
+		if ans := mintAnswer(t, body); ans.Repository != testRepo {
+			t.Errorf("the answer's repository is %q, want the identity's own %q", ans.Repository, testRepo)
 		}
 		lookup, mint := gh.both(t)
-		if want := "/repos/" + testOtherRepoPath + "/installation"; lookup.path != want {
-			t.Errorf("the installation lookup was %s, want the claim set's repository %s", lookup.path, want)
+		if want := "/repos/" + testRepoPath + "/installation"; lookup.path != want {
+			t.Errorf("the installation lookup was %s, want the identity's own repository %s", lookup.path, want)
 		}
-		_, name, _ := strings.Cut(testOtherRepoPath, "/")
+		_, name, _ := strings.Cut(testRepoPath, "/")
 		if !strings.Contains(mint.body, `"repositories":["`+name+`"]`) {
-			t.Errorf("the mint asked GitHub for %s, want the claim set's repository %q alone", mint.body, name)
+			t.Errorf("the mint asked GitHub for %s, want the identity's own repository %q alone", mint.body, name)
+		}
+		if _, other, _ := strings.Cut(testOtherRepoPath, "/"); strings.Contains(mint.body, other) {
+			t.Errorf("the mint asked GitHub for the claim set's repository %q in %s: a claim set may not move a mint off the run's own signed name", other, mint.body)
 		}
 	})
 
-	t.Run("a claim set that names no repository is refused", func(t *testing.T) {
+	t.Run("a run identity that carries no name is refused", func(t *testing.T) {
 		s, gh := mintSvc(t, nil)
-		withClaims(t, testClaimSet(otherSlug, func(sc *identitywire.RunScope) { sc.Repo = "" }))
-		resp, body := s.mintCall(t, mintBody(testAppID))
+		// A launcher of the release behind: its run token names no repository,
+		// and the table that answered one in phase 1 is gone (T8, R1), so
+		// there is nothing to mint for.
+		run := s.runToken(func(c map[string]any) { delete(c, "frp") })
+		resp, body := s.mintTokens(t, mintBody(testAppID), run, s.jobToken(), s.job)
 		if resp.StatusCode != StatusUnverified {
 			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
 		}
@@ -1568,13 +1606,13 @@ func TestGitTokenFromClaims(t *testing.T) {
 			t.Errorf("the refusal is %q, want %q", got.Error, ErrorUnverifiedRunIdentity)
 		}
 		if !strings.Contains(got.Message, "repository") {
-			t.Errorf("the refusal is %q, want it to name the claim that is missing", got.Message)
+			t.Errorf("the refusal is %q, want it to name the repository that is missing", got.Message)
 		}
 		if n := gh.count(); n != 0 {
 			t.Errorf("GitHub saw %d requests, want none: no installation token was asked for", n)
 		}
 		if n := s.src.readCount(); n != 0 {
-			t.Errorf("the bundle was read %d times, want none: the claim set comes before it", n)
+			t.Errorf("the bundle was read %d times, want none: the identity comes before it", n)
 		}
 		lines := mintAuditLines(t, s)
 		if len(lines) != 1 {
@@ -1585,13 +1623,22 @@ func TestGitTokenFromClaims(t *testing.T) {
 		}
 	})
 
-	t.Run("a claim set naming a repository the table does not hold is refused", func(t *testing.T) {
-		s, gh := mintSvc(t, nil)
-		// A repository of another member's project: names the claim set may
-		// carry — it is the launcher's own word — and rows this deployment's
-		// table does not have, which is the one answer a mint may not guess at.
-		withClaims(t, testClaimSet(testSlug(t, "kepler/nowhere")))
-		resp, body := s.mintCall(t, mintBody(testAppID))
+	t.Run("a signed name the project's policy does not admit is refused", func(t *testing.T) {
+		s, gh := mintSvc(t, func(s *svc, cfg *Config) {
+			cfg.JobAccounts = []JobAccount{{Email: testJobSA, Slug: otherSlug, Repo: testOtherRepo}}
+			s.policy.shared = decodeTestPolicy(t, bodyPolicyDoc(testRepo))
+		})
+		// A run of the installation's second repository whose project has since
+		// dropped it from allow_repos: the name is signed and hashed to the
+		// run's own slug, so the identity verifies, and the per-call admission
+		// (D3741) is what refuses it — before the bundle.
+		run := s.runToken(func(c map[string]any) {
+			c["fs"] = otherSlug
+			c["frp"] = testOtherRepo
+			c["sub"] = "r~" + otherSlug + "~" + s.run
+			c["user_id"] = c["sub"]
+		})
+		resp, body := s.mintTokens(t, mintBody(testAppID), run, s.jobToken(), s.job)
 		if resp.StatusCode != StatusUnverified {
 			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
 		}
@@ -1602,7 +1649,7 @@ func TestGitTokenFromClaims(t *testing.T) {
 			t.Errorf("GitHub saw %d requests, want none: no installation token was asked for", n)
 		}
 		if n := s.src.readCount(); n != 0 {
-			t.Errorf("the bundle was read %d times, want none: the table comes before it", n)
+			t.Errorf("the bundle was read %d times, want none: the admission comes before it", n)
 		}
 		if lines := mintAuditLines(t, s); len(lines) != 1 {
 			t.Errorf("the refusal wrote %d audit lines, want exactly one: %s", len(lines), s.audit.String())

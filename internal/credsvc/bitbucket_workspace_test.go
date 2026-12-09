@@ -291,10 +291,10 @@ type wsWorld struct {
 // scope answers the configuration, whose bundle holds the workspace's own named
 // token, and whose bitbucket.org is the fixture's fake.
 //
-// Config.Repos is deliberately left nil. The installation's own table has no
-// bearing on a call served under a workspace's scope, and a route that still
-// resolved its repositories through the configuration would fail every test that
-// follows rather than one of them.
+// No repository table is written. The installation's slug table is gone (T8),
+// so a call served under a workspace's scope resolves its repository from the
+// identity alone, and the configuration holds nothing a route could look one
+// up in.
 func newWSWorld(t *testing.T, cfg wsConfig, mutate ...func(*svc, *Config, *wsProxyScope)) *wsWorld {
 	t.Helper()
 	up := newProxyUpstream(t)
@@ -374,12 +374,14 @@ func (w *wsWorld) runTokenOf(t *testing.T, repo string) string {
 	slug := bitbucketSlug(t, repo)
 	tok := w.s.runToken(append(proxyClaims(w.s.proxyBranch()), func(c map[string]any) {
 		c["fs"] = slug
+		c["frp"] = testCanonical(t, repo)
 		c["sub"] = "r~" + slug + "~" + w.s.run
 		c["user_id"] = "r~" + slug + "~" + w.s.run
 	})...)
 	if _, ok := w.scopes[tok]; !ok {
 		sc := w.base
 		sc.caller.Slug = slug
+		sc.caller.Repo = testCanonical(t, repo)
 		w.scopes[tok] = sc
 	}
 	return tok

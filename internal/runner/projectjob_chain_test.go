@@ -29,14 +29,14 @@ import (
 // environment it was started with.
 
 // chainRun is a run placed in the shared project job named by job, running with
-// this auth and with the execution's environment as given. The policy is the
-// fixture's serving one, so the coding arm's rules have something to be about:
-// an arm that reads the account has a mismatch to refuse here, and the served
-// arm has nothing to read.
-func chainRun(t *testing.T, job, slug string, spec *task.Spec, p *projectpolicy.Policy, auth string, env []string) *run {
+// the execution's environment as given. The policy is the fixture's serving one,
+// so the coding arm's rules have something to be about: an arm that reads the
+// account has a mismatch to refuse here, and the served arm has nothing to read.
+// The door reads no auth (RA27, R1), so the run carries none.
+func chainRun(t *testing.T, job, slug string, spec *task.Spec, p *projectpolicy.Policy, env []string) *run {
 	t.Helper()
 	r := accountRun(t, job, slug, spec, p)
-	r.cfg = &config.Config{Agent: config.Agent{Auth: auth}}
+	r.cfg = &config.Config{}
 	r.d.Env = env
 	return r
 }
@@ -62,8 +62,8 @@ func chainRun(t *testing.T, job, slug string, spec *task.Spec, p *projectpolicy.
 //     file's own auth took, and the arm a `vertex` file takes admits — the run
 //     reaches its model through the job's own GCP identity or dies at the
 //     upstream (noAuthRefusal), which names the address and the fix itself;
-//   - a served job's vertex run, admitted without the service: Vertex is the
-//     installation's own identity and no mount, so the class never took it;
+//   - a served run of the account job, admitted without the service either: the
+//     served arm admits whatever the job's account axis says (RA27, R1);
 //   - an entry that carries anything but the fact's true value is not the fact,
 //     which is the fail-closed reading config.CredentialsServedEnv states;
 //   - and the fact over a mount the class did not drop is not the fact either:
@@ -100,8 +100,8 @@ func TestAProjectJobGoesByTheTable(t *testing.T) {
 	reached := append(append([]string{}, servedEnv...), credentialsServiceURLEnv+"=https://creds.example")
 
 	t.Run("the account is read in a job that holds the token, and not in one that does not", func(t *testing.T) {
-		held := chainRun(t, job, slug, spec(), serving, config.AuthOAuth, nil)
-		err := held.checkProjectJobAccount(ctx, config.AuthOAuth)
+		held := chainRun(t, job, slug, spec(), serving, nil)
+		err := held.checkProjectJobAccount(ctx)
 		if err == nil {
 			t.Fatal("a run whose own credential is another account was admitted to a job that mounts that account's token: the coding arm's rule is missing")
 		}
@@ -111,14 +111,14 @@ func TestAProjectJobGoesByTheTable(t *testing.T) {
 			}
 		}
 
-		served := chainRun(t, job, slug, spec(), serving, config.AuthOAuth, reached)
-		if err := served.checkProjectJobAccount(ctx, config.AuthOAuth); err != nil {
+		served := chainRun(t, job, slug, spec(), serving, reached)
+		if err := served.checkProjectJobAccount(ctx); err != nil {
 			t.Fatalf("a run of a served job whose own credential is another account was refused: %v — the container mounts no token, so there is no account for the run's credential to disagree with", err)
 		}
 	})
 
 	t.Run("the served arm reads no policy", func(t *testing.T) {
-		served := chainRun(t, job, slug, spec(), serving, config.AuthOAuth, reached)
+		served := chainRun(t, job, slug, spec(), serving, reached)
 		// The memoized read is cleared, so a door that read the policy would
 		// have to read it again — and the fixture's store holds no node, which
 		// the coding arm answers with its own halt. An admission here is
@@ -126,7 +126,7 @@ func TestAProjectJobGoesByTheTable(t *testing.T) {
 		// all, which is what "the credential is no longer the policy's to
 		// bound" means once the token is gone.
 		served.projPolicy = policyRead{}
-		if err := served.checkProjectJobAccount(ctx, config.AuthOAuth); err != nil {
+		if err := served.checkProjectJobAccount(ctx); err != nil {
 			t.Fatalf("a served job's door read the published policy: %v", err)
 		}
 	})
@@ -141,16 +141,16 @@ func TestAProjectJobGoesByTheTable(t *testing.T) {
 		// no `default` account and so holds no token for this door to be about
 		// (`chainRun`'s job carries an account, and the account rule above is
 		// what decides a run in that one).
-		r := chainRun(t, gcp.ProjectJobName("standard", "github", ""), slug, spec(), serving, config.AuthOAuth, servedEnv)
-		if err := r.checkProjectJobAccount(ctx, config.AuthOAuth); err != nil {
+		r := chainRun(t, gcp.ProjectJobName("standard", "github", ""), slug, spec(), serving, servedEnv)
+		if err := r.checkProjectJobAccount(ctx); err != nil {
 			t.Fatalf("a run of a served job carrying no service address was refused: %v", err)
 		}
 	})
 
 	t.Run("a served run on the installation's own identity needs no address", func(t *testing.T) {
-		r := chainRun(t, job, slug, spec(), serving, "vertex", servedEnv)
-		if err := r.checkProjectJobAccount(ctx, "vertex"); err != nil {
-			t.Fatalf("a vertex run of a served job was refused: %v — Vertex is the job's own GCP identity and no mount, so the served class never took it", err)
+		r := chainRun(t, job, slug, spec(), serving, servedEnv)
+		if err := r.checkProjectJobAccount(ctx); err != nil {
+			t.Fatalf("a served run of the account job carrying no service address was refused: %v — the served arm admits whatever the job's account axis says, and the run's model path is the service's or the job's own identity", err)
 		}
 	})
 
@@ -163,8 +163,8 @@ func TestAProjectJobGoesByTheTable(t *testing.T) {
 		// run holding the account's token with nobody to bound it.
 		for _, name := range config.ModelSecretEnvs {
 			env := append(append([]string{}, reached...), name+"=mounted")
-			r := chainRun(t, job, slug, spec(), serving, config.AuthOAuth, env)
-			err := r.checkProjectJobAccount(ctx, config.AuthOAuth)
+			r := chainRun(t, job, slug, spec(), serving, env)
+			err := r.checkProjectJobAccount(ctx)
 			if err == nil {
 				t.Fatalf("a job whose environment carries the fact while it still mounts %s was read as served: the run holds a credential no policy bounds, and the coding arm is the door that bounds it", name)
 			}
@@ -180,8 +180,8 @@ func TestAProjectJobGoesByTheTable(t *testing.T) {
 		// alone, R6), so a served job keeps it and its presence is no evidence
 		// against the fact.
 		env := append(append([]string{}, reached...), config.ProviderKeyEnv("acme")+"=mounted")
-		r := chainRun(t, job, slug, spec(), serving, config.AuthOAuth, env)
-		if err := r.checkProjectJobAccount(ctx, config.AuthOAuth); err != nil {
+		r := chainRun(t, job, slug, spec(), serving, env)
+		if err := r.checkProjectJobAccount(ctx); err != nil {
 			t.Fatalf("a served job carrying a provider's key was answered by the coding arm: %v — the served class leaves a provider's key mounted, so its presence says nothing about the fact", err)
 		}
 	})
@@ -192,8 +192,8 @@ func TestAProjectJobGoesByTheTable(t *testing.T) {
 			config.CredentialsServedEnv + "=true",
 			config.CredentialsServedEnv + "=yes",
 		} {
-			r := chainRun(t, job, slug, spec(), serving, config.AuthOAuth, []string{entry, credentialsServiceURLEnv + "=https://creds.example"})
-			if err := r.checkProjectJobAccount(ctx, config.AuthOAuth); err == nil {
+			r := chainRun(t, job, slug, spec(), serving, []string{entry, credentialsServiceURLEnv + "=https://creds.example"})
+			if err := r.checkProjectJobAccount(ctx); err == nil {
 				t.Errorf("a job whose entry is %q was read as served: the fact's true value is %q alone, and an absent or other entry is not it", entry, config.ServedValue)
 			}
 		}
@@ -207,9 +207,9 @@ func TestAProjectJobGoesByTheTable(t *testing.T) {
 	reviewJob := credsvc.ReviewJobName("standard", "github", config.ReviewVariantAccount(personal))
 
 	t.Run("a coding run of a served profile's review job is still refused", func(t *testing.T) {
-		r := chainRun(t, job, slug, spec(), serving, config.AuthOAuth, reached)
+		r := chainRun(t, job, slug, spec(), serving, reached)
 		r.job = jobTriple{Profile: "standard", Provider: "github", Account: config.ReviewVariantAccount(personal) + config.ReviewVariantSuffix, Class: classReview}
-		err := r.checkProjectJobAccount(ctx, config.AuthOAuth)
+		err := r.checkProjectJobAccount(ctx)
 		if err == nil {
 			t.Fatal("a coding run was admitted to a review job because the job's credentials are served: the review arm is the door that keeps a coding run out of a container that holds no App key and pushes nothing")
 		}
@@ -223,12 +223,12 @@ func TestAProjectJobGoesByTheTable(t *testing.T) {
 		r := identityRun(t, reviewJob, slug, spec(), p, true)
 		r.review = true
 		r.spec.Mode = recipe.ModeReview
-		r.cfg = &config.Config{Agent: config.Agent{Auth: config.AuthOAuth}}
+		r.cfg = &config.Config{}
 		r.d.Env = servedEnv
 		if _, _, _, err := r.jobIdentity(ctx); err != nil {
 			t.Fatalf("jobIdentity(%s) = %v", reviewJob, err)
 		}
-		if err := r.checkProjectJobAccount(ctx, config.AuthOAuth); err != nil {
+		if err := r.checkProjectJobAccount(ctx); err != nil {
 			t.Fatalf("a review run of the review job was refused: %v — a review container holds no credential of a profile's, and its class is what says so", err)
 		}
 	})

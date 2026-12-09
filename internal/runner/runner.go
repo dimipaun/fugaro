@@ -1863,7 +1863,8 @@ func (r *run) declaredSecrets(wf config.Workflow) []config.Secret {
 
 // redactRecords returns records with the text the agent can influence
 // (test names from its reports, the retried IDs and the previous record's
-// failed ones they copy, the warning quoting them) redacted.
+// failed ones they copy, the warning quoting them, and the scope filter built
+// from the settings it can rewrite) redacted.
 func (r *run) redactRecords(records []verify.Record) []verify.Record {
 	out := make([]verify.Record, len(records))
 	for i, v := range records {
@@ -1871,6 +1872,7 @@ func (r *run) redactRecords(records []verify.Record) []verify.Record {
 		v.Flaky = r.redactAll(v.Flaky)
 		v.Retried = r.redactAll(v.Retried)
 		v.Warning = r.redact(v.Warning)
+		v.ScopeFilter = r.redact(v.ScopeFilter)
 		out[i] = v
 	}
 	return out
@@ -3862,10 +3864,9 @@ func (r *run) bootstrap(ctx context.Context) error {
 	}
 	// And the credential the job holds, against the one this run's own
 	// configuration resolved to (plan task 3, design §4.4 rows 6 to 9): the
-	// runner's own half of the launch gate, here because agent.auth is a fact
-	// of the resolved config and the job identity is a fact of admissionCheck,
-	// which ran before any git credential existed.
-	if err := r.checkProjectJobAccount(ctx, cfg.Agent.Auth); err != nil {
+	// runner's own half of the launch gate, here because the job identity is a
+	// fact of admissionCheck, which ran before any git credential existed.
+	if err := r.checkProjectJobAccount(ctx); err != nil {
 		return err
 	}
 	// The shared job's own task timeout is the run's ceiling (clampTotalToJob):
@@ -4413,6 +4414,10 @@ func (r *run) bootstrap(ctx context.Context) error {
 		ReportsDeclared: r.cfgRes != nil &&
 			r.cfgRes.SourceOf("workflows."+r.rec.Workflow+".commands.reports") != config.SourceDefault,
 		TimeoutS: int(wf.Timeouts.Verify.Seconds()),
+		// The launch's verify scope, which every test verify of this run hands
+		// its command (docs/test-level-selection/verify-scope.md). Empty for a
+		// launch that named none.
+		VerifyRun: r.spec.VerifyRun, VerifyPackages: r.spec.VerifyPackages,
 	}); err != nil {
 		return fmt.Errorf("writing verify settings: %w", err)
 	}
@@ -4439,7 +4444,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// generic-tool §3.6, G12): it runs a reviewed pull request's own,
 	// untrusted checkout and prompt (a hook, an auto-loaded CLAUDE.md), so
 	// a workflow secret in its environment would be reachable by that
-	// code. The model credential it still needs (cfg.Agent.Auth, below)
+	// code. The model credential it still needs (the gateway's own, below)
 	// is the one exception, and stays reachable by a trusted author's own
 	// prompt injection: that is the residual risk the design accepts.
 	declared := r.declaredSecrets(wf)

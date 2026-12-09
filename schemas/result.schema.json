@@ -95,6 +95,7 @@
           "flaky": { "type": "array", "items": { "type": "string" } },
           "retried": { "type": "array", "items": { "type": "string" }, "description": "What a `retry` re-ran first: the failed test IDs of the record it follows, in that record's order. Absent on every other kind of verify." },
           "selection": { "type": "string", "description": "In words, how far the test verify measured the change it ran (\"the whole change against the base branch\", \"the change since <commit>\", \"the tests that failed\", \"the tests that failed, then the change since <commit>\"). The counts do not carry this: a retry counts a whole earlier selection's tests while running a few of them. Absent on a build, which selects nothing, and in every record written before the field existed." },
+          "scope_filter": { "type": "string", "description": "The launch's verify scope, in one line: the -run expression and the packages it applies to (docs/test-level-selection/verify-scope.md, `fugaro run --verify-run --verify-packages`). It says a run's tests were narrowed by the launcher, and by what, which the counts do not. Absent on a build and a lint, which select nothing, on a test verify whose task named no scope, and in every record written before the field existed." },
           "warning": { "type": "string" },
           "started_at": { "type": "string", "format": "date-time" },
           "duration_s": { "type": "number", "minimum": 0 }

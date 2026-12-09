@@ -765,7 +765,7 @@ func TestDoctorTokenSignersManagedDeploymentWarns(t *testing.T) {
 	if err == nil {
 		t.Error("--strict must fail in the human view as well")
 	}
-	if !strings.Contains(text, "warning token-signers-managed: the managed deployer can sign here") {
+	if !strings.Contains(text, "! token-signers-managed  the managed deployer can sign here") {
 		t.Errorf("the default view does not print the managed line:\n%s", text)
 	}
 }

@@ -26,12 +26,12 @@ import (
 	"time"
 )
 
-// CompactTarget is the size a compaction brings a node under. It sits below
-// MaxStateBytes so that a compacted node has room to grow again before the
-// next compaction, and it is deliberately not zero: a compaction that chased
-// the last byte would drop facts a live reader needs for no reason, and the
-// next tick's writes would put it back over.
-const CompactTarget = 12 << 10
+// CompactTarget is the size a compaction brings a node under. It is three
+// quarters of MaxStateBytes, so it sits below the cap and a compacted node has
+// room to grow again before the next compaction, and it is deliberately not
+// zero: a compaction that chased the last byte would drop facts a live reader
+// needs for no reason, and the next tick's writes would put it back over.
+const CompactTarget = 24 << 10
 
 // CompactDrop is one kind of history a compaction dropped, and how many entries
 // of it went. The kinds are the state's own sections — the work list, the

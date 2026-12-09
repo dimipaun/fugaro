@@ -159,16 +159,19 @@ func TestClaudePinWithoutOptInIsUnchanged(t *testing.T) {
 // TestRoutingDoesNothingWithoutAGateway (plan Task 1b.2 step 3): routing
 // exists only with the gateway, and since AB1b the gateway is a fact about the
 // run's credential rather than about a mode — so the run without one is the
-// credential the gateway cannot carry, an oauth run the credentials service
-// does not serve. Nothing changes for it: not with a switch that names a pin,
-// and not with one this run could not resolve either, because the switch has
+// credential the gateway cannot carry. On a cloud run that is no run at all
+// since RA27 (R1): every resolved configuration is the vertex arm, which the
+// gateway carries, and the oauth arm was the file's. What is left is the exec
+// hold (R8, D3764): a local `fugaro exec` run whose file writes `auth: oauth`
+// has no gateway, and nothing changes for it — not with a switch that names a
+// pin, and not with one it could not resolve either, because the switch has
 // nothing to act on. A pin reaches the agent as --model on every stage, where a
 // route's own ID is a model Anthropic does not serve, so such a run keeps the
 // direct spelling and stagePins keeps returning nil.
 //
 // The mode-half of this test is gone with the mode (AB1b, F15): a run whose job
-// named no mode, or the word off, is the api-key run the gateway now always
-// carries, and its switch is applied like any other's.
+// named no mode, or the word off, is the run the gateway now always carries,
+// and its switch is applied like any other's.
 //
 // Hand mutation this fails on: applying the switch before the gateway check,
 // which hands a gateway-less run the route's ID — and halts it on a switch it
@@ -176,10 +179,10 @@ func TestClaudePinWithoutOptInIsUnchanged(t *testing.T) {
 func TestRoutingDoesNothingWithoutAGateway(t *testing.T) {
 	const canonical = "claude-sonnet-5-5"
 	r := routedRun(t, &config.RoutingClaude{Via: config.RouteOpenRouter, Models: []string{canonical}}, canonical, canonical)
-	r.cfg.Agent.Auth = "oauth"
+	r.d.Local, r.rawAuth = true, "oauth"
 	r.d.Providers = map[string]config.ModelProvider{} // not even resolvable
 	if r.gatewayOn() {
-		t.Fatal("an oauth run the service does not serve has a gateway")
+		t.Fatal("a local oauth run has a gateway")
 	}
 	if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
 		t.Fatalf("a run with no gateway was halted by the switch: %v", err)
@@ -196,8 +199,10 @@ func TestRoutingDoesNothingWithoutAGateway(t *testing.T) {
 // asks whether the run has a Claude credential of its own, and a Vertex run
 // has one — Vertex serves Claude under the project's own GCP project, and its
 // jobs carry no Anthropic API key, so the key-presence question would answer
-// "no key, route it" about a run that has a route already. The switch is
-// skipped, with one line saying so, and the pins keep Claude's own IDs.
+// "no key, route it" about a run that has a route already. Every run of a
+// resolved configuration is the vertex arm (RA27, R1), so the skip is now the
+// whole of what auto does. The switch is skipped, with one line saying so, and
+// the pins keep Claude's own IDs.
 //
 // via: openrouter is not skipped: it names the route outright, and a Vertex run
 // that carries it takes the route rather than being quietly kept direct.
@@ -210,7 +215,6 @@ func TestAutoDoesNotRouteAVertexRun(t *testing.T) {
 	const canonical = "claude-sonnet-5-5"
 	sw := &config.RoutingClaude{Via: config.RouteAuto, Models: []string{canonical}}
 	r := routedRun(t, sw, canonical, canonical)
-	r.cfg.Agent.Auth = "vertex"
 	var logs bytes.Buffer
 	r.d.Log = slog.New(slog.NewTextHandler(&logs, nil))
 	if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
@@ -229,7 +233,6 @@ func TestAutoDoesNotRouteAVertexRun(t *testing.T) {
 	// is about auto and not about Vertex.
 	via := &config.RoutingClaude{Via: config.RouteOpenRouter, Models: []string{canonical}}
 	r = routedRun(t, via, canonical, canonical)
-	r.cfg.Agent.Auth = "vertex"
 	if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
 		t.Fatalf("an explicit openrouter switch halted a Vertex run: %v", err)
 	}
@@ -245,67 +248,56 @@ func TestAutoDoesNotRouteAVertexRun(t *testing.T) {
 // Vertex run makes (auto never routes one) and one only a keyless run makes
 // (auto keeps the pins direct when the job has an ANTHROPIC_API_KEY), while
 // doctor claimed the halt for every run. applyRouting now branches on this one
-// function, and the readers ask it: one decision, four states, and the tests
-// above and beside this one pin the run's own end of it
-// (TestRoutingDoesNothingWithoutAGateway, TestAutoDoesNotRouteAVertexRun,
-// TestRoutingAutoFollowsTheAnthropicKey).
+// function, and the readers ask it: one decision, and the tests above and beside
+// this one pin the run's own end of it (TestRoutingDoesNothingWithoutAGateway,
+// TestAutoDoesNotRouteAVertexRun).
 //
-// Hand mutation this fails on: dropping the key-presence branch, which claims
-// the halt for the run that goes direct, or the Vertex one, which routes a
-// Vertex run's Claude prompts through a third party.
+// The facts are the run's model path (modelAuth, never the retired field, RA27
+// R1), its gateway, and the key a job carries: auto tells the vertex arm from
+// the served one, and keeps main's key-presence answer for a local run's own
+// credential (the exec hold, R8, D3764).
+//
+// Hand mutation this fails on: dropping the Vertex branch, which routes a
+// Vertex run's Claude prompts through a third party; or reading the served arm
+// as the vertex one, which leaves a review's pins at Claude's IDs under a
+// project that published auto.
 func TestRoutingInertReasonIsTheLadderTheRunWalks(t *testing.T) {
 	const canonical = "claude-sonnet-5-5"
 	sw := func(via string) *config.RoutingClaude {
 		return &config.RoutingClaude{Via: via, Models: []string{canonical}}
 	}
 	for _, tc := range []struct {
-		name                        string
-		sw                          *config.RoutingClaude
-		auth                        string
-		gatewayOn, anthropicKeyStrd bool
-		want                        RoutingInert
+		name                 string
+		sw                   *config.RoutingClaude
+		modelPath            string
+		gatewayOn, keyStored bool
+		want                 RoutingInert
 	}{
-		{"a switch, a gateway and a keyless api-key job", sw(config.RouteOpenRouter), "api-key", true, false, RoutingActs},
-		{"that job with a key stored", sw(config.RouteOpenRouter), "api-key", true, true, RoutingActs},
-		{"via: auto, keyless", sw(config.RouteAuto), "api-key", true, false, RoutingActs},
-		{"via: auto with a key stored", sw(config.RouteAuto), "api-key", true, true, RoutingInertAutoKey},
-		{"via: auto in a Vertex run", sw(config.RouteAuto), "vertex", true, false, RoutingInertAutoVertex},
-		{"via: direct", sw(config.RouteDirect), "api-key", true, false, RoutingInertViaDirect},
-		{"no gateway (the credential is not one the gateway carries)", sw(config.RouteOpenRouter), "oauth", false, false, RoutingInertNoGateway},
-		{"no switch at all", nil, "api-key", true, false, RoutingInertNoSwitch},
+		{"a switch and a gateway", sw(config.RouteOpenRouter), config.DefaultAgentAuth, true, false, RoutingActs},
+		{"via: auto in a Vertex run", sw(config.RouteAuto), config.DefaultAgentAuth, true, false, RoutingInertAutoVertex},
+		// The served arm is what a cloud review class run's model path is
+		// (modelAuth), and it is not the vertex one: auto follows the credential
+		// the run has, and a review job carries no Anthropic key, so the switch
+		// reaches it and the pins take the route's IDs.
+		{"via: auto in a cascade run (the served arm)", sw(config.RouteAuto), config.AuthCascade, true, false, RoutingActs},
+		// The exec hold (R8, D3764): a local run's own credential is not the
+		// vertex one, so auto's key-presence answer is main's — the route with
+		// no key stored, the pins left alone with one.
+		{"via: auto in a local api-key run with no key stored", sw(config.RouteAuto), config.AuthAPIKey, true, false, RoutingActs},
+		{"via: auto in a local api-key run with a key stored", sw(config.RouteAuto), config.AuthAPIKey, true, true, RoutingInertAutoKey},
+		{"via: direct", sw(config.RouteDirect), config.DefaultAgentAuth, true, false, RoutingInertViaDirect},
+		{"no gateway (the credential is not one the gateway carries)", sw(config.RouteOpenRouter), config.AuthOAuth, false, false, RoutingInertNoGateway},
+		{"no switch at all", nil, config.DefaultAgentAuth, true, false, RoutingInertNoSwitch},
 		// The cascade acts only on the workflow that asked for it (C1.19, O2):
 		// every other credential of the same project keeps what it had.
-		{"via: cascade in an api-key run", sw(config.RouteCascade), "api-key", true, false, RoutingInertCascadeOtherAuth},
-		{"via: cascade in a Vertex run", sw(config.RouteCascade), "vertex", true, false, RoutingInertCascadeOtherAuth},
-		{"via: cascade in a cascade run", sw(config.RouteCascade), config.AuthCascade, true, false, RoutingActs},
+		{"via: cascade in a run that did not ask for it", sw(config.RouteCascade), config.DefaultAgentAuth, true, false, RoutingInertCascadeOtherAuth},
+		{"via: cascade in a cascade run", sw(config.RouteCascade), config.AuthCascade, true, true, RoutingActs},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := RoutingInertReason(tc.sw, tc.auth, tc.gatewayOn, tc.anthropicKeyStrd); got != tc.want {
-				t.Errorf("RoutingInertReason(%v, %q, gateway %v, key %v) = %q, want %q", tc.sw, tc.auth, tc.gatewayOn, tc.anthropicKeyStrd, got, tc.want)
+			if got := RoutingInertReason(tc.sw, tc.modelPath, tc.gatewayOn, tc.keyStored); got != tc.want {
+				t.Errorf("RoutingInertReason(%v, %q, gateway %v, key %v) = %q, want %q", tc.sw, tc.modelPath, tc.gatewayOn, tc.keyStored, got, tc.want)
 			}
 		})
-	}
-	// GatewayOn is the other half of the same reading, and the run asks it
-	// through one function: the credential, and nothing else. The mode is
-	// swept here rather than fixed because it is the argument that stopped
-	// being a fact (AB1b, D3009): every credential the gateway carries answers
-	// true whatever the job wrote, including the two strings that used to mean
-	// "no gateway".
-	// I1 dropped the argument with every caller that still passed one, so what
-	// is left to pin is the credential's own answer (AB1b, D3009).
-	for _, tc := range []struct {
-		auth string
-		want bool
-	}{
-		{"api-key", true},
-		{"vertex", true},
-		{config.AuthCascade, true},
-		{"oauth", false},
-		{"", false},
-	} {
-		if got := GatewayOn(tc.auth); got != tc.want {
-			t.Errorf("GatewayOn(%q) = %v, want %v", tc.auth, got, tc.want)
-		}
 	}
 }
 
@@ -317,22 +309,24 @@ func TestRoutingInertReasonIsTheLadderTheRunWalks(t *testing.T) {
 // applyRouting, the switch's *application*, skips the states where the run has
 // nothing to route: no gateway (the credential the gateway does not carry, AB1b
 // — the budget mode was the other spelling of that state until it stopped being
-// one), via auto under a Vertex run, via auto with an ANTHROPIC_API_KEY in the
-// job. In those states a pin spelled as a route's own ID is admitted by the
-// allow-list and keeps the spelling the configuration gave it — what admits it
-// there is the operator's own claim on the route (the entry's allow_data_to,
-// D1b's safeguard) plus the canonical model on the list, not the switch, which
-// is what the comment on `allowed` now says instead of "the run was going to
-// route it anyway".
+// one) and via auto under a Vertex run. In those states a pin spelled as a
+// route's own ID is admitted by the allow-list and keeps the spelling the
+// configuration gave it — what admits it there is the operator's own claim on
+// the route (the entry's allow_data_to, D1b's safeguard) plus the canonical
+// model on the list, not the switch, which is what the comment on `allowed` now
+// says instead of "the run was going to route it anyway".
 //
-// One fixture, four states, so the difference between them is the switch's
+// One fixture, three states, so the difference between them is the switch's
 // application and nothing else: the reviewer's pin moves exactly where the
-// switch is applied.
+// switch is applied. The gateway-less state is a local `fugaro exec` run
+// (R8, D3764): a cloud run is the vertex arm whatever its file says, so oauth
+// is the exec hold's alone (RA27, R1), and the state that routes is reached the
+// same way — a vertex run skips via auto whatever key its job carries.
 //
 // Hand mutation this fails on: dropping a skip from applyRouting (the
-// gateway-less one, then the auto/key one) — the reviewer's pin moves in a
-// state that routes nothing, and the test fails naming it, which is the whole
-// reason the check cannot promise that the run takes the route.
+// gateway-less one, then the auto one) — the reviewer's pin moves in a state
+// that routes nothing, and the test fails naming it, which is the whole reason
+// the check cannot promise that the run takes the route.
 func TestAllowedAdmitsARouteIDTheSwitchDoesNotApply(t *testing.T) {
 	const canonical, routed = "claude-sonnet-5-5", "anthropic/claude-sonnet-5.5"
 	list := policy.Merge(policy.Layer{AllowedModels: []string{canonical}})
@@ -342,11 +336,8 @@ func TestAllowedAdmitsARouteIDTheSwitchDoesNotApply(t *testing.T) {
 		wantPin   string
 	}{
 		{"the switch applies (via openrouter, the gateway on)", config.RouteOpenRouter, nil, routed},
-		{"no gateway (oauth, the credential the gateway does not carry)", config.RouteOpenRouter, func(r *run) { r.cfg.Agent.Auth = "oauth" }, canonical},
-		{"via auto in a Vertex run", config.RouteAuto, func(r *run) { r.cfg.Agent.Auth = "vertex" }, canonical},
-		{"via auto with an Anthropic key in the job", config.RouteAuto, func(r *run) {
-			r.d.Env = append(r.d.Env, "ANTHROPIC_API_KEY=not-a-real-key")
-		}, canonical},
+		{"no gateway (oauth, the credential the gateway does not carry)", config.RouteOpenRouter, func(r *run) { r.d.Local, r.rawAuth = true, "oauth" }, canonical},
+		{"via auto under a Vertex run", config.RouteAuto, nil, canonical},
 	} {
 		// The operator pinned the route's own ID for the coder — the claim the
 		// allow-list is asked about — and the model's own ID for the reviewer,
@@ -451,33 +442,6 @@ func TestRoutingRefusesAPinItCannotResolve(t *testing.T) {
 	}
 }
 
-// TestRoutingAutoFollowsTheAnthropicKey: via: auto is key-presence driven, as
-// the design spells it — the route with no key version in the job, the direct
-// path (the pins untouched) with one.
-//
-// Hand mutation this fails on: treating auto as openrouter unconditionally,
-// which routes a project that has a key away from Anthropic.
-func TestRoutingAutoFollowsTheAnthropicKey(t *testing.T) {
-	const canonical = "claude-sonnet-5-5"
-	sw := &config.RoutingClaude{Via: config.RouteAuto, Models: []string{canonical}}
-	r := routedRun(t, sw, canonical, canonical)
-	if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
-		t.Fatalf("auto without a key: %v", err)
-	}
-	if pins := r.stagePins("implement"); pins["CLAUDE_CODE_SUBAGENT_MODEL"] != "anthropic/claude-sonnet-5.5" {
-		t.Errorf("auto without a key: pins = %+v, want the route's ID", pins)
-	}
-	r = routedRun(t, sw, canonical, canonical)
-	// A placeholder, not a key: the run only asks whether one is present.
-	r.d.Env = append(r.d.Env, "ANTHROPIC_API_KEY=not-a-real-anthropic-key")
-	if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
-		t.Fatalf("auto with a key: %v", err)
-	}
-	if pins := r.stagePins("implement"); pins["CLAUDE_CODE_SUBAGENT_MODEL"] != canonical {
-		t.Errorf("auto with a key: pins = %+v, want the direct path (D1b: auto prefers direct when a key exists)", pins)
-	}
-}
-
 // overridesFor prices one model by hand, the owner's way out of a route the
 // shipped tables do not price.
 func overridesFor(id string) pricing.Overrides {
@@ -490,13 +454,9 @@ func overridesFor(id string) pricing.Overrides {
 // its own at all, so what its gateway stands on is the service, and the job's
 // mode moves nothing.
 //
-// The mutation: leaving cascade out of GatewayOn's list, which would leave a
+// The mutation: leaving cascade out of the run's gatewayOn, which would leave a
 // cascade run with no gateway to attach a credential and no way to spend.
 func TestGatewayOnForCascade(t *testing.T) {
-	if !GatewayOn(config.AuthCascade) {
-		t.Errorf("GatewayOn(cascade) = false, want true: the mode is not a fact of the gateway")
-	}
-	// run.gatewayOn is the same answer for a run that holds the mode.
 	r := cascadeRun(t, nil)
 	for _, mode := range []string{policy.ModeObserve, policy.ModeEnforce, "off", ""} {
 		r.spend.Mode = mode
@@ -506,69 +466,38 @@ func TestGatewayOnForCascade(t *testing.T) {
 	}
 }
 
-// cascadeRun is the minimal cascade run: agent.auth cascade, the gateway on,
-// and whatever switch the case hands it through the policy node.
+// cascadeRun is the minimal run whose model path is the credentials service's:
+// a resolved cloud run whose job carries the service's address (R1), the
+// gateway on, and whatever switch the case hands it through the policy node.
 //
 // The node also publishes the model allow-list the credentials service holds
-// every call of a cascade run to (the owner's ruling of 2026-10-22): a cascade
-// run of a project that publishes none is refused in bootstrap
-// (TestCascadeRefusedWithoutAllowList), so the fixture a test uses to get *past*
-// that arm has to carry one — the node is the only layer that service reads.
+// every call of such a run to (the owner's ruling of 2026-10-22): a run of a
+// project that publishes none is refused in bootstrap, so the fixture a test
+// uses to get *past* that arm has to carry one — the node is the only layer
+// that service reads.
 func cascadeRun(t *testing.T, sw *config.RoutingClaude) *run {
 	t.Helper()
 	r := routedRun(t, sw, "claude-sonnet-5-5", "claude-opus-5")
-	r.cfg.Agent.Auth = config.AuthCascade
+	r.cfgRes = noAuthResolution()
+	r.d.Env = append(r.d.Env, credentialsServiceURLEnv+"=https://creds.example")
 	r.projPolicy.policy.Budget = projectpolicy.Budget{Mode: policy.ModeObserve, AllowedModels: []string{"claude-sonnet-5-5"}}
 	return r
 }
 
-// TestCascadeRefusedWithoutPolicySwitch (O2, C1.19): a repository asks for the
-// cascade and only the operator's published policy turns it on. A cascade run
-// whose policy carries no switch, another via, or no policy at all is refused
-// before it opens anything — and the refusal names the setting to write and
-// where, so the operator can act on it.
+// TestCascadeRoutesNoModelOfItsOwn (O3, D133, D150): via: cascade names a
+// credential and not a model, so it routes no call of its own. A run the
+// credentials service serves keeps every pin at Claude's own canonical ID and
+// carries none of a provider route's variables, whatever the policy publishes
+// (O2's refusal, which judged a repository asking for the cascade, is gone with
+// the key: no repository asks for it any more, RA27, R1).
 //
-// Hand mutations this fails on: acting on the switch without checking it (the
-// run proceeds and its calls are forwarded to a service the operator never
-// enabled); accepting via: auto (a spelling O3 rejected, which would read as
-// "follow the credential" for a run that has none of its own); refusing an
-// absent policy node with a message that does not name the setting.
-func TestCascadeRefusedWithoutPolicySwitch(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		sw   *config.RoutingClaude
-	}{
-		{"no policy node at all", nil},
-		{"a switch with no via", &config.RoutingClaude{Models: []string{"claude-sonnet-5-5"}}},
-		{"via: direct", &config.RoutingClaude{Via: config.RouteDirect}},
-		{"via: auto", &config.RoutingClaude{Via: config.RouteAuto}},
-		{"an openrouter switch", &config.RoutingClaude{Via: config.RouteOpenRouter, Models: []string{"claude-sonnet-5-5"}}},
-	} {
-		r := cascadeRun(t, tc.sw)
-		err := r.applyRouting(r.projPolicy.policy, tc.sw != nil)
-		if err == nil {
-			t.Fatalf("%s: a cascade run ran with no cascade switch", tc.name)
-		}
-		for _, want := range []string{config.AuthCascade, "routing.claude", config.RouteCascade, "project policy publish"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("%s: refusal does not name %q: %v", tc.name, want, err)
-			}
-		}
-	}
-	// The refusal happens whatever the budget mode is: it is the policy that
-	// enables the cascade, not the gateway.
-	r := cascadeRun(t, nil)
-	r.spend.Mode = "off"
-	if err := r.applyRouting(r.projPolicy.policy, false); err == nil {
-		t.Error("a cascade run with the budget off ran with no cascade switch")
-	}
-	// With via: cascade the run proceeds — and the switch routes nothing of
-	// its own: the cascade names a credential, not a model, so every pin keeps
-	// Claude's own ID (D133, D150).
+// Hand mutation this fails on: acting on via: cascade as though it named a
+// model — the pins move to a route the switch never claimed.
+func TestCascadeRoutesNoModelOfItsOwn(t *testing.T) {
 	sw := &config.RoutingClaude{Via: config.RouteCascade}
-	r = cascadeRun(t, sw)
+	r := cascadeRun(t, sw)
 	if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
-		t.Fatalf("a cascade run with the switch: %v", err)
+		t.Fatalf("a run the service serves with via: cascade: %v", err)
 	}
 	cascadePins := r.stagePins("implement")
 	if cascadePins["CLAUDE_CODE_SUBAGENT_MODEL"] != "claude-sonnet-5-5" {
@@ -577,43 +506,22 @@ func TestCascadeRefusedWithoutPolicySwitch(t *testing.T) {
 	if _, ok := cascadePins["CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS"]; ok {
 		t.Error("a cascade stage carries a provider route's variables")
 	}
-	// The switch is inert for every other credential: an installation writes
-	// it once, for its cascade workflows, and its api-key runs are untouched.
-	// oauth is not in this list: its calls never go through the gateway, so
-	// its stages carry no pins at all (RoutingInertNoGateway).
-	for _, auth := range []string{"api-key", "vertex"} {
-		r := cascadeRun(t, sw)
-		r.cfg.Agent.Auth = auth
-		if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
-			t.Errorf("%s: applyRouting: %v", auth, err)
-		}
-		if pins := r.stagePins("implement"); pins["CLAUDE_CODE_SUBAGENT_MODEL"] != "claude-sonnet-5-5" {
-			t.Errorf("%s: pins = %+v, want the canonical ID: via: cascade is inert for it", auth, pins)
-		}
-	}
 }
 
 // TestLocalCascadeIsRefusedAsALocalRun (D149, C1.19): a local `fugaro exec` on
-// a cascade file is refused for what it is, and *before* the switch is judged.
-// `fugaro exec` never cascades — it runs on the developer's own credentials and
-// has no path to a private service — so the O2 refusal's remedy (the operator
-// publishes the switch) cannot fix this run, and a developer who published
-// nothing has to be told the fix that is theirs (use api-key or oauth locally)
-// rather than sent at a policy that would change nothing for a local run.
+// a cascade file is refused for what it is. `fugaro exec` never cascades — it
+// runs on the developer's own credentials and has no path to a private service
+// — so a developer whose file still writes the retired key has to be told the
+// fix that is theirs (use api-key or oauth locally) rather than sent at a
+// policy that would change nothing for a local run (R8, D3764).
 //
-// The order is the point: applyRouting judges the auth here, in bootstrap, for
-// every local run; the other place D149 is said (serviceUpstream) is behind the
-// gateway, reached only by a run whose mode turns it on — and a local cascade
-// file is usually mode-off or unset, where agent.BuildEnv answers instead — so
-// a local run whose mode *is* on was refused for the switch until this arm
-// moved ahead of it.
-//
-// Mutation (run, restored): move the local arm back below the O2 check and this
-// test's first case fails with the operator's remedy; drop it entirely and the
-// run is refused by agent.BuildEnv's own message instead.
+// Mutation (run, restored): drop the local arm and the run is refused by
+// agent.BuildEnv's own message instead, which names no fix a local run can act
+// on.
 func TestLocalCascadeIsRefusedAsALocalRun(t *testing.T) {
 	r := cascadeRun(t, nil)
 	r.d.Local = true
+	r.rawAuth = config.AuthCascade
 	err := r.applyRouting(r.projPolicy.policy, false)
 	if err == nil {
 		t.Fatal("a local cascade run was admitted")
@@ -627,69 +535,6 @@ func TestLocalCascadeIsRefusedAsALocalRun(t *testing.T) {
 		if strings.Contains(err.Error(), refuse) {
 			t.Errorf("a local run is sent at the switch's remedy (%q), which no local invocation can be fixed by: %v", refuse, err)
 		}
-	}
-	// The same file on a job keeps the operator's remedy: the local refusal is
-	// about the invocation, not about the cascade.
-	r = cascadeRun(t, nil)
-	if err := r.applyRouting(r.projPolicy.policy, false); err == nil || !strings.Contains(err.Error(), "project policy publish") {
-		t.Errorf("a cascade job with no switch: %v, want the O2 refusal naming the policy", err)
-	}
-}
-
-// TestCascadeRefusedWithoutAllowList (the owner's ruling of 2026-10-22, C1.11):
-// the credentials service carries every call a cascade run makes and holds each
-// of them to the project's published budget.allowed_models, and it refuses a
-// project that publishes none — so such a run could make no call at all. It is
-// refused here, in bootstrap, rather than left to halt on its first forwarded
-// call: the launch refuses the same file one step earlier (internal/cli's
-// cascadeLaunchRefusal), `fugaro validate` reports it to the author
-// (cascadeProblems), and this is the run's own side of it, for a job that
-// started some other way.
-//
-// What is judged is the *node's* list: the service reads the published policy
-// and nothing else, so the job environment's ceiling — the other layer a run's
-// merged allow-list comes from — cannot stand in for it, and the second case
-// below is what says so.
-//
-// Mutation (run, restored): drop the arm and the first case passes with err =
-// nil (the run is left to be refused call by call by the service); judge the
-// run's merged or ceiling list instead of the node's and the second case is
-// admitted for a run whose every call the service refuses.
-func TestCascadeRefusedWithoutAllowList(t *testing.T) {
-	r := cascadeRun(t, &config.RoutingClaude{Via: config.RouteCascade})
-	r.projPolicy.policy.Budget.AllowedModels = nil
-	err := r.applyRouting(r.projPolicy.policy, true)
-	if err == nil {
-		t.Fatal("a cascade run whose policy publishes no allow-list was admitted")
-	}
-	for _, want := range []string{config.AuthCascade, "budget.allowed_models", "project policy publish"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	// The ceiling is another layer, and not the one the service reads: a run
-	// whose job environment carries the allow-list still has none at the node,
-	// and every call of it would be refused.
-	r.spend.AllowedModels = []string{"claude-sonnet-5-5"}
-	if err := r.applyRouting(r.projPolicy.policy, true); err == nil {
-		t.Error("a cascade run whose ceiling publishes the allow-list and whose policy does not was admitted: the ceiling never reaches the credentials service")
-	}
-	// The node's list is the way out, and the run proceeds with it. via:
-	// cascade routes no model of its own, so the pins stay Claude's (D133,
-	// D150) — TestCascadeRefusedWithoutPolicySwitch asserts that in full.
-	r.projPolicy.policy.Budget.AllowedModels = []string{"claude-sonnet-5-5"}
-	if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
-		t.Errorf("a cascade run whose policy publishes the allow-list: %v", err)
-	}
-	// The rule is the cascade's: nothing reads the allow-list for an auth whose
-	// calls the gateway does not forward to the credentials service, so an
-	// api-key run of the same project is not refused by it (via: cascade is
-	// inert for that credential, RoutingInertCascadeOtherAuth).
-	other := cascadeRun(t, &config.RoutingClaude{Via: config.RouteCascade})
-	other.projPolicy.policy.Budget.AllowedModels = nil
-	other.cfg.Agent.Auth = "api-key"
-	if err := other.applyRouting(other.projPolicy.policy, true); err != nil {
-		t.Errorf("an api-key run of a project whose policy publishes no allow-list: %v", err)
 	}
 }
 
@@ -736,7 +581,7 @@ const (
 // is built with is the class's spelling, which carries the gateway's per-run
 // token and requires no secret of the job's.
 //
-// Red today: GatewayOn("oauth", enforce) is false, so a review class run starts
+// Red today: an oauth run has no gateway, so a review class run starts
 // no gateway — stagePins returns nil, the managed settings carry no gateway
 // variable, and agent.BuildEnv's oauth arm demands a CLI token the variant does
 // not mount — and the reviewer's calls have no path to a model at all unless
@@ -1008,43 +853,41 @@ func TestReviewRunOnAProviderKeyReachesTheProvider(t *testing.T) {
 	}
 }
 
-// TestReviewRunSkipsTheCodingCascadeSwitch (CSR13, O2): the class is the
-// consent the operator's switch stands for in a coding run, so a review needs
-// no routing.claude at all to be admitted — and nothing more than the switch is
-// skipped: the class is decided by the run's mode and the job it was admitted
-// to, so the same policy still refuses a *coding* cascade run, and the
-// environment marker a launcher writes (FUGARO_REVIEW_JOB) buys a coding run
-// nothing.
+// TestReviewClassRunNeedsNoSwitch (CSR13, O2): the class is the consent the
+// operator's switch once stood for in a coding run, so a review needs no
+// routing.claude at all to be admitted — and the class is decided by the run's
+// mode and the job it was admitted to, so the environment marker a launcher
+// writes (FUGARO_REVIEW_JOB) buys a coding run nothing.
+//
+// A coding run can carry the cascade no longer (RA27, R1): modelAuth answers
+// cascade for a review class run alone, so the O2 arm a coding cascade run was
+// refused over is gone with the key and there is no coding cascade left to
+// spoof — what the marker could once have bought is the vertex arm now.
 //
 // Mutation (run, restored): key the class on the environment marker instead of
-// the run's mode and the job — the third case is admitted to the class, and a
+// the run's mode and the job — the spoof below is admitted to the class, and a
 // container that writes one variable trades its own credential for another
-// class's. Skip the allow-list arm along with O2's → the second case of
-// TestReviewRunIsStillHeldToTheAllowList fails.
-func TestReviewRunSkipsTheCodingCascadeSwitch(t *testing.T) {
-	// No routing.claude anywhere in the policy: a coding run with
-	// agent.auth: cascade is refused, and the review class run is not.
+// class's.
+func TestReviewClassRunNeedsNoSwitch(t *testing.T) {
+	// No routing.claude anywhere in the policy: the review class run is
+	// admitted.
 	r := reviewClassRun(t, "oauth", policy.ModeEnforce)
 	if err := r.applyRouting(r.projPolicy.policy, true); err != nil {
 		t.Fatalf("a review class run whose policy publishes no switch: %v", err)
 	}
-	coding := cascadeRun(t, nil)
-	coding.d.Env = append(coding.d.Env, EnvReviewJob+"=1")
-	if err := coding.applyRouting(coding.projPolicy.policy, false); err == nil {
-		t.Fatal("a coding cascade run with no published switch was admitted")
-	} else if !strings.Contains(err.Error(), "project policy publish") {
-		t.Errorf("the coding refusal is not O2's: %v", err)
-	}
 	// The spoof: a coding-mode run in the shared job whose environment carries
-	// the marker. It keeps its own configuration's auth, so with agent.auth:
-	// cascade O2's arm refuses it — the marker never gives it the class.
-	spoof := cascadeRun(t, nil)
+	// the marker. The marker never gives it the class, and its model path is the
+	// vertex arm.
+	spoof := codingRun(t, config.AuthCascade, policy.ModeEnforce)
 	spoof.d.Env = append(spoof.d.Env, EnvReviewJob+"=1")
-	if spoof.modelAuth() != config.AuthCascade {
-		t.Fatalf("the spoof's own auth is %q", spoof.modelAuth())
+	if spoof.reviewClassRun() {
+		t.Fatal("a coding run whose environment carries the review marker was admitted to the class")
 	}
-	if err := spoof.applyRouting(spoof.projPolicy.policy, false); err == nil {
-		t.Fatal("a coding run whose environment carries the review marker was admitted with no published switch: the marker buys the class")
+	if got := spoof.modelAuth(); got != config.DefaultAgentAuth {
+		t.Fatalf("the spoof's model path is %q, want the vertex arm: a cloud run reads no agent.auth (RA27, R1)", got)
+	}
+	if err := spoof.applyRouting(spoof.projPolicy.policy, false); err != nil {
+		t.Errorf("a coding run in the review job was refused by routing: %v", err)
 	}
 }
 
@@ -1118,8 +961,9 @@ func TestCodingRunKeepsItsOwnModelPath(t *testing.T) {
 		t.Run(tc.auth, func(t *testing.T) {
 			r := codingRun(t, tc.auth, policy.ModeEnforce)
 			// The exec hold: this is a local run, whichever job its execution
-			// names (a local run has no project job at all in production).
-			r.d.Local = true
+			// names (a local run has no project job at all in production), and
+			// the file's raw auth is what feeds every arm (rawAuth, R8, D3764).
+			r.d.Local, r.rawAuth = true, tc.auth
 			if !tc.carriesServiceURL {
 				r = withoutCredentialsService(r)
 			}
@@ -1139,37 +983,6 @@ func TestCodingRunKeepsItsOwnModelPath(t *testing.T) {
 			}
 			if up.Kind != tc.wantUpstream {
 				t.Errorf("upstream kind = %q, want %q", up.Kind, tc.wantUpstream)
-			}
-		})
-	}
-
-	// The other side of the same two runs, from this same rig (B2.2): with the
-	// URL left in their job they are on the switch, and the service — not the
-	// job's own mount — is what serves them. The behaviour itself is pinned
-	// where the switch's own tests are (service_auth_test.go's
-	// TestSwitchedAPIKeyRunGoesThroughTheService and
-	// TestSwitchedOAuthRunStartsTheGateway, on svcRun's bare rig); what this
-	// adds is the same answer for the coding run's own job, spec and mode,
-	// which are the facts the class is keyed on.
-	for _, auth := range []string{"oauth", "api-key"} {
-		t.Run(auth+" on the switch", func(t *testing.T) {
-			r := codingRun(t, auth, policy.ModeEnforce)
-			if !r.serviceSwitched() {
-				t.Fatalf("a coding %s run whose job carries %s is not on the switch", auth, credentialsServiceURLEnv)
-			}
-			if !r.gatewayOn() {
-				t.Errorf("gatewayOn() = false for a switched coding %s run in enforce", auth)
-			}
-			if got := r.servedAuth(); got != config.AuthCascade {
-				t.Errorf("servedAuth() = %q, want %s: the switch hands the agent no credential of the job's", got, config.AuthCascade)
-			}
-			r.sess = svcSession(t)
-			up, err := r.gatewayUpstream(context.Background())
-			if err != nil {
-				t.Fatalf("gatewayUpstream: %v", err)
-			}
-			if up.Kind != gateway.KindService {
-				t.Errorf("upstream kind = %q, want %q", up.Kind, gateway.KindService)
 			}
 		})
 	}
@@ -1325,15 +1138,9 @@ func TestReviewRunUpstreamRefusesWithoutAService(t *testing.T) {
 //     by CSR8's own door (checkJobClass) before this accessor is asked, so the
 //     marker buys it no class;
 //   - a coding-mode run in the shared job whose environment carries
-//     FUGARO_REVIEW_JOB=1 is not given the class: it keeps its own
-//     configuration's auth (and with agent.auth: cascade O2's arm then refuses
-//     it, TestReviewRunSkipsTheCodingCascadeSwitch's third case).
-//
-// The last two runs are also measured with the credentials service's URL left
-// in their job (B2.2): the URL puts an oauth run on the switch, and what the
-// switch serves it is its own repository's credential — the auth and the
-// account it declares are its own configuration's, never the class's. So the
-// switch gives neither the marker nor the mode a path to the class's token.
+//     FUGARO_REVIEW_JOB=1 is not given the class: it takes the vertex arm like
+//     every other resolved run (RA27, R1), and with agent.auth: cascade O2's arm
+//     then refuses it (TestReviewRunSkipsTheCodingCascadeSwitch's third case).
 //
 // Mutation (run, restored): key the class on the marker instead of the run's
 // mode and the job — the third direction is given the class, and a container
@@ -1361,20 +1168,19 @@ func TestReviewJobModelPathIsKeyedOnTheRunClass(t *testing.T) {
 	if err := notReview.checkJobClass(notReview.job); err == nil {
 		t.Fatal("a coding-mode run was admitted to the review variant's job")
 	}
-	if got := notReview.modelAuth(); got != "oauth" {
-		t.Errorf("a run the class check refuses: modelAuth() = %q, want its own configuration's auth", got)
+	if got := notReview.modelAuth(); got != config.DefaultAgentAuth {
+		t.Errorf("a run the class check refuses: modelAuth() = %q, want the vertex arm %s", got, config.DefaultAgentAuth)
 	}
 	// The spoof: a coding-mode run in the shared job carrying the marker. The
-	// service's URL is taken out of its job so that the gateway's answer is
-	// the class's alone (B2.2: with the URL in it the run is on the switch and
-	// has a gateway for that reason, which the with-URL cases below measure).
+	// service's URL is taken out of its job so that the answer is the class's
+	// alone.
 	spoof := withoutCredentialsService(codingRun(t, "oauth", policy.ModeEnforce))
 	spoof.d.Env = append(spoof.d.Env, EnvReviewJob+"=1")
-	if got := spoof.modelAuth(); got != "oauth" {
-		t.Errorf("a coding run carrying %s: modelAuth() = %q, want its own configuration's auth", EnvReviewJob, got)
+	if spoof.reviewClassRun() {
+		t.Errorf("a coding run carrying %s was given the class: the marker bought it the class", EnvReviewJob)
 	}
-	if spoof.gatewayOn() {
-		t.Error("a coding oauth run carrying the review marker was given a gateway: the marker bought it the class")
+	if got := spoof.modelAuth(); got != config.DefaultAgentAuth {
+		t.Errorf("a coding run carrying %s: modelAuth() = %q, want the vertex arm %s", EnvReviewJob, got, config.DefaultAgentAuth)
 	}
 	// A review-mode run in a per-repository job has no admitted job triple, so
 	// no class check ran: the class is the task's mode AND the admitted job,
@@ -1382,53 +1188,11 @@ func TestReviewJobModelPathIsKeyedOnTheRunClass(t *testing.T) {
 	// operator's consent to it.
 	perRepo := withoutCredentialsService(reviewClassRun(t, "oauth", policy.ModeEnforce))
 	perRepo.job = jobTriple{}
-	if got := perRepo.modelAuth(); got != "oauth" {
-		t.Errorf("a review-mode run with no admitted job: modelAuth() = %q, want its own configuration's auth", got)
+	if perRepo.reviewClassRun() {
+		t.Error("a review-mode run with no admitted job was given the class: the mode alone bought it the class")
 	}
-	if perRepo.gatewayOn() {
-		t.Error("a review-mode run with no admitted job was given a gateway: the mode alone bought it the class")
-	}
-	// The with-URL side of both runs above (B2.2): a job carrying the
-	// credentials service's URL puts an oauth run on the switch, and the
-	// switch serves it its OWN repository's credential. What it declares is
-	// the auth and the account of its own configuration — never the class's,
-	// which is reached only through reviewClassRun() and needs the run's mode
-	// AND the admitted job. Neither the marker nor the mode is read for
-	// either, so neither can buy the class a second way.
-	for _, tc := range []struct {
-		name   string
-		marker bool
-	}{
-		{"the marker with the service URL", true},
-		{"the mode with the service URL", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var r *run
-			if tc.marker {
-				r = codingRun(t, "oauth", policy.ModeEnforce)
-				r.d.Env = append(r.d.Env, EnvReviewJob+"=1")
-			} else {
-				r = reviewClassRun(t, "oauth", policy.ModeEnforce)
-				r.job = jobTriple{}
-			}
-			if got := r.modelAuth(); got != "oauth" {
-				t.Fatalf("modelAuth() = %q, want its own configuration's auth", got)
-			}
-			if !r.serviceSwitched() {
-				t.Fatalf("a run whose job carries %s is not on the switch", credentialsServiceURLEnv)
-			}
-			if got := r.servedAuth(); got != config.AuthCascade {
-				t.Errorf("servedAuth() = %q, want %s: the switch hands the agent no credential of the job's", got, config.AuthCascade)
-			}
-			r.sess = svcSession(t)
-			up, err := r.gatewayUpstream(context.Background())
-			if err != nil {
-				t.Fatalf("gatewayUpstream: %v", err)
-			}
-			if up.Kind != gateway.KindService {
-				t.Fatalf("upstream kind = %q, want %q", up.Kind, gateway.KindService)
-			}
-		})
+	if got := perRepo.modelAuth(); got != config.DefaultAgentAuth {
+		t.Errorf("a review-mode run with no admitted job: modelAuth() = %q, want the vertex arm %s", got, config.DefaultAgentAuth)
 	}
 }
 
@@ -1440,8 +1204,8 @@ func TestReviewJobModelPathIsKeyedOnTheRunClass(t *testing.T) {
 // is what reviewClassRun reads, and it reads it through runClass, so a
 // diagnosis is a review here in everything but its marker: the same run with
 // the marker cleared is an ordinary artifact run, which the class door refuses
-// before any model path is chosen and which keeps its own configuration's auth
-// either way.
+// before any model path is chosen and which takes the vertex arm either way
+// (RA27, R1).
 //
 // Mutation (run, restored): read the mode alone in runClass. The diagnosis
 // falls back to its own configuration's auth (oauth, a token the variant's
@@ -1467,8 +1231,8 @@ func TestDiagnosisTakesTheReviewModelPath(t *testing.T) {
 	if err := plain.checkJobClass(plain.job); err == nil {
 		t.Fatal("an artifact run with no class marker was admitted to the review variant's job")
 	}
-	if got := plain.modelAuth(); got != "oauth" {
-		t.Errorf("a run the class check refuses: modelAuth() = %q, want its own configuration's auth", got)
+	if got := plain.modelAuth(); got != config.DefaultAgentAuth {
+		t.Errorf("a run the class check refuses: modelAuth() = %q, want the vertex arm %s", got, config.DefaultAgentAuth)
 	}
 }
 

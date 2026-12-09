@@ -137,8 +137,7 @@ func ChainsNameVertex(lc *localcfg.Config) bool {
 }
 
 // CredentialsServiceServesChains reports whether the table is what puts a
-// repository's runs on the credentials service, the table's arm of the switch
-// beside CredentialsServiceServes' own.
+// repository's runs on the credentials service: the switch's own arm.
 //
 // The installed-and-ready pair is the same one the switch reads, and for the
 // same reason: a table is no service (an installation that never opted in has
@@ -181,21 +180,20 @@ func VertexGrantForJob(mode string) bool {
 // reachesVertex reports whether this repository's runs reach Vertex at all.
 // Where the project publishes a table the answer is the table's alone
 // (ChainPlan.Vertex): a repository the table routes nowhere near Vertex reaches
-// it nowhere, whatever its file says — a file that names no `agent.auth` above
-// all, which resolves to the vertex default and would otherwise record a
-// repository the project's chains never send to Vertex, enabling the API for a
-// project that routes nowhere through it. Without a table the old rule stands:
-// the file's own `agent.auth: vertex`, the release-1 bridge.
+// it nowhere. Without a table every repository does: a file names no
+// `agent.auth` any more, so every one resolves to the vertex default, and the
+// release-1 rule that read the file's own value answers true for all of them
+// (R1, D3762).
 //
 // It is RepoSpec.ReachesVertex and RepoSpec.UsesVertex, and it is read where
 // the INSTALLATION is planned — the API and the credentials service's own
 // permission — never where a job's grant is (that is VertexGrantForJob's
-// question, and the two answers come apart under `enforce`).
+// question).
 func (c *repoCtx) reachesVertex() bool {
 	if c.chain.Migrated {
 		return c.chain.Vertex
 	}
-	return c.in.Cfg.Agent.Auth == "vertex"
+	return true
 }
 
 // ChainSourceServes reports whether a source may serve repo: its own admit list

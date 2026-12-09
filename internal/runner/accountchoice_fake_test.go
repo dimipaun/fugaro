@@ -240,7 +240,10 @@ func TestAccountFailoverIsClosedToTheAccountsOwnAllowance(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			h := newAutoFakeRun(t, true, true, autoPolicyNode(), "", nil)
-			h.r.cfg.Agent.Auth = c.auth
+			// The local run's own file's auth, the raw read the exec hold keeps
+			// (modelAuth, R8, D3764): a cloud run is the vertex arm whatever its
+			// file says (RA27, R1).
+			h.r.rawAuth = c.auth
 			if got := h.r.accountEndedTheAttempt(c.res); got != c.want {
 				t.Fatalf("accountEndedTheAttempt(%+v) on a %s run = %v, want %v", c.res, c.auth, got, c.want)
 			}
@@ -268,6 +271,7 @@ func TestNoAccountWalk(t *testing.T) {
 	// The walk, on a run the credentials service serves: the switch is not read
 	// at all, and no stage's start is refused for an account.
 	served := newAutoFakeRun(t, false, true, autoPolicyNode(), "", nil)
+	served.r.cfgRes = noAuthResolution()
 	served.r.d.Env = append(served.r.d.Env, credentialsServiceURLEnv+"=https://creds.example.run.app")
 	if !served.r.serviceModelPath() {
 		t.Fatal("a run whose model path is the credentials service's is not read as served by it")
@@ -284,10 +288,14 @@ func TestNoAccountWalk(t *testing.T) {
 			t.Fatalf("stage %s was refused by the run-level account choice: %s", stage, reason)
 		}
 	}
-	// The same fixture with no credentials service is the release-1 run, and the
-	// walk is its own: this is what D3171 removes, and it is not what a served
-	// run does.
-	if unserved := newAutoFakeRun(t, false, true, autoPolicyNode(), "", nil); !unserved.r.accountWalkApplies() {
+	// The release-1 run the walk is the arrangement of is an oauth one, and
+	// oauth is the exec hold's alone after RA27 (R8, D3764): a cloud run is the
+	// vertex arm whatever its file says, so the walk is a local `fugaro exec`
+	// run's. This is what D3171 removes for a served run, and it is not what a
+	// served run does.
+	unserved := newAutoFakeRun(t, true, true, autoPolicyNode(), "", nil)
+	unserved.r.rawAuth = "oauth"
+	if !unserved.r.accountWalkApplies() {
 		t.Fatal("the walk does not apply to the unmigrated run it is the release-1 arrangement of")
 	}
 
@@ -331,7 +339,12 @@ func TestNoAccountWalk(t *testing.T) {
 	}
 	// Where the credentials service serves the run, no stage of it holds the
 	// account: the service attaches the credential per call, and the stage's
-	// calls are the run's own, through the gateway.
+	// calls are the run's own, through the gateway. The run is a cloud one
+	// (d.Local false, a resolved document and the service's address): the mix's
+	// api-key gate is the exec hold's alone after RA27 (R8, D3764), and the
+	// service arm is the cloud one (D3171).
+	mixed.d.Local, mixed.rawAuth = false, ""
+	mixed.cfgRes = noAuthResolution()
 	mixed.d.Env = append(mixed.d.Env, credentialsServiceURLEnv+"=https://creds.example.run.app")
 	stages, err := mixed.resolveMixedStages(ctx)
 	if err != nil {

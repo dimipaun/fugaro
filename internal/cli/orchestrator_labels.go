@@ -165,8 +165,20 @@ func (h serviceLabelHost) RemoveLabels(ctx context.Context, number int, runID st
 	return h.l.RemoveLabels(ctx, number, runID, names)
 }
 
-func (h serviceLabelHost) ListOpenPRLabels(ctx context.Context) (map[int][]string, error) {
-	return h.l.ListOpenPRLabels(ctx)
+// ListOpenPRLabels implements gitprov.Labeler, translating the client's own
+// OpenPR to gitprov's for the reason PRLabels translates the state: internal/
+// creds cannot import internal/gitprov, so the two types are the same shape
+// spelled twice and this adapter is the one place they meet.
+func (h serviceLabelHost) ListOpenPRLabels(ctx context.Context) (map[int]gitprov.OpenPR, error) {
+	open, err := h.l.ListOpenPRLabels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int]gitprov.OpenPR, len(open))
+	for number, pr := range open {
+		out[number] = gitprov.OpenPR{Labels: pr.Labels, Draft: pr.Draft}
+	}
+	return out, nil
 }
 
 // PRLabels implements gitprov.Labeler: the state of one pull request, open,

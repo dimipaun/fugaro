@@ -25901,8 +25901,8 @@ by default; a doctor that outlives even its own bound stops the run naming the b
 probed **first**: a build carrying no run-messages channel is stopped before anything is launched, because
 the messages below could not be sent at all, and the `release` row says so rather than failing every row
 after it. The repository you name is a **real** launch of it: the run pushes a branch and opens a pull
-request, and its task asks for one small file at the repository root, so pick a repository whose pull
-requests you do not mind seeing.
+request, and its task reads every `*.md` file in it, so the implement stage runs for minutes and the
+messages land inside it; pick a repository whose pull requests you do not mind seeing.
 
 **Reading the `CHECK 740 RESULT` block.** Progress goes to stderr; ONE block on stdout, headed
 `CHECK 740 RESULT` and ending `CHECK 740 RESULT: <verdict> (exit N)`, is what you copy back. Its keys, in
