@@ -25,9 +25,11 @@
 # Runs:    by YOU. No agent runs any step of it: the script refuses a coding
 #          agent's session. Its test (check1040_test.sh) drives it against a fake
 #          curl on PATH, with no network and no real token.
-# Exit:    0 the call was made and the answer read, whatever its status;
+# Exit:    0 the call was served (2xx) or refused with a 429, and the answer read;
 #          2 the check could not run (agent session, no token, a tool missing,
-#          a bad argument, or curl could not reach the endpoint).
+#          a bad argument, or curl could not reach the endpoint), or the answer
+#          was neither a serve nor a 429 -- a 401, a 403, a 400 -- which says
+#          nothing about D3852 and settles nothing.
 set -Eeuo pipefail
 { set +x; } 2>/dev/null
 unset BASH_XTRACEFD 2>/dev/null || true
@@ -103,17 +105,24 @@ body=$scratch/body
 printf 'header = "Authorization: Bearer %s"\n' "$CLAUDE_CODE_OAUTH_TOKEN" >"$cfg"
 chmod 600 "$cfg"
 
-payload=$(printf '{"model":"%s","max_tokens":16,"messages":[{"role":"user","content":"Reply with the single word: ok"}]}' "$MODEL")
+# The body and headers are Claude Code's own shape, because `continue:` (T6)
+# forwards Claude Code's calls: Anthropic is known to refuse or bill differently
+# an OAuth subscription token on a request that does not look like the client's,
+# and a check that read that refusal would have to be run again. The system
+# prompt line is the one the gateway fixture carries (internal/gateway/
+# route_test.go), and the beta list and x-app are what Check 90 recorded.
+payload=$(printf '{"model":"%s","max_tokens":16,"system":[{"type":"text","text":"You are Claude Code."}],"messages":[{"role":"user","content":"Reply with the single word: ok"}]}' "$MODEL")
 
 # The Authorization header travels only in the --config file, so the token never
-# reaches argv (world-readable in ps). The other headers are the OAuth call's
-# own: anthropic-version is the one Check 90 proved mandatory, and
-# oauth-2025-04-20 is what a subscription token's call carries.
+# reaches argv (world-readable in ps). anthropic-version is the one Check 90
+# proved mandatory; claude-code-20250219 and oauth-2025-04-20 are what a
+# subscription token's Claude Code call carries.
 status=$(curl -sS --config "$cfg" -D "$hdrs" -o "$body" -w '%{http_code}' \
   -X POST \
   -H 'content-type: application/json' \
   -H 'anthropic-version: 2023-06-01' \
-  -H 'anthropic-beta: oauth-2025-04-20' \
+  -H 'anthropic-beta: claude-code-20250219,oauth-2025-04-20' \
+  -H 'x-app: cli' \
   --data "$payload" "$MESSAGES_URL" 2>"$scratch/curl.err") || status=000
 if [ "$status" = 000 ]; then
   die "the call to $MESSAGES_URL could not be made: $(tr '\n\t' '  ' <"$scratch/curl.err" | tr -s ' ' | head -c 200). No answer was read, so nothing is settled"
@@ -181,6 +190,12 @@ printf 'check1040: billed class: %s (%s)\n' "$cls" "$why"
 case "$status" in
 2??) reading="the call was served; whether the account was really past its included usage is the state you arranged" ;;
 429) reading="the call was refused with 429 even with extra usage on: the unified headers above are what a usage limit carries" ;;
-*) reading="neither a serve nor a 429: read the status and the headers above" ;;
+*)
+  # A status that is neither a serve nor a 429 says nothing about D3852: a 401
+  # or 403 is the token refused (or not authorized for this call's shape) and a
+  # 400 is usually a bad --model id. Recording it as PASSED would unblock T6 on
+  # a non-result, so the check stops here.
+  die "the call answered $status, neither a serve nor a 429: nothing is settled. A 401 or 403 is the token refused; a 400 is a bad --model id"
+  ;;
 esac
 printf 'check1040: reading: %s\n' "$reading"

@@ -6,8 +6,9 @@
 # the case's own status and headers, so a case says what the check makes of a
 # 200 with an overage claim, a 200 served past a five-hour claim with the overage
 # status allowed, the same shape with the overage status rejected (the headers
-# disagree), a 429 with a unified reset, an answer with no unified header at all,
-# and a call that reached nothing.
+# disagree), a 429 with a unified reset, a 401 that is neither a serve nor a 429
+# (it settles nothing and exits 2), an answer with no unified header at all, and
+# a call that reached nothing.
 #
 # Usage: bash scripts/live-checks/check1040_test.sh
 set -euo pipefail
@@ -102,6 +103,7 @@ HDRS_EXTRA_SERVED=$'HTTP/2 200\r\nanthropic-ratelimit-unified-status: rejected\r
 # The same shape with the overage status rejected: the headers disagree.
 HDRS_DISAGREE=$'HTTP/2 200\r\nanthropic-ratelimit-unified-status: rejected\r\nanthropic-ratelimit-unified-representative-claim: five_hour\r\nanthropic-ratelimit-unified-overage-status: rejected\r\n'
 HDRS_429=$'HTTP/2 429\r\nretry-after: 600\r\nanthropic-ratelimit-unified-representative-claim: five_hour\r\nanthropic-ratelimit-unified-5h-status: rejected\r\nanthropic-ratelimit-unified-5h-reset: 2026-12-09T12:00:00Z\r\n'
+HDRS_401=$'HTTP/2 401\r\ncontent-type: application/json\r\n'
 HDRS_PLAIN=$'HTTP/2 200\r\ncontent-type: application/json\r\n'
 BODY_OK='{"content":[{"type":"text","text":"ok"}]}'
 
@@ -144,6 +146,11 @@ test_extra_usage_is_served_and_reported() {
   local all=$out$err$(cat "$cdir/argv")
   expect_absent "$all" "$TOKEN" "the token never appears in output or argv"
   expect_contains "$(cat "$cdir/config-seen")" "$TOKEN" "the token reached curl through the config file"
+  # The call is shaped like Claude Code's own, because `continue:` forwards it.
+  local argv=$(cat "$cdir/argv")
+  expect_contains "$argv" "anthropic-beta: claude-code-20250219,oauth-2025-04-20" "the call carries Claude Code's beta list"
+  expect_contains "$argv" "x-app: cli" "the call carries Claude Code's x-app header"
+  expect_contains "$argv" "You are Claude Code." "the call carries Claude Code's system prompt"
   [ -z "$(ls "$cdir"/check1040.* 2>/dev/null)" ] || fail "the scratch directory was left behind"
 }
 
@@ -170,6 +177,14 @@ test_a_429_with_a_unified_reset_is_reported() {
   expect_contains "$out" "billed class: included" "the five-hour representative claim reads as included"
   expect_contains "$out" "refused with 429" "the reading names the refusal"
   expect_absent "$out$err" "$TOKEN" "429: no token in output"
+}
+
+test_an_answer_that_is_neither_a_serve_nor_a_429_is_incomplete() {
+  run_case unauthorized 401 "$HDRS_401" '{"error":{"type":"authentication_error"}}' CLAUDE_CODE_OAUTH_TOKEN=$TOKEN
+  expect_status "$status_code" 2 "a 401 is neither a serve nor a 429, so it settles nothing"
+  expect_contains "$out" "HTTP status: 401" "the 401 is printed"
+  expect_contains "$err" "nothing is settled" "the refusal says nothing is settled"
+  expect_absent "$out$err" "$TOKEN" "401: no token in output or error"
 }
 
 test_no_unified_headers_reads_unknown() {
@@ -240,6 +255,7 @@ t test_extra_usage_is_served_and_reported
 t test_an_allowed_overage_status_reads_extra_whatever_the_claim
 t test_headers_that_disagree_read_unknown
 t test_a_429_with_a_unified_reset_is_reported
+t test_an_answer_that_is_neither_a_serve_nor_a_429_is_incomplete
 t test_no_unified_headers_reads_unknown
 t test_a_call_that_reached_nothing_is_incomplete
 t test_the_model_is_overridable
