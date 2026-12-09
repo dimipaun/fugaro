@@ -27,6 +27,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/report"
+	"github.com/dimipaun/fugaro/internal/secretname"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
@@ -1047,7 +1048,7 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 			"note: %s is stored project-wide in this project, but not for %s: this value goes to %s's own copy, which overrides the project copy for it. %s\n",
 			pluginwire.Printable(name), pluginwire.Printable(repo), pluginwire.Printable(repo), projectWideHint(env.lc, name))
 	}
-	if !providerKey && repoMayUseProject(env.lc, name, r.repo) {
+	if !providerKey && repoMayUseProject(env.lc, name, r.repo) && projectValueStored(cmd.Context(), env, name) {
 		// §5's precedence has no override-the-override: a --repo copy of a
 		// name this repository may already read project-wide takes over from
 		// now on, and only disabling the copy's last enabled version gives
@@ -1055,6 +1056,13 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 		// secrets stage's own prompt and the GitHub App fixes warn about, on
 		// the command a person types by hand. On stderr, so --json's stdout
 		// stays the document alone.
+		//
+		// projectValueStored is the whole point of the check being live and
+		// not repoMayUseProject alone (#5127): repoMayUseProject is the
+		// allow_data_to entry, which admits this repository to a copy nobody
+		// has written yet, and the note said the repository was reading a
+		// project copy that did not exist. The note is about a stored value,
+		// so a stored value is what gates it.
 		fmt.Fprintf(cmd.ErrOrStderr(),
 			"note: %s is available project-wide to %s as well; this repository's own copy overrides the project copy from now on, and disabling the copy's last enabled version is the only way back\n",
 			pluginwire.Printable(name), pluginwire.Printable(r.repo))
@@ -1917,25 +1925,26 @@ func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, en
 		fmt.Fprint(cmd.ErrOrStderr(), providerKeyProjectWrittenLine(env.lc, credential, overrides, version))
 		return id, version, nil
 	}
-	// Design §5's precedence has no override-the-override, and §6 step 4a is
-	// the state both existing installations are in: a repository copy with an
-	// enabled version wins over the project copy, so storing a new version
-	// here is a no-op for every repository that has one -- the rotation
-	// "succeeds" while those runs keep the old value. Said before the value is
-	// read, so the person can stop, and on stderr, so --json's stdout stays
-	// the document alone. Names only, never a value: the check is a listing.
+	// A repository that still holds its own copy is named, and it is named to
+	// say the opposite of what it once did: a shared job mounts only the
+	// project's copy (projectJobSecrets), so this version is the one those
+	// repositories read and the repository's own copy is ignored, not the
+	// other way round (D2313). Said before the value is read, so the person
+	// knows the reach before typing it, and on stderr, so --json's stdout
+	// stays the document alone. Names only, never a value: the check is a
+	// listing.
 	if repos, err := repoCopiesWithVersions(cmd.Context(), env, name); err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(),
-			"note: whether a repository's own copy of %s wins over the project copy could not be read (%s), and a repository copy with an enabled version always wins\n",
+			"note: whether a repository holds its own copy of %s could not be read (%s); a shared job mounts only the project's copy, so every run reads this version (D2313)\n",
 			pluginwire.Printable(name), oneLine(err.Error()))
 	} else if len(repos) > 0 {
 		// The list is the local config's repositories (repoCopiesWithVersions
 		// matches a copy by the ID its own slug derives, and a slug cannot be
 		// turned back into an owner/name), so a repository this local config
-		// does not list is not named here and wins all the same -- said, because
-		// the note is read as "these and no others".
+		// does not list is not named here and reads this copy all the same --
+		// said, because the note is read as "these and no others".
 		fmt.Fprintf(cmd.ErrOrStderr(),
-			"note: %s already has its own copy with an enabled version in %s, and a repository copy wins over the project copy: those repositories keep the value their own copy holds until its last enabled version is disabled (`fugaro secrets ls --repo <repository>` names the secret), and this version reaches them only after that. A repository this local config does not list is not named here, and its own copy wins the same way.\n",
+			"note: %s is also stored in a repository's own copy in %s, which a shared job ignores: those repositories read this project copy (D2313)\n",
 			pluginwire.Printable(name), pluginwire.Printable(strings.Join(repos, ", ")))
 	}
 	// A workflow's own secret is the project's second class of shared value,
@@ -2345,6 +2354,11 @@ const (
 	scopeRepo            = "repo"
 	scopeProject         = "project"
 	scopeProjectOverride = "project, repo override stored"
+	// scopeWorkflow is a workflow's own secret, stored once for the project
+	// through the intake (fugaro_p_<name>, IS4/D3323): the copy the
+	// credentials service serves a run whose job mounts no variable for the
+	// name, which is every shared job.
+	scopeWorkflow = "workflow"
 )
 
 // secretEntry is one line of secrets ls: a secret's metadata, never its value.
@@ -2372,6 +2386,34 @@ type secretEntry struct {
 func repoMayUseProject(lc *localcfg.Config, logical, repo string) bool {
 	_, ok := infra.ProjectSecretCandidate(lc, logical, repo)
 	return ok
+}
+
+// projectValueStored reports whether name's project-wide container holds an
+// enabled version, which is the fact a note about "the project copy" is about:
+// the allow_data_to entry (repoMayUseProject) admits a repository to a copy
+// that may never have been written, and a note promising a project copy on the
+// strength of the entry alone told a person a value was there when none was
+// (#5127).
+//
+// The container is the intake's own for a workflow secret (secretname.Project,
+// fugaro_p_<name>) and gcp.ProjectSecretID for every other name, which is the
+// same pair listProjectWide reads. A read that fails answers false: the note
+// stays off rather than claim a value nobody confirmed.
+func projectValueStored(ctx context.Context, env *cloudEnv, name string) bool {
+	id := gcp.ProjectSecretID(env.lc.Name, name)
+	if _, workflow := env.lc.WorkflowSecrets[name]; workflow {
+		projectID, err := secretname.Project(name)
+		if err != nil {
+			return false
+		}
+		id = projectID
+	}
+	sm, err := gcp.NewSecrets(ctx, env.gcp)
+	if err != nil {
+		return false
+	}
+	latest, err := sm.LatestEnabled(ctx, id)
+	return err == nil && latest != ""
 }
 
 // markMissingRequired marks every required name no entry resolves to an
@@ -2470,12 +2512,17 @@ a workspace or project access token project-wide, which the
 project_secrets.bitbucket-token allow-list opens).
 --project-wide is accepted as a synonym, so existing scripts keep working.
 
+A workflow's own secret (workflows.<n>.secrets, stored once for the project
+through the intake) is listed too, with SCOPE workflow: it lives in its own
+container (fugaro_p_<name>) rather than the project-wide ones above.
+
 --repo (or a bare --repo, for this checkout's origin) lists one repository
 instead: its own containers, each with SCOPE repo (the repository's own
 container), project (a project-wide container this repository may use and
-has no copy of), or "project, repo override stored" (both exist; the
-repository's own version wins). Nothing about a repository is listed
-without --repo: the project's containers are not one repository's.
+has no copy of), workflow (a project workflow secret this repository may
+read, which a shared job is served), or "project, repo override stored"
+(both exist; the repository's own version wins). Nothing about a repository
+is listed without --repo: the project's containers are not one repository's.
 
 In a --repo listing, MISSING marks a name a job of that repository needs
 and no enabled version resolves for: the answer to "which required secret
@@ -2527,8 +2574,10 @@ there may be stored per repository and perfectly present.`,
 
 // listRepoScope lists a repository's own secrets, each with the SCOPE that
 // says where its value comes from: repo (the repository's own container),
-// project (an allow-listed project container with no copy of its own), or
-// "project, repo override stored" (both exist and the repo copy wins, §5).
+// project (an allow-listed project container with no copy of its own),
+// workflow (a project workflow secret the repository may read, which a shared
+// job is served), or "project, repo override stored" (both exist and the repo
+// copy wins, §5).
 //
 // The override is a copy with an enabled version, not a container: a
 // repository container whose versions are all disabled resolves to the
@@ -2558,11 +2607,25 @@ func listRepoScope(cmd *cobra.Command, env *cloudEnv, o secretsOptions, r *secre
 			shared[name] = s
 		}
 	}
+	workflow, err := workflowSecretContainers(ctx, sm)
+	if err != nil {
+		return remote(err)
+	}
 	entries := make([]secretEntry, 0, len(list))
 	seen := map[string]bool{}
 	for _, s := range list {
 		name := s.Labels[gcp.LabelSecret]
 		seen[name] = true
+		if w, ok := workflow[name]; ok && repoMayUseProject(env.lc, name, r.repo) {
+			// The project's workflow copy is the one a run of this repository
+			// gets: the name is a repository-level secret, and a shared job
+			// mounts no variable for one (D2313) -- the credentials service
+			// serves the project's fugaro_p_<name> instead. The row is that
+			// container's, so SCOPE reads workflow beside its own LATEST and
+			// VERSIONS, not the repository's stale copy (#5131).
+			entries = append(entries, secretEntry{Name: name, Scope: scopeWorkflow, SecretInfo: w})
+			continue
+		}
 		project, shared := shared[name]
 		shared = shared && repoMayUseProject(env.lc, name, r.repo)
 		e := secretEntry{Name: name, Scope: scopeRepo, SecretInfo: s}
@@ -2584,6 +2647,12 @@ func listRepoScope(cmd *cobra.Command, env *cloudEnv, o secretsOptions, r *secre
 			continue
 		}
 		entries = append(entries, secretEntry{Name: name, Scope: scopeProject, SecretInfo: shared[name]})
+	}
+	for _, name := range slices.Sorted(maps.Keys(workflow)) {
+		if seen[name] || !repoMayUseProject(env.lc, name, r.repo) {
+			continue
+		}
+		entries = append(entries, secretEntry{Name: name, Scope: scopeWorkflow, SecretInfo: workflow[name]})
 	}
 	// "Required" is what the jobs of this repository's workflows mount
 	// (infra.RequiredSecrets, the same SecretMounts a deploy uses), and only
@@ -2616,6 +2685,12 @@ func listRepoScope(cmd *cobra.Command, env *cloudEnv, o secretsOptions, r *secre
 // container holds, and the credentials service's bundle container carries the
 // ownership marks and deliberately not this one (C1.18). Listing it would put
 // a row with no name in front of an operator and a nameless entry in --json.
+//
+// The project's workflow secrets are listed too, each with SCOPE workflow: they
+// live in the intake's own containers (fugaro_p_<name>) rather than the
+// project-wide ones above, so the filter that finds the latter never sees them
+// (#5131). They are project-wide values like any other here -- stored once for
+// the project -- and the ALLOWED column is their workflow_secrets entry.
 func listProjectWide(cmd *cobra.Command, env *cloudEnv, o secretsOptions) error {
 	ctx := cmd.Context()
 	sm, err := gcp.NewSecrets(ctx, env.gcp)
@@ -2634,8 +2709,44 @@ func listProjectWide(cmd *cobra.Command, env *cloudEnv, o secretsOptions) error 
 		}
 		entries = append(entries, secretEntry{Name: name, Scope: scopeProject, Allowed: projectSecretAllowed(env.lc, name), SecretInfo: s})
 	}
+	workflow, err := workflowSecretContainers(ctx, sm)
+	if err != nil {
+		return remote(err)
+	}
+	for _, name := range slices.Sorted(maps.Keys(workflow)) {
+		entries = append(entries, secretEntry{Name: name, Scope: scopeWorkflow, Allowed: projectSecretAllowed(env.lc, name), SecretInfo: workflow[name]})
+	}
 	sortSecretEntries(entries)
 	return printSecrets(cmd.OutOrStdout(), env.lc.Name, entries, o.asJSON, true)
+}
+
+// workflowSecretContainers lists the project's workflow secrets: the intake's
+// fugaro_p_<name> containers carrying the workflow marker, indexed by the
+// logical name the grammar parses out of the container's own name. They are
+// the copies the credentials service serves a run whose job mounts no variable
+// for the name, and both listings need them -- the project-wide one to show
+// them at all, the repository-scope one to say which copy a run gets (#5131).
+//
+// A container the grammar does not parse is skipped: the marker says the
+// intake wrote it, and a name this release cannot read back is not one a
+// listing may print as a logical name.
+func workflowSecretContainers(ctx context.Context, sm *gcp.Secrets) (map[string]gcp.SecretInfo, error) {
+	list, err := sm.List(ctx, map[string]string{
+		intake.LabelScope:          string(intake.ScopeShared),
+		intake.LabelWorkflowSecret: intake.WorkflowSecretMarker,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]gcp.SecretInfo, len(list))
+	for _, s := range list {
+		name, err := secretname.Parse(s.ID)
+		if err != nil || !name.Shared() {
+			continue
+		}
+		out[name.Name] = s
+	}
+	return out, nil
 }
 
 func sortSecretEntries(entries []secretEntry) {
