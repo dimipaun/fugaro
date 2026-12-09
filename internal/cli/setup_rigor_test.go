@@ -439,9 +439,12 @@ func TestUpdateRefusesRigorOnAMachineWithNoProjectConfig(t *testing.T) {
 	// flag: the layer stage is the flag's only reader, so it reads it under the
 	// question's own condition (setupCreates) and not from the flag alone. This
 	// rig is the state the walks above would leave — the update door, the flag
-	// on the run's options, and no question asked anywhere — and it writes no
-	// file and publishes no object.
-	t.Run("the layer stage writes and publishes nothing", func(t *testing.T) {
+	// on the run's options, and no question asked anywhere — so the stage does
+	// what it does for a project with no layer file and none published (the
+	// minimal file, left unpublished), and the mode the options carry reaches
+	// neither that file nor the object.
+	t.Run("the layer stage writes no rigor mode", func(t *testing.T) {
+		fakeTerminal(t)
 		r := newLayerStageRigFor(t, "", "", "", &initOptions{door: updateDoor.name, rigor: string(rigor.POC)})
 		if _, err := r.s.Apply(t.Context(), initflow.Env{}); err != nil {
 			t.Fatalf("the update door's layer stage failed over a mode it does not write: %v\n%s", err, r.out)
@@ -449,8 +452,12 @@ func TestUpdateRefusesRigorOnAMachineWithNoProjectConfig(t *testing.T) {
 		if _, ok := rigorObject(t, r); ok {
 			t.Error("the update door's layer stage published a rigor mode nobody was asked for")
 		}
-		if _, err := os.Stat(localLayerPath(t)); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("the update door's layer stage wrote a local layer file: %v", err)
+		got, err := os.ReadFile(localLayerPath(t))
+		if err != nil {
+			t.Fatalf("the stage wrote no local layer file: %v", err)
+		}
+		if want := "version: 1\nproject: " + initProjectName + "\ngcp_project: " + initProject + "\n"; string(got) != want {
+			t.Errorf("the file is not the minimal one the stage writes, so the unread mode reached it:\n%s\nwant\n%s", got, want)
 		}
 	})
 }
