@@ -93,6 +93,17 @@ var oldJobNameFiles = map[string][]string{
 	},
 }
 
+// oldJobNameNames is the four names themselves, written out and not read from
+// oldJobNameFiles: the map below is the callers left, and it is empty in
+// exactly the state the deletion half of the test runs in, so a loop over its
+// keys would check nothing the day the last caller goes.
+var oldJobNameNames = []string{
+	"JobName",
+	"ProjectJobName",
+	"ProjectServiceAccountID",
+	"ServiceAccountID",
+}
+
 // oldJobNameRE matches one name the way another package carries it. The word
 // boundaries are what keep the four apart: ProjectServiceAccountID does not
 // name ServiceAccountID, and ProjectJobName does not name JobName.
@@ -157,7 +168,7 @@ func TestNoOldJobNames(t *testing.T) {
 		}
 		rel = filepath.ToSlash(rel)
 		inThisPackage := strings.HasPrefix(rel, "internal/backend/gcp/")
-		for name := range oldJobNameFiles {
+		for _, name := range oldJobNameNames {
 			if oldJobNameRE(name).Match(body) || (inThisPackage && oldJobNameBareRE(name).Match(body)) {
 				found[name] = append(found[name], rel)
 			}
@@ -175,7 +186,8 @@ func TestNoOldJobNames(t *testing.T) {
 	}
 
 	var offences []string
-	for name, want := range oldJobNameFiles {
+	for _, name := range oldJobNameNames {
+		want := oldJobNameFiles[name]
 		got := found[name]
 		sort.Strings(got)
 		wantSet := make(map[string]bool, len(want))
@@ -219,7 +231,7 @@ func TestNoOldJobNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name := range oldJobNameFiles {
+	for _, name := range oldJobNameNames {
 		if oldJobNameDefinitionRE(name).Match(namesSrc) {
 			owed = append(owed, "internal/backend/gcp/names.go still defines "+name)
 		}
