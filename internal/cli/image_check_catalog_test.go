@@ -911,8 +911,8 @@ func TestCatalogCheckJobLeasesEachBuild(t *testing.T) {
 		if want := tf.CatalogCheckAccountID + "@" + initProject + ".iam.gserviceaccount.com"; lease.By != want {
 			t.Errorf("the lease was taken by %q, want the job's own account (%q): a lease is an IAM write, and that account is the one the installation grants the database role to", lease.By, want)
 		}
-		if lease.Repo != slug || lease.MachineType != "E2_HIGHCPU_8" || lease.Region != "us-east5" {
-			t.Errorf("the lease is %+v, want it for %s at the assignment's machine and region", lease, slug)
+		if lease.Repo != budget.CatalogBuildLeasesSlug || lease.MachineType != "E2_HIGHCPU_8" || lease.Region != "us-east5" {
+			t.Errorf("the lease is %+v, want it under the project's key (%s, not the repository %s) at the assignment's machine and region", lease, budget.CatalogBuildLeasesSlug, slug)
 		}
 		wholeReservationCounted(t, db, budget.CatalogBuildLeasesSlug, "the catalog check job's build")
 	})

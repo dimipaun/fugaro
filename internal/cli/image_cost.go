@@ -329,7 +329,8 @@ func (c *imageCost) release(ctx context.Context, l budget.BuildLease) (budget.Bu
 // reserved from belongs to a day no cap compares against any more and paying it
 // back there would change a figure nothing reads.
 func (c *imageCost) reclaim(ctx context.Context) (int, error) {
-	now, today := c.now(), budget.Day(c.now())
+	now := c.now()
+	today := budget.Day(now)
 	closed := 0
 	for _, slug := range c.leaseSlugs() {
 		n, err := c.reclaimFamily(ctx, slug, now, today)
