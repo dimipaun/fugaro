@@ -379,8 +379,9 @@ type Config struct {
 	// a file that says `mode: off` is held as the `on_exhausted: [halt]` the
 	// switch meant, so this file's own readers and the publish see the one
 	// policy the node carries, and the update takes the member out of the file
-	// itself. The struct keeps the member until the release that stops reading
-	// the switch (T7), which is what lets a file that still says it load at all.
+	// itself. The struct owns the member so that a file which still says it —
+	// one on a machine whose owner has not updated — loads at all; the fold and
+	// the member both go when a later release retires this reader.
 	Pause *projectpolicy.Pause `yaml:"pause,omitempty"`
 	// ModelGrades is the escalation ladder's two model grades as this file
 	// states them (E2, D2039, D2607): which model each rung runs and which
