@@ -86,16 +86,6 @@ func e2eBudgetConfig(t *testing.T, auth string) string {
 	if out == cfg {
 		t.Fatal("fixture has no review_rounds line")
 	}
-	// The pins are the rig's whichever auth it runs: the service is this run's
-	// upstream either way (F30), so the gateway prices its calls and a model it
-	// cannot price stops the run at bootstrap.
-	if auth == "oauth" {
-		swapped := strings.Replace(out, "auth: api-key", "auth: oauth", 1)
-		if swapped == out {
-			t.Fatal("fixture has no auth line")
-		}
-		out = swapped
-	}
 	return out
 }
 
