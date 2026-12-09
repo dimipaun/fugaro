@@ -232,7 +232,7 @@ func TestTwoUpdatersBuildOnce(t *testing.T) {
 // report the waiting run's outcome is made of (catalogOutcome, UP2).
 func TestAnotherUpdatesBuildIsReported(t *testing.T) {
 	var out syncBuf
-	parts := reportCatalogBuilds(&out, nil, []string{"server"}, nil)
+	parts := reportCatalogBuilds(&out, nil, []string{"server"})
 	if want := "  server: rebuilt by another update's build; this run left it to that run\n"; !strings.Contains(out.String(), want) {
 		t.Errorf("the report does not say %q:\n%s", want, out.String())
 	}

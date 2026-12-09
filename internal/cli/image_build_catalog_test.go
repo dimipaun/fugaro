@@ -154,6 +154,10 @@ func catalogBuildCheckoutFor(t *testing.T, repo, catalog, provider, appID string
 		t.Fatal(err)
 	}
 	updated := strings.Replace(string(data), entry, repos, 1)
+	// A Bitbucket-only project declares no github profile: its apply would need a GitHub App ID.
+	if provider == gitprov.KindBitbucket {
+		updated = strings.Replace(updated, `profiles: { standard: { provider: "github"`, `profiles: { standard: { provider: "bitbucket"`, 1)
+	}
 	updated = strings.Replace(updated, "runs_bucket: unused-bucket", "runs_bucket: "+catalogBuildBucket, 1)
 	if updated == string(data) {
 		t.Fatal("the fixture config's repos entry or runs_bucket has changed shape")
@@ -162,12 +166,6 @@ func catalogBuildCheckoutFor(t *testing.T, repo, catalog, provider, appID string
 		t.Fatal(err)
 	}
 	setBucketURL(t, f, "gs://other-bucket")
-	// The profile follows the repository's provider: a github one is deployed
-	// with an App ID the config has to record (J5d-a), and a Bitbucket
-	// checkout records none — the harness's own profile, on this provider.
-	if provider != gitprov.KindGitHub {
-		f.appendConfig(t, "profiles: { standard: { provider: "+provider+", cpu: 2, memory: 4Gi, timeout_class: 6h } }\n")
-	}
 	// The installation's credentials service, which the config of every
 	// installation that deployed one records (IS8, D3330): a catalog entry's
 	// build clones its source through it, so a config without the address

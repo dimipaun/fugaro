@@ -260,9 +260,7 @@ func TestImageMapSetTakesAnAdmittedOtherProvider(t *testing.T) {
 // dropped with its line, which is what a person reads to notice it.
 func TestImageMapSetMigratesALegacyMapFirst(t *testing.T) {
 	f := newCloudFixture(t)
-	// The project admits the two names the map has to place and no other: the
-	// harness's own policy admits every name (J5d-a's allow_repos: *), and a
-	// name nothing admits is the one this test means to see dropped.
+	// The harness admits every repository; the name nothing carries over is one the allow-list leaves out.
 	f.budget.DB.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["bitbucket/acme/sandbox","github/acme/app"]}`))
 	f.appendConfig(t, "  acme/sandbox: { provider: bitbucket, workflows: [web] }\n")
@@ -370,9 +368,7 @@ func TestImageMapSetTakesACheckoutPath(t *testing.T) {
 // and the command that enrols a repository.
 func TestImageMapSetRefusesUnenrolled(t *testing.T) {
 	f := catalogFixture(t)
-	// The harness's policy admits every name (J5d-a's allow_repos: *), which is
-	// the state this test's third key is not: the project runs acme/app on
-	// GitHub and nothing else.
+	// The harness admits every repository; the key at another provider is one the allow-list leaves out.
 	f.budget.DB.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["github/acme/app"]}`))
 	path := os.Getenv("FUGARO_CONFIG")
