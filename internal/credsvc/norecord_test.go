@@ -134,7 +134,7 @@ func TestALeftoverAuthRecordIsIgnored(t *testing.T) {
 	// The record the release behind wrote for `api-key` and the one it wrote
 	// for `cascade`, spelled as its nodes were: the two the plan names as
 	// served exactly as a repository with no record at all.
-	for _, auth := range []string{config.AuthAPIKey, config.AuthCascade, config.AuthOAuth} {
+	for _, auth := range []string{"api-key", "cascade", "oauth"} {
 		t.Run(auth, func(t *testing.T) {
 			db := &leftoverDB{path: "creds/repoauth/" + plain.slug}
 			s := newSvcWith(t, func(_ *svc, cfg *Config) {

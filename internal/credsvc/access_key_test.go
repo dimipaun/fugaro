@@ -26,7 +26,7 @@ func TestTheRetiredAPIKeyNamesAnEntryTheBundleHolds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseBundle: %v", err)
 	}
-	entry, ok := craft.LegacyAccess(craft.LegacyInput{Auth: config.AuthAPIKey}, "implement", "")
+	entry, ok := craft.LegacyAccess(craft.LegacyInput{Auth: "api-key"}, "implement", "")
 	if !ok {
 		t.Fatal("the legacy rule answered nothing for the retired api-key")
 	}

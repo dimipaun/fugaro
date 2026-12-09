@@ -32,7 +32,7 @@ import (
 // (stageModel).
 func TestTriageUnservedSparesAModelNoAnthropicUpstreamServes(t *testing.T) {
 	const providerModel = "deepseek/deepseek-v4-flash"
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.spend.Mode = policy.ModeObserve
 		r.cfg.Agent.Models = config.ModelRoles{Coder: providerModel, Reviewer: providerModel}
 	})

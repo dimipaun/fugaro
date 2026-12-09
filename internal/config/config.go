@@ -626,11 +626,6 @@ func (p PRSettings) CheckpointsOn() bool { return p.Checkpoints == nil || *p.Che
 
 // Agent configures the Claude Code agent.
 type Agent struct {
-	// Auth is where the run's model calls are authenticated: vertex (the
-	// default), api-key, oauth, or cascade — which asks for the project's
-	// credentials cascade and is enabled only by the project policy's switch
-	// (docs/credentials-service, D133, O2; config.AgentAuths is the list).
-	Auth         string  `yaml:"auth"`
 	Model        string  `yaml:"model"`
 	ReviewRounds int     `yaml:"review_rounds"`
 	MaxBudgetUSD float64 `yaml:"max_budget_usd"`
@@ -758,7 +753,7 @@ type Agent struct {
 	// Binaries before 0.5.0 refuse the key.
 	Recipe string `yaml:"recipe"`
 	// OAuthToken names the Claude account (claude_accounts in the local
-	// config, ClaudeAccountNameRE) this workflow's agent.auth: oauth uses;
+	// config, ClaudeAccountNameRE) this workflow's subscription stages use;
 	// "" is the repository's default account, the existing claude-oauth-token
 	// secret (docs/named-oauth-tokens/spec.md). fugaro run --token wins
 	// over it. A name must still be allowed for this repository
@@ -775,8 +770,8 @@ type Agent struct {
 	// strict-parse unknown-field error, so no run ever has the key set and
 	// nothing reads this field yet. The lift is a later change that admits
 	// "headroom" here and in schemas/fugaro.schema.json together. Once
-	// implemented it is also refused together with agent.auth: oauth or
-	// vertex — an ordinary Validate rule (P9), since Resolve calls Validate on
+	// implemented it is also refused together with a Vertex run — an ordinary
+	// Validate rule (P9), since Resolve calls Validate on
 	// the merged config, not on one raw file. The budget-gateway requirement
 	// cannot live here, because no fugaro.yaml resolution knows the
 	// installation's ceiling; the runner's bootstrap checks that instead.
@@ -1369,7 +1364,7 @@ const AnthropicSecret = "anthropic-api-key"
 // the service holds for the project is the key `fugaro creds set` stores.
 // Saying so is the difference between a reader who fixes the run and one who
 // reruns the same update twice.
-const MissingAnthropicKey = "no Anthropic API key is stored, so this call cannot go to Anthropic: store one with `fugaro secrets set anthropic-api-key` and rerun fugaro update, or route the model through a provider. A run on a shared project job mounts no key of its own where its profile is served by the credentials service: there the key the service hands back is the project's own (`fugaro creds set anthropic-api-key`), and a job of a profile the service does not serve yet is put on it from one of the profile's repositories (`fugaro update` in its checkout, with agent.auth: cascade)"
+const MissingAnthropicKey = "no Anthropic API key is stored, so this call cannot go to Anthropic: store one with `fugaro secrets set anthropic-api-key` and rerun fugaro update, or route the model through a provider. A run on a shared project job mounts no key of its own where its profile is served by the credentials service: there the key the service hands back is the project's own (`fugaro creds set anthropic-api-key`), and a job of a profile the service does not serve yet is put on it from one of the profile's repositories (`fugaro update` in its checkout)"
 
 // BitbucketSecret is the logical secret that holds a Bitbucket credential:
 // normally a repository access token, issued for one repository and unusable
@@ -1780,14 +1775,13 @@ func Parse(data []byte) (*Config, []Problem) {
 //
 // It is the repository's own block: both keys it carries are repository-scope
 // (docs/named-oauth-tokens/spec.md T2 for agent.oauth_token, which no project
-// layer may name, and layered-config.md for agent.auth, whose layer a caller
-// merges itself), so the file's bytes are the whole answer here and a file that
+// layer may name, and layered-config.md for the agent's retired auth, whose
+// layer a caller merges itself), so the file's bytes are the whole answer here
+// and a file that
 // needs a layer for something else still says what it says — which is why this
 // reads the plain, strict decode and not Resolve, and why internal/cli can
 // judge a launch on the fugaro.yaml at the ref the run checks out without
-// resolving that run's whole config. Auth carries the default the rest of
-// Fugaro applies (DefaultAgentAuth), so a file that names no auth reads the
-// same here as in a resolved config; everything else is exactly as written.
+// resolving that run's whole config. Everything else is exactly as written.
 //
 // ok is false for bytes this Fugaro cannot read as a fugaro.yaml at all (a
 // decode the strict reader refuses, an unknown field, a duplicate key): that is
@@ -1831,17 +1825,14 @@ func AgentOf(data []byte) (Agent, bool) {
 			return Agent{}, false
 		}
 	}
-	// The retired keys are dropped here too (X2): release 2 reads agent.auth and
-	// agent.oauth_token as ignored, so a launcher judging a file at a ref it
+	// The retired keys are dropped here too (X2): release 2 reads the agent's
+	// auth and agent.oauth_token as ignored, so a launcher judging a file at a ref it
 	// never checks out — and a run of any ref but the default branch — honours
 	// neither.
 	if dropped, notes := dropRetiredKeys(cur); len(notes) > 0 {
 		if c, ps = decodeTree(dropped); len(ps) > 0 {
 			return Agent{}, false
 		}
-	}
-	if c.Agent.Auth == "" {
-		c.Agent.Auth = DefaultAgentAuth
 	}
 	return c.Agent, true
 }
@@ -1885,6 +1876,17 @@ func decodeRepo(data []byte) (*Config, []Problem) {
 
 // decodeBytes is the strict decode of a fugaro.yaml already at CurrentVersion.
 func decodeBytes(data []byte) (*Config, []Problem) {
+	// The retired agent auth key is dropped before the strict decode (RA20, F12):
+	// the field is gone, so a document that still writes the key would be
+	// refused here as an unknown field, and every caller of this decode —
+	// resolve, AgentOf, RepoOf and SecurityOf (the credentials service's
+	// workflow secrets and cli/security.go) — would refuse a file the migration
+	// has not yet rewritten.
+	dropped, ps := dropRetiredAuthBytes(data)
+	if len(ps) > 0 {
+		return nil, ps
+	}
+	data = dropped
 	var c Config
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)

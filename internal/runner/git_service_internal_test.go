@@ -220,7 +220,7 @@ func gitServiceRun(t *testing.T, svc *gitServiceFake, meta *httptest.Server, id 
 	if meta != nil {
 		env[2] = metadataHostEnv + "=" + strings.TrimPrefix(meta.URL, "http://")
 	}
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Env = env
 		r.d.OpenProvider = providers.FromEnv(env, svc.srv.Client(), nil)
 		r.spec = &task.Spec{Version: 1, RunID: svcRunID, Repo: "acme/app", Ref: "main", Workflow: "app", Task: "Add a feature"}
@@ -486,7 +486,7 @@ func TestBitbucketUnchanged(t *testing.T) {
 		credentialsServiceURLEnv + "=" + svc.srv.URL,
 		providers.EnvBitbucketToken + "=" + repoToken,
 	}
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Env = env
 		r.d.OpenProvider = providers.FromEnv(env, svc.srv.Client(), nil)
 		r.spec = &task.Spec{Version: 1, RunID: svcRunID, Repo: "acme/app", Ref: "main", Workflow: "app", Task: "Add a feature"}
@@ -537,7 +537,7 @@ func TestLocalRunRefusesTheService(t *testing.T) {
 		providers.EnvGitHubAppID + "=1234",
 		credentialsServiceURLEnv + "=" + svc.srv.URL,
 	}
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Local = true
 		r.d.Env = env
 		r.d.OpenProvider = providers.FromEnv(env, svc.srv.Client(), nil)
@@ -617,7 +617,7 @@ func TestTheMintsRunIdentityIsThePolicyReadsSession(t *testing.T) {
 		metadataHostEnv + "=" + strings.TrimPrefix(meta.URL, "http://"),
 		identitywire.TicketEnv + "=" + gitTicket,
 	}
-	r := svcRun(t, "api-key", func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.d.Env = env
 		r.d.OpenProvider = providers.FromEnv(env, svc.srv.Client(), nil)
 		r.d.Bucket = blobs

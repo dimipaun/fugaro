@@ -202,7 +202,7 @@ workflows:
 	if len(ps) > 0 {
 		t.Fatalf("a file that writes the retired keys is refused on an older ref: %v", ps)
 	}
-	if cfg.Agent.Auth == AuthAPIKey || cfg.Agent.OAuthToken == "bmb" {
+	if cfg.Agent.OAuthToken == "bmb" {
 		t.Errorf("agent = %+v, want the retired keys dropped, not honoured", cfg.Agent)
 	}
 	if got := cfg.Agent.Crafts.Of(CraftCoder).Access; got != "" {

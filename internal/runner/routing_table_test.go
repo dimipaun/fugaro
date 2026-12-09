@@ -122,7 +122,7 @@ func liveEntry(t *testing.T, sess *budget.Session) budget.AgentEntry {
 func tableRun(t *testing.T, auth string) (*run, func() []*http.Request) {
 	t.Helper()
 	env, seen := chainJob(t)
-	r := svcRun(t, auth, func(r *run) {
+	r := svcRun(t, func(r *run) {
 		r.cfgRes = noAuthResolution()
 		r.d.Env = env
 		r.spend = Spend{Mode: policy.ModeObserve, Prices: pricing.Embedded(), Cap: 5}

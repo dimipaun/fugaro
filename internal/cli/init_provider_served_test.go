@@ -130,12 +130,12 @@ func providerServedRecord(t *testing.T, r *initRig, pol *projectpolicy.Policy, m
 func providerServedRun(t *testing.T, r *initRig, pol *projectpolicy.Policy, mode string) (*initEngine, localcfg.Repo) {
 	t.Helper()
 	e := rigEngine(t, r, &initOptions{yes: true})
-	cfg, problems := config.Parse([]byte(checkoutYAML(providerServedDoc, config.AuthAPIKey, "aurora", "")))
+	cfg, problems := config.Parse([]byte(checkoutYAML(providerServedDoc, "api-key", "aurora", "")))
 	if cfg == nil {
 		t.Fatalf("the fixture's fugaro.yaml does not parse: %v", problems)
 	}
 	e.r.recordCredentialsServiceReady(t.Context(), e.lc, switchOutputs(), cfg, pol, providerServedRepo,
-		cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, e.lc, providerServedRepo), mode)
+		cfg.Git.Provider, "", infra.WorkflowAccounts(cfg, e.lc, providerServedRepo), mode)
 	entry, ok := e.lc.Repos[providerServedRepo]
 	if !ok {
 		t.Fatalf("the door left no entry for %s: %v", providerServedRepo, e.lc.Repos)
@@ -174,7 +174,7 @@ func providerServedEngine(t *testing.T, r *initRig) (*initEngine, *config.Config
 func providerServedDoor(t *testing.T, e *initEngine, cfg *config.Config, pol *projectpolicy.Policy, mode string) localcfg.Repo {
 	t.Helper()
 	e.r.recordCredentialsServiceReady(t.Context(), e.lc, switchOutputs(), cfg, pol, providerServedRepo,
-		cfg.Git.Provider, cfg.Agent.Auth, infra.WorkflowAccounts(cfg, e.lc, providerServedRepo), mode)
+		cfg.Git.Provider, "", infra.WorkflowAccounts(cfg, e.lc, providerServedRepo), mode)
 	entry, ok := e.lc.Repos[providerServedRepo]
 	if !ok {
 		t.Fatalf("the door left no entry for %s: %v", providerServedRepo, e.lc.Repos)
@@ -346,7 +346,7 @@ func TestTheRecordFollowsTheRoutingTableChain(t *testing.T) {
 	admitsAnother := routing.Table{{Match: "*", Chain: []routing.Source{
 		{Kind: routing.KindAnthropic, Admit: []string{"acme/other"}},
 	}}}
-	cfg, problems := config.Parse([]byte(checkoutYAML("github", config.DefaultAgentAuth, "aurora", "")))
+	cfg, problems := config.Parse([]byte(checkoutYAML("github", "vertex", "aurora", "")))
 	if cfg == nil {
 		t.Fatalf("the fixture's fugaro.yaml does not parse: %v", problems)
 	}

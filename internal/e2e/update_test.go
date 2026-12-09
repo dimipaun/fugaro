@@ -878,7 +878,6 @@ func TestUpdateNamesARepositorysLiftedKeys(t *testing.T) {
 	}
 	for _, tc := range []struct{ what, got string }{
 		{"defaults.agent.model", layer.Defaults.Agent.Model},
-		{"defaults.agent.auth", layer.Defaults.Agent.Auth},
 		{"defaults.rigor.repos.acme/sandbox", string(layer.Defaults.Rigor.Repos["acme/sandbox"])},
 	} {
 		if tc.got != "" {
