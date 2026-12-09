@@ -43,23 +43,37 @@ func RetiredAuthOf(data []byte) string {
 //
 // It answers data unchanged when the key is absent, so a file's own problems —
 // a duplicate key, a line number — are judged on the bytes as written. What it
-// hands back when it drops is a marshalled copy of the tree, the form the
-// lift's own drop gives its decode (decodeTree); the key is named where a
-// document still writes it (RetiredKeyNotes), never here.
+// hands back when it drops is the document node with the one pair removed,
+// marshalled: it takes the pair and nothing else, so a duplicate key beside it
+// is still a duplicate the strict decode refuses. A tree (map[string]any) would
+// keep the last of two and hide it, and the default branch refuses the key
+// anyway — so the hole would be on exactly the refs a hostile branch controls,
+// reopening the reader disagreement that refusing duplicates closes. The key is
+// named where a document still writes it (RetiredKeyNotes), never here.
 func dropRetiredAuthBytes(data []byte) ([]byte, []Problem) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, yamlProblems(err)
 	}
-	tree, ps := docTree(&doc)
-	if len(ps) > 0 {
-		return nil, ps
-	}
-	dropped, ok := dropRetiredAuth(tree)
-	if !ok {
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
 		return data, nil
 	}
-	out, err := yaml.Marshal(dropped)
+	root := doc.Content[0]
+	dropped := false
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		k := root.Content[i]
+		if k.Kind != yaml.ScalarNode || k.Value != "agent" {
+			continue
+		}
+		if n, ok := dropRetiredAuthNode(deref(root.Content[i+1])); ok {
+			root.Content[i+1] = n
+			dropped = true
+		}
+	}
+	if !dropped {
+		return data, nil
+	}
+	out, err := yaml.Marshal(&doc)
 	if err != nil {
 		return nil, []Problem{{Message: "resolving: " + err.Error()}}
 	}
@@ -67,19 +81,21 @@ func dropRetiredAuthBytes(data []byte) ([]byte, []Problem) {
 }
 
 // dropRetiredAuthNode is a copy of a mapping node without the retired
-// `agent.auth` pair: dropRetiredAuth's shape for the strict decodes that read a
-// document's nodes rather than its bytes or its tree (RA20). PolicyOf is the
-// one — its agent: block is strict, and the runner reads the default branch's
-// file there — so the key goes before that decode, as it does before the others
-// (dropRetiredAuthBytes, dropRetiredAuth). Every other pair, and the node's
-// line, stay as written: what a policy problem says about the file is about the
-// file.
-func dropRetiredAuthNode(n *yaml.Node) *yaml.Node {
+// `agent.auth` pair, and says whether it took one: dropRetiredAuth's shape for
+// the strict decodes that read a document's nodes rather than its bytes or its
+// tree (RA20). PolicyOf is the one — its agent: block is strict, and the runner
+// reads the default branch's file there — so the key goes before that decode, as
+// it does before the others (dropRetiredAuthBytes, dropRetiredAuth). Every other
+// pair, and the node's line, stay as written: what a policy problem says about
+// the file is about the file. ok=false hands the node back unchanged, which is
+// what lets dropRetiredAuthBytes leave a file it does not touch as written.
+func dropRetiredAuthNode(n *yaml.Node) (*yaml.Node, bool) {
 	if n == nil || n.Kind != yaml.MappingNode {
-		return n
+		return n, false
 	}
 	out := *n
 	out.Content = make([]*yaml.Node, 0, len(n.Content))
+	dropped := false
 	for i := 0; i < len(n.Content); i += 2 {
 		if i+1 >= len(n.Content) {
 			out.Content = append(out.Content, n.Content[i])
@@ -89,12 +105,16 @@ func dropRetiredAuthNode(n *yaml.Node) *yaml.Node {
 			// The scalar the key held goes; a list or a map at it stays for the
 			// strict decode to refuse (retiredAuthShape).
 			if v := deref(n.Content[i+1]); v.Kind == yaml.ScalarNode {
+				dropped = true
 				continue
 			}
 		}
 		out.Content = append(out.Content, n.Content[i], n.Content[i+1])
 	}
-	return &out
+	if !dropped {
+		return n, false
+	}
+	return &out, true
 }
 
 // dropRetiredAuth is tree with the retired `agent.auth` removed, a copy, and

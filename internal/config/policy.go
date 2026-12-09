@@ -102,7 +102,7 @@ func PolicyOf(data []byte) (Policy, error) {
 		// so a repository the migration has not yet rewritten would be refused
 		// for a key no release honours as an unknown one instead of being read
 		// as the file it is.
-		agentNode = dropRetiredAuthNode(agentNode)
+		agentNode, _ = dropRetiredAuthNode(agentNode)
 		// Only unknown keys are refused here: values of the agent's other
 		// keys are not the policy's to judge.
 		if err := strictDecode(agentNode, &a); err != nil {

@@ -100,6 +100,19 @@ func TestRetiredAuthIsDroppedOnEveryRef(t *testing.T) {
 	if _, err := PolicyOf(listFile); err == nil {
 		t.Errorf("PolicyOf dropped a list written at the retired key")
 	}
+	// A duplicate key beside the retired one is still refused: the drop takes the
+	// one pair and leaves the rest of the document as written, so the duplicate
+	// the strict decode refuses without the key is refused with it too. A tree
+	// (map[string]any) would keep the last and hide it — on exactly the refs a
+	// hostile branch controls, since the default branch refuses the key anyway.
+	dupFile := []byte("version: 1\nproject: aurora\nproject: other\ngit: { provider: github }\n" +
+		"agent: { auth: vertex }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
+	if _, _, ps := Resolve(dupFile, nil); len(ps) == 0 {
+		t.Errorf("Resolve accepted a duplicate key beside the retired agent.auth")
+	}
+	if _, ok := AgentOf(dupFile); ok {
+		t.Errorf("AgentOf accepted a duplicate key beside the retired agent.auth")
+	}
 	// The key is still retired: the table names it.
 	if _, ok := scopeRow("agent.auth"); !ok {
 		t.Errorf("agent.auth left the retired-key table (D3761)")
