@@ -142,6 +142,17 @@ type liftPlan struct {
 	// run for stays owed (initflow.Status.Undone).
 	skip       string
 	skipUndone bool
+
+	// authRemoval is true for the update door, the one door this stage takes
+	// the retired `agent.auth` out of a checkout for (#5124,
+	// update_retired_auth_file.go); every other door names it as before. write
+	// is authRemoval without a planning run, which edits no file. lc and
+	// remembered are the project and the checkouts the removal reads, the same
+	// read the routing migration makes.
+	authRemoval bool
+	write       bool
+	lc          *localcfg.Config
+	remembered  map[string]string
 }
 
 // plan reads the world once per run.
@@ -160,9 +171,15 @@ func (s *liftStage) plan(ctx context.Context) (*liftPlan, error) {
 // is met.
 func liftPlanFor(ctx context.Context, e *initEngine, lc *localcfg.Config, held []string) (*liftPlan, error) {
 	p := &liftPlan{}
+	p.authRemoval = e != nil && e.r != nil && e.r.o.door == updateDoor.name
+	p.write = p.authRemoval && !(e != nil && e.r != nil && e.r.o.planOnly)
 	if lc == nil {
 		p.skip = "no project is selected, so there is no repository to read"
 		return p, nil
+	}
+	p.lc = lc
+	if p.authRemoval {
+		p.remembered = liftRememberedCheckouts(lc)
 	}
 	p.url = recordReadURL(lc)
 	if p.url == "" {
@@ -222,7 +239,21 @@ func (p *liftPlan) nameRepo(r lift.Repo, store map[string]string) {
 	// same way: update offers their removal from the checkout's file, which the
 	// repository commits or does not. The sentence carries no path, so the line
 	// leads with the key.
+	//
+	// `agent.auth` is this task's own on the update door (#5124): update takes
+	// it out of the checkout's file itself and says what its value became,
+	// rather than offering it once per run, so it is named there and skipped
+	// here. Every other door names it with the rest (update_retired_auth_file.go).
+	if p.authRemoval {
+		if line, ok := p.removeRetiredAuth(r); ok {
+			p.lines = append(p.lines, r.Repo+": "+line)
+			named = true
+		}
+	}
 	for _, n := range config.RetiredKeyNotes(r.Config, config.InRepo) {
+		if p.authRemoval && n.Path == retiredAuthKey {
+			continue
+		}
 		p.lines = append(p.lines, r.Repo+": "+n.Path+" "+n.Why)
 		named = true
 	}
