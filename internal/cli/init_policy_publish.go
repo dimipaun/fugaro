@@ -464,7 +464,25 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 			out = append(out, policyDrift{Member: "profiles." + name, File: jsonText(profiles[name])})
 			continue
 		}
-		add("profiles."+name+".claude_accounts", profiles[name].ClaudeAccounts, np.ClaudeAccounts, false)
+		// A retired key the node is correctly missing is not a difference. This
+		// release's own tail step takes claude_accounts out of every profile of
+		// the published node right after this stage publishes it
+		// (update_profile_keys.go, P2), so a file that still lists an account on
+		// a profile would differ from the node the run leaves behind on every
+		// update: the publish writes the key back for a release N−1 reader
+		// (Profile.MarshalJSON, P1) and the tail takes it out again, and the run
+		// never converges — the second command the HARD RULE forbids, which is
+		// also why a pool the node cannot carry is printed rather than carried as
+		// a row (below). The key stays compared while the node still carries it,
+		// so an installation that has not had the removal run yet converges on
+		// the node this release publishes. What an account edit changes still
+		// reaches the node either way: the accounts block above is derived from
+		// these lists (DeriveAccounts), so declaring or dropping an account on a
+		// profile moves that member and fires this drift exactly when a publish
+		// is owed.
+		if len(np.ClaudeAccounts) > 0 {
+			add("profiles."+name+".claude_accounts", profiles[name].ClaudeAccounts, np.ClaudeAccounts, false)
+		}
 	}
 	// The account-choice keys are compared too — the project's
 	// default_claude_account and each stage's own claude_account — because
