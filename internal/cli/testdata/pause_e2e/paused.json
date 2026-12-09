@@ -11,7 +11,8 @@
       "pool": "cascade",
       "resume_at": 1796043600000,
       "chain": "20261130-120000-9a11",
-      "paused_seconds": 3600
+      "paused_seconds": 3600,
+      "why": "usage limit on ada until 2026-11-30T12:59:59Z"
     }
   },
   "record": {
