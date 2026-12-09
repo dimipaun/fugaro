@@ -716,8 +716,9 @@ func TestSharedJobLaunchRefusesACheckoutWithoutTheRef(t *testing.T) {
 	dir := t.TempDir()
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/app.git")
+	// Nothing is committed: the checkout is the subject, so there is no main
+	// ref for the read to resolve and the working tree is never judged.
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": projectJobRefRepoYAML("api-key")})
-	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 
 	claimed := false
@@ -2079,11 +2080,17 @@ func TestRunRepoWithoutItsCheckoutIsRefusedWithNoProfiles(t *testing.T) {
 		build func(t *testing.T) *launchBudgetFixture
 	}{
 		{"no policy published", func(t *testing.T) *launchBudgetFixture {
-			return newLaunchBudget(t, "enforce")
+			f := newLaunchBudget(t, "enforce")
+			// The harness publishes a policy (J5d-a); this shape has none.
+			f.db.Set(projectpolicy.PathShared(), nil)
+			return f
 		}},
 		{"a policy that defines no profiles", func(t *testing.T) *launchBudgetFixture {
 			f := newProjectJobFixture(t)
-			publishPolicy(t, f.launchBudgetFixture, `{"version":9,"allow_repos":["github/acme/*"]}`)
+			// Written to the node rather than through publishPolicy, which
+			// gives a policy the mapping and the standard profile it lacks.
+			f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+			f.db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["github/acme/*"]}`))
 			return f.launchBudgetFixture
 		}},
 	} {
@@ -3593,6 +3600,13 @@ func projectJobRefSelectsFast(t *testing.T, f *projectJobFixture) *serviceReadFi
 func TestRetryOfARunThatNeverLaunchedFallsThroughToTheOtherSources(t *testing.T) {
 	t.Run("no credentials service", func(t *testing.T) {
 		f := newProjectJobFixture(t)
+		f.cloudFixture.noCredentialsService(t)
+		addRepoAppIDToFixture(t, f.cloudFixture)
+		// The harness answers the launch's read so that most fixtures need no
+		// service (stubRepoConfigRead); this half is about the installation
+		// that has none, so the real read stands — and it is the one that
+		// refuses.
+		readRepoConfigAtRef = serviceReadRepoConfigAtRef
 		const run = "20261110-120000-aaaa"
 		seedSpec(t, f.cloudFixture, firstRunSpec(run), false)
 		isolateCache(t)

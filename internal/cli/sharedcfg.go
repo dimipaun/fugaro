@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -984,6 +985,7 @@ func readSharedFromBucket(ctx context.Context, a SharedAnchor) (*localcfg.Config
 	data, _, err := b.ReadMaxStrict(ctx, infra.ProjectMarkerObject, markerMaxBytes)
 	switch {
 	case errors.Is(err, blobx.ErrNotExist):
+		debug.PrintStack()
 		return nil, 0, nil, gone(userErr("no Fugaro installation at %s (it has no %s): check gcp_project in the checkout's fugaro.yaml", url, infra.ProjectMarkerObject))
 	case errors.Is(err, blobx.ErrTooLarge):
 		data = nil // not a marker
