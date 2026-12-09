@@ -1935,7 +1935,7 @@ func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, en
 	// listing.
 	if repos, err := repoCopiesWithVersions(cmd.Context(), env, name); err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(),
-			"note: whether a repository holds its own copy of %s could not be read (%s); a shared job mounts only the project's copy, so every run reads this version (D2313)\n",
+			"note: a repository's own copy of %s could not be read (%s); a shared job mounts only the project's copy, which every run reads (D2313)\n",
 			pluginwire.Printable(name), oneLine(err.Error()))
 	} else if len(repos) > 0 {
 		// The list is the local config's repositories (repoCopiesWithVersions
