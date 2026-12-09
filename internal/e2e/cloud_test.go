@@ -41,6 +41,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/pricing"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/repourl"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -60,6 +62,8 @@ const (
 	cloudProjectName = "aurora"
 	cloudRegion      = "us-east5"
 	cloudWorkflow    = "app"
+	// cloudEntry is the catalog entry the project's mapping gives the workflow.
+	cloudEntry = "app-app"
 	// cloudProvider is acme/app's git provider in the local config, and so
 	// part of its slug. The runner uses the fake provider (--provider fake);
 	// it never derives the slug, which arrives whole in FUGARO_RUN.
@@ -91,6 +95,8 @@ type cloudRig struct {
 	remote     string
 	provider   string
 	job        string
+	checkout   string // a checkout of acme/app, the CLI's working directory
+	gitConfig  string // the global git config that makes acme/app's clone URL local
 	cancelPoll time.Duration
 	run        *gcpfake.Run
 	logging    *gcpfake.Logging
@@ -270,8 +276,32 @@ func newCloudRig(t *testing.T, claudeScript string, cancelPoll time.Duration, op
 			t.Fatal(err)
 		}
 	}
-	r.job = gcp.JobName(cloudSlug, cloudWorkflow)
+	// Every launch runs on the profile job the published mapping names (J5d-a),
+	// so the rig publishes the migrated project's policy and deploys that job.
+	r.job = gcp.ProfileJobName("standard", cloudEntry)
 	r.run.AddJob(r.job, "4", "8Gi")
+	if r.budget != nil {
+		publishProfilePolicy(r.budget.DB)
+	}
+	// The launch reads the repository's fugaro.yaml out of a checkout of it, and
+	// a run in a profile job clones the https URL it computes, which a global
+	// rewrite lands on the fixture's own remote.
+	r.checkout = filepath.Join(dir, "checkout")
+	testutil.Git(t, dir, "clone", "-q", r.remote, r.checkout)
+	testutil.Git(t, r.checkout, "remote", "set-url", "origin", "git@github.com:acme/app.git")
+	// A repository's file names no auth mode any more, and the launch refuses one
+	// that does; the runner ignores it, so the remote keeps the fixture's.
+	file := filepath.Join(r.checkout, "fugaro.yaml")
+	doc, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(strings.Replace(string(doc), "  auth: api-key\n", "", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, r.checkout, "commit", "-q", "-am", "no auth mode")
+	testutil.Git(t, r.checkout, "update-ref", "refs/remotes/origin/main", "HEAD")
+	r.gitConfig = cloneRewrite(t, dir, r.remote)
 	// A job deployed by an update that had a database carries its address (AB4).
 	if env := r.budget.Env(); len(env) > 0 {
 		jobEnv := map[string]string{}
@@ -279,6 +309,9 @@ func newCloudRig(t *testing.T, claudeScript string, cancelPoll time.Duration, op
 			k, v, _ := strings.Cut(kv, "=")
 			jobEnv[k] = v
 		}
+		// A profile job is deployed with the service's address; a launch reads it
+		// back to know the run can claim its identity there (LM18).
+		jobEnv[credentialsServiceURLEnv] = r.svc.URL
 		r.run.SetJobEnv(r.job, jobEnv)
 	}
 	// SetOnRun, not an assignment: the requests come from the CLI's
@@ -370,11 +403,16 @@ func (r *cloudRig) execute(full string, c gcpfake.RunCall, tmp string) int {
 		identitywire.TicketEnv, credentialsServiceURLEnv),
 		"CLOUD_RUN_EXECUTION="+id.Name, "CLOUD_RUN_JOB="+id.Job,
 		"FUGARO_BACKEND=cloud-run", "FUGARO_GCP_PROJECT="+cloudProject, "FUGARO_PROJECT="+cloudProjectName, "FUGARO_REGION="+cloudRegion,
-		"ANTHROPIC_API_KEY="+cloudSecret, "FIXTURE_FAILS_FILE="+failsFile, "HOME="+tmp)
+		"ANTHROPIC_API_KEY="+cloudSecret, "FIXTURE_FAILS_FILE="+failsFile, "HOME="+tmp, "GIT_CONFIG_GLOBAL="+r.gitConfig)
 	// What the launch put on this execution — the run's name, the ticket it was
 	// issued and the address of the service it claims at — is what Cloud Run
 	// gives the container on top of the job's own environment, and the rig's
 	// own mode and cap follow it, as the test's answer about this run.
+	if r.budget != nil {
+		// The job's own environment carries the service's address (a launch
+		// reads it back and adds nothing of its own).
+		cmd.Env = append(cmd.Env, credentialsServiceURLEnv+"="+r.svc.URL)
+	}
 	launchEnv := make([]string, 0, len(c.Env))
 	for k, v := range c.Env {
 		launchEnv = append(launchEnv, k+"="+v)
@@ -477,7 +515,7 @@ func (r *cloudRig) cli(args ...string) (string, error) {
 	// the metadata server (launch_identity's presentedIdentity), so the CLI is
 	// pointed at the stand-in too.
 	cmd.Env = append(hermeticEnv(cmd.Env), "SSL_CERT_FILE="+r.cert, "GCE_METADATA_HOST="+r.meta)
-	cmd.Dir = r.t.TempDir() // not a checkout
+	cmd.Dir = r.checkout
 	cmd.WaitDelay = 5 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -1459,6 +1497,8 @@ func (r *cloudRig) pushBranch(branch, extra string) {
 	}
 	testutil.Git(r.t, clone, "commit", "--quiet", "-am", "Raise the cap")
 	testutil.Git(r.t, clone, "push", "--quiet", "origin", "HEAD:refs/heads/"+branch)
+	// The launch reads the ref's fugaro.yaml out of the CLI's own checkout.
+	testutil.Git(r.t, r.checkout, "fetch", "--quiet", r.remote, "refs/heads/"+branch+":refs/remotes/origin/"+branch)
 }
 
 // TestCloudBranchRaisesCapIsClamped: the owner's ceiling is $5 and the
@@ -1501,4 +1541,29 @@ func TestCloudBranchRaisesCapIsClamped(t *testing.T) {
 		t.Fatalf("report.md: %s", data)
 	}
 	r.checkNoSecret()
+}
+
+// publishProfilePolicy publishes the migrated project's policy: the standard
+// profile and the mapping that places acme/app's workflow on its profile job,
+// which every launch and every run in a job needs (J5d-a).
+func publishProfilePolicy(db *gcpfake.RTDB) {
+	db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+	db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"allow_repos":["github/acme/*"],`+
+		`"workflow_images":{"github%2Facme%2Fapp%2F`+cloudWorkflow+`":"`+cloudEntry+`"},`+
+		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`))
+}
+
+// cloneRewrite writes a global git config that lands the https URL a run in a
+// profile job computes for acme/app on remote, and returns its path.
+func cloneRewrite(t *testing.T, dir, remote string) string {
+	t.Helper()
+	url, err := repourl.CloneURL(cloudProvider, "acme/app", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "gitconfig")
+	if err := os.WriteFile(path, []byte("[url \""+remote+"\"]\n\tinsteadOf = "+url+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

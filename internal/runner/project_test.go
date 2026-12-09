@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/lock"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -154,15 +153,15 @@ func TestProjectCheckFollowUpUsesBase(t *testing.T) {
 }
 
 func TestProjectCheckMissingEnvInCloud(t *testing.T) {
-	h := projectHarness(t, "aurora")
 	// Not local: the harness's default is a local run, and this one is the
-	// CLI's answer for a platform that is not the invocation's.
-	h.deps.Project, h.deps.Local = "", false
-	// A cloud run is in a job: its own per-repository one, so the admission
-	// places it (a cloud process with no execution at all is refused there,
-	// before this check: TestAdmissionRefusesAnUnclaimedProcessWithNoExecution).
-	h.deps.Execution = cloudRunExecution(gcp.JobName(repoSlug, "app"))
-	refused(t, h, "job environment lacks FUGARO_PROJECT", "fugaro update")
+	// CLI's answer for a platform that is not the invocation's. attachBackend
+	// is that shape — Deps.Local false, the run in the profile job the
+	// published policy places (J5d-a), the project's name mounted — and the
+	// name is cleared here: a job that lacks it is one an older deployer
+	// wrote, so the run stops rather than guessing.
+	b := newBK(t, withProject(t, fixtureYAML(t), "aurora"), "off", "")
+	b.deps.Project = ""
+	refused(t, b.harness, "job environment lacks FUGARO_PROJECT", "fugaro update")
 }
 
 func TestProjectCheckSkippedLocally(t *testing.T) {

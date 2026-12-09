@@ -171,8 +171,9 @@ var settingsGenericKeys = map[string]bool{
 	// name is a setting nobody can write at all. They are local-only and are
 	// named apart rather than reached by a `pause.` prefix, the orchestrator
 	// block's rule: a prefix is not the reason a row resolves, and the block
-	// has no member this path refuses.
-	"pause.mode":         true,
+	// has no member this path refuses. `pause.mode` is not here: it left the
+	// surface when `on_exhausted` replaced it (T7 of docs/credsrv-on-exhausted/),
+	// and the member stays only for the migration that reads an older file.
 	"pause.wait_in_job":  true,
 	"pause.min_pause":    true,
 	"pause.max_pause":    true,

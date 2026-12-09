@@ -208,6 +208,31 @@ func TestEngineStageNeverSeesYesUnlessCovered(t *testing.T) {
 	}
 }
 
+// A stage reports its own answer: the deferral line a root before it left for
+// a later update (D3450) is cleared with the skip flag, so a stage whose run
+// returns without reaching the installation root — the Firebase stage's
+// no-flag decline — says why it declined, not the job an earlier root waited on.
+func TestAStageDoesNotRepeatAnEarlierRootsDeferral(t *testing.T) {
+	const held = "nothing was applied: a run is executing on job fugaro-p-acme-standard-github"
+	r := &initRun{o: &initOptions{}, w: io.Discard}
+	e := &initEngine{r: r}
+	held1 := &engineStage{e: e, name: initflow.Installation, skip: func() string { return "" },
+		run: func(context.Context) error { r.rootDeferred, r.rootDeferredLine = true, held; return nil }}
+	declined := &engineStage{e: e, name: initflow.Firebase, skip: func() string { return "" },
+		run: func(context.Context) error { return nil }}
+	env := initflow.Env{}
+	if p, err := held1.Plan(context.Background(), env); err != nil || p.Detail != held {
+		t.Fatalf("the deferred root reports %q (%v), want its own line", p.Detail, err)
+	}
+	p, err := declined.Plan(context.Background(), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Detail == held {
+		t.Errorf("the stage after the deferred root repeats its line %q, want its own answer", p.Detail)
+	}
+}
+
 // An engine's uncoded error exits 1 as it always did; a coded one keeps its
 // code; needs-you is 1; a refusal is 1.
 func TestConvergeKeepsEngineExitCodes(t *testing.T) {

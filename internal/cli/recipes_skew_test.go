@@ -1167,7 +1167,7 @@ func configSkewWorkspaceBeat(value string) string {
 // launch.
 func TestLaunchNeedsNoImageAgeGate(t *testing.T) {
 	f := newCloudFixture(t)
-	configSkewCheckout(t, f, configSkewHead+"rigor: { default: hotfix }\n"+configSkewWorkflow)
+	configSkewCheckout(t, f, configSkewReviewAgainstTask("true")+configSkewWorkflow)
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), "svc", "ghcr.io/dimipaun/fugaro-base:0.4.0")
 	if _, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "--title", "a titled task", "A task"); err != nil {
 		t.Fatalf("a job image older than a key its task carries must no longer gate the launch: %v", err)

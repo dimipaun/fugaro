@@ -4,15 +4,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
-// jobProfileConfig is the fixture's fugaro.yaml with the selection in question,
-// and jobProfilePolicy is a published policy defining those profiles. The name
-// "big" is the one the fixture's workflow selects in the tests below.
+// jobProfilePolicy is the published policy the tests below run against, and
+// the name "big" is the one the fixture's workflow selects in them.
 const (
-	jobProfileSelection = "  app:\n    job_profile: big\n"
-
 	jobProfilePolicy = `{"version":9,"allow_repos":["github/acme/*"],"profiles":{` +
 		`"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"},` +
 		`"big":{"provider":"github","cpu":4,"memory":"8Gi","timeout_class":"12h"}}}`
@@ -20,17 +18,6 @@ const (
 	jobProfilePolicyWithoutBig = `{"version":9,"allow_repos":["github/acme/*"],"profiles":{` +
 		`"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
 )
-
-// selectedConfig is the fixture config with the workflow's job_profile set.
-func selectedConfig(t *testing.T) string {
-	t.Helper()
-	cfg := gwConfig(t, "")
-	out := strings.Replace(cfg, "  app:\n", jobProfileSelection, 1)
-	if out == cfg {
-		t.Fatal("the fixture has no app: workflow to put a job_profile under")
-	}
-	return out
-}
 
 // refusedJobProfile fails unless the run stopped on the job profile check: an
 // infra error, no stage run, and a one-line reason holding every want. The
@@ -56,42 +43,41 @@ func refusedJobProfile(t *testing.T, b *bk, rec *runstore.Record, err error, wan
 	}
 }
 
-// TestRunnerRefusesAJobProfileThePolicyDoesNotDefine: plan task 3.1 step 1's
-// runner-start half. A workflow that names a job profile the published policy
-// does not define halts the run — it is never run on another profile, which
-// would be a job shape, a secret set and an admission list its owner did not
-// choose. The mutation is dropping the checkJobProfile call from bootstrap: the
-// first two runs below reach success on the default profile.
+// TestRunnerRefusesAJobProfileThePolicyDoesNotDefine: a run's job is the one
+// its workflow's selection built (the launcher computes the profile job's name
+// from it, J5d-a), so a run whose workflow selects a profile the job it is in
+// does not serve stops: the two disagreeing means the selection changed after
+// the launch, or the job was chosen by hand, and neither is a job the owner
+// selected for this work. The mutation is dropping the checkJobProfile call
+// from bootstrap: the first run below reaches success on the wrong profile's
+// job.
 func TestRunnerRefusesAJobProfileThePolicyDoesNotDefine(t *testing.T) {
-	t.Run("the policy defines profiles but not this one", func(t *testing.T) {
-		b := admissionRunCfg(t, "github", "acme/app", "off", "", selectedConfig(t), jobProfilePolicyWithoutBig)
+	const heavy = "big"
+	t.Run("the workflow selects a profile the job is not", func(t *testing.T) {
+		// The policy defines the standard profile and no other, so the job the
+		// run is in is the standard one; the workflow selects big.
+		b := admissionRunCfg(t, "github", "acme/app", "off", "", selectingProfile(t, heavy), jobProfilePolicyWithoutBig)
 		rec, err := b.run(t)
-		refusedJobProfile(t, b, rec, err, "big", "does not define the job profile", "standard")
+		refusedJobProfile(t, b, rec, err, "big", "standard", "selects the job profile")
 	})
-	t.Run("no policy is published", func(t *testing.T) {
-		b := admissionRunCfg(t, "github", "acme/app", "off", "", selectedConfig(t), "")
-		rec, err := b.run(t)
-		refusedJobProfile(t, b, rec, err, "big", "published no policy")
-	})
-	t.Run("the policy defines it", func(t *testing.T) {
-		// The control: the same config, the same selection, a policy that
-		// defines the profile — the run proceeds, so the two tests above rest
-		// on the profile and not on the config being rejected wholesale.
-		b := admissionRunCfg(t, "github", "acme/app", "off", "", selectedConfig(t), jobProfilePolicy)
-		rec, err := b.run(t, implement("feature"), review("ship", 0))
-		if err != nil || rec.Status != runstore.StatusSucceeded {
+	t.Run("the workflow selects the profile its job serves", func(t *testing.T) {
+		// The control: the same selection on the profile job a launch computes
+		// for it — the run proceeds, so the test above rests on the mismatch
+		// and not on the config being rejected wholesale.
+		b := profileJobRun(t, heavy, config.DefaultCatalogEntry, selectingProfile(t, heavy), "off", "", jobProfilePolicy)
+		projectHost(t, b)
+		if rec, err := b.run(t, implement("feature"), review("ship", 0)); err != nil || rec.Status != runstore.StatusSucceeded {
 			t.Fatalf("rec = %+v, err = %v: a selection the policy defines must run", rec, err)
 		}
 	})
 }
 
-// TestRunnerRunsAWorkflowThatNamesNoJobProfile: the default. A policy that
-// carries a profiles block must define standard, and one that carries none
-// defines nothing this release applies — so a workflow that names no profile is
-// not refused in either case. The mutation is checking the *default* instead of
-// the written selection (ProfileFor(wf.JobProfileOrDefault()) unconditionally):
-// every run of an installation whose policy has no profiles block then halts,
-// which is a policy published for its allow-list alone.
+// TestRunnerRunsAWorkflowThatNamesNoJobProfile: the default. A workflow that
+// names no profile runs on the default one, whatever else the policy holds —
+// the fixture's node always defines it (admittingTheFixtureOn), so neither row
+// is refused. The mutation is checking the *default* instead of the written
+// selection (ProfileFor(wf.JobProfileOrDefault()) unconditionally): a run on a
+// job of another profile then halts.
 func TestRunnerRunsAWorkflowThatNamesNoJobProfile(t *testing.T) {
 	t.Run("a policy with profiles", func(t *testing.T) {
 		b := admissionRun(t, "github", "acme/app", "off", "", jobProfilePolicy)
@@ -105,20 +91,14 @@ func TestRunnerRunsAWorkflowThatNamesNoJobProfile(t *testing.T) {
 			t.Fatalf("rec = %+v, err = %v: a policy that sets no profile refuses nothing", rec, err)
 		}
 	})
-	t.Run("no policy at all", func(t *testing.T) {
-		b := admissionRun(t, "github", "acme/app", "off", "", "")
-		if rec, err := b.run(t, implement("feature"), review("ship", 0)); err != nil || rec.Status != runstore.StatusSucceeded {
-			t.Fatalf("rec = %+v, err = %v: a workflow that names no profile must run as it always has", rec, err)
-		}
-	})
 }
 
 // TestRunnerRunsAnExplicitStandardJobProfileLikeTheDefault: a workflow that
 // writes `job_profile: standard` says what omitting the key says
 // (docs/project-layer.md: a workflow that names none runs on standard), so it
-// runs wherever the omission runs — with no policy, and with a policy that
-// carries no profiles block. The mutation is checking every written name: the
-// two runs below then halt on a selection identical to the default.
+// runs wherever the omission runs — on the standard profile job, whatever else
+// the policy carries. The mutation is checking every written name: the two runs
+// below then halt on a selection identical to the default.
 func TestRunnerRunsAnExplicitStandardJobProfileLikeTheDefault(t *testing.T) {
 	cfg := gwConfig(t, "")
 	standard := strings.Replace(cfg, "  app:\n", "  app:\n    job_profile: standard\n", 1)
@@ -126,7 +106,6 @@ func TestRunnerRunsAnExplicitStandardJobProfileLikeTheDefault(t *testing.T) {
 		t.Fatal("the fixture has no app: workflow to put a job_profile under")
 	}
 	for _, tc := range []struct{ what, policy string }{
-		{"no policy at all", ""},
 		{"a policy with no profiles block", `{"version":9,"allow_repos":["github/acme/*"]}`},
 		{"a policy with profiles", jobProfilePolicy},
 	} {

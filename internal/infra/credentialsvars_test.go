@@ -541,7 +541,7 @@ func TestRefreshCredentialsServiceJobAccountsUnionsTheInstallationsJobs(t *testi
 		t.Fatalf("credentials_service was dropped:\n%s", got)
 	}
 	want := []CredentialsJob{
-		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web"},
+		{Provider: "bitbucket", Repo: "acme/sandbox"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web_bmb"},
 	}
@@ -658,10 +658,12 @@ func TestRefreshCredentialsServiceJobAccountsUnionsTheReviewVariants(t *testing.
 		{Profile: "standard", Provider: "github", Account: "acme-personal", Repos: []string{"github/acme/webapp"}},
 	}
 	// The coding table's rows are the record's own plus the derivation's, one
-	// per workflow (JX7): the named-account variant the block already holds
-	// stays, because the union never narrows, and the derivation adds none.
+	// per repository and naming no workflow (JX7, J5d-a): the rows the block
+	// already holds stay, because the union never narrows, and the derivation
+	// adds only the repository's own row.
 	svc.JobAccounts = []CredentialsJob{
-		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web"},
+		{Provider: "bitbucket", Repo: "acme/sandbox"},
+		{Provider: "github", Repo: "acme/webapp"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web_bmb"},
 	}
@@ -774,10 +776,12 @@ func TestRefreshCredentialsServiceJobAccountsUnionsTheSharedJobs(t *testing.T) {
 		{Profile: "standard", Provider: "github", Account: config.DefaultClaudeAccount},
 	}
 	// The coding table's rows are the record's own plus the derivation's, one
-	// per workflow (JX7): the named-account variant the block already holds
-	// stays, because the union never narrows, and the derivation adds none.
+	// per repository and naming no workflow (JX7, J5d-a): the rows the block
+	// already holds stay, because the union never narrows, and the derivation
+	// adds only the repository's own row.
 	svc.JobAccounts = []CredentialsJob{
-		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web"},
+		{Provider: "bitbucket", Repo: "acme/sandbox"},
+		{Provider: "github", Repo: "acme/webapp"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web_bmb"},
 	}

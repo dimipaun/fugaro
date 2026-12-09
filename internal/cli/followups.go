@@ -370,12 +370,10 @@ func followUpsBranch(slug, runID string, parent *task.Spec) (string, error) {
 // followUpsRepoSpec is the repository spec the provider credential is resolved
 // for. This command runs without a checkout -- the run it is asked about is any
 // repository this machine's config resolves a slug for -- so the spec is built
-// from the local config and the slug alone, carrying the two values
-// infra.Repo derives for a real one: the credential's own secret ID
-// (gcp.SecretID) and the account whose live grant the secret's resolution is
-// checked against. That account is the repository's build service account,
-// which its Cloud Build clones run as, and it is the same comparison the
-// catalog build and fugaro doctor --check-github-app make (resolveGitSecretID).
+// from the local config and the slug alone, carrying the credential's own
+// secret ID (gcp.SecretID) and nothing else. A catalog build belongs to the
+// project, so no repository has a build account and none is named here: the
+// resolution reads the secret live with no grant to compare it against.
 //
 // The App ID is the answer repoGitHubAppID gave for this repository -- the
 // config's own, the environment only when the config holds none -- so the App a
@@ -389,8 +387,7 @@ func followUpsRepoSpec(lc *localcfg.Config, repo, kind string, getenv func(strin
 	}
 	rs := infra.RepoSpec{
 		Name: repo, Provider: kind, Slug: slug,
-		Secrets:                  map[string]string{},
-		BuildServiceAccountEmail: gcp.BuildServiceAccountID(slug) + "@" + lc.GCPProject + ".iam.gserviceaccount.com",
+		Secrets: map[string]string{},
 	}
 	if logical, ok := infra.GitSecret(kind); ok {
 		rs.Secrets[logical] = gcp.SecretID(slug, logical)
