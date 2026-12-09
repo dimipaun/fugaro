@@ -52,6 +52,7 @@ var migrators = map[int]migrator{
 	9:  migrateV9ToV10,
 	10: migrateV10ToV11,
 	11: migrateV11ToV12,
+	12: migrateV12ToV13,
 }
 
 // tooOld names the versions this Fugaro reads but has no migrator for. The
@@ -150,6 +151,18 @@ func Migratable(v int) bool {
 // it is about is the node a CLI of this release publishes and the release-behind
 // credentials service that refuses it, not the shape of the older node.
 //
+// Version 12 is the seventh shape-free step (the on-exhausted list, D3853 of
+// docs/credsrv-on-exhausted/reconciliation.md): version 13 adds the `pause`
+// block's `on_exhausted` member, and a node that states none is a version-13
+// node in everything but the number — a project whose block carries no list
+// pauses exactly as every release has, which is what makes the bump safe for
+// the node an installation already holds. version.go's paragraph on version 13
+// has the argument: what the bump is about is the node a CLI of this release
+// publishes and the release-behind credentials service that refuses it, not the
+// shape of the older node. The step is shape-free here; T1 of the plan turns it
+// into the step that rewrites a `mode: off` node's switch into
+// `on_exhausted: [halt]`, at which point it leaves this table.
+//
 // TestShapeFreeStepsOnlyMoveTheNumber holds every entry here to the first
 // sentence, over a node carrying a member of every kind.
 var shapeFreeSteps = map[int]bool{
@@ -159,6 +172,7 @@ var shapeFreeSteps = map[int]bool{
 	9:  true,
 	10: true,
 	11: true,
+	12: true,
 }
 
 // ReadsVersion reports whether a node written in version v is one this reader
@@ -1296,6 +1310,47 @@ func migrateV11ToV12(raw json.RawMessage) (json.RawMessage, Change, error) {
 		From:    11,
 		To:      12,
 		Changed: "the version field: 11 to 12",
+		Kept:    keptKeys(doc, "version"),
+	}, nil
+}
+
+// migrateV12ToV13 writes the version field version 13 reads, and nothing else.
+//
+// Version 13 makes the pause block an ordered `on_exhausted` list — the steps
+// the credentials service takes when a credential is exhausted past the in-job
+// floor (D3853) — and a node that states no such member is a project that
+// pauses exactly as every release has, so a version-12 node is a version-13
+// node in everything but the number. The step writes the number and leaves
+// `pause` alone: what a project states inside the block is the project's, and
+// this release reads a block with no `on_exhausted` as the one-element [pause].
+// A version-12 node that carries the `mode` switch is likewise served as it
+// stands, because this release still reads `mode`; the step that rewrites a
+// `mode: off` node into `on_exhausted: [halt]` lands with the release that
+// stops reading the switch, and it cannot be a shape-free step then.
+//
+// The bump itself is about the node this release PUBLISHES rather than the one
+// a step meets: a release-behind credentials service refuses the whole policy
+// once it carries `on_exhausted`, because the `pause` block decodes strictly in
+// every release that shipped it, and version.go's paragraph on version 13 has
+// the whole argument. The step is shape-free for that reason and for version
+// 12's: `fugaro update`'s own window — the policy stage behind the image builds
+// — cannot leave a reader of this release meeting a node it refuses.
+//
+// It carries no Note: there is nothing for the operator to republish for, and
+// nothing to republish *with* that the node does not already hold.
+func migrateV12ToV13(raw json.RawMessage) (json.RawMessage, Change, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, Change{}, fmt.Errorf("projectpolicy: the version-12 node is not a JSON object: %w", err)
+	}
+	out, err := writeVersionField(raw, 12, 13)
+	if err != nil {
+		return nil, Change{}, err
+	}
+	return out, Change{
+		From:    12,
+		To:      13,
+		Changed: "the version field: 12 to 13",
 		Kept:    keptKeys(doc, "version"),
 	}, nil
 }

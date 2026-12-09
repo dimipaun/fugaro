@@ -334,3 +334,166 @@ func TestTheReleaseBehindRefusesAMemberInsidePause(t *testing.T) {
 		t.Errorf("this release's reader refused or dropped the switch: (%+v, %v)", p.Pause, err)
 	}
 }
+
+// TestUnsetOnExhaustedIsPause: version 13's default (D3853), read through the
+// accessor a consumer uses — the credentials service walks the list (T2). An
+// absent member and a written empty list are one answer, [pause], the behaviour
+// every release has had; a written list reads as itself, in the order the
+// operator wrote it, and the accessor hands the caller its own copy.
+func TestUnsetOnExhaustedIsPause(t *testing.T) {
+	var nilPause *Pause
+	if got := nilPause.OnExhaustedSteps(); !slices.Equal(got, []string{"pause"}) {
+		t.Errorf("a nil block answers %v, want [pause]", got)
+	}
+	for _, tc := range []struct {
+		name  string
+		block string
+		want  []string
+	}{
+		{"no member at all", `{"wait_in_job": "2m"}`, []string{"pause"}},
+		{"a written empty list", `{"on_exhausted": []}`, []string{"pause"}},
+		{"a written pause", `{"on_exhausted": ["pause"]}`, []string{"pause"}},
+		{"a written halt", `{"on_exhausted": ["halt"]}`, []string{"halt"}},
+		{"the order is the operator's", `{"on_exhausted": ["pause", "halt"]}`, []string{"pause", "halt"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _, err := Decode([]byte(pauseNode(tc.block)))
+			if err != nil {
+				t.Fatalf("the node was refused: %v", err)
+			}
+			if got := p.Pause.OnExhaustedSteps(); !slices.Equal(got, tc.want) {
+				t.Errorf("OnExhaustedSteps() = %v, want %v for %s", got, tc.want, tc.block)
+			}
+		})
+	}
+	// The accessor hands back the caller's own slice: mutating it does not reach
+	// the policy's own list.
+	p, _, err := Decode([]byte(pauseNode(`{"on_exhausted": ["halt"]}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := p.Pause.OnExhaustedSteps()
+	got[0] = "pause"
+	if again := p.Pause.OnExhaustedSteps(); again[0] != "halt" {
+		t.Errorf("OnExhaustedSteps() answered %v after the caller mutated the slice it was given, want the policy's own halt", again)
+	}
+	// An empty list states nothing: a block whose only member is one is no block,
+	// the rule the empty block itself follows (SetsNothing).
+	if q, _, err := Decode([]byte(pauseNode(`{"on_exhausted": []}`))); err != nil || q.Pause != nil {
+		t.Errorf("a block whose only member is an empty list = %+v, %v; want no block", q.Pause, err)
+	}
+}
+
+// TestOnExhaustedMustEndInHaltOrPause: version 13's one rule about the list
+// (D3853) — it ends in a step a run may finish on, halt or pause, and every
+// step is one this release serves — and the two refusals it words. The
+// `continue:<token>` step T6 adds is refused here, both alone (the terminal
+// rule names it) and earlier in a list (the membership rule names its place);
+// the reader and the writer refuse the same bad values, because a known member
+// with a bad value is refused by both (the block's pair, TestPauseSettingsAreOrdered).
+func TestOnExhaustedMustEndInHaltOrPause(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		block string
+		want  []string
+	}{
+		{"a continue step alone", `{"on_exhausted": ["continue:next"]}`, []string{"pause.on_exhausted", "must end in", `"halt"`, `"pause"`}},
+		{"a continue step after a halt", `{"on_exhausted": ["halt", "continue:next"]}`, []string{"pause.on_exhausted", "must end in"}},
+		{"a continue step out of place", `{"on_exhausted": ["continue:next", "halt"]}`, []string{"pause.on_exhausted[0]", "not a step this release serves"}},
+		{"a word that is no step", `{"on_exhausted": ["wait", "halt"]}`, []string{"pause.on_exhausted[0]", "not a step this release serves"}},
+		{"an empty step", `{"on_exhausted": [""]}`, []string{"pause.on_exhausted", "must end in"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, strict := range []bool{false, true} {
+				var err error
+				if strict {
+					_, _, err = DecodeStrict([]byte(pauseNode(tc.block)))
+				} else {
+					_, _, err = Decode([]byte(pauseNode(tc.block)))
+				}
+				if err == nil {
+					t.Fatalf("strict=%v: the node carrying %s was read, and the rule refuses it", strict, tc.block)
+				}
+				for _, want := range tc.want {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("strict=%v: the refusal does not name %s: %v", strict, want, err)
+					}
+				}
+			}
+		})
+	}
+	// The lists that obey the rule are read by the writer: one step alone, and
+	// the two in either order.
+	for _, block := range []string{
+		`{"on_exhausted": ["halt"]}`,
+		`{"on_exhausted": ["pause"]}`,
+		`{"on_exhausted": ["halt", "pause"]}`,
+		`{"on_exhausted": ["pause", "halt"]}`,
+	} {
+		if _, _, err := DecodeStrict([]byte(pauseNode(block))); err != nil {
+			t.Errorf("the writer refuses a list that obeys the rule, %s: %v", block, err)
+		}
+	}
+}
+
+// pauseV12 is the pause block as the release BEHIND this one spells it: the
+// three durations R11 shipped and the `mode` switch version 12 added, and no
+// member beside them. It is written out here because no fixture can reach that
+// binary, whose struct predates `on_exhausted`.
+type pauseV12 struct {
+	Mode      string `json:"mode"`
+	WaitInJob string `json:"wait_in_job"`
+	MinPause  string `json:"min_pause"`
+	MaxPause  string `json:"max_pause"`
+}
+
+// pauseV12Read is the reader that release is: it knows the `pause` key and
+// decodes the block strictly, so a member it does not model is an error for the
+// WHOLE policy — a run of that release meets a node carrying one and halts.
+func pauseV12Read(t *testing.T, node string) error {
+	t.Helper()
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(node), &doc); err != nil {
+		t.Fatalf("the fixture node is not an object: %v", err)
+	}
+	raw, ok := doc["pause"]
+	if !ok {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var block pauseV12
+	return dec.Decode(&block)
+}
+
+// TestTheReleaseBehindRefusesOnExhausted is the hazard the bump to version 13
+// is written under (F5), asked of the reader that carries it: the release
+// behind knows the `pause` key — it shipped with it — and decodes the block
+// strictly, so a member inside the block it does not model is refused whole,
+// and every run of the project halts on a policy it cannot read.
+//
+// The node this release publishes for a project that states nothing is the
+// members that reader reads; the same node carrying `on_exhausted` is refused,
+// naming the member. This release's own reader is the other answer, and it is
+// the one the node is read by from here on.
+func TestTheReleaseBehindRefusesOnExhausted(t *testing.T) {
+	if err := pauseV12Read(t, pauseNode(`{"wait_in_job": "2m", "min_pause": "30m", "max_pause": "6h"}`)); err != nil {
+		t.Errorf("the release behind refused the block it shipped with: %v", err)
+	}
+	err := pauseV12Read(t, pauseNode(`{"on_exhausted": ["halt"], "wait_in_job": "2m"}`))
+	if err == nil {
+		t.Fatal("the release behind's reader read a node carrying on_exhausted: its decode of the block is strict, and the whole policy is what it answers that error for")
+	}
+	if !strings.Contains(err.Error(), "on_exhausted") {
+		t.Errorf("the refusal does not name the member the reader does not know: %v", err)
+	}
+	// This release's reader is the other answer: the same node is read whole and
+	// the list with it.
+	p, _, err := Decode([]byte(pauseNode(`{"on_exhausted": ["halt"], "wait_in_job": "2m"}`)))
+	if err != nil || p.Pause == nil {
+		t.Fatalf("this release's reader refused or dropped the list: (%+v, %v)", p.Pause, err)
+	}
+	if got := p.Pause.OnExhaustedSteps(); !slices.Equal(got, []string{"halt"}) {
+		t.Errorf("OnExhaustedSteps() = %v, want the written [halt]", got)
+	}
+}
