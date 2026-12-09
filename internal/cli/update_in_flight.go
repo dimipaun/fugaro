@@ -234,7 +234,7 @@ func runsPhrase(n int) string {
 // the two steps that ask (initEngine's inFlight fields).
 //
 // The two askers are the update door's own note (announceRunsInFlight) and the
-// credentials-service stage's phase-2 gate (credentialsClaimRefusal, T9 of
+// credentials-service stage's phase-2 gate (credentialsClaimHeld, T9 of
 // docs/credentials-identity-repo), and one read is what makes the count a
 // person reads in the note and the count the gate refuses on the same fact:
 // two reads of a live registry would be two numbers about two moments, and the

@@ -176,7 +176,7 @@ type initEngine struct {
 	// The runs in flight as this run read them (readRunsInFlight): the
 	// registry's document and the project's paused chains, read once for the
 	// two steps that ask — the update door's note (announceRunsInFlight) and
-	// the credentials-service stage's phase-2 gate (credentialsClaimRefusal).
+	// the credentials-service stage's phase-2 gate (credentialsClaimHeld).
 	// One read is what makes the note's count and the gate's count the same
 	// fact, and what keeps an installation with many runs from paying for the
 	// registry twice in one update.

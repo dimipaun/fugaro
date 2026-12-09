@@ -11,7 +11,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
-// init_claim_gate_test.go is T9's own tests: the phase-2 gate of
+// init_credentials_claim_test.go is T9's own tests: the phase-2 gate of
 // docs/credentials-identity-repo (R1, D3820), which stops this release from
 // putting a credentials service that resolves a repository from the signed
 // claim ALONE on an installation whose claim-signing deploy is unrecorded or
@@ -55,7 +55,7 @@ func seedNoRepoClaimRecord(t *testing.T, r *imagesRig) {
 	})
 }
 
-// TestThePhaseTwoGateLetsTheFirstDeployThrough is T9's first case: an
+// TestCredentialsPhaseTwoGateLetsTheFirstDeployThrough is T9's first case: an
 // installation that has no credentials service yet gets one from this release,
 // and the gate is not asked at all — nothing was ever minted by a service, so
 // there is no run of it whose repository the dropped table could strand.
@@ -63,7 +63,7 @@ func seedNoRepoClaimRecord(t *testing.T, r *imagesRig) {
 // The runs in flight are there to make that a claim and not an accident of an
 // empty registry: they would count against the move (they are dated, and one of
 // them is dateless, which counts too), and the deploy goes ahead over them.
-func TestThePhaseTwoGateLetsTheFirstDeployThrough(t *testing.T) {
+func TestCredentialsPhaseTwoGateLetsTheFirstDeployThrough(t *testing.T) {
 	r := credentialsRig(t)
 	r.setPlanAt(t, "installation", append(
 		installationCredentialsPlan("create", r.credentialsRef()),
@@ -88,12 +88,13 @@ func TestThePhaseTwoGateLetsTheFirstDeployThrough(t *testing.T) {
 	if got := svc["image"]; got != r.credentialsRef() {
 		t.Errorf("credentials_service.image = %v, want %s: an installation with no service has nothing this gate is about, so its first deploy is this release's service\n%s", got, r.credentialsRef(), s)
 	}
-	if got := svc["job_accounts"]; got == nil {
-		t.Errorf("credentials_service.job_accounts = %v, want the installation's table: the gate is not what keeps a service from being deployed\n%s", got, s)
+	jobs, _ := svc["job_accounts"].([]any)
+	if len(jobs) != 1 {
+		t.Errorf("credentials_service.job_accounts = %v, want the installation's one repository job: the first deploy is an ordinary one and the gate is not what composes it\n%s", svc["job_accounts"], s)
 	}
 }
 
-// TestThePhaseTwoGateRefusesAMachineWithNoClaimDeployRecord is T9's second
+// TestCredentialsPhaseTwoGateRefusesAMachineWithNoClaimDeployRecord is T9's second
 // case: a machine whose config records no claim-signing deploy is refused the
 // service's move and told which release to update to first. The record is one
 // machine's own fact (T13) and is never published, so a second machine of one
@@ -105,7 +106,7 @@ func TestThePhaseTwoGateLetsTheFirstDeployThrough(t *testing.T) {
 // the tfvars keep the image they have, the rest of the update converges, and
 // the operator's own ADC is not spent on cosign and the registry for a move
 // that will not be made.
-func TestThePhaseTwoGateRefusesAMachineWithNoClaimDeployRecord(t *testing.T) {
+func TestCredentialsPhaseTwoGateRefusesAMachineWithNoClaimDeployRecord(t *testing.T) {
 	r := credentialsRigAt(t, "1.2.4")
 	r.setPlanAt(t, "installation", append(
 		installationCredentialsPlan("update", r.credentialsRefAt("1.2.4")),
@@ -134,13 +135,13 @@ func TestThePhaseTwoGateRefusesAMachineWithNoClaimDeployRecord(t *testing.T) {
 	}
 }
 
-// TestThePhaseTwoGateRefusesAMachineThatNeverRanPhaseOne is the same refusal
+// TestCredentialsPhaseTwoGateRefusesAMachineThatNeverRanPhaseOne is the same refusal
 // where the service is not yet in the installation's tfvars: a machine whose
 // config says the installation HAS a service (the block a previous run of this
 // machine wrote) and whose own files carry none — the state in which this
 // release's deploy would be the phase-2 service arriving at an installation
 // another machine already deployed.
-func TestThePhaseTwoGateRefusesAMachineThatNeverRanPhaseOne(t *testing.T) {
+func TestCredentialsPhaseTwoGateRefusesAMachineThatNeverRanPhaseOne(t *testing.T) {
 	r := credentialsRigAt(t, "1.2.4")
 	r.setPlanAt(t, "installation", append(
 		installationCredentialsPlan("create", r.credentialsRefAt("1.2.4")),
@@ -162,7 +163,7 @@ func TestThePhaseTwoGateRefusesAMachineThatNeverRanPhaseOne(t *testing.T) {
 	}
 }
 
-// TestThePhaseTwoGateCountsTheRunsFromBeforeTheClaimDeploy is T9's third case
+// TestCredentialsPhaseTwoGateCountsTheRunsFromBeforeTheClaimDeploy is T9's third case
 // and D3820's own shape: the gate is a count of runs, never a clock. A run that
 // started before the recorded deploy can carry no repository claim — no
 // identity minted before that deploy names one — and the phase-2 service
@@ -171,10 +172,10 @@ func TestThePhaseTwoGateRefusesAMachineThatNeverRanPhaseOne(t *testing.T) {
 //
 // The count is exact and it is the registry's own: a run that started after the
 // record does not count, a dateless entry does (it cannot be shown to be newer,
-// and the gate may not read it as one), and the paused chains are added by the
-// gate's own caller. The second update below is the other end: with the runs
+// and the gate may not read it as one), and the paused chains are added on top
+// by the gate itself. The second update below is the other end: with the runs
 // gone, the same installation moves.
-func TestThePhaseTwoGateCountsTheRunsFromBeforeTheClaimDeploy(t *testing.T) {
+func TestCredentialsPhaseTwoGateCountsTheRunsFromBeforeTheClaimDeploy(t *testing.T) {
 	r := credentialsRigAt(t, "1.2.4")
 	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
 	credentialsOutputs(t, r)
@@ -217,7 +218,7 @@ func TestThePhaseTwoGateCountsTheRunsFromBeforeTheClaimDeploy(t *testing.T) {
 	}
 }
 
-// TestThePhaseTwoGateCountsThePausedChains is the gate's third case over the
+// TestCredentialsPhaseTwoGateCountsThePausedChains is the gate's third case over the
 // runs a pause still holds: a chain that suspended before the claim-signing
 // deploy and resumes after this update runs on the identity it was launched
 // with (R12, PR12), so it is in flight here exactly the way it is in the
@@ -226,7 +227,7 @@ func TestThePhaseTwoGateCountsTheRunsFromBeforeTheClaimDeploy(t *testing.T) {
 // The fixture is update_in_flight_test.go's own paused run, planted in this
 // rig's database and runs bucket: the pause's node, the run's record and the
 // saved session, which is what pauseFigures reads a standing pause off.
-func TestThePhaseTwoGateCountsThePausedChains(t *testing.T) {
+func TestCredentialsPhaseTwoGateCountsThePausedChains(t *testing.T) {
 	r := credentialsRigAt(t, "1.2.4")
 	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt("1.2.4"))...)
 	credentialsOutputs(t, r)
