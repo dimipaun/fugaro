@@ -8,7 +8,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
@@ -58,6 +60,12 @@ const maxSrcPages = 200
 // a revision, so a source that names no branch would otherwise be read at the
 // wrong one or none at all.
 //
+// A branch name holding a slash — Bitbucket's own convention
+// (task/ABC-1-image) — is not resolved by the commit endpoint, escaped or
+// not: the slash is read as a path separator and the first segment taken for
+// the revision, so the request 404s (#5135). Such a name is resolved through
+// the branch listing instead (branchHash), which already answers its commit.
+//
 // UNVERIFIED against the live API, like the file read beside it: the shape
 // follows Bitbucket's documented commit endpoint, not a recorded response.
 func (p *Provider) Commit(ctx context.Context, ref string) (string, error) {
@@ -72,7 +80,67 @@ func (p *Provider) Commit(ctx context.Context, ref string) (string, error) {
 	} else if !validContentsRef(rev) {
 		return "", fmt.Errorf("resolving %s: the ref is not a commit or a branch name", at)
 	}
+	if strings.Contains(rev, "/") {
+		hash, err := p.branchHash(ctx, rev)
+		if err != nil {
+			return "", fmt.Errorf("resolving %s: %w", at, err)
+		}
+		return hash, nil
+	}
 	return p.commitHash(ctx, rev)
+}
+
+// resolveRef is the revision a read is made at, given a ref a caller named: a
+// ref with no slash is read as it is — this API's commit and src endpoints
+// resolve a plain branch name and a full commit hash — while a branch name
+// holding a slash is resolved to its commit through the branch listing
+// (branchHash), which is the one read that resolves it (#5135).
+func (p *Provider) resolveRef(ctx context.Context, ref string) (string, error) {
+	if !strings.Contains(ref, "/") {
+		return ref, nil
+	}
+	return p.branchHash(ctx, ref)
+}
+
+// branchHash is the full commit a branch whose name holds a slash points at,
+// read from the branch listing: GET
+// /2.0/repositories/{workspace}/{repo}/refs/branches?q=name="<branch>", whose
+// matching value's "target.hash" is the commit. It is the one read that
+// resolves such a name, which the commit and src endpoints both answer 404
+// for (#5135).
+//
+// The q filter matches rather than identifies — it can answer a near match —
+// so only the value whose name is exactly the branch is taken. A listing with
+// no such value is the not-found the plain commit path answers, typed the same
+// way and naming the branch, so a caller that reads the two rows apart reads
+// this one too (Contents' srcReadAnswer).
+func (p *Provider) branchHash(ctx context.Context, name string) (string, error) {
+	q := url.Values{"q": {`name="` + escapeBBQL(name) + `"`}}
+	path := "/repositories/" + url.PathEscape(p.o.Workspace) + "/" + url.PathEscape(p.o.Slug) + "/refs/branches?" + q.Encode()
+	var page struct {
+		Values []struct {
+			Name   string `json:"name"`
+			Target struct {
+				Hash string `json:"hash"`
+			} `json:"target"`
+		} `json:"values"`
+	}
+	if err := p.api.Do(ctx, http.MethodGet, path, nil, &page); err != nil {
+		return "", err
+	}
+	for _, b := range page.Values {
+		if b.Name != name {
+			continue
+		}
+		if !gitops.ValidCommitSHA(b.Target.Hash) {
+			return "", fmt.Errorf("the branch %s resolved to %s, which is not a full commit", pluginwire.Printable(name), pluginwire.Printable(b.Target.Hash))
+		}
+		return b.Target.Hash, nil
+	}
+	return "", &httpjson.StatusError{
+		Method: http.MethodGet, URL: path, Status: http.StatusNotFound,
+		Body: "no branch named " + pluginwire.Printable(name),
+	}
 }
 
 // Tree implements gitprov.TreeReader: the files under path, at the commit ref,
@@ -122,7 +190,11 @@ func (p *Provider) Tree(ctx context.Context, path, ref string, limit gitprov.Tre
 	if !validContentsRef(ref) {
 		return nil, fmt.Errorf("reading %s: the ref is not a commit or a branch name (%s)", at, pluginwire.Printable(ref))
 	}
-	entries, err := p.srcListing(ctx, dir, ref, limit)
+	resolved, err := p.resolveRef(ctx, ref)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: resolving %s: %w", at, pluginwire.Printable(ref), err)
+	}
+	entries, err := p.srcListing(ctx, dir, resolved, limit)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: listing the directory at %s: %w", at, pluginwire.Printable(ref), err)
 	}
@@ -142,7 +214,7 @@ func (p *Provider) Tree(ctx context.Context, path, ref string, limit gitprov.Tre
 		}
 		// The read is bounded by what the ceiling has left, so a listing that
 		// understated a file's size cannot carry the tree over it.
-		data, _, err := p.srcFile(ctx, e.Path, ref, limit.MaxBytes-total)
+		data, _, err := p.srcFile(ctx, e.Path, resolved, limit.MaxBytes-total)
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", pluginwire.Printable(e.Path), err)
 		}
