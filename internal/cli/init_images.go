@@ -633,7 +633,7 @@ func (p planned) digestOf() string {
 // replacesForeign is a copy that would move a tag off an image this source
 // never published: the one replacement that needs a person's word.
 func (p planned) replacesForeign() bool {
-	return p.plan != nil && !p.plan.Present && p.plan.DestDigest != "" && p.plan.OwnEarlier == ""
+	return p.plan != nil && !p.plan.Present && p.plan.DestDigest != "" && !p.plan.OwnEarlier
 }
 
 // pins are the base kinds this run records a pin for.
@@ -703,7 +703,7 @@ func (s *imagesStage) read(ctx context.Context, m *mirror.Mirror, items []imageI
 		// the source never published (a customised or foreign digest) is
 		// refused below.
 		p.OwnEarlier = m.OwnEarlier(ctx, p)
-		if p.OwnEarlier != "" {
+		if p.OwnEarlier {
 			p.AllowReplace = true
 			out = append(out, planned{item: it, plan: p})
 			continue
@@ -773,8 +773,8 @@ func (s *imagesStage) show(pl []planned) {
 		switch {
 		case p.plan.Present:
 			fmt.Fprintf(w, "  %s: %s is already the release image %s, nothing to copy\n", p.item.label, to, p.plan.Digest)
-		case p.plan.OwnEarlier != "":
-			fmt.Fprintf(w, "  %s: copy %s to %s: moves it from %s's image %s to this release's %s (%.1f MB to send of %.1f MB, %d blobs)\n", p.item.label, p.item.src, to, p.plan.OwnEarlier, p.plan.DestDigest, p.plan.Digest,
+		case p.plan.OwnEarlier:
+			fmt.Fprintf(w, "  %s: copy %s to %s: moves it from an earlier release's image %s to this release's %s (%.1f MB to send of %.1f MB, %d blobs)\n", p.item.label, p.item.src, to, p.plan.DestDigest, p.plan.Digest,
 				float64(p.plan.TransferBytes)/1e6, float64(p.plan.TotalBytes)/1e6, len(p.plan.Blobs))
 		case p.plan.DestDigest != "":
 			fmt.Fprintf(w, "  %s: copy %s to %s: REPLACES %s with %s (%.1f MB to send of %.1f MB, %d blobs)\n", p.item.label, p.item.src, to, p.plan.DestDigest, p.plan.Digest,

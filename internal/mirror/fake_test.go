@@ -62,9 +62,14 @@ type image struct {
 }
 
 func makeImage(arch string, layers ...string) image {
-	im := image{}
 	cfg, _ := json.Marshal(map[string]string{"os": "linux", "architecture": arch})
-	im.cfg = cfg
+	return makeImageFromCfg(cfg, layers...)
+}
+
+// makeImageFromCfg is makeImage with a config the caller wrote, so a test can
+// give the image the labels a release image carries.
+func makeImageFromCfg(cfg []byte, layers ...string) image {
+	im := image{cfg: cfg}
 	type desc struct {
 		MediaType string `json:"mediaType"`
 		Digest    string `json:"digest"`
@@ -84,6 +89,16 @@ func makeImage(arch string, layers ...string) image {
 	im.manifest, _ = json.Marshal(m)
 	im.digest = dg(im.manifest)
 	return im
+}
+
+// fugaroCfg is a linux image config carrying the licence label every Fugaro
+// release image does: what OwnEarlier reads to know an image is Fugaro's own.
+func fugaroCfg(arch string) []byte {
+	cfg, _ := json.Marshal(map[string]any{
+		"os": "linux", "architecture": arch,
+		"config": map[string]any{"Labels": map[string]string{licenceLabel: "MIT AND " + fugaroLicenceMarker}},
+	})
+	return cfg
 }
 
 func (s *store) put(im image) {
@@ -137,9 +152,6 @@ type reg struct {
 	locationHost   string
 	patches        int
 	extraHeader    func(w http.ResponseWriter, r *http.Request)
-	// pageSize, when > 0, makes /tags/list answer one page of that many
-	// sorted tags with a Link header, as a real registry does.
-	pageSize int
 }
 
 func newReg(t *testing.T, st *store) *reg {
@@ -215,21 +227,6 @@ func (r *reg) handle(w http.ResponseWriter, q *http.Request) {
 			}
 		}
 		sort.Strings(tags)
-		if r.pageSize > 0 {
-			if last := q.URL.Query().Get("last"); last != "" {
-				i := sort.SearchStrings(tags, last)
-				if i < len(tags) && tags[i] == last {
-					tags = tags[i+1:]
-				} else {
-					tags = nil
-				}
-			}
-			if len(tags) > r.pageSize {
-				next := tags[r.pageSize-1]
-				tags = tags[:r.pageSize]
-				w.Header().Set("Link", fmt.Sprintf(`</v2/%s/tags/list?n=%d&last=%s>; rel="next"`, repo, r.pageSize, next))
-			}
-		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"name": repo, "tags": tags})
 	case strings.Contains(p, "/blobs/uploads/"):
 		r.upload(w, q, p)

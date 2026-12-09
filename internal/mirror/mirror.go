@@ -12,8 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -148,11 +146,11 @@ type Plan struct {
 	// to unless AllowReplace is set by the caller.
 	DestDigest   string
 	AllowReplace bool
-	// OwnEarlier is the release version whose published image is exactly what
-	// the destination tag holds, when it holds one: set by the caller from
-	// OwnEarlier, and the proof that a tag which is not the release's image is
-	// still an image this source published, so moving it replaces nothing foreign.
-	OwnEarlier string
+	// OwnEarlier is true when the destination tag holds an image one of
+	// Fugaro's own releases published: set by the caller from OwnEarlier, and
+	// the proof that a tag which is not the release's image is still Fugaro's,
+	// so moving it replaces nothing foreign.
+	OwnEarlier bool
 	// TotalBytes is every blob, TransferBytes the ones missing at the
 	// destination. They inform; whether there is something to do is
 	// decided by Present alone (a copy may be the manifest alone).
@@ -313,148 +311,71 @@ func (m *Mirror) Copy(ctx context.Context, p *Plan) (Result, error) {
 	return res, nil
 }
 
-var releaseTagRE = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
-
-// OwnEarlier says whether the destination tag the plan found (DestDigest)
-// is the image of an earlier release the plan's own source published, and
-// returns that release's version. It rests on what a copy of the image
-// preserves — the config and the per-platform layer digests — and not on
-// the manifest's own digest, which an earlier copy may have rewritten (a
-// re-pushed index, a single-platform manifest, a changed media type) so that
-// it matches no published tag's digest. The destination's linux/amd64 image
-// is read and compared to the linux/amd64 image of every X.Y.Z tag the source
-// publishes, however far back (the listing is paged, so an installation more
-// than any fixed number of releases behind is still recognised). A
-// destination that matches none is a customised or foreign image, and a
-// destination or source that cannot be read proves nothing, so both answer ""
-// and the caller keeps its refusal.
-func (m *Mirror) OwnEarlier(ctx context.Context, p *Plan) string {
+// OwnEarlier says whether the destination tag the plan found (DestDigest) is
+// an image one of Fugaro's own releases published, so the tag may be moved
+// off it to this release's image with no flag. It decides by the image's own
+// label, never by walking the source's tags: the destination's linux/amd64
+// image is read — a manifest and its config, resolving an index the way a
+// copy writes one — and recognised when the config carries the licence label
+// every release image does, whatever manifest bytes or media type an earlier
+// copy left. Reading one image rather than every release's manifest is what
+// lets an installation any number of releases behind converge; a foreign or
+// customised image carries no such label and is refused, and a destination
+// that cannot be read proves nothing, so it answers false and the caller
+// keeps its refusal.
+func (m *Mirror) OwnEarlier(ctx context.Context, p *Plan) bool {
 	if p.DestDigest == "" || p.Present {
-		return ""
+		return false
 	}
 	raw, ok := m.destImageManifest(ctx, p.Dest)
 	if !ok {
-		return ""
+		return false
 	}
-	want, ok := imageKey(raw)
+	cfgDigest, ok := manifestConfig(raw)
 	if !ok {
-		return ""
+		return false
 	}
-	for _, t := range m.sourceReleaseTags(ctx, p.Source, p.Source.Tag) {
-		ref := p.Source
-		ref.Tag = t
-		sraw, ok := m.imageManifest(ctx, ref)
-		if !ok {
-			continue
-		}
-		if key, ok := imageKey(sraw); ok && key == want {
-			return t
-		}
+	cfg, err := m.destBlobBytes(ctx, p.Dest, cfgDigest)
+	if err != nil {
+		return false
 	}
-	return ""
+	return isFugaroImage(cfg)
 }
 
-func releaseNewer(a, b string) bool {
-	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
-	for i := 0; i < 3; i++ {
-		x, _ := strconv.Atoi(pa[i])
-		y, _ := strconv.Atoi(pb[i])
-		if x != y {
-			return x > y
-		}
-	}
-	return false
-}
-
-// tagPageSize is how many tags one listing page asks for; maxTagPages bounds
-// how many pages are followed, so a registry that pages forever cannot spin.
+// licenceLabel is the label the release images carry their licence under;
+// fugaroLicenceMarker is the subscription reference in its value, which no
+// foreign image carries. Together they are the image's own mark of being
+// Fugaro's, read instead of the source's release tags.
 const (
-	tagPageSize = 100
-	maxTagPages = 100
+	licenceLabel        = "org.opencontainers.image.licenses"
+	fugaroLicenceMarker = "LicenseRef-Fugaro-Subscription"
 )
 
-// sourceReleaseTags lists every X.Y.Z release tag the source publishes,
-// newest first, following the registry's own pagination (a registry that
-// pages sends a Link header). skip is the source's own tag, which is not an
-// earlier release. A listing that fails part-way yields what was read, which
-// only ever proves less, never a false match.
-func (m *Mirror) sourceReleaseTags(ctx context.Context, src Ref, skip string) []string {
-	var out []string
-	path := "/tags/list?n=" + strconv.Itoa(tagPageSize)
-	for page := 0; page < maxTagPages; page++ {
-		resp, err := m.srcGet(ctx, src, path, "")
-		if err != nil {
-			return out
-		}
-		raw, err := readCapped(resp.Body, m.limits().Manifest)
-		next := nextTagPage(resp.Header.Get("Link"))
-		resp.Body.Close()
-		if err != nil {
-			return out
-		}
-		var list struct {
-			Tags []string `json:"tags"`
-		}
-		if json.Unmarshal(raw, &list) != nil {
-			return out
-		}
-		for _, t := range list.Tags {
-			if releaseTagRE.MatchString(t) && t != skip {
-				out = append(out, t)
-			}
-		}
-		if next == "" {
-			break
-		}
-		path = "/tags/list?" + next
+// manifestConfig is an image manifest's config digest.
+func manifestConfig(raw []byte) (string, bool) {
+	var im struct {
+		Config struct {
+			Digest string `json:"digest"`
+		} `json:"config"`
 	}
-	sort.Slice(out, func(i, j int) bool { return releaseNewer(out[i], out[j]) })
-	return out
+	if json.Unmarshal(raw, &im) != nil || !digestRE.MatchString(im.Config.Digest) {
+		return "", false
+	}
+	return im.Config.Digest, true
 }
 
-// nextTagPage reads a listing response's Link header and returns the query
-// for the next page, "" when there is none.
-func nextTagPage(link string) string {
-	for _, part := range strings.Split(link, ",") {
-		if !strings.Contains(part, `rel="next"`) {
-			continue
-		}
-		i, j := strings.Index(part, "<"), strings.Index(part, ">")
-		if i < 0 || j <= i {
-			return ""
-		}
-		u, err := url.Parse(part[i+1 : j])
-		if err != nil {
-			return ""
-		}
-		last := u.Query().Get("last")
-		if last == "" {
-			return ""
-		}
-		return "n=" + strconv.Itoa(tagPageSize) + "&last=" + url.QueryEscape(last)
+// isFugaroImage reports whether an image config is one of Fugaro's own: its
+// licence label names the subscription reference every release image carries.
+func isFugaroImage(cfg []byte) bool {
+	var c struct {
+		Config struct {
+			Labels map[string]string `json:"Labels"`
+		} `json:"config"`
 	}
-	return ""
-}
-
-// imageManifest reads the linux/amd64 image manifest a copy of ref would
-// write: the tag's own bytes, or the amd64 entry of an index (Plan's rule).
-func (m *Mirror) imageManifest(ctx context.Context, ref Ref) ([]byte, bool) {
-	top, _, mt, err := m.getManifest(ctx, ref, ref.Tag)
-	if err != nil {
-		return nil, false
+	if json.Unmarshal(cfg, &c) != nil {
+		return false
 	}
-	if !isIndex(mt) {
-		return top, true
-	}
-	child, err := amd64Entry(top)
-	if err != nil {
-		return nil, false
-	}
-	raw, _, _, err := m.getChild(ctx, ref, child)
-	if err != nil {
-		return nil, false
-	}
-	return raw, true
+	return strings.Contains(c.Config.Labels[licenceLabel], fugaroLicenceMarker)
 }
 
 // destImageManifest reads the destination tag's linux/amd64 image manifest
@@ -501,33 +422,25 @@ func (m *Mirror) destManifest(ctx context.Context, dst Ref, ref string) (raw []b
 	return raw, mediaType, nil
 }
 
-// imageKey is an image's identity by what a copy preserves, whatever the
-// manifest's bytes or media type: its config and its layers, in order. Two
-// manifests with the same key are the same image even when one was written
-// again (a re-pushed index, a single-platform manifest, a changed media
-// type) and so carries a different digest.
-func imageKey(raw []byte) (string, bool) {
-	var im struct {
-		Config struct {
-			Digest string `json:"digest"`
-		} `json:"config"`
-		Layers []struct {
-			Digest string `json:"digest"`
-		} `json:"layers"`
+// destBlobBytes reads a blob from the destination with the person's token and
+// checks its digest: the config of an image whose manifest was just read.
+func (m *Mirror) destBlobBytes(ctx context.Context, dst Ref, digest string) ([]byte, error) {
+	resp, err := m.dstDo(ctx, dst, http.MethodGet, "/blobs/"+digest, nil, nil, 0)
+	if err != nil {
+		return nil, err
 	}
-	if json.Unmarshal(raw, &im) != nil || !digestRE.MatchString(im.Config.Digest) || len(im.Layers) == 0 {
-		return "", false
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("reading %s's blob %s: HTTP %d", dst, digest, resp.StatusCode)
 	}
-	var b strings.Builder
-	b.WriteString(im.Config.Digest)
-	for _, l := range im.Layers {
-		if !digestRE.MatchString(l.Digest) {
-			return "", false
-		}
-		b.WriteByte('\n')
-		b.WriteString(l.Digest)
+	raw, err := readCapped(resp.Body, m.limits().Manifest)
+	if err != nil {
+		return nil, err
 	}
-	return b.String(), true
+	if got := sum(raw); got != digest {
+		return nil, fmt.Errorf("%w: %s's blob %s hashes to %s", ErrDigestMismatch, dst, digest, got)
+	}
+	return raw, nil
 }
 
 func (m *Mirror) checkSource(r Ref) error {

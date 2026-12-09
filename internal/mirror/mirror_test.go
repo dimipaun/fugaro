@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -830,22 +829,27 @@ func TestDestinationRejectionShowsItsStatus(t *testing.T) {
 	}
 }
 
-// A destination tag holding the image of an earlier release the source
-// published is recognised as the source's own; a digest the source never
-// published, and a source whose tags cannot be read, prove nothing.
-func TestOwnEarlierRecognisesOnlyAPublishedRelease(t *testing.T) {
+// A destination tag holding an image carrying Fugaro's own licence label is
+// recognised as the source's own; one without it (a foreign or customised
+// image) is not, and neither is one that cannot be read. It is decided by the
+// destination image's own label, so no source tag is walked: an installation
+// any number of releases behind converges in the reads of one image.
+func TestOwnEarlierRecognisesOnlyALabelledRelease(t *testing.T) {
 	e := newEnv(t)
-	old := makeImage("amd64", "an-earlier-release-layer")
-	e.sst.publishIndex(srcRepo, "1.2.2", map[string]image{"amd64": old})
-	e.sst.publishIndex(srcRepo, "latest", map[string]image{"amd64": makeImage("amd64", "moving")})
-	e.dst2.put(old)
-	e.dst2.tags[dstRepo+":1.2.3"] = old.digest
+	own := makeImageFromCfg(fugaroCfg("amd64"), "an-earlier-release-layer")
+	e.dst2.put(own)
+	e.dst2.tags[dstRepo+":1.2.3"] = own.digest
 	p, err := e.plan()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := e.m.OwnEarlier(context.Background(), p); got != "1.2.2" {
-		t.Errorf("OwnEarlier = %q, want 1.2.2", got)
+	reads := func() int { return e.src.count("GET", "/tags/list") + e.src.count("GET", "/manifests/") }
+	before := reads()
+	if !e.m.OwnEarlier(context.Background(), p) {
+		t.Error("a Fugaro-labelled image was not recognised as the source's own")
+	}
+	if got := reads(); got != before {
+		t.Errorf("OwnEarlier read the source %d times; it decides by the destination image's label", got-before)
 	}
 
 	foreign := makeImage("amd64", "hand-pushed")
@@ -854,25 +858,25 @@ func TestOwnEarlierRecognisesOnlyAPublishedRelease(t *testing.T) {
 	if p, err = e.plan(); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.m.OwnEarlier(context.Background(), p); got != "" {
-		t.Errorf("a foreign image was recognised as release %s", got)
+	if e.m.OwnEarlier(context.Background(), p) {
+		t.Error("a foreign image was recognised as the source's own")
 	}
 
-	e.dst2.tags[dstRepo+":1.2.3"] = old.digest
+	e.dst2.tags[dstRepo+":1.2.3"] = own.digest
 	if p, err = e.plan(); err != nil {
 		t.Fatal(err)
 	}
-	e.src.srv.Close()
-	if got := e.m.OwnEarlier(context.Background(), p); got != "" {
-		t.Errorf("an unreadable source proved %s", got)
+	e.dst.srv.Close()
+	if e.m.OwnEarlier(context.Background(), p) {
+		t.Error("an unreadable destination proved an image was the source's own")
 	}
 }
 
 // An earlier release's image whose manifest an earlier copy rewrote — a
 // re-encoded single-platform manifest, a changed media type, or the whole
-// index rather than its amd64 entry — still carries the same config and
-// layers, so OwnEarlier recognises it by what a copy preserves rather than by
-// the manifest's own digest, which matches no published tag.
+// index rather than its amd64 entry — still carries the same config, so
+// OwnEarlier recognises it by the image's own label rather than by the
+// manifest's own digest, which matches no published tag.
 func TestOwnEarlierRecognisesARewrittenManifest(t *testing.T) {
 	rewrites := map[string]func(t *testing.T, e *env, old image) string{
 		"re-encoded": func(t *testing.T, e *env, old image) string {
@@ -888,7 +892,7 @@ func TestOwnEarlierRecognisesARewrittenManifest(t *testing.T) {
 	for name, rewrite := range rewrites {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
-			old := makeImage("amd64", "an-earlier-release-layer")
+			old := makeImageFromCfg(fugaroCfg("amd64"), "an-earlier-release-layer")
 			e.sst.publishIndex(srcRepo, "1.2.2", map[string]image{"amd64": old})
 			e.dst2.put(old)
 			e.dst2.tags[dstRepo+":1.2.3"] = rewrite(t, e, old)
@@ -896,15 +900,15 @@ func TestOwnEarlierRecognisesARewrittenManifest(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := e.m.OwnEarlier(context.Background(), p); got != "1.2.2" {
-				t.Errorf("OwnEarlier = %q, want 1.2.2 (a rewritten manifest of the earlier release's image)", got)
+			if !e.m.OwnEarlier(context.Background(), p) {
+				t.Error("a rewritten manifest of the earlier release's image was not recognised")
 			}
 		})
 	}
 }
 
 // reencode is a manifest with its media type set and its bytes written again,
-// so its digest differs while its config and layers do not.
+// so its digest differs while its config does not.
 func reencode(t *testing.T, raw []byte, mt string) []byte {
 	t.Helper()
 	var m map[string]any
@@ -919,27 +923,23 @@ func reencode(t *testing.T, raw []byte, mt string) []byte {
 	return out
 }
 
-// OwnEarlier reads past any fixed number of releases: the source's tags are
-// paged, so an installation whose image was copied 45 releases back is still
-// recognised.
-func TestOwnEarlierPagesPastFortyReleases(t *testing.T) {
+// OwnEarlier walks no source tags at all: refusing a foreign image costs the
+// same one image's reads as recognising one of Fugaro's own, so an
+// installation any number of releases behind is never beyond a horizon.
+func TestOwnEarlierWalksNoSourceTags(t *testing.T) {
 	e := newEnv(t)
-	e.src.pageSize = 7
-	var oldest image
-	for i := 0; i < 45; i++ {
-		im := makeImage("amd64", fmt.Sprintf("release-%d", i))
-		e.sst.publishIndex(srcRepo, fmt.Sprintf("1.0.%d", i), map[string]image{"amd64": im})
-		if i == 0 {
-			oldest = im
-		}
-	}
-	e.dst2.put(oldest)
-	e.dst2.tags[dstRepo+":1.2.3"] = oldest.digest
+	foreign := makeImage("amd64", "hand-pushed")
+	e.dst2.put(foreign)
+	e.dst2.tags[dstRepo+":1.2.3"] = foreign.digest
 	p, err := e.plan()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := e.m.OwnEarlier(context.Background(), p); got != "1.0.0" {
-		t.Errorf("OwnEarlier = %q, want 1.0.0 (45 releases back, past any tag cap)", got)
+	before := e.src.count("GET", "/tags/list")
+	if e.m.OwnEarlier(context.Background(), p) {
+		t.Fatal("a foreign image was recognised")
+	}
+	if n := e.src.count("GET", "/tags/list"); n != before {
+		t.Errorf("refusing a foreign image listed the source's tags %d times", n-before)
 	}
 }
