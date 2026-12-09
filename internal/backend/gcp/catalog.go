@@ -78,10 +78,53 @@ type catalogScanFile struct {
 }
 
 // catalogScanFiles are the leak scan's two files, in the order the step writes
-// them.
-var catalogScanFiles = []catalogScanFile{
-	{substitution: "_SCAN_B64", file: "scan.sh", data: images.ScanScript},
-	{substitution: "_TRIVY_SECRET_B64", file: "trivy-secret.yaml", data: images.TrivySecretConfig},
+// them, with the project's allowances appended to the Trivy config (issue
+// #5146). The script is the embedded one; the rules are the embedded ones plus
+// the allowances the project wrote, which is what lets a build excuse a public
+// sample a dependency ships without turning any rule off.
+func catalogScanFiles(allow []config.ScanAllowance) []catalogScanFile {
+	return []catalogScanFile{
+		{substitution: "_SCAN_B64", file: "scan.sh", data: images.ScanScript},
+		{substitution: "_TRIVY_SECRET_B64", file: "trivy-secret.yaml", data: catalogTrivyConfig(allow)},
+	}
+}
+
+// catalogTrivyConfig is images/trivy-secret.yaml with the project's allowances
+// appended to its allow-rules list. Each allowance names a rule (Trivy's
+// `id`) and a path, and Trivy applies an allow-rule only when every field it
+// states matches — so the pair excuses one rule at one path and nothing else.
+//
+// The appended text continues the file's own `allow-rules:` sequence (its last
+// section), so the file's rules and its own allowances are untouched. Each
+// scalar is single-quoted: an allowance's rule is an id and its path a regular
+// expression, and a single quote in one is doubled, the only escape a
+// single-quoted YAML scalar needs.
+func catalogTrivyConfig(allow []config.ScanAllowance) []byte {
+	if len(allow) == 0 {
+		return images.TrivySecretConfig
+	}
+	var b strings.Builder
+	b.Write(images.TrivySecretConfig)
+	if !strings.HasSuffix(string(images.TrivySecretConfig), "\n") {
+		b.WriteByte('\n')
+	}
+	b.WriteString("  # The project's own allowances (config.Catalog.ScanAllow, issue #5146):\n")
+	b.WriteString("  # each excuses one named rule at one path, and nothing else.\n")
+	for _, a := range allow {
+		b.WriteString("  - id: " + yamlScalar(a.Rule) + "\n")
+		if a.Description != "" {
+			b.WriteString("    description: " + yamlScalar(a.Description) + "\n")
+		}
+		b.WriteString("    path: " + yamlScalar(a.Path) + "\n")
+	}
+	return []byte(b.String())
+}
+
+// yamlScalar renders s as a single-quoted YAML scalar, doubling any single
+// quote in it. It is enough for an allowance's fields, whose validation admits
+// no control character and no other escape.
+func yamlScalar(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
 // catalogScanChunks cuts a file's base64 into values at or under the limit.
@@ -99,9 +142,9 @@ func catalogScanChunks(data []byte) []string {
 
 // catalogScanSubstitutions are the values the request carries the leak scan's
 // files in, under the names the scan step's own env: declares.
-func catalogScanSubstitutions() map[string]string {
+func catalogScanSubstitutions(files []catalogScanFile) map[string]string {
 	subs := map[string]string{}
-	for _, f := range catalogScanFiles {
+	for _, f := range files {
 		for i, chunk := range catalogScanChunks(f.data) {
 			subs[catalogScanValueName(f.substitution, i)] = chunk
 		}
@@ -318,6 +361,13 @@ type CatalogBuildSpec struct {
 	// NoSmoke leaves the candidate's smoke out (fugaro image build
 	// --no-smoke). The daily check never sets it.
 	NoSmoke bool
+	// ScanAllow are the project's leak-scan allowances that cover this entry
+	// (config.Catalog.ScanAllow filtered by entry, issue #5146): each excuses
+	// one named scan rule at one path, and they are appended to the Trivy rules
+	// the scan step runs (catalogScanStep). It is empty for an entry the
+	// project excuses nothing of, and the scan then runs the embedded rules
+	// alone.
+	ScanAllow []config.ScanAllowance
 }
 
 // SharedCatalogImage is the entry's image in the installation's one shared
@@ -620,8 +670,9 @@ func CatalogBuildRequest(project string, s CatalogBuildSpec) (*cloudbuild.Build,
 	// one value each: a catalog build reads no checkout, so the script and its
 	// rules reach it from the binary that submitted the build
 	// (catalogScanStep), and one of them is over the limit on a substitution's
-	// value (catalogSubstitutionLimit).
-	for name, value := range catalogScanSubstitutions() {
+	// value (catalogSubstitutionLimit). The rules are the embedded ones with
+	// the project's allowances appended (catalogTrivyConfig).
+	for name, value := range catalogScanSubstitutions(catalogScanFiles(s.ScanAllow)) {
 		b.Substitutions[name] = value
 	}
 	switch s.GitProvider {
@@ -930,7 +981,7 @@ func catalogScanStep(s CatalogBuildSpec) *cloudbuild.BuildStep {
 	// One env variable per chunk of a file, none larger than the substitution
 	// behind it, and one line per file joining its chunks into it.
 	var writes []string
-	for _, f := range catalogScanFiles {
+	for _, f := range catalogScanFiles(s.ScanAllow) {
 		chunks := catalogScanChunks(f.data)
 		read := make([]string, 0, len(chunks))
 		for i := range chunks {
@@ -1273,6 +1324,13 @@ func (s CatalogBuildSpec) check(project string) error {
 	}
 	if !bucketURLRE.MatchString(s.Bucket) {
 		return fmt.Errorf("the runs bucket %q is not gs://<bucket>; the build reads its definition and records its image there", s.Bucket)
+	}
+	// The allowances reach the scan step's Trivy config as text, so a value
+	// outside the rule that validates them is refused here rather than written
+	// into the build: the catalog's own writer holds them, and this is the
+	// second fence a hand-built request meets.
+	if ps := config.ValidateScanAllow("scan_allow", s.ScanAllow); len(ps) > 0 {
+		return fmt.Errorf("the leak-scan allowance %s: %s", ps[0].Path, ps[0].Message)
 	}
 	// Every catalog build is submitted with what it was told it would read:
 	// without it there is nothing to pin and no record to trust.

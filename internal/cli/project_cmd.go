@@ -1343,6 +1343,19 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	case old != nil:
 		imageServices = old.ImageServices
 	}
+	// The leak-scan allowances are derived from that same catalog (issue
+	// #5146) and travel as a key of their own (F20), so a config that adds or
+	// removes one is a difference the publish carries: a config that writes a
+	// catalog states the whole list — an allowance removed is removed on the
+	// node — and one that writes no catalog keeps the node's, for the
+	// catalog's own keep rule and its reason.
+	var imageScanAllow []config.ScanAllowance
+	switch {
+	case lc.ImageCatalog != nil:
+		imageScanAllow = projectpolicy.ScanAllowFromCatalog(imageCatalog)
+	case old != nil:
+		imageScanAllow = old.ImageScanAllow
+	}
 	// The repo-to-image map and the bake switch are kept by that same rule
 	// (D1906, D1901), and the cost of the other reading is the catalog's: a
 	// machine whose config predates the keys — a teammate's, a CI box's — would
@@ -1524,6 +1537,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		VerifierAccounts:        verifierAccounts,
 		ImageCatalog:            imageCatalog,
 		ImageServices:           imageServices,
+		ImageScanAllow:          imageScanAllow,
 		ImageMap:                imageMap,
 		RepoImages:              repoImages,
 		WorkflowImages:          workflowImages,
