@@ -671,6 +671,7 @@ flag	image build	value		--config
 flag	image build	value		--gcp-project
 flag	image build	value		--platform
 flag	image build	value		--project
+flag	image build	value		--ref
 flag	image build	value		--region
 flag	image build	value		--repo
 flag	image build	value		--tag
