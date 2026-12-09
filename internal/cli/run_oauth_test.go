@@ -128,21 +128,19 @@ func TestFollowUpTokenOverrideRefusedWhenTheRefIsReadable(t *testing.T) {
 
 // TestFollowUpTokenOverrideRefusedWhenVariantJobMissing: the override never
 // falls back to the default job when the new account's variant was never
-// deployed (fugaro update --repo not yet re-run) — the same carry-forward
-// rule TestRunTokenVariantJobMissingNeverFallsBackToDefault pins for a
-// first run, and now the same pre-claim refusal (AS8).
+// deployed: there is no variant job any more (J5d-a), so the follow-up runs on
+// the workflow's profile job and neither the default nor the variant is started.
 func TestFollowUpTokenOverrideRefusedWhenVariantJobMissing(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, appClaudeAccountsConfig)
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	// No AddJob for "web_acme-personal": it does not exist yet.
 	seedAppFollowUpRoot(t, f, "")
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro update") {
-		t.Fatalf("err = %v", err)
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work"); err != nil {
+		t.Fatalf("launch: %v", err)
 	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none (the default job must never run instead)", n)
+	calls := f.run.RunRequests()
+	if len(calls) != 1 || calls[0].Job != gcp.ProfileJobName("standard", projectJobMappedEntry) {
+		t.Fatalf("the follow-up asked Cloud Run for %+v, want the one profile job", calls)
 	}
 }
 
