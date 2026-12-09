@@ -1248,6 +1248,7 @@ probe account carries predefined grants only).
 | 1010 | **The graph window's read and its cold paint, timed on the dogfood installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1010** and task **CK**; the plan's verification of **I-PLANSUM**, **GF4** and **I-PERF**, and the live half **Check 970** never got — **F33**): `time fugaro plan status --window --json`, run five times warm, is **under 1 s** each and the window holds **under 100 nodes**; a **cold** click on Graph paints within about 1 s; and the `graph` perf log line names the four stages `fetch`, `transform`, `layout` and `render` | See "Check 1010" below; **you** run it, at your own terminal, on the dogfood installation `fugaro` (**never `belong`**; refused in a coding agent's session), after the releases carrying **I-PLANSUM**, **GF4** and **I-PERF**; **no agent runs any step of it** | It **only reads** — five CLI reads and one console visit, no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1011 | **The menu's Halt Fleet… end to end, on a sandbox installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1011** and task **CK**; the plan's verification of **AM1**–**AM4** and **D3701**): Fleet → **Halt Fleet…** opens the confirm dialog with the count of runs it would halt; **Cancel** spawns nothing and halts nothing; the accelerator **`CmdOrCtrl+Alt+Shift+H`** opens the same dialog rather than halting; **Halt** halves the fleet through the same reduced-mode-gated handler IPC uses and states its outcome; and `fugaro budget resume --all` clears it | See "Check 1011" below; **you** run it, at your own terminal, on a **sandbox installation you name** (**never `belong`**; refused in a coding agent's session), after the console release carrying **AM1**–**AM4**; **no agent runs any step of it** | It **halts real runs of a sandbox installation** — at least one run must be in flight for the count to be non-zero — and `fugaro budget resume --all` releases the halt afterwards; billable only for what a halted run already spent. **OWNER-RUN, NOT RUN.** |
 | 1012 | **The Coordinator lists a daemon-less orchestrator, on the dogfood installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1012** and task **CK**; the plan's verification of **CL1** and **CL2**, and **D3712**): on project `fugaro`, the **Coordinator** tab lists the project's orchestrator with its **driver** (sanitized) and its **active**, **blocked** and **review** counts, marked **"no daemon"**, within about 1 s | See "Check 1012" below; **you** run it, at your own terminal, on installation `fugaro` (**never `belong`**; refused in a coding agent's session), after the releases carrying **CL1** and **CL2**; **no agent runs any step of it** | It **only reads** — one map read and one console visit, no run and no model call. **OWNER-RUN, NOT RUN.** |
+| 1040 | **What Anthropic answers for a subscription account past its included usage with extra usage on** ([`docs/credsrv-on-exhausted/`](credsrv-on-exhausted/implementation-plan.md), its **Check 1040** and task **T5**; the reconciliation's **D3852**): one `POST /v1/messages` on the account's own subscription token, made **past its included usage with extra usage on**, and the check prints the **HTTP status**, every **`anthropic-ratelimit-unified-*` header** the answer carries and the **billed class** — whether the account is **served** rather than refused with a 429, and what the answer reads as. It reads the fact `continue:<token>` (that plan's task **T6**) rests on | See "Check 1040" below; **you** run it, at your own terminal, with `CLAUDE_CODE_OAUTH_TOKEN` exported (refused in a coding agent's session): `bash scripts/live-checks/check1040.sh [--model <id>]`; **no agent runs any step of it**, and the token is never printed | **ONE** model call, made past the included usage, so it spends the account's **extra usage** (the cheapest model is the default for that reason); the output is figures and instants, never the token. **OWNER-RUN, NOT RUN.** |
 
 For check 13, `TestLiveSandboxRun` checks the following:
 
@@ -29194,5 +29195,37 @@ echo "Check 1012 ready: installation=$INST (never belong)"
 **Fails when:** `orchestrators` is empty while open work exists, a second visit shows the skeleton again, the paint takes longer than about 1 s, or the node omits its driver, its counts or the "no daemon" mark.
 
 **Restore.** Nothing to remove: the check reads the map and visits a tab.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.**
+
+## Check 1040: the extra-usage response — what Anthropic answers past an account's included usage with extra usage on (the account's own subscription token; run by you; NOT RUN)
+
+**Check 1040** is the credsrv-on-exhausted work's owner-run half ([`docs/credsrv-on-exhausted/`](credsrv-on-exhausted/implementation-plan.md), its **Check 1040** and task **T5**; the reconciliation's **D3852**). It reads the one fact `continue:<token>` (that plan's task **T6**) rests on: whether an account with extra usage on is **served** past its included usage rather than refused with a 429, and which unified headers and billed class the answer carries. It is **owner-run** and **NOT RUN**.
+
+**The number this section takes.** **1040** is the number [`docs/credsrv-on-exhausted/README.md`](credsrv-on-exhausted/README.md) reserves ("Check 1040 (reserved for the extra-usage check)"); it is above this file's highest written section (1012), and 1013 to 1039 stay free. It is a claim settled at this merge, never a reservation for a later work.
+
+**The script, and what pins it offline.** `scripts/live-checks/check1040.sh` makes ONE `POST /v1/messages` on the account's own subscription token and prints the HTTP status, every `anthropic-ratelimit-unified-*` header the answer carries and the billed class (`extra` / `included` / `unknown`). It reads the token from `CLAUDE_CODE_OAUTH_TOKEN` only, never prints it and never puts it on a command line — it reaches curl through a 0600 `--config` file removed on exit — and it **refuses a coding agent's session** (`CLAUDECODE` and the other agent markers). Its test `scripts/live-checks/check1040_test.sh` drives it against a fake `curl` on PATH with no network and no real token, and both are listed in `liveCheckScripts` (`scripts/live_checks_test.go`).
+
+**Guard.** The script refuses an agent session itself; run it at your own terminal with the account's token exported.
+
+```bash
+# === Check 1040: the one command. EXPORT THE TOKEN FIRST. ===
+export CLAUDE_CODE_OAUTH_TOKEN=...   # the account's subscription token; never printed
+bash scripts/live-checks/check1040.sh            # add --model <id> to change the model
+```
+
+**Arrange the state first, then read three things.** The account must be **past its included usage with extra usage on** — the script cannot set that; it is the state you arrange.
+
+1. **The status.** `check1040: HTTP status: <code>`. **FACT:** the status, recorded verbatim. A **2xx** means the account was **served** past its included usage; a **429** means it was refused even with extra usage on. This is the fact D3852 makes `continue:` wait on.
+2. **The unified headers.** One `check1040: unified header: <name>: <value>` per `anthropic-ratelimit-unified-*` header, or `(none -- ...)`. **FACT:** the header list as printed — the figures and instants the credentials service would read.
+3. **The billed class.** `check1040: billed class: extra|included|unknown (<why>)`. **FACT:** the class and its reason — `extra` when the answer's representative claim is `overage` (or it carries an overage header), `included` when the claim is `five_hour` or `seven_day`.
+
+**Passes when:** the call was made and the answer read — whatever its status — and the three readings are recorded. A **429** is a finding, not a failure of the check: it settles D3852 the other way.
+
+**Fails when:** the check could not run — an agent session, no token, a missing tool, or curl reached nothing (exit 2) — which settles nothing and is owed another run.
+
+**Costs.** ONE model call, made past the included usage, so it spends the account's **extra usage**; the cheapest model is the default for that reason. No secret value is printed: the token never appears in the output, and no header value here is a credential — they are figures and instants.
+
+**Restore.** Nothing to remove: the scratch directory is removed on exit and the call leaves only its spend.
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.**
