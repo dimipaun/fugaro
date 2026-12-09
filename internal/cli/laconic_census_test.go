@@ -308,6 +308,7 @@ func filledMessages() []laconicMessage {
 		{where: "internal/cli", name: "gateNamesAnIAMCall", text: r.gateNamesAnIAMCall("gs://fugaro-runs-aurora")},
 		{where: "internal/cli", name: "reindexNotMarked", text: fmt.Sprintf(reindexNotMarked, "the budget database could not be opened: firestore 404")},
 		{where: "internal/cli", name: "routingNoCheckoutWarn", text: fmt.Sprintf(routingNoCheckoutWarn, "acme/api, acme/web")},
+		{where: "internal/cli", name: "routingNoAccountWarn", text: fmt.Sprintf(routingNoAccountWarn, "acme/api")},
 		{where: "internal/cli", name: "routingUnwrittenWarn", text: fmt.Sprintf(routingUnwrittenWarn, "invalid_credentials")},
 		{where: "internal/cli", name: "routingUnreadableWarn", text: fmt.Sprintf(routingUnreadableWarn, "/home/u/.config/fugaro/projects/aurora.yaml", "permission denied")},
 		{where: "internal/cli", name: "routingWriteFailedWarn", text: fmt.Sprintf(routingWriteFailedWarn, "/home/u/.config/fugaro/projects/aurora.yaml", "permission denied")},
