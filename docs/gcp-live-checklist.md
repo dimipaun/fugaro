@@ -1248,6 +1248,8 @@ probe account carries predefined grants only).
 | 1010 | **The graph window's read and its cold paint, timed on the dogfood installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1010** and task **CK**; the plan's verification of **I-PLANSUM**, **GF4** and **I-PERF**, and the live half **Check 970** never got — **F33**): `time fugaro plan status --window --json`, run five times warm, is **under 1 s** each and the window holds **under 100 nodes**; a **cold** click on Graph paints within about 1 s; and the `graph` perf log line names the four stages `fetch`, `transform`, `layout` and `render` | See "Check 1010" below; **you** run it, at your own terminal, on the dogfood installation `fugaro` (**never `belong`**; refused in a coding agent's session), after the releases carrying **I-PLANSUM**, **GF4** and **I-PERF**; **no agent runs any step of it** | It **only reads** — five CLI reads and one console visit, no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1011 | **The menu's Halt Fleet… end to end, on a sandbox installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1011** and task **CK**; the plan's verification of **AM1**–**AM4** and **D3701**): Fleet → **Halt Fleet…** opens the confirm dialog with the count of runs it would halt; **Cancel** spawns nothing and halts nothing; the accelerator **`CmdOrCtrl+Alt+Shift+H`** opens the same dialog rather than halting; **Halt** halves the fleet through the same reduced-mode-gated handler IPC uses and states its outcome; and `fugaro budget resume --all` clears it | See "Check 1011" below; **you** run it, at your own terminal, on a **sandbox installation you name** (**never `belong`**; refused in a coding agent's session), after the console release carrying **AM1**–**AM4**; **no agent runs any step of it** | It **halts real runs of a sandbox installation** — at least one run must be in flight for the count to be non-zero — and `fugaro budget resume --all` releases the halt afterwards; billable only for what a halted run already spent. **OWNER-RUN, NOT RUN.** |
 | 1012 | **The Coordinator lists a daemon-less orchestrator, on the dogfood installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1012** and task **CK**; the plan's verification of **CL1** and **CL2**, and **D3712**): on project `fugaro`, the **Coordinator** tab lists the project's orchestrator with its **driver** (sanitized) and its **active**, **blocked** and **review** counts, marked **"no daemon"**, within about 1 s | See "Check 1012" below; **you** run it, at your own terminal, on installation `fugaro` (**never `belong`**; refused in a coding agent's session), after the releases carrying **CL1** and **CL2**; **no agent runs any step of it** | It **only reads** — one map read and one console visit, no run and no model call. **OWNER-RUN, NOT RUN.** |
+| 1022 | **Stage 1's narrowing and misses over ten scoped runs** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1022** and task **O1c**; **U2**): over the newest ten runs of the repository you name, each scoped launch's `--verify-run`/`--verify-packages` claim as its record's `scope_filter`, the tests it ran against the whole selection's count, whether S2's fallback fired and why, and — where CI's own run of the base branch failed after the launch — whether the scoped verify missed it | See "Check 1022" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1022.sh --repo <owner/name> --repo-dir <a checkout of it>` (refused in a coding agent's session; **never `belong`**), after the release carrying **S1**–**S3** and once ten scoped launches have run | It **only reads** — `runs ls`, `diagnose`, `logs`, one `go test -list` and one `gh run list`; no run and no model call. **OWNER-RUN, NOT RUN.** |
+| 1023 | **Whether narrowing by name flakes `internal/cli`'s update tests** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1023** and task **O2c**; **U1**, **D3833**): twenty rounds each of `go test -run '^TestU' ./internal/cli` (the control) and a by-name selection that names those `^TestU` tests beside others, and whether the by-name one fails where the control does — the measurement stage 2's **T4** waits for | See "Check 1023" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository>` (refused in a coding agent's session), before **T4** relies on narrowing by name | It **runs this repository's own tests** — 2 x 20 build-and-test invocations, hours of wall clock at the default; no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1040 | **What Anthropic answers for a subscription account past its included usage with extra usage on** ([`docs/credsrv-on-exhausted/`](credsrv-on-exhausted/implementation-plan.md), its **Check 1040** and task **T5**; the reconciliation's **D3852**): one `POST /v1/messages` on the account's own subscription token, made **past its included usage with extra usage on**, and the check prints the **HTTP status**, every **`anthropic-ratelimit-unified-*` header** the answer carries and the **billed class** — whether the account is **served** rather than refused with a 429, and what the answer reads as. It reads the fact `continue:<token>` (that plan's task **T6**) rests on | See "Check 1040" below; **you** run it, at your own terminal, with `CLAUDE_CODE_OAUTH_TOKEN` exported (refused in a coding agent's session): `bash scripts/live-checks/check1040.sh [--model <id>]`; **no agent runs any step of it**, and the token is never printed | **ONE** model call, made past the included usage, so it spends the account's **extra usage** (the cheapest model is the default for that reason); the output is figures and instants, never the token. **OWNER-RUN, NOT RUN.** |
 
 For check 13, `TestLiveSandboxRun` checks the following:
@@ -29198,11 +29200,126 @@ echo "Check 1012 ready: installation=$INST (never belong)"
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 
+## Check 1022: Stage 1's narrowing and misses over ten scoped runs (the repository you name, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** Written by task **I1** of
+[docs/test-level-selection/implementation-plan.md](test-level-selection/implementation-plan.md), whose
+**Check 1022** is stage 1's **O1c**. It answers **U2** — how far stage 1 narrows a typical one-area run,
+and how often a scoped verify misses a failure CI finds — by reading the scoped launches a repository has
+already had, rather than by launching new ones. It is **owner-run** and **NOT RUN**; the fact's answer is
+written by hand into `docs/test-level-selection/measurement.md`.
+
+**What it measures.** One row per run of the newest **ten** of `--repo` (the window narrows with
+`--since`), plus rows for the installation and the window:
+
+- **The project and region come from `fugaro doctor --json --project <name>`, never `gcloud config`**, and
+  a project naming `belong` stops the run.
+- **Each scoped launch.** For a run whose `verify` records (`fugaro diagnose --json <run>`) carry a
+  `scope_filter` — the claim the launch made with `--verify-run` and `--verify-packages`, recorded by **S3**
+  whatever selection the block chose — the row names the filter, the number of tests the verify ran, the
+  whole selection's count (`go test -list '.*' <package>` in `--repo-dir`; `unknown` where the checkout
+  cannot answer), whether **S2**'s fallback fired (`fugaro logs <run>`, the line
+  `verify scope not used: <why>`), and whether the verify passed. A run that named no scope is counted, not
+  failed. A run whose `diagnose` cannot be read is a row this check could **not** measure, and the verdict
+  is exit 2.
+- **The miss (U2's point).** Where `gh` is on PATH, the row also reads `gh run list --repo <repo> --branch
+  <base>` for CI's own run of the base branch; a CI failure created **after** the launch, while the scoped
+  verify passed, is a **miss** and is recorded (`miss yes`) rather than failing the check. A CI run older
+  than the launch, or no `gh`, reads `ci unknown`, and the row claims nothing. The CI reading is
+  approximate — it matches by time, not by commit — so it is data for the owner, not a verdict.
+
+**The command.**
+
+```sh
+bash scripts/live-checks/check1022.sh --repo <owner/name> --repo-dir <a checkout of it> --dry-run  # prints the plan, calls NOTHING
+bash scripts/live-checks/check1022.sh --repo <owner/name> --repo-dir <a checkout of it>            # the reading
+```
+
+`--dry-run` calls neither `fugaro`, `go` nor `gh`, so it is safe on a machine with no credentials. The
+check needs `bash`, `mktemp`, `python3`, `fugaro` and `go` (the whole-count read), and refuses a shell that
+arrived tracing (`bash -x`); `gh` is optional, and its absence is said in a line, where every `ci` row then
+reads `unknown`. Its knobs, each read with a default: `CHECK1022_PROJECT`, `CHECK1022_REPO`,
+`CHECK1022_REPO_DIR`, `CHECK1022_LIMIT`, `CHECK1022_SINCE`, `CHECK1022_BASE`, `CHECK1022_DRY_RUN` and
+`CHECK1022_KEEP_SCRATCH` (which keeps the scratch directory).
+
+**Reading the result.** Progress goes to stderr; ONE block on stdout, headed `CHECK 1022 RESULT` and ending
+`CHECK 1022 RESULT END (exit N)`, is what you copy back. Its fixed keys are `agent`, `xtrace`, `project`,
+`window`, `scoped-runs`, `restore` and `scratch-removed`, each followed by one `run<N>` row per launch in
+the window (plus `ci`, where the CI read was attempted); a key the run never reached reads `FAIL — not
+reached`. Exit **0** is PASS (every measured criterion held); **1** is FAIL (a measured criterion that did
+not hold); **2** is a row that could not be measured — no scoped run in the window, a `diagnose` this check
+could not read — which the block names by key.
+
+**Costs.** It only reads — `runs ls`, `diagnose`, `logs`, one `go test -list` and one `gh run list` — and
+writes nothing anywhere but its own scratch directory: no run is launched and no model is called, so it
+costs wall clock and not money. Its Restore removes the scratch directory, which its exit trap does too.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
+`scripts/live-checks/check1022_test.sh`, which drives it against a fake `fugaro`, `go` and `gh` (no cloud,
+no repository) and is run by `go test ./scripts`.
+
+## Check 1023: whether narrowing by name flakes `internal/cli`'s update tests (a checkout of this repository, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** Written by task **I1** of
+[docs/test-level-selection/implementation-plan.md](test-level-selection/implementation-plan.md), whose
+**Check 1023** is stage 1's **O2c**. It answers **U1** — whether `internal/cli`'s update tests flake when
+they are selected by name beside others rather than as the whole `^TestU` — which is the fear behind
+**D3833** (S2 refuses to narrow a launch whose `-run` expression would reach any `^TestU` test). Stage 2's
+**T4** waits for this measurement. It is **owner-run** and **NOT RUN**; the answer is written by hand into
+`docs/test-level-selection/measurement.md`.
+
+**What it measures.** Two alternating invocations of `--package` (`./internal/cli` by default), **`--rounds`**
+times each (default 20), in `--repo-dir`:
+
+- **A (the control):** `go test -count=1 -timeout 20m -run '^TestU' ./internal/cli` — the existing update
+  selection, exactly as a launch runs it today.
+- **B (the question):** the same, with `-run` set to an expression built from the package's **own** tests —
+  every `^TestU` test, then **every other top-level test of the package** (`--others N` narrows that body to
+  the first N by name, for a run that wants to place the flake), each anchored by name. The whole package's
+  body is D3833's own sharing — the update tests beside the rest — so a small sample would rarely reproduce
+  it. `go test -list` supplies both lists, so B says exactly what it means on this checkout.
+
+The check **measures, it does not judge**: it ends **0** whatever the answer. It ends **1** only when A was
+itself unstable, because then B's failures cannot be attributed to the selection, and **2** when it could
+not measure at all. `--repo-dir` must carry a `go.mod` of `github.com/dimipaun/fugaro` and the package
+directory; a checkout that is not this repository, or names no `^TestU` test, stops the run. B's whole
+selection is one `-run` argument, so a body past the system's argument limit (`go` never starts, exit 126)
+also ends **2**, naming `--others` as the knob that narrows it.
+
+**The command.**
+
+```sh
+bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository> --dry-run  # prints the plan, calls NOTHING
+bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository>            # 2 x 20 runs, hours at the default
+```
+
+`--dry-run` calls no tool at all. The check needs `bash`, `mktemp`, `go` (the module's own toolchain),
+`grep`, `sed` and `date`, and refuses a shell that arrived tracing (`bash -x`). Its knobs, each read with a
+default: `CHECK1023_REPO_DIR`, `CHECK1023_PACKAGE`, `CHECK1023_ROUNDS`, `CHECK1023_OTHERS`,
+`CHECK1023_DRY_RUN` and `CHECK1023_KEEP_SCRATCH` (which keeps the scratch directory).
+
+**Reading the result.** Progress goes to stderr; ONE block on stdout, headed `CHECK 1023 RESULT` and ending
+`CHECK 1023 RESULT END (exit N)`, is what you copy back. Its fixed keys are `agent`, `xtrace`, `tools`,
+`repo`, `package`, `selection`, `rounds`, `others`, `a`, `b`, `flaky`, `restore` and `scratch-removed`, plus
+one `round<N>` row (A's and B's status and seconds) and one `update-tests` row (the `^TestU` names); a key
+the run never reached reads `FAIL — not reached`. `flaky` reads one of **`yes`** (B failed in at least one
+round and A in none — D3833's fear holds), **`no`** (both held in every round), or **`inconclusive`** (A
+was itself unstable, so this run says nothing about B).
+
+**Costs.** It runs this repository's own package tests — `2 x ROUNDS` build-and-test invocations, hours of
+wall clock at the default 20 rounds (lower `--rounds` to sample fewer) — and writes nothing anywhere but
+its own scratch directory: no run is launched and no model is called. Its Restore removes the scratch
+directory, which its exit trap does too, so a Ctrl-C leaves nothing of the check's behind.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
+`scripts/live-checks/check1023_test.sh`, which drives it against a fake `go` (no compile, no network) and is
+run by `go test ./scripts`.
+
 ## Check 1040: the extra-usage response — what Anthropic answers past an account's included usage with extra usage on (the account's own subscription token; run by you; NOT RUN)
 
 **Check 1040** is the credsrv-on-exhausted work's owner-run half ([`docs/credsrv-on-exhausted/`](credsrv-on-exhausted/implementation-plan.md), its **Check 1040** and task **T5**; the reconciliation's **D3852**). It reads the one fact `continue:<token>` (that plan's task **T6**) rests on: whether an account with extra usage on is **served** past its included usage rather than refused with a 429, and which unified headers and billed class the answer carries. It is **owner-run** and **NOT RUN**.
 
-**The number this section takes.** **1040** is the number [`docs/credsrv-on-exhausted/README.md`](credsrv-on-exhausted/README.md) reserves ("Check 1040 (reserved for the extra-usage check)"); it is above this file's highest written section (1012) and past the numbers reserved between 1012 and 1040: **1013** ([`docs/credentials-identity-repo/`](credentials-identity-repo/README.md)), **1020** and **1021** ([`docs/no-repo-credential-tie/`](no-repo-credential-tie/reconciliation.md)), and **1022**, **1023** and **1024** ([`docs/test-level-selection/`](test-level-selection/README.md)). It is a claim settled at this merge, never a reservation for a later work.
+**The number this section takes.** **1040** is the number [`docs/credsrv-on-exhausted/README.md`](credsrv-on-exhausted/README.md) reserves ("Check 1040 (reserved for the extra-usage check)"); it is above this file's highest written section (1023) and past the numbers still reserved below it: **1013** ([`docs/credentials-identity-repo/`](credentials-identity-repo/README.md)), **1020** and **1021** ([`docs/no-repo-credential-tie/`](no-repo-credential-tie/reconciliation.md)), and **1024** ([`docs/test-level-selection/`](test-level-selection/README.md)). It is a claim settled at this merge, never a reservation for a later work.
 
 **The script, and what pins it offline.** `scripts/live-checks/check1040.sh` makes ONE `POST /v1/messages` on the account's own subscription token, in **Claude Code's own request shape** (its system prompt line, `anthropic-beta: claude-code-20250219,oauth-2025-04-20`, `x-app: cli`), because `continue:` forwards Claude Code's calls, and prints the HTTP status, every `anthropic-ratelimit-unified-*` header the answer carries and the billed class (`extra` / `included` / `unknown`). It reads the token from `CLAUDE_CODE_OAUTH_TOKEN` only, never prints it and never puts it on a command line — it reaches curl through a 0600 `--config` file removed on exit — and it **refuses a coding agent's session** (`CLAUDECODE` and the other agent markers). Its test `scripts/live-checks/check1040_test.sh` drives it against a fake `curl` on PATH with no network and no real token, and both are listed in `liveCheckScripts` (`scripts/live_checks_test.go`).
 
