@@ -2527,6 +2527,39 @@ func ProjectJobProfilesOf(vars []byte) (map[string]bool, error) {
 	return out, nil
 }
 
+// ProfileJobProfilesOf is the same for the job model's own jobs (ProfileJobsKey,
+// J2b): the profiles whose profile job the document carries.
+//
+// It is the second half of the question ProjectJobProfilesOf answers, and it is
+// the half that survives J5d-a: a profile's shared job IS its profile job once
+// the per-account axes are retired, so a run asking whether the installation
+// holds the shared job of a profile the local config cannot compose
+// (internal/cli's heldDefaultProfiles) reads this axis too — reading the legacy
+// one alone answers "no" for every profile the moment the retirement has taken
+// the per-account jobs out of the document, and the fallback that keeps
+// `fugaro update` converging would never fire again.
+func ProfileJobProfilesOf(vars []byte) (map[string]bool, error) {
+	if vars == nil {
+		return nil, nil
+	}
+	doc, err := varsDoc(vars)
+	if err != nil {
+		return nil, fmt.Errorf("the installation's terraform.tfvars.json is not readable: %w", err)
+	}
+	jobs, _ := doc[ProfileJobsKey].(map[string]any)
+	out := make(map[string]bool, len(jobs))
+	for _, job := range jobs {
+		m, ok := job.(map[string]any)
+		if !ok {
+			continue
+		}
+		if profile, ok := m["profile"].(string); ok && profile != "" {
+			out[profile] = true
+		}
+	}
+	return out, nil
+}
+
 // CarriedProjectJobs returns vars with every shared job of the named profiles
 // that the document prev carries and vars lack, taken whole from prev — the
 // coding job of each (ProjectJobsKey) and every review-only variant of it

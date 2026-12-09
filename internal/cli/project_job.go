@@ -174,15 +174,19 @@ func (e *cloudEnv) launchConfigWhereTheTreeGivesNone(ctx context.Context, spec *
 	// The read below is only the question "has this project published profiles
 	// at all", and it is asked before any document is looked for because it
 	// decides whether there is anything to decide: with no profile published
-	// the per-repository job is not a guess — it is the only job there is, and
-	// every launch runs on it — so a launch that cannot read a document is left
-	// on it rather than refused. A policy this CLI cannot read is not refused
-	// here either: that is the launch gate's and the runner's refusal, in their
-	// own words, and it is not this decision's — a launcher that calls jobs.run
-	// itself must not be stopped by a job it resolves
-	// (TestPolicySinceGateIsNotOnTheRunnerPath).
+	// there is no job to place the workflow on, and the ref's own document
+	// decides nothing (noProfileJobRefusal, J5d-a).
+	//
+	// A policy this CLI cannot read is a refusal of its own, in the reader's
+	// own words (policyReadErr, the same mapping the checkout path applies
+	// below): the answer nil means "this project's policy selects no profile
+	// job" and never "the policy could not be read", so a read failure is said
+	// as what it is rather than as a placement the user would go looking for.
 	p, found, err := e.policy.read(ctx, e.lc)
-	if err != nil || !found || p == nil || len(p.Profiles) == 0 {
+	if err != nil {
+		return nil, policyReadErr(err)
+	}
+	if !found || p == nil || len(p.Profiles) == 0 {
 		return nil, nil
 	}
 	return e.launchDocumentAtTheRef(ctx, spec)

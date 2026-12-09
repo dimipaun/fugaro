@@ -2,7 +2,7 @@ package cli
 
 import (
 	"context"
-	"github.com/dimipaun/fugaro/internal/identitywire"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,9 +10,12 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // launchCredsURL is the URL an opted-in installation's config carries in
@@ -54,7 +57,25 @@ var apiKeyLaunchYAML = strings.Replace(oauthLaunchYAML, "auth: oauth", "auth: ap
 // cannot switch on.
 func launchWithCredentialsService(t *testing.T, yaml, url string, ready bool) (plain, secret []string) {
 	t.Helper()
-	return launchWithCredentialsServiceMode(t, yaml, url, ready, "", false)
+	return launchWithCredentialsServiceMode(t, yaml, url, ready, config.BudgetEnforce)
+}
+
+// switchPolicy is the published node the switch's tests launch against: the
+// standard profile and the workflow-to-image mapping a launch needs since
+// J5d-a (a workflow the mapping does not name has no job to land on at all,
+// noProfileJobRefusal), with the budget mode the switch's rows differ by — the
+// fourth condition the switch used to carry (D2071) and what AB15 took out of
+// it (D3009). An empty mode publishes no budget node, which is the state of a
+// project that has published a policy and no mode.
+func switchPolicy(t *testing.T, mode string) string {
+	t.Helper()
+	budget := ""
+	if mode != "" {
+		budget = `"budget":{"mode":"` + mode + `"},`
+	}
+	return mappedPolicy(t, fmt.Sprintf(`{"version":%d,"allow_repos":["*"],%s`+
+		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`,
+		projectpolicy.Version, budget), "github", "acme/app")
 }
 
 // launchWithCredentialsServiceMode is launchWithCredentialsService with the
@@ -64,17 +85,20 @@ func launchWithCredentialsService(t *testing.T, yaml, url string, ready bool) (p
 // the answer is the same for every mode it can write, observe and enforce as
 // much as the word.
 //
-// published false is no node at all, which is the state of an installation that
-// has never published a policy.
-func launchWithCredentialsServiceMode(t *testing.T, yaml, url string, ready bool, mode string, published bool) (plain, secret []string) {
+// The node carries the mapping and the profile job a launch lands on, because
+// since J5d-a a project that published no profile at all has no job to place a
+// run on: a launch that never happens can pin no switch.
+func launchWithCredentialsServiceMode(t *testing.T, yaml, url string, ready bool, mode string) (plain, secret []string) {
 	t.Helper()
 	f := newLaunchBudget(t, "enforce")
 	if url != "" {
 		f.appendConfig(t, "credentials_service:\n  url: "+url+"\n")
 	}
-	if published {
-		publishPolicy(t, f, cascadePolicyWithMode(mode))
-	}
+	f.appendConfig(t, "profiles: { standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, allow_repos: [github/acme/app] } }\n")
+	publishPolicy(t, f, switchPolicy(t, mode))
+	job := gcp.ProfileJobName("standard", projectJobMappedEntry)
+	f.run.AddJob(job, "2", "4Gi")
+	f.run.SetJobTimeout(job, projectJobTimeout+backend.TaskTimeoutSlack)
 	projectJobCheckoutYAML(t, yaml)
 	if ready {
 	}
@@ -180,19 +204,18 @@ func TestTheCredentialsServiceURLReachesTheJobEnv(t *testing.T) {
 func TestLaunchEnvCarriesTheURLForASwitchedAPIKeyRepository(t *testing.T) {
 	want := envCredentialsServiceURL + "=" + launchCredsURL
 	for name, tc := range map[string]struct {
-		yaml      string
-		mode      string
-		published bool
-		ready     bool
-		on        bool
+		yaml  string
+		mode  string
+		ready bool
+		on    bool
 	}{
-		"an api-key repository where the budget is observed":          {apiKeyLaunchYAML, config.BudgetObserve, true, true, true},
-		"an api-key repository where the budget is enforced":          {apiKeyLaunchYAML, config.BudgetEnforce, true, true, true},
-		"an oauth repository where the budget is observed":            {oauthLaunchYAML, config.BudgetObserve, true, true, true},
-		"an oauth repository where the budget is enforced":            {oauthLaunchYAML, config.BudgetEnforce, true, true, true},
-		"an api-key repository on a project that published no policy": {apiKeyLaunchYAML, "", false, true, true},
+		"an api-key repository where the budget is observed":        {apiKeyLaunchYAML, config.BudgetObserve, true, true},
+		"an api-key repository where the budget is enforced":        {apiKeyLaunchYAML, config.BudgetEnforce, true, true},
+		"an oauth repository where the budget is observed":          {oauthLaunchYAML, config.BudgetObserve, true, true},
+		"an oauth repository where the budget is enforced":          {oauthLaunchYAML, config.BudgetEnforce, true, true},
+		"an api-key repository on a node that names no budget mode": {apiKeyLaunchYAML, "", true, true},
 	} {
-		plain, secret := launchWithCredentialsServiceMode(t, tc.yaml, launchCredsURL, tc.ready, tc.mode, tc.published)
+		plain, secret := launchWithCredentialsServiceMode(t, tc.yaml, launchCredsURL, tc.ready, tc.mode)
 		for _, kv := range secret {
 			if strings.HasPrefix(kv, envCredentialsServiceURL+"=") {
 				t.Errorf("%s: the launch carried %q in its secret entries: the address is the service's public address and the audience the ID token is minted for, and a Batch task refuses a secret entry outright (backend.LaunchSpec.SecretEnv)", name, kv)
@@ -225,7 +248,7 @@ func TestLaunchEnvCarriesTheURLForASwitchedAPIKeyRepository(t *testing.T) {
 // and with every mount kept that costs such a run the address and nothing
 // else — it runs on its own App key exactly as it does today (D2072).
 func TestSwitchedAPIKeyGitHubRunMintsThroughTheService(t *testing.T) {
-	plain, _ := launchWithCredentialsServiceMode(t, apiKeyLaunchYAML, launchCredsURL, true, config.BudgetEnforce, true)
+	plain, _ := launchWithCredentialsServiceMode(t, apiKeyLaunchYAML, launchCredsURL, true, config.BudgetEnforce)
 	url, ok := credentialsServiceURLOf(plain)
 	if !ok || url != launchCredsURL {
 		t.Fatalf("the launch of a switched api-key GitHub repository put %v in the plain Env, want %s=%s: this entry is the whole of the keyless path (internal/gitprov/providers/providers.go gates it on this name), so without it the run mints with the App key mounted on its job instead of at the service", plain, envCredentialsServiceURL, launchCredsURL)

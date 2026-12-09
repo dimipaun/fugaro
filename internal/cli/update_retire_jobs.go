@@ -272,22 +272,20 @@ func (r *initRun) carryKeptProjectJobs(wd *infra.Workdir, names []string) error 
 }
 
 // forgetRetiredJobAccounts brings the credentials service's two legacy tables
-// up to date with the document this run has just left: every row of them whose
-// job the document no longer declares is dropped — with the job model's switch
-// off too (R1) — and the rows of the jobs a run in flight kept, the ones the
-// carry put back, stay (infra.ForgetUndeclaredJobRows, J5b).
+// up to date with the document this run has just left: the refresh prepare runs
+// is asked again, at the one moment it can see the retirement's own answer, and
+// every row of the two tables whose job the refreshed document does not declare
+// is dropped while the rows of the jobs a run in flight kept — the ones the
+// carry put back — stay (infra.ForgetUndeclaredJobRows, J5b).
 //
-// With the switch on it is the same refresh prepare runs, asked again at the
-// one moment it can see the retirement's own answer; the refresh returns the
-// document alone, so the filter is run over the bytes it was handed to name the
-// rows it dropped. With the switch off the union is the rule and nothing
-// removes a row there (D3472), so the filter alone is applied, over the
-// document this run has composed: the job a run in flight kept is carried back
-// into it before this runs and keeps its row, and a job newly declared on a
-// door that does not retire keeps its row because this step never runs there
-// (F7). Calling the refresh twice costs nothing: it is a function of the
-// document and the config, and the second call derives nothing new for a
-// switched installation.
+// The refresh itself removes nothing (D3472): it composes the job table out of
+// the config and unions the two legacy ones with what the document carries, and
+// the config still derives the account of a job the installation has just
+// retired. So the drop is this step's own and it is the refreshed bytes the
+// filter is applied to, never the document that came in — a filter run over the
+// input would name the rows it dropped and leave the written document holding
+// them. Calling the refresh twice costs nothing: it is a function of the
+// document and the config.
 //
 // The drop is said in one line, how many rows left and the profiles they
 // belonged to; nothing is printed when none drop.
@@ -301,16 +299,15 @@ func (r *initRun) forgetRetiredJobAccounts(wd *infra.Workdir) error {
 		// be admitted by, and nothing to refresh.
 		return nil
 	}
-	var next []byte
-	var droppedShared []infra.CredentialsSharedJob
-	var droppedReview []infra.CredentialsReviewJob
-	next, err = infra.RefreshCredentialsServiceJobAccounts(vars, r.lc)
+	next, err := infra.RefreshCredentialsServiceJobAccounts(vars, r.lc)
 	if err != nil {
 		return err
 	}
-	// The refresh returns only bytes, so the filter is asked over the same
-	// document to name the rows it dropped.
-	if _, droppedShared, droppedReview, err = infra.ForgetUndeclaredJobRows(vars); err != nil {
+	// The refresh composes and unions and drops nothing, so the rows the two
+	// legacy tables owe the deployment are the filter's answer, applied to the
+	// document the refresh just composed.
+	next, droppedShared, droppedReview, err := infra.ForgetUndeclaredJobRows(next)
+	if err != nil {
 		return err
 	}
 	r.sayForgottenJobRows(droppedShared, droppedReview)
