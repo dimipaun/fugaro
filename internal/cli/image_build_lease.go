@@ -144,9 +144,9 @@ type buildLease struct {
 // lookup from it rather than building one, so every build the command submits
 // is priced from one catalog read — budget.Pricer's own rule, which a command
 // that opened a lease per build and built a pricer per lease would break.
-func openBuildLease(ctx context.Context, w io.Writer, lc *localcfg.Config, repo, slug string, pricers *buildPricerCache) (*buildLease, error) {
+func openBuildLease(ctx context.Context, w io.Writer, lc *localcfg.Config, repo, slug string, alsoSlugs []string, pricers *buildPricerCache) (*buildLease, error) {
 	return openLease(ctx, w, leaseArgs{
-		lc: lc, repo: repo, slug: slug,
+		lc: lc, repo: repo, slug: slug, alsoSlugs: alsoSlugs,
 		machine: lc.Build.MachineType, region: lc.BuildRegion(),
 		pricer: func() buildPricer { return pricers.one(lc) },
 		// The identity a person's build leases under, which is the account
@@ -176,12 +176,16 @@ func openBuildLease(ctx context.Context, w io.Writer, lc *localcfg.Config, repo,
 // questions: the ownership question is the one thing in this file that must not
 // have a second wording (requireOwnBudgetDB's own doc says why).
 type leaseArgs struct {
-	w       io.Writer
-	lc      *localcfg.Config
-	repo    string
-	slug    string
-	machine string
-	region  string
+	w    io.Writer
+	lc   *localcfg.Config
+	repo string
+	slug string
+	// alsoSlugs are the lease families the reclaim closes beside slug
+	// (imageCost.alsoSlugs): the repositories a catalog build's key moved away
+	// from, whose leases a release behind left open.
+	alsoSlugs []string
+	machine   string
+	region    string
 	// pricer is built once a lease is really taken, never for a build that will
 	// not be leased at all (buildPricerCache's own rule: an installation with no
 	// budget backend holds no permission on the Cloud Billing catalog).
@@ -222,7 +226,7 @@ func openLease(ctx context.Context, w io.Writer, a leaseArgs) (*buildLease, erro
 	if err != nil {
 		return nil, remote(err)
 	}
-	cost := newImageCost(db, a.machine, a.region, a.repo, a.slug, who, a.pricer())
+	cost := newImageCost(db, a.machine, a.region, a.repo, a.slug, who, a.alsoSlugs, a.pricer())
 	if n, err := cost.reclaim(ctx); err != nil {
 		return nil, err
 	} else if n > 0 {
@@ -276,7 +280,15 @@ func openLease(ctx context.Context, w io.Writer, a leaseArgs) (*buildLease, erro
 // The identity is derived from the job's own account name and project rather
 // than read from a metadata call: the figure is informational (BuildLease.By),
 // and the job is deployed by fugaro update, which knows both.
-func openCatalogJobLease(ctx context.Context, w io.Writer, e catalogJobEnv, s catalogCheckSpec, repo, slug string) (*buildLease, error) {
+//
+// The lease is the project's, keyed by budget.CatalogBuildLeasesSlug: an entry
+// is the project's and its build is submitted as the project's own identity
+// (D3812), so it is charged to the project and to no one repository. alsoSlugs
+// is the entry's own repository — the lease family a release behind charged
+// under, whose abandoned leases this reclaim gives back so the move orphans
+// nothing. A repository name is not passed: the refusal a lease needs names no
+// repository for a catalog build.
+func openCatalogJobLease(ctx context.Context, w io.Writer, e catalogJobEnv, s catalogCheckSpec, alsoSlugs []string) (*buildLease, error) {
 	return openLease(ctx, w, leaseArgs{
 		lc: &localcfg.Config{
 			Name: e.name, GCPProject: e.gcpProject,
@@ -286,7 +298,7 @@ func openCatalogJobLease(ctx context.Context, w io.Writer, e catalogJobEnv, s ca
 			Endpoints: localcfg.Endpoints{NoAuth: checkEndpoints.NoAuth},
 			Budget:    &localcfg.Budget{RTDBURL: e.budgetURL, FirebaseProject: s.FirebaseProject},
 		},
-		repo: repo, slug: slug,
+		slug: budget.CatalogBuildLeasesSlug, alsoSlugs: alsoSlugs,
 		machine: s.MachineType, region: s.BuildRegion,
 		pricer: func() buildPricer {
 			// A job is not a person: the price lookup names no quota project and

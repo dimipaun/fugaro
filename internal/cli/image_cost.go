@@ -79,16 +79,24 @@ type imageCost struct {
 	region  string
 	// repo is the repository as a person writes it (owner/name) and slug its
 	// database key. The refusal names the first and the paths are the second,
-	// and both come from the same checkout the build comes from.
-	repo   string
-	slug   string
-	who    string
-	pricer buildPricer
-	now    func() time.Time
+	// and both come from the same checkout the build comes from. A catalog
+	// build's lease is the project's and names neither: its slug is
+	// budget.CatalogBuildLeasesSlug, the project's own key.
+	repo string
+	slug string
+	who  string
+	// alsoSlugs are the lease families a reclaim closes beside the command's
+	// own: the repositories a catalog build's key moved away from, whose
+	// per-repository leases a release behind wrote for the same builds. A
+	// lease left there by a CLI that died is reclaimed too, so the move
+	// orphans nothing (D3811).
+	alsoSlugs []string
+	pricer    buildPricer
+	now       func() time.Time
 }
 
-func newImageCost(db *rtdb.Client, machine, region, repo, slug, who string, pricer buildPricer) *imageCost {
-	return &imageCost{db: db, machine: machine, region: region, repo: repo, slug: slug, who: who, pricer: pricer, now: time.Now}
+func newImageCost(db *rtdb.Client, machine, region, repo, slug, who string, alsoSlugs []string, pricer buildPricer) *imageCost {
+	return &imageCost{db: db, machine: machine, region: region, repo: repo, slug: slug, who: who, alsoSlugs: alsoSlugs, pricer: pricer, now: time.Now}
 }
 
 // BuildOverCapError is the refusal of an image build no cap has room for
@@ -309,6 +317,11 @@ func (c *imageCost) release(ctx context.Context, l budget.BuildLease) (budget.Bu
 // reservation no process holds any more is given back before this build is
 // judged against the day.
 //
+// It closes its own lease family and every family in alsoSlugs — a catalog
+// build's key moved to the project's, and a release behind left the same
+// builds' leases under the repositories' (leaseSlugs) — so the move abandons
+// nothing and no reservation stays counted for good.
+//
 // A lease whose build may still be running is left alone: only a lease past its
 // own deadline is abandoned (internal/budget's BuildLease.Abandoned), and a
 // lease the predicate would refuse a release for — one from a day older than
@@ -316,11 +329,37 @@ func (c *imageCost) release(ctx context.Context, l budget.BuildLease) (budget.Bu
 // reserved from belongs to a day no cap compares against any more and paying it
 // back there would change a figure nothing reads.
 func (c *imageCost) reclaim(ctx context.Context) (int, error) {
-	var leases map[string]budget.BuildLease
-	if _, err := c.db.Get(ctx, budget.PathBuildLeases(c.slug), &leases); err != nil {
-		return 0, remote(fmt.Errorf("this repository's build leases could not be read, so no abandoned one could be given back: %w", err))
-	}
 	now, today := c.now(), budget.Day(c.now())
+	closed := 0
+	for _, slug := range c.leaseSlugs() {
+		n, err := c.reclaimFamily(ctx, slug, now, today)
+		closed += n
+		if err != nil {
+			return closed, err
+		}
+	}
+	return closed, nil
+}
+
+// leaseSlugs is every lease family this command reclaims: its own, and the
+// repositories a catalog build's key moved away from (alsoSlugs), whose
+// per-repository leases a release behind wrote for the same builds.
+func (c *imageCost) leaseSlugs() []string {
+	slugs := make([]string, 0, 1+len(c.alsoSlugs))
+	slugs = append(slugs, c.slug)
+	for _, s := range c.alsoSlugs {
+		if s != "" && s != c.slug && !slices.Contains(slugs, s) {
+			slugs = append(slugs, s)
+		}
+	}
+	return slugs
+}
+
+func (c *imageCost) reclaimFamily(ctx context.Context, slug string, now time.Time, today int64) (int, error) {
+	var leases map[string]budget.BuildLease
+	if _, err := c.db.Get(ctx, budget.PathBuildLeases(slug), &leases); err != nil {
+		return 0, remote(fmt.Errorf("the build leases at /%s could not be read, so no abandoned one could be given back: %w", budget.PathBuildLeases(slug), err))
+	}
 	closed := 0
 	for _, key := range slices.Sorted(maps.Keys(leases)) {
 		l := leases[key]
@@ -333,7 +372,7 @@ func (c *imageCost) reclaim(ctx context.Context) (int, error) {
 		// would go to a node of its own — so it is left alone, which is the side
 		// that keeps the money counted.
 		id, err := budget.Unkey(key)
-		if err != nil || l.ID != id || l.Repo != c.slug || !l.Abandoned(now) {
+		if err != nil || l.ID != id || l.Repo != slug || !l.Abandoned(now) {
 			continue
 		}
 		after, err := l.Reclaim()
@@ -406,12 +445,17 @@ func (c *imageCost) putLease(ctx context.Context, path, etag string, after budge
 // the file's comment gives — the day then holds at least what the lease still
 // counts, so a failure here refuses a later build rather than letting one past
 // a cap.
+//
+// The repository counter is the lease's own (before.Repo), not the command's
+// slug: a take counts under the command's key, but a reclaim may close a lease
+// of another family (reclaim), and its money is counted in that family's day.
 func (c *imageCost) writeWith(ctx context.Context, path, etag string, before, after budget.BuildLease) error {
 	if err := c.putLease(ctx, path, etag, after); err != nil {
 		return err
 	}
 	day := after.Day()
-	for _, counter := range []string{budget.PathSpendRepo(day, c.slug), budget.PathSpendGlobal(day)} {
+	repo := budget.PathSpendRepo(day, before.Repo)
+	for _, counter := range []string{repo, budget.PathSpendGlobal(day)} {
 		for _, m := range []struct {
 			leaf  string
 			delta budget.Micros
@@ -424,7 +468,7 @@ func (c *imageCost) writeWith(ctx context.Context, path, etag string, before, af
 			}
 			if err := c.addLeaf(ctx, counter+m.leaf, m.delta, nil); err != nil {
 				return remote(fmt.Errorf("%w\nthe build lease at /%s is written as %s and the day's counters are not, so the day still counts what this build gave back: `fugaro budget show` says what it holds, and the counters of %s are /%s and /%s",
-					err, path, oneLine(after.State), budget.DayDate(day), budget.PathSpendRepo(day, c.slug), budget.PathSpendGlobal(day)))
+					err, path, oneLine(after.State), budget.DayDate(day), repo, budget.PathSpendGlobal(day)))
 			}
 		}
 	}
@@ -521,8 +565,12 @@ func (c *imageCost) refuse(d budget.Decision, caps budget.Caps, want budget.Buil
 // else the default for repositories without one. The predicate compares the
 // repository's day counter against the repository's own side first, so raising
 // any other side would change nothing about this build.
+//
+// A lease with no repository (c.repo empty) is a catalog build's, charged to
+// the project's key: no `--repo` reaches that key, so the cap it met is the
+// default for repositories without one and the command names the default.
 func (c *imageCost) repoDailyCommand(caps budget.Caps) (string, budget.Micros) {
-	if caps.Repo != nil && caps.Repo.DailyMicros != nil {
+	if c.repo != "" && caps.Repo != nil && caps.Repo.DailyMicros != nil {
 		return "fugaro budget set --repo " + c.repo + " --daily <usd>", *caps.Repo.DailyMicros
 	}
 	cap, _ := caps.RepoDaily()
@@ -534,13 +582,14 @@ func (c *imageCost) repoDailyCommand(caps budget.Caps) (string, budget.Micros) {
 // without one on one side, the project's on the other (Caps.PerRun) — so the
 // command names the side that is set and smaller, and the repository's own cap
 // is distinguished from the defaults because raising the one the repository
-// does not fall back on would change nothing.
+// does not fall back on would change nothing. A lease with no repository (a
+// catalog build's, repoDailyCommand) has no repository side to name.
 func (c *imageCost) perRunCommand(caps budget.Caps) (string, budget.Micros) {
 	repo, repoSet := caps.RepoPerRun()
 	global, globalSet := caps.GlobalPerRun()
 	switch {
 	case repoSet && (!globalSet || repo <= global):
-		if caps.Repo != nil && caps.Repo.PerRunMicros != nil {
+		if c.repo != "" && caps.Repo != nil && caps.Repo.PerRunMicros != nil {
 			return "fugaro budget set --repo " + c.repo + " --per-run <usd>", repo
 		}
 		return "fugaro budget set --defaults --per-run <usd>", repo

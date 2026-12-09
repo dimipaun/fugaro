@@ -892,8 +892,8 @@ func TestCatalogCheckJobLeasesEachBuild(t *testing.T) {
 		}
 		slug := f.slugs["acme/app"]
 		var leases map[string]budget.BuildLease
-		if _, err := client.Get(context.Background(), budget.PathBuildLeases(slug), &leases); err != nil {
-			t.Fatalf("reading the repository's build leases: %v", err)
+		if _, err := client.Get(context.Background(), budget.PathCatalogBuildLeases(), &leases); err != nil {
+			t.Fatalf("reading the project's catalog build leases: %v", err)
 		}
 		if len(leases) != 1 {
 			t.Fatalf("the run left %d build leases (%v), want the one lease of the one build it submitted", len(leases), leases)
@@ -914,7 +914,7 @@ func TestCatalogCheckJobLeasesEachBuild(t *testing.T) {
 		if lease.Repo != slug || lease.MachineType != "E2_HIGHCPU_8" || lease.Region != "us-east5" {
 			t.Errorf("the lease is %+v, want it for %s at the assignment's machine and region", lease, slug)
 		}
-		wholeReservationCounted(t, db, slug, "the catalog check job's build")
+		wholeReservationCounted(t, db, budget.CatalogBuildLeasesSlug, "the catalog check job's build")
 	})
 
 	t.Run("an installation with no budget backend builds uncounted", func(t *testing.T) {
@@ -974,7 +974,7 @@ func TestCatalogCheckJobLeasesEachBuild(t *testing.T) {
 			t.Fatal(err)
 		}
 		var leases map[string]budget.BuildLease
-		if _, err := client.Get(context.Background(), budget.PathBuildLeases(f.slugs["acme/app"]), &leases); err != nil {
+		if _, err := client.Get(context.Background(), budget.PathCatalogBuildLeases(), &leases); err != nil {
 			t.Fatal(err)
 		}
 		if len(leases) != 0 {
