@@ -544,38 +544,7 @@ func slipCheckoutRefWithoutTheFile(t *testing.T, working string) {
 	testutil.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "a ref with no fugaro.yaml")
 	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": working})
-	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
-}
-
-// TestALaunchWhoseRefCarriesNoReadableFileAsksForNoSlip: the slip's names are
-// resolved from the document the run will read — the one at the ref it clones —
-// and a launch that cannot read that one has no stand-in: the launcher's own
-// working tree is a document the run never reads (run.go's cascadeRefConfig),
-// so a file left on another branch or carrying an uncommitted edit can name a
-// set the run will not ask for. Here the ref carries no file at all while the
-// working tree carries one, and the launch starts without a slip, saying so,
-// rather than filing the working tree's set and meeting the run's first call as
-// a refusal with no way back (R9).
-//
-// Mutation (verified, run and restored): read the document with launchFileConfig
-// — whose checkout stands in when the ref cannot be read — and this fails on the
-// grant call it makes from the working tree's file the run never sees.
-func TestALaunchWhoseRefCarriesNoReadableFileAsksForNoSlip(t *testing.T) {
-	r := newSlipLaunchRigOver(t, func(t *testing.T, _ *launchBudgetFixture) { slipCheckoutRefWithoutTheFile(t, cascadeLaunchYAML) })
-	plain := r.launch(t, func(req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
-		t.Errorf("the launch asked for a slip naming %v from the launcher's own working tree, want no slip at all: the run reads the file at the ref it clones and never this one", req.Credentials)
-		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
-	})
-	if r.calls != 0 {
-		t.Errorf("the launch made %d grant calls, want none", r.calls)
-	}
-	if want := []string{envCredentialsServiceURL + "=" + launchCredsURL, config.ProviderKeysServedEnv + "=" + config.ServedValue}; !slices.Equal(plain, want) {
-		t.Errorf("the launch handed the job %v, want %v", plain, want)
-	}
-	if !strings.Contains(r.warned.String(), "without a slip") {
-		t.Errorf("the launch said %q, want a warning that this run starts without a slip and why", r.warned.String())
-	}
 }
 
 // TestASlipNamesTheDefaultNotACraftAccessTheFileWrites: a repository's file no

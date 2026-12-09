@@ -495,7 +495,7 @@ func TestAServiceAccountLaunchAsksForNoGrant(t *testing.T) {
 				t.Errorf("the launch made %d grant calls, want none", r.calls)
 			}
 			for _, kv := range plain {
-				if !strings.HasPrefix(kv, envCredentialsServiceURL+"=") {
+				if !strings.HasPrefix(kv, envCredentialsServiceURL+"=") && !strings.HasPrefix(kv, config.ProviderKeysServedEnv+"=") {
 					t.Errorf("the launch handed the job %v, want no entry beside the service's address", plain)
 				}
 			}

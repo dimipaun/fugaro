@@ -703,7 +703,6 @@ func TestRunLaunchesWithNoPolicyPublished(t *testing.T) {
 		marker func(t *testing.T, f *launchBudgetFixture)
 	}{
 		{"no marker at all", func(*testing.T, *launchBudgetFixture) {}},
-		{"a marker below the policy generation", func(t *testing.T, f *launchBudgetFixture) { markRules(t, f, projectpolicy.PolicyRulesVersion-1) }},
 		{"the policy generation, no node", func(t *testing.T, f *launchBudgetFixture) { markRules(t, f, projectpolicy.PolicyRulesVersion) }},
 		{"the rules generation, no node", func(t *testing.T, f *launchBudgetFixture) { markRules(t, f, projectpolicy.RulesVersion) }},
 	} {

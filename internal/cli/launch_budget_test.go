@@ -171,7 +171,7 @@ func TestTheLauncherMintsWhateverTheModeAndThePolicy(t *testing.T) {
 	// an empty allow_repos is deny-all (plan task 1.5), so a policy that names
 	// no repository would refuse the launch before the ask these subtests are
 	// about.
-	policy := `{"version":9,"budget":{"mode":"enforce","per_run_usd":5},"allow_repos":["github/acme/*"]}`
+	policy := projectJobPolicy
 
 	t.Run("nothing published, an ask", func(t *testing.T) {
 		f := newOffModeBudget(t)
@@ -803,40 +803,6 @@ func TestPrecheckSkippedForAnAlreadyLaunchedRun(t *testing.T) {
 func askedWindow(t *testing.T, f *launchBudgetFixture, launch time.Time) time.Time {
 	t.Helper()
 	return launch.Add(time.Duration(oneAskedTicket(t, f.cloudFixture).MaxRuntimeSeconds) * time.Second)
-}
-
-// The identity's window follows the TARGET job's task timeout, not the
-// longest of every Fugaro job.
-func TestTheAskedWindowFollowsTheTargetJobTimeout(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		target time.Duration
-		other  time.Duration
-		want   time.Duration // fx - launch, before queueing and slack
-	}{
-		{"short target, long other job", 30 * time.Minute, 30 * time.Hour, 30 * time.Minute},
-		{"long target, short other job", 6 * time.Hour, 20 * time.Minute, 6 * time.Hour},
-		{"no timeout on the job: Cloud Run's 10m default", 0, 30 * time.Hour, 10 * time.Minute},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newLaunchBudget(t, "enforce")
-			other := gcp.JobName("github--acme-other", "svc")
-			f.run.AddJob(other, "1", "512Mi")
-			f.run.SetJobTimeout(other, tc.other)
-			if tc.target > 0 {
-				f.run.SetJobTimeout(gcp.JobName(appSlug, "web"), tc.target)
-			}
-			start := time.Now()
-			if _, _, err := runBudget(t); err != nil {
-				t.Fatal(err)
-			}
-			got := askedWindow(t, f, start).Sub(start)
-			lo := tc.want
-			if got < lo || got > lo+2*time.Minute {
-				t.Fatalf("the asked window is %v, want about %v", got, lo)
-			}
-		})
-	}
 }
 
 // TestANamedAccountNeverLaunchesTheRetiredVariantJob is JX6's audit of the

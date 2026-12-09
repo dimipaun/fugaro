@@ -233,12 +233,15 @@ func servicesNode() map[string]any {
 	return map[string]any{
 		"version": projectpolicy.Version,
 		"image_catalog": map[string]any{"entries": []any{
-			map[string]any{"name": "app", "tags": []any{"node"},
+			map[string]any{"name": projectJobMappedEntry, "tags": []any{"node"},
 				"source": map[string]any{"kind": "image", "image": servicesEntryImage}},
 			map[string]any{"name": "tools", "tags": []any{"node"},
 				"source": map[string]any{"kind": "image", "image": "ghcr.io/acme/tools:1"}},
 		}},
-		"image_services": map[string]any{"app": []any{"postgres", "redis"}, "tools": []any{"firebase"}},
+		"image_services":  map[string]any{projectJobMappedEntry: []any{"postgres", "redis"}, "tools": []any{"firebase"}},
+		"allow_repos":     []any{"*"},
+		"workflow_images": map[string]any{projectJobMappedKey: projectJobMappedEntry},
+		"profiles":        map[string]any{"standard": map[string]any{"provider": "github", "cpu": 2, "memory": "4Gi", "timeout_class": "6h"}},
 	}
 }
 
