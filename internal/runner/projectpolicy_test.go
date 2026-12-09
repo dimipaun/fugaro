@@ -48,12 +48,30 @@ func policyRun(t *testing.T, cfg, mode, capUSD, policy string, script ...anthrop
 // is a node that names an empty list).
 func admittingTheFixture(t *testing.T, policy string) json.RawMessage {
 	t.Helper()
+	return admittingTheFixtureOn(t, policy, "github")
+}
+
+// admittingTheFixtureOn is admittingTheFixture with the default profile
+// serving provider — the provider a run of these fixtures is for, which the
+// profile job's admission gates on (projectpolicy.Admits). A node that is
+// silent about profiles is one that places no profile job at all under J5d-a,
+// so the profile is added the same way the list is: a caller's own profiles
+// block is the caller's, and one that carries none gets the fixture's.
+func admittingTheFixtureOn(t *testing.T, policy, provider string) json.RawMessage {
+	t.Helper()
 	var node map[string]any
 	if err := json.Unmarshal([]byte(policy), &node); err != nil {
 		t.Fatalf("the fixture's policy node is not an object: %v", err)
 	}
 	if _, ok := node["allow_repos"]; !ok {
 		node["allow_repos"] = []string{"github/acme/*"}
+	}
+	if _, ok := node["profiles"]; !ok {
+		var base map[string]any
+		if err := json.Unmarshal([]byte(projectPolicyServingProvider(provider, `["*"]`)), &base); err != nil {
+			t.Fatalf("the fixture's profile block is not an object: %v", err)
+		}
+		node["profiles"] = base["profiles"]
 	}
 	out, err := json.Marshal(node)
 	if err != nil {

@@ -38,7 +38,6 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/agent"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
@@ -561,8 +560,9 @@ func secretsRunConfig(t *testing.T, cfg string, spec *task.Spec, svc *secretsSer
 	return b
 }
 
-// fixtureJob is the job name the fixture's runs are in.
-func fixtureJob() string { return gcp.JobName(repoSlug, "app") }
+// fixtureJob is the job name the fixture's runs are in: the profile job the
+// fixture's published policy places a cloud run on (J5d-a; fixtureProfileJob).
+func fixtureJob() string { return fixtureProfileJob() }
 
 // imageEntryName is the catalog entry an image-env case's job is stamped with,
 // the way the flip's derived image stamps one (docs/image-env, D1370).

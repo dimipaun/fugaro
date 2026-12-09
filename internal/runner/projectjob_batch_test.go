@@ -79,13 +79,12 @@ func batchRun(t *testing.T, deployedJob, slug string, p *projectpolicy.Policy, f
 // TestABatchRunIsPlacedByItsDeployedJob is BR9's acceptance (F9, R6): on Batch
 // the run is placed by the deployed job its launch named in its environment,
 // exactly as a Cloud Run run is placed by the job the platform put it in. Both
-// classes of deployed job are here, because the identity a run adopts is not
-// what the name's class decides — "a shared project job" is a triple adopted
-// from the published policy, "the run's own per-repository job" is the phase-1
-// path with nothing adopted — and both are reached the same way: the value in
-// FUGARO_DEPLOYED_JOB, matched against the same candidates CLOUD_RUN_JOB is
-// matched against. A published policy is in hand in both cases, so a candidate
-// set exists and the per-repository name has something to be told apart from.
+// shapes of project job are here — a shared per-account job and a profile job —
+// because the identity a run adopts is not what the name's shape decides, and
+// both are reached the same way: the value in FUGARO_DEPLOYED_JOB, matched
+// against the same candidates CLOUD_RUN_JOB is matched against. A published
+// policy is in hand in both cases, so a candidate set exists and the name has
+// something to be told apart from.
 //
 // The last check is the other half of the acceptance: the name is what the run
 // reports to the credentials service, which is the value the gateway puts in
@@ -102,28 +101,27 @@ func TestABatchRunIsPlacedByItsDeployedJob(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
 	p := policyOf(map[string]config.JobProfile{projectpolicy.DefaultProfileName: profileOf("github")})
 	shared := gcp.ProjectJobName(projectpolicy.DefaultProfileName, "github", "")
-	perRepo := gcp.JobName(slug, identityWorkflow)
+	reported := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
 	for _, tc := range []struct {
-		name        string
-		deployed    string
-		want        jobTriple
-		wantProject bool
+		name     string
+		deployed string
+		want     jobTriple
 	}{
 		{"a shared project job", shared,
-			jobTriple{Profile: projectpolicy.DefaultProfileName, Provider: "github"}, true},
-		{"the run's own per-repository job", perRepo, jobTriple{}, false},
+			jobTriple{Profile: projectpolicy.DefaultProfileName, Provider: "github"}},
+		{"a profile job", reported,
+			jobTriple{Profile: projectpolicy.DefaultProfileName, Entry: config.DefaultCatalogEntry}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := batchRun(t, tc.deployed, slug, p, true)
-			profile, provider, account, err := r.jobIdentity(context.Background())
-			if err != nil {
+			if _, _, _, err := r.jobIdentity(context.Background()); err != nil {
 				t.Fatalf("jobIdentity(%s) = %v", tc.deployed, err)
 			}
-			if got := (jobTriple{Profile: profile, Provider: provider, Account: account}); got != tc.want {
+			if got := r.job; got != tc.want {
 				t.Fatalf("jobIdentity = %+v, want %+v (the triple %s was computed from)", got, tc.want, tc.deployed)
 			}
-			if _, project := r.projectJob(); project != tc.wantProject {
-				t.Fatalf("projectJob = %v, want %v: the deployed job's class is what the run is placed as", project, tc.wantProject)
+			if _, project := r.projectJob(); !project {
+				t.Fatal("the deployed job was not placed as a project job: every deployed job is one now")
 			}
 			job, err := r.jobName()
 			if err != nil {
@@ -235,45 +233,43 @@ func cloudRunForgedVars(deployedJob string) []string {
 // because the shape of that name is the launcher's too: the run then stops on
 // the name it cannot read back, exactly as it did before there was a Batch
 // path. Both halves of the placement are here, for the same reason the Batch
-// test asks for both: the triple the run adopts (nothing) and the name it
-// reports to the credentials service.
+// test asks for both: the identity the run adopts and the name it reports to
+// the credentials service.
 //
 // Mutation (run, restored): read FUGARO_BACKEND, or the shape of the name the
 // run was handed, instead of the platform's signals. The run is then placed by
-// FUGARO_DEPLOYED_JOB, adopts the shared project job's (profile, provider)
-// triple and reports that name to the service, while the container it was
-// handed is the per-repository job's: its provider, its admission list, its
-// clone URL and its account door all come from a name a launcher wrote.
+// FUGARO_DEPLOYED_JOB, adopts the shared per-account project job's (profile,
+// provider) triple and reports that name to the service, while the container
+// it was handed is the profile job's.
 func TestACloudRunIsPlacedByItsOwnExecution(t *testing.T) {
 	slug := identitySlug(t, "github", "acme/app")
 	p := policyOf(map[string]config.JobProfile{projectpolicy.DefaultProfileName: profileOf("github")})
 	shared := gcp.ProjectJobName(projectpolicy.DefaultProfileName, "github", "")
-	perRepo := gcp.JobName(slug, identityWorkflow)
+	reported := gcp.ProfileJobName(projectpolicy.DefaultProfileName, config.DefaultCatalogEntry)
 
 	t.Run("the run stays in the job the platform reported", func(t *testing.T) {
-		r := identityRun(t, perRepo, slug, nil, p, true)
+		r := identityRun(t, reported, slug, nil, p, true)
 		r.d.Env = cloudRunForgedVars(shared)
-		profile, provider, account, err := r.jobIdentity(context.Background())
-		if err != nil {
+		if _, _, _, err := r.jobIdentity(context.Background()); err != nil {
 			t.Fatalf("jobIdentity: %v", err)
 		}
-		if got := (jobTriple{Profile: profile, Provider: provider, Account: account}); got != (jobTriple{}) {
-			t.Fatalf("jobIdentity = %+v, want nothing adopted: the platform reported the per-repository job %s, and %s names a job the run is not in", got, perRepo, backend.DeployedJobEnv)
+		if got := r.job; got != (jobTriple{Profile: projectpolicy.DefaultProfileName, Entry: config.DefaultCatalogEntry}) {
+			t.Fatalf("jobIdentity = %+v, want the profile job %s the platform reported, and %s names a job the run is not in", got, reported, backend.DeployedJobEnv)
 		}
-		if _, project := r.projectJob(); project {
-			t.Errorf("the run was placed in the shared project job %s its environment named, not in the job the platform reported", shared)
+		if _, project := r.projectJob(); !project {
+			t.Error("the run was not placed in the job the platform reported")
 		}
 		job, err := r.jobName()
 		if err != nil {
 			t.Fatalf("jobName: %v", err)
 		}
-		if job != perRepo {
-			t.Fatalf("jobName = %q, want the Cloud Run job %q the platform reported", job, perRepo)
+		if job != reported {
+			t.Fatalf("jobName = %q, want the Cloud Run job %q the platform reported", job, reported)
 		}
 	})
 
 	t.Run("a name the launcher broke is not read as a Batch job", func(t *testing.T) {
-		r := identityRun(t, perRepo, slug, nil, p, true)
+		r := identityRun(t, reported, slug, nil, p, true)
 		// FUGARO_GCP_PROJECT as a launcher can write it, and the codec composes
 		// the name the run is handed out of it: the result is no Cloud Run
 		// execution at all, which is the shape the Batch branch must not be
