@@ -58,7 +58,7 @@ const e2eWorkflow = "app"
 // and not a credential.
 var e2eExecution = backend.ExecID{
 	GCPProject: "aurora-fp", Region: "us-east5",
-	Job: gcp.JobName(e2eBudgetSlug, e2eWorkflow), Name: "fugaro-budget-e2e-x7k2p",
+	Job: gcp.ProfileJobName("standard", cloudEntry), Name: "fugaro-budget-e2e-x7k2p",
 }
 
 type budgetRig struct {
@@ -129,6 +129,7 @@ func runBudget(t *testing.T, auth, mode, script string, onStart func(r *budgetRi
 	r.db.Set(budget.PathLimits, budget.Limits{MaxReserveMicros: m(5_000_000)})
 	r.db.Set(budget.PathCapsGlobal, budget.GlobalCaps{DailyMicros: m(150_000_000), PerRunMicros: m(20_000_000)})
 	r.db.Set(budget.PathCapsRepo(e2eBudgetSlug), budget.RepoCaps{DailyMicros: m(60_000_000), PerRunMicros: m(20_000_000)})
+	publishProfilePolicy(r.db)
 
 	// The launcher: ask the installation's credentials service for this run's
 	// identity, and hand the execution the ticket it was issued (LM6, LM18).
@@ -208,7 +209,7 @@ func runBudget(t *testing.T, auth, mode, script string, onStart func(r *budgetRi
 		"--managed-settings", filepath.Join(managed, "managed-settings.json")}
 	cmd := exec.CommandContext(ctx, fugaro, args...)
 	env := append([]string{
-		"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+		"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "GIT_CONFIG_GLOBAL=" + cloneRewrite(t, tmp, remote), "GIT_CONFIG_NOSYSTEM=1",
 		"FUGARO_BUDGET_MODE=" + mode, "FUGARO_BUDGET_GRACE=5s",
 		// The job's own names: this process is a Cloud Run execution of the
 		// repository's job and not a local invocation (D149), so `fugaro exec`

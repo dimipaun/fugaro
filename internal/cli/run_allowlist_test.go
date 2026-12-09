@@ -28,8 +28,51 @@ import (
 func publishPolicy(t *testing.T, f *launchBudgetFixture, policy string) {
 	t.Helper()
 	f.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	f.db.Set(projectpolicy.PathShared(), json.RawMessage(policy))
+	f.db.Set(projectpolicy.PathShared(), json.RawMessage(withLaunchJob(policy)))
 }
+
+// withLaunchJob gives a published policy what every launch needs of one since
+// J5d-a: the mapping that places the fixtures' workflows on the profile job
+// they deploy, and the standard profile that job is of. A policy that already
+// carries either keeps it, and one that is not a JSON object (a test of the
+// refusal) is published as it is.
+func withLaunchJob(policy string) string {
+	var doc map[string]json.RawMessage
+	if json.Unmarshal([]byte(policy), &doc) != nil || doc == nil {
+		return policy
+	}
+	if _, ok := doc["workflow_images"]; !ok {
+		doc["workflow_images"] = json.RawMessage(launchFixtureMapping)
+	}
+	if _, ok := doc["profiles"]; !ok {
+		doc["profiles"] = json.RawMessage(`{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}`)
+	}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return policy
+	}
+	return string(out)
+}
+
+// launchFixtureMapping maps every (repository, workflow) the fixtures launch to
+// the one entry newCloudFixture deploys a profile job for.
+var launchFixtureMapping = func() string {
+	m := map[string]string{}
+	for repo, workflows := range map[string][]string{"acme/app": {"web", "app", "default"}, "acme/other": {"web", "svc", "default"}} {
+		for _, w := range workflows {
+			key, err := projectpolicy.WorkflowImageKey("github", repo, w)
+			if err != nil {
+				panic(err)
+			}
+			m[strings.ReplaceAll(key, "/", "%2F")] = projectJobMappedEntry
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}()
 
 // markRules writes the rules marker alone: a project-centric installation
 // whose owner has deployed the rules but published no policy yet.

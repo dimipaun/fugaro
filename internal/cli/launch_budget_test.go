@@ -72,6 +72,9 @@ func newLaunchBudgetWith(t *testing.T, mode string, members ...string) *launchBu
 	// — a fixture that published this release's node onto an older image is a
 	// run that halts at bootstrap, which is the state that gate refuses.
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releasePolicy)
+	// The seeds above replace the config subtree newCloudFixture published the
+	// migrated project's policy into.
+	publishPolicy(t, f, projectJobPolicy)
 	return f
 }
 

@@ -26,6 +26,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -124,6 +125,13 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 		"\nuser: someone@example.com\nmax_parallel: 2\n" + f.budget.ConfigBlock() +
 		"credentials_service:\n  url: " + credentialsServiceURL + "\n" +
 		"endpoints: { run: " + f.run.URL + "/, logging: " + f.logging.URL + "/, iam_credentials: " + f.iam.URL + "/, " + extra(extraEndpoints) + "no_auth: true }\n" +
+		// The profile's provider is quoted so that a test that switches the
+		// repository's provider by replacing the first "provider: github" of
+		// this file switches the repository's.
+		"profiles: { standard: { provider: \"github\", cpu: 2, memory: 4Gi, timeout_class: 6h } }\n" +
+		// A published policy is judged against the base image's release (the
+		// launch gate that reads its version), as the build record says.
+		"base_images: { base: us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:" + nodeRelease + " }\n" +
 		"repos:\n  acme/app: { provider: github, base_branch: main, workflows: [web] }\n"
 	f.service = credentialsServiceURL
 	// The project config is aurora's, in a config directory of the test's
@@ -165,7 +173,55 @@ func newCloudFixture(t *testing.T, extraEndpoints ...string) *cloudFixture {
 	// test that made it the asks of every launch of every test before it.
 	serveTickets(t)
 	forgetTicketAsks(f.service)
+	// Every launch runs on a profile job (J5d-a), which only a published
+	// policy and its workflow mapping place: the migrated project is every
+	// fixture's world, and a test that wants the refusal publishes another.
+	f.budget.DB.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
+	f.budget.DB.Set(projectpolicy.PathShared(), json.RawMessage(strings.Replace(projectJobPolicy, `["github/acme/*"]`, `["*"]`, 1)))
+	profileJob := gcp.ProfileJobName("standard", projectJobMappedEntry)
+	f.run.AddJob(profileJob, "2", "4Gi")
+	f.run.SetJobTimeout(profileJob, projectJobTimeout+backend.TaskTimeoutSlack)
+	stubRepoConfigRead(t)
 	return f
+}
+
+// cloudRepoYAML is the fugaro.yaml every repository of a fixture answers its
+// launch's read with: one clone workflow under each name the fixtures launch.
+var cloudRepoYAML = `version: 1
+project: aurora
+git:
+  provider: PROVIDER
+  base_branch: main
+agent:
+  review_rounds: 2
+workflows:
+` + cloudRepoWorkflows
+
+// cloudRepoWorkflows is cloudRepoYAML's workflows block: a launch reads the
+// document of the repository it names, which these fixtures do not have in a
+// checkout, and its workflow is whichever the fixture's config lists.
+var cloudRepoWorkflows = func() string {
+	var b strings.Builder
+	for _, w := range []string{"web", "svc", "default", "app"} {
+		b.WriteString("  " + w + ":\n    checkout: clone\n    commands:\n      build: sh build.sh\n      test: sh test.sh\n    timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }\n")
+	}
+	return b.String()
+}()
+
+// stubRepoConfigRead answers the launch's read of a repository's fugaro.yaml
+// at its ref, which a launch from outside the repository's checkout makes
+// through the credentials service (J5d-a: every launch decides its job by it).
+func stubRepoConfigRead(t *testing.T) {
+	t.Helper()
+	prev := readRepoConfigAtRef
+	readRepoConfigAtRef = func(_ context.Context, e *cloudEnv, repo, _ string) ([]byte, error) {
+		provider := e.localRepoProvider(repo)
+		if provider == "" {
+			provider = "github"
+		}
+		return []byte(strings.Replace(cloudRepoYAML, "PROVIDER", provider, 1)), nil
+	}
+	t.Cleanup(func() { readRepoConfigAtRef = prev })
 }
 
 // serveTickets answers the ticket route for the fixture in place: the launch
@@ -425,6 +481,13 @@ func (f *cloudFixture) appendConfig(t *testing.T, yaml string) {
 	if f.service != "" && (strings.HasPrefix(yaml, "credentials_service:") || strings.Contains(yaml, "\ncredentials_service:")) {
 		dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "credentials_service:")
 		f.service = ""
+	}
+	// The profile and the base image the harness's config declares are replaced
+	// the same way by a test that declares its own.
+	for _, key := range []string{"profiles:", "base_images:"} {
+		if strings.HasPrefix(yaml, key) || strings.Contains(yaml, "\n"+key) {
+			dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), key)
+		}
 	}
 	path := os.Getenv("FUGARO_CONFIG")
 	data, err := os.ReadFile(path)
