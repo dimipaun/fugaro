@@ -53,6 +53,11 @@ func reportRecipeCheckout(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(recipes, "report.yaml"), []byte(digestRepoRecipe), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// The checkout's own document is what a launch from it reads: it has to
+	// declare the workflow the launch names, or there is no profile job (J5d-a).
+	if err := os.WriteFile(filepath.Join(dir, "fugaro.yaml"), []byte(strings.Replace(cloudRepoYAML, "PROVIDER", "github", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 }

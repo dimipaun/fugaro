@@ -687,8 +687,10 @@ func TestPrecheckUnreadableExits2(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
 	f.db.Refuse(503, "UNAVAILABLE", "", "down")
 	_, _, err := runBudget(t)
-	if ExitCode(err) != ExitRemoteError || err == nil || !strings.Contains(err.Error(), "fail closed") {
-		t.Fatalf("err = %v", err)
+	// Every launch reads the policy first now (J5d-a), so the unreadable
+	// database is refused there, before the pre-check's own read.
+	if ExitCode(err) != ExitRemoteError || err == nil || !strings.Contains(err.Error(), "503") {
+		t.Fatalf("err = %v (exit %d)", err, ExitCode(err))
 	}
 	if launchedAny(f) || len(askedTickets(t, f.service)) != 0 {
 		t.Fatal("an unreadable database must not launch or ask for an identity")
