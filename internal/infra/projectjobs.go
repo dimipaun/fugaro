@@ -230,6 +230,24 @@ func catalogEntryImage(registryHost, sharedRegistry string, e config.Entry) stri
 	return registryHost + "/" + sharedRegistry + "/" + catalogImagePrefix + e.Name + ":latest"
 }
 
+// policyRepos is every repository the local config enrolls, as
+// projectpolicy.DeriveOwnAccounts reads them: keyed by the repository as the
+// local file spells it (owner/name), each with the provider its own repos entry
+// names. The derivation publishes each account's OWN allow_data_to, so it
+// resolves the provider of every repository an account may name — not only of
+// the entries that name accounts themselves (PolicyRepoAccounts), which is the
+// list it replaces.
+func policyRepos(lc *localcfg.Config) map[string]projectpolicy.RepoAccount {
+	if len(lc.Repos) == 0 {
+		return nil
+	}
+	out := make(map[string]projectpolicy.RepoAccount, len(lc.Repos))
+	for repo, r := range lc.Repos {
+		out[repo] = projectpolicy.RepoAccount{Provider: r.Provider}
+	}
+	return out
+}
+
 // projectJobs is ProjectJobs with the named profiles carried: no job is
 // composed for them, and the installation's own document carries the job it
 // deployed for each instead (CarriedProjectJobs, and internal/cli's
@@ -275,14 +293,14 @@ func projectJobs(lc *localcfg.Config, bucket string, vertex bool, carried []stri
 	// refuse describes a job no workflow could ever select.
 	//
 	// The rules are the policy's own, and so is the accounts block they are
-	// judged against: it is derived here from the same config by the same
-	// function `fugaro project policy publish` derives it with
-	// (projectpolicy.DeriveAccounts), so a profile that names an account
-	// nothing defines, or admits a repository its account does not cover, is
-	// refused at init with the sentence publish would print — and never
-	// deployed as a job whose token is bounded by a list no node states.
+	// judged against: it is derived here from the config by
+	// projectpolicy.DeriveOwnAccounts — each account's own allow_data_to, which
+	// no profile widens — so a profile that names an account nothing defines, or
+	// admits a repository its account's own record does not cover, is refused at
+	// init with the sentence the publisher prints — and never deployed as a job
+	// whose token is bounded by a list no node states.
 	profiles := profilesAsPolicy(lc.Profiles)
-	accounts, err := projectpolicy.DeriveAccounts(profiles, lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepoAccounts())
+	accounts, err := projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, policyRepos(lc))
 	if err != nil {
 		return nil, userErr("%v", err)
 	}

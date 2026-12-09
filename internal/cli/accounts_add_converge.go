@@ -549,10 +549,30 @@ func accountsAddPublishLine(name, typ string, st initflow.StageResult, allow []s
 
 // projectPublishMembers is the accounts block a publish derives from the local
 // config, for the lines that have to say what the node carries: the derivation
-// is projectpolicy.DeriveAccounts, which is the one the Policy stage writes
+// is projectpolicy.DeriveOwnAccounts, which is the one the Policy stage writes
 // through, so this is a read of the same derivation and never a second one.
 func projectPublishMembers(lc *localcfg.Config) (map[string]projectpolicy.Account, error) {
-	return projectpolicy.DeriveAccounts(policyProfiles(lc), lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepoAccounts())
+	return projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, policyRepos(lc))
+}
+
+// policyRepos is every repository the local config enrolls, as
+// projectpolicy.DeriveOwnAccounts reads them: keyed by the repository as this
+// file spells it (owner/name), each with the provider its own repos entry names.
+//
+// The derivation publishes each account's OWN allow_data_to, so it resolves the
+// provider of every repository an account may name — not only of the entries
+// that name accounts themselves (PolicyRepoAccounts), which is the list this
+// replaces: an account's record names its repositories and says nothing about
+// which entries name accounts.
+func policyRepos(lc *localcfg.Config) map[string]projectpolicy.RepoAccount {
+	if len(lc.Repos) == 0 {
+		return nil
+	}
+	out := make(map[string]projectpolicy.RepoAccount, len(lc.Repos))
+	for repo, r := range lc.Repos {
+		out[repo] = projectpolicy.RepoAccount{Provider: r.Provider}
+	}
+	return out
 }
 
 // accountsAddProfileOf is the profile that now serves name: what the block
