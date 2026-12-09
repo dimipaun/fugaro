@@ -45,8 +45,15 @@ func reachBundle(t *testing.T) []byte {
 // TestCascadeAdmitsByAccountReach is R1's rule from the cascade's side: the
 // account whose own record covers the repository is a candidate and the one
 // whose record does not is not, whichever of the two spellings the record is
-// written in. The round robin would have picked the second one first, which is
-// what makes this a test of the admission rather than of the order.
+// written in.
+//
+// The counter is turned to the second candidate on purpose, and it is the whole
+// of what makes this a test of the admission rather than of the offer's order:
+// both accounts are tier A, neither carries a mark, so the tie-break's first
+// turn (creds' leastRecentlyExhausted) would reach the second — the one this
+// repository is NOT offered — so an admission that admitted every account would
+// serve it. The call is answered the first account because the second is not in
+// the list at all, which is what the assertion below reads.
 func TestCascadeAdmitsByAccountReach(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -62,6 +69,7 @@ func TestCascadeAdmitsByAccountReach(t *testing.T) {
 						reachAccount(testAccount, tc.field, testOtherRepo)))
 				s.policy.admissions = map[string]*projectpolicy.RepoPolicy{}
 			})
+			s.turnTheCounter(1)
 
 			resp, body := s.call(t, callBody("reach"))
 			if resp.StatusCode != http.StatusOK {
