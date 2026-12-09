@@ -62,7 +62,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/gateway"
-	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -374,6 +373,19 @@ type AuthConfig struct {
 	// the launcher puts the Fugaro project in fp (internal/cli's launch) and
 	// Firebase issues the token for its own project id.
 	FirebaseProject string
+	// GCPProject is the GCP project this installation's job service accounts
+	// live in, spelled by the deployment (FUGARO_GCP_PROJECT). It is what the
+	// profile-job class's one account is derived from, so it is a class's own
+	// interface and not a detail: an installation whose job tables the job
+	// model's switch has retired (J5c) holds no row that could spell the
+	// project, and a service that read the rows alone would refuse to start the
+	// one class that serves its runs.
+	//
+	// Empty leaves the derivation to the rows below, which is what a deployment
+	// that names no project gets: the profile-job account is then built at the
+	// project those rows agree on, and where they agree on none the class has
+	// no account.
+	GCPProject string
 	// Audience is the audience every caller's Google ID token must carry —
 	// the service's own URL, which is what Cloud Run IAM checked it against.
 	// The two classes that are people — the person class and the launcher
@@ -640,33 +652,6 @@ type AuthConfig struct {
 	// the identity that may knock and the identity that is served are one value
 	// read twice rather than two derivations that agree by luck.
 	BuildAccounts []string
-	// RepoBuildAccounts are one REPOSITORY's builds (B4.3, R5, D2076, D2077):
-	// the service accounts a repository's image build and daily check run as,
-	// one per repository, and the caller class of the build-credentials route
-	// and of nothing else.
-	//
-	// It is NOT BuildAccounts. That list is the installation's own catalog-build
-	// identity, one per Fugaro project, which bakes shared images and names no
-	// repository; this one is a repository's own build, which names exactly one
-	// repository and is served exactly that repository's credentials (G20). The
-	// two are different accounts of different derivations
-	// (gcp.BuildIdentityAccountID and gcp.BuildServiceAccountID) and the two
-	// classes are told apart by which route read the token, so a service that
-	// merged them would serve a project's build one repository's credentials.
-	//
-	// A row carries the binding the class is: the repository's slug (the key
-	// the workflow-secrets record is written under and the name every audit line
-	// of this service is keyed by), the canonical repository name the published
-	// policy speaks, and the provider the repository is held at. All three are
-	// derived from the deployment (RepoBuildAccountsFor) and none is a field of
-	// a call: a build that could name its own repository or its own provider
-	// would be a build that could ask for another repository's credentials,
-	// which is the whole of what G20 refuses.
-	//
-	// It is held against EVERY other list in NewAuthenticator, like
-	// BuildAccounts and for the same reason: one address in two classes is a
-	// caller whose class is decided by which route read the token.
-	RepoBuildAccounts []RepoBuildAccount
 	// Now is the clock, for tests; nil means time.Now.
 	Now func() time.Time
 }
@@ -694,6 +679,13 @@ type Authenticator struct {
 	// of the profile-job class, and the class's whole reach is the run
 	// identity's claim set.
 	profileJobAccount string
+	// jobProject is the GCP project every job account of this installation
+	// lives in: the deployment's own spelling (AuthConfig.GCPProject) where it
+	// names one, and the project the account rows agree on otherwise, or ""
+	// where they agree on none. It is the project profileJobAccount is built at
+	// and the one the ticket route holds an ask's account to, so a converged
+	// installation whose job tables are gone still answers it.
+	jobProject string
 	// verifierAccounts maps a presented email, folded the same way, to the
 	// configured spelling of that verifier: the list the verify route's caller
 	// class is (C3.9f). It is read by VerifyVerifier and by nothing else — the
@@ -740,31 +732,21 @@ type Authenticator struct {
 	// branch of Verify consults it, which is what keeps a build off the run
 	// routes.
 	buildAccounts map[string]string
-	// repoBuildAccounts maps a presented email, folded the same way, to the
-	// repository's build row (B4.3): the class the build-credentials route is
-	// answered by, read by VerifyRepoBuild and by nothing else. Like every other
-	// list here it is read by one entry point — that route is answered ahead of
-	// the shared parse — so no branch of Verify consults it, which is what keeps
-	// a repository's build off the run routes.
-	repoBuildAccounts map[string]RepoBuildAccount
-	now               func() time.Time
+	now           func() time.Time
 }
 
 // NewAuthenticator validates the configuration and returns the verifier.
 func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
-	// The profile-job class's one account is derived here because the class is
-	// read further down: a converged job-model installation holds the
-	// repository rows alone, whose three job classes are empty, and serves its
-	// runs as the one profile job (J5c).
-	//
-	// A service with NO job class at all starts, and that is the loosening T8
-	// makes (F13, R6): with the repository table gone the first-key case is an
-	// installation with no repository and no job, and the owner's answer of
-	// 2026-12-04 lifted the guard rather than refuse to deploy the service that
-	// key is set through. Every run of such an installation is refused at the
-	// pairing, which is fail-closed and not a service that admits nobody by
-	// accident.
-	profileJobProject := accountProject(configuredJobAccountEmails(cfg))
+	// The profile-job class's one account is derived before the guard, because
+	// the guard counts it. The project is the deployment's own spelling
+	// (GCPProject) where it names one, and the project the account rows below
+	// agree on otherwise: an installation whose job tables the job model's
+	// switch has retired (J5c) spells it here and holds no row that could, and
+	// a converged one would then be refused the class that serves its runs.
+	profileJobProject := cfg.GCPProject
+	if profileJobProject == "" {
+		profileJobProject = accountProject(configuredJobAccountEmails(cfg))
+	}
 	switch {
 	case cfg.Project == "":
 		return nil, errors.New("credsvc: no Fugaro project: the fp claim could not be checked")
@@ -1085,84 +1067,15 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		}
 		builds[folded] = email
 	}
-	// A repository's build class (B4.3), read LAST so that every list above is
-	// already in hand and held against it: the rows are read the same way the
-	// project build identity's are, and each row is held to the two facts its
-	// own class needs and to nothing else — the address a presented claim is
-	// matched by (the rule every list here is held to), and the repository the
-	// binding is, because a row with no repository would be a build this
-	// service could not name a repository for and would therefore have to
-	// refuse every call of. A provider is required too: the provider is the
-	// deployment's answer and never a call's, so a row that named none would be
-	// a build whose git credential this service could not choose.
-	//
-	// An empty list is not a missing gate: an installation that runs no
-	// repository's build names none, and the class is then one no caller
-	// belongs to.
-	repoBuilds := make(map[string]RepoBuildAccount, len(cfg.RepoBuildAccounts))
-	for _, row := range cfg.RepoBuildAccounts {
-		folded, ok := foldEmail(row.Email)
-		if !ok {
-			return nil, errors.New("credsvc: a repository's build service account is not a printable ASCII email address")
-		}
-		if row.Slug == "" || row.Repo == "" {
-			return nil, errors.New("credsvc: a repository's build account names no repository, so the credentials it would be served could not be read")
-		}
-		if row.Provider != gitprov.KindGitHub && row.Provider != gitprov.KindBitbucket {
-			// The provider decides which credential the route issues from and
-			// which host the answer names, and it is the deployment's answer:
-			// one this service does not know is a build whose git credential it
-			// cannot choose, which is a refusal here rather than a route that
-			// serves a build half of what it asked for.
-			return nil, errors.New("credsvc: a repository's build account names a provider this service does not mint at")
-		}
-		if _, isJob := accounts[folded]; isJob {
-			return nil, errors.New("credsvc: a repository's build service account is also one of the installation's job service accounts, so one caller would be two classes")
-		}
-		if _, isShared := shared[folded]; isShared {
-			return nil, errors.New("credsvc: a repository's build service account is also a shared project job's service account, so one caller would be two classes")
-		}
-		if _, isReview := review[folded]; isReview {
-			return nil, errors.New("credsvc: a repository's build service account is also one of the review job accounts, so one caller would be two classes")
-		}
-		if _, isVerifier := verifiers[folded]; isVerifier {
-			return nil, errors.New("credsvc: a repository's build service account is also one of the installation's verifiers, so one caller would be two classes")
-		}
-		if _, isPerson := people[folded]; isPerson {
-			return nil, errors.New("credsvc: a repository's build service account is also one of the installation's people, and a build class is an automation")
-		}
-		if _, isLauncher := launchers[folded]; isLauncher {
-			return nil, errors.New("credsvc: a repository's build service account is also one of the installation's launchers, and a build class is an automation")
-		}
-		if _, isOrchestrator := orchestrators[folded]; isOrchestrator {
-			return nil, errors.New("credsvc: a repository's build service account is also the installation's orchestrator daemon, so one caller would be two classes")
-		}
-		if _, isRosterServiceAccount := serviceAccounts[folded]; isRosterServiceAccount {
-			return nil, errors.New("credsvc: a repository's build service account is also one of the roster's service accounts, so one caller would be two classes")
-		}
-		if coordinator != "" && folded == coordinator {
-			return nil, errors.New("credsvc: a repository's build service account is also the installation's coordinator, so one caller would be two classes")
-		}
-		if _, isBuild := builds[folded]; isBuild {
-			return nil, errors.New("credsvc: a repository's build service account is also the installation's catalog-build identity, so one caller would be two classes")
-		}
-		if prev, dup := repoBuilds[folded]; dup {
-			if prev.Slug != row.Slug {
-				return nil, errors.New("credsvc: one build service account is bound to two repositories")
-			}
-			continue
-		}
-		repoBuilds[folded] = row
-	}
 	// The profile-job class's one account (spec item 5, C-RS): derived from the
 	// project the installation's own account rows are spelled in, exactly as
 	// the ticket route derives the account it admits an ask by (R4, F12), so a
 	// deployment cannot admit an account nobody deployed or refuse the one that
-	// exists. The project is the one read above the guard, over every row class
-	// this configuration holds — including the repositories' own build rows,
-	// which are the rows a converged installation keeps and the only ones that
-	// then spell its project. Rows that agree on no project leave it "", and no
-	// caller is then of the class.
+	// exists. The project is the one read above the guard: the deployment's own
+	// spelling (GCPProject) where it names one, and the project every row class
+	// this configuration holds agrees on otherwise — which a converged
+	// installation (J5c), holding no such row, spells on its own. A project
+	// neither source names leaves it "", and no caller is then of the class.
 	profileJobAccount := ""
 	if profileJobProject != "" {
 		profileJobAccount = ProfileJobAccount(profileJobProject)
@@ -1197,6 +1110,7 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		sharedAccounts:          shared,
 		reviewAccounts:          review,
 		profileJobAccount:       profileJobAccount,
+		jobProject:              profileJobProject,
 		verifierAccounts:        verifiers,
 		personAccounts:          people,
 		launcherAccounts:        launchers,
@@ -1204,7 +1118,6 @@ func NewAuthenticator(cfg AuthConfig) (*Authenticator, error) {
 		orchestratorAccounts:    orchestrators,
 		coordinatorAccount:      coordinator,
 		buildAccounts:           builds,
-		repoBuildAccounts:       repoBuilds,
 		now:                     now,
 	}, nil
 }
@@ -1695,52 +1608,6 @@ func (a *Authenticator) VerifyBuildCaller(ctx context.Context, tok string) (stri
 		return "", err
 	}
 	return account, nil
-}
-
-// VerifyRepoBuild admits the caller of the build-credentials route (build.go),
-// or refuses it with ErrUnverifiedJob (the caller is not one of this
-// installation's repositories' build accounts) or ErrUnavailable (the key set
-// could not be read). It answers the row the address matched — the repository,
-// its slug and its provider — or the zero row with an error, never a partially
-// verified caller.
-//
-// It is VerifyBuildCaller's mechanism against one more list and not a seventh
-// spelling of the token check: the signature, the issuer, the email fold and the
-// token's own window are the same shared code (callerClaims, checkCallerToken),
-// and the audience is this class's own line (checkCallerAudience) exactly as it
-// is every other class's — this service's own URL and nothing else, like every
-// class whose caller is not a person.
-//
-// The class is the whole of the difference from VerifyBuildCaller, and it is
-// B4.3's: a repository's build is the account its image build and daily check
-// run as (gcp.BuildServiceAccountID), which holds no run identity and is a job
-// of no repository — so there is nothing to pair and nothing the call decides.
-// The repository the caller is served IS the row, and no field of the call can
-// reach it (G20): a build of one repository is answered that repository's
-// credentials and never a name it typed.
-//
-// It takes the caller's token directly for VerifyBuildCaller's reason: the route
-// is answered ahead of RequestFromHTTP, because a build holds no run identity
-// and the shared parse refuses a call that has none.
-func (a *Authenticator) VerifyRepoBuild(ctx context.Context, tok string) (RepoBuildAccount, error) {
-	now := a.now()
-	claims, folded, err := a.callerClaims(ctx, tok)
-	if err != nil {
-		return RepoBuildAccount{}, err
-	}
-	if err := checkCallerAudience(claims, a.cfg.Audience); err != nil {
-		return RepoBuildAccount{}, err
-	}
-	row, ok := a.repoBuildAccounts[folded]
-	if !ok {
-		// The reason names the class and never the address, for the reason
-		// VerifyVerifier's does.
-		return RepoBuildAccount{}, fmt.Errorf("%w: the caller is not one of this installation's repositories' build service accounts, so it may not mint a build's credentials", ErrUnverifiedJob)
-	}
-	if err := checkCallerToken(claims, now); err != nil {
-		return RepoBuildAccount{}, err
-	}
-	return row, nil
 }
 
 // LauncherCaller is a verified launcher (D1938): a member of the installation

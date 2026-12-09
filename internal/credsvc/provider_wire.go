@@ -70,9 +70,9 @@ const HeaderProvider = "X-Fugaro-Provider"
 //
 // The route has a path of its own rather than being the Messages path with a
 // header on it, and that is this service's one-class-per-route rule read where
-// it costs something (wire.go's own note on BuildCredentialsPath): a route
-// whose answer depends on whether a header happened to be present is one
-// path serving two caller classes, and the class is what decides which rules
+// it costs something: a route whose answer depends on whether a header
+// happened to be present is one path serving two caller classes, and the
+// class is what decides which rules
 // the call is checked against — the cascade's selection, or the provider
 // rules of the published policy (R11, the whole of KS4). The segment is the
 // prefix rather than a second exact path so that the provider's own path is

@@ -309,9 +309,6 @@ func (secretsRouteVerifier) VerifyLauncher(context.Context, string) (credsvc.Lau
 func (secretsRouteVerifier) VerifyBuildCaller(context.Context, string) (string, error) {
 	return "", errNoSecretsRouteClass
 }
-func (secretsRouteVerifier) VerifyRepoBuild(context.Context, string) (credsvc.RepoBuildAccount, error) {
-	return credsvc.RepoBuildAccount{}, errNoSecretsRouteClass
-}
 
 // secretsRoutePolicy is the published policy, which the workflow-secrets route
 // reads none of (workflowsecrets.go's own account): an installation with no
