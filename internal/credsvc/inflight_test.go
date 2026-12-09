@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
 // The node this service meets while an upgrade is in flight.
@@ -37,6 +39,22 @@ func testV4PolicyDoc() string {
 		"credentials": {"fallback": "auto"},
 		"craft_credentials": [{"name": "openrouter-main", "type": "openrouter"}],
 		"craft_pools": [{"name": "coder", "strategy": "failover", "members": ["openrouter-main"]}]
+	}`
+}
+
+// testV12PauseOffDoc is the node the release before this one published with the
+// pause switch off: version 12, and `pause.mode: off`, the member this release's
+// migration rewrites into `on_exhausted: [halt]`.
+func testV12PauseOffDoc() string {
+	return `{
+		"version": 12,
+		"budget": ` + testBudgetDoc + `,
+		"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"],
+		"accounts": {
+			"default": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]},
+			"` + testAccount + `": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]}
+		},
+		"pause": {"mode": "off"}
 	}`
 }
 
@@ -150,5 +168,24 @@ func TestServiceStillRefusesANodeItIsNotTheSuccessorOf(t *testing.T) {
 				t.Fatalf("Shared refused with %v, want a *projectpolicy.VersionError", err)
 			}
 		})
+	}
+}
+
+// A node the policy migration has not reached still halts when the project
+// turned pausing off. The release behind wrote `pause.mode: off` and no
+// `on_exhausted`, and `fugaro update` rewrites the switch into
+// `on_exhausted: [halt]`; until it does, the service reads the switch as the
+// halt it always was rather than reading the absent list as a pause — the wrong
+// answer silently. The service reads the node through its own carry-forward,
+// which is the same decision put to the document the migration would produce.
+func TestAnUnmigratedPauseOffSwitchStillHalts(t *testing.T) {
+	g := &docGetter{docs: map[string]string{projectpolicy.PathShared(): testV12PauseOffDoc()}}
+	s := newPauses(t, func(_ *svc, cfg *Config) { cfg.Policy = RTDBPolicy{DB: g} })
+	a, at := s.answerPause(t, "", s.now.Add(2*time.Hour))
+	if a != runstore.ActionHalt {
+		t.Errorf("the action is %q, want %q: a node whose pause switch is off is a halt", a, runstore.ActionHalt)
+	}
+	if !at.IsZero() {
+		t.Errorf("a halt names the instant %v, want none: nothing is recorded to resume", at)
 	}
 }

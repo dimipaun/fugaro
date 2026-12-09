@@ -78,6 +78,13 @@ func (s *pauses) withPauseMode(mode string) {
 	s.policy.shared.Pause = &projectpolicy.Pause{Mode: mode}
 }
 
+// withOnExhausted writes the project's on-exhausted list, with the three
+// durations left at their defaults: what the service decides from when a
+// credential is exhausted past the in-job floor (D3853).
+func (s *pauses) withOnExhausted(steps ...string) {
+	s.policy.shared.Pause = &projectpolicy.Pause{OnExhausted: steps}
+}
+
 // withoutOrchestrator turns the project's own switch off, which is D3186's
 // second half: the installation runs one and this project does not use it.
 func (s *pauses) withoutOrchestrator() {
@@ -406,7 +413,9 @@ func TestTheActionIsTheServices(t *testing.T) {
 // answer of 2026-12-07): a project may turn pausing off, and the service then
 // answers halt where it would have answered pause — no suspend, no resume, no
 // record. The in-job wait is unchanged and still applies, because it needs
-// nothing of this service and nothing of a resume.
+// nothing of this service and nothing of a resume. The switch is the member the
+// migration rewrites into `on_exhausted: [halt]`, and it stays a halt rule so a
+// node the migration has not reached halts exactly as it did.
 func TestPauseOffHaltsRatherThanPauses(t *testing.T) {
 	t.Run("a reset beyond wait_in_job halts", func(t *testing.T) {
 		s := newPauses(t, nil)
@@ -444,6 +453,54 @@ func TestPauseOffHaltsRatherThanPauses(t *testing.T) {
 		s := newPauses(t, nil)
 		if a, _ := s.answerPause(t, "", s.now.Add(2*time.Hour)); a != runstore.ActionPause {
 			t.Errorf("the action is %q, want %q: an absent block pauses as it always has", a, runstore.ActionPause)
+		}
+	})
+}
+
+// TestOnExhaustedDecidesHaltOrPause is D3853 read at the service: the project's
+// ordered list ends in halt or pause, and this release serves both as terminal
+// steps, so the first step decides whether a credential exhausted past the
+// in-job floor ends the run or suspends it. The in-job wait is unchanged — it
+// needs nothing of this service and nothing of a resume — and an absent or
+// empty member reads as the one-element [pause] every release has behaved as.
+func TestOnExhaustedDecidesHaltOrPause(t *testing.T) {
+	t.Run("[halt] beyond wait_in_job halts", func(t *testing.T) {
+		s := newPauses(t, nil)
+		s.withOnExhausted(projectpolicy.PauseStepHalt)
+		a, at := s.answerPause(t, "", s.now.Add(2*time.Hour))
+		if a != runstore.ActionHalt {
+			t.Errorf("the action is %q, want %q: the list says halt", a, runstore.ActionHalt)
+		}
+		if !at.IsZero() {
+			t.Errorf("a halt names the instant %v, want none: nothing is recorded to resume", at)
+		}
+	})
+
+	t.Run("[pause] beyond wait_in_job pauses", func(t *testing.T) {
+		s := newPauses(t, nil)
+		s.withOnExhausted(projectpolicy.PauseStepPause)
+		if a, _ := s.answerPause(t, "", s.now.Add(2*time.Hour)); a != runstore.ActionPause {
+			t.Errorf("the action is %q, want %q: the list says pause", a, runstore.ActionPause)
+		}
+	})
+
+	t.Run("no list is the one-element [pause]", func(t *testing.T) {
+		s := newPauses(t, nil)
+		s.policy.shared.Pause = &projectpolicy.Pause{}
+		if a, _ := s.answerPause(t, "", s.now.Add(2*time.Hour)); a != runstore.ActionPause {
+			t.Errorf("the action is %q, want %q: an empty list reads as [pause]", a, runstore.ActionPause)
+		}
+	})
+
+	t.Run("a reset nearer than wait_in_job is still waited out in the job", func(t *testing.T) {
+		s := newPauses(t, nil)
+		s.withOnExhausted(projectpolicy.PauseStepHalt)
+		a, at := s.answerPause(t, "", s.now.Add(3*time.Minute))
+		if a != runstore.ActionWait {
+			t.Errorf("the action is %q, want %q: the in-job wait is unchanged whatever the list says", a, runstore.ActionWait)
+		}
+		if !at.IsZero() {
+			t.Errorf("a wait names the instant %v, want none", at)
 		}
 	})
 }
