@@ -505,14 +505,13 @@ func TestManagedSettingsRemovedAtRunEnd(t *testing.T) {
 // invocation takes no such precondition at all
 // (TestALocalRunNeedsNoManagedSettingsDirectory; the #3481 finding).
 func TestGatewayManagedDirNotWritableFailsBootstrap(t *testing.T) {
-	g := newGW(t, gwConfig(t, ""), "observe", "")
+	// A run in the cloud: attachBackend is that shape — Deps.Local false, the
+	// project its job names, and the run in the profile job the published
+	// policy places (J5d-a). A local run is named by the invocation alone and
+	// takes no such precondition at all.
+	g := newBK(t, gwConfig(t, ""), "observe", "")
 	h := g.harness
 	h.deps.ManagedSettingsPath = filepath.Join(t.TempDir(), "absent", "managed-settings.json")
-	// A run in the cloud: the platform's own report of its execution, and the
-	// project its job names (a local run is named by the invocation alone).
-	h.deps.Local = false
-	h.deps.Project = "aurora"
-	h.deps.Execution = cloudRunExecution(fixtureJob())
 	h.deps.Env = append(h.deps.Env, "CLOUD_RUN_EXECUTION=exec-1")
 	b := withBucket(h)
 	rec, err := h.run(t)

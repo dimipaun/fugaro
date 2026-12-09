@@ -253,8 +253,8 @@ var (
 )
 
 func TestDuplicateExecutionWritesNothing(t *testing.T) {
-	h := newHarness(t, "", nil)
-	withBucket(h)
+	h := jobHarness(t, nil)
+	withBucket(h.harness)
 	first := &runstore.Record{Version: 1, RunID: runID, Repo: "acme/app", Execution: exec1, Status: runstore.StatusRunning, Stage: "implement", Outcome: runstore.OutcomeNone}
 	if err := h.store.WriteRecord(context.Background(), first); err != nil {
 		t.Fatal(err)
@@ -274,8 +274,8 @@ func TestDuplicateExecutionWritesNothing(t *testing.T) {
 }
 
 func TestSameExecutionSpelledDifferentlyIsNotADuplicate(t *testing.T) {
-	h := newHarness(t, "", nil)
-	withBucket(h)
+	h := jobHarness(t, nil)
+	withBucket(h.harness)
 	// A record whose execution came back from the API with the project number.
 	prev := &runstore.Record{Version: 1, RunID: runID, Repo: "acme/app", Execution: exec1ByNumber, Status: runstore.StatusRunning, Stage: "bootstrap", Outcome: runstore.OutcomeNone}
 	_ = h.store.WriteRecord(context.Background(), prev)
@@ -290,8 +290,8 @@ func TestSameExecutionSpelledDifferentlyIsNotADuplicate(t *testing.T) {
 // created its own first record by then; it must not go further, mark the
 // run infra_error, or release the other execution's lock.
 func TestDuplicateExecutionLosesLock(t *testing.T) {
-	h := newHarness(t, "", nil)
-	b := withBucket(h)
+	h := jobHarness(t, nil)
+	b := withBucket(h.harness)
 	key := lock.Key(repoSlug, "fugaro/"+runID)
 	expires := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	if _, err := lock.Acquire(context.Background(), b, key, lock.Holder{RunID: runID, Execution: exec1, ExpiresAt: expires}, time.Now()); err != nil {
@@ -319,8 +319,8 @@ func TestDuplicateExecutionLosesLock(t *testing.T) {
 // spelled with the project number: it is ours, not a busy branch, and it
 // is released at the end.
 func TestOwnLockIsAdopted(t *testing.T) {
-	h := newHarness(t, "", nil)
-	b := withBucket(h)
+	h := jobHarness(t, nil)
+	b := withBucket(h.harness)
 	key := lock.Key(repoSlug, "fugaro/"+runID)
 	if _, err := lock.Acquire(context.Background(), b, key, lock.Holder{RunID: runID, Execution: exec1ByNumber, ExpiresAt: time.Now().Add(time.Hour)}, time.Now()); err != nil {
 		t.Fatal(err)
@@ -336,7 +336,7 @@ func TestOwnLockIsAdopted(t *testing.T) {
 }
 
 func TestRecordsExecutionAndDeadline(t *testing.T) {
-	h := newHarness(t, "", nil)
+	h := jobHarness(t, nil)
 	h.deps.Execution = exec1
 	rec, err := h.run(t, implement("feature"), review("ship", 0))
 	if err != nil || rec.Execution != exec1 {

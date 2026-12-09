@@ -26,11 +26,23 @@ import (
 func policyRun(t *testing.T, cfg, mode, capUSD, policy string, script ...anthropicfake.Reply) *bk {
 	t.Helper()
 	b := newBK(t, cfg, mode, capUSD, script...)
+	publishNode(t, b, policy)
+	return b
+}
+
+// publishNode is policyRun's publish, after the harness exists: the rules
+// marker the owner's deploy writes and config/policy/shared, the node carrying
+// the harness's own wired routes and price overrides (nodeWithTheHarnessRoutes)
+// — what a run on a profile job takes its routes and its price table from,
+// since the job's environment contributes neither (resolvePolicy, J5d-a). A
+// fixture that wires its provider after building its harness republishes here
+// once it has (provider_policy_test.go's TestPolicyPricesKeepTheJobsRoutes).
+func publishNode(t *testing.T, b *bk, policy string) {
+	t.Helper()
 	b.db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
 	if policy != "" {
-		b.db.Set(projectpolicy.PathShared(), admittingTheFixture(t, policy))
+		b.db.Set(projectpolicy.PathShared(), admittingTheFixture(t, nodeWithTheHarnessRoutes(t, b.gw, policy)))
 	}
-	return b
 }
 
 // admittingTheFixture is the node policyRun publishes, with the fixture's own
@@ -141,30 +153,6 @@ func TestRunnerUsesEnvCeilingWhenTheNodeIsAbsent(t *testing.T) {
 	}
 }
 
-// The finding-1 regression test: before the policy rules are deployed no policy
-// can have been published here, so a denied read of the node is not an error
-// and the installation runs as it always has (a node is published only with the
-// marker, and the deploy that publishes it grants the read).
-func TestRunnerWithoutTheMarkerTreatsADeniedReadAsLegacy(t *testing.T) {
-	b := policyRun(t, gwConfig(t, ""), "enforce", "50", `{"version":9,"budget":{"mode":"enforce","per_run_usd":0.05}}`, capScript(3)...)
-	// The pre-policy rules deny the node as they deny everything under
-	// config/policy: the read is the same read, and only the marker tells the
-	// two situations apart.
-	b.db.Set(projectpolicy.PathRulesMarker(), nil)
-	b.db.DenyRead(projectpolicy.PathShared())
-	var st []int
-	rec, err := b.run(t, calling(&st, implement("feature"), call{sonnet, 4000}, call{sonnet, 4000}, call{sonnet, 4000}), review("ship", 0))
-	if err != nil || rec.Status != runstore.StatusSucceeded {
-		t.Fatalf("a denied read without the marker must take the legacy path: rec = %+v, err = %v", rec, err)
-	}
-	if s := sourceOf(t, rec, "per_run_usd"); s != "ceiling" {
-		t.Errorf("per_run_usd source = %q, want ceiling", s)
-	}
-	if len(st) != 3 || st[2] != 200 {
-		t.Fatalf("statuses = %v: the environment's $50 cap must apply", st)
-	}
-}
-
 // Carried review item (a): the same denial with the marker deployed is genuine,
 // and the run does not start. The marker is written by the deploy that grants
 // the read, so a denial means the rules were changed out from under a published
@@ -225,18 +213,26 @@ func TestALaunchThatLeftNoTicketOpensNoSession(t *testing.T) {
 		}
 	})
 	t.Run("no ticket, no live mode", func(t *testing.T) {
-		// A database, its key, a job whose mode is not one its installation
-		// accounts for, and no ticket: a launch that left nothing, whether it
-		// was started by hand or by a launcher that was given no identity to
-		// pass on. Nothing to read, so the run holds the environment ceiling,
-		// as it did before AB1a. The job names no credentials service, which
-		// is the shape this arm is left for: a job that names one is a
-		// switched repository's, and its model calls are the service's, so it
-		// has no upstream to run on without the identity the session carried
-		// (gateway.go's serviceUpstream). The file names `vertex`, which is the
-		// one arm a cloud run keeps without a service address (RA10, R1): every
-		// other auth's arm is a local `fugaro exec` run's alone.
+		// A database, its key, an environment whose mode is not one its
+		// installation accounts for, and nothing a launcher left: a launch
+		// that left nothing, whether it was started by hand or by a launcher
+		// that was given no identity to pass on. Nothing to read, so the run
+		// holds the environment ceiling, as it did before AB1a. The run is a
+		// local invocation, which is the shape that reaches this path on a
+		// project whose runs are placed by its policy (J5d-a): a cloud run in
+		// a profile job whose policy cannot be read has no job to be placed in
+		// and halts at admission, so the ceiling it falls back to is the local
+		// one's. It names no credentials service, which is the shape this arm
+		// is left for: a run that names one is a switched repository's, and
+		// its model calls are the service's, so it has no upstream to run on
+		// without the identity the session carried (gateway.go's
+		// serviceUpstream). The file names `vertex`, the one arm a job keeps
+		// without a service address (RA10, R1).
 		b := newBK(t, strings.Replace(gwConfig(t, ""), "  auth: api-key\n", "  auth: vertex\n", 1), "off", "")
+		b.deps.Local, b.deps.Execution = true, ""
+		// cloneHost moved the fixture's bare repository and left Deps.Remote at
+		// the path it emptied, which is where a local run clones from.
+		b.deps.Remote = b.remote
 		b.deps.VertexTokens = oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "ya29.placeholder"})
 		b.deps.Env = append(b.deps.Env, "ANTHROPIC_VERTEX_PROJECT_ID=aurora-fp", "CLOUD_ML_REGION=europe-west1")
 		b.noTicket()
@@ -692,9 +688,9 @@ func TestPolicyPricesReplaceTheEnvOverrides(t *testing.T) {
 // place, because the same job with no policy published boots fine.
 func TestPolicyPricesKeepTheJobsRoutes(t *testing.T) {
 	use := pricing.Usage{Input: 1000, Output: 500}
-	b := policyRun(t, providerPinned(t), "enforce", "50",
-		`{"version":9,"budget":{"mode":"enforce","per_run_usd":5},"model_prices":{"`+sonnet+`":{"input_per_m":1,"output_per_m":2}}}`)
+	b := newBK(t, providerPinned(t), "enforce", "50")
 	wireProviders(t, b.gw, []anthropicfake.Reply{anthropicfake.Compat{}.MessageOK(deepseek, use)}, "acme/app")
+	publishNode(t, b, `{"version":9,"budget":{"mode":"enforce","per_run_usd":5},"model_prices":{"`+sonnet+`":{"input_per_m":1,"output_per_m":2}}}`)
 	var status int
 	var body string
 	rec, err := b.run(t, callDeepseek(&status, &body, implement("feature")), review("ship", 0))

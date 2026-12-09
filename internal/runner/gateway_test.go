@@ -89,6 +89,12 @@ type gw struct {
 	logs *lockedBuf
 	// compat is the provider's fake upstream, set by providerGW.
 	compat *anthropicfake.Fake
+	// prices is the owner's model_prices overrides the fixture wired
+	// (wireRoutes), as FUGARO_MODEL_PRICES spells them. A node published over
+	// this harness's routes has to carry them: a run on a profile job takes
+	// its routes *and* its price table from the node, and the job's
+	// environment contributes neither (resolvePolicy, J5d-a).
+	prices string
 }
 
 // newGW starts a fake upstream answering with script and a run in budget
