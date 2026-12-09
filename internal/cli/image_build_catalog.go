@@ -39,12 +39,11 @@ import (
 // hands the copy a file-backed provider here.
 var openCatalogProvider = OpenProvider
 
-// runImageBuildCatalogOrDerived is `fugaro image build` with no --workflow:
-// with a catalog published, the entry the operator named (or every entry that
-// has a Dockerfile) is built, and a project with no catalog and no name keeps
-// the command's meaning exactly by going on to the per-workflow path
-// (D1144).
-func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuildOptions) error {
+// runImageBuildCatalog is `fugaro image build`: with a catalog published, the
+// entry the operator named (or every entry that has a Dockerfile) is built,
+// and a project that has published none has nothing to build — the
+// per-workflow path this used to fall back on is gone (D3817).
+func runImageBuildFromCatalog(cmd *cobra.Command, name string, o imageBuildOptions) error {
 	ctx := cmd.Context()
 	if err := refuseHTTP2Debug(os.Getenv); err != nil {
 		return err
@@ -73,9 +72,10 @@ func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuild
 		}
 		return runImageBuildCatalog(cmd, o, env, cat, name, conds)
 	}
-	// No catalog and no name is the per-workflow build exactly, and that
-	// path opens the cloud itself: this read is closed again rather than
-	// passed on, which is what leaves it as it stands.
+	// A project that has published none has nothing to build, and no
+	// fallback of its own any more (D3817): every entry is the project's, so
+	// the refusal names the way to one. The cloud this read opened is closed
+	// again rather than passed on, which is what leaves it as it stands.
 	env.Close()
 	if name != "" {
 		return userErr("this project has no image catalog, so there is no entry %s to build: fugaro image add %s writes one, and image_name: points a workflow at it", pluginwire.Printable(name), pluginwire.Printable(name))
@@ -83,10 +83,7 @@ func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuild
 	if o.ref != "" {
 		return refWithoutASource()
 	}
-	if repoImagesOff {
-		return repoImagesRemoved()
-	}
-	return runImageBuildCloud(cmd, o)
+	return userErr("this project has published no image catalog, so there is nothing to build: fugaro image add writes an entry, and a workflow runs it by naming it with image_name:")
 }
 
 // runImageBuildCatalog submits one Cloud Build per entry of cat (D1144):
@@ -115,7 +112,7 @@ func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuild
 // build account (catalogBuildWrongRepo) is reachable from no arm here any more,
 // and stays for the nightly check's own guard and for the plugin's pin on it.
 //
-// conds is the reading runImageBuildCatalogOrDerived refused on — the terminal,
+// conds is the reading runImageBuildFromCatalog refused on — the terminal,
 // --json and the coding agent's marker — and it is passed rather than read
 // again so that the session this arm was admitted for and the session its
 // refusal is scoped to are one reading of the same facts.

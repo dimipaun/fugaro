@@ -50,7 +50,7 @@ const catalogRebuildAtOnce = 4
 //
 // The rebuild is
 // eager — this stage submits it here, in process, by the machinery
-// `fugaro image build <entry>` runs (runImageBuildCatalogOrDerived), and waits
+// `fugaro image build <entry>` runs (runImageBuildFromCatalog), and waits
 // for it. A record stating no epoch is release A's own case: every entry an
 // earlier release built is rebuilt once, which is D3445's one eager rebuild. A
 // build that fails here fails the images step in one line naming the entry —
@@ -366,7 +366,7 @@ func catalogImageGone(ctx context.Context, rec *imagecheck.CatalogRecordState) b
 // and the submission itself is runImageBuildCatalog's own tests'
 // (image_build_catalog_test.go). The stage calls it once per entry, with the
 // entry's name.
-var catalogRebuild = runImageBuildCatalogOrDerived
+var catalogRebuild = runImageBuildFromCatalog
 
 // catalogLeft is one stale entry this run did not rebuild, with the reason it
 // was not. Every entry here is one of another checkout's — this run rebuilds
