@@ -10,9 +10,11 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/apply"
+	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -170,6 +172,21 @@ type initEngine struct {
 	// and the lines each stage and step reported about them
 	// (update_repos.go).
 	reposState reposState
+
+	// The runs in flight as this run read them (readRunsInFlight): the
+	// registry's document and the project's paused chains, read once for the
+	// two steps that ask — the update door's note (announceRunsInFlight) and
+	// the credentials-service stage's phase-2 gate (credentialsClaimRefusal).
+	// One read is what makes the note's count and the gate's count the same
+	// fact, and what keeps an installation with many runs from paying for the
+	// registry twice in one update.
+	inFlightRead     bool
+	inFlightDB       *rtdb.Client
+	inFlightAgents   map[string]map[string]budget.AgentEntry
+	inFlightPaused   int
+	inFlightStanding int
+	inFlightOverdue  []overduePause
+	inFlightErr      error
 }
 
 // environment runs the environment check once (it prints the local
@@ -1677,6 +1694,127 @@ const (
 	credentialsDevBuildHeld = "a development build resolves no released image"
 )
 
+// repoClaimSince is the release that ships phase 1 of
+// docs/credentials-identity-repo: the credentials service that signs the
+// repository claim (T2) and the `fugaro update` that writes down the time it
+// first deployed one (T13). It is the release the phase-2 gate below sends an
+// operator to, and it is named rather than derived because the record cannot
+// be written by a later release in the missing one's place: a run writes it
+// only when the service it finds is not on an image older than its own release
+// (init_credentials.go's recordRepoClaimDeploy), so a machine whose update of
+// this release finds a service from before that release must run the phase-1
+// release's update first — and no run of this one, however often it is
+// repeated, will ever write the record for it.
+//
+// A release that carries the record itself moves this constant with it, as
+// docs/release.md has every `*Since` constant verified against the release
+// actually cut.
+const repoClaimSince = "0.36.0"
+
+// credentialsClaimHeld is T9's phase-2 gate, as the reason the credentials
+// service's image is not moved (or the service not deployed), and "" when the
+// move may go ahead: the release that drops the repository table (T8) may only
+// replace the installation's service once no run that started before the last
+// deploy of a claim-signing service is still in flight, because a run minted
+// before that deploy carries no repository claim and the phase-2 service
+// resolves a repository from nothing else (credsvc.ResolveRepo, R1).
+//
+// It is asked exactly where a phase-2 service would otherwise reach the
+// installation — the image move (moveCredentialsImage) and the deploy that
+// composes the block from the config (deployCredentialsService) — and it
+// refuses neither the run nor the installation: the rest of the update
+// converges, the service keeps the image and the block it has, and the next
+// `fugaro update` asks again. Nothing here waits for a run, and nothing here
+// touches what one holds (the HARD RULE; docs/design/update-in-flight.md).
+//
+// Three answers, and the third is why it returns a sentence rather than an
+// error:
+//
+//   - No record: this machine has never run an update of a release that signs
+//     the claim (a second machine of one installation, U6 — the record is a
+//     fact of the machine that deployed, never published). The refusal names
+//     the release to update to first, which is the only way the record is ever
+//     written.
+//   - Runs in flight started before the record: the count, and no wait of days
+//     (D3820) — the check is exact and not a clock, because a run older than
+//     the identity's own lifetime cannot exist.
+//   - A count that could not be read is a refusal too: the runs in flight are
+//     the whole of the evidence, and an installation whose registry cannot be
+//     read is one this run may not sign a run out of its repository over.
+func (e *initEngine) credentialsClaimHeld(ctx context.Context) string {
+	rec := e.repoClaimDeployRecord()
+	if rec == "" {
+		return fmt.Sprintf("no claim-signing deploy is recorded here — update to %s and run 'fugaro update' first", repoClaimSince)
+	}
+	at, err := time.Parse(time.RFC3339, rec)
+	if err != nil {
+		return fmt.Sprintf("the recorded claim-signing deploy is not an RFC3339 instant: fix credentials_service.repo_claim_deployed_at")
+	}
+	if _, err := e.readRunsInFlight(ctx); err != nil {
+		return fmt.Sprintf("the runs in flight could not be read: %s", safetext.Clip(safetext.FieldErr(err).Error(), 60))
+	}
+	if n := runsStartedBefore(e.inFlightAgents, at) + e.inFlightPaused; n > 0 {
+		return fmt.Sprintf("%s started before the claim-signing deploy are still in flight", runsPhrase(n))
+	}
+	return ""
+}
+
+// repoClaimDeployRecord is the time T13 recorded in this machine's own config
+// (localcfg.CredentialsService.RepoClaimDeployedAt): when this machine's
+// update last found the installation served by a release whose credentials
+// service signs the repository claim. Empty is "no such deploy is recorded
+// here", which is the state the release above refuses rather than guesses at
+// (U6), and it is read from the CONFIG and never from the installation's
+// tfvars: the record dates one machine's deploy, and a second machine's copy
+// of it would be a fact about a deploy that machine never made.
+func (e *initEngine) repoClaimDeployRecord() string {
+	if e.lc == nil || e.lc.CredentialsService == nil {
+		return ""
+	}
+	return e.lc.CredentialsService.RepoClaimDeployedAt
+}
+
+// credentialsServiceRecorded is whether this machine's config says the
+// installation HAS a credentials service: the block writeConfig writes from
+// the installation root's outputs and clears when they carry none. It is the
+// fact that tells the first deploy of a service (which no run can have been
+// minted by, so the phase-2 gate has nothing to protect) from a run that
+// composes the block for an installation another machine already deployed —
+// the state in which this release's image is the phase-2 service arriving at
+// an installation that has one.
+func (e *initEngine) credentialsServiceRecorded() bool {
+	return e.lc != nil && e.lc.CredentialsService != nil
+}
+
+// runsStartedBefore counts the runs the registry still holds whose start is
+// earlier than at. Its caller adds the paused chains (credentialsClaimHeld),
+// and this function reads no pause: a pause's own record carries no start, so
+// there is nothing here to compare.
+//
+// A run's entry is written when it starts and removed when it ends, so the
+// registry is the set of runs actually running (runsInFlight); StartedAt is
+// what it started at, in milliseconds since the epoch. An entry that names no
+// start — one an older writer left, or one nothing can date — is counted as
+// before: the gate exists to keep from signing a run out of its repository,
+// and an entry that cannot be shown to be newer must not be read as one.
+//
+// The paused chains the caller adds are counted whole and not dated: a
+// suspended run's execution has ended (R12), so it holds no registry entry,
+// and a chain that resumes after this update mints nothing new — it runs on
+// the identity it was launched with, which is exactly the identity this gate
+// exists to keep resolvable.
+func runsStartedBefore(agents map[string]map[string]budget.AgentEntry, at time.Time) int {
+	n := 0
+	for _, runs := range agents {
+		for _, entry := range runs {
+			if entry.StartedAt == 0 || time.UnixMilli(entry.StartedAt).Before(at) {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // credentialsMoveHeld is why a run may not write a node whose version rises:
 // the installation's tfvars carry a credentials service, and this run is one
 // that replaces nothing — a coding agent's session, or a development build (the
@@ -1802,7 +1940,7 @@ func (e *initEngine) moveCredentialsImage(ctx context.Context) error {
 	if ver == "" {
 		return nil
 	}
-	doc, _, err := e.recordedCredentialsImage()
+	doc, recImage, err := e.recordedCredentialsImage()
 	if err != nil {
 		return err
 	}
@@ -1823,6 +1961,25 @@ func (e *initEngine) moveCredentialsImage(ctx context.Context) error {
 	}
 	if !stale {
 		return nil
+	}
+	// T9's phase-2 gate, before the resolve and before the write: this run may
+	// not put this release's service on an installation whose claim-signing
+	// deploy is not recorded on this machine, or one whose runs from before
+	// that deploy are still in flight. The tfvars keep the image they have —
+	// this write is the desired state, so writing it would deploy the service
+	// on this run's own apply — and the run converges everything else.
+	//
+	// It is asked about the credentials service's OWN image and not about the
+	// four the move re-pins: an installation whose service is already this
+	// release's has the phase-2 service, so refusing here because the voice hop
+	// or the daemon beside it is a release behind would hold back a step this
+	// task is not about and leave that revision stale for as long as the hop
+	// is.
+	if credentialsImageStale(ver, recImage) {
+		if why := e.credentialsClaimHeld(ctx); why != "" {
+			fmt.Fprintf(e.r.w, "the credentials service's image is not moved: %s\n", why)
+			return nil
+		}
 	}
 	pinned, err := e.credentialsResolve(ctx)
 	if err != nil {
@@ -2097,15 +2254,33 @@ func (e *initEngine) intakeBlock(image string) infra.IntakeSpec {
 //
 // A refusal from infra.Credentials is not a failure of the run. It says the
 // installation cannot carry the service — no Firebase backend to read (its
-// budget block names no project or database), or no repository job for the
-// service to admit, which the service refuses to start without
-// (internal/credsvc/auth.go's NewAuthenticator) — and the upgrade converges
-// everything else exactly as it did before this task, the intake included: the
-// intake's block is not written here, and never was gated on these facts, but
-// by the step that ran before them (ensureIntakeBlock). The same for a resolve
-// this run cannot make: nothing is left stale, and the next run tries again.
+// budget block names no project or database), which is the whole of what the
+// service needs to exist in a project (T9: its repository table may be empty)
+// — and the upgrade converges everything else exactly as it did before this
+// task, the intake included: the intake's block is not written here, and never
+// was gated on these facts, but by the step that ran before them
+// (ensureIntakeBlock). The same for a resolve this run cannot make: nothing is
+// left stale, and the next run tries again.
+//
+// The one refusal that is not about the installation's facts is T9's phase-2
+// gate (credentialsClaimHeld), asked where this machine's config says the
+// installation ALREADY has a service: the block this run composes then carries
+// this release's image, so the apply would be the phase-2 service arriving at
+// an installation whose claim-signing deploy is unrecorded or whose runs from
+// before it are still in flight. An installation that has no service yet is
+// not gated at all: nothing was ever minted by it, so there is no run of it
+// the dropped table could strand.
 func (e *initEngine) deployCredentialsService(ctx context.Context) error {
-	// The installation's own facts first, and before the resolve: an
+	// T9's gate first, and before the facts: it is the more specific refusal,
+	// and an installation whose service another machine already deployed is
+	// exactly the one this run must not replace the image of.
+	if e.credentialsServiceRecorded() {
+		if why := e.credentialsClaimHeld(ctx); why != "" {
+			fmt.Fprintf(e.r.w, "the credentials service is not deployed: %s\n", why)
+			return nil
+		}
+	}
+	// The installation's own facts, and before the resolve: an
 	// installation that cannot carry the service at all spends no registry read
 	// on its behalf. This is the same question infra.Credentials asks with its
 	// own image in hand (CredentialsInstallationFacts), so the two agree.

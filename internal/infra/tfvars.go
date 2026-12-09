@@ -936,23 +936,26 @@ func implicitAdmins(members []string) []string {
 
 // CredentialsInstallationFacts is Credentials' own question about the
 // installation, asked on its own: does this project's config name everything
-// the service needs to exist in it at all — the Firebase database it reads,
-// and at least one repository job it may admit? It is what a caller asks
-// BEFORE it resolves the service's image, so a run whose installation cannot
-// carry the service spends no registry read, no signature check and no pull
-// on one; Credentials asks it too (credentialsInstallation, below), so the
-// two can never disagree about an installation.
+// the service needs to exist in it at all — the Firebase database it reads?
+// The repository table is no longer one of them (T9 of
+// docs/credentials-identity-repo): the service takes the repository from the
+// run's own identity, so a project with no repository is a service that
+// admits nobody and not a project that cannot have one. It is what a caller
+// asks BEFORE it resolves the service's image, so a run whose installation
+// cannot carry the service spends no registry read, no signature check and no
+// pull on one; Credentials asks it too (credentialsInstallation, below), so
+// the two can never disagree about an installation.
 func CredentialsInstallationFacts(lc *localcfg.Config) error {
 	_, _, err := credentialsInstallation(lc)
 	return err
 }
 
 // credentialsInstallation is the budget block and the job table Credentials
-// builds the service from, and the refusals an installation that names
-// neither gets: the service reads the installation's own database and admits
-// its repository jobs, so a project with no database named and a project
-// whose table binds no run to a repository are installations the service
-// cannot be deployed into (its own Authenticator refuses a table of none).
+// builds the service from, and the refusal an installation that names no
+// database gets: the service reads the installation's own database, so a
+// project with none named is an installation the service cannot be deployed
+// into. The table may be empty and is a fact of the config rather than a
+// condition (CredentialsJobAccounts).
 func credentialsInstallation(lc *localcfg.Config) (*localcfg.Budget, []CredentialsJob, error) {
 	b, err := firebaseBackend(lc, "the credentials service")
 	if err != nil {
@@ -1046,6 +1049,15 @@ func CredentialsGitHubAppIDs(lc *localcfg.Config) []CredentialsGitHubApp {
 // a repository, which is right for a check that lists who owns a secret and
 // wrong for the table a running service authenticates against.
 //
+// A config that names no repository at all gets an EMPTY table and no error
+// (T9 of docs/credentials-identity-repo): the service takes the repository
+// from the run's own identity, so a project with no repository has a service
+// that admits nobody rather than one it cannot have — the key bundle
+// container and the service deploy there, and the first repository onboarded
+// reaches both through this table without a Terraform change. The empty table
+// is rendered as `[]` and never as `null`: the module decodes it as a list,
+// and an absent key is a plan it has no shape for.
+//
 // Once the job model's switch is on (ProjectJobModelSwitchOn), no repository
 // has a job of its own: the root plans none (J5c), so a row naming one would
 // bind the service to an account nothing deploys. What this table still owes
@@ -1060,7 +1072,7 @@ func CredentialsGitHubAppIDs(lc *localcfg.Config) []CredentialsGitHubApp {
 // The rows are sorted (provider, repo, workflow) and carry no duplicates.
 func CredentialsJobAccounts(lc *localcfg.Config) ([]CredentialsJob, error) {
 	switchOn := ProjectJobModelSwitchOn(lc)
-	var out []CredentialsJob
+	out := []CredentialsJob{}
 	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
 		r := lc.Repos[repo]
 		if _, err := task.Slug(r.Provider, repo); err != nil {
@@ -1081,20 +1093,19 @@ func CredentialsJobAccounts(lc *localcfg.Config) ([]CredentialsJob, error) {
 			out = append(out, CredentialsJob{Provider: r.Provider, Repo: repo, Workflow: w})
 		}
 	}
-	if len(out) == 0 {
-		return nil, userErr("the installation has no repository job to bind the credentials service to (the local config names no repository with a workflow): the service refuses a table that binds no run to a repository, so an installation with no jobs cannot have it")
-	}
 	slices.SortFunc(out, func(a, b CredentialsJob) int { return strings.Compare(credentialsJobKey(a), credentialsJobKey(b)) })
 	return out, nil
 }
 
 // CredentialsNamesRepositoryJob is whether the local config names a repository
 // with a workflow — the rows CredentialsJobAccounts builds the service's table
-// from. A config that names none has no table for the service, so its bundle
-// container is not created either, and this is the typed answer to that
-// question: CredentialsJobAccounts refuses the same state with an error, and
-// its error is not a marker, because it also refuses a repository that names no
-// git provider — a state with a different remedy.
+// from. A config that names none gets an empty table from it and a service
+// that admits nobody (T9), so what this answers is which of the two tables an
+// installation renders: the rows, or the empty one. Its callers ask it about a
+// BUNDLE, not about whether the service may exist: creds.go's bundleNextStep
+// reads an installation that has never had a repository onboarded as one an
+// earlier release could not create the container for, and one whose first
+// repository is still to come.
 func CredentialsNamesRepositoryJob(lc *localcfg.Config) bool {
 	for _, r := range lc.Repos {
 		if len(r.Workflows) > 0 {

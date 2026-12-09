@@ -133,33 +133,19 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 	if e.lc == nil {
 		return nil
 	}
-	lc, db, err := budgetDBFor(ctx, e.lc)
-	if err != nil {
-		return nil
-	}
 	// The registry read is the door's slow one on an installation with many
 	// runs, and it is the reason this door has a step of its own before the
 	// loop: the step names the wait while it happens (the owner's feedback of
-	// 2026-11-15 — with fourteen runs running, the command sat there).
+	// 2026-11-15 — with fourteen runs running, the command sat there). It is
+	// the run's own one read of it (readRunsInFlight), so the credentials
+	// service's phase-2 gate reads the same document rather than a second one.
 	var step *report.Step
 	if r.rep != nil {
 		step = r.rep.Step("Checking for runs in flight")
 	}
-	agents, err := inFlightRegistry(ctx, db, lc)
-	// The paused runs are counted beside the registry, and for the same read's
-	// sake: a suspended run's execution has ended (R12), so the registry holds
-	// no entry of it, and the node the credentials service wrote is the one
-	// place its chain's in-flightness is written (C3, R26). Two figures come
-	// back, and they answer two questions: paused is every suspended chain, the
-	// count's own and the steps' (a due pause is a chain the orchestrator is
-	// about to resume on a rewritten job, mountsDropReachesPausedRuns), while
-	// standing is only the ones whose time has not come, which is what the
-	// paused line under the count may claim.
-	paused, standing, overdue := 0, 0, []overduePause(nil)
-	if err == nil {
-		paused, standing, overdue = e.pausedRuns(ctx, db)
-	}
-	n := runsCount(agents) + paused
+	db, err := e.readRunsInFlight(ctx)
+	paused := e.inFlightPaused
+	n := runsCount(e.inFlightAgents) + paused
 	if step != nil {
 		if err != nil {
 			// A count that could not be read is silence: a step abandoned
@@ -173,6 +159,7 @@ func (e *initEngine) announceRunsInFlight(ctx context.Context) error {
 	if err != nil || n == 0 {
 		return nil
 	}
+	standing, overdue := e.inFlightStanding, e.inFlightOverdue
 	note := fmt.Sprintf("%s%s in flight: update waits for none and changes nothing they hold", o.programPrefix(), runsPhrase(n))
 	// The screen and the log read the same note, because it is one note: the
 	// count's line, then one short line per step (loggedOut, D1352 — and not the
@@ -240,6 +227,40 @@ func runsPhrase(n int) string {
 		return "1 run"
 	}
 	return fmt.Sprintf("%d runs", n)
+}
+
+// readRunsInFlight is this run's ONE read of the runs in flight — the
+// registry's document and the project's pauses — memoized on the engine for
+// the two steps that ask (initEngine's inFlight fields).
+//
+// The two askers are the update door's own note (announceRunsInFlight) and the
+// credentials-service stage's phase-2 gate (credentialsClaimRefusal, T9 of
+// docs/credentials-identity-repo), and one read is what makes the count a
+// person reads in the note and the count the gate refuses on the same fact:
+// two reads of a live registry would be two numbers about two moments, and the
+// registry read is the expensive one on an installation with many runs.
+//
+// The error is the registry read's, and it is returned rather than swallowed
+// because the gate may not read a count it could not make as "no runs are
+// running". The paused figures are the walk's own (pausedRuns) and are zero
+// when the registry could not be read: a run whose registry entry could not be
+// read is a count the gate refuses on and not one it discounts.
+func (e *initEngine) readRunsInFlight(ctx context.Context) (*rtdb.Client, error) {
+	if e.inFlightRead {
+		return e.inFlightDB, e.inFlightErr
+	}
+	e.inFlightRead = true
+	_, db, err := budgetDBFor(ctx, e.lc)
+	if err != nil {
+		e.inFlightErr = err
+		return nil, err
+	}
+	e.inFlightDB = db
+	e.inFlightAgents, e.inFlightErr = inFlightRegistry(ctx, db, e.lc)
+	if e.inFlightErr == nil {
+		e.inFlightPaused, e.inFlightStanding, e.inFlightOverdue = e.pausedRuns(ctx, db)
+	}
+	return e.inFlightDB, e.inFlightErr
 }
 
 // pausedRuns is this door's read of the project's pauses, over the bucket the
