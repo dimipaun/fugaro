@@ -29281,7 +29281,9 @@ times each (default 20), in `--repo-dir`:
 The check **measures, it does not judge**: it ends **0** whatever the answer. It ends **1** only when A was
 itself unstable, because then B's failures cannot be attributed to the selection, and **2** when it could
 not measure at all. `--repo-dir` must carry a `go.mod` of `github.com/dimipaun/fugaro` and the package
-directory; a checkout that is not this repository, or names no `^TestU` test, stops the run.
+directory; a checkout that is not this repository, or names no `^TestU` test, stops the run. B's whole
+selection is one `-run` argument, so a body past the system's argument limit (`go` never starts, exit 126)
+also ends **2**, naming `--others` as the knob that narrows it.
 
 **The command.**
 

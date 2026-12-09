@@ -4,8 +4,10 @@
 # `go` answers `go version`, the two `go test -list` reads the check makes (the
 # package's ^TestU tests and all of them) out of the case's own files, and each
 # of the check's real `go test -run` invocations, which it counts and can be told
-# to fail -- so a case says what the check made of a control that held, a
-# by-name selection that flaked, and a control that was itself unstable.
+# to fail, or to refuse to start at all the way the shell does for a single
+# argument past the system's limit -- so a case says what the check made of a
+# control that held, a by-name selection that flaked, a control that was itself
+# unstable, and a selection too long to hand to `go`.
 #
 # Usage: bash scripts/live-checks/check1023_test.sh
 set -euo pipefail
@@ -94,6 +96,15 @@ if [ -n "$list" ]; then
   esac
   echo "ok  github.com/dimipaun/fugaro/internal/cli  0.001s"
   exit 0
+fi
+# The system refuses an exec whose single argument is past MAX_ARG_STRLEN before
+# `go` runs at all, and the shell reports that as exit 126. FAKE_GO_ARG_LIMIT
+# stands in for that limit, far below the real one, so a case needs no ~380 KB
+# argument to reach it.
+limit=${FAKE_GO_ARG_LIMIT:-0}
+if [ "$limit" -gt 0 ] && [ -n "$run" ] && [ "${#run}" -gt "$limit" ]; then
+  echo "bash: go: Argument list too long" >&2
+  exit 126
 fi
 # A real run: count it by kind, so a mode can fail one of them.
 count() { local f="$FAKE_STATE/$1" n=0; [ -f "$f" ] && n=$(cat "$f"); n=$((n + 1)); printf '%s' "$n" >"$f"; printf '%s' "$n"; }
@@ -207,6 +218,25 @@ test_others_zero_is_refused() {
   expect_status "$status" 2 "others 0: the verdict"
   expect_contains "$err" "would be the control A" "others 0: the refusal names why"
   if [ -s "$dir/logs/go.calls" ]; then fail "others 0: go was called"; fi
+}
+
+# B's -run expression is ONE argument, and the whole body of a large package is
+# past what an exec may carry: Linux answers "Argument list too long" and `go`
+# never starts (exit 126). Reading that as a test failure would print `flaky: yes`
+# -- D3833's fear "holding" -- from a selection that never ran, so the round is
+# unmeasured and the check ends 2.
+test_a_selection_too_long_to_pass_is_unmeasured() {
+  local dir=$work/toolong i
+  prepare "$dir"
+  : >"$dir/state/all.txt"
+  for i in $(seq 1 3000); do printf 'TestOther%s\n' "$i" >>"$dir/state/all.txt"; done
+  run_env=(FAKE_GO_ARG_LIMIT=1024)
+  run1023 "$dir" ok
+  expect_status "$status" 2 "too long: the verdict"
+  expect_contains "$err" "past the system's argument limit" "too long: why"
+  expect_absent "$out" "FACT flaky: PASS — yes:" "too long: not a false yes"
+  expect_absent "$out" "D3833's fear holds" "too long: the fear is not declared to hold"
+  expect_clean_scratch "too long"
 }
 
 # B flaked and the control did not: that is D3833's fear holding, and it is
@@ -326,6 +356,7 @@ t test_dry_run
 t test_no_flakiness
 t test_others_narrows_the_body
 t test_others_zero_is_refused
+t test_a_selection_too_long_to_pass_is_unmeasured
 t test_b_flakes
 t test_the_control_was_unstable
 t test_no_update_tests_stops

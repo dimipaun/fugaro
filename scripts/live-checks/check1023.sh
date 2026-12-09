@@ -18,9 +18,12 @@
 # names the update tests, and every other top-level test of the package is added
 # beside them by name -- the whole body the update tests share a binary with,
 # which is the sharing D3833's fear is about. `--others N` narrows that body to
-# the first N by name, for a run that wants to place the flake. A's answer is the
-# control: if the existing selection is itself unstable the run cannot attribute
-# anything to B, and the block says so.
+# the first N by name, for a run that wants to place the flake. That expression is
+# ONE argument, and the whole body of a large package is past what an exec may
+# carry, so where the shell cannot start `go` the check says it could not measure
+# rather than reading the non-start as a failure. A's answer is the control: if
+# the existing selection is itself unstable the run cannot attribute anything to
+# B, and the block says so.
 #
 # It READS and runs the package's own tests. It writes nothing into the
 # installation or the checkout: the only thing it creates is a scratch directory,
@@ -42,7 +45,8 @@
 #             measured, whatever the answer (`flaky=yes` and `flaky=no` both end
 #             0 — the check measures, it does not judge). 1: the control (A) was
 #             itself unstable, so B's failures cannot be attributed. 2: it could
-#             not measure (no checkout of this repository, go missing).
+#             not measure (no checkout of this repository, go missing, or a
+#             selection past the system's argument limit, so `go` never started).
 #
 # Knobs, all read with a default: CHECK1023_REPO_DIR, CHECK1023_PACKAGE,
 # CHECK1023_ROUNDS, CHECK1023_OTHERS, CHECK1023_DRY_RUN, CHECK1023_KEEP_SCRATCH.
@@ -163,6 +167,16 @@ run_one() {
   RUN_SECONDS=$((end - start))
 }
 
+# could_not_run STATUS OUTFILE: `go` never started, so this round is not a test
+# result. The shell cannot exec it when one argument -- B's -run expression -- is
+# past the system's limit and answers 126 with "Argument list too long", or when
+# `go` is not there at all (127). Counting either as a failure would answer the
+# question with the tool's own limit, not the package's flakiness.
+could_not_run() {
+  case "$1" in 126 | 127) return 0 ;; esac
+  grep -q 'Argument list too long' "$2" 2>/dev/null || return 1
+}
+
 # build_selection writes B's -run expression from the package's own tests and
 # prints it: every ^TestU test, then the package's other top-level tests -- all
 # of them, or the first OTHERS where OTHERS is a number -- each anchored by name
@@ -210,6 +224,7 @@ print_plan() {
   say "  [local] $ROUNDS times, alternating: go test -count=1 -timeout $GO_TIMEOUT -run '^TestU' $PACKAGE  (A)"
   say "  [local]                          go test -count=1 -timeout $GO_TIMEOUT -run '<B>' $PACKAGE  (B)"
   say "and then print one FACT per round (A's and B's status and seconds) plus A's and B's tallies and the answer: flaky=yes, flaky=no, or flaky=inconclusive where the control (A) was itself unstable. This check writes nothing and creates nothing but its scratch directory."
+  say "if the shell cannot start go for a round -- B's one -run argument past the system's limit -- the run stops unmeasured (exit 2) rather than calling the non-start a failure."
 }
 
 BLOCK_KEYS=(agent xtrace tools repo package selection rounds others a b flaky restore scratch-removed)
@@ -246,8 +261,14 @@ main() {
   local a_fail=0 b_fail=0 i astatus bstatus astart bstart
   for i in $(seq 1 "$ROUNDS"); do
     run_one "a$i" '^TestU'; astatus=$RUN_STATUS; astart=$RUN_SECONDS
+    if could_not_run "$astatus" "$SCRATCH/a$i.out"; then
+      stop "cannot measure: A's go never started (exit $astatus)"
+    fi
     [ "$astatus" = 0 ] || a_fail=$((a_fail + 1))
     run_one "b$i" "$SELECTION"; bstatus=$RUN_STATUS; bstart=$RUN_SECONDS
+    if could_not_run "$bstatus" "$SCRATCH/b$i.out"; then
+      stop "cannot measure: B is past the system's argument limit, so its go never started (exit $bstatus); lower --others"
+    fi
     [ "$bstatus" = 0 ] || b_fail=$((b_fail + 1))
     fact "round$i" PASS "A $([ "$astatus" = 0 ] && echo pass || echo FAIL) ${astart}s | B $([ "$bstatus" = 0 ] && echo pass || echo FAIL) ${bstart}s"
   done
