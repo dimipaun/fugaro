@@ -27,6 +27,10 @@ import (
 func releaseBWorld(t *testing.T, f *cloudFixture) (dir, copyName string) {
 	t.Helper()
 	dir = configSkewCheckout(t, f, configSkewPins(configSkewHead)+configSkewWorkflow)
+	// The checkout helper commits the file without the lifted keys (a launch
+	// reads a file that decides no model); validate reads the working tree, which
+	// has to write them.
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": anchoredText(configSkewPins(configSkewHead) + configSkewWorkflow)})
 	// The checkout stands on the default branch, which is the ref origin/HEAD
 	// names: the branch onDefaultBranch compares the current one with.
 	testutil.Git(t, dir, "branch", "-M", "develop")

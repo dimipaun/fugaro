@@ -810,24 +810,22 @@ func askedWindow(t *testing.T, f *launchBudgetFixture, launch time.Time) time.Ti
 // TestANamedAccountNeverLaunchesTheRetiredVariantJob is JX6's audit of the
 // launch a named account used to make: a Claude account is a run's credential
 // and no job axis, so a launch naming one targets no per-account variant job —
-// it is refused on a per-repository installation before the claim, and the
-// retired variant the release behind deployed is never started.
+// it runs on the workflow's profile job (J5d-a), and the retired variant the
+// release behind deployed is never started.
 func TestANamedAccountNeverLaunchesTheRetiredVariantJob(t *testing.T) {
 	f := newLaunchBudget(t, "enforce")
 	f.appendConfig(t, "claude_accounts:\n  acme-personal:\n    allow_data_to: [acme/app]\n")
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
-	f.run.AddJob(gcp.JobName(appSlug, "web"), "4", "8Gi")
-	f.run.SetJobTimeout(gcp.JobName(appSlug, "web"), 30*time.Minute)
 	const variant = "web_acme-personal"
 	f.run.AddJob(gcp.JobName(appSlug, variant), "4", "8Gi")
 	f.run.SetJobTimeout(gcp.JobName(appSlug, variant), 6*time.Hour)
 
-	_, _, err := runBudget(t, "--token", "acme-personal")
-	wantNamedAccountOnAPerRepositoryJobRefused(t, err, f.cloudFixture)
-	for _, c := range f.run.RunRequests() {
-		if c.Job == gcp.JobName(appSlug, variant) {
-			t.Fatalf("the launch started the retired per-account variant job %q", c.Job)
-		}
+	if _, _, err := runBudget(t, "--token", "acme-personal"); err != nil {
+		t.Fatalf("launch: %v", err)
+	}
+	calls := f.run.RunRequests()
+	if len(calls) != 1 || calls[0].Job != gcp.ProfileJobName("standard", projectJobMappedEntry) {
+		t.Fatalf("the launch asked Cloud Run for %+v, want the one profile job and never the retired variant %q", calls, variant)
 	}
 }
 
@@ -1353,15 +1351,5 @@ func TestOlderCLIIsToldToUpgrade(t *testing.T) {
 		if strings.Contains(msg, bad) {
 			t.Errorf("policySkewRefusal of a version-%d node over a version-%d binary says %q, which is another state's remedy: %s", ve.Found, ve.Understood, bad, msg)
 		}
-	}
-}
-
-func wantNamedAccountOnAPerRepositoryJobRefused(t *testing.T, err error, f *cloudFixture) {
-	t.Helper()
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro update") {
-		t.Fatalf("err = %v, want the launch refused, naming `fugaro update`", err)
-	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none: the account's token is mounted by no per-repository job", n)
 	}
 }
