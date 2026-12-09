@@ -968,7 +968,7 @@ func modelRoutingForPublish(lc *localcfg.Config, old *projectpolicy.Policy, pool
 // having asked for it.
 //
 // A block that states no member — an absent block, `pause: {}`, and a block
-// whose four members are all absent — is no block (SetsNothing), the cascade's
+// whose five members are all absent — is no block (SetsNothing), the cascade's
 // rule: the database keeps none for an empty object, so a publish that wrote one
 // would report a difference against the node it had just written on every run
 // after it.
@@ -989,6 +989,12 @@ func pauseForPublish(lc *localcfg.Config, node *projectpolicy.Pause) *projectpol
 		}
 		if out.MaxPause == "" {
 			out.MaxPause = node.MaxPause
+		}
+		// The step list is a member the file leaves out, and the node's own is
+		// then what stands: a publish whose file states any other member must
+		// not drop a node's [halt] back to the [pause] every release behaves as.
+		if len(out.OnExhausted) == 0 {
+			out.OnExhausted = node.OnExhausted
 		}
 	}
 	return &out

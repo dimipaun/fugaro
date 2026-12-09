@@ -518,30 +518,14 @@ func TestExecJobEnvWithoutProjectName(t *testing.T) {
 // FUGARO_PROJECT reaches the runner: a repository that names another
 // project is refused before the run does anything else.
 func TestExecPassesProject(t *testing.T) {
-	const runID = "20260926-221530-abcd"
-	testutil.IsolateGit(t)
-	setCloudRunEnv(t, "aaaaa")
-	files := testutil.FixtureFiles(t)
-	files["fugaro.yaml"] = strings.Replace(files["fugaro.yaml"], "project: aurora", "project: borealis", 1)
-	remote := testutil.NewRemote(t, files)
-	dir := t.TempDir()
-	b, err := fileblob.OpenBucket(dir, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer b.Close()
-	ctx := context.Background()
-	store := runstore.Open(b, appSlug, runID)
-	if err := store.WriteTask(ctx, &task.Spec{Version: 1, RunID: runID, Repo: "acme/app", Workflow: fixtureWorkflow, Ref: "main", Task: "x"}); err != nil {
-		t.Fatal(err)
-	}
-	_, _, err = execute(t, "exec", "--bucket", "file://"+dir, "--run", appSlug+"/"+runID, "--remote", remote,
-		"--workdir", filepath.Join(t.TempDir(), "work"), "--state-dir", filepath.Join(t.TempDir(), "state"))
+	_, err, store := localExecCfg(t, func(y string) string {
+		return strings.Replace(y, "project: aurora", "project: borealis", 1)
+	}, map[string]string{"FUGARO_PROJECT": "aurora"})
 	if ExitCode(err) != ExitRemoteError || err == nil ||
 		!strings.Contains(err.Error(), "project mismatch: fugaro.yaml on main names project borealis; this job belongs to project aurora") {
 		t.Fatalf("err = %v (exit %d)", err, ExitCode(err))
 	}
-	rec, err := store.ReadRecord(ctx)
+	rec, err := store.ReadRecord(context.Background())
 	if err != nil || rec.Status != runstore.StatusInfraError || rec.Outcome != runstore.OutcomeNone {
 		t.Fatalf("record = %+v, %v", rec, err)
 	}

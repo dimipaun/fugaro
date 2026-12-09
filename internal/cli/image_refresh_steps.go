@@ -459,7 +459,7 @@ func (r *initRun) refreshBuilds(ctx context.Context, p *refreshPlan, t *refreshT
 		// submitted uncounted, which is what keeps this step — step 4 of
 		// `fugaro update`'s checkout stage — from turning into an operator step
 		// (openBuildLease's own header).
-		lease, err := openBuildLease(ctx, r.w, t.lc, t.spec.Name, t.spec.Slug, pricers)
+		lease, err := openBuildLease(ctx, r.w, t.lc, t.spec.Name, t.spec.Slug, nil, pricers)
 		if err != nil {
 			notes()
 			return errors.Join(builtSoFar(err, built), sharedErr)

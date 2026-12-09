@@ -1337,9 +1337,12 @@ var localRows = []Row{
 	// names the publisher's own constant rather than restating the figure:
 	// projectpolicy holds the three duration defaults once, its decode reads a
 	// member written beside them, and a second answer here is how the two drift.
-	// mode's default is the word itself, the two values being the block's own
-	// (projectpolicy.PauseModeOn, PauseModeOff).
-	locLocal("pause.mode", "on: a run whose credential is exhausted beyond wait_in_job suspends itself, and a written off makes it halt at once with no_credential instead (projectpolicy.PauseModeOn)", "settings set", docRouting),
+	//
+	// `pause.mode` is not a row: `on_exhausted` is the one setting of what a run
+	// does when a credential is exhausted (D3853), and the switch stays only for
+	// the migration that reads an older file's `mode` (T7 of
+	// docs/credsrv-on-exhausted/).
+	locLocal("pause.on_exhausted", "the list [pause]: the steps a run takes, in order, when a credential is exhausted past the in-job floor, each halt or pause (projectpolicy.PauseStepHalt, D3853)", "settings set", docRouting),
 	locLocal("pause.wait_in_job", "5m: a reset nearer than this is waited out inside the job and a farther one suspends the run (projectpolicy.DefaultWaitInJob, D3184)", "settings set", docRouting),
 	locLocal("pause.min_pause", "30m: a pause is never shorter than this (projectpolicy.DefaultMinPause, D3190 as amended)", "settings set", docRouting),
 	locLocal("pause.max_pause", "6h: the longest one chain may stay paused in total, and a reset beyond it halts the run at once (projectpolicy.DefaultMaxPause, D3187)", "settings set", docRouting),

@@ -26,7 +26,7 @@ func TestLogsOnceAndFollow(t *testing.T) {
 	ctx := context.Background()
 	b, fr, fl := newTestBackend(t)
 	fr.AddJob(webJob, "4", "8Gi")
-	ref, _ := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
+	ref, _ := b.Launch(ctx, launchSpec())
 	fl.AddJSONLines(ref.Name, []byte(`{"time":"`+at(1)+`","severity":"INFO","message":"stage started","stage":"implement","run_id":"20260927-100000-abcd"}
 {"time":"`+at(2)+`","severity":"WARNING","message":"cache miss","stage":"bootstrap"}
 `))
@@ -63,7 +63,7 @@ func TestLogsFailReads(t *testing.T) {
 	ctx := context.Background()
 	b, fr, fl := newTestBackend(t)
 	fr.AddJob(webJob, "4", "8Gi")
-	ref, _ := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
+	ref, _ := b.Launch(ctx, launchSpec())
 	fl.FailReads = true
 	err := b.Logs(ctx, backend.LogQuery{Execution: ref.Name}, func(backend.LogEntry) error { return nil })
 	if err == nil {
@@ -77,7 +77,7 @@ func TestLogsFollowCatchesLateIngestedEntries(t *testing.T) {
 	ctx := context.Background()
 	b, fr, fl := newTestBackend(t)
 	fr.AddJob(webJob, "4", "8Gi")
-	ref, _ := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
+	ref, _ := b.Launch(ctx, launchSpec())
 	fl.AddJSONLines(ref.Name, []byte(`{"time":"`+at(5)+`","message":"newer"}`+"\n"))
 	var got []string
 	go func() {
@@ -97,7 +97,7 @@ func TestLogsFollowCatchesLateIngestedEntries(t *testing.T) {
 func TestLogsFollowStopsOnContext(t *testing.T) {
 	b, fr, _ := newTestBackend(t)
 	fr.AddJob(webJob, "4", "8Gi")
-	ref, _ := b.Launch(context.Background(), backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
+	ref, _ := b.Launch(context.Background(), launchSpec())
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	err := b.Logs(ctx, backend.LogQuery{Execution: ref.Name, Follow: true, Poll: 10 * time.Millisecond}, func(backend.LogEntry) error { return nil })
@@ -110,7 +110,7 @@ func TestLogsTextPayloadAndShortNameRefused(t *testing.T) {
 	ctx := context.Background()
 	b, fr, fl := newTestBackend(t)
 	fr.AddJob(webJob, "4", "8Gi")
-	ref, _ := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
+	ref, _ := b.Launch(ctx, launchSpec())
 	fl.AddJSONLines(ref.Name, []byte("panic: boom\n"))
 	var got []backend.LogEntry
 	if err := b.Logs(ctx, backend.LogQuery{Execution: ref.Name, Since: time.Now().Add(-time.Minute)}, func(e backend.LogEntry) error { got = append(got, e); return nil }); err != nil {
@@ -128,7 +128,7 @@ func TestLogsWithoutSinceStartAtTheExecutionsCreation(t *testing.T) {
 	ctx := context.Background()
 	b, fr, fl := newTestBackend(t)
 	fr.AddJob(webJob, "4", "8Gi")
-	ref, _ := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
+	ref, _ := b.Launch(ctx, launchSpec())
 	e, _ := b.Execution(ctx, ref.Name)
 	fl.AddJSONLines(ref.Name, []byte(`{"time":"`+e.Created.Add(-time.Hour).UTC().Format(time.RFC3339Nano)+`","message":"before"}`+"\n"+
 		`{"time":"`+e.Created.Add(time.Second).UTC().Format(time.RFC3339Nano)+`","message":"after"}`+"\n"))
@@ -153,7 +153,7 @@ func TestLogsFollowSurvivesAFutureDatedEntry(t *testing.T) {
 	ctx := context.Background()
 	b, fr, fl := newTestBackend(t)
 	fr.AddJob(webJob, "4", "8Gi")
-	ref, _ := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
+	ref, _ := b.Launch(ctx, launchSpec())
 	fl.AddJSONLines(ref.Name, []byte(`{"time":"`+time.Now().Add(24*time.Hour).UTC().Format(time.RFC3339Nano)+`","message":"future"}`+"\n"))
 	var got []string
 	go func() {
@@ -194,7 +194,7 @@ func TestLogsStayInTheBackendsRegion(t *testing.T) {
 	ctx := context.Background()
 	b, fr, fl := newTestBackend(t)
 	fr.AddJob(webJob, "4", "8Gi")
-	ref, _ := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
+	ref, _ := b.Launch(ctx, launchSpec())
 	id, _ := backend.ParseExecution(ref.Name)
 	other := id
 	other.Region = "europe-west9"
@@ -224,7 +224,7 @@ func TestReadLogsThroughView(t *testing.T) {
 	}
 	b.now = func() time.Time { return time.Date(2026, 9, 27, 10, 0, 0, 0, time.UTC) }
 	fr.AddJob(webJob, "4", "8Gi")
-	ref, err := b.Launch(ctx, backend.LaunchSpec{Repo: backend.RepoRef{Repo: "acme/app", Slug: "acme-app"}, Workflow: "web", RunID: "20260927-100000-abcd"})
+	ref, err := b.Launch(ctx, launchSpec())
 	if err != nil {
 		t.Fatal(err)
 	}

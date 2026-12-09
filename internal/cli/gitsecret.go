@@ -96,10 +96,12 @@ func appliedGitSecretID(spec infra.RepoSpec) string {
 	return spec.MountSecretID(logical)
 }
 
-// resolveGitSecretID is gitSecretID's body over the names themselves, for
-// the callers with no RepoSpec to hand: doctor's GitHub App check runs for
-// every GitHub repository the local config records, and most of them have
-// no checkout here.
+// resolveGitSecretID is gitSecretID's body over the names themselves, for the
+// call sites that hold the names rather than passing a spec: the provider
+// credential a catalog build reads an entry's Dockerfile with, and the GitHub
+// App's key it signs that read with (catalogAppKeySecretID). fugaro doctor's
+// own App-key check resolves against the project's secret alone and does not
+// come through here (D3815).
 //
 // It resolves the logical name from live state (infra.ResolveSecretID: the
 // repository's own copy wins when it has an enabled version, else the
