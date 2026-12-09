@@ -465,8 +465,8 @@ func TestACompactionNeverDropsAHold(t *testing.T) {
 // key the loop takes is the hold.
 func TestAShrinkNeverDropsAHold(t *testing.T) {
 	now := o6Now()
-	items := make([]orchestrator.WorkItem, 0, 9)
-	for i := range 9 {
+	items := make([]orchestrator.WorkItem, 0, 14)
+	for i := range 14 {
 		w := workItemOf(fmt.Sprintf("wi-%d", i))
 		w.Brief = strings.Repeat("b", orchestrator.MaxBriefRunes)
 		items = append(items, o6ApprovedBy(w, now.Add(-time.Hour)))
@@ -556,6 +556,7 @@ func TestTheHoldGoesWhenTheShrinkTakesItsItem(t *testing.T) {
 		w := workItemOf(fmt.Sprintf("wi-%02d", i))
 		w.Phase = orchestrator.PhaseCancelled
 		w.Brief = strings.Repeat("b", orchestrator.MaxBriefRunes)
+		w.Note = strings.Repeat("n", orchestrator.MaxNoteRunes)
 		items = append(items, w)
 	}
 	// The pause before the size, as above: Apply refuses a node over the target.
