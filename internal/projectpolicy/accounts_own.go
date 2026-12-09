@@ -45,7 +45,7 @@ func DeriveOwnAccounts(accounts map[string]config.ClaudeAccount, projectSecrets 
 			return nil, fmt.Errorf("projectpolicy: claude_accounts.%s: %s", ref, msg)
 		}
 		acct := accounts[ref]
-		list, err := canonicalReach(repos, acct.AllowsData)
+		list, err := canonicalReach(repos, acct.AllowsData, true)
 		if err != nil {
 			return nil, fmt.Errorf("projectpolicy: claude_accounts.%s.allow_data_to: %w", ref, err)
 		}
@@ -60,7 +60,7 @@ func DeriveOwnAccounts(accounts map[string]config.ClaudeAccount, projectSecrets 
 	if _, ok := projectSecrets[defaultSecret]; ok {
 		list, err := canonicalReach(repos, func(repo string) bool {
 			return config.ProjectSecretReaches(projectSecrets, defaultSecret, repo)
-		})
+		}, false)
 		if err != nil {
 			return nil, fmt.Errorf("projectpolicy: project_secrets.%s.allow_data_to: %w", defaultSecret, err)
 		}
@@ -73,7 +73,7 @@ func DeriveOwnAccounts(accounts map[string]config.ClaudeAccount, projectSecrets 
 		secret := nonAccountSecret(ref)
 		list, err := canonicalReach(repos, func(repo string) bool {
 			return config.ProjectSecretReaches(projectSecrets, secret, repo)
-		})
+		}, false)
 		if err != nil {
 			return nil, fmt.Errorf("projectpolicy: accounts.%s: %w", ref, err)
 		}
@@ -92,12 +92,21 @@ func DeriveOwnAccounts(accounts map[string]config.ClaudeAccount, projectSecrets 
 // the project's local config (repos), as the canonical name Canonical spells,
 // kept where admits accepts its owner/name slug, sorted and without a repeat.
 //
-// A repository with no provider is refused (providerRequired) rather than
-// qualified by a guess: an entry of this block is provider-qualified, and
-// guessing a provider would publish an admission no run of that repository
-// could ever read. A repository name Canonical cannot spell is refused for the
-// same reason.
-func canonicalReach(repos map[string]RepoAccount, admits func(repo string) bool) ([]string, error) {
+// named says the admitted set is a list a person wrote for one account
+// (claude_accounts.<n>.allow_data_to): a repository that list names and whose
+// repos entry carries no provider is refused, because that list is the
+// credential's reach and dropping an entry from it silently would narrow the
+// reach the operator wrote. The reach derived from project_secrets (the default
+// account and the axis's two non-account values) skips such a repository
+// instead: a repository the config enrolls without a provider is a state the
+// read-only commands already tolerate (a repos entry need not name one), and
+// the provider key's universe is every enrolled repository, so refusing one
+// would stall the publish over a repository no account named.
+//
+// A repository name Canonical cannot spell is refused either way: an entry of
+// this block is provider-qualified, and guessing a provider would publish an
+// admission no run of that repository could ever read.
+func canonicalReach(repos map[string]RepoAccount, admits func(repo string) bool, named bool) ([]string, error) {
 	var list []string
 	for _, repo := range sortedStringKeys(repos) {
 		if !admits(repo) {
@@ -105,7 +114,10 @@ func canonicalReach(repos map[string]RepoAccount, admits func(repo string) bool)
 		}
 		provider := repos[repo].Provider
 		if provider == "" {
-			return nil, providerRequired("projectpolicy: repos." + repo)
+			if named {
+				return nil, fmt.Errorf("repos.%s.provider: an account's allow_data_to names this repository, and a published account entry needs the provider named here", repo)
+			}
+			continue
 		}
 		canonical, err := Canonical(provider, repo)
 		if err != nil {

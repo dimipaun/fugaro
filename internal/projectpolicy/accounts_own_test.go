@@ -105,16 +105,41 @@ func TestDeriveOwnAccountsPublishesTheAxisValues(t *testing.T) {
 }
 
 // TestDeriveOwnAccountsRefusesAProviderlessRepository: a published entry is
-// provider-qualified, so a repository whose own repos entry names no provider
-// has no provider to qualify it with, and guessing one would publish an
-// admission no run of that repository could read.
+// provider-qualified, so a repository an account's allow_data_to names by hand
+// and whose repos entry names no provider is refused — guessing a provider
+// would publish an admission no run of that repository could read, and dropping
+// the name silently would narrow the reach the operator wrote.
+//
+// The axis sentinels reach every enrolled repository, so a providerless one is
+// a different case: they skip it and the derivation still lands, because a
+// repos entry that names no provider is a config the read-only commands already
+// tolerate (TestReadOnlyCommandsSurviveARepoWithNoProvider) and no account
+// named it.
 func TestDeriveOwnAccountsRefusesAProviderlessRepository(t *testing.T) {
 	_, err := DeriveOwnAccounts(
 		map[string]config.ClaudeAccount{"ops": {AllowDataTo: []string{"acme/app"}}},
 		nil,
 		map[string]RepoAccount{"acme/app": {}},
 	)
-	if err == nil || !strings.Contains(err.Error(), "must name the provider") {
-		t.Fatalf("a providerless repository: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "acme/app") || !strings.Contains(err.Error(), "provider") {
+		t.Fatalf("a providerless repository an account names by hand: %v", err)
+	}
+
+	got, err := DeriveOwnAccounts(
+		nil,
+		map[string]config.ProjectSecret{config.AnthropicSecret: {AllowDataTo: []string{"acme/app"}}},
+		map[string]RepoAccount{"acme/app": {Provider: "github"}, "acme/noprov": {}},
+	)
+	if err != nil {
+		t.Fatalf("a providerless repository only the sentinels reach must be skipped: %v", err)
+	}
+	reach := got[config.ProviderKeyAccount].Reach()
+	if !slices.Contains(reach, "github/acme/app") {
+		t.Errorf("the provider key's reach = %v, want the enrolled repository that has a provider", reach)
+	}
+	for _, canonical := range reach {
+		if strings.Contains(canonical, "noprov") {
+			t.Errorf("the provider key's reach = %v, want no providerless repository", reach)
+		}
 	}
 }
