@@ -8,12 +8,12 @@
     "age_seconds": 1
   },
   "total": {
-    "counted_usd": 2,
+    "counted_usd": 0.25,
     "spent_usd": 0.000022,
     "notional_usd": 0,
-    "leased_usd": 1.999978,
+    "leased_usd": 0.249978,
     "daily_cap_usd": 150,
-    "percent": 1.3333333333333335,
+    "percent": 0.16666666666666669,
     "max_parallel": null,
     "burn": {
       "known": false,
@@ -28,12 +28,12 @@
     {
       "slug": "acme-app-dc4d4e59e884fc44",
       "repo": "github/acme/app",
-      "counted_usd": 2,
+      "counted_usd": 0.25,
       "spent_usd": 0.000022,
       "notional_usd": 0,
-      "leased_usd": 1.999978,
+      "leased_usd": 0.249978,
       "daily_cap_usd": 150,
-      "percent": 1.3333333333333335,
+      "percent": 0.16666666666666669,
       "burn": {
         "known": false,
         "usd_per_min": 0,
