@@ -166,13 +166,50 @@ func originRetired() []string {
 	return out
 }
 
+// originRetiredMachinery are the fixture state's fifteen per-repository
+// build addresses: the registry, the build account and its grants, the bucket
+// grant and the daily check job with its two companions. They were machinery a
+// release behind planned (modules/repo/registry.tf, build.tf, check.tf) and
+// no spec plans any of them any more (D3817), so the origin state's own
+// installation meets them as retirements on the update that lands this
+// release -- the migration spec.md's "the old per-repository build accounts
+// retired by update" is exactly this set.
+//
+// The registry's row is the kept one (KeptRegistry): an image is data Artifact
+// Registry's own cleanup policy is the only thing that deletes.
+func originRetiredMachinery() []string {
+	var out []string
+	for _, a := range []string{
+		`module.repo.google_artifact_registry_repository.images`,
+		`module.repo.google_artifact_registry_repository_iam_member.build_base`,
+		`module.repo.google_artifact_registry_repository_iam_member.build_images`,
+		`module.repo.google_artifact_registry_repository_iam_member.build_tag_mover`,
+		`module.repo.google_artifact_registry_repository_iam_member.operator_images["` + originMember + `"]`,
+		`module.repo.google_cloud_run_v2_job.check[0]`,
+		`module.repo.google_cloud_run_v2_job_iam_member.check_invoker[0]`,
+		`module.repo.google_cloud_scheduler_job.check[0]`,
+		`module.repo.google_project_iam_member.build["build_submitter"]`,
+		`module.repo.google_project_iam_member.build["log_writer"]`,
+		`module.repo.google_secret_manager_secret_iam_member.build["github-app-key"]`,
+		`module.repo.google_service_account.build`,
+		`module.repo.google_service_account_iam_member.build_self`,
+		`module.repo.google_service_account_iam_member.operator_build["` + originMember + `"]`,
+		`module.repo.google_storage_bucket_iam_member.build`,
+	} {
+		out = append(out, a)
+	}
+	return out
+}
+
 // The real 2026-10-14 case: a state holding the two OAuth containers and
 // the go_bmb variant's addresses, and an api-key spec. The counts of design
-// §1 are asserted here so the table cannot drift from the fixture: 14
-// retired = 12 going away + 2 kept containers. This is the *unlabelled*
-// container case -- the one the owner hit when Terraform refused on
-// prevent_destroy -- because the spec here is the config's own, with no
-// discovery in front of it.
+// §1 are asserted here so the table cannot drift from the fixture: 29
+// retired = 26 going away + 3 kept (the two containers and the registry),
+// which is the design's own 14 plus the fifteen per-repository build
+// addresses no spec plans any more (originRetiredMachinery, D3817). This is
+// the *unlabelled* container case -- the one the owner hit when Terraform
+// refused on prevent_destroy -- because the spec here is the config's own,
+// with no discovery in front of it.
 //
 // The spec is the config's own, with no discovery in front of it. In the
 // real run Readiness unions the live labelled containers back in
@@ -189,17 +226,17 @@ func TestRetirementsOriginTransition(t *testing.T) {
 	for _, r := range rets {
 		got = append(got, r.Address)
 	}
-	want := originRetired()
+	want := append(originRetired(), originRetiredMachinery()...)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("Retirements returned %d addresses, want %d\n missing: %v\n unexpected: %v",
 			len(got), len(want), missingFrom(want, got), missingFrom(got, want))
 	}
-	if len(rets) != 14 {
-		t.Fatalf("Retirements = %d addresses, want the design's 14", len(rets))
+	if len(rets) != 29 {
+		t.Fatalf("Retirements = %d addresses, want the design's 14 and the machinery's 15", len(rets))
 	}
 
-	// 12 go away, 2 are removed from state and kept: the count is Kept's,
+	// 26 go away, 3 are removed from state and kept: the count is Kept's,
 	// not a second list.
 	var going, kept []string
 	for _, r := range rets {
@@ -209,8 +246,8 @@ func TestRetirementsOriginTransition(t *testing.T) {
 		}
 		kept = append(kept, r.Address)
 	}
-	if len(going) != 12 || len(kept) != 2 {
-		t.Errorf("going away = %d, kept = %d; want 12 and 2 (14 = 12 + 2)", len(going), len(kept))
+	if len(going) != 26 || len(kept) != 3 {
+		t.Errorf("going away = %d, kept = %d; want 26 and 3 (29 = 26 + 3)", len(going), len(kept))
 	}
 	// 12 = 11 by the apply + 1 (the orphaned job) through the Cloud Run API.
 	var api []string
@@ -223,9 +260,11 @@ func TestRetirementsOriginTransition(t *testing.T) {
 		t.Errorf("workflow jobs retired = %v, want the one orphaned job the API deletes", api)
 	}
 
-	// Both containers carry the plain-words promise; no grant does: an
-	// accessor to a kept secret is still a grant that goes away, and only
-	// the container is kept (Review Focus 2).
+	// Both containers carry the plain-words promise, and so does the
+	// registry (KeptRegistry: an image is data, and only Artifact Registry's
+	// own cleanup policy deletes one); no grant does: an accessor to a kept
+	// secret is still a grant that goes away, and only the container is kept
+	// (Review Focus 2).
 	const keptWords = "fugaro never deletes a secret or a secret version: this address leaves Terraform's state, and nothing in the plan or the Cloud Run API deletes the container"
 	for _, r := range rets {
 		switch {
@@ -236,8 +275,12 @@ func TestRetirementsOriginTransition(t *testing.T) {
 			if !strings.HasPrefix(r.Cause, "no job mounts the Claude credential ") {
 				t.Errorf("%s: Cause = %q, want it to name the unmounted Claude credential", r.Address, r.Cause)
 			}
+		case r.Kind == "image registry":
+			if r.Kept != KeptRegistry {
+				t.Errorf("%s: Kept = %q, want %q", r.Address, r.Kept, KeptRegistry)
+			}
 		case r.Kept != "":
-			t.Errorf("%s: Kept = %q; only a container is kept", r.Address, r.Kept)
+			t.Errorf("%s: Kept = %q; only a container and the registry are kept", r.Address, r.Kept)
 		}
 	}
 
@@ -348,15 +391,14 @@ workflows:
 	}
 }
 
-// Design row E, both directions, for a check job the STATE still holds. The
-// label half — a check job the state has lost but the cloud still has — is
-// Task 4's Orphans pair; this is the half a state can answer alone.
+// Design row E, for a check job the STATE still holds. The label half — a
+// check job the state has lost but the cloud still has — is Task 4's Orphans
+// test; this is the half a state can answer alone.
+//
+// A repository's own check job is gone with the derived build (D3817): no
+// spec plans one, whatever fugaro.yaml still says about checking, so a
+// state-held check address is a set difference in every case.
 func TestRetirementsCheckJobWhenEveryCheckIsOff(t *testing.T) {
-	check := []string{
-		"module.repo.google_cloud_run_v2_job.check[0]",
-		"module.repo.google_cloud_run_v2_job_iam_member.check_invoker[0]",
-		"module.repo.google_cloud_scheduler_job.check[0]",
-	}
 	// The state holds what a baked repository's root holds: the check job,
 	// its invoker grant and its Scheduler job.
 	state := []string{
@@ -365,8 +407,7 @@ func TestRetirementsCheckJobWhenEveryCheckIsOff(t *testing.T) {
 		"module.repo.google_cloud_scheduler_job.check[0]",
 	}
 
-	// checked -> every workflow's check off, and the only workflow was the
-	// checked one: the spec has no check any more.
+	// Every workflow's check off, and the only workflow was the checked one.
 	unchecked := `version: 1
 project: aurora
 git: { provider: github, base_branch: main }
@@ -388,14 +429,14 @@ workflows:
 	}
 	rets := Retirements(state, spec)
 	if len(rets) != 3 {
-		t.Fatalf("checked -> unchecked retired %d addresses (%v), want the check job and its two companions", len(rets), rets)
+		t.Fatalf("the state's check job retired %d addresses (%v), want the job and its two companions", len(rets), rets)
 	}
 	wantKind := map[string]string{
 		"module.repo.google_cloud_run_v2_job.check[0]":                    "check job",
 		"module.repo.google_cloud_run_v2_job_iam_member.check_invoker[0]": "IAM member",
 		"module.repo.google_cloud_scheduler_job.check[0]":                 "Scheduler job",
 	}
-	const cause = "no workflow is checked any more (rebuild.check: off everywhere)"
+	const cause = "the repository checks no image of its own, so it plans no check job"
 	for _, r := range rets {
 		if want, ok := wantKind[r.Address]; !ok {
 			t.Errorf("%s: not one of the check's three addresses", r.Address)
@@ -410,16 +451,12 @@ workflows:
 		}
 	}
 
-	// The other direction: the same state, a baked and checked spec. The
-	// check stays, so nothing of it retires.
+	// And the same three retire for a repository that still checks its
+	// workflows: no spec plans a check job of its own any more (D3817), so
+	// the state's own is a set difference either way.
 	baked := originSpec(t, `agent: { auth: oauth }`)
-	if baked.Check == nil {
-		t.Fatal("fixture bug: the baked spec must have a check")
-	}
-	for _, r := range Retirements(state, baked) {
-		if slices.Contains(check, r.Address) {
-			t.Errorf("unchecked -> checked retired %s; the check job is still produced", r.Address)
-		}
+	if got := Retirements(state, baked); len(got) != 3 {
+		t.Errorf("a checked configuration retired %d check addresses (%v), want all three", len(got), got)
 	}
 }
 
@@ -430,8 +467,9 @@ workflows:
 // of the design's 14 is 8: the go_bmb variant's seven addresses, of which
 // the job (state-held, deletion_protection still on) is the API delete's
 // and six the plan's, plus the one accessor the surviving variant stopped
-// mounting. No container retires, so nothing is "kept": the KEPT block is
-// for the containers the label list did not find -- the unlabelled case
+// mounting -- and the machinery's 15 on top (originRetiredMachinery). No
+// container retires, so the only "kept" row is the registry: the KEPT block
+// is for the containers the label list did not find -- the unlabelled case
 // TestRetirementsOriginTransition pins, and the one the owner's
 // prevent_destroy abort came from.
 func TestRetirementsOriginTransitionWithTheUnion(t *testing.T) {
@@ -447,21 +485,23 @@ func TestRetirementsOriginTransitionWithTheUnion(t *testing.T) {
 	// (Protected defaults to true for a job before the fill, so the fill is
 	// what makes the split meaningful rather than conservative).
 	FillFromState(st, rets)
-	if len(rets) != 8 {
-		t.Fatalf("Retirements = %d addresses, want the unioned 8:\n%v", len(rets), rets)
+	if len(rets) != 23 {
+		t.Fatalf("Retirements = %d addresses, want the unioned 8 and the machinery's 15:\n%v", len(rets), rets)
 	}
 	api, apply, kept := RetireSplit(st.Addresses(), spec, rets)
-	if len(api) != 1 || api[0].Kind != "workflow job" {
-		t.Errorf("api = %v, want the one state-held protected job", api)
+	// The variant's job and the state-held check job: both protected, so the
+	// Cloud Run API delete is what finishes them.
+	if len(api) != 2 {
+		t.Errorf("api = %v, want the two state-held protected jobs", api)
 	}
-	if len(apply) != 7 {
-		t.Errorf("apply = %d, want the variant's other seven addresses:\n%v", len(apply), apply)
+	if len(apply) != 20 {
+		t.Errorf("apply = %d, want the rest of the set:\n%v", len(apply), apply)
 	}
-	if len(kept) != 0 {
-		t.Errorf("kept = %v, want none: a unioned container is adopted, not released", kept)
+	if len(kept) != 1 || kept[0].Kind != "image registry" {
+		t.Errorf("kept = %v, want the registry alone: a unioned container is adopted, not released", kept)
 	}
-	if n := len(Removals(st.Addresses(), rets)); n != 1 {
-		t.Errorf("Removals = %d addresses, want only the API-deleted job", n)
+	if n := len(Removals(st.Addresses(), rets)); n != 3 {
+		t.Errorf("Removals = %d addresses, want the two API-deleted jobs and the registry", n)
 	}
 	for _, r := range rets {
 		if strings.HasPrefix(r.Address, "module.repo.google_secret_manager_secret.") {
@@ -786,23 +826,16 @@ func TestRetirementsWorkflowOnlySecretCause(t *testing.T) {
 	}
 }
 
-// The registry's row is reachable from two states, and stays a retirement in
-// both: a state holding it under a root this repository's modules do not use (a
-// moved module, a hand-written or adopted state), and this root's own state
-// once the repository stops running an image of its own, which plans no
-// registry at all (R4). It stays a retirement then, protected and with the
-// promise that no plan deletes an image, which is the direction a destructive
-// flow has to err towards (design §2 row G; review round 4 asked what this row
-// is for). registryCause tells the two apart where the operator reads it
-// (TestRegistryRetirementSaysItsCause). The third state -- the same repository,
-// the un-indexed address this root's own state holds before IM3 -- is not a
-// retirement at all (TestNoRetirementForTheAddressTheModuleCounted).
+// The registry's row is a retirement in every state that holds one -- under a
+// root this repository's modules do not use (a moved module, a hand-written or
+// adopted state) and this root's own alike, which plans no registry at all any
+// more. It stays a retirement then, protected and with the promise that no plan
+// deletes an image, which is the direction a destructive flow has to err
+// towards (design §2 row G; review round 4 asked what this row is for).
+// registryCause says why, where the operator reads it
+// (TestRegistryRetirementSaysItsCause).
 func TestRetirementsKeepsARegistryAddressUnderAnotherRoot(t *testing.T) {
 	spec := originSpec(t, `agent: { auth: api-key }`)
-	const produced = "module.repo.google_artifact_registry_repository.images[0]"
-	if !slices.Contains(spec.Addresses(), produced) {
-		t.Fatalf("fixture bug: the spec no longer produces %s, so Addresses is not what keeps this row out of the set", produced)
-	}
 	got := Retirements([]string{"google_artifact_registry_repository.images"}, spec)
 	if len(got) != 1 {
 		t.Fatalf("Retirements = %+v, want the registry retired", got)
@@ -822,68 +855,32 @@ func TestRetirementsKeepsARegistryAddressUnderAnotherRoot(t *testing.T) {
 	}
 }
 
-// TestNoRetirementForTheAddressTheModuleCounted: IM3 put count on the
-// registry, the build account and their grants, so the address of each moved
-// from name to name[0], and a state written before it holds the un-indexed
-// form while the spec produces the counted one. The module declares that move
-// (moved, modules/repo/registry.tf and build.tf), so no row belongs in the set
-// for any of them: the registry's row is Kept, and a kept row is a stop for the
-// whole set, which would leave a managed update telling an operator to take the
-// address out of the state by hand for a move the release itself made.
-func TestNoRetirementForTheAddressTheModuleCounted(t *testing.T) {
-	spec := originSpec(t, `agent: { auth: api-key }`)
-	for _, addr := range []string{
-		"module.repo.google_artifact_registry_repository.images",
-		"module.repo.google_service_account.build",
-		"module.repo.google_artifact_registry_repository_iam_member.build_shared",
-		"module.repo.google_artifact_registry_repository_iam_member.build_images",
-		"module.repo.google_artifact_registry_repository_iam_member.build_tag_mover",
-		"module.repo.google_artifact_registry_repository_iam_member.build_base",
-		"module.repo.google_artifact_registry_repository_iam_member.build_ghcr",
-		"module.repo.google_artifact_registry_repository_iam_member.build_shared_tag_mover",
-		"module.repo.google_service_account_iam_member.build_self",
-		"module.repo.google_storage_bucket_iam_member.build",
-		"module.repo.google_storage_bucket_iam_member.catalog_read",
-	} {
-		if !slices.Contains(spec.Addresses(), addr+"[0]") {
-			t.Fatalf("fixture bug: the spec no longer produces %s[0]", addr)
-		}
-		if got := Retirements([]string{addr}, spec); len(got) != 0 {
-			t.Errorf("Retirements(%s) = %+v, want none: the module counted it and declares the move", addr, got)
-		}
-	}
-}
-
-// TestRegistryRetirementSaysItsCause pins the two reasons the registry's row
-// can be in the set, each in the operator's own words. A repository the catalog
-// covers is a set difference now that the address is counted, and a foreign
-// root's address is the one case that keeps the path-changed line. The cause is
-// what the retirement summary prints under "Why:", so a wrong one sends an
-// operator looking for a rename that never happened (CLAUDE.md: a skip says its
-// real cause).
+// TestRegistryRetirementSaysItsCause pins the registry's row's one reason, in
+// the operator's own words, for both shapes of address a state can hold: a
+// repository the catalog covers and a foreign root's. The cause is what the
+// retirement summary prints under "Why:" (CLAUDE.md: a skip says its real
+// cause).
 func TestRegistryRetirementSaysItsCause(t *testing.T) {
 	catalog, err := Repo(budgetInputs(t, catalogBlock))
 	if err != nil {
 		t.Fatal(err)
 	}
 	own := originSpec(t, `agent: { auth: api-key }`)
+	const want = "the repository runs no image of its own, so it plans no registry"
 	for _, tc := range []struct {
 		name string
 		addr string
 		spec RepoSpec
-		want string
 	}{
 		{
 			name: "the catalog covers the repository",
 			addr: "module.repo.google_artifact_registry_repository.images",
 			spec: catalog,
-			want: "the repository runs no image of its own, so it plans no registry",
 		},
 		{
 			name: "the state holds it under another root",
 			addr: "google_artifact_registry_repository.images",
 			spec: own,
-			want: "the repository's registry path changed",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -891,8 +888,8 @@ func TestRegistryRetirementSaysItsCause(t *testing.T) {
 			if len(got) != 1 {
 				t.Fatalf("Retirements = %+v, want the registry retired", got)
 			}
-			if got[0].Cause != tc.want {
-				t.Errorf("Cause = %q, want %q", got[0].Cause, tc.want)
+			if got[0].Cause != want {
+				t.Errorf("Cause = %q, want %q", got[0].Cause, want)
 			}
 		})
 	}
@@ -958,17 +955,21 @@ func originRetirements(t *testing.T) []Retirement {
 	return rets
 }
 
-// removalsWant are the three addresses of the origin that leave the state
-// before the plan: the two prevent_destroy containers and the orphaned job.
+// removalsWant are the five addresses of the origin that leave the state
+// before the plan: the two prevent_destroy containers, the two jobs whose
+// state still says deletion_protection = true (the orphaned variant's and the
+// daily check's) and the registry.
 func removalsWant() []string {
 	return []string{
+		`module.repo.google_artifact_registry_repository.images`,
+		`module.repo.google_cloud_run_v2_job.check[0]`,
 		`module.repo.google_secret_manager_secret.this["claude-oauth-token"]`,
 		`module.repo.google_secret_manager_secret.this["claude-oauth-token-bmb"]`,
 		`module.repo.module.workflow["go_bmb"].google_cloud_run_v2_job.this[0]`,
 	}
 }
 
-// The origin's 14 retired addresses in, the protected 3 out. The other 11
+// The origin's 29 retired addresses in, the protected 5 out. The other 24
 // stay in state so the plan deletes them: taking them out here would plan
 // zero deletes and leave a service account, its IAM members and a bucket
 // grant alive in GCP with nothing managing them (design §4.2a).
@@ -998,10 +999,10 @@ func TestRemovalsKeepsTheAddressesTheApplyMustDelete(t *testing.T) {
 			t.Errorf("fixture bug: %s is not in the retirement set", a)
 		}
 	}
-	// And the arithmetic of the origin: 14 retired, 3 state-removed, 11 left
+	// And the arithmetic of the origin: 29 retired, 5 state-removed, 24 left
 	// for the apply.
-	if len(rets) != 14 || len(got) != 3 {
-		t.Errorf("the origin is 14 retired and 3 state-removed; got %d and %d", len(rets), len(got))
+	if len(rets) != 29 || len(got) != 5 {
+		t.Errorf("the origin is 29 retired and 5 state-removed; got %d and %d", len(rets), len(got))
 	}
 	// The guard, over a plan that deletes exactly the retirement set, allows
 	// exactly the deletes the removal left behind -- and refuses anything
@@ -1013,10 +1014,11 @@ func TestRemovalsKeepsTheAddressesTheApplyMustDelete(t *testing.T) {
 		}
 		p.ResourceChanges = append(p.ResourceChanges, change(r.Address, "delete"))
 	}
-	p.ResourceChanges = append(p.ResourceChanges, change("module.repo.google_service_account.build", "delete"))
+	const stray = "module.repo.google_service_account.stray"
+	p.ResourceChanges = append(p.ResourceChanges, change(stray, "delete"))
 	allow := RetireAllowDelete(&p, rets)
-	if len(allow) != 11 {
-		t.Errorf("the guard's allow-list has %d addresses, want the 11 the apply deletes: %v", len(allow), allow)
+	if want := len(rets) - len(got); len(allow) != want {
+		t.Errorf("the guard's allow-list has %d addresses, want the %d the apply deletes: %v", len(allow), want, allow)
 	}
 	// D3431: the class decides, and the retirement's own set is what the caller
 	// takes out of the plan before the class rule reads it. What the set does
@@ -1025,11 +1027,11 @@ func TestRemovalsKeepsTheAddressesTheApplyMustDelete(t *testing.T) {
 	// direction.
 	judged := tf.WithoutRemovals(&p, allow)
 	if !slices.ContainsFunc(judged.ResourceChanges, func(rc tf.ResourceChange) bool {
-		return rc.Address == "module.repo.google_service_account.build"
+		return rc.Address == stray
 	}) {
 		t.Error("the plan the guard reads no longer carries the delete the retirement's set does not name")
 	}
-	if err := tf.Guard(judged, tf.RemovalFacts{}); err == nil || !strings.Contains(err.Error(), "google_service_account.build") {
+	if err := tf.Guard(judged, tf.RemovalFacts{}); err == nil || !strings.Contains(err.Error(), "google_service_account.stray") {
 		t.Errorf("the guard allowed a delete outside the retirement set: %v", err)
 	}
 }
@@ -1042,7 +1044,7 @@ func TestRemovalsSkipsWhatIsAlreadyGone(t *testing.T) {
 	rets := originRetirements(t)
 
 	// A run that got as far as the first container and died: that address
-	// is out of the state, the other two are not.
+	// is out of the state, the rest are not.
 	gone := `module.repo.google_secret_manager_secret.this["claude-oauth-token"]`
 	var state []string
 	for _, a := range st.Addresses() {
@@ -1051,10 +1053,7 @@ func TestRemovalsSkipsWhatIsAlreadyGone(t *testing.T) {
 		}
 	}
 	got := Removals(state, rets)
-	want := []string{
-		`module.repo.google_secret_manager_secret.this["claude-oauth-token-bmb"]`,
-		`module.repo.module.workflow["go_bmb"].google_cloud_run_v2_job.this[0]`,
-	}
+	want := slices.DeleteFunc(slices.Clone(removalsWant()), func(a string) bool { return a == gone })
 	if !slices.Equal(got, want) {
 		t.Errorf("Removals = %q\nwant %q", got, want)
 	}
@@ -1194,8 +1193,8 @@ func TestStateRmToleratesAnAddressThatWentAwayBetweenShowStateAndTheCall(t *test
 	if err != nil {
 		t.Fatalf("a vanished address turned the removal into a failure: %v", err)
 	}
-	if !slices.Equal(removed, []string{addrs[0], addrs[2]}) {
-		t.Errorf("removed = %q, want the two that were still there", removed)
+	if want := append(slices.Clone(addrs[:1]), addrs[2:]...); !slices.Equal(removed, want) {
+		t.Errorf("removed = %q, want %q: every address but the one that was already gone", removed, want)
 	}
 	if !slices.Equal(gone, []string{addrs[1]}) {
 		t.Errorf("gone = %q, want the address the state had already lost", gone)
@@ -1252,7 +1251,7 @@ func TestStateRmToleratesAnAddressThatWentAwayBetweenShowStateAndTheCall(t *test
 // so the guard still refuses a delete the retirement never predicted.
 func TestRetireAllowDeleteNeverAllowsAnUnnamedAddress(t *testing.T) {
 	rets := originRetirements(t)
-	extra := "module.repo.google_service_account.build"
+	extra := "module.repo.google_service_account.stray"
 	// The retirement-set rows this plan deletes are the ones a retirement
 	// really deletes: a grant and a service account of the variant that left
 	// the configuration. The containers are in the set too, and the point of
@@ -1490,49 +1489,39 @@ func TestOrphansNeverReturnsASurvivingVariant(t *testing.T) {
 }
 
 // The check job carries fugaro_role and no fugaro_workflow at all, so it
-// needs its own rule in both directions (review B2). This is the direction
-// that would report a live check job as an orphan on every run.
-func TestOrphansNeverReturnsTheCheckJobItStillNeeds(t *testing.T) {
-	f := newCloud(t)
-	spec := originSpec(t, `agent: { auth: api-key }`)
-	if spec.Check == nil {
-		t.Fatal("fixture bug: the origin's workflow is checked")
-	}
-	liveJob(t, f, spec, "fugarochk-acme-webapp-abc", map[string]string{gcp.LabelRole: gcp.RoleCheck})
+// needs its own rule: a rule written for workflow jobs alone would leave a
+// retired check job alive forever. A repository checks no image of its own any
+// more (D3817), so a live one is an orphan whatever fugaro.yaml still says
+// about checking.
+func TestOrphansCheckJobIsAlwaysAnOrphan(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		spec RepoSpec
+	}{
+		{name: "every check off", spec: originSpecCfg(t, noCheckCfg(`agent: { auth: api-key }`))},
+		{name: "the workflow still checked", spec: originSpec(t, `agent: { auth: api-key }`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCloud(t)
+			if tc.spec.Check != nil {
+				t.Fatal("fixture bug: no spec plans a check job any more")
+			}
+			liveJob(t, f, tc.spec, "fugarochk-acme-webapp-abc", map[string]string{gcp.LabelRole: gcp.RoleCheck})
 
-	rets, _, _, err := Orphans(context.Background(), f.c, spec, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rets) != 0 {
-		t.Fatalf("Orphans = %+v, want nothing: the repository still schedules the check", rets)
-	}
-}
-
-// And this is the direction that would leave a retired check job alive
-// forever: no fugaro_workflow to match, so a rule that demanded one would
-// refuse it. It is the design's row E, baked -> clone (or the last checked
-// workflow leaving).
-func TestOrphansCheckJobIsAnOrphanWhenSpecCheckIsNil(t *testing.T) {
-	f := newCloud(t)
-	spec := originSpecCfg(t, noCheckCfg(`agent: { auth: api-key }`))
-	if spec.Check != nil {
-		t.Fatal("fixture bug: rebuild.check: off must leave no check")
-	}
-	liveJob(t, f, spec, "fugarochk-acme-webapp-abc", map[string]string{gcp.LabelRole: gcp.RoleCheck})
-
-	rets, _, _, err := Orphans(context.Background(), f.c, spec, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rets) != 1 || rets[0].Kind != "check job" || rets[0].Job != "fugarochk-acme-webapp-abc" {
-		t.Fatalf("Orphans = %+v, want the check job, under fugaro_role=check", rets)
-	}
-	if rets[0].Address != checkJobAddress() {
-		t.Errorf("address = %q, want the check job's own", rets[0].Address)
-	}
-	if !strings.Contains(rets[0].Cause, "no workflow is checked any more") {
-		t.Errorf("Cause = %q, want the check having left the configuration", rets[0].Cause)
+			rets, _, _, err := Orphans(context.Background(), f.c, tc.spec, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rets) != 1 || rets[0].Kind != "check job" || rets[0].Job != "fugarochk-acme-webapp-abc" {
+				t.Fatalf("Orphans = %+v, want the check job, under fugaro_role=check", rets)
+			}
+			if rets[0].Address != checkJobAddress() {
+				t.Errorf("address = %q, want the check job's own", rets[0].Address)
+			}
+			if want := "the repository checks no image of its own, so it plans no check job"; !strings.Contains(rets[0].Cause, want) {
+				t.Errorf("Cause = %q, want %q", rets[0].Cause, want)
+			}
+		})
 	}
 }
 

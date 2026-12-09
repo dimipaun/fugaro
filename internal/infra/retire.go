@@ -87,17 +87,14 @@ const KeptSecret = "fugaro never deletes a secret or a secret version: this addr
 // KeptRegistry is the same promise for the repository's image registry: nothing
 // in a plan deletes an image.
 //
-// Reached only from a state that holds the registry under a root this
-// repository's modules do not use, or under this one after the repository
-// stopped running an image of its own: Addresses produces
-// module.repo.google_artifact_registry_repository.images[0] only while
-// RunsOwnImage (IM3/R4), so a repository the catalog covers no longer
-// names it and a state that still holds one is a set difference. The row stays
-// because the alternative direction is the dangerous one: a registry address
-// this package cannot classify would be a retirement with no promise attached,
-// and "the images stay" is exactly what an operator has to be told before
-// anything leaves the state. TestRetirementsKeepsARegistryAddressUnderAnotherRoot
-// pins it.
+// No spec produces module.repo.google_artifact_registry_repository.images[0]
+// any more (D3817), so every registry address a state still holds is a set
+// difference. The row keeps its promise because the alternative direction is
+// the dangerous one: a registry address this package cannot classify would be a
+// retirement with no promise attached, and "the images stay" is exactly what an
+// operator has to be told before anything leaves the state. The whole-root
+// retirement bends it, and only it (rootRetired).
+// TestRetirementsKeepsARegistryAddressUnderAnotherRoot pins it.
 const KeptRegistry = "the registry and every image in it stay; Artifact Registry's own cleanup policy is the only thing that deletes one"
 
 // Retirements is the addresses the state manages that spec no longer
@@ -421,11 +418,11 @@ func retirement(addr string, spec RepoSpec) Retirement {
 		}
 		r.Kind = "image registry"
 		r.Cause = registryCause(spec)
-		// A registry the repository no longer plans is recreatable (D3430):
-		// the module destroys it, so the row promises nothing survives it.
-		if spec.RunsOwnImage() {
-			r.Kept = KeptRegistry
-		}
+		// The plan makes no registry any more (D3817), so this row's delete is
+		// the module's -- and the images in it are the repository's own, which
+		// nothing but Artifact Registry's cleanup policy may take. Only the
+		// whole-root retirement bends that promise (rootRetired).
+		r.Kept = KeptRegistry
 	case "google_artifact_registry_repository_iam_member":
 		r.Kind = "IAM member"
 		if name == "operator_images" {
@@ -433,6 +430,9 @@ func retirement(addr string, spec RepoSpec) Retirement {
 		}
 	case "google_service_account":
 		r.Kind = "service account"
+		if name == "build" {
+			r.Cause = buildAccountCause(spec)
+		}
 	case "google_service_account_iam_member":
 		r.Kind = "IAM member"
 		if name == "operator_build" {
@@ -550,34 +550,35 @@ func memberCause(member string, spec RepoSpec) string {
 }
 
 // checkCause is why the daily check's job, invoker grant and Scheduler job
-// retired. The rule is the spec's own (design §3.1a): the check job is
-// produced only while some workflow is checked and the gate lets it deploy,
-// so no check in the spec at all is the last checked workflow having left.
+// retired. No spec plans a per-repository check job any more (D3817): the
+// project's one catalog check job is what checks images now, so every check
+// address a state still holds, and every live one the labels find, retired for
+// this one reason -- whatever fugaro.yaml still says about checking.
 //
-// The per-workflow case -- one workflow stops being checked while others
-// still are -- never reaches here: the check job's address is unchanged, so
-// it is an update to the same job, not a retirement. Which workflow left is
-// in the state's own FUGARO_CHECK_SPEC, not in the spec, and nothing here
-// guesses it.
-func checkCause(spec RepoSpec) string {
-	if spec.Check == nil {
-		return "no workflow is checked any more (rebuild.check: off everywhere)"
-	}
-	return "the daily image check is not deployed any more"
+// The per-workflow case -- one workflow stops being checked while others still
+// are -- never reaches here: the check job's address is unchanged, so it is an
+// update to the same job, not a retirement. Which workflow left is in the
+// state's own FUGARO_CHECK_SPEC, not in the spec, and nothing here guesses it.
+func checkCause(RepoSpec) string {
+	return "the repository checks no image of its own, so it plans no check job"
 }
 
 // registryCause is why the registry's address retired, in the user's words
-// (KeptRegistry). The spec produces it only while the repository runs an image
-// of its own (RunsOwnImage, IM3/R4), so a repository the catalog
-// covers plans no registry at all and that is the cause. Anything else is an
-// address from a root this repository's modules do not use, which keeps the
-// words this row always had. The counted form of this address is not a third
-// cause: Retirements leaves it out of the set at all.
-func registryCause(spec RepoSpec) string {
-	if !spec.RunsOwnImage() {
-		return "the repository runs no image of its own, so it plans no registry"
-	}
-	return "the repository's registry path changed"
+// (KeptRegistry). No spec plans a registry at all any more (D3817), and that is
+// the cause for every registry address a state holds. The counted form of this
+// address is not a second cause: Retirements leaves it out of the set at all.
+func registryCause(RepoSpec) string {
+	return "the repository runs no image of its own, so it plans no registry"
+}
+
+// buildAccountCause is why the repository's build account retired, naming it by
+// the ID the release behind created it under (gcp.BuildServiceAccountID). No
+// spec plans a build account any more (D3817), so the name survives only here,
+// where the row that retires one needs it. Its Kind stays the design's "service
+// account": the build account is not a kind of its own, and an operator reads
+// which account leaves in the cause.
+func buildAccountCause(spec RepoSpec) string {
+	return "the repository builds no image of its own, so its build account " + gcp.BuildServiceAccountID(spec.Slug) + " leaves the state"
 }
 
 // FillFromState fills Logical, SecretID, Job, Region and Protected for every

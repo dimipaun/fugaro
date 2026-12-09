@@ -997,57 +997,11 @@ func DiscoverRepo(ctx context.Context, c *Clients, spec RepoSpec) (Imports, Exis
 		ex.ProjectSecretsOK[logical] = true
 	}
 
-	// The repository's image registry, and the build account: a repository the
-	// catalog covers has neither (RunsOwnImage), so there is nothing
-	// to import and nothing to judge foreign.
-	if spec.RunsOwnImage() {
-		repoMarks := map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label}
-		r, err := d.registry(spec.Region, spec.Registry.RepositoryID)
-		if err != nil {
-			return Imports{}, Existing{}, err
-		}
-		switch {
-		case r != nil && hasMarks(r.Labels, repoMarks):
-			d.add(importRepoRegistry, spec.Region, "", spec.Registry.RepositoryID)
-		case r != nil:
-			d.foreign("Artifact Registry repository "+spec.Registry.RepositoryID, r.Labels, repoMarks)
-		}
-
-		if dn, ok, err := d.accountName(spec.BuildServiceAccountEmail); err != nil {
-			return Imports{}, Existing{}, err
-		} else if ok {
-			if dn == spec.BuildServiceAccount.DisplayName {
-				d.add(importBuildSA, spec.Region, "", spec.BuildServiceAccountEmail)
-			} else {
-				d.refuse(&ForeignError{Resource: "service account " + spec.BuildServiceAccountEmail,
-					Found: "display name " + strconv.Quote(dn), Want: "display name " + strconv.Quote(spec.BuildServiceAccount.DisplayName)})
-			}
-		}
-	}
-
-	// The check job.
-	if spec.Check != nil {
-		want := map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label, gcp.LabelRole: gcp.RoleCheck}
-		if j, err := d.job(spec.Region, spec.Check.Job); err != nil {
-			return Imports{}, Existing{}, err
-		} else if j != nil {
-			if hasMarks(j.Labels, want) {
-				d.add(importCheckJob, spec.Region, "", spec.Check.Job)
-				ex.CheckJob = true
-			} else {
-				d.foreign("Cloud Run job "+spec.Check.Job, j.Labels, want)
-			}
-		}
-	}
-
-	// The check's Scheduler job, in the scheduler region: it carries no
-	// labels, so it is ours when it starts this repository's check job as
-	// the scheduler account.
-	if spec.Check != nil {
-		if err := d.schedulerJob(spec); err != nil {
-			return Imports{}, Existing{}, err
-		}
-	}
+	// The repository's image registry, its build account and its daily check
+	// job are planned nowhere any more (D3817), so a plan makes none of them,
+	// imports none and judges none foreign. An installation still holding one
+	// retires it from the state's own addresses, never from this spec
+	// (retire.go).
 
 	// Each workflow's job account and job, and the account's live grants.
 	for _, name := range slices.Sorted(maps.Keys(spec.Workflows)) {
@@ -1105,41 +1059,6 @@ func DiscoverRepo(ctx context.Context, c *Clients, spec RepoSpec) (Imports, Exis
 	}
 	ex.ProjectNumber = d.number
 	return im, ex, nil
-}
-
-// checkRunURI is the URL the check's Scheduler job posts to: the check
-// job's run, in the repository's region.
-func checkRunURI(spec RepoSpec) string {
-	return "https://run.googleapis.com/v2/projects/" + spec.GCPProject + "/locations/" + spec.Region + "/jobs/" + spec.Check.Job + ":run"
-}
-
-// schedulerJob adopts the check's Scheduler job when it exists and is
-// ours.
-func (d *discovery) schedulerJob(spec RepoSpec) error {
-	name := "projects/" + d.project + "/locations/" + spec.Check.SchedulerRegion + "/jobs/" + spec.Check.SchedulerJob
-	j, err := d.c.Scheduler.Projects.Locations.Jobs.Get(name).Context(d.ctx).Do()
-	switch {
-	case d.absent(err, serviceScheduler):
-		return nil
-	case err != nil:
-		return fmt.Errorf("reading Cloud Scheduler job %s: %w", name, err)
-	}
-	var uri, email string
-	if j.HttpTarget != nil {
-		uri = j.HttpTarget.Uri
-		if j.HttpTarget.OauthToken != nil {
-			email = j.HttpTarget.OauthToken.ServiceAccountEmail
-		}
-	}
-	wantURI, wantEmail := checkRunURI(spec), spec.Installation.SchedulerServiceAccount
-	if uri != wantURI || email != wantEmail {
-		d.refuse(&ForeignError{Resource: "Cloud Scheduler job " + spec.Check.SchedulerJob,
-			Found: "target " + strconv.Quote(uri) + " as " + strconv.Quote(email),
-			Want:  "target " + strconv.Quote(wantURI) + " as " + strconv.Quote(wantEmail)})
-		return nil
-	}
-	d.add(importSchedulerJob, spec.Check.SchedulerRegion, "", spec.Check.SchedulerJob)
-	return nil
 }
 
 // accountName is the display name of the service account email, and
@@ -1293,11 +1212,8 @@ func (d *discovery) noteExtraAccessors(spec RepoSpec, extras map[string]string, 
 			plan(logical, ws.ServiceAccountEmail)
 		}
 	}
-	if spec.RunsOwnImage() {
-		for _, logical := range spec.BuildSecrets {
-			plan(logical, spec.BuildServiceAccountEmail)
-		}
-	}
+	// The build account's accessors are not planned any more (D3817), so a
+	// grant it holds is an extra like any other.
 	for _, logical := range slices.Sorted(maps.Keys(secretPolicies)) {
 		var extra []string
 		for _, g := range secretPolicies[logical].Bindings {
