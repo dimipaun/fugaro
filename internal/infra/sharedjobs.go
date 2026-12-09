@@ -452,9 +452,8 @@ func recordedGitHubAppID(lc *localcfg.Config) (string, error) {
 // replaces (§4.6). The credentials proxy has landed (B5.1, B5.2) and this is
 // where its flip arrives: served — the profile's own switch, B5.7's condition —
 // stops the entry being added, and nothing else moves: not the job's name (a
-// function of
-// the (profile, provider, account) triple, gcp.ProjectJobName, and of no
-// mount), not its profile, not the policy's accounts block, and not the grant
+// function of the (profile, provider, account) triple alone, and of no mount),
+// not its profile, not the policy's accounts block, and not the grant
 // — modules/project/sa.tf's google_secret_manager_secret_iam_member.job
 // iterates the job's own secret_env, so the account job's secretAccessor
 // member on its own account's secret goes with this entry and with nothing
