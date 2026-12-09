@@ -153,6 +153,9 @@ func TestLaunchToSessionThroughTheIssuer(t *testing.T) {
 	// enrolled project has one (U7).
 	policyNode, err := json.Marshal(map[string]any{
 		"version": projectpolicy.Version, "allow_repos": []string{"github/acme/app"},
+		"workflow_images": map[string]string{projectJobMappedKey: projectJobMappedEntry},
+		"repo_images":     map[string]string{"github/acme/app": projectJobMappedEntry},
+		"profiles":        map[string]any{"standard": map[string]any{"provider": "github", "cpu": 2, "memory": "4Gi", "timeout_class": "6h"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -291,8 +294,9 @@ func TestLaunchToSessionThroughTheIssuer(t *testing.T) {
 	}
 	// The identity lives as long as the run it is for, and that is the deployed
 	// job's window and not a day: a ceiling below it would have refused this ask.
-	if left := time.Until(rec.Claims.FX); left <= 24*time.Hour {
-		t.Fatalf("the run's identity dies in %s, want the job's own window (about 72h): an installation that could not issue one for a run longer than a day would refuse a launch it must serve", left)
+	// A profile job's window is its profile's timeout class (6h here), the figure the job is deployed with.
+	if left := time.Until(rec.Claims.FX); left <= time.Hour || left > 7*time.Hour {
+		t.Fatalf("the run's identity dies in %s, want the profile's own window (about 6h)", left)
 	}
 
 	// The claim, as the run makes it at bootstrap: the job's own Google ID token
