@@ -712,7 +712,13 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			// workflow's checks the image must pass, and only this directory
 			// holds that repository's config to read them out of (D3811).
 			smokeCfg, smokeWorkflow := t.smokeSource()
-			smoke, err := image.SpecForCloud(smokeCfg, smokeWorkflow, spec.Definition.SourceCommit, t.repoURL())
+			// Whether the definition bakes a checkout decides the smoke's
+			// shape, not only its directory: an entry baking none drops the
+			// checkout and mise checks, so turning baking off does not leave
+			// every dockerfile entry unbuildable on a checkout that was never
+			// put in the image (SpecForCloud, #5148).
+			bakedDir, baked := imagebake.BakedDir(data)
+			smoke, err := image.SpecForCloud(smokeCfg, smokeWorkflow, spec.Definition.SourceCommit, t.repoURL(), baked && builds)
 			if err != nil {
 				return withLease(userErr("%v", err), lease.release(ctx))
 			}
@@ -720,8 +726,8 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			// composed definition bakes at imagebake.BakedDir, and a smoke still
 			// looking at /work/repo would fail the build this command just
 			// composed -- or, worse, pass on a checkout the image never baked.
-			if dir, baked := imagebake.BakedDir(data); baked && builds {
-				smoke.RepoDir = dir
+			if bakedDir != "" && builds {
+				smoke.RepoDir = bakedDir
 			}
 			selftestJSON, err := json.Marshal(smoke)
 			if err != nil {

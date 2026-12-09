@@ -62,6 +62,12 @@ type SelftestSpec struct {
 	// Mise checks that every tool the checkout's mise config and
 	// image.tools declare is installed: the base kind.
 	Mise bool `json:"mise,omitempty"`
+	// NoCheckout marks an image that carries no checkout: a dockerfile
+	// entry built with baking off, where nothing put a checkout (or the
+	// mise config one carries) in the image. The smoke runs no checkout
+	// check then, so the checks that remain — the user, init, hardening
+	// and the runtime contract — are asked of the container alone.
+	NoCheckout bool `json:"no_checkout,omitempty"`
 	// CheckMiseCache requires the base image's mise download cache,
 	// /home/fugaro/.cache/mise, to exist as a directory the agent's user
 	// owns and can write in. A derived build mounts a BuildKit cache on that
@@ -79,9 +85,19 @@ type SelftestSpec struct {
 // build. With dockerfile: the repository controls the whole image, its
 // fugaro included, so the smoke runs repository code: it gets no secrets
 // and no network, and nothing in it may need them.
-func SpecForCloud(cfg *config.Config, workflow, commit, origin string) (SelftestSpec, error) {
+//
+// baked says whether the image carries a checkout: a dockerfile entry built
+// with baking off carries none, and its smoke drops the checkout and mise
+// checks rather than failing on a checkout that was never put in it. Every
+// other build (a derived workflow image, and a catalog entry whose definition
+// composed a bake stage) passes true.
+func SpecForCloud(cfg *config.Config, workflow, commit, origin string, baked bool) (SelftestSpec, error) {
 	if _, ok := cfg.Workflows[workflow]; !ok {
 		return SelftestSpec{}, fmt.Errorf("fugaro.yaml has no workflow %q", workflow)
+	}
+	if !baked {
+		return SelftestSpec{Base: config.BaseKind, NoCheckout: true,
+			CheckInit: true, CheckHardening: true, SkipVerify: true, Tools: "critical", CheckMiseCache: true}, nil
 	}
 	return SelftestSpec{Base: config.BaseKind, RepoDir: "/work/repo", Commit: commit, Origin: origin,
 		CheckInit: true, CheckHardening: true, SkipVerify: true, Tools: "critical", Mise: true, CheckMiseCache: true}, nil
@@ -234,7 +250,12 @@ func Selftest(ctx context.Context, spec SelftestSpec, log io.Writer) Report {
 			checkContract(r.Checks[first:], add)
 		}
 	}
-	checkoutOK := checkCheckout(ctx, spec, add)
+	// An image that carries no checkout is one the mise check has nothing to
+	// read either: bind the checkout's result to true so neither runs.
+	checkoutOK := true
+	if !spec.NoCheckout {
+		checkoutOK = checkCheckout(ctx, spec, add)
+	}
 	if spec.Mise && checkoutOK {
 		checkMise(ctx, spec.RepoDir, add)
 	}

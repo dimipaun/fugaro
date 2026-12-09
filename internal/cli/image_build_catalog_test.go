@@ -341,7 +341,7 @@ func TestImageBuildWithACatalogBuildsTheEntry(t *testing.T) {
 		t.Fatal(problems)
 	}
 	commit, _ := headCommit(t)
-	want, err := image.SpecForCloud(cfg, "app", commit, "https://bitbucket.org/acme/app.git")
+	want, err := image.SpecForCloud(cfg, "app", commit, "https://bitbucket.org/acme/app.git", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,21 +508,18 @@ func TestCatalogBuildSubmitsTheContextIdentity(t *testing.T) {
 	} else if env, _ := st["env"].([]any); !slices.Contains(env, "COMMIT="+sha) {
 		t.Errorf("the clone step's env is %v, want it to check out %s", env, sha)
 	}
-	// The smoke's own spec is rendered from the commit the build bakes, which
-	// for a context entry is the commit its definition was read at: the smoke
-	// checks the baked checkout against the commit the spec names, so one
-	// rendered from the checkout's HEAD would fail wherever the operator is not
-	// standing on the source branch's head. The two commits differ here, so a
-	// spec naming the wrong one is not the same spec.
+	// The smoke's own spec: this entry's definition bakes no checkout, so the
+	// smoke asks for none and names none — the checkout and mise checks are
+	// dropped rather than failed on a checkout the image never carried (#5148).
+	// The commit the smoke would be rendered from when baked, which for a
+	// context entry is the commit its definition was read at, is the submission
+	// identity asserted above.
 	var smoke image.SelftestSpec
 	if err := json.Unmarshal(catalogBuildSelftest(t, fb), &smoke); err != nil {
 		t.Fatalf("the smoke's spec is not one: %v", err)
 	}
-	if smoke.Commit != sha {
-		t.Errorf("the smoke checks the checkout against %q, want the commit the build bakes (%s)", smoke.Commit, sha)
-	}
-	if smoke.Origin != "https://bitbucket.org/acme/app.git" {
-		t.Errorf("the smoke's origin is %q, want the entry's repository", smoke.Origin)
+	if !smoke.NoCheckout || smoke.Mise || smoke.RepoDir != "" || smoke.Commit != "" || smoke.Origin != "" {
+		t.Errorf("the unbaked smoke is %+v, want no checkout check and no checkout named", smoke)
 	}
 }
 
@@ -1456,6 +1453,71 @@ func addRepoToProject(t *testing.T, name, provider, appID string) {
 	}
 	if err := os.WriteFile(path, []byte(updated), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestCatalogBuildSmokeDropsTheCheckoutItDoesNotBake: with baking off, a
+// dockerfile entry's image carries no checkout, so the smoke the build submits
+// asks for no checkout and no mise check (#5148) — the mise check reads the
+// checkout's tool file, which is not there either — while the structure the
+// image can still be held to (the user, init, hardening and the runtime
+// contract) stays. Every other smoke check passed while the checkout one could
+// not, and that one failure made every unbaked dockerfile entry unbuildable. A
+// baked entry's smoke is the one it always was, reading the checkout where the
+// definition put it.
+func TestCatalogBuildSmokeDropsTheCheckoutItDoesNotBake(t *testing.T) {
+	decodeSpec := func(t *testing.T, fb *gcpfake.Build) image.SelftestSpec {
+		t.Helper()
+		b64, _ := catalogBuildSubs(t, fb)["_SELFTEST_B64"].(string)
+		data, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			t.Fatalf("_SELFTEST_B64 = %q: %v", b64, err)
+		}
+		var spec image.SelftestSpec
+		if err := json.Unmarshal(data, &spec); err != nil {
+			t.Fatal(err)
+		}
+		return spec
+	}
+
+	// Baking off: no checkout in the image, so the smoke asks for none.
+	fb, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
+	f.sm.AllowAccess()
+	putSecretID(t, f.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
+	f.appendConfig(t, "bake_repos: false\n")
+	if _, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1"); err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	unbaked := decodeSpec(t, fb)
+	if !unbaked.NoCheckout {
+		t.Errorf("the unbaked smoke is %+v, want no checkout check", unbaked)
+	}
+	if unbaked.Mise {
+		t.Errorf("the unbaked smoke is %+v, want no mise check", unbaked)
+	}
+	if unbaked.RepoDir != "" || unbaked.Commit != "" || unbaked.Origin != "" {
+		t.Errorf("the unbaked smoke names a checkout the image does not carry: %+v", unbaked)
+	}
+	// The checks a checkout-free image can still be held to: the normal path
+	// (so the user check runs), init, hardening and the runtime contract.
+	if unbaked.Tools != "critical" || !unbaked.CheckInit || !unbaked.CheckHardening || unbaked.ToolsOnly || unbaked.RootChecks {
+		t.Errorf("the unbaked smoke dropped a check it should keep: %+v", unbaked)
+	}
+
+	// Baking on: the smoke reads the checkout where the definition put it, and
+	// is otherwise unchanged.
+	fb2, _, f2 := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	f2.sm.AllowAccess()
+	putSecretID(t, f2.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
+	f2.appendConfig(t, "image_map:\n  acme/app: base\nbake_repos: true\n")
+	if _, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1"); err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	baked := decodeSpec(t, fb2)
+	dir := "/work/baked/" + mustSlug(gitprov.KindBitbucket, "acme/app")
+	if baked.NoCheckout || !baked.Mise || baked.RepoDir != dir || baked.Tools != "critical" || !baked.CheckHardening {
+		t.Errorf("the baked smoke is %+v, want the checkout at %s checked as before", baked, dir)
 	}
 }
 

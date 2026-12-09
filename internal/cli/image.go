@@ -1003,7 +1003,7 @@ func writeCloudOutputs(ctx context.Context, root string, lc *localcfg.Config, rf
 	if err != nil {
 		return userErr("%v", err)
 	}
-	spec, err := image.SpecForCloud(cfg, name, commit, origin)
+	spec, err := image.SpecForCloud(cfg, name, commit, origin, true)
 	if err != nil {
 		return userErr("%v", err)
 	}

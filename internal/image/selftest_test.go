@@ -514,7 +514,7 @@ workflows:
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
-	spec, err := SpecForCloud(cfg, "web", "abc123", "https://github.com/acme/webapp.git")
+	spec, err := SpecForCloud(cfg, "web", "abc123", "https://github.com/acme/webapp.git", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -523,7 +523,19 @@ workflows:
 	if !reflect.DeepEqual(spec, want) {
 		t.Fatalf("SpecForCloud = %+v\nwant %+v", spec, want)
 	}
-	if _, err := SpecForCloud(cfg, "other", "abc123", "https://github.com/acme/webapp.git"); err == nil {
+	// An entry that bakes no checkout gets no checkout check and no mise
+	// check: the image carries neither the checkout nor its tool file, and
+	// the checks that remain are the contract this image can still be held to.
+	unbaked, err := SpecForCloud(cfg, "web", "abc123", "https://github.com/acme/webapp.git", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantUnbaked := SelftestSpec{Base: config.BaseKind, NoCheckout: true,
+		CheckInit: true, CheckHardening: true, SkipVerify: true, Tools: "critical", CheckMiseCache: true}
+	if !reflect.DeepEqual(unbaked, wantUnbaked) {
+		t.Fatalf("SpecForCloud unbaked = %+v\nwant %+v", unbaked, wantUnbaked)
+	}
+	if _, err := SpecForCloud(cfg, "other", "abc123", "https://github.com/acme/webapp.git", true); err == nil {
 		t.Error("an unknown workflow gave a spec")
 	}
 }
@@ -962,7 +974,7 @@ func TestSpecForCloudOnTheBase(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
-	base, _ := SpecForCloud(cfg, "app", "c0ffee", "https://github.com/acme/app.git")
+	base, _ := SpecForCloud(cfg, "app", "c0ffee", "https://github.com/acme/app.git", true)
 	if base.Tools != "critical" || !base.Mise || base.Base != config.BaseKind {
 		t.Errorf("base: %+v", base)
 	}
