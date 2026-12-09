@@ -117,7 +117,10 @@ func configSkewCheckout(t *testing.T, f *cloudFixture, repoYAML string) string {
 func commitRef(t *testing.T, dir, ref string) {
 	t.Helper()
 	testutil.Git(t, dir, "add", "-A")
-	testutil.Git(t, dir, "commit", "-q", "-m", "the ref's files")
+	// A checkout helper that committed already (commitCheckoutRefs) leaves
+	// nothing staged, and the ref still has to move: an empty commit is what
+	// that helper makes too.
+	testutil.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "the ref's files")
 	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/"+ref, "HEAD")
 }
 

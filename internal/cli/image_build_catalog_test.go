@@ -162,6 +162,12 @@ func catalogBuildCheckoutFor(t *testing.T, repo, catalog, provider, appID string
 		t.Fatal(err)
 	}
 	setBucketURL(t, f, "gs://other-bucket")
+	// The profile follows the repository's provider: a github one is deployed
+	// with an App ID the config has to record (J5d-a), and a Bitbucket
+	// checkout records none — the harness's own profile, on this provider.
+	if provider != gitprov.KindGitHub {
+		f.appendConfig(t, "profiles: { standard: { provider: "+provider+", cpu: 2, memory: 4Gi, timeout_class: 6h } }\n")
+	}
 	// The installation's credentials service, which the config of every
 	// installation that deployed one records (IS8, D3330): a catalog entry's
 	// build clones its source through it, so a config without the address
