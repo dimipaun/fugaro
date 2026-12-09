@@ -47,7 +47,17 @@ func unitBinaryVersion(ctx context.Context, path string) (string, error) {
 	defer cancel()
 	out, err := exec.CommandContext(ctx, path, "--version").Output()
 	if err != nil {
-		return "", fmt.Errorf("running %s --version: %w", path, err)
+		// A read the context killed — this function's own timeout, or the
+		// daemon's own cancellation — is not an unreadable binary: the process
+		// was stopped holding the read, and the message has to say so rather
+		// than blame the path (a killed child reports only "signal: killed").
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			if errors.Is(ctxErr, context.DeadlineExceeded) {
+				return "", fmt.Errorf("the binary at %s was not read: its --version timed out (%v)", path, ctxErr)
+			}
+			return "", fmt.Errorf("the binary at %s was not read: the check was stopped (%v)", path, ctxErr)
+		}
+		return "", fmt.Errorf("the binary at %s could not be read: running %s --version: %w", path, path, err)
 	}
 	v := strings.TrimSpace(string(out))
 	if v == "" {

@@ -56,6 +56,7 @@ doctor_layer.go	now: fugaro image build
 doctor_layer.go	run fugaro config publish
 doctor_layer.go	run fugaro update
 doctor_orchestrator_identity.go	run fugaro update
+doctor_render.go	Run fugaro update
 doctor_render.go	run brew upgrade fugaro, then fugaro update
 doctor_render.go	run fugaro config publish
 doctor_render.go	run fugaro update
