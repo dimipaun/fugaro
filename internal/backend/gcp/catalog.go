@@ -1143,12 +1143,14 @@ gcloud artifacts docker tags add "$$IMAGE@$$digest" "$$IMAGE:$$TAG" --quiet`},
 // the field names, the unescaped printf, the encoding and the upload — is the
 // same for both.
 func catalogRecordStep(s CatalogBuildSpec) *cloudbuild.BuildStep {
-	// The build writes the project's own key: what the entry is built as is
-	// the project's (D3812), so which repository built it is in no part of
-	// where its record lives. The identity's grant follows the record
-	// (CatalogRecordsCondition); until it is re-applied, a build's write of
-	// this name is refused by the per-repository grant it replaced.
-	key, _ := CatalogRecordKey(s.Entry) // checked before this is called
+	// The build still writes the per-repository key: the identity's records
+	// grant covers builds/<slug>/catalog/ and nothing wider, and the grant
+	// moves to the project's prefix with the record itself (D3812, A2).
+	// CatalogRecordKey is what A3's migration copies a record to and A2's
+	// grant will cover; flipping this key while the grant stays per-repository
+	// refuses every build — manual and nightly — at this step, and leaves the
+	// reader's fallback looking at a key nothing writes.
+	key, _ := CatalogLegacyRecordKey(s.Slug, s.Entry) // checked before this is called
 	env := []string{
 		"BUCKET=" + s.Bucket, "KEY=" + key, "ENTRY=" + s.Entry, "IMAGE=" + cmp.Or(s.Prebuilt, s.Image),
 		"GENERATION=" + strconv.FormatInt(s.Definition.Generation, 10),
@@ -1251,7 +1253,17 @@ func (s CatalogBuildSpec) check(project string) error {
 			return fmt.Errorf("the Cloud Build request has no git user")
 		}
 	case gitprov.KindGitHub:
-		if !appIDRE.MatchString(s.GitHubAppID) {
+		// The App ID is optional here: a project may record none for a
+		// repository, and a spec refused over the field would make every entry
+		// of that repository unsubmittable -- the assignment, the nightly
+		// spec and the record all name the repository, and D3813's read mint
+		// needs no App ID from the caller at all. Where the ID is still needed
+		// is the build's own credential step: the service signs a GitHub mint
+		// as an App and refuses a call that names none, so a step handed an
+		// empty _GITHUB_APP_ID reports that in the build's log. A value that IS
+		// named is checked for shape here, because the step writes it into the
+		// request as it stands.
+		if s.GitHubAppID != "" && !appIDRE.MatchString(s.GitHubAppID) {
 			return fmt.Errorf("the GitHub App ID %q is not 1 to 20 digits", s.GitHubAppID)
 		}
 	default:

@@ -43,12 +43,12 @@ import (
 const catalogKeyRead = "fugaro image build"
 
 // repoGitHubAppID is the GitHub App ID a command names repo's provider with --
-// the catalog build that copies an entry's Dockerfile, and `fugaro followups`
-// reading a run's merged parent pull request: the repository's own, which the
-// local config records (localcfg.Repo.GitHubAppID, read through the storedAppID
-// the repository stage resolves the checkout's own repository with, so a config
-// that names the repository another way still answers), else
-// FUGARO_GITHUB_APP_ID.
+// today `fugaro followups` reading a run's merged parent pull request, and the
+// order it reads in is the one a catalog build answers for itself (appID): the
+// repository's own, which the local config records (localcfg.Repo.GitHubAppID,
+// read through the storedAppID the repository stage resolves the checkout's own
+// repository with, so a config that names the repository another way still
+// answers), else FUGARO_GITHUB_APP_ID.
 //
 // The configured ID wins over a different value in the environment, and the
 // environment is only the fallback when the config holds none. The config is
@@ -232,9 +232,10 @@ func repoProviderEnv(ctx context.Context, w io.Writer, lc *localcfg.Config, rs i
 
 // githubProviderEnv is repoProviderEnv's GitHub half.
 func githubProviderEnv(ctx context.Context, w io.Writer, lc *localcfg.Config, rs infra.RepoSpec, env []string, who string, getenv func(string) string, stdinTerminal bool, node *projectpolicy.Policy) ([]string, string, error) {
-	// rs.GitHubAppID is the one answer repoGitHubAppID gave for this
-	// repository, which the spec the build is submitted with carries too: the
-	// ID is appended after the process environment, so it is the one
+	// rs.GitHubAppID is the one answer this command resolved for the
+	// repository — the config's own, else the environment's (repoGitHubAppID's
+	// order) — which the spec the build is submitted with carries too: the ID
+	// is appended after the process environment, so it is the one
 	// providers.envVars keeps of the two, and the credential this command
 	// reads the Dockerfile with cannot be named differently from the one the
 	// build clones with.

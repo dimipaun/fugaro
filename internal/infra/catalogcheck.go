@@ -484,8 +484,10 @@ func CatalogRepos(lc *localcfg.Config) ([]CatalogCheckRepoSpec, error) {
 // a night instead of building it as some other repository's account. The
 // reasons a repository is left out are the ones the repository root refuses or
 // skips for: no provider kind the config names, no workflow to render the
-// smoke's spec for, no git credential for its provider, a GitHub repository
-// with no App ID, or a name no provider could address.
+// smoke's spec for, no git credential for its provider, or a name no provider
+// could address. A GitHub repository that records no App ID is NOT one of them:
+// the credential step takes the App ID from the credentials service's own
+// record of the repository (D3813).
 func catalogCheckRepos(lc *localcfg.Config, cat *config.Catalog, containers map[string]string, own map[string]bool) ([]CatalogCheckRepoSpec, error) {
 	var out []CatalogCheckRepoSpec
 	// at resolves a canonical repository name to the repository that answers for
@@ -634,12 +636,13 @@ func catalogCheckRepo(lc *localcfg.Config, name string, containers map[string]st
 		gitUser = bitbucket.GitUsername
 	case gitprov.KindGitHub:
 		gitUser = githubGitUser
-		if !appIDRE.MatchString(r.GitHubAppID) {
-			// The repository root refuses this too (--github-app-id): a GitHub
-			// build with no App ID cannot mint the installation token it clones
-			// with.
-			return CatalogCheckRepoSpec{}, false, nil
-		}
+		// A repository that records no App ID is assigned like any other: the
+		// App ID is the credential's own fact and not the assignment's, D3813's
+		// read mint needs none from the caller, and the value here is "" to the
+		// spec. Left out, every GitHub entry of a project that records no App
+		// ID was passed over -- and D3811 makes the assignment the only answer
+		// to whose build an entry is, so passing one over silently is a wrong
+		// answer rather than a smaller one.
 	default:
 		return CatalogCheckRepoSpec{}, false, nil
 	}
