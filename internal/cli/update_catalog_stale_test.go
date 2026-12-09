@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/spf13/cobra"
 )
 
@@ -22,9 +24,9 @@ import (
 // 0.24.0: `fugaro update` said "No changes" and every launch was refused,
 // because the images stage pins the base and copies the history image and
 // rebuilds nothing FROM the base it recorded. The catalog's entries are the
-// images a catalog project's jobs run (D1900), and the stage now rebuilds the
-// ones of the checkout it runs in and names the ones only another checkout can
-// build.
+// images a catalog project's jobs run (D1900), and the stage rebuilds every
+// stale one from any machine (D3811), through the nightly check's own
+// resubmitter, so no entry is left as a command.
 //
 // The fixture is the converge rig — a real checkout of acme/app at the release
 // behind, the fakes the update's other tests use — with a catalog whose two
@@ -32,8 +34,8 @@ import (
 // `server` in acme/app, the checkout this run is in, and `worker` in
 // acme/sandbox, which no checkout here is. Which of the two the run rebuilds
 // is what each test varies, and nothing is submitted to a Cloud Build: the
-// submission is image_build_catalog_test.go's, and what these tests drive is
-// the stage's decision.
+// submission is the resubmitter's own tests' (catalog_check_spec_test.go), and
+// what these tests drive is the stage's decision.
 
 // catalogStaleYAML is the catalog of an installation whose entries are built
 // in two of its repositories. The two are the rig's own: acme/app, the
@@ -214,52 +216,70 @@ func TestUpdateRebuildsTheStaleCatalogImageOfThisCheckout(t *testing.T) {
 	}
 }
 
-// TestUpdateNamesTheStaleCatalogImageOfAnotherCheckout: an entry behind this
-// release's base image whose build belongs to another repository of the
-// installation cannot be built from this checkout — a catalog build runs as the build account of the repository it is
-// submitted from, with that repository's credential and secrets — so the run
-// must NOT pass it over in silence and must not claim the installation is
-// done: it prints the entry, the checkout and the exact command, and it ends
-// not finished (exit 1).
-func TestUpdateNamesTheStaleCatalogImageOfAnotherCheckout(t *testing.T) {
-	_, built, _ := catalogStaleRig(t, thisReleaseBuild(), releaseBehindBuild())
+// TestUpdateRebuildsStaleEntriesOfEveryRepository: an installation whose two
+// catalog entries are stale — one built in the checkout this run is in, one in
+// a repository no checkout here is — reaches this release with `fugaro update`
+// alone from any machine: the run rebuilds both through the resubmitter
+// (D3811), says so, and leaves no `fugaro image build` command.
+//
+// This is the owner's 2026-12-08 ruling: a rebuild moves no source — it reads
+// the definition the runs bucket holds and the commit the entry's record names
+// — so an entry of another repository is rebuilt here and is no longer named as
+// a step for a checkout this machine does not have.
+func TestUpdateRebuildsStaleEntriesOfEveryRepository(t *testing.T) {
+	_, built, _ := catalogStaleRig(t, releaseBehindBuild(), releaseBehindBuild())
 
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "update")
-	if err == nil {
-		t.Fatalf("a run that did not rebuild a catalog image behind this release's base reported success:\n%s", out)
+	if err != nil {
+		t.Fatalf("an entry built in another repository did not reach this release with `fugaro update` alone (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
 	}
-	if got := ExitCode(err); got != 1 {
-		t.Errorf("exit %d, want 1: the run leaves a step for the user and must not read as done:\n%s\n%s", got, out, errOut)
+	got := append([]string(nil), *built...)
+	sort.Strings(got)
+	if strings.Join(got, ",") != "server,worker" {
+		t.Errorf("the run rebuilt %q, want both stale entries: the one of this checkout and the one of another repository", got)
+	}
+	all := out + errOut
+	if want := "rebuilt 2 catalog image(s) FROM this release's base image"; !strings.Contains(all, want) {
+		t.Errorf("the run does not say it rebuilt both entries:\n%s\nwant %q in it", all, want)
+	}
+	for _, unwanted := range []string{"fugaro image build", "not covered", "left for you (images"} {
+		if strings.Contains(all, unwanted) {
+			t.Errorf("the run leaves %q for an entry it rebuilt:\n%s", unwanted, all)
+		}
+	}
+}
+
+// TestCatalogOutcomeNamesTheNightlyCheckWhenTheGateRefuses: a session the
+// managed gate refuses to build in prints one line per stale entry saying the
+// nightly check rebuilds it, and no `fugaro image build` command (D3819). The
+// stage goes on — the gate's refusal is the rule working, not a build that went
+// wrong — so the run ends finished rather than exit 1.
+func TestCatalogOutcomeNamesTheNightlyCheckWhenTheGateRefuses(t *testing.T) {
+	_, built, _ := catalogStaleRig(t, releaseBehindBuild(), releaseBehindBuild())
+	catalogRebuild = func(_ *cobra.Command, _ string, _ imageBuildOptions) error {
+		return &initflow.AgentError{Marker: "claude"}
+	}
+
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("a session the gate refused to build in failed the update (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
 	}
 	if len(*built) != 0 {
-		t.Errorf("the run rebuilt %q from a checkout that is not the entry's own: a catalog build needs that repository's credential and secrets", *built)
+		t.Errorf("the run rebuilt %q in a session the gate refused", *built)
 	}
 	all := out + errOut
 	for _, want := range []string{
-		// One line per entry, naming the entry, the checkout its build runs
-		// as and the exact command that rebuilds it there.
-		"worker: NOT rebuilt: its build runs as acme/sandbox's build account, with that repository's credential and secrets; run fugaro image build worker in acme/sandbox's checkout",
-		// And the run does not end on a success claim: it says what it did
-		// not cover, and it leaves the command as the step for the user.
-		"not covered: 1 catalog image(s)",
-		"left for you (images, command): this run did not rebuild 1 catalog image(s)",
-		// The step's reason, on the line under it: the stage applied what it
-		// could, so its own line is a success line and not one — the catalog
-		// half sets this itself (catalogLeftFor), and the loop takes no reason
-		// from an applying stage's detail.
-		"    not covered: 1 catalog image(s) this run did not rebuild",
+		"server: not rebuilt here: the nightly check rebuilds it",
+		"worker: not rebuilt here: the nightly check rebuilds it",
 	} {
 		if !strings.Contains(all, want) {
-			t.Errorf("the run does not name %q, so the entry is passed over in silence:\n%s", want, all)
+			t.Errorf("the run does not name %q for an entry the gate refused to rebuild:\n%s", want, all)
 		}
 	}
-	// The stage's own line and no other: the installation has fifteen other
-	// stages, and "No changes" from one of them is that stage's business. A
-	// marker, the stage's name and its detail is what the converge prints, so
-	// this can only match the images stage's.
-	if strings.Contains(all, "images: No changes") {
-		t.Errorf("the images stage reported nothing to do while a catalog image of this installation is on an older base:\n%s", all)
+	if strings.Contains(all, "fugaro image build") {
+		t.Errorf("the run offers a command for an entry the gate refused to rebuild:\n%s", all)
 	}
 }
 
@@ -386,81 +406,15 @@ func TestUpdateOffersNoCommandThatWouldRefuse(t *testing.T) {
 	}
 }
 
-// TestUpdatePassesOverAnEntryBuiltFromAnotherRepository is the owner's
-// 2026-12-05 failure on 0.34.1: once the run reads every enrolled repository
-// (I1), an entry whose Dockerfile is another repository's counts as one this
-// run may rebuild, but the rebuild is `fugaro image build <entry>` from this
-// checkout, which refuses it — and that refusal failed the images stage and
-// every stage after it. The entry is passed over with one warning naming why
-// and the fix, the entry of this checkout is still rebuilt, and the run goes on.
-func TestUpdatePassesOverAnEntryBuiltFromAnotherRepository(t *testing.T) {
-	_, built, _ := catalogStaleRig(t, releaseBehindBuild(), releaseBehindBuild())
-	stubEnrolledRepos(t, func(ctx context.Context, in enrolledIn) ([]repoView, []string) {
-		views, patterns := checkoutView(ctx, in)
-		if len(views) == 1 && views[0].Read() {
-			other := views[0]
-			other.Repo, other.Provider = "acme/sandbox", "bitbucket"
-			cfg := *other.Cfg
-			cfg.Git.Provider = "bitbucket"
-			other.Cfg = &cfg
-			views = append(views, other)
-		}
-		return views, patterns
-	})
-	source := map[string]string{"server": "acme/app", "worker": "acme/sandbox"}
-	catalogRebuild = func(_ *cobra.Command, entry string, _ imageBuildOptions) error {
-		// The nested build's own guard, as `fugaro image build` runs it from
-		// this checkout of acme/app.
-		e := config.Entry{Name: entry, Source: config.Source{Kind: config.SourceDockerfile, Repo: source[entry]}}
-		if err := catalogBuildEntryGuard(e, "acme/app", false); err != nil {
-			return err
-		}
-		*built = append(*built, entry)
-		return nil
-	}
-
-	fakeTerminal(t)
-	out, errOut, _ := executeStdin(t, "", "update")
-	all := out + errOut
-	// The stand-in acme/sandbox leaves the secrets stage a step of its own, so
-	// the exit code is not this test's: the images stage's own outcome is, and
-	// the stages after it running at all.
-	for _, unwanted := range []string{"Error:", "Failed in", "left for you (images"} {
-		if strings.Contains(all, unwanted) {
-			t.Fatalf("an entry built from another repository's Dockerfile stopped the update (%q):\n%s", unwanted, all)
-		}
-	}
-	if !strings.Contains(all, "Rebuilding the run index") {
-		t.Errorf("the stages after the images stage did not run:\n%s", all)
-	}
-	if got := strings.Join(*built, ","); got != "server" {
-		t.Errorf("the run rebuilt %q, want this checkout's entry server", got)
-	}
-	want := catalogOtherRepoSkip("worker", "acme/sandbox", false)
-	if !strings.Contains(all, want) {
-		t.Errorf("the run does not pass the entry over in one line:\n%s\nwant %q", all, want)
-	}
-	// The cap is checked on the longest entry the catalog names, not the
-	// fixture's six characters: the entry the task names is what pushed the
-	// line over it.
-	long := catalogOtherRepoSkip("sandbox-web-gh", "acme/sandbox", false)
-	if n := len([]rune(long)); n > 140 {
-		t.Errorf("the skip line for sandbox-web-gh is %d characters, want at most 140: %q", n, long)
-	}
-	if strings.Contains(all, "did not finish") {
-		t.Errorf("the run reports the entry it passed over as a failed rebuild:\n%s", all)
-	}
-}
-
 // TestUpdateRebuildsAStaleCatalogEntryOfACheckoutItIsNotIn is the owner's
 // 2026-12-06 failure, one task on: `fugaro update` run from a directory that is
 // not the entry's checkout — a scratch directory with no fugaro.yaml, the shape
 // Check 180's script runs it in — read the missing file as the nested build's
 // own refusal and failed the images stage, and every stage after it, instead of
-// rebuilding the entry. The entry's repository is enrolled and readable (the
-// list is the project's, R10), and the nested build reads that repository
-// itself now (D3811), so the run rebuilds the entry here, reports it rebuilt
-// and reaches its later steps.
+// rebuilding the entry. The resubmitter reads the definition the runs bucket
+// holds and the commit the entry's record names, opening no checkout at all
+// (D3811), so the run rebuilds the entry here, reports it rebuilt and reaches
+// its later steps.
 //
 // The rebuild is recorded rather than submitted, as catalogStaleRig's is: a
 // hermetic test has no Cloud Build account, and what this test is about is that
@@ -507,7 +461,7 @@ func TestUpdateRebuildsAStaleCatalogEntryOfACheckoutItIsNotIn(t *testing.T) {
 		t.Fatalf("update run from a directory that is not the stale entry's checkout failed (exit %d):\n%s", ExitCode(err), all)
 	}
 	if len(rebuilt) != 1 || rebuilt[0] != "server" {
-		t.Errorf("the run rebuilt %v, want the one stale entry server: an entry of a repository this run is not in is one the nested build reads for itself now", rebuilt)
+		t.Errorf("the run rebuilt %v, want the one stale entry server: an entry of a repository this run is not in is one the resubmitter rebuilds from anywhere", rebuilt)
 	}
 	want := "rebuilt 1 catalog image(s) FROM this release's base image: server"
 	if !strings.Contains(all, want) {
@@ -519,30 +473,12 @@ func TestUpdateRebuildsAStaleCatalogEntryOfACheckoutItIsNotIn(t *testing.T) {
 	if strings.Contains(all, "did not finish") {
 		t.Errorf("the run reports the entry it rebuilt as a failed rebuild:\n%s", all)
 	}
-	if skip := catalogOtherRepoSkip("server", "acme/app", false); strings.Contains(all, skip) {
-		t.Errorf("the run still passes the entry over as one of another checkout:\n%s\nwant no %q", all, skip)
+	if strings.Contains(all, "fugaro image build") {
+		t.Errorf("the run leaves a command for an entry it rebuilt:\n%s", all)
 	}
 	for _, unwanted := range []string{"fugaro setup --repo", "this checkout has no fugaro.yaml"} {
 		if strings.Contains(all, unwanted) {
 			t.Errorf("the run tells the reader %q:\n%s", unwanted, all)
 		}
-	}
-}
-
-// TestCatalogOtherRepoSkipNamesTheNightlyCheckOnlyWhenItRebuildsTheEntry: the
-// nightly check has no trigger for an image the shared registry no longer
-// holds, so an entry stale only because the registry was recreated is rebuilt
-// by no automatic step and its line names the command, not the nightly check.
-func TestCatalogOtherRepoSkipNamesTheNightlyCheckOnlyWhenItRebuildsTheEntry(t *testing.T) {
-	baseStale := catalogOtherRepoSkip("worker", "acme/sandbox", false)
-	if !strings.Contains(baseStale, "the nightly check rebuilds it") {
-		t.Errorf("a base-stale entry's line does not say the nightly check rebuilds it: %q", baseStale)
-	}
-	recreated := catalogOtherRepoSkip("worker", "acme/sandbox", true)
-	if strings.Contains(recreated, "the nightly check rebuilds it") {
-		t.Errorf("a registry-recreated entry's line says the nightly check rebuilds it, which has no image-gone trigger: %q", recreated)
-	}
-	if !strings.Contains(recreated, "image build worker") {
-		t.Errorf("a registry-recreated entry's line does not name the command: %q", recreated)
 	}
 }
