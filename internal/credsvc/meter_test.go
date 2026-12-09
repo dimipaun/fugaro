@@ -886,8 +886,11 @@ func TestAModelWithNoPriceIsRefused(t *testing.T) {
 		t.Fatalf("the embedded table prices %s: this test needs a model no table prices", unpriced)
 	}
 	f := newWSMeterSvc(t, wsCapUSD, nil, func(s *svc, _ *Config) {
-		delete(s.policy.admissions, s.slug)
 		s.policy.shared = decodeTestPolicy(t, wsUnpricedPolicyDoc(unpriced))
+		// No shared subscription account reaches this repository (T2, R1), so
+		// the call is served by the project's own paid key and it is the
+		// workspace's meter that has to price it.
+		admitOnly(t, s, testRepo)
 	})
 
 	resp, body := f.call(t, `{"model":"`+unpriced+`","max_tokens":16,"messages":[{"role":"user","content":"ws8-unpriced"}]}`)

@@ -419,15 +419,15 @@ func profilelessPolicyDoc(t *testing.T, allowRepos []string, entry string, accou
 // exist for the policy to admit the default account to a repository. What
 // admits it is the accounts block `fugaro project policy publish` derives for a
 // project that declares none — the repository's own repos.<owner/name>
-// .claude_accounts naming the default account — read as O4's intersection
-// (admittedAccounts): the repository's node, the account's allow_repos and the
-// project's own allow-list, all three of them.
+// .claude_accounts naming the default account — read as the admission
+// (admittedAccounts): the account's own record and the project's own
+// allow-list, and since T2 nothing else (R1, F2).
 //
 // Mutation (run, restored): read the deployment's row alone (serve the call by
 // ra.Account without asking admittedAccounts). The two refused cases below are
 // served, and a review caller of the implicit job is admitted to a repository
-// the project never enrolled, whose child names no account, or whose accounts
-// block offers it to another repository.
+// the project never enrolled or whose accounts block offers it to another
+// repository.
 func TestPairReviewAdmitsTheDefaultAccountWithNoProfiles(t *testing.T) {
 	row := implicitReviewRow()
 	if row.Account != config.DefaultClaudeAccount {
@@ -437,16 +437,11 @@ func TestPairReviewAdmitsTheDefaultAccountWithNoProfiles(t *testing.T) {
 	// and pushes nothing, the caller's token is the job's own service account
 	// (row.Email, the address the verifier matches), and the fixture's policy is
 	// the caller's.
-	reviewSvc := func(t *testing.T, doc string, admit bool) *svc {
+	reviewSvc := func(t *testing.T, doc string) *svc {
 		t.Helper()
 		return newReviewSvcSpelled(t, row.Email, row.Email, func(s *svc, cfg *Config) {
 			cfg.ReviewAccounts = []ReviewJobAccount{row}
 			s.policy.shared = decodeTestPolicy(t, doc)
-			if admit {
-				admitOnly(t, s, testRepo, config.DefaultClaudeAccount)
-			} else {
-				delete(s.policy.admissions, s.slug)
-			}
 		})
 	}
 	call := func(t *testing.T, s *svc) (*http.Response, []byte) {
@@ -456,7 +451,7 @@ func TestPairReviewAdmitsTheDefaultAccountWithNoProfiles(t *testing.T) {
 	}
 
 	t.Run("the policy admits the default account to the repository", func(t *testing.T) {
-		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo}, testRepoPath, config.DefaultClaudeAccount), true)
+		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo}, testRepoPath, config.DefaultClaudeAccount))
 		resp, body := call(t, s)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the implicit review job's caller was answered %d, want the upstream's 200: %s", resp.StatusCode, body)
@@ -474,10 +469,10 @@ func TestPairReviewAdmitsTheDefaultAccountWithNoProfiles(t *testing.T) {
 			t.Error("the call did not carry the account the pairing resolved")
 		}
 	})
-	t.Run("the repository's node admits no account", func(t *testing.T) {
-		// The deployment's row is in place and the policy's own node names
-		// nothing: an absent child is an empty admission, never the row's.
-		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo}, testRepoPath, config.DefaultClaudeAccount), false)
+	t.Run("the accounts block names no account", func(t *testing.T) {
+		// The deployment's row is in place and the accounts block the project
+		// publishes names nothing: an empty admission is not the row's.
+		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo}, testRepoPath))
 		resp, body := call(t, s)
 		if resp.StatusCode != StatusUnverified {
 			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
@@ -493,11 +488,11 @@ func TestPairReviewAdmitsTheDefaultAccountWithNoProfiles(t *testing.T) {
 		}
 	})
 	t.Run("the accounts block offers the default account to another repository", func(t *testing.T) {
-		// The repository's node names the default account and the accounts block
-		// does not offer it here: the block is what projectpolicy.DeriveAccounts
-		// wrote for the project's OTHER repository, and the project's own
-		// allow-list names both, so the intersection is empty for this one.
-		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo, testOtherRepo}, testOtherRepoPath, config.DefaultClaudeAccount), true)
+		// The accounts block names the default account and does not offer it
+		// here: the block is what projectpolicy.DeriveAccounts wrote for the
+		// project's OTHER repository, and the project's own allow-list names
+		// both, so the admission is empty for this one.
+		s := reviewSvc(t, profilelessPolicyDoc(t, []string{testRepo, testOtherRepo}, testOtherRepoPath, config.DefaultClaudeAccount))
 		resp, body := call(t, s)
 		if resp.StatusCode != StatusUnverified {
 			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
@@ -561,26 +556,29 @@ func defaultAccountPolicyDoc(block, def string) string {
 // caller was refused.
 //
 // The mapping is the review pairing's own and it is not a second admission:
-// every case below is judged by the same intersection the class has always been
-// judged by (the repository's node, the account's allow_repos and the project's
-// allow-list), and the last one pins that the shared coding class is not reached
-// by it — a coding caller is admitted by its own profile's axis, which this
-// change leaves exactly as it was.
+// every case below is judged by the same admission the class has always been
+// judged by (the account's own record and the project's allow-list, and since
+// T2 nothing else), and the last one pins that the shared coding class is not
+// reached by it — a coding caller is admitted by its own profile's axis, which
+// this change leaves exactly as it was.
+//
+// The repository's own node is planted in most cases below and read by none of
+// them: it is the state a release behind leaves on disk, and what each case
+// shows is that it decides nothing (R4b, F2).
 func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 	row := implicitReviewRow()
 	if row.Account != config.DefaultClaudeAccount {
 		t.Fatalf("the implicit review job's row is of the account %q, want %q", row.Account, config.DefaultClaudeAccount)
 	}
+	// reviewSvc is the fixture with doc as the published node and child as the
+	// repository's own node: the state a release behind writes, and the state
+	// this release stops writing, which nothing on this path reads (T2, F2).
 	reviewSvc := func(t *testing.T, doc, child string) *svc {
 		t.Helper()
 		return newReviewSvcSpelled(t, row.Email, row.Email, func(s *svc, cfg *Config) {
 			cfg.ReviewAccounts = []ReviewJobAccount{row}
 			s.policy.shared = decodeTestPolicy(t, doc)
-			if child == "" {
-				delete(s.policy.admissions, s.slug)
-			} else {
-				s.policy.admissions[s.slug] = decodeTestChild(t, child)
-			}
+			s.policy.admissions[s.slug] = decodeTestChild(t, child)
 		})
 	}
 	call := func(t *testing.T, s *svc) (*http.Response, []byte) {
@@ -624,20 +622,16 @@ func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 			t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 		}
 	})
-	t.Run("the child admits another account and not the default one", func(t *testing.T) {
+	t.Run("a child naming another account changes nothing", func(t *testing.T) {
+		// The child names bob and the accounts block offers the account the row
+		// resolves to: the call is served, because the child is not read (T2).
 		s := reviewSvc(t, defaultAccountPolicyDoc(blockAndOther, testAccount), testChildDoc("bob"))
 		resp, body := call(t, s)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the answer is %d, want the upstream's 200: the accounts block admits the account the row resolves to, and the child is not read: %s", resp.StatusCode, body)
 		}
-		if got := refusal(t, resp.StatusCode, body); got.Error != ErrorUnverifiedRunIdentity || !strings.Contains(got.Message, "not admitted to the run identity's repository") {
-			t.Errorf("the refusal is %q (%s), want the pairing's own: the repository's node names an account that is not the one the axis stands for", got.Error, got.Message)
-		}
-		if n := s.up.Count(); n != 0 {
-			t.Errorf("the upstream saw %d requests, want none: the caller was refused before a credential was chosen", n)
-		}
-		if n := s.src.readCount(); n != 0 {
-			t.Errorf("the bundle was read %d times, want none: the pairing comes first", n)
+		if got := resp.Header.Get(HeaderCredential); got != testAccount {
+			t.Errorf("%s = %q, want the account the policy's default_claude_account names, %q", HeaderCredential, got, testAccount)
 		}
 	})
 	t.Run("the child names the axis's spelling and the default account does not admit the repository", func(t *testing.T) {
@@ -680,22 +674,22 @@ func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 				config.DefaultClaudeAccount, admitted)
 		}
 	})
-	t.Run("the child names the axis's spelling and not the account it resolves to", func(t *testing.T) {
-		// Both entries admit the repository, and the child names only the
+	t.Run("a child naming the axis's spelling changes nothing", func(t *testing.T) {
+		// Both entries admit the repository and the child names the axis's
 		// spelling: the account the caller is served as is the policy's default
-		// one, and the child does not name it, so the intersection is empty for
-		// the one name the caller is judged by — the spelling's own entry is not
-		// a second way in.
+		// one, whose own record admits the repository — and the child is not
+		// read, so the spelling's entry is neither a second way in nor a way
+		// out.
 		s := reviewSvc(t, defaultAccountPolicyDoc(
 			`"`+config.DefaultClaudeAccount+`": {"allow_repos": ["`+testRepo+`"]},
 			"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]}`, testAccount),
 			testChildDoc(config.DefaultClaudeAccount))
 		resp, body := call(t, s)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the answer is %d, want the upstream's 200: the account the row resolves to admits the repository, and the child is not read: %s", resp.StatusCode, body)
 		}
-		if n := s.up.Count(); n != 0 {
-			t.Errorf("the upstream saw %d requests, want none", n)
+		if got := resp.Header.Get(HeaderCredential); got != testAccount {
+			t.Errorf("%s = %q, want the account the policy's default_claude_account names, %q", HeaderCredential, got, testAccount)
 		}
 	})
 	t.Run("the policy names no default account", func(t *testing.T) {
@@ -736,27 +730,32 @@ func TestPairReviewAdmitsTheAxisDefaultAsThePolicyDefaultAccount(t *testing.T) {
 	})
 }
 
-// TestReviewCallerOnAnUnpublishedRepositoryIsRefused: the pairing reads what
-// the installation publishes, and a repository the published policy does not
-// admit it refuses rather than guesses (F13). Every step below is a refusal
-// and never a fallback, and the last one is the fail-closed rule the model
-// path already follows: a node that cannot be read is not an empty node.
-func TestReviewCallerOnAnUnpublishedRepositoryIsRefused(t *testing.T) {
-	t.Run("the repository's node is not published", func(t *testing.T) {
+// TestReviewCallerIsJudgedByThePublishedAdmission: the pairing reads what the
+// installation publishes, and a repository the published policy does not admit
+// it refuses rather than guesses (F13). Every step below is a refusal and never
+// a fallback, and the last one is the fail-closed rule the model path already
+// follows: a node that cannot be read is not an empty node.
+//
+// The first case is the other half of T2 (R4b, F2): the repository's own node is
+// not read at all, so one that is absent — the shape a release behind leaves on
+// disk for a repository it never wrote one for, and the shape the next release
+// stops writing — changes nothing about a call the accounts block admits.
+func TestReviewCallerIsJudgedByThePublishedAdmission(t *testing.T) {
+	t.Run("a repository with no node of its own is served", func(t *testing.T) {
 		s := newReviewSvc(t)
 		delete(s.policy.admissions, s.slug)
 		resp, body := s.callTokens(t, callBody("review-unpublished"), s.reviewRunToken(), s.reviewJobToken(), s.job)
-		if resp.StatusCode != StatusUnverified {
-			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the answer is %d, want the upstream's 200: the accounts block admits this account, and the repository's own node is not read at all: %s", resp.StatusCode, body)
 		}
-		if n := s.up.Count(); n != 0 {
-			t.Errorf("the upstream saw %d requests, want none", n)
+		if n := s.up.Count(); n != 1 {
+			t.Errorf("the upstream saw %d requests, want 1", n)
 		}
 	})
 	t.Run("the project's allow-list does not name the repository", func(t *testing.T) {
-		// The gap `fugaro project repos rm` leaves: the repository's own node
-		// and the account's allow_repos still name it, and the project does
-		// not. Reading the child node alone would keep admitting it.
+		// The gap `fugaro project repos rm` leaves: the account's own record
+		// still names the repository, and the project does not. Reading the
+		// account's record alone would keep admitting it.
 		s := newReviewSvc(t)
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocAllowRepos(
 			`["`+testOtherRepo+`"]`,
@@ -770,9 +769,9 @@ func TestReviewCallerOnAnUnpublishedRepositoryIsRefused(t *testing.T) {
 			t.Errorf("the upstream saw %d requests, want none", n)
 		}
 	})
-	t.Run("the repository's node cannot be read", func(t *testing.T) {
+	t.Run("the published node cannot be read", func(t *testing.T) {
 		s := newReviewSvc(t)
-		s.policy.admErr = errors.New("the database refused the read")
+		s.policy.sharedErr = errors.New("the database refused the read")
 		resp, body := s.callTokens(t, callBody("review-unreadable"), s.reviewRunToken(), s.reviewJobToken(), s.job)
 		if resp.StatusCode != StatusUnavailable {
 			t.Fatalf("the answer is %d, want %d: a node that cannot be read is a refusal, not an empty admission: %s", resp.StatusCode, StatusUnavailable, body)
@@ -1550,13 +1549,12 @@ func newSharedCodingSvc(t *testing.T, extra ...func(*svc, *Config)) *svc {
 			sharedFound: true,
 		}
 		cfg.Policy, s.policy = pol, pol
-		// The repository's own node admits the profile's one account, and the
-		// project's shared node offers it to the repository too: O4's
-		// intersection is satisfied by both legs, so a refusal below is the
-		// class's own and not the admission's.
-		s.policy.admissions = map[string]*projectpolicy.RepoPolicy{
-			s.slug: decodeTestChild(t, testChildDoc(testAccount)),
-		}
+		// The project's shared node admits the profile's one account to the
+		// repository and nobody else: the admission is the account's own record
+		// and the project's list (T2, R1), so a refusal below is the class's own
+		// and not the admission's. The fixture's own per-repository node stays on
+		// disk and is read by nothing.
+		admitOnly(t, s, testRepo, testAccount)
 		for _, m := range extra {
 			m(s, cfg)
 		}
@@ -2086,7 +2084,6 @@ func TestTheReviewJobGoesByTheTable(t *testing.T) {
 			s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto",
 				`"default": {"allow_repos": ["`+testRepo+`"]},
 				"`+unheld+`": {"allow_repos": ["`+testRepo+`"]}`))
-			s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(unheld))
 		})
 	}
 
@@ -2106,10 +2103,10 @@ func TestTheReviewJobGoesByTheTable(t *testing.T) {
 
 	t.Run("an account the repository does not admit is refused before any credential is read", func(t *testing.T) {
 		s := reviewSvc(t)
-		// The repository's own node admits another account: the intersection
+		// The accounts block admits another account: the admission
 		// (admittedAccounts) is what decides, and this caller's name is not in
 		// it.
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(testReviewAccount))
+		admitOnly(t, s, testRepo, config.DefaultClaudeAccount)
 		resp, body := s.callTokens(t, callBody("review-not-admitted"), s.reviewRunToken(), s.reviewJobToken(), s.job)
 		if resp.StatusCode != StatusUnverified {
 			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)

@@ -1662,10 +1662,10 @@ func TestARepositoryNotAdmittedToAMemberIsSkippedNotRefused(t *testing.T) {
 				"`+testAccount+`": {"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"]},
 				"`+testPoolAccount+`": {"allow_repos": ["`+testOtherRepo+`"]}`,
 				block))
-			// Every member's own list covers this repository: this sub-case is
-			// the project's leg alone, so the accounts' lists must admit every
-			// member.
-			admitOnly(t, s, testRepo, config.DefaultClaudeAccount, testAccount, testPoolAccount)
+			// Every member's own record is the document's own and this sub-case
+			// reads it: the pool's second member admits this repository and its
+			// first does not, so the first is skipped by the admission and the
+			// second serves.
 		})
 		assertTheAdmittedMemberServes(t, s)
 	})
