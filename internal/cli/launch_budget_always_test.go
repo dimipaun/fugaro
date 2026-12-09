@@ -36,7 +36,7 @@ func launchFixtureForMode(t *testing.T, mode string) *launchBudgetFixture {
 	f.appendConfig(t, "budget: { mode: "+mode+", per_run_usd: 5, firebase_project: proj-1234, rtdb_url: "+f.db.URL+
 		", token_signer: "+testSigner+", firebase_api_key: "+settingsFakeAPIKey+" }\n")
 	f.db.Set("config/mode", "enforce")
-	publishPolicy(t, f, projectJobPolicy)
+	publishPolicy(t, f, `{"version":9,"allow_repos":["github/acme/*"]}`)
 	return f
 }
 

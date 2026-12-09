@@ -427,12 +427,20 @@ func layerCheckout(t *testing.T, f *cloudFixture, repoYAML string) string {
 	return dir
 }
 
-// commitCheckoutRefs commits a fixture checkout's files under the base refs a
+// commitCheckoutRefs commits a fixture checkout's fugaro.yaml (or paths) under the base refs a
 // test names: a launch reads the repository's fugaro.yaml at its base ref out
 // of the checkout (J5d-a).
-func commitCheckoutRefs(t *testing.T, dir string) {
+func commitCheckoutRefs(t *testing.T, dir string, paths ...string) {
 	t.Helper()
-	testutil.Git(t, dir, "add", "-A")
+	if len(paths) == 0 {
+		paths = []string{"fugaro.yaml"}
+		if _, err := os.Stat(filepath.Join(dir, "fugaro.yaml")); err != nil {
+			paths = nil
+		}
+	}
+	if len(paths) > 0 {
+		testutil.Git(t, dir, append([]string{"add"}, paths...)...)
+	}
 	testutil.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "fixture")
 	for _, ref := range []string{"main", "develop"} {
 		testutil.Git(t, dir, "update-ref", "refs/remotes/origin/"+ref, "HEAD")

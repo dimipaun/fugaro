@@ -413,15 +413,11 @@ func TestRunAnnouncesWhenLocalResolutionFails(t *testing.T) {
 	layerCheckout(t, f, minimalAnchored+"bogus_key: 1\n")
 	registerOtherLocally(t, f)
 	writeBuildRecord(t, f, mustSlug("github", "acme/other"), config.ImplicitWorkflow, releaseIdentity)
-	_, errOut, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(errOut, "project layer: aurora generation") {
-		t.Errorf("stderr %q lacks the layer line", errOut)
-	}
-	if !strings.Contains(errOut, "note: could not tell locally which profile") {
-		t.Errorf("stderr %q lacks the local-resolution-failed note", errOut)
+	// Since J5d-a the launch decides its job by that document, so one the strict
+	// read refuses stops the launch instead of leaving a note.
+	_, _, err := execute(t, "run", "--run-id", "20261008-100000-abcd", "A task")
+	if err == nil || !strings.Contains(err.Error(), "bogus_key") {
+		t.Fatalf("err = %v, want the launch refused for the unknown key", err)
 	}
 }
 

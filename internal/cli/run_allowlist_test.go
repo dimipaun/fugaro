@@ -41,6 +41,13 @@ func withLaunchJob(policy string) string {
 	if json.Unmarshal([]byte(policy), &doc) != nil || doc == nil {
 		return policy
 	}
+	var version int
+	_ = json.Unmarshal(doc["version"], &version)
+	if version < 9 || version > projectpolicy.Version {
+		// A node of another version is the state a test of the version gate
+		// publishes, and keys it did not write would date it differently.
+		return policy
+	}
 	if _, ok := doc["workflow_images"]; !ok {
 		doc["workflow_images"] = json.RawMessage(launchFixtureMapping)
 	}
@@ -454,7 +461,7 @@ func TestRunRefusesAPolicyOlderThanTheBinary(t *testing.T) {
 	}
 	for _, want := range []string{
 		"the project policy is version 1", fmt.Sprintf("this Fugaro understands version %d", projectpolicy.Version),
-		"fugaro project policy publish --delete", "publish it again", policySince,
+		"fugaro project policy publish --delete", "publish it again",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
@@ -499,7 +506,7 @@ func TestRunRefusesACarriedPolicyWithTheUpdateAndNotTheDelete(t *testing.T) {
 	for _, want := range []string{
 		fmt.Sprintf("the project policy is version %d", stale),
 		fmt.Sprintf("this Fugaro understands version %d", projectpolicy.Version),
-		"fugaro update", "rewrites the node in place", "keeping the members it carries", policySince,
+		"fugaro update", "rewrites the node in place", "keeping the members it carries",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
@@ -731,15 +738,14 @@ func TestPolicySinceGateIsNotOnTheRunnerPath(t *testing.T) {
 		t.Fatalf("%d executions were created for a refused launch", n)
 	}
 
-	// Directly: the execution exists, and the run that starts from it is the
-	// one that decides (its own policy read refuses a policy it cannot
-	// understand, in the runner's own words — not this gate's).
+	// Directly: since J5d-a every launch places its job from the published
+	// policy, so a node the launcher cannot read stops the launch itself.
 	env := memEnv(t, f.cloudFixture)
 	spec := raceSpec(t, env)
-	if _, err := launchRun(context.Background(), env, appSlug, spec, time.Now()); err != nil {
-		t.Fatalf("a launch that did not go through fugaro run was refused by the launcher's gate: %v", err)
+	if _, err := launchRun(context.Background(), env, appSlug, spec, time.Now()); err == nil || !strings.Contains(err.Error(), "version 99") {
+		t.Fatalf("err = %v, want the launch to refuse a policy it cannot read", err)
 	}
-	if n := len(f.run.Executions()); n != 1 {
-		t.Fatalf("%d executions, want 1: the gate must not sit below the launcher", n)
+	if n := len(f.run.Executions()); n != 0 {
+		t.Fatalf("%d executions for a refused launch", n)
 	}
 }

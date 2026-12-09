@@ -266,7 +266,7 @@ func newBatchLaunchWorld(t *testing.T, answers map[string]ticketAnswer) *batchLa
 	f.db.Set("config/mode", "enforce")
 	seedLaunchCaps(f.db)
 	// The seeds above replace the policy the fixture published (J5d-a).
-	publishPolicy(t, f, projectJobPolicy)
+	publishPolicy(t, f, `{"version":9,"allow_repos":["github/acme/*"]}`)
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releaseIdentity)
 	// The service that issues the ticket, and the two facts that make this
 	// repository one it serves: the installation's block addresses it, and the

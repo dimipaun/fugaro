@@ -1775,7 +1775,7 @@ type deployedJob struct {
 func (b deployedJob) Codec() backend.Codec { return b.codec }
 
 func (b deployedJob) JobImage(_ context.Context, job string) (string, bool, error) {
-	if job != gcp.JobName(appSlug, "web") {
+	if job != gcp.ProfileJobName("standard", projectJobMappedEntry) {
 		return "", false, fmt.Errorf("the launcher read job %s, not the workflow's own", job)
 	}
 	if b.readErr != nil {
@@ -1838,7 +1838,7 @@ func TestACatalogDockerImageIsRefusedOnCloudRunBeforeTheLaunch(t *testing.T) {
 	dockerCheckout(t, needsDocker)
 	// The job this launch runs on, deployed with the image the catalog gave
 	// it: the rule reads the deployed job, and not a fresh selection.
-	f.run.SetJob(gcp.JobName(appSlug, "web"), nil, "ghcr.io/acme/dind:1")
+	f.run.SetJob(gcp.ProfileJobName("standard", projectJobMappedEntry), nil, "ghcr.io/acme/dind:1")
 	// The entry's own record, so the launch reaches the rule this test is
 	// about: every launch of an installation with a database mints, and the
 	// seal's image gate judges the image it would start on (AB4, F7) — an entry
@@ -2080,7 +2080,7 @@ func TestALaunchTheResolverRefusesIsRefused(t *testing.T) {
 		f := newCloudFixture(t)
 		f.appendConfig(t, dockerCatalogYAML)
 		dockerCheckout(t, "{ image_name: gone, commands: { build: sh b.sh, test: sh t.sh } }")
-		f.run.SetJob(gcp.JobName(appSlug, "web"), nil, "ghcr.io/acme/minimal:1")
+		f.run.SetJob(gcp.ProfileJobName("standard", projectJobMappedEntry), nil, "ghcr.io/acme/minimal:1")
 		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261103-100000-a1b2", "Add a feature")
 		if err == nil || !strings.Contains(err.Error(), "fugaro update") {
 			t.Fatalf("err = %v, want a refusal naming fugaro update", err)
@@ -2106,7 +2106,7 @@ func TestALaunchTheResolverRefusesIsRefused(t *testing.T) {
 		// gives this repository, and a workflow that pins or lists needs: is
 		// answered by the reference arm before the map is asked at all (T1 b).
 		dockerCheckout(t, "{ commands: { build: sh b.sh, test: sh t.sh } }")
-		f.run.SetJob(gcp.JobName(appSlug, "web"), nil, "ghcr.io/acme/minimal:1")
+		f.run.SetJob(gcp.ProfileJobName("standard", projectJobMappedEntry), nil, "ghcr.io/acme/minimal:1")
 		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261103-100000-a1b2", "Add a feature")
 		if err == nil || !strings.Contains(err.Error(), "fugaro update") {
 			t.Fatalf("err = %v, want a refusal naming fugaro update", err)
@@ -2125,7 +2125,7 @@ func TestALaunchTheResolverRefusesIsRefused(t *testing.T) {
 		f := newCloudFixture(t)
 		f.appendConfig(t, dockerCatalogYAML)
 		dockerCheckout(t, "{ image_name: minimal, commands: { build: sh b.sh, test: sh t.sh } }")
-		f.run.SetJob(gcp.JobName(appSlug, "web"), nil, "ghcr.io/acme/dind:1")
+		f.run.SetJob(gcp.ProfileJobName("standard", projectJobMappedEntry), nil, "ghcr.io/acme/dind:1")
 		_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261103-100000-a1b2", "Add a feature")
 		if err == nil || !strings.Contains(err.Error(), "fugaro update") {
 			t.Fatalf("err = %v, want a refusal naming fugaro update", err)
@@ -2153,7 +2153,7 @@ func TestALaunchWhoseNeedsNoEntryCoversIsRefused(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, noNodeCatalogYAML)
 	dockerCheckout(t, needsNode)
-	f.run.SetJob(gcp.JobName(appSlug, "web"), nil, "ghcr.io/acme/go:1")
+	f.run.SetJob(gcp.ProfileJobName("standard", projectJobMappedEntry), nil, "ghcr.io/acme/go:1")
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261103-100000-a1b2", "Add a feature")
 	if err == nil || !strings.Contains(err.Error(), "node") || !strings.Contains(err.Error(), "fugaro image add") {
 		t.Fatalf("err = %v, want a refusal naming node and fugaro image add", err)
@@ -2213,7 +2213,7 @@ func TestARefusedLaunchDeclaresNothing(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, dockerCatalogYAML)
 	dockerCheckout(t, needsDocker)
-	f.run.SetJob(gcp.JobName(appSlug, "web"), nil, "ghcr.io/acme/dind:1")
+	f.run.SetJob(gcp.ProfileJobName("standard", projectJobMappedEntry), nil, "ghcr.io/acme/dind:1")
 	env := memEnv(t, f)
 	spec := raceSpecAt(t, env, "20261103-100002-abcd")
 	declared := 0

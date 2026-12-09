@@ -74,7 +74,7 @@ func newLaunchBudgetWith(t *testing.T, mode string, members ...string) *launchBu
 	writeBuildRecord(t, f.cloudFixture, appSlug, "web", releasePolicy)
 	// The seeds above replace the config subtree newCloudFixture published the
 	// migrated project's policy into.
-	publishPolicy(t, f, projectJobPolicy)
+	publishPolicy(t, f, `{"version":9,"allow_repos":["github/acme/*"]}`)
 	return f
 }
 

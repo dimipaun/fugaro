@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"io"
 	"net/http"
@@ -175,7 +176,7 @@ func TestNoGrantIsAskedOnAProjectRoute(t *testing.T) {
 			if r.calls != 0 {
 				t.Errorf("the launch made %d grant calls, want none", r.calls)
 			}
-			if len(plain) != 0 {
+			if !slices.Equal(plain, []string{config.ProviderKeysServedEnv + "=" + config.ServedValue}) {
 				t.Errorf("the launch handed the job %v, want no entry: nothing was granted", plain)
 			}
 			if r.warned.Len() != 0 {
@@ -225,7 +226,7 @@ func TestNoTokenHeldStartsTheRunAsBefore(t *testing.T) {
 	if r.req.Account != wantAccount {
 		t.Errorf("the grant call named the account %q, want this launch's own (%q): the workspace holds the grant to the account the execution will call as, and a slip bound to any other is one this run can never claim (R3)", r.req.Account, wantAccount)
 	}
-	if len(plain) != 0 {
+	if !slices.Equal(plain, []string{config.ProviderKeysServedEnv + "=" + config.ServedValue}) {
 		t.Errorf("the launch handed the job %v, want no entry: no token is held, so there is no slip", plain)
 	}
 	if r.warned.Len() != 0 {
@@ -311,7 +312,7 @@ func TestAFailedGrantStartsTheRunWithoutIt(t *testing.T) {
 	// why, and an execution that started anyway.
 	check := func(t *testing.T, r *personalLaunchRig, plain []string, why string) {
 		t.Helper()
-		if len(plain) != 0 {
+		if !slices.Equal(plain, []string{config.ProviderKeysServedEnv + "=" + config.ServedValue}) {
 			t.Errorf("the launch handed the job %v, want no entry: no slip was granted", plain)
 		}
 		said := r.warned.String()

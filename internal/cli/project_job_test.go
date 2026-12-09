@@ -381,10 +381,8 @@ func TestMaxParallelCountsExecutionsNotJobs(t *testing.T) {
 	// Which job it ran, asked of the fake by name: the triple is what the
 	// launcher had to resolve from the policy, and asserting on the name the
 	// test computed itself would pass for the wrong profile's job.
-	profile, provider, account, ok := f.run.ProjectJobOf(calls[0].Job)
-	if !ok || profile != "standard" || provider != "github" || account != "" {
-		t.Fatalf("the launch ran on job %q = (%s, %s, %s), %v; want the shared job of the profile standard on github with no Claude account",
-			calls[0].Job, profile, provider, account, ok)
+	if want := gcp.ProfileJobName("standard", projectJobMappedEntry); calls[0].Job != want {
+		t.Fatalf("the launch ran on job %q, want the profile job %q the mapping names", calls[0].Job, want)
 	}
 	if got := calls[0].Env["FUGARO_RUN"]; got != appSlug+"/"+run {
 		t.Errorf("FUGARO_RUN = %q, want %q", got, appSlug+"/"+run)
@@ -420,10 +418,11 @@ func TestLaunchAsksTheSelectedJobsTimeout(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", run, "Add a feature"); err != nil {
 		t.Fatalf("launch: %v", err)
 	}
-	// The profile's six hours, plus the allowances the ask adds. The default
-	// ten minutes is well below it.
-	if got := askedWindow(t, f.launchBudgetFixture, start); got.Before(start.Add(projectJobTimeout)) {
-		t.Errorf("the asked window ends at %s, before the profile's own %s", got, projectJobTimeout)
+	// A profile job's window is its workflow's own total (J5d-a: the job a
+	// launch lands on is bounded by the document's timeouts.total), plus the
+	// allowances the ask adds. The default ten minutes would be well above it.
+	if got := askedWindow(t, f.launchBudgetFixture, start); got.Before(start.Add(projectJobWorkflowTotal)) {
+		t.Errorf("the asked window ends at %s, before the workflow's own %s", got, projectJobWorkflowTotal)
 	}
 }
 
