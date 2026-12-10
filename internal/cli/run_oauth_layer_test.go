@@ -15,7 +15,7 @@ import (
 // carries, not about the launcher's own resolution of the checkout
 // (projectJobAgentAuth, internal/cli/project_job.go).
 //
-// What a run resolves its agent.auth from is the fugaro.yaml at the ref it
+// What a run resolves its auth from is the fugaro.yaml at the ref it
 // checks out, over the project layer its task.json carries (config.Resolve, the
 // runner's own resolution). The launcher holds a different pair of moments:
 // checkoutConfig resolves the checkout leniently (decision L16), and — on a
@@ -28,16 +28,6 @@ import (
 // The tests below pin both halves: the auth is re-resolved over the layer the
 // run carries, and a credential that cannot be resolved at all refuses the
 // launch rather than guessing.
-
-// projectJobOAuthLayer is a project layer whose defaults put every workflow
-// that resolves over it on `auth: oauth`, for the fixture's anchored checkout
-// (acme/app, the checkout: clone workflow web the local config names).
-const projectJobOAuthLayer = `version: 1
-project: aurora
-gcp_project: proj-1234
-defaults:
-  agent: { auth: oauth }
-`
 
 // projectJobAnchoredRepoYAML is projectJobRepoYAML with the two lines every
 // project layer needs before it applies to a file at all (config.LayerAnchor:
@@ -79,12 +69,6 @@ workflows:
     timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
 `
 
-// projectJobProfiledOAuthLayer is projectJobOAuthLayer plus the template
-// projectJobProfiledRepoYAML's workflow selects: the copy that applies to the
-// checkout is a complete one, so the launcher's own resolution of it succeeds
-// and the launch reaches the resolution this test is about.
-const projectJobProfiledOAuthLayer = projectJobOAuthLayer + "profiles:\n  p: { checkout: clone }\n"
-
 // TestSharedJobRefusalWhenTheCheckoutCannotBeFound is the arm of
 // projectJobAgentAuth that has no checkout to read out of: A3 gives a launch
 // outside the repository's checkout the ref's own fugaro.yaml through the
@@ -107,7 +91,7 @@ const projectJobProfiledOAuthLayer = projectJobOAuthLayer + "profiles:\n  p: { c
 // credential when what failed is the read.
 //
 // Mutation (run, restore): return "", nil for the empty root instead of
-// refusing — the launcher reads the empty string as the run's agent.auth, and
+// refusing — the launcher reads the empty string as the run's auth, and
 // projectJobAccountFor finds no "oauth" in it, so an OAuth run would be launched
 // on a shared job that holds no token for it.
 func TestSharedJobRefusalWhenTheCheckoutCannotBeFound(t *testing.T) {

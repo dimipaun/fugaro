@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// cascadeYAML is a valid `agent.auth: cascade` file: the credential cascade
+// cascadeYAML is a valid `auth: cascade` file: the credential cascade
 // of docs/credentials-service (D133, D150) asked for by a repository, with
 // the budget mode on, which is the one shape a cascade workflow may have.
 const cascadeYAML = `
@@ -26,9 +26,9 @@ workflows:
 
 // TestValidateDropsTheRetiredCascadeAuth is X2's reading of Task C1.1's red
 // step in release 2: a repository's file may no longer choose its auth (R3), so
-// a file that writes `agent.auth: cascade` is refused on the default branch.
+// a file that writes `auth: cascade` is refused on the default branch.
 // The file as written is still judged, so a misspelt value is still refused at
-// agent.auth, and the drop itself is TestRetiredAuthIsDroppedOnEveryRef's
+// auth, and the drop itself is TestRetiredAuthIsDroppedOnEveryRef's
 // (RA20).
 func TestValidateDropsTheRetiredCascadeAuth(t *testing.T) {
 	if _, problems := Parse([]byte(cascadeYAML)); len(problems) > 0 {
@@ -40,7 +40,7 @@ func TestValidateDropsTheRetiredCascadeAuth(t *testing.T) {
 }
 
 // TestLayerRefusesTheRetiredCascadeAuth: a project layer's defaults may not
-// set agent.auth either (R3, X2). The key is retired in a layer as it is in a
+// set auth either (R3, X2). The key is retired in a layer as it is in a
 // repository's file, so a layer that writes it is refused at the path the
 // layer writes, whatever value it holds — including the cascade a release-1
 // installation set everywhere.

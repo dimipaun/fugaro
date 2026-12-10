@@ -159,9 +159,16 @@ func Migratable(v int) bool {
 // the node an installation already holds. version.go's paragraph on version 13
 // has the argument: what the bump is about is the node a CLI of this release
 // publishes and the release-behind credentials service that refuses it, not the
-// shape of the older node. The step is shape-free here; T1 of the plan turns it
-// into the step that rewrites a `mode: off` node's switch into
-// `on_exhausted: [halt]`, at which point it leaves this table.
+// shape of the older node.
+//
+// The retired `pause.mode` switch leaves the node in the same release, and it
+// leaves from the other side of the chain: migrateRetiredPauseSwitch is a step
+// that runs AT a version rather than across two, in migrateRemovedMode's manner
+// (AB8a), so the step from 12 keeps its shape-free row and a version-12 node is
+// still read by this reader as one of its own. A step that rewrote the switch
+// on its way from 12 to 13 would take that row with it and make every version
+// below 12 a node no reader of this release admits, which is the window the row
+// above exists to keep out of `fugaro update`.
 //
 // TestShapeFreeStepsOnlyMoveTheNumber holds every entry here to the first
 // sentence, over a node carrying a member of every kind.
@@ -314,9 +321,11 @@ func Migrate(raw []byte) ([]byte, []Change, error) {
 		cur, changes = out, append(changes, ch)
 	}
 	// The steps that run at a version rather than across two come last, so a
-	// node the walk carried over is read for the dropped word too: a version-9
-	// node that says it is a version-10 node that says it (migrateRemovedMode,
-	// R4), and one that carries release 2's retired members (migrateRelease2).
+	// node the walk carried over is read for a retired member too: a version-9
+	// node that says the dropped budget word is a version-10 node that says it
+	// (migrateRemovedMode, R4), a node that carries the pause switch is one this
+	// release reads as the list that replaced it (migrateRetiredPauseSwitch),
+	// and one that carries release 2's retired members (migrateRelease2).
 	if out, chs, changed, err := migrateAtThisVersion(cur); err != nil {
 		return raw, changes, err
 	} else if changed {
@@ -349,10 +358,11 @@ func migratedRefusal(migrated json.RawMessage, changes []Change) error {
 	return nil
 }
 
-// migrateRemovedMode is the chain's one step that runs at a version rather than
-// across two: it rewrites the budget mode from the word the vocabulary dropped
-// to observe, in place, and leaves the node's version where it is (AB8a, R4,
-// D3010).
+// migrateRemovedMode is a step that runs at a version rather than across two: it
+// rewrites the budget mode from the word the vocabulary dropped to observe, in
+// place, and leaves the node's version where it is (AB8a, R4, D3010).
+// migrateRetiredPauseSwitch is the other, for the pause block's retired switch,
+// and migrateAtThisVersion runs them in one place.
 //
 // It exists because the word left the mode's vocabulary without a bump (D3025):
 // a version-10 node an older CLI published, or one an administrator edited by
@@ -408,7 +418,7 @@ func migrateRemovedMode(raw json.RawMessage) (out json.RawMessage, ch Change, ch
 // across two, in order, and answers the node they leave and the changes they
 // report. It is asked both of a node already at Version and of the node the
 // chain carried over, so a step here reaches a node whatever version wrote it
-// (migrateRemovedMode, migrateRelease2).
+// (migrateRemovedMode, migrateRetiredPauseSwitch, migrateRelease2).
 //
 // A step that writes nothing leaves the node, the changes and `changed` alone,
 // so a node none of them touches comes back with changed false and the caller
@@ -417,6 +427,7 @@ func migrateAtThisVersion(raw json.RawMessage) (out json.RawMessage, changes []C
 	out = raw
 	for _, step := range []func(json.RawMessage) (json.RawMessage, Change, bool, error){
 		migrateRemovedMode,
+		migrateRetiredPauseSwitch,
 		migrateRelease2,
 	} {
 		next, ch, wrote, err := step(out)
@@ -937,6 +948,92 @@ func memberValueSpan(raw []byte, member string) (start, end int, ok bool) {
 	return 0, 0, false
 }
 
+// memberBytes is memberValueSpan's fuller answer for a step that edits a member
+// out of the object it sits in: the same value span, plus the byte the member's
+// own name starts at. The pair is what a step splices one member out of a block
+// with, without re-encoding the block — every other member keeps its bytes, its
+// order and its spacing, which is the edit of the owner's document a migration
+// promises (migrateRemovedMode).
+func memberBytes(obj []byte, member string) (keyStart, start, end int, ok bool) {
+	dec := json.NewDecoder(bytes.NewReader(obj))
+	tok, err := dec.Token()
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	if d, isDelim := tok.(json.Delim); !isDelim || d != '{' {
+		return 0, 0, 0, false
+	}
+	for dec.More() {
+		beforeKey := int(dec.InputOffset())
+		kt, err := dec.Token()
+		if err != nil {
+			return 0, 0, 0, false
+		}
+		name, isString := kt.(string)
+		if !isString {
+			return 0, 0, 0, false
+		}
+		afterKey := int(dec.InputOffset())
+		ks := beforeKey
+		for ks < afterKey && obj[ks] != '"' {
+			ks++
+		}
+		if ks == afterKey {
+			return 0, 0, 0, false
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return 0, 0, 0, false
+		}
+		afterValue := int(dec.InputOffset())
+		if name != member {
+			continue
+		}
+		colon := bytes.IndexByte(obj[afterKey:afterValue], ':')
+		if colon < 0 {
+			return 0, 0, 0, false
+		}
+		vs := afterKey + colon + 1
+		for vs < afterValue && (obj[vs] == ' ' || obj[vs] == '\t' || obj[vs] == '\n' || obj[vs] == '\r') {
+			vs++
+		}
+		return ks, vs, afterValue, true
+	}
+	return 0, 0, 0, false
+}
+
+// dropJSONMember takes one member out of the JSON object obj, its separator
+// with it: the comma that follows it where a member follows, the one before it
+// where it is the object's last, and nothing but the member where it is the
+// only one. Where the member dropped is the object's first the whitespace the
+// comma behind it was written with goes too, so the block opens on the member
+// that now leads it rather than on a space. The bytes of the members around it
+// are otherwise untouched, so a block this step does not model keeps its own
+// spelling.
+func dropJSONMember(obj []byte, keyStart, valueEnd int) []byte {
+	before := keyStart
+	for before > 0 && isJSONSpace(obj[before-1]) {
+		before--
+	}
+	after := valueEnd
+	for after < len(obj) && isJSONSpace(obj[after]) {
+		after++
+	}
+	if after < len(obj) && obj[after] == ',' {
+		rest := after + 1
+		if before > 0 && (obj[before-1] == '{' || obj[before-1] == '[') {
+			for rest < len(obj) && isJSONSpace(obj[rest]) {
+				rest++
+			}
+		}
+		return append(append([]byte{}, obj[:before]...), obj[rest:]...)
+	}
+	if before > 0 && obj[before-1] == ',' {
+		before--
+	}
+	return append(append([]byte{}, obj[:before]...), obj[valueEnd:]...)
+}
+
 // poolLegacyOpenMember is the member the version-5 step inserts: the spelled
 // name F37 asks for, written in the node rather than left to the absence of an
 // owner.
@@ -1323,10 +1420,14 @@ func migrateV11ToV12(raw json.RawMessage) (json.RawMessage, Change, error) {
 // node in everything but the number. The step writes the number and leaves
 // `pause` alone: what a project states inside the block is the project's, and
 // this release reads a block with no `on_exhausted` as the one-element [pause].
-// A version-12 node that carries the `mode` switch is likewise served as it
-// stands, because this release still reads `mode`; the step that rewrites a
-// `mode: off` node into `on_exhausted: [halt]` lands with the release that
-// stops reading the switch, and it cannot be a shape-free step then.
+//
+// The switch version 12 carried is retired in the same release, and it is not
+// this step's to take out: a step that rewrote a `mode: off` node into
+// `on_exhausted: [halt]` on its way from 12 to 13 would stop being a shape-free
+// step, and with the row gone from shapeFreeSteps every version below 12 would
+// become a node no reader of this release admits. migrateRetiredPauseSwitch is
+// the step that does it, at a version rather than across two, so this one keeps
+// its row (shapeFreeSteps' own paragraph).
 //
 // The bump itself is about the node this release PUBLISHES rather than the one
 // a step meets: a release-behind credentials service refuses the whole policy
@@ -1354,6 +1455,102 @@ func migrateV12ToV13(raw json.RawMessage) (json.RawMessage, Change, error) {
 		Changed: "the version field: 12 to 13",
 		Kept:    keptKeys(doc, "version"),
 	}, nil
+}
+
+// migrateRetiredPauseSwitch is the chain's step for the retired `pause.mode`
+// switch: it runs at a version rather than across two, rewrites the switch into
+// the `on_exhausted` list that replaced it, and leaves the node's version where
+// it is (T1 of docs/credsrv-on-exhausted/, following migrateRemovedMode, AB8a).
+//
+// The switch is the member version 12 turned pausing off with (R11) and the
+// list is what replaces it (D3853): `mode: off` is a halt where the service
+// would have paused, and the list spells that as the one step `[halt]`. So the
+// step writes the list in the member's own place where the switch said `off`,
+// and where it said `on` — pausing exactly as a block that states neither says
+// — the member simply leaves and the [pause] an absent list reads as stands.
+//
+// It is a step at a version and not a step across two because the node it must
+// reach is not the node a version move reaches. Version 12's node is carried
+// across by a shape-free step, so a node already migrated keeps whatever the
+// block says, and the node a hand-edited database or a publish from a file that
+// still said the switch left behind states this release's version and the
+// member no reader of this release writes. `fugaro update` is the one command
+// the upgrade is (CLAUDE.md's HARD RULE), so the removal belongs to the
+// migration, and it is what makes the node this release publishes converge on
+// the second update: the step writes nothing to a node that carries no switch,
+// so the run that follows it reports no change for the block.
+//
+// It reads the switch out of the node's own bytes, before the block is judged:
+// the node is the owner's document, and migrateRemovedMode's reason holds here
+// too. The edit is confined to the block's `mode` member — every other member
+// of the block and every other top-level key comes back byte for byte, because
+// this is an edit of the owner's document and not a re-encoding of it (a
+// migration that re-derived a pause block would be writing a policy the owner
+// did not publish, and it could not keep a member this Fugaro does not model).
+//
+// A node with no pause block, one whose block is not an object, and one whose
+// switch says a word this step does not know are all left exactly as they are:
+// the reader refuses the last of them with a member-named sentence, and this
+// step is not the reader.
+func migrateRetiredPauseSwitch(raw json.RawMessage) (out json.RawMessage, ch Change, changed bool, err error) {
+	ps, pe, ok := memberValueSpan(raw, "pause")
+	if !ok || IsNull(raw[ps:pe]) {
+		return raw, Change{}, false, nil
+	}
+	block := raw[ps:pe]
+	if len(block) == 0 || block[0] != '{' {
+		return raw, Change{}, false, nil
+	}
+	keyStart, valueStart, valueEnd, ok := memberBytes(block, "mode")
+	if !ok {
+		return raw, Change{}, false, nil
+	}
+	var mode string
+	if err := json.Unmarshal(block[valueStart:valueEnd], &mode); err != nil {
+		return raw, Change{}, false, nil
+	}
+	if mode != PauseModeOff && mode != PauseModeOn {
+		return raw, Change{}, false, nil
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return raw, Change{}, false, &MalformedError{Why: "it is not a JSON object", Err: err}
+	}
+	if mode == PauseModeOff && !statesOnExhausted(block) {
+		block = spliceMember(block, keyStart, valueEnd, listedPauseSteps(PauseStepHalt))
+	} else {
+		block = dropJSONMember(block, keyStart, valueEnd)
+	}
+	return spliceMember(raw, ps, pe, block), Change{
+		From:    Version,
+		To:      Version,
+		Changed: "the pause switch: " + reportedPauseSwitch(mode),
+		Kept:    keptKeys(doc, "pause"),
+	}, true, nil
+}
+
+// statesOnExhausted reports whether the block already carries the member the
+// step would write, in which case the switch is dropped rather than rewritten:
+// what the owner wrote wins, because the list is the member this release reads.
+func statesOnExhausted(block []byte) bool {
+	_, _, ok := memberValueSpan(block, "on_exhausted")
+	return ok
+}
+
+// listedPauseSteps is the `on_exhausted` member the step writes in place of the
+// switch: the one step the switch's off meant.
+func listedPauseSteps(step string) json.RawMessage {
+	return json.RawMessage(strconv.Quote("on_exhausted") + ": [" + strconv.Quote(step) + "]")
+}
+
+// reportedPauseSwitch is the switch as the diff line reads it: the step it
+// became for a halt, and the list an absent member reads as for a written `on`,
+// which is the pausing every release has done.
+func reportedPauseSwitch(mode string) string {
+	if mode == PauseModeOff {
+		return fmt.Sprintf("%s -> on_exhausted [%s]", mode, PauseStepHalt)
+	}
+	return fmt.Sprintf("%s -> dropped; the block reads [%s]", mode, PauseStepPause)
 }
 
 // migrateV8ToV9 splits every craft_pools entry whose members span the two

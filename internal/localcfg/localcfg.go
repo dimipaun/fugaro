@@ -373,6 +373,15 @@ type Config struct {
 	// A pointer, so "this file says nothing about the pause" is a fact of its
 	// own, the cascade's rule: silence keeps the node's block and a written
 	// block is what this machine states (publishedPause, N4's merge).
+	//
+	// The `mode` member version 12 carried is read as the member that replaced
+	// it, in memory (foldRetiredPauseSwitch, T1 of docs/credsrv-on-exhausted/):
+	// a file that says `mode: off` is held as the `on_exhausted: [halt]` the
+	// switch meant, so this file's own readers and the publish see the one
+	// policy the node carries, and the update takes the member out of the file
+	// itself. The struct owns the member so that a file which still says it —
+	// one on a machine whose owner has not updated — loads at all; the fold and
+	// the member both go when a later release retires this reader.
 	Pause *projectpolicy.Pause `yaml:"pause,omitempty"`
 	// ModelGrades is the escalation ladder's two model grades as this file
 	// states them (E2, D2039, D2607): which model each rung runs and which
@@ -2551,6 +2560,83 @@ func (c *Config) PolicyRepoAccounts() map[string]projectpolicy.RepoAccount {
 	return out
 }
 
+// PolicyRepos is every repository the config enrolls, as
+// projectpolicy.DeriveOwnAccounts reads them: keyed by the repository as this
+// file spells it (owner/name), each with the provider its own repos entry
+// names. The derivation publishes each account's OWN allow_data_to, so it
+// resolves the provider of every repository an account may name — not only of
+// the entries that name accounts themselves (PolicyRepoAccounts).
+func (c *Config) PolicyRepos() map[string]projectpolicy.RepoAccount {
+	if len(c.Repos) == 0 {
+		return nil
+	}
+	out := make(map[string]projectpolicy.RepoAccount, len(c.Repos))
+	for repo, r := range c.Repos {
+		out[repo] = projectpolicy.RepoAccount{Provider: r.Provider}
+	}
+	return out
+}
+
+// GateAccounts is the accounts block the policy's profile rules are judged
+// against, at publish and at `fugaro update`: the account's own record
+// (projectpolicy.DeriveOwnAccounts), widened by the one thing the retained
+// subset rule (D3805) cannot decide by it.
+//
+// The record carries a repository only while the config enrolls one — the
+// provider is read off the repos entry, the only place the local config says
+// which provider a repository is on — and `fugaro project repos rm` drops the
+// enrollment and touches nothing else: the profile that admitted the repository
+// still names it, and the account's own allow_data_to still reaches it (T6
+// narrows the profile's list; until then both stand). The subset rule, kept one
+// more release, would then refuse a repository no account's own record can
+// carry, and `fugaro update` would stall on a config it must converge.
+//
+// So a repository the config no longer enrolls keeps the spelling the union
+// projectpolicy.DeriveAccounts still writes — the naming profile's provider,
+// which is the mirror the node publishes until N+1 — and the rule is judged
+// against that beside the record, so a repository the removal dropped cannot
+// stall update. A repository the config does enroll stays the record's alone:
+// its provider is the repos entry's, so a profile of another provider admitting
+// the same owner/name is still refused — the refusal the deploy moved to the
+// record for. T6 ends the first half, and N+1 drops the rule with it.
+//
+// Both the write guard (`project profile`) and the deploy gate (`fugaro update`)
+// read it here rather than each deriving its own, so the two cannot disagree
+// about one config.
+func (c *Config) GateAccounts() (map[string]projectpolicy.Account, error) {
+	profiles := make(map[string]projectpolicy.Profile, len(c.Profiles))
+	for name, pr := range c.Profiles {
+		profiles[name] = projectpolicy.Profile{JobProfile: pr}
+	}
+	own, err := projectpolicy.DeriveOwnAccounts(c.ClaudeAccounts, c.ProjectSecrets, c.PolicyRepos())
+	if err != nil {
+		return nil, err
+	}
+	union, err := projectpolicy.DeriveAccounts(profiles, c.ClaudeAccounts, c.ProjectSecrets, c.PolicyRepoAccounts())
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]projectpolicy.Account, len(own)+len(union))
+	for ref, a := range own {
+		out[ref] = a
+	}
+	for _, ref := range slices.Sorted(maps.Keys(union)) {
+		list := slices.Clone(own[ref].Reach())
+		for _, canonical := range union[ref].Reach() {
+			if _, enrolled := c.Repos[projectpolicy.RepoName(canonical)]; enrolled {
+				continue
+			}
+			list = append(list, canonical)
+		}
+		slices.Sort(list)
+		if list = slices.Compact(list); len(list) == 0 {
+			continue
+		}
+		out[ref] = projectpolicy.NewAccount(list)
+	}
+	return out, nil
+}
+
 // UsesVertex reports whether any repository the config records uses
 // Vertex AI.
 func (c *Config) UsesVertex() bool {
@@ -2976,6 +3062,59 @@ func mappingValue(m *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
+// WrittenPauseSwitch answers whether a document's `pause` block writes the
+// retired `mode` member, the word it says, and whether the block already writes
+// the `on_exhausted` list that replaced it (T1 of docs/credsrv-on-exhausted/).
+// It reads the document's own text and nothing else — no validation, no
+// defaults — because its caller is `fugaro update`'s rewrite of the file, which
+// must answer before the config it read has been written.
+//
+// A document with no pause block, one whose block writes no `mode`, or one that
+// is not YAML at all answers ("", false, false): there is no member for the
+// update to take out.
+func WrittenPauseSwitch(data []byte) (word string, listed, ok bool) {
+	var top map[string]yaml.Node
+	if yaml.Unmarshal(data, &top) != nil {
+		return "", false, false
+	}
+	block, has := top["pause"]
+	if !has || block.Kind != yaml.MappingNode {
+		return "", false, false
+	}
+	mode := mappingValue(&block, "mode")
+	if mode == nil || mode.Kind != yaml.ScalarNode {
+		return "", false, false
+	}
+	return mode.Value, mappingValue(&block, "on_exhausted") != nil, true
+}
+
+// foldRetiredPauseSwitch reads the block's retired `mode` switch as the member
+// this release reads in its place: `mode: off` becomes the one-step
+// `on_exhausted: [halt]` list, and a written `mode: on` — the pausing an absent
+// member already means — becomes nothing at all. It is applied to the decoded
+// block, the other folds' pattern, and the member is left in the struct so a
+// document that still writes it loads.
+//
+// It exists so that the config's own readers and the publish see the one policy
+// the published node carries (the block's doc): a file held with `mode: off`
+// would otherwise reach the publisher as a `mode` the migrated node no longer
+// carries (pauseForPublish carries the file's member onto the node), and the
+// publish that followed would put the retired switch back into the node the
+// migration exists to take it out of. A block that writes the list as well keeps
+// its list: the list is the member this release reads.
+//
+// A word this release does not know is left where it is, because it is not this
+// fold's to judge: ValidPause refuses it by name, in the document's own key.
+func foldRetiredPauseSwitch(c *Config) {
+	if c == nil || c.Pause == nil || c.Pause.Mode == "" {
+		return
+	}
+	if c.Pause.Mode == projectpolicy.PauseModeOff && len(c.Pause.OnExhausted) == 0 {
+		c.Pause.OnExhausted = []string{projectpolicy.PauseStepHalt}
+	}
+	c.Pause.Mode = ""
+}
+
 // The local loader's own values, which Parse leaves in place for a file that
 // sets the key nowhere. They are named because the settings registry cites
 // them in the DEFAULT column (spec §2.4): the row for one of these keys is the
@@ -3084,6 +3223,10 @@ func Parse(data []byte) (*Config, error) {
 	if err := c.validate(); err != nil {
 		return &c, err
 	}
+	// The pause block's retired switch is read as what replaced it once the
+	// block has been judged, so the two spellings are one policy for every
+	// reader of the config and for the publish (foldRetiredPauseSwitch).
+	foldRetiredPauseSwitch(&c)
 	return &c, c.checkRegistryHostProject()
 }
 
