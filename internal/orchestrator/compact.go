@@ -1,16 +1,16 @@
 // Compaction: the deterministic way out of a node that has grown past its size
 // target.
 //
-// A node over MaxStateBytes refuses every write, its own daemon's included:
-// Apply validates the state a patch is made from as well as the one it makes,
-// so a patch that would shrink the node is refused by the size of the state it
-// starts from, and nothing in the loop brings it back under (O6's plan, whose
-// own OverCap answers "no room" on the way in). Retention knows what is
+// A node over MaxStateBytes refuses the write that would grow it: Apply
+// validates the one state against the other as well as the cap, so a fold lands
+// on such a node while it holds or shrinks it, and the write that adds anything
+// — a new item, a plan edge, the next attempt — is refused while there is no
+// room (O6's own plan answers "no room" on the way in). Retention knows what is
 // droppable, but its only caller is inside Retain, which the loop never calls,
 // and dropLapsedWorkspaceQuestions runs only where the next breaker question is
-// raised — whose write the same corner refuses. The node paints itself into a
-// corner and a person cannot paint it out, because their patch is refused by
-// the same fence.
+// raised — whose write the same fence refuses. A node whose work list is a tail
+// of terminal items nothing awaits is therefore one the loop can fold over but
+// never move: the work it holds cannot be replaced while the node is full.
 //
 // Compact is that way out, and it is the same drops the rest of the package
 // already knows, in the order each loss costs, stopping the moment the node is
@@ -52,9 +52,9 @@ var compactKinds = []string{"decisions", "items", "intents", "facts", "archived"
 // before and after, whether the node reached CompactTarget, the drops by kind,
 // and the items it aged out of the live work list. Reached is false when even
 // dropping everything droppable left the node over target — a node whose work
-// in flight, open questions and protected intents are themselves past the
-// target — which is the fail-closed answer and not an error: the compaction
-// still drops what it can.
+// in flight, open questions, protected intents and items inside their grace are
+// themselves past the target — which is the fail-closed answer and not an
+// error: the compaction still drops what it can.
 type CompactReport struct {
 	Before  int           `json:"before"`
 	After   int           `json:"after"`
@@ -91,13 +91,16 @@ type AgedItem struct {
 //  3. shrink, one step at a time, because each step is a loss and the loop
 //     should stop at the first state that fits (shrinkOne).
 //
-// Nothing here drops what Retain and shrink never drop: an open decision a
-// person still owes an answer to, an item something still waits on — a running
-// or blocked one, one an approval stands on, one a dependent names, one that
-// stopped inside its grace — a protected intent, a resolved decision inside the
-// call-count day, and the goal. A node that carries nothing but those stays
-// over target, and Report.Reached says so rather than the loop dropping work a
-// run needs.
+// Nothing here drops what neither rule ever drops: an open decision a person
+// still owes an answer to, an item something still waits on — a running or
+// blocked one, one a dependent names, one whose own last move is inside
+// TerminalGrace — a protected intent, a resolved decision inside the call-count
+// day, and the goal. An item a standing approval or the ladder's ledger holds
+// past its grace is dropped by the shrink step when the node needs the room,
+// rather than keeping the node over target for the rest of the retention
+// (agedOutForRoom). A node that carries nothing but the list above stays over
+// target, and Report.Reached says so rather than the loop dropping work a run
+// needs.
 func Compact(s State, now time.Time) (State, CompactReport) {
 	rep := CompactReport{Before: stateBytes(s)}
 	if rep.Before <= CompactTarget {

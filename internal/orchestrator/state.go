@@ -78,6 +78,11 @@ const TerminalGrace = 24 * time.Hour
 // node is for and a tail of abandoned work — a launch a day, each item carrying
 // its brief — is what fills the node with nothing a compaction may drop.
 //
+// A node over its target does not wait for it: the shrink step reads the grace
+// of the item's last move of any kind instead (agedOutForRoom), so the room its
+// next write needs comes out of the oldest item nothing else holds rather than
+// out of three days of the node refusing that write.
+//
 // What it never bounds is what something is still doing: an open question about
 // the item, a run that has not reported, and a dependency that still names it
 // (agedOut) hold it for as long as they stand, and a non-terminal item is not
@@ -1100,9 +1105,10 @@ func Retain(s State, now time.Time) State {
 // stopped too recently for a person to have seen it.
 //
 // A compaction that is still over target once this pass has run takes the rest
-// one step at a time (shrink, which reads the same rule and no count of its
-// own), so the count below is only what a node inside its target keeps: it is
-// never what stands between a full node and the room its next write needs.
+// one step at a time (shrink, which reads the same rule without the retention
+// and no count of its own), so the count below is only what a node inside its
+// target keeps: it is never what stands between a full node and the room its
+// next write needs.
 func retainItems(s State, now time.Time) ([]WorkItem, []Archived, int) {
 	work, archived := s.WorkItems, s.Archived
 	finished := 0
@@ -1289,9 +1295,9 @@ func protectedIntent(s State, it Intent, now time.Time) bool {
 //
 // It stops at what the node is for: an open decision, a resolved one inside
 // the window a call count is derived over, an item something still waits on
-// (agedOut), a protected intent, a hold and the goal are never dropped, so a
-// node over the target with nothing but those left stays over it and OverCap
-// says so.
+// (agedOutForRoom), a protected intent, a hold and the goal are never dropped,
+// so a node over the target with nothing but those left stays over it and
+// OverCap says so.
 // That is the fail closed direction: the daemon stops spawning rather than a
 // count moving.
 //
@@ -1306,6 +1312,12 @@ func shrink(s *State, now time.Time) bool {
 // shrinkOne is one step of shrink, and it names the section it dropped from so
 // that a compaction can report what each step cost (Compact). The kinds are the
 // section names the state's own document uses.
+//
+// Its work step reads agedOutForRoom and not agedOut: a node that needs the
+// room takes the oldest terminal item nothing else holds, without waiting out
+// the retention a standing approval or the ladder's ledger would otherwise get.
+// The list is oldest-first (a new item is appended), so the first one the rule
+// lets go is the oldest one there is.
 func shrinkOne(s *State, now time.Time) (string, bool) {
 	if len(s.Archived) > 0 {
 		s.Archived = s.Archived[1:]
@@ -1318,7 +1330,7 @@ func shrinkOne(s *State, now time.Time) (string, bool) {
 		}
 	}
 	for i, w := range s.WorkItems {
-		if agedOut(s.WorkItems, s.Intents, s.Decisions, w, now) == nil {
+		if agedOutForRoom(s.WorkItems, s.Intents, s.Decisions, w, now) == nil {
 			s.WorkItems = append(s.WorkItems[:i], s.WorkItems[i+1:]...)
 			pruneOrphanHolds(s)
 			return "items", true
@@ -1370,8 +1382,8 @@ func archivable(work []WorkItem, intents []Intent, w WorkItem) error {
 
 // agedOut reports whether the aging rule may take an item out of the live work
 // list, and the refusal that says why not when it may not. It is the rule the
-// automatic paths use — the retention pass and the shrink step a compaction is
-// made of — and it is wider than archivable by exactly one phase and one age:
+// retention pass reads — the compaction's own first passes, and Retain — and it
+// is wider than archivable by exactly one phase and one age:
 //
 //   - a terminal item (terminal) may go, which is Done widened by failed, so a
 //     long tail of abandoned failures stops filling the node;
@@ -1382,32 +1394,74 @@ func archivable(work []WorkItem, intents []Intent, w WorkItem) error {
 //     history once the retention is up, and an item the daemon has not retried
 //     and the ladder has not walked for days is the abandoned tail, not work.
 //
-// What it never takes, whatever the age, is what something still waits on, and
-// that is the rule this function exists to state: an item with an attempt in
+// The compaction's shrink step reads the same rule without that last bound
+// (agedOutForRoom), because a node over its target has no room to wait it out.
+//
+// What either rule never takes, whatever the age, is what something still waits
+// on, and that is what this function exists to state: an item with an attempt in
 // flight (a run that has not reported, live or paused), an item a dependent
 // still names (a plan edge that is not done), an item blocked on anything at
 // all (a phase that waits by definition), and an item a question on the node
 // still waits on a person for (heldByAQuestion). Only a person or a plan edge
 // can hold an item open past the retention; nothing else does.
 func agedOut(work []WorkItem, intents []Intent, decisions []Decision, w WorkItem, now time.Time) error {
+	return agedOutWith(work, intents, decisions, w, now, false)
+}
+
+// agedOutForRoom is the aging rule the shrink step reads, which is agedOut for
+// a node that needs the room: TerminalGrace, read from the item's last move of
+// any kind rather than from its last attempt alone, and no retention. A node
+// over its target cannot hold three days of history it has no room for — the
+// review of the first fix found exactly that shape stuck, a node at its cap
+// whose bulk was items a standing approval or the ladder's ledger held a day
+// old, and a node that cannot shrink is a node that refuses the very write its
+// next fold needs — so the room comes out of the oldest item that has stood
+// untouched past the grace, and out of nothing else.
+//
+// What it still never takes is what something is doing with the item: a run
+// that has not reported, a dependent that names it, and an open question a
+// person owes an answer to hold it whatever the node's size, and an item whose
+// own last move is inside the grace is one a person has just seen. A node that
+// carries nothing but those stays over target and Report.Reached says so, which
+// is the fail-closed direction: the daemon names it rather than taking work.
+func agedOutForRoom(work []WorkItem, intents []Intent, decisions []Decision, w WorkItem, now time.Time) error {
+	return agedOutWith(work, intents, decisions, w, now, true)
+}
+
+// agedOutWith is the rule both callers share; room is the one thing they
+// disagree on. With room the node keeps the item for TerminalGrace after its
+// last move of any kind and, past that, honours the standing approval or the
+// ladder's ledger for TerminalRetention. Without it the grace is measured from
+// the last move — never only from the last attempt — and the retention is not
+// read at all, so a hold a day old does not keep the item standing in the way
+// of the write the node is trying to make.
+func agedOutWith(work []WorkItem, intents []Intent, decisions []Decision, w WorkItem, now time.Time, room bool) error {
 	if !w.Phase.terminal() {
 		return fmt.Errorf("%w: %q is %s, and only a terminal item ages out of the work list", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
 	}
 	age, hasAge := itemAge(intents, w.ID)
-	if hasAge {
-		if waited := now.Sub(age); waited < TerminalGrace {
-			return fmt.Errorf("%w: %q stopped %s ago, inside the %s an item is kept after its last attempt", ErrInvalid, safetext.OneLine(w.ID), waited.Truncate(time.Minute), TerminalGrace)
+	if room {
+		if at, ok := lastMove(w, age, hasAge); ok {
+			if waited := now.Sub(at); waited < TerminalGrace {
+				return fmt.Errorf("%w: %q last moved %s ago, inside the %s an item is kept after its last move", ErrInvalid, safetext.OneLine(w.ID), waited.Truncate(time.Minute), TerminalGrace)
+			}
 		}
-	}
-	// The approval and the ledger are checked only while the retention has not
-	// run: past it they are history like anything else, and what protects the
-	// item then is what something is still doing with it.
-	if !retentionElapsed(w, age, hasAge, now) {
-		if w.Approved != nil {
-			return approvalRefusal(w)
+	} else {
+		if hasAge {
+			if waited := now.Sub(age); waited < TerminalGrace {
+				return fmt.Errorf("%w: %q stopped %s ago, inside the %s an item is kept after its last attempt", ErrInvalid, safetext.OneLine(w.ID), waited.Truncate(time.Minute), TerminalGrace)
+			}
 		}
-		if w.Escalation != nil {
-			return fmt.Errorf("%w: %q carries an escalation ledger, and an item the ladder still owns does not leave the list", ErrInvalid, safetext.OneLine(w.ID))
+		// The approval and the ledger are checked only while the retention has
+		// not run: past it they are history like anything else, and what
+		// protects the item then is what something is still doing with it.
+		if !retentionElapsed(w, age, hasAge, now) {
+			if w.Approved != nil {
+				return approvalRefusal(w)
+			}
+			if w.Escalation != nil {
+				return fmt.Errorf("%w: %q carries an escalation ledger, and an item the ladder still owns does not leave the list", ErrInvalid, safetext.OneLine(w.ID))
+			}
 		}
 	}
 	if err := heldByAQuestion(decisions, w); err != nil {
@@ -1418,13 +1472,19 @@ func agedOut(work []WorkItem, intents []Intent, decisions []Decision, w WorkItem
 
 // retentionElapsed reports whether TerminalRetention has run since the item
 // last moved, which is what lets the aging rule stop honouring the item's
-// standing approval and the ladder's ledger. The last move is the newest of
-// everything the item records about itself — its last attempt, the approval a
-// person gave, the approval a retry spent, the ladder's last transition — so an
-// item the ladder moved an hour ago is young whatever its attempts' age, and
-// one nothing has touched in days is old whatever stands on it. An item that
-// records none of them is older than anything the document keeps.
+// standing approval and the ladder's ledger.
 func retentionElapsed(w WorkItem, age time.Time, hasAge bool, now time.Time) bool {
+	at, ok := lastMove(w, age, hasAge)
+	return !ok || now.Sub(at) >= TerminalRetention
+}
+
+// lastMove is the newest moment an item records about itself — its last
+// attempt, the approval a person gave, the approval a retry spent, the ladder's
+// last transition — so an item the ladder moved an hour ago is young whatever
+// its attempts' age, and one nothing has touched in days is old whatever stands
+// on it. ok is false for an item that records none of them: such an item is
+// older than anything the document keeps, so every window has run for it.
+func lastMove(w WorkItem, age time.Time, hasAge bool) (time.Time, bool) {
 	newest, ok := age, hasAge
 	consider := func(at time.Time) {
 		if !ok || at.After(newest) {
@@ -1440,7 +1500,7 @@ func retentionElapsed(w WorkItem, age time.Time, hasAge bool, now time.Time) boo
 	if w.Escalation != nil {
 		consider(w.Escalation.EnteredAt)
 	}
-	return !ok || now.Sub(newest) >= TerminalRetention
+	return newest, ok
 }
 
 // heldByAQuestion reports the refusal for the item a question on the node still

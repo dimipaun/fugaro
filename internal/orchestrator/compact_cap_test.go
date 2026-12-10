@@ -16,9 +16,9 @@ import (
 // terminal item an approval or the ladder's ledger held ages out by its
 // retention (TerminalRetention) like any other, the compaction takes it when
 // the node needs the room — "nothing droppable" is never the answer while such
-// an item is there — the cycle compacts for headroom below the cap rather than
-// only at it, and a node its own live work fills says so and still takes the
-// writes that move that work forward.
+// an item is there, whatever the hold's age — the cycle compacts for headroom
+// below the cap rather than only at it, and a node its own live work fills says
+// so and still takes the writes that move that work forward.
 
 // capTick is a tick over one store, with the audit a real database gives it, so
 // a test drives the compaction the cycle makes at its top and reads the report
@@ -118,8 +118,10 @@ func TestCompactAgesOutAHeldTailAndTheCycleWritesAgain(t *testing.T) {
 }
 
 // heldTailState is heldTerminalState with the holds placed age hours back
-// instead of weeks: the same node, whose terminal items are inside
-// TerminalRetention, so the aging rule must keep every one of them.
+// instead of weeks: the same node, whose items carry no attempt at all and a
+// hold `age` old, so a test can place the hold in any of the three bands —
+// inside the grace (kept), past the grace but inside TerminalRetention (kept
+// only while the node has room), and past both (kept until a compaction runs).
 func heldTailState(t *testing.T, now time.Time, n int, age time.Duration) orchestrator.State {
 	t.Helper()
 	s := stateWithAQueuedItem(t, now)
@@ -148,20 +150,20 @@ func heldTailState(t *testing.T, now time.Time, n int, age time.Duration) orches
 	return s
 }
 
-// TestCompactKeepsAHeldItemInsideItsRetention is the boundary the fix turns on:
-// the approval and the ladder's ledger let an item go once TerminalRetention
-// has run, and not a moment sooner, so the same node whose holds are young
-// keeps every item and stays over its target rather than the compaction taking
-// work a person is still in the middle of.
+// TestCompactKeepsAHeldItemInsideItsGraceAndTakesItPastItsRetention is the band
+// below the one the review found open: an item a person or the ladder touched
+// two hours ago is one somebody is still in the middle of, and the compaction
+// keeps every one of them even at the cap, rather than taking work a person has
+// just acted on. Past TerminalRetention the same node loses its tail.
 //
-// Mutation: read the retention as elapsed whatever the date (or drop the check)
-// and the young node loses its whole work list below.
-func TestCompactKeepsAHeldItemInsideItsRetention(t *testing.T) {
+// Mutation: read the grace in the shrink step as elapsed whatever the date and
+// the young node loses its whole work list below.
+func TestCompactKeepsAHeldItemInsideItsGraceAndTakesItPastItsRetention(t *testing.T) {
 	now := o6Now()
 	young := heldTailState(t, now, 60, 2*time.Hour)
 
 	if got, rep := orchestrator.Compact(young, now); len(rep.Dropped) != 0 {
-		t.Errorf("the compaction dropped %+v from a node whose holds are all inside their retention", rep.Dropped)
+		t.Errorf("the compaction dropped %+v from a node whose holds all moved inside the grace", rep.Dropped)
 	} else if len(got.WorkItems) <= 1 {
 		t.Errorf("the compaction left %d item(s) of a node whose holds are young", len(got.WorkItems))
 	}
@@ -170,6 +172,41 @@ func TestCompactKeepsAHeldItemInsideItsRetention(t *testing.T) {
 	old := heldTailState(t, now, 60, 30*24*time.Hour)
 	if _, rep := orchestrator.Compact(old, now); len(rep.Dropped) == 0 {
 		t.Errorf("the compaction dropped nothing from a node whose holds are all past their retention")
+	}
+}
+
+// TestCompactTakesAHoldPastItsGraceWhenTheNodeNeedsTheRoom is the window the
+// review of the first fix found open: a node at its cap whose bulk is terminal
+// items a standing approval or the ladder's ledger holds, each last moved
+// inside TerminalRetention and past TerminalGrace. The retention pass keeps
+// those while the node has room; the shrink step takes the oldest of them when
+// it has none, because a node that cannot shrink refuses the very write its
+// next fold needs — and the item is not lost with them, the report carries it
+// (CompactReport.AgedEntries).
+//
+// Mutation: read the retention in the shrink step as well (agedOutForRoom as
+// agedOut) and this compaction drops nothing and leaves the node at its cap.
+func TestCompactTakesAHoldPastItsGraceWhenTheNodeNeedsTheRoom(t *testing.T) {
+	now := o6Now()
+	// Past the grace, inside the retention: 30 hours since the approval or the
+	// ledger moved, 24 of them the grace.
+	s := heldTailState(t, now, 60, 30*time.Hour)
+
+	got, rep := orchestrator.Compact(s, now)
+	if !rep.Reached {
+		t.Fatalf("the compaction did not reach the %d-byte target from a node whose holds are past their grace: %+v", orchestrator.CompactTarget, rep)
+	}
+	if len(rep.Aged) == 0 {
+		t.Fatal("the compaction aged nothing out of a node whose whole work list is held past its grace")
+	}
+	kept := len(got.WorkItems)
+	if kept == 0 || kept >= len(s.WorkItems) {
+		t.Fatalf("the compaction kept %d of %d items, and this case is about a node it has to take part of", kept, len(s.WorkItems))
+	}
+	// The room comes out of the oldest items, and the list is oldest-first, so
+	// what survives is a tail of it.
+	if got, want := got.WorkItems[0].ID, s.WorkItems[len(s.WorkItems)-kept].ID; got != want {
+		t.Errorf("the compaction kept %s as the oldest item it left, and the room has to come out of the oldest items first (%s)", got, want)
 	}
 }
 
