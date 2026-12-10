@@ -115,6 +115,24 @@ func (e *initEngine) reindexRunIndex(ctx context.Context) {
 	if !found {
 		return
 	}
+	now := time.Now().UTC()
+	// The gate is doctor's own condition and nothing else, so that the state the
+	// check reports and the state this step repairs are one state: an index that
+	// is complete and folded within the days the budget database keeps is the one
+	// `fugaro doctor` is quiet about, and this step leaves it alone.
+	//
+	// The runs bucket's own count is not part of the gate. A complete index holds
+	// fewer runs than the bucket the moment a run has landed since the last fold
+	// -- fifteen minutes of an active installation -- so a count compare would
+	// rebuild on almost every update, and a rebuild begins by marking the summary
+	// incomplete (Fold.Walk): a healthy index would be reported as
+	// run-index-incomplete for the length of the walk, and again at every update
+	// that overtook a fold. The count is read after the gate and said in the
+	// progress line alone, so an index this step has nothing to do costs one
+	// summary read and no listing at all.
+	if sum.Complete && !runIndexFoldStale(sum, now) {
+		return
+	}
 	b, err := sharedBucketOpener(ctx, e.lc.BucketURL())
 	if err != nil {
 		r.warn(fmt.Sprintf(reindexNotRebuilt, safetext.FieldErr(err)))
@@ -124,18 +142,6 @@ func (e *initEngine) reindexRunIndex(ctx context.Context) {
 	count, err := countBucketRuns(ctx, b.Bucket)
 	if err != nil {
 		r.warn(fmt.Sprintf(reindexNotRebuilt, safetext.FieldErr(err)))
-		return
-	}
-	now := time.Now().UTC()
-	// The gate is doctor's own condition plus the count beside it: an index that
-	// is complete, folded within the days the budget database keeps, and holding
-	// as many runs as the bucket holds is the one this step leaves alone, and
-	// leaving it alone costs a listing rather than a read of every run. An index
-	// behind in any of the three is the one a rebuild is for -- the state
-	// `fugaro doctor` reports as run-index-incomplete -- and walking a million
-	// runs into an index that already holds them is a cost an upgrade must not
-	// add.
-	if sum.Complete && !runIndexFoldStale(sum, now) && sum.Runs >= count {
 		return
 	}
 	fmt.Fprintf(r.w, "run index: rebuilding from the runs bucket: %d run(s) to walk\n", count)

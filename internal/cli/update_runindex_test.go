@@ -23,9 +23,10 @@ import (
 //
 // What the suite holds is the whole of the claim: the walk runs and the summary
 // lands complete, the doctor check is quiet afterwards, an index that is not
-// behind is left alone for the cost of a listing, a bucket or a database the
-// step cannot reach is a warning carrying its cause and never a failed update,
-// and the fences the steps beside it keep are kept here too.
+// behind is left alone -- by the check's own condition, so a bucket holding more
+// runs than a current index does not move it -- a bucket or a database the step
+// cannot reach is a warning carrying its cause and never a failed update, and
+// the fences the steps beside it keep are kept here too.
 
 // reindexConvergeRig is the update door's own fixture with the two things the
 // step writes to: the installation's Firestore (the index) and the runs bucket.
@@ -125,11 +126,10 @@ func TestUpdateRebuildsABehindIndexAndDoctorGoesQuiet(t *testing.T) {
 }
 
 // TestUpdateLeavesACompleteIndexAlone: the walk reads every run in the bucket,
-// so an index that is complete, folded within the days the budget database
-// keeps, and holding as many runs as the bucket holds is left exactly as it
-// stands -- no lease, no entry, no rewrite of the summary -- for the cost of
-// one listing. `fugaro runs reindex` is the command that asks for a rebuild by
-// hand.
+// so an index that is complete and folded within the days the budget database
+// keeps is left exactly as it stands -- no lease, no entry, no rewrite of the
+// summary, and no listing of the bucket at all. `fugaro runs reindex` is the
+// command that asks for a rebuild by hand.
 func TestUpdateLeavesACompleteIndexAlone(t *testing.T) {
 	e, out, db, _, fs := reindexStepEngine(t)
 	seedIndexRuns(t, e.lc, appSlug, 3)
@@ -137,18 +137,44 @@ func TestUpdateLeavesACompleteIndexAlone(t *testing.T) {
 
 	e.reindexRunIndex(context.Background())
 
+	assertIndexUntouched(t, out, db, fs, 3)
+}
+
+// TestUpdateLeavesACurrentIndexAloneThoughTheBucketHoldsMore is the state of an
+// installation whose runs are going: the index is complete and folded now, and
+// the bucket holds more runs than it does, because a run has landed since the
+// last fold or because a run directory holds no record to fold. That is the
+// state `fugaro doctor` is quiet about, and it is not an index that is behind:
+// a rebuild over it would begin by marking the summary incomplete (Fold.Walk),
+// so an active installation's index would read as run-index-incomplete for the
+// length of every walk. The bucket's count is the progress line's figure and
+// never the gate.
+func TestUpdateLeavesACurrentIndexAloneThoughTheBucketHoldsMore(t *testing.T) {
+	e, out, db, _, fs := reindexStepEngine(t)
+	seedIndexRuns(t, e.lc, appSlug, 4)
+	seedCompleteIndex(t, fs, 3)
+
+	e.reindexRunIndex(context.Background())
+
+	assertIndexUntouched(t, out, db, fs, 3)
+}
+
+// assertIndexUntouched is what a step with nothing to do leaves behind: no
+// line, no writer lease, no index entry, and the summary exactly as it stood.
+func assertIndexUntouched(t *testing.T, out *strings.Builder, db *gcpfake.RTDB, fs *gcpfake.Firestore, runs int64) {
+	t.Helper()
 	if strings.Contains(out.String(), "run index:") {
-		t.Fatalf("an update over a complete index said something about the run index:\n%s", out)
+		t.Fatalf("the step said something about a run index it had nothing to do with:\n%s", out)
 	}
 	if got := db.Value(runindex.PathLease); got != nil {
-		t.Fatalf("an update over a complete index took the writer lease: %#v", got)
+		t.Fatalf("the step took the writer lease over an index that is not behind: %#v", got)
 	}
 	if ids := fs.IDs(runindex.EntriesCollection); len(ids) != 0 {
-		t.Fatalf("an update over a complete index walked the bucket: %v", ids)
+		t.Fatalf("the step walked the bucket into an index that is not behind: %v", ids)
 	}
 	sum, _ := fs.Value(runindex.SummaryCollection, runindex.SummaryDocument)
-	if sum["runs"] != int64(3) {
-		t.Fatalf("an update over a complete index rewrote the summary: %v", sum)
+	if sum["runs"] != runs {
+		t.Fatalf("the step rewrote the summary of an index that is not behind: %v", sum)
 	}
 }
 
