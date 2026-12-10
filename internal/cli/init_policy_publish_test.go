@@ -39,6 +39,7 @@ func staleBudgetNode() map[string]any {
 		"version":                           projectpolicy.Version,
 		"budget":                            map[string]any{"mode": "enforce", "per_run_usd": 9},
 		"allow_repos":                       []string{"bitbucket/acme/other", "github/acme/app"},
+		"accounts":                          fixtureSentinelAccounts(),
 	}
 }
 
@@ -1911,6 +1912,12 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 			Profiles: map[string]config.JobProfile{"standard": {
 				Provider: "github", ClaudeAccounts: []string{"team-a"},
 			}},
+			// The enrollment is what makes the account's own list publishable: a
+			// repository's repos entry is the only place the local config names its
+			// provider, and an account whose allow_data_to names a repository the
+			// config does not enroll reaches nothing (canonicalReach), so the block
+			// a publish derives from this file is empty without it.
+			Repos: map[string]localcfg.Repo{"owner/repo-a": {Provider: "github"}},
 		}
 	}
 	profile := func(mut func(*projectpolicy.Profile)) map[string]projectpolicy.Profile {
@@ -1920,11 +1927,21 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 		}
 		return map[string]projectpolicy.Profile{"standard": pr}
 	}
+	// The node is the one a publish of this config writes: the accounts the cases
+	// hand in, plus the axis's two non-account values, each reaching every
+	// repository the config enrolls (D3804).
 	node := func(accounts map[string]projectpolicy.Account, profiles map[string]projectpolicy.Profile) *projectpolicy.Policy {
+		all := map[string]projectpolicy.Account{}
+		for name, acct := range accounts {
+			all[name] = acct
+		}
+		both := []string{"github/owner/repo-a"}
+		all[config.AnthropicKeyAccount] = projectpolicy.NewAccount(both)
+		all[config.ProviderKeyAccount] = projectpolicy.NewAccount(both)
 		return &projectpolicy.Policy{
 			Version:            projectpolicy.Version,
 			Budget:             projectpolicy.Budget{Mode: "enforce", PerRunUSD: 5},
-			Accounts:           accounts,
+			Accounts:           all,
 			Profiles:           profiles,
 			Mobile:             projectpolicy.DefaultMobile(),
 			MobileCrashReports: projectpolicy.MobileCrashReportsForPublish(nil),
@@ -2138,15 +2155,18 @@ func TestPolicyAccountWideningCoversTheAccountKeys(t *testing.T) {
 }
 
 // TestPolicyConfigDriftRefusesToCompareAnUnpublishableAccount: a config that
-// names an account no field defines, or one whose allow_data_to is empty, has
-// no pair of documents to compare — the derivation refuses the config itself.
-// The entry stands for the member then, so the run goes to the publisher, whose
-// refusal names the file and the entry to fix, rather than the stage deciding
-// there is nothing to do about a config it cannot read.
+// names an account whose reach cannot be published — a repository its
+// allow_data_to names that the config enrolls with no provider — has no pair of
+// documents to compare, and the derivation refuses the config itself. The entry
+// stands for the member then, so the run goes to the publisher, whose refusal
+// names the file and the entry to fix, rather than the stage deciding there is
+// nothing to do about a config it cannot read.
 func TestPolicyConfigDriftRefusesToCompareAnUnpublishableAccount(t *testing.T) {
 	lc := &localcfg.Config{
-		Budget:   &localcfg.Budget{Mode: "enforce", PerRunUSD: 5},
-		Profiles: map[string]config.JobProfile{"standard": {Provider: "github", ClaudeAccounts: []string{"team-a"}}},
+		Budget:         &localcfg.Budget{Mode: "enforce", PerRunUSD: 5},
+		ClaudeAccounts: map[string]config.ClaudeAccount{"team-a": {AllowDataTo: []string{"owner/repo-a"}}},
+		Repos:          map[string]localcfg.Repo{"owner/repo-a": {}},
+		Profiles:       map[string]config.JobProfile{"standard": {Provider: "github", ClaudeAccounts: []string{"team-a"}}},
 	}
 	var got []string
 	for _, d := range policyConfigDrift(lc, &projectpolicy.Policy{Budget: projectpolicy.Budget{Mode: "enforce", PerRunUSD: 5}}, nil) {

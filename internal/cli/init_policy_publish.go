@@ -2115,6 +2115,16 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 			// (MobileCrashReportsForPublish), so there is nothing in this file
 			// for a re-seed to bring in line, and sending the operator to a hand
 			// edit for it would ask for a key the config has no place for.
+		case "accounts":
+			// The same, for the block the publish DERIVES: no key of the local
+			// config holds it, and the file already holds its sources —
+			// claude_accounts, project_secrets and the repositories' own
+			// providers. A hand edit cannot state a derived block, so a refusal
+			// naming this member would send the operator to a key that does not
+			// exist and stop the one command that is the whole upgrade (the
+			// 2026-12-08 stall, R4b). The members above the accounts block in
+			// this file's diff are spliced as usual, and the next publish derives
+			// the block from the file the re-seed left.
 		default:
 			// The account-choice members — default_claude_account and each
 			// claude_account_stages.<stage> — land here, and the refusal above
