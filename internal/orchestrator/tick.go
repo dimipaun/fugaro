@@ -1356,14 +1356,16 @@ func (c *cycle) run(ctx context.Context) error {
 	}
 	c.now = stamp(now)
 
-	// A node over its size target refuses every write, this cycle's fold and
-	// launch included. The compaction is the one write the fence lets through
-	// over target (OpCompact, patch.go), and it comes first — over every node
-	// this cycle holds, not the state node alone — so that everything this
-	// cycle derives is derived from the nodes back under their targets rather
-	// than from ones that can take no write. A node nothing can be dropped from
-	// stays over target and is named on the report; the cycle carries on with
-	// the nodes that are under target rather than failing over it (Capped).
+	// A node over its size target refuses the write that would grow it, this
+	// cycle's launches included. The compaction is the write that brings such a
+	// node back under its target, and it comes first — over every node this
+	// cycle holds, not the state node alone — so that everything this cycle
+	// derives is derived from the nodes back under their targets rather than
+	// from ones that have no room (OpCompact, patch.go). A node nothing can be
+	// dropped from stays over target and is named on the report; the cycle
+	// carries on with what still lands on it — the fold that shrinks it — and
+	// with the nodes beside it rather than failing over it (Capped, OverTarget,
+	// Overflow).
 	if err := c.compactNodes(ctx); err != nil {
 		return c.settled(err)
 	}
