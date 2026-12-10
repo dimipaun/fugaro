@@ -1029,7 +1029,7 @@ func (m *Mirror) dstDoIdle(ctx context.Context, dst Ref, method, u string, hdr m
 }
 
 // dstSend runs one destination request with the given client, under the idle
-// guard; dstDoIdle uses the token-only client, dstBlobGet the one that follows
+// guard; dstDoIdle uses the token-only client, the blob client the one that follows
 // a blob redirect.
 func (m *Mirror) dstSend(ctx context.Context, dst Ref, client *http.Client, method, u string, hdr map[string]string, body io.Reader, size int64, idle time.Duration) (*http.Response, error) {
 	gctx, g := m.guardFor(ctx, idle)

@@ -691,10 +691,8 @@ func (s *imagesStage) read(ctx context.Context, m *mirror.Mirror, items []imageI
 		if err != nil {
 			return nil, remote(fmt.Errorf("%s: %w", it.label, err))
 		}
-		// A tag in your registry that names another image is never moved
-		// without --replace-image: a release tag, and history:latest too (the
-		// live installs have a hand-pushed one, and we cannot tell a copy this
-		// tool made from one an older CLI or a person made).
+		// A tag in your registry that names a foreign image (no Fugaro label) is
+		// never moved without --replace-image.
 		replace := slices.Contains(s.e.r.o.replaceImages, it.key())
 		// An image carrying Fugaro's own licence label — one this source
 		// published for an earlier release, or one built on top of such an
