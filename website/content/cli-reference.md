@@ -4422,7 +4422,7 @@ notice and exits 0, and the project's catalog check job is the one
 With --job --catalog it is the project's catalog check job instead (D1148): one
 run of the project's own job, reading its spec from FUGARO_CATALOG_CHECK_SPEC,
 deciding every entry of the project's image catalog and submitting at most one
-Cloud Build per entry that fires, as the entry's own repository's build account.
+Cloud Build per entry that fires, as the project's build identity.
 It writes builds/<slug>/catalog/<entry>/check.json and logs one JSON line per
 entry it decides (an entry a prebuilt image answers has nothing to build).
 

@@ -333,7 +333,7 @@ func newCatalogCheckIdentityPlan(t *testing.T) catalogCheckIdentityPlan {
 // naming it, which is what makes every rebuild the nightly check fires run as
 // the project rather than as the repository the entry belongs to. It is the
 // repository root's own grant one account over (modules/repo/catalogcheck.tf,
-// which holds the same role on that repository's build account until M2).
+// which holds the same role on the repository's own build account until M2).
 //
 // Read whole — the role, the member, the account acted as, and the absence of
 // a condition — because "actAs on the identity" is the whole of what the grant
@@ -377,7 +377,7 @@ func TestCatalogCheckActsAsTheBuildIdentity(t *testing.T) {
 // build fails with PERMISSION_DENIED at CreateBuild and the nightly check's
 // rebuilds are the only ones that can run. It is the repository root's own
 // grant one account over (modules/repo/build.tf's operator_build, which holds
-// the same role on that repository's build account until M2 retires the root).
+// the same role on the repository's own build account until M2 retires the root).
 //
 // Read whole — the role, the account acted as, the absence of a condition —
 // and read as a SET, one instance per operator and no member the installation

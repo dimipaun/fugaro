@@ -1356,8 +1356,8 @@ func catalogRefProbe(t catalogTarget) config.Entry {
 // catalogEntryGuardKind is the one rule both paths that submit a catalog entry
 // answer to, as a value rather than a sentence: an entry a prebuilt image
 // answers has nothing to build (its run is the smoke of that reference), and
-// an entry whose Dockerfile is another repository's is built by that
-// repository's build account or not at all. The rule is one function so the
+// an entry whose Dockerfile is another repository's is built from that
+// repository's checkout or not at all. The rule is one function so the
 // scheduled path cannot drift from the manual one; the two answer it with
 // different routes, because the person reading is in a different place — a
 // checkout, where running from the other repository's checkout is the fix, or
@@ -1404,7 +1404,7 @@ func catalogBuildEntryGuard(e config.Entry, repo string, noSmoke bool) error {
 // stage can pass the entry over rather than fail on it (catalogOutcome).
 func catalogBuildWrongRepo(e config.Entry, repo string) error {
 	from := cmp.Or(e.Source.Repo, repo, "another repository")
-	return &ExitError{Code: ExitUserError, Err: catalogOtherRepoError{fmt.Errorf("the catalog entry %s is built from %s's Dockerfile, and a build from here runs as this directory's build account: run it from %s's checkout",
+	return &ExitError{Code: ExitUserError, Err: catalogOtherRepoError{fmt.Errorf("the catalog entry %s is built from %s's Dockerfile, and a build from here holds this directory's credential and secrets: run it from %s's checkout",
 		pluginwire.Printable(e.Name), pluginwire.Printable(from), pluginwire.Printable(from))}}
 }
 

@@ -71,11 +71,14 @@ package cli
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 const (
@@ -727,4 +730,20 @@ func TestDocsRepoImageRemovalKeepsTheRetirementOwnerRun(t *testing.T) {
 			t.Errorf("%s no longer holds %q: %s", c.path, c.want, c.why)
 		}
 	}
+}
+
+// TestDocsNoCatalogBuildRunsAsARepositoryAccount: a catalog build runs as the
+// project's build identity (D3810-D3819), so no document, help text or skill
+// says it runs as that repository's build account. History (release notes, the
+// status rows, the plan folders and the owner-run check scripts) keeps its words.
+func TestDocsNoCatalogBuildRunsAsARepositoryAccount(t *testing.T) {
+	root := testutil.ModuleRoot()
+	out, err := exec.Command("git", "-C", root, "grep", "-l", "-E",
+		"(that|entry's own|entry's) repository's build account", "--", ".",
+		":!docs/releases", ":!docs/status.md", ":!docs/catalog-builds-are-the-projects",
+		":!docs/catalog-build-context", ":!scripts", ":!internal/cli/docs_repo_image_removal_test.go").Output()
+	if err != nil && len(out) == 0 {
+		return
+	}
+	t.Errorf("these still say a build runs as a repository's build account: %s", strings.ReplaceAll(strings.TrimSpace(string(out)), "\n", ", "))
 }

@@ -357,30 +357,18 @@ func TestGrantRulesAreTheModules(t *testing.T) {
 	}
 }
 
-// The build account of a check spec is a Fugaro job account of this run.
-func TestCoverCheckSpecBuildAccount(t *testing.T) {
+// A catalog build runs as the project's build identity, so the cover reads no
+// build account out of a check spec: whatever the field holds, the registry and
+// base images are what is held to this run.
+func TestCoverCheckSpecReadsNoBuildAccount(t *testing.T) {
 	const reg = "us-east5-docker.pkg.dev/proj-1/"
-	spec := func(extra string) string {
-		return `{"registry":"` + reg + `r"` + extra + `}`
-	}
 	for name, tc := range map[string]struct {
 		spec    string
 		covered bool
 	}{
-		"as the module writes it":             {spec(`,"build_service_account":"` + okBuild + `"`), true},
-		"in the firebase project":             {spec(`,"build_service_account":"fugaro-b-acme-webapp-5b8bba58@fp-2.iam.gserviceaccount.com"`), true},
-		"missing":                             {spec(``), false},
-		"empty":                               {spec(`,"build_service_account":""`), false},
-		"null":                                {spec(`,"build_service_account":null`), false},
-		"not a string":                        {spec(`,"build_service_account":7`), false},
-		"a stranger in this project":          {spec(`,"build_service_account":"evil@proj-1.iam.gserviceaccount.com"`), false},
-		"a fugaro-looking name, no hash":      {spec(`,"build_service_account":"fugaro-b-acme@proj-1.iam.gserviceaccount.com"`), false},
-		"another project":                     {spec(`,"build_service_account":"fugaro-b-acme-webapp-5b8bba58@other.iam.gserviceaccount.com"`), false},
-		"the scheduler account":               {spec(`,"build_service_account":"fugaro-scheduler@proj-1.iam.gserviceaccount.com"`), false},
-		"not a service account email":         {spec(`,"build_service_account":"user:me@example.com"`), false},
-		"a lookalike domain":                  {spec(`,"build_service_account":"fugaro-b-acme-webapp-5b8bba58@proj-1.iam.gserviceaccount.com.evil.example"`), false},
-		"case-folded duplicate, last wins":    {spec(`,"build_service_account":"` + okBuild + `","Build_Service_Account":"evil@proj-1.iam.gserviceaccount.com"`), false},
-		"duplicate key, the good one is last": {spec(`,"build_service_account":"evil@x.example","build_service_account":"` + okBuild + `"`), true},
+		"no account":                    {`{"registry":"` + reg + `r"}`, true},
+		"a repository's account":        {`{"registry":"` + reg + `r","build_service_account":"` + okBuild + `"}`, true},
+		"another registry, any account": {`{"registry":"evil.example/r","build_service_account":"` + okBuild + `"}`, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := testCover.NotCovered(&Plan{ResourceChanges: []ResourceChange{jobWithSpec(tc.spec, false)}}, nil); (len(got) == 0) != tc.covered {

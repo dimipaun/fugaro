@@ -198,9 +198,8 @@ whose record's base names an earlier release than its own base (D3446's
 checkout's build account owns — is rebuilt there with no hand step rather than
 waiting on one. What it does not rebuild is anything else: a repository of the
 project on another checkout's image keeps the image it had, and so does a
-catalog entry whose build runs as another repository's build account — a catalog
-build holds the submitting checkout's credential and secrets, so this run cannot
-submit it. That one, while its epoch is behind, is never passed over in silence:
+catalog entry whose Dockerfile is another repository's — a catalog build holds
+the submitting checkout's credential and secrets, so this run cannot submit it. That one, while its epoch is behind, is never passed over in silence:
 the images stage prints one line per such entry naming the entry, its checkout
 and the exact command (`fugaro image build <entry>`), ends with a line saying
 what it did not cover, and leaves the command as a step for the user (exit 1)

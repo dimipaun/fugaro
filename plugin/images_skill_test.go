@@ -325,8 +325,8 @@ func TestImagesSkillEntryBuildAsksForNoSecret(t *testing.T) {
 }
 
 // TestImagesSkillDockerfileEntryBuildsFromItsOwnCheckout: an entry whose source
-// is a repository's Dockerfile is built as that repository's build account, with
-// its credential and its secrets, so the build runs from that repository's
+// is a repository's Dockerfile is built with that repository's credential and
+// its secrets, so the build runs from that repository's
 // checkout and is refused from any other one (catalogBuildWrongRepo,
 // internal/cli/image_build_catalog.go). A skill that let the user submit it from
 // wherever they stand would send them into a refusal they were never told about.
