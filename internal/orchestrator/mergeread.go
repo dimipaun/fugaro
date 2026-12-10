@@ -281,12 +281,13 @@ type nodeOp struct {
 // whole cycle — the state node's launches and every node beside it included.
 //
 // A node over its size target is read all the same. What this read lands moves
-// an item terminal, so the write shrinks the node, and the fence refuses only a
-// write that grows one (patch.go) — while a node whose bulk is items in `review`
-// is exactly one that cannot shrink for as long as the read that would finish
-// them skips it: the pull requests merge and the daemon never asks. A write that
-// is refused anyway is that node's own affair, compacted for and named
-// (applyOrCompact, Overflow), and the nodes beside it are unaffected (X4).
+// an item terminal, so the write shrinks the node, and the fence admits it
+// wherever it admits the fold's own write (patch.go) — while a node whose bulk
+// is items in `review` is exactly one that cannot shrink for as long as the
+// read that would finish them skips it: the pull requests merge and the daemon
+// never asks. A write that is refused anyway is that node's own affair,
+// compacted for and named (applyOrCompact, Overflow), and the nodes beside it
+// are unaffected (X4).
 //
 // An item with no repository is left out, as it is of every read a repository is
 // the unit of; and an item whose phase is `review` but which no run of the node

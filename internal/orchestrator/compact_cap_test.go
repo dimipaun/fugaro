@@ -440,12 +440,15 @@ func TestMergeReadFinishesACappedNodesReviewItemsAndTheNextCycleCompactsIt(t *te
 
 // TestAFullNodeOfLiveWorkSaysSoAndStillFolds is the fourth acceptance: a node
 // its own live work fills, past its target with nothing droppable, is named on
-// the report — OverTarget under the cap, Capped at it — and the fold that moves
-// its work forward still lands, because the fence refuses only a write that
-// grows the node.
+// the report — OverTarget under the cap, Capped at it — and every fold of a
+// run that reported lands, whatever it reported: the fence admits the write
+// that ends an attempt by the outcome it records (patch.go's foldWrite), and
+// refuses only a patch that grows the node with something it does not already
+// carry.
 //
 // Mutation: skip the fold over an over-target node (the rule before this
-// change) and the run that reported stays unfolded and the node stops moving.
+// change) or refuse every patch that grows one (the fence before foldWrite) and
+// the run that reported stays unfolded and the node stops moving.
 func TestAFullNodeOfLiveWorkSaysSoAndStillFolds(t *testing.T) {
 	now := o6Now()
 	const runID = "20261107-090000-abcd" // the first item liveOnlyState builds
@@ -478,29 +481,47 @@ func TestAFullNodeOfLiveWorkSaysSoAndStillFolds(t *testing.T) {
 	})
 
 	t.Run("at the cap", func(t *testing.T) {
-		s := liveOnlyState(t, now, 40)
-		if !orchestrator.OverCap(s) {
-			t.Fatalf("the node under test is %d bytes, under the %d cap it is meant to be at", stateBytes(t, s), orchestrator.MaxStateBytes)
-		}
+		// Every report a run can make, because only one of them shrinks the
+		// node: the `failed` fold and the `succeeded` fold that leaves a pull
+		// request grow it by the outcome they record, and a fence that refused
+		// those is a node whose items stay `running` and whose work never moves.
+		for _, tc := range []struct {
+			name     string
+			outcome  orchestrator.Outcome
+			prNumber int
+			want     orchestrator.Phase
+		}{
+			{"a run that failed", orchestrator.OutcomeFailed, 0, orchestrator.PhaseFailed},
+			{"a run that succeeded with a pull request", orchestrator.OutcomeSucceeded, 12, orchestrator.PhaseReview},
+			{"a run that succeeded with none", orchestrator.OutcomeSucceeded, 0, orchestrator.PhaseDone},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s := liveOnlyState(t, now, 40)
+				if !orchestrator.OverCap(s) {
+					t.Fatalf("the node under test is %d bytes, under the %d cap it is meant to be at", stateBytes(t, s), orchestrator.MaxStateBytes)
+				}
 
-		store := &compactStore{state: s, etag: "etag-0"}
-		tick := capTick(t, store, now)
-		reader := tick.Runs.(*tickReader)
-		reader.reports = []orchestrator.RunReport{{
-			RunID: runID, Started: true, Finished: true, Outcome: orchestrator.OutcomeSucceeded,
-		}}
-		rep, err := tick.Step(context.Background())
-		if err != nil {
-			t.Fatalf("the cycle over a capped node of work in flight ended as %v", err)
-		}
-		if len(rep.Capped) != 1 || rep.Capped[0].Node != "state" {
-			t.Errorf("the cycle named %+v, and a node at its cap with nothing droppable is named Capped", rep.Capped)
-		}
-		if rep.Folded != 1 {
-			t.Errorf("the cycle folded %d run(s), and the node's own run reported and its write shrinks the node", rep.Folded)
-		}
-		if got, ok := store.state.Item("wi-run-aa"); !ok || got.Phase != orchestrator.PhaseDone {
-			t.Errorf("the node's item reads back as %+v, and the run that reported succeeded", got)
+				store := &compactStore{state: s, etag: "etag-0"}
+				tick := capTick(t, store, now)
+				reader := tick.Runs.(*tickReader)
+				reader.reports = []orchestrator.RunReport{{
+					RunID: runID, Started: true, Finished: true,
+					Outcome: tc.outcome, PRNumber: tc.prNumber,
+				}}
+				rep, err := tick.Step(context.Background())
+				if err != nil {
+					t.Fatalf("the cycle over a capped node of work in flight ended as %v", err)
+				}
+				if len(rep.Capped) != 1 || rep.Capped[0].Node != "state" {
+					t.Errorf("the cycle named %+v, and a node at its cap with nothing droppable is named Capped", rep.Capped)
+				}
+				if rep.Folded != 1 {
+					t.Errorf("the cycle folded %d run(s) of the one that reported (%+v): the fold's own write is what ends the attempt and makes the item terminal", rep.Folded, rep.Overflow)
+				}
+				if got, ok := store.state.Item("wi-run-aa"); !ok || got.Phase != tc.want {
+					t.Errorf("the node's item reads back as %+v, and the run's outcome moves it to %s", got, tc.want)
+				}
+			})
 		}
 	})
 }

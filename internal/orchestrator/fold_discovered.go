@@ -151,10 +151,13 @@ type folder struct {
 func foldDiscovered(s State, reports []RunReport, feet Footprints, room int, now time.Time) discoveredFold {
 	f := &folder{state: s, feet: feet, room: room, now: now}
 	if OverCap(s) {
-		// Nothing this fold asks for can land on a node the validator already
-		// refuses, and a line per addition would be the noise such a node least
-		// affords: X4 leaves an over-cap node's own fold to the caller, which
-		// skips it (foldNode).
+		// Every op here adds something the node does not carry — an edge, a
+		// fact — which is exactly what the size fence refuses over the cap
+		// (patch.go: the outcomes ride in the same patch and the fold's own
+		// write is all that is admitted), and a line per addition would be the
+		// noise such a node least affords. X4 leaves an over-cap node's own
+		// fold to the caller: the outcomes are folded, the graph waits for the
+		// compaction that gives it room.
 		return f.out
 	}
 	byRun := make(map[string]RunReport, len(reports))

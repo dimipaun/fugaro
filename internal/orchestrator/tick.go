@@ -211,9 +211,10 @@ type Tick struct {
 func (t *Tick) Held() []Held { return slices.Clone(t.mine) }
 
 // Capped is one node a cycle found over its size target with nothing left to
-// drop (OverCap, compact.go's CompactReport.Reached): every write to it is refused by
-// the size fence, so the cycle skips that node's own steps and carries on with
-// the nodes that are under target.
+// drop (OverCap, compact.go's CompactReport.Reached): every write to it that
+// would grow it beyond the fold's own (patch.go's foldWrite) is refused by the
+// size fence, so the cycle skips that node's own steps and carries on with the
+// nodes that are under target.
 //
 // It is what the daemon's log reads, one line per node, because a node nothing
 // can be dropped from is one a person has to look at. It is deliberately not a
@@ -1554,7 +1555,8 @@ func (c *cycle) releaseClaims(ctx context.Context) error {
 // write of the cycle meet a node back under its target wherever the node had
 // room to give: the compaction is the one write a node its own work in flight
 // fills cannot make, and every other write it carries — a write that holds or
-// shrinks it — lands over the cap all the same (patch.go).
+// shrinks it, and the fold's own (foldWrite) — lands over the cap all the same
+// (patch.go).
 //
 // Every node and not the state node alone, so that the nodes beside a full one
 // are read at their own size: a plan node or the backlog over its own target
@@ -1592,11 +1594,12 @@ func (c *cycle) compactNodes(ctx context.Context) error {
 //
 // A node the compaction brought under its target is not named: it has room and
 // its writes land. One it could not is named, and which line depends on whether
-// its writes still land: at or over the cap every write that grows it is
-// refused, so it is Capped and the cycle carries on with the nodes it can write
-// rather than failing over this one; between the target and the cap its writes
-// land, so it is named on its own line (OverTarget) and the cycle carries on
-// writing it, rather than the node going unmentioned while it fills.
+// its writes still land: at or over the cap every write that grows it beyond
+// the fold's own is refused, so it is Capped and the cycle carries on with the
+// nodes it can write rather than failing over this one; between the target and
+// the cap its writes land, so it is named on its own line (OverTarget) and the
+// cycle carries on writing it, rather than the node going unmentioned while it
+// fills.
 func (c *cycle) compactAt(ctx context.Context, i int) error {
 	c.bind(i)
 	if !c.fresh || stateBytes(c.state) <= CompactTarget {
@@ -1693,11 +1696,13 @@ func (c *cycle) capped(i int, s State) {
 // one this cycle cannot see again, so a question already asked is never asked
 // twice by a fold.
 func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
-	// The fold is not skipped for a node over its cap: a fold that shrinks the
-	// node — the outcome written, the item moved terminal, the approval cleared
-	// — is the way out of a corner the compaction alone cannot leave, and
-	// applyOrCompact refuses only the fold that would grow the node (patch.go).
-	// A fold that cannot land is named (Overflow) and the cycle carries on.
+	// The fold is not skipped for a node over its cap, and it is not refused
+	// there either: every op it writes is the outcome of an attempt the node
+	// already carries, so the fence admits the whole patch over the cap
+	// (foldWrite) — an item left `running` is work in flight, which no
+	// compaction may drop, so the fold is the only way out of a corner the
+	// compaction alone cannot leave. A write that still will not land is named
+	// (Overflow) and the cycle carries on.
 	ops, notes, err := foldOps(c.state, reports)
 	if err != nil {
 		return err
@@ -1750,9 +1755,10 @@ func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
 // intents — and it is the state node whose question a person answers.
 //
 // A sibling over its size cap is folded all the same, for the reason the state
-// node's own fold is (fold): a fold that shrinks the node is admitted over the
-// cap, and one that would grow it is refused by the fence and named (Overflow)
-// rather than ending the cycle (X4: a node over its cap stops that node alone).
+// node's own fold is (fold): the fence admits the fold's own write over the cap
+// (foldWrite), so the node keeps moving; the writes that grow it with something
+// it does not already carry are refused and named (Overflow) rather than ending
+// the cycle (X4: a node over its cap stops that node alone).
 func (c *cycle) foldNode(ctx context.Context, reports []RunReport) error {
 	ops, notes, err := foldOps(c.state, reports)
 	if err != nil {

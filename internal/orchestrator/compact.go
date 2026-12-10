@@ -1,15 +1,17 @@
 // Compaction: the deterministic way out of a node that has grown past its size
 // target.
 //
-// A node over MaxStateBytes refuses the write that would grow it: Apply
-// validates the one state against the other as well as the cap, so a fold lands
-// on such a node while it holds or shrinks it, and the write that adds anything
-// — a new item, a plan edge, the next attempt — is refused while there is no
-// room (O6's own plan answers "no room" on the way in). Retention knows what is
-// droppable, but its only caller is inside Retain, which the loop never calls,
-// and dropLapsedWorkspaceQuestions runs only where the next breaker question is
-// raised — whose write the same fence refuses. A node whose work list is a tail
-// of terminal items nothing awaits is therefore one the loop can fold over but
+// A node over MaxStateBytes refuses the write that would grow it, with one
+// exception: Apply admits the fold's own write over the cap (foldWrite), which
+// is the write that ends an attempt and makes its item terminal — so a fold
+// lands on such a node whether it records an outcome or merely moves the item,
+// and the write that adds anything the document does not already carry — a new
+// item, a plan edge, the next attempt, a fact, a question of its own — is
+// refused while there is no room (O6's own plan answers "no room" on the way
+// in). Retention knows what is droppable, but its only caller is inside Retain,
+// which the loop never calls, and dropLapsedWorkspaceQuestions runs only where
+// the next breaker question is raised. A node whose work list is a tail of
+// terminal items nothing awaits is therefore one the loop can fold over but
 // never move: the work it holds cannot be replaced while the node is full.
 //
 // Compact is that way out, and it is the same drops the rest of the package
