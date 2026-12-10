@@ -1,7 +1,7 @@
 package runner
 
 // The exec hold (R8, D3764): a local `fugaro exec` run authenticates exactly as
-// it does on main, whatever retired agent.auth its file writes. Release 2 drops
+// it does on main, whatever retired auth its file writes. Release 2 drops
 // the key on every ref and the drop is silent in the configuration a run
 // carries (D3762), so a local run's own auth is read from the document's own
 // bytes (config.RetiredAuthOf) and answers modelAuth — the one thing that feeds
@@ -23,7 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
-// fixtureAuth is the fixture repository's file with agent.auth set to auth: the
+// fixtureAuth is the fixture repository's file with auth set to auth: the
 // shape a branch a person has not migrated yet still has (R3).
 func fixtureAuth(t *testing.T, auth string) []byte {
 	t.Helper()
@@ -146,7 +146,7 @@ func TestLocalExecKeepsItsAuth(t *testing.T) {
 	// both read off the same raw auth and so both moved by the hold (R8,
 	// D3764): the account walk a local oauth run stands on, and the built-in
 	// Vertex member a local vertex run holds and a local api-key run does not.
-	// Restoring cfg.Agent.Auth in accountWalkApplies or poolMemberHeld must
+	// Reading the resolved auth in accountWalkApplies or poolMemberHeld must
 	// fail here: a local run's auth is the file's own bytes (modelAuth), never
 	// the dropped key the configuration it carries holds (D3762).
 	t.Run("the exec hold keeps the account walk and the pool check", func(t *testing.T) {

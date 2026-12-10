@@ -16,7 +16,7 @@ import (
 // The tests in this file are CS13's half of the model-credentials-routing plan
 // for the SHARED PROJECT JOB: a job whose model credentials the credentials
 // service serves holds none of its own, so the run's door on that credential
-// reads neither agent.auth nor the account the job's name carries — which
+// reads neither auth nor the account the job's name carries — which
 // credential serves a call is the service's answer, walked from the project's
 // routing table.
 //

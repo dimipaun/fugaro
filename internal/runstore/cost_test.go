@@ -47,7 +47,7 @@ func TestNewRecordBasisIsAPIList(t *testing.T) {
 }
 
 // TestOldSubscriptionRecordStillReads (RA14, R4): readers keep both values. A
-// record written before a repository had no auth mode still carries
+// record written before a repository had no auth setting still carries
 // model_basis: subscription, and its whole model figure is the plan's -- the
 // basis is the fallback a record written before C1.16 carried the notional
 // field.

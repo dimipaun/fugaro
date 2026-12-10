@@ -54,7 +54,6 @@ var forgeKindGoSites = map[string]string{
 	"internal/cli/followups.go":                "the credential the parent pull request is read with, per provider: the shared seam's config-and-key read at a person's terminal, the credentials service's read mint in a coding agent's session",
 	"internal/cli/gitcred.go":                  "`fugaro image git-credential`'s credential per provider, and the provider the entry mode asks the credentials service for",
 	"internal/cli/gitcred_build.go":            "the provider a build's entry-credential request is made for, and the GitHub half's App ID, which the request carries and the service's bundle does not",
-	"internal/cli/imagecheck.go":               "`fugaro image check`'s credential per provider",
 	"internal/cli/init.go":                     "the init flow's GitHub App check",
 	"internal/cli/init_credentials.go":         "the git credential the switch's record requires of a GitHub repository's bundle, the App key, since the URL it hands out opens that far without one",
 	"internal/cli/init_firebase.go":            "the Firebase init's GitHub repositories",

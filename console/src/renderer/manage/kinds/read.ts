@@ -86,7 +86,7 @@ export function objectsAt(document: JsonObject, key: string): readonly JsonObjec
 
 /** stringsAt is the strings of the array at `key`, in the document's own order,
  * with anything else dropped. A list a kind draws as one cell (a repository's
- * account names, an entry's tags) goes through the class its column declares
+ * workflow names, an entry's tags) goes through the class its column declares
  * afterwards, so what is dropped here is a member of the wrong type and never a
  * value a class refused. */
 export function stringsAt(document: JsonObject, key: string): readonly string[] {
@@ -95,4 +95,19 @@ export function stringsAt(document: JsonObject, key: string): readonly string[] 
     if (typeof value === 'string') out.push(value)
   }
   return out
+}
+
+/** reachAt is an account entry's reach -- the repositories whose runs may use
+ * its token, as the node states them. The account's own word is `allow_data_to`;
+ * the release behind writes the same list under `allow_repos`, and the release
+ * after drops that mirror, so a reader takes `allow_data_to` where it is
+ * non-empty and falls back to `allow_repos` otherwise. That is the rule
+ * `projectpolicy.Account.Reach` answers with, and the console reads the node by
+ * it so a node published either side of the rename draws the same reach
+ * (docs/no-repo-credential-tie, R6; a field never changes meaning). A member
+ * that is not a list of strings reads as absent, and an account the document
+ * states no list for reaches nothing: neither is a guess at the list. */
+export function reachAt(document: JsonObject): readonly string[] {
+  const own = stringsAt(document, 'allow_data_to')
+  return own.length > 0 ? own : stringsAt(document, 'allow_repos')
 }
