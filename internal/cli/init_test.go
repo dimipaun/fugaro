@@ -1931,11 +1931,8 @@ func newRepoPlanRig(t *testing.T, stdin, baseImage, extraLC string, changes func
 	if err != nil {
 		t.Fatal(err)
 	}
-	if spec.Check == nil {
-		t.Fatal("the fixture has no check job")
-	}
-	ri.ar.AddRepository(initProject, "us-east5", spec.Registry.RepositoryID,
-		map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label})
+	// The repository plans no registry of its own any more (E3, D3817):
+	// discovery imports none, so the fixture plants none.
 	ri.setPlan(t, changes(spec)...)
 	c, err := newInitClients(t.Context(), lc)
 	if err != nil {

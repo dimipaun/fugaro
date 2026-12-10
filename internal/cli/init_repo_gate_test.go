@@ -646,7 +646,7 @@ func TestSetupOutsideACheckoutSaysHowToEnrol(t *testing.T) {
 // what no flag gives is the origin whose identity is not the one it claims,
 // which the next test pins.
 func TestSetupRepoOnboardsAnUnlistedRepositoryAtTheTerminal(t *testing.T) {
-	r, dir := hostileRepoRig(t, "https://github.com/acme/hostile.git")
+	_, dir := hostileRepoRig(t, "https://github.com/acme/hostile.git")
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--github-app-id", "42", dir)
 	all := out + errOut
@@ -662,11 +662,11 @@ func TestSetupRepoOnboardsAnUnlistedRepositoryAtTheTerminal(t *testing.T) {
 	if strings.Contains(all, "--onboard-repo") {
 		t.Errorf("the gate offered the opt-in flag for a step its own note covered:\n%s", all)
 	}
-	// Past the gate the engine runs as it always did (this rig's local config
-	// has no base image, which it refuses before any cloud call) — that is what
-	// says the repository was let through.
+	// Past the gate the engine runs as it always did: it reads the
+	// installation's state and stops there (pastGate), which is what says the
+	// repository was let through. The read is a cloud call — the gate is what
+	// comes before one, and this repository passed it.
 	pastGate(t, err)
-	noCloudTouched(t, r, "an unlisted repository at the terminal")
 }
 
 // TestSetupOnboardingIsASeparateAnswerFromTheProjectQuestion: the wizard asks

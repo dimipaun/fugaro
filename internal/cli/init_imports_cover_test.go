@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -136,7 +135,12 @@ func repoPlan(t *testing.T, stdin string, changes func(spec infra.RepoSpec) []pl
 	if err != nil {
 		t.Fatal(err)
 	}
-	ri.ar.AddRepository(initProject, "us-east5", spec.Registry.RepositoryID, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label})
+	// The workflow's own job account, marked as Fugaro's: the repository root
+	// plans no registry any more (E3, D3817), so the account is the one live
+	// resource discovery imports for it, and the cover test below reads it as
+	// "discovered".
+	ws := spec.Workflows["web"]
+	ri.iam.AddServiceAccount(initProject, ws.ServiceAccountEmail, ws.ServiceAccount.DisplayName)
 	ri.setPlan(t, changes(spec)...)
 	c, err := newInitClients(t.Context(), lc)
 	if err != nil {
@@ -147,28 +151,26 @@ func repoPlan(t *testing.T, stdin string, changes func(spec infra.RepoSpec) []pl
 }
 
 // The repository root: the run confirmation covers a plan whose import is
-// exactly the one discovery wrote (the marked registry), and not a plan that
-// also imports something discovery never listed: that step says it is not
-// covered, and a person at the terminal is what applies it, with nothing
+// exactly the one discovery wrote (the workflow's marked job account), and not
+// a plan that also imports something discovery never listed: that step says it
+// is not covered, and a person at the terminal is what applies it, with nothing
 // typed under its banner (T7).
 func TestRepositoryImportsCoveredOnlyAsDiscovered(t *testing.T) {
-	const registry = "module.repo.google_artifact_registry_repository.images[0]"
+	const jobSA = `module.repo.module.workflow["web"].google_service_account.job`
 	const stray = "module.repo.google_service_account.build[0]"
-	registryChange := func(spec infra.RepoSpec) planChange {
-		return importing(planChange{"address": registry, "type": "google_artifact_registry_repository",
+	jobSAChange := func(spec infra.RepoSpec) planChange {
+		return importing(planChange{"address": jobSA, "type": "google_service_account",
 			"change": map[string]any{"actions": []string{"no-op"}, "before": map[string]any{}, "after": map[string]any{}}},
-			"projects/"+initProject+"/locations/us-east5/repositories/"+spec.Registry.RepositoryID)
+			"projects/"+initProject+"/serviceAccounts/"+spec.Workflows["web"].ServiceAccountEmail)
 	}
-	strayID := func(spec infra.RepoSpec) string {
-		return "projects/" + initProject + "/serviceAccounts/" + spec.BuildServiceAccountEmail
-	}
+	strayID := "projects/" + initProject + "/serviceAccounts/fugaro-b-acme-sandbox@" + initProject + ".iam.gserviceaccount.com"
 
 	t.Run("discovery's import", func(t *testing.T) {
-		out, err, ri, root := repoPlan(t, "", func(spec infra.RepoSpec) []planChange { return []planChange{registryChange(spec)} })
+		out, err, ri, root := repoPlan(t, "", func(spec infra.RepoSpec) []planChange { return []planChange{jobSAChange(spec)} })
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		if got := rootImports(t, root); len(got) != 1 || got[0].To != registry {
+		if got := rootImports(t, root); len(got) != 1 || got[0].To != jobSA {
 			t.Fatalf("discovery wrote %v", got)
 		}
 		if _, step := prompts(out); step != 0 || strings.Contains(out, "not covered") ||
@@ -178,11 +180,9 @@ func TestRepositoryImportsCoveredOnlyAsDiscovered(t *testing.T) {
 	})
 
 	t.Run("an import discovery did not write", func(t *testing.T) {
-		var id string
 		out, err, ri, _ := repoPlan(t, "", func(spec infra.RepoSpec) []planChange {
-			id = strayID(spec)
-			return []planChange{registryChange(spec), importing(planChange{"address": stray, "type": "google_service_account",
-				"change": map[string]any{"actions": []string{"no-op"}, "before": map[string]any{}, "after": map[string]any{}}}, id)}
+			return []planChange{jobSAChange(spec), importing(planChange{"address": stray, "type": "google_service_account",
+				"change": map[string]any{"actions": []string{"no-op"}, "before": map[string]any{}, "after": map[string]any{}}}, strayID)}
 		})
 		if err != nil {
 			t.Fatalf("a person at the terminal is the answer: %v\n%s", err, out)
@@ -190,7 +190,7 @@ func TestRepositoryImportsCoveredOnlyAsDiscovered(t *testing.T) {
 		if got := len(ri.ran(t, "apply")); got != 1 {
 			t.Fatalf("%d applies, want 1\n%s", got, out)
 		}
-		want := "not covered by the run confirmation: the plan is outside what the review announced (" + stray + " (imports " + id + ", which this run's discovery did not find))"
+		want := "not covered by the run confirmation: the plan is outside what the review announced (" + stray + " (imports " + strayID + ", which this run's discovery did not find))"
 		if _, step := prompts(out); step != 1 || !strings.Contains(out, want) || !strings.Contains(out, "⚠ CONFIRM") {
 			t.Fatalf("%d per-step prompt(s): want %q in\n%s", step, want, out)
 		}

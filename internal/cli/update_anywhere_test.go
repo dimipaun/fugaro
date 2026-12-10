@@ -23,11 +23,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
-	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/repofiles"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -390,27 +388,31 @@ func TestUpdateFromThePreviousReleaseConvergesWithTheEnrolledList(t *testing.T) 
 	}
 }
 
-// TestUpdateRebuildsTheProjectWhenOneCheckoutIsOnAnotherBranch is the incident
-// of 2026-12-01 end to end: an installation one release behind, run from a
+// TestUpdateConvergesFromACheckoutOnAnotherBranch is the incident of
+// 2026-12-01 end to end: an installation one release behind, run from a
 // checkout parked on a branch that is not its default one, still takes every
 // repository of its project to this release with the one command, and a second
 // run changes nothing.
 //
 // The walk reads every repository at its default branch, so the branch this run
 // was started on is not the walk's to refuse (R2): the repository stage covers
-// the project (covers(), init_repo_stage.go:92), the checkout stage's cloud step
-// builds every repository's job images — the sibling's, which no directory here
-// is even in, included — and nothing reads the working tree's unmerged edit.
-// Before that, the branch stopped the repository stage and, behind it, the
-// images' rebuild for the whole project: 0.32.0's go image stayed on the 0.31.0
+// the project (covers(), init_repo_stage.go:92) and nothing reads the working
+// tree's unmerged edit. Before that, the branch stopped the repository stage
+// and, behind it, every stage after it: 0.32.0's go image stayed on the 0.31.0
 // base and every cloud run died at bootstrap.
+//
+// The images' half of the incident — a stale entry of another repository
+// reaching this release from a checkout that is not in it — is
+// TestUpdateRebuildsStaleEntriesOfEveryRepository's now that the rebuild is the
+// project's (B2, D3811) and no repository builds a derived image of its own
+// (E3, D3817).
 //
 // What this run pins is that end state, not the per-repository drop: the walk
 // covers the branch here, so the repository stage never stops and the drop is
 // not reached. The drop itself is the unit test
 // TestUpdateRefreshesEveryRepositoryButTheRefusedOne's, which hands the stage a
 // real needs-you stop for one repository.
-func TestUpdateRebuildsTheProjectWhenOneCheckoutIsOnAnotherBranch(t *testing.T) {
+func TestUpdateConvergesFromACheckoutOnAnotherBranch(t *testing.T) {
 	r := newAnywhereRig(t, currentNode())
 	// acme/app's checkout, where this run is started, is parked on a branch of
 	// its own whose fugaro.yaml is not the default branch's: the state the
@@ -423,40 +425,19 @@ func TestUpdateRebuildsTheProjectWhenOneCheckoutIsOnAnotherBranch(t *testing.T) 
 
 	out := convergeOn(t, r.convergeRig, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	// The sibling's job images moved: acme/sandbox's web workflow is rebuilt
-	// from this release's base. A run that skipped the images for the whole
-	// project — the incident — builds none of them. (acme/app's own workflows
-	// are the project's catalog entries, not derived images, so the checkout
-	// stage rebuilds none of them here: M7, D2312.)
-	built := map[string]bool{}
-	for _, s := range r.builder.specs {
-		built[s.Workflow] = true
-	}
-	if !built["web"] {
-		t.Errorf("acme/sandbox's web image was not rebuilt: one checkout on another branch left the project's images on the previous base (the 2026-12-01 incident)\n%s", out)
-	}
 	// The branch is the walk's to cover, not the user's to fix: the run left
 	// nothing for the user at the repository stage.
 	if rows := stageRows(out + newestLog(t, "update")); rows[initflow.Repository].word == "left for you" {
 		t.Errorf("the repository stage is %q: a checkout on another branch is read at its default branch, not left for the user\n%s", rows[initflow.Repository].word, out)
 	}
 
-	// The repeat: nothing is left to do, and nothing is built again. The record
-	// the first run's build of acme/sandbox wrote is written here as the build's
-	// own record step does in a real Cloud Build: the fixture's fake builder
-	// records the spec and writes none (image_record.go), so a second update
-	// would read "no build record" and rebuild for ever.
-	lc, err := localcfg.Load(anywhereConfigPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	putRepoWorkflowRecordFrom(anywhereSandbox, "web", convergeRelease, lc.BaseImage(config.BaseKind))
+	// The repeat: nothing is left to do, and the second run is a no-op.
 	before := len(r.builder.specs)
 	out2, errOut2, err := repeatUpdate(t, r.convergeRig)
 	if err != nil {
 		t.Fatalf("a repeat fugaro update stopped (exit %d), so a second run is not a no-op:\n%s\n%s", ExitCode(err), out2, errOut2)
 	}
 	if now := len(r.builder.specs); now != before {
-		t.Errorf("the repeat run submitted %d job image build(s), want none: there was nothing left to change\n%s", now-before, out2)
+		t.Errorf("the repeat run submitted %d build(s), want none: there was nothing left to change\n%s", now-before, out2)
 	}
 }
