@@ -3224,11 +3224,11 @@ func TestDoctorProjectAccountStoredFailsClosedWhenUnreachable(t *testing.T) {
 }
 
 // TestDoctorPrintsNoAuth: `fugaro doctor` reports no line about the auth a run
-// has (R3, RA6). The check that read `agent.auth` for the Bitbucket line
+// has (R3, RA6). The check that read `auth` for the Bitbucket line
 // (`authOf`) is gone, and the two checks whose sentences named a mode — the
 // default Claude account's reach (`defaultAccountNote`) and the credentials
 // service's missing grant — now word the same facts without the key, so neither
-// the plain view nor `--json` names `agent.auth`.
+// the plain view nor `--json` names `auth`.
 //
 // Two rigs, because the two sentences are printed by different states: the
 // project-account construction (a profile listing the default account, whose

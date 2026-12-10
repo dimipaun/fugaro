@@ -3,7 +3,7 @@ package cli
 // This file is MG6 of docs/model-credentials-routing/implementation-plan.md: the
 // help texts and the CLI reference.
 //
-// A repository had an auth mode -- agent.auth, oauth or api-key -- and a
+// A repository had an auth setting -- auth, oauth or api-key -- and a
 // credential belonged to the repository that named it. The project's routing
 // table says where a model goes out instead (D3170, D3182): one entry per model,
 // an ordered chain of sources, first usable one wins, and a subscription token
@@ -15,9 +15,9 @@ package cli
 // print a figure -- budget preview's notional note and runs stats's NOTIONAL
 // column -- say the same in their own words.
 //
-// The rest of the tree's help still carries the vocabulary of the auth mode
+// The rest of the tree's help still carries the vocabulary of the auth setting
 // where a later task owns it: `fugaro setup`'s --ask, `fugaro update` and
-// `fugaro secrets ls` speak of the credentials a repository's agent.auth names
+// `fugaro secrets ls` speak of the credentials a repository's auth names
 // until X6 removes the plumbing those texts describe. This guard is the four
 // commands of MG6 and no more.
 
@@ -50,7 +50,7 @@ func helpTextOf(cmd *cobra.Command) string {
 
 // TestNoHelpTextNamesARepositoryAuthMode is MG6's acceptance: each of the four
 // commands names where a model's calls go out, in the routing table's own words,
-// and none of them names a repository's auth mode.
+// and none of them names a repository's auth setting.
 func TestNoHelpTextNamesARepositoryAuthMode(t *testing.T) {
 	root := NewRootCmd()
 	for _, tc := range []struct {

@@ -275,14 +275,14 @@ func projectJobs(lc *localcfg.Config, bucket string, vertex bool, carried []stri
 	// refuse describes a job no workflow could ever select.
 	//
 	// The rules are the policy's own, and so is the accounts block they are
-	// judged against: it is derived here from the same config by the same
-	// function `fugaro project policy publish` derives it with
-	// (projectpolicy.DeriveAccounts), so a profile that names an account
-	// nothing defines, or admits a repository its account does not cover, is
-	// refused at init with the sentence publish would print — and never
-	// deployed as a job whose token is bounded by a list no node states.
+	// judged against: lc.GateAccounts, which is the account's own record with
+	// the widening the retained subset rule (D3805) needs to keep converging
+	// (localcfg.GateAccounts says which), so a profile that names an account
+	// nothing defines, or admits a repository its account's own record does not
+	// cover, is refused at init with the sentence the publisher prints — and
+	// never deployed as a job whose token is bounded by a list no node states.
 	profiles := profilesAsPolicy(lc.Profiles)
-	accounts, err := projectpolicy.DeriveAccounts(profiles, lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepoAccounts())
+	accounts, err := lc.GateAccounts()
 	if err != nil {
 		return nil, userErr("%v", err)
 	}

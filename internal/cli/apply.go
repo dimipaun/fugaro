@@ -648,7 +648,7 @@ func applyCatalogBuild(cmd *cobra.Command, lc *localcfg.Config, run *stepRun) er
 	// It runs inside this command's own run as well (D1352, D1354): the build's
 	// steps and their output are this run's account and this run's one log, not
 	// a second `image-build` log filed beside it.
-	return runImageBuildCatalogOrDerived(cmd, "", imageBuildOptions{lc: lc, run: run})
+	return runImageBuildFromCatalog(cmd, "", imageBuildOptions{lc: lc, run: run})
 }
 
 // clearAnsweredSteps is D1567: `update` runs every stage, so the stages it ran
