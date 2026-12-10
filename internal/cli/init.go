@@ -4560,6 +4560,11 @@ func (r *initRun) installationPlanInputs(ctx context.Context, c *infra.Clients, 
 	var retiredCopies []infra.ProjectCopy
 	if retire {
 		retiredCopies = r.retireProjectCopies(ctx, c, lc, spec)
+		// The dead copy the doctor gap warns about (T2.4): a repository the node
+		// puts on a shared Bitbucket job reads the project's token, so its own is
+		// disabled here rather than left to expire. It shares this step's door,
+		// fence and warning shape; it touches nothing the check would keep.
+		r.retireSharedJobBitbucketCopies(ctx, lc)
 	}
 	im, err := infra.DiscoverInstallation(ctx, c, spec)
 	if err != nil {
