@@ -15,8 +15,8 @@ import (
 //     without this requirement recorded the plan grew one node per run a project
 //     has ever had with no task owning the cleanup.
 //   - C1.11 records the observation that came with it and that must NOT be
-//     fixed in code: under `fallback: auto`, D154's stickiness keeps a run on
-//     the paid key for the rest of the run.
+//     fixed in code: where the routing chain names a paid source, D154's
+//     stickiness keeps a run on the paid key for the rest of the run.
 //
 // It is deliberately about wording and not about behaviour: nothing is
 // implemented by the document it reads. Its red step was run for real — both
@@ -50,7 +50,7 @@ func TestDocsCredentialsServiceStatesTheRunNodeCleanupAndThePaidKeyStickiness(t 
 		"No code change follows from it",
 	} {
 		if !strings.Contains(c111, want) {
-			t.Errorf("%s's C1.11 no longer records %q: the paid-key stickiness is a consequence of D142, D152 and D154 that an operator has to be able to read before writing `fallback: auto`", plan, want)
+			t.Errorf("%s's C1.11 no longer records %q: the paid-key stickiness is a consequence of D142, D152 and D154 that an operator has to be able to read before a routing chain that names a paid source spends for the run", plan, want)
 		}
 	}
 	// The cleanup's home in the call path, and the fact that it is required

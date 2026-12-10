@@ -177,10 +177,10 @@ could_not_run() {
   grep -q 'Argument list too long' "$2" 2>/dev/null || return 1
 }
 
-# head_bytes keeps whole lines up to ARG_BUDGET bytes: Linux refuses one argument
+# head_bytes keeps whole lines up to ARG_BUDGET bytes (and reads on, so no writer dies of SIGPIPE under pipefail): Linux refuses one argument
 # over 128 KiB (MAX_ARG_STRLEN), and the whole of internal/cli is ~378 KB.
 ARG_BUDGET=${CHECK1023_ARG_BUDGET:-100000}
-head_bytes() { awk -v max="$ARG_BUDGET" '{ n += length($0) + 1; if (n > max) exit; print }'; }
+head_bytes() { awk -v max="$ARG_BUDGET" '{ n += length($0) + 1; if (n <= max) print }'; }
 
 # build_selection writes B's -run expression from the package's own tests and
 # prints it: every ^TestU test, then the package's other top-level tests -- all
