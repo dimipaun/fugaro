@@ -161,7 +161,7 @@ func TestClaudePinWithoutOptInIsUnchanged(t *testing.T) {
 // credential the gateway cannot carry. On a cloud run that is no run at all
 // since RA27 (R1): every resolved configuration is the vertex arm, which the
 // gateway carries, and the oauth arm was the file's. What is left is the exec
-// hold (R8, D3764): a local `fugaro exec` run whose file writes `auth: oauth`
+// hold (R8, D3764): a local `fugaro exec` run whose file writes the retired key
 // has no gateway, and nothing changes for it — not with a switch that names a
 // pin, and not with one it could not resolve either, because the switch has
 // nothing to act on. A pin reaches the agent as --model on every stage, where a
@@ -573,7 +573,7 @@ const (
 )
 
 // TestReviewRunIsGatewayOnWhateverItsAuth (CSR13, O1/D143): a review class
-// run's model path is its class and not agent.auth. The review job's own
+// run's model path is its class and not auth. The review job's own
 // configuration is oauth — a token CSR7's variant deliberately mounts nowhere —
 // and the class makes the run's calls the credentials service's: the gateway is
 // on, its upstream is the service's KindService, and the environment the agent
@@ -585,7 +585,7 @@ const (
 // variable, and agent.BuildEnv's oauth arm demands a CLI token the variant does
 // not mount — and the reviewer's calls have no path to a model at all unless
 // the operator publishes the coding cascade's consent and the repository writes
-// agent.auth: cascade, the two things spec.md §2 says a review job does not
+// auth: cascade, the two things spec.md §2 says a review job does not
 // need.
 func TestReviewRunIsGatewayOnWhateverItsAuth(t *testing.T) {
 	for _, auth := range []string{"oauth", "cascade"} {
@@ -631,7 +631,7 @@ func TestReviewRunIsGatewayOnWhateverItsAuth(t *testing.T) {
 // second credential. A review run the launcher admitted to the review variant
 // of the account the sentinel names (config.AnthropicKeyAccount) is served by
 // the project's own Anthropic API key: the class is the run's model path
-// whatever the repository's file says its own calls are — agent.auth: api-key
+// whatever the repository's file says its own calls are — auth: api-key
 // is what such a repository writes, because its calls are a key's and the key
 // is the project's own — the gateway's upstream is the credentials service's,
 // and the environment the agent is built with carries the gateway's per-run
@@ -643,7 +643,7 @@ func TestReviewRunIsGatewayOnWhateverItsAuth(t *testing.T) {
 // — the pairing — is the whole of what tells this run from one the launch
 // never put on a project key's variant (RA4's gate).
 //
-// Mutation (run, restored): admit the repository's own agent.auth as the
+// Mutation (run, restored): admit the repository's own auth as the
 // class's credential — every api-key repository's review would take the file's
 // key as its own, and this test's upstream assertions go red. Drop the pairing
 // half of providerServedReview (return r.reviewClassRun()) — every OAuth-served
@@ -718,7 +718,7 @@ func TestReviewRunIsServedByTheProjectsAnthropicKey(t *testing.T) {
 // third pairing, and the one that names no host. A review run the launcher
 // admitted to the review variant of the account the project's provider key is
 // spelled as (config.ProviderKeyAccount) is served by that key: the class is
-// the run's model path whatever the repository's own file says — agent.auth:
+// the run's model path whatever the repository's own file says — auth:
 // api-key is what such a repository writes, because its coder's calls are the
 // provider's — the gateway's upstream is the credentials service's, and the
 // service is what holds the provider's key *and* the provider's own endpoint
@@ -942,7 +942,7 @@ func TestReviewRunIsStillHeldToTheAllowList(t *testing.T) {
 // TestGatewayUpstreamReadsNoAuth pins. The local cascade file's arm (D149's
 // refusal) is TestExecUnchanged's.
 //
-// Mutation (run, restored): make the class a rewrite of r.cfg.Agent.Auth rather
+// Mutation (run, restored): make the class a rewrite of the file's auth rather
 // than an accessor — the oauth case alone moves (its gateway would come on, and
 // its agent's environment would be the cascade's), and so do the record's
 // basis and the account walk with it.
@@ -1138,7 +1138,7 @@ func TestReviewRunUpstreamRefusesWithoutAService(t *testing.T) {
 //     marker buys it no class;
 //   - a coding-mode run in the shared job whose environment carries
 //     FUGARO_REVIEW_JOB=1 is not given the class: it takes the vertex arm like
-//     every other resolved run (RA27, R1), and with agent.auth: cascade O2's arm
+//     every other resolved run (RA27, R1), and with auth: cascade O2's arm
 //     then refuses it (TestReviewRunSkipsTheCodingCascadeSwitch's third case).
 //
 // Mutation (run, restored): key the class on the marker instead of the run's

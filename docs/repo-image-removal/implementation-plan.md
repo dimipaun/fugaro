@@ -374,7 +374,7 @@ readiness branches that decide between them.
   `--job` mode, with `checkedWorkflows` (`internal/cli/imagecheck.go:241`) and the `"the repository's"`
   route out of `refuseJobSubmission` (`internal/cli/imagecheck.go:595`). **Four commands go whole**, as
   §1.2 and §6 say they do — `render` (`internal/cli/image.go:513`), `status`
-  (`internal/cli/imagecheck.go:982`) of the family's own, and the derived build's two steps `gate` and
+  (`internal/cli/imagecheck.go:548`) of the family's own, and the derived build's two steps `gate` and
   `record` (`internal/cli/image_record.go:60`, `:145`), beside `promote`, which R7 removes. They are
   **removed, not narrowed**: the check a workflow's image needed is the one D1148's project-level
   schedule makes over catalog entries, and that schedule runs the `--catalog` arm rather than anything

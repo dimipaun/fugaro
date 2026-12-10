@@ -1057,7 +1057,7 @@ func TestOldConfigParserRefusesCompressionKey(t *testing.T) {
 // compression proxy is refused for it. The case is also refused as "not yet
 // implemented" while the key is reserved (P11), so the test asserts the route
 // reason specifically: the rule must already be there for the lift (Task 10) to
-// leave it standing alone. A file's agent.auth is retired and resolves to
+// leave it standing alone. A file's auth is retired and resolves to
 // vertex, so a file that writes another value is refused or dropped elsewhere
 // (R1, X2).
 func TestValidateRefusesCompressionWithVertex(t *testing.T) {
@@ -1086,7 +1086,7 @@ func TestAgentCompressionCorpus(t *testing.T) {
 // TestAgentOf is the reader internal/cli judges a launch's Claude account with
 // (agentAtRef: the fugaro.yaml at the ref a run checks out, read out of the
 // launcher's git objects). In release 2 the account a file names is retired
-// (X2, R3), so the block it reads drops `agent.auth` and `agent.oauth_token`
+// (X2, R3), so the block it reads drops `auth` and `agent.oauth_token`
 // with the rest of the retired keys: the auth is the default every resolved
 // config carries and the token is always empty, whatever the file writes. It
 // still answers "cannot tell" for bytes no reader of this Fugaro could resolve

@@ -37,7 +37,7 @@ import (
 // deploy-token is the name the operator's workflow_secrets block may cover
 // project-wide and npm-token is one only the repository's own container serves,
 // so one run states both spellings of F33 the service reads.
-const workflowSecretsYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const workflowSecretsYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { commands: { build: sh build.sh, test: sh test.sh }, secrets: [{ name: npm-token, env: NPM_TOKEN }, { name: deploy-token, env: DEPLOY_TOKEN }] }\n" +
 	"  api: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 

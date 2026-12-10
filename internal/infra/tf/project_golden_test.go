@@ -658,7 +658,7 @@ func TestGoldenAccountJobMountsOnlyItsOwnToken(t *testing.T) {
 		// halves of the same env — the variables resolved from a secret, and
 		// the list runner.SecretEnvsVar names — are one list. A job whose
 		// token is not in that list publishes it the moment a run prints its
-		// environment, whatever that run's agent.auth is: an api-key or Vertex
+		// environment, whatever that run's auth is: an api-key or Vertex
 		// run of a profile that lists the default account holds the token just
 		// the same, and SECURITY.md's claim that the redactor masks what
 		// Fugaro publishes is what this makes true.

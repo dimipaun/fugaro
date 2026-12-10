@@ -1208,3 +1208,31 @@ func TestASinceRecordDoesNotMakeAPullRequestReady(t *testing.T) {
 		})
 	}
 }
+
+// TestVerifyFailedRecordIsNotVerified: a record of scope failed re-ran only the
+// tests that failed on an earlier commit, so it is no answer to "tests passed
+// on the final commit": latestVerifiedTest skips it as it skips since, and a
+// run whose last test on the final commit is such a record stays a draft. A
+// whole-run record beside it is still read, so the failed-only verify hides
+// nothing.
+func TestVerifyFailedRecordIsNotVerified(t *testing.T) {
+	ship := &runstore.ReviewSummary{Round: 1, Verdict: "ship"}
+	failed := verify.Record{
+		Kind: verify.KindTest, Scope: verify.ScopeFailed, HeadSHA: "abc",
+		CleanTree: true, Passed: true, Tests: 3,
+	}
+	dec := Decide([]verify.Record{failed}, "abc", ship, FindingsPolicy{}, nil, HandBack{}, false, false)
+	if dec.Ready || dec.Reason != ReasonNoVerifiedTest {
+		t.Fatalf("Decide = ready %v, reason %q; want the draft a failed-scope record leaves", dec.Ready, dec.Reason)
+	}
+	if got := latestVerifiedTest([]verify.Record{failed}, "abc"); got != nil {
+		t.Fatalf("latestVerifiedTest = %+v, want no verified test for a failed-scope record", got)
+	}
+	whole := verify.Record{
+		Kind: verify.KindTest, Scope: verify.ScopeRun, HeadSHA: "abc",
+		CleanTree: true, Passed: true, Tests: 3,
+	}
+	if got := latestVerifiedTest([]verify.Record{failed, whole}, "abc"); got == nil || got.Scope != verify.ScopeRun {
+		t.Fatalf("latestVerifiedTest = %+v, want the whole-run record beside the failed one", got)
+	}
+}

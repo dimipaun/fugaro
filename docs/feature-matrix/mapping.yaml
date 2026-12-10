@@ -512,4 +512,6 @@ excluded:
     reason: "Plumbing under the credentials already mapped: where an account's reach is enforced, with no new surface of its own."
   - spec: test-level-selection
     reason: "Not mapped yet: a plan still being worked through; scoped verify flags land with its tasks."
+  - spec: credsrv-on-exhausted
+    reason: "A setting under the credential pause already mapped; the extra-usage slice that would be a capability is not built."
 retired: []

@@ -60,6 +60,7 @@ import type { Reading } from '../../shared/availability'
 import type { TextClass } from '../../shared/sanitize'
 import { putReading, putText } from '../app'
 import type { ElementLike } from '../app'
+import { reachAt } from '../manage/kinds/read'
 
 // ---------------------------------------------------------------------------
 // The two reads, the six checks, and the sentences a reader is owed.
@@ -226,8 +227,8 @@ export interface PolicyNoteValue {
 
 /** PolicyAccount is one of the project's Claude accounts as the node carries it:
  * its name (the map key) and the canonical repositories whose runs may use its
- * token. The token itself is not in this document at all, and no screen reads
- * one. */
+ * token -- the account's own reach. The token itself is not in this document at
+ * all, and no screen reads one. */
 export interface PolicyAccount {
   readonly name: string
   readonly repos: readonly string[]
@@ -412,13 +413,20 @@ function policyNodeBlock(document: Record<string, unknown> | null): PolicyNodeBl
 
 /** accountsOf reads the accounts block, sorted by name: the node holds it as a
  * map, and a drawing whose order came from the decoder would be a drawing that
- * changes for no reason a reader can see. */
+ * changes for no reason a reader can see.
+ *
+ * Each account's repositories are its **reach**, read by `reachAt` -- the
+ * account's own `allow_data_to` where the node states one, else the
+ * `allow_repos` mirror the release behind published
+ * (docs/no-repo-credential-tie, R6). The node this console reads carries the
+ * mirror today and the account's own word after the rename, and one reader for
+ * both keeps a node published either side of it drawing the same reach. */
 function accountsOf(raw: unknown): readonly PolicyAccount[] {
   const block = objectAt(raw)
   if (block === null) return []
   const accounts: PolicyAccount[] = []
   for (const [name, entry] of Object.entries(block)) {
-    accounts.push({ name, repos: textsAt(objectAt(entry)?.['allow_repos']) })
+    accounts.push({ name, repos: reachAt(objectAt(entry) ?? {}) })
   }
   return accounts.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
 }

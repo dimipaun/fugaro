@@ -156,6 +156,14 @@ type CatalogCheckJobSpec struct {
 	// computed from the local config, and the published node is a copy of it
 	// (D1140).
 	Catalog *config.Catalog `json:"catalog"`
+	// ImageScanAllow are the project's leak-scan allowances (issue #5146), as
+	// the installation's own catalog holds them: config.Catalog.ScanAllow
+	// travels here because the node's catalog block is strict and the
+	// allowances are a key of their own (projectpolicy's image_scan_allow,
+	// F20), so the job's rebuild of an entry runs the same allowances a manual
+	// `fugaro image build` does. Empty for a project that excuses nothing,
+	// which is the node it wrote before this key existed.
+	ImageScanAllow []config.ScanAllowance `json:"image_scan_allow,omitempty"`
 	// Repositories are the repositories the catalog's entries build in, each
 	// with the facts a build of one of them is submitted with.
 	Repositories []CatalogCheckRepoSpec `json:"repositories"`
@@ -199,8 +207,12 @@ type CatalogCheckRepoSpec struct {
 	// Workflow is the name the build's smoke spec is rendered for: an entry is
 	// not a workflow, and image.SpecForCloud reads a config only to check that
 	// the name it is given exists, so this is the repository's own first.
-	Workflow            string `json:"workflow"`
-	BuildServiceAccount string `json:"build_service_account"`
+	//
+	// No build account is written here any more (D3815, D3817): every build
+	// this job submits runs as the project's build identity, and no repository
+	// has an account of its own. The job's reader still carries the field and
+	// ignores it, so a spec an older update wrote is read rather than refused.
+	Workflow string `json:"workflow"`
 	// grantedGitSecretID is the credential the build identity's grant names
 	// whether or not the repository's own copy won (see catalogCheckRepo); the
 	// job's wire format never carries it.
@@ -291,6 +303,7 @@ func catalogCheckSpec(lc *localcfg.Config, bucket string, paused bool, container
 	raw, err := json.Marshal(CatalogCheckJobSpec{
 		Version:         CatalogCheckSpecVersion,
 		Catalog:         cat,
+		ImageScanAllow:  cat.ScanAllow,
 		Repositories:    repos,
 		BaseImages:      maps.Clone(lc.BaseImages),
 		MachineType:     lc.Build.MachineType,
@@ -690,9 +703,8 @@ func catalogCheckRepo(lc *localcfg.Config, name string, containers map[string]st
 	return CatalogCheckRepoSpec{
 		Repo: name, Slug: slug, Provider: r.Provider, RepoURL: url, BaseBranch: branch,
 		GitSecretID: id, GitUser: gitUser, GitHubAppID: r.GitHubAppID,
-		grantedGitSecretID:  granted,
-		Workflow:            workflows[0],
-		BuildServiceAccount: serviceAccountEmail(gcp.BuildServiceAccountID(slug), lc.GCPProject),
+		grantedGitSecretID: granted,
+		Workflow:           workflows[0],
 	}, true, nil
 }
 

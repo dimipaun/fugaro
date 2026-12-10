@@ -6,7 +6,7 @@ import (
 
 // writers_cascade.go registers the leaves `fugaro accounts cascade` writes
 // (docs/contracts/config-ownership.md §2, D2609, D2613). The cascade is one
-// block with six members and the command writes them one flag at a time, so
+// block with four members and the command writes them one flag at a time, so
 // each member is a pattern of its own with the flag that writes it — the
 // provider leaves' arrangement (writers_providers.go), and for the same reason:
 // a single pattern would have to state one argv for every member, and a
@@ -23,7 +23,7 @@ import (
 // policy stage for either spelling — a cascade written into this file and never
 // published is a cascade no run reads.
 //
-// The node's six are the rows the conformance test measures as gaps, and it is
+// The node's four are the rows the conformance test measures as gaps, and it is
 // right to: the value lands in the file at `credential_cascade.<member>` and the
 // key the row is spelled by is the node's path, so a rig holding only files
 // cannot see the write at that spelling. The line a refusal prints is the fact
@@ -31,12 +31,9 @@ import (
 // names the working spelling), and `settings set credentials.backoff.cap` is
 // refused with the very command line this file registers.
 //
-// The two members R4 retires, `fallback` and `wait_threshold`, are registered
-// too, and answer with retiredRoutingWriter rather than with `accounts cascade
-// set`: the flag that wrote one is refused (MG4 of
-// docs/model-credentials-routing/), the chain of the routing table's entry is
-// what says what a run does when its credential is exhausted, and a refusal
-// that named the retired flag would print a line that refuses in turn.
+// The two members R4 retired, `fallback` and `wait_threshold`, are not here:
+// no CLI command reads or writes them any more, so no command line this file
+// could print for one would run (T3b of docs/credsrv-on-exhausted/).
 //
 // A template carries the two words ArgvFor fills: settings.ValuePlaceholder
 // where the value goes, and nothing for a key segment — a cascade member's name
@@ -48,8 +45,6 @@ import (
 // 1" while `--flag=false` is the one that runs — and the line a refusal prints
 // has to be one that works (modelsWriterLeaf's own note, D2617's hand-off).
 var cascadeWriterLeaves = []modelsWriterLeaf{
-	{leaf: "fallback", flag: "fallback"},
-	{leaf: "wait_threshold", flag: "wait-threshold"},
 	{leaf: "backoff.initial", flag: "backoff-initial"},
 	{leaf: "backoff.cap", flag: "backoff-cap"},
 	{leaf: "stop_after_exhaustion_per_window", flag: "stop-after-exhaustion-per-window", boolean: true},
@@ -66,9 +61,6 @@ var cascadeWriterRows = func() []modelsWriterRow {
 			Store: settings.StoreLocal,
 			Node:  true,
 		}
-		if accountsCascadeRetiredLeaf(leaf.leaf) {
-			writer = retiredRoutingWriter()
-		}
 		rows = append(rows,
 			modelsWriterRow{pattern: "credential_cascade." + leaf.leaf, writer: writer},
 			modelsWriterRow{pattern: "credentials." + leaf.leaf, writer: writer})
@@ -78,9 +70,7 @@ var cascadeWriterRows = func() []modelsWriterRow {
 
 // The registration is the family's own and it is fatal: a pattern two families
 // claim has to fail every command of this binary rather than let one of the two
-// silently win (docs/contracts/config-ownership.md §2). The node's six patterns
-// are the ones this file's own diff made live — `credentials.*` was no pattern
-// of any registrant's before it, and the six rows were T1's golden until now.
+// silently win (docs/contracts/config-ownership.md §2).
 func init() {
 	for _, row := range cascadeWriterRows {
 		if err := settings.RegisterWriter(row.pattern, row.writer); err != nil {

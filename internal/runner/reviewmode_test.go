@@ -996,7 +996,7 @@ func TestReviewModeAgentHasNoGitToken(t *testing.T) {
 // of wf.Secrets (design generic-tool §3.6, G12): it runs a reviewed pull
 // request's own prompt and checkout (a hook, an auto-loaded CLAUDE.md),
 // which must never reach a workflow secret meant for commands.build/test.
-// The model credential the agent still needs (cfg.Agent.Auth) is not one
+// The model credential the agent still needs is not one
 // of these and is unaffected — that residual reachability is the design's
 // own accepted risk for any trusted author's PR review mode runs, not
 // this guard's job.
@@ -2081,7 +2081,7 @@ func reviewVerdictStep(verdict string, prompt *string) step {
 // the posture is asserted over the strip, not because of it.
 //
 // The two cases are the two configurations a review-mode run is launched in.
-// The second is the cloud reviewer's own: auth: oauth with the budget off,
+// The second is the cloud reviewer's own: an oauth run with the budget off,
 // where there is no gateway at all, and a settings file written only for the
 // gateway's sake would leave the one stage that reads a pull request's own
 // head with no posture whatsoever.

@@ -16,8 +16,11 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -53,6 +56,12 @@ type enrolledRootsOpts struct {
 	// rooted are the ones whose repository root the release behind left in the
 	// installation's state bucket: the ones the walk has something to retire.
 	rooted []string
+	// noTree is a rooted repository whose workdir holds no copy of the tree the
+	// release behind applied its state with -- the migration run on a machine
+	// that never ran that release (#5124). The retirement reads the state and
+	// writes a destroy-only root of its own; the seeded-tree fixtures never
+	// reach this path.
+	noTree bool
 	// proxy is whether the published node forwards this project's Bitbucket
 	// token, which a Bitbucket repository needs before a shared job can clone it
 	// (M2's second structural fact).
@@ -74,7 +83,7 @@ type enrolledRootsOpts struct {
 	// (createDefaultProfiles) and the list UO2 holds to the enrolment.
 	written map[string]any
 	// yaml is the repository's default branch, enrolledRootsYAML when empty: the
-	// one test about the stale Vertex record names no agent.auth in its file.
+	// one test about the stale Vertex record names no auth in its file.
 	yaml string
 }
 
@@ -137,6 +146,20 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 			seedNamedRepoSecret(t, r, gitprov.KindBitbucket, repo, logical)
 		}
 	}
+	if o.proxy {
+		// The file the node's bitbucket_token block is derived from: the entry
+		// `fugaro secrets set bitbucket-token --proxy` writes, naming every
+		// repository this config enrols. Every update's policy stage publishes
+		// the node from the file, so a rig without the entry would have the
+		// update drop the block the fixture's node carries — and with it the
+		// project candidate the next run's secrets stage reads the token by.
+		r.appendConfig(t, projectSecretsBlock(o.repos))
+		// The project's own Bitbucket token, the copy the node's proxy forwards
+		// and a shared job mounts instead of the repository's own: without it a
+		// project whose repositories' own copies the update retires would hold
+		// no token at all, which is a state the secrets stage is right to name.
+		putProjectSecret(t, r.sm, initProjectName, config.BitbucketSecret, []byte("stored-before-this-run"))
+	}
 	stubEnrolledRepos(t, func(ctx context.Context, in enrolledIn) ([]repoView, []string) {
 		return rig.readViews(ctx, in), nil
 	})
@@ -159,8 +182,11 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 		// The tree the release behind wrote into that repository's own workdir:
 		// the retirement opens that copy and never one this binary rebuilds
 		// (UO6), and this rig's terraform is scripted, so the tree only has to be
-		// there.
-		seedRepoRootWorkdir(t, slug, repoRootTreeFiles())
+		// there. o.noTree is the machine that never ran that release, which holds
+		// the state and no copy of the tree it was applied with (#5124).
+		if !o.noTree {
+			seedRepoRootWorkdir(t, slug, repoRootTreeFiles())
+		}
 		r.run.SetJob(enrolledJobName(slug), map[string]string{
 			gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "app",
 		}, "us-east5-docker.pkg.dev/proj-1234/fugaro/"+slug+"-app:1")
@@ -188,10 +214,27 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 	return rig
 }
 
+// projectSecretsBlock is the local config's project_secrets entry for the
+// Bitbucket token: the switch `fugaro secrets set bitbucket-token --proxy`
+// writes, naming every repository this config enrols — the pair
+// projectpolicy.DeriveBitbucketToken publishes the node's block from.
+func projectSecretsBlock(repos []string) string {
+	var b strings.Builder
+	b.WriteString("project_secrets:\n  " + config.BitbucketSecret + ":\n    proxy: true\n    allow_data_to: [")
+	for i, repo := range repos {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(repo)
+	}
+	b.WriteString("]\n")
+	return b.String()
+}
+
 // enrolledRootsYAML is a repository's default branch: the project's own file,
 // with the workflow the project's config entry for it names.
 const enrolledRootsYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\n" +
-	"git: { provider: bitbucket, base_branch: main }\nagent: { auth: oauth }\n" +
+	"git: { provider: bitbucket, base_branch: main }\n" +
 	"workflows:\n  app:\n    commands: { build: sh build.sh, test: sh test.sh }\n"
 
 // readViews is the project's repositories as the reader answers: one view per
@@ -255,6 +298,33 @@ func (r *enrolledRootsRig) retireCalls(t *testing.T) []string {
 
 // stateObjects is what the installation's state bucket still holds under a
 // repository's prefix.
+// repoWorkdirOf is the repository's own workdir: where the release behind wrote
+// the tree it applied, and where an update with no copy of that tree prepares a
+// root of its own (#5124).
+func (r *enrolledRootsRig) repoWorkdirOf(t *testing.T, repo string) string {
+	t.Helper()
+	wd, err := infra.RepoWorkdir(os.Getenv, initProject, r.slug[repo])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wd
+}
+
+// releaseRootDir is the directory ReuseWorkdir opens for the tree the release
+// behind left. Nothing this binary writes may land in it: that seam is the
+// release's own copy, and --forget reads it too.
+func (r *enrolledRootsRig) releaseRootDir(t *testing.T, repo string) string {
+	t.Helper()
+	return filepath.Join(r.repoWorkdirOf(t, repo), "gcp", "roots", "repo")
+}
+
+// destroyRootFile is a path under the destroy-only root an update prepares for a
+// repository whose own tree this machine does not hold (#5124).
+func (r *enrolledRootsRig) destroyRootFile(t *testing.T, repo, name string) string {
+	t.Helper()
+	return filepath.Join(r.repoWorkdirOf(t, repo), infra.RepoDestroyDir, "roots", "repo", name)
+}
+
 func (r *enrolledRootsRig) stateObjects(t *testing.T, repo string) []string {
 	t.Helper()
 	names, err := infra.RepoStateObjects(t.Context(), retireClients(t, r.initRig), initStateBucket, r.slug[repo])
@@ -538,6 +608,200 @@ func TestRetireWaitsOnInFlight(t *testing.T) {
 	}
 	if names := r.stateObjects(t, repo); len(names) == 0 {
 		t.Errorf("the state object went, so a later update has nothing left to retire")
+	}
+}
+
+// TestUpdateRetiresARootWithNoLocalTree: #5124. A machine that never ran the
+// release behind for a repository holds no copy of the tree its state was
+// applied with, and before this task that was the by-hand removal the release
+// notes named -- the one thing CLAUDE.md's HARD RULE forbids an update to leave
+// behind. The state names every address the root manages, so the update retires
+// it from the state alone: it prepares a destroy-only root of its own below the
+// repository's workdir, plans the same destroy through the same wrapper, applies
+// it, and deletes the jobs no apply can finish through the API.
+//
+// The second update has nothing left to do: the root went with its state object,
+// so the walk names it as having no root of its own and plans nothing.
+func TestUpdateRetiresARootWithNoLocalTree(t *testing.T) {
+	const repo = enrolledRootsSandbox
+	r := newEnrolledRootsRig(t, enrolledRootsOpts{
+		repos: []string{repo}, rooted: []string{repo}, proxy: true, forget: true, noTree: true,
+	})
+	out, err := r.update(t)
+	if err != nil {
+		t.Fatalf("one fugaro update did not retire a root whose tree this machine does not hold: %v\n%s", err, out)
+	}
+	slug := r.slug[repo]
+	for _, want := range []string{
+		"deleted the orphaned Cloud Run job " + enrolledJobName(slug),
+		"deleted the orphaned Cloud Run job " + enrolledCheckJobName(slug),
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the run does not say %q:\n%s", want, out)
+		}
+	}
+	// The line the release notes were named in is gone, and nothing took its
+	// place: the retirement is made here.
+	for _, absent := range []string{"holds no copy of the tree", "the release notes say how"} {
+		if strings.Contains(out, absent) {
+			t.Errorf("the run still hands the retirement back to the owner (%q):\n%s", absent, out)
+		}
+	}
+	// The plan is a destroy plan of the root this run wrote, and it is the only
+	// plan of this root -- the tree the module declares is not on this machine
+	// to plan.
+	if !callsPlanDestroy(r.calls(t)) {
+		t.Errorf("the retirement planned no destroy:\n%s", strings.Join(r.retireCalls(t), "\n"))
+	}
+	if n := len(r.ran(t, "state rm")); n != 3 {
+		t.Errorf("state rm ran %d time(s), want one per address the removal set holds: %q", n, r.retireCalls(t))
+	}
+	if _, err := os.Stat(r.destroyRootFile(t, repo, "main.tf")); err != nil {
+		t.Errorf("the update prepared no destroy-only root: %v", err)
+	}
+	// The workdir the release behind owns stays empty: gcp/roots/repo is the
+	// seam ReuseWorkdir opens for that release's copy, and only for it.
+	if _, err := os.Stat(r.releaseRootDir(t, repo)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the update wrote gcp/roots/repo, the seam ReuseWorkdir owns for the release behind's own copy: %v", err)
+	}
+	// Both jobs carry deletion_protection in the state, so the API delete is what
+	// finishes them, and the state object goes with the root.
+	if deletes := r.run.JobDeletes(); len(deletes) != 2 {
+		t.Fatalf("the API delete ran for %v, want both of the repository's jobs", deletes)
+	}
+	for _, job := range []string{enrolledJobName(slug), enrolledCheckJobName(slug)} {
+		if r.run.HasJob(job) {
+			t.Errorf("%s is still there after the update", job)
+		}
+	}
+	if names := r.stateObjects(t, repo); len(names) != 0 {
+		t.Errorf("the retired repository still holds %v in gs://%s", names, initStateBucket)
+	}
+
+	// The second update: the root and its state object are gone, so the walk
+	// plans no destroy, removes no address and deletes no job.
+	before := len(r.calls(t))
+	out2, err := r.update(t)
+	if err != nil {
+		t.Fatalf("the second update failed over a repository that has no root left: %v\n%s", err, out2)
+	}
+	want := "Nothing to retire: " + repo + " has no Terraform state of its own"
+	if !strings.Contains(out2, want) {
+		t.Errorf("the second update does not say %q:\n%s", want, out2)
+	}
+	second := r.calls(t)[before:]
+	if len(planDestroys(second)) != 0 {
+		t.Errorf("the second update planned a destroy of a root that is already gone: %q", second)
+	}
+	if n := len(r.ran(t, "state rm")); n != 3 {
+		t.Errorf("state rm ran %d time(s) over both updates, want the first update's three and no more: %q", n, r.retireCalls(t))
+	}
+	if deletes := r.run.JobDeletes(); len(deletes) != 2 {
+		t.Errorf("the second update deleted %v through the API, want the first update's two and no more", deletes)
+	}
+}
+
+// TestRetireWaitsOnInFlightWithNoLocalTree: F38 on #5124's path. The in-flight
+// rule is asked of the state and the jobs, not of the tree, so it holds exactly
+// as it does on the seeded-tree path: the update names the job a run is
+// executing on and leaves the whole root -- and nothing of it is removed,
+// planned or deleted in the meantime.
+func TestRetireWaitsOnInFlightWithNoLocalTree(t *testing.T) {
+	const repo = enrolledRootsSandbox
+	r := newEnrolledRootsRig(t, enrolledRootsOpts{
+		repos: []string{repo}, rooted: []string{repo}, proxy: true, noTree: true,
+		runningOn: enrolledJobNameMust(t, repo),
+	})
+	job := enrolledJobName(r.slug[repo])
+	out, err := r.update(t)
+	if err != nil {
+		t.Fatalf("the update failed over a repository whose job is running a run: %v\n%s", err, out)
+	}
+	want := "note: " + repo + "'s own root is not retired here: a run is executing on " + job +
+		"; a later update retires it once that run has finished"
+	if !strings.Contains(out, want) {
+		t.Errorf("the run does not say %q:\n%s", want, out)
+	}
+	if callsPlanDestroy(r.calls(t)) || len(r.ran(t, "state rm")) != 0 || len(r.ran(t, "apply")) != 1 {
+		t.Errorf("the walk retired a root whose job has a run in flight: %q", r.retireCalls(t))
+	}
+	for _, j := range []string{job, enrolledCheckJobName(r.slug[repo])} {
+		if !r.run.HasJob(j) {
+			t.Errorf("%s is gone, and deleting it takes the execution running on it with it", j)
+		}
+	}
+	if len(r.run.JobDeletes()) != 0 {
+		t.Errorf("the update deleted %v through the API", r.run.JobDeletes())
+	}
+	if names := r.stateObjects(t, repo); len(names) == 0 {
+		t.Errorf("the state object went, so a later update has nothing left to retire")
+	}
+}
+
+// TestUpdateLiftsTheGuardAfterARootWithNoLocalTree: the walk retires every
+// repository of the project through ONE initRun, so #5124's fact — this
+// repository's workdir holds no copy of the tree its state was applied with, so
+// this run plans the destroy from a root of its own — is the repository's and
+// not the run's (retireFromStateOnly). The repository whose copy this machine
+// lacks is retired first here; the one behind it, whose workdir does hold the
+// copy, still has that copy's registry guard lifted
+// (infra.LiftRegistryPreventDestroy). A flag left set would skip the lift, and
+// the destroy plan of a copy that carries lifecycle.prevent_destroy aborts
+// AFTER the retirement took its addresses out of the state, leaving them
+// unmanaged.
+func TestUpdateLiftsTheGuardAfterARootWithNoLocalTree(t *testing.T) {
+	const seeded = enrolledRootsSandbox
+	// The walk is canonical, so the repository whose copy this machine lacks is
+	// the one that runs first: acme/other before acme/sandbox.
+	const lacks = enrolledRootsSibling
+	r := newEnrolledRootsRig(t, enrolledRootsOpts{
+		repos: []string{seeded, lacks}, rooted: []string{seeded, lacks}, proxy: true,
+	})
+	// The copy the release behind wrote for the first repository is not on this
+	// machine: the state the bucket holds is all this update has of it (#5124).
+	if err := os.RemoveAll(r.releaseRootDir(t, lacks)); err != nil {
+		t.Fatal(err)
+	}
+	// The copy the second repository's workdir holds predates DG3: it still
+	// carries the registry's own guard, which the retirement lifts out of that
+	// copy for its one plan and apply.
+	path := filepath.Join(r.repoWorkdirOf(t, seeded), "gcp", "modules", "repo", "registry.tf")
+	guarded := strings.Replace(guardlessRegistryTF,
+		"  count = var.registry ? 1 : 0\n",
+		"  count = var.registry ? 1 : 0\n  lifecycle {\n    prevent_destroy = true\n  }\n", 1)
+	if err := os.WriteFile(path, []byte(guarded), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The walk's own state reads, in the walk's own order: the last entry
+	// repeats, so the second repository's read answers with its own document
+	// however many reads the first one takes.
+	r.script["show -json@repo"] = []map[string]any{
+		{"stdout": repoRootStateDoc(t, r.slug[lacks])},
+		{"stdout": repoRootStateDoc(t, r.slug[seeded])},
+	}
+	r.script["show@repo"] = map[string]any{"stdout": sharedDestroyPlan(t)}
+	r.script["plan"] = map[string]any{"exit": 2}
+	r.save(t)
+	out, err := r.update(t)
+	if err != nil {
+		t.Fatalf("the update failed over a project of two rooted repositories: %v\n%s", err, out)
+	}
+	// The premise: the walk read the repository without the copy first. A walk
+	// that ever does not no longer exercises a fact left over from one
+	// repository to the next, and this test would pass for the wrong reason.
+	first, second := strings.Index(out, enrolledJobName(r.slug[lacks])), strings.Index(out, enrolledJobName(r.slug[seeded]))
+	if first < 0 || second < 0 || first > second {
+		t.Fatalf("the walk did not read %s before %s (at %d and %d), which is what this test turns on:\n%s",
+			lacks, seeded, first, second, out)
+	}
+	if _, err := os.Stat(r.destroyRootFile(t, lacks, "main.tf")); err != nil {
+		t.Errorf("the update did not retire %s from the state alone: %v", lacks, err)
+	}
+	if b, err := os.ReadFile(path); err != nil {
+		t.Fatal(err)
+	} else if strings.Contains(string(b), "prevent_destroy") {
+		t.Errorf("%s's copy still carries the guard, so the flag set for %s skipped this root's lift:\n%s\ncalls:\n%s",
+			seeded, lacks, b, strings.Join(r.retireCalls(t), "\n"))
 	}
 }
 

@@ -12,8 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -148,11 +146,11 @@ type Plan struct {
 	// to unless AllowReplace is set by the caller.
 	DestDigest   string
 	AllowReplace bool
-	// OwnEarlier is the release version whose published image is exactly what
-	// the destination tag holds, when it holds one: set by the caller from
-	// OwnEarlier, and the proof that a tag which is not the release's image is
-	// still an image this source published, so moving it replaces nothing foreign.
-	OwnEarlier string
+	// OwnEarlier is true when the destination tag holds an image one of
+	// Fugaro's own releases published: set by the caller from OwnEarlier, and
+	// the proof that a tag which is not the release's image is still Fugaro's,
+	// so moving it replaces nothing foreign.
+	OwnEarlier bool
 	// TotalBytes is every blob, TransferBytes the ones missing at the
 	// destination. They inform; whether there is something to do is
 	// decided by Present alone (a copy may be the manifest alone).
@@ -313,88 +311,143 @@ func (m *Mirror) Copy(ctx context.Context, p *Plan) (Result, error) {
 	return res, nil
 }
 
-// maxEarlierReleases bounds how many of the source's older release tags
-// OwnEarlier reads: a destination more releases behind than this is left to
-// the person's own --replace-image.
-const maxEarlierReleases = 40
-
-var releaseTagRE = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
-
-// OwnEarlier says whether the destination tag the plan found (DestDigest)
-// is the image of an earlier release the plan's own source published, and
-// returns that release's version. It rests on the anchor the copy itself
-// rests on, the source's release tags, and on nothing else: the digest of
-// each older X.Y.Z tag is read from the source (the linux/amd64 image a copy
-// of it would write) and compared. A destination that matches none is a
-// customised or foreign image, and a source that cannot be listed or read
-// proves nothing, so both answer "" and the caller keeps its refusal.
-func (m *Mirror) OwnEarlier(ctx context.Context, p *Plan) string {
+// OwnEarlier says whether the destination tag the plan found (DestDigest) is
+// an image one of Fugaro's own releases published, so the tag may be moved
+// off it to this release's image with no flag. It decides by the image's own
+// label, never by walking the source's tags: the destination's linux/amd64
+// image is read — a manifest and its config, resolving an index the way a
+// copy writes one — and recognised when the config carries the licence label
+// every release image does, whatever manifest bytes, media type or shape an
+// earlier copy left. Reading one image rather than every release's manifest
+// is what lets an installation any number of releases behind converge: the
+// label does not change between releases, so no horizon and no exact shape
+// ties recognition to the release being installed. An image built on top of
+// one of ours inherits the label and is treated as ours; only an image with
+// no label (a foreign digest) is refused, and a destination that cannot be
+// read proves nothing, so it answers false and the caller keeps its refusal.
+func (m *Mirror) OwnEarlier(ctx context.Context, p *Plan) bool {
 	if p.DestDigest == "" || p.Present {
-		return ""
+		return false
 	}
-	resp, err := m.srcGet(ctx, p.Source, "/tags/list", "")
+	raw, ok := m.destImageManifest(ctx, p.Dest)
+	if !ok {
+		return false
+	}
+	cfgDigest, ok := manifestConfig(raw)
+	if !ok {
+		return false
+	}
+	cfg, err := m.destBlobBytes(ctx, p.Dest, cfgDigest)
 	if err != nil {
-		return ""
+		return false
 	}
-	defer resp.Body.Close()
-	raw, err := readCapped(resp.Body, m.limits().Manifest)
-	if err != nil {
-		return ""
-	}
-	var list struct {
-		Tags []string `json:"tags"`
-	}
-	if json.Unmarshal(raw, &list) != nil {
-		return ""
-	}
-	var older []string
-	for _, t := range list.Tags {
-		if releaseTagRE.MatchString(t) && t != p.Source.Tag {
-			older = append(older, t)
-		}
-	}
-	sort.Slice(older, func(i, j int) bool { return releaseNewer(older[i], older[j]) })
-	if len(older) > maxEarlierReleases {
-		older = older[:maxEarlierReleases]
-	}
-	for _, t := range older {
-		ref := p.Source
-		ref.Tag = t
-		if d, err := m.imageDigest(ctx, ref); err == nil && d == p.DestDigest {
-			return t
-		}
-	}
-	return ""
+	return isFugaroImage(cfg)
 }
 
-func releaseNewer(a, b string) bool {
-	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
-	for i := 0; i < 3; i++ {
-		x, _ := strconv.Atoi(pa[i])
-		y, _ := strconv.Atoi(pb[i])
-		if x != y {
-			return x > y
-		}
+// licenceLabel is the label the release images carry their licence under;
+// fugaroLicenceMarker is the subscription reference in its value, which no
+// foreign image carries. Together they are the image's own mark of being
+// Fugaro's, read instead of the source's release tags.
+const (
+	licenceLabel        = "org.opencontainers.image.licenses"
+	fugaroLicenceMarker = "LicenseRef-Fugaro-Subscription"
+)
+
+// manifestConfig is an image manifest's config digest.
+func manifestConfig(raw []byte) (string, bool) {
+	var im struct {
+		Config struct {
+			Digest string `json:"digest"`
+		} `json:"config"`
 	}
-	return false
+	if json.Unmarshal(raw, &im) != nil || !digestRE.MatchString(im.Config.Digest) {
+		return "", false
+	}
+	return im.Config.Digest, true
 }
 
-// imageDigest is the digest of the image manifest a copy of ref would write:
-// the tag's own, or the linux/amd64 entry of an index (Plan's rule).
-func (m *Mirror) imageDigest(ctx context.Context, ref Ref) (string, error) {
-	top, digest, mt, err := m.getManifest(ctx, ref, ref.Tag)
+// isFugaroImage reports whether an image config is one of Fugaro's own: its
+// licence label names the subscription reference every release image carries.
+// An image built on top of a release image inherits the label and answers
+// true too — the label is the whole of the test, and the shape is never read.
+func isFugaroImage(cfg []byte) bool {
+	var c struct {
+		Config struct {
+			Labels map[string]string `json:"Labels"`
+		} `json:"config"`
+	}
+	if json.Unmarshal(cfg, &c) != nil {
+		return false
+	}
+	return strings.Contains(c.Config.Labels[licenceLabel], fugaroLicenceMarker)
+}
+
+// destImageManifest reads the destination tag's linux/amd64 image manifest
+// with the person's token, resolving an index the way a copy writes one.
+func (m *Mirror) destImageManifest(ctx context.Context, dst Ref) ([]byte, bool) {
+	raw, mt, err := m.destManifest(ctx, dst, dst.Tag)
 	if err != nil {
-		return "", err
+		return nil, false
 	}
 	if !isIndex(mt) {
-		return digest, nil
+		return raw, true
 	}
-	child, err := amd64Entry(top)
+	child, err := amd64Entry(raw)
 	if err != nil {
-		return "", err
+		return nil, false
 	}
-	_, d, _, err := m.getChild(ctx, ref, child)
-	return d, err
+	childRaw, mt2, err := m.destManifest(ctx, dst, child)
+	if err != nil || isIndex(mt2) {
+		return nil, false
+	}
+	return childRaw, true
+}
+
+// destManifest reads one manifest from the destination.
+func (m *Mirror) destManifest(ctx context.Context, dst Ref, ref string) (raw []byte, mediaType string, err error) {
+	resp, err := m.dstDo(ctx, dst, http.MethodGet, "/manifests/"+ref, map[string]string{"Accept": acceptManifest}, nil, 0)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("reading %s's manifest %s: HTTP %d", dst, ref, resp.StatusCode)
+	}
+	raw, err = readCapped(resp.Body, m.limits().Manifest)
+	if err != nil {
+		return nil, "", err
+	}
+	mediaType = strings.TrimSpace(strings.SplitN(resp.Header.Get("Content-Type"), ";", 2)[0])
+	switch mediaType {
+	case mtOCIManifest, mtOCIIndex, mtDockerManif, mtDockerList:
+	default:
+		return nil, "", fmt.Errorf("%s's manifest has the media type %q", dst, mediaType)
+	}
+	return raw, mediaType, nil
+}
+
+// destBlobBytes reads a blob from the destination with the person's token and
+// checks its digest: the config of an image whose manifest was just read. The
+// GET follows the redirect Artifact Registry answers a blob with, so the read
+// works where the registry serves blobs from storage.
+func (m *Mirror) destBlobBytes(ctx context.Context, dst Ref, digest string) ([]byte, error) {
+	u := m.base(dst.Host) + "/v2/" + dst.Repo + "/blobs/" + digest
+	resp, err := m.dstSend(ctx, dst, m.dstBlobClient(dst.Host), http.MethodGet, u, nil, nil, 0, m.idle())
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("reading %s's blob %s: HTTP %d", dst, digest, resp.StatusCode)
+	}
+	raw, err := readCapped(resp.Body, m.limits().Manifest)
+	if err != nil {
+		return nil, err
+	}
+	if got := sum(raw); got != digest {
+		return nil, fmt.Errorf("%w: %s's blob %s hashes to %s", ErrDigestMismatch, dst, digest, got)
+	}
+	return raw, nil
 }
 
 func (m *Mirror) checkSource(r Ref) error {
@@ -911,14 +964,43 @@ func (m *Mirror) dstClient(host string) *http.Client {
 	}
 }
 
+// dstBlobClient reads a blob from the destination: Artifact Registry answers a
+// blob GET with a 302 to the download URL, so the redirect is followed with no
+// Authorization and no downgrade to http, the way the source client follows
+// ghcr's blob redirect. The token still goes to the destination host alone
+// (authTransport).
+func (m *Mirror) dstBlobClient(host string) *http.Client {
+	base, _ := url.Parse(m.base(host))
+	return &http.Client{
+		Transport: &authTransport{rt: m.transport(), host: base.Host, ts: m.Token, follow: true},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			switch {
+			case len(via) >= 5:
+				return errors.New("too many redirects")
+			case base != nil && base.Scheme == "https" && req.URL.Scheme != "https":
+				return fmt.Errorf("refusing a redirect to %s: not https", redact(req.URL))
+			}
+			req.Header.Del("Authorization")
+			return nil
+		},
+	}
+}
+
 type authTransport struct {
 	rt   http.RoundTripper
 	host string
 	ts   oauth2.TokenSource
+	// follow passes an off-host request through with no credential rather than
+	// refusing it: the download URL a blob GET redirects to is another host,
+	// and no Authorization may go to it.
+	follow bool
 }
 
 func (a *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Host != a.host {
+		if a.follow {
+			return a.rt.RoundTrip(req)
+		}
 		return nil, fmt.Errorf("refusing to send the registry credential to %s", req.URL.Host)
 	}
 	if a.ts == nil {
@@ -943,6 +1025,13 @@ func (m *Mirror) dstDoURL(ctx context.Context, dst Ref, method, u string, hdr ma
 }
 
 func (m *Mirror) dstDoIdle(ctx context.Context, dst Ref, method, u string, hdr map[string]string, body io.Reader, size int64, idle time.Duration) (*http.Response, error) {
+	return m.dstSend(ctx, dst, m.dstClient(dst.Host), method, u, hdr, body, size, idle)
+}
+
+// dstSend runs one destination request with the given client, under the idle
+// guard; dstDoIdle uses the token-only client, the blob client the one that follows
+// a blob redirect.
+func (m *Mirror) dstSend(ctx context.Context, dst Ref, client *http.Client, method, u string, hdr map[string]string, body io.Reader, size int64, idle time.Duration) (*http.Response, error) {
 	gctx, g := m.guardFor(ctx, idle)
 	if body != nil {
 		body = guardReader{body, g}
@@ -961,7 +1050,7 @@ func (m *Mirror) dstDoIdle(ctx context.Context, dst Ref, method, u string, hdr m
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	resp, err := m.dstClient(dst.Host).Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		err = g.err(err)
 		g.stop()

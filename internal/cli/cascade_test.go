@@ -14,7 +14,7 @@ import (
 )
 
 // cascadeCLI is the fugaro.yaml a repository asking for the cascade writes:
-// agent.auth: cascade and nothing else about it. What the cascade is *for* is
+// auth: cascade and nothing else about it. What the cascade is *for* is
 // the operator's answer (O2) and lives in the project policy, never here.
 const cascadeCLI = `version: 1
 project: aurora
@@ -112,7 +112,7 @@ func cascadeOtherProject(t *testing.T, name, policy string) {
 // which asked validate to judge a cascade file's gateway over the run's
 // effective mode, the published policy node's budget.mode overlaid onto the
 // project config's ceiling — is gone with cascadeProblems (R3, RA6): a
-// repository writes no auth mode, so validate reads no policy node and judges
+// repository writes no auth setting, so validate reads no policy node and judges
 // no cascade gateway, and the assertion it made ("a cascade file whose policy
 // sets the mode is admitted") is now true of every cascade file before the
 // node is read. The launch's own half of that rule (cascadeLaunchRefusal)
@@ -125,7 +125,7 @@ func cascadeOtherProject(t *testing.T, name, policy string) {
 // published policy … a cascade file is refused": validate judged the cascade's
 // O2 switch over the published policy node (cascadeProblems) and refused a
 // cascade file it could not prove enabled. That rule is gone with the retired
-// auth key (R3, RA6) — a repository writes no auth mode, so validate reads no
+// auth key (R3, RA6) — a repository writes no auth setting, so validate reads no
 // policy node and no cascade file is refused for one — so the sentence named a
 // read and a refusal the command no longer makes. The usage string is what
 // `fugaro validate --help` prints and what the generated CLI reference's row
@@ -162,7 +162,7 @@ func TestValidateOfflineHelpNamesTheBucketRead(t *testing.T) {
 
 // TestValidateRefusesCascadeWithBudgetOff is where a cascade workflow whose
 // budget is off is answered now: at the key the word was written at, with the
-// one text every door refuses it with (AB2, D3022) — not at agent.auth, which
+// one text every door refuses it with (AB2, D3022) — not at auth, which
 // is where the gateway rule answered it while a mode could leave a cascade run
 // with nothing to carry its calls.
 //
@@ -311,16 +311,16 @@ func TestShiftReleaseMovesThePatchFirst(t *testing.T) {
 
 // TestCascadeSkewNamesTheLayerTheValueCameFrom: the subject of both messages
 // names the thing that put the cascade in effect, and a resolved value is not
-// proof that the repository's own file asked for it. agent.auth resolves like
+// proof that the repository's own file asked for it. auth resolves like
 // every other key — the repository's value, else the workflow's profile's,
 // else the project layer's defaults (config.Resolve) — so an installation
-// whose layer defaults agent.auth to cascade runs every repository it covers
+// whose layer defaults auth to cascade runs every repository it covers
 // through the cascade with no fugaro.yaml saying so, and a subject that
 // always said "fugaro.yaml's" would send that operator to a line their file
 // does not have (the misattribution annotate() avoids on a problem, and
 // doctor's oauth-token-allowed check avoids in its message).
 //
-// src is config.Resolution.SourceOf("agent.auth"), which is what repoEngine
+// src is config.Resolution.SourceOf("auth"), which is what repoEngine
 // passes; a source this cannot name is named rather than guessed at, so a
 // value that reaches the config some new way is still not attributed to a
 // file. The pair of messages is checked through refuseCascadeSkew, not just
@@ -330,13 +330,13 @@ func TestShiftReleaseMovesThePatchFirst(t *testing.T) {
 // the fugaro.yaml wording — the layer rows fail, and the refusal tells the
 // operator of a layered installation to edit a line their file does not
 // have. Mutation (pass config.SourceRepo where repoEngine has
-// rf.Res.SourceOf("agent.auth")): TestRepoEngineNamesTheProjectLayerThatAsksForTheCascade
+// rf.Res.SourceOf("auth")): TestRepoEngineNamesTheProjectLayerThatAsksForTheCascade
 // fails, which is the call site this test cannot see.
 
 // TestCascadeSinceIsTheReleaseTheDocsAndSchemasName: the constant's number is
 // stated to three other readers, and each of them acts on it. docs/release.md's
 // "Before you tag" bullet is what a release verifies the constant against
-// ("currently `\"0.10.0\"`"), and the two schemas' agent.auth descriptions tell
+// ("currently `\"0.10.0\"`"), and the two schemas' auth descriptions tell
 // an author editing a fugaro.yaml which release stops refusing the value
 // ("Fugaro before 0.10.0 refuses the value"). A constant that moves alone leaves
 // one of those readers a number that is not the one the gate judges with — the
@@ -386,20 +386,20 @@ func TestShiftReleaseMovesThePatchFirst(t *testing.T) {
 // not have noticed: it calls the gate itself).
 
 // TestRepoEngineNamesTheProjectLayerThatAsksForTheCascade is the subject's
-// call site: the repository's fugaro.yaml here sets no agent.auth at all, and
+// call site: the repository's fugaro.yaml here sets no auth at all, and
 // the project layer it resolves over defaults it to cascade, so the cascade
 // is in effect without the file asking for it. repoEngine has to hand the
 // gate the source of the value it read (rf.Res.SourceOf), not the fact that
 // the value exists: a gate told "the file" would send this operator to edit a
 // line their fugaro.yaml does not have, when the fix is in the layer or in
-// an agent.auth line they would add to their own file.
+// an auth line they would add to their own file.
 //
 // The layer is the one findLayer reads (the local config's own bucket_url,
 // written as a file:// bucket with config.LayerKey in it), the same seam
 // doctor's layer tests use, so the resolution really runs over it.
 //
 // Mutation (run, restored): pass config.SourceRepo instead of
-// rf.Res.SourceOf("agent.auth") in repoEngine — this test fails on the
+// rf.Res.SourceOf("auth") in repoEngine — this test fails on the
 // refusal naming fugaro.yaml for a value the file does not carry, and
 // cascadeSubject's own test cannot see it (it calls the function directly).
 
@@ -419,7 +419,7 @@ workflows:
 `
 
 // The launch's own cascade gate (cascadeLaunchRefusal) is gone with the auth it
-// read (R1, D3762): a document's agent.auth no longer reaches the launcher, so
+// read (R1, D3762): a document's auth no longer reaches the launcher, so
 // the switch's own rules are refused where they are read — `fugaro validate`
 // refuses such a document, and a run that gets past it meets the same rules at
 // bootstrap. What a launch still refuses about a cascade *file* is nothing of

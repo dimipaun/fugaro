@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -15,7 +14,7 @@ import (
 
 // This file is `fugaro accounts cascade`: the credentials cascade of
 // docs/config-ownership, D2613's spelling of it
-// (`fugaro accounts cascade set [--fallback ...]`).
+// (`fugaro accounts cascade set [--backoff-initial ...]`).
 //
 // Why it exists. The node's `credentials` block decides what a run does when the
 // credential it is calling with is exhausted: whether it waits for the shared
@@ -75,14 +74,12 @@ does.`,
 	return cmd
 }
 
-// accountsCascadeOptions are the six leaves `set` writes and the layer. The
+// accountsCascadeOptions are the four leaves `set` writes and the layer. The
 // three of them whose flag takes a value of its own default to the zero value,
 // and which of them the caller passed is read from the flag set and never from
 // the value: `--concurrency-per-token 0` and a run nobody passed that flag to
 // are two different writes, and only one of them is the widening one.
 type accountsCascadeOptions struct {
-	fallback            string
-	waitThreshold       string
 	backoffInitial      string
 	backoffCap          string
 	stopAfterExhaustion bool
@@ -99,14 +96,10 @@ func newAccountsCascadeSetCmd() *cobra.Command {
 left out keeps what the file already holds, so one flag changes one member and
 touches nothing else: every comment and every other byte of the file are kept.
 
---fallback and --wait-threshold are retired: which source a run falls over to
-when its credential is exhausted, and whether it waits for a reset first, are
-the own order of the project's routing table's chain now
-(docs/model-credentials-routing/spec.md), so ` + "`fugaro routing ls`" + ` shows what serves
-each model and ` + "`fugaro routing set`" + ` writes the chain. Both are kept for one
-release so that a line already written down is answered rather than refused as
-an unknown flag, and neither is read; ` + "`fugaro update`" + ` carries a written ` + "`auto`" + `
-into the chain and leaves it out where the member said oauth-only.
+Which source a run falls over to when its credential is exhausted, and whether
+it waits for a reset first, are the own order of the project's routing table's
+chain (docs/model-credentials-routing/spec.md), so ` + "`fugaro routing ls`" + ` shows what
+serves each model and ` + "`fugaro routing set`" + ` writes the chain.
 
 --backoff-initial and --backoff-cap are the wait a credential is held for when
 its exhaustion came with no reset time: the first wait and the longest the
@@ -133,8 +126,6 @@ local; --layer with any other layer is refused naming the one it does have.`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.fallback, "fallback", "", "retired: the project's routing table's chain says which source a run falls over to, and `fugaro routing set` writes it")
-	f.StringVar(&o.waitThreshold, "wait-threshold", "", "retired: a run moves to the next source of the chain at once rather than waiting for a reset")
 	f.StringVar(&o.backoffInitial, "backoff-initial", "", "the first wait for a credential whose exhaustion came with no reset time (a duration; default 15m)")
 	f.StringVar(&o.backoffCap, "backoff-cap", "", "the longest that wait doubles to (a duration; default 5h, and a cap below the first wait is refused)")
 	f.BoolVar(&o.stopAfterExhaustion, "stop-after-exhaustion-per-window", true, "stop the runs that need a credential which has exhausted its window (the default; --stop-after-exhaustion-per-window=false lets them spend past it)")
@@ -143,47 +134,13 @@ local; --layer with any other layer is refused naming the one it does have.`,
 	return cmd
 }
 
-// cascadeRetiredMembers are the two leaves `accounts cascade set` wrote until
-// MG4 (R4 of docs/model-credentials-routing/reconciliation.md): a chain's own
-// order replaces the paid fallback and the wait before failing over, so
-// `fugaro update` writes a key into the chain where `fallback: auto` was set and
-// leaves it out where it was oauth-only, and a run moves to the next source at
-// once rather than waiting for a reset. Release 2 rejects both; this release
-// reads them, and the flags below stay for one release so that a line already
-// written down is answered rather than refused as an unknown flag.
-var cascadeRetiredMembers = []cascadeRetiredMember{
-	{flag: "fallback", key: "credential_cascade.fallback", leaf: "fallback"},
-	{flag: "wait-threshold", key: "credential_cascade.wait_threshold", leaf: "wait_threshold"},
-}
-
-// cascadeRetiredMember is one of them: the flag it was written with, the
-// registry key a refusal names it by, and the leaf the file spells.
-type cascadeRetiredMember struct{ flag, key, leaf string }
-
-// accountsCascadeRetiredLeaf reports whether a leaf of the cascade block is one
-// of the two the chain replaced, so that what this command offers a person —
-// the flags a call with none is told to pass — is the members it still writes.
-func accountsCascadeRetiredLeaf(leaf string) bool {
-	return slices.ContainsFunc(cascadeRetiredMembers, func(r cascadeRetiredMember) bool { return r.leaf == leaf })
-}
-
 // runAccountsCascadeSet is the order every settings write in this family takes:
 // everything that can refuse refuses on the values this run was given, and the
 // file is read only once the write is one that can land.
 func runAccountsCascadeSet(cmd *cobra.Command, o accountsCascadeOptions) error {
-	// The two members the chain replaced, refused before the file is read and
-	// before any gate: this release still READS them (the node's own member is
-	// what `fugaro update` carries into the chain), and this command no longer
-	// writes them, so a run's failover is the table's to state.
-	for _, retired := range cascadeRetiredMembers {
-		if cmd.Flags().Changed(retired.flag) {
-			return accountsRetiredAccess(retired.key)
-		}
-	}
-	// The row this run reads the layer off is a member it still writes, never one
-	// of the two above: all six share the one layer, and anchoring on a retired
-	// member would leave this command reading its own layer off a key the release
-	// after this one refuses to know.
+	// The row this run reads the layer off is a member it writes: the block's
+	// members share the one layer, and anchoring on any of them names the layer
+	// the write lands in.
 	sel, lc, err := settingsSelection()
 	if err != nil {
 		return err
@@ -269,10 +226,7 @@ func accountsCascadeEdit(cmd *cobra.Command, old []byte, o accountsCascadeOption
 	next := old
 	var wrote []accountsCascadeWritten
 	for _, leaf := range cascadeWriterLeaves {
-		// A retired member never reaches here — runAccountsCascadeSet refuses its
-		// flag before the file is read — and skipping it here as well is what keeps
-		// the editor from writing one if that refusal ever moves.
-		if !cmd.Flags().Changed(leaf.flag) || accountsCascadeRetiredLeaf(leaf.leaf) {
+		if !cmd.Flags().Changed(leaf.flag) {
 			continue
 		}
 		value := accountsCascadeValue(leaf.leaf, o)
@@ -299,9 +253,9 @@ func accountsCascadeEdit(cmd *cobra.Command, old []byte, o accountsCascadeOption
 // exhausted its window may still carry, and the number of runs holding one
 // shared credential at a time.
 //
-// D142's third widening, the paid fallback, is not here: it is one of the two
-// members the chain replaced and this command no longer writes it (MG4,
-// cascadeRetiredMembers).
+// D142's third widening, the paid fallback, is not here: it is the chain of the
+// project's routing table that spends the paid tiers, and this command no
+// longer writes the member (MG4 of docs/model-credentials-routing/).
 func accountsCascadeWidens(leaf, value string) string {
 	switch {
 	case leaf == "stop_after_exhaustion_per_window" && value == "false":
@@ -366,10 +320,6 @@ func accountsCascadeCommand(cmd *cobra.Command, o accountsCascadeOptions) string
 // was written.
 func accountsCascadeValue(leaf string, o accountsCascadeOptions) string {
 	switch leaf {
-	case "fallback":
-		return o.fallback
-	case "wait_threshold":
-		return o.waitThreshold
 	case "backoff.initial":
 		return o.backoffInitial
 	case "backoff.cap":
@@ -386,9 +336,6 @@ func accountsCascadeValue(leaf string, o accountsCascadeOptions) string {
 func accountsCascadeFlagList() string {
 	flags := make([]string, 0, len(cascadeWriterLeaves))
 	for _, leaf := range cascadeWriterLeaves {
-		if accountsCascadeRetiredLeaf(leaf.leaf) {
-			continue
-		}
 		flags = append(flags, leaf.flagArg())
 	}
 	return strings.Join(flags, ", ")

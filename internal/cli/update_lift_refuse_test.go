@@ -40,7 +40,6 @@ project: aurora
 gcp_project: ` + initProject + `
 git: { provider: github, base_branch: main }
 agent:
-  auth: oauth
   model: acme-repository-model
 ab: { rate: 0 }
 rigor:

@@ -75,7 +75,7 @@ type budgetRig struct {
 	out    string
 }
 
-func e2eBudgetConfig(t *testing.T, auth string) string {
+func e2eBudgetConfig(t *testing.T) string {
 	t.Helper()
 	cfg := testutil.FixtureFiles(t)["fugaro.yaml"]
 	out := strings.Replace(cfg, "  review_rounds: 2\n", `  review_rounds: 2
@@ -85,16 +85,6 @@ func e2eBudgetConfig(t *testing.T, auth string) string {
 `, 1)
 	if out == cfg {
 		t.Fatal("fixture has no review_rounds line")
-	}
-	// The pins are the rig's whichever auth it runs: the service is this run's
-	// upstream either way (F30), so the gateway prices its calls and a model it
-	// cannot price stops the run at bootstrap.
-	if auth == "oauth" {
-		swapped := strings.Replace(out, "auth: api-key", "auth: oauth", 1)
-		if swapped == out {
-			t.Fatal("fixture has no auth line")
-		}
-		out = swapped
 	}
 	return out
 }
@@ -106,7 +96,7 @@ func runBudget(t *testing.T, auth, mode, script string, onStart func(r *budgetRi
 	testutil.IsolateGit(t)
 	r := &budgetRig{t: t}
 	files := testutil.FixtureFiles(t)
-	files["fugaro.yaml"] = e2eBudgetConfig(t, auth)
+	files["fugaro.yaml"] = e2eBudgetConfig(t)
 	files, layer := liftPins(files)
 	remote := testutil.NewRemote(t, files)
 	fugaro := testutil.BuildFugaro(t)
