@@ -674,9 +674,7 @@ func TestCatalogBuildRefusesAnImageOutsideTheSharedRegistry(t *testing.T) {
 	// another region of the same project therefore passes here and is refused
 	// where it matters, at the registry, whose grant is on one region's
 	// repository (build_shared, deploy/terraform/gcp/modules/repo/registry.tf).
-	// BuildSpec.check, which predates this path, has the same shape, so this
-	// is not a catalog build's own gap. Pinned so a change to it is not
-	// silent.
+	// Pinned so a change to it is not silent.
 	inRegion := s
 	inRegion.Image = "us-east1-docker.pkg.dev/proj-1234/" + regID + "/catalog-agent"
 	if _, err := CatalogBuildRequest("proj-1234", inRegion); err != nil {

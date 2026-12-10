@@ -285,8 +285,8 @@ var anchoredRefreshYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\n
 // a billable Cloud Build submission, never lenient like refreshPreflight's
 // earlier, flag-blind read (loadCheckoutConfigAt, lc==nil). A bucket that
 // cannot be read, with nothing cached, must refuse before refreshReload ever
-// hands a config to refreshBuilds, so submitAndWait (and Submit) are never
-// reached — the same contract fugaro run's own TestRunRefusesWhenTheLayerBucketIsUnreadable
+// hands a config to refreshBuilds, so no build is ever submitted — the same
+// contract fugaro run's own TestRunRefusesWhenTheLayerBucketIsUnreadable
 // pins for launches.
 //
 // Mutation (run, restore): change refreshReload's `cfg := rf.Cfg` back to
@@ -315,10 +315,9 @@ func TestRefreshReloadRefusesWhenTheLayerBucketIsUnreadable(t *testing.T) {
 	layerRead = func(context.Context, *blobx.Bucket) ([]byte, int64, error) {
 		return nil, 0, &net.OpError{Op: "dial", Err: errors.New("no route to host")}
 	}
-	// refreshReload itself refuses, so refreshBuilds (and submitAndWait,
-	// and Submit) is never even reached: there is nothing here to build
-	// against yet, which is the whole point — a build is never submitted
-	// over an unknown or stale layer.
+	// refreshReload itself refuses, so refreshBuilds is never even reached:
+	// there is nothing here to build against yet, which is the whole point —
+	// a build is never submitted over an unknown or stale layer.
 	if _, err := refreshReload(t.Context(), p); err == nil {
 		t.Fatal("reloaded despite an unreadable project layer bucket with nothing cached")
 	}
@@ -605,14 +604,9 @@ func buildTargetOpts(t *testing.T, r *anchorModeRig, o *initOptions) (*initEngin
 // account at all — and the account a build runs as is the whole point of this
 // step's own rule.
 //
-// Mutation (run, restore, both verified): drop BOTH skips and this test fails
-// on the first assertion — the step submits a request per workflow with no
-// service account at all and a hostless image name (`/acme-app-app-…`), which
-// gcp.BuildRequest refuses, so the update stops at this stage instead of
-// converging. Drop the repository-wide guard alone and the builds stay
-// unsubmitted (the per-workflow skip catches both) but the run reports a
-// repository with no image of its own as "No changes: every selected image is
-// built from its current base".
+// Mutation (run, restore): drop the repository-wide guard and this test fails
+// — the run reports a repository with no image of its own as "No changes:
+// every selected image is built from its current base".
 func TestRefreshBuildsSubmitsNoBuildForARepositoryTheCatalogCovers(t *testing.T) {
 	useVersion(t, "0.5.1")
 	r := newAnchorModeRig(t, refreshYAML, true)
