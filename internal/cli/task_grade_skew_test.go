@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 import ()
 
 // task_grade_skew_test.go is E4's half of the plan's second Convention: a task

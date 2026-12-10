@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels repo
+
 // repo_flag_census_test.go is UO4b: the sweep that follows UO4a's hiding of
 // `update --repo`. Plain `fugaro update` covers every repository (UO2), so no
 // non-test Go file may still name the hidden flag in a comment or a message:

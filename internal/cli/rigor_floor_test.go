@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels rigor
+
 import (
 	"encoding/json"
 	"slices"

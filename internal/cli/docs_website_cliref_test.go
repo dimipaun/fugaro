@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The CLI reference's drift tests (website plan, Task W0.4).
 //
 // website/content/cli-reference.md is generated from the command tree by

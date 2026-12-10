@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels buildrecord
+
 import (
 	"encoding/json"
 	"os"

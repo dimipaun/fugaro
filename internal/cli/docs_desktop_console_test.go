@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The console's Go-side contract tests (desktop-console plan, Task 0.1).
 //
 // This file is on Task 0.3's boundary test's allow-list as one of the Go files

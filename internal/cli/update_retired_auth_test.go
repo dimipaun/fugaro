@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // update_retired_auth_test.go is RA20's own update test: an installation at the
 // previous release whose repository's file still writes the retired
 // `auth` converges with one `fugaro update`, and the key is dropped and

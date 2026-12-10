@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // WU4's tests (docs/workspace-projects-users/implementation-plan.md).
 //
 // The rig is one member's world and nothing else: its GCP and Firebase projects

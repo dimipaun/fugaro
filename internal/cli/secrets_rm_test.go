@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels secrets
+
 import (
 	"encoding/json"
 	"net/http"

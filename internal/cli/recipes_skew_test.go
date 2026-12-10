@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels recipes
+
 import (
 	"bytes"
 	"context"

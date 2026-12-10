@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels prices
+
 import (
 	"testing"
 	"time"

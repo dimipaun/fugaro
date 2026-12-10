@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The Go/console boundary (desktop-console plan, Task 0.3; design section 8.1
 // item 4 and section 9.5 item 2).
 //

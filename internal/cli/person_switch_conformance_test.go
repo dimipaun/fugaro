@@ -14,6 +14,8 @@
 // internal/projectpolicy is a run-side package.
 package cli
 
+//fugaro:labels unplaced
+
 import (
 	"context"
 	"encoding/json"

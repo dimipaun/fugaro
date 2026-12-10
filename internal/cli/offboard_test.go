@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels offboard
+
 // `fugaro user offboard EMAIL` (DS2.4, D1935): the admin's command for taking
 // one member off the installation — the roster drops every grant that names
 // them, and the intake sweeps the prefix they stored.

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // I-RS's end-to-end test: one run on a PROFILE job, served over the real
 // credentials service by its claim set alone.
 //

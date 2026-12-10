@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels secrets
+
 import (
 	"os"
 	"slices"

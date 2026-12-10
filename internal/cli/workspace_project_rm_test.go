@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // workspace_project_rm_test.go is WU6's own file: what the detach does, held to
 // doubles of C1's and C2's seams, with no database, no network and no cloud in
 // the way (the plan's hermetic-tests rule).

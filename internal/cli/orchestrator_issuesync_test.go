@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels orchestrator
+
 // The daemon's issue-sync wiring, end to end (B4, D2718–D2720, D2728, D2742).
 //
 // A whole tick of the real daemon runs here — the seams `newTick` builds, the

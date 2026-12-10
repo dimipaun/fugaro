@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels billing
+
 import (
 	"bufio"
 	"context"

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // docs_no_anchor_flag_test.go is U9d of docs/update-from-anywhere: no live
 // document names the flag the anchor left behind.
 //

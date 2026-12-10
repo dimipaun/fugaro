@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels readyaml
+
 import (
 	"context"
 	"errors"

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels report
+
 // report_census_test.go is CL9: the pin that says which commands print through
 // the reporter and which do not (D1354).
 //

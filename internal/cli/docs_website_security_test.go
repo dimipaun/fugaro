@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The security page's source (website plan, Task W0.5).
 //
 // website/content/security.md is SECURITY.md rendered, and nothing else. The

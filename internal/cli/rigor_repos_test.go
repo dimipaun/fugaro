@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels rigor
+
 import (
 	"strings"
 	"testing"

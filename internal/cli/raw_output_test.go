@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // raw_output_test.go is CO3: no path prints the Terraform or docker stream on
 // the terminal (D3438). What a person reads is the run's own account — one
 // line per step, and the plan in plain words — and the whole of what the

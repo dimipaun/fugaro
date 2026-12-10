@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels orchestrator
+
 // The daemon's own identity at the installation's credentials service (F19, O2;
 // orchestrator_identity.go): the account it mints as, the audience it mints
 // for, the refusals a machine that cannot mint one gets, and the two callers

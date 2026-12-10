@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The staged "ee edition" workflow (ee-reorg plan task E1.6, design section 12 G1).
 //
 // G1 has two halves and the repository can prove only one of them offline:

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // GV4's end-to-end test: a coder stage runs on a mapped Gemini model through
 // the chain, and the project's Vertex answers it.
 //

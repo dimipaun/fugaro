@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The workspaces design folder, pinned.
 //
 // docs/workspaces/ is a design folder whose design is built: README.md (the

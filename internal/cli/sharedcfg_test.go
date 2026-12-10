@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels sharedcfg
+
 import (
 	"bytes"
 	"context"

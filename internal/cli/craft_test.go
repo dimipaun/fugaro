@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels craft
+
 import (
 	"bytes"
 	"encoding/json"

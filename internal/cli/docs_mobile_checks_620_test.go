@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // Checks 620 to 627 — the mobile-auth work's eight owner-run live checks — as
 // the register and that work's plan write them.
 //

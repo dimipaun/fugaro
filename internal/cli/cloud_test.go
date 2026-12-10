@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels cloud
+
 import (
 	"context"
 	"encoding/json"

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels settings
+
 // The stage accounts as a registered setting (the incident of 2026-11-09: a
 // review account ran out, and repointing the stage at another one meant editing
 // the local config by hand).

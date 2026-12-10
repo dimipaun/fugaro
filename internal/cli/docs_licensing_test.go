@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The licensing statement (plan task L1.3; decision D301 as amended by the
 // owner's O2 answer, D305 as ruled by T1, and D310): the core stays under the
 // MIT licence in an untouched `LICENSE`, the scope statement lives in a new

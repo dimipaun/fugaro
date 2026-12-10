@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels validate
+
 import (
 	"context"
 	"encoding/json"

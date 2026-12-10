@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // WU13's own tests (`workspace project reconcile`, D2809).
 //
 // They are hermetic by construction: the drift report, the member's roster and

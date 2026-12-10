@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // update_noop_e2e_test.go is NU3's acceptance (D3464): the whole update door,
 // run twice against the fakes, where the second run touches nothing.
 //

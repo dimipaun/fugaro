@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The left-for-you matrix's other half: the commands it prints are commands.
 //
 // testdata/init_commands.golden is every left this package hands a user who

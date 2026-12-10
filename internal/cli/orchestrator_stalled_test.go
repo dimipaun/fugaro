@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels orchestrator
+
 import (
 	"encoding/json"
 	"strings"

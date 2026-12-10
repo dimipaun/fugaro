@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels mailbox
+
 // fugaro mailbox (mobile P6.7): the consumer's enforcement of the D128
 // amendment, tested against the task's own verification list. §9's refusal table
 // and M6's default are what these tests hold: what a phone signs is re-validated

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // workspace_wiring_test.go is I1's own two gates: the R11 linked-member list —
 // the member table filtered by what the mechanism really holds, which is what
 // D2818's stored grant is written into — and the order the member list is read

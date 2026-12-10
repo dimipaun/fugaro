@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // No tracked text file carries a leftover merge-conflict marker.
 //
 // Markdown branches are merged automatically with a union-style resolution,

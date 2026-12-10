@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // U8's tests: the fold reads every enrolled repository's docs/backlog/ from the
 // project's list and not from the working directory (R5, R20, D3344), which is
 // what the four tests below hold it to. Every one of them runs the step from a

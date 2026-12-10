@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels pause
+
 // PR22's CLI half: `fugaro pause RUN` asks a running run to suspend itself at
 // its next safe point (docs/model-credentials-routing, contract-pause).
 //

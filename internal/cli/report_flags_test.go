@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels report
+
 // The persistent --verbose (-v): the flag plumbing CL4 adds, and the reporter
 // constructor a command builds from it (D1353, D1354). Nothing here changes a
 // command's output: the flag is accepted and read, and the commands that print

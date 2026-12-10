@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels voice
+
 import (
 	"context"
 	"crypto/rsa"

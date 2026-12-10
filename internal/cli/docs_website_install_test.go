@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The site's install facts (website plan, Task W0.1; reconciliation findings
 // 19-22, D94).
 //

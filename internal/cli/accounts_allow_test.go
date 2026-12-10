@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels accounts
+
 // accounts_allow_test.go is `fugaro accounts allow|deny`'s world: the local
 // config's claude_accounts block, edited through the settings write path's one
 // helper, on the fixture `settings set`'s own writes run on (a project config

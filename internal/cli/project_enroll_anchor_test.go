@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels project
+
 // U9a's tests: `fugaro project repos add` is the door the gcp_project line is
 // written through (R8, R14). The checkout the command deploys from is the one
 // whose fugaro.yaml gets the line, the plan says so before the one question, and

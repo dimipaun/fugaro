@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels logs
+
 import (
 	"context"
 	"encoding/base64"

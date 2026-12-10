@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels launch
+
 // I1's launch-to-session test: one launch on an installation whose credentials
 // service is the REAL one — built by credentialsServiceConfig as a deployment
 // builds it, with credentials_serve.go's own wiring of the issuance store, the

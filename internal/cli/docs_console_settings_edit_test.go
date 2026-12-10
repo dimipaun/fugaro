@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The Project-tab settings-edit docs package, pinned.
 //
 // docs/console-settings-edit/ is a design folder whose every task has since

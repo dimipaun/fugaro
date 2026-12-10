@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels image
+
 import (
 	"regexp"
 	"testing"

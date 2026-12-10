@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workflow
+
 import (
 	"encoding/json"
 	"path/filepath"

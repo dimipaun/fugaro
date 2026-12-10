@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // User roles and scopes (docs/roles-scopes): the folder that gives the roles
 // design a scope — the project, all repos, or a list of patterns — and the
 // resolver that decides who holds what where. RS1 starts this file, and what it

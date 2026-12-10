@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels issue
+
 import (
 	"bytes"
 	"context"

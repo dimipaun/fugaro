@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // R5's doc pin (D2729, rule-forced by F5). The cutover page used to ask each
 // installation to import a session dump, approve items, stop the sweep, the
 // Monitor watcher and the queue scripts by hand and test the caps — steps that

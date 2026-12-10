@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels run
+
 import (
 	"context"
 	"crypto/sha256"

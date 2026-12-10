@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // The tests of WU5's own door, `fugaro workspace project add`. Every one of them
 // is hermetic: the workspace's roster, its audit trail, the member's own database
 // and the authority that holds it are fakes declared here, the local config is

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // docs/forge-labels/ — the owner's spec for the status labels the orchestrator's
 // daemon keeps on its own pull requests, its reconciliation against the tree
 // (D2430-D2440, F1-F26, R1-R8) and the plan that turns the owner's answers into

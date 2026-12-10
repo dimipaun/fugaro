@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels reviewverify
+
 import (
 	"context"
 	"crypto/sha256"

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // The derived admin list under `fugaro update` (D1940): the roster's
 // project-scoped admins, written to the object the intake reads, and rewritten
 // from the roster every time the door runs — which is what "it lags a role

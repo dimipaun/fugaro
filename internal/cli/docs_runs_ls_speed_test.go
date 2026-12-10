@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // RL5 of docs/runs-ls-speed: the documents, the plugin skills and the release
 // line that describe the fast `runs ls` RL1, RL2W, RL2B and RL3 built.
 //

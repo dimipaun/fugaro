@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels basebranch
+
 import (
 	"os"
 	"path/filepath"

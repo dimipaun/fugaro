@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The configuration-management docs folder, pinned.
 //
 // docs/config-management/ is a design-only folder: README.md (the index, the

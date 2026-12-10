@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels pause
+
 // pause_end_to_end_test.go is I2 of docs/model-credentials-routing: the
 // integration proof of slice 6, and the test that made the two stubs C3 left
 // behind (internal/runner/suspend_stub.go and

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // KS16's second acceptance clause: the installation's project-wide model
 // containers follow KS15's rule. A container is deleted only once the
 // credentials bundle holds its newest value — its copy — and no deployed job

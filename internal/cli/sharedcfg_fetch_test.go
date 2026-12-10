@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels sharedcfg
+
 import (
 	"context"
 	"encoding/json"

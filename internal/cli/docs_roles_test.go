@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The roles design (subscriptions S5.1, forge E0; D446, T16, D627-D629):
 // viewer, operator and admin laid over the lists an installation already has,
 // with every product decision left for the owner.

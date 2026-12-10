@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // U2's tests: the enrolled list read through the credentials service's read
 // mint. What is worth pinning here is the list (it is the project's and not a
 // directory's, D3306/R16), the two whole shapes a view has (R13), the reasons

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels run
+
 // `fugaro run --json`'s reply carries the chain the launch joined and what is
 // left of its limits (docs/run-limit-carry-over L7, spec §7, D1056): the same
 // members `fugaro runs show --json` prints, written by the same builder, so a

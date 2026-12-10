@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels updatewarn
+
 import (
 	"bytes"
 	"context"

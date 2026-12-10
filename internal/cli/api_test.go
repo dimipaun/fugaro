@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels api
+
 import (
 	"context"
 	"io"

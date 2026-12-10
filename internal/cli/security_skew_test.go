@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels security
+
 import (
 	"encoding/json"
 	"path/filepath"

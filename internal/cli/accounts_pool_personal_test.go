@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels accounts
+
 // accounts_pool_personal_test.go is PL9's own file: the pools a person keeps for
 // themselves in a project, and the token that goes into one.
 //

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // PR12 of docs/model-credentials-routing: between a pause and its resume the
 // chain is in flight to every guard that asks (F64, D3195).
 //

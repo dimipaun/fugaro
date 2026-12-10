@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels gitcred
+
 import (
 	"crypto/rand"
 	"crypto/rsa"

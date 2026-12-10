@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // indexed_reads_e2e_test.go is I-INDEX (D3205): the two measurements the task
 // is accepted on, taken through the seam the commands really read (the wired
 // runindex.Reader, runindex_wire.go) and not through a fake one.

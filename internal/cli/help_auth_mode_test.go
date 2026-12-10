@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // This file is MG6 of docs/model-credentials-routing/implementation-plan.md: the
 // help texts and the CLI reference.
 //

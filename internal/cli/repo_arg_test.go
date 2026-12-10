@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels repo
+
 // repoArg is the one resolver of a --repo value (repo_arg.go): a value that
 // already reads as owner/name passes through, and a path resolves to its
 // checkout's origin. These are its own tests; the commands that take --repo

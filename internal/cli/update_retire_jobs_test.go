@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // The shared project jobs issue #3686 retires, end to end through the one
 // command the user runs: `fugaro update` deletes, through the Cloud Run API,
 // the job of a (profile, provider, account) the configuration no longer

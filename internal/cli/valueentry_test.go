@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels valueentry
+
 import (
 	"io"
 	"strings"

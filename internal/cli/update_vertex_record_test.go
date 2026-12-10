@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // The stale Vertex record (owner 2026-12-06). A fugaro.yaml that names no
 // auth resolves to the vertex default, and the release behind recorded
 // repos.<r>.vertex: true out of it for a repository the project's routing table

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels restore
+
 import (
 	"bytes"
 	"cmp"

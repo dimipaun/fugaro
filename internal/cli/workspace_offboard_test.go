@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // The member half of `fugaro user offboard` (WU9, F13, D2813, D2818): the core
 // that takes one person off ONE named member project -- their grants dropped
 // from that member's roster, the act created in that member's own trail, and

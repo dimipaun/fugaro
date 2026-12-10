@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels doctor
+
 import (
 	"context"
 	"encoding/json"

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // The repository auth record `fugaro update` used to write
 // (creds/repoauth/<slug>, B2.3 of docs/secrets-brokering, D2070 (a)) is gone:
 // the credentials service serves a Claude call an account where the bundle

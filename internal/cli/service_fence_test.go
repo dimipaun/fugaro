@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels service
+
 // The address fence (service_fence.go): a project whose config came from the
 // published shared config sends a person's Google ID token to the credentials
 // service that config names, so the address is checked against the

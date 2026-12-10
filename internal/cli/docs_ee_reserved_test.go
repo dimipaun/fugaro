@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // ee/ carries its licence from 2026-10-26 (licensing plan L4.1, brought
 // forward by the owner's ruling D311): the folder holds a README that says what
 // it is for, `ee/LICENSE` (counsel's text), and — from E1.5 — the assembly

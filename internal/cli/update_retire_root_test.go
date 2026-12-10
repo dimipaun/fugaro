@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // UO2 (D3421): plain `fugaro update`, run from a directory that is no checkout
 // of any of the project's repositories, is what takes every one of them off the
 // per-repository terrace the release behind left. The walk is the repository

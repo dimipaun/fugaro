@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // workspace_e2e_test.go is WU21: the whole `fugaro workspace` family driven as a
 // person drives it, against internal/gcpfake and nothing else.
 //

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels root
+
 import (
 	"bytes"
 	"errors"

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels user
+
 // WH1 of docs/console-improvements: `fugaro user ls --me --json`, the caller's
 // own role and the scope it is held at (D2907, docs/console-improvements/
 // reconciliation.md §4; RS7 of docs/roles-scopes/implementation-plan.md records

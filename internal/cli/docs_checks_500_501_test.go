@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // Checks 500 and 501 — the image setup skill's owner-run checks — as the
 // register writes them, and the release that ships them.
 //

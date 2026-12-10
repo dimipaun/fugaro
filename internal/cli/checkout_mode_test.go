@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // TestNothingReadsCheckout is CF2c's guard (docs/ground-rules,
 // implementation-plan.md): the `checkout` key retires (D3440), so no code
 // outside internal/config reads a workflow's checkout mode. Every reader

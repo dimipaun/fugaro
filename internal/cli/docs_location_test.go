@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // LP11: the location preference's documents, held to the mapping.
 //
 // SECURITY.md's "Where an installation's data lives" states where a new

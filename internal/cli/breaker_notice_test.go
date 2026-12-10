@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels breaker
+
 import (
 	"context"
 	"encoding/json"

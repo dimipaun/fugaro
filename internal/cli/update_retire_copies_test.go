@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // The project copies D3325 retires (IS13), end to end through the one command
 // the user runs: `fugaro update` labels a copied copy retired, deletes it on a
 // run whose own read found no deployed job naming it (G4), leaves a name the

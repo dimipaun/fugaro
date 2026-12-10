@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // The workflow-secrets record `fugaro update` used to write (B3.1 of
 // docs/secrets-brokering/implementation-plan.md, D2073), and the `fugaro_p_`
 // grammar copy it still makes (IS5, D3325).

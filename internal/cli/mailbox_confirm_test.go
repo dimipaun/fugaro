@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels mailbox
+
 import (
 	"bytes"
 	"encoding/json"

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 import (
 	"os"
 	"os/exec"

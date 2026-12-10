@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The root `--version` flag: the conventional spelling of the `version`
 // subcommand. The owner typed `fugaro -v` and `fugaro --version` and got
 // "unknown shorthand flag: 'v'" / "unknown flag: --version".

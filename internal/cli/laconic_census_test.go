@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // laconic_census_test.go is CO5 (D3439): CLAUDE.md's 140-character bound over
 // every human message this package carries, rather than over update's warnings
 // alone. update_laconic_test.go held about thirty of them by name; this census

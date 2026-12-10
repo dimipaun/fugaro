@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels runs
+
 // fugaro runs digest --due: the cadence's own reading (D962, spec §6). It is
 // read-only and offline -- it reads the committed report folder in the
 // checkout it runs in, opens no project, no credential and no bucket, and

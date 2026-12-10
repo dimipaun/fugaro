@@ -1,5 +1,326 @@
 {
   "version": 1,
-  "packages": [],
-  "labels": {}
+  "packages": [
+    "internal/cli"
+  ],
+  "labels": {
+    "access": [
+      "internal/cli/access*.go"
+    ],
+    "accounts": [
+      "internal/cli/accounts*.go"
+    ],
+    "adcpath": [
+      "internal/cli/adcpath*.go"
+    ],
+    "api": [
+      "internal/cli/api*.go"
+    ],
+    "apply": [
+      "internal/cli/apply*.go"
+    ],
+    "artifacts": [
+      "internal/cli/artifacts*.go"
+    ],
+    "backends": [
+      "internal/cli/backends*.go"
+    ],
+    "backlog": [
+      "internal/cli/backlog*.go"
+    ],
+    "basebranch": [
+      "internal/cli/basebranch*.go"
+    ],
+    "billing": [
+      "internal/cli/billing*.go"
+    ],
+    "breaker": [
+      "internal/cli/breaker*.go"
+    ],
+    "budget": [
+      "internal/cli/budget*.go"
+    ],
+    "buildrecord": [
+      "internal/cli/buildrecord*.go"
+    ],
+    "cancel": [
+      "internal/cli/cancel*.go"
+    ],
+    "catalog": [
+      "internal/cli/catalog*.go"
+    ],
+    "chain": [
+      "internal/cli/chain*.go"
+    ],
+    "claude": [
+      "internal/cli/claude*.go"
+    ],
+    "cloud": [
+      "internal/cli/cloud*.go"
+    ],
+    "config": [
+      "internal/cli/config*.go"
+    ],
+    "craft": [
+      "internal/cli/craft*.go"
+    ],
+    "credentials": [
+      "internal/cli/credentials*.go"
+    ],
+    "creds": [
+      "internal/cli/creds*.go"
+    ],
+    "diagnose": [
+      "internal/cli/diagnose*.go"
+    ],
+    "doctor": [
+      "internal/cli/doctor*.go"
+    ],
+    "edition": [
+      "internal/cli/edition*.go"
+    ],
+    "escalation": [
+      "internal/cli/escalation*.go"
+    ],
+    "estimate": [
+      "internal/cli/estimate*.go"
+    ],
+    "exec": [
+      "internal/cli/exec*.go"
+    ],
+    "extend": [
+      "internal/cli/extend*.go"
+    ],
+    "followup": [
+      "internal/cli/followup*.go"
+    ],
+    "followups": [
+      "internal/cli/followups*.go"
+    ],
+    "gitcred": [
+      "internal/cli/gitcred*.go"
+    ],
+    "githubapp": [
+      "internal/cli/githubapp*.go"
+    ],
+    "gitsecret": [
+      "internal/cli/gitsecret*.go"
+    ],
+    "history": [
+      "internal/cli/history*.go"
+    ],
+    "image": [
+      "internal/cli/image*.go"
+    ],
+    "imagecheck": [
+      "internal/cli/imagecheck*.go"
+    ],
+    "init": [
+      "internal/cli/init*.go"
+    ],
+    "initsecrets": [
+      "internal/cli/initsecrets*.go"
+    ],
+    "intake": [
+      "internal/cli/intake*.go"
+    ],
+    "issue": [
+      "internal/cli/issue*.go"
+    ],
+    "launch": [
+      "internal/cli/launch*.go"
+    ],
+    "layer": [
+      "internal/cli/layer*.go"
+    ],
+    "logs": [
+      "internal/cli/logs*.go"
+    ],
+    "mailbox": [
+      "internal/cli/mailbox*.go"
+    ],
+    "managed": [
+      "internal/cli/managed*.go"
+    ],
+    "models": [
+      "internal/cli/models*.go"
+    ],
+    "offboard": [
+      "internal/cli/offboard*.go"
+    ],
+    "operator": [
+      "internal/cli/operator*.go"
+    ],
+    "orchestrator": [
+      "internal/cli/orchestrator*.go"
+    ],
+    "owner": [
+      "internal/cli/owner*.go"
+    ],
+    "pair": [
+      "internal/cli/pair*.go"
+    ],
+    "pause": [
+      "internal/cli/pause*.go"
+    ],
+    "personid": [
+      "internal/cli/personid*.go"
+    ],
+    "plan": [
+      "internal/cli/plan*.go"
+    ],
+    "prices": [
+      "internal/cli/prices*.go"
+    ],
+    "project": [
+      "internal/cli/project*.go"
+    ],
+    "propagation": [
+      "internal/cli/propagation*.go"
+    ],
+    "push": [
+      "internal/cli/push*.go"
+    ],
+    "readyaml": [
+      "internal/cli/readyaml*.go"
+    ],
+    "reaper": [
+      "internal/cli/reaper*.go"
+    ],
+    "recipes": [
+      "internal/cli/recipes*.go"
+    ],
+    "releaseinfo": [
+      "internal/cli/releaseinfo*.go"
+    ],
+    "repo": [
+      "internal/cli/repo*.go"
+    ],
+    "report": [
+      "internal/cli/report*.go"
+    ],
+    "repos": [
+      "internal/cli/repos*.go"
+    ],
+    "required": [
+      "internal/cli/required*.go"
+    ],
+    "restore": [
+      "internal/cli/restore*.go"
+    ],
+    "resume": [
+      "internal/cli/resume*.go"
+    ],
+    "retired": [
+      "internal/cli/retired*.go"
+    ],
+    "review": [
+      "internal/cli/review*.go"
+    ],
+    "reviewspec": [
+      "internal/cli/reviewspec*.go"
+    ],
+    "reviewverify": [
+      "internal/cli/reviewverify*.go"
+    ],
+    "rigor": [
+      "internal/cli/rigor*.go"
+    ],
+    "root": [
+      "internal/cli/root*.go"
+    ],
+    "routing": [
+      "internal/cli/routing*.go"
+    ],
+    "run": [
+      "internal/cli/run*.go"
+    ],
+    "runs": [
+      "internal/cli/runs*.go"
+    ],
+    "safetext": [
+      "internal/cli/safetext*.go"
+    ],
+    "seats": [
+      "internal/cli/seats*.go"
+    ],
+    "secrets": [
+      "internal/cli/secrets*.go"
+    ],
+    "security": [
+      "internal/cli/security*.go"
+    ],
+    "service": [
+      "internal/cli/service*.go"
+    ],
+    "settings": [
+      "internal/cli/settings*.go"
+    ],
+    "setup": [
+      "internal/cli/setup*.go"
+    ],
+    "sharedcfg": [
+      "internal/cli/sharedcfg*.go"
+    ],
+    "skillwarn": [
+      "internal/cli/skillwarn*.go"
+    ],
+    "stats": [
+      "internal/cli/stats*.go"
+    ],
+    "tell": [
+      "internal/cli/tell*.go"
+    ],
+    "tempxdg": [
+      "internal/cli/tempxdg*.go"
+    ],
+    "troubleshoot": [
+      "internal/cli/troubleshoot*.go"
+    ],
+    "update": [
+      "internal/cli/update*.go"
+    ],
+    "updateskills": [
+      "internal/cli/updateskills*.go"
+    ],
+    "updatewarn": [
+      "internal/cli/updatewarn*.go"
+    ],
+    "upgrade": [
+      "internal/cli/upgrade*.go"
+    ],
+    "user": [
+      "internal/cli/user*.go"
+    ],
+    "validate": [
+      "internal/cli/validate*.go"
+    ],
+    "valueentry": [
+      "internal/cli/valueentry*.go"
+    ],
+    "verify": [
+      "internal/cli/verify*.go"
+    ],
+    "voice": [
+      "internal/cli/voice*.go"
+    ],
+    "watch": [
+      "internal/cli/watch*.go"
+    ],
+    "wizard": [
+      "internal/cli/wizard*.go"
+    ],
+    "workflow": [
+      "internal/cli/workflow*.go"
+    ],
+    "workspace": [
+      "internal/cli/workspace*.go"
+    ],
+    "write": [
+      "internal/cli/write*.go"
+    ],
+    "writers": [
+      "internal/cli/writers*.go"
+    ]
+  }
 }

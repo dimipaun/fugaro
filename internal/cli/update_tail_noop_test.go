@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // update_tail_noop_test.go is NU5's door-level test (D3464, F5): an update run
 // a second time over the installation the run before it left writes nothing.
 //

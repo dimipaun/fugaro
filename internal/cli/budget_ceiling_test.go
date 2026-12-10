@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels budget
+
 // The B18 ceiling at the writer (spec §5.6, reconciliation A3): a repository's
 // own node is not written above its ceiling — for each dimension the project's
 // global cap when it is set, else the default repository cap. The refusal names

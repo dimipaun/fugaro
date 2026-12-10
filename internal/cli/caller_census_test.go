@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // caller_census_test.go is job-model JX6's census: no command and no doctor
 // report derives a job, an account or a secret per named Claude account.
 //

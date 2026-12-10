@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels chain
+
 // chain_apply_test.go is AP6's own door (docs/composite-commands): what a
 // management command does with the steps its own change owes. What each command
 // answers is one of three things — the steps run here and the change is live,

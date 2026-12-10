@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels plan
+
 import (
 	"fmt"
 	"path/filepath"

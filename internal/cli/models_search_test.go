@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels models
+
 import (
 	"bytes"
 	"encoding/json"

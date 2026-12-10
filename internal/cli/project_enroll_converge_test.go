@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels project
+
 // RE3's tests: one command enrols a repository behind one confirmation, and
 // every one of them is about a step of the converge rather than about the
 // command having run.

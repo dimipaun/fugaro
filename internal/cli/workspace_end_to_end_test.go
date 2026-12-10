@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // workspace_end_to_end_test.go is I1's own file: the two stubs the workspace
 // plan left behind while its sides were built one at a time are gone
 // (internal/credsvc/scope_stub.go and internal/creds/route_stub.go), and what
