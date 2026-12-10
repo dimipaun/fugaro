@@ -1214,7 +1214,7 @@ func TestSignRouteSignsUnderTheAccountAFixRoundVerifiesWith(t *testing.T) {
 			cfg.ReviewAccounts = []ReviewJobAccount{row}
 			s.policy.shared = decodeTestPolicy(t, defaultAccountPolicyDoc(
 				`"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]}`, testAccount))
-			s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(testAccount))
+			admitOnly(t, s, testRepo, testAccount)
 			s.src.docs = [][]byte{doc}
 			cfg.Signs = s.probes
 		})

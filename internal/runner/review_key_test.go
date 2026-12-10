@@ -11,7 +11,7 @@ import (
 
 // The in-job api-key review, named and pinned (docs/api-key-review, AK1; F1,
 // F2, F5, F7). The ask's configuration is one gateway with two upstreams: a
-// repository whose agent.auth is api-key, a coder the project's provider route
+// repository whose auth is api-key, a coder the project's provider route
 // claims and a reviewer on a Claude ID no route claims, so the coder's stages
 // go to the provider and the review's to Anthropic on the run's own key.
 //

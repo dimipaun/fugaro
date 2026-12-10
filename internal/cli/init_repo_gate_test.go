@@ -261,13 +261,11 @@ func otherDoorName(door string) string {
 	return "setup"
 }
 
-// pastGate: the engine went on beyond the gate to its own first stop. The
-// repository stage plans nothing to refuse (a repository runs no image of its
-// own, D3817), so the run reaches the installation read, which finds this rig's
-// project holding no installation state — a cloud call, and past the gate.
+// pastGate: the engine went on beyond the gate to its own first check (this
+// rig holds no installation state, which the engine reads first).
 func pastGate(t *testing.T, err error) {
 	t.Helper()
-	if err == nil || !strings.Contains(err.Error(), "holds no installation state") {
+	if err == nil || !strings.Contains(err.Error(), "no base_images entry") && !strings.Contains(err.Error(), "holds no installation state") {
 		t.Errorf("the engine did not run past the gate: %v", err)
 	}
 }
@@ -306,6 +304,29 @@ func TestInitRepoAloneOptIns(t *testing.T) {
 	_, _, err = executeStdin(t, "", "setup", "--repo", "--plan-only", "--github-app-id", "42", dir)
 	if err != nil && strings.Contains(err.Error(), gate) {
 		t.Errorf("--plan-only was gated: %v", err)
+	}
+}
+
+// An origin on Bitbucket's SSH-only host (ssh.bitbucket.org) names the same
+// repository as one on bitbucket.org, so a checkout cloned over it is the
+// project's listed repository and the gate does not ask about it — the failure
+// issue #5123 reports, where such a checkout was refused as not one of the
+// project's and setup would have re-enrolled it under the wrong name. The
+// scp-like and ssh:// spellings are read alike (internal/gitprov's table).
+func TestInitRepoReadsBitbucketsSSHHost(t *testing.T) {
+	gate := "is not one of project"
+	for _, origin := range []string{"git@ssh.bitbucket.org:acme/sandbox.git", "ssh://git@ssh.bitbucket.org/acme/sandbox.git"} {
+		t.Run(origin, func(t *testing.T) {
+			r := newInitRig(t)
+			r.stateBucket()
+			dir := repoCheckout(t, origin, strings.Replace(checkoutYAML("bitbucket", "api-key", "aurora", ""), "app:", "web:", 1))
+			t.Chdir(t.TempDir())
+			_, _, err := executeStdin(t, "", "setup", "--repo", dir)
+			if err != nil && strings.Contains(err.Error(), gate) {
+				t.Errorf("a listed repository on Bitbucket's SSH host was gated: %v", err)
+			}
+			pastGate(t, err)
+		})
 	}
 }
 
@@ -664,9 +685,8 @@ func TestSetupRepoOnboardsAnUnlistedRepositoryAtTheTerminal(t *testing.T) {
 	if strings.Contains(all, "--onboard-repo") {
 		t.Errorf("the gate offered the opt-in flag for a step its own note covered:\n%s", all)
 	}
-	// Past the gate the engine runs as it always did — here to the installation
-	// read, the first cloud call after it — which is what says the repository
-	// was let through.
+	// Past the gate the engine runs as it always did and reads the state
+	// bucket before it stops — that is what says the repository was let through.
 	pastGate(t, err)
 }
 

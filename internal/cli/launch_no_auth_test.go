@@ -43,7 +43,7 @@ var ra4GateFuncs = map[string][]string{
 // (TestRunTokenRefusedWhenTheRefIsReadable, TestALaunchOnABranchFileWritingTheAuthReadsNone)
 // drive the gates through the same code.
 //
-// Mutation (re-introduce a read, an `agent.auth` branch or a value literal):
+// Mutation (re-introduce a read, an `auth` branch or a value literal):
 // the sweep names the file, the line and the reader, and the test fails.
 func TestLaunchGatesReadNoAuth(t *testing.T) {
 	fset := token.NewFileSet()

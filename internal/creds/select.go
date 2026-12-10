@@ -212,12 +212,14 @@ type Selector struct {
 //     concurrency cap that no lapse frees. The caller refuses; it never falls
 //     back to something else (D143).
 //   - ("", 0, ErrFallbackForbidden) — the credentials that can serve the call —
-//     now, or after the wait a mark names — are all of a tier this policy does
-//     not admit (tier B under `oauth-only`, D152). A refusal, and a different
-//     one from the above, because the fix is a policy and not a token. A
-//     credential of a refused tier that could not serve the call anyway (a
-//     broken one, one whose mark carries no time) is not this error: it is
-//     ErrNoCredential, because a policy change would not make the call succeed.
+//     now, or after the wait a mark names — are all of the project's own
+//     Anthropic key, which this selection does not serve: that credential
+//     reaches a call only through the routing chain. A refusal, and a different
+//     one from the above, because the fix is the routing table and not a token.
+//     A credential of a tier this selection does not serve that could not serve
+//     the call anyway (a broken one, one whose mark carries no time) is not this
+//     error: it is ErrNoCredential, because a routing change would not make the
+//     call succeed.
 //   - ("", 0, the Check 50 refusal) — every candidate left is a tier-C one and
 //     this call is a Claude model's (or names no model): a Claude model through
 //     a provider key waits for Check 50 (D3000, D150). A refusal, and the one
@@ -239,8 +241,8 @@ type Selector struct {
 //     unreadable state is not an empty one.
 //
 // candidates is the caller's list, and Select never widens it: exactly the
-// credentials the project policy admits for this call, in the tier order
-// (tiers: A, then B where the policy spends, then C). Nothing here reads an
+// credentials the caller offered for this call, in the tier order (cascadeTiers:
+// A, then C). Nothing here reads an
 // admission (that is C1.11's, from what C1.2 publishes) and nothing here
 // invents a credential the caller did not offer. The one candidate that is
 // served ahead of the tiers is the caller's own exclusive one, and only while
@@ -259,12 +261,11 @@ type Selector struct {
 // served by it (checkCandidates, D3000). The tiers below it are dropped the
 // other way round for a call whose model is not Claude's: a shared token or the
 // project's key cannot run such a model either, and a list left with nothing
-// but those is the model's own refusal (D3007). A tier B candidate offered under
-// `oauth-only` is not refused — it carries no mistake — but it is never
-// selected, and a call that nothing else can serve is answered with
-// ErrFallbackForbidden when that candidate could actually serve it (see the
-// list above: a broken one, or one held with no time to wait for, is
-// ErrNoCredential).
+// but those is the model's own refusal (D3007). A tier B candidate is not
+// refused — it carries no mistake — but it is never selected here, and a call
+// that nothing else can serve is answered with ErrFallbackForbidden when that
+// candidate could actually serve it (see the list above: a broken one, or one
+// held with no time to wait for, is ErrNoCredential).
 //
 // # What this does not re-check, and what that costs
 //
@@ -342,12 +343,12 @@ func (s *Selector) MayServe(ctx context.Context, run Run, c Credential) error {
 // for the same states — *ExhaustedUntil with the wait beside it, and
 // ErrNoCredential — so a caller renders one sentence for one state.
 //
-// What it does NOT apply is the POLICY's tier gate (reachable, Settings.tiers):
-// the chain REPLACES the fixed tier order (R4, D3170), so which tier a call may
-// go out on is the project's table's answer and no longer `settings.fallback`'s.
-// A chain that puts the project's paid key first serves the call there under
-// `oauth-only`, and a chain that puts a donated subscription first serves it
-// there — that is the whole of what the table is for. The class rule
+// What it does NOT apply is the tier gate (reachable, cascadeTiers): the chain
+// REPLACES the fixed tier order (R4, D3170), so which tier a call may go out on
+// is the project's table's answer and not the cascade's.
+// A chain that puts the project's paid key first serves the call there, and a
+// chain that puts a donated subscription first serves it there — that is the
+// whole of what the table is for. The class rule
 // (checkCandidates) is left out for the same reason: the table names a
 // credential FOR a model, which is the fact that rule infers, and RT3 refuses a
 // table whose sources disagree with it.
@@ -475,8 +476,17 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 	// they already were. A name the caller's list does not hold is no candidate
 	// at all, which is the same rule read the other way and the reason a caller
 	// whose list was narrowed by an admission keeps its ordinary selection.
+	//
+	// The tier is NOT one of the judgements here, and that is the same rule read
+	// one more way: which tier a call may go out on is the answer of a LADDER —
+	// the cascade's order, or the project's routing table — and a caller that
+	// named one candidate outright is not walking one. What the caller named is
+	// what serves it, whatever tier that is. The class rule (checkCandidates) is
+	// asked above and is not suspended: a credential this call's model cannot be
+	// run on is still refused, so a caller that named a provider's key for a
+	// Claude model meets the Check 50 sentence rather than the key.
 	for _, c := range cs {
-		if s.Exclusive == "" || c.Name != s.Exclusive || !reachable(c, set) || !free(c, marks, leases, run, now, set) {
+		if s.Exclusive == "" || c.Name != s.Exclusive || !free(c, marks, leases, run, now, set) {
 			continue
 		}
 		if place {
@@ -497,7 +507,7 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 		return Credential{}, 0, err
 	}
 	if found {
-		if c, ok := lookup(cs, cur); ok && reachable(c, set) && free(c, marks, leases, run, now, set) {
+		if c, ok := lookup(cs, cur); ok && reachable(c) && free(c, marks, leases, run, now, set) {
 			if place {
 				if err := s.take(ctx, run, c, now, set); err != nil {
 					return Credential{}, 0, err
@@ -507,12 +517,13 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 		}
 	}
 
-	// The cascade, cheapest tier first, and only the tiers this policy admits
-	// (tiers): under oauth-only the paid tier is not in the cascade at all, so
-	// no path below — not the cascade, not the fallback at the end — can return
-	// a tier B credential, and a call that only the paid key could serve is
-	// refused with ErrFallbackForbidden rather than served (D152).
-	for _, tier := range set.tiers() {
+	// The cascade, cheapest tier first, and only the tiers this selection serves
+	// (cascadeTiers). The paid key (tier B) is not in it: a tier B credential
+	// reaches a call only through the routing chain, which serves a source
+	// outright without the tier gate (Serve, chain.go), so a cascade call that
+	// nothing but the paid key could serve is refused with ErrFallbackForbidden
+	// rather than served.
+	for _, tier := range cascadeTiers {
 		group := groupOf(cs, tier)
 		if len(group) == 0 {
 			continue
@@ -535,67 +546,43 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 			}
 			return c, 0, nil
 		}
-		// Nothing in this tier can be used now. Whether the run waits or moves
-		// to the next tier is D152's wait-or-switch rule, and it is here because
-		// this is where the wait is known: it waits while the wait is inside the
-		// threshold and moves on beyond it. Under oauth-only there is no next
-		// tier in this loop — and so nothing to switch to — which is the whole
-		// of the threshold's being "ignored" under that policy: the wait is
-		// returned whatever its length.
-		//
-		// A wait exactly equal to the threshold WAITS, and the comparison below
-		// is the one place that says so. The two documents are not the same word
-		// at the boundary: spec.md's rule is that a credential which "resets
-		// within a threshold (default 15 minutes)" is waited for — within
-		// including the bound — while C1.11 says the typed answer is for a wait
-		// "under the threshold". The spec's reading is the one this code takes,
-		// because the threshold is a bound on how long a run may idle and a wait
-		// of exactly the threshold idles no longer than a run is allowed to, and
-		// because the other reading makes the threshold's own value a wait the
-		// run refuses to wait out. It is stated here, and pinned by
-		// TestWaitOrSwitchAtTheThresholdExactly, so that a later reader does not
-		// have to infer which word "under" was meant to be.
-		at, held, about, probe, ok := earliest(group, marks, leases, run, now, set)
-		if !ok {
-			// No credential of this tier has a time it could serve work at:
-			// there is no wait to answer with, and the next tier may still serve
-			// the call.
-			continue
-		}
-		if wait := waitUntil(now, at); wait <= set.WaitThreshold {
+		// Nothing in this tier can be used now, so the run waits for the
+		// earliest reset the tier's marks and leases name. The wait is returned
+		// whatever its length: the retired `credentials.wait_threshold` no
+		// longer moves a call to another tier, and this loop walks every tier
+		// this selection serves (cascadeTiers), so the one tier left to move to
+		// — B — is one a cascade call is never served by.
+		if at, held, about, probe, ok := earliest(group, marks, leases, run, now, set); ok {
+			wait := waitUntil(now, at)
 			return Credential{}, wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe, Held: held, Earliest: about}
 		}
 	}
 
-	// Neither admitted tier could serve the call and neither answered with a
-	// wait inside the threshold. A credential of an admitted tier is still
-	// coming back somewhere — the run waits for the earliest one rather than
-	// fail: D143's halt is for a service that cannot be reached, not for
-	// accounts that are exhausted.
-	// A wait among the credentials this policy admits is still a wait, whatever
-	// the threshold said: the threshold decides whether to move on to another
-	// tier, and there is no other tier left to move to.
-	allowed := reachableOnly(cs, set)
+	// Neither tier answered with a wait: every candidate of the tiers this
+	// selection serves is broken or holds a mark with no time to wait for. A
+	// credential of an admitted tier is still coming back somewhere — the run
+	// waits for the earliest one rather than fail: D143's halt is for a service
+	// that cannot be reached, not for accounts that are exhausted.
+	allowed := reachableOnly(cs)
 	if at, held, about, probe, ok := earliest(allowed, marks, leases, run, now, set); ok {
 		wait := waitUntil(now, at)
 		return Credential{}, wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe, Held: held, Earliest: about}
 	}
 	if len(allowed) < len(cs) {
-		// Nothing this policy admits can serve the call — every one of them is
+		// Nothing this selection serves can serve the call — every one of them is
 		// broken, has a mark with no time, or there are none — and the caller
-		// offered a tier it does not admit. When that credential could serve the
+		// offered a tier it does not serve. When that credential could serve the
 		// call — or would, if it were waited for — the run is refused with the
-		// error that names the policy and the word that would change it (D152),
-		// rather than with the one that says a token needs an operator: a
-		// subscription token that has died is exactly when the two answers
-		// differ.
+		// error that names the routing table, rather than with the one that says a
+		// token needs an operator: a subscription token that has died is exactly
+		// when the two answers differ.
 		//
 		// It is a question about the OTHER credentials, though, and it has to be
 		// asked: a paid key that is broken, or held by a mark carrying no time,
-		// cannot serve the call and no `fallback: auto` would make it. The error
-		// that names the policy says "the credentials that could serve the call
-		// are all of a tier this policy does not admit", and saying that of a
-		// key that could not serve it sends the operator to a policy change that
+		// cannot serve the call and a routing change would not make it. The error
+		// that names the table says "the credentials that could serve the call
+		// are all of a tier this selection does not serve", and saying that of a
+		// key that could not serve it sends the operator to a routing change that
 		// changes nothing; ErrNoCredential is the honest answer, and it is the
 		// one that names what actually stands in the way.
 		if _, _, _, _, ok := earliest(cs, marks, leases, run, now, set); ok {
@@ -605,52 +592,35 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 	return Credential{}, 0, ErrNoCredential
 }
 
-// tiers is the cascade's order under this policy: tier A always, tier B only
-// when the policy spends, and tier C — a named provider key — whichever the
-// fallback says. It is the one place the paid tier is admitted, so "oauth-only
-// never spends" is a property of this function rather than of a check below it
-// — the earlier shape of this code gated only the wait-vs-switch decision and
-// fell through to the paid key whenever every shared token was broken, which is
-// exactly when the platform must refuse (D152).
+// cascadeTiers is the cascade's order: the shared tier and the named provider's
+// key. Tier B — the project's own Anthropic key — is deliberately not in it:
+// that credential reaches a call only through the routing chain, whose source
+// is served outright and without the tier gate (Serve, chain.go). The retired
+// `credentials.fallback` used to admit it here; the chain replaced that
+// decision (R4, D3170).
 //
-// Tier C is not part of that decision, and the reason is what a tier-C
-// candidate is (R3, D3000): it is in the list only because the call's own
-// published policy names that provider credential for the calling repository —
-// an entry the credentials service reads out of the bundle and offers, and one
-// no policy that names no provider can produce (internal/credsvc's offering).
-// So the owner has already decided to spend there, and `fallback` is about
-// something else: it is the rule for moving a CLAUDE call off a shared
-// subscription token onto the project's own paid ANTHROPIC key, and a
-// non-Claude provider model was never on a subscription token to be moved off
-// one. D3007 reads the same way from the owner: a repository's credential
-// serves its models and not the other way round, so a project whose Claude
-// calls run on donated tokens (`oauth-only`, the protective default) can still
-// have its DeepSeek calls served by its own OpenRouter key.
-func (s Settings) tiers() []Tier {
-	if s.Fallback.Spends() {
-		return []Tier{TierA, TierB, TierC}
-	}
-	return []Tier{TierA, TierC}
+// Tier C is in the list for a reason of its own (R3, D3000): a tier-C candidate
+// is offered only because the call's own published policy names that provider
+// credential for the calling repository, and no policy that names no provider
+// can produce one (internal/credsvc's offering). The owner has already decided
+// to spend there, and D3007 reads the same way: a repository's credential serves
+// its models and not the other way round.
+var cascadeTiers = []Tier{TierA, TierC}
+
+// reachable reports whether a credential is of a tier this selection serves. A
+// run placed on the paid key by a chain does not keep spending on a cascade
+// call: its call waits for a shared credential, or is refused, and the run is
+// moved when one is taken.
+//
+// Tier C is admitted the way cascadeTiers admits it and for the same reason: a
+// run placed on a named provider key stays on it, and a call whose model is not
+// a Claude one keeps being served.
+func reachable(c Credential) bool {
+	return c.Tier == TierA || c.Tier == TierC
 }
 
-// reachable reports whether a credential is of a tier this policy admits. It is
-// what the sticky path is checked against as well: a run placed on the paid key
-// while the policy was `auto` does not keep spending after the operator turns
-// the policy back to `oauth-only` — its call waits for a shared credential, or
-// is refused, and the run is moved when one is taken.
-//
-// Tier C is admitted the way tiers admits it and for the same reason: a run
-// placed on a named provider key stays on it, and a call whose model is not a
-// Claude one keeps being served, whatever the fallback says.
-func reachable(c Credential, set Settings) bool {
-	return c.Tier == TierA || c.Tier == TierC || set.Fallback.Spends()
-}
-
-// reachableOnly is the candidates this policy admits, in the order offered.
-func reachableOnly(cs []Credential, set Settings) []Credential {
-	if set.Fallback.Spends() {
-		return cs
-	}
+// reachableOnly is the candidates this selection serves, in the order offered.
+func reachableOnly(cs []Credential) []Credential {
 	return append(groupOf(cs, TierA), groupOf(cs, TierC)...)
 }
 

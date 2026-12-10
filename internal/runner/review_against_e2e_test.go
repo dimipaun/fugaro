@@ -311,7 +311,7 @@ func TestReviewAgainstTaskShipWithUnmetEndToEnd(t *testing.T) {
 // allow-list the credentials service holds every call to, beside the gate. A
 // node read without them stops at the cascade's own refusal (O2, C1.11) before
 // the key under test is ever reached, which is a fact about this fixture's
-// `agent.auth: cascade` rather than about the gate.
+// `auth: cascade` rather than about the gate.
 func TestReviewAgainstTaskPolicyForcesEndToEnd(t *testing.T) {
 	on, off := true, false
 	node := &projectpolicy.Policy{

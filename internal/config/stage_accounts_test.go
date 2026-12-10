@@ -42,7 +42,7 @@ func TestRunStagesAreTheModelCallingStages(t *testing.T) {
 
 // TestRetiredStageAccountsAreSkipped: release 2 retired the per-stage account
 // choice (D3171), so a key the operator's file still writes is skipped with one
-// note naming it, never refused, and the note names no auth mode.
+// note naming it, never refused, and the note names no auth setting.
 func TestRetiredStageAccountsAreSkipped(t *testing.T) {
 	for _, none := range []map[string]string{nil, {}, {"review": ""}} {
 		if _, note := RetiredStageAccounts(none); note != "" {

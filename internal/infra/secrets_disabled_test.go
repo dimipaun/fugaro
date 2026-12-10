@@ -202,10 +202,11 @@ func TestReadinessBringsUpARepositoryThatDeclaresASecret(t *testing.T) {
 // Readiness's version check comes first — so the job mounts the value and reads
 // it, and the plan has nothing to say about ignoring the name.
 //
-// It is worth its own test because the mounts are what a build reads and
-// because the two states sit one branch apart here: the name's kind alone
-// decides nothing. A build that dropped the name by that kind would build the
-// image without a credential the job is using.
+// It is worth its own test because the mounts are what a build reads
+// (internal/cli's buildSecrets) and because the two states sit one branch apart
+// here: the name's kind alone decides nothing. A build that dropped the name by
+// that kind would build the image without a credential the job is using, and
+// nothing would say so.
 func TestReadinessKeepsTheMountOfARepositorySecretThatHasAVersion(t *testing.T) {
 	repoSecretsOn(t)
 	ctx := context.Background()

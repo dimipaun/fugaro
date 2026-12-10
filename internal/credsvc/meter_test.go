@@ -50,6 +50,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // wsCapUSD is the ceiling the fixture's workspace states, in dollars: large
@@ -240,11 +241,19 @@ func (f *wsMeterFixture) wsRoom(t *testing.T) budget.WorkspaceRoom {
 	return room
 }
 
-// wsPaidOnly is the mutation that leaves a repository admitted no shared
-// account at all, so the call it makes is served by the project's own paid key
-// (the O4 path TestServiceNeverGivesTierAToUnadmittedRepository pins) and every
-// call the run makes is one the workspace's meter brackets.
-func wsPaidOnly(s *svc, _ *Config) { delete(s.policy.admissions, s.slug) }
+// wsPaidOnly is the mutation that serves this run's calls from a paid key, so
+// every call the run makes is one the workspace's meter brackets. The project's
+// paid key reaches a call through the routing chain alone (R4, T3a) — the
+// cascade's own list stops at the subscriptions — so the fixture publishes the
+// chain paidOnTheChain wires: a table naming the repository's own Anthropic
+// entry as the chain for the fixture's model. An admission that reaches no
+// shared account (admitOnly) would leave the call with nothing the cascade may
+// serve, which is the refusal TestServiceNeverGivesTierAToUnadmittedRepository
+// pins.
+func wsPaidOnly(t *testing.T) func(*svc, *Config) {
+	t.Helper()
+	return func(s *svc, _ *Config) { paidOnTheChain(t, s) }
+}
 
 // TestEveryPaidCallIsReserved is WS8's red step. A call the workspace's own
 // credentials pay for takes the room for its worst case out of the workspace's
@@ -259,7 +268,7 @@ func wsPaidOnly(s *svc, _ *Config) { delete(s.policy.admissions, s.slug) }
 // read for usage) plus the run's call settled on the usage its response
 // reported.
 func TestEveryPaidCallIsReserved(t *testing.T) {
-	f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly)
+	f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly(t))
 	// The paid key's name is the bundle's and never the test's: a mark planted
 	// under a name no credential has would make this test pass by never being
 	// eligible.
@@ -321,7 +330,7 @@ func TestAFailedSettleRefuses(t *testing.T) {
 	// would be a different test (and a different refusal).
 	f := newWSMeterSvc(t, wsCapUSD, func(db budget.WorkspaceSpendDB) budget.WorkspaceSpendDB {
 		return &wsDenyNthDB{WorkspaceSpendDB: db, n: 2}
-	}, wsPaidOnly)
+	}, wsPaidOnly(t))
 
 	resp, body := f.call(t, callBody("ws8-settle"))
 	if resp.StatusCode != StatusUnavailable {
@@ -350,7 +359,7 @@ func TestACallAtTheCeilingIsRefused(t *testing.T) {
 	// A ceiling below the worst case of any call this fixture can make, with
 	// nothing spent against it: the room is what the refused call did not take.
 	cap := wsMicros(t, 0.001)
-	f := newWSMeterSvc(t, 0.001, nil, wsPaidOnly)
+	f := newWSMeterSvc(t, 0.001, nil, wsPaidOnly(t))
 
 	resp, body := f.call(t, callBody("ws8-ceiling"))
 	if resp.StatusCode != StatusUnavailable {
@@ -393,7 +402,7 @@ func TestAStreamedSettleThatFailsIsServedAndUncharged(t *testing.T) {
 	// second, so this fails the settle and everything after it.
 	f := newWSMeterSvc(t, wsCapUSD, func(db budget.WorkspaceSpendDB) budget.WorkspaceSpendDB {
 		return &wsDenyNthDB{WorkspaceSpendDB: db, n: 2, onward: true}
-	}, wsPaidOnly)
+	}, wsPaidOnly(t))
 	f.up.Script = []anthropicfake.Reply{anthropicfake.StreamOK(testModel, testUsage)}
 
 	streamBody := `{"model":"` + testModel + `","max_tokens":16,"stream":true,"messages":[{"role":"user","content":"ws8-stream-settle"}]}`
@@ -462,7 +471,7 @@ func TestASettleThatLosesAWriteIsRetriedAndTheCallIsCharged(t *testing.T) {
 	f := newWSMeterSvc(t, wsCapUSD, func(db budget.WorkspaceSpendDB) budget.WorkspaceSpendDB {
 		deny.WorkspaceSpendDB = db
 		return deny
-	}, wsPaidOnly)
+	}, wsPaidOnly(t))
 	f.up.Script = []anthropicfake.Reply{anthropicfake.StreamOK(testModel, testUsage)}
 
 	streamBody := `{"model":"` + testModel + `","max_tokens":16,"stream":true,"messages":[{"role":"user","content":"ws8-stream-retry"}]}`
@@ -509,7 +518,7 @@ func TestASettleThatLosesAWriteIsRetriedAndTheCallIsCharged(t *testing.T) {
 // about it is known, not even that it arrived, so the reservation stands
 // (TestAFailedSettleRefuses's neighbourhood, and the tail of the cut 2xx).
 func TestAnErrorAnswerSettlesAtZero(t *testing.T) {
-	f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly)
+	f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly(t))
 	f.up.Script = []anthropicfake.Reply{{
 		Status: 529,
 		Body:   `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`,
@@ -563,7 +572,7 @@ func TestARetriedAttemptSettlesAtZero(t *testing.T) {
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly)
+			f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly(t))
 			f.up.Script = []anthropicfake.Reply{{Status: c.status, Header: c.header, Body: c.body}}
 
 			resp, body := f.call(t, callBody("ws8-retry-error"))
@@ -615,7 +624,7 @@ func TestARetriedAttemptsFailedSettleRefusesTheCall(t *testing.T) {
 			// its settle the second, so this fails the settle alone.
 			f := newWSMeterSvc(t, wsCapUSD, func(db budget.WorkspaceSpendDB) budget.WorkspaceSpendDB {
 				return &wsDenyNthDB{WorkspaceSpendDB: db, n: 2}
-			}, wsPaidOnly)
+			}, wsPaidOnly(t))
 			f.up.Script = []anthropicfake.Reply{{Status: c.status, Header: c.header, Body: c.body}}
 
 			resp, body := f.call(t, callBody("ws8-retry-settle"))
@@ -653,7 +662,7 @@ func TestAProbeTheMeterRefusesIsTheRunsRefusal(t *testing.T) {
 	// (probeMaxTokens, one token), with nothing spent against it: the probe
 	// cannot be reserved, so it is never made.
 	cap := wsMicros(t, 0.001)
-	f := newWSMeterSvc(t, 0.001, nil, wsPaidOnly)
+	f := newWSMeterSvc(t, 0.001, nil, wsPaidOnly(t))
 	paid := f.tierBName(t)
 	f.backedOff(paid, f.now.Add(-time.Hour), creds.DefaultBackoffInitial)
 
@@ -697,7 +706,7 @@ func TestAProbeWhoseSettleCannotBeWrittenIsTheRunsRefusal(t *testing.T) {
 	// would be TestAProbeTheMeterRefusesIsTheRunsRefusal.
 	f := newWSMeterSvc(t, wsCapUSD, func(db budget.WorkspaceSpendDB) budget.WorkspaceSpendDB {
 		return &wsDenyNthDB{WorkspaceSpendDB: db, n: 2}
-	}, wsPaidOnly)
+	}, wsPaidOnly(t))
 	paid := f.tierBName(t)
 	f.backedOff(paid, f.now.Add(-time.Hour), creds.DefaultBackoffInitial)
 	// The probe's own answer, and only it: the run's call is refused before it
@@ -732,7 +741,7 @@ func TestAProbeWhoseSettleCannotBeWrittenIsTheRunsRefusal(t *testing.T) {
 func TestASubscriptionCallReservesNothing(t *testing.T) {
 	f := newWSMeterSvc(t, wsCapUSD, nil, func(s *svc, _ *Config) {
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocControls("oauth-only", false, 0))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default"))
+		admitOnly(t, s, testRepo, "default")
 	})
 
 	resp, body := f.call(t, callBody("ws8-subscription"))
@@ -762,7 +771,7 @@ func TestASubscriptionCallReservesNothing(t *testing.T) {
 // older than the TTL: the call below fits only because the stale hold is
 // released, and the call that fits is served.
 func TestAStalledReservationExpires(t *testing.T) {
-	f := newWSMeterSvc(t, 1, nil, wsPaidOnly)
+	f := newWSMeterSvc(t, 1, nil, wsPaidOnly(t))
 	ceiling := wsMicros(t, 1)
 	month := budget.PathWorkspaceSpend(wsWorkspace, budget.MonthKey(testNow()))
 	f.meterDB.Set(month, map[string]any{
@@ -801,7 +810,7 @@ func TestAStalledReservationExpires(t *testing.T) {
 // It is the fail-closed direction, and it is the gateway's own rule for its own
 // calls ("until an outcome is known it is charged its full reservation").
 func TestACutStreamSettlesAtTheWorstCase(t *testing.T) {
-	f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly)
+	f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly(t))
 	// One event, then the connection is dropped: message_start alone reports a
 	// placeholder output count and no message_delta ever follows it, so nothing
 	// the answer said is a complete pair of counts.
@@ -846,7 +855,7 @@ func TestACutStreamSettlesAtTheWorstCase(t *testing.T) {
 // above the room it took. It is the direction the reader already fails in for a
 // usage it cannot read at all.
 func TestAnUnpricedResponseSettlesAtTheReservation(t *testing.T) {
-	f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly)
+	f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly(t))
 	f.up.Script = []anthropicfake.Reply{{
 		Status: http.StatusOK,
 		Body: `{"id":"msg_fake","type":"message","role":"assistant","model":"` + testModel + `",` +
@@ -875,15 +884,18 @@ func TestAnUnpricedResponseSettlesAtTheReservation(t *testing.T) {
 //
 // The model is admissible to the project — its own allow-list names it — and
 // the embedded table has no row for it: the refusal is the meter's, made on the
-// workspace's own account.
+// workspace's own account. The call reaches the meter on a paid credential,
+// which is the only kind the meter brackets, and a paid key reaches a call
+// through the routing chain alone (R4, T3a) — so the fixture publishes a chain
+// for this model too (paidOnTheChainModel).
 func TestAModelWithNoPriceIsRefused(t *testing.T) {
 	const unpriced = "claude-opus-4-8"
 	if _, ok := pricing.Embedded().Lookup(unpriced); ok {
 		t.Fatalf("the embedded table prices %s: this test needs a model no table prices", unpriced)
 	}
 	f := newWSMeterSvc(t, wsCapUSD, nil, func(s *svc, _ *Config) {
-		delete(s.policy.admissions, s.slug)
 		s.policy.shared = decodeTestPolicy(t, wsUnpricedPolicyDoc(unpriced))
+		paidOnTheChainModel(t, s, unpriced)
 	})
 
 	resp, body := f.call(t, `{"model":"`+unpriced+`","max_tokens":16,"messages":[{"role":"user","content":"ws8-unpriced"}]}`)
@@ -931,7 +943,7 @@ func wsUnpricedPolicyDoc(model string) string {
 // the call is served through the service, and the only paths the meter asked
 // for are the workspace's own.
 func TestTheMeterWritesNothingToAMember(t *testing.T) {
-	f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly)
+	f := newWSMeterSvc(t, wsCapUSD, nil, wsPaidOnly(t))
 	memberRun := budget.PathRun(f.slug, f.run)
 	f.meterDB.Set(memberRun, map[string]any{"spent": int64(wsMicros(t, 90))})
 
@@ -1019,6 +1031,14 @@ func TestTheMeterIsNotPricedByTheMembersOwnNumbers(t *testing.T) {
 	svc := newSvcWith(t, func(sv *svc, cfg *Config) {
 		cfg.Resolver = s.res
 		sv.src.docs = [][]byte{wsPoolDoc(t)}
+		// The project's paid key is the credential this call is served, and a
+		// paid key reaches a call through the routing chain alone (R4, T3a):
+		// the table names it as the chain for the fixture's model, admitted to
+		// the member's repository, and the node above shares the same name with
+		// the member — so the chain's own read of the offering leaves it.
+		installTable(t, routing.Table{{Match: testModel, Chain: []routing.Source{
+			{Kind: routing.KindAnthropic, Admit: []string{wsRepo}},
+		}}})
 		watch.next = cfg.Client.Transport
 		cfg.Client = &http.Client{Transport: watch}
 	})

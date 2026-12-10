@@ -287,10 +287,12 @@ func PrepareWorkdir(dir, root string) (*Workdir, error) {
 }
 
 // ErrNoTree is ReuseWorkdir's answer when dir holds no copy of the root: the
-// tree a release behind wrote there is not on this machine, which is the
-// manual removal the release notes name (ground-rules UO6, D3457). A caller
-// that must not fail on it — the retirement, whose run goes on — holds;
-// --forget, which was asked for a rollback this machine cannot make, names it.
+// tree a release behind wrote there is not on this machine (ground-rules UO6).
+// A caller must not fail on it — the retirement, whose run goes on — and each
+// names what it does instead: the retirement plans the destroy from a root of
+// its own (PrepareRepoDestroyWorkdir, #5124), and --forget, which was asked for
+// a rollback this machine cannot make, names the manual removal the release
+// notes describe (D3457).
 var ErrNoTree = errors.New("the workdir holds no copy of the root")
 
 // ReuseWorkdir opens the tree dir ALREADY holds for root, without writing one:
@@ -304,11 +306,13 @@ var ErrNoTree = errors.New("the workdir holds no copy of the root")
 // exactly the configuration that state was applied with — a binary of a later
 // release rebuilding it from its own tree could plan something else, and
 // PrepareWorkdir's RemoveAll would delete the one tree there is. What it is
-// NOT is a fence: a workdir this release finds empty is a machine that never
-// ran the release behind's update for this repository, and the caller names
-// the manual removal the release notes describe (D3457). The tree it does open
-// is held to CopyRoot's rule — no symlink under it — because it is a tree this
-// binary did not write and a plan reads the root's own files.
+// NOT a fence: a workdir this release finds empty is a machine that never ran
+// the release behind's update for this repository, and each caller names what
+// it does instead (ErrNoTree): the retirement writes a destroy-only root of its
+// own and goes on (#5124), and --forget names the manual removal the release
+// notes describe (D3457). The tree it does open is held to CopyRoot's rule — no
+// symlink under it — because it is a tree this binary did not write and a plan
+// reads the root's own files.
 func ReuseWorkdir(dir, root string) (*Workdir, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, fmt.Errorf("the workdir %s is not an absolute path", dir)

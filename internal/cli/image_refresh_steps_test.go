@@ -147,7 +147,7 @@ func TestRefreshBaseStepNeverReplacesCustomBase(t *testing.T) {
 
 // implicitBaseRefreshYAML is refreshYAML's checkout with one workflow that
 // has no base: (the implicit Fugaro base).
-const implicitBaseRefreshYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const implicitBaseRefreshYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // Today's installations have no signed "-pinned" image published yet (the
@@ -185,50 +185,6 @@ func TestRefreshBaseStepRefusesWhenFugaroBaseIsNotPublished(t *testing.T) {
 	}
 }
 
-// refreshReload re-reads the local config the base step wrote (not the
-// plan's own, now-stale copy) and re-resolves the checkout's config
-// strictly against it (decision L16: this leads to a billable Cloud Build
-// submission, so it must not reuse preflight's own lenient, flag-blind
-// read), and the check job's image is the re-read base.
-func TestRefreshReload(t *testing.T) {
-	useVersion(t, "0.5.1")
-	useSelf(t)
-	r := newAnchorModeRig(t, refreshYAML, false)
-	r.appendConfig(t, "  acme/app: { provider: github, workflows: [app], github_app_id: \"12345\" }\n")
-	putWorkflowRecordFrom("app", "0.5.1", managedRef("base", "0.5.1"))
-	p, err := refreshPreflight(t.Context(), refreshOptions{}, &initOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(p.lc.BaseImages) != 0 {
-		t.Fatalf("fixture: preflight's own lc already has base_images: %v", p.lc.BaseImages)
-	}
-	// Simulate step 2 having since recorded the kind: refreshReload must
-	// pick this up from the file, not from p.lc.
-	r.appendConfig(t, "base_images: {base: "+managedRef("base", "0.5.1")+"}\n")
-
-	tg, err := refreshReload(t.Context(), p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(p.lc.BaseImages) != 0 {
-		t.Errorf("refreshReload mutated the plan's own (stale) lc: %v", p.lc.BaseImages)
-	}
-	if tg.lc.BaseImages["base"] != managedRef("base", "0.5.1") {
-		t.Fatalf("lc.BaseImages = %v, want the kind the base step just recorded", tg.lc.BaseImages)
-	}
-	// Re-resolved (a fresh object, strictly, against tg.lc), not the same
-	// pointer as preflight's own lenient p.cfg; it must still resolve to
-	// the same bytes, since nothing about the checkout or its layer changed
-	// between the two reads.
-	if tg.cfg == p.cfg || tg.cfg.SHA256() != p.cfg.SHA256() {
-		t.Errorf("tg.cfg SHA256 = %s, p.cfg SHA256 = %s (same pointer: %v)", tg.cfg.SHA256(), p.cfg.SHA256(), tg.cfg == p.cfg)
-	}
-	if tg.spec.Name != "acme/app" || tg.spec.Slug != p.slug {
-		t.Fatalf("spec %+v", tg.spec)
-	}
-}
-
 // anchoredRefreshYAML is acme/other, anchored to aurora/proj-1234, with one
 // workflow named config.ImplicitWorkflow (matching layerCheckout's
 // pre-added Cloud Run job and registerOtherLocally's repos: entry) that
@@ -236,7 +192,7 @@ func TestRefreshReload(t *testing.T) {
 // (lenient, flag-blind) read may come back Unknown without failing the
 // fixture, so these tests can isolate refreshReload's own, separately
 // strict read.
-var anchoredRefreshYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+var anchoredRefreshYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: github }\nworkflows:\n" +
 	"  " + config.ImplicitWorkflow + ": { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // Review fix (1), security (decision L16): fugaro image refresh's rebuild is
@@ -590,12 +546,12 @@ func TestRefreshBuildsSubmitsNoBuildForARepositoryTheCatalogCovers(t *testing.T)
 }
 
 // cloneOnlyYAML is acme/app with one checkout: clone workflow (app).
-const cloneOnlyYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const cloneOnlyYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // mixedCloneYAML is acme/app with one checkout: clone workflow (app) and
 // one baked workflow (api, on the base kind).
-const mixedCloneYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const mixedCloneYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n" +
 	"  api: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 

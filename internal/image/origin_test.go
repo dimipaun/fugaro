@@ -7,8 +7,14 @@ import (
 
 func TestHTTPSOrigin(t *testing.T) {
 	cases := map[string]string{
-		"git@bitbucket.org:team/repo.git":                         "https://bitbucket.org/team/repo.git",
-		"bitbucket.org:team/repo.git":                             "https://bitbucket.org/team/repo.git",
+		"git@bitbucket.org:team/repo.git": "https://bitbucket.org/team/repo.git",
+		"bitbucket.org:team/repo.git":     "https://bitbucket.org/team/repo.git",
+		// Bitbucket's SSH-only host is bitbucket's, and https stays on
+		// bitbucket.org: an origin cloned over ssh.bitbucket.org bakes the URL
+		// runs can fetch from, in both the scp-like and the ssh:// spelling.
+		"git@ssh.bitbucket.org:team/repo.git":                     "https://bitbucket.org/team/repo.git",
+		"ssh://git@ssh.bitbucket.org/team/repo.git":               "https://bitbucket.org/team/repo.git",
+		"ssh.bitbucket.org:team/repo.git":                         "https://bitbucket.org/team/repo.git",
 		"ssh://git@github.com/acme/app.git":                       "https://github.com/acme/app.git",
 		"ssh://git@github.com:22/acme/app.git":                    "https://github.com:22/acme/app.git",
 		"https://x-access-token:s3cr3t@github.com/acme/app.git":   "https://github.com/acme/app.git",

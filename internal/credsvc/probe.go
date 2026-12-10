@@ -468,29 +468,28 @@ func probeCandidatesFor(cl *call, cands []creds.Credential, sel *creds.Selector)
 	if cl.chain != nil {
 		return cands
 	}
-	return probeCandidates(cands, sel.Settings, sel.Model, sel.Provider)
+	return probeCandidates(cands, sel.Model, sel.Provider)
 }
 
 // probeCandidates is the candidates a probe may run on for a call the CASCADE
-// serves, which is the candidates the policy admits and this call's model may be
-// served by, and not the ones the bundle holds. A chain-served call does not
-// come through here (probeCandidatesFor): the table's own entry is what says
+// serves, which is the candidates this selection serves and this call's model
+// may be served by, and not the ones the bundle holds. A chain-served call does
+// not come through here (probeCandidatesFor): the table's own entry is what says
 // which tiers and which providers this call may go out on.
 //
 // The two lists are not the same, and that is the whole reason this exists: the
 // bundle's candidates are every credential the caller offered, and the tier
-// filter that keeps the paid key out of the cascade under `oauth-only` lives
-// inside creds.Select (Settings.tiers, D152). A probe is made on a credential
+// filter that keeps the paid key out of the cascade lives inside creds.Select
+// (cascadeTiers). A probe is made on a credential
 // the selection did NOT hand back — it is made because none could be handed
 // back — so it cannot inherit that filter and has to apply it itself. Asking
-// creds' own accessor rather than restating the rule keeps the two in step:
-// Fallback.Spends is what tiers() reads, and its zero value (no written
-// fallback) does not spend, which is the fail-closed direction for a Settings
-// this service did not build.
+// creds' own rule rather than restating it keeps the two in step, and a tier
+// this selection does not serve is the fail-closed direction.
 //
-// The tier-A half is what is left when the policy does not spend, which is
-// reachableOnly's rule on the probe's side: a tier-B credential is a
-// possibility only under a written `fallback: auto`. The model is the other
+// The tier-A half is reachableOnly's rule on the probe's side, and the paid key
+// (tier B) is not in it: a tier B credential reaches a call only through the
+// routing chain, so a probe on one could only clear a mark for a credential the
+// cascade will never use. The model is the other
 // half, and it is the same rule the selection applies (creds.ProviderServes,
 // D3000, D3007), read in both directions: a provider's key is admitted only for
 // a model a provider may serve, and the Anthropic tiers only for a model it may
@@ -519,14 +518,13 @@ func probeCandidatesFor(cl *call, cands []creds.Credential, sel *creds.Selector)
 // (creds.checkCandidates) — so no mark can be due on it, and the fail-closed
 // direction is the one to answer a list this service cannot read the way it
 // answers every other one.
-func probeCandidates(cands []creds.Credential, set creds.Settings, model, provider string) []creds.Credential {
+func probeCandidates(cands []creds.Credential, model, provider string) []creds.Credential {
 	byProvider := creds.ProviderServes(model)
 	out := make([]creds.Credential, 0, len(cands))
 	for _, c := range cands {
 		switch {
 		case byProvider && c.Tier == creds.TierC && provider != "" && c.Provider == provider:
 		case !byProvider && c.Tier == creds.TierA:
-		case !byProvider && c.Tier == creds.TierB && set.Fallback.Spends():
 		default:
 			continue
 		}

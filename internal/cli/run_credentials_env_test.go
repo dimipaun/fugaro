@@ -23,24 +23,18 @@ import (
 // what localcfg's own validation admits.
 const launchCredsURL = "https://fugaro-credentials-abcde-uc.a.run.app"
 
-// oauthLaunchYAML is cascadeLaunchYAML's shape for a repository the service
-// cannot serve: the same workflow, git provider and project, with agent.auth
-// `oauth`. The auth, and nothing else about the repository, is what the switch
-// reads (the switch), so the pair is what a test about that
-// one condition needs.
-const oauthLaunchYAML = `version: 1
+// launchRepoYAML is the repository file the launch tests here run on:
+// cascadeLaunchYAML's workflow, git provider and project, and no auth at all —
+// a launch reads none out of the file any more (R1, D3762), so what the
+// credentials-service switch is answered by is the installation's own block and
+// the repository's record alone, and one document spells every repository the
+// switch treats the same.
+const launchRepoYAML = `version: 1
 project: aurora
 git: { provider: github }
-agent:
-  auth: oauth
 workflows:
   web: { commands: { build: sh build.sh, test: sh test.sh } }
 `
-
-// apiKeyLaunchYAML is oauthLaunchYAML with the one word that makes it the other
-// auth. The repository, the workflow and the git provider are the same, so the
-// pair is what a test about the auth's own condition (D2071) needs.
-var apiKeyLaunchYAML = strings.Replace(oauthLaunchYAML, "auth: oauth", "auth: api-key", 1)
 
 // launchWithCredentialsService launches the fixture's run for a checkout
 // carrying yaml against an installation whose local config carries the
@@ -51,7 +45,7 @@ var apiKeyLaunchYAML = strings.Replace(oauthLaunchYAML, "auth: oauth", "auth: ap
 // (launchWithCredentialsServiceMode).
 //
 // The checkout is the test's own, and that is the switch's third condition: it
-// is the repository's agent.auth, read from the document the run will read —
+// is the repository's auth, read from the document the run will read —
 // the ref's fugaro.yaml, else this machine's checkout — and never from the
 // record, so a repository this launcher cannot read at all is a repository it
 // cannot switch on.
@@ -177,29 +171,24 @@ func TestTheCredentialsServiceURLReachesTheJobEnv(t *testing.T) {
 }
 
 // TestLaunchEnvCarriesTheURLForASwitchedAPIKeyRepository is the arm this task
-// adds to the switch: a repository whose agent.auth is `api-key` or `oauth` is
-// handed the service's address like a cascade one, and only while the project's
-// published policy carries a budget mode — the service is reached through the
-// gateway, and the gateway exists in `observe` and `enforce` alone (D2071).
+// adds to the switch: a repository is handed the service's address like a
+// cascade one, whatever the project's published node says.
 //
 // The address is NOT inert (F29, R6): with it set the GitHub provider opens
 // keyless and the run mints at the service
 // (internal/gitprov/providers/providers.go, gated on the very name this entry
 // carries), which is the whole of what makes the switch worth turning on for
-// these two auths — and the address and the mounts are two answers, one release
-// apart (D2072, G17): B2.3 handed the address out while every mount was still
-// there, because `api-key` hashes its own key and `oauth` runs on its own
-// subscription until the flip hands the serving back, and B2.7's flip is what
-// took the two Claude mounts away afterwards (the service's serve list;
-// internal/infra's mount tests are the plan's half of that pair — a provider
-// key stays mounted either way, R6, D1634).
+// such a repository — and the address and the mounts are two answers, one
+// release apart (D2072, G17): B2.3 handed the address out while every mount was
+// still there, and B2.7's flip is what took the Claude mounts away afterwards
+// (the service's serve list; internal/infra's mount tests are the plan's half
+// of that pair — a provider key stays mounted either way, R6, D1634).
 //
 // mode are one answer here: the fourth condition the launch's answer used to
 // carry was the published node's budget mode (D2071), and AB15 took it out
 // (D3009) — every run has the gateway the service is reached through, so what
-// holds a repository off now is the block, the record and the auth alone. The
-// held-off row that is left is the one whose root no apply switched on, which
-// is the state ONE `fugaro update` leaves a fresh installation in.
+// holds a repository off now is the block and the record alone. The rows below
+// differ by the mode alone and answer alike.
 func TestLaunchEnvCarriesTheURLForASwitchedAPIKeyRepository(t *testing.T) {
 	want := envCredentialsServiceURL + "=" + launchCredsURL
 	for name, tc := range map[string]struct {
@@ -208,11 +197,9 @@ func TestLaunchEnvCarriesTheURLForASwitchedAPIKeyRepository(t *testing.T) {
 		ready bool
 		on    bool
 	}{
-		"an api-key repository where the budget is observed":        {apiKeyLaunchYAML, config.BudgetObserve, true, true},
-		"an api-key repository where the budget is enforced":        {apiKeyLaunchYAML, config.BudgetEnforce, true, true},
-		"an oauth repository where the budget is observed":          {oauthLaunchYAML, config.BudgetObserve, true, true},
-		"an oauth repository where the budget is enforced":          {oauthLaunchYAML, config.BudgetEnforce, true, true},
-		"an api-key repository on a node that names no budget mode": {apiKeyLaunchYAML, "", true, true},
+		"a repository where the budget is observed":        {launchRepoYAML, config.BudgetObserve, true, true},
+		"a repository where the budget is enforced":        {launchRepoYAML, config.BudgetEnforce, true, true},
+		"a repository on a node that names no budget mode": {launchRepoYAML, "", true, true},
 	} {
 		plain, secret := launchWithCredentialsServiceMode(t, tc.yaml, launchCredsURL, tc.ready, tc.mode)
 		for _, kv := range secret {
@@ -234,7 +221,7 @@ func TestLaunchEnvCarriesTheURLForASwitchedAPIKeyRepository(t *testing.T) {
 
 // TestSwitchedAPIKeyGitHubRunMintsThroughTheService is the positive of the pair
 // above for the provider this repository uses, and the state F29 is about: the
-// GitHub App key of a switched `api-key` repository is held by the service, so
+// GitHub App key of a switched repository is held by the service, so
 // the job opens the provider keyless and the mint that replaces its own App
 // token is the service's (internal/gitprov/github's ServiceHeldKey path, over
 // the address this entry names).
@@ -247,7 +234,7 @@ func TestLaunchEnvCarriesTheURLForASwitchedAPIKeyRepository(t *testing.T) {
 // and with every mount kept that costs such a run the address and nothing
 // else — it runs on its own App key exactly as it does today (D2072).
 func TestSwitchedAPIKeyGitHubRunMintsThroughTheService(t *testing.T) {
-	plain, _ := launchWithCredentialsServiceMode(t, apiKeyLaunchYAML, launchCredsURL, true, config.BudgetEnforce)
+	plain, _ := launchWithCredentialsServiceMode(t, launchRepoYAML, launchCredsURL, true, config.BudgetEnforce)
 	url, ok := credentialsServiceURLOf(plain)
 	if !ok || url != launchCredsURL {
 		t.Fatalf("the launch of a switched api-key GitHub repository put %v in the plain Env, want %s=%s: this entry is the whole of the keyless path (internal/gitprov/providers/providers.go gates it on this name), so without it the run mints with the App key mounted on its job instead of at the service", plain, envCredentialsServiceURL, launchCredsURL)
@@ -260,7 +247,7 @@ func TestSwitchedAPIKeyGitHubRunMintsThroughTheService(t *testing.T) {
 // only be reached by a Config built in Go, and reading it as "off" is the
 // fail-closed direction: the job gets no address rather than an empty one.
 //
-// The launch reads no agent.auth (R1, D3762): the auth used to be one of the
+// The launch reads no auth (R1, D3762): the auth used to be one of the
 // conditions here, and the address is now the installation's own block and
 // nothing else for a repository's own job. The published budget mode was
 // another condition (D2071) and is none any more (AB15, D3009).

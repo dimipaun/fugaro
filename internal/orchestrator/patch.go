@@ -260,15 +260,97 @@ func Apply(s State, p Patch, a Actor) (State, error) {
 	if err := validateState(next, false); err != nil {
 		return State{}, err
 	}
-	// The size target is every write's, and a compaction is the one write
-	// exempt from it — but only when it really compacted: a result over the
-	// target is accepted for a compact patch alone, and only when it is
-	// strictly smaller than the state it came from. A compaction that grows the
-	// node, or leaves it the same size, is refused like any other write.
-	if OverCap(next) && !(compact && stateBytes(next) < stateBytes(s)) {
+	// The size target is every write's, with two repairs admitted over it.
+	//
+	// The first is a patch whose result is not larger than the state it came
+	// from: a node over its cap refuses the fold that would move its work
+	// forward, and a fold that shrinks the node — the outcome written, the item
+	// moved terminal, the approval cleared — is the way out of a corner the
+	// compaction alone cannot leave when the node's own work in flight is what
+	// fills it. So the fence is growth, and a patch that holds or shrinks the
+	// node lands.
+	//
+	// The second is the fold's own write (foldWrite), which cannot help but
+	// grow the node a little: the outcome it records is a field the document
+	// does not carry yet. It is admitted because it is the write that ends the
+	// attempts, and an ended attempt is the only thing that makes an item
+	// terminal for the retention to take — a fence that refused it would leave
+	// a node at its cap full of `running` items that no pass can shrink
+	// (compact.go, and requirement (d)). A compaction is held to the stricter
+	// rule it always was — it must strictly shrink, because a compaction that
+	// drops nothing is not a write at all (compact.go's compacted).
+	over := OverCap(next)
+	shrunk := stateBytes(next) < stateBytes(s)
+	if over && ((stateBytes(next) > stateBytes(s) && !foldWrite(a.Class, s, p.Ops)) || (compact && !shrunk)) {
 		return State{}, fmt.Errorf("%w: %d bytes, the target is %d", ErrTooLarge, stateBytes(next), MaxStateBytes)
 	}
 	return next, nil
+}
+
+// foldWrite reports whether ops are the fold's own write: at least one outcome
+// recorded for an intent the state already carries — with the phase that
+// intent's item moves to — and at most one question, the one a workspace's
+// refusal raises beside the outcome it goes with (fold, WorkspaceDecision).
+//
+// It is the one write admitted over MaxStateBytes that may grow the node, and
+// the growth is bounded and self-clearing. An outcome is written once per
+// intent (commitIntent refuses a second) and the node carries at most
+// MaxIntents of them, so what one fold adds is a few dozen bytes per open
+// attempt and a question of at most MaxQuestionRunes; the item whose attempt it
+// ends is what the retention and the compaction then take. A fold is the whole
+// of what the daemon does on such a node: a node over its cap plans no launch
+// (OverCap in the plan), and what a cycle writes beside the fold is refused by
+// this fence as it always was.
+//
+// The question rides in the same patch on purpose, and only the daemon's patch
+// is admitted: an outcome that landed without the question beside it is an
+// intent that has reported — openRunIDs skips it — so the refusal would never
+// be folded again and the queue would carry on into it with no question and no
+// line (O19, D2022 (a)).
+func foldWrite(class Class, s State, ops []Op) bool {
+	if class != Daemon {
+		return false
+	}
+	folded, asked := false, false
+	for _, op := range ops {
+		switch {
+		case op.Op == OpWorkItemUpsert && outcomesOnly(s, op.WorkItem):
+			folded = true
+		case op.Op == OpDecisionAdd && op.Decision != nil && !asked:
+			asked = true
+		default:
+			return false
+		}
+	}
+	return folded
+}
+
+// outcomesOnly reports whether one op records an outcome and nothing else: an
+// intent the state already carries, unresolved, and the phase its item takes.
+// Every other field of the op is refused, and the list is spelled out rather
+// than derived so that a field added to WorkItemOp is one this refuses until
+// somebody decides a fold writes it.
+func outcomesOnly(s State, w *WorkItemOp) bool {
+	if w == nil || w.Intent == nil || w.Intent.Outcome == nil ||
+		w.Intent.RunID != nil || w.Intent.SpecDigest != nil || w.Intent.ApprovalAt != nil {
+		return false
+	}
+	if w.Title != nil || w.Repo != nil || w.Recipe != nil || w.RigorTier != nil ||
+		w.Spec != nil || w.Brief != nil || w.DependsOn != nil || w.Note != nil ||
+		w.BodySHA256 != nil || w.PlanTask != nil || w.Hold != nil || w.RunID != nil ||
+		w.SpentApprovalAt != nil || w.Attempts != nil || w.Escalation != nil ||
+		w.External != nil || w.Adopted != nil || w.ClearApproval != nil {
+		return false
+	}
+	if _, ok := s.Item(w.ID); !ok {
+		return false
+	}
+	for _, it := range s.Intents {
+		if it.ID == w.Intent.ID {
+			return it.Outcome == ""
+		}
+	}
+	return false
 }
 
 // isCompactPatch reports whether p is the compaction patch: one op, and that op

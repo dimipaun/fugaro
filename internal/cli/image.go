@@ -27,7 +27,7 @@ func newImageCmd() *cobra.Command {
 	cmd.AddCommand(newImageBuildCmd(), newImageRenderCmd(), newImageSelftestCmd(), newImageGitCredentialCmd(),
 		newImageGateCmd(), newImageRecordCmd(), newImageCheckCmd(), newImageStatusCmd(), newImageRefreshCmd(),
 		newImageLsCmd(), newImageAddCmd(), newImageRmCmd(), newImagePromoteCmd(), newImageSurveyCmd(), newImageMapCmd(),
-		newImagePruneCmd())
+		newImageAllowCmd(), newImagePruneCmd())
 	return cmd
 }
 
@@ -44,6 +44,9 @@ func newImageSelftestCmd() *cobra.Command {
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var spec image.SelftestSpec
+			// Strict on purpose: the spec lists the checks to run, hardening
+			// among them, and a check this reader does not know must be refused,
+			// not skipped, or the image passes a check it never ran.
 			dec := json.NewDecoder(cmd.InOrStdin())
 			dec.DisallowUnknownFields()
 			if err := dec.Decode(&spec); err != nil {
@@ -571,7 +574,7 @@ func writeCloudOutputs(ctx context.Context, root string, lc *localcfg.Config, rf
 	if err != nil {
 		return userErr("%v", err)
 	}
-	spec, err := image.SpecForCloud(cfg, name, commit, origin)
+	spec, err := image.SpecForCloud(cfg, name, commit, origin, true)
 	if err != nil {
 		return userErr("%v", err)
 	}

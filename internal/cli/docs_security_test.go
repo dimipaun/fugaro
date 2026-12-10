@@ -863,7 +863,7 @@ func TestSecurityMdNamesTheCredentialsServicesKnownLimits(t *testing.T) {
 		// FUGARO_CREDENTIALS_SERVICE_URL on a repository job's execution.
 		// B2.4 rewrote the half that replaced it again: as of this release the
 		// switch admits `api-key` and `oauth` repositories too (B2.2, B2.3,
-		// D2071), so "the half it does not carry is the other auth modes'" and
+		// D2071), so "the half it does not carry is the other auth settings'" and
 		// the auth-blind drop it named are both false. The MOUNT half has landed
 		// with the flip (B2.7, D2072), so the bullet this list carries now says
 		// what a switched one gives up and what it keeps, and the two pins below
