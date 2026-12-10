@@ -262,11 +262,10 @@ func otherDoorName(door string) string {
 }
 
 // pastGate: the engine went on beyond the gate to its own first check (this
-// rig's local config has no base image for the repository's workflow, which it
-// refuses before any cloud call).
+// rig holds no installation state, which the engine reads first).
 func pastGate(t *testing.T, err error) {
 	t.Helper()
-	if err == nil || !strings.Contains(err.Error(), "no base_images entry") {
+	if err == nil || !strings.Contains(err.Error(), "no base_images entry") && !strings.Contains(err.Error(), "holds no installation state") {
 		t.Errorf("the engine did not run past the gate: %v", err)
 	}
 }

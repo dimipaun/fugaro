@@ -555,7 +555,9 @@ func TestServiceStopsOnKillWithoutFallback(t *testing.T) {
 // did not admit it to.
 func TestServiceNeverGivesTierAToUnadmittedRepository(t *testing.T) {
 	s := newSvcWith(t, func(s *svc, _ *Config) {
-		delete(s.policy.admissions, s.slug)
+		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto",
+			`"default": {"allow_repos": ["`+testOtherRepo+`"]},
+			"`+testAccount+`": {"allow_repos": ["`+testOtherRepo+`"]}`))
 	})
 	resp, _ := s.call(t, callBody("unadmitted"))
 	if resp.StatusCode != http.StatusOK {
@@ -571,10 +573,11 @@ func TestServiceNeverGivesTierAToUnadmittedRepository(t *testing.T) {
 	if got := req.Header.Get("Authorization"); got != "" {
 		t.Error("the call carried a subscription credential")
 	}
-	// The admission was consulted, and it is what decided this: an absent child
-	// is an empty admission and not a reason to skip the question.
-	if got := s.policy.readAdmissions(); !slices.Equal(got, []string{s.slug}) {
-		t.Errorf("the admissions read were %v, want this repository's own node", got)
+	// The admission is what decided this, and it read no per-repository node:
+	// the accounts' own records are the leg that excludes the repository, and
+	// they are read off the shared node alone (T2, R1).
+	if got := s.policy.readAdmissions(); len(got) != 0 {
+		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 	}
 }
 
@@ -660,8 +663,8 @@ func TestServiceNeverGivesTierAWhenTheProjectNoLongerAdmitsTheRepository(t *test
 	}
 	// The admission was still asked: the answer is "this repository is admitted
 	// to nothing", and not "the question was skipped".
-	if got := s.policy.readAdmissions(); !slices.Equal(got, []string{s.slug}) {
-		t.Errorf("the admissions read were %v, want this repository's own node", got)
+	if got := s.policy.readAdmissions(); len(got) != 0 {
+		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 	}
 }
 
@@ -669,8 +672,12 @@ func TestServiceNeverGivesTierAWhenTheProjectNoLongerAdmitsTheRepository(t *test
 // refusal and not an empty admission. The two answers differ — an empty
 // admission means "this repository has none", a refusal means "nobody can say" —
 // and a reader that turned the second into the first would serve a call by luck.
+//
+// The node the admission is read from is the project's shared one (T2, R1): it
+// is the accounts' own records and the project's list, and no per-repository
+// record is read at all.
 func TestServiceRefusesWhenTheAdmissionCannotBeRead(t *testing.T) {
-	s := newSvcWith(t, func(s *svc, _ *Config) { s.policy.admErr = errors.New("the node could not be read") })
+	s := newSvcWith(t, func(s *svc, _ *Config) { s.policy.sharedErr = errors.New("the node could not be read") })
 	resp, body := s.call(t, callBody("unreadable"))
 	if resp.StatusCode != StatusUnavailable {
 		t.Fatalf("the answer is %d, want %d", resp.StatusCode, StatusUnavailable)
