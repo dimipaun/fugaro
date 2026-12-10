@@ -1,0 +1,545 @@
+{
+ "schema_version": 3,
+ "plan": "docs/git-credentials-through-service/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "G1",
+   "title": "service: person reads through the Bitbucket proxy; the coordinator in the read class",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/bitbucketproxy.go",
+     "internal/credsvc/bitbucketproxy_person.go",
+     "internal/credsvc/bitbucketproxy_person_test.go",
+     "internal/credsvc/auth.go",
+     "internal/credsvc/server.go"
+    ]
+   }
+  },
+  {
+   "id": "G1c",
+   "title": "client: the person Bitbucket proxy client",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitprov/bitbucket/personproxy.go",
+     "internal/gitprov/bitbucket/personproxy_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G2",
+   "title": "service and client: the person act route (one file, one pull request)",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/personact.go",
+     "internal/credsvc/personact_test.go",
+     "internal/creds/personact.go",
+     "internal/creds/personact_test.go",
+     "internal/credsvc/server.go"
+    ]
+   }
+  },
+  {
+   "id": "G3",
+   "title": "service and client: the App and token check route",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/personcheck.go",
+     "internal/credsvc/personcheck_test.go",
+     "internal/creds/personcheck.go",
+     "internal/creds/personcheck_test.go",
+     "internal/credsvc/server.go"
+    ]
+   }
+  },
+  {
+   "id": "G4",
+   "title": "cli: Bitbucket repository reads through the service in openRepoProvider",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/catalog_provider.go",
+     "internal/cli/catalog_provider_service_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G5",
+   "title": "cli: the read-token callers move to the proxy client",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_job.go",
+     "internal/cli/reviewverify.go",
+     "internal/cli/update_repos_read.go",
+     "internal/cli/followups.go",
+     "internal/cli/service_read_proxy_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G6",
+   "title": "cli: shell-only readers open providers through openRepoProvider",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/orchestrator_triage.go",
+     "internal/cli/image_survey.go",
+     "internal/cli/update_jobimages.go",
+     "internal/cli/shell_readers_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G7",
+   "title": "cli: enroll starter and state save push through the act route",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_enroll_starter.go",
+     "internal/cli/workspace_state.go",
+     "internal/cli/workspace_wiring.go",
+     "internal/cli/project_enroll_starter_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G8",
+   "title": "cli: App diagnostics through the check route",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/githubapp.go",
+     "internal/cli/init.go",
+     "internal/cli/project_enroll.go",
+     "internal/cli/githubapp_service_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G9",
+   "title": "cli: doctor's Bitbucket token probe through the check route",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/doctor_brokering.go",
+     "internal/cli/doctor_brokering_probe_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G10",
+   "title": "coordinator: reads through the service, no App key",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "ee/coordinator/cli/coordinator.go",
+     "ee/coordinator/cli/coordinator_service_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G11",
+   "title": "every launch carries the service URL; the keyed GitHub arm goes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/run.go",
+     "internal/infra/projectjobs.go",
+     "internal/gitprov/providers/providers.go",
+     "internal/gitprov/providers/providers_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G12",
+   "title": "every Bitbucket repository is proxied",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/project.go",
+     "internal/projectpolicy/bitbucket.go",
+     "internal/config/project_secrets.go",
+     "internal/runner/project_proxy_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G13",
+   "title": "update: the proxy switch goes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_proxy_switch.go",
+     "internal/cli/update_proxied.go",
+     "internal/cli/secrets.go",
+     "internal/cli/update_proxy_key_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G14",
+   "title": "update copies git values into the bundle",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_git_copies.go",
+     "internal/cli/update_git_copies_test.go",
+     "internal/cli/init_stages.go",
+     "internal/cli/update_in_flight.go"
+    ]
+   }
+  },
+  {
+   "id": "G15",
+   "title": "secrets set writes git names to the bundle",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/secrets_git.go",
+     "internal/cli/secrets_git_test.go",
+     "internal/cli/creds.go"
+    ]
+   }
+  },
+  {
+   "id": "G16",
+   "title": "docs and release notes, release 1",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "docs/git-providers.md",
+     "docs/releases/*.md",
+     "plugin/skills/**"
+    ]
+   }
+  },
+  {
+   "id": "G20",
+   "title": "release 2: no job mounts a git credential",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/providers.go",
+     "deploy/terraform/gcp/modules/project/sa.tf",
+     "deploy/terraform/gcp/modules/project/job.tf",
+     "deploy/terraform/gcp/modules/installation/coordinator.tf",
+     "deploy/terraform/gcp/modules/workflow/**"
+    ]
+   }
+  },
+  {
+   "id": "G21",
+   "title": "release 2: update retires the Secret Manager copies",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_retire_copies.go",
+     "internal/cli/update_retire_git_test.go",
+     "internal/cli/update_in_flight.go"
+    ]
+   }
+  },
+  {
+   "id": "G22",
+   "title": "release 2: the read consumer goes",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/bitbucket.go",
+     "internal/gitprov/bitbucket/oauth.go",
+     "internal/gitprov/bitbucket/service.go",
+     "internal/cli/creds.go"
+    ]
+   }
+  },
+  {
+   "id": "G23",
+   "title": "release 2: secrets set refuses git names",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/secrets_git.go",
+     "internal/cli/secrets_git_test.go",
+     "docs/git-providers.md",
+     "SECURITY.md"
+    ]
+   }
+  },
+  {
+   "id": "G24",
+   "title": "release 2: the per-repository git secret path goes",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/gitsecret.go",
+     "internal/cli/gitcred.go",
+     "internal/cli/imagecheck.go",
+     "internal/backend/gcp/catalog.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "G1c",
+   "needs": "G1",
+   "reason": "the client's test drives the real person handler"
+  },
+  {
+   "task": "G2",
+   "needs": "G1",
+   "reason": "one file: both register a route in internal/credsvc/server.go"
+  },
+  {
+   "task": "G3",
+   "needs": "G2",
+   "reason": "one file: both register a route in internal/credsvc/server.go"
+  },
+  {
+   "task": "G4",
+   "needs": "G1c",
+   "reason": "calls the person proxy client"
+  },
+  {
+   "task": "G5",
+   "needs": "G1c",
+   "reason": "calls the person proxy client"
+  },
+  {
+   "task": "G10",
+   "needs": "G1c",
+   "reason": "calls the person proxy client and needs the read class G1 admits it to"
+  },
+  {
+   "task": "G7",
+   "needs": "G2",
+   "reason": "calls the act client"
+  },
+  {
+   "task": "G8",
+   "needs": "G3",
+   "reason": "calls the check client"
+  },
+  {
+   "task": "G9",
+   "needs": "G3",
+   "reason": "calls the check client"
+  },
+  {
+   "task": "G12",
+   "needs": "G11",
+   "reason": "the runner proxies only with the service URL in the job, which G11 makes true for every launch"
+  },
+  {
+   "task": "G13",
+   "needs": "G12",
+   "reason": "the key may go only once every reader ignores it"
+  },
+  {
+   "task": "G16",
+   "needs": "G4",
+   "reason": "documents the reads"
+  },
+  {
+   "task": "G16",
+   "needs": "G5",
+   "reason": "documents the reads"
+  },
+  {
+   "task": "G16",
+   "needs": "G6",
+   "reason": "documents the shell readers"
+  },
+  {
+   "task": "G16",
+   "needs": "G7",
+   "reason": "documents the act route"
+  },
+  {
+   "task": "G16",
+   "needs": "G8",
+   "reason": "documents the diagnostics"
+  },
+  {
+   "task": "G16",
+   "needs": "G9",
+   "reason": "documents the probe"
+  },
+  {
+   "task": "G16",
+   "needs": "G10",
+   "reason": "documents the coordinator"
+  },
+  {
+   "task": "G16",
+   "needs": "G13",
+   "reason": "documents the switch's removal"
+  },
+  {
+   "task": "G16",
+   "needs": "G14",
+   "reason": "the release notes name the copy step"
+  },
+  {
+   "task": "G16",
+   "needs": "G15",
+   "reason": "one file: docs/git-providers.md"
+  },
+  {
+   "task": "G20",
+   "needs": "G16",
+   "reason": "release 2 follows a shipped release 1"
+  },
+  {
+   "task": "G20",
+   "needs": "G11",
+   "reason": "a mount goes only once no launch reads it"
+  },
+  {
+   "task": "G20",
+   "needs": "G12",
+   "reason": "the Bitbucket mount goes only once every repository is proxied"
+  },
+  {
+   "task": "G20",
+   "needs": "G10",
+   "reason": "the coordinator's key goes only once it reads through the service"
+  },
+  {
+   "task": "G21",
+   "needs": "G14",
+   "reason": "a copy is deleted only after its value is in the bundle"
+  },
+  {
+   "task": "G21",
+   "needs": "G20",
+   "reason": "a copy is deleted only once no deployed job names it"
+  },
+  {
+   "task": "G22",
+   "needs": "G5",
+   "reason": "the mint goes only once no caller uses it"
+  },
+  {
+   "task": "G22",
+   "needs": "G10",
+   "reason": "the coordinator was the mint's other caller"
+  },
+  {
+   "task": "G22",
+   "needs": "G16",
+   "reason": "release 2 follows a shipped release 1"
+  },
+  {
+   "task": "G23",
+   "needs": "G21",
+   "reason": "the refusal ships with the copies gone"
+  },
+  {
+   "task": "G23",
+   "needs": "G15",
+   "reason": "one file: secrets_git.go"
+  },
+  {
+   "task": "G24",
+   "needs": "G16",
+   "reason": "release 2; also waits on catalog-builds-are-the-projects E3 (D3817, #5106), outside this plan"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
