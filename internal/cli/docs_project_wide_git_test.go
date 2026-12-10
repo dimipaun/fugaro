@@ -163,7 +163,7 @@ func TestDocsStateTheProjectScopeDefaultWhereASecretIsStored(t *testing.T) {
 			"a secret name is stored **project-wide by default**",
 			"`fugaro secrets set NAME` with no flag writes the project's own container",
 			"`--repo` is what asks for one repository's own copy instead",
-			"warns when a repository copy shadows the project's",
+			"warns when a name is stored both ways",
 		}},
 		{"../../docs/multi-model.md", []string{
 			"One key for the whole project, and it is the default.",
@@ -173,7 +173,7 @@ func TestDocsStateTheProjectScopeDefaultWhereASecretIsStored(t *testing.T) {
 		{"../../docs/dogfooding.md", []string{
 			"Both are stored once for the project",
 			"being stored once is not the same as reaching every job",
-			"which `fugaro doctor` lists per name and warns about when it happens",
+			"`fugaro doctor` warns when a name is stored both ways",
 		}},
 		{"../../plugin/skills/setup/SKILL.md", []string{
 			"`secret-scope` line says which copy it resolves for every name",
@@ -332,7 +332,7 @@ func TestDocsStateTheBitbucketProjectTokenReach(t *testing.T) {
 		// Rotation (F3).
 		"Store the new token as a new version of the same secret, wait for the running executions to end, and then revoke the old token.",
 		// Migration off a repository's own copy (F4).
-		"wins over the project copy until its versions are disabled; the next `fugaro update` then drops the job's own accessor (`google_secret_manager_secret_iam_member.job[\"bitbucket-token\"]`), a recreatable delete the guard admits with no flag",
+		"The project's copy is the one a run uses; the next `fugaro update` disables a repository's own `bitbucket-token` copy's enabled versions (reversibly, never deleting the container) and drops the job's own accessor (`google_secret_manager_secret_iam_member.job[\"bitbucket-token\"]`), a recreatable delete the guard admits with no flag",
 		// The cross-repository path an operator must not trust (F17).
 		"never put the token's own account ID in `followup.trusted`",
 		// The review risk the owner accepted rather than mitigated (D476).

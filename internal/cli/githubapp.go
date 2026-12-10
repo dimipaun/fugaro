@@ -126,18 +126,17 @@ type appKeySource struct {
 // projectCoveredNote is what checkGitHubApp appends to its two "store the
 // App's .pem again" fixes when this repository may use the project-wide
 // github-app-key (small item 5, second half). Both fixes name the
-// repository-scoped command, and a repository copy wins over the project
-// copy from then on with nothing to undo it (design
-// docs/project-secrets/spec.md §5): the person following the fix would
-// silently move this repository off the project-wide key forever. "" when
+// repository-scoped command, which stores a copy a run no longer reads: the
+// project's copy is the one it mounts (infra.SecretCandidates, D2313), so the
+// person following the fix would re-store a value nothing resolves. "" when
 // no project-wide copy covers this repository, where the suggested command
 // is the only one that makes sense.
 func projectCoveredNote(lc *localcfg.Config, repo string) string {
 	if _, ok := infra.ProjectSecretCandidate(lc, config.GitHubAppKeySecret, repo); !ok {
 		return ""
 	}
-	return "; note: this repository may use the project-wide " + config.GitHubAppKeySecret + ", and a --repo copy would override it here from then on, so " +
-		selfCommand() + " secrets set " + config.GitHubAppKeySecret + " --project-wide (which every repository the project allows reads) is the alternative if the key itself is wrong"
+	return "; note: this repository may use the project-wide " + config.GitHubAppKeySecret + ", which is the copy a run reads, so re-store that one: " +
+		selfCommand() + " secrets set " + config.GitHubAppKeySecret + " --project-wide (every repository the project allows reads it)"
 }
 
 // appVerdict is how the check ended.
@@ -193,11 +192,11 @@ func checkGitHubApp(ctx context.Context, lc *localcfg.Config, repo, appID string
 	clear(pem)
 	// Both "store it again" fixes below suggest the repository-scoped
 	// command, which is the right one only when this repository is not
-	// covered by a project-wide copy: a --repo copy wins over the project
-	// copy forever (design docs/project-secrets/spec.md §5, "repo
-	// overrides project" has no override-the-override), the identical
-	// footgun N2 closes for the secrets stage's own prompt. note says so,
-	// and names --project-wide, when it applies.
+	// covered by a project-wide copy: the project's copy is the one a run
+	// reads (infra.SecretCandidates, D2313), so a --repo copy stored beside
+	// it is never mounted — the same fact N2 settles for the secrets
+	// stage's own prompt. note says so, and names --project-wide, when it
+	// applies.
 	note := projectCoveredNote(lc, repo)
 	if err != nil {
 		// The message of a parse error never holds key material.

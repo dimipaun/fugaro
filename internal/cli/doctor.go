@@ -1747,9 +1747,9 @@ func printableNames(names []string) []string {
 // check: a deployed job of this repository still mounts a secret from one
 // scope while the copy Readiness resolves for it now is the other one --
 // typically the repository's own copy lost its last version after the job
-// was applied, or a repository copy was stored again after a project-shared
-// apply. The deployed job's own mounted references are read (metadata only),
-// never the secret's value.
+// was applied, or the project's copy was stored after a job applied while
+// only the repository's own existed. The deployed job's own mounted
+// references are read (metadata only), never the secret's value.
 //
 // A warning (design §7's own reasoning): the next fugaro update fixes
 // it, and a repository mid-move is the expected, transient case. Best
@@ -1807,20 +1807,22 @@ func doctorProjectSecretScopeCheck(ctx context.Context, lc *localcfg.Config, fac
 			if !isCandidate {
 				continue // not a name this repository may use project-wide, so there is no other scope to move to
 			}
-			// What Readiness resolves for this name now, §5's precedence: a
-			// repository copy with an enabled version wins, else the
-			// project-wide copy. It is compared against the ID the job
-			// actually mounts, never against the repository-scoped ID: the
-			// warning has to fire whichever of the two scopes the job was
-			// applied with, so a job still mounting the project copy after
-			// this repository stored one of its own is caught too.
-			want := facts.repoIDs[name]
-			switch {
-			case repoEnabled[name]:
-				// The repository's own copy wins: want is repoIDs[name].
-			case projEnabled[name]:
-				want = projectID
-			default:
+			// What Readiness resolves for this name now, asked of the one place
+			// that decides it (infra.SecretCandidates, D2313's door): the
+			// project's copy where it has an enabled version, else the
+			// repository's own. It is compared against the ID the job actually
+			// mounts, never against the repository-scoped ID: the warning has
+			// to fire whichever of the two scopes the job was applied with.
+			repoID := facts.repoIDs[name]
+			preferred, fallback := infra.SecretCandidates(repoID, projectID)
+			want := ""
+			for _, id := range []string{preferred, fallback} {
+				if id != "" && ((id == repoID && repoEnabled[name]) || (id == projectID && projEnabled[name])) {
+					want = id
+					break
+				}
+			}
+			if want == "" {
 				continue // nothing resolves to anything: project-secret-stored's own business
 			}
 			if want != id {
@@ -1859,12 +1861,13 @@ func doctorProjectSecretScopeCheck(ctx context.Context, lc *localcfg.Config, fac
 // makes it readable in one place.
 //
 // "secret-scope-shadowed" is the warning: a name stored both project-wide
-// and in this repository's own container, where the repository copy wins
-// (design project-secrets.md §5) — the footgun `fugaro secrets set` already
-// warns about at store time (internal/cli/secrets.go's storeSecretValue
-// notes), now visible from a checkout instead of only at the moment of
-// storing. A warning, not red: the next update cannot change which copy
-// wins, so the fix is deliberate, and doctor without --strict still passes.
+// and in this repository's own container, where the project's copy is the one
+// a run uses (infra.SecretCandidates, D2313) — a copy that is stored and never
+// read, which `fugaro secrets set` already names at store time
+// (internal/cli/secrets.go's storeSecretValue notes), now visible from a
+// checkout instead of only at the moment of storing. A warning, not red: the
+// copy is disabled by hand or by the update that retires it, and doctor
+// without --strict still passes.
 //
 // It is the stored copies it compares, not a deployed job's mounts: that is
 // project-secret-scope-stale's own question, and a job that is merely behind
@@ -1896,7 +1899,7 @@ func doctorSecretScopeChecks(facts doctorRepoSecrets, listed []secretEntry, proj
 		printable := pluginwire.Printable(name)
 		switch {
 		case inRepo && inProject:
-			lines = append(lines, printable+" — repository copy, which wins over the project's")
+			lines = append(lines, printable+" — repository copy, which is not the copy a run uses")
 			shadowed = append(shadowed, name)
 		case inRepo:
 			lines = append(lines, printable+" — repository copy")
@@ -1925,18 +1928,10 @@ func doctorSecretScopeChecks(facts doctorRepoSecrets, listed []secretEntry, proj
 	}
 	if len(shadowed) > 0 {
 		printable := printableNames(shadowed)
-		// Every shadowed name gets its own command (code review, minor): the
-		// fix is printed to be pasted, and naming only the first left the
-		// others with no command at all.
-		cmds := make([]string, 0, len(shadowed))
-		for _, name := range shadowed {
-			cmds = append(cmds, selfCommand()+" secrets set "+quoteWord(name)+" --repo "+quoteWord(facts.repo))
-		}
 		out = append(out, doctorCheck{ID: "secret-scope-shadowed", Severity: "warning",
-			Problem: fmt.Sprintf("%s: stored in %s's own container and project-wide at once, and a repository copy with an enabled version wins over the project copy, so the project's value never reaches this repository",
+			Problem: fmt.Sprintf("%s: stored in %s's own container and project-wide at once, and the project's copy is the one a run uses, so this repository's own copy is not read",
 				strings.Join(printable, ", "), pluginwire.Printable(facts.repo)),
-			Fix: "store the value you mean with " + strings.Join(cmds, ", or ") +
-				" to keep this repository's own copy up to date, or disable the repository copy's versions (gcloud secrets versions disable) if the project's value is the one this repository should mount"})
+			Fix: "disable the repository copy's versions (gcloud secrets versions disable) if the project's value is the one this repository should mount"})
 	}
 	return out
 }
@@ -2119,8 +2114,8 @@ func doctorAccountsAdd(lc *localcfg.Config, account, profile string) string {
 // is the case every account here is in. Reading only the repository's own
 // containers made doctor call a token stored once for the project missing,
 // and its Fix -- `secrets set <secret> --repo <repo>` -- then stored a
-// repository copy that wins over the project copy forever (§5, the footgun
-// the project-secret checks already name). A missing token's Fix is
+// repository copy that won over the project copy, the footgun the
+// project-secret checks already name. A missing token's Fix is
 // therefore `fugaro accounts add <name>` (spec accounts-add §8), the one
 // command that declares the account, stores its token where D2's default
 // puts it -- the project copy, reaching exactly the repositories the
@@ -2157,8 +2152,9 @@ func claudeAccountsStoredCheck(lc *localcfg.Config, repo string, listed []secret
 			Fix: "rerun doctor with Secret Manager reachable and your credentials available, or check by hand: " + selfCommand() + " secrets ls --repo " + quoteWord(repo) + ", and " + selfCommand() + " secrets ls --project-wide"}
 	}
 	// Either scope's container with an enabled version is a stored token: the
-	// repository's own copy wins where it exists (§5), and the project's is
-	// what the job mounts otherwise. Every name asked about here is one this
+	// project's copy is the one a run mounts where it has one
+	// (infra.SecretCandidates), and the repository's own is what it falls back
+	// to otherwise. Every name asked about here is one this
 	// repository may use project-wide (config.AllowedClaudeAccounts above is
 	// the account's own AllowsData, which is what
 	// infra.ProjectSecretCandidate reads for these names), so the project

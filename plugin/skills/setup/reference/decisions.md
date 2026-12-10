@@ -91,7 +91,7 @@ For this repository's own copy of a platform credential, the user runs it in the
 fugaro secrets set <name> --repo <owner/name>
 ```
 
-A repository copy with an enabled version wins over the project's; disabling it falls back next setup. Not a workflow's own secret: that is a repository-level secret, disabled for now (D2313), so `--repo` for one answers a notice.
+A repository copy no longer wins over the project's; the project's copy is the one a run uses. Not a workflow's own secret: that is a repository-level secret, disabled for now (D2313), so `--repo` for one answers a notice.
 
 ## Minimal file or full file?
 

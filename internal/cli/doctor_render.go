@@ -1138,7 +1138,7 @@ func doctorShortProblem(c doctorCheck) string {
 		// The names are the check's own first words, and a decision has to name
 		// what it is about; the clause after them is what a shadowed name means.
 		if i := strings.Index(c.Problem, ": "); i != -1 {
-			return c.Problem[:i] + ": the repository copy wins over the project-wide one, so the project's value never reaches here."
+			return c.Problem[:i] + ": the project's copy is the one a run uses, so this repository's own copy is not read."
 		}
 	}
 	if s, ok := doctorShortFor(c.ID); ok && s.problem != "" {
@@ -1311,7 +1311,7 @@ var doctorShorts = map[string]doctorShort{
 	"project-layer-copy":                {"the repository's own copy of the project layer is not the published one.", "run `fugaro config publish` in this checkout"},
 	"project-secret-extra-accessors":    {"a project-wide secret still grants a job a repository no longer holds.", "run `fugaro update` in that repository's checkout"},
 	"secret-scope":                      {"which copy Fugaro resolves for each secret this checkout's jobs mount.", "run `fugaro secrets ls --json` for that container's versions"},
-	"secret-scope-shadowed":             {"the repository copy wins over the project-wide one, so the project's value never reaches here.", ""},
+	"secret-scope-shadowed":             {"the project's copy is the one a run uses, so a repository copy stored beside it is not read.", ""},
 	"project-secret-scope-stale":        {"a deployed job mounts the copy the secret's scope no longer resolves to.", ""},
 	"project-secret-optional":           {"a workflow's optional key is not stored, and a run of it needs one.", "run `claude setup-token` and `fugaro secrets set anthropic-api-key`"},
 	"provider-open-to-every-repository": {"a provider's key may be mounted into every repository.", "narrow it: list the repositories in its allow_data_to, then run `fugaro update` in each"},

@@ -1201,11 +1201,11 @@ func TestSecretsRepoAndProjectWideAreExclusive(t *testing.T) {
 }
 
 // TestSecretsSetRepoCopyNotesTheProjectWideOverride: a --repo copy of a name
-// the repository may already read project-wide wins from then on, and only
-// disabling the copy's last enabled version goes back (design §5), so the
-// hand-typed command says so once, on stderr. A repository's own secret,
-// which has no project-wide meaning, gets no note: the warning is about the
-// precedence, not about storing a value.
+// the repository may already read project-wide is stored but not read while
+// the project's copy is enabled (design §5, #5143), so the hand-typed command
+// says so once, on stderr. A repository's own secret, which has no
+// project-wide meaning, gets no note: the note is about the precedence, not
+// about storing a value.
 //
 // The two copies it stores are a named Claude account's key, because that is
 // the store which still writes both containers: a model provider's key is an
@@ -1222,8 +1222,8 @@ func TestSecretsSetRepoCopyNotesTheProjectWideOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(errOut, "note:") || !strings.Contains(errOut, "overrides the project copy") {
-		t.Errorf("stderr = %q, want the override note", errOut)
+	if !strings.Contains(errOut, "note:") || !strings.Contains(errOut, "the project's copy is the one a run uses") {
+		t.Errorf("stderr = %q, want the project-copy note", errOut)
 	}
 	if strings.Contains(errOut, "fake-account-token-5678") {
 		t.Error("the note quoted the value")
@@ -1821,8 +1821,8 @@ func TestSecretsSetProjectWideIsSilentWithoutARepoCopy(t *testing.T) {
 }
 
 // TestSecretsSetRepoFlagStoresTheRepoCopy: --repo, with a slug or bare, is
-// the opt-out of the project default: one repository's own container, whose
-// version wins over the project copy from then on (design §5).
+// the opt-out of the project default: one repository's own container, which a
+// run reads only where the project holds no copy (infra.SecretCandidates).
 func TestSecretsSetRepoFlagStoresTheRepoCopy(t *testing.T) {
 	sm := secretsFixture(t)
 	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "anthropic-api-key", "--repo", "acme/app"); err != nil {

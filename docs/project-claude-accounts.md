@@ -144,8 +144,8 @@ prompt, never from an argument, a flag or the environment.
   can bound.
 - **A repository copy.** `fugaro secrets set claude-oauth-token-<name> --repo acme/webapp` (per
   installation, naming the repository; or per repository checkout without a value, which uses this
-  checkout's origin) stores the repository's own copy, which overrides the project copy for that
-  repository's *per-repository* jobs. **A repository copy does not reach a project job.** An account
+  checkout's origin) stores the repository's own copy, which no longer wins over the project's: where
+  the project holds one, that is the copy a run of that repository uses. **A repository copy does not reach a project job.** An account
   job mounts the project-wide copy by its static `secret_env` entry, so the repository copy is not
   what its runs hold — `fugaro doctor` says exactly this when a token is missing (§9).
 - **Reading the names back** — per installation, names only, never a value:
@@ -605,9 +605,9 @@ Per repository checkout, `fugaro doctor` carries three checks for this feature:
   check, so the check returns nothing rather than a line saying so — and a warning when the
   project's secrets could not be listed at all.
 - **`claude-accounts-stored`** — every named account this repository may choose has a stored token,
-  in either scope (the repository's own copy if it has one, the project's otherwise). It is silent
-  when this repository may choose no named account, and a warning — never silence — when the
-  listings could not be made.
+  in either scope (the project's copy where it has one, the repository's own otherwise). It is
+  silent when this repository may choose no named account, and a warning — never silence — when
+  the listings could not be made.
 
 The job and launcher reach lines cover account jobs like any other Cloud Run job: an account job is
 a job, and who may launch it is the launcher's own reach.

@@ -96,9 +96,8 @@ func doctorOwnerCase(t *testing.T) []doctorCheck {
 			Problem: "the repository's copy of the project layer (sha256 1a2b3c4d) is not the published one (5e6f7a8b): its daily image check resolves against the old one, so a workflow whose image settings the layer changed is checked against settings it no longer carries and the drift stays invisible until a run fails on an image the layer no longer describes",
 			Fix:     "run fugaro config publish again, or fugaro image build in this checkout"},
 		{ID: "secret-scope-shadowed", Severity: "warning",
-			Problem: "app-api-key: stored in owner/repo-a's own container and project-wide at once, and a repository copy with an enabled version wins over the project copy, so the project's value never reaches this repository",
-			Fix: "store the value you mean with fugaro secrets set app-api-key --repo owner/repo-a to keep this repository's own copy up to date, " +
-				"or disable the repository copy's versions (gcloud secrets versions disable) if the project's value is the one this repository should mount"},
+			Problem: "app-api-key: stored in owner/repo-a's own container and project-wide at once, and the project's copy is the one a run uses, so this repository's own copy is not read",
+			Fix:     "disable the repository copy's versions (gcloud secrets versions disable) if the project's value is the one this repository should mount"},
 		{ID: "project-secret-extra-accessors", Severity: "warning",
 			Problem: "project-wide secret claude-oauth-token grants a reader to a job of a repository the account no longer lists: a repository removed from an account's allow_data_to keeps its live grant until its own apply runs again, and every reader of a project-wide container can read every version of it",
 			Fix:     "run fugaro update --repo in owner/repo-b's checkout to reapply it"},
@@ -126,7 +125,7 @@ func doctorOwnerCase(t *testing.T) []doctorCheck {
 		tokenGrantUnchecked(doctorOwnerBucket),
 		selfCheck(doctorOwnerBucket, true, "someone@example.com", nil, nil),
 		{ID: "secret-scope", Severity: "info",
-			Problem: "secrets this checkout's jobs mount, by the copy Fugaro resolves for each: app-api-key — repository copy, which wins over the project's; claude-oauth-token — project scope"},
+			Problem: "secrets this checkout's jobs mount, by the copy Fugaro resolves for each: app-api-key — repository copy, which is not the copy a run uses; claude-oauth-token — project scope"},
 		{ID: "provider-open-to-every-repository", Severity: "info",
 			Problem: "provider provider-a is open to every repository",
 			Fix:     "to narrow it, list the repositories in that provider's allow_data_to and run fugaro update --repo in each one"},
@@ -480,8 +479,6 @@ func TestDoctorDefaultIsAddressedToTheReader(t *testing.T) {
 	for _, want := range []string{
 		"run `fugaro update`",
 		"secret-scope-shadowed  ",
-		// A decision prints the command for each choice, never one of them.
-		"fugaro secrets set app-api-key --repo owner/repo-a",
 		"gcloud secrets versions disable",
 	} {
 		if !strings.Contains(got, want) {
