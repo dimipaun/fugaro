@@ -272,6 +272,23 @@ func TestUpdateWarnsWhenTheRunsBucketCannotBeRead(t *testing.T) {
 	}
 }
 
+// TestUpdateReindexLeavesAGSBucketBehindFakeEndpointsAlone pins the fence that
+// keeps a config with fake endpoints from opening the real gs:// bucket.
+func TestUpdateReindexLeavesAGSBucketBehindFakeEndpointsAlone(t *testing.T) {
+	e, out, db, _, fs := reindexStepEngine(t)
+	seedIncompleteIndex(t, fs)
+	e.lc.Bucket = "gs://fugaro-runs-" + initProject
+	prev := skipGSOnFakeEndpoints
+	skipGSOnFakeEndpoints = true
+	t.Cleanup(func() { skipGSOnFakeEndpoints = prev })
+
+	e.reindexRunIndex(context.Background())
+
+	if out.Len() != 0 || db.Value(runindex.PathLease) != nil {
+		t.Fatalf("the step reached past the fence: %q", out)
+	}
+}
+
 // TestUpdateReindexWritesNothingOutsideTheUpdateDoor: the step is `fugaro
 // update`'s, and it keeps the fences the steps beside it keep (update.go's
 // writeAdminList, update_summary.go's backfillRunSummary): `fugaro setup`
