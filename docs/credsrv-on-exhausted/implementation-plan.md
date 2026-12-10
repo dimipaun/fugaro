@@ -120,3 +120,7 @@ Critical path: C1, T2, T3a, T6, I1. T5 is an owner-run check and the long pole f
 - `key:` steps in the list (D3850): keys stay in the chain.
 - A per-profile level (D3851).
 - A wire change (F8): `continue` is the service serving the call.
+
+## Deferred
+
+- **The node the routing migration leaves unfolded.** `retireRelease2` returns early when a node carries no `model_routing` block (`internal/projectpolicy/migrate.go:561`), so `credentials.fallback: auto` survives there — the state `fugaro update` reaches whenever `routingMigrationFor` warns and writes no table (no checkout of the repository on this machine, a config the migrated file would refuse, a name no credential may carry; `internal/cli/update_routing_migrate.go`). The service reads neither retired key after T3a, and tier B reaches a call through the chain alone, so a run on such a node waits or halts where it spent before, with nothing warning. It cannot be converted inside the migration: the table's entries come from the repositories' own models, and an entry-less table routes a call nowhere. The fix is a line in `fugaro update` and `doctor` naming the state — new CLI behaviour, and T3a's brief is deleting the readers, not adding one. Accepted, so F1 of [reconciliation.md](reconciliation.md) folds only the nodes the migration reached.

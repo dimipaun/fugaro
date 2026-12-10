@@ -514,7 +514,7 @@ workflows:
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
-	spec, err := SpecForCloud(cfg, "web", "abc123", "https://github.com/acme/webapp.git")
+	spec, err := SpecForCloud(cfg, "web", "abc123", "https://github.com/acme/webapp.git", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -523,7 +523,19 @@ workflows:
 	if !reflect.DeepEqual(spec, want) {
 		t.Fatalf("SpecForCloud = %+v\nwant %+v", spec, want)
 	}
-	if _, err := SpecForCloud(cfg, "other", "abc123", "https://github.com/acme/webapp.git"); err == nil {
+	// An entry that bakes no checkout gets no checkout check and no mise
+	// check: the image carries neither the checkout nor its tool file, and
+	// the checks that remain are the contract this image can still be held to.
+	unbaked, err := SpecForCloud(cfg, "web", "abc123", "https://github.com/acme/webapp.git", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantUnbaked := SelftestSpec{Base: config.BaseKind, NoCheckout: true,
+		CheckInit: true, CheckHardening: true, SkipVerify: true, Tools: "critical", CheckMiseCache: true}
+	if !reflect.DeepEqual(unbaked, wantUnbaked) {
+		t.Fatalf("SpecForCloud unbaked = %+v\nwant %+v", unbaked, wantUnbaked)
+	}
+	if _, err := SpecForCloud(cfg, "other", "abc123", "https://github.com/acme/webapp.git", true); err == nil {
 		t.Error("an unknown workflow gave a spec")
 	}
 }
@@ -544,6 +556,35 @@ func TestSelftestSkipVerify(t *testing.T) {
 	}
 	if c, ok := checkNamed(r, "checkout"); !ok || !c.OK {
 		t.Errorf("no passing checkout check: %+v", r)
+	}
+}
+
+// TestSelftestNoCheckoutSkipsTheCheckoutAndMise: an image that carries no
+// checkout — a dockerfile entry built with baking off — is asked nothing of a
+// checkout, so the smoke reports no checkout, origin, git-credentials or mise
+// check. RepoDir is empty and Mise is set, so a gate that ran either check
+// would say so. With NoCheckout off, the same empty RepoDir is the missing
+// checkout it always was. It does not use selftestEnv, which skips as root:
+// the gate it pins is root-independent, and the run must catch a mutation
+// wherever the tests run.
+func TestSelftestNoCheckoutSkipsTheCheckoutAndMise(t *testing.T) {
+	testutil.IsolateGit(t)
+	t.Setenv("HOME", t.TempDir())
+	spec := SelftestSpec{NoCheckout: true, Mise: true}
+	r := Selftest(context.Background(), spec, &bytes.Buffer{})
+	for _, name := range []string{"checkout", "origin", "git-credentials", "mise"} {
+		if c, ok := checkNamed(r, name); ok {
+			t.Errorf("a checkout-free image reported a %s check: %+v", name, c)
+		}
+	}
+	if _, ok := checkNamed(r, "user"); !ok {
+		t.Errorf("a checkout-free image still reports the checks it can be held to: %+v", r)
+	}
+
+	spec.NoCheckout = false
+	r = Selftest(context.Background(), spec, &bytes.Buffer{})
+	if c, ok := checkNamed(r, "checkout"); !ok || c.OK {
+		t.Errorf("NoCheckout off with an empty RepoDir = %+v, want a failing checkout check", r)
 	}
 }
 
@@ -962,7 +1003,7 @@ func TestSpecForCloudOnTheBase(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
-	base, _ := SpecForCloud(cfg, "app", "c0ffee", "https://github.com/acme/app.git")
+	base, _ := SpecForCloud(cfg, "app", "c0ffee", "https://github.com/acme/app.git", true)
 	if base.Tools != "critical" || !base.Mise || base.Base != config.BaseKind {
 		t.Errorf("base: %+v", base)
 	}

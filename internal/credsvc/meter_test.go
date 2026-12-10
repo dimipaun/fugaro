@@ -50,6 +50,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/pricing"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // wsCapUSD is the ceiling the fixture's workspace states, in dollars: large
@@ -240,14 +241,18 @@ func (f *wsMeterFixture) wsRoom(t *testing.T) budget.WorkspaceRoom {
 	return room
 }
 
-// wsPaidOnly is the mutation that leaves a repository admitted no shared
-// account at all — every account of the node reaches nothing, which is the
-// account's own list and not a per-repository record (T2, R1) — so the call it
-// makes is served by the project's own paid key (the O4 path
-// TestServiceNeverGivesTierAToUnadmittedRepository pins) and every call the run
-// makes is one the workspace's meter brackets.
+// wsPaidOnly is the mutation that serves this run's calls from a paid key, so
+// every call the run makes is one the workspace's meter brackets. The project's
+// paid key reaches a call through the routing chain alone (R4, T3a) — the
+// cascade's own list stops at the subscriptions — so the fixture publishes the
+// chain paidOnTheChain wires: a table naming the repository's own Anthropic
+// entry as the chain for the fixture's model. An admission that reaches no
+// shared account (admitOnly) would leave the call with nothing the cascade may
+// serve, which is the refusal TestServiceNeverGivesTierAToUnadmittedRepository
+// pins.
 func wsPaidOnly(t *testing.T) func(*svc, *Config) {
-	return func(s *svc, _ *Config) { admitOnly(t, s, testRepo) }
+	t.Helper()
+	return func(s *svc, _ *Config) { paidOnTheChain(t, s) }
 }
 
 // TestEveryPaidCallIsReserved is WS8's red step. A call the workspace's own
@@ -879,7 +884,10 @@ func TestAnUnpricedResponseSettlesAtTheReservation(t *testing.T) {
 //
 // The model is admissible to the project — its own allow-list names it — and
 // the embedded table has no row for it: the refusal is the meter's, made on the
-// workspace's own account.
+// workspace's own account. The call reaches the meter on a paid credential,
+// which is the only kind the meter brackets, and a paid key reaches a call
+// through the routing chain alone (R4, T3a) — so the fixture publishes a chain
+// for this model too (paidOnTheChainModel).
 func TestAModelWithNoPriceIsRefused(t *testing.T) {
 	const unpriced = "claude-opus-4-8"
 	if _, ok := pricing.Embedded().Lookup(unpriced); ok {
@@ -887,10 +895,7 @@ func TestAModelWithNoPriceIsRefused(t *testing.T) {
 	}
 	f := newWSMeterSvc(t, wsCapUSD, nil, func(s *svc, _ *Config) {
 		s.policy.shared = decodeTestPolicy(t, wsUnpricedPolicyDoc(unpriced))
-		// No shared subscription account reaches this repository (T2, R1), so
-		// the call is served by the project's own paid key and it is the
-		// workspace's meter that has to price it.
-		admitOnly(t, s, testRepo)
+		paidOnTheChainModel(t, s, unpriced)
 	})
 
 	resp, body := f.call(t, `{"model":"`+unpriced+`","max_tokens":16,"messages":[{"role":"user","content":"ws8-unpriced"}]}`)
@@ -1026,6 +1031,14 @@ func TestTheMeterIsNotPricedByTheMembersOwnNumbers(t *testing.T) {
 	svc := newSvcWith(t, func(sv *svc, cfg *Config) {
 		cfg.Resolver = s.res
 		sv.src.docs = [][]byte{wsPoolDoc(t)}
+		// The project's paid key is the credential this call is served, and a
+		// paid key reaches a call through the routing chain alone (R4, T3a):
+		// the table names it as the chain for the fixture's model, admitted to
+		// the member's repository, and the node above shares the same name with
+		// the member — so the chain's own read of the offering leaves it.
+		installTable(t, routing.Table{{Match: testModel, Chain: []routing.Source{
+			{Kind: routing.KindAnthropic, Admit: []string{wsRepo}},
+		}}})
 		watch.next = cfg.Client.Transport
 		cfg.Client = &http.Client{Transport: watch}
 	})
