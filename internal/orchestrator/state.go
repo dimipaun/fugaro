@@ -1428,19 +1428,20 @@ func agedOutForRoom(work []WorkItem, intents []Intent, decisions []Decision, w W
 	return agedOutWith(work, intents, decisions, w, now, true)
 }
 
-// agedOutWith is the rule both callers share; room is the one thing they
-// disagree on. With room the node keeps the item for TerminalGrace after its
-// last move of any kind and, past that, honours the standing approval or the
-// ladder's ledger for TerminalRetention. Without it the grace is measured from
-// the last move — never only from the last attempt — and the retention is not
-// read at all, so a hold a day old does not keep the item standing in the way
-// of the write the node is trying to make.
-func agedOutWith(work []WorkItem, intents []Intent, decisions []Decision, w WorkItem, now time.Time, room bool) error {
+// agedOutWith is the rule both callers share, and forRoom is which side of it
+// they read. The retention pass (forRoom false) keeps an item for TerminalGrace
+// after its last attempt and, past that, honours the standing approval or the
+// ladder's ledger for TerminalRetention. The shrink step (forRoom true)
+// measures the grace from the item's last move of any kind — never only from
+// its last attempt, so a hold a person or the ladder has just refreshed still
+// holds — and reads no retention at all, so a hold a day old does not stand in
+// the way of the write the node is trying to make.
+func agedOutWith(work []WorkItem, intents []Intent, decisions []Decision, w WorkItem, now time.Time, forRoom bool) error {
 	if !w.Phase.terminal() {
 		return fmt.Errorf("%w: %q is %s, and only a terminal item ages out of the work list", ErrInvalid, safetext.OneLine(w.ID), w.Phase)
 	}
 	age, hasAge := itemAge(intents, w.ID)
-	if room {
+	if forRoom {
 		if at, ok := lastMove(w, age, hasAge); ok {
 			if waited := now.Sub(at); waited < TerminalGrace {
 				return fmt.Errorf("%w: %q last moved %s ago, inside the %s an item is kept after its last move", ErrInvalid, safetext.OneLine(w.ID), waited.Truncate(time.Minute), TerminalGrace)
