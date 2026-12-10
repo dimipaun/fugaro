@@ -261,7 +261,12 @@ if [ "$mode" = secrets ]; then
   else
     trivy --scanners secret --image-config-scanners secret --secret-config /trivy-secret.yaml --exit-code 1 || status=$?
   fi
-  leaks || status=$?
+  # leaks is a plain statement, never the left of a ||: a function called there
+  # runs with errexit off for its whole body, which would turn every failed
+  # daemon read inside it -- docker create, the config's environment, save --
+  # into a read of empty data the image then passes on. It exits 1 itself on a
+  # finding, and any read that fails stops the scan under set -e.
+  leaks
   exit "$status"
 fi
 trivy --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 0

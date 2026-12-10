@@ -89,16 +89,23 @@ var cleanFixture = scanFixture{
 // creates, the export, the config's environment, the layer count and the file
 // it copies out of the container -- and for everything else, the one trivy
 // container, prints FAKE_TRIVY_OUT, the findings a real Trivy renders on its
-// stdout, and exits FAKE_EXIT, whose code the scan passes on.
+// stdout, and exits FAKE_EXIT, whose code the scan passes on. FAKE_FAIL names
+// one call the daemon fails, for a test that holds the scan's own error
+// handling to refusing the image rather than reading empty data: a call's own
+// name (create, save), or "env" for the inspect that reads the config's
+// environment alone.
 const scanFakeDocker = `#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
+[ "${FAKE_FAIL:-}" = "$1" ] && exit 1
 case "$1" in
   create) echo fugaro-fixture-container ;;
   export) cat "$FAKE_ROOTFS" ;;
   inspect)
     case "$*" in
       *RootFS.Layers*) cat "${FAKE_LAYERS:?}" ;;
-      *) cat "$FAKE_ENV" ;;
+      *)
+        [ "${FAKE_FAIL:-}" = env ] && exit 1
+        cat "$FAKE_ENV" ;;
     esac ;;
   cp) member=${2#*:}; tar -xOf "$FAKE_ROOTFS" "${member#/}" > "${3:?}" ;;
   save) cat "$FAKE_SAVE" > "${3:?}" ;;
@@ -629,6 +636,24 @@ func TestScanRefusesAnImageItCannotRead(t *testing.T) {
 	f.files = nil
 	if _, _, err := runScan(t, f, "0", "--secrets", "fugaro-base:ci"); err == nil {
 		t.Fatal("an image whose filesystem came back empty passed the scan")
+	}
+}
+
+// TestScanRefusesAnImageWhenADaemonReadFails: every read the leak check makes
+// of the daemon must refuse the image when it fails, never be passed over. The
+// check runs under set -e, and a function called on the left of a || runs with
+// errexit off for its whole body, so leaks is called as a plain statement: an
+// `inspect` of the config's environment that fails would otherwise read an
+// empty environment and clear an image whose ENV carries a credential. The
+// fixture is the clean one, so only the failed read can refuse the image.
+func TestScanRefusesAnImageWhenADaemonReadFails(t *testing.T) {
+	for _, call := range []string{"create", "env", "save"} {
+		t.Run(call, func(t *testing.T) {
+			out, _, err := runScanEnv(t, cleanFixture, "0", []string{"FAKE_FAIL=" + call}, "--secrets", "fugaro-base:ci")
+			if err == nil {
+				t.Fatalf("a failed docker %s read cleared the image: the scan passed on empty data\n%s", call, out)
+			}
+		})
 	}
 }
 
