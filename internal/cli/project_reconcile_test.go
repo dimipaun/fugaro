@@ -122,7 +122,7 @@ func TestReconcileSilenceKeepsTheNode(t *testing.T) {
 		t.Errorf("a publish from a silent config rewrote the node's blocks:\n got %s\nwant %s", got, want)
 	}
 	for _, line := range []string{
-		"credentials kept: fallback auto, wait_threshold 45s, backoff.initial 1s, backoff.cap 30s, stop_after_exhaustion_per_window true, concurrency_per_token 4",
+		"credentials kept: backoff.initial 1s, backoff.cap 30s, stop_after_exhaustion_per_window true, concurrency_per_token 4",
 		"model_grades kept: strong claude-sonnet-5 on node-main, strongest claude-opus-5-5",
 		"craft_credentials kept: node-main: anthropic",
 		"craft_pools kept: node-pool: members node-main, strategy failover, owner owner@example.com",
@@ -166,11 +166,11 @@ func TestReconcileWrittenValueWinsFieldByField(t *testing.T) {
 	if got := p.Credentials.Backoff.Cap; got != "30s" {
 		t.Errorf("credentials.backoff.cap = %q, want the node's 30s: the file says nothing about it", got)
 	}
-	if got := p.Credentials.Fallback; got != projectpolicy.FallbackAuto {
-		t.Errorf("credentials.fallback = %q, want the node's own auto: the file states none and the service still reads one", got)
+	if got := p.Credentials.Fallback; got != "" {
+		t.Errorf("credentials.fallback = %q, want none: the service no longer reads it, so a publish drops it", got)
 	}
-	if got := p.Credentials.WaitThreshold; got != "45s" {
-		t.Errorf("credentials.wait_threshold = %q, want the node's own 45s: the file states none", got)
+	if got := p.Credentials.WaitThreshold; got != "" {
+		t.Errorf("credentials.wait_threshold = %q, want none: the service no longer reads it, so a publish drops it", got)
 	}
 	if p.Credentials.StopAfterExhaustionPerWindow == nil || !*p.Credentials.StopAfterExhaustionPerWindow {
 		t.Errorf("credentials.stop_after_exhaustion_per_window = %v, want the node's true", p.Credentials.StopAfterExhaustionPerWindow)
@@ -237,11 +237,11 @@ func TestReconcileNeverPublishesARetiredCascadeMember(t *testing.T) {
 	if p.Credentials == nil {
 		t.Fatal("the publish dropped the cascade the node carried")
 	}
-	if got := p.Credentials.Fallback; got != projectpolicy.FallbackAuto {
-		t.Errorf("credentials.fallback = %q, want the node's own auto: the file's retired statement is the migration's to read", got)
+	if got := p.Credentials.Fallback; got != "" {
+		t.Errorf("credentials.fallback = %q, want none: the service no longer reads it, so a publish drops it", got)
 	}
-	if got := p.Credentials.WaitThreshold; got != "45s" {
-		t.Errorf("credentials.wait_threshold = %q, want the node's own 45s, not the file's 90s: the file's retired statement is the migration's to read", got)
+	if got := p.Credentials.WaitThreshold; got != "" {
+		t.Errorf("credentials.wait_threshold = %q, want none: the service no longer reads it, so a publish drops it", got)
 	}
 	if p.Credentials.Backoff == nil || p.Credentials.Backoff.Initial != "2s" || p.Credentials.Backoff.Cap != "30s" {
 		t.Errorf("credentials.backoff = %+v, want the file's 2s initial over the node's 30s cap", p.Credentials.Backoff)
@@ -397,8 +397,8 @@ func TestReconcileFirstRunNeverDeletes(t *testing.T) {
 		p.Credentials.Backoff.Initial != "2s" || p.Credentials.Backoff.Cap != "30s" {
 		t.Fatalf("credentials = %+v, want the file's initial on the node's cap", p.Credentials)
 	}
-	if p.Credentials.Fallback != projectpolicy.FallbackAuto || p.Credentials.WaitThreshold != "45s" {
-		t.Errorf("credentials = %+v, want the node's own retired members: the file states none and the service still reads them", p.Credentials)
+	if p.Credentials.Fallback != "" || p.Credentials.WaitThreshold != "" {
+		t.Errorf("credentials = %+v, want the node's retired members dropped: the service no longer reads them", p.Credentials)
 	}
 	after := reconciledMembersOf(t, f)
 	delete(before, "credentials")
@@ -570,8 +570,8 @@ func TestPolicyPublishAndUpdateReconcileTheSameNode(t *testing.T) {
 		p.Credentials.Backoff.Initial != "2s" || p.Credentials.Backoff.Cap != "30s" {
 		t.Errorf("credentials = %+v, want the file's initial on the node's cap", p.Credentials)
 	}
-	if p.Credentials.Fallback != projectpolicy.FallbackAuto || p.Credentials.WaitThreshold != "45s" {
-		t.Errorf("credentials = %+v, want the node's own retired members: the file states none and the service still reads them", p.Credentials)
+	if p.Credentials.Fallback != "" || p.Credentials.WaitThreshold != "" {
+		t.Errorf("credentials = %+v, want the node's retired members dropped: the service no longer reads them", p.Credentials)
 	}
 	if got := p.ModelGrades.Of(config.GradeStrong); got.Model != "claude-opus-5-5" || got.Access != "node-main" {
 		t.Errorf("model_grades.strong = %+v, want the file's model and the node's access", got)

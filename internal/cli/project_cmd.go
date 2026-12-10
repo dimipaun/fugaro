@@ -2061,25 +2061,9 @@ func withCraft(c config.Crafts, name string, craft config.Craft) config.Crafts {
 // file's: the chain of the routing table's entry carries what they decided, so
 // a file that still states one is read by the migration alone
 // (update_routing_migrate) and a publish that wrote it would hand every run a
-// spend the node did not hold — the grant D2617 fences, which this write no
-// longer needs to be. The node's own are carried instead, because the
-// credentials service still reads them (creds/select.go, credsvc/cascade.go)
-// and the routing migration has not reached every node: a publish that dropped
-// them would take such a project off the paid tier, runs in flight included. A
-// block those two were all the file stated is no statement at all, the rule
-// RetireRelease2Members applies to the file itself, so the node's own block is
-// kept whole.
-//
-// Release 2's two retired members, `fallback` and `wait_threshold`, are the one
-// exception T3b of docs/credsrv-on-exhausted/ leaves in the CLI: they stay in
-// this merge, and this merge, credentialsStated's counting of them and
-// credentialsText's line are the reads that task's acceptance would otherwise
-// take out. They stay because the publish is where a project's spending is
-// decided and the credentials service still reads the node's member (T3a is not
-// landed): RetireRelease2 empties the member in place only on a node that
-// carries a routing table, so a publish that dropped it from a node without one
-// would move a live project to oauth-only with nobody having written that. The
-// carry goes with T3a, in the same change that takes the service's read away.
+// spend the node did not hold — the grant D2617 fences. The service no longer
+// reads them (T3a of docs/credsrv-on-exhausted/), so the publish drops them
+// from the node too.
 //
 // The block's own type is carried rather than a value per key, and the two
 // pointer members are why: a written `false` for
@@ -2095,7 +2079,6 @@ func publishedCredentials(lc *localcfg.Config, node *projectpolicy.Credentials) 
 	out := *lc.CredentialCascade
 	out.Fallback, out.WaitThreshold = "", ""
 	if node != nil {
-		out.Fallback, out.WaitThreshold = node.Fallback, node.WaitThreshold
 		switch {
 		case out.Backoff == nil:
 			out.Backoff = node.Backoff
@@ -3286,19 +3269,12 @@ func printPolicyDiff(out io.Writer, old, new *projectpolicy.Policy, sources map[
 // only the members the node writes: the block's absent members are its defaults
 // (projectpolicy.Credentials' accessors), and this line is about what the node
 // says, not about what a reader would resolve. A written empty block prints as
-// the block it is. The two members release 2 retired print here while the block
-// carries them, which is the carry publishedCredentials's own note explains.
+// the block it is.
 func credentialsText(c *projectpolicy.Credentials) string {
 	if c == nil {
 		return "none"
 	}
 	var parts []string
-	if c.Fallback != "" {
-		parts = append(parts, "fallback "+c.Fallback)
-	}
-	if c.WaitThreshold != "" {
-		parts = append(parts, "wait_threshold "+c.WaitThreshold)
-	}
 	if c.Backoff != nil {
 		if c.Backoff.Initial != "" {
 			parts = append(parts, "backoff.initial "+c.Backoff.Initial)

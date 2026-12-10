@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -300,13 +299,12 @@ func TestPolicyPublishKeepsTheCredentialsBlock(t *testing.T) {
 	if c == nil {
 		t.Fatal("the published node carries no credentials block: the publish dropped it")
 	}
-	if c.FallbackValue() != projectpolicy.FallbackAuto || c.WaitThresholdDuration() != 90*time.Second ||
-		c.ConcurrencyCap() != 3 || c.StopsAfterExhaustion() {
-		t.Errorf("the published block reads as %q, want the operator's auto/90s/3/stop", credentialsText(c))
+	if c.ConcurrencyCap() != 3 || c.StopsAfterExhaustion() {
+		t.Errorf("the published block reads as %q, want the operator's 3/stop", credentialsText(c))
 	}
 	// The operator is told it was kept: that line is the only place a publish
 	// says what it did with the block.
-	if !strings.Contains(out, "credentials kept: fallback auto") {
+	if !strings.Contains(out, "credentials kept: backoff") {
 		t.Errorf("the publish does not say the credentials block was kept:\n%s", out)
 	}
 	// A null member is an absent one to Decode (the two are the same policy), so
@@ -782,7 +780,7 @@ func TestPolicyShowPrintsTheCredentialsBlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("policy show: %v\n%s", err, out)
 	}
-	for _, want := range []string{"credentials:", "fallback auto", "wait_threshold 90s", "concurrency_per_token 3"} {
+	for _, want := range []string{"credentials:", "concurrency_per_token 3"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("policy show does not print %q:\n%s", want, out)
 		}
