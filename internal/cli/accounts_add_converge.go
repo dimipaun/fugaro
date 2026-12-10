@@ -547,12 +547,16 @@ func accountsAddPublishLine(name, typ string, st initflow.StageResult, allow []s
 	return "not published: " + unpublished
 }
 
-// projectPublishMembers is the accounts block a publish derives from the local
-// config, for the lines that have to say what the node carries: the derivation
-// is projectpolicy.DeriveAccounts, which is the one the Policy stage writes
-// through, so this is a read of the same derivation and never a second one.
+// projectPublishMembers is the accounts block the local config derives for the
+// lines that have to say what the node carries: projectpolicy.DeriveOwnAccounts,
+// each account's own allow_data_to qualified by the provider of its own repos
+// entry and widened by no profile. It is not yet the block `fugaro project
+// policy publish` writes — the Policy stage still derives through
+// projectpolicy.DeriveAccounts (init_policy_publish.go) and moves to this one in
+// the same release — so until then a line here can name a list the node does not
+// hold.
 func projectPublishMembers(lc *localcfg.Config) (map[string]projectpolicy.Account, error) {
-	return projectpolicy.DeriveAccounts(policyProfiles(lc), lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepoAccounts())
+	return projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos())
 }
 
 // accountsAddProfileOf is the profile that now serves name: what the block

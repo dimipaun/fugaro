@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,20 +16,15 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	cloudbuild "google.golang.org/api/cloudbuild/v1"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitops"
-	"github.com/dimipaun/fugaro/internal/gitprov"
-	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
-	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // What the check job talks to. Production leaves them as they are; tests
@@ -46,10 +40,6 @@ var (
 	// checkLocalEnv is git's environment for the local check's clone.
 	checkLocalEnv = os.Environ
 )
-
-// notInstalledReason is the reason a workflow head's fugaro.yaml and the
-// installed check job disagree about gets.
-const notInstalledReason = "run fugaro update"
 
 type imageCheckOptions struct {
 	cloud                 cloudOptions
@@ -69,16 +59,13 @@ func newImageCheckCmd() *cobra.Command {
 			"Run from a checkout, it uses your own git access and ADC and only prints each\n" +
 			"workflow's decision: it never submits a build (--dry-run is accepted, and is what\n" +
 			"it always does). Start a rebuild with fugaro image build.\n\n" +
-			"With --job, as the repository's daily check job runs it (it refuses to submit\n" +
-			"unless CLOUD_RUN_JOB or CLOUD_RUN_EXECUTION is set, as Cloud Run sets them;\n" +
-			"--dry-run is always allowed), it reads the job's spec from " + infra.CheckSpecEnv + ",\n" +
-			"submits a Cloud Build rebuild when a trigger fires (not with --dry-run), writes\n" +
-			"builds/<slug>/<workflow>/check.json, and logs one JSON line per workflow. It exits\n" +
-			"2 when the check itself failed.\n\n" +
+			"With --job the repository's own check job is gone (D3817): this prints a\n" +
+			"notice and exits 0, and the project's catalog check job is the one\n" +
+			"--job --catalog runs.\n\n" +
 			"With --job --catalog it is the project's catalog check job instead (D1148): one\n" +
 			"run of the project's own job, reading its spec from " + catalogCheckSpecEnv + ",\n" +
 			"deciding every entry of the project's image catalog and submitting at most one\n" +
-			"Cloud Build per entry that fires, as that entry's own repository's build account.\n" +
+			"Cloud Build per entry that fires, as the entry's own repository's build account.\n" +
 			"It writes builds/<slug>/catalog/<entry>/check.json and logs one JSON line per\n" +
 			"entry it decides (an entry a prebuilt image answers has nothing to build).",
 		Args: cobra.NoArgs,
@@ -93,13 +80,7 @@ func newImageCheckCmd() *cobra.Command {
 				return runImageCheckCatalogJob(cmd, o)
 			}
 			if o.job {
-				if repoImagesOff {
-					return repoImagesCheckJobGone(cmd.OutOrStdout())
-				}
-				if err := refuseJobSubmission(o, "the repository's"); err != nil {
-					return err
-				}
-				return runImageCheckJob(cmd, o)
+				return repoImagesCheckJobGone(cmd.OutOrStdout())
 			}
 			if repoImagesOff {
 				return repoImagesRemoved()
@@ -108,7 +89,7 @@ func newImageCheckCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.BoolVar(&o.job, "job", false, "run as the repository's daily check job (reads "+infra.CheckSpecEnv+"; submits rebuilds)")
+	f.BoolVar(&o.job, "job", false, "run as a Cloud Run job: with --catalog the project's catalog check job; the repository's own daily check job is gone")
 	f.BoolVar(&o.catalog, "catalog", false, "with --job: run as the project's catalog check job (reads "+catalogCheckSpecEnv+"; submits one rebuild per changed entry)")
 	f.StringVar(&o.workflow, "workflow", "", "check only this workflow")
 	f.BoolVar(&o.force, "force", false, "decide rebuild whatever the triggers say (with --job: a build is submitted)")
@@ -286,88 +267,6 @@ func resolveHeadResolved(ctx context.Context, data []byte, lc *localcfg.Config, 
 	return rf, nil
 }
 
-// resolveHeadData is readHeadConfig's resolve step, split out so
-// jobHeadConfig can read the layer copy only once it knows whether head's
-// file is even anchored, without reading fugaro.yaml from tree twice.
-func resolveHeadData(ctx context.Context, data []byte, lc *localcfg.Config, o layerOptions) (*config.Config, error) {
-	rf, err := resolveHeadResolved(ctx, data, lc, o)
-	return rf.Cfg, err
-}
-
-// jobLayerOptions are the check job's: its repository's copy of the project
-// layer (decision L6), in the build account's own prefix, read with the
-// ordinary read, not the strict variant: the account's objectUser grant is
-// conditioned on the builds/<slug>/ prefix, so it lacks
-// storage.objects.list, and GCS answers a GET of a genuinely missing
-// object with 403 for that reason alone (blobx.ReadMax, and
-// TestReadTreatsForbiddenAsAbsent, map any 403 to ErrNotExist for exactly
-// this account shape) — there is no live 403 case this switch could still
-// distinguish from "missing" by using ReadMaxStrict instead, and doing so
-// would misreport "no layer published" as a failure for every repository
-// without one. An oversized copy (over LayerMaxBytes) is always an error:
-// it is present and published, so it never reads as "no layer", and names
-// the fix (republish within the limit). The caller (jobHeadConfig) must
-// call this only once it knows head's own file is anchored: an unanchored
-// repository's check must never touch builds/<slug>/project-layer.yaml at
-// all, so a copy broken for an unrelated reason can't fail a check that
-// was never going to use it.
-func jobLayerOptions(ctx context.Context, b *blobx.Bucket, slug string) (layerOptions, error) {
-	key := config.LayerCopyKey(slug)
-	data, _, err := b.ReadMax(ctx, key, config.LayerMaxBytes)
-	switch {
-	case err == nil:
-		return layerOptions{Data: data, Where: key, NoBucket: true}, nil
-	case errors.Is(err, blobx.ErrNotExist):
-		return layerOptions{NoBucket: true}, nil
-	case errors.Is(err, blobx.ErrTooLarge):
-		return layerOptions{}, fmt.Errorf("the project layer copy %s is over the %d KiB limit: run fugaro config publish to republish it within the limit", key, config.LayerMaxBytes>>10)
-	}
-	return layerOptions{}, fmt.Errorf("reading the project layer copy %s: %w", key, err)
-}
-
-// jobHeadConfig is the check job's readHeadConfig: head's fugaro.yaml,
-// resolved over its repository's copy of the project layer
-// (jobLayerOptions) — read only when head's own file is anchored
-// (decision L9, anchorOf): an unanchored repository is resolved exactly as
-// it always was, with no copy ever read for it.
-//
-// A missing copy of an anchored file is not always an error: a build
-// without a layer never touches one (decision L6), so "no copy" can be a
-// repository whose project simply never published a layer, same as
-// before this file was anchored at all. The file is first resolved
-// without a layer: one that cannot resolve that way (a minimal file with
-// no workflows: of its own, which needs the layer's default_profile)
-// fails naming the fix, instead of the harder to place "must define at
-// least one workflow"; one that resolves fine without a layer (its own
-// full workflows:) goes on exactly as before, past one warn line, so a
-// project that meant to publish a layer but whose copy went missing is
-// never silent about it. Every other copy outcome (found, invalid,
-// oversized, unreadable) behaves exactly as readHeadConfig's did.
-func jobHeadConfig(ctx context.Context, bucket *blobx.Bucket, slug string, tree *imagecheck.GitTree, warn func(string)) (*config.Config, error) {
-	data, err := tree.ReadFile("fugaro.yaml")
-	if err != nil {
-		return nil, fmt.Errorf("the base branch's fugaro.yaml: %w", err)
-	}
-	if !isAnchoredFile(data) {
-		return resolveHeadData(ctx, data, nil, layerOptions{NoBucket: true})
-	}
-	lo, err := jobLayerOptions(ctx, bucket, slug)
-	if err != nil {
-		return nil, err
-	}
-	if lo.Data != nil {
-		return resolveHeadData(ctx, data, nil, lo)
-	}
-	// jobLayerOptions found no copy (ErrNotExist, decision L6).
-	key := config.LayerCopyKey(slug)
-	cfg, rerr := resolveHeadData(ctx, data, nil, layerOptions{NoBucket: true})
-	if rerr != nil {
-		return nil, fmt.Errorf("no project layer copy at %s: run fugaro config publish", key)
-	}
-	warn(fmt.Sprintf("no project layer copy at %s: if the project publishes a layer, run fugaro config publish; this check ran without it", key))
-	return cfg, nil
-}
-
 // checkLogLine is the check job's log line for one workflow: Cloud Run
 // takes a JSON line on stdout as a structured entry, with its severity.
 type checkLogLine struct {
@@ -472,139 +371,6 @@ func writeStateAt(ctx context.Context, b *blobx.Bucket, key string, data []byte,
 	return nil
 }
 
-// jobEnv are the check job's own variables, as the repository's spec
-// sets them.
-type jobEnv struct {
-	spec                       infra.CheckJobSpec
-	name                       string // the Fugaro project, FUGARO_PROJECT
-	gcpProject, region, bucket string // bucket: the runs bucket's name
-}
-
-func readJobEnv() (jobEnv, error) {
-	var e jobEnv
-	raw := os.Getenv(infra.CheckSpecEnv)
-	if raw == "" {
-		return e, fmt.Errorf("%s is not set: fugaro image check --job runs in the repository's check job, which fugaro update sets up", infra.CheckSpecEnv)
-	}
-	if err := json.Unmarshal([]byte(raw), &e.spec); err != nil {
-		return e, fmt.Errorf("%s: %w", infra.CheckSpecEnv, err)
-	}
-	s := e.spec
-	if s.Repo == "" || s.Provider == "" || s.RepoURL == "" || s.BaseBranch == "" || len(s.Workflows) == 0 ||
-		s.Registry == "" || s.BuildServiceAccount == "" || s.BuildRegion == "" || len(s.BaseImages) == 0 {
-		return e, fmt.Errorf("%s is incomplete: run fugaro update", infra.CheckSpecEnv)
-	}
-	e.name, e.gcpProject, e.region = os.Getenv("FUGARO_PROJECT"), os.Getenv("FUGARO_GCP_PROJECT"), os.Getenv("FUGARO_REGION")
-	u, err := url.Parse(os.Getenv("FUGARO_BUCKET"))
-	if e.name == "" || e.gcpProject == "" || e.region == "" || err != nil || u.Scheme != "gs" || u.Host == "" || strings.Trim(u.Path, "/") != "" {
-		return e, errors.New("FUGARO_PROJECT (the project's name), FUGARO_GCP_PROJECT, FUGARO_REGION and FUGARO_BUCKET (gs://<runs bucket>) must be set, as the check job's spec sets them; run fugaro update")
-	}
-	e.bucket = u.Host
-	return e, nil
-}
-
-// repoSpec is the repository's spec as this job's own environment gives
-// it: the names come from Go, as fugaro update gave them, and the
-// project's name is the job's FUGARO_PROJECT.
-func (e jobEnv) repoSpec(cfg *config.Config) (infra.RepoSpec, *localcfg.Config, error) {
-	s := e.spec
-	host, _, _ := strings.Cut(s.Registry, "/"+e.gcpProject+"/")
-	// The spec names the base of the kinds the job was installed for. A job
-	// whose own installed spec predates the 0.7.0 cut (fugaro image refresh
-	// or update has not run there since) still names a kind config.Bases
-	// no longer has, so the one kind every HEAD workflow now resolves to
-	// (base) has no entry here yet; it stands in with whichever kind's
-	// image the old spec does have, rather than refusing the whole job.
-	bases := maps.Clone(s.BaseImages)
-	stand := bases[slices.Sorted(maps.Keys(bases))[0]]
-	for _, w := range cfg.Workflows {
-		kind := w.BaseKind()
-		if bases[kind] == "" {
-			bases[kind] = stand
-		}
-	}
-	lc := &localcfg.Config{
-		Version: 1, Name: e.name, GCPProject: e.gcpProject, Region: e.region, RunsBucket: e.bucket, BaseImages: bases,
-		Build: localcfg.Build{MachineType: s.MachineType, Region: s.BuildRegion},
-		Repos: map[string]localcfg.Repo{s.Repo: {Provider: s.Provider, BaseBranch: s.BaseBranch, GitHubAppID: os.Getenv(providers.EnvGitHubAppID)}},
-	}
-	// The base branch is the job's own, and never head's file: the check read
-	// head at s.BaseBranch (imagecheck.Clone), and the rebuild submits that
-	// same branch to Cloud Build, so the file's git.base_branch says where
-	// this repository's *runs* are cut from rather than what is being built.
-	// head's resolved value is main whenever its file writes no
-	// git.base_branch at all, which is the ordinary case, so letting the file
-	// decide would have an installation on develop examined at develop and
-	// rebuilt from main. readJobEnv refuses a spec with no s.BaseBranch, so
-	// the local entry below is always the one that answers.
-	fileSets := false
-	rs, err := infra.Repo(infra.Inputs{LC: lc, Repo: s.Repo, Cfg: cfg, RepoURL: s.RepoURL,
-		FileSetsBaseBranch: &fileSets,
-		Installation:       infra.InstallationOutputs{RegistryHost: host + "/" + e.gcpProject}})
-	return rs, lc, err
-}
-
-// checkJobServedLine is why a served repository's check job holds no mounted
-// credential: the service serves it, and reading the credential from the
-// service is E3's work (D3817). The break ships with this release and is
-// recorded as a deferral tied to E3.
-const checkJobServedLine = "this repository's check job is served by the credentials service and reads no mounted secret until E3 (D3817)"
-
-// checkJobServed reports whether this check job is one the credentials service
-// serves: a switched repository's job is launched with the service's address
-// and mounts no credential at all (B4.9, D2076).
-func checkJobServed() bool { return os.Getenv(providers.EnvCredentialsServiceURL) != "" }
-
-// jobGitEnv is git's environment in the check job: the job's own, less
-// the provider secret, plus a credential for the repository's host only.
-// A GitHub App mints a token that can only read the repository.
-func jobGitEnv(ctx context.Context, s infra.CheckJobSpec) ([]string, error) {
-	if err := gcp.CheckRepoURL(s.Provider, s.RepoURL); err != nil {
-		return nil, err
-	}
-	var user, token string
-	switch s.Provider {
-	case gitprov.KindBitbucket:
-		user, token = bitbucket.GitUsername, os.Getenv(providers.EnvBitbucketToken)
-		if token == "" {
-			if checkJobServed() {
-				return nil, errors.New(checkJobServedLine)
-			}
-			return nil, fmt.Errorf("%s is not set: the job's bitbucket-token secret isn't mounted (does it have a version?)", providers.EnvBitbucketToken)
-		}
-	case gitprov.KindGitHub:
-		owner, repo, ok := gitprov.SplitRepo(s.Repo)
-		appID, pemKey := os.Getenv(providers.EnvGitHubAppID), os.Getenv(providers.EnvGitHubAppKey)
-		if !ok || appID == "" || pemKey == "" {
-			if checkJobServed() {
-				return nil, errors.New(checkJobServedLine)
-			}
-			return nil, fmt.Errorf("%s and %s must both be set: the job's github-app-key secret isn't mounted (does it have a version?)", providers.EnvGitHubAppID, providers.EnvGitHubAppKey)
-		}
-		key, err := github.ParsePrivateKey([]byte(pemKey))
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", providers.EnvGitHubAppKey, err)
-		}
-		if token, _, err = github.MintInstallationToken(ctx, github.Options{Owner: owner, Repo: repo, AppID: appID, PrivateKey: key, BaseURL: gitCredGitHubAPI},
-			github.BuildTokenPermissions()); err != nil {
-			return nil, err
-		}
-		user = github.GitUsername
-	default:
-		return nil, fmt.Errorf("the git provider %q is not %s or %s", s.Provider, gitprov.KindBitbucket, gitprov.KindGitHub)
-	}
-	vars, err := gitops.CredentialVars(gitops.CredentialURL(s.RepoURL), user, token)
-	if err != nil {
-		return nil, err
-	}
-	vars["GIT_TERMINAL_PROMPT"] = "0"
-	env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		k, _, _ := strings.Cut(kv, "=")
-		return k == providers.EnvBitbucketToken || k == providers.EnvGitHubAppKey
-	})
-	return gitops.WithVars(env, vars), nil
-}
-
 // checkServiceURL is the installation's credentials service as the check job's
 // own environment names it, and whether it names one. The address is held to the
 // shape an identity token may be sent to (checkBuildServiceURL) here rather than
@@ -641,202 +407,6 @@ func refuseJobSubmission(o imageCheckOptions, what string) error {
 		return userErr("fugaro image check --job submits billable rebuilds and runs only as %s Cloud Run job (CLOUD_RUN_JOB is not set here); from a checkout, fugaro image check only prints the decision, and fugaro image build starts a rebuild, which asks nothing", what)
 	}
 	return nil
-}
-
-// runImageCheckJob is fugaro image check --job.
-func runImageCheckJob(cmd *cobra.Command, o imageCheckOptions) error {
-	ctx := cmd.Context()
-	now := time.Now().UTC().Truncate(time.Second)
-	lg := &checkLogger{w: cmd.OutOrStdout(), dryRun: o.dryRun}
-	e, err := readJobEnv()
-	if err != nil {
-		lg.log("", imagecheck.CheckFailed, nil, "", "", err.Error())
-		return remote(err)
-	}
-	s := e.spec
-	lg.repo = s.Repo
-	workflows := s.Workflows
-	if o.workflow != "" {
-		if !slices.Contains(workflows, o.workflow) {
-			return userErr("the check job doesn't check workflow %q (it checks %s)", o.workflow, strings.Join(workflows, ", "))
-		}
-		workflows = []string{o.workflow}
-	}
-	slug, slugErr := task.Slug(s.Provider, s.Repo)
-
-	// A failure before any workflow is decided fails all of them: each is
-	// logged, and its check.json says so, best-effort.
-	var bucket *blobx.Bucket
-	failAll := func(err error) error {
-		msg := oneLine(err.Error())
-		for _, w := range workflows {
-			lg.log(w, imagecheck.CheckFailed, nil, "", "", msg)
-			if bucket == nil || o.dryRun {
-				continue
-			}
-			key := imagecheck.CheckKey(slug, w)
-			var ev evaluation
-			ev.prevRaw, ev.prevGen, err = bucket.Read(ctx, key)
-			ev.prevExists = err == nil
-			if ev.prevExists {
-				if ev.prev, err = imagecheck.ParseCheckState(ev.prevRaw); err != nil {
-					continue // left for a human, as evaluate leaves it
-				}
-			}
-			state := nextState(ev.prev, imagecheck.Decision{Workflow: w, Decision: imagecheck.CheckFailed, Error: msg}, "", now)
-			if err := writeState(ctx, bucket, key, state, ev); err != nil {
-				fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: %s\n", oneLine(err.Error()))
-			}
-		}
-		return remote(fmt.Errorf("the image check of %s failed: %s", s.Repo, msg))
-	}
-	if slugErr != nil {
-		return failAll(slugErr)
-	}
-	if bucket, err = checkOpenBucket(ctx, "gs://"+e.bucket); err != nil {
-		return failAll(err)
-	}
-	defer bucket.Close()
-	gitEnv, err := jobGitEnv(ctx, s)
-	if err != nil {
-		return failAll(err)
-	}
-	tmp, err := os.MkdirTemp("", "fugaro-check-")
-	if err != nil {
-		return failAll(err)
-	}
-	defer os.RemoveAll(tmp)
-	tree, err := imagecheck.Clone(ctx, imagecheck.CloneOptions{URL: s.RepoURL, Branch: s.BaseBranch, Dir: filepath.Join(tmp, "repo"), Env: gitEnv})
-	if err != nil {
-		return failAll(err)
-	}
-	cfg, err := jobHeadConfig(ctx, bucket, slug, tree, func(msg string) { fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", msg) })
-	if err != nil {
-		return failAll(err)
-	}
-	rs, lc, err := e.repoSpec(cfg)
-	if err != nil {
-		return failAll(err)
-	}
-	// The job's spec came from the names Go gave at fugaro update;
-	// this fugaro must give the same ones, or it would build elsewhere.
-	if rs.RegistryPath != s.Registry || rs.BuildServiceAccountEmail != s.BuildServiceAccount {
-		return failAll(fmt.Errorf("the installed check job names the registry %s and build account %s, but this fugaro names %s and %s: %s",
-			s.Registry, s.BuildServiceAccount, rs.RegistryPath, rs.BuildServiceAccountEmail, notInstalledReason))
-	}
-	builder, err := gcp.NewBuilder(ctx, gcp.Options{GCPProject: e.gcpProject, Region: e.region, Endpoints: checkEndpoints}, s.BuildRegion)
-	if err != nil {
-		return failAll(err)
-	}
-	t := &checkTarget{
-		slug: slug, bucket: bucket, builder: builder, registry: checkRegistry(), tree: tree, cfg: cfg, rs: rs,
-		bases: s.BaseImages, salt: gcp.TemplateSalt(Version), force: o.force, now: now,
-		warn: func(msg string) { fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", msg) },
-	}
-	t.readBaseDigests(ctx)
-
-	// Head's workflows the job doesn't check, though head says it should.
-	for _, name := range checkedWorkflows(cfg) {
-		if !slices.Contains(s.Workflows, name) && (o.workflow == "" || o.workflow == name) {
-			lg.log(name, imagecheck.NotInstalled, []string{notInstalledReason}, "", "", "")
-		}
-	}
-	var failed []string
-	for _, name := range workflows {
-		if !slices.Contains(checkedWorkflows(cfg), name) {
-			// Gone from head, or its check turned off: the installed
-			// schedule no longer matches, so nothing is built.
-			lg.log(name, imagecheck.NotInstalled, []string{notInstalledReason}, "", "", "")
-			continue
-		}
-		ev, err := t.evaluate(ctx, name)
-		if err != nil {
-			ev.d = imagecheck.Decision{Workflow: name, Decision: imagecheck.CheckFailed, Error: oneLine(err.Error())}
-		}
-		state := nextState(ev.prev, ev.d, ev.lastStatus, now)
-		if ev.d.Decision == imagecheck.Rebuild && !o.dryRun {
-			id, status, err := submitRebuild(ctx, builder, e.gcpProject, rs, cfg, name, s, lc.RecordBucketURL())
-			if err != nil {
-				ev.d.Decision, ev.d.Error = imagecheck.CheckFailed, "submitting the rebuild: "+oneLine(err.Error())
-				state = nextState(ev.prev, ev.d, ev.lastStatus, now)
-			} else {
-				inputs := ev.d.Inputs
-				state.BuildID, state.BuildInputs, state.LastBuildStatus, state.LastBuildAt = id, &inputs, status, &now
-			}
-		}
-		if !o.dryRun && !ev.prevUnreadable {
-			if err := writeState(ctx, bucket, imagecheck.CheckKey(slug, name), state, ev); err != nil {
-				msg := oneLine(err.Error())
-				if ev.d.Decision == imagecheck.Rebuild && state.BuildID != "" {
-					// The build runs, but the next check can't back off from
-					// it or wait for it: say which build it is.
-					msg = "submitted Cloud Build build " + state.BuildID + ", but could not record it in check.json: " + msg
-				}
-				ev.d.Decision, ev.d.Error = imagecheck.CheckFailed, cmp.Or(ev.d.Error, msg)
-			}
-		}
-		lg.log(name, ev.d.Decision, ev.d.Reasons, state.BuildID, ev.lastStatus, ev.d.Error)
-		if ev.d.Decision == imagecheck.CheckFailed {
-			failed = append(failed, name)
-		}
-	}
-	if len(failed) > 0 {
-		return remote(fmt.Errorf("the image check of %s failed for %s", s.Repo, strings.Join(failed, ", ")))
-	}
-	return nil
-}
-
-// submitRebuild submits workflow name's rebuild, the request fugaro image
-// build sends, generated now by this fugaro. The check never skips the
-// smoke test: a request without it is refused before it is sent.
-func submitRebuild(ctx context.Context, b *gcp.Builder, project string, rs infra.RepoSpec, cfg *config.Config, name string, s infra.CheckJobSpec, recordBucket string) (id, status string, err error) {
-	kind := cfg.Workflows[name].BaseKind()
-	base := s.BaseImages[kind]
-	if base == "" {
-		return "", "", fmt.Errorf("the installed check job has no %s base image: %s", kind, notInstalledReason)
-	}
-	// cloudBuildSpec always sets ProjectLayerSHA256 from cfg.Layer (empty
-	// for none), which the render step reads as --layer-bucket/--layer-
-	// slug/--layer-sha256 (gcp.BuildSpec): an older base's own fugaro
-	// predates those flags and would refuse them as unknown, so a layer
-	// is never submitted against one (the same gate prepareLayerCopy
-	// uses for a human-triggered build, image_layer.go).
-	if cfg.Layer != nil {
-		if release, predates := baseImagePredatesLayer(base); predates {
-			return "", "", fmt.Errorf("the project layer needs a base image whose fugaro reads it (fugaro %s or later), but %s's %s base is %s, release %s: rebuild the base image first (fugaro image refresh)",
-				layeredSince, name, kind, base, release)
-		}
-	}
-	// The ID the deployed job's own spec resolved when it was applied
-	// (CheckJobSpec.GitSecretID), never recomputed here: the check job runs
-	// as the build account and reads the same repo-wide local.secrets
-	// Terraform local the workflow jobs do, so the ID it resolves is the ID
-	// its own grant was fixed for. A spec written before that field existed
-	// (a stale job, a newer fugaro running in it) has none: the repository's
-	// own ID is the fallback, which is what every build named before this
-	// feature, and infra.Repo computes it unconditionally (P2).
-	gitID := s.GitSecretID
-	if gitID == "" {
-		if logical, ok := infra.GitSecret(rs.Provider); ok {
-			gitID = rs.Secrets[logical]
-		}
-	}
-	spec, err := cloudBuildSpec(rs, cfg, name, base, s.MachineType, recordBucket, gitID)
-	if err != nil {
-		return "", "", err
-	}
-	req, err := gcp.BuildRequest(project, spec)
-	if err != nil {
-		return "", "", err
-	}
-	if !slices.ContainsFunc(req.Steps, func(st *cloudbuild.BuildStep) bool { return st.Id == "smoke" }) {
-		return "", "", errors.New("the build request has no smoke step")
-	}
-	res, err := b.Submit(ctx, spec)
-	if err != nil {
-		return "", "", err
-	}
-	return res.ID, res.Status, nil
 }
 
 // runImageCheckLocal is fugaro image check from a checkout: the same
@@ -967,7 +537,7 @@ func runImageCheckLocal(cmd *cobra.Command, o imageCheckOptions) error {
 			case imagecheck.CheckFailed:
 				line += ": " + r.Error
 			case imagecheck.Rebuild:
-				line += "; the daily check would submit a rebuild. This command never builds: fugaro image build --workflow " + r.Workflow + " starts one (billable)"
+				line += "; the daily check would submit a rebuild. This command never builds: fugaro image build " + cfg.Workflows[r.Workflow].CatalogEntryOrDefault() + " starts one (billable)"
 			case imagecheck.RebuildFailedLast:
 				line += "; the last rebuild " + r.LastBuildID + " ended " + r.LastBuildStatus + " on these same inputs without clearing the triggers, so the daily check won't submit it again until something changes"
 			}

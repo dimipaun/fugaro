@@ -2,7 +2,7 @@ package cli
 
 // update_retired_auth_test.go is RA20's own update test: an installation at the
 // previous release whose repository's file still writes the retired
-// `agent.auth` converges with one `fugaro update`, and the key is dropped and
+// `auth` converges with one `fugaro update`, and the key is dropped and
 // named rather than refused as an unknown field (F12).
 
 import (
@@ -13,7 +13,7 @@ import (
 )
 
 // TestUpdateConvergesWithTheRetiredAuth: the checkout the routing migration
-// reads still writes the retired `agent.auth`, as a branch a person has not
+// reads still writes the retired `auth`, as a branch a person has not
 // migrated yet does (R3). The key is dropped before every strict decode (RA20,
 // F12) and named in the resolution a person reads, so the update converges —
 // the migration moves the old value into the table — instead of stopping on a

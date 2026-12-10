@@ -49,7 +49,7 @@ func providerReviewSvcAdmittingClaude(t *testing.T) *svc {
 			`"default": {"allow_repos": ["`+testRepo+`"]},
 				"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]},
 				"`+config.ProviderKeyAccount+`": {"allow_repos": ["`+testRepo+`"]}`))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.ProviderKeyAccount, testAccount))
+		admitOnly(t, s, testRepo, config.ProviderKeyAccount, testAccount)
 	})
 }
 
@@ -175,7 +175,7 @@ func TestReviewClaudeCallIsRefusedWhereTheNodeAdmitsNoClaudeAccount(t *testing.T
 func TestSharedCallerIsServedWhereItsProfileListsNoAccount(t *testing.T) {
 	s := newSharedCodingSvc(t, func(s *svc, _ *Config) {
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocOneProfile(sharedCodingProfile))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(testAccount))
+		admitOnly(t, s, testRepo, testAccount)
 	})
 	resp, body := s.callTokens(t, callBody("shared-profile-no-accounts"), s.sharedRunToken(), s.sharedJobToken(), s.job)
 	if resp.StatusCode != http.StatusOK {
@@ -203,7 +203,7 @@ func TestSharedCallerIsServedWhereItsProfileListsNoAccount(t *testing.T) {
 func TestSharedProfileThatListsAnAccountDoesNotNarrow(t *testing.T) {
 	s := newSharedCodingSvc(t, func(s *svc, _ *Config) {
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocOneProfile(sharedCodingProfile, config.DefaultClaudeAccount))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(testAccount))
+		admitOnly(t, s, testRepo, testAccount)
 	})
 	b, err := s.server.cfg.Bundles.Load(context.Background())
 	if err != nil {

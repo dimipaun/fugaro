@@ -80,7 +80,7 @@ repos:
 `
 
 // TestMigrationReadsTheAuthFromTheDocument: the migration's repository answer
-// takes the retired `agent.auth` from the file's own bytes (config.RetiredAuthOf)
+// takes the retired `auth` from the file's own bytes (config.RetiredAuthOf)
 // and not from the resolved config, which drops the key (F25, D3761). The two
 // are made to disagree — Resolve answers the default vertex where the file writes
 // oauth — and the document wins.
