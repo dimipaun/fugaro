@@ -17,16 +17,27 @@ import (
 // D3770-D3773). The intake is a subcommand of the same released image as the
 // credentials service and reads no bundle and no database, so `fugaro update`
 // deploys it, moves its image and fills its audience on every installation —
-// including the ones the credentials service cannot be deployed on at all: an
-// installation with no repository with a workflow, and one with no Firebase
-// backend. Everything here is about that "on its own": what the run does when
-// the tfvars carry an intake and no credentials_service, which before this task
-// was a state the deploy path never reached.
+// including the ones the credentials service cannot be deployed on at all,
+// which is now the one with no Firebase backend (R2's declined run: there the
+// intake is planned and not deployed, TestDeclinedApplySaysTheIntakeIsPlanned).
+//
+// The tfvars carrying an intake and no credentials_service are still an INPUT
+// these tests start from — the state a run of an earlier release left, and the
+// one the deploy path never reached before this task — but it is no longer an
+// output of anything: since T9 of docs/credentials-identity-repo a run deploys
+// the credentials service, with its job table empty, on every installation that
+// names a Firebase backend, whether or not that installation has enrolled a
+// repository. A fixture here whose run reaches the deploy therefore has the
+// run's own block in its tfvars afterwards, and its outputs carry the service
+// (credentialsOutputs).
 
 // withoutRepositoryWorkflows rewrites the rig's one repository so it names no
-// workflow: the state infra.CredentialsJobAccounts refuses a service table for,
-// and so an installation the credentials service cannot be deployed on. The
-// intake needs no such table (IntakeSpec), which is the whole point.
+// workflow: the config that derives an EMPTY job table (T9 of
+// docs/credentials-identity-repo), which the module admits and which binds a
+// service that admits nobody. Before T9 this was an installation the
+// credentials service could not be deployed on at all; now it is one the
+// service arrives on with no row, and the intake needs no such table either
+// way (IntakeSpec).
 func withoutRepositoryWorkflows(t *testing.T, r *imagesRig) {
 	t.Helper()
 	before := readFileString(t, r.cfg)
@@ -41,8 +52,11 @@ func withoutRepositoryWorkflows(t *testing.T, r *imagesRig) {
 }
 
 // intakeOnlyOutputs makes the installation root's `terraform output -json`
-// answer carry the intake and nothing else the two cloud services answer with:
-// the shape of an installation the credentials service is not deployed on.
+// answer carry the intake and nothing else the two cloud services answer with.
+// It is the answer of a run that applied nothing — the declined run, whose
+// intake block is planned rather than written (TestDeclinedApplySaysTheIntake-
+// IsPlanned) — and no run of this release leaves it for one that deployed,
+// because the service is deployed wherever the intake is.
 func intakeOnlyOutputs(t *testing.T, r *imagesRig) {
 	t.Helper()
 	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
@@ -129,35 +143,36 @@ func seedStandaloneIntake(t *testing.T, r *imagesRig, image, url string, people 
 	}
 }
 
-// TestUpdateDeploysTheIntakeWithNoRepositoryJob is this task's RED STEP. On the
-// tree before it, `ensureCredentialsService`'s no-service branch asked the
-// installation's facts first and returned when they refused, so an installation
-// whose config names no repository with a workflow — a table
-// infra.CredentialsJobAccounts refuses, because the credentials service admits
-// a caller through its repository — got no credentials service AND no intake:
-// the block was written by the deploy path alone, and that path never ran.
+// TestUpdateDeploysTheIntakeWithNoRepositoryJob is the intake's half of the run
+// that finds no service block, and its other half is T9's: a config that names
+// no repository with a workflow derives an EMPTY job table, and the run deploys
+// the service with it — `fugaro secrets` works on a project that has enrolled
+// no repository at all, one `fugaro update` after it was created.
 //
-// The intake needs neither fact. It is a subcommand of the same released image
-// and reads no bundle and no database (IntakeSpec), so the run that finds no
-// service block writes the intake's block whatever the facts answer, and
-// `fugaro secrets` works on exactly the installations the service cannot be
-// deployed on at all.
+// The intake needs no fact of its own: it is a subcommand of the same released
+// image and reads no bundle and no database (IntakeSpec), so its block is
+// written in the same run and from the same pin.
 func TestUpdateDeploysTheIntakeWithNoRepositoryJob(t *testing.T) {
 	r := credentialsRig(t)
 	withoutRepositoryWorkflows(t, r)
-	r.setPlanAt(t, "installation", installationServicePlan(intakeServiceShape(), "create", r.credentialsRef())...)
-	intakeOnlyOutputs(t, r)
+	r.setPlanAt(t, "installation", append(
+		installationCredentialsPlan("create", r.credentialsRef()),
+		installationServicePlan(intakeServiceShape(), "create", r.credentialsRef())...)...)
+	credentialsOutputs(t, r)
 
 	out, errOut, err := executeStdin(t, "", "update")
 	s := out + errOut
 	if err != nil {
 		t.Fatalf("an installation with no repository job for the credentials service could not be updated: %v\n%s", err, s)
 	}
-	if !strings.Contains(s, "the credentials service is not deployed") {
-		t.Errorf("the run said nothing about the service it did not deploy:\n%s", s)
-	}
-	if _, ok := r.tfvars(t)["credentials_service"]; ok {
-		t.Errorf("an installation with no repository job was given credentials_service: %v", r.tfvars(t)["credentials_service"])
+	// The table is the config's own fact and not a condition the service is
+	// deployed under: it is empty, it renders as a list, and the service admits
+	// nobody — which is the whole of what T9 changes for a project with no
+	// repository (and never a null, which the module refuses).
+	svc := credentialsServiceEntry(t, r)
+	jobs, ok := svc["job_accounts"].([]any)
+	if !ok || len(jobs) != 0 {
+		t.Errorf("credentials_service.job_accounts = %v (a %T), want an empty list: the installation has enrolled no repository, and the service is deployed with a table that admits nobody\n%s", svc["job_accounts"], svc["job_accounts"], s)
 	}
 	intake := intakeEntry(t, r)
 	if got := intake["image"]; got != r.credentialsRef() {
@@ -169,6 +184,9 @@ func TestUpdateDeploysTheIntakeWithNoRepositoryJob(t *testing.T) {
 	if got := intake["url"]; got != intakeServiceURL {
 		t.Errorf("intake.url = %v, want %s: the run's own apply created the service, so the audience fill puts the module's own output back on it\n%s", got, intakeServiceURL, s)
 	}
+	if got := svc["image"]; got != r.credentialsRef() {
+		t.Errorf("credentials_service.image = %v, want %s: the two services are one pin of one image\n%s", got, r.credentialsRef(), s)
+	}
 }
 
 // TestIntakeResolvesOnlyWhenStale: a block whose image is already this
@@ -178,13 +196,18 @@ func TestUpdateDeploysTheIntakeWithNoRepositoryJob(t *testing.T) {
 // registry, and the rule that keeps a converged installation off that network
 // is that the recorded image is compared against this release before anything
 // is asked for.
+//
+// Both services' blocks are seeded, which is the converged installation the
+// count is about: an installation with the intake's block alone is one whose
+// service is still to deploy, and that run spends its one resolve on the
+// service it composes (TestUpdateMovesAStandaloneIntakesImage).
 func TestIntakeResolvesOnlyWhenStale(t *testing.T) {
 	t.Run("an up-to-date block resolves nothing", func(t *testing.T) {
 		r := credentialsRig(t)
 		withoutRepositoryWorkflows(t, r)
 		r.setPlanAt(t, "installation", installationServicePlan(intakeServiceShape(), "create", r.credentialsRef())...)
-		intakeOnlyOutputs(t, r)
-		seedStandaloneIntake(t, r, r.credentialsRef(), intakeServiceURL, nil)
+		credentialsOutputs(t, r)
+		seedBothServices(t, r, r.credentialsRef(), nil)
 
 		out, errOut, err := executeStdin(t, "", "update")
 		s := out + errOut
@@ -202,8 +225,9 @@ func TestIntakeResolvesOnlyWhenStale(t *testing.T) {
 		r := credentialsRig(t)
 		withoutRepositoryWorkflows(t, r)
 		r.setPlanAt(t, "installation", installationServicePlan(intakeServiceShape(), "create", r.credentialsRef())...)
-		intakeOnlyOutputs(t, r)
-		seedStandaloneIntake(t, r, oldCredentialsRef("1.2.2"), intakeServiceURL, nil)
+		credentialsOutputs(t, r)
+		seedBothServices(t, r, oldCredentialsRef("1.2.2"), nil)
+		seedRepoClaimDeploy(t, r)
 
 		out, errOut, err := executeStdin(t, "", "update")
 		s := out + errOut
@@ -211,7 +235,7 @@ func TestIntakeResolvesOnlyWhenStale(t *testing.T) {
 			t.Fatalf("the update failed: %v\n%s", err, s)
 		}
 		if r.resolveCalls != 1 {
-			t.Errorf("resolve calls %d after one update, want 1: the stale block is moved onto this release's image by the run's own resolve\n%s", r.resolveCalls, s)
+			t.Errorf("resolve calls %d after one update, want 1: the stale blocks are moved onto this release's image by the run's own resolve\n%s", r.resolveCalls, s)
 		}
 		if got := intakeEntry(t, r)["image"]; got != r.credentialsRef() {
 			t.Errorf("intake.image = %v, want %s: a block naming the release behind is moved forward, or the service keeps running the old binary\n%s", got, r.credentialsRef(), s)
@@ -224,12 +248,15 @@ func TestIntakeResolvesOnlyWhenStale(t *testing.T) {
 // tfvars carry no service block (recordedCredentialsImage answers nil), so an
 // installation that has the intake alone is moved by the deployment step
 // instead (ensureIntakeBlock's stale arm) — one run, the recorded image
-// replaced by this release's verified pin.
+// replaced by this release's verified pin, and the service's own block written
+// beside it (T9: the deploy path is the one this state reaches).
 func TestUpdateMovesAStandaloneIntakesImage(t *testing.T) {
 	r := credentialsRig(t)
 	withoutRepositoryWorkflows(t, r)
-	r.setPlanAt(t, "installation", installationServicePlan(intakeServiceShape(), "update", r.credentialsRef())...)
-	intakeOnlyOutputs(t, r)
+	r.setPlanAt(t, "installation", append(
+		installationCredentialsPlan("create", r.credentialsRef()),
+		installationServicePlan(intakeServiceShape(), "update", r.credentialsRef())...)...)
+	credentialsOutputs(t, r)
 	seedStandaloneIntake(t, r, oldCredentialsRef("1.2.2"), intakeServiceURL, nil)
 
 	out, errOut, err := executeStdin(t, "", "update")
@@ -239,10 +266,10 @@ func TestUpdateMovesAStandaloneIntakesImage(t *testing.T) {
 	}
 	intake := intakeEntry(t, r)
 	if got := intake["image"]; got != r.credentialsRef() {
-		t.Errorf("intake.image = %v, want %s: an installation with the intake and no credentials service still has its intake moved onto this release's image\n%s", got, r.credentialsRef(), s)
+		t.Errorf("intake.image = %v, want %s: an installation the move's own step does not reach still has its intake moved onto this release's image\n%s", got, r.credentialsRef(), s)
 	}
-	if _, ok := r.tfvars(t)["credentials_service"]; ok {
-		t.Errorf("the run deployed the credentials service on an installation that cannot carry it: %v", r.tfvars(t)["credentials_service"])
+	if got := credentialsServiceEntry(t, r)["image"]; got != r.credentialsRef() {
+		t.Errorf("credentials_service.image = %v, want %s: the run composed the block it found none of and put this release's verified pin in it\n%s", got, r.credentialsRef(), s)
 	}
 	if got := intake["url"]; got != intakeServiceURL {
 		t.Errorf("intake.url = %v, want %s left as it stood: the move changes the image and nothing else\n%s", got, intakeServiceURL, s)
@@ -267,6 +294,13 @@ func TestIntakeResolveFailureKeepsTheBlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("an installation whose intake image could not be resolved could not be updated: %v\n%s", err, s)
 	}
+	// Both lines, and the intake's is the one under test: the same resolve
+	// composes the service's block and moves the intake's, so one failure
+	// leaves both where they were and says so twice (the deploy path's own
+	// answer to the same failure).
+	if !strings.Contains(s, "the credentials service is not deployed") {
+		t.Errorf("the run said nothing about the service whose pin it could not resolve:\n%s", s)
+	}
 	if !strings.Contains(s, "the secrets intake is not deployed") {
 		t.Errorf("the run said nothing about the intake it could not move:\n%s", s)
 	}
@@ -276,38 +310,39 @@ func TestIntakeResolveFailureKeepsTheBlock(t *testing.T) {
 }
 
 // TestUpdateFillsAStandaloneIntakesAudienceAndPeople is the fill on the
-// installation this task is about (R4): the intake's audience is written with
-// OR WITHOUT the credentials service's block, and the roster's people ride the
-// same write. Before this task the fill was the deploy path's alone, and an
-// installation that cannot carry the service had no intake block for it to
-// reach — the block and the audience both arrive here, in one run, on an
-// installation the credentials service is not on at all.
+// installation this task is about (R4): the intake's audience is written in the
+// run that gives it its block, and the roster's people ride the same write.
+// Before this task the fill was the deploy path's alone, and an installation
+// whose intake arrived without the service had no audience at all.
 //
 // The two blocks are read independently on purpose: the repository roots read
 // the credentials service's output to decide whether their jobs mount a model
-// credential, so a run of an installation whose outputs name the intake alone
-// must not be told the service is there — and it must not be left with an
-// intake that is healthy, reachable by IAM and admits nobody.
+// credential, so each block's address is its own write and neither is derived
+// from the other's presence.
 func TestUpdateFillsAStandaloneIntakesAudienceAndPeople(t *testing.T) {
-	t.Run("the intake's url is written with no service block", func(t *testing.T) {
+	t.Run("the intake's url is written in the run that deploys the service", func(t *testing.T) {
 		r := credentialsRig(t)
 		withoutRepositoryWorkflows(t, r)
-		r.setPlanAt(t, "installation", installationServicePlan(intakeServiceShape(), "create", r.credentialsRef())...)
-		intakeOnlyOutputs(t, r)
+		r.setPlanAt(t, "installation", append(
+			installationCredentialsPlan("create", r.credentialsRef()),
+			installationServicePlan(intakeServiceShape(), "create", r.credentialsRef())...)...)
+		credentialsOutputs(t, r)
 
 		out, errOut, err := executeStdin(t, "", "update")
 		s := out + errOut
 		if err != nil {
 			t.Fatalf("the update failed: %v\n%s", err, s)
 		}
-		if _, ok := r.tfvars(t)["credentials_service"]; ok {
-			t.Errorf("the run deployed the credentials service on an installation that cannot carry it: %v", r.tfvars(t)["credentials_service"])
-		}
 		if got := intakeEntry(t, r)["url"]; got != intakeServiceURL {
 			t.Errorf("intake.url = %v, want %s: the fill is the only write that puts the module's own address on the revision, and it is not gated on the service's block\n%s", got, intakeServiceURL, s)
 		}
 		if want := "the secrets intake's audience is its own URL: " + intakeServiceURL; !strings.Contains(s, want) {
 			t.Errorf("the run did not report the intake's own audience (%q):\n%s", want, s)
+		}
+		// And the service the same run created has its own address: two blocks,
+		// two writes, each from the module's own output.
+		if got := credentialsServiceEntry(t, r)["url"]; got != credentialsServiceURL {
+			t.Errorf("credentials_service.url = %v, want %s: the same fill writes the service's own audience in the run that created it\n%s", got, credentialsServiceURL, s)
 		}
 	})
 	t.Run("the intake's url is written with the service's block too", func(t *testing.T) {
@@ -338,8 +373,10 @@ func TestUpdateFillsAStandaloneIntakesAudienceAndPeople(t *testing.T) {
 		// member table for the record stage to publish.
 		r.appendConfig(t, wsOwnerCap)
 		registerInstallation(t, r.initRig)
-		r.setPlanAt(t, "installation", installationServicePlan(intakeServiceShape(), "create", r.credentialsRef())...)
-		intakeOnlyOutputs(t, r)
+		r.setPlanAt(t, "installation", append(
+			installationCredentialsPlan("create", r.credentialsRef()),
+			installationServicePlan(intakeServiceShape(), "create", r.credentialsRef())...)...)
+		credentialsOutputs(t, r)
 		// The workspace's own project, which a config declaring the owner's half
 		// deploys in the same run (W3): the converged state its own root plans
 		// (wsOwnerConvergeRig's fixture), and the URL the stage reads back.
@@ -431,6 +468,7 @@ func TestUpdateAddsTheIntakeFromThePreviousRelease(t *testing.T) {
 	r.setPlanAt(t, "installation", installationServicePlan(intakeServiceShape(), "create", r.credentialsRef())...)
 	credentialsOutputs(t, r)
 	seedCredentialsService(t, r, oldCredentialsRef("1.2.2"))
+	seedRepoClaimDeploy(t, r)
 
 	out, errOut, err := executeStdin(t, "", "update")
 	s := out + errOut

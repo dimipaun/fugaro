@@ -130,6 +130,42 @@ func (s *Secrets) LatestEnabled(ctx context.Context, id string) (string, error) 
 	return strconv.Itoa(latest), nil
 }
 
+// DisableEnabledVersions turns every ENABLED version of secret id DISABLED and
+// answers how many it disabled. It is the reversible half of a retirement: the
+// container and its versions stay where they are, and an operator can enable a
+// version again. It is for a repository's own credential that nothing reads at
+// run time any more, which the update disables rather than deletes.
+//
+// A container that is not there, or one whose every version is already disabled
+// or destroyed, answers 0 and no error. A version the call could not disable
+// stops the walk: the count already taken and the error are both returned, so
+// the caller reports a partial disable rather than a whole one.
+func (s *Secrets) DisableEnabledVersions(ctx context.Context, id string) (int, error) {
+	var enabled []string
+	err := s.svc.Projects.Secrets.Versions.List(s.name(id)).Pages(ctx, func(p *secretmanager.ListSecretVersionsResponse) error {
+		for _, v := range p.Versions {
+			if v.State == "ENABLED" {
+				enabled = append(enabled, lastSegment(v.Name))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		if isStatus(err, http.StatusNotFound) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("listing the versions of secret %s: %w", id, err)
+	}
+	n := 0
+	for _, version := range enabled {
+		if _, err := s.svc.Projects.Secrets.Versions.Disable(s.name(id)+"/versions/"+version, &secretmanager.DisableSecretVersionRequest{}).Context(ctx).Do(); err != nil {
+			return n, fmt.Errorf("disabling version %s of secret %s: %w", version, id, err)
+		}
+		n++
+	}
+	return n, nil
+}
+
 // ReadVersion reads the value of one numbered version of id. It is the read the
 // migration makes and the GitHub App pre-check's (Access), and it exists beside
 // Access rather than in place of it because the version a copy must take is the

@@ -413,6 +413,32 @@ func e2eMemberPolicy() string {
 	}`
 }
 
+// e2eRoutedPolicy is e2eMemberPolicy plus the one key a paid key needs: the
+// routing table the same publish writes, naming the project's key as the chain
+// of the model both runs call and admitting both repositories to it.
+//
+// The key is spliced into the decoded node rather than respelled, so the two
+// documents cannot differ in anything but the table. It is added here and not
+// to e2eMemberPolicy because only THIS stand's member has published one: the
+// personal stand's member has not, and that is the state its own refusals
+// describe (workspace_personal_end_to_end_test.go).
+func e2eRoutedPolicy() string {
+	var node map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(e2eMemberPolicy()), &node); err != nil {
+		panic("the harness's own policy is not JSON: " + err.Error())
+	}
+	bitbucket := mustCanonical(gitprov.KindBitbucket, e2eBitbucketRepo)
+	github := mustCanonical(gitprov.KindGitHub, e2eGitHubRepo)
+	both := `["` + bitbucket + `", "` + github + `"]`
+	node["model_routing"] = json.RawMessage(`{"entries": [{"match": "` + e2eModel +
+		`", "chain": [{"kind": "anthropic", "admit": ` + both + `}]}]}`)
+	out, err := json.Marshal(node)
+	if err != nil {
+		panic("the policy this stand publishes could not be built: " + err.Error())
+	}
+	return string(out)
+}
+
 // e2eMemberChild is one repository's own policy node (projectpolicy.PathRepo of
 // the repository's slug): the accounts that repository's runs are admitted to,
 // which is the node a member's publish derives from the accounts block above.
@@ -429,12 +455,14 @@ func e2eMemberChild() string {
 //
 //   - the published policy and each repository's child, which is what a member
 //     that published its own policy has;
+//   - the routing table the same publish writes, because the paid key both
+//     sides hold reaches a call through the chain alone (R4, T3a);
 //   - one credential-route record per repository, written by C2's own writer,
 //     carrying whatever the caller passed as each kind's holder.
 func e2eMemberDatabase(t *testing.T, routes map[string]creds.Route) *rtdb.Client {
 	t.Helper()
 	fake := gcpfake.NewRTDB(t)
-	fake.Set(projectpolicy.PathShared(), json.RawMessage(e2eMemberPolicy()))
+	fake.Set(projectpolicy.PathShared(), json.RawMessage(e2eRoutedPolicy()))
 	for _, canonical := range []string{mustCanonical(gitprov.KindBitbucket, e2eBitbucketRepo), mustCanonical(gitprov.KindGitHub, e2eGitHubRepo)} {
 		provider, repo, _ := strings.Cut(canonical, "/")
 		fake.Set(projectpolicy.PathRepo(mustSlug(provider, repo)), json.RawMessage(e2eMemberChild()))

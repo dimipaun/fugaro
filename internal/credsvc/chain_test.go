@@ -187,6 +187,52 @@ func chainKey() routing.Source {
 	return routing.Source{Kind: routing.KindAnthropic, Admit: []string{testRepo}}
 }
 
+// paidOnTheChain makes this fixture's calls go out on the repository's own paid
+// key: the project publishes a table whose chain for the fixture's model is that
+// key (installTable), and the bundle is given the repository's Anthropic entry
+// the source resolves (chainPaidBundleDoc). Tier B reaches a call only through
+// the chain — the cascade's own tier order stops at the subscriptions
+// (cascadeTiers) and reads no fallback key any more (T3a) — and the chain's
+// `anthropic` source is the repository's OWN entry where the bundle holds one
+// (planSource), so a fixture that wants a paid call needs both halves.
+func paidOnTheChain(t *testing.T, s *svc) {
+	t.Helper()
+	paidOnTheChainModel(t, s, testModel)
+}
+
+// paidOnTheChainModel is paidOnTheChain for a model that is not the fixture's
+// own: the table's chain names the repository's paid key for THIS model, which
+// is what a test about a model of its own choosing needs — the chain has to
+// reach the call before anything behind it (the meter, say) is asked about it.
+func paidOnTheChainModel(t *testing.T, s *svc, model string) {
+	t.Helper()
+	installTable(t, routing.Table{{Match: model, Chain: []routing.Source{chainKey()}}})
+	s.src.docs = [][]byte{chainPaidBundleDoc(t)}
+}
+
+// chainPaidKey is the fixture's repository own Anthropic entry, as a document
+// line: the credential chainKey's source is served by. It is the repository's
+// own key and not the project's (D3008): the two are the same paid tier, and
+// what a chain of that kind reaches is the repository's entry — so a test that
+// asserts a credential NAME asserts this family's document key
+// (repoEntryKeyFor), and the project's key is not in such a bundle beside it.
+func chainPaidKey(t *testing.T) []byte {
+	t.Helper()
+	own := repoEntryKeyFor(t, "github", testRepoPath, config.AnthropicKeyAccount)
+	return repoEntryDoc(t, own, fakeCred(t, "paid"), "https://api.anthropic.com", providerAuthXAPIKey)
+}
+
+// chainPaidBundleDoc is the fixture's own bundle with the project's Anthropic
+// key swapped for the repository's: the two subscription accounts stay, so a
+// test that plants a mark or reads the tier-B name sees the bundle an
+// installation serving a repository with its own key holds.
+func chainPaidBundleDoc(t *testing.T) []byte {
+	t.Helper()
+	doc := []byte(config.ClaudeOAuthToken + ": " + fakeCred(t, "default") + "\n" +
+		config.ClaudeOAuthTokenPrefix + testAccount + ": " + fakeCred(t, testAccount) + "\n")
+	return append(doc, chainPaidKey(t)...)
+}
+
 // chainBinding is the verified slip of a run whose grant covers these sources,
 // built directly: what this file tests about a grant is the SET of sources it
 // covers, and the route that writes the record has its own tests.
@@ -868,9 +914,9 @@ func TestAProbeAsksTheModelTheProbedSourceServes(t *testing.T) {
 // where a call the cascade serves is filtered by the policy (probeCandidates).
 //
 // The difference is a dead end and not a preference. The table REPLACES the
-// fixed tier order (R4, D3170), so the walk serves the project's paid key under
-// `oauth-only` when the chain names it, and a probe is the only thing that clears
-// a backed-off mark (creds.free, Mark.NeedsProbe): a member the policy's gate
+// fixed tier order (R4, D3170), so the walk serves the project's paid key when
+// the chain names it, and a probe is the only thing that clears
+// a backed-off mark (creds.free, Mark.NeedsProbe): a member the cascade's gate
 // dropped from the probe's list would be a source this call can be served by and
 // can never come back — the walk serves nothing of the chain that is left, the
 // mark never clears, and every call of the step is answered the same wait.
@@ -878,18 +924,16 @@ func TestAChainProbeMayAskAnySourceItServes(t *testing.T) {
 	src := chainKey()
 	s := chainFixture(t, routing.Table{{Match: testModel, Chain: []routing.Source{src}}})
 	w := s.walk(t, callBody("probe"), chainBinding(coverage(src), ""))
-	// The policy does not spend, which is what withdraws the paid tier from the
-	// cascade's own probe list. It is the fixture's own policy changed for this
-	// test's two readings rather than a second document, because what the test
-	// is about is a chain-served call's list differing from the policy's.
-	w.sel.Settings = creds.Settings{Fallback: creds.OAuthOnly}
-
+	// The cascade's own list withdraws the paid tier, because the cascade does
+	// not serve it. It is the fixture's own policy and the fixture's own
+	// selector, because what the test is about is a chain-served call's list
+	// differing from the cascade's.
 	paid := creds.Credential{Name: "paid", Tier: creds.TierB}
 	provider := creds.Credential{Name: "provider-key", Tier: creds.TierC, Provider: "openrouter"}
 	cands := []creds.Credential{{Name: "default", Tier: creds.TierA}, paid, provider}
 
-	if got := probeCandidates(cands, w.sel.Settings, w.sel.Model, w.sel.Provider); len(got) != 1 {
-		t.Fatalf("the policy's own list holds %d candidates, want the subscription one alone: this test says nothing "+
+	if got := probeCandidates(cands, w.sel.Model, w.sel.Provider); len(got) != 1 {
+		t.Fatalf("the cascade's own list holds %d candidates, want the subscription one alone: this test says nothing "+
 			"about the chain's list unless the two differ", len(got))
 	}
 	if got := probeCandidatesFor(w.cl, cands, w.sel); len(got) != len(cands) {
@@ -962,6 +1006,66 @@ func TestAChainIsNarrowedByTheScopesOffering(t *testing.T) {
 		if got := auditField(s.onlyAuditLine(t), "credential"); got != testSecondPoolCredential {
 			t.Errorf("the answer's line names the credential %q, want %q: the scope's offering is the pool this call "+
 				"may be served from at all", got, testSecondPoolCredential)
+		}
+	})
+}
+
+// TestAChainServesTheProjectsKeyOnlyWhereTheScopeOffersIt: the `anthropic`
+// source that answers the PROJECT's key is narrowed by the scope's offering too
+// (planSource), and it is the one credential of that kind the offering can leave
+// out. A pool's members are read out of the bundle the scope answers with, so an
+// installation's own list and its scope's agree by construction; the project's
+// key is not a member of any list a scope builds, so a workspace member whose own
+// administrator shared no key would be served the WORKSPACE's own paid key —
+// the ceiling R5/D1298 puts on a member — unless the walk intersects it here.
+//
+// The bundle is the installation's, which holds the project's key and no
+// repository entry of its own, so anthropicSource answers the project's arm and
+// not the repository's (D3008). The two subtests differ in nothing but what the
+// scope offers, and the first is what makes the second a fact about the
+// intersection rather than about the fixture: without it the refusal below would
+// hold for a key this chain never served.
+func TestAChainServesTheProjectsKeyOnlyWhereTheScopeOffersIt(t *testing.T) {
+	table := routing.Table{{Match: testModel, Chain: []routing.Source{chainKey()}}}
+	fixture := func(t *testing.T) *svc {
+		t.Helper()
+		s := chainFixture(t, table)
+		s.src.docs = [][]byte{testBundleDoc(t)}
+		return s
+	}
+
+	t.Run("the scope offers it", func(t *testing.T) {
+		s := fixture(t)
+		sc := scopeWithout{Scope: installationScope{s: s.server},
+			offering: poolOfferingWithout{{Name: config.AnthropicSecret, Tier: creds.TierB}}}
+		w := s.walkIn(t, withScope(context.Background(), sc), callBody("project-key"),
+			chainBinding(coverage(table[0].Chain...), ""))
+		if got := w.picked(t); got.Name != config.AnthropicSecret {
+			t.Errorf("the call was served by %q, want the project's key %q: the scope offers the credential this "+
+				"source answers with, so nothing narrows it away", got.Name, config.AnthropicSecret)
+		}
+		if len(w.plan.skipped) != 0 {
+			t.Errorf("the chain dropped %+v, want nothing: the scope offers the credential it serves", w.plan.skipped)
+		}
+	})
+
+	t.Run("the scope leaves it out", func(t *testing.T) {
+		s := fixture(t)
+		// A member's shared node that names another credential and not this one:
+		// what the workspace's administrator shared with the member is the
+		// member's ceiling (R5, D1298).
+		sc := scopeWithout{Scope: installationScope{s: s.server},
+			offering: poolOfferingWithout{{Name: testSecondPoolCredential, Tier: creds.TierA}}}
+		w := s.walkIn(t, withScope(context.Background(), sc), callBody("project-key"),
+			chainBinding(coverage(table[0].Chain...), ""))
+		if len(w.plan.sources) != 0 {
+			t.Fatalf("the call is served by %d sources, want none: the project's key is one the offering can leave "+
+				"out, and this scope offers no credential of the source's kind at all", len(w.plan.sources))
+		}
+		wantChainSkipped(t, w.plan, ReasonNotAdmitted)
+		if got := w.plan.skipped[0].Name; got != config.AnthropicSecret {
+			t.Errorf("the dropped credential is %q, want the project's key %q: the credential left out is the one the "+
+				"source answered with", got, config.AnthropicSecret)
 		}
 	})
 }

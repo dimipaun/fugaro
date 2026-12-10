@@ -257,16 +257,20 @@ func TestCompactForHeadroomUnderTheCap(t *testing.T) {
 	}
 }
 
-// TestCompactOverflowSkipsAWriteThatWouldCrossTheCap is the second line of
-// defence behind the compaction at the top of the cycle: a node at its cap with
-// nothing a compaction may drop — work in flight, the one thing the aging rule
-// never takes — meets the fold as a write that would cross it. The cycle does
-// not exit: the write is skipped, the node is named on the report with the
-// section holding its bytes, and the cycle carries on.
+// TestCompactTakesTheFoldThatWouldCrossTheCap is the second line of defence
+// behind the compaction at the top of the cycle, and the one write it admits: a
+// node padded to exactly its cap with nothing a compaction may drop — work in
+// flight, the one thing the aging rule never takes — meets the fold, whose own
+// write grows it by the outcome it records. That write lands (patch.go's
+// foldWrite), because it is the write that ends the attempt and an ended attempt
+// is what makes the item terminal for the next pass to take. The node is still
+// named on the report as capped, with the section holding its bytes, and the
+// cycle carries on.
 //
-// Mutation: let the fold's ErrTooLarge end the cycle (the stall the daemon met),
-// or retry it in a loop, and this test fails.
-func TestCompactOverflowSkipsAWriteThatWouldCrossTheCap(t *testing.T) {
+// Mutation: refuse every patch that grows an over-cap node (the fence before
+// foldWrite) and the fold lands nothing — the attempt stays open and the item
+// stays `running`, which is the stall the daemon met — so this test fails.
+func TestCompactTakesTheFoldThatWouldCrossTheCap(t *testing.T) {
 	now := o6Now()
 	const runID = "20261107-090000-abcd"
 	s := stateWithAQueuedItem(t, now)
@@ -315,19 +319,17 @@ func TestCompactOverflowSkipsAWriteThatWouldCrossTheCap(t *testing.T) {
 	if len(rep.Capped) == 0 {
 		t.Errorf("the compaction that could not shrink the node was not reported as capped: %+v", rep)
 	}
-	found := false
-	for _, o := range rep.Overflow {
-		if o.Node == orchestrator.StateNode && o.Section == "work_items" && o.Bytes >= orchestrator.MaxStateBytes {
-			found = true
-		}
+	// The fold landed: the outcome is written and the attempt reads ended, which
+	// is what the compaction after it takes — an item in `running` is work in
+	// flight and nothing may drop it.
+	if rep.Folded != 1 {
+		t.Errorf("the cycle folded %d run(s) of the one that reported: %+v", rep.Folded, rep.Overflow)
 	}
-	if !found {
-		t.Errorf("the overflow is %+v, and it names the state node, its bytes and the section holding them", rep.Overflow)
+	if it1 := intentByID(t, store.state, orchestrator.IntentID("wi-run", 1)); it1.Outcome != orchestrator.OutcomeFailed {
+		t.Errorf("the attempt reads %+v, and the run reported failed", it1)
 	}
-	// The outcome was not folded: the attempt still reads open, which is the
-	// state that re-reads the same report next cycle rather than looping on it.
-	if it1 := intentByID(t, store.state, orchestrator.IntentID("wi-run", 1)); it1.Outcome != "" {
-		t.Errorf("the refused fold landed its outcome: %+v", it1)
+	if got, ok := store.state.Item("wi-run"); !ok || got.Phase != orchestrator.PhaseFailed {
+		t.Errorf("the item reads back as %+v, and a run that failed moves it to failed", got)
 	}
 }
 
@@ -684,9 +686,11 @@ func overTargetPartialCompactionState(t *testing.T, now time.Time) orchestrator.
 	return s
 }
 
-// TestCompactIsAllowedOverTarget: the one write exempt from the size fence. A
-// compact patch lands on an over-target node when it strictly shrinks it, any
-// other op is still refused, and a compact that does not shrink is refused too.
+// TestCompactIsAllowedOverTarget: the fence over an over-target node. A write
+// that grows it is refused, a compaction that does not strictly shrink it is
+// refused too, and a compact patch — and any write that holds or shrinks the
+// node — lands, so the fold that moves work forward is never the write a full
+// node turns away.
 func TestCompactIsAllowedOverTarget(t *testing.T) {
 	now := o6Now()
 	s := overTargetPartialCompactionState(t, now)
@@ -721,25 +725,31 @@ func TestCompactIsAllowedOverTarget(t *testing.T) {
 		}
 	})
 
-	t.Run("a shrinking op that is not a compact is still refused over target", func(t *testing.T) {
+	t.Run("a shrinking op that is not a compact lands over target", func(t *testing.T) {
 		held := overTargetPartialCompactionState(t, now)
 		held.Facts = map[string]orchestrator.Fact{
 			"big": {Value: strings.Repeat("x", 250), By: orchestrator.Daemon},
 		}
+		before := stateBytes(t, held)
 		// The fact_delete makes the node smaller but leaves it over the target: the
 		// fact is inside MaxFactValueRunes, and dropping 250 bytes off a node that
-		// is tens of kilobytes over brings it nowhere near the target. Shrinking is
-		// not enough: the exemption is a compact's alone, so this is ErrTooLarge
-		// where the same drop under a compact patch would land.
-		_, err := orchestrator.Apply(held, orchestrator.Patch{
+		// is tens of kilobytes over brings it nowhere near the target. It lands all
+		// the same: the fence refuses only a write that grows or holds an over-target
+		// node, so the fold that moves work forward is never the write a full node
+		// turns away (requirement (d)), and the compaction rather than the fence is
+		// what brings such a node back under its target.
+		next, err := orchestrator.Apply(held, orchestrator.Patch{
 			BaseRev: held.Rev,
 			Ops:     []orchestrator.Op{{Op: orchestrator.OpFactDelete, Fact: &orchestrator.FactOp{Key: "big"}}},
 		}, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
-		if err == nil {
-			t.Fatalf("a fact_delete shrank an over-target node and landed, and only a compaction may write over target")
+		if err != nil {
+			t.Fatalf("a fact_delete that shrank an over-target node was refused: %v", err)
 		}
-		if !errors.Is(err, orchestrator.ErrTooLarge) {
-			t.Errorf("the refusal was %v, not ErrTooLarge", err)
+		if after := stateBytes(t, next); after >= before {
+			t.Errorf("the shrinking write left %d bytes where it started at %d", after, before)
+		}
+		if !orchestrator.OverCap(next) {
+			t.Fatalf("the node is %d bytes after the write, under the %d cap, so this case is not the one under test", stateBytes(t, next), orchestrator.MaxStateBytes)
 		}
 	})
 

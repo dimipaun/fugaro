@@ -727,6 +727,26 @@ type Policy struct {
 	// this key existed.
 	ImageServices ImageServices `json:"image_services,omitempty"`
 
+	// ImageScanAllow is the project's allowance list for the image leak scan
+	// (issue #5146): the path patterns a catalog build's scan excuses for a
+	// named scan rule, so a public sample a dependency ships does not refuse
+	// the whole entry.
+	//
+	// It is a key of its own BESIDE the catalog and not a member of an entry,
+	// for ImageServices' reason (F20): the image_catalog block decodes strictly
+	// (catalogEntryMembers, DisallowUnknownFields), so a member added inside an
+	// entry makes a reader of the release behind refuse the WHOLE node — and a
+	// node is re-read while runs are in flight, which the HARD RULE forbids.
+	// Every unknown key at this level is listed in UnknownKeys and tolerated
+	// (P8), so an older reader reads everything it understands and goes on. The
+	// list is published from the catalog by the publisher
+	// (ScanAllowFromCatalog), which is where the two spellings are kept in step.
+	//
+	// A list with no allowance is nil, so a project that excuses nothing writes
+	// no member and its node is byte for byte what it was before this key
+	// existed.
+	ImageScanAllow []config.ScanAllowance `json:"image_scan_allow,omitempty"`
+
 	// BakeRepos is whether a repository is baked into the image its job runs
 	// (D1901): the setup wizard's "Bake repos into the images for faster job
 	// starts?", asked with the answer yes.
@@ -924,6 +944,10 @@ var knownTopLevelKeys = map[string]bool{
 	// the release behind lists the new one in UnknownKeys and reads the rest
 	// of the policy (R4).
 	"repo_images": true, "image_map": true, "bake_repos": true, "image_services": true,
+	// The leak scan's allowance list (issue #5146): a top-level key beside the
+	// catalog, for the reason image_services is one — a reader of the release
+	// behind lists it in UnknownKeys and reads the rest of the node.
+	"image_scan_allow": true,
 	// The workflow-to-image map (IM7, F29): a key of its own, so a reader of
 	// the release behind lists it in UnknownKeys and reads every other member
 	// of the node.
@@ -2667,6 +2691,21 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			p.ImageServices = nil
 		}
 	}
+	if araw, ok := doc["image_scan_allow"]; ok && !IsNull(araw) {
+		if err := json.Unmarshal(araw, &p.ImageScanAllow); err != nil {
+			return nil, true, fmt.Errorf("projectpolicy: image_scan_allow: %w", err)
+		}
+		if ps := config.ValidateScanAllow("image_scan_allow", p.ImageScanAllow); len(ps) > 0 {
+			msgs := make([]string, len(ps))
+			for i, problem := range ps {
+				msgs[i] = problem.String()
+			}
+			return nil, true, fmt.Errorf("projectpolicy: %s", strings.Join(msgs, "; "))
+		}
+		if len(p.ImageScanAllow) == 0 {
+			p.ImageScanAllow = nil
+		}
+	}
 	if braw, ok := doc["bake_repos"]; ok && !IsNull(braw) {
 		if err := json.Unmarshal(braw, &p.BakeRepos); err != nil {
 			return nil, true, fmt.Errorf("projectpolicy: bake_repos: %w", err)
@@ -3097,6 +3136,23 @@ func ImageServicesFromCatalog(c *config.Catalog) ImageServices {
 		out[e.Name] = slices.Clone(e.Services)
 	}
 	return out
+}
+
+// ScanAllowFromCatalog derives the image_scan_allow block from a project's
+// catalog (issue #5146): the catalog's own allowance list, copied, since the
+// catalog is where an allowance is written — an entry member on the node is
+// what F20 refuses. It is the one derivation the publisher's node build and the
+// drift comparison both call, so the two cannot disagree about what the project
+// excuses.
+//
+// A catalog with no allowance derives nil, which omitempty drops: the node of a
+// project that excuses nothing is byte for byte what it was before this key
+// existed.
+func ScanAllowFromCatalog(c *config.Catalog) []config.ScanAllowance {
+	if c == nil || len(c.ScanAllow) == 0 {
+		return nil
+	}
+	return slices.Clone(c.ScanAllow)
 }
 
 // ValidImageServices checks the image_services block, entry by entry: each key
