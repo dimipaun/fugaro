@@ -24,8 +24,9 @@ import (
 // Options is what a command tells the reporter about itself. Every field has
 // a default that keeps a test hermetic and a forgotten one harmless: a nil
 // writer discards, a nil Getenv reads no variable, a nil IsTerminal is "not a
-// terminal" (so nothing is drawn that a test did not ask for) and a nil Now is
-// the real clock.
+// terminal" (so nothing is drawn that a test did not ask for), a nil Width is
+// a width that cannot be read (so a line in flight is drawn whole) and a nil
+// Now is the real clock.
 type Options struct {
 	// Out is where the human lines go: the command's stdout.
 	Out io.Writer
@@ -37,6 +38,11 @@ type Options struct {
 	// IsTerminal reports whether a writer is a terminal. The flag plumbing
 	// (CL4) is what passes the package variable its tests replace.
 	IsTerminal func(io.Writer) bool
+	// Width is how many columns the writer a line in flight is drawn on has,
+	// asked at every redraw so a window dragged narrower while a step runs is
+	// followed (#5121). A nil Width, or one that answers 0, is a width that
+	// cannot be read: the line is drawn whole, as it was before.
+	Width func(io.Writer) int
 	// Verbose is --verbose: the run's own output (Reporter.Stream) reaches
 	// the terminal as well as the log, which is today's behaviour.
 	Verbose bool

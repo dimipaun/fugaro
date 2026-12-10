@@ -356,7 +356,7 @@ func TestImageBuildWithACatalogBuildsTheEntry(t *testing.T) {
 		t.Fatal(problems)
 	}
 	commit, _ := headCommit(t)
-	want, err := image.SpecForCloud(cfg, "app", commit, "https://bitbucket.org/acme/app.git")
+	want, err := image.SpecForCloud(cfg, "app", commit, "https://bitbucket.org/acme/app.git", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,14 +475,15 @@ func TestCatalogBuildSubmitsTheContextIdentity(t *testing.T) {
 	})
 	f.sm.AllowAccess()
 	putSecretID(t, f.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
+	f.appendConfig(t, "image_map:\n  acme/app: base\nbake_repos: true\n")
 
 	if _, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1"); err != nil {
 		t.Fatalf("%v (%s)", err, stderr)
 	}
 	// The copy is the definition the resolved commit holds, and the two
 	// objects the entry's identity is read back from are beside it.
-	if got, _ := catalogCopy(t, gcs, "base"); got != catalogBuildFetched {
-		t.Fatalf("the copy is %q, want the definition the commit holds", got)
+	if got, _ := catalogCopy(t, gcs, "base"); !strings.HasPrefix(got, catalogBuildFetched) {
+		t.Fatalf("the copy is %q, want the definition the commit holds (plus its bake stage)", got)
 	}
 	b := gcs.Bucket(t, catalogBuildBucket)
 	for _, staged := range []struct {
@@ -523,12 +524,9 @@ func TestCatalogBuildSubmitsTheContextIdentity(t *testing.T) {
 	} else if env, _ := st["env"].([]any); !slices.Contains(env, "COMMIT="+sha) {
 		t.Errorf("the clone step's env is %v, want it to check out %s", env, sha)
 	}
-	// The smoke's own spec is rendered from the commit the build bakes, which
-	// for a context entry is the commit its definition was read at: the smoke
-	// checks the baked checkout against the commit the spec names, so one
-	// rendered from the checkout's HEAD would fail wherever the operator is not
-	// standing on the source branch's head. The two commits differ here, so a
-	// spec naming the wrong one is not the same spec.
+	// The smoke is rendered from the commit the build bakes, which for a
+	// context entry is the commit its definition was read at, not the
+	// checkout's HEAD: the two differ here.
 	var smoke image.SelftestSpec
 	if err := json.Unmarshal(catalogBuildSelftest(t, fb), &smoke); err != nil {
 		t.Fatalf("the smoke's spec is not one: %v", err)
@@ -714,6 +712,101 @@ func TestCatalogBuildNeverPutsASecretInALogOrAnError(t *testing.T) {
 	}
 	if buildPosts(fb) != before {
 		t.Errorf("an entry the catalog has not reached Cloud Build: %d posts", buildPosts(fb)-before)
+	}
+}
+
+// TestCatalogBuildNamesTheFindingsAFailedScanRefused: a catalog build that
+// stops at its leak scan prints one line per finding — the rule that matched,
+// the path inside the image and the rule's severity — and never a value a rule
+// matched. The findings reach the CLI in the scan step's own builder output
+// (images/scan.sh writes them to SCAN_REPORT, one tab-separated line each), and
+// the build's failure line stays as it was: the report is context under it.
+func TestCatalogBuildNamesTheFindingsAFailedScanRefused(t *testing.T) {
+	value := "s3cr3t-" + strings.Repeat("7", 32)
+	fb, _, _ := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
+	fb.FailStep = "catalog-scan"
+	fb.ScanReport = "fugaro-git-config-credential\t/src/.git/config\tCRITICAL\n" +
+		"aws-access-key-id\t/app/config.json\tHIGH\n"
+
+	out, stderr, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
+	if err == nil {
+		t.Fatalf("the build's scan failed and the command exited zero:\n%s%s", out, stderr)
+	}
+	for _, want := range []string{
+		"[CRITICAL] /src/.git/config: fugaro-git-config-credential",
+		"[HIGH] /app/config.json: aws-access-key-id",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the failure does not print %q:\n%s", want, out)
+		}
+	}
+	for what, text := range map[string]string{"stdout": out, "stderr": stderr} {
+		if strings.ContainsAny(text, "\t") {
+			t.Errorf("%s carries the report's own tab-separated line rather than the finding it names", what)
+		}
+		if strings.Contains(text, value) {
+			t.Errorf("%s carries a finding's value", what)
+		}
+	}
+}
+
+// TestCatalogBuildNeutralizesAControlInAFindingPath: the path a finding names
+// comes from the image's own filesystem, which the repository's Dockerfile
+// controls, so a filename carrying a terminal escape must not reach the
+// operator's terminal or the run log as one. The line is printed with the
+// sequence neutralized and the rest of the finding still named.
+func TestCatalogBuildNeutralizesAControlInAFindingPath(t *testing.T) {
+	fb, _, _ := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
+	fb.FailStep = "catalog-scan"
+	// OSC 52 (clipboard write) behind an ESC, in the path itself.
+	fb.ScanReport = "aws-access-key-id\t/app/\x1b]52;c;ZG9uZQ\x07config.json\tHIGH\n"
+
+	out, stderr, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
+	if err == nil {
+		t.Fatalf("the build's scan failed and the command exited zero:\n%s%s", out, stderr)
+	}
+	for what, text := range map[string]string{"stdout": out, "stderr": stderr} {
+		if strings.ContainsRune(text, 0x1b) {
+			t.Errorf("%s carries the report path's escape byte:\n%q", what, text)
+		}
+	}
+	if !strings.Contains(out, "[HIGH] /app/config.json: aws-access-key-id") {
+		t.Errorf("the failure does not name the finding with the path's control neutralized:\n%s", out)
+	}
+}
+
+// TestCatalogBuildSaysWhenTheScanReportCouldNotBeRead: a build that stopped at
+// its leak scan whose report the API did not hand back says so in one line,
+// with the build's log link — the real cause — rather than reading as a scan
+// that refused nothing.
+func TestCatalogBuildSaysWhenTheScanReportCouldNotBeRead(t *testing.T) {
+	fb, _, _ := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
+	fb.FailStep = "catalog-scan"
+
+	out, stderr, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
+	if err == nil {
+		t.Fatalf("the scan failed with no report and the command exited zero:\n%s%s", out, stderr)
+	}
+	if !strings.Contains(out, "the scan's findings could not be read back") || !strings.Contains(out, "log is at ") {
+		t.Errorf("the failure does not say the report could not be read and name the log:\n%s", out)
+	}
+}
+
+// TestCatalogBuildPassingScanPrintsNoFindings: a build whose scan passed prints
+// no finding and no report line, only what it did.
+func TestCatalogBuildPassingScanPrintsNoFindings(t *testing.T) {
+	_, _, _ = catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
+
+	out, stderr, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
+	if err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	if strings.Contains(out, "could not be read back") || strings.Contains(out, "[CRITICAL]") || strings.Contains(out, "[HIGH]") {
+		t.Errorf("a passing scan printed a finding:\n%s", out)
 	}
 }
 
@@ -1467,6 +1560,71 @@ func addRepoToProject(t *testing.T, name, provider, appID string) {
 	}
 	if err := os.WriteFile(path, []byte(updated), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestCatalogBuildSmokeDropsTheCheckoutItDoesNotBake: with baking off, a
+// dockerfile entry's image carries no checkout, so the smoke the build submits
+// asks for no checkout and no mise check (#5148) — the mise check reads the
+// checkout's tool file, which is not there either — while the structure the
+// image can still be held to (the user, init, hardening and the runtime
+// contract) stays. Every other smoke check passed while the checkout one could
+// not, and that one failure made every unbaked dockerfile entry unbuildable. A
+// baked entry's smoke is the one it always was, reading the checkout where the
+// definition put it.
+func TestCatalogBuildSmokeDropsTheCheckoutItDoesNotBake(t *testing.T) {
+	decodeSpec := func(t *testing.T, fb *gcpfake.Build) image.SelftestSpec {
+		t.Helper()
+		b64, _ := catalogBuildSubs(t, fb)["_SELFTEST_B64"].(string)
+		data, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			t.Fatalf("_SELFTEST_B64 = %q: %v", b64, err)
+		}
+		var spec image.SelftestSpec
+		if err := json.Unmarshal(data, &spec); err != nil {
+			t.Fatal(err)
+		}
+		return spec
+	}
+
+	// Baking off: no checkout in the image, so the smoke asks for none.
+	fb, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
+	f.sm.AllowAccess()
+	putSecretID(t, f.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
+	f.appendConfig(t, "bake_repos: false\n")
+	if _, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1"); err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	unbaked := decodeSpec(t, fb)
+	if !unbaked.NoCheckout {
+		t.Errorf("the unbaked smoke is %+v, want no checkout check", unbaked)
+	}
+	if unbaked.Mise {
+		t.Errorf("the unbaked smoke is %+v, want no mise check", unbaked)
+	}
+	if unbaked.RepoDir != "" || unbaked.Commit != "" || unbaked.Origin != "" {
+		t.Errorf("the unbaked smoke names a checkout the image does not carry: %+v", unbaked)
+	}
+	// The checks a checkout-free image can still be held to: the normal path
+	// (so the user check runs), init, hardening and the runtime contract.
+	if unbaked.Tools != "critical" || !unbaked.CheckInit || !unbaked.CheckHardening || unbaked.ToolsOnly || unbaked.RootChecks {
+		t.Errorf("the unbaked smoke dropped a check it should keep: %+v", unbaked)
+	}
+
+	// Baking on: the smoke reads the checkout where the definition put it, and
+	// is otherwise unchanged.
+	fb2, _, f2 := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	f2.sm.AllowAccess()
+	putSecretID(t, f2.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
+	f2.appendConfig(t, "image_map:\n  acme/app: base\nbake_repos: true\n")
+	if _, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1"); err != nil {
+		t.Fatalf("%v (%s)", err, stderr)
+	}
+	baked := decodeSpec(t, fb2)
+	dir := "/work/baked/" + mustSlug(gitprov.KindBitbucket, "acme/app")
+	if baked.NoCheckout || !baked.Mise || baked.RepoDir != dir || baked.Tools != "critical" || !baked.CheckHardening {
+		t.Errorf("the baked smoke is %+v, want the checkout at %s checked as before", baked, dir)
 	}
 }
 

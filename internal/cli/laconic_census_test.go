@@ -71,7 +71,7 @@ const maxMessageChars = 140
 // TestLaconicAllowlistOnlyShrinks: it comes down with the list and never goes
 // up, so a message that would have to be added is a message to shorten
 // instead.
-const laconicAllowlistMax = 1187
+const laconicAllowlistMax = 1185
 
 // laconicCalls are the calls whose string argument is a message, and which
 // argument it is: this package's own refusal builder and fmt.Errorf, whose
@@ -306,8 +306,9 @@ func filledMessages() []laconicMessage {
 		{where: "internal/cli", name: "accessDropped", text: fmt.Sprintf(accessDropped, "a@example.com", "operator")},
 		{where: "internal/cli", name: "accessAdded", text: fmt.Sprintf(accessAdded, "a@example.com")},
 		{where: "internal/cli", name: "gateNamesAnIAMCall", text: r.gateNamesAnIAMCall("gs://fugaro-runs-aurora")},
-		{where: "internal/cli", name: "reindexNotMarked", text: fmt.Sprintf(reindexNotMarked, "the budget database could not be opened: firestore 404")},
+		{where: "internal/cli", name: "reindexNotRebuilt", text: fmt.Sprintf(reindexNotRebuilt, "the budget database could not be opened: firestore 404")},
 		{where: "internal/cli", name: "routingNoCheckoutWarn", text: fmt.Sprintf(routingNoCheckoutWarn, "acme/api, acme/web")},
+		{where: "internal/cli", name: "routingNoAccountWarn", text: fmt.Sprintf(routingNoAccountWarn, "acme/api")},
 		{where: "internal/cli", name: "routingUnwrittenWarn", text: fmt.Sprintf(routingUnwrittenWarn, "invalid_credentials")},
 		{where: "internal/cli", name: "routingUnreadableWarn", text: fmt.Sprintf(routingUnreadableWarn, "/home/u/.config/fugaro/projects/aurora.yaml", "permission denied")},
 		{where: "internal/cli", name: "routingWriteFailedWarn", text: fmt.Sprintf(routingWriteFailedWarn, "/home/u/.config/fugaro/projects/aurora.yaml", "permission denied")},

@@ -310,8 +310,8 @@ policy (`gcloud run services get-iam-policy fugaro-credentials --project fugaro-
 job list the check already reads): it is ON when every one of those jobs runs as an account that
 policy grants `roles/run.invoker` to and at least one job exists, OFF when an existing job's account
 is not granted, and UNREAD — a row the check could not measure — otherwise. `fugaro doctor`'s
-`credentials-service-deployed` sentence is NOT the decision: the released doctor lists job accounts of
-workflow variants the repository does not deploy, so the doctor row is read only for the states where
+`credentials-service-deployed` sentence is NOT the decision: doctor judges the installation's ONE shared job account,
+not the jobs of the repository in front of it, so the doctor row is read only for the states where
 the service cannot serve a run at all — the installation has no credentials service, or it has one that
 admits every job account and holds nothing to serve a model credential out of — and its text is carried
 in the row for context. Those states are the ones doctor's own row can be trusted for; where the row is

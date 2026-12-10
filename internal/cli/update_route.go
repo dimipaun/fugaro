@@ -145,8 +145,9 @@ type routeFacts struct {
 	// none.
 	policy *projectpolicy.Policy
 	// admissions is the accounts block inverted (repoAdmissions): the slug of
-	// each repository an account admits, to the sorted names of the accounts
-	// admitting it.
+	// each repository an account's own reach admits, to the sorted names of the
+	// accounts admitting it. The reach is allow_data_to where the node carries
+	// it and the allow_repos mirror otherwise (R6).
 	admissions map[string][]string
 }
 
@@ -249,12 +250,13 @@ func kindHolder(kind creds.Kind, provider, canonical, slug string, f routeFacts)
 // one repository: some model credential the bundle holds is one the member's
 // policy admits for it.
 //
-// The admission is the ACCOUNT's own allow_repos list and not the project's:
-// the accounts block is what bounds the credential a run of that account
-// holds, and it is the list republished as the repository's admission child
-// (repoAdmissions, so the two are the same set). The project-wide allow_repos
-// is a different question — whether the repository may run at all — and asking
-// it here would move a repository that cannot run to the workspace's money.
+// The admission is the ACCOUNT's own reach (Account.Reach: its allow_data_to,
+// else the allow_repos mirror) and not the project's: the accounts block is
+// what bounds the credential a run of that account holds, and it is the list
+// republished as the repository's admission child (repoAdmissions, so the two
+// are the same set). The project-wide allow_repos is a different question —
+// whether the repository may run at all — and asking it here would move a
+// repository that cannot run to the workspace's money.
 func (f routeFacts) modelServes(slug string) bool {
 	for _, name := range f.admissions[slug] {
 		if f.names[routeBundleName(name)] {
