@@ -346,6 +346,98 @@ func liveOnlyState(t *testing.T, now time.Time, items int) orchestrator.State {
 	return s.Clone()
 }
 
+// reviewOnlyState is a node at its size cap whose bulk is items waiting on a
+// merge: live work, which no compaction may drop — nothing about `review` is
+// terminal — so the node cannot shrink until the read that finishes the items
+// runs. It is the shape the merge read has to reach even at the cap, and the
+// reports the runs of those items left are handed back with it.
+func reviewOnlyState(t *testing.T, now time.Time, n int) (orchestrator.State, []orchestrator.RunReport) {
+	t.Helper()
+	s := stateWithAQueuedItem(t, now)
+	s.WorkItems = nil
+	s.Intents = nil
+	approvedAt := now.Add(-30 * 24 * time.Hour)
+	reports := make([]orchestrator.RunReport, 0, n)
+	for i := range n {
+		id := intentItemID(i)
+		runID := fmt.Sprintf("20261107-%06d-abcd", i)
+		w := workItemOf(id)
+		w.Repo = mergeRepo
+		w.Phase = orchestrator.PhaseReview
+		w.Brief = strings.Repeat("waiting on a merge ", 40)
+		w.RunID = runID
+		w.Attempts = 1
+		w = o6ApprovedBy(w, approvedAt)
+		s.WorkItems = append(s.WorkItems, w)
+		s.Intents = append(s.Intents, mergeAttempt(w, runID, orchestrator.OutcomeSucceeded))
+		reports = append(reports, mergeReport(runID, i+1))
+	}
+	s = s.Clone()
+	if !orchestrator.OverCap(s) {
+		t.Fatalf("the node under test is %d bytes, under the %d cap it is meant to be at", stateBytes(t, s), orchestrator.MaxStateBytes)
+	}
+	return s, reports
+}
+
+// TestMergeReadFinishesACappedNodesReviewItemsAndTheNextCycleCompactsIt is the
+// fifth acceptance: a node at its cap whose bulk is items in `review` whose pull
+// requests have merged. Skipping such a node with its items is a node that never
+// shrinks — the read that would move them to `done` is the only thing that can,
+// and the write it lands is one the fence admits because it shrinks — so the
+// cycle reads it, the items go terminal, and the cycle after that compacts the
+// node back under its target.
+//
+// Mutation: skip an over-cap node in mergeWaits (the rule before this change)
+// and the items stay in `review`, the second cycle's compaction finds nothing
+// droppable, and both assertions fail.
+func TestMergeReadFinishesACappedNodesReviewItemsAndTheNextCycleCompactsIt(t *testing.T) {
+	now := o6Now()
+	s, reports := reviewOnlyState(t, now, 60)
+
+	store := &compactStore{state: s, etag: "etag-0"}
+	tick := capTick(t, store, now)
+	reads := &mergeReader{
+		open:     map[string]map[int]bool{},
+		noList:   map[string]bool{},
+		states:   map[string]orchestrator.MergeState{},
+		listErr:  map[string]error{},
+		stateErr: map[string]error{},
+	}
+	for i := range 60 {
+		reads.states[mergeKey(mergeRepo, i+1)] = orchestrator.MergeMerged
+	}
+	tick.Merge = orchestrator.MergeWaitSeams{Reader: reads, Log: &mergeLines{}}
+	tick.Runs.(*tickReader).reports = reports
+
+	rep, err := tick.Step(context.Background())
+	if err != nil {
+		t.Fatalf("the cycle over a capped node of items waiting on a merge ended as %v", err)
+	}
+	if rep.Merged != 60 {
+		t.Fatalf("the merge read moved %d item(s) of the 60 whose pull requests had merged", rep.Merged)
+	}
+	for i := range 60 {
+		if got, ok := store.state.Item(intentItemID(i)); !ok || got.Phase != orchestrator.PhaseDone {
+			t.Fatalf("the item %s reads back as %+v, and its pull request merged", intentItemID(i), got)
+		}
+	}
+	// The items are terminal now but a cycle compacts at its top, so this cycle
+	// leaves the node where the merge put it: still over its target, and the
+	// next cycle is the one that has to bring it under.
+	if after := stateBytes(t, store.state); after <= orchestrator.CompactTarget {
+		t.Fatalf("the node is %d bytes after the merge, under the %d target, so the cycle after it proves nothing", after, orchestrator.CompactTarget)
+	}
+
+	// The next cycle: the same node, now a tail of terminal items a compaction
+	// may take.
+	if _, err := tick.Step(context.Background()); err != nil {
+		t.Fatalf("the cycle after the merge ended as %v", err)
+	}
+	if after := stateBytes(t, store.state); after > orchestrator.CompactTarget {
+		t.Errorf("the node is %d bytes after the cycle following the merge, over the %d compact target", after, orchestrator.CompactTarget)
+	}
+}
+
 // TestAFullNodeOfLiveWorkSaysSoAndStillFolds is the fourth acceptance: a node
 // its own live work fills, past its target with nothing droppable, is named on
 // the report — OverTarget under the cap, Capped at it — and the fold that moves
