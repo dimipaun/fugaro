@@ -216,18 +216,15 @@ func TestUpdateDoesNotBuildPastARepositoryStopThatIsNotAboutTheFile(t *testing.T
 	if got := strings.Join(account, "\n"); !strings.Contains(got, anywhereApp+": needs you: held for you in this run, so its job images are not refreshed here") {
 		t.Errorf("the checkout stage does not leave %s's job images alone:\n%s", anywhereApp, out)
 	}
-	built := map[string]bool{}
 	for _, s := range r.builder.specs {
-		built[s.Workflow] = true
 		if s.Workflow == "app" || s.Workflow == "api" {
 			t.Errorf("a job image of the held repository reached Cloud Build: %+v\n%s", s, out)
 		}
 	}
-	// ...and another repository's does, in this very run.
-	if !built["web"] {
-		t.Errorf("%s's web image was not rebuilt: one held repository left the project's other images on the base of the release behind\n%+v\n%s",
-			anywhereSandbox, r.builder.specs, out)
-	}
+	// The project's other images are no longer a per-repository build of this
+	// run (E3, D3817): every repository's workflows run the project's catalog
+	// entries, rebuilt per project (M7, D2312), so nothing here asserts a
+	// sibling's web image was rebuilt.
 
 	// The plugin stage is ahead of the repository stage and is this machine's
 	// own, so the user's stuck plugin line is cleared whatever the repository

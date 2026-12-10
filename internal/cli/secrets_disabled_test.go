@@ -47,6 +47,16 @@ func repoSecretsOn(t *testing.T) {
 // project job and a repository root can be built from — what a shared job
 // mounts is a function of the profiles and the accounts, and reads no
 // repository at all (infra.ProjectJobs).
+// nameDerivedBuild names the registry and the build account a repository's
+// derived image build ran as. infra.Repo plans neither any more — the
+// per-repository derived build is gone (E3, D3817) — so a fixture that reads
+// the build request the same builder still answers names them by hand, as the
+// release behind's Repo did.
+func nameDerivedBuild(spec *infra.RepoSpec) {
+	spec.RegistryPath = "us-east5-docker.pkg.dev/proj-1234/" + gcp.RegistryRepoID(spec.Slug)
+	spec.BuildServiceAccountEmail = gcp.BuildServiceAccountID(spec.Slug) + "@proj-1234.iam.gserviceaccount.com"
+}
+
 func repoSecretsLC(t *testing.T) *localcfg.Config {
 	t.Helper()
 	lc, err := localcfg.Parse([]byte(`version: 1
@@ -302,6 +312,7 @@ func TestTheBuildReadsTheMountsTheDeploymentHas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	nameDerivedBuild(&spec)
 	repoID, projectID := gcp.SecretID(spec.Slug, "npm-token"), gcp.ProjectSecretID("aurora", "deploy-token")
 	if got := spec.Secrets["npm-token"]; got != repoID {
 		t.Fatalf("the spec's own container for npm-token is %q, want %q: the fixture is not the state this case is about", got, repoID)
@@ -405,6 +416,7 @@ func TestVertexRepoBuildRequestNamesNoWorkflowSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	nameDerivedBuild(&spec)
 	ws := spec.Workflows["app"]
 	if logical, mounted := ws.SecretEnv["NPM_TOKEN"]; !mounted {
 		t.Fatalf("the fixture mounts no NPM_TOKEN (%v): there would be no fetched name to leave the request", ws.SecretEnv)

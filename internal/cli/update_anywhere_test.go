@@ -398,12 +398,14 @@ func TestUpdateFromThePreviousReleaseConvergesWithTheEnrolledList(t *testing.T) 
 //
 // The walk reads every repository at its default branch, so the branch this run
 // was started on is not the walk's to refuse (R2): the repository stage covers
-// the project (covers(), init_repo_stage.go:92), the checkout stage's cloud step
-// builds every repository's job images — the sibling's, which no directory here
-// is even in, included — and nothing reads the working tree's unmerged edit.
-// Before that, the branch stopped the repository stage and, behind it, the
-// images' rebuild for the whole project: 0.32.0's go image stayed on the 0.31.0
-// base and every cloud run died at bootstrap.
+// the project (covers(), init_repo_stage.go:92) and nothing reads the working
+// tree's unmerged edit. Before that, the branch stopped the repository stage
+// and, behind it, the images' rebuild for the whole project: 0.32.0's go image
+// stayed on the 0.31.0 base and every cloud run died at bootstrap. The images
+// the incident's guard is about are the project's catalog entries, rebuilt per
+// project whatever a checkout's branch is (M7, D2312; E3's D3817 took the
+// per-repository derived build out of the checkout stage entirely), and their
+// own rebuild is B2's tests'.
 //
 // What this run pins is that end state, not the per-repository drop: the walk
 // covers the branch here, so the repository stage never stops and the drop is
@@ -423,18 +425,12 @@ func TestUpdateRebuildsTheProjectWhenOneCheckoutIsOnAnotherBranch(t *testing.T) 
 
 	out := convergeOn(t, r.convergeRig, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	// The sibling's job images moved: acme/sandbox's web workflow is rebuilt
-	// from this release's base. A run that skipped the images for the whole
-	// project — the incident — builds none of them. (acme/app's own workflows
-	// are the project's catalog entries, not derived images, so the checkout
-	// stage rebuilds none of them here: M7, D2312.)
-	built := map[string]bool{}
-	for _, s := range r.builder.specs {
-		built[s.Workflow] = true
-	}
-	if !built["web"] {
-		t.Errorf("acme/sandbox's web image was not rebuilt: one checkout on another branch left the project's images on the previous base (the 2026-12-01 incident)\n%s", out)
-	}
+	// The checkout stage's cloud step submits no per-repository build any more
+	// (E3, D3817): every repository's workflows run the project's catalog
+	// entries, so what the incident's guard is about — the project's images
+	// following the release — is the catalog rebuild's, and the branch is what
+	// this run pins.
+	//
 	// The branch is the walk's to cover, not the user's to fix: the run left
 	// nothing for the user at the repository stage.
 	if rows := stageRows(out + newestLog(t, "update")); rows[initflow.Repository].word == "left for you" {
