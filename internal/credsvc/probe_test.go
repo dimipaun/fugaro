@@ -168,12 +168,15 @@ func probeSvc(t *testing.T, mutate func(*svc, *Config)) (*svc, *logBuf) {
 		// D142's two controls written off, so what the tests below measure is
 		// the probe's own effect on the mark and not the window it opens.
 		// TestProbeSuccessInsideTheWindow writes the first one back on.
-		sv.policy.shared = decodeTestPolicy(t, testPolicyDocControls(false, 0))
-		sv.policy.admissions[sv.slug] = decodeTestChild(t, testChildDoc("default"))
+		sv.policy.shared = decodeTestPolicy(t, testPolicyDocControls("oauth-only", false, 0))
 		cfg.AuditLog = slog.NewJSONHandler(auditLog, nil)
 		if mutate != nil {
 			mutate(sv, cfg)
 		}
+		// After the mutation, which may publish a policy of its own: this
+		// fixture's repository is served by the default account alone, so the
+		// probe is the only thing between a backed-off credential and the call.
+		admitOnly(t, sv, testRepo, "default")
 	})
 	return s, auditLog
 }
@@ -1228,7 +1231,7 @@ func TestProbeOnTheCountTokensPath(t *testing.T) {
 // credential serves nothing until then.
 func TestProbeSuccessInsideTheWindow(t *testing.T) {
 	s, auditLog := probeSvc(t, func(sv *svc, _ *Config) {
-		sv.policy.shared = decodeTestPolicy(t, testPolicyDocControls(true, 0))
+		sv.policy.shared = decodeTestPolicy(t, testPolicyDocControls("oauth-only", true, 0))
 	})
 	since := s.now.Add(-time.Hour)
 	s.backedOff("default", since, creds.DefaultBackoffInitial)

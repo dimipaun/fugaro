@@ -658,9 +658,10 @@ func TestAnExhaustedTokenMovesToTheSharedEntries(t *testing.T) {
 func TestTheCallAfterThePersonTokenIsExhaustedIsRefused(t *testing.T) {
 	personalSwitch(t, true, nil)
 	s := newPersonalSvc(t, true, func(sv *svc, _ *Config) {
-		// The repository is admitted no shared subscription account, so the
-		// person's token is the only credential the call may be served by.
-		delete(sv.policy.admissions, sv.slug)
+		// The repository is admitted no shared subscription account — the
+		// accounts' own records reach it none (T2, R1) — so the only candidate
+		// the move can land on is the paid key.
+		admitOnly(t, sv, testRepo)
 	})
 	own := personalName(t)
 	rotated := fakeCred(t, "own")

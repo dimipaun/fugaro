@@ -1437,7 +1437,7 @@ func TestUpdateConvergesNoCatalogDefault(t *testing.T) {
 // for, on this release and on the one behind alike.
 func TestUpdateConvergesAPrebuiltDefaultBesideAWorkflowsOwnImage(t *testing.T) {
 	const entry = "standard"
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 		"  app: { dockerfile: .fugaro/app.Dockerfile, commands: { build: sh build.sh, test: sh test.sh } }\n" +
 		"  api: { dockerfile: .fugaro/api.Dockerfile, commands: { build: sh build.sh, test: sh test.sh } }\n"
 	r := newConvergeRigYAML(t, v7Node(), yaml)

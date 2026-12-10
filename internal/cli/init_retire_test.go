@@ -151,7 +151,7 @@ type retireOpts struct {
 	// the repository's configuration never produced, of a type the allowlist
 	// allows: the stop it makes is the module bound's and not the type's.
 	foreign bool
-	// apiKey is the checkout's own agent.auth: an `api-key` repository mounts
+	// apiKey is the checkout's own auth: an `api-key` repository mounts
 	// the Anthropic key's container, which is the one model credential the copy
 	// enters under a marker naming a container of the repository's own
 	// (copyRepositoryKeys) — so it is the credential a run of KS15's class can

@@ -78,12 +78,8 @@ const (
 	importSharedRegistry importKind = "shared registry"
 	importSecret         importKind = "secret"
 	importProjectSecret  importKind = "project secret"
-	importRepoRegistry   importKind = "repository registry"
 	importJobSA          importKind = "job account"
 	importJob            importKind = "job"
-	importBuildSA        importKind = "build account"
-	importCheckJob       importKind = "check job"
-	importSchedulerJob   importKind = "Scheduler job"
 	// The installation's singletons, which the rollback's state rm leaves
 	// in place, and whose create fails once they exist.
 	importLauncherRole       importKind = "launcher role"
@@ -104,20 +100,15 @@ const (
 // {region}, {name} (the resource's own name or email) and {key} (the
 // for_each key: a logical secret name or a workflow) to fill in.
 var importTable = map[importKind]struct{ to, id string }{
-	importRunsBucket:     {"module.installation.google_storage_bucket.runs", "{project}/{name}"},
-	importLegacyRegistry: {"module.installation.google_artifact_registry_repository.legacy[0]", "projects/{project}/locations/{region}/repositories/{name}"},
-	importBaseRegistry:   {"module.installation.google_artifact_registry_repository.base", "projects/{project}/locations/{region}/repositories/{name}"},
-	importGhcrRegistry:   {"module.installation.google_artifact_registry_repository.ghcr", "projects/{project}/locations/{region}/repositories/{name}"},
-	importSharedRegistry: {SharedRegistryAddress, "projects/{project}/locations/{region}/repositories/{name}"},
-	importSecret:         {"module.repo.google_secret_manager_secret.this[{key}]", "projects/{project}/secrets/{name}"},
-	importProjectSecret:  {"module.installation.google_secret_manager_secret.project[{key}]", "projects/{project}/secrets/{name}"},
-	importRepoRegistry:   {"module.repo.google_artifact_registry_repository.images[0]", "projects/{project}/locations/{region}/repositories/{name}"},
-	importJobSA:          {"module.repo.module.workflow[{key}].google_service_account.job", "projects/{project}/serviceAccounts/{name}"},
-	importJob:            {"module.repo.module.workflow[{key}].google_cloud_run_v2_job.this[0]", "projects/{project}/locations/{region}/jobs/{name}"},
-	importBuildSA:        {"module.repo.google_service_account.build[0]", "projects/{project}/serviceAccounts/{name}"},
-	importCheckJob:       {"module.repo.google_cloud_run_v2_job.check[0]", "projects/{project}/locations/{region}/jobs/{name}"},
-	// {region} is the scheduler region here, not the repository's.
-	importSchedulerJob:       {"module.repo.google_cloud_scheduler_job.check[0]", "projects/{project}/locations/{region}/jobs/{name}"},
+	importRunsBucket:         {"module.installation.google_storage_bucket.runs", "{project}/{name}"},
+	importLegacyRegistry:     {"module.installation.google_artifact_registry_repository.legacy[0]", "projects/{project}/locations/{region}/repositories/{name}"},
+	importBaseRegistry:       {"module.installation.google_artifact_registry_repository.base", "projects/{project}/locations/{region}/repositories/{name}"},
+	importGhcrRegistry:       {"module.installation.google_artifact_registry_repository.ghcr", "projects/{project}/locations/{region}/repositories/{name}"},
+	importSharedRegistry:     {SharedRegistryAddress, "projects/{project}/locations/{region}/repositories/{name}"},
+	importSecret:             {"module.repo.google_secret_manager_secret.this[{key}]", "projects/{project}/secrets/{name}"},
+	importProjectSecret:      {"module.installation.google_secret_manager_secret.project[{key}]", "projects/{project}/secrets/{name}"},
+	importJobSA:              {"module.repo.module.workflow[{key}].google_service_account.job", "projects/{project}/serviceAccounts/{name}"},
+	importJob:                {"module.repo.module.workflow[{key}].google_cloud_run_v2_job.this[0]", "projects/{project}/locations/{region}/jobs/{name}"},
 	importLauncherRole:       {"module.installation.google_project_iam_custom_role.launcher", "projects/{project}/roles/{name}"},
 	importJobRunnerRole:      {"module.installation.google_project_iam_custom_role.job_runner", "projects/{project}/roles/{name}"},
 	importBuildSubmitterRole: {"module.installation.google_project_iam_custom_role.build_submitter", "projects/{project}/roles/{name}"},

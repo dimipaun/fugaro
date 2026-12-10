@@ -174,7 +174,7 @@ func testPolicyDocNoAllowList() string {
 // out at their opt-out values, which is the other half of "an absent key is not
 // the written value": false is the written "do not stop after one exhaustion",
 // and 0 is the written "no cap at all" rather than the absent key's one.
-func testPolicyDocControls(stops bool, concurrency int) string {
+func testPolicyDocControls(fallback string, stops bool, concurrency int) string {
 	return `{
 		"version": 9,
 		"budget": ` + testBudgetDoc + `,
@@ -183,7 +183,7 @@ func testPolicyDocControls(stops bool, concurrency int) string {
 			"default": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]},
 			"` + testAccount + `": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]}
 		},
-		"credentials": {"stop_after_exhaustion_per_window": ` +
+		"credentials": {"fallback": "` + fallback + `", "stop_after_exhaustion_per_window": ` +
 		strconv.FormatBool(stops) + `, "concurrency_per_token": ` + strconv.Itoa(concurrency) + `}
 	}`
 }
@@ -201,13 +201,53 @@ func decodeTestPolicy(t *testing.T, doc string) *projectpolicy.Policy {
 }
 
 // testChildDoc is one repository's own node: the accounts an administrator
-// published for it (C1.2, O4).
+// published for it (C1.2, O4). Since T2 no reader of the service's path reads
+// one — the account's own list is the admission (R1) — so it is written only by
+// the tests that pin that the read is not made, and by a fixture that wants a
+// release-behind installation's state on disk.
 func testChildDoc(accounts ...string) string {
 	quoted := make([]string, 0, len(accounts))
 	for _, a := range accounts {
 		quoted = append(quoted, `"`+a+`"`)
 	}
 	return `{"credentials": {"accounts": [` + strings.Join(quoted, ", ") + `]}}`
+}
+
+// admitOnly is how a test states which accounts a repository may be served by:
+// it rewrites the shared node so that exactly the accounts named reach the
+// repository and every other account of the node reaches nothing.
+//
+// It is the knob the per-repository node was. The account's own list is what
+// admits it (T2, R1), so a test that needs an account dropped writes it out of
+// every list rather than out of a repository's own record — and the record it
+// used to write changes no answer.
+//
+// An account the node does not carry is added with the list given: a fixture
+// whose accounts block never named it is the state a hand-edit leaves, which
+// the publish path refuses to write and this service still has to answer.
+func admitOnly(t *testing.T, s *svc, canonical string, names ...string) {
+	t.Helper()
+	if s.policy.shared == nil {
+		t.Fatal("admitOnly was called on a fixture with no shared node")
+	}
+	accts := s.policy.shared.Accounts
+	if accts == nil {
+		accts = map[string]projectpolicy.Account{}
+	}
+	for name, acct := range accts {
+		if slices.Contains(names, name) {
+			acct.AllowDataTo, acct.AllowRepos = []string{canonical}, nil
+		} else {
+			acct.AllowDataTo, acct.AllowRepos = []string{}, nil
+		}
+		accts[name] = acct
+	}
+	for _, name := range names {
+		if _, ok := accts[name]; !ok {
+			accts[name] = projectpolicy.Account{AllowDataTo: []string{canonical}}
+		}
+	}
+	s.policy.shared.Accounts = accts
 }
 
 func decodeTestChild(t *testing.T, doc string) *projectpolicy.RepoPolicy {

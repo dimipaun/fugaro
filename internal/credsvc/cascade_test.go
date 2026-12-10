@@ -375,7 +375,7 @@ func TestCascadeStickyAcrossCalls(t *testing.T) {
 // admission rather than of the order.
 func TestCascadeUsesAdmittedAccountsOnly(t *testing.T) {
 	s := newSvcWith(t, func(s *svc, _ *Config) {
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default"))
+		admitOnly(t, s, testRepo, "default")
 	})
 	resp, _ := s.call(t, callBody("admitted"))
 	if resp.StatusCode != http.StatusOK {
@@ -394,8 +394,8 @@ func TestCascadeUsesAdmittedAccountsOnly(t *testing.T) {
 	if strings.Contains(auth, fakeCred(t, testAccount)) {
 		t.Fatal("the call carried the account the repository is not admitted to")
 	}
-	if got := s.policy.readAdmissions(); !slices.Equal(got, []string{s.slug}) {
-		t.Errorf("the admissions read were %v, want just this repository's", got)
+	if got := s.policy.readAdmissions(); len(got) != 0 {
+		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 	}
 }
 
@@ -773,7 +773,7 @@ func providerReviewSvc(t *testing.T) *svc {
 			`"default": {"allow_repos": ["`+testRepo+`"]},
 				"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]},
 				"`+config.ProviderKeyAccount+`": {"allow_repos": ["`+testRepo+`"]}`))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.ProviderKeyAccount))
+		admitOnly(t, s, testRepo, config.ProviderKeyAccount)
 	})
 }
 
@@ -795,7 +795,7 @@ func providerNameAccountReviewSvc(t *testing.T) *svc {
 				"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]},
 				"`+config.ProviderKeyAccount+`": {"allow_repos": ["`+testRepo+`"]},
 				"`+config.ProviderKeySecret+`": {"allow_repos": ["`+testRepo+`"]}`))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.ProviderKeyAccount, config.ProviderKeySecret))
+		admitOnly(t, s, testRepo, config.ProviderKeyAccount, config.ProviderKeySecret)
 	})
 }
 
@@ -1336,7 +1336,7 @@ func TestServiceNamesTheTriedCredentialsOnEveryRefusal(t *testing.T) {
 		// so nothing but the two below can be considered or selected.
 		s.src.docs = [][]byte{[]byte(config.ClaudeOAuthToken + ": " + fakeCred(t, "default") + "\n" +
 			config.ClaudeOAuthTokenPrefix + testAccount + ": " + fakeCred(t, testAccount) + "\n")}
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default"))
+		admitOnly(t, s, testRepo, "default")
 	})
 	s.up.Script = []anthropicfake.Reply{{Status: http.StatusUnauthorized, Body: `{"type":"error","error":{"type":"authentication_error"}}`}}
 
@@ -1404,14 +1404,14 @@ func TestSettingsOfReadsAPolicyWithNoCredentialsBlock(t *testing.T) {
 		},
 		{
 			name:        "the written opt-outs",
-			policy:      decodeTestPolicy(t, testPolicyDocControls(false, 0)),
+			policy:      decodeTestPolicy(t, testPolicyDocControls("oauth-only", false, 0)),
 			wantStops:   false,
 			wantConc:    0,
 			wantBackoff: projectpolicy.DefaultBackoffCap,
 		},
 		{
 			name:        "the written controls",
-			policy:      decodeTestPolicy(t, testPolicyDocControls(true, 3)),
+			policy:      decodeTestPolicy(t, testPolicyDocControls("auto", true, 3)),
 			wantStops:   true,
 			wantConc:    3,
 			wantBackoff: projectpolicy.DefaultBackoffCap,
@@ -1658,10 +1658,10 @@ func TestARepositoryNotAdmittedToAMemberIsSkippedNotRefused(t *testing.T) {
 				"`+testAccount+`": {"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"]},
 				"`+testPoolAccount+`": {"allow_repos": ["`+testOtherRepo+`"]}`,
 				block))
-			// The repository's own node names all three: this sub-case is the
-			// second leg alone, so the first one must admit every member.
-			s.policy.admissions[s.slug] = decodeTestChild(t,
-				testChildDoc(config.DefaultClaudeAccount, testAccount, testPoolAccount))
+			// Every member's own record is the document's own and this sub-case
+			// reads it: the pool's second member admits this repository and its
+			// first does not, so the first is skipped by the admission and the
+			// second serves.
 		})
 		assertTheAdmittedMemberServes(t, s)
 	})

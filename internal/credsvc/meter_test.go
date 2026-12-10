@@ -242,10 +242,14 @@ func (f *wsMeterFixture) wsRoom(t *testing.T) budget.WorkspaceRoom {
 }
 
 // wsPaidOnly is the mutation that serves this run's calls from a paid key, so
-// every call the run makes is one the workspace's meter brackets. Tier B reaches
-// a call only through the routing chain (R4, T3a), which is what paidOnTheChain
-// wires: a table naming the repository's own Anthropic entry as the chain for
-// the fixture's model.
+// every call the run makes is one the workspace's meter brackets. The project's
+// paid key reaches a call through the routing chain alone (R4, T3a) — the
+// cascade's own list stops at the subscriptions — so the fixture publishes the
+// chain paidOnTheChain wires: a table naming the repository's own Anthropic
+// entry as the chain for the fixture's model. An admission that reaches no
+// shared account (admitOnly) would leave the call with nothing the cascade may
+// serve, which is the refusal TestServiceNeverGivesTierAToUnadmittedRepository
+// pins.
 func wsPaidOnly(t *testing.T) func(*svc, *Config) {
 	t.Helper()
 	return func(s *svc, _ *Config) { paidOnTheChain(t, s) }
@@ -736,8 +740,8 @@ func TestAProbeWhoseSettleCannotBeWrittenIsTheRunsRefusal(t *testing.T) {
 // one that carried it.
 func TestASubscriptionCallReservesNothing(t *testing.T) {
 	f := newWSMeterSvc(t, wsCapUSD, nil, func(s *svc, _ *Config) {
-		s.policy.shared = decodeTestPolicy(t, testPolicyDocControls(false, 0))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default"))
+		s.policy.shared = decodeTestPolicy(t, testPolicyDocControls("oauth-only", false, 0))
+		admitOnly(t, s, testRepo, "default")
 	})
 
 	resp, body := f.call(t, callBody("ws8-subscription"))
@@ -890,7 +894,6 @@ func TestAModelWithNoPriceIsRefused(t *testing.T) {
 		t.Fatalf("the embedded table prices %s: this test needs a model no table prices", unpriced)
 	}
 	f := newWSMeterSvc(t, wsCapUSD, nil, func(s *svc, _ *Config) {
-		delete(s.policy.admissions, s.slug)
 		s.policy.shared = decodeTestPolicy(t, wsUnpricedPolicyDoc(unpriced))
 		paidOnTheChainModel(t, s, unpriced)
 	})

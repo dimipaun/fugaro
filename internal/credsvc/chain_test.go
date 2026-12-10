@@ -102,12 +102,13 @@ func chainPolicyDoc(t *testing.T, pools ...config.Pool) string {
 	}`
 }
 
-// chainAdmits is the repository's own node as this file's fixture writes it: the
-// accounts a pool's member is admitted by (R20). It is the four names the
-// document above defines, so a member's admission is the pool that named it and
-// never the absent account.
-func chainAdmits() string {
-	return testChildDoc(config.DefaultClaudeAccount, testAccount, testPoolCredential, testSecondPoolCredential)
+// chainAdmits writes the accounts this file's repository may be served by: the
+// four names the document above defines, so a member's admission is the pool
+// that named it and never the absent account (R20). It is the accounts' own
+// lists and not a per-repository node (T2, R1).
+func chainAdmits(t *testing.T, s *svc) {
+	t.Helper()
+	admitOnly(t, s, testRepo, config.DefaultClaudeAccount, testAccount, testPoolCredential, testSecondPoolCredential)
 }
 
 // chainProfileDoc is chainPolicyDoc with a profiles block whose standard
@@ -165,7 +166,7 @@ func chainFixture(t *testing.T, table routing.Table, pools ...config.Pool) *svc 
 	installTable(t, table)
 	s.src.docs = [][]byte{chainBundleDoc(t)}
 	s.policy.shared = decodeTestPolicy(t, chainPolicyDoc(t, pools...))
-	s.policy.admissions[s.slug] = decodeTestChild(t, chainAdmits())
+	chainAdmits(t, s)
 	return s
 }
 
@@ -430,7 +431,7 @@ func TestChainSkipsAMemberThatDoesNotAdmitTheRepository(t *testing.T) {
 	s := chainFixture(t, table, pool)
 	// The repository's own node names ONE account, so one of the pool's two
 	// members is admitted to it and the other is not.
-	s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(testPoolCredential))
+	admitOnly(t, s, testRepo, testPoolCredential)
 
 	w := s.walk(t, callBody("member"), chainBinding(coverage(table[0].Chain...), ""))
 	got := w.picked(t)

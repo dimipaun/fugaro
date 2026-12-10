@@ -163,7 +163,7 @@ func TestRegistryCoversEveryConfigField(t *testing.T) {
 	// config.Scopes marks retired is named retired here too, with that row's
 	// own sentence, and a key the config does not retire carries none. The
 	// layer's spelling of a retired key is retired with the key it is —
-	// `layer.defaults.agent.auth` is `agent.auth` in a project layer, which is
+	// `layer.defaults.auth` is `auth` in a project layer, which is
 	// the document config.RetiredKeyNotes reports it in.
 	for _, s := range config.Scopes {
 		r, ok := Lookup(s.Key)

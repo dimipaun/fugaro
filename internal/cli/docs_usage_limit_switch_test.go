@@ -68,7 +68,7 @@ func TestDocsUsageLimitSwitchKeepsATriedListAndNeverLoops(t *testing.T) {
 // in both the follow-up and the fresh-launch (no PR yet) cases, or it would
 // silently retry the very pool that just hit its limit (CS12). It is the only
 // flag the pages may name: --token is retired (D3176), so no page of the
-// working skill names it, or an auth mode, at all (DOC4).
+// working skill names it, or an auth setting, at all (DOC4).
 func TestDocsUsageLimitSwitchRequiresExplicitPool(t *testing.T) {
 	followup := readSkillFile(t, "../../plugin/skills/working/reference/followup.md")
 	if !strings.Contains(followup, "served from the same pool as the previous run by design") {
@@ -82,7 +82,7 @@ func TestDocsUsageLimitSwitchRequiresExplicitPool(t *testing.T) {
 		t.Error("launch.md's no-PR-yet relaunch no longer names --pool explicitly")
 	}
 	// The acceptance of DOC4: no page of the working skill names --token or an
-	// auth mode (agent.auth), the vocabulary model-credentials-routing retires
+	// auth setting (auth), the vocabulary model-credentials-routing retires
 	// (CS12, D3176). A page that offers either sends the agent to a flag or a
 	// key the release no longer honours.
 	for _, path := range []string{
