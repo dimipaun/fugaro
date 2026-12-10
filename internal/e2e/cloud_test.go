@@ -289,7 +289,7 @@ func newCloudRig(t *testing.T, claudeScript string, cancelPoll time.Duration, op
 	r.checkout = filepath.Join(dir, "checkout")
 	testutil.Git(t, dir, "clone", "-q", r.remote, r.checkout)
 	testutil.Git(t, r.checkout, "remote", "set-url", "origin", "git@github.com:acme/app.git")
-	// A repository's file names no auth mode any more, and the launch refuses one
+	// A repository's file names no auth setting any more, and the launch refuses one
 	// that does; the runner ignores it, so the remote keeps the fixture's.
 	file := filepath.Join(r.checkout, "fugaro.yaml")
 	doc, err := os.ReadFile(file)
@@ -299,7 +299,7 @@ func newCloudRig(t *testing.T, claudeScript string, cancelPoll time.Duration, op
 	if err := os.WriteFile(file, []byte(strings.Replace(string(doc), "  auth: api-key\n", "", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	testutil.Git(t, r.checkout, "commit", "-q", "-am", "no auth mode")
+	testutil.Git(t, r.checkout, "commit", "-q", "-am", "no auth setting")
 	testutil.Git(t, r.checkout, "update-ref", "refs/remotes/origin/main", "HEAD")
 	r.gitConfig = cloneRewrite(t, dir, r.remote)
 	// A job deployed by an update that had a database carries its address (AB4).
