@@ -42,14 +42,21 @@ import (
 // decides it is the lift step's own default-branch read (r.Config), so a
 // repository whose default branch no longer writes the key earns no line.
 //
+// And the key comes out only where its value is already in the routing table,
+// because that table is what carries the credential the key named and the
+// migration that settles it reads this same checkout: a run whose table does
+// not land would drop the value for good. So a first update on an installation
+// that has not migrated yet names the key and leaves it, and the update whose
+// config carries the table takes it out (removeRetiredAuth has the whole
+// argument).
+//
 // The retired-key note the lift step prints for every other key
-// (update_lift.go's nameRepo) stands down for `agent.auth` only where this
-// run's own removal line named it, so no repository is passed over in silence
-// and an applying run is never quieter about the key than `--plan-only` is:
-// where the removal said nothing — the checkout is remembered but its file
-// cannot be read, or the file writes no key while the branch still writes one —
-// the note names it, in the branch's own sentence, and the note goes when the
-// removal is committed and the branch stops writing it.
+// (update_lift.go's nameRepo) stands down wherever this run speaks for
+// `agent.auth` itself: the removal's line, the delete line, and the checkout
+// the removal already left clean — where the note would promise a removal the
+// update no longer has to offer. It names the key only where this run has
+// nothing of its own: the key is still in the checkout and the table is not
+// settled, so the key stays and the note says so in the branch's own sentence.
 //
 // # The plan reads, the execution pass writes
 //
@@ -63,9 +70,8 @@ import (
 // claiming a removal.
 //
 // It is an applying update run's alone, and it never loops: a second update
-// reads a checkout whose file no longer writes the key, makes no edit and
-// claims no removal — it says nothing about the key once the removal is
-// committed and the default branch stops writing it.
+// reads a checkout whose file no longer writes the key, makes no edit, claims
+// no removal and prints no note for it.
 
 // retiredAuthKey is the retired `agent.auth` path, spelled once for the two
 // places this file and the repository-file offer (update_layer_routing.go) name
@@ -128,6 +134,13 @@ func rememberedCheckoutDirs(lc *localcfg.Config) map[string]string {
 // run cannot reach however well it remembers the directory. It writes nothing —
 // the edit is liftPlan.applyAuthEdits' (say, when the run executes).
 //
+// The third answer is whether this run is the one that speaks for `agent.auth`
+// in that repository, so the retired-key note stands down: said where there is
+// a line of our own, and said where the checkout writes no key either — the
+// removal is already there, and this run has nothing to offer. Unsaid only
+// where the key is still in the checkout and no line of ours names it, which is
+// where the routing table is not settled yet.
+//
 // The became sentence is repoAuthSources' own answer, the same words the
 // routing migration prints for the repository, so the removal and the migration
 // cannot name two different credentials for one value. cfg is nil because the
@@ -152,11 +165,28 @@ func (p *liftPlan) removeRetiredAuth(r lift.Repo) (string, *liftAuthEdit, bool) 
 	}
 	auth := config.RetiredAuthOf(data)
 	if auth == "" {
-		return "", nil, false
+		// The checkout writes no key: this machine took it out and the person
+		// has not committed it yet, so the removal is already there and this run
+		// has nothing more to offer — the retired-key note stands down with it,
+		// because it would promise a removal the update no longer has (a second
+		// update prints nothing about the key, #5124).
+		return "", nil, true
 	}
 	sources := repoAuthSources(infra.RepoSpec{Name: r.Repo, Provider: r.Provider}, auth, nil, p.lc)
 	if len(sources) == 0 {
 		return liftAuthDeleteLine, nil, true
+	}
+	// The key comes out only where its value is already in the routing table:
+	// the table is what carries the credential the key named, and the migration
+	// that settles it reads this same checkout, in the converge's tail. Take the
+	// key out first and a run whose table does not land — a project repository
+	// this machine holds no checkout of, a config that does not validate, a
+	// failed stage, a lost lease — drops the value for good, and every later run
+	// routes that repository as if its calls had never named a credential. So
+	// where the table is not settled this run names the key as the retired one
+	// it is and takes it out on the update whose config carries the table.
+	if p.lc == nil || len(p.lc.ModelRouting) == 0 {
+		return "", nil, false
 	}
 	became := repoSourceSentence(sources)
 	return fmt.Sprintf(liftAuthRemovedLine, became), &liftAuthEdit{repo: r.Repo, path: path, became: became}, true

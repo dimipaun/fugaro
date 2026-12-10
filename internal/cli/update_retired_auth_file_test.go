@@ -31,17 +31,27 @@ const retiredAuthCheckoutFile = "version: 1\nproject: aurora\ngit: { provider: g
 	"agent: { auth: oauth, oauth_token: ada, model: claude-haiku-4-5 }\n" +
 	"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
+// retiredAuthSettledLocalYAML is the same installation with its routing table
+// written: the state #5124's removal is safe in, because the table is what
+// carries the credential the key named, and the migration that settles it reads
+// the same checkout the key comes out of.
+const retiredAuthSettledLocalYAML = routingMigrateLocalYAML + `model_routing:
+  - match: claude-*
+    chain:
+      - kind: anthropic
+        admit: [acme/api]
+`
+
 // TestUpdateTakesTheRetiredAuthFromTheCheckout is the acceptance over the step
 // this machine holds the repository's checkout on: the read names the removal
 // in one line saying what its value became (the account ada, the credential and
 // never a repository auth mode) and writes nothing, and the execution pass
 // takes `agent.auth` out of the checkout's fugaro.yaml. A second read of the
-// file the first one left finds no key and makes no edit, and names the key the
-// way every door names it — the note, because the repository's default branch
-// still writes it: the removal is the person's to commit, and until they do,
-// the update says what the branch still says.
+// file the first one left finds no key, makes no edit and stays silent about it
+// — the removal is the person's to commit, and this update has nothing more to
+// offer for a checkout it already cleaned (#5124).
 func TestUpdateTakesTheRetiredAuthFromTheCheckout(t *testing.T) {
-	lc := parseLocalConfig(t, routingMigrateLocalYAML)
+	lc := parseLocalConfig(t, retiredAuthSettledLocalYAML)
 	const origin = "https://github.com/acme/api.git"
 	dir := checkoutsAt(t, filepath.Join(t.TempDir(), "api"), retiredAuthCheckoutFile, origin)
 	remembered := map[string]string{
@@ -72,17 +82,14 @@ func TestUpdateTakesTheRetiredAuthFromTheCheckout(t *testing.T) {
 	}
 
 	// The second read, over the file the first one left: the checkout writes no
-	// key, so no edit and no removal line — but the branch still writes one
-	// until the person commits, so the key is named by the note every other
-	// door prints, never passed over in silence.
+	// key, so no edit, no removal line and no note either — the note would
+	// promise a removal this update no longer has, which is the message #5124
+	// reports.
 	second := &liftPlan{authRemoval: true, lc: lc, remembered: remembered}
 	second.nameRepo(repo, nil)
 	got := authLine(second.lines)
-	if !strings.HasPrefix(got, "acme/api: agent.auth ") {
-		t.Errorf("the second read did not name the key the branch still writes: %q", got)
-	}
-	if strings.Contains(got, "removed agent.auth") {
-		t.Errorf("the second read claimed a removal it did not make: %q", got)
+	if got != "" {
+		t.Errorf("the second read named the key its own removal already took out: %q", got)
 	}
 	if len(second.authEdits) != 0 {
 		t.Errorf("the second read recorded an edit for a file that writes no key: %+v", second.authEdits)
@@ -93,12 +100,23 @@ func TestUpdateTakesTheRetiredAuthFromTheCheckout(t *testing.T) {
 // over the whole `fugaro update`: a project that lists a repository this machine
 // holds a checkout of, whose file still writes the retired `agent.auth`, gets
 // the key taken out of the checkout and the line saying what its value became —
-// and the update after it takes nothing more out and claims no removal, so the
-// removal is one run's and never a loop.
+// and the update after it takes nothing more out, claims no removal and prints
+// nothing about the key at all, so the removal is one run's and never a loop
+// (#5124).
+//
+// The installation's config carries the routing table this rig's converge wrote
+// on an earlier run: the table is what holds the credential the key named, so
+// that is the state the removal is allowed in (removeRetiredAuth has the
+// argument). TestTheRetiredAuthRemovalWaitsForTheTable is the other half.
 func TestUpdateTakesTheRetiredAuthFromTheCheckoutThroughTheDoor(t *testing.T) {
 	// A repository of its own, so the rig's own checkout of acme/app is not the
 	// entry the removal reads (checkoutKeyFor keys on the identity).
 	r, _ := liftStillWrittenRig(t, "acme/other")
+	// The table goes in before the copy the door reads is taken: this rig keeps
+	// FUGARO_CONFIG empty, so the run reads the installation's file in the XDG
+	// projects directory (installationConfigPath).
+	r.appendConfig(t, "model_routing:\n  - match: claude-*\n    chain:\n      - kind: anthropic\n")
+	registerInstallation(t, r.initRig)
 	const origin = "https://github.com/acme/other.git"
 	dir := checkoutsAt(t, filepath.Join(t.TempDir(), "other"), retiredAuthCheckoutFile, origin)
 	checkoutsRemember(t, initProjectName, dir, origin)
@@ -117,21 +135,58 @@ func TestUpdateTakesTheRetiredAuthFromTheCheckoutThroughTheDoor(t *testing.T) {
 	}
 
 	// The update after it: the checkout writes no key, so this run makes no edit
-	// and claims no removal — the removal is one run's and never a loop. The key
-	// is still the branch's, though, because committing the removal is the
-	// person's, so the second update names it the way every other door does
-	// (the note), never as a removal it did not make. The note goes when the
-	// commit lands and the branch stops writing the key: a branch that writes
-	// none earns no line at all (TestUpdateNamesTheFileToDeleteWithNoCheckout).
+	// and claims no removal — the removal is one run's and never a loop — and it
+	// says nothing about the key: the note would promise a removal this update no
+	// longer has, which is the message #5124 reports.
 	out2, errOut2, err := repeatUpdate(t, r)
 	if err != nil {
 		t.Fatalf("the second fugaro update stopped (exit %d):\n%s\n%s", ExitCode(err), out2, errOut2)
 	}
-	if strings.Contains(out2, "removed agent.auth") {
-		t.Errorf("the second update claimed the removal again, so the removal loops:\n%s", out2)
+	if strings.Contains(out2, "agent.auth") {
+		t.Errorf("the second update named the key again, so the message loops:\n%s", out2)
 	}
-	if !strings.Contains(out2, "acme/other: agent.auth ") {
-		t.Errorf("the second update named nothing about the key the branch still writes:\n%s", out2)
+}
+
+// TestTheRetiredAuthRemovalWaitsForTheTable: the key comes out only where the
+// routing table already carries the credential it named, because it is the table
+// the migration writes and the file is where the migration reads that value
+// from. A project whose migration writes no table — one enrolled repository has
+// no checkout on this machine, so the table would route its calls nowhere and is
+// left unwritten — must find the held checkout's file exactly as it was, with
+// the retired key still in it and named to the person.
+func TestTheRetiredAuthRemovalWaitsForTheTable(t *testing.T) {
+	r, _ := liftStillWrittenRig(t, "acme/other")
+	// The project's second enrolled repository, which this machine holds no
+	// checkout of: the routing migration reads it as unseen, so it writes no
+	// table this run — the table would route that repository's calls nowhere.
+	cfg := readFileString(t, r.cfg)
+	cfg = strings.Replace(cfg, "repos:\n  acme/sandbox:",
+		"repos:\n  acme/shared: { provider: github, base_branch: main }\n  acme/sandbox:", 1)
+	if err := os.WriteFile(r.cfg, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	registerInstallation(t, r.initRig)
+	const origin = "https://github.com/acme/other.git"
+	dir := checkoutsAt(t, filepath.Join(t.TempDir(), "other"), retiredAuthCheckoutFile, origin)
+	checkoutsRemember(t, initProjectName, dir, origin)
+
+	out := convergeOn(t, r, liftStale)
+
+	// The table is why the key stayed: the migration writes none while an
+	// enrolled repository has no checkout here, so the value the key names is
+	// nowhere to be read from but the file the removal would rewrite.
+	if written := readFileString(t, installationConfigPath()); strings.Contains(written, "model_routing:") {
+		t.Errorf("the run wrote a routing table, so this fixture is not the state the removal waits for:\n%s", written)
+	}
+	path := filepath.Join(dir, repoNoticeYAMLFile)
+	if got := config.RetiredAuthOf([]byte(convergeRead(t, path))); got != "oauth" {
+		t.Errorf("the update took a value out that no routing table carries (%q):\n%s", got, convergeRead(t, path))
+	}
+	if strings.Contains(out, "removed agent.auth") {
+		t.Errorf("the update claimed a removal it did not make:\n%s", out)
+	}
+	if !strings.Contains(out, "acme/other: agent.auth ") {
+		t.Errorf("the update left the key unnamed to the person:\n%s", out)
 	}
 }
 
@@ -220,7 +275,7 @@ func TestUpdateNamesTheFileToDeleteWithNoCheckout(t *testing.T) {
 // `api-key` becomes the project's Anthropic key — and an auth no source answers
 // keeps the key and gets the delete line, so no value is carried away.
 func TestTheRetiredAuthRemovalCarriesTheValueItCould(t *testing.T) {
-	lc := parseLocalConfig(t, routingMigrateLocalYAML)
+	lc := parseLocalConfig(t, retiredAuthSettledLocalYAML)
 	const origin = "https://github.com/acme/api.git"
 	const apiKeyFile = "version: 1\nproject: aurora\ngit: { provider: github }\n" +
 		"agent: { auth: api-key }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
@@ -299,7 +354,7 @@ func TestUpdatePlanOnlyOnlyNames(t *testing.T) {
 // same: the migration is done whether or not the file was rewritten, so the
 // person is told the one thing the removal's own line tells.
 func TestTheRemovalThatCouldNotBeWrittenStillNamesTheCredential(t *testing.T) {
-	lc := parseLocalConfig(t, routingMigrateLocalYAML)
+	lc := parseLocalConfig(t, retiredAuthSettledLocalYAML)
 	const origin = "https://github.com/acme/api.git"
 	dir := checkoutsAt(t, filepath.Join(t.TempDir(), "api"), retiredAuthCheckoutFile, origin)
 	remembered := map[string]string{
