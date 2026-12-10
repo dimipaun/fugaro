@@ -388,8 +388,13 @@ func TestSelectTheReadMapNarrowingIsPinned(t *testing.T) {
 		// no finite list can narrow.
 		{"internal/policy/policy.go", 146},
 		{"internal/cli/creds.go", 146},
-		// A document: the readers alone (R7), which is the map and nothing else.
-		{"docs/design/v1.md", 16},
+		// A document: the readers alone (R7), which is the map and nothing
+		// else. 17 since the leak-scan allowance (issue #5146): its over-broad
+		// patterns ("*", "**", ".*") stand in internal/backend/gcp's catalog
+		// test and in the validation's own text, and the scan reads a path
+		// literal in a package's sources as a read, so gcp matches every path
+		// now — internal/cli and internal/config already did, through "**".
+		{"docs/design/v1.md", 17},
 		// A script no Go file names: the map's walkers, narrowed from 141.
 		{"scripts/retry.sh", 57},
 	}

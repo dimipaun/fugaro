@@ -71,6 +71,7 @@ func TestUpdateConvergesFromPreviousInstallation(t *testing.T) {
 	r := newConvergeRig(t, staleNode(t))
 	publishCredentialsImage(t, r.imagesRig, convergeRelease)
 	seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
+	seedRepoClaimDeploy(t, r.imagesRig)
 	// The root's plan holds the two changes this run really makes: the secrets
 	// intake's own service, which the block this run writes into an
 	// installation that has none creates, and the credentials service's

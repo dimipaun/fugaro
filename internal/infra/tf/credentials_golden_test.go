@@ -444,3 +444,63 @@ func TestGoldenCredentialsServiceCarriesItsNames(t *testing.T) {
 		}
 	}
 }
+
+// The acceptance line of the doctor-gaps work on `credentials-service-deployed`
+// (owner correction, 2026-12-09). A launch runs on one of the installation's
+// shared profile jobs as ONE account (docs/job-model, J2a/J5d-a), so the bit
+// that lets it fetch a model credential is the PROJECT's: one
+// `roles/run.invoker` on the credentials service, held by the shared account
+// and written once, rather than one grant per repository. `fugaro doctor`
+// reads the fact back from Cloud Run's IAM policy and, when it is missing,
+// sends the reader to `fugaro update`; `fugaro update` re-applies this root.
+//
+// The plan is the credentials golden — the whole installation with the service
+// ON, made by scripts/gen-golden-plans.sh — so this is the piece neither the
+// root's own source test (deploy/terraform/secret_readers_test.go) nor the
+// doctor check sees: what the plan an update applies actually creates when the
+// project has a credentials service. The account's count is on the grant, so a
+// plan that carries the block and plans no grant would leave the project
+// unable to serve a single run while doctor's own read found nothing wrong.
+func TestInstallationCredentialsPlanGrantsTheSharedJobAccountTheInvokerBit(t *testing.T) {
+	f := credentialsGoldenFixture(t)
+	p := goldenPlan(t, "installation-credentials")
+	member := "serviceAccount:" + ProfileJobAccountID + "@" + f.Project + ".iam.gserviceaccount.com"
+
+	// The shared account is named by exactly two changes: the account itself
+	// and the one grant that reaches the service. A second one — a module that
+	// gave a repository's own job account the same bit, which is the coupling
+	// the job model forbids — is a plan that keeps the per-repository reach
+	// alive on an installation nothing outside it can see.
+	var named []string
+	for _, rc := range p.ResourceChanges {
+		b, err := json.Marshal(rc.Change.After)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), ProfileJobAccountID) {
+			named = append(named, rc.Address)
+		}
+	}
+	slices.Sort(named)
+	want := []string{
+		"google_cloud_run_v2_service_iam_member.profile_job_invoker[0]",
+		"google_service_account.profile_job",
+	}
+	if !slices.Equal(named, want) {
+		t.Fatalf("the installation plan names the shared job account in %q, want %q: one account serves every run, and its one reach is the credentials service's invoker bit", named, want)
+	}
+
+	grant := resource(t, p, "google_cloud_run_v2_service_iam_member.profile_job_invoker[0]")
+	if !slices.Equal(grant.Change.Actions, []string{"create"}) {
+		t.Errorf("the grant's actions are %v, want [create]: a plain update leaves it on the project", grant.Change.Actions)
+	}
+	for attr, val := range map[string]string{
+		"role":   "roles/run.invoker",
+		"name":   f.Credentials.Service,
+		"member": member,
+	} {
+		if got := str(grant.Change.After[attr]); got != val {
+			t.Errorf("the grant's %s is %q, want %q", attr, got, val)
+		}
+	}
+}

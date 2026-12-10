@@ -274,12 +274,12 @@ func (e *initEngine) startJobModelBuilds(ctx context.Context, entries []jobModel
 // made later, by the stages, with the extra paths they ask for, and a step that
 // filled the memo first would answer them with a list missing theirs.
 func (e *initEngine) jobModelViews(ctx context.Context) []repoView {
-	views, _ := enrolledRepos(ctx, enrolledIn{LC: e.lc})
+	views, _ := enrolledRepos(ctx, enrolledIn{LC: e.lc, InRun: true})
 	paths := jobModelDockerfilePaths(views)
 	if len(paths) == 0 {
 		return views
 	}
-	withFiles, _ := enrolledRepos(ctx, enrolledIn{LC: e.lc, ExtraPaths: paths})
+	withFiles, _ := enrolledRepos(ctx, enrolledIn{LC: e.lc, ExtraPaths: paths, InRun: true})
 	if len(withFiles) != len(views) {
 		return views
 	}

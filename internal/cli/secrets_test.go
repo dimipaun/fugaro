@@ -1236,6 +1236,35 @@ func TestSecretsSetRepoCopyNotesTheProjectWideOverride(t *testing.T) {
 	}
 }
 
+// TestSecretsSetRepoCopyNoteNeedsAStoredProjectCopy: the --repo note is about a
+// project-wide copy that EXISTS (#5127). An allow_data_to entry alone admits
+// this repository to a copy nobody has written yet, so storing a --repo copy
+// while only the entry is there says nothing -- the note promised a value that
+// was not there. The same store, once a project-wide value is present, gets the
+// note.
+func TestSecretsSetRepoCopyNoteNeedsAStoredProjectCopy(t *testing.T) {
+	secretsFixture(t)
+	claudeAccountFixture(t, "claude_accounts:\n  acme-personal: { allow_data_to: [acme/app] }\n")
+	const accountSecret = "claude-oauth-token-acme-personal"
+	_, errOut, err := executeStdin(t, "fake-account-token-1234", "secrets", "set", accountSecret, "--repo", "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(errOut, "available project-wide") {
+		t.Errorf("stderr = %q, want no note while no project-wide copy is stored", errOut)
+	}
+	if _, _, err := executeStdin(t, "fake-account-token-5678", "secrets", "set", accountSecret, "--project-wide"); err != nil {
+		t.Fatal(err)
+	}
+	_, errOut, err = executeStdin(t, "fake-account-token-9abc", "secrets", "set", accountSecret, "--repo", "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(errOut, "available project-wide") {
+		t.Errorf("stderr = %q, want the note once a project-wide copy is stored", errOut)
+	}
+}
+
 // TestSecretsLsAddsScopeColumn: a name with both a repo-owned version and a
 // project copy the repository may use shows "project, repo override stored";
 // an allow-listed project secret with no repo-owned entry at all shows
@@ -1280,6 +1309,60 @@ func TestSecretsLsAddsScopeColumn(t *testing.T) {
 			t.Fatalf("ls read a value: %s", r.Path)
 		}
 	}
+}
+
+// TestSecretsLsListsWorkflowSecrets: a workflow secret stored once for the
+// project (the intake's fugaro_p_<name>) is listed by `secrets ls` with SCOPE
+// workflow, and `secrets ls --repo` shows that same copy in place of the
+// repository's own stale one -- the copy a run of that repository actually
+// gets, since a shared job mounts no variable for a repository-level name
+// (D2313, #5131). A value is never read.
+func TestSecretsLsListsWorkflowSecrets(t *testing.T) {
+	sm := secretsFixture(t)
+	projectSecretFixture(t, "workflow_secrets:\n  npm-token: { allow_data_to: [acme/app] }\n")
+	sm.Seed(secretname.ProjectPrefix+"npm-token", map[string]string{
+		intake.LabelScope:          string(intake.ScopeShared),
+		intake.LabelWorkflowSecret: intake.WorkflowSecretMarker,
+	}, []byte(tokenValue))
+	// A stale repository copy of the same name: a shared job ignores it.
+	seedRepoCopy(t, sm, appSlug, "npm-token", "old-repo-token-EXAMPLE")
+
+	out, _, err := execute(t, "secrets", "ls", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := secretScopes(t, out)["npm-token"]; got != "workflow" {
+		t.Errorf("project-wide ls: npm-token scope = %q, want workflow (%s)", got, out)
+	}
+
+	out, _, err = execute(t, "secrets", "ls", "--repo", "acme/app", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := secretScopes(t, out)["npm-token"]; got != "workflow" {
+		t.Errorf("repo ls: npm-token scope = %q, want workflow (%s)", got, out)
+	}
+	for _, r := range sm.Requests() {
+		if strings.Contains(r.Path, ":access") {
+			t.Fatalf("ls read a value: %s", r.Path)
+		}
+	}
+}
+
+// secretScopes is the NAME -> SCOPE map of a `secrets ls --json` document.
+func secretScopes(t *testing.T, out string) map[string]string {
+	t.Helper()
+	var list []struct {
+		Name, Scope string
+	}
+	if err := json.Unmarshal([]byte(out), &list); err != nil {
+		t.Fatalf("ls --json = %s, %v", out, err)
+	}
+	scopes := map[string]string{}
+	for _, s := range list {
+		scopes[s.Name] = s.Scope
+	}
+	return scopes
 }
 
 // TestSecretsLsProjectWideShowsAnyRepository: a provider stored
@@ -1539,7 +1622,7 @@ func secretsMissingByName(list []lsEntry) map[string]bool {
 	return got
 }
 
-// appCheckoutAuth is appCheckout with agent.auth set to auth.
+// appCheckoutAuth is appCheckout with auth set to auth.
 func appCheckoutAuth(t *testing.T, auth string) {
 	t.Helper()
 	appCheckout(t)
@@ -1673,14 +1756,13 @@ func TestSecretsSetDefaultsToProjectScope(t *testing.T) {
 	}
 }
 
-// A project-wide store names the repositories whose own copy wins over it
-// (code review, medium): §5's precedence has no override-the-override, and
-// §6 step 4a is the state both existing installations are in, so a rotation
-// of the project copy reaches no repository that already has its own copy
-// with an enabled version -- and saying so is the difference between a
-// rotation that worked and one that only looked like it did. Names only,
-// never a value, and before the value is read.
-func TestSecretsSetProjectWideNamesTheRepoCopiesThatWin(t *testing.T) {
+// A project-wide store names the repositories whose own copy it reaches
+// anyway (Part 2 of #5131): a shared job mounts only the project's copy, so a
+// repository that still holds its own copy reads the value just stored and its
+// own copy is ignored (D2313) -- the opposite of the old note, which said the
+// repository copy won. Names only, never a value, and before the value is
+// read.
+func TestSecretsSetProjectWideNamesTheRepoCopiesItReaches(t *testing.T) {
 	sm := secretsFixture(t)
 	label, err := gcp.RepoLabel(appSlug)
 	if err != nil {
@@ -1691,15 +1773,15 @@ func TestSecretsSetProjectWideNamesTheRepoCopiesThatWin(t *testing.T) {
 	// more, TestSecretsSetBitbucketTokenStaysRepoScope).
 	const name = config.AnthropicSecret
 	repoCopy := gcp.SecretID(appSlug, name)
-	// acme/app's own copy, with an enabled version: it wins over the project
-	// copy from now on.
+	// acme/app's own copy, with an enabled version: a shared job ignores it
+	// and reads the project copy just stored.
 	sm.Seed(repoCopy, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelSecret: name}, []byte("old-repo-key-EXAMPLE"))
 	out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", name)
 	if err != nil {
 		t.Fatalf("%v (%s)", err, errOut)
 	}
-	if !strings.Contains(errOut, "acme/app") || !strings.Contains(errOut, "wins over the project copy") {
-		t.Errorf("stderr does not name the repository whose copy wins: %q", errOut)
+	if !strings.Contains(errOut, "acme/app") || !strings.Contains(errOut, "shared job ignores") {
+		t.Errorf("stderr does not name the repository whose copy is ignored: %q", errOut)
 	}
 	// What the note says is what the store does: the project copy takes the
 	// new version, the repository copy keeps the old one.

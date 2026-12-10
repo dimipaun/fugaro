@@ -114,6 +114,15 @@ const (
 	// mint's longer one: a repository's reason is one line a stage prints, and
 	// the fix has to survive in it.
 	enrolledNoService = "no credentials service is published for this project: run `fugaro update`"
+	// enrolledNoServiceInRun is the same empty answer read by a run that is
+	// itself the update: the address is what the credentials stage's deploy
+	// writes into this machine's config, so a list read before that write — or
+	// by a run whose deploy did not land, or under --plan-only — carries no
+	// address for any repository. The fix above is no fix here: the reader is
+	// already running the command it would be told to run. The line therefore
+	// names the read that found no address, and claims nothing about a deploy
+	// this run may never have made.
+	enrolledNoServiceInRun = "no credentials service address was recorded for this project when the repositories were read"
 
 	// What a read the installation's credentials service would not make is, by
 	// the class of answer the service gave (R1). Every one is this read's own
@@ -217,7 +226,7 @@ func readEnrolledRepos(ctx context.Context, in enrolledIn) ([]repoView, []string
 		input.Repos = append(input.Repos, repofiles.Listed{Repo: enrolledRepoName(name), Provider: r.Provider})
 	}
 	slices.SortFunc(input.Repos, func(a, b repofiles.Listed) int { return strings.Compare(repoSortKey(a.Repo), repoSortKey(b.Repo)) })
-	read, patterns, err := repofiles.Read(ctx, input, enrolledReadOpener(&cloudEnv{lc: in.LC}))
+	read, patterns, err := repofiles.Read(ctx, input, enrolledReadOpener(&cloudEnv{lc: in.LC, enrolledInRun: in.InRun}))
 	if err != nil {
 		// The reader's one error is the caller's own cancellation, and a stage
 		// with no list must not converge on nothing: it is returned as no list
@@ -342,6 +351,12 @@ func enrolledProvider(env *cloudEnv) gitprov.Opener {
 		// it is longer than the one line a repository's reason gets, and its fix
 		// is what an operator has to read.
 		if configuredCredentialsServiceURL(env.lc) == "" {
+			// A run's own read is the one that may be made before the service
+			// is deployed: it gets the reason that names that read, because the
+			// fix the other line carries is the command it is running.
+			if env.enrolledInRun {
+				return nil, nil, userErr("%s", enrolledNoServiceInRun)
+			}
 			return nil, nil, userErr("%s", enrolledNoService)
 		}
 		use := env

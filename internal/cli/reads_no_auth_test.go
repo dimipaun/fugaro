@@ -12,7 +12,7 @@ import (
 // reads_no_auth_test.go is plan task RA5 of docs/retire-agent-auth: the guard
 // that the launcher's budget pre-checks, the batch refusal, the follow-up's
 // account resolution, the attach destination line and the update's
-// what-will-stop listing read no `agent.auth` and name none (R1, D3762).
+// what-will-stop listing read no `auth` and name none (R1, D3762).
 //
 // Every reader of the retired key collapses to its `vertex` arm (R1), which is
 // what every run on `main` takes (A2): the launcher's own `oauth` gate admits
@@ -30,11 +30,11 @@ var ra5LauncherFiles = []string{"launch_budget.go", "launch_batch.go", "followup
 
 var ra5ListingFiles = []string{"budget_stops.go", "run_attach.go"}
 
-// authReaders are the spellings of an `agent.auth` read or an auth-carrying
+// authReaders are the spellings of an `auth` read or an auth-carrying
 // helper call, by the name a reader writes. Anything matched here is a read of
 // the retired key or a call to a helper that exists only to take one.
 var authReaders = map[string]bool{
-	// The field itself, off the run's own configuration (Agent.Auth).
+	// The field itself, off the run's own configuration (auth).
 	"Auth": true,
 	// The auth vocabulary (internal/config): the field's own constants and
 	// predicates.
@@ -69,7 +69,7 @@ var authLiterals = map[string]bool{
 // account resolution read no auth.
 //
 // Red step (RA5's own): against the branch this task was cut from, the sweep
-// fails on `launch_budget.go`'s `c.Agent.Auth == "oauth"` read.
+// fails on `launch_budget.go`'s `c.auth == "oauth"` read.
 //
 // Mutation (re-introduce any one read): the sweep names the file, the line and
 // the reader, and the test fails on it.

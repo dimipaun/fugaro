@@ -480,16 +480,16 @@ func TestUpdatePublishesTheFirstPolicyNodeForTheCrafts(t *testing.T) {
 }
 
 // cascadeGradesYAML is N1's two carriers the way an owner writes them: a cascade
-// block whose fallback and threshold are not the defaults a node without one
-// implies, and one of the ladder's two grades.
-const cascadeGradesYAML = "credential_cascade: { fallback: auto, wait_threshold: 90s }\n" +
+// block whose backoff is not the schedule a node without one implies, and one of
+// the ladder's two grades.
+const cascadeGradesYAML = "credential_cascade: { backoff: { initial: 1s, cap: 30s } }\n" +
 	"model_grades:\n" +
 	"  strong: { model: claude-sonnet-5 }\n"
 
 // TestUpdatePublishesTheFirstPolicyNodeForTheCascadeAndTheGrades is N4's half of
 // #1656, the crafts' entries one block over (D2607, F5, F6). The credentials
-// service reads the cascade off the published node — its fallback, its threshold
-// and D142's two controls — and a rung reads a grade's model and its access
+// service reads the cascade off the published node — its backoff and D142's two
+// controls — and a rung reads a grade's model and its access
 // there (runner/policy.go), so a project whose config states them and which has
 // never published a node had the owner's own statement in a file no run reads,
 // with `fugaro project policy publish` as the second command `fugaro update`'s
@@ -535,7 +535,8 @@ func TestUpdatePublishesTheFirstPolicyNodeForTheCascadeAndTheGrades(t *testing.T
 		t.Fatalf("the first publish was refused: %v\n%s", err, out)
 	}
 	p := publishedPolicy(t, f)
-	if p.Credentials == nil || p.Credentials.Fallback != projectpolicy.FallbackAuto || p.Credentials.WaitThreshold != "90s" {
+	if p.Credentials == nil || p.Credentials.Backoff == nil ||
+		p.Credentials.Backoff.Initial != "1s" || p.Credentials.Backoff.Cap != "30s" {
 		t.Errorf("the published node carries the cascade %+v, want the file's own", p.Credentials)
 	}
 	if p.ModelGrades == nil {
@@ -1952,6 +1953,21 @@ func currentPolicyNode() map[string]any {
 		"budget":                            map[string]any{"mode": "enforce", "per_run_usd": 5},
 		"mobile":                            defaultMobileNode(),
 		projectpolicy.MobileCrashReportsKey: projectpolicy.DefaultMobileCrashReports,
+		"accounts":                          fixtureSentinelAccounts(),
+	}
+}
+
+// fixtureSentinelAccounts is the accounts block every node this release
+// publishes for the fixture's own config: the account axis's two non-account
+// values, each reaching every repository the project enrolls (D3804, which
+// reads no profile and no repos entry). A hand-built node that states no
+// accounts is one no release since this one would publish, and the policy stage
+// reads the difference as drift and publishes over it.
+func fixtureSentinelAccounts() map[string]any {
+	both := []string{"bitbucket/acme/other", "github/acme/app"}
+	return map[string]any{
+		config.AnthropicKeyAccount: map[string]any{"allow_repos": both},
+		config.ProviderKeyAccount:  map[string]any{"allow_repos": both},
 	}
 }
 

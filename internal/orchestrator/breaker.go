@@ -232,12 +232,13 @@ func BreakerAgeWords(now, at time.Time) string {
 // at all — so a question left here is a decision the document carries for good,
 // and the pause lifts on its own: a refusal an hour raises a question an hour,
 // ~24 a day, and the node is at MaxDecisions and MaxStateBytes in a few days.
-// Past that every write from every class is refused with ErrTooLarge — the
-// daemon's and a person's alike, Apply validating the state before the patch as
-// well as the one after it — with nothing in the loop able to bring the node
-// back under, which is the failure decide's dropStaleCallRecords answers the
-// same way for the call ledger's records (internal/orchestrator/decide/
-// bounds.go, "a record per call would fill the document").
+// Past that the node is at MaxDecisions and MaxStateBytes in a few days, and the
+// decision list's own cap refuses the next question — a decision is one the
+// node does not already carry, so the fold's own write is no help here — which
+// leaves the pause that raised the question unable to record its next one. That
+// is the failure decide's dropStaleCallRecords answers the same way for the call
+// ledger's records (internal/orchestrator/decide/bounds.go, "a record per call
+// would fill the document").
 //
 // What it drops is inert by construction: BreakerOpen skips a workspace
 // question past its window, so the pause, the plan and every count read the

@@ -117,8 +117,8 @@ var ResolveProviderKey ResolveProviderKeyFunc
 // family too; the project arm is guarded by ProjectProviderKey, which refuses
 // that account spelling the way it refuses any name ValidProviderName does not
 // admit — there is no project-wide Anthropic entry of this family, the
-// project's Anthropic key being config.AnthropicSecret (KindModel) and read by
-// the cascade's own offering.
+// project's Anthropic key being config.AnthropicSecret (KindModel), which the
+// chain's own `anthropic` source reads (anthropicSource, R4).
 func resolveProviderKey(b *Bundle, slug, provider string) (ProviderKeyEntry, string, bool) {
 	if entry, ok := ReadProviderKey(b, slug, provider); ok {
 		name, err := RepoCredentialKey(slug, provider)

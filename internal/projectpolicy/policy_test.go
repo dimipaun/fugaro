@@ -1989,3 +1989,78 @@ func TestProjectPolicyDecodesReviewAgainstTask(t *testing.T) {
 		}
 	}
 }
+
+// TestImageScanAllowIsDecodedAndDerivedFromTheCatalog: the node's
+// image_scan_allow key is the project's leak-scan allowances (issue #5146), and
+// it is derived from the catalog the operator edits (ScanAllowFromCatalog), the
+// way image_services is. A node with the key decodes it; a node with none
+// carries none, so a project that names no allowance is byte for byte what it
+// was before the key existed.
+func TestImageScanAllowIsDecodedAndDerivedFromTheCatalog(t *testing.T) {
+	raw := []byte(`{"version": 9, "image_scan_allow": [
+		{"rule": "gcp-service-account", "path": "^home/fugaro/go/pkg/mod/gocloud\\.dev@[^/]+/blob/gcsblob/gcsblob\\.go$", "description": "gocloud.dev's placeholder"},
+		{"rule": "fugaro-netrc", "path": "^home/fugaro/\\.netrc$", "entry": "agent"}
+	]}`)
+	p, found, err := Decode(raw)
+	if err != nil || !found {
+		t.Fatalf("Decode = (%v, %v, %v), want the node read", p, found, err)
+	}
+	if len(p.UnknownKeys) != 0 {
+		t.Errorf("UnknownKeys = %v, want none: image_scan_allow is a key this Fugaro reads", p.UnknownKeys)
+	}
+	if len(p.ImageScanAllow) != 2 || p.ImageScanAllow[0].Rule != "gcp-service-account" || p.ImageScanAllow[1].Entry != "agent" {
+		t.Errorf("ImageScanAllow = %+v, want the node's two allowances", p.ImageScanAllow)
+	}
+	// An allowance outside the rule the catalog's own list is held to is
+	// refused at the read: a pattern that covers every path is the widening
+	// the write refuses, and the node is read by the same rule.
+	if _, _, err := Decode([]byte(`{"version": 9, "image_scan_allow": [{"rule": "x", "path": "*"}]}`)); err == nil {
+		t.Error("a node whose allowance covers every path was accepted")
+	}
+
+	// The derivation: the catalog the operator writes carries the allowances,
+	// and the node's key is what a reader outside the catalog block reads.
+	cat := &config.Catalog{
+		Entries:   []config.Entry{{Name: "agent"}},
+		ScanAllow: []config.ScanAllowance{{Rule: "fugaro-netrc", Path: "^home/fugaro/\\.netrc$"}},
+	}
+	got := ScanAllowFromCatalog(cat)
+	if len(got) != 1 || got[0].Rule != "fugaro-netrc" {
+		t.Errorf("ScanAllowFromCatalog = %+v, want the catalog's one allowance", got)
+	}
+	if ScanAllowFromCatalog(nil) != nil || ScanAllowFromCatalog(&config.Catalog{}) != nil {
+		t.Error("ScanAllowFromCatalog of a catalog with no allowance must be nil, so the publisher writes no member")
+	}
+}
+
+// TestImageScanAllowIsUnknownToAReaderThatPredatesIt is the lenient-reader half
+// of issue #5146, in the shape of the verifier list's and the catalog's tests:
+// this binary reads a node that carries image_scan_allow and lists no unknown
+// key, while a reader older than the key — every CLI was one before this
+// release — lists it and tolerates the node. The key travels at the top level
+// and not inside the image_catalog block for exactly this reason (F20): the
+// block decodes strictly, so a member of it would make the older reader refuse
+// the WHOLE node, and a node is re-read while runs are in flight.
+func TestImageScanAllowIsUnknownToAReaderThatPredatesIt(t *testing.T) {
+	raw := []byte(`{"version": 9, "image_scan_allow": [{"rule": "fugaro-netrc", "path": "^home/fugaro/\\.netrc$"}]}`)
+	p, found, err := Decode(raw)
+	if err != nil || !found {
+		t.Fatalf("Decode = (%v, %v, %v), want the node read", p, found, err)
+	}
+	if len(p.UnknownKeys) != 0 {
+		t.Errorf("UnknownKeys = %v, want none: image_scan_allow is a key this Fugaro reads", p.UnknownKeys)
+	}
+
+	preKey := make(map[string]bool, len(knownTopLevelKeys))
+	for k, v := range knownTopLevelKeys {
+		preKey[k] = v
+	}
+	delete(preKey, "image_scan_allow")
+	q, found, err := decodeWithKeys(raw, preKey)
+	if err != nil || !found {
+		t.Fatalf("the reader that predates the key refused the node: (%v, %v, %v)", q, found, err)
+	}
+	if want := []string{"image_scan_allow"}; !slices.Equal(q.UnknownKeys, want) {
+		t.Errorf("the reader that predates the key lists UnknownKeys = %v, want %v: that is the node a CLI of that age tolerates", q.UnknownKeys, want)
+	}
+}

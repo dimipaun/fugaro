@@ -123,7 +123,7 @@ func newServiceAccountPools(t *testing.T, storeNet bool, pools ...config.Pool) *
 		cfg.Auth, s.auth = auth, auth
 		s.src.docs = [][]byte{chainBundleDoc(t)}
 		s.policy.shared = decodeTestPolicy(t, lpPolicyDoc(t, pools...))
-		s.policy.admissions[s.slug] = decodeTestChild(t, chainAdmits())
+		chainAdmits(t, s)
 	})
 	installTable(t, lpTable())
 	return &lpFixture{svc: s, db: db, dbs: client}

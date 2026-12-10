@@ -624,8 +624,9 @@ func (s *Server) chainFor(ctx context.Context, cl *call, id Identity, canonical 
 
 // planReads is what building one call's chain reads at most once: the scope's
 // offering, and the repository's own admission node. Both are reads of a
-// published document, and a chain that holds no pool of either kind makes
-// neither of them — which is the shape of every chain of a single key.
+// published document, and a chain that holds no pool of either kind and no
+// `anthropic` source makes neither of them — which is the shape of every chain
+// of a single repository-owned key.
 type planReads struct {
 	// offered is the pool this call may be served from (C1's OfferingReader).
 	offered     []creds.Credential
@@ -685,8 +686,11 @@ func (s *Server) planSources(ctx context.Context, sources []routing.Source, mode
 //
 // reads is what this source is allowed to read on the way (planReads), and both
 // of its reads — the scope's offering and the repository's own admission — are
-// made only where a POOLED source has members to judge: a call whose chain
-// holds no pool makes neither of them.
+// made only where a source has members to judge against them: a POOLED source,
+// whose members the offering narrows and whose tier-A members the admission
+// keeps, and an `anthropic` source that answered the project's key, which the
+// offering narrows for the same reason. A chain of a repository's own key alone
+// makes neither read.
 func (s *Server) planSource(ctx context.Context, src routing.Source, model string, first bool, id Identity, canonical string, shared *projectpolicy.Policy, b *Bundle, binding *slipBinding, held map[string]creds.Tier, reads *planReads) (chainSource, []Tried, error) {
 	name := routing.SourceName{Kind: src.Kind, Name: sourceNameOf(src)}
 	out := chainSource{name: name, first: first, spelling: ""}
@@ -758,12 +762,35 @@ func (s *Server) planSource(ctx context.Context, src routing.Source, model strin
 		out.members = poolOfferingOf(pool, shared, held)
 
 	case routing.KindAnthropic:
-		c, ok := ownNamedEntry(b, id.Slug, config.AnthropicKeyAccount, creds.TierB)
+		c, project, ok := anthropicSource(b, id.Slug)
 		if !ok {
 			return out, nil, nil
 		}
 		if !sourceAdmits(src, canonical) {
 			return out, []Tried{{Name: c.Name, Tier: wireTier(c.Tier), Reason: ReasonNotAdmitted}}, nil
+		}
+		if project {
+			// The project's key is the one credential this kind reads that the
+			// OFFERING can leave out, and the read below is why it is a
+			// pooled-kind read as well: for an installation the offering is
+			// b.Credentials() and the key is in it, so this is a no-op BY
+			// CONSTRUCTION, and for a workspace member it is the member's
+			// shared node, which is that member's ceiling (R5, D1298). The
+			// cascade made the same intersection before T3a and the chain must
+			// not widen it: a member whose own administrator shared no key
+			// would otherwise be served the workspace's.
+			//
+			// A repository's OWN entry is not narrowed, and the two arms differ
+			// for the reason the pool kinds' comment gives: the offering holds
+			// no entry of C1's family at all, so there is nothing to intersect
+			// with.
+			offered, err := s.offering(ctx, reads, b)
+			if err != nil {
+				return out, nil, err
+			}
+			if !named(offered, c.Name) {
+				return out, []Tried{{Name: c.Name, Tier: wireTier(c.Tier), Reason: ReasonNotAdmitted}}, nil
+			}
 		}
 		out.members = []creds.Credential{c}
 

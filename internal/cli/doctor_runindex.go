@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"gocloud.dev/blob"
+
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/firestore"
@@ -69,29 +71,16 @@ func doctorRunIndexChecks(ctx context.Context, lc *localcfg.Config) []doctorChec
 	if err != nil {
 		return runIndexUnread(err)
 	}
-	doc, err := fs.Get(ctx, runindex.SummaryCollection, runindex.SummaryDocument)
-	switch {
-	case errors.Is(err, firestore.ErrNotFound):
+	s, found, err := readRunIndexSummary(ctx, fs)
+	if err != nil {
+		return runIndexUnread(err)
+	}
+	if !found {
 		// A missing document is not an incomplete index, and this arm covers a
 		// missing database too (firestore.ErrNoDatabase wraps ErrNotFound): no
 		// walk has written a summary yet, so there is nothing to rebuild, and a
 		// line here would send a reader to rebuild what is not there.
 		return nil
-	case err != nil:
-		return runIndexUnread(err)
-	}
-	// The document is decoded into the contract's own Summary (C-INDEX), so the
-	// field names are the ones the writer put there. No version is asked of it:
-	// the two facts this line reads are the document's own and a field never
-	// changes meaning, so a summary a newer history job wrote is read rather
-	// than refused.
-	fields, err := json.Marshal(doc.Fields)
-	if err != nil {
-		return runIndexUnread(err)
-	}
-	var s runindex.Summary
-	if err := json.Unmarshal(fields, &s); err != nil {
-		return runIndexUnread(fmt.Errorf("the summary document is not one this Fugaro reads: %w", err))
 	}
 	now := budgetNow()
 	if s.Complete && !runIndexFoldStale(s, now) {
@@ -115,19 +104,56 @@ func runIndexBucketRuns(ctx context.Context, lc *localcfg.Config) (int64, bool) 
 		return 0, false
 	}
 	defer b.Close()
-	slugs, err := runstore.ListSlugs(ctx, b.Bucket)
+	n, err := countBucketRuns(ctx, b.Bucket)
 	if err != nil {
 		return 0, false
 	}
+	return n, true
+}
+
+// countBucketRuns counts the runs a runs bucket holds: one listing a repository
+// and no object read. It is the count doctor's line says the index is behind by
+// and the count `fugaro update` decides a rebuild on (update_runindex.go), so
+// the two ask one question in one place.
+func countBucketRuns(ctx context.Context, b *blob.Bucket) (int64, error) {
+	slugs, err := runstore.ListSlugs(ctx, b)
+	if err != nil {
+		return 0, err
+	}
 	var n int64
 	for _, slug := range slugs {
-		ids, err := runstore.ListRunIDs(ctx, b.Bucket, slug, time.Time{})
+		ids, err := runstore.ListRunIDs(ctx, b, slug, time.Time{})
 		if err != nil {
-			return 0, false
+			return 0, err
 		}
 		n += int64(len(ids))
 	}
-	return n, true
+	return n, nil
+}
+
+// readRunIndexSummary reads the index's summary document as the contract's own
+// runindex.Summary (C-INDEX), and answers whether the document is there at all.
+// It is the read doctor's line and `fugaro update`'s step both decide on, so the
+// two agree on what "the index is behind" means. No version is asked of it: the
+// facts both read are the document's own and a field never changes meaning, so
+// a summary a newer history job wrote is read rather than refused.
+func readRunIndexSummary(ctx context.Context, st runindex.Store) (runindex.Summary, bool, error) {
+	doc, err := st.Get(ctx, runindex.SummaryCollection, runindex.SummaryDocument)
+	if errors.Is(err, firestore.ErrNotFound) {
+		return runindex.Summary{}, false, nil
+	}
+	if err != nil {
+		return runindex.Summary{}, false, err
+	}
+	fields, err := json.Marshal(doc.Fields)
+	if err != nil {
+		return runindex.Summary{}, false, err
+	}
+	var s runindex.Summary
+	if err := json.Unmarshal(fields, &s); err != nil {
+		return runindex.Summary{}, false, fmt.Errorf("the summary document is not one this Fugaro reads: %w", err)
+	}
+	return s, true, nil
 }
 
 // runIndexFoldStale reports whether the index's last fold is older than the

@@ -137,7 +137,7 @@ func poolSvcAdmitted(t *testing.T, block string, accounts ...string) *svc {
 	return newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{poolBundleDoc(t)}
 		s.policy.shared = decodeTestPolicy(t, poolNode(block))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(accounts...))
+		admitOnly(t, s, testRepo, accounts...)
 	})
 }
 
@@ -152,7 +152,7 @@ func poolSvcHolding(t *testing.T, block string, bundle ...string) *svc {
 	return newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{poolBundleDoc(t, bundle...)}
 		s.policy.shared = decodeTestPolicy(t, poolNode(block))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount, testAccount, testPoolAccount))
+		admitOnly(t, s, testRepo, config.DefaultClaudeAccount, testAccount, testPoolAccount)
 	})
 }
 
@@ -383,8 +383,7 @@ func TestReviewCraftPoolOnlyReviewClass(t *testing.T) {
 			"craft_pools": [{"name": "`+testPoolName+`", "owner": "`+testPoolOwner+`", "members": ["`+testAccount+`", "`+testPoolAccount+`"]}],
 			"crafts": {"senior-review": {"access": "`+testPoolName+`"}, "security-review": {"access": "`+testPoolName+`"}},
 			"subscription_spread": true`))
-		s.policy.admissions[s.slug] = decodeTestChild(t,
-			testChildDoc(config.DefaultClaudeAccount, testAccount, testPoolAccount))
+		admitOnly(t, s, testRepo, config.DefaultClaudeAccount, testAccount, testPoolAccount)
 	})
 
 	resp, body := s.callTokens(t, callBody("review-class-pool"), s.reviewRunToken(), s.reviewJobToken(), s.job)
@@ -575,18 +574,21 @@ func TestAnUnmigratedInstallationKeepsItsInertPool(t *testing.T) {
 	}
 }
 
-// TestMixedPoolSkipsItsSubscriptionWhileTheSwitchIsOff is D1626 on this path: a
-// pool holding ONE subscription beside another kind is not inert — it is the
-// API-key fallback shape the owner asked for — and while the switch is off its
-// subscription member is stepped over, so the key beside it serves.
+// TestMixedPoolServesNoKeyMemberOnTheCascade is D1626's shape on this path with
+// T3a's answer to it: a pool holding ONE subscription beside the project's paid
+// key steps its subscription member over while the switch is off, and the key
+// beside it does NOT serve the call.
 //
-// The pool lists the subscription FIRST, which is what makes the call's answer
-// evidence: with the member offered, the tier rule would serve it (tier A before
-// tier B, TestPoolMembersAreServedByTierOrder's own pool with the switch on),
-// and the key can serve only because the member above it was skipped. The
-// runner makes the same skip from its side (poolchoice.poolMember), or a mixed
-// pool would be spread by whichever path answered it.
-func TestMixedPoolSkipsItsSubscriptionWhileTheSwitchIsOff(t *testing.T) {
+// The pool lists the subscription FIRST, and while the switch is off
+// poolOfferingOf drops it — the skip the runner's poolMember makes from its
+// side, because the two paths answer one pool — so what is left of the pool is
+// its key member alone. Tier B reaches a call through the routing chain and by
+// no other way (R4, D3170), and a cascade call is refused rather than put on the
+// paid key by a pool's listed order: the refusal is the selector's own and it
+// names the chain. The upstream sees nothing, which is the whole of what the
+// fixture can witness — the skipped member is not tried, and the key is not
+// sent either.
+func TestMixedPoolServesNoKeyMemberOnTheCascade(t *testing.T) {
 	s := poolSvc(t, `"credentials": {"fallback": "auto"},
 		`+poolCraftBlock(
 		`{"name": "`+testPoolAccount+`", "type": "claude-oauth"},
@@ -594,17 +596,15 @@ func TestMixedPoolSkipsItsSubscriptionWhileTheSwitchIsOff(t *testing.T) {
 		testPoolAccount, config.AnthropicSecret))
 
 	resp, body := s.call(t, callBody("pool-mixed-switch-off"))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the call is %d, want the pool's key member to serve it: %s", resp.StatusCode, body)
+	if resp.StatusCode == http.StatusOK {
+		t.Fatalf("a cascade call was served the pool's key member: %d %s", resp.StatusCode, body)
 	}
-	if got := resp.Header.Get(HeaderCredential); got != config.AnthropicSecret {
-		t.Errorf("%s = %q, want %q: the subscription member is skipped while the switch is off, so the key beside it serves (D1626)", HeaderCredential, got, config.AnthropicSecret)
+	e := refusal(t, resp.StatusCode, body)
+	if !strings.Contains(e.Message, "routing chain") {
+		t.Errorf("the refusal %q does not name the routing chain: a paid key reaches a call through the chain alone (R4, T3a)", e.Message)
 	}
-	if got := resp.Header.Get(HeaderTier); got != TierB {
-		t.Errorf("%s = %q, want %q: the credential that served is the paid key", HeaderTier, got, TierB)
-	}
-	if n := s.up.Count(); n != 1 {
-		t.Errorf("the upstream saw %d requests, want 1: the skipped member is not tried", n)
+	if n := s.up.Count(); n != 0 {
+		t.Errorf("the upstream saw %d requests, want none: the skipped member is not tried, and the key is not a way for this path to serve", n)
 	}
 
 	t.Run("a pool whose only member is a subscription is refused, and the skip says why", func(t *testing.T) {
@@ -650,7 +650,7 @@ func TestProviderKeyIsAnsweredAsHeldAndNeverSelected(t *testing.T) {
 		return [][]byte{append(poolBundleDoc(t), providerKeyDoc(t, testProviderBase, providerAuthBearer)...)}
 	}
 	admissions := func(s *svc) {
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount, testAccount, testPoolAccount))
+		admitOnly(t, s, testRepo, config.DefaultClaudeAccount, testAccount, testPoolAccount)
 	}
 
 	t.Run("a craft's access", func(t *testing.T) {
@@ -687,8 +687,9 @@ func TestProviderKeyIsAnsweredAsHeldAndNeverSelected(t *testing.T) {
 			s.policy.shared = decodeTestPolicy(t, poolNode(`"credentials": {"fallback": "auto"},
 				`+poolCraftBlock(
 				`{"name": "`+config.ProviderKeySecret+`", "type": "anthropic"},
-					{"name": "`+config.AnthropicSecret+`", "type": "anthropic"}`,
-				config.ProviderKeySecret, config.AnthropicSecret)))
+					{"name": "`+testPoolAccount+`", "type": "claude-oauth"}`,
+				config.ProviderKeySecret, testPoolAccount)+`,
+				"subscription_spread": true`))
 			admissions(s)
 		})
 
@@ -696,11 +697,11 @@ func TestProviderKeyIsAnsweredAsHeldAndNeverSelected(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("the call is %d, want the pool's other member to serve it: %s", resp.StatusCode, body)
 		}
-		if got := resp.Header.Get(HeaderCredential); got != config.AnthropicSecret {
-			t.Errorf("%s = %q, want %q: the probe member is listed first and is never offered (its tier is not one this path selects)", HeaderCredential, got, config.AnthropicSecret)
+		if got := resp.Header.Get(HeaderCredential); got != testPoolAccount {
+			t.Errorf("%s = %q, want %q: the probe member is listed first and is never offered (its tier is not one this path selects)", HeaderCredential, got, testPoolAccount)
 		}
-		if got := resp.Header.Get(HeaderTier); got != TierB {
-			t.Errorf("%s = %q, want %q", HeaderTier, got, TierB)
+		if got := resp.Header.Get(HeaderTier); got != TierA {
+			t.Errorf("%s = %q, want %q", HeaderTier, got, TierA)
 		}
 
 		only := newSvcWith(t, func(s *svc, _ *Config) {
@@ -741,9 +742,10 @@ func TestProviderKeyIsAnsweredAsHeldAndNeverSelected(t *testing.T) {
 // that reordered them, by name say, would be re-ordering a pool its owner
 // ordered deliberately. The call is served by the pool's first tier-A member
 // although the paid key is listed before both of them, so the listed order does
-// not outrank the tier. And with both subscriptions held the key serves, which
-// is the same rule from the other end: the node's order never decides a call on
-// its own.
+// not outrank the tier. And with both subscriptions held the call waits for one
+// of them: the key listed before them serves nothing, because tier B reaches a
+// call through the routing chain alone (R4, T3a) — the same rule from the other
+// end, and the node's order never decides a call on its own.
 func TestPublishedPoolOrderReachesTheService(t *testing.T) {
 	s := poolSvc(t, `"credentials": {"fallback": "auto"},
 		`+poolCraftBlock(
@@ -805,21 +807,24 @@ func TestPublishedPoolOrderReachesTheService(t *testing.T) {
 		t.Errorf("the upstream saw %d requests, want 1: the list is narrowed to the pool, not walked", n)
 	}
 
-	// Both subscriptions held for longer than the wait threshold: the cascade
-	// moves on to the paid tier and the key serves. It is the pool's last-listed
-	// member, and it serves because every tier-A member is unavailable now —
-	// which is the one thing a pool's listed order may never do on its own.
+	// Both subscriptions held for longer than the wait threshold: every tier-A
+	// member of the pool is unavailable, and the key listed before them is no
+	// way round it. Tier B reaches a call through the routing chain alone (R4,
+	// T3a), so the call is answered with the wait for the members it may be
+	// served by — which is the one thing a pool's listed order may never do on
+	// its own: it decides nothing when no member it may use is free.
 	s.hold(testPoolAccount, s.now, s.now.Add(time.Hour))
 	s.hold(testAccount, s.now, s.now.Add(time.Hour))
 	resp, body = s.call(t, callBody("published-pool-paid"))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the call is %d, want the pool's paid member to serve it: %s", resp.StatusCode, body)
+	if resp.StatusCode != StatusExhaustedUntil {
+		t.Fatalf("the call is %d, want %d: with both subscriptions held the call waits for one of them: %s",
+			resp.StatusCode, StatusExhaustedUntil, body)
 	}
-	if got := resp.Header.Get(HeaderCredential); got != config.AnthropicSecret {
-		t.Errorf("%s = %q, want %q: with both subscriptions held the pool's remaining member serves", HeaderCredential, got, config.AnthropicSecret)
+	if got := resp.Header.Get(HeaderCredential); got != "" {
+		t.Errorf("%s = %q, want it empty: the refused call was served no credential", HeaderCredential, got)
 	}
-	if got := resp.Header.Get(HeaderTier); got != TierB {
-		t.Errorf("%s = %q, want %q", HeaderTier, got, TierB)
+	if n := s.up.Count(); n != 1 {
+		t.Errorf("the upstream saw %d requests, want the first call's alone: the refused call is not forwarded", n)
 	}
 }
 
@@ -875,7 +880,7 @@ func TestRunnerPathMemberIsNotOfferedToTheService(t *testing.T) {
 			}
 		}
 		s.policy.shared = p
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount, testAccount, testPoolAccount))
+		admitOnly(t, s, testRepo, config.DefaultClaudeAccount, testAccount, testPoolAccount)
 	})
 
 	// The bundle the offering is read off is the one the service holds, the

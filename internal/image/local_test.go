@@ -264,6 +264,31 @@ func TestBuildLocalConvertsSSHOrigin(t *testing.T) {
 	}
 }
 
+// An origin on Bitbucket's SSH-only host (ssh.bitbucket.org) is a Bitbucket
+// repository, so the build reads it as one: no FUGARO_GIT_PROVIDER warning,
+// and the baked origin is the https URL runs fetch from — bitbucket.org, where
+// Bitbucket's https stays (issue #5123).
+func TestBuildLocalReadsBitbucketsSSHHost(t *testing.T) {
+	for _, origin := range []string{"git@ssh.bitbucket.org:acme/app.git", "ssh://git@ssh.bitbucket.org/acme/app.git"} {
+		t.Run(origin, func(t *testing.T) {
+			root, cfg := localFixture(t)
+			testutil.Git(t, root, "remote", "set-url", "origin", origin)
+			f := &fakeDocker{t: t, report: &Report{Passed: true}}
+			var log bytes.Buffer
+			res, err := BuildLocal(context.Background(), localOptions(root, cfg, f, &log))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(log.String(), "FUGARO_GIT_PROVIDER") {
+				t.Errorf("an ssh.bitbucket.org origin is bitbucket's, so no warning is due:\n%s", log.String())
+			}
+			if res.Origin != "https://bitbucket.org/acme/app.git" {
+				t.Errorf("origin = %q, want the bitbucket.org https URL", res.Origin)
+			}
+		})
+	}
+}
+
 func TestBuildLocalNotesAnUnknownProviderHost(t *testing.T) {
 	root, cfg := localFixture(t)
 	testutil.Git(t, root, "remote", "set-url", "origin", "https://git.example.invalid/acme/app.git")

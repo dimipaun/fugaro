@@ -60,9 +60,14 @@ import (
 // the migrated file would refuse, a name no credential may carry. Each is a
 // warning naming what happened and the config keeps the routing it has today,
 // which is the state an installation that never migrated is already in (X2
-// refuses the retired keys in a later release; this release still reads them).
-// The one state that is neither a write nor a warning is a migration with no
-// entry to write, and routingMigrationFor says why.
+// refuses the retired keys in a later release). The service reads neither key
+// any more (T3a), so a node left here with `fallback: auto` and no table beside
+// it has no paid fallback left: tier B reaches a call through the chain alone,
+// and the plan's Deferred section carries that gap.
+// A migration with no entry to write is a warning too, and never a silence: an
+// installation whose accounts cannot serve a repository's calls says so and names
+// the command that adds one, because the silence left that repository recorded on
+// Vertex (#5125).
 //
 // It also leaves every entry MG1 kept on the release-1 bridge exactly where it
 // is (D3196): the bridge serves those calls the credential their own
@@ -82,6 +87,7 @@ const (
 	routingUnreadableWarn   = "the routing table was not written: %s could not be read (%s)"
 	routingWriteFailedWarn  = "the routing table was not written: %s (%s)"
 	routingUnpublishedWarn  = "the routing table was not published: the project's policy cannot carry the pool %s, so a table naming it is refused"
+	routingNoAccountWarn    = "the routing table was not written: no account serves %s's calls; add one with `fugaro accounts add`"
 	routingFallbackAutoLine = "routing: fallback is auto, so a run pays on the key as soon as its subscriptions are exhausted, not after the old threshold"
 )
 
@@ -126,15 +132,29 @@ func (r *initRun) routingMigrationFor(lc *localcfg.Config) *routingMigrationDone
 	migrateCraftKeys(&src)
 	cfgs, _, written, rawAuth, unseen := projectCheckoutWritten(&src)
 	mig, pools, creds := routingMigration(&src, cfgs, written, rawAuth)
-	// An answer with nothing in it is not a migration, and the one state that
-	// gives it is a machine that holds no checkout of any repository: MG1 is
-	// answered no model at all (buildTable reads Repos alone), so there is no
-	// entry, no call on the bridge, no move and no pool that starts rotating. The
-	// update stays as quiet as it was before this release rather than carrying the
-	// fail-safe below on every run of a machine that will never hold them. The
-	// pools are not part of the question: the answer carries the shared pool
-	// whenever the installation has an account.
-	if len(mig.Table) == 0 && len(mig.Bridge) == 0 && len(mig.Moves) == 0 && len(mig.Inert) == 0 {
+	empty := len(mig.Table) == 0 && len(mig.Bridge) == 0 && len(mig.Moves) == 0 && len(mig.Inert) == 0
+	if empty {
+		// Nothing was read and nothing was answered, which is a machine that
+		// holds no checkout of any repository: the update stays as quiet as it
+		// was before this release rather than warning on every run of a machine
+		// that will never hold one. There is no migration to fail and nothing
+		// for the operator to do. Every other repository lands in cfgs or in
+		// unseen, so an empty cfgs is exactly that state.
+		if len(cfgs) == 0 {
+			return nil
+		}
+		// #5125: a repository whose own file IS here and whose calls no
+		// credential of this installation can serve — an `oauth` one on an
+		// installation that names no account — used to pass in silence and leave
+		// the repository recorded on Vertex, which is the reading F49 retires.
+		// The fix is the command that names the account, and the line says it.
+		// The answer names the repositories that were read: one this machine
+		// cannot read was not judged here and gets its own line below, rather
+		// than hiding behind them in a silence (#5147's review).
+		r.warn(fmt.Sprintf(routingNoAccountWarn, strings.Join(slices.Sorted(maps.Keys(cfgs)), ", ")))
+		if len(unseen) > 0 {
+			r.warn(fmt.Sprintf(routingNoCheckoutWarn, strings.Join(unseen, ", ")))
+		}
 		return nil
 	}
 	if len(unseen) > 0 {
@@ -392,11 +412,22 @@ func routingRepo(lc *localcfg.Config, cfg, written *config.Config, rawAuth, name
 	// The accounts the repository's stages go out on: the retired walk's answer
 	// for this repository, and the accounts a craft's or a grade's access names.
 	for _, stage := range config.RunStages {
-		if access, ok := craft.LegacyAccess(in, stage, ""); ok && access.Kind == craft.AccessCredential {
-			for _, member := range access.Members {
-				if member.Type == config.CredentialTypeClaudeOAuth {
-					repo.Accounts = appendName(repo.Accounts, access.Name)
-				}
+		access, ok := craft.LegacyAccess(in, stage, "")
+		if !ok || access.Kind != craft.AccessCredential {
+			continue
+		}
+		// The unsuffixed-default placeholder is not an account a pool may name:
+		// the walk's last rung answers it when no key named one, the config
+		// refuses `default` as a credential's name (F49's sibling), and a pool
+		// the migration writes with it in it is refused, which leaves the table
+		// unwritten (#5125). A run that named no account is served by the shared
+		// pool the accounts that ARE declared make, and by nothing where none is.
+		if access.Name == config.DefaultClaudeAccount {
+			continue
+		}
+		for _, member := range access.Members {
+			if member.Type == config.CredentialTypeClaudeOAuth {
+				repo.Accounts = appendName(repo.Accounts, access.Name)
 			}
 		}
 	}
@@ -445,9 +476,17 @@ func isAccountName(lc *localcfg.Config, name string) bool {
 	return false
 }
 
+// routingAnyModel is the one pattern that answers every model a run can call. It
+// stands for a repository whose file and layer name no model at all: no document
+// here names the agent's own built-in default, and a repository with no model
+// would otherwise migrate to no entry, which is the state #5125 reports.
+const routingAnyModel = "*"
+
 // routingRepoModels is every model the repository's file names, with the provider
 // entry that claims it: `agent.model`, `agent.models.*`, a craft's model and a
-// grade's (MG1's Repo.Models).
+// grade's (MG1's Repo.Models). A file and a layer that name none answer the one
+// catch-all pattern instead, so such a repository reaches its credential rather
+// than nothing.
 //
 // Every one of those keys is the project's now (R21), so the file itself is the
 // document they are read from and the resolved config is only the fallback: the
@@ -489,6 +528,13 @@ func routingRepoModels(lc *localcfg.Config, cfg, written *config.Config, grades 
 	}
 	for _, name := range config.GradeNames {
 		ids = appendName(ids, model(writtenGrades.Of(name).Model, grades.Of(name).Model))
+	}
+	// Nothing in the file or the layer names a model, so the run goes out on the
+	// agent's own built-in default: the catch-all pattern answers it and every
+	// other model such a run can call, which is what keeps the repository off the
+	// no-entry state MG1 would otherwise answer and the launch would refuse.
+	if len(ids) == 0 {
+		ids = []string{routingAnyModel}
 	}
 	out := make([]routing.Model, 0, len(ids))
 	for _, id := range ids {

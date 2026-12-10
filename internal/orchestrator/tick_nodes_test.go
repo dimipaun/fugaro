@@ -290,15 +290,15 @@ func TestMainNodeUnaffectedByFullBacklog(t *testing.T) {
 		}
 	})
 
-	t.Run("an over-cap node holding a run that reports stops nothing", func(t *testing.T) {
+	t.Run("an over-cap node folds a run that reports without stopping the node beside it", func(t *testing.T) {
 		// The same node, with an item whose attempt is committed and a run that
-		// has since reported: the fold of that node has ops to write, and Apply
-		// checks the state a patch is made from as well as the one it makes, so
-		// the write the fold derives is one the validator refuses — and that
-		// refusal is this step's error, which ends the whole cycle before the
-		// state node's own merge and launches. A node over its cap is that
-		// node's affair, so the fold is skipped there as the plan is, and the
-		// state node beside it carries on.
+		// has since reported: the fold of that node has ops to write, and the write
+		// the fold derives shrinks the node — the outcome landed, the item moved on
+		// — so the fence admits it over the cap (patch.go, requirement (d)). The
+		// fold is what moves the node's work forward and, here, what takes it a step
+		// back towards its target, so it is the last write a full node should turn
+		// away; what stays that node's own affair is the plan, which launches
+		// nothing from it (the sub-test above). The state node beside it carries on.
 		spent, attempt := o6OpenItem("wi-approved", overCapRun, approvedAt, now.Add(-2*time.Hour))
 		held := full
 		held.WorkItems = slices.Clone(full.WorkItems)
@@ -319,16 +319,19 @@ func TestMainNodeUnaffectedByFullBacklog(t *testing.T) {
 		if rep.Carried != 1 {
 			t.Fatalf("the cycle carried %d action(s) beside an over-cap node whose own run reported", rep.Carried)
 		}
-		if rep.Folded != 0 {
-			t.Errorf("the cycle folded %d run(s) into a node no write of this release may land on", rep.Folded)
+		if rep.Folded != 1 {
+			t.Errorf("the cycle folded %d run(s), and the over-cap node's own run reported and its write shrinks it", rep.Folded)
 		}
-		if backlog.saves != 0 {
-			t.Errorf("the cycle wrote the node it planned nothing from %d time(s)", backlog.saves)
+		if backlog.saves == 0 {
+			t.Errorf("the cycle never wrote the over-cap node whose own run reported")
 		}
 		s := h.state()
 		w, ok := s.Item("wi-main")
 		if !ok || w.Phase != orchestrator.PhaseRunning || w.RunID != "20261107-120000-aaaa" {
 			t.Fatalf("the state node's item reads back as %+v, and the node beside it is over its own cap", w)
+		}
+		if got, ok := backlog.s.Item("wi-approved"); !ok || got.Phase != orchestrator.PhaseDone {
+			t.Errorf("the over-cap node's item reads back as %+v, and the run that reported succeeded", got)
 		}
 	})
 

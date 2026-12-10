@@ -8,7 +8,6 @@ import (
 // oauthCheckoutYAML is a checkout whose runs hold a Claude OAuth credential,
 // so the token the plan mounts is the one the account axis names.
 const oauthCheckoutYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket }\n" +
-	"agent: { auth: oauth }\n" +
 	"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // assertNoDefaultTokenDemand is the covered case's whole assertion: nothing in
