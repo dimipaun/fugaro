@@ -920,15 +920,14 @@ IAM_EOF
 }
 
 # grant_arm_doctor DIR: doctor's `credentials-service-deployed` row as the
-# RELEASED doctor answers it for a repository that is on the switch — the
-# invoker-grant arm, naming job accounts of workflow variants this repository
-# does not deploy (infra.CredentialsJobAccounts crosses every workflow with every
-# account the installation allows; measured on 2026-11-11). It is the state the
-# check reads the bundle ITSELF in: doctor answers that arm before it ever looks
-# at the bundle, so the row carries nothing about what the service has to serve.
+# RELEASED doctor answers it for an installation that is on the switch — the
+# invoker-grant arm, naming the project's one shared job account the service does
+# not admit. It is the state the check reads the bundle ITSELF in: doctor answers
+# that arm before it ever looks at the bundle, so the row carries nothing about
+# what the service has to serve.
 grant_arm_doctor() { # grant_arm_doctor DIR
   cat >"$1/state/doctor.json" <<'DOCTOR_EOF'
-{"ok":false,"checks":[{"id":"credentials-service-deployed","ok":false,"severity":"warning","problem":"the credentials service fugaro-credentials is deployed and grants no roles/run.invoker to workspace-a/repo-a (web_belong), workspace-a/repo-a (web_bmb): a run of workspace-a/repo-a (web_belong), workspace-a/repo-a (web_bmb) that is on the switch would fail to fetch a model credential"}],"project":{"name":"fugaro","gcp_project":"fugaro-dev","region":"us-east5"}}
+{"ok":false,"checks":[{"id":"credentials-service-deployed","ok":false,"severity":"warning","problem":"the credentials service fugaro-credentials is deployed and grants no roles/run.invoker to serviceAccount:fugaro-profile-job@fugaro-dev.iam.gserviceaccount.com: every run of this project runs on the profile job as that one account, so a run on the switch would fail to fetch a model credential"}],"project":{"name":"fugaro","gcp_project":"fugaro-dev","region":"us-east5"}}
 DOCTOR_EOF
 }
 
@@ -1208,8 +1207,8 @@ SVC_EOF
   expect_status "$status" 1 "the switch off"
   expect_contains "$out" "FACT proxied: FAIL" "the switch off: the row does not pass"
   expect_contains "$out" "the credentials-service switch is OFF for workspace-a/repo-a" "the switch off: the row says what is off"
-  expect_contains "$out" "its root was never re-applied with the service's address" "the switch off: the remedy names what is off"
-  expect_contains "$out" "run 'fugaro update', and run this check again" "the switch off: the remedy names the apply"
+  expect_contains "$out" "its job mounts the Bitbucket token and its runs push straight to Bitbucket" "the switch off: the remedy names what is off"
+  expect_contains "$out" "Run 'fugaro update' (it re-applies the installation root, which writes the shared job account's invoker grant)" "the switch off: the remedy names the apply"
   expect_contains "$out" "the policy grants nothing to: fugaro-b-1@fugaro-dev.iam.gserviceaccount.com" "the switch off: the row names the account the service does not admit"
   # Every row below is read from a run that goes through the service, so none
   # of them was reached and no run was launched to measure the direct path.
@@ -1350,31 +1349,30 @@ test_the_switch_is_read_from_the_service_s_own_policy() {
   local dir=$work/switchlong
   prepare "$dir"
   # The regression this reading exists for, measured on 2026-11-11: doctor's
-  # `credentials-service-deployed` sentence crosses every workflow of the
-  # installation with every account it allows (infra.CredentialsJobAccounts), so
-  # the RELEASED doctor names job accounts of workflow VARIANTS this repository
-  # does not deploy — `(web_belong)`, `(web_bmb)` — for a repository that is on
-  # the switch, whose one real job holds roles/run.invoker on the service. A
-  # reading that matched the repository's name in that sentence answered `off`
-  # and stopped a check whose runs are served exactly as its other rows say. The
-  # switch is the service's own IAM policy and the repository's REAL jobs, and
-  # doctor's text is context. That arm is also the one doctor answers before it
-  # reads the bundle, so the check reads the bundle itself — here the default
-  # fixture, whose newest version is ENABLED — before it goes on to the runs.
+  # `credentials-service-deployed` sentence is about the installation's ONE
+  # shared job account, not the jobs of the repository in front of it, so it can
+  # name an account the repository's own root does not deploy for a repository
+  # that is on the switch, whose one real job IS granted roles/run.invoker on the
+  # service. A reading that answered `off` from that sentence stopped a check
+  # whose runs are served exactly as its other rows say. The switch is the
+  # service's own IAM policy and the repository's REAL jobs, and doctor's text is
+  # context. That arm is also the one doctor answers before it reads the bundle,
+  # so the check reads the bundle itself — here the default fixture, whose newest
+  # version is ENABLED — before it goes on to the runs.
   grant_arm_doctor "$dir"
   run_check "$dir" "$script"
-  expect_status "$status" 0 "doctor's sentence names variants the repository does not deploy"
-  expect_contains "$out" "FACT proxied: PASS" "variants named by doctor: the row passes"
-  expect_contains "$out" "on the service's own IAM policy" "variants named by doctor: the row says where the switch was read"
-  expect_contains "$out" "grants no roles/run.invoker to workspace-a/repo-a (web_belong)" "variants named by doctor: doctor's own text is carried for context"
-  expect_contains "$out" "FACT run-outcome: PASS" "variants named by doctor: the check went on and launched its runs"
-  expect_contains "$(cat "$dir/logs/fugaro.calls")" "--run-id $(rid_of "$dir" work)" "variants named by doctor: the working run was launched"
-  expect_contains "$(cat "$dir/logs/gcloud.calls")" "gcloud run services get-iam-policy fugaro-credentials" "variants named by doctor: the service's own policy is what was read"
-  expect_contains "$(cat "$dir/logs/gcloud.calls")" "--region=us-east5" "variants named by doctor: the policy was read in the installation's own region"
+  expect_status "$status" 0 "doctor's sentence is about the installation's shared account"
+  expect_contains "$out" "FACT proxied: PASS" "the grant arm: the row passes"
+  expect_contains "$out" "on the service's own IAM policy" "the grant arm: the row says where the switch was read"
+  expect_contains "$out" "grants no roles/run.invoker to serviceAccount:fugaro-profile-job@fugaro-dev.iam.gserviceaccount.com" "the grant arm: doctor's own text is carried for context"
+  expect_contains "$out" "FACT run-outcome: PASS" "the grant arm: the check went on and launched its runs"
+  expect_contains "$(cat "$dir/logs/fugaro.calls")" "--run-id $(rid_of "$dir" work)" "the grant arm: the working run was launched"
+  expect_contains "$(cat "$dir/logs/gcloud.calls")" "gcloud run services get-iam-policy fugaro-credentials" "the grant arm: the service's own policy is what was read"
+  expect_contains "$(cat "$dir/logs/gcloud.calls")" "--region=us-east5" "the grant arm: the policy was read in the installation's own region"
   # Doctor's grant arm is answered before doctor reads the bundle, so the bundle
   # is read here: the check may not launch a run against a service that has
   # nothing to serve a model credential out of.
-  expect_contains "$(cat "$dir/logs/gcloud.calls")" "gcloud secrets versions list fugaro-project-fugaro-creds-bundle-3f1c2b4a5d6e7f80" "variants named by doctor: the bundle's own versions are read"
+  expect_contains "$(cat "$dir/logs/gcloud.calls")" "gcloud secrets versions list fugaro-project-fugaro-creds-bundle-3f1c2b4a5d6e7f80" "the grant arm: the bundle's own versions are read"
 }
 
 test_an_installation_with_no_credentials_service_is_a_failure() {
@@ -1458,7 +1456,7 @@ test_a_bundle_with_nothing_to_serve_stops_the_check_under_doctor_s_grant_arm() {
   expect_contains "$out" "FACT proxied: FAIL" "no version under the grant arm: the row does not pass"
   expect_contains "$out" "cannot serve a run's model credential out of its bundle" "no version under the grant arm: the row says what the service cannot do"
   expect_contains "$out" "the bundle container holds no version at all" "no version under the grant arm: the row carries the reading's own words"
-  expect_contains "$out" "grants no roles/run.invoker to workspace-a/repo-a (web_belong)" "no version under the grant arm: doctor's own text is carried for context"
+  expect_contains "$out" "grants no roles/run.invoker to serviceAccount:fugaro-profile-job@fugaro-dev.iam.gserviceaccount.com" "no version under the grant arm: doctor's own text is carried for context"
   expect_contains "$err" "could NOT measure proxied" "no version under the grant arm: the check says it could not measure"
   expect_absent "$(cat "$dir/logs/fugaro.calls")" "fugaro run " "no version under the grant arm: no run launched"
   # The same state one read along: a version is there and Secret Manager will not
