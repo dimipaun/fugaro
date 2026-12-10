@@ -137,6 +137,20 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 			seedNamedRepoSecret(t, r, gitprov.KindBitbucket, repo, logical)
 		}
 	}
+	if o.proxy {
+		// The file the node's bitbucket_token block is derived from: the entry
+		// `fugaro secrets set bitbucket-token --proxy` writes, naming every
+		// repository this config enrols. Every update's policy stage publishes
+		// the node from the file, so a rig without the entry would have the
+		// update drop the block the fixture's node carries — and with it the
+		// project candidate the next run's secrets stage reads the token by.
+		r.appendConfig(t, projectSecretsBlock(o.repos))
+		// The project's own Bitbucket token, the copy the node's proxy forwards
+		// and a shared job mounts instead of the repository's own: without it a
+		// project whose repositories' own copies the update retires would hold
+		// no token at all, which is a state the secrets stage is right to name.
+		putProjectSecret(t, r.sm, initProjectName, config.BitbucketSecret, []byte("stored-before-this-run"))
+	}
 	stubEnrolledRepos(t, func(ctx context.Context, in enrolledIn) ([]repoView, []string) {
 		return rig.readViews(ctx, in), nil
 	})
@@ -186,6 +200,23 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 	// list it reads.
 	t.Chdir(t.TempDir())
 	return rig
+}
+
+// projectSecretsBlock is the local config's project_secrets entry for the
+// Bitbucket token: the switch `fugaro secrets set bitbucket-token --proxy`
+// writes, naming every repository this config enrols — the pair
+// projectpolicy.DeriveBitbucketToken publishes the node's block from.
+func projectSecretsBlock(repos []string) string {
+	var b strings.Builder
+	b.WriteString("project_secrets:\n  " + config.BitbucketSecret + ":\n    proxy: true\n    allow_data_to: [")
+	for i, repo := range repos {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(repo)
+	}
+	b.WriteString("]\n")
+	return b.String()
 }
 
 // enrolledRootsYAML is a repository's default branch: the project's own file,
