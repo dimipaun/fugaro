@@ -5302,14 +5302,17 @@ type checkSpec struct {
 }
 
 // catalogCheckSpec is the part of the catalog check job's
-// FUGARO_CATALOG_CHECK_SPEC that points at registries and accounts: the base
-// images its builds start FROM and the account each repository's build runs
-// as. It decodes as the job does (internal/cli's catalogCheckSpec reader; infra.CatalogCheckJobSpec is the writer, with the same tags).
+// FUGARO_CATALOG_CHECK_SPEC that points at registries: the base images its
+// builds start FROM. It decodes as the job does (internal/cli's catalogCheckSpec
+// reader; infra.CatalogCheckJobSpec is the writer, with the same tags).
+//
+// No account is read here any more (D3815, D3817): the document carries no
+// per-repository build account — every build the job submits runs as the
+// project's build identity — and a check that read "" would warn about a value
+// nothing writes. The identity's own grant is what the installation's tables
+// hold (the project account, not one of these).
 type catalogCheckSpec struct {
-	BaseImages   map[string]string `json:"base_images"`
-	Repositories []struct {
-		BuildServiceAccount string `json:"build_service_account"`
-	} `json:"repositories"`
+	BaseImages map[string]string `json:"base_images"`
 }
 
 // checkCatalogSpec holds the catalog check job's document to what
@@ -5323,11 +5326,6 @@ func (c Cover) checkCatalogSpec(value, proj, prefix string) string {
 	for _, k := range slices.Sorted(maps.Keys(s.BaseImages)) {
 		if ref := s.BaseImages[k]; !c.baseImageOK(ref, proj) {
 			return fmt.Sprintf("a catalog check spec whose base image %s is %q, outside this run's %s", k, ref, prefix)
-		}
-	}
-	for _, r := range s.Repositories {
-		if !c.buildAccount(r.BuildServiceAccount) {
-			return fmt.Sprintf("a catalog check spec whose build service account is %q, not a Fugaro service account of this run", r.BuildServiceAccount)
 		}
 	}
 	return ""

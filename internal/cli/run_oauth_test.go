@@ -24,15 +24,14 @@ import (
 // database mints, and the seal's image gate judges it).
 const release065 = "ghcr.io/dimipaun/fugaro-base:0.6.5"
 
-// otherSlug is acme/other's storage slug, the repository oauthCheckout anchors.
+// otherSlug is acme/other's storage slug, the repository otherCheckout anchors.
 var otherSlug = mustSlug("github", "acme/other")
 
-// oauthCheckout makes the working directory a checkout of acme/other, whose
-// fugaro.yaml sets agent.auth: oauth, with extra agent: lines (such as
-// oauth_token:), one workflow "svc". It registers svc's plain job (the
-// default account's); a test that launches a named variant adds that job
-// itself.
-func oauthCheckout(t *testing.T, f *cloudFixture, agentLines string) {
+// otherCheckout makes the working directory a checkout of acme/other, one
+// workflow "svc", and no auth at all: a launch reads none out of the file any
+// more (R1, D3762). It registers svc's plain job (the default account's); a
+// test that launches a named variant adds that job itself.
+func otherCheckout(t *testing.T, f *cloudFixture) {
 	t.Helper()
 	testutil.IsolateGit(t)
 	f.run.AddJob(gcp.JobName(otherSlug, "svc"), "2", "4Gi")
@@ -43,7 +42,7 @@ func oauthCheckout(t *testing.T, f *cloudFixture, agentLines string) {
 	dir := t.TempDir()
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\nagent:\n  auth: oauth\n" + agentLines +
+	yaml := "version: 1\nproject: aurora\ngit: { provider: github, base_branch: develop }\n" +
 		"workflows:\n  svc: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": yaml})
 	commitCheckoutRefs(t, dir)
@@ -128,21 +127,19 @@ func TestFollowUpTokenOverrideRefusedWhenTheRefIsReadable(t *testing.T) {
 
 // TestFollowUpTokenOverrideRefusedWhenVariantJobMissing: the override never
 // falls back to the default job when the new account's variant was never
-// deployed (fugaro update --repo not yet re-run) — the same carry-forward
-// rule TestRunTokenVariantJobMissingNeverFallsBackToDefault pins for a
-// first run, and now the same pre-claim refusal (AS8).
+// deployed: there is no variant job any more (J5d-a), so the follow-up runs on
+// the workflow's profile job and neither the default nor the variant is started.
 func TestFollowUpTokenOverrideRefusedWhenVariantJobMissing(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, appClaudeAccountsConfig)
 	writeBuildRecord(t, f, appSlug, "web", releaseIdentity)
-	// No AddJob for "web_acme-personal": it does not exist yet.
 	seedAppFollowUpRoot(t, f, "")
-	_, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro update") {
-		t.Fatalf("err = %v", err)
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--pr", "7", "--run-id", fuID, "--token", "acme-personal", "more work"); err != nil {
+		t.Fatalf("launch: %v", err)
 	}
-	if n := len(f.run.Executions()); n != 0 {
-		t.Fatalf("%d executions, want none (the default job must never run instead)", n)
+	calls := f.run.RunRequests()
+	if len(calls) != 1 || calls[0].Job != gcp.ProfileJobName("standard", projectJobMappedEntry) {
+		t.Fatalf("the follow-up asked Cloud Run for %+v, want the one profile job", calls)
 	}
 }
 

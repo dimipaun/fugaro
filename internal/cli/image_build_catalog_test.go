@@ -154,6 +154,10 @@ func catalogBuildCheckoutFor(t *testing.T, repo, catalog, provider, appID string
 		t.Fatal(err)
 	}
 	updated := strings.Replace(string(data), entry, repos, 1)
+	// A Bitbucket-only project declares no github profile: its apply would need a GitHub App ID.
+	if provider == gitprov.KindBitbucket {
+		updated = strings.Replace(updated, `profiles: { standard: { provider: "github"`, `profiles: { standard: { provider: "bitbucket"`, 1)
+	}
 	updated = strings.Replace(updated, "runs_bucket: unused-bucket", "runs_bucket: "+catalogBuildBucket, 1)
 	if updated == string(data) {
 		t.Fatal("the fixture config's repos entry or runs_bucket has changed shape")
@@ -181,6 +185,21 @@ func catalogBuildCheckoutFor(t *testing.T, repo, catalog, provider, appID string
 	// submitted (T4), so this checkout's installation has the budget database,
 	// the caps and the price lookup a submission needs.
 	buildBudgetWorld(t, f)
+	return fb, gcs, f
+}
+
+// catalogBuildWorld is catalogBuildCheckout with the provider stub and the
+// project credential an entry's copy needs on this catalog, for a test that
+// wants the build submitted and nothing else about the copy.
+func catalogBuildWorld(t *testing.T) (*gcpfake.Build, *gcpfake.GCS, *cloudFixture) {
+	t.Helper()
+	fb, gcs, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{
+		".fugaro/base.Dockerfile":  catalogBuildFetched,
+		".fugaro/other.Dockerfile": catalogBuildFetched,
+	})
+	f.sm.AllowAccess()
+	putSecretID(t, f.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
 	return fb, gcs, f
 }
 
@@ -599,34 +618,30 @@ func TestCatalogBuildRefusesACopyAnotherPublisherStaged(t *testing.T) {
 	}
 }
 
-// TestImageBuildWithoutACatalogKeepsItsMeaning: a project that has published
-// no catalog keeps today's per-workflow meaning exactly — `fugaro image build`
-// submits the workflow's derived build — and a name given there is refused
-// rather than taken for a workflow (D1144).
-func TestImageBuildWithoutACatalogKeepsItsMeaning(t *testing.T) {
+// TestImageBuildWithoutACatalogBuildsNothing: the per-workflow fallback this
+// command used to take on a project with no catalog is gone (D3817), so the
+// checkout that has one of its own and nothing published is told there is
+// nothing to build — the way to an entry, and no Cloud Build at all. A name
+// given there is refused for the same reason, naming the entry that would
+// have to exist (D1144).
+func TestImageBuildWithoutACatalogBuildsNothing(t *testing.T) {
 	fb, _ := cloudBuildCheckout(t, false)
 
-	if _, _, err := executeBuild(t, "image", "build", "--base", "b:1"); err != nil {
-		t.Fatal(err)
+	_, _, err := executeBuild(t, "image", "build", "--base", "b:1")
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "published no image catalog") ||
+		!strings.Contains(err.Error(), "fugaro image add") || !strings.Contains(err.Error(), "image_name:") {
+		t.Fatalf("exit %d, err %v: a project with no catalog has nothing to build", ExitCode(err), err)
 	}
-	subs := catalogBuildSubs(t, fb)
-	if subs["_WORKFLOW"] != "app" {
-		t.Fatalf("_WORKFLOW = %v: the unnamed build of a project with no catalog is not the workflow's", subs["_WORKFLOW"])
-	}
-	slug := mustSlug("bitbucket", "acme/app")
-	if subs["_IMAGE"] != gcp.ImageName("us-east5-docker.pkg.dev/proj-1234/"+gcp.RegistryRepoID(slug), slug, "app") {
-		t.Fatalf("_IMAGE = %v, want the repository's own image", subs["_IMAGE"])
-	}
-	if _, ok := subs["_CATALOG_TAG"]; ok {
-		t.Errorf("a per-workflow build sent a catalog substitution: %v", subs)
+	if n := buildPosts(fb); n != 0 {
+		t.Fatalf("a project with no catalog submitted %d Cloud Builds, want none", n)
 	}
 
-	_, _, err := executeBuild(t, "image", "build", "app", "--base", "b:1")
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "catalog") || !strings.Contains(err.Error(), "app") {
-		t.Fatalf("exit %d, err %v: a name in a project with no catalog is refused", ExitCode(err), err)
+	_, _, err = executeBuild(t, "image", "build", "app", "--base", "b:1")
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "no entry app to build") {
+		t.Fatalf("exit %d, err %v: a name in a project with no catalog is refused, naming it", ExitCode(err), err)
 	}
-	if buildPosts(fb) != 1 {
-		t.Errorf("a name no catalog has reached Cloud Build: %d posts", buildPosts(fb))
+	if n := buildPosts(fb); n != 0 {
+		t.Errorf("a name no catalog has reached Cloud Build: %d posts", n)
 	}
 }
 
@@ -2454,16 +2469,14 @@ func TestImageBuildCatalogAtAPinnedRef(t *testing.T) {
 
 // TestImageBuildCatalogRefNeedsACatalogSource: --ref pins a catalog entry's
 // source ref and nothing else, so a build that reads no entry's source refuses
-// it rather than ignoring it -- the per-workflow Cloud Build, the local
-// daemon's build, and a named entry whose source is no repository's Dockerfile
-// (D3811).
+// it rather than ignoring it -- the local daemon's build, and a named entry
+// whose source is no repository's Dockerfile (D3811).
 func TestImageBuildCatalogRefNeedsACatalogSource(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		args []string
 		want string
 	}{
-		{"the per-workflow build reads no entry", []string{"image", "build", "--workflow", "web", "--ref", "release"}, "reads no catalog source"},
 		{"the local build reads no entry", []string{"image", "build", "--local", "--ref", "release"}, "reads no catalog source"},
 		{"a named inline entry has no source ref", []string{"image", "build", "tools", "--base", "b:1", "--ref", "release"}, "no repository's Dockerfile"},
 	} {

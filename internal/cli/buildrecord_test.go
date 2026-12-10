@@ -5,23 +5,20 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 )
 
-// bucketBuildRecord is the build record the runs bucket holds for (slug,
-// workflow), and fails the test when there is none.
-func bucketBuildRecord(t *testing.T, f *cloudFixture, slug, workflow string) imagecheck.Build {
+// buildRecordAt writes r where the submission writes it: imagecheck.BuildKey
+// of the workflow's slug, in the fixture's runs bucket.
+func buildRecordAt(t *testing.T, f *cloudFixture, r imagecheck.Build) {
 	t.Helper()
-	text := bucketText(t, f, imagecheck.BuildKey(slug, workflow))
-	if text == "" {
-		t.Fatalf("no build record at %s: a submitted build left nothing to find it by", imagecheck.BuildKey(slug, workflow))
+	data, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
 	}
-	var rec imagecheck.Build
-	if err := json.Unmarshal([]byte(text), &rec); err != nil {
-		t.Fatalf("the build record at %s does not read: %v (%s)", imagecheck.BuildKey(slug, workflow), err, text)
-	}
-	return rec
+	writeBucketFile(t, f, imagecheck.BuildKey(mustSlug("bitbucket", "acme/app"), r.Workflow), string(data))
 }
 
 // TestImageStatusNamesTheLastFailedBuild: a build that fails at its credential
@@ -31,19 +28,21 @@ func bucketBuildRecord(t *testing.T, f *cloudFixture, slug, workflow string) ima
 // build findable: its ID, the region it ran in, the step it stopped at and the
 // command that reads its log.
 //
-// Mutation (verified, run and restored): drop the recordBuild call after
-// b.Submit in runImageBuildCloud and the record is not there; drop the
-// `last build:` line from runImageStatus and the print is not there.
+// The submission that writes it is the converge's own first build and fugaro
+// image refresh (submitAndWait, init.go, whose own tests assert the record it
+// leaves); the derived build this test used to drive that submission through
+// is gone (D3817), so the record is written here as that submission writes it
+// and what the test holds is the reader: drop the `last build:` line from
+// runImageStatus and it fails.
 func TestImageStatusNamesTheLastFailedBuild(t *testing.T) {
-	fb, f := cloudBuildCheckout(t, false)
-	// The step the owner's build stopped at: the credential step is where a
-	// build that cannot mint its own identity token fails.
-	fb.FailStep = "credential"
-	if _, _, err := executeBuild(t, "image", "build", "--base", "b:1"); err == nil {
-		t.Fatal("a build that failed at its credential step was reported as built")
-	}
-	slug := mustSlug("bitbucket", "acme/app")
-	rec := bucketBuildRecord(t, f, slug, "app")
+	_, f := cloudBuildCheckout(t, false)
+	ended := time.Now().UTC().Truncate(time.Second)
+	rec := imagecheck.Build{Version: 1, BuildID: "b0001", Repo: "acme/app", Workflow: "app",
+		Region: "us-east5", Project: "proj-1234", FugaroVersion: Version, BaseRef: "b:1",
+		// The step the owner's build stopped at: the credential step is where a
+		// build that cannot mint its own identity token fails.
+		Status: "FAILURE", FailedStep: "credential", FinishedAt: &ended}
+	buildRecordAt(t, f, rec)
 	for _, want := range []struct{ name, got, want string }{
 		{"the build ID", rec.BuildID, "b0001"},
 		{"the region it ran in", rec.Region, "us-east5"},
@@ -58,9 +57,6 @@ func TestImageStatusNamesTheLastFailedBuild(t *testing.T) {
 		if want.got != want.want {
 			t.Errorf("the build record's %s is %q, want %q", want.name, want.got, want.want)
 		}
-	}
-	if rec.FinishedAt == nil {
-		t.Error("the build record has no end time: the wait saw the build end")
 	}
 
 	// fugaro image status reads it back, from the config of the repository
@@ -95,13 +91,8 @@ func TestImageStatusNamesTheLastFailedBuild(t *testing.T) {
 // record to say what it built.
 func TestImageStatusPrintsNoBuildLineForABuildThatSucceeded(t *testing.T) {
 	_, f := cloudBuildCheckout(t, false)
-	if _, _, err := executeBuild(t, "image", "build", "--base", "b:1"); err != nil {
-		t.Fatalf("the build failed: %v", err)
-	}
-	slug := mustSlug("bitbucket", "acme/app")
-	if rec := bucketBuildRecord(t, f, slug, "app"); rec.Status != "SUCCESS" || rec.Failed() {
-		t.Fatalf("a build that succeeded recorded %+v", rec)
-	}
+	buildRecordAt(t, f, imagecheck.Build{Version: 1, BuildID: "b0001", Repo: "acme/app", Workflow: "app",
+		Region: "us-east5", Project: "proj-1234", Status: "SUCCESS"})
 	pointRepoWorkflows(t, "acme/app", "[app]")
 	out, _, err := execute(t, "image", "status", "--repo", "acme/app")
 	if err != nil {

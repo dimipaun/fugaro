@@ -7,13 +7,21 @@
 // **Two kinds, one subject, two documents.** The spec groups the Code subject as
 // `repos, images, recipes`, and this project answers the first of those with two
 // reads rather than one: `repos.ls` is what each repository is made of (its
-// branch, its image, its workflows, its accounts and both halves of its
-// enrolment) and `repos.status` is a doctor for one repository's enrolment, one
-// row per fact that decides whether a run of it can start (contract sections
-// 6.26 and 6.27). `ManageKind.source` is one operation, so the subject is two
-// kinds and the shell draws two tables -- which is what an operator wants here
+// branch, its image, its workflows and both halves of its enrolment) and
+// `repos.status` is a doctor for one repository's enrolment, one row per fact
+// that decides whether a run of it can start (contract sections 6.26 and 6.27).
+// `ManageKind.source` is one operation, so the subject is two kinds and the
+// shell draws two tables -- which is what an operator wants here
 // anyway: the listing is what they browse and the status is what they read when
 // a run will not start.
+//
+// **No repository is drawn beside the accounts that may serve it.** The
+// document still carries a repository's local `claude_accounts` member, but the
+// console draws no pairing of a repository with an account: an account's own
+// `allow_data_to` is the whole of its reach, read by the account's own screens,
+// and a repository naming accounts is the tie docs/no-repo-credential-tie
+// removes. The member is read by nobody here, exactly as the document's other
+// unread members are.
 //
 // **The cells are the CLI's own words.** Every folded cell below ("none", the
 // four image sentences) is the sentence `internal/cli/project_repos_ls.go`
@@ -352,14 +360,17 @@ function reposRowActions(canonical: string, allow: readonly string[]): readonly 
  * runs, the second does not. Each half's cell is the value the document holds
  * and nothing where it holds none, because each column has one class and these
  * two are classes of a value (a pattern, a key): an absent half is an empty
- * cell, which the shell draws as nothing rather than as a mark. */
+ * cell, which the shell draws as nothing rather than as a mark.
+ *
+ * There is **no accounts column**: the document's per-repository
+ * `claude_accounts` member is not read, because a repository is never drawn
+ * beside the accounts that may serve it (docs/no-repo-credential-tie). */
 export const REPOS_COLUMNS: readonly ManageColumn[] = Object.freeze([
   { key: 'repo', title: 'Repository', class: 'repoPattern' },
   { key: 'provider', title: 'Provider', class: 'label' },
   { key: 'branch', title: 'Base branch', class: 'branch' },
   { key: 'image', title: 'Image', class: 'label' },
   { key: 'workflows', title: 'Workflows', class: 'label' },
-  { key: 'accounts', title: 'Claude accounts', class: 'label' },
   { key: 'published', title: 'Published', class: 'repoPattern' },
   { key: 'local', title: 'This machine', class: 'repository' },
 ])
@@ -395,7 +406,6 @@ export const reposKind: ManageKind = defineManageKind({
           workflows: reposListCell(
             objectsAt(repo, 'workflows').map((workflow) => textAt(workflow, 'name')),
           ),
-          accounts: reposListCell(stringsAt(repo, 'claude_accounts')),
           published: reposPublishedCell(objectAt(repo, 'published')),
           local: reposLocalCell(objectAt(repo, 'local')),
         },

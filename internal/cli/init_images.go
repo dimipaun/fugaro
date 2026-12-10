@@ -575,7 +575,7 @@ func (s *imagesStage) Check(ctx context.Context) (initflow.Status, error) {
 	if err != nil {
 		return initflow.Status{}, err
 	}
-	set := s.staleCatalog(ctx)
+	set := s.staleCatalog(ctx, false)
 	if set.uncertain() {
 		// A bucket this run could not read is a skip with the reason, never a
 		// failed update and never a clean "No changes" (the layer stage's
@@ -810,7 +810,7 @@ func (s *imagesStage) prepare(ctx context.Context) (*mirror.Mirror, []imageItem,
 }
 
 func (s *imagesStage) Plan(ctx context.Context, env initflow.Env) (initflow.Plan, error) {
-	set := s.staleCatalog(ctx)
+	set := s.staleCatalog(ctx, false)
 	m, items, err := s.prepare(ctx)
 	if err != nil || m == nil {
 		if set.any() {
@@ -878,7 +878,7 @@ func (s *imagesStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 		return initflow.Outcome{}, err
 	}
 	r := s.e.r
-	set := s.staleCatalog(ctx)
+	set := s.staleCatalog(ctx, true)
 	m, items, err := s.prepare(ctx)
 	if err != nil {
 		return initflow.Outcome{}, err

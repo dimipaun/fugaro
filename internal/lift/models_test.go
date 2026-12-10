@@ -388,9 +388,9 @@ func edit(path, value string) LayerEdit {
 	return LayerEdit{Path: strings.Split(path, "."), Value: value}
 }
 
-// TestPlanModelsProposesNoAuth: a repository's file that still writes agent.auth
+// TestPlanModelsProposesNoAuth: a repository's file that still writes auth
 // is no vote for one. The key is retired and a layer refuses it (X2, F2), so the
-// plan writes no defaults.agent.auth and names none, whether the repositories
+// plan writes no defaults.auth and names none, whether the repositories
 // write it or the project's layer already carries it (R2).
 func TestPlanModelsProposesNoAuth(t *testing.T) {
 	app := repoAt(t, "acme/app", "agent:\n  auth: cascade\n  models:\n    background: claude-haiku-4-5\n")

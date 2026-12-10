@@ -151,7 +151,7 @@ func TestRefreshBaseStepNeverReplacesCustomBase(t *testing.T) {
 
 // implicitBaseRefreshYAML is refreshYAML's checkout with one workflow that
 // has no base: (the implicit Fugaro base).
-const implicitBaseRefreshYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const implicitBaseRefreshYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // Today's installations have no signed "-pinned" image published yet (the
@@ -251,7 +251,7 @@ func TestRefreshReload(t *testing.T) {
 func TestRefreshReloadOnTheBaseKind(t *testing.T) {
 	useVersion(t, "0.5.1")
 	useSelf(t)
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 		"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	r := newAnchorModeRig(t, yaml, false)
 	r.appendConfig(t, "  acme/app: { provider: github, workflows: [app], github_app_id: \"12345\" }\n")
@@ -283,7 +283,7 @@ func TestRefreshReloadOnTheBaseKind(t *testing.T) {
 // (lenient, flag-blind) read may come back Unknown without failing the
 // fixture, so these tests can isolate refreshReload's own, separately
 // strict read.
-var anchoredRefreshYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+var anchoredRefreshYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: github }\nworkflows:\n" +
 	"  " + config.ImplicitWorkflow + ": { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // Review fix (1), security (decision L16): fugaro image refresh's rebuild is
@@ -592,7 +592,7 @@ func buildTargetOpts(t *testing.T, r *anchorModeRig, o *initOptions) (*initEngin
 		t.Fatal(problems)
 	}
 	slug := mustSlug("github", "acme/app")
-	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, DerivedImage: true, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
+	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
 		Workflows: map[string]infra.WorkflowSpec{"app": {}, "api": {}}}}
 	return e, tg
 }
@@ -696,7 +696,7 @@ func TestRefreshBuildsSaysNoChangesWhenEveryImageIsAtTheNewerPin(t *testing.T) {
 
 // A repository the catalog covers — every workflow of it resolves to a
 // catalog entry (or to the installation's base image), which is what
-// infra.RepoSpec.DerivedImage answers (IM3) — runs no image of its own, so
+// infra.RepoSpec.RunsOwnImage answers (IM3) — runs no image of its own, so
 // step 4 has nothing to rebuild and submits nothing. The entries its jobs run
 // are the project's, rebuilt per project.
 //
@@ -720,7 +720,6 @@ func TestRefreshBuildsSubmitsNoBuildForARepositoryTheCatalogCovers(t *testing.T)
 	r := newAnchorModeRig(t, refreshYAML, true)
 	fb := useFakeBuilder(t)
 	e, tg := buildTarget(t, r)
-	tg.spec.DerivedImage = false
 	tg.spec.RegistryPath = ""
 	tg.spec.BuildServiceAccountEmail = ""
 	tg.spec.Workflows = map[string]infra.WorkflowSpec{
@@ -744,7 +743,7 @@ func TestRefreshBuildsSubmitsNoBuildForARepositoryTheCatalogCovers(t *testing.T)
 }
 
 // The same skip, one workflow at a time: a repository still in the middle of
-// the move has a derived image (DerivedImage is true, so the registry and the
+// the move has an image of its own (RunsOwnImage, so the registry and the
 // build account are planned and the tags it already builds are rebuilt), and
 // one of its workflows has already been pointed at a catalog entry. That
 // workflow's job runs the entry, so the record this step looks for is one no
@@ -795,7 +794,7 @@ func TestRefreshBuildsSkipsACatalogEntryWorkflow(t *testing.T) {
 // for kind " instead of submitting the build.
 func TestRefreshBuildsOnTheBaseKind(t *testing.T) {
 	useVersion(t, "0.5.1")
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 		"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	r := newAnchorModeRig(t, yaml, true)
 	fb := useFakeBuilder(t)
@@ -815,7 +814,7 @@ func TestRefreshBuildsOnTheBaseKind(t *testing.T) {
 		t.Fatal(problems)
 	}
 	slug := mustSlug("github", "acme/app")
-	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, DerivedImage: true, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
+	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
 		Workflows: map[string]infra.WorkflowSpec{"app": {}}}}
 	p := &refreshPlan{workflows: []string{"app"}}
 	atTerminal(t, e, initProjectName+"\n")
@@ -868,12 +867,12 @@ func TestRefreshBuildsOverCapStopsTheLoop(t *testing.T) {
 }
 
 // cloneOnlyYAML is acme/app with one checkout: clone workflow (app).
-const cloneOnlyYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const cloneOnlyYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // mixedCloneYAML is acme/app with one checkout: clone workflow (app) and
 // one baked workflow (api, on the base kind).
-const mixedCloneYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const mixedCloneYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n" +
 	"  api: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 

@@ -672,6 +672,11 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// before the first stage for the reason the catalog guard above is — every
 	// stage of this run reads the config this run writes.
 	e.rewriteLocalBudgetMode()
+	// And the pause block's retired switch leaves it the same way, one member
+	// over (T1 of docs/credsrv-on-exhausted/): `mode: off` becomes the
+	// on_exhausted list the credentials service reads, so no file of a release
+	// ahead keeps a setting this one retired.
+	e.rewriteLocalPauseMode()
 	// The routing migration's own report, and it is here for the reason the
 	// lines above are: what each repository's runs go out on, and every change
 	// the migration makes, are read before the update makes any of them. It is
