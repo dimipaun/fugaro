@@ -130,23 +130,27 @@ func (r *initRun) routingMigrationFor(lc *localcfg.Config) *routingMigrationDone
 	cfgs, _, written, rawAuth, unseen := projectCheckoutWritten(&src)
 	mig, pools, creds := routingMigration(&src, cfgs, written, rawAuth)
 	empty := len(mig.Table) == 0 && len(mig.Bridge) == 0 && len(mig.Moves) == 0 && len(mig.Inert) == 0
-	if empty && len(unseen) > 0 {
+	if empty {
 		// Nothing was read and nothing was answered, which is a machine that
 		// holds no checkout of any repository: the update stays as quiet as it
 		// was before this release rather than warning on every run of a machine
 		// that will never hold one. There is no migration to fail and nothing
-		// for the operator to do.
-		return nil
-	}
-	if empty {
-		// #5125: a repository that IS here and whose calls no credential of this
-		// installation can serve — an `oauth` one on an installation that names
-		// no account — used to pass in silence and leave the repository recorded
-		// on Vertex, which is the reading F49 retires. The fix is the command
-		// that names the account, and the line says it. An installation with no
-		// repository at all has nothing to route and is left as quiet as before.
-		if len(src.Repos) > 0 {
-			r.warn(fmt.Sprintf(routingNoAccountWarn, strings.Join(slices.Sorted(maps.Keys(src.Repos)), ", ")))
+		// for the operator to do. Every other repository lands in cfgs or in
+		// unseen, so an empty cfgs is exactly that state.
+		if len(cfgs) == 0 {
+			return nil
+		}
+		// #5125: a repository whose own file IS here and whose calls no
+		// credential of this installation can serve — an `oauth` one on an
+		// installation that names no account — used to pass in silence and leave
+		// the repository recorded on Vertex, which is the reading F49 retires.
+		// The fix is the command that names the account, and the line says it.
+		// The answer names the repositories that were read: one this machine
+		// cannot read was not judged here and gets its own line below, rather
+		// than hiding behind them in a silence (#5147's review).
+		r.warn(fmt.Sprintf(routingNoAccountWarn, strings.Join(slices.Sorted(maps.Keys(cfgs)), ", ")))
+		if len(unseen) > 0 {
+			r.warn(fmt.Sprintf(routingNoCheckoutWarn, strings.Join(unseen, ", ")))
 		}
 		return nil
 	}

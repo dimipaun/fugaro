@@ -474,6 +474,37 @@ repos:
 	}
 }
 
+// TestUpdateSaysWhenNoAccountServesOneOfTwoRepositories is acceptance (d) where
+// the two no-write states meet: a repository whose file IS here and no account
+// serves, beside one this machine holds no checkout of. Neither may silence the
+// other — a machine that cannot read one repository's file still has to say what
+// it found for the other, and the one it could not read is a different fact with
+// a different fix.
+func TestUpdateSaysWhenNoAccountServesOneOfTwoRepositories(t *testing.T) {
+	e, path, out := routingMigrateRig(t, routingMigrateNoModelYAML)
+	const local = `version: 1
+name: aurora
+gcp_project: aurora-gcp
+region: us-east5
+runs_bucket: fugaro-runs-aurora-gcp
+repos:
+  acme/api: {}
+  acme/other: {}
+`
+	e.lc = parseLocalConfig(t, local)
+	convergeTail(t, e, path, nil)
+	got := out.String()
+	if !strings.Contains(got, "no account serves acme/api's calls") {
+		t.Errorf("the repository this machine read and no account serves is not named, because another repository's file was not here:\n%s", got)
+	}
+	if !strings.Contains(got, "no checkout of acme/other is here") {
+		t.Errorf("the repository this machine holds no checkout of is not named:\n%s", got)
+	}
+	if written := parseLocalConfigBytes(t, readFile(t, path)); len(written.ModelRouting) > 0 {
+		t.Errorf("the migration wrote a table while a repository's own file was not here: %+v", written.ModelRouting)
+	}
+}
+
 // routingEntryFor is the table's entry for one model.
 func routingEntryFor(table routing.Table, model string) (routing.Entry, bool) {
 	for _, e := range table {
