@@ -1639,12 +1639,35 @@ func readinessOf(t *testing.T, f *cloud, spec RepoSpec) (RepoSpec, []Missing, Ex
 	return got, missing, ex
 }
 
-// Review focus 2: a repo copy with an enabled version wins, and the only
-// trace of that is the ABSENCE of an out.ProjectSecrets entry (the field
-// that reaches tfvars). An earlier, inverted draft populated it for every
-// eligible name regardless of the repo's own version, and Terraform's
-// merge() prefers the project map's value for a key in both -- so this
-// asserts the map, never some other field that "looks like" the repo won.
+// #5122, at Readiness's own level: a repository's stale own copy of
+// bitbucket-token (bootstrap gives every repository container an enabled
+// version) no longer wins over the project copy the project has since
+// stored, while D2313's door is on. The trace is out.ProjectSecrets carrying
+// the project ID -- the field that reaches tfvars, where Terraform's merge()
+// prefers the project map's value -- so the job mounts, and every read names,
+// the project's copy.
+func TestReadinessProjectCopyBeatsAStaleRepoCopy(t *testing.T) {
+	repoSecretsOn(t)
+	f := newCloud(t)
+	spec := projectSpec(t, projectSecretLC)
+	f.bootstrap(t, spec, legacyDisplay)
+	want := f.seedProjectSecret(spec, "bitbucket-token")
+	got, missing, _ := readinessOf(t, f, spec)
+	if id := got.ProjectSecrets["bitbucket-token"]; id != want {
+		t.Errorf("ProjectSecrets[bitbucket-token] = %q, want the project copy %q: the repository's own copy is retired, and a shared job mounts the project's", id, want)
+	}
+	for _, m := range missing {
+		if strings.Contains(m.Reason, "bitbucket-token") {
+			t.Errorf("missing = %v, want none for a name the project copy resolves", m)
+		}
+	}
+}
+
+// The control (§5, the package's own door state): with D2313's door off a
+// repo copy with an enabled version wins, and the only trace of that is the
+// ABSENCE of an out.ProjectSecrets entry (Terraform's merge() prefers the
+// project map's value for a key in both, so the map is what a reader must
+// assert, never a field that merely "looks like" the repo won).
 func TestReadinessRepoVersionMeansNoProjectSecretsEntry(t *testing.T) {
 	f := newCloud(t)
 	spec := projectSpec(t, projectSecretLC)
@@ -1652,7 +1675,7 @@ func TestReadinessRepoVersionMeansNoProjectSecretsEntry(t *testing.T) {
 	f.seedProjectSecret(spec, "bitbucket-token")
 	got, missing, _ := readinessOf(t, f, spec)
 	if id, ok := got.ProjectSecrets["bitbucket-token"]; ok {
-		t.Errorf("ProjectSecrets[bitbucket-token] = %q, want no entry: the repo copy has a version", id)
+		t.Errorf("ProjectSecrets[bitbucket-token] = %q, want no entry with the door off: the repo copy has a version", id)
 	}
 	for _, m := range missing {
 		if strings.Contains(m.Reason, "bitbucket-token") {
@@ -1761,9 +1784,10 @@ func TestReadinessMissingNamesTheRunDoorForANodeOnlyName(t *testing.T) {
 	}
 }
 
-// design §5/P3: the fallback happens on the NEXT apply, never within one.
-// The fake cannot disable a version in place, so the second call uses a
-// fresh fake holding the same spec with the repo copy unversioned.
+// design §5/P3, the package's own door state: the fallback happens on the
+// NEXT apply, never within one. The fake cannot disable a version in place, so
+// the second call uses a fresh fake holding the same spec with the repo copy
+// unversioned.
 func TestReadinessFallsBackOnceRepoVersionGone(t *testing.T) {
 	f := newCloud(t)
 	spec := projectSpec(t, projectSecretLC)
