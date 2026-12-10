@@ -55,8 +55,7 @@ import (
 const (
 	// vertexUpstreamKind is the kind gateway.UpstreamHeaders builds a Vertex
 	// call for. It is spelled from the config vocabulary that also names the
-	// mode (config.CredentialTypeVertex, the built-in credential's type and the
-	// `auth: vertex` a run's own environment calls vertex), because
+	// mode (config.CredentialTypeVertex, the built-in credential's type), because
 	// internal/gateway keeps that string unexported. That package's own scan
 	// over the tree (internal/gateway/oauth_test.go) refuses any file outside
 	// its tier-A set that names the subscription kind at all, which is why the

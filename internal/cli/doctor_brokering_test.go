@@ -50,7 +50,6 @@ workflows:
 const brokeringCascadeBitbucketYAML = `version: 1
 project: aurora
 git: { provider: bitbucket }
-agent: { auth: cascade }
 workflows:
   app: { commands: { build: sh build.sh, test: sh test.sh } }
 `
@@ -67,7 +66,7 @@ const brokeringConfig = "project_secrets:\n  bitbucket-token:\n    allow_data_to
 // recorded as applied with the credentials service ON. The record is what the
 // apply that deploys a repository's root writes
 // (localcfg.RecordSwitch over the repository's own switch), and a record that
-// is true is an apply whose agent.auth was cascade; team-a and team-b are the
+// is true is an apply whose model auth was cascade; team-a and team-b are the
 // variants its root deploys no job for. The names matter to the row only where
 // a test makes them the question: the invoker grant is the installation's one
 // shared job account, so a repository's variants are no part of it.
@@ -983,7 +982,7 @@ func brokeringServiceStates() []brokeringServiceState {
 			// repository's credential out of its jobs is the switch, so what is
 			// pinned here is the deploy's own reach and what the switch costs
 			// when it is on. The switch's terms are pinned as of B2.4: the pin
-			// used to be "auth: cascade", which was the whole of the
+			// used to be the cascade alone, which was the whole of the
 			// condition while the switch admitted the cascade alone, and the
 			// line now has to name the two the other auths add — the budget
 			// mode, and the bundle entry the auth's runs are served under.

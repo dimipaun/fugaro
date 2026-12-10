@@ -297,7 +297,7 @@ func TestRunContextNeedsTheAppInstalledIsSaid(t *testing.T) {
 }
 
 // contextCascadeSharedPolicy is the shared-job fixture's own policy with the two
-// things a launch of an `auth: cascade` repository needs to pass the
+// things a launch of a cascade repository needs to pass the
 // cascade's gate: the switch that turns the cascade on (routing.claude.via at
 // O2, which only the operator publishes) and the model allow-list the
 // credentials service holds every call of such a run to (C1.11). The profile,

@@ -38,7 +38,7 @@ func TestBaseBranchProblems(t *testing.T) {
 // guard) must refuse it, not merely the quoted path TestBaseBranchProblems
 // above exercises through Parse.
 func TestValidBranchNameRejectsANewline(t *testing.T) {
-	for _, bad := range []string{"main\nagent:\n  auth: api-key", "main\n", "\nmain"} {
+	for _, bad := range []string{"main\nproject: x", "main\n", "\nmain"} {
 		if ValidBranchName(bad) {
 			t.Errorf("%q: accepted a branch name with a newline", bad)
 		}

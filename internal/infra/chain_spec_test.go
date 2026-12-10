@@ -37,11 +37,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
-// chainAPIKeyAgent is the agent block of the fixtures the mounts are told
-// apart by: `api-key` is the one auth whose own arm mounts the Anthropic key
-// and the repository's provider key beside it, so a job that mounts nothing at
-// all is the table's arm and no other.
-const chainAPIKeyAgent = `agent: { auth: api-key }`
+// chainPlainAgent is the agent block of the fixtures the mounts are told apart
+// by: it mounts no key of its own, so a job that mounts nothing at all is the
+// table's arm and no other.
+const chainPlainAgent = `agent: { review_rounds: 2 }`
 
 // chainVertexSource is the table whose Claude models go out on Vertex where the
 // repository asking is admitted to it: the one source kind that is a single
@@ -182,7 +181,7 @@ func mountKindsOf(mounts []string) (claude, provider, other []string) {
 // (R10): the two arms agree on the mounts, and the table is what
 // puts a repository on the service for the chains its file does not name.
 func TestSpecFromTheTable(t *testing.T) {
-	served := repoRootServed(t, chainAPIKeyAgent, chainTableLC, config.BudgetObserve)
+	served := repoRootServed(t, chainPlainAgent, chainTableLC, config.BudgetObserve)
 	if !served.CredentialsServiceServed() {
 		t.Error("the table serves this repository and the spec does not say so: a served source is the service's, so none of the job's model credentials is the run's to mount")
 	}
@@ -199,8 +198,8 @@ func TestSpecFromTheTable(t *testing.T) {
 	// nothing: the plan is the bridge's, every mount the bridge keeps stays, and
 	// the two repositories of one table plan differently — which is the
 	// per-repository admission D3182 is about.
-	off := repoRootServed(t, chainAPIKeyAgent, chainElsewhereLC, config.BudgetObserve)
-	bridge := repoRootServed(t, chainAPIKeyAgent, repoRootAPIKeyLC, config.BudgetObserve)
+	off := repoRootServed(t, chainPlainAgent, chainElsewhereLC, config.BudgetObserve)
+	bridge := repoRootServed(t, chainPlainAgent, repoRootAPIKeyLC, config.BudgetObserve)
 	if off.CredentialsServiceServed() != bridge.CredentialsServiceServed() {
 		t.Errorf("a table that admits this repository nowhere is served %t, and the same repository with no table at all %t: the bridge is what is left for a repository the table does not place", off.CredentialsServiceServed(), bridge.CredentialsServiceServed())
 	}
@@ -235,7 +234,7 @@ func TestSpecFromTheTable(t *testing.T) {
 	// The drop and the address are one decision: taking the mounts while
 	// CredentialsService stays nil is a run that reaches no model credential and
 	// has no way to ask for one, which is the state the gate exists to prevent.
-	unserved := repoRootWithoutService(t, chainAPIKeyAgent, chainTableLC, config.BudgetObserve)
+	unserved := repoRootWithoutService(t, chainPlainAgent, chainTableLC, config.BudgetObserve)
 	if unserved.CredentialsServiceServed() {
 		t.Error("a table-served repository on an installation with no credentials service is served: nothing serves it, so its own mounts must stay")
 	}

@@ -9,8 +9,8 @@ package runner
 //     VertexBudgetRefusal nor the refusal of a pool with a Vertex member fires
 //     for it.
 //   - TestLegacyVertexIsStillRefusedUnderEnforce — an unmigrated repository
-//     whose file still says `auth: vertex` runs on the job's own GCP identity
-//     whatever its job carries, so both refusals stand.
+//     runs on the job's own GCP identity whatever its job carries, so both
+//     refusals stand.
 //
 // The fact both turn on is the run's model path (serviceModelPath) and never
 // the service's address on the job: a launch hands the address to a job whose

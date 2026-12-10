@@ -39,12 +39,12 @@ import (
 const VertexBudgetRefusal = "Vertex budgets are not supported yet: use budget.mode observe for this repository (see docs/gcp-live-checklist.md, check 20)"
 
 // noAuthRefusal is the one line a run is refused with when nothing serves it:
-// the file it read names no agent.auth (so its auth is X2's default, vertex) and
-// its job carries no credentials service, so neither the routing table nor an
-// identity of the job's own can make a model call — release 2 grants no job
-// account the Vertex permission (X8). It names the fix, which is the update that
-// installs the service and hands its address to the job.
-const noAuthRefusal = "fugaro.yaml names no agent.auth and this job carries no credentials service: run fugaro update for this repository"
+// the file it read names no credential of its own (so its auth is X2's default,
+// vertex) and its job carries no credentials service, so neither the routing
+// table nor an identity of the job's own can make a model call — release 2
+// grants no job account the Vertex permission (X8). It names the fix, which is
+// the update that installs the service and hands its address to the job.
+const noAuthRefusal = "the fugaro.yaml names no credential of its own and this job carries no credentials service: run fugaro update for this repository"
 
 // VertexPoolRefusal is what a pool holding a Vertex member is told under
 // budget.mode: enforce (D1626, F8). It is VertexBudgetRefusal with the reason
@@ -306,8 +306,8 @@ var metadataClient = &http.Client{Timeout: 10 * time.Second}
 // (reviewClassRun), a local run's own file's auth (the exec hold below), and
 // the vertex arm otherwise (O1, D143, D893 (c)).
 //
-// It reads no configuration field. Every reader of agent.auth collapsed to its
-// vertex arm and the field's last non-config reader went with the shared
+// It reads no configuration field. Every reader of the retired key collapsed to
+// its vertex arm and the field's last non-config reader went with the shared
 // helpers (RA27, R1): the resolution drops the retired key on every ref a run
 // reads (D3762), so a cloud run's answer is the vertex default whatever its
 // file says. The one thing that is not the vertex arm is the exec hold (R8,
@@ -432,7 +432,7 @@ func (r *run) vertexThroughService() bool {
 // vertexNamedByTheFile reports whether this run has no resolved document: a
 // fixture built from a configuration directly, read as the file's own, which is
 // what every such fixture means. A real run resolves one (resolveConfig), and
-// the retired agent.auth a file still writes is dropped on every ref (D3762), so
+// the retired key a file still writes is dropped on every ref (D3762), so
 // nothing about the file's own auth is read here any more (RA27, R1).
 func (r *run) vertexNamedByTheFile() bool {
 	return r.cfgRes == nil
@@ -611,7 +611,7 @@ func (r *run) startGateway(ctx context.Context) error {
 // what a run does with each auth is one function a reader -- and a test -- can
 // ask without starting a gateway.
 //
-// A cloud run reads no agent.auth (RA10, R1): the file's key is retired, so a
+// A cloud run reads no auth of the file's own (RA10, R1): the file's key is retired, so a
 // cloud run asks only two questions — does its model path reach the
 // credentials service (serviceModelPath, which covers the switch, a Vertex run
 // whose file names no auth of its own, and the review class's cascade), and,
@@ -631,7 +631,7 @@ func (r *run) startGateway(ctx context.Context) error {
 // what must not happen.
 func (r *run) gatewayUpstream(ctx context.Context) (gateway.Upstream, error) {
 	if !r.d.Local {
-		// A cloud run reads no agent.auth (RA10, R1): the key is retired, and
+		// A cloud run reads no auth of the file's own (RA10, R1): the key is retired, and
 		// what is left of a cloud run's model path is the credentials service's
 		// (serviceModelPath — the switch, a Vertex run whose file names no auth
 		// of its own, and the review class's cascade) or the vertex arm below.
@@ -755,7 +755,7 @@ func (r *run) serviceUpstream() (gateway.Upstream, error) {
 	}
 	url := envLookup(r.d.Env, credentialsServiceURLEnv)
 	if url == "" {
-		return gateway.Upstream{}, fmt.Errorf("starting the gateway: agent.auth is %s and this job has no credentials service: %s is not set, so the installation has not opted into one (D147) and this run has no credential of its own to fall back to (D143)", r.modelAuth(), credentialsServiceURLEnv)
+		return gateway.Upstream{}, fmt.Errorf("starting the gateway: the credential is %s and this job has no credentials service: %s is not set, so the installation has not opted into one (D147) and this run has no credential of its own to fall back to (D143)", r.modelAuth(), credentialsServiceURLEnv)
 	}
 	if r.d.GatewayUpstream != "" {
 		return gateway.Upstream{}, fmt.Errorf("starting the gateway: a run whose auth is %s has the installation's own credentials service (%s) as its upstream, not a test upstream", r.modelAuth(), credentialsServiceURLEnv)
@@ -1585,7 +1585,7 @@ func (r *run) checkBudget(ctx context.Context) error {
 	// keyed on the file's own auth because that is what a local run builds
 	// from (gatewayUpstream).
 	//
-	// A cloud run reads no agent.auth (RA10, R1): every one of them is the
+	// A cloud run reads no auth of the file's own (RA10, R1): every one of them is the
 	// vertex arm, whose calls would be the job's own GCP identity, which nothing
 	// here caps. What is left for this refusal is a run with no resolved
 	// document (vertexNamedByTheFile — a fixture): a resolved run with no

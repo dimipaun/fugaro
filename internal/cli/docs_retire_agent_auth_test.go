@@ -29,7 +29,7 @@ import (
 // itself, which is why the retired-key scan above is what judges it.
 //
 // Mutation (run, restored): write the retired `auth` key back into README.md's
-// per-repository example and deploy/sandbox/fugaro.yaml, or `auth: api-key`
+// per-repository example and deploy/sandbox/fugaro.yaml, or the retired key
 // back into the OpenRouter fragment — each fails, naming the key it offers.
 func TestDocsExamplesResolveOnTheDefaultBranch(t *testing.T) {
 	const readme = "README.md"

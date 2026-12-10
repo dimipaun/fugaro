@@ -584,8 +584,8 @@ const (
 // no gateway — stagePins returns nil, the managed settings carry no gateway
 // variable, and agent.BuildEnv's oauth arm demands a CLI token the variant does
 // not mount — and the reviewer's calls have no path to a model at all unless
-// the operator publishes the coding cascade's consent and the repository writes
-// auth: cascade, the two things spec.md §2 says a review job does not
+// the operator publishes the coding cascade's consent and the repository is on
+// the cascade, the two things spec.md §2 says a review job does not
 // need.
 func TestReviewRunIsGatewayOnWhateverItsAuth(t *testing.T) {
 	for _, auth := range []string{"oauth", "cascade"} {
@@ -631,9 +631,9 @@ func TestReviewRunIsGatewayOnWhateverItsAuth(t *testing.T) {
 // second credential. A review run the launcher admitted to the review variant
 // of the account the sentinel names (config.AnthropicKeyAccount) is served by
 // the project's own Anthropic API key: the class is the run's model path
-// whatever the repository's file says its own calls are — auth: api-key
-// is what such a repository writes, because its calls are a key's and the key
-// is the project's own — the gateway's upstream is the credentials service's,
+// whatever the repository's file says its own calls are — which is what such
+// a repository writes, because its calls are a key's and the key is the
+// project's own — the gateway's upstream is the credentials service's,
 // and the environment the agent is built with carries the gateway's per-run
 // token and no credential of the job's.
 //
@@ -1138,8 +1138,8 @@ func TestReviewRunUpstreamRefusesWithoutAService(t *testing.T) {
 //     marker buys it no class;
 //   - a coding-mode run in the shared job whose environment carries
 //     FUGARO_REVIEW_JOB=1 is not given the class: it takes the vertex arm like
-//     every other resolved run (RA27, R1), and with auth: cascade O2's arm
-//     then refuses it (TestReviewRunSkipsTheCodingCascadeSwitch's third case).
+//     every other resolved run (RA27, R1), and O2's arm then refuses it on a
+//     cascade (TestReviewRunSkipsTheCodingCascadeSwitch's third case).
 //
 // Mutation (run, restored): key the class on the marker instead of the run's
 // mode and the job — the third direction is given the class, and a container

@@ -1562,9 +1562,9 @@ func (r *run) createRecord(ctx context.Context) error {
 // clipEntry sees. No credential's VALUE is ever in play: the owner is an
 // account id, and no value ever leaves the service.
 //
-// A cascade run is the only run whose agent.auth makes a credential that is not
+// A cascade run is the only run whose auth makes a credential that is not
 // its own visible to it, and the gateway only ever forwards to the credentials
-// service for one, so no test of agent.auth is needed here to keep another
+// service for one, so no test of the auth is needed here to keep another
 // run's record untouched: a non-cascade run's answers carry no credential, the
 // gateway having answered them itself with its own route's key.
 //
@@ -4748,7 +4748,7 @@ func resolveConfigData(data []byte, pl *task.ProjectLayer, project, base string,
 		out.Cfg, out.Res, out.Problems = config.ResolveDefaultBranch(data, layer)
 	} else {
 		// config.Resolve and not ResolveKeepingRetired (D3762): every ref a run
-		// reads drops the retired keys — agent.auth, agent.oauth_token, a
+		// reads drops the retired keys — the auth, the oauth token, a
 		// craft's or a grade's access — and names them, and no runner file
 		// reads one. The one exception is the exec hold, which reads the
 		// document's own bytes instead (resolveConfig, modelAuth). The
@@ -6972,7 +6972,7 @@ func (r *run) stageOnce(ctx context.Context, name string, req agent.Request, opt
 	// The relay has seen the whole stream by now, so its counts of the
 	// stage's sub-agent tool calls and of the most times one identical shell
 	// command ran are final: the record carries them as the stage's agents
-	// and repeats, for every auth mode (task-governance T1.3, T1.4).
+	// and repeats, for every credential (task-governance T1.3, T1.4).
 	res.SubAgents = relay.SubAgents
 	res.Repeats = relay.Repeats
 	st := r.stageTiming(name, started, res.CostUSD, res.SubAgents, res.Repeats)

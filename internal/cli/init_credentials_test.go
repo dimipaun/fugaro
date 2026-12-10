@@ -1582,10 +1582,10 @@ func TestCredentialsServiceClearsTheListOnAnExplicitEmptyOne(t *testing.T) {
 }
 
 // credsRefreshYAML is acme/app's fugaro.yaml with the one value the drift
-// note's credentials clause is about: auth: cascade, the mode whose
+// note's credentials clause is about: the cascade, the mode whose
 // credential comes from the installation's credentials service at call time
 // (C1.1 offers it, C1.19 refuses a launch without the service).
-const credsRefreshYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: cascade }\nworkflows:\n" +
+const credsRefreshYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n" +
 	"  api: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 

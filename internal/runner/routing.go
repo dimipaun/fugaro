@@ -63,7 +63,7 @@ import (
 // bootstrap before anything is opened. A local run is answered first and
 // separately (D149). The class's own refusal, which read the repository's file
 // for an auth the variant does not mount, is gone (RA10, R1): a cloud review
-// reads no agent.auth, and the launch's own gate is what admits a review to the
+// reads no auth of the file's own, and the launch's own gate is what admits a review to the
 // pairing the class is served from (checkReviewClassModelPath).
 func (r *run) applyRouting(pp *projectpolicy.Policy, found bool) error {
 	auth, class := "", false
@@ -453,7 +453,7 @@ const (
 // hold needs: this run's model path (modelAuth — the vertex arm, the served
 // arm's cascade, or a local run's own file's value), whether its gateway is on
 // (run.gatewayOn), and whether its job carries an Anthropic API key. The model
-// path is not the retired agent.auth field, which no reader outside
+// path is not the retired auth field, which no reader outside
 // internal/config reads any more (RA27, R1): a cloud run's answer is the arm
 // modelAuth gives it, so a `vertex` run and a `cascade` one are told apart
 // exactly as they were, while the key-presence arm holds for a local run alone.

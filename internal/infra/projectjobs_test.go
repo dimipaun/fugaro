@@ -2433,7 +2433,7 @@ func TestReviewJobVariantMountsNoSecretAtAll(t *testing.T) {
 // the entry is the whole of the grant.
 //
 // The two Vertex names stay in the variant's plain environment: they are not a
-// grant, and an agent on `auth: vertex` refuses to start without
+// grant, and a run on the vertex arm refuses to start without
 // CLOUD_ML_REGION and ANTHROPIC_VERTEX_PROJECT_ID (internal/agent/env.go) — a
 // variant that cannot start is not a narrower variant. What it does not hold is
 // the grant that would let a Vertex call leave the container.
@@ -2464,7 +2464,7 @@ func TestReviewJobVariantCarriesNoVertexGrant(t *testing.T) {
 			t.Errorf("the review variant %s carries its coding job's Vertex flag: the module would grant the account roles/aiplatform.user, which the design's grant list does not name", name)
 		}
 		if v.Env[VertexRegionEnv] != c.Region || v.Env[VertexProjectEnv] != c.GCPProject {
-			t.Errorf("the review variant %s carries %s = %q and %s = %q, want the installation's own region and project: the names are what an agent on agent.auth: vertex needs to start, and they are not the grant", name, VertexRegionEnv, v.Env[VertexRegionEnv], VertexProjectEnv, v.Env[VertexProjectEnv])
+			t.Errorf("the review variant %s carries %s = %q and %s = %q, want the installation's own region and project: the names are what an agent on the vertex path needs to start, and they are not the grant", name, VertexRegionEnv, v.Env[VertexRegionEnv], VertexProjectEnv, v.Env[VertexProjectEnv])
 		}
 	}
 }

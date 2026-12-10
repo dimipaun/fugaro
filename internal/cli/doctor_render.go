@@ -69,7 +69,7 @@ const (
 	// pointer the screen ends with. It is for a security finding the reader
 	// acts on now rather than reviews later (the owner's ruling of 2026-11-01),
 	// and no check is in it today: its one member was the model key in the
-	// agent's reach, which RT7 removed with the auth mode it was about. Every
+	// agent's reach, which RT7 removed with the credential rule it was about. Every
 	// other check lands in exactly one bucket; a check of this class is
 	// deliberately in two.
 	doctorClassSecurity = "security"

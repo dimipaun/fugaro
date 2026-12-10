@@ -108,8 +108,8 @@ func TestPublishResolvesAnAliasToItsAccount(t *testing.T) {
 
 // stageAccountProject writes a project config that holds the given accounts
 // block and account-choice keys over the budget a validate needs, and returns
-// the repository file beside it — one that names auth: api-key, which is
-// the auth the mix rule is about.
+// the repository file beside it — one that writes no auth, which is the case
+// the mix rule is about.
 func stageAccountProject(t *testing.T, extra string) (projectPath, repoPath string) {
 	t.Helper()
 	isolateProjects(t, t.TempDir())

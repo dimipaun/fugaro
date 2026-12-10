@@ -13,9 +13,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
-// cascadeCLI is the fugaro.yaml a repository asking for the cascade writes:
-// auth: cascade and nothing else about it. What the cascade is *for* is
-// the operator's answer (O2) and lives in the project policy, never here.
+// cascadeCLI is the fugaro.yaml a repository asking for the cascade writes.
+// What the cascade is *for* is the operator's answer (O2) and lives in the
+// project policy, never here.
 const cascadeCLI = `version: 1
 project: aurora
 git: { provider: github }

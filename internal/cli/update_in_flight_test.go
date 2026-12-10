@@ -1160,7 +1160,7 @@ func holdRunInFlight(t *testing.T, r *convergeRig, run *inFlightRun, dir string)
 	liftRepositories = func(context.Context, *initEngine, *localcfg.Config, []string) ([]lift.Repo, []string, error) {
 		return []lift.Repo{{
 			Repo: "acme/app", Provider: "github",
-			Config:  []byte("agent:\n  auth: cascade\n"),
+			Config:  []byte("agent:\n  review_rounds: 2\n"),
 			Recipes: []lift.RecipeFile{{Path: inFlightRecipeName + ".yaml", Data: []byte(inFlightRecipeText)}},
 		}}, nil, nil
 	}

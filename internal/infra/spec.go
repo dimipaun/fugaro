@@ -718,7 +718,7 @@ type RepoSpec struct {
 	// chain of the project's table that may serve it naming Vertex
 	// (ChainPlan.Vertex — a repository the service reaches Vertex for, which
 	// names no Vertex in its own file at all), or, where the project publishes
-	// no table, its file's own `agent.auth: vertex`. The table's answer is the
+	// no table, its file's own vertex default. The table's answer is the
 	// whole answer once one governs (reachesVertex): the default auth a file
 	// that names none resolves to implies nothing.
 	// UsesVertex is this, and it is what `fugaro update` records into the local

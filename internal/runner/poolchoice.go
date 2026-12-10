@@ -333,7 +333,7 @@ func (r *run) poolMemberHeld(m config.PoolMember) bool {
 		return err == nil
 	case config.CredentialTypeVertex:
 		// The run's model path, never the file's own key: on a cloud run the
-		// resolution dropped agent.auth (D3762), and a local run's own auth is
+		// resolution dropped the retired key (D3762), and a local run's own auth is
 		// the exec hold's (modelAuth, R8).
 		return r.modelAuth() == "vertex"
 	}

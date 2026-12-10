@@ -1137,7 +1137,7 @@ func resolveRepoConfig(ctx context.Context, data []byte) (*config.Config, error)
 // task 3, design §4.4 rows 4 to 6).
 //
 // The account is the run's own credential's, and only two kinds of run have
-// one: a named Claude account, selected by a workflow whose agent.auth is oauth
+// one: a named Claude account, selected by an oauth workflow
 // and by nothing else (claudeAccountAllowed, run.go, before any launch), and
 // the axis's values that are not Claude accounts at all — the project's own
 // Anthropic API key and the project's provider key
@@ -1176,9 +1176,9 @@ func resolveRepoConfig(ctx context.Context, data []byte) (*config.Config, error)
 //     job its own credential does not name, which the runner halts on.
 func projectJobAccountFor(p *projectpolicy.Policy, profile string, pr projectpolicy.Profile, auth, selected, provider, repo string) (string, error) {
 	// The account is the run's own credential's: a named account is only ever
-	// selected by a workflow whose agent.auth is oauth (claudeAccountAllowed,
-	// run.go, before any launch), the axis's non-account values only by one
-	// whose agent.auth is api-key (the arm below), and the default account and no
+	// selected by an oauth workflow (claudeAccountAllowed,
+	// run.go, before any launch), the axis's non-account values only by an
+	// api-key workflow (the arm below), and the default account and no
 	// selection at all are both the empty account — the profile's no-account
 	// job (projectJobAccount). Every other kind of run has no Claude account to
 	// place and targets that same no-account job, whatever its task.json or a
@@ -1224,7 +1224,7 @@ func projectJobAccountFor(p *projectpolicy.Policy, profile string, pr projectpol
 		if auth != "" {
 			authText = fmt.Sprintf("is %q", auth)
 		}
-		return "", userErr("this run's own credential is %s, %s, and that credential is a job's account only for a run whose own workflow reads it (agent.auth: api-key, D1417): the account axis is spelled from the run's own credential, and this run's agent.auth %s, so the value is no account this run can be placed by — the job it names is not the job this run's own credential names, and the run would start on a job its own configuration does not read. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Launch the run without the value, which is where the account its own workflow names is resolved, or, if this repository is meant to run on the project's own credential, set agent.auth: api-key in its fugaro.yaml — the auth whose job and review variant the value names",
+		return "", userErr("this run's own credential is %s, %s, and that credential is a job's account only for a run whose own workflow reads it (api-key, D1417): the account axis is spelled from the run's own credential, and the credential this run's workflow resolves %s, so the value is no account this run can be placed by — the job it names is not the job this run's own credential names, and the run would start on a job its own configuration does not read. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. Launch the run without the value, which is where the account its own workflow names is resolved, or, if this repository is meant to run on the project's own credential, keep it on the api-key workflow — the one whose job and review variant the value names",
 			selected, nonAccountPhrase(selected), authText)
 	case auth == "oauth":
 		account = projectJobAccount(selected)
@@ -1441,7 +1441,7 @@ func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, ac
 		held, tokenAccount, strings.Join(acct.AllowRepos, ", "), canonical, source)
 }
 
-// projectJobAgentAuth answered the agent.auth a launch on a shared project job
+// projectJobAgentAuth resolved the credential a launch on a shared project job
 // runs under: the fugaro.yaml at spec.Ref — the ref the run checks out, read out
 // of the launcher's checkout's object database — resolved over spec.ProjectLayer,
 // the project layer the task carries into task.json, through
@@ -1540,7 +1540,7 @@ func (e *cloudEnv) projectJobAgentAuth(ctx context.Context, spec *task.Spec) (st
 		// checkout, a forge status reported by that status — because it is the
 		// same read the decision makes (serviceReadRefusal). The one failure
 		// this branch words for itself is the absent file: a ref whose tree
-		// carries no document leaves no agent.auth to resolve, which is this
+		// carries no document leaves no credential to resolve, which is this
 		// gate's own subject rather than a read that failed.
 		var err error
 		data, err = readRepoConfigAtRef(ctx, e, spec.Repo, spec.Ref)
@@ -1580,7 +1580,7 @@ var readFugaroYAMLAtRef = checkoutFugaroYAMLAtRef
 // because that is the ref the run itself checks out: the runner clones the
 // repository blobless and does CheckoutNewBranch over origin/<ref>
 // (internal/runner/runner.go), so origin/<ref> as this checkout last fetched
-// it is the ref whose fugaro.yaml the run resolves agent.auth from. The plain
+// it is the ref whose fugaro.yaml the run resolves its credential from. The plain
 // ref is the fallback for a checkout that has the branch but no
 // remote-tracking ref of it (a freshly made repository, or a branch never
 // fetched): git resolves it through refs/heads, refs/tags and a commit id in
@@ -1657,7 +1657,7 @@ var errNoConfigAtRef = errors.New("no fugaro.yaml at it")
 // launch happened.
 //
 // Refusing rather than launching is the conservative direction, and it is the
-// only one that keeps the account gate's promise: a launch whose agent.auth
+// only one that keeps the account gate's promise: a launch whose credential
 // cannot be told may be an OAuth one, whose account decides which job it lands
 // on and which token that job holds (projectJobAccountFor), so a guess could
 // start it on a job holding another account's token, or none. The launch is where the job is decided (launchProjectJobFor),
@@ -1672,6 +1672,6 @@ var errNoConfigAtRef = errors.New("no fugaro.yaml at it")
 // per-repository job it has always had: D2304 leaves the job model to the
 // profile and not to the checkout mode.
 func checkProjectJobAuthUnknown(repo, why string) error {
-	return userErr("cannot tell which Claude credential a run of %s would use on the shared project job its workflow selects, so nothing was launched: %s. A run resolves agent.auth from the fugaro.yaml at the ref it checks out, over the project layer its own task carries (project_layer in task.json), and this launch is judged on that same layer with that same fugaro.yaml — read at that ref out of your checkout's git objects, never out of the working tree — rather than on a guess: a shared job holds the credential its profile was deployed with — the account segment of its own name — so a launch whose credential cannot be resolved is refused instead of started on a job that may not be able to serve it. Fix what the message names, or keep this repository on its own per-repository job: a repository the published policy serves no profile for keeps the job it has always had. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called",
+	return userErr("cannot tell which Claude credential a run of %s would use on the shared project job its workflow selects, so nothing was launched: %s. A run resolves its credential from the fugaro.yaml at the ref it checks out, over the project layer its own task carries (project_layer in task.json), and this launch is judged on that same layer with that same fugaro.yaml — read at that ref out of your checkout's git objects, never out of the working tree — rather than on a guess: a shared job holds the credential its profile was deployed with — the account segment of its own name — so a launch whose credential cannot be resolved is refused instead of started on a job that may not be able to serve it. Fix what the message names, or keep this repository on its own per-repository job: a repository the published policy serves no profile for keeps the job it has always had. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called",
 		repo, why)
 }
