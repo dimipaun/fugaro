@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -140,10 +141,11 @@ var retiredAuthAllow = []authAllow{
 	{path: "schemas/schemas_test.go", why: "the retirement check over the wire schemas (X2)"},
 
 	// -- The run feed's auth mark (D3763): watch --json keeps the key with its
-	//    D3070 meaning while a deployed console decodes it.
+	//    D3070 meaning while a deployed console decodes it. The console's own
+	//    contract documents the mark under the field it names (`runs[].auth`),
+	//    which this sweep does not match.
 	{path: "internal/watch/json.go", why: "watch --json keeps runs[].auth as the mark (D3763)"},
 	{path: "internal/watch/build.go", why: "the mark's own doc (D3763)"},
-	{path: "console/docs/json-contract.md", why: "the feed's contract documents the mark (D3763)"},
 
 	// -- Release history the website carries.
 	{path: "website/data/release-summaries.yaml", why: "a release summary records what was true then (D3760)"},
@@ -223,9 +225,13 @@ const execHoldWhy = "local exec routing: its own spec (owner 2026-12-05)"
 // any line that names the retired key outside retiredAuthAllow, and on any
 // allow-listed path or line that no longer matches (RA25, R6).
 //
-// The sweep is by line over the working tree, so it sees a comment and a
+// The sweep is by line over the checkout, so it sees a comment and a
 // fixture as well as code -- which is the point: release 2 is done when nothing
 // a person or a program reads names the key any more.
+//
+// The files are the checkout's own list, not a walk: `reports/`, an installed
+// `node_modules` and every other ignored artifact are not files of this
+// repository and can carry any bytes.
 func TestNoAgentAuthOutsideTheAllowList(t *testing.T) {
 	const root = "../.."
 	for i := range retiredAuthAllow {
@@ -233,24 +239,13 @@ func TestNoAgentAuthOutsideTheAllowList(t *testing.T) {
 	}
 
 	var failures []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			switch filepath.Base(path) {
-			case ".git", "node_modules", "dist", ".astro", ".next":
-				return fs.SkipDir
-			}
-			return nil
-		}
-		rel := filepath.ToSlash(strings.TrimPrefix(path, root+"/"))
+	for _, rel := range sweptFiles(t, root) {
 		if rel == "internal/config/retired_auth_guard_test.go" {
-			return nil // this file names the key throughout, on purpose
+			continue // this file names the key throughout, on purpose
 		}
-		data, rerr := os.ReadFile(path)
+		data, rerr := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if rerr != nil || isBinary(data) {
-			return nil
+			continue
 		}
 		for n, line := range strings.Split(string(data), "\n") {
 			if !namesRetiredAuth(line) {
@@ -264,10 +259,6 @@ func TestNoAgentAuthOutsideTheAllowList(t *testing.T) {
 			}
 			failures = append(failures, fmt.Sprintf("%s:%d: %s", rel, n+1, strings.TrimSpace(line)))
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 
 	for _, e := range retiredAuthAllow {
@@ -284,6 +275,52 @@ func TestNoAgentAuthOutsideTheAllowList(t *testing.T) {
 			"refusal, or the exec hold goes in retiredAuthAllow with its line and its reason",
 			strings.Join(failures, "\n  "))
 	}
+}
+
+// sweptFiles is the files this check reads: the checkout's own list when git
+// can answer -- tracked files and the untracked ones the ignore rules do not
+// cover, so a generated report or an installed node_modules is no file of this
+// repository and a read of one could differ between two checkouts of the same
+// commit -- and the working tree otherwise. The paths come back relative to
+// root, slash-separated and sorted.
+func sweptFiles(t *testing.T, root string) []string {
+	t.Helper()
+	cmd := exec.Command("git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	// No home directory and no system config: what the checkout holds must not
+	// depend on the machine the check runs on.
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_OPTIONAL_LOCKS=0")
+	if out, err := cmd.Output(); err == nil {
+		var files []string
+		for _, name := range strings.Split(string(out), "\x00") {
+			if name != "" {
+				files = append(files, name)
+			}
+		}
+		if len(files) > 0 {
+			sort.Strings(files)
+			return files
+		}
+	}
+	var files []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch filepath.Base(path) {
+			case ".git", "node_modules", "reports", "dist", ".astro", ".next":
+				return fs.SkipDir
+			}
+			return nil
+		}
+		files = append(files, filepath.ToSlash(strings.TrimPrefix(path, root+"/")))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(files)
+	return files
 }
 
 // namesRetiredAuth answers whether a line names the key: the mention spellings,
