@@ -224,6 +224,18 @@ jobs:
           name: test-times-${{ matrix.name }}
           path: test-times.tsv
           if-no-files-found: ignore
+      - name: failed tests
+        if: always()
+        run: |
+          test -s test.json || exit 0
+          jq -r 'select(.Test != null and .Action == "fail") | "\(.Package)\t\(.Test)"' test.json \
+            | sort -u > test-failed.tsv
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-failed-${{ matrix.name }}
+          path: test-failed.tsv
+          if-no-files-found: ignore
       # The reads of this shard, reduced to repository-relative paths: one
       # artifact per leg, named for the leg, which is what
       # `go run ./scripts/ci-readmap --from-artifact <dir>` merges into the
@@ -268,6 +280,55 @@ jobs:
           for r in "$CHECK" "$SHARD"; do
             case "$r" in success|skipped) ;; *) echo "a test job ended $r"; exit 1;; esac
           done
+  miss-report:
+    needs: [select, shard]
+    if: >-
+      always() && needs.shard.result == 'failure'
+      && (github.event_name == 'schedule' || github.event.inputs.full == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-failed-*
+          path: failed
+      - name: the last green full run
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base=$(gh run list --workflow ci.yml --branch main --event schedule --status success \
+            --limit 1 --json headSha -q '.[0].headSha')
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+      - name: report the misses
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # A shard that failed before running a test (a build error) uploads no
+          # test-failed-* artifact, so download-artifact may leave no directory:
+          # an empty one is no failures, not a broken step.
+          mkdir -p failed
+          {
+            echo "### Tests a labelled selection would have missed"
+            echo
+            if [ -z "$BASE" ]; then
+              echo "no green full run to measure from yet"
+            else
+              go run ./scripts/test-miss-report --failed failed --base "$BASE" --root .
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
   # The budget database rules are the only thing between a compromised run's
   # token and every shared counter, so their tests run against the Realtime
   # Database emulator: a firebase-tools pinned by
