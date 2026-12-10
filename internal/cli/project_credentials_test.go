@@ -180,10 +180,15 @@ func TestPolicyAdmissionsFollowTheConfig(t *testing.T) {
 	}
 	// What changed, said: the account that no longer admits the repository is
 	// gone from the child and the one that does is on it, and the diff says so
-	// as a count. ops keeps a reach of its own — it moved to acme/other — so the
-	// only count that moves is spare's.
-	if !strings.Contains(out, "+ account spare: 1 repositories") {
-		t.Errorf("the diff does not say the new account's reach:\n%s", out)
+	// as a count. ops keeps a reach of one repository — it moved to acme/other —
+	// so its count does not move, and the line says the reach moved instead
+	// (D3803): a reach that changed hands at the same size is a token usable by
+	// a repository it could not reach before, and a diff printing nothing for it
+	// would report the widening as nothing at all.
+	for _, want := range []string{"+ account spare: 1 repositories", "~ account ops: 1 repositories (changed)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the diff does not say %q:\n%s", want, out)
+		}
 	}
 }
 

@@ -3034,8 +3034,11 @@ func printPolicyDiff(out io.Writer, old, new *projectpolicy.Policy, sources map[
 	// that grew is one more repository whose runs hold that token, and one that
 	// shrank is a run that will be refused. The line is the COUNT and never the
 	// repositories (D3803, F14): publish and update pair no repository with an
-	// account, and the list is `fugaro accounts ls NAME`'s to print.
-	diffLines(out, accountCounts(old), accountCounts(new))
+	// account, and the list is `fugaro accounts ls NAME`'s to print. A reach
+	// that moved without changing size is a line too — the token is usable by a
+	// repository it could not reach before — and accountDiffText prints that
+	// one marked as changed.
+	accountDiffLines(out, policyAccounts(old), policyAccounts(new))
 	// The Bitbucket block and the API-root allow-list are derived from this
 	// machine's local config, so they are replaced on every publish — and a
 	// replacement is what the operator has to read, because both are decisions
@@ -3553,41 +3556,76 @@ func skewWarning(p *projectpolicy.Policy) []string {
 	return out
 }
 
-// accountCounts is one line per account of the accounts block for the diff: the
-// NUMBER of repositories that account's token may be used by, never the
-// repositories themselves (D3803, F14). The list is `fugaro accounts ls NAME`'s
-// to print; publish and update pair no repository with an account. A nil policy
-// (no node published) has no accounts.
-func accountCounts(p *projectpolicy.Policy) map[string]string {
+// policyAccounts is the accounts block of a node, for the doors that diff it: a
+// nil policy (no node published) has no accounts.
+func policyAccounts(p *projectpolicy.Policy) map[string]projectpolicy.Account {
 	if p == nil {
 		return nil
 	}
-	return accountCountsOf(p.Accounts)
+	return p.Accounts
 }
 
-// accountCountsOf is accountCounts over the block itself, for the doors that
-// hold the derived block rather than a policy: the update's drift compares the
-// accounts it would write against the node's.
-func accountCountsOf(accounts map[string]projectpolicy.Account) map[string]string {
+// accountReachSets is each account's reach as a sorted set, keyed by name: the
+// comparison behind the count line. Two reaches of the same size are not the
+// same reach — an account that moved from one repository to another may use its
+// token by a repository it could not reach before — so the comparison is the
+// set and not the count.
+func accountReachSets(accounts map[string]projectpolicy.Account) map[string][]string {
 	if len(accounts) == 0 {
 		return nil
 	}
-	out := make(map[string]string, len(accounts))
-	for _, name := range slices.Sorted(maps.Keys(accounts)) {
-		out["account "+name] = fmt.Sprintf("%d repositories", len(accounts[name].Reach()))
+	out := make(map[string][]string, len(accounts))
+	for name, a := range accounts {
+		reach := slices.Clone(a.Reach())
+		slices.Sort(reach)
+		out[name] = reach
 	}
 	return out
 }
 
-// accountCountLines is accountCounts as the lines a door prints: one per
-// account, sorted, for the publish and the update (D3803).
-func accountCountLines(accounts map[string]projectpolicy.Account) []string {
-	counts := accountCountsOf(accounts)
-	out := make([]string, 0, len(counts))
-	for _, k := range slices.Sorted(maps.Keys(counts)) {
-		out = append(out, "  "+k+": "+counts[k])
+// accountCountText is one account's line body: the NUMBER of repositories that
+// account's token may be used by, never the repositories themselves (D3803,
+// F14). The list is `fugaro accounts ls NAME`'s to print; publish and update
+// pair no repository with an account.
+func accountCountText(reach []string) string {
+	return fmt.Sprintf("%d repositories", len(reach))
+}
+
+// accountDiffText is the accounts block as the lines a door prints for the
+// diff: one per account, sorted, the count alone (D3803). A count that kept its
+// size but moved over other repositories is printed as changed rather than as
+// an unchanged line: that line is the whole of what the operator reads it for,
+// and a reach that moved to a repository it could not reach before is a
+// widening a diff printing nothing about the account would report as nothing.
+func accountDiffText(before, now map[string]projectpolicy.Account) []string {
+	was, has := accountReachSets(before), accountReachSets(now)
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(has)) {
+		reach := has[name]
+		old, had := was[name]
+		switch {
+		case !had:
+			out = append(out, fmt.Sprintf("  + account %s: %s", name, accountCountText(reach)))
+		case slices.Equal(old, reach):
+		case len(old) == len(reach):
+			out = append(out, fmt.Sprintf("  ~ account %s: %s (changed)", name, accountCountText(reach)))
+		default:
+			out = append(out, fmt.Sprintf("  ~ account %s: %s → %s", name, accountCountText(old), accountCountText(reach)))
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(was)) {
+		if _, still := has[name]; !still {
+			out = append(out, fmt.Sprintf("  - account %s: %s", name, accountCountText(was[name])))
+		}
 	}
 	return out
+}
+
+// accountDiffLines is accountDiffText written out.
+func accountDiffLines(out io.Writer, before, now map[string]projectpolicy.Account) {
+	for _, line := range accountDiffText(before, now) {
+		fmt.Fprintln(out, line)
+	}
 }
 
 // accountText is one account as one line: its repositories, which is the whole

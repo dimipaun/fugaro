@@ -146,3 +146,68 @@ func TestPublishWritesMirrorAndChildren(t *testing.T) {
 		t.Errorf("the child at %s admits the emptied account: %s", projectpolicy.PathRepo(slug), b)
 	}
 }
+
+// accountSwapAppYAML and accountSwapOtherYAML are the same project with one
+// account's reach moved from one of the fixture's repositories to the other. No
+// profile names the account, so the whole of its reach is its own allow_data_to
+// and the move is the only difference between the two files.
+const accountSwapAppYAML = "claude_accounts:\n" +
+	"  ops: { allow_data_to: [acme/app] }\n"
+
+const accountSwapOtherYAML = "claude_accounts:\n" +
+	"  ops: { allow_data_to: [acme/other] }\n"
+
+// TestPublishMarksAReachThatMovedAtTheSameCount: the count line is the half of
+// D3803 that still shows an operator their reach changed, and a reach can change
+// without its count moving. An account that stops admitting one repository and
+// starts admitting another reaches exactly as many repositories — and one of
+// them is a repository it could not reach before, which is a widening — so a
+// diff keyed on the count alone prints nothing about the account whose reach
+// moved, in the one place the operator reads it.
+//
+// The comparison is therefore the account's own Reach() sets, and a set that
+// changed at the same size is printed marked as changed. What is printed is
+// still the count and never the repositories (F14): the marker says a reach
+// moved, not which repositories it moved over — the list is `fugaro accounts ls
+// NAME`'s to print, and a line that named them is the tie this task removes.
+func TestPublishMarksAReachThatMovedAtTheSameCount(t *testing.T) {
+	f := newProjectFixture(t, accountSwapAppYAML)
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("publish: %v\n%s", err, out)
+	}
+	rewriteProjectExtra(t, f, accountSwapAppYAML, accountSwapOtherYAML)
+	out, _, err := execute(t, "project", "policy", "publish")
+	if err != nil {
+		t.Fatalf("publish: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "~ account ops: 1 repositories (changed)") {
+		t.Errorf("the diff says nothing about the account whose reach moved from acme/app to acme/other:\n%s", out)
+	}
+	// Still a count: the line that marks the move pairs the account with no
+	// repository, like every other line of the diff.
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "account ") && (strings.Contains(line, "acme/app") || strings.Contains(line, "acme/other")) {
+			t.Errorf("the diff prints a repository beside an account: %q\n%s", line, out)
+		}
+	}
+	// The move is the widening the line claims: the repository the account
+	// reaches now is admitted by it and the one it left is not.
+	other, err := task.Slug("bitbucket", "acme/other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(f.db.Value(projectpolicy.PathRepo(other)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"ops"`) {
+		t.Errorf("the child at %s does not admit ops, so the marked line is not the widening it says: %s", projectpolicy.PathRepo(other), b)
+	}
+	app, err := task.Slug("github", "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := json.Marshal(f.db.Value(projectpolicy.PathRepo(app))); strings.Contains(string(got), "ops") {
+		t.Errorf("the child at %s still admits ops after the move: %s", projectpolicy.PathRepo(app), got)
+	}
+}

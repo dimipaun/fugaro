@@ -451,9 +451,12 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	}
 	// The member is printed as one count line per account (D3803), never as the
 	// repositories beside an account: the drift row carries the lines, and the
-	// printers print them instead of a Member: File -> Node row.
+	// printers print them instead of a Member: File -> Node row. The lines are
+	// the node's against the derivation's, so a reach that moved over other
+	// repositories at the same count is a line marked as changed here too —
+	// otherwise the one row this comparison fired on would read as no change.
 	if jsonText(accounts) != jsonText(p.Accounts) {
-		out = append(out, policyDrift{Member: "accounts", Lines: accountCountLines(accounts)})
+		out = append(out, policyDrift{Member: "accounts", Lines: accountDiffText(p.Accounts, accounts)})
 	}
 	for _, name := range slices.Sorted(maps.Keys(profiles)) {
 		np, ok := p.Profiles[name]
