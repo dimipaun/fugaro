@@ -81,10 +81,8 @@ func TestTheSwitchRecordIsUnchangedForObserveAndEnforce(t *testing.T) {
 		yaml string
 		mode string
 	}{
-		{name: "an oauth repository on a node that says observe", yaml: oauthLaunchYAML, mode: config.BudgetObserve},
-		{name: "an oauth repository on a node that says enforce", yaml: oauthLaunchYAML, mode: config.BudgetEnforce},
-		{name: "an api-key repository on a node that says observe", yaml: apiKeyLaunchYAML, mode: config.BudgetObserve},
-		{name: "an api-key repository on a node that says enforce", yaml: apiKeyLaunchYAML, mode: config.BudgetEnforce},
+		{name: "a repository on a node that says observe", yaml: launchRepoYAML, mode: config.BudgetObserve},
+		{name: "a repository on a node that says enforce", yaml: launchRepoYAML, mode: config.BudgetEnforce},
 	} {
 		plain, _ := launchWithCredentialsServiceMode(t, tc.yaml, launchCredsURL, true, tc.mode)
 		if len(plain) != 1 || plain[0] != want {
@@ -365,7 +363,7 @@ func switchReposOntoGitHub(t *testing.T, r *initRig, names ...string) {
 // root's spec is built — is pinned by TestTheRepositoryDoorReadsTheBundle-
 // BeforeItPlansItsRoot above, which drives the door itself.
 //
-// auth is the repository's auth as the door passes it, cfg.auth of
+// auth is the repository's auth as the door passes it, read from
 // the document a RUN reads (deploymentConfig): the third condition of the
 // switch, which the record carries with the bundle's readiness. The fixture is
 // the same string in the checkout's fugaro.yaml, since a door that judged one

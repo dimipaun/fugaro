@@ -1112,7 +1112,7 @@ const tableOtherRepoYAML = `model_routing:
 // vertex`, the one auth the credentials service's bridge does not serve
 // (the release-1 bridge serves cascade, api-key and oauth), so a
 // refusal on this path is the table's own gate's and never serviceAuthGate's
-// bridge arm. It is oauthLaunchYAML's shape with the one word the auth differs
+// bridge arm. It is launchRepoYAML's shape with the one key the auth differs
 // in, which is what the two files it is compared with carry too.
 const tableLaunchYAML = `version: 1
 project: aurora
@@ -1158,7 +1158,7 @@ workflows:
 // refused as an ordinary launch is admitted as a review one, and the mode is
 // the only difference between the two calls.
 
-// vaultLaunchYAML is oauthLaunchYAML's shape with the one thing B3.8's gate
+// vaultLaunchYAML is launchRepoYAML's shape with the one thing B3.8's gate
 // reads and no other launch test declares: a workflow whose own `secrets:`
 // names a value. The declaration is the whole of the worked half — the gate
 // refuses the launch where the WORKFLOW declares a secret, and leaves every

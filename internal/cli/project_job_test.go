@@ -590,9 +590,11 @@ workflows:
     timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
 `
 
-// projectJobOAuthRepoYAML is the same checkout under the oauth value, the
-// mode a named Claude account is only legal in (claudeAccountAllowed), which
-// is what a repository whose fugaro.yaml names one has.
+// projectJobOAuthRepoYAML is the same checkout as projectJobRepoYAML: the
+// document a repository whose runs select a named Claude account has. The
+// file carries no auth (a launch reads none out of it any more, R1/D3762), and
+// the name is the account gate's question (claudeAccountAllowed) rather than
+// the file's.
 const projectJobOAuthRepoYAML = `version: 1
 project: aurora
 git:
@@ -672,35 +674,6 @@ func projectJobCheckoutYAMLAt(t *testing.T, working, committed string) string {
 	return dir
 }
 
-// projectJobRefRepoYAML is the anchored checkout (projectJobAnchoredRepoYAML)
-// with an agent block of its own: the document a launch resolves auth
-// from when the working tree and the ref disagree, spelled by the auth it
-// carries.
-func projectJobRefRepoYAML(auth string) string {
-	return strings.Replace(projectJobAnchoredRepoYAML, "git:\n", "agent: { auth: "+auth+" }\ngit:\n", 1)
-}
-
-// projectJobRefAccountYAML is projectJobAnchoredRepoYAML with an agent block
-// naming an OAuth Claude account — or, with "", no account at all: the two
-// documents a checkout can put at odds about which account a run is.
-func projectJobRefAccountYAML(token string) string {
-	agent := "agent: { auth: oauth }"
-	if token != "" {
-		agent = "agent: { auth: oauth, oauth_token: " + token + " }"
-	}
-	return strings.Replace(projectJobAnchoredRepoYAML, "git:\n", agent+"\ngit:\n", 1)
-}
-
-// projectJobLayerAuthRepoYAML is the anchored checkout with an agent block
-// that only names the account and writes no auth of its own: the shape a
-// project that has adopted Claude accounts writes, because auth is the
-// project layer's to set (docs/layered-config/spec.md's scopes table, and
-// the fixture layer's defaults say `agent: { the oauth value }`) while only a
-// repository may name an account (named-oauth-tokens T2 — no layer may).
-func projectJobLayerAuthRepoYAML(token string) string {
-	return strings.Replace(projectJobAnchoredRepoYAML, "git:\n", "agent: { oauth_token: "+token+" }\ngit:\n", 1)
-}
-
 // And a checkout that does not hold the ref at all cannot show the document
 // the run resolves: the launch is refused, naming the ref, rather than judged
 // on another ref or on the working tree. Nothing is fetched to make the read —
@@ -716,8 +689,9 @@ func TestSharedJobLaunchRefusesACheckoutWithoutTheRef(t *testing.T) {
 	dir := t.TempDir()
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/app.git")
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": projectJobRefRepoYAML("api-key")})
-	commitCheckoutRefs(t, dir)
+	// The document is written and never committed: the checkout holds no ref
+	// for a launch to resolve, which is the state this test is about.
+	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": projectJobAnchoredRepoYAML})
 	t.Chdir(dir)
 
 	claimed := false

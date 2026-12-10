@@ -1762,8 +1762,8 @@ func TestValidateNotesTheCredentialsServicePrecondition(t *testing.T) {
 //
 // The plan's red step — this test failing on the cascade-gateway line before the
 // change — was unsatisfiable, and is recorded here rather than shown. That rule
-// was already unreachable on main: `cascadeProblems` guards on
-// `cfg.auth != "cascade"`, and `config.Resolve` already dropped
+// was already unreachable on main: `cascadeProblems` guards on the run's
+// auth not being `cascade`, and `config.Resolve` already dropped
 // the retired key while `applyDefaults` gave the run `vertex`, so validate
 // printed no cascade-gateway line on main either. This test therefore passes
 // before and after the deletion, which is what makes the deletion safe; what it

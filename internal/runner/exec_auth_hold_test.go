@@ -146,7 +146,7 @@ func TestLocalExecKeepsItsAuth(t *testing.T) {
 	// both read off the same raw auth and so both moved by the hold (R8,
 	// D3764): the account walk a local oauth run stands on, and the built-in
 	// Vertex member a local vertex run holds and a local api-key run does not.
-	// Restoring cfg.auth in accountWalkApplies or poolMemberHeld must
+	// Reading the resolved auth in accountWalkApplies or poolMemberHeld must
 	// fail here: a local run's auth is the file's own bytes (modelAuth), never
 	// the dropped key the configuration it carries holds (D3762).
 	t.Run("the exec hold keeps the account walk and the pool check", func(t *testing.T) {

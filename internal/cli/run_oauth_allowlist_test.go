@@ -34,7 +34,7 @@ func TestRunTokenOutsideACheckoutRefusesDisallowedName(t *testing.T) {
 // repository's document at its ref is routed by the routing table, so naming
 // an account with --token is refused outright — the name is not the thing
 // that picks the run's credential any more (R1, D3762). This used to be the
-// rule for an `the oauth value` file alone; the launch reads no auth now, so
+// rule for an oauth file alone; the launch reads no auth now, so
 // every readable ref is judged the same way, and a name the local config does
 // allow for this repository is refused all the same.
 func TestRunTokenRefusedWhenTheRefIsReadable(t *testing.T) {

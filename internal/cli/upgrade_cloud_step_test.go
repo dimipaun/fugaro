@@ -697,8 +697,9 @@ func TestUpgradeCloudUnionsDiffsAcrossWorkflowsDeduplicated(t *testing.T) {
 }
 
 // jobConfigCopySecretNames are the env vars deploy/terraform/gcp/modules/workflow/job.tf's
-// secret_env dynamic block mounts for refreshYAML's fixture (git: github,
-// the oauth value): the git credential and the Claude account token. A
+// secret_env dynamic block mounts for refreshYAML's fixture (git: github, a
+// file still writing the retired auth): the git credential and the Claude
+// account token. A
 // real deployed job never carries a value for these, only a valueSource;
 // jobBodyWithSecretValueSources models exactly that.
 var jobConfigCopySecretNames = []string{"FUGARO_GITHUB_APP_PRIVATE_KEY", "CLAUDE_CODE_OAUTH_TOKEN"}

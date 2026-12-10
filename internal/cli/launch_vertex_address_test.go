@@ -12,12 +12,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/routing"
 )
 
-// vertexLaunchYAML is oauthLaunchYAML with the auth the service does not serve
-// (D3326): the repository, the workflow, the git provider and the project are
-// byte for byte the same, so the pair is what a test about that one word needs.
-// The auth is retired (R1, D3762), so the file's word no longer decides
-// anything — the launch reads no auth at all.
-var vertexLaunchYAML = strings.Replace(oauthLaunchYAML, "auth: oauth", "auth: vertex", 1)
+// The rows below launch launchRepoYAML: a repository whose file writes no auth
+// at all, which is what resolves to the vertex arm (X2) — the model path the
+// credentials service does not serve (D3326).
 
 // TestLaunchPutsAddressForVertexRepo is IS9's launch half (D3326 as amended by
 // F17): a `vertex` repository of an installation whose credentials service is
@@ -46,8 +43,8 @@ func TestLaunchPutsAddressForVertexRepo(t *testing.T) {
 		mode  string
 		ready bool
 	}{
-		"a vertex repository whose root no apply recorded": {vertexLaunchYAML, launchCredsURL, "", false},
-		"a vertex repository whose record vouches":         {vertexLaunchYAML, launchCredsURL, config.BudgetEnforce, true},
+		"a vertex repository whose root no apply recorded": {launchRepoYAML, launchCredsURL, "", false},
+		"a vertex repository whose record vouches":         {launchRepoYAML, launchCredsURL, config.BudgetEnforce, true},
 	} {
 		plain, secret := launchWithCredentialsServiceMode(t, tc.yaml, tc.url, tc.ready, tc.mode)
 		var noTicket []string

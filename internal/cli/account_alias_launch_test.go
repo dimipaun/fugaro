@@ -41,7 +41,7 @@ func aliasBlock(alias, target string) string {
 func TestRepeatRefusesAStoredAccountTheRepositoryMayNoLongerUse(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, "claude_accounts:\n  acme-overflow: { allow_data_to: [\"acme/app\"] }\n")
-	oauthCheckout(t, f, "")
+	otherCheckout(t, f)
 	const id = "20261113-120000-c1c1"
 	spec := firstRunSpec(id)
 	spec.OAuthToken = "acme-overflow"
@@ -77,7 +77,7 @@ func TestRepeatRefusesAStoredAccountTheRepositoryMayNoLongerUse(t *testing.T) {
 }
 
 // aliasRenameFixture is the installation the rename cases below are measured
-// on: acme/app checked out with auth oauth, one account that admits it,
+// on: acme/app checked out, one account that admits it,
 // and — where a launch's own name was an account once — that name defined as an
 // alias of it, which ValidateAccountAliases admits exactly because the two are
 // not in claude_accounts together any more.
@@ -114,7 +114,7 @@ func TestRepeatRefusesAStoredNameThatIsAnAliasNow(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, "claude_accounts:\n  acme-personal: { allow_data_to: [\"acme/app\"] }\n"+
 		aliasBlock("acme-overflow", "acme-personal"))
-	oauthCheckout(t, f, "")
+	otherCheckout(t, f)
 	const id = "20261113-120000-c2c2"
 	spec := firstRunSpec(id)
 	spec.OAuthToken = "acme-overflow"
@@ -217,7 +217,7 @@ func followUpOnAliasedPR(t *testing.T, token, id string) (*cloudFixture, string)
 }
 
 // aliasChainFixture is the installation a repeat after a repoint is measured
-// on: acme/app checked out with auth oauth and a chain to continue, two
+// on: acme/app checked out with a chain to continue, two
 // accounts of the repository, and the project default naming the alias. A
 // repoint is one edit of that block and no other line (D2093), so the launch and
 // its repeat differ in nothing else.
@@ -233,12 +233,12 @@ func aliasChainFixture(t *testing.T) *cloudFixture {
 	return f
 }
 
-// aliasChainYAML is aliasChainFixture's checkout: the workflow the launch runs
-// and the one line that makes a named account usable at all (a non-default name
-// is refused under every other auth), with no chain limit the launch would have
-// to inherit.
+// aliasChainYAML is aliasChainFixture's checkout: the workflow the launch runs,
+// with no chain limit the launch would have to inherit and no auth of its own —
+// a launch reads none out of the file any more (R1, D3762), so what a run's
+// credential is comes from the account its task carries and the local config's
+// allow-list.
 const aliasChainYAML = "version: 1\nproject: aurora\ngit: { provider: github, base_branch: main }\n" +
-	"agent: { auth: oauth }\n" +
 	"workflows:\n  web: { commands: { build: sh b.sh, test: sh t.sh } }\n"
 
 // aliasRepoint moves the fixture's alias from one account to another, which is

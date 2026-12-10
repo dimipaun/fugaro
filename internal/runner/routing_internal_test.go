@@ -161,7 +161,7 @@ func TestClaudePinWithoutOptInIsUnchanged(t *testing.T) {
 // credential the gateway cannot carry. On a cloud run that is no run at all
 // since RA27 (R1): every resolved configuration is the vertex arm, which the
 // gateway carries, and the oauth arm was the file's. What is left is the exec
-// hold (R8, D3764): a local `fugaro exec` run whose file writes `the oauth value`
+// hold (R8, D3764): a local `fugaro exec` run whose file writes the retired key
 // has no gateway, and nothing changes for it — not with a switch that names a
 // pin, and not with one it could not resolve either, because the switch has
 // nothing to act on. A pin reaches the agent as --model on every stage, where a
@@ -942,7 +942,7 @@ func TestReviewRunIsStillHeldToTheAllowList(t *testing.T) {
 // TestGatewayUpstreamReadsNoAuth pins. The local cascade file's arm (D149's
 // refusal) is TestExecUnchanged's.
 //
-// Mutation (run, restored): make the class a rewrite of r.cfg.auth rather
+// Mutation (run, restored): make the class a rewrite of the file's auth rather
 // than an accessor — the oauth case alone moves (its gateway would come on, and
 // its agent's environment would be the cascade's), and so do the record's
 // basis and the account walk with it.

@@ -75,7 +75,7 @@ type budgetRig struct {
 	out    string
 }
 
-func e2eBudgetConfig(t *testing.T, auth string) string {
+func e2eBudgetConfig(t *testing.T) string {
 	t.Helper()
 	cfg := testutil.FixtureFiles(t)["fugaro.yaml"]
 	out := strings.Replace(cfg, "  review_rounds: 2\n", `  review_rounds: 2
@@ -96,7 +96,7 @@ func runBudget(t *testing.T, auth, mode, script string, onStart func(r *budgetRi
 	testutil.IsolateGit(t)
 	r := &budgetRig{t: t}
 	files := testutil.FixtureFiles(t)
-	files["fugaro.yaml"] = e2eBudgetConfig(t, auth)
+	files["fugaro.yaml"] = e2eBudgetConfig(t)
 	files, layer := liftPins(files)
 	remote := testutil.NewRemote(t, files)
 	fugaro := testutil.BuildFugaro(t)

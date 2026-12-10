@@ -374,7 +374,8 @@ func TestWatchJSONKeepsTheAuthMark(t *testing.T) {
 // TestOlderOAuthEntryStaysNotional: retiring the auth mark must not drop the
 // notional state of a run an older image recorded, and a run a new image
 // records must keep it too. `notional` is derived from the registry entry
-// (build.go's notionalRun): an entry that still says `the oauth value` keeps it
+// (build.go's notionalRun): an entry whose JSON `auth` member still says
+// `oauth` keeps it
 // while its JSON `auth` member is the mark, and an entry that writes no auth
 // answers with the credential it is being served by and its source's kind — so
 // a subscription run served from an account's token is notional, one served
