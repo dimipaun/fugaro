@@ -644,9 +644,15 @@ func TestUpdateFromAScratchDirectoryLeavesNoCommand(t *testing.T) {
 	stubEnrolledRepos(t, func(context.Context, enrolledIn) ([]repoView, []string) {
 		return []repoView{view}, nil
 	})
+	// The stage rebuilds the entries four at a time (catalogRebuildAtOnce), so
+	// the two calls below arrive at once: the append is guarded as
+	// catalogStaleRig's is.
+	var mu sync.Mutex
 	var rebuilt []string
 	prev := catalogRebuild
 	catalogRebuild = func(_ *cobra.Command, entry string, _ imageBuildOptions) error {
+		mu.Lock()
+		defer mu.Unlock()
 		rebuilt = append(rebuilt, entry)
 		return nil
 	}
