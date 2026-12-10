@@ -25,6 +25,9 @@ review round 1 added T4 and T5 (D3738, confirmed by the owner 2026-12-04), and r
 - A message or paragraph about the credentials-service ordering says "no repository is enrolled",
   never "repository job" (always-shared removed per-repository jobs), and describes today's behaviour
   (O2): it goes if the owner changes the requirement.
+  Since `docs/credentials-identity-repo` T8 and T9 the service starts with no repository and no job
+  class, so the first key is set before any repository is enrolled, and a message does not say the
+  service needs a repository job.
 - Every command a message or guidance text names must exist on `main` and work as written; the task's
   test or its review checks each against `fugaro <command> --help`.
 

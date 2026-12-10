@@ -36,7 +36,7 @@ that carry them — the ticket (`internal/identitywire/wire.go`) and the identit
 
 | Claim | Field | What it decides | Where it travels |
 | --- | --- | --- | --- |
-| `repo` | `Repo` | the repository of the run: its git token, its workflow secrets, its bucket prefixes | the ticket's `slug`, the identity's `fs` (the run's own slug, never the canonical name) |
+| `repo` | `Repo` | the repository of the run: its git token, its workflow secrets, its bucket prefixes | the ticket's `slug`, the identity's `fs` (the slug keys storage; the canonical name is the identity's `frp` claim) |
 | `forge` | `Forge` | which forge credential is spent on that repository | new (RS7); `github` or `bitbucket` |
 | `workflow` | `Workflow` | which of the repository's declared workflow secrets the run may fetch (F16) | new (RS7); the job account carries it today |
 | `context_repos` | `ContextRepos` | the repositories the run may READ and never write (F17) | the ticket's `context_repos`, the identity's `fcr` |
@@ -49,7 +49,7 @@ names an empty context repository. Each refusal names the field and never the va
 validation deliberately does not answer is anything only the service's own tables can: whether this
 installation serves that repository, whether it is on that forge, whether the workflow exists, and
 whether that profile job is the policy's mapping for the repository and workflow. Those are RS1's and
-the repository table's.
+the service's own, and the repository is no longer one of them: the identity carries it.
 
 **The zero scope is the fail-closed answer.** A reader that finds it serves nothing — no git token,
 no storage token, no workflow secret — rather than serving the run its own repository by default.
@@ -104,8 +104,10 @@ repository field in the request and there never may be — a body that named one
 strict decoder rather than read for the fields it knows (`docs/git-providers.md`, Check 96) — and what
 changes under this contract is only where the inputs come from:
 
-- the repository and the forge are the claim set's, resolved against the service's own table, not the
-  calling job account's (F5);
+- the repository is the identity's own `frp` claim, signed only where `allow_repos` admits it and
+  re-checked per call; the service holds no repository table, and an identity with no claim is refused
+  (F5);
+- the forge is the claim set's too, not the calling job account's;
 - the permission set is `Purpose`'s: a coding run gets the write set, a review run the read-only set
   (F6, RS2a);
 - the context repositories are the claim set's list, and a request may only narrow it (F17).
