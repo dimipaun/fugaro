@@ -821,14 +821,17 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 		// on it would report the wrong cause: it goes on as the error it is (R2).
 		return err
 	}
+	// The flag is the repository's own and is assigned on both paths: the walk
+	// retires every repository of the project through one initRun, and a
+	// repository whose root this run prepared itself -- whose workdir holds no
+	// copy of the module the registry's guard would be lifted out of
+	// (retirePlan) -- must not leave that fact behind for the next repository,
+	// whose own copy the lift is what makes planoable.
+	r.retireFromStateOnly = errors.Is(err, infra.ErrNoTree)
 	if err != nil {
 		if wd, t, err = r.repoDestroyTerraform(bin, rdir, spec); err != nil {
 			return err
 		}
-		// The workdir holds no copy of the module the registry's guard would be
-		// lifted out of, and this root carries no guard of its own: retirePlan
-		// skips the lift for exactly this case.
-		r.retireFromStateOnly = true
 	} else {
 		vars, err := infra.RepoRootVars(spec, opts)
 		if err != nil {

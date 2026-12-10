@@ -707,6 +707,73 @@ func TestRetireWaitsOnInFlightWithNoLocalTree(t *testing.T) {
 	}
 }
 
+// TestUpdateLiftsTheGuardAfterARootWithNoLocalTree: the walk retires every
+// repository of the project through ONE initRun, so #5124's fact — this
+// repository's workdir holds no copy of the tree its state was applied with, so
+// this run plans the destroy from a root of its own — is the repository's and
+// not the run's (retireFromStateOnly). The repository whose copy this machine
+// lacks is retired first here; the one behind it, whose workdir does hold the
+// copy, still has that copy's registry guard lifted
+// (infra.LiftRegistryPreventDestroy). A flag left set would skip the lift, and
+// the destroy plan of a copy that carries lifecycle.prevent_destroy aborts
+// AFTER the retirement took its addresses out of the state, leaving them
+// unmanaged.
+func TestUpdateLiftsTheGuardAfterARootWithNoLocalTree(t *testing.T) {
+	const seeded = enrolledRootsSandbox
+	// The walk is canonical, so the repository whose copy this machine lacks is
+	// the one that runs first: acme/other before acme/sandbox.
+	const lacks = enrolledRootsSibling
+	r := newEnrolledRootsRig(t, enrolledRootsOpts{
+		repos: []string{seeded, lacks}, rooted: []string{seeded, lacks}, proxy: true,
+	})
+	// The copy the release behind wrote for the first repository is not on this
+	// machine: the state the bucket holds is all this update has of it (#5124).
+	if err := os.RemoveAll(r.releaseRootDir(t, lacks)); err != nil {
+		t.Fatal(err)
+	}
+	// The copy the second repository's workdir holds predates DG3: it still
+	// carries the registry's own guard, which the retirement lifts out of that
+	// copy for its one plan and apply.
+	path := filepath.Join(r.repoWorkdirOf(t, seeded), "gcp", "modules", "repo", "registry.tf")
+	guarded := strings.Replace(guardlessRegistryTF,
+		"  count = var.registry ? 1 : 0\n",
+		"  count = var.registry ? 1 : 0\n  lifecycle {\n    prevent_destroy = true\n  }\n", 1)
+	if err := os.WriteFile(path, []byte(guarded), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The walk's own state reads, in the walk's own order: the last entry
+	// repeats, so the second repository's read answers with its own document
+	// however many reads the first one takes.
+	r.script["show -json@repo"] = []map[string]any{
+		{"stdout": repoRootStateDoc(t, r.slug[lacks])},
+		{"stdout": repoRootStateDoc(t, r.slug[seeded])},
+	}
+	r.script["show@repo"] = map[string]any{"stdout": sharedDestroyPlan(t)}
+	r.script["plan"] = map[string]any{"exit": 2}
+	r.save(t)
+	out, err := r.update(t)
+	if err != nil {
+		t.Fatalf("the update failed over a project of two rooted repositories: %v\n%s", err, out)
+	}
+	// The premise: the walk read the repository without the copy first. A walk
+	// that ever does not no longer exercises a fact left over from one
+	// repository to the next, and this test would pass for the wrong reason.
+	first, second := strings.Index(out, enrolledJobName(r.slug[lacks])), strings.Index(out, enrolledJobName(r.slug[seeded]))
+	if first < 0 || second < 0 || first > second {
+		t.Fatalf("the walk did not read %s before %s (at %d and %d), which is what this test turns on:\n%s",
+			lacks, seeded, first, second, out)
+	}
+	if _, err := os.Stat(r.destroyRootFile(t, lacks, "main.tf")); err != nil {
+		t.Errorf("the update did not retire %s from the state alone: %v", lacks, err)
+	}
+	if b, err := os.ReadFile(path); err != nil {
+		t.Fatal(err)
+	} else if strings.Contains(string(b), "prevent_destroy") {
+		t.Errorf("%s's copy still carries the guard, so the flag set for %s skipped this root's lift:\n%s\ncalls:\n%s",
+			seeded, lacks, b, strings.Join(r.retireCalls(t), "\n"))
+	}
+}
+
 // TestRetireWaitsOnAnOpenBuildLease: D3816 under the walk. The whole root's
 // retirement destroys the repository's build account, and the account is the
 // identity a derived `--workflow` build runs as. A build lease the repository
