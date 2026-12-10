@@ -151,7 +151,7 @@ func TestRefreshBaseStepNeverReplacesCustomBase(t *testing.T) {
 
 // implicitBaseRefreshYAML is refreshYAML's checkout with one workflow that
 // has no base: (the implicit Fugaro base).
-const implicitBaseRefreshYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const implicitBaseRefreshYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // Today's installations have no signed "-pinned" image published yet (the
@@ -251,7 +251,7 @@ func TestRefreshReload(t *testing.T) {
 func TestRefreshReloadOnTheBaseKind(t *testing.T) {
 	useVersion(t, "0.5.1")
 	useSelf(t)
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 		"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	r := newAnchorModeRig(t, yaml, false)
 	r.appendConfig(t, "  acme/app: { provider: github, workflows: [app], github_app_id: \"12345\" }\n")
@@ -283,7 +283,7 @@ func TestRefreshReloadOnTheBaseKind(t *testing.T) {
 // (lenient, flag-blind) read may come back Unknown without failing the
 // fixture, so these tests can isolate refreshReload's own, separately
 // strict read.
-var anchoredRefreshYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+var anchoredRefreshYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: github }\nworkflows:\n" +
 	"  " + config.ImplicitWorkflow + ": { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // Review fix (1), security (decision L16): fugaro image refresh's rebuild is
@@ -794,7 +794,7 @@ func TestRefreshBuildsSkipsACatalogEntryWorkflow(t *testing.T) {
 // for kind " instead of submitting the build.
 func TestRefreshBuildsOnTheBaseKind(t *testing.T) {
 	useVersion(t, "0.5.1")
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 		"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	r := newAnchorModeRig(t, yaml, true)
 	fb := useFakeBuilder(t)
@@ -867,12 +867,12 @@ func TestRefreshBuildsOverCapStopsTheLoop(t *testing.T) {
 }
 
 // cloneOnlyYAML is acme/app with one checkout: clone workflow (app).
-const cloneOnlyYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const cloneOnlyYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // mixedCloneYAML is acme/app with one checkout: clone workflow (app) and
 // one baked workflow (api, on the base kind).
-const mixedCloneYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const mixedCloneYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n" +
 	"  api: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 

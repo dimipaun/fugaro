@@ -49,7 +49,7 @@ func publishServedNode(t *testing.T, db *gcpfake.RTDB, mode string, repos ...str
 // credentials service deployed and this repository switched on, and a
 // repository root whose STATE holds the Claude accessor in addr while this
 // tree's plan deletes it — the state the release before B2.7's flip wrote, and
-// the plan the flip's own drop makes of it. The checkout's agent.auth is auth
+// the plan the flip's own drop makes of it. The checkout's auth is auth
 // and the bundle holds the credential that auth calls for, so the switch's
 // record comes out on and Readiness plans the repository served (since KS13 a
 // served repository loses every model mount, and the stage account's own job

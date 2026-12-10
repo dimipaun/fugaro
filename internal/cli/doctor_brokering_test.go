@@ -41,7 +41,7 @@ workflows:
   app: { commands: { build: sh build.sh, test: sh test.sh } }
 `
 
-// brokeringCascadeBitbucketYAML is that checkout with the agent.auth the
+// brokeringCascadeBitbucketYAML is that checkout with the auth the
 // credentials service serves, which is the third condition of the flip's own
 // switch (the routing table, read live from this file). A rig
 // whose repository is not served keeps its mount by design, which is a state
@@ -66,7 +66,7 @@ const brokeringConfig = "project_secrets:\n  bitbucket-token:\n    allow_data_to
 // recorded as applied with the credentials service ON. The record is what an
 // ordinary `fugaro update --repo` writes for a root its apply deployed with the
 // service on (localcfg.RecordSwitch over the repository's own switch), and a
-// record that is true is an apply whose agent.auth was cascade; a cascade
+// record that is true is an apply whose auth was cascade; a cascade
 // repository's root deploys the default variant of its workflow and no other
 // (infra.WorkflowAccounts), so team-a and team-b are the variants that
 // repository has no job — and no job account — for.
@@ -93,7 +93,7 @@ type brokeringRig struct {
 }
 
 // serveTheRepository makes the rig's repository one the credentials service
-// serves, which is what the flip fires on: the checkout's agent.auth becomes
+// serves, which is what the flip fires on: the checkout's auth becomes
 // the cascade, and the local config records the repository's root as applied
 // with the service on. Both halves are what flipServes reads. A rig without
 // them is a proxied repository whose jobs keep their mount, which is its own
@@ -940,7 +940,7 @@ func brokeringServiceStates() []brokeringServiceState {
 			// repository's credential out of its jobs is the switch, so what is
 			// pinned here is the deploy's own reach and what the switch costs
 			// when it is on. The switch's terms are pinned as of B2.4: the pin
-			// used to be "agent.auth: cascade", which was the whole of the
+			// used to be "auth: cascade", which was the whole of the
 			// condition while the switch admitted the cascade alone, and the
 			// line now has to name the two the other auths add — the budget
 			// mode, and the bundle entry the auth's runs are served under.

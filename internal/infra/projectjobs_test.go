@@ -1412,7 +1412,7 @@ func TestAccountJobMountsOnlyItsOwnToken(t *testing.T) {
 //
 // It is the project path's half of what the per-repository path has done since
 // the redactor existed (internal/infra/spec.go sets the variable there), and it
-// is load-bearing for an account job whatever the run's agent.auth is: the
+// is load-bearing for an account job whatever the run's auth is: the
 // token is in the job's environment, so an api-key or Vertex run of a profile
 // that lists the default account holds a credential the agent can read and the
 // run can print. SECURITY.md states the redactor masks what Fugaro publishes of
@@ -2433,7 +2433,7 @@ func TestReviewJobVariantMountsNoSecretAtAll(t *testing.T) {
 // the entry is the whole of the grant.
 //
 // The two Vertex names stay in the variant's plain environment: they are not a
-// grant, and an agent on `agent.auth: vertex` refuses to start without
+// grant, and an agent on `auth: vertex` refuses to start without
 // CLOUD_ML_REGION and ANTHROPIC_VERTEX_PROJECT_ID (internal/agent/env.go) — a
 // variant that cannot start is not a narrower variant. What it does not hold is
 // the grant that would let a Vertex call leave the container.

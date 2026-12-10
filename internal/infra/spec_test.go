@@ -2227,7 +2227,7 @@ func TestRepoSpecHasNoBuildAccount(t *testing.T) {
 
 // No spec's addresses name a job's Vertex grant: X8's release 2 plans no job's
 // account roles/aiplatform.user in any budget mode, so modules/workflow declares
-// no member for Addresses to name — neither for agent.auth: vertex nor for an
+// no member for Addresses to name — neither for auth: vertex nor for an
 // oauth repository. The vertex fixture keeps its one workflow (no named
 // variants), which is the shape this test still reads.
 func TestRepoAddressesVertexIsNotUnderOAuth(t *testing.T) {
