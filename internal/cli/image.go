@@ -29,7 +29,7 @@ func newImageCmd() *cobra.Command {
 	cmd.AddCommand(newImageBuildCmd(), newImageRenderCmd(), newImageSelftestCmd(), newImageGitCredentialCmd(),
 		newImageGateCmd(), newImageRecordCmd(), newImageCheckCmd(), newImageStatusCmd(), newImageRefreshCmd(),
 		newImageLsCmd(), newImageAddCmd(), newImageRmCmd(), newImagePromoteCmd(), newImageSurveyCmd(), newImageMapCmd(),
-		newImagePruneCmd())
+		newImageAllowCmd(), newImagePruneCmd())
 	return cmd
 }
 

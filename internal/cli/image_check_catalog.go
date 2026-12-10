@@ -61,6 +61,13 @@ type catalogCheckSpec struct {
 	// entry the catalog has that no repository is assigned, are both reported:
 	// the installed job and the project's catalog have to agree.
 	Catalog *config.Catalog `json:"catalog"`
+	// ImageScanAllow are the project's leak-scan allowances (issue #5146), as
+	// the installation's own catalog holds them: config.Catalog.ScanAllow
+	// travels here because the catalog block that reaches this job is the
+	// strict node shape, and the allowances are a key of their own
+	// (projectpolicy's image_scan_allow, F20). Each entry's rebuild runs the
+	// allowances that cover it (config.ScanAllowForEntry).
+	ImageScanAllow []config.ScanAllowance `json:"image_scan_allow,omitempty"`
 	// Repositories are the project's repositories, each with the entries it
 	// builds. That assignment is what makes the same-repo guard
 	// (catalogBuildEntryGuard) load-bearing here: an entry whose Dockerfile
@@ -601,6 +608,11 @@ func (t *catalogCheckTarget) submit(ctx context.Context, e config.Entry, r catal
 		// And the epoch it ran under, so a rebuild this job submits is not a
 		// record update rebuilds again for an epoch it never left (D3446).
 		Epoch: imagecheck.BaseEpoch,
+		// The leak-scan allowances that cover this entry (issue #5146), from
+		// the spec's own catalog: the same list a manual `fugaro image build`
+		// reads, so the nightly rebuild scans with the allowances the project
+		// published.
+		ScanAllow: config.ScanAllowForEntry(t.spec.ImageScanAllow, e.Name),
 	}
 	if e.Source.Context != "" {
 		commit = ev.contextCommit

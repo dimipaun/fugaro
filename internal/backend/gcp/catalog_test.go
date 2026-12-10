@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	cloudbuild "google.golang.org/api/cloudbuild/v1"
+	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/images"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -2193,4 +2194,95 @@ exit 0
 		run.digest = strings.TrimSpace(string(raw))
 	}
 	return run, err
+}
+
+// scanFileBytes decodes one of the leak scan's two files out of a build
+// request: the chunks scanChunks collects, joined and base64-decoded, which is
+// what the step before the scan does.
+func scanFileBytes(t *testing.T, subs map[string]string, prefix string) []byte {
+	t.Helper()
+	joined := strings.Join(scanChunks(t, subs, prefix), "")
+	data, err := base64.StdEncoding.DecodeString(joined)
+	if err != nil {
+		t.Fatalf("%s does not decode: %v", prefix, err)
+	}
+	return data
+}
+
+// TestCatalogBuildScanCarriesTheProjectsAllowances: the leak scan a catalog
+// build runs uses the project's own allowances (issue #5146) — the ones the
+// operator wrote with `fugaro image allow add` and `fugaro update` published —
+// so a public sample a dependency ships is excused in the build as it is in
+// the nightly rebuild. The allowances are appended to the Trivy config the
+// request carries, each as one allow-rule naming the rule and the path, so the
+// embedded rules and the config's own allowances are left as they are.
+//
+// A build with no allowance carries the embedded config byte for byte, and an
+// allowance that would cover every path is refused before a request is built,
+// so a project cannot turn a rule off by a pattern that matches everything.
+func TestCatalogBuildScanCarriesTheProjectsAllowances(t *testing.T) {
+	// No allowance: the embedded config, unchanged.
+	plain := catalogBuildSpec(t)
+	b, err := CatalogBuildRequest("proj-1234", plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(scanFileBytes(t, b.Substitutions, "_TRIVY_SECRET_B64")); got != string(images.TrivySecretConfig) {
+		t.Errorf("a build with no allowance carries %d bytes of Trivy config, and the embedded file is %d: an allowance the project did not write reached the build", len(got), len(images.TrivySecretConfig))
+	}
+
+	s := catalogBuildSpec(t)
+	s.ScanAllow = []config.ScanAllowance{
+		{Rule: "gcp-service-account", Path: `^home/fugaro/go/pkg/mod/gocloud\.dev@[^/]+/blob/gcsblob/gcsblob\.go$`, Description: "gocloud.dev's placeholder service-account JSON"},
+		{Rule: "fugaro-netrc", Path: `^home/fugaro/\.netrc$`},
+	}
+	b, err = CatalogBuildRequest("proj-1234", s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(scanFileBytes(t, b.Substitutions, "_TRIVY_SECRET_B64"))
+	if !strings.HasPrefix(got, string(images.TrivySecretConfig)) {
+		t.Fatalf("the config's own rules and allowances are not the embedded ones with the project's appended:\n%s", got)
+	}
+	for _, want := range []string{
+		"- id: 'gcp-service-account'",
+		`path: '^home/fugaro/go/pkg/mod/gocloud\.dev@[^/]+/blob/gcsblob/gcsblob\.go$'`,
+		"- id: 'fugaro-netrc'",
+		`path: '^home/fugaro/\.netrc$'`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the Trivy config the build carries lacks %q:\n%s", want, got)
+		}
+	}
+	// The appended text parses as YAML and is one allow-rule per allowance: a
+	// config Trivy cannot read is a scan that never runs.
+	var cfg struct {
+		AllowRules []struct {
+			ID   string `yaml:"id"`
+			Path string `yaml:"path"`
+		} `yaml:"allow-rules"`
+	}
+	if err := yaml.Unmarshal([]byte(got), &cfg); err != nil {
+		t.Fatalf("the config the build carries does not parse: %v\n%s", err, got)
+	}
+	if len(cfg.AllowRules) < 2 {
+		t.Fatalf("the config lists %d allow-rules, and the project's two were appended to the file's own", len(cfg.AllowRules))
+	}
+	// The project's allowance is the last pair, and each names both the rule
+	// and the path: a rule with no path, or a path with no rule, is refused
+	// where it is written and never reaches here.
+	last := cfg.AllowRules[len(cfg.AllowRules)-1]
+	if last.ID != "fugaro-netrc" || last.Path != `^home/fugaro/\.netrc$` {
+		t.Errorf("the last allow-rule is %+v, want the fugaro-netrc allowance the project wrote", last)
+	}
+
+	// An allowance that covers every path is refused before a request exists,
+	// so the build a project submits can never carry one.
+	for _, bad := range []string{"*", "**", ".*"} {
+		over := catalogBuildSpec(t)
+		over.ScanAllow = []config.ScanAllowance{{Rule: "gcp-service-account", Path: bad}}
+		if _, err := CatalogBuildRequest("proj-1234", over); err == nil {
+			t.Errorf("a build whose allowance covers every path (%q) was submitted: %v", bad, err)
+		}
+	}
 }

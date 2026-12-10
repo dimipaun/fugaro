@@ -552,6 +552,12 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			ServiceAccount: gcp.BuildIdentityEmail(lc.GCPProject), MachineType: lc.Build.MachineType,
 			Bucket: lc.RecordBucketURL(), NoSmoke: o.noSmoke,
 			CredentialsServiceURL: serviceURL,
+			// The project's leak-scan allowances that cover this entry (issue
+			// #5146): the scan step runs the embedded rules plus these, so a
+			// public sample a dependency ships does not refuse the entry. They
+			// come from the catalog this command resolved — the same one the
+			// nightly rebuild's spec carries — so the two agree.
+			ScanAllow: config.ScanAllowForEntry(cat.ScanAllow, e.Name),
 			// The record carries the template this build ran, so a release that
 			// changes how catalog images are built reaches the entry the next
 			// time the check reads it (F33, D1402).

@@ -430,13 +430,19 @@ const (
 // the named half of the allowlist move together once more and the rows without
 // a writer stay where they were.
 //
+// The image catalog's leak-scan allowance list (issue #5146) is a mover,
+// by four rows and by none: the project states a path a build's secret scan
+// excuses a named rule's finding at (`image_catalog.scan_allow.*.rule`, `.path`,
+// `.entry` and `.description`), and its owner is the `project` family — the
+// catalog's own — so the generic path refuses the four and the named half of the
+// allowlist does not move.
 // T3c of docs/credsrv-on-exhausted/ is the last mover, by two rows and by none:
 // the two members R4 retires, `credentials.fallback` and `credentials.wait_threshold`,
 // leave the registry, and their owner is the routing token rather than a family
 // of the allowlist, so neither a name nor a prefix carried them — the rows
 // without a writer fall by two with the registry.
 const (
-	cfmRegistryRows   = 547
+	cfmRegistryRows   = 551
 	cfmAllowlistNamed = 126
 )
 
