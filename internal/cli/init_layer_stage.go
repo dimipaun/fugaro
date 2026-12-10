@@ -550,7 +550,7 @@ func (p *layerPlan) planDetail() string {
 	case p.rigor != nil:
 		return fmt.Sprintf("write the wizard's rigor answer (%s) into %s and publish the project layer, after your confirmation", p.rigor.mode, p.path)
 	case p.shell:
-		return fmt.Sprintf("write the minimal local layer file at %s (version, project, gcp_project), after your confirmation", p.path)
+		return fmt.Sprintf("write the minimal local layer file at %s (version, project, gcp_project): it is a new file, so nothing is asked", p.path)
 	case p.seed:
 		return fmt.Sprintf("seed %s from the published project layer (generation %d), after your confirmation", p.path, p.gen)
 	case p.stale != nil:
@@ -563,16 +563,20 @@ func (p *layerPlan) planDetail() string {
 	return fmt.Sprintf("the local layer file is the published project layer (generation %d)", p.gen)
 }
 
-// Apply is the write. A coding agent's session never reaches it: the stage can
-// publish the object every repository of the project resolves against, and that
-// is a cloud write like any other.
+// Apply is the write. A coding agent's session reaches it only for the shell:
+// every other step of this stage can publish the object every repository of the
+// project resolves against, and that is a cloud write like any other, while the
+// shell is this machine's own file — the landing pad a project-layer write
+// needs, with nothing published — and it is the file `fugaro models use` sends
+// the session to `fugaro update` to find.
 func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
-	if marker := agentMarker(os.Getenv, s.e.r.stdinTerminal()); marker != "" {
-		return initflow.Outcome{}, &initflow.AgentError{Marker: marker}
-	}
+	marker := agentMarker(os.Getenv, s.e.r.stdinTerminal())
 	p, err := s.plan(ctx)
 	if err != nil {
 		return initflow.Outcome{}, err
+	}
+	if marker != "" && !p.shell {
+		return initflow.Outcome{}, &initflow.AgentError{Marker: marker}
 	}
 	switch {
 	case p.skip != "":
@@ -600,7 +604,7 @@ func (s *layerStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outc
 		}
 		return s.publish(ctx, env, p)
 	case p.shell:
-		return s.writeShell(env, p)
+		return s.writeShell(p)
 	case p.seed:
 		return s.seed(env, p)
 	case p.stale != nil:
@@ -704,11 +708,16 @@ func (s *layerStage) clearRigorPending(p *layerPlan) error {
 // nothing. The file is left unpublished: it carries nothing the owner wrote, so
 // publishing it would put an empty layer in front of every repository of the
 // project, and the owner's first edit is what `fugaro update` publishes.
-func (s *layerStage) writeShell(env initflow.Env, p *layerPlan) (initflow.Outcome, error) {
+//
+// Nothing is confirmed. The file is new: there is no document of the owner's to
+// replace and no secret in it, and the confirmation the stage's other three
+// writes ask is only ever answered by being at a terminal — so asking it here
+// would leave the update that creates the file unfinished in an agent's
+// session, and `models use` sends that session to this very command. The note
+// stands where the confirmation would have.
+func (s *layerStage) writeShell(p *layerPlan) (initflow.Outcome, error) {
 	w := s.e.r.w
-	if err := s.e.r.asking(func() error { return s.confirmWrite(p.lc, env, layerShellWhat) }); err != nil {
-		return initflow.Outcome{}, err
-	}
+	fmt.Fprintf(w, "note: %s\n", layerShellWhat)
 	if err := os.MkdirAll(filepath.Dir(p.path), 0o700); err != nil {
 		return initflow.Outcome{}, userErr("creating %s: %v", p.path, err)
 	}

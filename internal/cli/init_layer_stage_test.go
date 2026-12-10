@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/rigor"
@@ -326,6 +327,34 @@ func TestUpdateWritesTheMinimalLayerFileWhenNoneIsPublished(t *testing.T) {
 	}
 	if all := out + errOut + newestLog(t, "update"); !strings.HasPrefix(planRowOf(all, "layer"), markSkipped+" skipped") {
 		t.Errorf("the second update does not leave the shell as it is:\n%s", all)
+	}
+}
+
+// TestUpdateWritesTheMinimalLayerFileInAnAgentsSession: the file the shell case
+// writes is new, so nothing is confirmed and an agent's session — which the
+// stage's three other writes refuse, each replacing something — finishes the
+// update on a managed project. Without this the session ends the run with a
+// step left for the owner and writes no file, and `models use` sends it back
+// to that same update.
+func TestUpdateWritesTheMinimalLayerFileInAnAgentsSession(t *testing.T) {
+	r := newLayerRig(t, "")
+	// The gate reads the marks from the run's bucket, which this rig points at
+	// a directory: a managed project's creation fact goes there, or the session
+	// is refused the stage before its write is reached.
+	labelled(r.crm, initProject)
+	layerRigFile(t, filepath.Join(r.runs, filepath.FromSlash(managed.MarkerObject)), `{"version":1,"gcp_project":"`+initProject+`"}`)
+	t.Setenv("CLAUDECODE", "1") // a coding agent's session: no terminal to confirm at
+	path := localLayerPath(t)
+
+	out, errOut, err := executeStdin(t, "", "update")
+	if err != nil {
+		t.Fatalf("fugaro update in an agent's session: %v\n%s%s", err, out, errOut)
+	}
+	if data, rerr := os.ReadFile(path); rerr != nil || string(data) != "version: 1\nproject: "+initProjectName+"\ngcp_project: "+initProject+"\n" {
+		t.Errorf("the minimal layer file was not written: %v\n%q", rerr, data)
+	}
+	if _, ok := layerObject(t, r); ok {
+		t.Error("an object was published with nothing published before it")
 	}
 }
 
