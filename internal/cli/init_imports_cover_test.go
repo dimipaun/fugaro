@@ -137,6 +137,10 @@ func repoPlan(t *testing.T, stdin string, changes func(spec infra.RepoSpec) []pl
 		t.Fatal(err)
 	}
 	ri.ar.AddRepository(initProject, "us-east5", spec.Registry.RepositoryID, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label})
+	// The repository's own secret, live and marked the way discovery wants it:
+	// the one import this root's discovery still writes for the fixture.
+	ri.sm.Seed(gcp.SecretID(spec.Slug, "bitbucket-token"), map[string]string{
+		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label, gcp.LabelSecret: "bitbucket-token"}, []byte("repo-token"))
 	ri.setPlan(t, changes(spec)...)
 	c, err := newInitClients(t.Context(), lc)
 	if err != nil {
@@ -144,57 +148,6 @@ func repoPlan(t *testing.T, stdin string, changes func(spec infra.RepoSpec) []pl
 	}
 	_, _, err = r.planRepo(t.Context(), c, tfr, wd, spec, lc, infra.RepoRootOptions{}, true)
 	return out.String(), err, ri, wd.Root
-}
-
-// The repository root: the run confirmation covers a plan whose import is
-// exactly the one discovery wrote (the marked registry), and not a plan that
-// also imports something discovery never listed: that step says it is not
-// covered, and a person at the terminal is what applies it, with nothing
-// typed under its banner (T7).
-func TestRepositoryImportsCoveredOnlyAsDiscovered(t *testing.T) {
-	const registry = "module.repo.google_artifact_registry_repository.images[0]"
-	const stray = "module.repo.google_service_account.build[0]"
-	registryChange := func(spec infra.RepoSpec) planChange {
-		return importing(planChange{"address": registry, "type": "google_artifact_registry_repository",
-			"change": map[string]any{"actions": []string{"no-op"}, "before": map[string]any{}, "after": map[string]any{}}},
-			"projects/"+initProject+"/locations/us-east5/repositories/"+spec.Registry.RepositoryID)
-	}
-	strayID := func(spec infra.RepoSpec) string {
-		return "projects/" + initProject + "/serviceAccounts/" + spec.BuildServiceAccountEmail
-	}
-
-	t.Run("discovery's import", func(t *testing.T) {
-		out, err, ri, root := repoPlan(t, "", func(spec infra.RepoSpec) []planChange { return []planChange{registryChange(spec)} })
-		if err != nil {
-			t.Fatalf("%v\n%s", err, out)
-		}
-		if got := rootImports(t, root); len(got) != 1 || got[0].To != registry {
-			t.Fatalf("discovery wrote %v", got)
-		}
-		if _, step := prompts(out); step != 0 || strings.Contains(out, "not covered") ||
-			!strings.Contains(out, "covered by the run confirmation") || len(ri.ran(t, "apply")) != 1 {
-			t.Fatalf("%d per-step prompt(s), %d applies\n%s", step, len(ri.ran(t, "apply")), out)
-		}
-	})
-
-	t.Run("an import discovery did not write", func(t *testing.T) {
-		var id string
-		out, err, ri, _ := repoPlan(t, "", func(spec infra.RepoSpec) []planChange {
-			id = strayID(spec)
-			return []planChange{registryChange(spec), importing(planChange{"address": stray, "type": "google_service_account",
-				"change": map[string]any{"actions": []string{"no-op"}, "before": map[string]any{}, "after": map[string]any{}}}, id)}
-		})
-		if err != nil {
-			t.Fatalf("a person at the terminal is the answer: %v\n%s", err, out)
-		}
-		if got := len(ri.ran(t, "apply")); got != 1 {
-			t.Fatalf("%d applies, want 1\n%s", got, out)
-		}
-		want := "not covered by the run confirmation: the plan is outside what the review announced (" + stray + " (imports " + id + ", which this run's discovery did not find))"
-		if _, step := prompts(out); step != 1 || !strings.Contains(out, want) || !strings.Contains(out, "⚠ CONFIRM") {
-			t.Fatalf("%d per-step prompt(s): want %q in\n%s", step, want, out)
-		}
-	})
 }
 
 // The Firebase root, in the installation's own project (verified as Fugaro's

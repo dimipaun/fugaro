@@ -129,19 +129,16 @@ func assertMoneyStep(t *testing.T, out *syncBuf, spy *readSpy, reachable, confir
 	}
 }
 
-// The first billable image build of a repository: buildImages' own step
-// (cloudBuildBanner + askCovered), reached by the repository stage of an
-// update. The run's own answer reaches it in this door (D12's answer of
-// 2026-10-20, which is what lets a run that carries one cover the build), and
-// the gate judges no document that names it — the repository stage's document
-// is the Terraform plan, not the Cloud Build the step submits — so the person
-// at the terminal is the one who answers it, and a session with nobody there
-// leaves it.
+// A billable step of a repository's own, asked through askCovered: the run's
+// own answer reaches it in this door (D12's answer of 2026-10-20), and the gate
+// judges no document that names it — the repository stage's document is the
+// Terraform plan, not the step itself — so the person at the terminal is the
+// one who answers it, and a session with nobody there leaves it.
 func TestManagedBillableFirstBuildKeepsTheOwnersTerminal(t *testing.T) {
 	for _, tc := range moneyWorlds() {
 		t.Run(tc.what, func(t *testing.T) {
 			_, e, out, spy := managedTerminalUpdate(t, tc.managed, tc.terminal)
-			banner := cloudBuildBanner("acme/app", "app", "E2_HIGHCPU_8", "builder@acme.iam.gserviceaccount.com", "us-docker.pkg.dev/acme/images")
+			banner := "submits a Cloud Build for acme/app/app on E2_HIGHCPU_8, as builder@acme.iam.gserviceaccount.com (billable per build-minute)"
 			confirmed, reachable, err := e.r.askCovered(banner)
 			if err != nil {
 				t.Fatal(err)

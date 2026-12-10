@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	cloudbuild "google.golang.org/api/cloudbuild/v1"
+	"gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/images"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -274,7 +275,7 @@ func TestCatalogBuildRequestNamesNoSecret(t *testing.T) {
 	// mount resolved and the provider secret's variable are both gone.
 	for _, st := range b.Steps {
 		joined := strings.Join(st.Args, " ") + " " + strings.Join(st.Env, " ")
-		for _, gone := range []string{"projects/proj-1234/secrets/", gitTokenEnv, gitTokenEnv + "=", githubAppKeyEnv} {
+		for _, gone := range []string{"projects/proj-1234/secrets/", gitTokenEnv, gitTokenEnv + "=", "GITHUB_APP_KEY"} {
 			if strings.Contains(joined, gone) {
 				t.Fatalf("step %s still carries %q, want a build whose credential is the service's answer only", st.Id, joined)
 			}
@@ -674,9 +675,7 @@ func TestCatalogBuildRefusesAnImageOutsideTheSharedRegistry(t *testing.T) {
 	// another region of the same project therefore passes here and is refused
 	// where it matters, at the registry, whose grant is on one region's
 	// repository (build_shared, deploy/terraform/gcp/modules/repo/registry.tf).
-	// BuildSpec.check, which predates this path, has the same shape, so this
-	// is not a catalog build's own gap. Pinned so a change to it is not
-	// silent.
+	// Pinned so a change to it is not silent.
 	inRegion := s
 	inRegion.Image = "us-east1-docker.pkg.dev/proj-1234/" + regID + "/catalog-agent"
 	if _, err := CatalogBuildRequest("proj-1234", inRegion); err != nil {
@@ -700,12 +699,12 @@ func TestCatalogBuildRefusesAnImageOutsideTheSharedRegistry(t *testing.T) {
 // the account the module grants those roles to are the same one.
 //
 // The red step of this task was the fixture: with catalogBuildSpec naming the
-// identity, check and checkPrebuilt — which still required
-// BuildServiceAccountID(s.Slug) — refused the request with "the build service
-// account ... is not the repository's build account". The refusals at the end
-// are what the check says now, and they are why the identity is not merely
-// accepted but required: a build submitted as any other account would run
-// somewhere the installation's registry grants do not reach.
+// identity, check and checkPrebuilt — which still required the repository's own
+// build account — refused the request with "the build service account ... is
+// not the repository's build account". The refusals at the end are what the
+// check says now, and they are why the identity is not merely accepted but
+// required: a build submitted as any other account would run somewhere the
+// installation's registry grants do not reach.
 func TestCatalogBuildRunsAsTheBuildIdentity(t *testing.T) {
 	const project = "proj-1234"
 	identity := BuildIdentityEmail(project)
@@ -742,15 +741,10 @@ func TestCatalogBuildRunsAsTheBuildIdentity(t *testing.T) {
 	}
 
 	// Everything else a caller could name is refused, each for its own good
-	// reason: the repository's own build account is the value this task
-	// replaced (it dies with the repository's root), another repository's is
-	// an account of a repository this build has nothing to do with, a job's
-	// is an account Cloud Run runs, another project's identity holds nothing
-	// here, and an empty field is no account at all.
+	// reason: a job's account is one Cloud Run runs, another project's
+	// identity holds nothing here, and an empty field is no account at all.
 	slug := catalogSlug(t)
 	for _, tc := range []struct{ what, sa, want string }{
-		{"the repository's own build account", BuildServiceAccountID(slug) + "@" + project + ".iam.gserviceaccount.com", "is not the project's build identity"},
-		{"another repository's build account", BuildServiceAccountID(slug+"x") + "@" + project + ".iam.gserviceaccount.com", "is not the project's build identity"},
 		{"a job account", ServiceAccountID(slug, "web") + "@" + project + ".iam.gserviceaccount.com", "is not the project's build identity"},
 		{"the identity of another project", BuildIdentityEmail("proj-5678"), "is not the project's build identity"},
 		{"no account at all", "", "has no build identity"},
@@ -969,6 +963,18 @@ func TestCatalogBuildStepsRunTheScanBeforePromote(t *testing.T) {
 		if !strings.Contains(got.out, "BITBUCKET_TOKEN") {
 			t.Errorf("the failure does not name the variable:\n%s", got.out)
 		}
+		// The report the step hands the caller names the rule, the variable it
+		// matched and the severity, and never the value the variable holds:
+		// that is what the CLI prints, and a value there would put a credential
+		// in a line, a log and a document (CLAUDE.md).
+		for _, want := range []string{"fugaro-env-credential", "BITBUCKET_TOKEN", "CRITICAL"} {
+			if !strings.Contains(got.report, want) {
+				t.Errorf("the scan's report does not name %q:\n%s", want, got.report)
+			}
+		}
+		if strings.Contains(got.report, "fixture") {
+			t.Errorf("the scan's report carries the variable's value:\n%s", got.report)
+		}
 	})
 
 	t.Run("a finding trivy reports fails the build", func(t *testing.T) {
@@ -1055,6 +1061,9 @@ var catalogScanDigest = "sha256:" + strings.Repeat("d", 64)
 type catalogScanRun struct {
 	calls []string
 	out   string
+	// report is what the step copied to $BUILDER_OUTPUT/output, the findings
+	// images/scan.sh wrote to SCAN_REPORT, "" when the step wrote none.
+	report string
 }
 
 // call returns the arguments of the step's first docker call whose subcommand
@@ -1137,6 +1146,10 @@ exit 0
 		"FAKE_DOCKER_CALLS=" + calls, "FAKE_DOCKER_ROOTFS=" + rootfs, "FAKE_DOCKER_CONFIG=" + config,
 		"FAKE_DOCKER_SAVE=" + save,
 		"OUT=" + out, "SCANDIR=" + scan, "TRIVY_CACHE_DIR=" + filepath.Join(dir, "trivy"),
+		// The step copies its report to $BUILDER_OUTPUT/output, which Cloud
+		// Build sets in a real build: the shim stands it in where the smoke
+		// step's own already does.
+		"BUILDER_OUTPUT=" + out,
 	}
 	for _, e := range st.Env {
 		switch {
@@ -1155,6 +1168,12 @@ exit 0
 	run := catalogScanRun{out: string(data)}
 	if raw, err := os.ReadFile(calls); err == nil {
 		run.calls = strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	}
+	// The step copies the scan's report to $BUILDER_OUTPUT/output, which Cloud
+	// Build reads back per step; BUILDER_OUTPUT is out here, as it is for the
+	// smoke step's own shim.
+	if raw, err := os.ReadFile(filepath.Join(out, "output")); err == nil {
+		run.report = string(raw)
 	}
 	return run, err
 }
@@ -1338,9 +1357,8 @@ func TestCatalogContextEntryBuildsTheCopiedDockerfile(t *testing.T) {
 
 // TestCatalogBuildWithoutAContextBuildsTheCopiedDefinition: an entry that names
 // no context builds the directory the derived path already builds — the copied
-// definition's own — and the derived build, which runs the same template, states
-// the same one (F23's regression grammar: the build step and what it builds are
-// unchanged, and what changed is where its Dockerfile gets the repository's
+// definition's own (F23's regression grammar: the build step and what it builds
+// are unchanged, and what changed is where its Dockerfile gets the repository's
 // files from). The clone step is in this request too, at the commit the copied
 // definition was taken from, and it writes the checkout the entry's build copies
 // as an image — it is not the directory this build step builds from.
@@ -1350,17 +1368,9 @@ func TestCatalogBuildWithoutAContextBuildsTheCopiedDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The substitution the template's build step reads keeps its default, and
-	// the derived build states the same one.
+	// The substitution the template's build step reads keeps its default.
 	if got := b.Substitutions["_CONTEXT_DIR"]; got != contextDirDefault {
 		t.Fatalf("_CONTEXT_DIR = %q, want %q", got, contextDirDefault)
-	}
-	derived, err := BuildRequest("proj-1234", buildSpec(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := derived.Substitutions["_CONTEXT_DIR"]; got != contextDirDefault {
-		t.Fatalf("the derived build's _CONTEXT_DIR = %q, want %q", got, contextDirDefault)
 	}
 	// The Dockerfile is the copied one, and the positional context is the
 	// directory it lives in: the checkout the clone step wrote is an image and
@@ -1369,11 +1379,8 @@ func TestCatalogBuildWithoutAContextBuildsTheCopiedDefinition(t *testing.T) {
 	if !strings.Contains(script, "--file /workspace/context/Dockerfile") || !strings.Contains(script, `--tag "$$candidate" "$$CONTEXT_DIR"`) {
 		t.Fatalf("the build step does not build the copied definition: %q", script)
 	}
-	// The derived build is handed no checkout at all: it clones in its own
-	// Dockerfile, with the credential, which is what a catalog entry may no
-	// longer do (B8 is the catalog path's).
-	if derivedBuild := strings.Join(step(t, derived, "build").Args, "\n"); strings.Contains(derivedBuild, catalogCloneImage) {
-		t.Fatalf("the derived build is handed a checkout it does not have: %q", derivedBuild)
+	if strings.Contains(script, catalogCloneImage) {
+		t.Fatalf("the build step is handed a checkout it does not have: %q", script)
 	}
 }
 
@@ -2069,8 +2076,8 @@ func TestPrebuiltEntrySmoked(t *testing.T) {
 		"no entry":                   func(s *CatalogBuildSpec) { s.Entry = "" },
 		"no repository":              func(s *CatalogBuildSpec) { s.Slug = "" },
 		"no build identity":          func(s *CatalogBuildSpec) { s.ServiceAccount = "" },
-		"the repository's build account": func(s *CatalogBuildSpec) {
-			s.ServiceAccount = BuildServiceAccountID(catalogSlug(t)) + "@proj-1234.iam.gserviceaccount.com"
+		"an account that is not the identity": func(s *CatalogBuildSpec) {
+			s.ServiceAccount = "someone@proj-1234.iam.gserviceaccount.com"
 		},
 		"a smoke with no tools":    func(s *CatalogBuildSpec) { s.Selftest = []byte(`{"tools":"none"}`) },
 		"a smoke that is not JSON": func(s *CatalogBuildSpec) { s.Selftest = []byte("critical") },
@@ -2168,4 +2175,95 @@ exit 0
 		run.digest = strings.TrimSpace(string(raw))
 	}
 	return run, err
+}
+
+// scanFileBytes decodes one of the leak scan's two files out of a build
+// request: the chunks scanChunks collects, joined and base64-decoded, which is
+// what the step before the scan does.
+func scanFileBytes(t *testing.T, subs map[string]string, prefix string) []byte {
+	t.Helper()
+	joined := strings.Join(scanChunks(t, subs, prefix), "")
+	data, err := base64.StdEncoding.DecodeString(joined)
+	if err != nil {
+		t.Fatalf("%s does not decode: %v", prefix, err)
+	}
+	return data
+}
+
+// TestCatalogBuildScanCarriesTheProjectsAllowances: the leak scan a catalog
+// build runs uses the project's own allowances (issue #5146) — the ones the
+// operator wrote with `fugaro image allow add` and `fugaro update` published —
+// so a public sample a dependency ships is excused in the build as it is in
+// the nightly rebuild. The allowances are appended to the Trivy config the
+// request carries, each as one allow-rule naming the rule and the path, so the
+// embedded rules and the config's own allowances are left as they are.
+//
+// A build with no allowance carries the embedded config byte for byte, and an
+// allowance that would cover every path is refused before a request is built,
+// so a project cannot turn a rule off by a pattern that matches everything.
+func TestCatalogBuildScanCarriesTheProjectsAllowances(t *testing.T) {
+	// No allowance: the embedded config, unchanged.
+	plain := catalogBuildSpec(t)
+	b, err := CatalogBuildRequest("proj-1234", plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(scanFileBytes(t, b.Substitutions, "_TRIVY_SECRET_B64")); got != string(images.TrivySecretConfig) {
+		t.Errorf("a build with no allowance carries %d bytes of Trivy config, and the embedded file is %d: an allowance the project did not write reached the build", len(got), len(images.TrivySecretConfig))
+	}
+
+	s := catalogBuildSpec(t)
+	s.ScanAllow = []config.ScanAllowance{
+		{Rule: "gcp-service-account", Path: `^home/fugaro/go/pkg/mod/gocloud\.dev@[^/]+/blob/gcsblob/gcsblob\.go$`, Description: "gocloud.dev's placeholder service-account JSON"},
+		{Rule: "fugaro-netrc", Path: `^home/fugaro/\.netrc$`},
+	}
+	b, err = CatalogBuildRequest("proj-1234", s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(scanFileBytes(t, b.Substitutions, "_TRIVY_SECRET_B64"))
+	if !strings.HasPrefix(got, string(images.TrivySecretConfig)) {
+		t.Fatalf("the config's own rules and allowances are not the embedded ones with the project's appended:\n%s", got)
+	}
+	for _, want := range []string{
+		"- id: 'gcp-service-account'",
+		`path: '^home/fugaro/go/pkg/mod/gocloud\.dev@[^/]+/blob/gcsblob/gcsblob\.go$'`,
+		"- id: 'fugaro-netrc'",
+		`path: '^home/fugaro/\.netrc$'`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the Trivy config the build carries lacks %q:\n%s", want, got)
+		}
+	}
+	// The appended text parses as YAML and is one allow-rule per allowance: a
+	// config Trivy cannot read is a scan that never runs.
+	var cfg struct {
+		AllowRules []struct {
+			ID   string `yaml:"id"`
+			Path string `yaml:"path"`
+		} `yaml:"allow-rules"`
+	}
+	if err := yaml.Unmarshal([]byte(got), &cfg); err != nil {
+		t.Fatalf("the config the build carries does not parse: %v\n%s", err, got)
+	}
+	if len(cfg.AllowRules) < 2 {
+		t.Fatalf("the config lists %d allow-rules, and the project's two were appended to the file's own", len(cfg.AllowRules))
+	}
+	// The project's allowance is the last pair, and each names both the rule
+	// and the path: a rule with no path, or a path with no rule, is refused
+	// where it is written and never reaches here.
+	last := cfg.AllowRules[len(cfg.AllowRules)-1]
+	if last.ID != "fugaro-netrc" || last.Path != `^home/fugaro/\.netrc$` {
+		t.Errorf("the last allow-rule is %+v, want the fugaro-netrc allowance the project wrote", last)
+	}
+
+	// An allowance that covers every path is refused before a request exists,
+	// so the build a project submits can never carry one.
+	for _, bad := range []string{"*", "**", ".*"} {
+		over := catalogBuildSpec(t)
+		over.ScanAllow = []config.ScanAllowance{{Rule: "gcp-service-account", Path: bad}}
+		if _, err := CatalogBuildRequest("proj-1234", over); err == nil {
+			t.Errorf("a build whose allowance covers every path (%q) was submitted: %v", bad, err)
+		}
+	}
 }

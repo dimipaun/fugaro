@@ -186,156 +186,39 @@ func TestUpdateSwitchesJobs(t *testing.T) {
 	}
 }
 
-// TestUpdateSkipsWithMissingPiece: each of D3604's four pieces on its own, and
-// the records a piece is there but unusable through: a mapped repository the
-// credentials service does not serve, an entry no build has produced, and a
-// piece's own record this run cannot read. Every case drops the whole mapping —
-// a written map with no entry, which is how a published one is taken away — so
-// an installation that switched too early is put back on the per-account jobs,
-// and every case names every piece the switch waits for, on one line.
-func TestUpdateSkipsWithMissingPiece(t *testing.T) {
-	for _, tc := range []struct{ name, off string }{
-		{name: "launcher-does-not-mint", off: "launcher-does-not-mint"},
-		{name: "secrets-brokering's switch", off: "secrets-brokering's switch"},
-		{name: "the App key served by the service (#907)", off: "the App key served by the service (#907)"},
-		{name: "model-credentials-routing release 2", off: "model-credentials-routing release 2"},
+// TestUpdateKeepsTheMappingWhateverPieceIsMissing: every piece D3604 named, on
+// its own and the shipped App-key one in particular (the list it reads is empty
+// in every release), no longer drops the mapping. Since J5d-a a workflow the
+// node does not map is refused at launch, so a dropped map refuses every launch
+// of the project (the 0.38.0 regression). An unbuilt entry is named and kept.
+func TestUpdateKeepsTheMappingWhateverPieceIsMissing(t *testing.T) {
+	for _, off := range []string{
+		"launcher-does-not-mint",
+		"secrets-brokering's switch",
+		"the App key served by the service (#907)",
+		"model-credentials-routing release 2",
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h, _ := jobModelGateRig(t, []string{tc.off}, true)
-			if h.s.e.jobModelSwitch(t.Context()) {
-				t.Fatalf("the gate switched with %s missing:\n%s", tc.name, h.out.String())
+		t.Run(off, func(t *testing.T) {
+			h, entry := jobModelGateRig(t, []string{off}, true)
+			if !h.s.e.jobModelSwitch(t.Context()) {
+				t.Fatalf("the switch was withheld with %s missing:\n%s", off, h.out.String())
 			}
-			if want := "shared job: missing " + tc.name; !strings.Contains(h.out.String(), want) {
-				t.Errorf("the skip does not name %s:\n%s", tc.name, h.out.String())
-			}
-			got := h.s.e.lc.WorkflowImages
-			if got == nil || len(got) != 0 {
-				t.Errorf("the mapping the gate left is %v, want a written map with no entry: a nil one leaves a published mapping where it is", got)
-			}
-			if pub := workflowImagesForPublish(h.s.e.lc, nil); pub != nil {
-				t.Errorf("the publisher would write %v, want no workflow_images at all", pub)
+			if got := workflowImagesForPublish(h.s.e.lc, nil); got["bitbucket/acme/other/web"] != entry {
+				t.Errorf("the publisher would write %v, want the workflow on %s", got, entry)
 			}
 		})
 	}
 
-	t.Run("several pieces at once", func(t *testing.T) {
-		// D3604's order is a chain, so an installation that has moved none of it
-		// lacks several pieces at once: the one line names them all, in the
-		// order the gate reads them, so a person works through the whole list
-		// instead of learning of one piece per update.
-		h, _ := jobModelGateRig(t, []string{"launcher-does-not-mint", "model-credentials-routing release 2"}, true)
-		if h.s.e.jobModelSwitch(t.Context()) {
-			t.Fatalf("the gate switched with two pieces missing:\n%s", h.out.String())
-		}
-		out := h.out.String()
-		want := "shared job: missing launcher-does-not-mint, model-credentials-routing release 2"
-		if !strings.Contains(out, want) {
-			t.Errorf("the skip does not name both missing pieces in one line, want %q:\n%s", want, out)
-		}
-		if n := strings.Count(out, "shared job: missing"); n != 1 {
-			t.Errorf("the skip named the missing pieces on %d lines, want one:\n%s", n, out)
-		}
-		if got := h.s.e.lc.WorkflowImages; len(got) != 0 {
-			t.Errorf("the mapping the gate left is %v, want a written map with no entry", got)
-		}
-	})
-
-	t.Run("the model class not served to a shared job", func(t *testing.T) {
-		h, _ := jobModelGateRig(t, nil, true)
-		// Piece three is two conditions (KS16): the App key in the served list,
-		// which the rig toggles, and the model class served to a shared job,
-		// which the shipped release fills. This takes the second back, so a
-		// release that stopped serving the class cannot switch with the piece
-		// half there.
-		prev := config.SharedJobServedClasses
-		config.SharedJobServedClasses = nil
-		t.Cleanup(func() { config.SharedJobServedClasses = prev })
-		if h.s.e.jobModelSwitch(t.Context()) {
-			t.Fatalf("the gate switched with the model class not served to a shared job:\n%s", h.out.String())
-		}
-		want := "shared job: missing the App key served by the service (#907)"
-		if out := h.out.String(); !strings.Contains(out, want) {
-			t.Errorf("the skip does not name the App-key piece:\n%s", out)
-		}
-		if got := h.s.e.lc.WorkflowImages; len(got) != 0 {
-			t.Errorf("the mapping was kept with the App-key piece half there: %v", got)
-		}
-	})
-
-	t.Run("a node migrated to release 1 alone", func(t *testing.T) {
-		// The key RT4 publishes is release 1's own marker (credsvc's
-		// `migrated`), not release 2's: a node that carries `model_routing` and
-		// nothing release 2's X3 writes has not had the removals, so the switch
-		// must still wait even though every other piece is recorded.
-		h, _ := jobModelGateRigNode(t, nil, true, jobModelRoutedNode())
-		if h.s.e.jobModelSwitch(t.Context()) {
-			t.Fatalf("the gate switched on a node migrated to release 1 alone:\n%s", h.out.String())
-		}
-		want := "shared job: missing model-credentials-routing release 2"
-		if out := h.out.String(); !strings.Contains(out, want) {
-			t.Errorf("the skip does not name release 2:\n%s", out)
-		}
-		if got := h.s.e.lc.WorkflowImages; len(got) != 0 {
-			t.Errorf("the mapping was kept on a release-1 node: %v", got)
-		}
-	})
-
-	t.Run("a mapped repository the service does not serve", func(t *testing.T) {
-		h, _ := jobModelGateRig(t, nil, true)
-		// The rig serves the mapped repository; this takes that back and leaves
-		// another repository of the project served, which is the state a check
-		// of the project as a whole passes on and a run on a profile job cannot
-		// authenticate under: the job mounts no key of its own.
-		e := h.s.e
-		mapped := e.lc.Repos["acme/other"]
-		mapped.ProviderKeysServed, mapped.StageAccountServed = nil, nil
-		e.lc.Repos["acme/other"] = mapped
-		if !e.lc.Repos["acme/app"].ProviderKeysServedOn() {
-			t.Fatal("the rig leaves acme/app unserved too, so this case says nothing about judging the mapped repository")
-		}
-		if e.jobModelSwitch(t.Context()) {
-			t.Fatalf("the gate switched over a mapped repository the service does not serve:\n%s", h.out.String())
-		}
-		want := "shared job: missing secrets-brokering's switch for acme/other"
-		if out := h.out.String(); !strings.Contains(out, want) {
-			t.Errorf("the skip does not name the unserved repository:\n%s", out)
-		}
-		if got := e.lc.WorkflowImages; len(got) != 0 {
-			t.Errorf("the mapping was kept over an unserved repository: %v", got)
-		}
-	})
-
 	t.Run("an entry no build has produced", func(t *testing.T) {
 		h, entry := jobModelGateRig(t, nil, false)
-		if h.s.e.jobModelSwitch(t.Context()) {
-			t.Fatalf("the gate switched with no build record for %s:\n%s", entry, h.out.String())
+		if !h.s.e.jobModelSwitch(t.Context()) {
+			t.Fatalf("the switch was withheld for an unbuilt entry:\n%s", h.out.String())
 		}
-		out := h.out.String()
-		if !strings.Contains(out, "no build has produced yet") || !strings.Contains(out, entry) {
-			t.Errorf("the skip does not name the unbuilt entry %s:\n%s", entry, out)
+		if out := h.out.String(); !strings.Contains(out, "is not built yet") || !strings.Contains(out, entry) {
+			t.Errorf("the unbuilt entry %s is not named:\n%s", entry, out)
 		}
-		if got := h.s.e.lc.WorkflowImages; len(got) != 0 {
-			t.Errorf("the mapping was kept over an unbuilt entry: %v", got)
-		}
-	})
-
-	t.Run("a record this run cannot read", func(t *testing.T) {
-		h, _ := jobModelGateRig(t, nil, true)
-		// The installation's tfvars with a value this build cannot read: the
-		// piece is not absent, its record is unusable, and the two are told
-		// apart by name so a person fixes the right thing.
-		if err := os.WriteFile(jobModelVarsPath(t), []byte(`{"people_minter": "no"}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if h.s.e.jobModelSwitch(t.Context()) {
-			t.Fatalf("the gate switched over a record it could not read:\n%s", h.out.String())
-		}
-		out := h.out.String()
-		if !strings.Contains(out, "reading launcher-does-not-mint failed") || !strings.Contains(out, "not a bool") {
-			t.Errorf("the skip does not name the failed read:\n%s", out)
-		}
-		if got := h.s.e.lc.WorkflowImages; len(got) != 0 {
-			t.Errorf("the mapping was kept over a failed read: %v", got)
+		if len(h.s.e.lc.WorkflowImages) == 0 {
+			t.Error("the mapping was dropped over an unbuilt entry")
 		}
 	})
 }

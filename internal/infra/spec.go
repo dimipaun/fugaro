@@ -1089,9 +1089,7 @@ func (c *repoCtx) resolveBitbucketProxied() error {
 // (WorkflowSpec.BuildSecrets, which RepoSpec gathers) empties with the class
 // "build", and the check job's mount empties with either class — the job runs
 // as the build account, so the accessor its mount is read under is the one
-// the class "build" takes away (C2.3). internal/backend/gcp's BuildRequest
-// reads the same list for the request's own mounts, beside the service
-// address the build paths in internal/cli put on the spec.
+// the class "build" takes away (C2.3).
 func (c *repoCtx) buildServes(class string) bool {
 	return c.credentialsServiceAddressed && config.BuildServesClass(class)
 }
@@ -1763,8 +1761,7 @@ func (c *repoCtx) workflow(name string) (WorkflowSpec, error) {
 	// these secrets — its credential step fetches the git credential and the
 	// workflow's own build secrets there instead (B4.5) — so the list is empty
 	// and modules/repo/build.tf drops the accessor with it. It is the same list
-	// modules/repo/build.tf reads through local.build_mounts_served, and
-	// internal/backend/gcp's BuildRequest reads the same class for the request.
+	// modules/repo/build.tf reads through local.build_mounts_served.
 	if !c.buildMountsServed() {
 		ws.BuildSecrets = []string{c.gitSecret}
 		for _, s := range w.Secrets {
@@ -2623,8 +2620,7 @@ func (rs RepoSpec) DropsBitbucketToken() bool {
 // mounts away: the build account's accessor list (RepoSpec.BuildSecrets, which
 // Addresses turns into one google_secret_manager_secret_iam_member.build per
 // name, and modules/repo/build.tf's for_each reads beside it) and, with it, the
-// request's availableSecrets and the build step's own secrets
-// (internal/backend/gcp's BuildRequest, D2077).
+// request's availableSecrets and the build step's own secrets (D2077).
 //
 // It is buildServes(config.BuildSecretClassBuild) for a caller that has to
 // decide from the finished spec rather than while building it — the guard's own

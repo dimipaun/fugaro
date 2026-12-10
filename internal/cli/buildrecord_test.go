@@ -28,11 +28,10 @@ func buildRecordAt(t *testing.T, f *cloudFixture, r imagecheck.Build) {
 // build findable: its ID, the region it ran in, the step it stopped at and the
 // command that reads its log.
 //
-// The submission that writes it is the converge's own first build and fugaro
-// image refresh (submitAndWait, init.go, whose own tests assert the record it
-// leaves); the derived build this test used to drive that submission through
-// is gone (D3817), so the record is written here as that submission writes it
-// and what the test holds is the reader: drop the `last build:` line from
+// The submission that writes it is a catalog build's (gcp.SubmitCatalog); the
+// per-repository build this test used to drive that submission through is
+// gone (D3817), so the record is written here as a submission writes it and
+// what the test holds is the reader: drop the `last build:` line from
 // runImageStatus and it fails.
 func TestImageStatusNamesTheLastFailedBuild(t *testing.T) {
 	_, f := cloudBuildCheckout(t, false)

@@ -25,6 +25,10 @@ from any directory.
   the `budget.mode` removal and the backlog fold cover every enrolled repository of the project.
 - **The default branch, not the working tree.** Each repository is read from its default branch on
   the code host. No working tree is read, and no local edit changes what `update` does.
+  *Amended 2026-12-10:* the one write the update makes in a checkout is the retired `agent.auth`,
+  which it takes out of that checkout's `fugaro.yaml` after reading it — one edit the person
+  reviews and commits (**#5124**) — and every other repository value is still read at the default
+  branch and left to the person as a notice or a diff.
 - **Never a silent skip.** A repository `update` cannot read, or a value only a person can supply
   for it, gets one line naming the repository and the fix.
 - **Unchanged rules.** `fugaro update` stays the whole upgrade (CLAUDE.md HARD RULE). It stays safe
@@ -170,7 +174,8 @@ bump.
    Its stage is needs-you, every other repository is converged, and the default catalog entry is
    held while any repository is unread.
 5. A default branch holding the plugin pin or `budget.mode: off` gives the same line from `update`
-   and `doctor`. No working tree is written.
+   and `doctor`. No working tree is written for either — the update's only working-tree write is
+   the retired `agent.auth` it takes out of a checkout (**#5124**, the principle above).
 6. Backlog items on one repository's default branch are folded once under that repository, from
    any directory.
 7. `TestUpdateLeavesARunInFlightRunning` passes on a two-repository project.

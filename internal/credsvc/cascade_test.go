@@ -286,38 +286,41 @@ func TestCascadeOAuthOnlyWaits(t *testing.T) {
 	}
 }
 
-// TestCascadeAutoFallsToB: D152's first half. The same state under
-// `fallback: auto` moves to the project's own paid key, which is real money and
-// so carries tier B on the answer. It is not a switch: the switch record is for
-// a move between credentials of one cascade, and this call's cascade never had
-// a credential to move off.
-func TestCascadeAutoFallsToB(t *testing.T) {
+// TestCascadeNeverFallsToB is D152's first half as T3a leaves it. The same
+// state under `fallback: auto` used to move to the project's own paid key; the
+// paid key reaches a call through the routing chain alone now (R4, T3a), so the
+// cascade answers the wait it would otherwise answer and the run is told to
+// wait for a subscription token rather than spend the project's money behind
+// the project's back.
+//
+// The state is the one the fallback was written for — every tier-A account held
+// with a reset in hand — and the reset is what the answer names, which is the
+// half that tells "waits" from "refused": a selection that found nothing usable
+// at all answers ErrNoCredential and names no instant.
+func TestCascadeNeverFallsToB(t *testing.T) {
 	s := newSvc(t) // the fixture's policy is `fallback: auto`
 	held := s.now.Add(6 * time.Hour)
 	s.hold("alice", s.now.Add(-time.Minute), held)
 	s.hold("default", s.now.Add(-time.Minute), held)
 	resp, body := s.call(t, callBody("paid"))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the answer is %d, want the paid key's 200: %s", resp.StatusCode, body)
+	if resp.StatusCode != StatusExhaustedUntil {
+		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusExhaustedUntil, body)
 	}
-	if got := resp.Header.Get(HeaderTier); got != TierB {
-		t.Errorf("%s = %q, want %q: the project's own key is real money", HeaderTier, got, TierB)
+	eu, ok, err := ReadExhaustedUntil(resp.StatusCode, body)
+	if err != nil {
+		t.Fatalf("the wait is not one this contract can read: %v", err)
 	}
-	if got := resp.Header.Get(HeaderCredential); got != "anthropic-api-key" {
-		t.Errorf("%s = %q, want the project's key", HeaderCredential, got)
+	if !ok {
+		t.Fatalf("the answer is not an exhausted_until: %s", body)
 	}
-	if got := resp.Header.Get(HeaderSwitch); got != "" {
-		t.Errorf("%s = %q, want none: a tier change is not a switch", HeaderSwitch, got)
+	if !eu.ResetAt.Equal(held) {
+		t.Errorf("the wait is until %v, want %v", eu.ResetAt, held)
 	}
-	if n := s.up.Count(); n != 1 {
-		t.Fatalf("the upstream saw %d requests, want 1", n)
+	if got := resp.Header.Get(HeaderTier); got != "" {
+		t.Errorf("%s = %q, want none: no credential served the call", HeaderTier, got)
 	}
-	req := s.up.Seen()[0]
-	if got := req.Header.Get("x-api-key"); got != fakeCred(t, "paid") {
-		t.Error("the call did not carry the project's key")
-	}
-	if got := req.Header.Get("Authorization"); got != "" {
-		t.Error("the call carried an Authorization header a tier-B call must not have")
+	if n := s.up.Count(); n != 0 {
+		t.Fatalf("the upstream saw %d requests, want none: the run waits, and the paid key is not a way around it", n)
 	}
 }
 
@@ -372,7 +375,7 @@ func TestCascadeStickyAcrossCalls(t *testing.T) {
 // admission rather than of the order.
 func TestCascadeUsesAdmittedAccountsOnly(t *testing.T) {
 	s := newSvcWith(t, func(s *svc, _ *Config) {
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default"))
+		admitOnly(t, s, testRepo, "default")
 	})
 	resp, _ := s.call(t, callBody("admitted"))
 	if resp.StatusCode != http.StatusOK {
@@ -391,8 +394,8 @@ func TestCascadeUsesAdmittedAccountsOnly(t *testing.T) {
 	if strings.Contains(auth, fakeCred(t, testAccount)) {
 		t.Fatal("the call carried the account the repository is not admitted to")
 	}
-	if got := s.policy.readAdmissions(); !slices.Equal(got, []string{s.slug}) {
-		t.Errorf("the admissions read were %v, want just this repository's", got)
+	if got := s.policy.readAdmissions(); len(got) != 0 {
+		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 	}
 }
 
@@ -770,7 +773,7 @@ func providerReviewSvc(t *testing.T) *svc {
 			`"default": {"allow_repos": ["`+testRepo+`"]},
 				"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]},
 				"`+config.ProviderKeyAccount+`": {"allow_repos": ["`+testRepo+`"]}`))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.ProviderKeyAccount))
+		admitOnly(t, s, testRepo, config.ProviderKeyAccount)
 	})
 }
 
@@ -792,7 +795,7 @@ func providerNameAccountReviewSvc(t *testing.T) *svc {
 				"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]},
 				"`+config.ProviderKeyAccount+`": {"allow_repos": ["`+testRepo+`"]},
 				"`+config.ProviderKeySecret+`": {"allow_repos": ["`+testRepo+`"]}`))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.ProviderKeyAccount, config.ProviderKeySecret))
+		admitOnly(t, s, testRepo, config.ProviderKeyAccount, config.ProviderKeySecret)
 	})
 }
 
@@ -1110,20 +1113,20 @@ func TestServiceNeverEchoesTheCredentialInTheAnswerBody(t *testing.T) {
 	oauthOnly := func(t *testing.T) []byte {
 		return []byte(config.ClaudeOAuthToken + ": " + fakeCred(t, "default") + "\n")
 	}
-	keyOnly := func(t *testing.T) []byte {
-		return []byte(config.AnthropicSecret + ": " + fakeCred(t, "paid") + "\n")
-	}
 	cases := []struct {
 		name   string
 		bundle func(*testing.T) []byte
 		what   string
 		status int
 		split  bool
+		// chain is whether the call goes out on a paid key, which reaches a
+		// call through the routing chain alone (R4, T3a).
+		chain bool
 	}{
 		{name: "a tier-A 200 that echoes the token", bundle: oauthOnly, what: "default", status: http.StatusOK},
 		{name: "a tier-A 200 that echoes it across two reads", bundle: oauthOnly, what: "default", status: http.StatusOK, split: true},
-		{name: "a tier-B 400 that echoes the paid key", bundle: keyOnly, what: "paid", status: http.StatusBadRequest},
-		{name: "a tier-B 400 that echoes it across two reads", bundle: keyOnly, what: "paid", status: http.StatusBadRequest, split: true},
+		{name: "a tier-B 400 that echoes the paid key", what: "paid", status: http.StatusBadRequest, chain: true},
+		{name: "a tier-B 400 that echoes it across two reads", what: "paid", status: http.StatusBadRequest, split: true, chain: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1136,7 +1139,11 @@ func TestServiceNeverEchoesTheCredentialInTheAnswerBody(t *testing.T) {
 				tr.chunk = strings.Index(answer, cred) + 3
 			}
 			s := newSvcWith(t, func(s *svc, c *Config) {
-				s.src.docs = [][]byte{tc.bundle(t)}
+				if tc.chain {
+					paidOnTheChain(t, s)
+				} else {
+					s.src.docs = [][]byte{tc.bundle(t)}
+				}
 				c.Client = &http.Client{Transport: tr}
 			})
 			resp, body := s.call(t, callBody("echo"))
@@ -1329,7 +1336,7 @@ func TestServiceNamesTheTriedCredentialsOnEveryRefusal(t *testing.T) {
 		// so nothing but the two below can be considered or selected.
 		s.src.docs = [][]byte{[]byte(config.ClaudeOAuthToken + ": " + fakeCred(t, "default") + "\n" +
 			config.ClaudeOAuthTokenPrefix + testAccount + ": " + fakeCred(t, testAccount) + "\n")}
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default"))
+		admitOnly(t, s, testRepo, "default")
 	})
 	s.up.Script = []anthropicfake.Reply{{Status: http.StatusUnauthorized, Body: `{"type":"error","error":{"type":"authentication_error"}}`}}
 
@@ -1377,7 +1384,6 @@ func TestSettingsOfReadsAPolicyWithNoCredentialsBlock(t *testing.T) {
 	cases := []struct {
 		name        string
 		policy      *projectpolicy.Policy
-		wantFall    creds.Fallback
 		wantStops   bool
 		wantConc    int
 		wantBackoff time.Duration
@@ -1385,7 +1391,6 @@ func TestSettingsOfReadsAPolicyWithNoCredentialsBlock(t *testing.T) {
 		{
 			name:        "no policy at all",
 			policy:      nil,
-			wantFall:    creds.OAuthOnly,
 			wantStops:   true,
 			wantConc:    1,
 			wantBackoff: projectpolicy.DefaultBackoffCap,
@@ -1393,7 +1398,6 @@ func TestSettingsOfReadsAPolicyWithNoCredentialsBlock(t *testing.T) {
 		{
 			name:        "a policy with no credentials block",
 			policy:      decodeTestPolicy(t, testPolicyDocNoCredentials()),
-			wantFall:    creds.OAuthOnly,
 			wantStops:   true,
 			wantConc:    1,
 			wantBackoff: projectpolicy.DefaultBackoffCap,
@@ -1401,15 +1405,13 @@ func TestSettingsOfReadsAPolicyWithNoCredentialsBlock(t *testing.T) {
 		{
 			name:        "the written opt-outs",
 			policy:      decodeTestPolicy(t, testPolicyDocControls("oauth-only", false, 0)),
-			wantFall:    creds.OAuthOnly,
 			wantStops:   false,
 			wantConc:    0,
 			wantBackoff: projectpolicy.DefaultBackoffCap,
 		},
 		{
-			name:        "the written cascade",
+			name:        "the written controls",
 			policy:      decodeTestPolicy(t, testPolicyDocControls("auto", true, 3)),
-			wantFall:    creds.Auto,
 			wantStops:   true,
 			wantConc:    3,
 			wantBackoff: projectpolicy.DefaultBackoffCap,
@@ -1418,9 +1420,6 @@ func TestSettingsOfReadsAPolicyWithNoCredentialsBlock(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := settingsOf(tc.policy)
-			if got.Fallback != tc.wantFall {
-				t.Errorf("Fallback = %v, want %v", got.Fallback, tc.wantFall)
-			}
 			if got.StopAfterExhaustionPerWindow == nil {
 				t.Fatal("StopAfterExhaustionPerWindow is nil: the control in force is not readable")
 			}
@@ -1433,9 +1432,6 @@ func TestSettingsOfReadsAPolicyWithNoCredentialsBlock(t *testing.T) {
 			}
 			if *got.ConcurrencyPerToken != tc.wantConc {
 				t.Errorf("ConcurrencyPerToken = %d, want %d", *got.ConcurrencyPerToken, tc.wantConc)
-			}
-			if got.WaitThreshold != projectpolicy.DefaultWaitThreshold {
-				t.Errorf("WaitThreshold = %v, want the default %v", got.WaitThreshold, projectpolicy.DefaultWaitThreshold)
 			}
 			if got.BackoffCap != tc.wantBackoff {
 				t.Errorf("BackoffCap = %v, want %v", got.BackoffCap, tc.wantBackoff)
@@ -1662,10 +1658,10 @@ func TestARepositoryNotAdmittedToAMemberIsSkippedNotRefused(t *testing.T) {
 				"`+testAccount+`": {"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"]},
 				"`+testPoolAccount+`": {"allow_repos": ["`+testOtherRepo+`"]}`,
 				block))
-			// The repository's own node names all three: this sub-case is the
-			// second leg alone, so the first one must admit every member.
-			s.policy.admissions[s.slug] = decodeTestChild(t,
-				testChildDoc(config.DefaultClaudeAccount, testAccount, testPoolAccount))
+			// Every member's own record is the document's own and this sub-case
+			// reads it: the pool's second member admits this repository and its
+			// first does not, so the first is skipped by the admission and the
+			// second serves.
 		})
 		assertTheAdmittedMemberServes(t, s)
 	})

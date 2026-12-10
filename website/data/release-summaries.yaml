@@ -100,3 +100,4 @@ summaries:
   v0.32.1: Runs start again now that a run claims its identity once, and fugaro update rebuilds the job images even when one checkout is on another branch.
   v0.32.2: Cloud runs start again now that the agent no longer refuses to run inside the run sandbox, so every stage of a run can begin.
   v0.32.3: A cloud run that lasts over an hour now keeps its result instead of ending in an infrastructure error.
+  v0.38.0: What a run does when a credential is spent is one ordered list, every launch runs on a shared profile job, catalog builds belong to the project, an account's own reach decides what it may serve, and fugaro update does more of the upgrade itself.

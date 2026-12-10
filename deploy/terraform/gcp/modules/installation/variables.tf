@@ -693,18 +693,21 @@ variable "credentials_service" {
   # service whose environment is wrong does not serve at all, so an installation
   # that planned one would halt every run that reached it (D143). The two
   # project-shaped names are the same regex the account ID above is held to
-  # (Firebase project IDs have the same shape), the URLs are history.tf's own
-  # rule (https://<host>, no path), and the job table must not be empty: the
-  # service refuses a table that binds no run to a repository (an empty one is
-  # a service an operator would read as healthy while every run halted), so a
-  # plan that carries one is refused here instead of at the revision.
+  # (Firebase project IDs have the same shape), and the URLs are history.tf's own
+  # rule (https://<host>, no path).
   #
   # A row of job_accounts needs a provider and a repository, and its WORKFLOW is
   # deliberately not held to anything: the job model's switch takes the job out
   # of every row (J5c, internal/infra's CredentialsJobAccounts), and what such a
   # row still carries is the repository the launch scope resolves a slug with and
   # the repository's build is admitted by — the row the plan must carry rather
-  # than one it must refuse.
+  # than one it must refuse. The list itself may be EMPTY, which is a project
+  # with no repository at all: the service takes the repository from the run's
+  # own identity since T8 (docs/credentials-identity-repo, R1), so a project
+  # that has enrolled none has a service that admits nobody rather than a
+  # project that cannot have one — the key bundle container and the service
+  # deploy there, and the first repository onboarded reaches both without a
+  # Terraform change.
   #
   # review_job_accounts is held to the same rule for the reason the revision
   # refuses a row it cannot serve a call by (credsvc's AuthConfig: a review job
@@ -712,7 +715,7 @@ variable "credentials_service" {
   # refuse):
   # every row needs all three fields. The list itself may be EMPTY, which is an
   # installation that deploys no review variant and a service that admits no
-  # review caller — the fail-closed state, and not the empty coding table above.
+  # review caller — the fail-closed state, and the empty coding table's own.
   #
   # shared_job_accounts is held to the profile and the provider of every row,
   # and to a repositories list whose entries are all non-empty, and its ACCOUNT
@@ -729,7 +732,6 @@ variable "credentials_service" {
     condition = var.credentials_service == null ? true : (
       can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.credentials_service.firebase_project)) &&
       can(regex("^https://[a-z0-9.-]+$", var.credentials_service.rtdb_url)) &&
-      length(var.credentials_service.job_accounts) > 0 &&
       alltrue([for j in var.credentials_service.job_accounts :
         j.provider != "" && j.repo != ""
       ]) &&
@@ -744,7 +746,7 @@ variable "credentials_service" {
       ]) &&
       (try(var.credentials_service.url, null) == null || can(regex("^https://[a-z0-9.-]+$", var.credentials_service.url)))
     )
-    error_message = "credentials_service needs the Firebase project a run's identity is verified against (the shape of a project ID), the installation's realtime database URL (https://<database>.firebasedatabase.app or .firebaseio.com, without a path — the same rule history.rtdb_url is held to), at least one job as {provider, repo, workflow} with all three set (the service binds a run to a repository through them, and an empty table refuses every caller), every review job as {profile, provider, account} with all three set (the service derives the review job's account from them and serves a review call by the account the row names), every shared job with a profile and a provider and a repositories list holding no empty entry (an empty account is the profile's no-account coding job and is served), every GitHub App ID row with a repository and a 1-to-20 digit App ID (the number a read mint that names none is signed as), and, once it is known, its own URL in the same https://<host> form."
+    error_message = "credentials_service needs the Firebase project a run's identity is verified against (the shape of a project ID), the installation's realtime database URL (https://<database>.firebasedatabase.app or .firebaseio.com, without a path — the same rule history.rtdb_url is held to), every job as {provider, repo, workflow} with a provider and a repository set (an empty table is a project with no repository, whose service admits nobody), every review job as {profile, provider, account} with all three set (the service derives the review job's account from them and serves a review call by the account the row names), every shared job with a profile and a provider and a repositories list holding no empty entry (an empty account is the profile's no-account coding job and is served), every GitHub App ID row with a repository and a 1-to-20 digit App ID (the number a read mint that names none is signed as), and, once it is known, its own URL in the same https://<host> form."
   }
 
   # The identity half's three (LM12) are BARE ADDRESSES — the shape

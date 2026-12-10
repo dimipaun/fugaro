@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,7 +18,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/report"
 )
@@ -29,7 +27,7 @@ func newImageCmd() *cobra.Command {
 	cmd.AddCommand(newImageBuildCmd(), newImageRenderCmd(), newImageSelftestCmd(), newImageGitCredentialCmd(),
 		newImageGateCmd(), newImageRecordCmd(), newImageCheckCmd(), newImageStatusCmd(), newImageRefreshCmd(),
 		newImageLsCmd(), newImageAddCmd(), newImageRmCmd(), newImagePromoteCmd(), newImageSurveyCmd(), newImageMapCmd(),
-		newImagePruneCmd())
+		newImageAllowCmd(), newImagePruneCmd())
 	return cmd
 }
 
@@ -46,6 +44,9 @@ func newImageSelftestCmd() *cobra.Command {
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var spec image.SelftestSpec
+			// Strict on purpose: the spec lists the checks to run, hardening
+			// among them, and a check this reader does not know must be refused,
+			// not skipped, or the image passes a check it never ran.
 			dec := json.NewDecoder(cmd.InOrStdin())
 			dec.DisallowUnknownFields()
 			if err := dec.Decode(&spec); err != nil {
@@ -341,13 +342,6 @@ func openBuildCloud(ctx context.Context, o imageBuildOptions) (*cloudEnv, error)
 	return openCloud(ctx, o.cloud)
 }
 
-// cloudBuildBanner is what a Cloud Build does, said before it is submitted:
-// the one text fugaro image build and the converge's first build share.
-func cloudBuildBanner(repo, workflow, machineType, account, registry string) string {
-	return fmt.Sprintf("submits a Cloud Build for %s/%s on %s, as %s (billable per build-minute: a 13-minute build on E2_HIGHCPU_8 is about $0.21); it builds, smoke-tests and promotes the image into %s and records it",
-		repo, workflow, machineType, account, registry)
-}
-
 // buildRecordNote is a warning when bucket_url names a bucket other than
 // the runs bucket, where a build always records its image (the only one
 // its account may write), or "".
@@ -360,61 +354,6 @@ func buildRecordNote(lc *localcfg.Config) string {
 		return fmt.Sprintf("the build records its image in the runs bucket %s (the only bucket its account may write), not in bucket_url %s; ls and image status read it there", rec, lc.Bucket)
 	}
 	return fmt.Sprintf("the build records its image in the runs bucket %s (the only bucket its account may write), but ls and image status read bucket_url %s, so they won't see it", rec, lc.Bucket)
-}
-
-// buildServiceURL is the credentials service a build of repository repo has to
-// fetch its credentials from (B4.9, the S4 flip; D2076, D2077), and "" for a
-// build that holds them itself: an installation that deploys no service, and a
-// repository the switch holds off, whose build account keeps every accessor
-// and whose request keeps every mount (G9, D147). plan is whether the spec this
-// build is submitted against says the service serves it
-// (RepoSpec.BuildMountsServed), and err is the refusal for the one state a
-// build cannot be submitted in.
-//
-// Which repositories the switch serves is answered here, and never derived a
-// second time: a build that judged the switch for itself — on this machine's
-// budget.mode, or on an exact repos.<name> key — would submit a request naming
-// the secrets a root whose accessors are already gone cannot read, which Cloud
-// Build refuses, and the two ways it could be wrong are the two ways the
-// converge's own build would then fail.
-//
-// The two answers a build can be judged on are the plan this run is about to
-// apply (plan, the converge's own spec) and the root that is applied today, as
-// this machine records it — the installation's published block plus the record
-// of that root's last apply, which is the plan's own answer to the switch
-// written back by the apply that made it (localcfg.Repo.CredentialsServiceOn,
-// init_credentials' recordCredentialsServiceReady: "the one predicate, not a
-// second copy of its conjunction"). Either one being on is enough, and the
-// wider answer is the deliberate one: both are written by a state in which the
-// build account holds no accessor on the git credential or on the workflow's
-// own build secrets, so a request that named one of them is the request D2077
-// is about. The launch decides its job's address the same way and for the same
-// reason (credentialsServiceLaunchEnv, D143).
-//
-// The record is what answers for fugaro image build and the image refresh:
-// their spec is built from the checkout and carries no installation outputs
-// (buildSecrets' own note), so its own answer is off whatever the root was
-// applied with.
-//
-// The address is the installation's published one, and never a value of this
-// process's environment (configuredCredentialsServiceURL). A served repository
-// this config records no address for is a refusal and not a fallback: the
-// root it builds against holds no accessor on the git credential any more, so
-// a request submitted without the address would name no secret and no service
-// and fail at its credential step, long after it was billed.
-func buildServiceURL(lc *localcfg.Config, repo string, plan bool) (string, error) {
-	// A root applied while the build class was served still records the
-	// switch on; with the class withdrawn its build mounts again.
-	if !config.BuildServesClass(config.BuildSecretClassBuild) {
-		return "", nil
-	}
-	if !plan && !appliedBuildMountsServed(lc, repo) {
-		return "", nil
-	}
-	if url := configuredCredentialsServiceURL(lc); url != "" {
-		return url, nil
-	}
-	return "", userErr("repository %s reads its builds' credentials at the installation's credentials service, and this config records no address for it (credentials_service.url): its build account holds no accessor on the git credential any more, so a build submitted without the address would hold no credential at all. Run %s at the installation's own checkout — that records the service's address — and then run this again", repo, selfCommand()+" update")
 }
 
 // appliedBuildMountsServed is whether the repository's root is applied with the
@@ -437,105 +376,6 @@ func appliedBuildMountsServed(lc *localcfg.Config, repo string) bool {
 	}
 	_, ok := lc.RepoFor(repo)
 	return ok
-}
-
-// cloudBuildSpec is the Cloud Build build of workflow name of the
-// repository rs, from base, recording to bucket (gs://…, the local
-// config's RecordBucketURL): the one spec fugaro image build, the
-// converge's first build and the daily image check submit. gitSecretID is the
-// secret the build's clone reads (rs.Secrets[ws.GitSecret] would be the
-// repository's own copy, which Readiness may have resolved past: design
-// docs/project-secrets/spec.md §5), never looked up here, and "" for a
-// repository the credentials service serves, whose request names no secret
-// (CredentialsServiceURL, which the caller sets).
-func cloudBuildSpec(rs infra.RepoSpec, cfg *config.Config, name, base, machineType, bucket, gitSecretID string) (gcp.BuildSpec, error) {
-	if _, ok := rs.Workflows[name]; !ok {
-		return gcp.BuildSpec{}, userErr("fugaro.yaml has no workflow %q", name)
-	}
-	return gcp.BuildSpec{
-		Slug: rs.Slug, GitProvider: rs.Provider, RepoURL: rs.RepoURL, BaseBranch: cmp.Or(rs.BaseBranch, "main"), Workflow: name, Base: base,
-		Image:       gcp.ImageName(rs.RegistryPath, rs.Slug, name),
-		GitSecretID: gitSecretID, GitUser: rs.GitUser, GitHubAppID: rs.GitHubAppID,
-		ServiceAccount: rs.BuildServiceAccountEmail, MachineType: machineType,
-		WorkflowSecrets:    buildSecrets(rs, name, cfg.Workflows[name].Secrets),
-		Bucket:             bucket,
-		ProjectLayerSHA256: layerSHAOf(cfg),
-	}, nil
-}
-
-// buildSecrets are the workflow secrets a build of workflow name may read: one
-// entry per secret declared for it that the workflow's own deployment mounts,
-// and no entry at all for a name it does not.
-//
-// The mounts are the answer, and not the file's list, because D2313 makes the
-// two differ in both directions. A repository-level secret whose own container
-// holds no version has no mount — Readiness drops it, a secret_key_ref on a
-// container with no version being a job Cloud Run refuses to create — and a
-// build naming that container asks Cloud Build for a version no store may ever
-// put there, which Cloud Build refuses: `fugaro update` would build the image
-// of a repository the ruling says is brought up, fail every attempt, and take
-// every later stage with it, after the apply has landed. A repository-level
-// secret whose own container DOES hold a version keeps its mount, and its job
-// reads the value — Readiness's version check comes before the ruling's branch
-// — so a build that dropped it by the name's kind alone would build the image
-// without a credential the job is using.
-//
-// MountSecretID is the container of a mount, resolved by the precedence the
-// plan's own merge takes (the project's copy first, else the repository's
-// own). The file's (slug, name) would be the
-// repository's own for a name Readiness resolved to the project's copy, which
-// is not the container the job mounts.
-//
-// A served repository's own secrets are the one exception, and it is the same
-// answer read twice (B4.9, D2077): B3.8's dropVaultMounts takes them off the
-// job of a switched repository, so they are in no mount of the spec this is
-// read from, while the build still reads them — fetched from the credentials
-// service at the credential step, under the names the spec answered for the
-// module (WorkflowSpec.VaultSecretNames, the only place those names survive).
-//
-// The mounts are the deployment's answer, so what is read here has to be a
-// spec Readiness produced, and only the converge's first image build is handed
-// one (planRepo's spec, through offerBuilds to buildImages). Every other path
-// that builds a workflow — `fugaro image build`, the daily check's rebuild and
-// `fugaro update`'s image refresh — hands this a spec built from a file, and
-// none of them has Readiness's. The check job runs as this repository's own
-// build account, which holds an accessor on the secrets the repository mounts
-// and nothing wider, where answering needs every
-// declared name's versions, the containers' live policies, the jobs that exist
-// and the project's grants; and the two commands read the checkout they were
-// pointed at, because a command that ran the apply's discovery and its
-// refusals would be making the apply's decision rather than building the
-// workflow it was asked for. Such a spec mounts every name its workflow
-// declares, resolved to the repository's own container, so a build of it names
-// what the same command named before the ruling: a versionless name — one the
-// project covers, or one D2313's door ignores — reaches the request, and Cloud
-// Build refuses that build.
-func buildSecrets(rs infra.RepoSpec, name string, declared []config.Secret) []gcp.BuildSecret {
-	ws := rs.Workflows[name]
-	reads := make(map[string]bool, len(ws.SecretEnv)+len(ws.VaultSecretNames))
-	for _, logical := range ws.SecretEnv {
-		reads[logical] = true
-	}
-	// A served repository's own build secrets are the second half of the same
-	// answer (B4.9, D2077): the class list takes their mounts off the job
-	// (B3.8's dropVaultMounts, which is why they are in neither SecretEnv nor
-	// SecretIDs) and the build's credential step fetches them from the service
-	// under the names the spec answered for the module
-	// (WorkflowSpec.VaultSecretNames). A build that named none of them would
-	// fetch none, and its build step would read no file secret at all.
-	for _, logical := range ws.VaultSecretNames {
-		reads[logical] = true
-	}
-	out := make([]gcp.BuildSecret, 0, len(declared))
-	for _, s := range declared {
-		if !reads[s.Name] {
-			continue
-		}
-		if id := rs.MountSecretID(s.Name); id != "" {
-			out = append(out, gcp.BuildSecret{Name: s.Name, Env: s.Env, ID: id})
-		}
-	}
-	return out
 }
 
 // originURL is the checkout's origin as an https URL without credentials,
@@ -734,7 +574,7 @@ func writeCloudOutputs(ctx context.Context, root string, lc *localcfg.Config, rf
 	if err != nil {
 		return userErr("%v", err)
 	}
-	spec, err := image.SpecForCloud(cfg, name, commit, origin)
+	spec, err := image.SpecForCloud(cfg, name, commit, origin, true)
 	if err != nil {
 		return userErr("%v", err)
 	}
@@ -803,21 +643,15 @@ func loadCheckout(ctx context.Context, workflow string) (root string, cfg *confi
 //
 // It is loadCheckout resolved over o, against lc (nil:
 // loadCheckoutResolved falls back to selectedProjectConfig, the flag-blind
-// selection loadCheckout's two lenient callers have no better option for).
-// runImageBuildCloud is the one strict caller, and the one that already has
-// a project config of its own: design §8 lists Cloud Build submission as
-// strict ("fail when the bucket cannot be read"), alongside launches and
-// config show|layer|publish. It must pass the same lc openCloud resolved
-// from --project/--config/--gcp-project, not nil: findLayer's bucket
-// comes from that lc's own bucket_url and runs_bucket (layer_resolve.go),
-// so re-deriving a flag-blind selection here could check a different
-// installation's bucket override, miss the layer silently, and let the
-// strict submission proceed as if none applied instead of refusing.
-// Cloud Build's own layer-sha wiring (the builds/<slug>/project-layer.yaml
-// copy and _PROJECT_LAYER_SHA256, §8's Cloud Build row) is image_layer.go's
-// prepareLayerCopy, called from runImageBuildCloud once cfg is resolved
-// here: resolving strictly here against the right lc is what lets that
-// call trust cfg.Layer, rather than building on a stale or unknown one.
+// selection loadCheckout's own lenient callers have no better option for).
+// A strict caller — design §8 lists Cloud Build submission as strict ("fail
+// when the bucket cannot be read"), alongside launches and config
+// show|layer|publish — must pass the same lc openCloud resolved from
+// --project/--config/--gcp-project, not nil: findLayer's bucket comes from
+// that lc's own bucket_url and runs_bucket (layer_resolve.go), so re-deriving
+// a flag-blind selection here could check a different installation's bucket
+// override, miss the layer silently, and let the strict submission proceed as
+// if none applied instead of refusing.
 func loadCheckoutWorkflow(ctx context.Context, workflow string, lc *localcfg.Config, o layerOptions) (root string, rf resolvedFile, name string, err error) {
 	root, rf, err = loadCheckoutResolved(ctx, "", lc, o)
 	if err != nil {

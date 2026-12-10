@@ -8,19 +8,15 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
-	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/infra"
-	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -171,7 +167,7 @@ func TestRefreshBaseStepRefusesWhenFugaroBaseIsNotPublished(t *testing.T) {
 	r := newImagesRig(t, "1.2.3")
 	delete(r.src.tags, "dimipaun/fugaro-base:1.2.3-pinned")
 	t.Chdir(repoCheckout(t, githubOrigin, implicitBaseRefreshYAML))
-	fb := useFakeBuilder(t)
+	useFakeBuilder(t)
 	e := rigEngine(t, r.initRig, &initOptions{})
 	out := atTerminal(t, e, initProjectName+"\n")
 	err := e.r.refreshBase(t.Context(), e, []string{"base"})
@@ -186,93 +182,6 @@ func TestRefreshBaseStepRefusesWhenFugaroBaseIsNotPublished(t *testing.T) {
 	}
 	if got := r.localConfig(t).BaseImages["base"]; got != "" {
 		t.Errorf("base_images.base was recorded: %s", got)
-	}
-	if len(fb.specs) != 0 {
-		t.Errorf("a build was submitted: %+v", fb.specs)
-	}
-}
-
-// refreshReload re-reads the local config the base step wrote (not the
-// plan's own, now-stale copy) and re-resolves the checkout's config
-// strictly against it (decision L16: this leads to a billable Cloud Build
-// submission, so it must not reuse preflight's own lenient, flag-blind
-// read), and the check job's image is the re-read base.
-func TestRefreshReload(t *testing.T) {
-	useVersion(t, "0.5.1")
-	useSelf(t)
-	r := newAnchorModeRig(t, refreshYAML, false)
-	r.appendConfig(t, "  acme/app: { provider: github, workflows: [app], github_app_id: \"12345\" }\n")
-	putWorkflowRecordFrom("app", "0.5.1", managedRef("base", "0.5.1"))
-	p, err := refreshPreflight(t.Context(), refreshOptions{}, &initOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(p.lc.BaseImages) != 0 {
-		t.Fatalf("fixture: preflight's own lc already has base_images: %v", p.lc.BaseImages)
-	}
-	// Simulate step 2 having since recorded the kind: refreshReload must
-	// pick this up from the file, not from p.lc.
-	r.appendConfig(t, "base_images: {base: "+managedRef("base", "0.5.1")+"}\n")
-
-	tg, err := refreshReload(t.Context(), p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(p.lc.BaseImages) != 0 {
-		t.Errorf("refreshReload mutated the plan's own (stale) lc: %v", p.lc.BaseImages)
-	}
-	if tg.lc.BaseImages["base"] != managedRef("base", "0.5.1") {
-		t.Fatalf("lc.BaseImages = %v, want the kind the base step just recorded", tg.lc.BaseImages)
-	}
-	// Re-resolved (a fresh object, strictly, against tg.lc), not the same
-	// pointer as preflight's own lenient p.cfg; it must still resolve to
-	// the same bytes, since nothing about the checkout or its layer changed
-	// between the two reads.
-	if tg.cfg == p.cfg || tg.cfg.SHA256() != p.cfg.SHA256() {
-		t.Errorf("tg.cfg SHA256 = %s, p.cfg SHA256 = %s (same pointer: %v)", tg.cfg.SHA256(), p.cfg.SHA256(), tg.cfg == p.cfg)
-	}
-	if tg.spec.Name != "acme/app" || tg.spec.Slug != p.slug || tg.spec.RegistryPath == "" || tg.spec.BuildServiceAccountEmail == "" {
-		t.Fatalf("spec %+v", tg.spec)
-	}
-	if tg.spec.Check == nil || tg.spec.Check.Image != managedRef("base", "0.5.1") {
-		t.Fatalf("check image = %+v, want %s", tg.spec.Check, managedRef("base", "0.5.1"))
-	}
-}
-
-// A workflow with no base: (the implicit Fugaro base) falls back to this
-// release's own fugaro-base image, not a malformed ref under the
-// empty-string key.
-//
-// Mutation (run, restore): change refreshReload's specLC.BaseImages[kind]
-// lookups back to specLC.BaseImages[w.Base], and this test fails: the
-// fallback is written under base_images[""] (ghcr.io/.../fugaro-:0.5.1)
-// instead of base_images.base, so infra.Repo refuses the checked workflow
-// with "no base_images entry for base".
-func TestRefreshReloadOnTheBaseKind(t *testing.T) {
-	useVersion(t, "0.5.1")
-	useSelf(t)
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
-		"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-	r := newAnchorModeRig(t, yaml, false)
-	r.appendConfig(t, "  acme/app: { provider: github, workflows: [app], github_app_id: \"12345\" }\n")
-	putWorkflowRecordFrom("app", "0.5.1", managedRef("base", "0.5.1"))
-	p, err := refreshPreflight(t.Context(), refreshOptions{}, &initOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tg, err := refreshReload(t.Context(), p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tg.lc.BaseImages["base"] != "" {
-		t.Fatalf("refreshReload wrote base_images.base to the local config: %v", tg.lc.BaseImages)
-	}
-	want, err := image.BaseRef("0.5.1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tg.spec.Check == nil || tg.spec.Check.Image != want {
-		t.Fatalf("check image = %+v, want the release fallback %s", tg.spec.Check, want)
 	}
 }
 
@@ -290,8 +199,8 @@ var anchoredRefreshYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\n
 // a billable Cloud Build submission, never lenient like refreshPreflight's
 // earlier, flag-blind read (loadCheckoutConfigAt, lc==nil). A bucket that
 // cannot be read, with nothing cached, must refuse before refreshReload ever
-// hands a config to refreshBuilds, so submitAndWait (and Submit) are never
-// reached — the same contract fugaro run's own TestRunRefusesWhenTheLayerBucketIsUnreadable
+// hands a config to refreshBuilds, so no build is ever submitted — the same
+// contract fugaro run's own TestRunRefusesWhenTheLayerBucketIsUnreadable
 // pins for launches.
 //
 // Mutation (run, restore): change refreshReload's `cfg := rf.Cfg` back to
@@ -320,10 +229,9 @@ func TestRefreshReloadRefusesWhenTheLayerBucketIsUnreadable(t *testing.T) {
 	layerRead = func(context.Context, *blobx.Bucket) ([]byte, int64, error) {
 		return nil, 0, &net.OpError{Op: "dial", Err: errors.New("no route to host")}
 	}
-	// refreshReload itself refuses, so refreshBuilds (and submitAndWait,
-	// and Submit) is never even reached: there is nothing here to build
-	// against yet, which is the whole point — a build is never submitted
-	// over an unknown or stale layer.
+	// refreshReload itself refuses, so refreshBuilds is never even reached:
+	// there is nothing here to build against yet, which is the whole point —
+	// a build is never submitted over an unknown or stale layer.
 	if _, err := refreshReload(t.Context(), p); err == nil {
 		t.Fatal("reloaded despite an unreadable project layer bucket with nothing cached")
 	}
@@ -597,103 +505,6 @@ func buildTargetOpts(t *testing.T, r *anchorModeRig, o *initOptions) (*initEngin
 	return e, tg
 }
 
-// Step 4 rebuilds the stale workflow only, from the base the base step
-// recorded, and asks nothing: the billable build leases its cost from the
-// project's budget before it is submitted (T4, D1543). No step here touches
-// Terraform.
-func TestRefreshBuildsStartFromTheNewBase(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFakeBuilder(t)
-	e, tg := buildTarget(t, r)
-	p := &refreshPlan{workflows: []string{"api", "app"}}
-	putWorkflowRecordFrom("app", "0.5.1", managedRef("base", "0.5.1"))
-	putWorkflowRecordFrom("api", "0.4.0", managedRef("base", "0.4.0"))
-	out := atTerminal(t, e, "nope\n")
-	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if len(fb.specs) != 1 || fb.specs[0].Workflow != "api" || fb.specs[0].Base != managedRef("base", "0.5.1") {
-		t.Fatalf("builds %+v", fb.specs)
-	}
-	if !strings.Contains(out.String(), "app: current: built from "+managedRef("base", "0.5.1")) {
-		t.Errorf("output:\n%s", out.String())
-	}
-	if calls := r.calls(t); len(calls) != 0 {
-		t.Errorf("the builds step ran terraform: %q", calls)
-	}
-}
-
-// The never-downgrade rule compares a build record against the TARGET's
-// version, not against the running CLI's (review finding, medium). Here the
-// local config already pins 0.9.0 while this CLI is 0.7.5, and app's record
-// says 0.8.0 — OLDER than the pin the check job runs from. Comparing
-// against the CLI's own 0.7.5 kept it and the step then printed "No
-// changes: every selected image is built from its current base" over an
-// image the check job has moved past. api's record is at the pin, so it is
-// the control: it is still kept, and only app is built.
-//
-// Mutation (run, restore): compare against ver instead of the target in
-// refreshVerdict, and this test fails: no build is submitted and the output
-// carries the "No changes" line.
-func TestRefreshBuildsRebuildsAnImageOlderThanTheConfigsNewerPin(t *testing.T) {
-	useVersion(t, "0.7.5")
-	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFakeBuilder(t)
-	e, tg := buildTarget(t, r)
-	pin := pinnedRef("base", "0.9.0")
-	tg.lc.BaseImages = map[string]string{"base": pin}
-	tg.lc.ImageSource = "ghcr.io/" + refreshOwner
-	p := &refreshPlan{workflows: []string{"app", "api"}, ver: "0.7.5"}
-	putWorkflowRecordFrom("app", "0.7.5", managedRef("base", "0.8.0"))
-	putWorkflowRecordFrom("api", "0.7.5", pin)
-	out := atTerminal(t, e, initProjectName+"\n")
-	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if len(fb.specs) != 1 || fb.specs[0].Workflow != "app" || fb.specs[0].Base != pin {
-		t.Fatalf("builds %+v, want app alone from %s", fb.specs, pin)
-	}
-	if !strings.Contains(out.String(), "app: built from "+managedRef("base", "0.8.0")+": rebuilt from "+pin) {
-		t.Errorf("output:\n%s", out.String())
-	}
-	if !strings.Contains(out.String(), "api: current: built from "+pin) {
-		t.Errorf("api is at the pin and must be left alone:\n%s", out.String())
-	}
-	if strings.Contains(out.String(), "No changes") {
-		t.Errorf("printed \"No changes\" with an image older than the pin:\n%s", out.String())
-	}
-}
-
-// The other direction, so the fix cannot pass by rebuilding everything: with
-// every record at or above the config's newer pin, the step still reports
-// "No changes" and submits nothing.
-func TestRefreshBuildsSaysNoChangesWhenEveryImageIsAtTheNewerPin(t *testing.T) {
-	useVersion(t, "0.7.5")
-	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFakeBuilder(t)
-	e, tg := buildTarget(t, r)
-	pin := pinnedRef("base", "0.9.0")
-	tg.lc.BaseImages = map[string]string{"base": pin}
-	// The owner the pin is checked against is the local config's recorded
-	// image_source (design §3.6); this rig's config has none until the base
-	// step writes it, so the test records it as that step would.
-	tg.lc.ImageSource = "ghcr.io/" + refreshOwner
-	p := &refreshPlan{workflows: []string{"app", "api"}, ver: "0.7.5"}
-	putWorkflowRecordFrom("app", "0.7.5", pin)
-	putWorkflowRecordFrom("api", "0.7.5", managedRef("base", "0.10.0"))
-	out := atTerminal(t, e, initProjectName+"\n")
-	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if len(fb.specs) != 0 {
-		t.Fatalf("builds %+v, want none", fb.specs)
-	}
-	if !strings.Contains(out.String(), "No changes: every selected image is built from its current base") {
-		t.Errorf("output:\n%s", out.String())
-	}
-}
-
 // A repository the catalog covers — every workflow of it resolves to a
 // catalog entry (or to the installation's base image), which is what
 // infra.RepoSpec.RunsOwnImage answers (IM3) — runs no image of its own, so
@@ -707,18 +518,13 @@ func TestRefreshBuildsSaysNoChangesWhenEveryImageIsAtTheNewerPin(t *testing.T) {
 // account at all — and the account a build runs as is the whole point of this
 // step's own rule.
 //
-// Mutation (run, restore, both verified): drop BOTH skips and this test fails
-// on the first assertion — the step submits a request per workflow with no
-// service account at all and a hostless image name (`/acme-app-app-…`), which
-// gcp.BuildRequest refuses, so the update stops at this stage instead of
-// converging. Drop the repository-wide guard alone and the builds stay
-// unsubmitted (the per-workflow skip catches both) but the run reports a
-// repository with no image of its own as "No changes: every selected image is
-// built from its current base".
+// Mutation (run, restore): drop the repository-wide guard and this test fails
+// — the run reports a repository with no image of its own as "No changes:
+// every selected image is built from its current base".
 func TestRefreshBuildsSubmitsNoBuildForARepositoryTheCatalogCovers(t *testing.T) {
 	useVersion(t, "0.5.1")
 	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFakeBuilder(t)
+	useFakeBuilder(t)
 	e, tg := buildTarget(t, r)
 	tg.spec.RegistryPath = ""
 	tg.spec.BuildServiceAccountEmail = ""
@@ -731,138 +537,11 @@ func TestRefreshBuildsSubmitsNoBuildForARepositoryTheCatalogCovers(t *testing.T)
 	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	if len(fb.specs) != 0 {
-		t.Fatalf("a build was submitted for a repository the catalog covers: %+v", fb.specs)
-	}
 	if !strings.Contains(out.String(), "acme/app runs no image of its own") {
 		t.Errorf("the run does not say why it rebuilt nothing:\n%s", out.String())
 	}
 	if strings.Contains(out.String(), "No changes: every selected image is built from its current base") {
 		t.Errorf("a repository with no image of its own was reported as built from its current base:\n%s", out.String())
-	}
-}
-
-// The same skip, one workflow at a time: a repository still in the middle of
-// the move has an image of its own (RunsOwnImage, so the registry and the
-// build account are planned and the tags it already builds are rebuilt), and
-// one of its workflows has already been pointed at a catalog entry. That
-// workflow's job runs the entry, so the record this step looks for is one no
-// build of this repository would ever write — infra.NeedsBuild's own skip, on
-// the same fact — while its neighbour is rebuilt exactly as before.
-//
-// Mutation (run, restore, verified): drop the per-workflow skip and this test
-// fails: two builds are submitted, the second for an image nothing runs.
-func TestRefreshBuildsSkipsACatalogEntryWorkflow(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFakeBuilder(t)
-	e, tg := buildTarget(t, r)
-	tg.spec.Workflows = map[string]infra.WorkflowSpec{
-		"app": {CatalogEntry: "aurora-app"},
-		"api": {},
-	}
-	p := &refreshPlan{workflows: []string{"app", "api"}}
-	putWorkflowRecordFrom("api", "0.4.0", managedRef("base", "0.4.0"))
-	out := atTerminal(t, e, "")
-	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if len(fb.specs) != 1 || fb.specs[0].Workflow != "api" {
-		t.Fatalf("built %+v, want the api workflow alone", fb.specs)
-	}
-	// The account is named here on purpose: this is the path that still runs as
-	// the repository's build account (deploy/terraform/gcp/modules/repo/
-	// build.tf), the one account of the installation that holds no
-	// roles/iam.serviceAccountOpenIdTokenCreator on itself, while the catalog
-	// builds above run as the project's build identity, which is the account
-	// build_identity.tf grants it to (B4.9's open half — see the pull request's
-	// Deferred section; nothing here changes it).
-	if got := fb.specs[0].ServiceAccount; got != "b@x.iam" {
-		t.Errorf("the derived build ran as %q, want the repository's own build account", got)
-	}
-	if !strings.Contains(out.String(), "app: runs the catalog entry aurora-app") {
-		t.Errorf("the run does not say why app was left alone:\n%s", out.String())
-	}
-}
-
-// A workflow with no base: (the implicit Fugaro base) is rebuilt from
-// base_images.base, not from a malformed ref for kind "".
-//
-// Mutation (run, restore): change refreshBuilds' `kind :=
-// t.cfg.Workflows[wf].BaseKind()` back to `.Base`, and this test fails: tg.lc
-// has no base_images[""] entry, so refreshBuilds refuses with "no base image
-// for kind " instead of submitting the build.
-func TestRefreshBuildsOnTheBaseKind(t *testing.T) {
-	useVersion(t, "0.5.1")
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
-		"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-	r := newAnchorModeRig(t, yaml, true)
-	fb := useFakeBuilder(t)
-	e := rigEngine(t, r.initRig, &initOptions{})
-	// This test builds its target out of the rig's own file rather than
-	// buildTarget's, so it states the budget block a submission leases from
-	// itself (T4).
-	buildBudgetForRig(t, r.initRig)
-	lc, err := localcfg.Load(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := managedRef("base", "0.5.1")
-	lc.BaseImages = map[string]string{"base": base}
-	cfg, problems := config.Parse([]byte(yaml))
-	if cfg == nil {
-		t.Fatal(problems)
-	}
-	slug := mustSlug("github", "acme/app")
-	tg := &refreshTarget{lc: lc, cfg: cfg, spec: infra.RepoSpec{Name: "acme/app", Slug: slug, RegistryPath: "r", BuildServiceAccountEmail: "b@x.iam",
-		Workflows: map[string]infra.WorkflowSpec{"app": {}}}}
-	p := &refreshPlan{workflows: []string{"app"}}
-	atTerminal(t, e, initProjectName+"\n")
-	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
-		t.Fatalf("%v", err)
-	}
-	if len(fb.specs) != 1 || fb.specs[0].Base != base {
-		t.Fatalf("builds %+v, want one from %s", fb.specs, base)
-	}
-}
-
-// A build the budget has no room for stops the loop before Cloud Build is
-// handed anything: the refusal is the lease's own (T4, D1543 — the estimator's
-// over-cap error, with the cap, what the day counts and the one command that
-// raises it), it exits non-zero, and the builds after it are never submitted
-// (D9, which a decline used to pin here).
-//
-// Mutation (run, restore): take the lease after the submission instead of
-// before it — or drop the lease and submit — and the fake's request list holds
-// a build the cap refused.
-func TestRefreshBuildsOverCapStopsTheLoop(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFakeBuilder(t)
-	e, tg := buildTarget(t, r)
-	// The repository's own daily cap, below what one build reserves: the first
-	// build of the list is refused, and nothing is counted for it.
-	db := rigBudgetClient(t, e)
-	slug := mustSlug("github", "acme/app")
-	if err := db.Patch(t.Context(), "", map[string]any{budget.PathCapsRepo(slug) + "/dailyMicros": usd1 / 2}); err != nil {
-		t.Fatal(err)
-	}
-	p := &refreshPlan{workflows: []string{"api", "app"}}
-	out := atTerminal(t, e, "nope\n")
-	err := e.r.refreshBuilds(t.Context(), p, tg)
-	if err == nil {
-		t.Fatalf("a build over the repository's daily cap was submitted\n%s", out.String())
-	}
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("exit %d, err %v: the operator can raise the cap", ExitCode(err), err)
-	}
-	for _, want := range []string{"reserves $0.94", "$0.50", "fugaro budget set --repo acme/app --daily", "built before this: none"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if len(fb.specs) != 0 {
-		t.Fatalf("%d builds were submitted under a cap the first one met: %+v", len(fb.specs), fb.specs)
 	}
 }
 
@@ -875,223 +554,6 @@ const cloneOnlyYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nw
 const mixedCloneYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n" +
 	"  api: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-
-// Review fix (code review on the prior fix): submitAndWait's project-layer
-// copy write now opens the record bucket through openRecordBucket (the
-// test seam every other record-bucket caller uses), not blobx.Open
-// directly, which could not be exercised successfully in a test at all
-// (lc.RecordBucketURL() is always a real gs:// URL, and blobx has no
-// endpoint-override mechanism). This is the happy path the previous test
-// suite never covered for fugaro image refresh's rebuilds: a project
-// layer, a reachable (fake, file://-backed) record bucket, and the copy
-// actually landing at builds/<slug>/project-layer.yaml with the sha the
-// build was submitted with.
-//
-// Mutation (run, restore): change submitAndWait's openRecordBucket(ctx,
-// lc.RecordBucketURL()) call back to blobx.Open(ctx, lc.RecordBucketURL()),
-// and this test fails: blobx.Open ignores the openRecordBucket override
-// below entirely and tries to open the real gs:// URL, which is not
-// panic-guarded the way layerBucketOpener is (TestMain only guards that
-// one), so it attempts a real network connection and the build fails with
-// a connection/credentials error instead of succeeding.
-func TestRefreshBuildsWritesTheProjectLayerCopy(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFakeBuilder(t)
-	e, tg := buildTargetOpts(t, r, &initOptions{yes: true})
-	l, ps := config.ParseProjectLayer([]byte(testProjectLayer), config.LayerAnchor{})
-	if len(ps) > 0 {
-		t.Fatal(ps)
-	}
-	tg.cfg.Layer = l
-	// A layer needs a base whose fugaro reads it (layeredSince, 0.6.0):
-	// buildTargetOpts' own 0.5.1 base would otherwise be refused before the
-	// copy write this test means to exercise.
-	tg.lc.BaseImages["base"] = managedRef("base", "0.6.0")
-	recordsDir := t.TempDir()
-	prevRB := openRecordBucket
-	openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) {
-		return blobx.Open(ctx, "file://"+recordsDir)
-	}
-	t.Cleanup(func() { openRecordBucket = prevRB })
-	p := &refreshPlan{workflows: []string{"app"}}
-	out := atNoTerminal(e)
-	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if len(fb.specs) != 1 || fb.specs[0].ProjectLayerSHA256 != l.SHA256 {
-		t.Fatalf("specs = %+v, want one with ProjectLayerSHA256 %s", fb.specs, l.SHA256)
-	}
-	got, err := os.ReadFile(filepath.Join(recordsDir, "builds", tg.spec.Slug, "project-layer.yaml"))
-	if err != nil || string(got) != testProjectLayer {
-		t.Fatalf("the copy = %q, %v; want testProjectLayer", got, err)
-	}
-}
-
-// A build record read that fails in the cloud stops the run at exit 2,
-// before any build is submitted (D8's own rule: an unreadable cloud read is
-// never "no record").
-func TestRefreshBuildsRecordReadErrorStopsBuilds(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFakeBuilder(t)
-	e, tg := buildTarget(t, r)
-	p := &refreshPlan{workflows: []string{"api", "app"}}
-	prev := openRecordBucket
-	openRecordBucket = func(context.Context, string) (*blobx.Bucket, error) { return nil, errors.New("boom") }
-	t.Cleanup(func() { openRecordBucket = prev })
-	err := e.r.refreshBuilds(t.Context(), p, tg)
-	if ExitCode(err) != ExitRemoteError || len(fb.specs) != 0 {
-		t.Fatalf("exit %d, err %v, %d builds", ExitCode(err), err, len(fb.specs))
-	}
-}
-
-// Step 4's billable builds ask nothing (T4): what stood here was askBuild —
-// the project's name typed at a real terminal, or --yes — and the policy
-// removed the prompt. What replaces it is the lease refreshBuilds takes
-// immediately before each submission (openBuildLease, D1543), so this test
-// pins both halves of the replacement: the loop calls announceBuild (the line
-// a session reads instead of a question) and openBuildLease, and it reaches
-// no confirmation helper of any kind.
-//
-// It is a structural test on purpose, like the one it replaces: "asked
-// nothing" is a claim about an absence, and the build tests around it would
-// pass just as well with a prompt in front of them — they answer one.
-func TestRefreshBuildsAsksNothing(t *testing.T) {
-	src, err := os.ReadFile("image_refresh_steps.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := string(src)
-	i := strings.Index(body, "func (r *initRun) refreshBuilds(")
-	if i < 0 {
-		t.Fatal("refreshBuilds not found")
-	}
-	body = body[i:]
-	if j := strings.Index(body[1:], "\nfunc "); j >= 0 {
-		body = body[:j+1]
-	}
-	for _, want := range []string{"r.announceBuild(", "openBuildLease(ctx, r.w,"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("refreshBuilds does not go through %s", want)
-		}
-	}
-	for _, bad := range []string{"askBuild", "confirmOrdinary", "askOrdinary", "runCovers", "r.confirm(", "r.ask(", "r.askTyped("} {
-		if strings.Contains(body, bad) {
-			t.Errorf("refreshBuilds asks through %s, and a billable build asks nothing (T4)", bad)
-		}
-	}
-}
-
-// announceBuild is what is left of the build confirmation: the banner line,
-// and the gate's own sentence instead of a typed name. It reads nothing from
-// the person's stdin in any session (the caller here gives it an
-// unreadStdin), which is the whole of "a build asks nothing".
-func TestAnnounceBuildAsksNothing(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		g    initflow.Managed
-		want []string
-	}{
-		{name: "no gate at all", g: initflow.Managed{}, want: []string{"do the thing"}},
-		// The gate's verdict adds no sentence: the step's own line is the whole
-		// of what a step nobody is asked about prints (the owner's run of
-		// 2026-11-27/28).
-		{name: "the gate's verdict", g: initflow.Managed{Managed: true, Admitted: true}, want: []string{"do the thing"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := newInitRig(t)
-			e := rigEngine(t, r, &initOptions{})
-			out := atTerminal(t, e, "aurora\n")
-			if err := e.r.announceBuild("do the thing", tc.g); err != nil {
-				t.Fatalf("%v\n%s", err, out.String())
-			}
-			for _, want := range tc.want {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("output lacks %q:\n%s", want, out.String())
-				}
-			}
-			for _, bad := range []string{"⚠ CONFIRM", "Type ", "confirmed by --yes", "not confirmed"} {
-				if strings.Contains(out.String(), bad) {
-					t.Errorf("the build asked %q:\n%s", bad, out.String())
-				}
-			}
-		})
-	}
-}
-
-// Defence in depth: announceBuild refuses an agent's session itself, --yes
-// included, even if the up-front refusal were bypassed (it is called directly
-// here). Mutation: drop the agent check and --yes submits the build.
-func TestAnnounceBuildRefusesAnAgentSession(t *testing.T) {
-	for _, marker := range agentMarkers {
-		t.Run(marker, func(t *testing.T) {
-			for _, k := range agentMarkers {
-				t.Setenv(k, "")
-			}
-			t.Setenv(marker, "1")
-			r := newInitRig(t)
-			e := rigEngine(t, r, &initOptions{yes: true})
-			out := atNoTerminal(e)
-			err := e.r.announceBuild("do the thing", initflow.Managed{})
-			var ae *initflow.AgentError
-			if !errors.As(err, &ae) || ae.Marker != marker {
-				t.Fatalf("err=%v", err)
-			}
-			if strings.Contains(out.String(), "do the thing") {
-				t.Errorf("the build's own line was printed for a session that is refused:\n%s", out.String())
-			}
-		})
-	}
-}
-
-// --yes used to be what confirmed every stale build where no terminal could:
-// since T4 the confirmation is gone, so a run with --yes and no terminal
-// submits both workflows and reads the line that replaced the question, once
-// per build.
-func TestRefreshBuildsYesNoTerminalNoCap(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFakeBuilder(t)
-	e, tg := buildTargetOpts(t, r, &initOptions{yes: true})
-	p := &refreshPlan{workflows: []string{"api", "app"}}
-	// Neither has a build record: both are todo, both are submitted, and
-	// nothing bounds their count any more (D1543: the lease does).
-	out := atNoTerminal(e)
-	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if len(fb.specs) != 2 {
-		t.Fatalf("builds %+v, want both (no cap)", fb.specs)
-	}
-	if n := strings.Count(out.String(), "submits a Cloud Build for"); n != 2 {
-		t.Errorf("%d build lines, want 2 (one per build):\n%s", n, out.String())
-	}
-	if strings.Contains(out.String(), "confirmed by --yes") {
-		t.Errorf("the build still reads as confirmed by --yes:\n%s", out.String())
-	}
-}
-
-// Under --yes a failed build still stops the ones after it, and names what
-// finished, exactly as it does in any other session.
-func TestRefreshBuildsYesFailureStopsTheLoop(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFailingBuilder(t, 1)
-	e, tg := buildTargetOpts(t, r, &initOptions{yes: true})
-	p := &refreshPlan{workflows: []string{"api", "app"}}
-	out := atNoTerminal(e)
-	err := e.r.refreshBuilds(t.Context(), p, tg)
-	if ExitCode(err) != ExitRemoteError || len(fb.specs) != 1 || fb.specs[0].Workflow != "api" {
-		t.Fatalf("exit %d, err %v, builds %+v", ExitCode(err), err, fb.specs)
-	}
-	if !strings.Contains(err.Error(), "quota") || !strings.Contains(err.Error(), "built before this: none") {
-		t.Errorf("error %q", err)
-	}
-	if !strings.Contains(out.String(), "submits a Cloud Build for") {
-		t.Errorf("output lacks the line over the build that started:\n%s", out.String())
-	}
-}
 
 // longJob sets up a check job whose spec is long (repo_url, workflows,
 // registry, service account), so that its base_images, the spec's last field,
@@ -1215,128 +677,6 @@ func TestRefreshCheckJobMissing(t *testing.T) { testRefreshCheckJobMissing(t, fa
 
 func TestRefreshCheckJobMissingEvenWithYes(t *testing.T) { testRefreshCheckJobMissing(t, true) }
 
-// failingBuilder is the fake builder whose failOn'th (1-based) submit fails.
-type failingBuilder struct {
-	*fakeBuilder
-	failOn int
-}
-
-func (f *failingBuilder) Submit(ctx context.Context, s gcp.BuildSpec) (gcp.BuildResult, error) {
-	if len(f.specs)+1 == f.failOn {
-		f.specs = append(f.specs, s)
-		return gcp.BuildResult{}, errors.New("quota")
-	}
-	return f.fakeBuilder.Submit(ctx, s)
-}
-
-func useFailingBuilder(t *testing.T, failOn int) *failingBuilder {
-	t.Helper()
-	f := &failingBuilder{fakeBuilder: &fakeBuilder{}, failOn: failOn}
-	old := newCloudBuilder
-	newCloudBuilder = func(context.Context, *localcfg.Config) (cloudBuilder, error) { return f, nil }
-	t.Cleanup(func() { newCloudBuilder = old })
-	return f
-}
-
-// A failing build stops the loop: the next workflow is never submitted, the
-// error is returned (exit 2), it names what finished (here nothing), and the
-// no-record notes are printed.
-func TestRefreshBuildsFailureStopsTheLoop(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFailingBuilder(t, 1)
-	e, tg := buildTarget(t, r)
-	p := &refreshPlan{workflows: []string{"api", "app"}}
-	out := atTerminal(t, e, "")
-	err := e.r.refreshBuilds(t.Context(), p, tg)
-	if ExitCode(err) != ExitRemoteError || len(fb.specs) != 1 || fb.specs[0].Workflow != "api" {
-		t.Fatalf("exit %d, err %v, builds %+v", ExitCode(err), err, fb.specs)
-	}
-	if !strings.Contains(err.Error(), "quota") || !strings.Contains(err.Error(), "built before this: none") {
-		t.Errorf("error %q", err)
-	}
-	for _, wf := range []string{"api", "app"} {
-		if !strings.Contains(out.String(), "note: "+wf+" had no build record") {
-			t.Errorf("no note for %s:\n%s", wf, out.String())
-		}
-	}
-}
-
-// A failure after a finished build names it, and keeps the notes. (The
-// "declined" case this table used to carry went with the prompt: nothing
-// declines a build any more, T4 — a build that is not submitted is one a
-// rule refuses, and that is TestRefreshBuildsOverCapStopsTheLoop.)
-func TestRefreshBuildsNameWhatFinished(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newAnchorModeRig(t, refreshYAML, true)
-	useFailingBuilder(t, 2)
-	e, tg := buildTarget(t, r)
-	p := &refreshPlan{workflows: []string{"api", "app"}}
-	out := atNoTerminal(e)
-	err := e.r.refreshBuilds(t.Context(), p, tg)
-	if err == nil || !strings.Contains(err.Error(), "quota") || !strings.Contains(err.Error(), "built before this: api") {
-		t.Fatalf("err %v\n%s", err, out.String())
-	}
-	if !strings.Contains(out.String(), "built acme/app/api") || !strings.Contains(out.String(), "note: app had no build record") {
-		t.Errorf("output:\n%s", out.String())
-	}
-}
-
-// A session with no terminal and no --yes submits every stale build too: the
-// refusal that stood here ("needs a terminal") was the typed name's, and T4
-// removed the question. A whole `fugaro image refresh` in a pipe is refused
-// earlier still (refuseRefreshHere), which is the command's own rule about
-// applying anything in a session nobody is at, not this step's.
-func TestRefreshBuildsNoTerminalSaysNothing(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFakeBuilder(t)
-	e, tg := buildTarget(t, r)
-	p := &refreshPlan{workflows: []string{"api", "app"}}
-	out := atNoTerminal(e)
-	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if len(fb.specs) != 2 {
-		t.Fatalf("builds %+v, want both", fb.specs)
-	}
-	if strings.Contains(out.String(), "needs a terminal") {
-		t.Errorf("the removed prompt's refusal is still printed:\n%s", out.String())
-	}
-}
-
-// M4: a build already submitted when its wait fails (Ctrl-C cancels the
-// context) is not cancelled: the stop says so, names its ID, and warns that
-// a rerun right away may offer a duplicate build.
-// Mutation (run, restore): `return res.ID, remote(err)` back to
-// `return "", remote(err)` in submitAndWait, or drop the withNote call in
-// refreshBuilds: this test fails.
-func TestRefreshBuildsWaitFailureSaysTheBuildKeepsRunning(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFakeBuilder(t)
-	fb.waitErr = context.Canceled
-	e, tg := buildTarget(t, r)
-	p := &refreshPlan{workflows: []string{"api", "app"}}
-	out := atTerminal(t, e, initProjectName+"\n")
-	err := e.r.refreshBuilds(t.Context(), p, tg)
-	if ExitCode(err) != ExitRemoteError || len(fb.specs) != 1 {
-		t.Fatalf("exit %d, err %v, %d builds\n%s", ExitCode(err), err, len(fb.specs), out.String())
-	}
-	for _, want := range []string{"build b0001 of acme/app/api was already submitted and KEEPS RUNNING (and billing) in Cloud Build",
-		"gcloud builds describe b0001 --region ", "may find no build record yet and offer a duplicate build", "built before this: none"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error lacks %q: %v", want, err)
-		}
-	}
-	// The build goes on billing, and the day has to say so: a wait that gives up
-	// (here a cancelled context, an empty last status) is not a build that ended,
-	// so the lease settles the whole reservation rather than the minutes it
-	// watched (image.go and image_build_catalog.go make the same call for their
-	// own waits).
-	wholeReservationCounted(t, r.budget, tg.spec.Slug, "for a build whose watch was lost")
-}
-
 // TestImagesStageSkipsASharedRepo: the per-repository image convergence
 // `fugaro update` runs reaches refreshBuilds — the checkout stage's cloud step,
 // which is `fugaro image refresh` run in process — and for a repository a
@@ -1361,7 +701,7 @@ func TestImagesStageSkipsASharedRepo(t *testing.T) {
 	r := newAnchorModeRig(t, mixedCloneYAML, true)
 	db := buildBudgetForRig(t, r.initRig)
 	publishSharedNode(t, db, "github", "github/acme/app")
-	fb := useFakeBuilder(t)
+	useFakeBuilder(t)
 	e := rigEngine(t, r.initRig, &initOptions{})
 	lc, err := localcfg.Load(r.cfg)
 	if err != nil {
@@ -1387,9 +727,6 @@ func TestImagesStageSkipsASharedRepo(t *testing.T) {
 	out := atTerminal(t, e, "")
 	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if len(fb.specs) != 0 {
-		t.Errorf("a Cloud Build was submitted for a shared repository's derived image: %+v", fb.specs)
 	}
 	if len(r.run.Patches()) != 0 {
 		t.Errorf("%d job patches, want none: a shared repository's workflows run the project's catalog entries, so no job image of it moves\n%s", len(r.run.Patches()), out.String())
@@ -1432,7 +769,7 @@ func TestImagesStageSkipsASharedRepoBehind(t *testing.T) {
 			r := newAnchorModeRig(t, mixedCloneYAML, true)
 			db := buildBudgetForRig(t, r.initRig)
 			publishSharedNodeAt(t, db, tc.version, "github", "github/acme/app")
-			fb := useFakeBuilder(t)
+			useFakeBuilder(t)
 			e := rigEngine(t, r.initRig, &initOptions{})
 			lc, err := localcfg.Load(r.cfg)
 			if err != nil {
@@ -1458,9 +795,6 @@ func TestImagesStageSkipsASharedRepoBehind(t *testing.T) {
 			out := atTerminal(t, e, "")
 			if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
 				t.Fatalf("%v\n%s", err, out.String())
-			}
-			if len(fb.specs) != 0 {
-				t.Errorf("a Cloud Build was submitted for a shared repository's derived image, on a version-%d node: %+v", tc.version, fb.specs)
 			}
 			if len(r.run.Patches()) != 0 {
 				t.Errorf("%d job patches, want none: the node's version does not change the mark it carries\n%s", len(r.run.Patches()), out.String())

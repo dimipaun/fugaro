@@ -77,25 +77,6 @@ func buildAccountMember(email string) string {
 	return "serviceAccount:" + email
 }
 
-// appliedGitSecretID is the provider credential's ID spec carries after an
-// apply already resolved and granted it (B1's init half): the project-wide
-// copy when Readiness resolved the logical name to it, the repository's own
-// otherwise. It reads that decision back out of the applied spec rather than
-// resolving it live, because the grants the apply just made were fixed for
-// this exact choice: re-deriving it could only disagree with them.
-//
-// Which ID that is is RepoSpec.MountSecretID's answer, not this function's:
-// the mount the job got and the ID the build is submitted with must be the
-// same choice, and the Terraform merge that decides the former is the map
-// precedence MountSecretID spells.
-func appliedGitSecretID(spec infra.RepoSpec) string {
-	logical, ok := infra.GitSecret(spec.Provider)
-	if !ok {
-		return ""
-	}
-	return spec.MountSecretID(logical)
-}
-
 // resolveGitSecretID is gitSecretID's body over the names themselves, for the
 // call sites that hold the names rather than passing a spec: the provider
 // credential a catalog build reads an entry's Dockerfile with, and the GitHub
@@ -104,9 +85,11 @@ func appliedGitSecretID(spec infra.RepoSpec) string {
 // come through here (D3815).
 //
 // It resolves the logical name from live state (infra.ResolveSecretID: the
-// repository's own copy wins when it has an enabled version, else the
-// project-wide one) and compares that with the secret the build account is
-// actually granted (infra.GrantedSecretID, B1).
+// project-wide copy wins wherever this repository may use one and it has an
+// enabled version, else the repository's own -- D2313, #5122) and compares
+// that with the secret the build account is actually granted
+// (infra.GrantedSecretID, B1), asked in the same order so the two cannot
+// disagree about which copy the grant should name.
 //
 // The comparison is against the account's own live grant, never a deployed
 // job: the case this exists for -- a repository whose first image build is
@@ -133,7 +116,11 @@ func resolveGitSecretID(ctx context.Context, lc *localcfg.Config, gcpProject, re
 	if err != nil {
 		return "", remote(err)
 	}
-	granted, err := infra.GrantedSecretID(ctx, sm, gcpProject, buildSA, repoID, projectID)
+	// The grant is asked in the same order the resolution tried the two
+	// copies (SecretCandidates), so a grant on both cannot make this check
+	// refuse the copy ResolveSecretID just named.
+	preferred, fallback := infra.SecretCandidates(repoID, projectID)
+	granted, err := infra.GrantedSecretID(ctx, sm, gcpProject, buildSA, preferred, fallback)
 	if err != nil {
 		return "", remote(err)
 	}

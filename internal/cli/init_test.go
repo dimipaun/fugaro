@@ -22,12 +22,10 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -1931,11 +1929,8 @@ func newRepoPlanRig(t *testing.T, stdin, baseImage, extraLC string, changes func
 	if err != nil {
 		t.Fatal(err)
 	}
-	if spec.Check == nil {
-		t.Fatal("the fixture has no check job")
-	}
-	ri.ar.AddRepository(initProject, "us-east5", spec.Registry.RepositoryID,
-		map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label})
+	// The repository plans no registry of its own any more (E3, D3817):
+	// discovery imports none, so the fixture plants none.
 	ri.setPlan(t, changes(spec)...)
 	c, err := newInitClients(t.Context(), lc)
 	if err != nil {
@@ -1970,79 +1965,6 @@ func changedRepoBuild(infra.RepoSpec) []planChange {
 // kind, at or after gitSecretIDSince (B2's gate judges it).
 const sandboxBaseRelease = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:0.7.5"
 
-// B1 inside init's own flow: the spec planRepo returns is the one Readiness
-// resolved (not the pre-Readiness one its callers used to keep), and the
-// first build reads the apply-time choice back out of it rather than
-// resolving live again -- the grants the apply just made were fixed for
-// exactly that choice, so re-deriving it could only disagree with them.
-//
-// The proof that no live resolve happens is the drift itself: a version
-// stored for the repository's own copy after planRepo returns would win any
-// live resolution, and the build must still name the project copy.
-func TestPlanRepoThreadsReadyToFirstBuild(t *testing.T) {
-	fb := useFakeBuilder(t)
-	p := newRepoPlanRig(t, names(3), sandboxBaseRelease, sandboxProjectSecretLC, changedRepoBuild)
-	projectID := p.seedProjectSecret(t)
-	ready, _, err := p.plan(t)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ready.ProjectSecrets["bitbucket-token"] != projectID {
-		t.Fatalf("ready.ProjectSecrets = %v, want bitbucket-token resolved to %s", ready.ProjectSecrets, projectID)
-	}
-	// The drift, after the apply: a version for the repository's own copy.
-	// A build that resolved live would now name it.
-	p.ri.sm.Seed(gcp.SecretID(p.spec.Slug, "bitbucket-token"), nil, []byte("repo-token"))
-	names := slices.Sorted(maps.Keys(ready.Workflows))
-	if built, err := p.run.buildImages(t.Context(), p.lc, p.cfg, ready, names); err != nil || built != 1 || len(fb.specs) != 1 {
-		t.Fatalf("built %d, err %v, specs %+v", built, err, fb.specs)
-	}
-	if fb.specs[0].GitSecretID != projectID {
-		t.Fatalf("the first build names %q, want the apply's own %s (the repository's copy %s was stored after it, so this is not a live resolve)",
-			fb.specs[0].GitSecretID, projectID, gcp.SecretID(p.spec.Slug, "bitbucket-token"))
-	}
-}
-
-// L2 of the PR #379 review, the second mutation no test caught: update --repo
-// must not pass on whether the project has published a policy. The CLI's side
-// of the Firebase gate (D11, plan task 1.4 step 2) is planRepo — it reads the
-// node with the operator's own credentials, which only this side holds, and
-// hands the answer to Readiness — so a published policy must really stop a
-// repository whose jobs cannot read one. A CLI that never filled
-// ex.PolicyExists, or that read a failed read as "no policy", deploys the job
-// here and this test fails.
-func TestPlanRepoGatesOnAPublishedPolicy(t *testing.T) {
-	db := gcpfake.NewRTDB(t)
-	db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"budget":{"mode":"enforce","per_run_usd":5}}`))
-	// The local config holds the database (so the policy can be read) but no
-	// web API key, so its jobs carry neither of what a run needs.
-	p := newRepoPlanRig(t, names(3), sandboxBaseRelease, "budget: { mode: off, rtdb_url: "+db.URL+" }\n", changedRepoBuild)
-	ready, missing, err := p.plan(t)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gate := ""
-	for _, m := range missing {
-		if m.Kind == infra.MissingFirebase {
-			gate = m.Reason
-		}
-	}
-	if gate == "" {
-		t.Fatalf("missing = %v, want the Firebase gate for a published policy", missing)
-	}
-	for _, want := range []string{projectpolicy.PathShared(), infra.RTDBURLEnv, infra.FirebaseAPIKeyEnv, "fugaro update --firebase-project", "fugaro update"} {
-		if !strings.Contains(gate, want) {
-			t.Errorf("the gate does not say %q: %s", want, gate)
-		}
-	}
-	for name, ws := range ready.Workflows {
-		if ws.DeployJob {
-			t.Errorf("workflow %s is deployed though no run of it could read the published policy", name)
-		}
-	}
-}
-
 // B2: the check job's own base image is what its rebuild's fugaro comes
 // from, so a resolved project-wide credential needs a base image whose
 // fugaro reads CheckJobSpec.GitSecretID. When the repository's own copy has
@@ -2054,95 +1976,6 @@ func TestPlanRepoGatesOnAPublishedPolicy(t *testing.T) {
 // all (a custom or development build) has an unknown fugaro version, so the
 // run warns and goes on -- the identical distinction baseRefReason draws
 // between an old release and a dev ref for its own constant.
-
-// appPreCheckRig is init's GitHub App pre-check (init.go's appPreCheck) with
-// --check-github-app on -- the one path that reads the App's key from Secret
-// Manager, so the only one a resolved secret ID decides anything for.
-type appPreCheckRig struct {
-	ri     *initRig
-	run    *initRun
-	out    *strings.Builder
-	lc     *localcfg.Config
-	spec   infra.RepoSpec
-	readID string // the secret ID the check read the key from
-	auth   *[]string
-}
-
-// newAppPreCheckRig prepares it for the rig's acme/sandbox as a GitHub
-// repository, with bitbucket-token's sibling github-app-key allow-listed
-// project-wide for that repository.
-func newAppPreCheckRig(t *testing.T, stdin string) *appPreCheckRig {
-	t.Helper()
-	ri := newInitRig(t)
-	ri.appendConfig(t, "project_secrets:\n  github-app-key: { allow_data_to: [acme/sandbox] }\n")
-	lc, err := localcfg.Load(ri.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	slug := mustSlug(gitprov.KindGitHub, "acme/sandbox")
-	spec := infra.RepoSpec{Name: "acme/sandbox", Slug: slug, Provider: gitprov.KindGitHub, GitHubAppID: "12345",
-		GCPProject:               initProject,
-		BuildServiceAccountEmail: gcp.BuildServiceAccountID(slug) + "@" + initProject + ".iam.gserviceaccount.com",
-		Secrets:                  map[string]string{"github-app-key": gcp.SecretID(slug, "github-app-key")}}
-	r, _, out, _, _ := condition{"a terminal", initOptions{checkApp: true}, true, ""}.reviewRun(t, stdin, true)
-	rg := &appPreCheckRig{ri: ri, run: r, out: out, lc: lc, spec: spec}
-	oldRead, oldAPI := readSecretValue, githubAPIURL
-	readSecretValue = func(_ context.Context, _ *localcfg.Config, id string) ([]byte, error) {
-		rg.readID = id
-		return []byte(appKeyPEM(t)), nil
-	}
-	t.Cleanup(func() { readSecretValue, githubAPIURL = oldRead, oldAPI })
-	rg.auth = gitHubAppServer(t, 200, fullPerms)
-	return rg
-}
-
-// check runs the pre-check and returns why the first build must wait ("" to
-// go on).
-func (g *appPreCheckRig) check(t *testing.T) string {
-	t.Helper()
-	return g.run.appPreCheck(t.Context(), g.lc, g.spec)
-}
-
-// Small item 5's fifth call site, and B1 at it: the key this pre-check signs
-// with is the one live state resolves for github-app-key -- here the
-// project-wide copy, since the repository's own has no version -- and only
-// after the build account's own grant is found to name that same ID.
-func TestInitAppPreCheckResolvesLiveNotAlwaysRepoID(t *testing.T) {
-	g := newAppPreCheckRig(t, "")
-	projectID := projectLabelsSeed(t, g.ri.sm, "github-app-key", []byte(appKeyPEM(t)))
-	grantBuildAccountFor(t, g.ri.sm, projectID, g.spec.BuildServiceAccountEmail)
-	if why := g.check(t); why != "" {
-		t.Fatalf("the pre-check held the build: %s\n%s", why, g.out.String())
-	}
-	if g.readID != projectID {
-		t.Fatalf("the key was read from %q, want the project-wide copy %s (the repository's own %s has no version)",
-			g.readID, projectID, g.spec.Secrets["github-app-key"])
-	}
-}
-
-// B1's mismatch case at init's own call site: a repository override stored
-// with no apply in between, while the build account's grant still names the
-// project copy. The build is held, with both IDs and the apply that fixes
-// them, rather than offered on a key the build's clone would not read.
-func TestInitAppPreCheckRefusesOnGrantMismatch(t *testing.T) {
-	g := newAppPreCheckRig(t, "")
-	repoID := g.spec.Secrets["github-app-key"]
-	g.ri.sm.Seed(repoID, nil, []byte(appKeyPEM(t))) // the override, versioned
-	projectID := projectLabelsSeed(t, g.ri.sm, "github-app-key", nil)
-	grantBuildAccountFor(t, g.ri.sm, projectID, g.spec.BuildServiceAccountEmail)
-	why := g.check(t)
-	if !strings.Contains(why, repoID) || !strings.Contains(why, projectID) {
-		t.Fatalf("the hold does not name both IDs: %q", why)
-	}
-	// The fix line names the door the run is at: the rig's options carry no
-	// door, so the held build names the fallback doorName documents (W2.1).
-	if out := g.out.String(); !strings.Contains(out, " "+g.run.o.doorName()+" --repo in acme/sandbox's checkout") || !strings.Contains(out, "not offered") {
-		t.Fatalf("the hold names no fix:\n%s", out)
-	}
-	if g.readID != "" || len(*g.auth) != 0 {
-		t.Errorf("the check read %q and asked GitHub %d times, want neither", g.readID, len(*g.auth))
-	}
-}
 
 // projectLabelsSeed creates (or updates) the project-wide container of
 // logical in the rig's fake Secret Manager, marked as the installation

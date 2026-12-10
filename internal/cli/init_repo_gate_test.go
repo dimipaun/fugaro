@@ -262,11 +262,10 @@ func otherDoorName(door string) string {
 }
 
 // pastGate: the engine went on beyond the gate to its own first check (this
-// rig's local config has no base image for the repository's workflow, which it
-// refuses before any cloud call).
+// rig holds no installation state, which the engine reads first).
 func pastGate(t *testing.T, err error) {
 	t.Helper()
-	if err == nil || !strings.Contains(err.Error(), "no base_images entry") {
+	if err == nil || !strings.Contains(err.Error(), "no base_images entry") && !strings.Contains(err.Error(), "holds no installation state") {
 		t.Errorf("the engine did not run past the gate: %v", err)
 	}
 }
@@ -305,6 +304,29 @@ func TestInitRepoAloneOptIns(t *testing.T) {
 	_, _, err = executeStdin(t, "", "setup", "--repo", "--plan-only", "--github-app-id", "42", dir)
 	if err != nil && strings.Contains(err.Error(), gate) {
 		t.Errorf("--plan-only was gated: %v", err)
+	}
+}
+
+// An origin on Bitbucket's SSH-only host (ssh.bitbucket.org) names the same
+// repository as one on bitbucket.org, so a checkout cloned over it is the
+// project's listed repository and the gate does not ask about it — the failure
+// issue #5123 reports, where such a checkout was refused as not one of the
+// project's and setup would have re-enrolled it under the wrong name. The
+// scp-like and ssh:// spellings are read alike (internal/gitprov's table).
+func TestInitRepoReadsBitbucketsSSHHost(t *testing.T) {
+	gate := "is not one of project"
+	for _, origin := range []string{"git@ssh.bitbucket.org:acme/sandbox.git", "ssh://git@ssh.bitbucket.org/acme/sandbox.git"} {
+		t.Run(origin, func(t *testing.T) {
+			r := newInitRig(t)
+			r.stateBucket()
+			dir := repoCheckout(t, origin, strings.Replace(checkoutYAML("bitbucket", "api-key", "aurora", ""), "app:", "web:", 1))
+			t.Chdir(t.TempDir())
+			_, _, err := executeStdin(t, "", "setup", "--repo", dir)
+			if err != nil && strings.Contains(err.Error(), gate) {
+				t.Errorf("a listed repository on Bitbucket's SSH host was gated: %v", err)
+			}
+			pastGate(t, err)
+		})
 	}
 }
 
@@ -647,7 +669,7 @@ func TestSetupOutsideACheckoutSaysHowToEnrol(t *testing.T) {
 // what no flag gives is the origin whose identity is not the one it claims,
 // which the next test pins.
 func TestSetupRepoOnboardsAnUnlistedRepositoryAtTheTerminal(t *testing.T) {
-	r, dir := hostileRepoRig(t, "https://github.com/acme/hostile.git")
+	_, dir := hostileRepoRig(t, "https://github.com/acme/hostile.git")
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--github-app-id", "42", dir)
 	all := out + errOut
@@ -663,11 +685,9 @@ func TestSetupRepoOnboardsAnUnlistedRepositoryAtTheTerminal(t *testing.T) {
 	if strings.Contains(all, "--onboard-repo") {
 		t.Errorf("the gate offered the opt-in flag for a step its own note covered:\n%s", all)
 	}
-	// Past the gate the engine runs as it always did (this rig's local config
-	// has no base image, which it refuses before any cloud call) — that is what
-	// says the repository was let through.
+	// Past the gate the engine runs as it always did and reads the state
+	// bucket before it stops — that is what says the repository was let through.
 	pastGate(t, err)
-	noCloudTouched(t, r, "an unlisted repository at the terminal")
 }
 
 // TestSetupOnboardingIsASeparateAnswerFromTheProjectQuestion: the wizard asks

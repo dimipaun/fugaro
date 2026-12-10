@@ -138,15 +138,13 @@ func check50RecordsAResult(t *testing.T) bool {
 // nothing else in the list — the Anthropic tiers cannot serve it, and the
 // provider's key is what the call's own policy named for it.
 //
-// It holds under the protective settings as well (the zero Settings, which is
-// `oauth-only`): the fallback D152 governs is what moves a CLAUDE call off a
-// shared subscription token onto the project's own paid ANTHROPIC key, and a
-// non-Claude provider model was never on a subscription token to be moved off
-// one — so D3007's rule (a repository's auth is for the models, not the other
-// way round) is why a project whose Claude calls run on donated tokens can
-// still have its provider models served by its own key (tiers).
+// It holds under the protective settings as well (the zero Settings): a
+// non-Claude provider model was never on a subscription token, so D3007's rule
+// (a repository's auth is for the models, not the other way round) is why a
+// project whose Claude calls run on donated tokens can still have its provider
+// models served by its own key (cascadeTiers).
 func TestANonClaudeProviderModelIsServed(t *testing.T) {
-	for _, set := range []Settings{noWindow(), {}, {Fallback: Auto}} {
+	for _, set := range []Settings{noWindow(), {}} {
 		s := selector(newFakeStore(), set)
 		s.Model = otherModel
 		s.Provider = openrouter.Provider
@@ -170,7 +168,7 @@ func TestANonClaudeProviderModelIsServed(t *testing.T) {
 // (checkCandidates, D3000, D3007). Before this, a DeepSeek call of such a
 // repository would have gone to Anthropic on donated quota.
 func TestANonClaudeModelIsServedByNothingButTheProvider(t *testing.T) {
-	for _, set := range []Settings{noWindow(), {Fallback: Auto}} {
+	for _, set := range []Settings{noWindow(), {}} {
 		s := selector(newFakeStore(), set)
 		s.Model = otherModel
 		s.Provider = openrouter.Provider
@@ -210,7 +208,7 @@ func TestANonClaudeModelIsMovedOffASharedToken(t *testing.T) {
 // left and the rule that left it, rather than sending the operator to the
 // bundle or to a policy.
 func TestANonClaudeModelWithNoProviderKeyIsRefused(t *testing.T) {
-	for _, set := range []Settings{noWindow(), {Fallback: Auto}} {
+	for _, set := range []Settings{noWindow(), {}} {
 		s := selector(newFakeStore(), set)
 		s.Model = otherModel
 		s.Provider = openrouter.Provider

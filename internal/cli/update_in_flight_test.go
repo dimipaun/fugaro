@@ -412,7 +412,7 @@ func TestUpdateCountsPausedRuns(t *testing.T) {
 		startRunInFlight(t, r)
 		// The node is there and nothing cancelled it: what is missing is the run
 		// that ended `paused`, which is the half a resume reads.
-		startPausedRunWith(t, r, false, runstore.StatusSucceeded, time.Now().Add(time.Hour))
+		startPausedRunWith(t, r.db, false, runstore.StatusSucceeded, time.Now().Add(time.Hour))
 		got := inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
 		if !strings.Contains(got, "1 run in flight") || strings.Contains(got, "paused") {
 			t.Errorf("the note counts a node whose run did not end paused as a paused run in flight, and nothing will resume it: %q", got)
@@ -427,7 +427,7 @@ func TestUpdateCountsPausedRuns(t *testing.T) {
 		// calling in flight). Its chain is still live, though — the orchestrator is
 		// about to resume it on a job this update may have rewritten — so the count
 		// and the steps still see it (mountsDropReachesPausedRuns).
-		startPausedRunWith(t, r, false, runstore.StatusPaused, time.Now().Add(-time.Minute))
+		startPausedRunWith(t, r.db, false, runstore.StatusPaused, time.Now().Add(-time.Minute))
 		got := inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
 		if !strings.Contains(got, "2 runs in flight") {
 			t.Errorf("the note drops a due pause's chain from the count, and it is in flight: the orchestrator resumes it at its tick: %q", got)
@@ -453,7 +453,7 @@ func TestUpdateCountsPausedRuns(t *testing.T) {
 	t.Run("a pause past its grace with nothing resuming it names the command", func(t *testing.T) {
 		r := newConvergeRig(t, v7Node())
 		startRunInFlight(t, r)
-		startPausedRunWith(t, r, false, runstore.StatusPaused, pausedRunAt)
+		startPausedRunWith(t, r.db, false, runstore.StatusPaused, pausedRunAt)
 		got := inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
 		want := "1 paused run is past its resume time and nothing has resumed it, so run `fugaro resume " + task.ShortRun(pausedRunID) + "`"
 		if !strings.Contains(got, want) {
@@ -463,7 +463,7 @@ func TestUpdateCountsPausedRuns(t *testing.T) {
 	t.Run("and a pause a run resumed is not named", func(t *testing.T) {
 		r := newConvergeRig(t, v7Node())
 		startRunInFlight(t, r)
-		startPausedRunWith(t, r, false, runstore.StatusPaused, pausedRunAt)
+		startPausedRunWith(t, r.db, false, runstore.StatusPaused, pausedRunAt)
 		startResumer(t, resumedRunID, pausedRunID)
 		got := inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
 		if strings.Contains(got, "fugaro resume") {
@@ -1292,7 +1292,7 @@ type pausedRunOnHold struct {
 // standing: a node whose time has passed is due, not standing (pausedRuns).
 func startPausedRunInFlight(t *testing.T, r *convergeRig, cancelled bool) *pausedRunOnHold {
 	t.Helper()
-	return startPausedRunWith(t, r, cancelled, runstore.StatusPaused, time.Now().Add(time.Hour))
+	return startPausedRunWith(t, r.db, cancelled, runstore.StatusPaused, time.Now().Add(time.Hour))
 }
 
 // publishRecord places a run's record where every later reader of the fake runs
@@ -1349,7 +1349,7 @@ func startResumer(t *testing.T, id, paused string) {
 // any other status is the node the service wrote for a run that ended that way,
 // which is a pause nothing resumes. A resumeAt in the past is a pause the
 // orchestrator owes a resume for, which the door reads as due and not standing.
-func startPausedRunWith(t *testing.T, r *convergeRig, cancelled bool, status runstore.Status, resumeAt time.Time) *pausedRunOnHold {
+func startPausedRunWith(t *testing.T, db *gcpfake.RTDB, cancelled bool, status runstore.Status, resumeAt time.Time) *pausedRunOnHold {
 	t.Helper()
 	ctx := context.Background()
 	slug, err := task.Slug("github", "acme/app")
@@ -1386,11 +1386,11 @@ func startPausedRunWith(t *testing.T, r *convergeRig, cancelled bool, status run
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.db.Set(runstore.PauseNodePath(slug, pausedRunID), json.RawMessage(raw))
+	db.Set(runstore.PauseNodePath(slug, pausedRunID), json.RawMessage(raw))
 	// The run's ledger, which its chain sums: written before the update and read
 	// back after it, so a step that took the chain's accounting away fails here.
 	spent := budget.Micros(250_000)
-	r.db.Set(budget.PathRun(slug, pausedRunID), map[string]any{"spent": spent, "reserved": budget.Micros(0)})
+	db.Set(budget.PathRun(slug, pausedRunID), map[string]any{"spent": spent, "reserved": budget.Micros(0)})
 	return &pausedRunOnHold{store: store, slug: slug, pause: pause, node: node, session: session, spent: spent}
 }
 

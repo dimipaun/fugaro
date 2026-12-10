@@ -134,7 +134,7 @@ func legacyM5Spec(t *testing.T, in Inputs, checked ...string) RepoSpec {
 	if err != nil {
 		t.Fatal(err)
 	}
-	buildID := gcp.BuildServiceAccountID(rs.Slug)
+	buildID := legacyBuildAccountID(rs.Slug)
 	rs.Registry = Registry{RepositoryID: gcp.RegistryRepoID(rs.Slug), CleanupDryRun: *c.inst.RegistryCleanupDryRun}
 	rs.BuildServiceAccount = ServiceAccount{AccountID: buildID, DisplayName: gcp.BuildSADisplayName(rs.Slug)}
 	rs.BuildBucketCondition = Condition{

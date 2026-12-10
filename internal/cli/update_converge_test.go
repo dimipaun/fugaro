@@ -610,6 +610,7 @@ func TestUpdateMigratesTheNodeBeforeItReplacesTheCredentialsService(t *testing.T
 	r := newConvergeRig(t, v7Node())
 	publishCredentialsImage(t, r.imagesRig, convergeRelease)
 	seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
+	seedRepoClaimDeploy(t, r.imagesRig)
 	// The installation root's plan holds the service's own revision moving, and
 	// the root is applied for it (a plan that reports no changes is never
 	// applied, TF.Plan's exit code being what says so). The rig's document
@@ -1478,24 +1479,14 @@ func TestUpdateConvergesAPrebuiltDefaultBesideAWorkflowsOwnImage(t *testing.T) {
 	if migrated.Source.Kind != config.SourceDockerfile || migrated.Source.Repo != "acme/app" || migrated.Source.Path != ".fugaro/api.Dockerfile" {
 		t.Errorf("the migrated entry's source is %+v, want the dockerfile entry tracking the repository's own file", migrated.Source)
 	}
-	// J4's gate, and the half of it this fixture does not record: the four
-	// pieces D3604 sequences before the switch (update_job_model.go) are absent
-	// here — the installation's tfvars say nothing about the launcher's
-	// minting, this config names no credentials service, the shipped release
-	// serves no App key, and the node has published no routing table — so the
-	// mapping IM7 computed is dropped and the node carries none. A launch keeps
-	// the per-account job it targets today (project_job.go), which is the
-	// plan's own constraint for an installation that skips the switch.
-	if len(p.WorkflowImages) != 0 {
-		t.Errorf("the node maps %v, want none: an installation recording none of the four pieces keeps its launches on the per-account jobs", p.WorkflowImages)
+	// The mapping IM7 computed is published whatever pieces D3604 named are
+	// recorded: J5d-a left no per-account job to fall back to, so a dropped map
+	// refuses every launch (the 0.38.0 regression).
+	if len(p.WorkflowImages) == 0 {
+		t.Errorf("the node maps no workflow: a launch of this project would be refused with no profile job")
 	}
-	// All four are absent here, and ONE line names every one of them, in the
-	// order D3604 sequences them (update_job_model.go): the whole list a person
-	// has to work through, rather than the first piece that blocked the switch.
-	want := "shared job: missing launcher-does-not-mint, secrets-brokering's switch, " +
-		"the App key served by the service (#907), model-credentials-routing release 2"
-	if !strings.Contains(out, want) {
-		t.Errorf("the run dropped the mapping without naming every missing piece in one line, want %q:\n%s", want, out)
+	if strings.Contains(out, "shared job: missing") {
+		t.Errorf("the run still names switch pieces as missing:\n%s", out)
 	}
 	// The per-repository images the records show are not the run's to rebuild:
 	// the checkout is admitted by the profile this run writes for its provider,

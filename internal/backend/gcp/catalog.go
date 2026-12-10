@@ -78,10 +78,53 @@ type catalogScanFile struct {
 }
 
 // catalogScanFiles are the leak scan's two files, in the order the step writes
-// them.
-var catalogScanFiles = []catalogScanFile{
-	{substitution: "_SCAN_B64", file: "scan.sh", data: images.ScanScript},
-	{substitution: "_TRIVY_SECRET_B64", file: "trivy-secret.yaml", data: images.TrivySecretConfig},
+// them, with the project's allowances appended to the Trivy config (issue
+// #5146). The script is the embedded one; the rules are the embedded ones plus
+// the allowances the project wrote, which is what lets a build excuse a public
+// sample a dependency ships without turning any rule off.
+func catalogScanFiles(allow []config.ScanAllowance) []catalogScanFile {
+	return []catalogScanFile{
+		{substitution: "_SCAN_B64", file: "scan.sh", data: images.ScanScript},
+		{substitution: "_TRIVY_SECRET_B64", file: "trivy-secret.yaml", data: catalogTrivyConfig(allow)},
+	}
+}
+
+// catalogTrivyConfig is images/trivy-secret.yaml with the project's allowances
+// appended to its allow-rules list. Each allowance names a rule (Trivy's
+// `id`) and a path, and Trivy applies an allow-rule only when every field it
+// states matches — so the pair excuses one rule at one path and nothing else.
+//
+// The appended text continues the file's own `allow-rules:` sequence (its last
+// section), so the file's rules and its own allowances are untouched. Each
+// scalar is single-quoted: an allowance's rule is an id and its path a regular
+// expression, and a single quote in one is doubled, the only escape a
+// single-quoted YAML scalar needs.
+func catalogTrivyConfig(allow []config.ScanAllowance) []byte {
+	if len(allow) == 0 {
+		return images.TrivySecretConfig
+	}
+	var b strings.Builder
+	b.Write(images.TrivySecretConfig)
+	if !strings.HasSuffix(string(images.TrivySecretConfig), "\n") {
+		b.WriteByte('\n')
+	}
+	b.WriteString("  # The project's own allowances (config.Catalog.ScanAllow, issue #5146):\n")
+	b.WriteString("  # each excuses one named rule at one path, and nothing else.\n")
+	for _, a := range allow {
+		b.WriteString("  - id: " + yamlScalar(a.Rule) + "\n")
+		if a.Description != "" {
+			b.WriteString("    description: " + yamlScalar(a.Description) + "\n")
+		}
+		b.WriteString("    path: " + yamlScalar(a.Path) + "\n")
+	}
+	return []byte(b.String())
+}
+
+// yamlScalar renders s as a single-quoted YAML scalar, doubling any single
+// quote in it. It is enough for an allowance's fields, whose validation admits
+// no control character and no other escape.
+func yamlScalar(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
 // catalogScanChunks cuts a file's base64 into values at or under the limit.
@@ -99,9 +142,9 @@ func catalogScanChunks(data []byte) []string {
 
 // catalogScanSubstitutions are the values the request carries the leak scan's
 // files in, under the names the scan step's own env: declares.
-func catalogScanSubstitutions() map[string]string {
+func catalogScanSubstitutions(files []catalogScanFile) map[string]string {
 	subs := map[string]string{}
-	for _, f := range catalogScanFiles {
+	for _, f := range files {
 		for i, chunk := range catalogScanChunks(f.data) {
 			subs[catalogScanValueName(f.substitution, i)] = chunk
 		}
@@ -171,11 +214,11 @@ type CatalogDefinition struct {
 // account_id is this literal).
 //
 // It is a per-PROJECT account and not a repository's, and that is why a
-// catalog build runs as it (B6): a repository's build account
-// (BuildServiceAccountID) is derived from the repository and dies with the
-// repository's root, while a catalog entry may name a repository whose root is
-// gone and whose images are still built — M2 retires every root — so the
-// account a build of that entry runs as has to outlive every repository the
+// catalog build runs as it (B6): a repository's own build account (retired with
+// the per-repository build, D3817) was derived from the repository and died
+// with the repository's root, while a catalog entry may name a repository whose
+// root is gone and whose images are still built — M2 retires every root — so
+// the account a build of that entry runs as has to outlive every repository the
 // entry names.
 //
 // internal/infra's BuildIdentityAccountID is the same literal on the apply's
@@ -213,7 +256,7 @@ type CatalogBuildSpec struct {
 	// (CatalogReadCondition).
 	Slug string
 	// GitProvider, RepoURL, BaseBranch, GitSecretID, GitUser and
-	// GitHubAppID are the entry's source repository, as BuildSpec's are: the
+	// GitHubAppID are the entry's source repository: the
 	// image bakes that repository's source, which the clone step clones and
 	// the entry's own build copies out of the build context it is handed
 	// (B8, F19). GitSecretID and GitUser are READ BY NOTHING here since IS8
@@ -318,6 +361,13 @@ type CatalogBuildSpec struct {
 	// NoSmoke leaves the candidate's smoke out (fugaro image build
 	// --no-smoke). The daily check never sets it.
 	NoSmoke bool
+	// ScanAllow are the project's leak-scan allowances that cover this entry
+	// (config.Catalog.ScanAllow filtered by entry, issue #5146): each excuses
+	// one named scan rule at one path, and they are appended to the Trivy rules
+	// the scan step runs (catalogScanStep). It is empty for an entry the
+	// project excuses nothing of, and the scan then runs the embedded rules
+	// alone.
+	ScanAllow []config.ScanAllowance
 }
 
 // SharedCatalogImage is the entry's image in the installation's one shared
@@ -472,11 +522,11 @@ var slugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 var catalogCommitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // CatalogBuildRequest is the Cloud Build request of a catalog entry in
-// project: the steps images/derived/cloudbuild.yaml states for a derived
-// image, minus the ones only a repository's own image has (source, render,
-// gate, record), plus the catalog build's own (PIC3's read of the copy, the
-// pin, the content tag and the record) — or, for a spec whose entry is a
-// prebuilt image, the smoke-only run catalogPrebuiltRequest builds. Its
+// project: the steps images/derived/cloudbuild.yaml states, minus the ones
+// only a repository's own image had (source, render, gate, record), plus the
+// catalog build's own (PIC3's read of the copy, the pin, the content tag and
+// the record) — or, for a spec whose entry is a prebuilt image, the
+// smoke-only run catalogPrebuiltRequest builds. Its
 // substitutions are only the ones its steps reference, and it names no secret
 // at all: the credential the clone step reads is the installation's service's
 // answer, which the credential step fetches as the project's build identity
@@ -620,8 +670,9 @@ func CatalogBuildRequest(project string, s CatalogBuildSpec) (*cloudbuild.Build,
 	// one value each: a catalog build reads no checkout, so the script and its
 	// rules reach it from the binary that submitted the build
 	// (catalogScanStep), and one of them is over the limit on a substitution's
-	// value (catalogSubstitutionLimit).
-	for name, value := range catalogScanSubstitutions() {
+	// value (catalogSubstitutionLimit). The rules are the embedded ones with
+	// the project's allowances appended (catalogTrivyConfig).
+	for name, value := range catalogScanSubstitutions(catalogScanFiles(s.ScanAllow)) {
 		b.Substitutions[name] = value
 	}
 	switch s.GitProvider {
@@ -634,10 +685,9 @@ func CatalogBuildRequest(project string, s CatalogBuildSpec) (*cloudbuild.Build,
 	}
 	b.Options.MachineType = s.MachineType
 	b.Options.Logging = "CLOUD_LOGGING_ONLY"
-	// The catalog check job's build is bound the same way the derived build
-	// is: the timeout the estimator prices, over a queue wait the lease's
-	// deadline also covers (BuildRequest, and the test that pins all four
-	// against internal/budget's two constants).
+	// The timeout the estimator prices, over a queue wait the lease's
+	// deadline also covers (the test that pins all four against
+	// internal/budget's two constants).
 	b.Timeout = "3600s"
 	b.QueueTtl = "3600s"
 	return b, nil
@@ -786,11 +836,10 @@ func catalogCredentialStep(s CatalogBuildSpec, cred *cloudbuild.BuildStep) error
 }
 
 // SubmitCatalog starts the build of s and returns it as queued: the catalog
-// path's submit, whose request CatalogBuildRequest builds rather than
-// BuildRequest's (PIC4). Everything after the request — the POST, the
-// operation it answers with and the queued BuildResult — is Submit's own
-// call (create), so the two paths cannot drift apart in what they send or in
-// how they report it. The image that names the build there is the entry's
+// path's submit, whose request CatalogBuildRequest builds (PIC4). Everything
+// after the request — the POST, the operation it answers with and the queued
+// BuildResult — is create's own call, so a submission, its errors and its
+// result cannot drift. The image that names the build there is the entry's
 // own reference for a prebuilt one, which builds and pushes nothing.
 func (b *Builder) SubmitCatalog(ctx context.Context, s CatalogBuildSpec) (BuildResult, error) {
 	req, err := CatalogBuildRequest(b.project, s)
@@ -830,9 +879,8 @@ func catalogPrebuiltRequest(project string, s CatalogBuildSpec) *cloudbuild.Buil
 			Logging:     "CLOUD_LOGGING_ONLY",
 		},
 		ServiceAccount: "projects/" + project + "/serviceAccounts/" + s.ServiceAccount,
-		// The derived and the catalog builds' own bounds: the timeout the
-		// estimator prices, over a queue wait the lease's deadline also
-		// covers (BuildRequest, and the test that pins all four against
+		// The timeout the estimator prices, over a queue wait the lease's
+		// deadline also covers (the test that pins all four against
 		// internal/budget's two constants).
 		Timeout:  "3600s",
 		QueueTtl: "3600s",
@@ -917,6 +965,14 @@ echo "smoked $$ref"`},
 // The trivy container needs nothing of the network and no registry credential:
 // it reads the image out of the worker's own docker daemon, which is where the
 // build step left it.
+//
+// A refused image carries its findings back to the caller: scan.sh writes them
+// to SCAN_REPORT, one "<rule>\t<path>\t<severity>" line each and never a
+// finding's value, and the step copies that report to $BUILDER_OUTPUT/output
+// whether the scan passed or failed. Cloud Build reads a step's builder output
+// back per step, so a build that ended FAILURE at this step still hands the
+// caller the rules, paths and severities it refused for rather than one line in
+// a log (Wait's ScanFailed/ScanReport).
 func catalogScanStep(s CatalogBuildSpec) *cloudbuild.BuildStep {
 	// The three paths reach the script through env: and are read as quoted
 	// "$$VAR" (the rule images/derived/cloudbuild.yaml states). SCANDIR and the
@@ -930,7 +986,7 @@ func catalogScanStep(s CatalogBuildSpec) *cloudbuild.BuildStep {
 	// One env variable per chunk of a file, none larger than the substitution
 	// behind it, and one line per file joining its chunks into it.
 	var writes []string
-	for _, f := range catalogScanFiles {
+	for _, f := range catalogScanFiles(s.ScanAllow) {
 		chunks := catalogScanChunks(f.data)
 		read := make([]string, 0, len(chunks))
 		for i := range chunks {
@@ -952,7 +1008,13 @@ install -d -m 0755 "$$SCANDIR"
 ` + strings.Join(writes, "\n") + `
 digest=$$(cat "$$OUT/image-digest")
 case "$$digest" in sha256:*) ;; *) echo "no pushed digest" >&2; exit 1 ;; esac
-sh "$$SCANDIR/scan.sh" --secrets "$$IMAGE@$$digest"
+export SCAN_REPORT="$$OUT/scan-findings"
+status=0
+sh "$$SCANDIR/scan.sh" --secrets "$$IMAGE@$$digest" || status=$$?
+if [ -n "$${BUILDER_OUTPUT:-}" ] && [ -s "$$SCAN_REPORT" ]; then
+  cp "$$SCAN_REPORT" "$$BUILDER_OUTPUT/output"
+fi
+[ "$$status" -eq 0 ] || exit "$$status"
 echo "scanned $$IMAGE@$$digest"`},
 	}
 }
@@ -1273,6 +1335,13 @@ func (s CatalogBuildSpec) check(project string) error {
 	}
 	if !bucketURLRE.MatchString(s.Bucket) {
 		return fmt.Errorf("the runs bucket %q is not gs://<bucket>; the build reads its definition and records its image there", s.Bucket)
+	}
+	// The allowances reach the scan step's Trivy config as text, so a value
+	// outside the rule that validates them is refused here rather than written
+	// into the build: the catalog's own writer holds them, and this is the
+	// second fence a hand-built request meets.
+	if ps := config.ValidateScanAllow("scan_allow", s.ScanAllow); len(ps) > 0 {
+		return fmt.Errorf("the leak-scan allowance %s: %s", ps[0].Path, ps[0].Message)
 	}
 	// Every catalog build is submitted with what it was told it would read:
 	// without it there is nothing to pin and no record to trust.

@@ -25,7 +25,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
@@ -909,15 +908,6 @@ type initRun struct {
 	// (doctor_catalog.go's warnCatalogSecrets).
 	notedCatalogSecrets map[string]bool
 
-	// buildsLeft is the workflows whose first image build was not offered
-	// because this run cannot take a typed confirmation (--yes, --json, a pipe
-	// or a coding agent): the run ends needs-you, with the typed route.
-	buildsLeft []string
-	// buildHold is why those builds were not offered at all, and what clears
-	// it: the GitHub App's pre-check failed (its problem and fix, one line), or
-	// the base branch holds no fugaro.yaml for the build's render step (the
-	// merge to make); "" when they were offered and not typed.
-	buildHold string
 	// appKeyMem is the GitHub App's key the user typed at this run's secrets
 	// stage, held in memory for the pre-check and cleared when the run ends.
 	appKeyMem []byte
@@ -1187,6 +1177,12 @@ type initRun struct {
 	// ships none since DG3, D3430). It is set only by
 	// retireSharedRoot, which is the one caller that retires a root whole.
 	retireWholeRoot bool
+	// retireFromStateOnly is true when this run's whole-root retirement has no
+	// copy of the release behind's tree and plans the destroy from a root of
+	// its own (infra.PrepareRepoDestroyWorkdir, #5124). That root carries no
+	// module and so no lifecycle block to lift, which is the one thing the
+	// plan's own configuration does for the copy (retirePlan).
+	retireFromStateOnly bool
 }
 
 // initResult is what --json prints.
@@ -2232,12 +2228,29 @@ func (r *initRun) terraform(bin, dir, root string) (*infra.Workdir, *tf.TF, erro
 // with nothing to retire or forget never opens one.
 //
 // A workdir that holds no tree is a machine that never ran that release for
-// this repository, so there is no root of its to retire either: the caller
-// says so in one line rather than failing the update over it (D3457).
+// this repository. The retirement no longer stops there: it retires the root
+// from the state alone, through a root of this release's own
+// (repoDestroyTerraform, #5124). --forget has no such second reader -- a
+// rollback this machine cannot make stops and names the object to remove by
+// hand (D3457).
 func (r *initRun) repoRootTerraform(bin, dir string) (*infra.Workdir, *tf.TF, error) {
 	wd, err := infra.ReuseWorkdir(dir, "repo")
 	if err != nil {
 		return nil, nil, userErr("the repository's own Terraform root: %w", err)
+	}
+	return r.terraformAt(bin, wd)
+}
+
+// repoDestroyTerraform is the second reader of a repository's own root: the
+// destroy-only root this run prepares when the machine holds no copy of the tree
+// the state was applied with (infra.PrepareRepoDestroyWorkdir, #5124), and a
+// terraform that runs in it. It is written below the repository's workdir and
+// never into gcp/roots/repo, so ReuseWorkdir's own copy — the one the release
+// behind left — stays the only thing that seam opens.
+func (r *initRun) repoDestroyTerraform(bin, dir string, spec infra.RepoSpec) (*infra.Workdir, *tf.TF, error) {
+	wd, err := infra.PrepareRepoDestroyWorkdir(dir, spec.GCPProject, spec.Region)
+	if err != nil {
+		return nil, nil, userErr("the destroy-only root for the repository's own state: %v", err)
 	}
 	return r.terraformAt(bin, wd)
 }
@@ -4560,6 +4573,11 @@ func (r *initRun) installationPlanInputs(ctx context.Context, c *infra.Clients, 
 	var retiredCopies []infra.ProjectCopy
 	if retire {
 		retiredCopies = r.retireProjectCopies(ctx, c, lc, spec)
+		// The dead copy the doctor gap warns about (T2.4): a repository the node
+		// puts on a shared Bitbucket job reads the project's token, so its own is
+		// disabled here rather than left to expire. It shares this step's door,
+		// fence and warning shape; it touches nothing the check would keep.
+		r.retireSharedJobBitbucketCopies(ctx, lc)
 	}
 	im, err := infra.DiscoverInstallation(ctx, c, spec)
 	if err != nil {
@@ -6766,85 +6784,6 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	return finish()
 }
 
-// offerBuilds is the first image builds: first the GitHub App pre-check, before
-// anything billable is offered (an App that is not installed on the
-// repository, or lacks a permission a run asks for, would only fail the build
-// or the first run, after the charge: the builds are then left, with the
-// reason, for the user), then each build's typed confirmation (buildImages).
-func (r *initRun) offerBuilds(ctx context.Context, lc *localcfg.Config, cfg *config.Config, spec infra.RepoSpec, names []string) (int, error) {
-	if len(names) > 0 {
-		hold := r.appPreCheck(ctx, lc, spec)
-		// The typed key is not needed again: its byte copy is cleared now, not
-		// at the run's end.
-		clear(r.appKeyMem)
-		r.appKeyMem = nil
-		if hold != "" {
-			r.buildsLeft, r.buildHold = append(r.buildsLeft, names...), hold
-			return 0, nil
-		}
-	}
-	return r.buildImages(ctx, lc, cfg, spec, names)
-}
-
-// appPreCheck runs the GitHub App pre-check (githubapp.go) for a GitHub
-// repository whose first image build is about to be offered. It returns why
-// the build must wait ("" to go on): the App is not installed on the
-// repository, or the installation lacks a permission Fugaro's tokens ask for,
-// each named with its fix. A check that could not be made (no key to read, no
-// access, GitHub unreachable) is a warning that does not claim the App is
-// fine, and the build is offered as before.
-//
-// The secret this check reads is the one live state resolves for
-// github-app-key, not the repository's own ID unconditionally (small item 5:
-// this is the fifth call site that named the repo-scoped ID, doctor's own
-// GitHub App check being the fourth). It is resolved live and compared with
-// the build account's own grant first (B1), the identical comparison a
-// standalone fugaro image build makes: a grant naming a different ID means
-// this check would sign with a key the build's clone would not, a misleading
-// diagnostic rather than an access error, and the build is left with that
-// reason instead of being offered on a wrong key.
-//
-// Only behind --check-github-app, though: that is the one path that reaches
-// Secret Manager at all (a key typed at this run's own secrets stage is
-// signed with from memory), so it is the only one a resolved ID decides
-// anything for.
-func (r *initRun) appPreCheck(ctx context.Context, lc *localcfg.Config, spec infra.RepoSpec) string {
-	if spec.Provider != gitprov.KindGitHub || spec.GitHubAppID == "" {
-		return ""
-	}
-	keyID := spec.Secrets[config.GitHubAppKeySecret]
-	if r.o.checkApp {
-		id, err := gitSecretID(ctx, lc, spec, nodePolicy(ctx, r.policyMemo(), lc), "the GitHub App pre-check of "+spec.Name)
-		if err != nil {
-			// One line, and for a drift the short form of it: oneLineCLI
-			// prints through pluginwire.Printable, which would cut the
-			// granted ID out of the full refusal (driftError.short).
-			why := oneLineCLI(err.Error())
-			fix := ""
-			var drift *driftError
-			if errors.As(err, &drift) {
-				why = drift.short()
-				fix = "\n  fix: run " + selfCommand() + " " + r.o.doorName() + " --repo in " + spec.Name + "'s checkout, so the mounts and the grants agree again"
-			}
-			fmt.Fprintf(r.w, "GitHub App check for %s was not made: %s%s\n  The first image build is not offered until this is fixed (nothing was billed).\n", spec.Name, why, fix)
-			return why
-		}
-		keyID = id
-	}
-	c := checkGitHubApp(ctx, lc, spec.Name, spec.GitHubAppID, appKeySource{Mem: r.appKeyMem, Read: r.o.checkApp, SecretID: keyID, Notice: r.w})
-	for _, w := range c.Warnings {
-		r.warn(w)
-	}
-	switch c.Verdict {
-	case appUnknown:
-		r.warn(c.Problem)
-	case appFailed:
-		fmt.Fprintf(r.w, "GitHub App check for %s failed: %s\n  fix: %s\n  The first image build is not offered until this is fixed (nothing was billed).\n", spec.Name, c.Problem, c.Fix)
-		return c.Problem + ": " + c.Fix
-	}
-	return ""
-}
-
 // requireCheckoutProject refuses, before any cloud call, a checkout whose
 // fugaro.yaml has no project:, naming what to add when a project config is
 // selectable.
@@ -7323,7 +7262,6 @@ func cloneWorkflowNames(ws map[string]infra.WorkflowSpec) []string {
 // cloudBuilder is the Cloud Build client the builds need. Tests replace
 // newCloudBuilder.
 type cloudBuilder interface {
-	Submit(ctx context.Context, s gcp.BuildSpec) (gcp.BuildResult, error)
 	Wait(ctx context.Context, id string, poll time.Duration) (gcp.BuildResult, error)
 	// Status reads one build's status without waiting for it. A catalog build
 	// lease names the build its holder submitted, and a machine waiting on the
@@ -7337,141 +7275,6 @@ var newCloudBuilder = func(ctx context.Context, lc *localcfg.Config) (cloudBuild
 		return nil, err
 	}
 	return b, nil
-}
-
-// submitAndWait submits workflow name's Cloud Build from base and waits for
-// it: the one build the converge's first builds and fugaro image refresh run,
-// each after its caller's typed confirmation. gitSecretID is the provider
-// credential's ID the build's clone reads, which the caller decides: init's
-// first builds read it back out of the spec the apply just ran (B1), while a
-// standalone image refresh resolves it live and checks it against the build
-// account's own grant. It returns the build's ID, also when the wait fails
-// after the submit.
-//
-// ended says the build reached a terminal status — the wait really watched it
-// to its end, whatever that end was. It is false exactly when the build was
-// submitted and the watch was lost (a status read that failed, a cancelled
-// context), where the build may still be running: the caller's lease settles
-// the whole reservation for such a build rather than the time it watched
-// (image_refresh_steps.go, buildLease.settle).
-func (r *initRun) submitAndWait(ctx context.Context, b cloudBuilder, lc *localcfg.Config, cfg *config.Config, spec infra.RepoSpec, name, base, gitSecretID string) (string, bool, error) {
-	bs, err := cloudBuildSpec(spec, cfg, name, base, lc.Build.MachineType, lc.RecordBucketURL(), gitSecretID)
-	if err != nil {
-		return "", false, err
-	}
-	// A repository whose build carries the credentials service's address
-	// (B4.9, D2076, IS6): the build's credential step fetches the git
-	// credential and the workflow's own build secrets there instead of reading
-	// the mounts the apply took away, and the
-	// address is what tells it to. The ID above is the caller's, read back out
-	// of the apply's own spec or resolved live, and a served request names no
-	// secret at all — so it is carried and unused, never looked up here.
-	//
-	// The switch is the SPEC's own answer, which is the document this run is
-	// about to apply and the one internal/infra's buildMountsServed reads: the
-	// accessor list and this address are then one answer about one plan, and
-	// the build this converge submits cannot name a secret the same plan's
-	// account has just been denied (D2077).
-	serviceURL, err := buildServiceURL(lc, spec.Name, spec.BuildMountsServed())
-	if err != nil {
-		return "", false, err
-	}
-	bs.CredentialsServiceURL = serviceURL
-	if err := refuseServedOnOldBase(base, serviceURL); err != nil {
-		return "", false, err
-	}
-	if cfg.Layer != nil {
-		rb, err := openRecordBucket(ctx, lc.RecordBucketURL())
-		if err != nil {
-			return "", false, remote(err)
-		}
-		defer rb.Close()
-		if bs.ProjectLayerSHA256, err = prepareLayerCopy(ctx, rb, spec.Slug, cfg.Layer, base); err != nil {
-			return "", false, err
-		}
-	}
-	res, err := b.Submit(ctx, bs)
-	switch {
-	case errors.Is(err, gcp.ErrBadBuildSpec):
-		return "", false, userErr("%v", err)
-	case err != nil:
-		return "", false, remote(err)
-	}
-	// The build's own two lines are the run's output and not the screen's
-	// account of a step (D1352, D1354): with a reporter they are the stream, so
-	// the default view stays one line per step and the log holds what the build
-	// reported, and a run with no log prints them where it always has.
-	w := r.stageDetail()
-	// Recorded before it is waited for: a build that fails where its own record
-	// step never runs is one fugaro can still name (buildrecord.go).
-	rec := submittedBuild(lc, spec.Name, name, base, res)
-	if err := recordBuild(ctx, lc, spec.Slug, name, rec); err != nil {
-		r.warn(buildRecordWarning(err, res.LogURL))
-	}
-	fmt.Fprintf(w, "Cloud Build build %s of %s submitted; log: %s\n", oneLine(res.ID), oneLine(res.Image), oneLine(res.LogURL))
-	done, err := b.Wait(ctx, res.ID, 0)
-	if err != nil {
-		// The build was submitted and goes on without us: its ID comes back
-		// with the error, and so does whether the build really ended — a
-		// terminal status means it did, and its own failure is the whole
-		// story; anything else is a lost watch over one that may still be
-		// running.
-		if gcp.TerminalStatus(done.Status) {
-			if err := recordBuild(ctx, lc, spec.Slug, name, endedBuild(rec, done)); err != nil {
-				r.warn(buildRecordWarning(err, done.LogURL))
-			}
-		}
-		return res.ID, gcp.TerminalStatus(done.Status), remote(err)
-	}
-	if err := recordBuild(ctx, lc, spec.Slug, name, endedBuild(rec, done)); err != nil {
-		r.warn(buildRecordWarning(err, done.LogURL))
-	}
-	fmt.Fprintf(w, "built %s/%s (Cloud Build build %s)\n", spec.Name, name, oneLine(done.ID))
-	r.res.Builds = append(r.res.Builds, done.ID)
-	return done.ID, true, nil
-}
-
-// buildImages offers the first image build of each workflow in names, and
-// submits and waits for each one confirmed. It returns how many were built.
-func (r *initRun) buildImages(ctx context.Context, lc *localcfg.Config, cfg *config.Config, spec infra.RepoSpec, names []string) (int, error) {
-	if len(names) == 0 {
-		return 0, nil
-	}
-	b, err := newCloudBuilder(ctx, lc)
-	if err != nil {
-		return 0, remote(err)
-	}
-	built := 0
-	for _, name := range names {
-		base := lc.BaseImage(cfg.Workflows[name].BaseKind())
-		if base == "" {
-			if base, err = image.BaseRef(Version); err != nil {
-				return built, userErr("%v", err)
-			}
-		}
-		// Billable: the typed confirmation of a real terminal, or --yes —
-		// covered in both front doors (askCovered: D12's answer of 2026-10-20
-		// keeps only three steps typed, and this is not one of them). A run
-		// that cannot take it leaves the build.
-		ok, reachable, err := r.askCovered(cloudBuildBanner(spec.Name, name, lc.Build.MachineType, spec.BuildServiceAccountEmail, spec.RegistryPath))
-		if err != nil {
-			return built, err
-		}
-		if !reachable {
-			r.buildsLeft = append(r.buildsLeft, name)
-			r.warn(fmt.Sprintf("the first image build of %s/%s is billable and was not confirmed: it needs the person at a real terminal ("+neverConfirmsBuild+"), so its job waits for it: in your own terminal window, run fugaro image build --repo %s --workflow %s (it asks nothing), then "+r.o.doorProgram()+" --repo", spec.Name, name, spec.Name, name))
-			continue
-		}
-		if !ok {
-			r.warn(fmt.Sprintf("the first image build of %s/%s was not confirmed (the question was answered no), so its job waits for it: in your own terminal window, run fugaro image build --repo %s --workflow %s (it asks nothing), then "+r.o.doorProgram()+" --repo", spec.Name, name, spec.Name, name))
-			continue
-		}
-		if _, _, err := r.submitAndWait(ctx, b, lc, cfg, spec, name, base, appliedGitSecretID(spec)); err != nil {
-			return built, err
-		}
-		built++
-	}
-	return built, nil
 }
 
 // printMissing prints what the repository still needs: each secret's fugaro

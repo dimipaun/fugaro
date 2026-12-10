@@ -10,9 +10,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/agentenv"
-	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
@@ -230,63 +227,6 @@ func asNeedsYou(err error, target **initflow.NeedsYouError) bool {
 		err = u.Unwrap()
 	}
 	return false
-}
-
-// TestTypedOnlyImageBuildMatrix: the billable first image build under every
-// condition. W5.1 makes the run's own answer cover it — D12's answer of
-// 2026-10-20 gives it to that answer in BOTH front doors, so a run opened on
-// one takes it here and in `setup` alike — and the name stays the one the
-// image-refresh plan records for this matrix. What does not change is the direction of the
-// mistake: a coding agent's environment, --json, --non-interactive and a run
-// with no terminal at all never confirm it, and a run that cannot take it
-// leaves the build (and is needs-you at the end), never builds.
-func TestTypedOnlyImageBuildMatrix(t *testing.T) {
-	for _, c := range conditions() {
-		t.Run(c.name, func(t *testing.T) {
-			fb := gcpfake.NewBuild(t)
-			r, spy, out := c.run(t, initProjectName+"\n")
-			lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Region: "us-east5",
-				BaseImages: map[string]string{"base": "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:1.2.3"},
-				Endpoints:  localcfg.Endpoints{CloudBuild: fb.URL + "/", NoAuth: true}}
-			cfg := &config.Config{Workflows: map[string]config.Workflow{"app": {}}}
-			spec := infra.RepoSpec{Name: initProjectName, BuildServiceAccountEmail: "b@x.iam", RegistryPath: "r"}
-			built, err := r.buildImages(t.Context(), lc, cfg, spec, []string{"app"})
-			// The run's own answer takes it, a real terminal takes it with no
-			// --json and no --non-interactive (the person being there is the
-			// confirmation, since T7), and a coding agent's environment takes it
-			// from neither.
-			can := canConfirmStep(true, *r.o, r.conditions())
-			for _, rq := range fb.Requests() {
-				if rq.Method == "POST" {
-					t.Fatalf("a build was submitted without a confirmation: %s", rq.Path)
-				}
-			}
-			if built != 0 {
-				t.Fatalf("built %d", built)
-			}
-			if can {
-				// Confirmed: the run went on to build, and stopped at the
-				// (deliberately incomplete) spec, after the confirmation. Only
-				// the typed route reads stdin; --yes confirms without asking.
-				if err == nil || !strings.Contains(err.Error(), "no workflow") {
-					t.Fatalf("err %v: the confirmation was not taken", err)
-				}
-				if spy.read {
-					t.Fatalf("stdin was read: nothing is typed at a confirmation any more (T7)")
-				}
-				if c.opts.yes && !strings.Contains(out.String(), "confirmed by this run's own answer") {
-					t.Errorf("the run's own answer confirmed the build without saying so:\n%s", out)
-				}
-				return
-			}
-			if err != nil || len(r.buildsLeft) != 1 {
-				t.Fatalf("err %v, read %v, left %v", err, spy.read, r.buildsLeft)
-			}
-			if w := strings.Join(r.res.Warnings, "\n"); !strings.Contains(w, "billable") || strings.Contains(w, "pass --yes") {
-				t.Errorf("warnings: %s", w)
-			}
-		})
-	}
 }
 
 // An agent's environment confirms nothing the engines ask, --yes or not, and

@@ -661,14 +661,15 @@ func TestWorkspaceServiceRefusesAMemberCallItDidNotProduce(t *testing.T) {
 	}
 	// The SECOND forged call is the one this test exists for, and the one the
 	// refusals above do not reach: its exported fields come from a caller that
-	// really resolved, and its two unexported values are copied from a call
-	// Verify really made — so the member comparison and the slug comparison
-	// both pass it and the missing mark is the only check left that can refuse
-	// it. Without this literal the mark is held by no test: the first forged
-	// call above is refused by the member comparison, and deleting `verified`
-	// from refuseUnverified would leave every assertion green.
+	// really resolved, and its three unexported values are copied from a call
+	// Verify really made — so the member comparison, the slug comparison and the
+	// repository comparison all pass it and the missing mark is the only check
+	// left that can refuse it. Without this literal the mark is held by no test:
+	// the first forged call above is refused by the member comparison, and
+	// deleting `verified` from refuseUnverified would leave every assertion
+	// green.
 	verified := f.verifyOK(wsMemberA, wsAccountA)
-	forged = MemberCall{WorkspaceCaller: verified.WorkspaceCaller, member: verified.member, slug: verified.slug}
+	forged = MemberCall{WorkspaceCaller: verified.WorkspaceCaller, member: verified.member, slug: verified.slug, repo: verified.repo}
 	reads := len(f.dbs[wsMemberA].paths)
 	if _, _, err := f.ws.Policy(ctx, forged); !errors.Is(err, ErrUnverifiedJob) {
 		t.Errorf("Policy for a MemberCall forged with the fields of a real one = %v, want ErrUnverifiedJob", err)
@@ -702,11 +703,10 @@ func TestWorkspaceServiceRefusesAMemberCallItDidNotProduce(t *testing.T) {
 // is refused before any member's database is read.
 //
 // The sister rewrite is Identity.Slug, and it is the one that reaches a
-// repository rather than a member: it is what the pool asks the member's own
-// two allow_repos legs and the repository's admission child by, so rewriting it
-// serves a sibling repository of the SAME member. That is
-// TestWorkspaceServiceRefusesAMemberCallRetargetedAtAnotherRepository, and the
-// slug is held the same way.
+// repository rather than a member: the pool holds the run's slug to the slug the
+// token proved, so rewriting it names a sibling repository of the SAME member.
+// That is TestWorkspaceServiceRefusesAMemberCallRetargetedAtAnotherRepository,
+// and the slug and the canonical name are held the same way.
 func TestWorkspaceServiceRefusesAMemberCallRetargetedAtAnotherMember(t *testing.T) {
 	f := newWSFixture(t)
 	ctx := context.Background()
@@ -745,30 +745,28 @@ func TestWorkspaceServiceRefusesAMemberCallRetargetedAtAnotherMember(t *testing.
 }
 
 // TestWorkspaceServiceRefusesAMemberCallRetargetedAtAnotherRepository: the
-// mark proves that a Verify ran, and the slug is the second value it does not
-// hold by itself — MemberCall embeds WorkspaceCaller, whose Identity is an
-// exported field, and Identity.Slug is what the pool asks both of the member's
-// allow_repos legs and the repository's own admission child by. So a holder of
-// a verified call can point it at ANOTHER repository of the same member, whose
-// node and whose allow-list entry admit the pooled credential, and be served it
-// while the run identity beside it stayed the one Verify checked. That is not a
-// member crossing — the member's own lists still decide, which is §8's residual
-// risk 7 — but it is a call the service never verified, read as a run on a
-// repository it is not on.
+// mark proves that a Verify ran, and the run's repository is the second value it
+// does not hold by itself — MemberCall embeds WorkspaceCaller, whose Identity is
+// an exported field carrying both the slug and the canonical name, and the pool
+// asks the account's own record and the project's list by the canonical name
+// while the scope pairs the slug. So a holder of a verified call can point it at
+// ANOTHER repository of the same member, whose record entry admits the pooled
+// credential, and be served it while the run identity beside it stayed the one
+// Verify checked. That is not a member crossing — the member's own record still
+// decides, which is §8's residual risk 7 — but it is a call the service never
+// verified, read as a run on a repository it is not on.
 //
-// The run identity's own slug is therefore kept beside the mark and compared,
-// the routes read THAT field, and a rewritten call is refused before any node is
-// read.
+// Both halves are therefore kept beside the mark and compared — the slug and the
+// canonical name — and a rewritten call is refused before any node is read. They
+// are compared separately because they move separately: a rewritten Slug alone
+// names a sibling by hash, and a rewritten Repo alone names one by name.
 func TestWorkspaceServiceRefusesAMemberCallRetargetedAtAnotherRepository(t *testing.T) {
 	f := newWSFixture(t)
 	ctx := context.Background()
-	// A's policy names BOTH repositories and only the other one's child admits
-	// the credential: a call the rewrite was allowed to serve would be served,
-	// so what refuses it below is the comparison and not a node that happens to
-	// admit nobody.
+	// A's project list and account record name BOTH repositories, so a call the
+	// rewrite was allowed to serve would be served: what refuses it below is the
+	// comparison and not a list that happens to admit nothing.
 	f.setPolicyOn(wsMemberA, []string{wsRepo, wsRepoOther}, wsShared)
-	f.setAdmissions(wsMemberA, wsSlug)                // the run's own repository admits nobody
-	f.setAdmissions(wsMemberA, wsSlugOther, wsShared) // the sibling repository admits it
 	retargeted := f.verifyOK(wsMemberA, wsAccountA)
 	// Verify reads the member's own outcomes (checkLive), so the paths are
 	// counted from here: what the routes below must not add is a read of any
@@ -786,6 +784,18 @@ func TestWorkspaceServiceRefusesAMemberCallRetargetedAtAnotherRepository(t *test
 	}
 	if len(f.dbs[wsMemberA].paths) != reads {
 		t.Errorf("a call pointed at another repository read the member's database (%v, beyond the %d Verify itself made): the slug the call names is checked before any read", f.dbs[wsMemberA].paths, reads)
+	}
+	// The canonical name alone, with the slug left as the token proved it: it is
+	// what the account's record is asked by, so a call that moved only it would
+	// otherwise be served a repository the run is not on.
+	retargeted = f.verifyOK(wsMemberA, wsAccountA)
+	reads = len(f.dbs[wsMemberA].paths)
+	retargeted.Identity.Repo = wsRepoOther
+	if _, err := f.ws.Shared(ctx, retargeted, f.offered(wsMemberA)); !errors.Is(err, ErrUnverifiedJob) {
+		t.Errorf("Shared for a call whose repository name was rewritten = %v, want ErrUnverifiedJob", err)
+	}
+	if len(f.dbs[wsMemberA].paths) != reads {
+		t.Errorf("a call whose repository name was rewritten read the member's database (%v, beyond the %d the Verify above made): the canonical name the call names is checked before any read", f.dbs[wsMemberA].paths, reads)
 	}
 	// A run identity that really is on the sibling repository IS served it, so
 	// the refusals above are the rewrite and not the fixture: the same
@@ -1145,16 +1155,14 @@ func TestWorkspaceServiceRefusesAMembersPersonTheWorkspaceWideRead(t *testing.T)
 // bypass (rule 1: a workspace can only tighten a member), and the pool would be
 // the one thing in the design that widens.
 //
-// **B's repository node is written to admit the credential anyway**, which is
-// the state a publish does not produce (a child left behind by a policy that
-// named it once, or a hand edit). Without it the admission leg refuses B first
-// — setPolicy writes the two nodes from one account list, so a member whose
-// policy names nothing has a child that names nothing either — and this test
-// would not have to read B's node at all.
+// **B's per-repository node is written to admit the credential anyway**, which
+// is the state a publish does not produce (a child left behind by a policy that
+// named it once, or a hand edit): the old shape is ignored rather than read, and
+// the second half of the test deletes it so the policy alone answers.
 //
 // **What this test does not isolate is the NAME leg of the policy**, and the
 // next leg down is why: an account a member's policy does not hold has no
-// `allow_repos` either, so the recovered-name leg refuses that call with or
+// repository list either, so the account leg refuses that call with or
 // without projectpolicy.MemberAdmitsShared, and deleting the name leg alone
 // leaves this test green. The state in which the name leg decides alone is a
 // member with NO policy node at all, whose repository child names the
@@ -1164,7 +1172,7 @@ func TestWorkspaceCredentialIsRefusedWhenTheMembersPolicyExcludesIt(t *testing.T
 	f := newWSFixture(t)
 	f.setPolicy(wsMemberA, wsShared)             // A's own policy names the credential
 	f.setPolicy(wsMemberB)                       // B's own policy names no account
-	f.setAdmissions(wsMemberB, wsSlug, wsShared) // ... and B's repository node lists it
+	f.setAdmissions(wsMemberB, wsSlug, wsShared) // ... and a per-repository node for B lists it
 	ctx := context.Background()
 	a := f.verifyOK(wsMemberA, wsAccountA)
 	b := f.verifyOK(wsMemberB, wsAccountB)
@@ -1183,22 +1191,22 @@ func TestWorkspaceCredentialIsRefusedWhenTheMembersPolicyExcludesIt(t *testing.T
 	if len(got) != 0 {
 		t.Errorf("Shared for %s = %v, want none: the member's own policy excludes it and a workspace can only tighten a member", wsMemberB, got)
 	}
-	// The leg BEHIND the policy admitted it, and the refusal above is the
-	// policy's: B's repository node names the credential, and the SAME call is
-	// served once B's own policy names it too. The node is written the same way
-	// both times, so the policy is the only value that changed — which is what
-	// makes this the only-tighten leg and not the admission leg refusing first.
-	if !f.dbs[wsMemberB].read(projectpolicy.PathRepo(wsSlug)) {
-		t.Error("B's repository node was not read: a test that never reads it cannot tell which of the two legs answered, and the leg rule 1 is made of is the policy's")
+	// The node BEHIND the policy admits it and is not what decides: the
+	// per-repository admission a release behind still writes is not read at all,
+	// and the SAME call is served once B's own policy names the credential — with
+	// the node DELETED, which is the state no publish produces and the one that
+	// says the policy alone answers.
+	if f.dbs[wsMemberB].read(projectpolicy.PathRepo(wsSlug)) {
+		t.Error("B's repository node was read: the member's own record is the whole of the member's leg, and no per-repository admission node decides")
 	}
 	f.setPolicy(wsMemberB, wsShared)
-	f.setAdmissions(wsMemberB, wsSlug, wsShared)
+	f.setAdmissions(wsMemberB, wsSlug)
 	got, err = f.ws.Shared(ctx, b, f.offered(wsMemberA, wsMemberB))
 	if err != nil {
 		t.Fatalf("Shared for the same member once its policy names the credential: %v", err)
 	}
 	if len(got) != 1 || got[0].Name != wsShared {
-		t.Errorf("Shared = %v, want the credential: the repository's node admitted it while the policy did not, so the member's own policy is the leg that refused", got)
+		t.Errorf("Shared = %v, want the credential: the member's own policy names it while the repository's node admits nobody, so the policy is the leg that serves it", got)
 	}
 	// The other leg: a credential the workspace does not offer this member is
 	// not served either, and the member's policy is not asked about it.
@@ -1224,16 +1232,16 @@ func TestWorkspaceCredentialIsRefusedWhenTheMembersPolicyExcludesIt(t *testing.T
 // TestWorkspaceCredentialIsRefusedWhenTheMembersPolicyExcludesIt cannot reach.
 //
 // Where the member HAS a policy node, the name leg is subsumed: an account that
-// node does not hold has no `allow_repos` for the recovered-name leg to match
-// either, so the refusal is the same with or without it. With no policy node at
-// all there is nothing to recover a name from, and the call is refused by the
-// name leg alone — a member that published no policy admits NO credential,
-// which is the reading creds.AdmitShared's member leg makes everywhere else too.
+// node does not hold has no repository list either, so the refusal is the same
+// with or without it. With no policy node at all there is nothing to read, and
+// the call is refused by the name leg alone — a member that published no policy
+// admits NO credential, which is the reading creds.AdmitShared's member leg
+// makes everywhere else too.
 //
-// The repository child below names the credential, so the admission leg admits
-// it and cannot be what refuses: the fixture is the state a hand edit or a
-// publish whose policy node was removed leaves, and it is written directly for
-// that reason.
+// The per-repository node below names the credential, so the leg the old shape
+// read admits it and cannot be what refuses: the fixture is the state a hand
+// edit or a publish whose policy node was removed leaves, and it is written
+// directly for that reason.
 func TestWorkspaceSharedRefusesAMemberThatPublishedNoPolicy(t *testing.T) {
 	f := newWSFixture(t)
 	f.setAdmissions(wsMemberA, wsSlug, wsShared)
@@ -1245,8 +1253,8 @@ func TestWorkspaceSharedRefusesAMemberThatPublishedNoPolicy(t *testing.T) {
 	if len(got) != 0 {
 		t.Errorf("Shared = %v, want none: a member that published no policy admits nothing, and its repository's own node is not its policy", got)
 	}
-	if !f.dbs[wsMemberA].read(projectpolicy.PathRepo(wsSlug)) {
-		t.Error("the repository's node was not read: without it the admission leg is the one that could be refusing, and this test would not say which of the two answered")
+	if f.dbs[wsMemberA].read(projectpolicy.PathRepo(wsSlug)) {
+		t.Error("the repository's node was read: a member with no policy node is refused by the policy read alone, and the old shape decides nothing")
 	}
 }
 
@@ -1297,109 +1305,83 @@ func TestWorkspaceAdmitsEveryAccountInTheOwnersTableAsAPerRepositoryJob(t *testi
 	}
 }
 
-// TestWorkspaceSharedIsRefusedWhereTheRepositoriesOwnNodeDoesNotAdmitIt: the
-// third leg of the effective set, and the one that keeps rule 1 true in the
-// repository dimension. The member's policy says which CREDENTIALS it admits;
-// the repository's own node (`projectpolicy.PathRepo`, read at the slug the run
-// identity verified) says which of them THAT repository was admitted to. A
-// credential the member's policy names but the repository's node does not is not
-// served, which is the band the member's own narrowing lives in: an
-// administrator who admitted a credential to one repository has not admitted it
-// to the others.
+// TestWorkspaceSharedIgnoresTheRepositoriesOwnNode pins the half of the retired
+// shape a reader is most likely to half-keep: the per-repository admission node
+// a release behind still writes decides NOTHING here, in either direction, and
+// nothing falls back to it.
 //
-// It is the same node and the same slug the installation's own cascade reads
-// (admittedAccounts), so the two services answer the same question the same way
-// — and the three states are the cascade's three: listed is served, absent is
-// admitted to nothing, unreadable is a refusal.
-func TestWorkspaceSharedIsRefusedWhereTheRepositoriesOwnNodeDoesNotAdmitIt(t *testing.T) {
+// A child that names the credential while the account's own record does not
+// name the run's repository serves nothing — the old shape cannot widen the
+// account — and a child that names nobody while the account's own record does
+// name it serves the credential, which is the state no publish produces (a
+// `repos rm` that wrote nothing, a hand edit). A database whose CHILD cannot be
+// read at all is not a refusal either: the node is not asked, so its content and
+// its outage are both nothing, and the two answers above have to hold with the
+// database down at that path.
+func TestWorkspaceSharedIgnoresTheRepositoriesOwnNode(t *testing.T) {
 	ctx := context.Background()
-
-	// The member's policy names the credential, and the repository's node lists
-	// somebody else: the pool is offered to the project and the policy admits the
-	// name, and the credential is still not served on this run's repository.
 	f := newWSFixture(t)
 	f.setPolicy(wsMemberA, wsShared)
-	f.setAdmissions(wsMemberA, wsSlug, wsShared+"-other")
+	// The account's own list does not name this run's repository, and the
+	// per-repository node names the credential anyway.
+	f.setAccountAllow(wsMemberA, wsShared, wsRepoOther)
+	f.setAdmissions(wsMemberA, wsSlug, wsShared)
 	caller := f.verifyOK(wsMemberA, wsAccountA)
 	got, err := f.ws.Shared(ctx, caller, f.offered(wsMemberA))
 	if err != nil {
-		t.Fatalf("Shared for a repository the credential was not admitted to: %v", err)
+		t.Fatalf("Shared for a repository the account's own record does not name: %v", err)
 	}
 	if len(got) != 0 {
-		t.Errorf("Shared = %v, want none: the repository's own node does not admit the credential, so the member's own narrowing is that it is not served here", got)
+		t.Errorf("Shared = %v, want none: the account's own record does not name the run's repository, and the per-repository node that names the credential does not decide for it", got)
 	}
-
-	// The repository's node lists it, and the same call is served it: the
-	// refusal above is the node and not the fixture.
-	f.setAdmissions(wsMemberA, wsSlug, wsShared)
-	got, err = f.ws.Shared(ctx, caller, f.offered(wsMemberA))
-	if err != nil {
-		t.Fatalf("Shared for a repository the credential was admitted to: %v", err)
-	}
-	if len(got) != 1 || got[0].Name != wsShared {
-		t.Errorf("Shared = %v, want the credential the repository's own node admits", got)
-	}
-
-	// An absent node is an admission to nothing and not an error: the member's
-	// administrator admitted this repository to no account at all.
-	f.setAdmissions(wsMemberA, wsSlug)
-	got, err = f.ws.Shared(ctx, caller, f.offered(wsMemberA))
-	if err != nil {
-		t.Fatalf("Shared for a repository with no admission node: %v", err)
-	}
-	if len(got) != 0 {
-		t.Errorf("Shared = %v, want none: a repository with no node is admitted to nothing", got)
-	}
-
-	// The node is read from the MEMBER's database and at the slug the run
-	// identity names: the other member's node is not consulted, and a node at
-	// another slug is not this run's.
-	f.setAdmissions(wsMemberA, wsSlug, wsShared)
-	got, err = f.ws.Shared(ctx, caller, f.offered(wsMemberA))
-	if err != nil || len(got) != 1 {
-		t.Fatalf("Shared with the member's own node written = (%v, %v), want the credential", got, err)
-	}
-	if !f.dbs[wsMemberA].read(projectpolicy.PathRepo(wsSlug)) {
-		t.Error("the repository's node was not read from the member's own database: the admission is the member's own state")
+	if f.dbs[wsMemberA].read(projectpolicy.PathRepo(wsSlug)) {
+		t.Error("the repository's node was read: a node that decides nothing may not be read at all")
 	}
 	if len(f.dbs[wsMemberB].paths) != 0 {
 		t.Errorf("another member's database was read (%v): one member's call may not read another member's state", f.dbs[wsMemberB].paths)
 	}
 
-	// A node that could not be read is a refusal and not an empty set: answering
-	// a permission question with a database outage would be the same answer by
-	// luck and the wrong one by construction.
+	// The other direction: the account's own record names the run's repository
+	// and the node names nobody, and the credential is served.
+	f.setAccountAllow(wsMemberA, wsShared, wsRepo)
+	f.setAdmissions(wsMemberA, wsSlug)
+	got, err = f.ws.Shared(ctx, caller, f.offered(wsMemberA))
+	if err != nil {
+		t.Fatalf("Shared for a repository with no admission node: %v", err)
+	}
+	if len(got) != 1 || got[0].Name != wsShared {
+		t.Errorf("Shared = %v, want the credential the account's own record names: a node that is absent names nobody, and it is not read", got)
+	}
+
+	// And the database down at that path changes neither answer: nothing asks
+	// for it.
 	f.dbs[wsMemberA].err = errors.New("the database is unavailable")
 	f.dbs[wsMemberA].errPath = projectpolicy.PathRepo(wsSlug)
-	if _, err := f.ws.Shared(ctx, caller, f.offered(wsMemberA)); err == nil {
-		t.Error("Shared with an unreadable repository node = nil error, want a refusal")
+	got, err = f.ws.Shared(ctx, caller, f.offered(wsMemberA))
+	if err != nil || len(got) != 1 {
+		t.Errorf("Shared with the child's path unreadable = (%v, %v), want the credential: the node is not read, so it cannot refuse", got, err)
 	}
-	// And the refusal is the repository node's, not the policy read's: the policy
-	// was read and admitted the credential, so a service that had skipped the
-	// node would have served it.
-	if !f.dbs[wsMemberA].read(projectpolicy.PathShared()) {
-		t.Error("the member's policy was not read: the test's unreadable node has to be the one behind the policy read")
-	}
+	f.dbs[wsMemberA].err = nil
 }
 
 // TestWorkspaceSharedReadsTheRepositoryOfTheRunIdentityNotTheCallers pins, in
-// both directions, which repository this function decides by: the slug the run
-// identity VERIFIED, canonicalised, and not anything the caller carries. Both
-// of the member's own allow_repos legs are asked over that name.
+// both directions, which repository this function decides by: the canonical name
+// the run identity's own claim carries, and not anything the caller carries or
+// any other repository the member's lists name.
 //
-// This function alone does not hold the slug to the calling job account, and it
-// does not need to: the workspace's ScopeResolver asks Workspace.Credential for
-// the caller first and answers Repos() — the repositories that caller's account
-// is declared on, one or several — which the front door holds the verified slug
-// to before any handler runs (F28, D2992, R19;
+// This function alone does not hold the repository to the calling job account,
+// and it does not need to: the workspace's ScopeResolver asks Workspace.Credential
+// for the caller first and answers Repos() — the repositories that caller's
+// account is declared on, one or several — which the front door holds the
+// verified slug to before any handler runs (F28, D2992, R19;
 // TestWorkspaceScopeHoldsTheSlugToTheCallingAccount calls the same shape through
-// a resolver and asserts the refusal). So what is pinned here is the half that
-// stays this function's own: the node that decides is the one the run identity
-// names, never a fallback to another of the member's repositories.
+// a resolver and asserts the refusal). What is pinned here is the half that
+// stays this function's own: the repository asked about is the one the run
+// identity NAMES, never a fallback to another of the member's repositories.
 //
-// The bound is the member's own lists: the sibling repository this call is
-// served on is one the member's policy scopes the credential to, which is the
-// fixture's shape (setPolicyOn names both), and the other half of that bound is
+// The bound is the member's own record: the sibling repository this call is
+// served on is one the account's record names, which is the fixture's shape, and
+// the other half of that bound is
 // TestWorkspaceSharedIsRefusedWhereTheMembersAllowListNoLongerNamesTheRun, where
 // the same call is refused because those lists no longer name the run's
 // repository.
@@ -1408,26 +1390,24 @@ func TestWorkspaceSharedIsRefusedWhereTheRepositoriesOwnNodeDoesNotAdmitIt(t *te
 // same way — its table binds each job account to the repository the service
 // account was derived from, and it refuses a run whose slug is another's
 // (`!bound || ja.Slug != id.Slug`, internal/credsvc/server.go:737). The
-// workspace's per-member table names a member's job accounts, and the
-// repository half arrives in the published node (WorkspaceJobAccount.Repos),
-// which is where the scope reads it. The test exists so that the SHIPPED
-// behaviour of THIS function is asserted rather than described: a change that
-// made Shared reach a repository the identity did not name fails it.
+// workspace's per-member table names a member's job accounts, and the repository
+// half arrives in the published node (WorkspaceJobAccount.Repos), which is where
+// the scope reads it.
 func TestWorkspaceSharedReadsTheRepositoryOfTheRunIdentityNotTheCallers(t *testing.T) {
 	f := newWSFixture(t)
-	// A's policy names BOTH repositories, so neither allow_repos leg decides
-	// anything here: the node the slug names is the whole of what this test
-	// pins.
+	// A's project list and account record name BOTH repositories, and the
+	// account's own record is then narrowed to the sibling: the repository the
+	// run identity names is the whole of what this test pins.
 	f.setPolicyOn(wsMemberA, []string{wsRepo, wsRepoOther}, wsShared)
-	f.setAdmissions(wsMemberA, wsSlug)                // A's own repository admits nobody
-	f.setAdmissions(wsMemberA, wsSlugOther, wsShared) // the other repository admits it
+	f.setAccountAllow(wsMemberA, wsShared, wsRepoOther)
 	ctx := context.Background()
 
 	// A run identity of A's OWN Firebase project naming the other repository,
 	// presented with A's own job service account. The pins name one member —
-	// the account's, the issuer's and the fp's are all A's — so Verify admits
+	// the account's, the issuer's, and the fp's are all A's — so Verify admits
 	// it, and nothing in the table says which repository that account belongs
-	// to. verifyRun holds fs and fr to the uid, so the three move together.
+	// to. verifyRun holds fs to the uid and the frp claim to the slug, so the
+	// three move together.
 	other, err := f.verify(wsMemberA, wsAccountA, func(c map[string]any) {
 		uid := "r~" + wsSlugOther + "~" + f.run
 		c["sub"], c["user_id"], c["fs"] = uid, uid, wsSlugOther
@@ -1441,41 +1421,31 @@ func TestWorkspaceSharedReadsTheRepositoryOfTheRunIdentityNotTheCallers(t *testi
 		t.Fatalf("Shared for a run on the other repository: %v", err)
 	}
 	if len(got) != 1 || got[0].Name != wsShared {
-		t.Errorf("Shared = %v, want the credential: the node read is the one the run identity's own slug names, not the node of another repository the member's policy also allows", got)
-	}
-	if !f.dbs[wsMemberA].read(projectpolicy.PathRepo(wsSlugOther)) {
-		t.Error("the other repository's node was not read: the slug is the run identity's, and a service that read the member's repository instead would decide by something the account does not carry")
+		t.Errorf("Shared = %v, want the credential: the account's own record names the run identity's repository, and another of the member's repositories is not what is asked about", got)
 	}
 
-	// The other direction, on a fresh fixture of the same shape: the identity
-	// names A's own repository, which admits nobody, and the credential is not
-	// served even though another of A's repositories is admitted to it. Nothing
-	// falls back to a repository the identity did not name, so the divergence is
-	// the pairing and not a widening of the node that is read.
-	f = newWSFixture(t)
-	f.setPolicyOn(wsMemberA, []string{wsRepo, wsRepoOther}, wsShared)
-	f.setAdmissions(wsMemberA, wsSlug)
-	f.setAdmissions(wsMemberA, wsSlugOther, wsShared)
+	// The other direction, on the same fixture: the identity names A's own
+	// repository, which the account's record no longer names, and the credential
+	// is not served even though another of A's repositories is admitted to it.
+	// Nothing falls back to a repository the identity did not name.
 	got, err = f.ws.Shared(ctx, f.verifyOK(wsMemberA, wsAccountA), f.offered(wsMemberA))
 	if err != nil {
 		t.Fatalf("Shared for a run on the member's own repository: %v", err)
 	}
 	if len(got) != 0 {
-		t.Errorf("Shared = %v, want none: the run identity's own repository admits nobody", got)
-	}
-	if f.dbs[wsMemberA].read(projectpolicy.PathRepo(wsSlugOther)) {
-		t.Error("the other repository's node was read: only the slug the run identity names is, so nothing falls back to a repository the run is not on")
+		t.Errorf("Shared = %v, want none: the run identity's own repository is not the one the account's record names", got)
 	}
 }
 
 // TestWorkspaceSharedIsRefusedWhereTheMembersAllowListNoLongerNamesTheRun pins
-// the two canonical legs themselves: the pool asks them over the name it
-// recovers from the account's list, so a repository child a publish left behind
-// does not serve a credential the member's own policy no longer scopes to the
-// run's repository. The member's own cascade refuses the same call — its
-// admittedAccounts asks both lists, which is the `repos rm` gap the project's leg
-// closes — so a pool answering from the child alone would widen the member's own
-// policy.
+// the two repository legs themselves, both asked over the canonical name the run
+// identity carries: the account's own record and the project's list. A
+// repository child a publish left behind does not serve a credential the
+// member's own record no longer names, and neither does one the project has
+// removed. The member's own cascade refuses the same call — its
+// admittedAccounts asks both lists, which is the `repos rm` gap the project's
+// leg closes — so a pool answering from the child alone would widen the member's
+// own policy.
 //
 // The state is one a publish leaves when it is the FIRST writer of the narrowed
 // list to finish (the publishes have no compare-and-set) or a hand edit does,
@@ -1505,8 +1475,8 @@ func TestWorkspaceSharedIsRefusedWhereTheMembersAllowListNoLongerNamesTheRun(t *
 	if len(got) != 0 {
 		t.Errorf("Shared = %v, want none: the member's account list no longer names the run's repository, and the child the list once derived does not decide for it", got)
 	}
-	if !f.dbs[wsMemberA].read(projectpolicy.PathRepo(wsSlugOther)) {
-		t.Error("the other repository's node was not read: the run's own child is still the node read, and the refusal is the account's allow_repos leg's")
+	if f.dbs[wsMemberA].read(projectpolicy.PathRepo(wsSlugOther)) {
+		t.Error("the other repository's node was read: the child the narrowed list once derived is still written and decides nothing, and the refusal is the account's own record's")
 	}
 	// The control, on the same fixture: the repository the account's list DOES
 	// name is served, so the refusal above is the leg and not the fixture.
@@ -1515,7 +1485,7 @@ func TestWorkspaceSharedIsRefusedWhereTheMembersAllowListNoLongerNamesTheRun(t *
 		t.Fatalf("Shared for a run the account's list names: %v", err)
 	}
 	if len(got) != 1 || got[0].Name != wsShared {
-		t.Errorf("Shared = %v, want the credential: the run's repository is the one the account's list names and its child admits it", got)
+		t.Errorf("Shared = %v, want the credential: the run's repository is the one the account's own record names", got)
 	}
 
 	// The project's list narrowed instead, the account's list and every child left

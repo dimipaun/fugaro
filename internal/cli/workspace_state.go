@@ -1028,7 +1028,7 @@ func stateRunJSON(ctx context.Context, env []string, dir string, out any, name s
 }
 
 // stateHostName is the host a provider kind's repositories live on, as the
-// printed target names it (localcfg.ProviderHosts, the one map of that pair). A
+// printed target names it (internal/gitprov's table, the one of that pair). A
 // designation naming no kind is the default kind here — GitHub, the kind an
 // empty kind opens too (stateHostsFor) — so the line a save prints before it
 // pushes names the host the save is really about to reach, whichever branch of
@@ -1037,7 +1037,7 @@ func stateHostName(kind string) string {
 	if kind == "" {
 		kind = gitprov.KindGitHub
 	}
-	if host := localcfg.ProviderHosts[kind]; host != "" {
+	if host := gitprov.HostForKind(kind); host != "" {
 		return host
 	}
 	return kind
