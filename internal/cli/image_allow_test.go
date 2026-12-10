@@ -214,7 +214,7 @@ func TestImageAllowAddCarriesThePublishedCatalogIn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("image allow add: %v\n%s", err, out)
 	}
-	if !strings.Contains(errOut, "carried into it") {
+	if !strings.Contains(errOut, "carried in") {
 		t.Errorf("stderr = %q, want the note saying the project's catalog is carried into the file", errOut)
 	}
 	lc := allowFile(t)

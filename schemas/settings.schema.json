@@ -953,6 +953,18 @@
         "image_catalog.entries.*.tags": {
           "default": "unset = none"
         },
+        "image_catalog.scan_allow.*.description": {
+          "default": "unset = none"
+        },
+        "image_catalog.scan_allow.*.entry": {
+          "default": "unset = none: the allowance covers every entry of the project"
+        },
+        "image_catalog.scan_allow.*.path": {
+          "default": "unset = none"
+        },
+        "image_catalog.scan_allow.*.rule": {
+          "default": "unset = none"
+        },
         "image_map": {
           "default": "unset = none: no repository is mapped, and the catalog's default entry decides the image"
         },

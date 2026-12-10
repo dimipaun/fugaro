@@ -138,10 +138,10 @@ fugaro update
 
 `fugaro update --plan-only` shows what it would apply, and is safe to run: read the plan to the user rather than deciding for them. An update rebuilds an entry right away, and waits for it, only where the base image itself moved — the epoch its build record carries — or where the registry no longer holds the image the record names; a Dockerfile or a baked repository that changed since the build, and an entry the nightly job's own age caught, are left to that nightly rebuild. No rebuild is confirmed, and none of them needs a person at a terminal.
 
-**A known false positive.** The leak scan refuses a build over a finding a dependency ships in its own source — a placeholder password in a maven `settings.xml`, a sample service-account JSON in a vendored package — and the project excuses it with one allowance: a scan rule and the path the finding is in, published with the catalog so the entry's next build and the nightly rebuild both read it (`image_scan_allow`). The user runs it in their own terminal, not through the agent — the write widens what the scan lets through, so a coding agent's session is refused it:
+**A known false positive.** The leak scan refuses a build over a finding a dependency ships in its own source — a placeholder password in a maven `settings.xml`, a sample service-account file in a vendored package — and the project excuses it with one allowance: a scan rule and the path the finding is in, published with the catalog so the entry's next build and the nightly rebuild both read it (the policy node's `image_scan_allow`). The user runs it in their own terminal, not through the agent — the write widens what the scan lets through, so a coding agent's session is refused it:
 
 ```bash
-fugaro image allow add gcp-service-account '^home/fugaro/go/pkg/mod/gocloud\.dev@[^/]+/blob/gcsblob/gcsblob\.go$' --description "gocloud.dev's placeholder service-account JSON"
+fugaro image allow add gcp-service-account '^home/fugaro/go/pkg/mod/gocloud\.dev@[^/]+/blob/gcsblob/gcsblob\.go$' --description "gocloud.dev's placeholder service-account"
 fugaro image allow ls
 fugaro image allow rm gcp-service-account '^home/fugaro/go/pkg/mod/gocloud\.dev@[^/]+/blob/gcsblob/gcsblob\.go$'
 ```

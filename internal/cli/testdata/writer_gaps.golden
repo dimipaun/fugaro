@@ -153,6 +153,10 @@ image_catalog.entries.tools.source.kind	open:no-writer
 image_catalog.entries.tools.source.path	open:no-writer
 image_catalog.entries.tools.source.repo	open:no-writer
 image_catalog.entries.tools.tags	open:no-writer
+image_catalog.scan_allow.conformance.description	open:no-writer
+image_catalog.scan_allow.conformance.entry	open:no-writer
+image_catalog.scan_allow.conformance.path	open:no-writer
+image_catalog.scan_allow.conformance.rule	open:no-writer
 image_map	open:no-writer
 image_source	label:plumbing
 images.retention_days	label:file

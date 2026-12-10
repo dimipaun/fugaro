@@ -86,8 +86,8 @@ func newImageAllowRmCmd() *cobra.Command {
 		Long: "Remove an allowance from this machine's project config, naming the rule and\n" +
 			"the path it was written with (--entry too, for one that named an entry).\n" +
 			"fugaro image allow ls lists the allowances the project has. The removal\n" +
-			"takes effect at the entry's next build, once fugaro update has published\n" +
-			"it: a finding the allowance was hiding then refuses the build again.\n\n" +
+			"takes effect at the entry's next build, once this machine's copy is\n" +
+			"published: a finding the allowance was hiding then refuses the build again.\n\n" +
 			"The write is your own terminal's and not a coding agent's, as the add is.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -171,12 +171,12 @@ func runImageAllowAdd(cmd *cobra.Command, o cloudOptions, rule, pattern, entry, 
 	next := *onDisk
 	next.ImageCatalog = &cat
 	if onDisk.ImageCatalog == nil {
-		fmt.Fprintln(cmd.ErrOrStderr(), "note: this machine's project config names no image catalog, so the project's catalog is carried into it with this allowance: the file states the whole catalog from here on")
+		fmt.Fprintln(cmd.ErrOrStderr(), "note: this config names no catalog, so the project's catalog is carried in with this allowance: it states the whole catalog from here on")
 	}
 	if err := userSave(cmd.OutOrStdout(), path, old, &next); err != nil {
 		return err
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "the leak scan excuses %s at %s from now on: the allowance is in this machine's project config, and fugaro update publishes it (image_scan_allow)\n",
+	fmt.Fprintf(cmd.OutOrStdout(), "the leak scan excuses %s at %s: the allowance is in this machine's project config, and fugaro update publishes it (image_scan_allow)\n",
 		pluginwire.Printable(a.Rule), pluginwire.Printable(a.Path))
 	return nil
 }
@@ -211,7 +211,7 @@ func runImageAllowRm(cmd *cobra.Command, o cloudOptions, rule, pattern, entry st
 	next := *onDisk
 	next.ImageCatalog = &cat
 	if onDisk.ImageCatalog == nil {
-		fmt.Fprintln(cmd.ErrOrStderr(), "note: this machine's project config names no image catalog, so the project's catalog is carried into it without this allowance: the file states the whole catalog from here on")
+		fmt.Fprintln(cmd.ErrOrStderr(), "note: this config names no catalog, so the project's catalog is carried in without this allowance: it states the whole catalog from here on")
 	}
 	if err := userSave(cmd.OutOrStdout(), path, old, &next); err != nil {
 		return err

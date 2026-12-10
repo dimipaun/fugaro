@@ -442,7 +442,14 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro estimate":             {args: []string{"--run", "run-1", "--model", "claude-opus-5-5"}},
 	"fugaro exec":                 {args: []string{"--bucket", "file:///nonexistent"}},
 	"fugaro followups":            {args: []string{"run-1"}},
-	"fugaro image add":            {args: []string{"base"}},
+	"fugaro image add": {args: []string{"base"}},
+	// The leak-scan allowance's two writes (issue #5146) take a rule and a
+	// path, and those arguments are the whole of what stands between a bare run
+	// and their bodies. This world's project config states no catalog, so what
+	// each body answers is its own refusal rather than a write — still the body,
+	// reached with the stdin closed and asking nothing.
+	"fugaro image allow add":      {args: []string{"gcp-service-account", `^home/fugaro/\.netrc$`}},
+	"fugaro image allow rm":       {args: []string{"gcp-service-account", `^home/fugaro/\.netrc$`}},
 	"fugaro image gate":           {args: []string{"--record", "r", "--slug", "s", "--bucket", "file:///nonexistent"}},
 	"fugaro image git-credential": {args: []string{"--out", "git-cred"}},
 	"fugaro image map set":        {args: []string{"acme/app", "base"}, reaches: "runs the catalog entry"},
@@ -658,6 +665,7 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro creds ls":          "prints the no-project-config refusal",
 	"fugaro doctor":            "runs its whole check and reports what this world lacks",
 	"fugaro graph":             "refuses: the edition is not in this build",
+	"fugaro image allow ls":    "prints the no-project-config refusal",
 	"fugaro image build":       "refuses before the build: the budget database a build's lease is taken from is not in this world",
 	"fugaro image check":       "prints the no-project-config refusal",
 	"fugaro image ls":          "prints the no-project-config refusal",

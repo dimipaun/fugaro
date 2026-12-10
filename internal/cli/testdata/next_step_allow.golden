@@ -67,6 +67,7 @@ exec.go	run fugaro update
 history_rollover.go	run fugaro update
 image.go	run for it, and fugaro update
 image.go	run fugaro image build
+image_allow.go	fugaro update publishes it
 image_bake_note.go	run fugaro image build
 image_build_lease.go	fugaro update re-deploys this
 image_build_lease.go	next fugaro update
