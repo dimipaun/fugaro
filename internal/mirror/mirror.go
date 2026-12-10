@@ -423,9 +423,12 @@ func (m *Mirror) destManifest(ctx context.Context, dst Ref, ref string) (raw []b
 }
 
 // destBlobBytes reads a blob from the destination with the person's token and
-// checks its digest: the config of an image whose manifest was just read.
+// checks its digest: the config of an image whose manifest was just read. The
+// GET follows the redirect Artifact Registry answers a blob with, so the read
+// works where the registry serves blobs from storage.
 func (m *Mirror) destBlobBytes(ctx context.Context, dst Ref, digest string) ([]byte, error) {
-	resp, err := m.dstDo(ctx, dst, http.MethodGet, "/blobs/"+digest, nil, nil, 0)
+	u := m.base(dst.Host) + "/v2/" + dst.Repo + "/blobs/" + digest
+	resp, err := m.dstSend(ctx, dst, m.dstBlobClient(dst.Host), http.MethodGet, u, nil, nil, 0, m.idle())
 	if err != nil {
 		return nil, err
 	}
@@ -957,14 +960,43 @@ func (m *Mirror) dstClient(host string) *http.Client {
 	}
 }
 
+// dstBlobClient reads a blob from the destination: Artifact Registry answers a
+// blob GET with a 302 to the download URL, so the redirect is followed with no
+// Authorization and no downgrade to http, the way the source client follows
+// ghcr's blob redirect. The token still goes to the destination host alone
+// (authTransport).
+func (m *Mirror) dstBlobClient(host string) *http.Client {
+	base, _ := url.Parse(m.base(host))
+	return &http.Client{
+		Transport: &authTransport{rt: m.transport(), host: base.Host, ts: m.Token, follow: true},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			switch {
+			case len(via) >= 5:
+				return errors.New("too many redirects")
+			case base != nil && base.Scheme == "https" && req.URL.Scheme != "https":
+				return fmt.Errorf("refusing a redirect to %s: not https", redact(req.URL))
+			}
+			req.Header.Del("Authorization")
+			return nil
+		},
+	}
+}
+
 type authTransport struct {
 	rt   http.RoundTripper
 	host string
 	ts   oauth2.TokenSource
+	// follow passes an off-host request through with no credential rather than
+	// refusing it: the download URL a blob GET redirects to is another host,
+	// and no Authorization may go to it.
+	follow bool
 }
 
 func (a *authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Host != a.host {
+		if a.follow {
+			return a.rt.RoundTrip(req)
+		}
 		return nil, fmt.Errorf("refusing to send the registry credential to %s", req.URL.Host)
 	}
 	if a.ts == nil {
@@ -989,6 +1021,13 @@ func (m *Mirror) dstDoURL(ctx context.Context, dst Ref, method, u string, hdr ma
 }
 
 func (m *Mirror) dstDoIdle(ctx context.Context, dst Ref, method, u string, hdr map[string]string, body io.Reader, size int64, idle time.Duration) (*http.Response, error) {
+	return m.dstSend(ctx, dst, m.dstClient(dst.Host), method, u, hdr, body, size, idle)
+}
+
+// dstSend runs one destination request with the given client, under the idle
+// guard; dstDoIdle uses the token-only client, dstBlobGet the one that follows
+// a blob redirect.
+func (m *Mirror) dstSend(ctx context.Context, dst Ref, client *http.Client, method, u string, hdr map[string]string, body io.Reader, size int64, idle time.Duration) (*http.Response, error) {
 	gctx, g := m.guardFor(ctx, idle)
 	if body != nil {
 		body = guardReader{body, g}
@@ -1007,7 +1046,7 @@ func (m *Mirror) dstDoIdle(ctx context.Context, dst Ref, method, u string, hdr m
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	resp, err := m.dstClient(dst.Host).Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		err = g.err(err)
 		g.stop()

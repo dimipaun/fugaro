@@ -872,6 +872,34 @@ func TestOwnEarlierRecognisesOnlyALabelledRelease(t *testing.T) {
 	}
 }
 
+// Artifact Registry answers a blob GET with a 302 to a download URL, so the
+// destination config read follows it — with no Authorization and no downgrade
+// to http — and OwnEarlier still recognises the image. A registry that
+// redirected the read and was not followed would refuse Fugaro's own image.
+func TestOwnEarlierFollowsADestinationBlobRedirect(t *testing.T) {
+	e := newEnv(t)
+	cdn := newReg(t, e.dst2)
+	own := makeImageFromCfg(fugaroCfg("amd64"), "an-earlier-release-layer")
+	e.dst2.put(own)
+	e.dst2.tags[dstRepo+":1.2.3"] = own.digest
+	p, err := e.plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.dst.redirectBlobTo = cdn.srv.URL
+	if !e.m.OwnEarlier(context.Background(), p) {
+		t.Fatal("a labelled image was not recognised when the destination redirects a blob GET")
+	}
+	if cdn.count("GET", "/cdn/") == 0 {
+		t.Fatal("the blob redirect was not followed")
+	}
+	for _, q := range cdn.requests() {
+		if q.Auth != "" {
+			t.Fatalf("Authorization sent to the download URL: %+v", q)
+		}
+	}
+}
+
 // An earlier release's image whose manifest an earlier copy rewrote — a
 // re-encoded single-platform manifest, a changed media type, or the whole
 // index rather than its amd64 entry — still carries the same config, so
