@@ -8,12 +8,14 @@ package cli
 // copy, and a read that did not answer says so rather than reading as "no copy".
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // ownBitbucketCopyID is the repository's own bitbucket-token container as the
@@ -21,6 +23,34 @@ import (
 func ownBitbucketCopyID(t *testing.T, r *enrolledRootsRig, repo string) string {
 	t.Helper()
 	return gcp.SecretID(r.slug[repo], config.BitbucketSecret)
+}
+
+// enrolProjectsDir makes doctor's own selection answer in this rig: the shared
+// config's projects/ directory holds the rig's local config as aurora's, which
+// is the state `fugaro setup` leaves and the one doctor's `installation` check
+// reads (localcfg.Projects). Without it doctor stops there and answers about no
+// installation at all, which is a silence this test would read as the check
+// being quiet.
+//
+// The update itself never needs it — FUGARO_CONFIG names the same file — so
+// this is the rig's doctor half alone, and it is re-read after the update
+// because the run rewrites the file it stands for.
+func enrolProjectsDir(t *testing.T, r *enrolledRootsRig) {
+	t.Helper()
+	dir, err := localcfg.ProjectsDir(os.Getenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, initProjectName+".yaml"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // ownBitbucketFilter is the label filter this step lists a repository's own
@@ -48,7 +78,8 @@ func TestUpdateDisablesTheStaleOwnBitbucketCopyOnASharedJob(t *testing.T) {
 
 	// The fixture is really in the warning state: doctor warns before the update,
 	// so "doctor is quiet after" is the change and not an empty world.
-	if c, ok, err := bitbucketOwnTokenCheck(t); !ok || err != nil {
+	enrolProjectsDir(t, r)
+	if c, ok, err := bitbucketOwnTokenCheck(t); !ok || c.OK {
 		t.Fatalf("the fixture is not the state the warning is about: check %+v, present %v, err %v", c, ok, err)
 	}
 
@@ -81,23 +112,27 @@ func TestUpdateDisablesTheStaleOwnBitbucketCopyOnASharedJob(t *testing.T) {
 		t.Errorf("the update destroyed %v, and this step never destroys a version", gone)
 	}
 
+	enrolProjectsDir(t, r)
 	if c, ok, err := bitbucketOwnTokenCheck(t); ok {
 		t.Errorf("doctor still warns after the copy was disabled: %+v (err %v)", c, err)
 	}
 }
 
-// TestUpdateLeavesAPerRepositoryJobCopy: a repository whose profile mounts the
-// Bitbucket token is on a per-repository job, and that job is what reads the
-// copy — so the update leaves it exactly as it is. The profile mounting the
-// token is the check's own condition for leaving the copy (CheckSharedJobProfile
-// refuses it), so this pins the two halves reading one rule.
+// TestUpdateLeavesAPerRepositoryJobCopy: a repository no shared job serves is
+// on its per-repository job, and that job is what reads its own copy — so the
+// update leaves it exactly as it is. The provider gate is the launcher's own
+// first condition (sharedJobProvider, which doctorBitbucketSharedRepos asks
+// first and launchProjectJobFor keeps the repository on its per-repository job
+// for), so this pins the two halves reading one rule.
+//
+// Bitbucket is withheld from the shared-job list for the length of this test:
+// the tree admits it since I1, so the state a repository with no shared job is
+// in is the one an installation whose list is narrower than the tree's is in
+// (withholdSharedJobProvider), and every other fact here is the warning test's.
 func TestUpdateLeavesAPerRepositoryJobCopy(t *testing.T) {
+	withholdSharedJobProvider(t, "bitbucket")
 	const repo = enrolledRootsSandbox
-	profiles := map[string]any{projectpolicy.DefaultProfileName: map[string]any{
-		"provider": "bitbucket", "cpu": 2, "memory": "8Gi", "timeout_class": "6h",
-		"secrets": []string{config.BitbucketSecret}, "allow_repos": []string{canonicalOf(t, repo)},
-	}}
-	r := newEnrolledRootsRig(t, enrolledRootsOpts{repos: []string{repo}, profiles: profiles})
+	r := newEnrolledRootsRig(t, enrolledRootsOpts{repos: []string{repo}, proxy: true})
 	id := ownBitbucketCopyID(t, r, repo)
 
 	out, err := r.update(t)
