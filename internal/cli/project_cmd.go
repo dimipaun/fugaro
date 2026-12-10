@@ -2041,6 +2041,17 @@ func withCraft(c config.Crafts, name string, craft config.Craft) config.Crafts {
 // that read the silence as "the default" would put a project back on
 // oauth-only for a block nobody meant to change.
 //
+// Release 2's two retired members, `fallback` and `wait_threshold`, are the one
+// exception T3b of docs/credsrv-on-exhausted/ leaves in the CLI: they stay in
+// this merge, and this merge, credentialsStated's counting of them and
+// credentialsText's line are the reads that task's acceptance would otherwise
+// take out. They stay because the publish is where a project's spending is
+// decided and the credentials service still reads the node's member (T3a is not
+// landed): RetireRelease2 empties the member in place only on a node that
+// carries a routing table, so a publish that dropped it from a node without one
+// would move a live project to oauth-only with nobody having written that. The
+// carry goes with T3a, in the same change that takes the service's read away.
+//
 // The block's own type is carried rather than a value per key, and the two
 // pointer members are why: a written `false` for
 // stop_after_exhaustion_per_window and a written 0 for concurrency_per_token
@@ -3255,7 +3266,8 @@ func printPolicyDiff(out io.Writer, old, new *projectpolicy.Policy, sources map[
 // only the members the node writes: the block's absent members are its defaults
 // (projectpolicy.Credentials' accessors), and this line is about what the node
 // says, not about what a reader would resolve. A written empty block prints as
-// the block it is.
+// the block it is. The two members release 2 retired print here while the block
+// carries them, which is the carry publishedCredentials's own note explains.
 func credentialsText(c *projectpolicy.Credentials) string {
 	if c == nil {
 		return "none"
