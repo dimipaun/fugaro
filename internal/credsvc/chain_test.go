@@ -209,7 +209,7 @@ func paidOnTheChain(t *testing.T, s *svc) {
 func chainPaidKey(t *testing.T) []byte {
 	t.Helper()
 	own := repoEntryKeyFor(t, "github", testRepoPath, config.AnthropicKeyAccount)
-	return repoEntryDoc(t, own, fakeCred(t, "chain-paid"), "https://api.anthropic.com", providerAuthXAPIKey)
+	return repoEntryDoc(t, own, fakeCred(t, "paid"), "https://api.anthropic.com", providerAuthXAPIKey)
 }
 
 // chainPaidBundleDoc is the fixture's own bundle with the project's Anthropic
