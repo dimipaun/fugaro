@@ -102,8 +102,8 @@ type BuildSpec struct {
 	// (internal/cli's checkBuildServiceURL), and a value that is not one fails
 	// the build there rather than reaching another host with a token.
 	CredentialsServiceURL string
-	// ServiceAccount is the email of the account the build runs as. No
-	// repository has an account of its own any more (D3817).
+	// ServiceAccount is the email of the repository's build account
+	// (BuildServiceAccountID), which the build runs as.
 	ServiceAccount string
 	MachineType    string
 	// WorkflowSecrets become env BuildKit secrets of the build step. Every
@@ -534,12 +534,11 @@ func (s BuildSpec) check(project string, reserved map[string]bool) error {
 	if s.ProjectLayerSHA256 != "" && !sha256HexRE.MatchString(s.ProjectLayerSHA256) {
 		return fmt.Errorf("the project layer sum %q is not 64 hex digits", s.ProjectLayerSHA256)
 	}
-	// The repository's own build account is gone (D3817): every image a job
-	// runs is the project's, built by the project's own build identity, so
-	// this request names no repository account to check against. One with no
-	// account at all is a request Cloud Build would run as nothing.
-	if s.ServiceAccount == "" {
-		return errors.New("the Cloud Build request has no build service account")
+	// The build account holds the repository's secrets and writes its
+	// registry; any other account (the retired shared one, another
+	// repository's, a job's) is refused.
+	if want := BuildServiceAccountID(s.Slug) + "@" + project + ".iam.gserviceaccount.com"; s.ServiceAccount != want {
+		return fmt.Errorf("the build service account %s is not the repository's build account %s", s.ServiceAccount, want)
 	}
 	// Only the repository's own registry, in this project, which only its
 	// build account writes.

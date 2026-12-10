@@ -180,7 +180,6 @@
 "nothing was written: a typed Bitbucket token's record belongs to this machine's project config, and project %s was selected from the shared config, which carries none and is nobody's here to write. Run fugaro setup on this machine first"
 "nothing was written: a typed Bitbucket token's identity is recorded in the project's credential state, so this write needs the project's Firebase backend: %v"
 "the token is in the bundle and its record is in the project config, but the check's answer could not be written to the project's credential state: %v. Nothing was undone, so the identity a run would trust is not recorded: run fugaro creds set %s again with the same token"
-"the check read no identity for this token, which is recorded as none: a repository token's own GET /user answers 403 (R14), so the set a run trusts is partial and the token still works\n"
 "write scopes not verified: %s were not tried, because Bitbucket has no dry run for a push or a pull request; the first real use is what tries them\n"
 "%s describe a typed Bitbucket token (%s<name>) and no other credential of the bundle: they belong to the local config's bitbucket_tokens record, which only a token of that family has. Nothing was read and nothing was written"
 "Catalog:  the built-in provider price catalog was stale, so every model it priced was charged the dearest end of its tier's range (regenerate it with scripts/gen-price-catalog.sh)\n"

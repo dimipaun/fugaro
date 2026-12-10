@@ -1250,6 +1250,7 @@ probe account carries predefined grants only).
 | 1012 | **The Coordinator lists a daemon-less orchestrator, on the dogfood installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1012** and task **CK**; the plan's verification of **CL1** and **CL2**, and **D3712**): on project `fugaro`, the **Coordinator** tab lists the project's orchestrator with its **driver** (sanitized) and its **active**, **blocked** and **review** counts, marked **"no daemon"**, within about 1 s | See "Check 1012" below; **you** run it, at your own terminal, on installation `fugaro` (**never `belong`**; refused in a coding agent's session), after the releases carrying **CL1** and **CL2**; **no agent runs any step of it** | It **only reads** — one map read and one console visit, no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1022 | **Stage 1's narrowing and misses over ten scoped runs** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1022** and task **O1c**; **U2**): over the newest ten runs of the repository you name, each scoped launch's `--verify-run`/`--verify-packages` claim as its record's `scope_filter`, the tests it ran against the whole selection's count, whether S2's fallback fired and why, and — where CI's own run of the base branch failed after the launch — whether the scoped verify missed it | See "Check 1022" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1022.sh --repo <owner/name> --repo-dir <a checkout of it>` (refused in a coding agent's session; **never `belong`**), after the release carrying **S1**–**S3** and once ten scoped launches have run | It **only reads** — `runs ls`, `diagnose`, `logs`, one `go test -list` and one `gh run list`; no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1023 | **Whether narrowing by name flakes `internal/cli`'s update tests** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1023** and task **O2c**; **U1**, **D3833**): twenty rounds each of `go test -run '^TestU' ./internal/cli` (the control) and a by-name selection that names those `^TestU` tests beside others, and whether the by-name one fails where the control does — the measurement stage 2's **T4** waits for | See "Check 1023" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository>` (refused in a coding agent's session), before **T4** relies on narrowing by name | It **runs this repository's own tests** — 2 x 20 build-and-test invocations, hours of wall clock at the default; no run and no model call. **OWNER-RUN, NOT RUN.** |
+| 1024 | **Do the seeded labels skip a test a change reaches** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1024** and task **O4c**; **U3**): the labelled selection replayed over the last thirty commits of `main` against the failures their full runs recorded — every test that failed in a full run and was outside the selection for its commit, a wrong map entry — the measurement stage 2's **T4** waits for | See "Check 1024" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1024.sh --repo-dir <a checkout of this repository> --failed-dir <a gh run download root>` (refused in a coding agent's session; the failures are the shards' `test-failed-*` artifacts, staged in `docs/pending-workflows/ci-test-miss-report.yml.snippet`), before **T4** relies on the labels | It **reads and replays** — one selector answer per commit and one run of `scripts/test-miss-report`; no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1040 | **What Anthropic answers for a subscription account past its included usage with extra usage on** ([`docs/credsrv-on-exhausted/`](credsrv-on-exhausted/implementation-plan.md), its **Check 1040** and task **T5**; the reconciliation's **D3852**): one `POST /v1/messages` on the account's own subscription token, made **past its included usage with extra usage on**, and the check prints the **HTTP status**, every **`anthropic-ratelimit-unified-*` header** the answer carries and the **billed class** — whether the account is **served** rather than refused with a 429, and what the answer reads as. It reads the fact `continue:<token>` (that plan's task **T6**) rests on | See "Check 1040" below; **you** run it, at your own terminal, with `CLAUDE_CODE_OAUTH_TOKEN` exported (refused in a coding agent's session): `bash scripts/live-checks/check1040.sh [--model <id>]`; **no agent runs any step of it**, and the token is never printed | **ONE** model call, made past the included usage, so it spends the account's **extra usage** (the cheapest model is the default for that reason); the output is figures and instants, never the token. **OWNER-RUN, NOT RUN.** |
 
 For check 13, `TestLiveSandboxRun` checks the following:
@@ -29315,11 +29316,70 @@ directory, which its exit trap does too, so a Ctrl-C leaves nothing of the check
 `scripts/live-checks/check1023_test.sh`, which drives it against a fake `go` (no compile, no network) and is
 run by `go test ./scripts`.
 
+## Check 1024: do the seeded labels skip a test a change reaches (a checkout of this repository, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** Written by task **T6** of
+[docs/test-level-selection/implementation-plan.md](test-level-selection/implementation-plan.md), whose
+**Check 1024** is stage 2's **O4c**. It answers **U3** — how often the seeded file-name labels (T3) skip a
+test the change reaches — and stage 2's **T4** waits for it. It is **owner-run** and **NOT RUN**; the answer
+is written by hand into `docs/test-level-selection/measurement.md`.
+
+**What it measures.** It replays the labelled selection over the last **`--limit`** commits (default 30) of
+**`--branch`** (default `main`) against the failures their full runs recorded, through
+`scripts/test-miss-report --replay`: for each commit whose full run recorded a failure it builds a
+`<base>\t<head>\t<package>\t<Test>` line from the **change since the last green full run** (base is the head
+of the previous green run in the window) and the failure its full run recorded, and the
+program prints every test that failed in a full run and the selection would **not** have run — a wrong map
+entry, one line each. The selection is read from the checkout **as it is today** (its test files and their
+labels), which is the point: the seeded labels are what is measured.
+
+The failures come from the shards' `test-failed-*` artifacts (the staged
+[`docs/pending-workflows/ci-test-miss-report.yml.snippet`](pending-workflows/README.md), O3c). **`--failed-dir`**
+names a directory holding them, one subdirectory per commit's head sha — exactly what
+`gh run download <run-id> -D <dir>/<head-sha> -p 'test-failed-*'` writes. With no `--failed-dir` the check
+asks `gh` itself for the last runs of `--branch` and downloads each one's failures; a commit whose full run
+was green (or is not recorded) carries no failures and is counted, not a stop.
+
+The check **measures, it does not judge**: it ends **0** whatever the answer, and a miss listed is the
+finding, not a failure. It ends **2** when it could not measure — no checkout of this repository, `go` or
+`git` missing, or `gh` or the miss report failing. `--repo-dir` must carry a `go.mod` of
+`github.com/dimipaun/fugaro` and a `--branch` that exists.
+
+**The command.**
+
+```sh
+bash scripts/live-checks/check1024.sh --repo-dir <a checkout of this repository> --dry-run  # prints the plan, calls NOTHING
+bash scripts/live-checks/check1024.sh --repo-dir <a checkout of this repository> --failed-dir <a gh run download root>
+```
+
+`--dry-run` calls no tool at all. The check needs `bash`, `mktemp`, `git` and `go` (the module's own
+toolchain); `gh` is used only to fetch the failures when `--failed-dir` is not given. It refuses a shell that
+arrived tracing (`bash -x`). Its knobs, each read with a default: `CHECK1024_REPO_DIR`, `CHECK1024_FAILED_DIR`,
+`CHECK1024_BRANCH`, `CHECK1024_LIMIT`, `CHECK1024_DRY_RUN` and `CHECK1024_KEEP_SCRATCH` (which keeps the
+scratch directory).
+
+**Reading the result.** Progress goes to stderr; ONE block on stdout, headed `CHECK 1024 RESULT` and ending
+`CHECK 1024 RESULT END (exit N)`, is what you copy back. Its fixed keys are `agent`, `xtrace`, `tools`,
+`repo`, `branch`, `commits`, `results`, `replay`, `miss`, `restore` and `scratch-removed`, plus one `miss<N>`
+row per miss the program printed (the commit, the package and the test); a key the run never reached reads
+`FAIL — not reached`. `miss` reads **`yes`** (at least one recorded failure fell outside the selection for
+its commit — U3's finding, and T4 does not launch while any is listed unfixed) or **`no`** (every recorded
+failure was inside its commit's selection).
+
+**Costs.** One `go build` of the miss report, then one selector answer per commit (a `git diff` and a read of
+the test files) — a minute or two, plus whatever `gh` downloads — and it writes nothing anywhere but its own
+scratch directory: no run is launched and no model is called. Its Restore removes the scratch directory,
+which its exit trap does too, so a Ctrl-C leaves nothing of the check's behind.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
+`scripts/live-checks/check1024_test.sh`, which drives it against a fake `go` and `gh` (no compile, no
+network) and is run by `go test ./scripts`.
+
 ## Check 1040: the extra-usage response — what Anthropic answers past an account's included usage with extra usage on (the account's own subscription token; run by you; NOT RUN)
 
 **Check 1040** is the credsrv-on-exhausted work's owner-run half ([`docs/credsrv-on-exhausted/`](credsrv-on-exhausted/implementation-plan.md), its **Check 1040** and task **T5**; the reconciliation's **D3852**). It reads the one fact `continue:<token>` (that plan's task **T6**) rests on: whether an account with extra usage on is **served** past its included usage rather than refused with a 429, and which unified headers and billed class the answer carries. It is **owner-run** and **NOT RUN**.
 
-**The number this section takes.** **1040** is the number [`docs/credsrv-on-exhausted/README.md`](credsrv-on-exhausted/README.md) reserves ("Check 1040 (reserved for the extra-usage check)"); it is above this file's highest written section (1023) and past the numbers still reserved below it: **1013** ([`docs/credentials-identity-repo/`](credentials-identity-repo/README.md)), **1020** and **1021** ([`docs/no-repo-credential-tie/`](no-repo-credential-tie/reconciliation.md)), and **1024** ([`docs/test-level-selection/`](test-level-selection/README.md)). It is a claim settled at this merge, never a reservation for a later work.
+**The number this section takes.** **1040** is the number [`docs/credsrv-on-exhausted/README.md`](credsrv-on-exhausted/README.md) reserves ("Check 1040 (reserved for the extra-usage check)"); it is above this file's highest written section (1024) and past the numbers still reserved below it: **1013** ([`docs/credentials-identity-repo/`](credentials-identity-repo/README.md)), and **1020** and **1021** ([`docs/no-repo-credential-tie/`](no-repo-credential-tie/reconciliation.md)). It is a claim settled at this merge, never a reservation for a later work.
 
 **The script, and what pins it offline.** `scripts/live-checks/check1040.sh` makes ONE `POST /v1/messages` on the account's own subscription token, in **Claude Code's own request shape** (its system prompt line, `anthropic-beta: claude-code-20250219,oauth-2025-04-20`, `x-app: cli`), because `continue:` forwards Claude Code's calls, and prints the HTTP status, every `anthropic-ratelimit-unified-*` header the answer carries and the billed class (`extra` / `included` / `unknown`). It reads the token from `CLAUDE_CODE_OAUTH_TOKEN` only, never prints it and never puts it on a command line — it reaches curl through a 0600 `--config` file removed on exit — and it **refuses a coding agent's session** (`CLAUDECODE` and the other agent markers). Its test `scripts/live-checks/check1040_test.sh` drives it against a fake `curl` on PATH with no network and no real token, and both are listed in `liveCheckScripts` (`scripts/live_checks_test.go`).
 

@@ -410,6 +410,31 @@ func TestCredsSetBitbucketTokenReportsWriteNotVerified(t *testing.T) {
 	}
 }
 
+// TestCredsSetBitbucketTokenNoIdentityNoteNamesNoType: a token of any type may
+// answer 403 at GET /user — a workspace token here — and the note the write
+// prints says the type-independent fact rather than naming another type's reason
+// (a repository token's), which a workspace token's note never is.
+func TestCredsSetBitbucketTokenNoIdentityNoteNamesNoType(t *testing.T) {
+	const name = "bitbucket-token--ws"
+	answers := map[string]bitbucketReply{
+		"GET /2.0/repositories/acme": {status: 200, body: `{"values":[{"full_name":"acme/fugaro"}]}`},
+		"GET /2.0/user":              {status: 403, body: `{"error":{"message":"This API is not accessible by this authentication mechanism"}}`},
+	}
+	f := newBitbucketFixture(t, bitbucketTokenSince, answers)
+	f.seed(t, []byte(config.ClaudeOAuthToken+": "+credsValue(t, "existing")+"\n"))
+
+	out, errOut, err := executeStdin(t, bitbucketTokenValue+"\n", setArgs(name, "--type", "workspace", "--coverage", "acme/*")...)
+	if err != nil {
+		t.Fatalf("creds set %s: %v (stderr %q)", name, err, errOut)
+	}
+	if !strings.Contains(out, "no identity") {
+		t.Errorf("the write does not say the check read no identity:\n%s", out)
+	}
+	if strings.Contains(out, "repository token") {
+		t.Errorf("a workspace token's note gives a repository token's reason:\n%s", out)
+	}
+}
+
 // TestCredsSetBitbucketTokenJSONCarriesTheRecordAndTheUnverifiedWrite is the
 // same fact in the shape a script reads: the field exists for the family alone,
 // it holds the record, and write_verified is false — the machine-readable half
