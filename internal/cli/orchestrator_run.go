@@ -1551,15 +1551,18 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 	for _, c := range rep.Capped {
 		// The section is named so a person knows where the room has to come from
 		// rather than only that there is none: `fugaro orchestrator state --sizes`
-		// prints the same section name and its bytes.
-		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes with nothing droppable; most in %s; writes skipped\n",
+		// prints the same section name and its bytes. That the node is at its cap
+		// is said by what the cap does — it refuses a write that would grow it —
+		// rather than by "writes skipped", which is no longer true: the fold that
+		// moves the node's work forward lands over the cap all the same.
+		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes with nothing droppable; most in %s; only a write that grows it is refused\n",
 			safetext.Field(d.id), safetext.Field(c.Node), c.Bytes, safetext.Field(c.Section))
 	}
 	for _, c := range rep.OverTarget {
 		// A node past its target that the compaction cannot bring down while it
 		// is still under its cap: its writes land, so this is the warning that
 		// comes before the cap rather than the one that comes with it.
-		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes with nothing droppable; most in %s\n",
+		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes with nothing droppable; most in %s; writes land\n",
 			safetext.Field(d.id), safetext.Field(c.Node), c.Bytes, safetext.Field(c.Section))
 	}
 	for _, o := range rep.Overflow {

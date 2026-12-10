@@ -1548,23 +1548,24 @@ func (c *cycle) releaseClaims(ctx context.Context) error {
 
 // compactNodes brings every node this cycle holds back under its size target
 // before anything this cycle derives is derived from them (compact.go,
-// OpCompact). It is only ever a compaction: a node over MaxStateBytes, so the
-// one write that may land over target is exactly the one these methods make,
-// and they land first, so that the folds' own patches and every later write of
-// the cycle meet a node back under its target.
+// OpCompact). It runs first so that the folds' own patches and every later
+// write of the cycle meet a node back under its target wherever the node had
+// room to give: the compaction is the one write a node its own work in flight
+// fills cannot make, and every other write it carries — a write that holds or
+// shrinks it — lands over the cap all the same (patch.go).
 //
-// Every node and not the state node alone, which is the whole of what a node
-// over target needs: a plan node or the backlog over its own target refuses
-// every write the same way, and a cycle that compacted only the state node left
-// the cycle to fail closed on the one beside it before the pause resume ran —
-// so a project with one full plan node resumed nothing, for as long as the node
-// stayed full.
+// Every node and not the state node alone, so that the nodes beside a full one
+// are read at their own size: a plan node or the backlog over its own target
+// refuses every write that would grow it, and a cycle that compacted only the
+// state node left the cycle to fail closed on the one beside it before the
+// pause resume ran — so a project with one full plan node resumed nothing, for
+// as long as the node stayed full.
 //
 // A cycle that cannot read a node, or that no longer holds it, compacts
 // nothing: that state is not this cycle's to write. A node with nothing
-// droppable left stays over target and the cycle does not fail over it: the
-// node's own steps are skipped (fold, planNode, Apply's own fence) and the rest
-// of the cycle carries on, with the node named on the report (Capped).
+// droppable left stays over target and the cycle does not fail over it: what
+// cannot land on it is named (Capped, Overflow, OverTarget) and the rest of the
+// cycle carries on.
 //
 // The line in the audit log is evidence of the write and not the write itself:
 // a log this package cannot append fails the cycle with its error, as the

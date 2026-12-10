@@ -1371,7 +1371,7 @@ func archivable(work []WorkItem, intents []Intent, w WorkItem) error {
 // agedOut reports whether the aging rule may take an item out of the live work
 // list, and the refusal that says why not when it may not. It is the rule the
 // automatic paths use — the retention pass and the shrink step a compaction is
-// made of — and it is wider than archivable by exactly one phase and two ages:
+// made of — and it is wider than archivable by exactly one phase and one age:
 //
 //   - a terminal item (terminal) may go, which is Done widened by failed, so a
 //     long tail of abandoned failures stops filling the node;
