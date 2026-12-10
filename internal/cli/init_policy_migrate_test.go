@@ -480,17 +480,17 @@ func TestUpdatePublishesTheFirstPolicyNodeForTheCrafts(t *testing.T) {
 }
 
 // cascadeGradesYAML is N1's two carriers the way an owner writes them: a cascade
-// block whose backoff is not the default a node without one implies, and one of
-// the ladder's two grades.
-const cascadeGradesYAML = "credential_cascade: { backoff: { initial: 20m, cap: 1h } }\n" +
+// block whose fallback and threshold are not the defaults a node without one
+// implies, and one of the ladder's two grades.
+const cascadeGradesYAML = "credential_cascade: { fallback: auto, wait_threshold: 90s }\n" +
 	"model_grades:\n" +
 	"  strong: { model: claude-sonnet-5 }\n"
 
 // TestUpdatePublishesTheFirstPolicyNodeForTheCascadeAndTheGrades is N4's half of
 // #1656, the crafts' entries one block over (D2607, F5, F6). The credentials
-// service reads the cascade off the published node — its backoff and D142's two
-// controls — and a rung reads a grade's model and its access there
-// (runner/policy.go), so a project whose config states them and which has
+// service reads the cascade off the published node — its fallback, its threshold
+// and D142's two controls — and a rung reads a grade's model and its access
+// there (runner/policy.go), so a project whose config states them and which has
 // never published a node had the owner's own statement in a file no run reads,
 // with `fugaro project policy publish` as the second command `fugaro update`'s
 // one command must not need: the stage reported there was nothing to do. The
@@ -535,7 +535,7 @@ func TestUpdatePublishesTheFirstPolicyNodeForTheCascadeAndTheGrades(t *testing.T
 		t.Fatalf("the first publish was refused: %v\n%s", err, out)
 	}
 	p := publishedPolicy(t, f)
-	if p.Credentials == nil || p.Credentials.Backoff == nil || p.Credentials.Backoff.Initial != "20m" || p.Credentials.Backoff.Cap != "1h" {
+	if p.Credentials == nil || p.Credentials.Fallback != projectpolicy.FallbackAuto || p.Credentials.WaitThreshold != "90s" {
 		t.Errorf("the published node carries the cascade %+v, want the file's own", p.Credentials)
 	}
 	if p.ModelGrades == nil {

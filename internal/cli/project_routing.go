@@ -247,7 +247,7 @@ func projectRoutingModels(lc *localcfg.Config) []string {
 func projectRoutingSetWhat(path, via string, models []string) string {
 	switch via {
 	case config.RouteCascade:
-		return fmt.Sprintf("set routing.claude.via to %s in %s: every Claude call still goes to Anthropic under the ID a pin names, and the credential that carries it is the cascade's — the project's other credentials, the chain of the routing table's entry deciding which source serves each model, the paid tiers included", via, path)
+		return fmt.Sprintf("set routing.claude.via to %s in %s: every Claude call still goes to Anthropic under the ID a pin names, and the credential that carries it is the cascade's — the project's other credentials, and with credentials.fallback: auto the paid tiers", via, path)
 	case config.RouteDirect:
 		return fmt.Sprintf("set routing.claude.via to %s in %s: no Claude call takes a provider route, so every one goes to Anthropic", via, path)
 	default:
@@ -307,7 +307,7 @@ func runProjectRoutingUnset(cmd *cobra.Command) error {
 func projectRoutingRefuseSilence(lc *localcfg.Config, path string) error {
 	switch {
 	case routingTurnsTheCascadeOn(lc.Routing):
-		return userErr("the switch at routing.claude in %s turns the credentials cascade on (routing: %s), and removing the block would turn it off by omission: the cascade is what lets a run's Claude calls fall through to the project's other credentials, the chain of its routing entry deciding which source serves each model, the paid tiers included. Write it off on purpose — routing: {claude: {via: direct}}, which `fugaro project routing set claude --via direct` writes — or leave the block as it is; nothing was written",
+		return userErr("the switch at routing.claude in %s turns the credentials cascade on (routing: %s), and removing the block would turn it off by omission: the cascade is what lets a run's Claude calls fall through to the project's other credentials, and with credentials.fallback: auto it also spends the paid tiers. Write it off on purpose — routing: {claude: {via: direct}}, which `fugaro project routing set claude --via direct` writes — or leave the block as it is; nothing was written",
 			path, routingText(lc.Routing))
 	case routingRoutesClaude(lc.Routing):
 		return userErr("the switch at routing.claude in %s carries a route (routing: %s), and removing the block would turn it off by omission: a route that goes away is a Claude call that stops being sent where it was put. Write it off on purpose with `fugaro project routing set claude --via direct`, or leave the block as it is; nothing was written",

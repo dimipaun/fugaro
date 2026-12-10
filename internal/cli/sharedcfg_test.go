@@ -1262,7 +1262,7 @@ func TestCascadeCarrierIsNeverSharedConfig(t *testing.T) {
 	f := newCloudFixture(t)
 	f.noBudget(t)
 	dir := filepath.Join(f.dir, "runs")
-	block := "credential_cascade: {backoff: {initial: 90s}}\n" +
+	block := "credential_cascade: {fallback: auto, wait_threshold: 90s}\n" +
 		"model_grades:\n  strong: {model: anthropic/claude-sonnet-5.5, access: acme-main}\n" +
 		"node_removals:\n  pools: [acme-pool]\n"
 	writePublished(t, dir, publishedWithOtherRepo+block)

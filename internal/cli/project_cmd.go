@@ -1205,7 +1205,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		if lc.Routing != nil {
 			why = "your config's routing block names no Claude switch"
 		}
-		return nil, false, userErr("the policy published at %s turns the credentials cascade on (routing: %s), and %s: publishing from here would turn it off, and the cascade is the switch that lets a run's Claude calls fall through to the project's other credentials — the chain of the routing table's entry deciding which source serves each model, the paid tiers included. Write routing: {claude: {via: cascade}} in %s to keep it, write routing: {claude: {via: direct}} to turn it off on purpose, or pass --remove-routing to drop the block itself on purpose",
+		return nil, false, userErr("the policy published at %s turns the credentials cascade on (routing: %s), and %s: publishing from here would turn it off, and the cascade is the switch that lets a run's Claude calls fall through to the project's other credentials — with credentials.fallback: auto it also lets them spend the paid tiers. Write routing: {claude: {via: cascade}} in %s to keep it, write routing: {claude: {via: direct}} to turn it off on purpose, or pass --remove-routing to drop the block itself on purpose",
 			projectpolicy.PathShared(), routingText(old.Routing), why, lc.Name)
 	case silent && !removeRouting && nodeRoutesClaude(old):
 		why := "your config sets no routing"
@@ -1585,16 +1585,17 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		publishedGrades = old.ModelGrades
 	}
 	pol.Binaries = lc.BinariesEffective(publishedBinaries)
-	// The credentials block — the backoff and D142's two controls (D152, D153)
-	// — is the operator's own statement, and from this release the local config
-	// carries it (CredentialCascade, D2607, F5, F6), so a publish MERGES the
-	// two: the members the file states are this machine's, the members it leaves
-	// out are the node's, and a file that says nothing about the block keeps it
-	// whole. What the merge must never do is drop a member nobody wrote about:
-	// the block is what decides whether a run may spend the project's money at
-	// all, so a publish that wrote a node without its backoff would put a
-	// project back on the defaults, silently, from a machine whose config merely
-	// predates the key.
+	// The credentials block — the cascade's fallback, its threshold, its
+	// backoff and D142's two controls (D152, D153) — is the operator's own
+	// statement, and from this release the local config carries it
+	// (CredentialCascade, D2607, F5, F6), so a publish MERGES the two: the
+	// members the file states are this machine's, the members it leaves out are
+	// the node's, and a file that says nothing about the block keeps it whole.
+	// What the merge must never do is drop a member nobody wrote about: the
+	// block is what decides whether a run may spend the project's money at all,
+	// so a publish that wrote a node without its fallback would put a project
+	// back on oauth-only for `fallback: auto` with an enforce cap, silently,
+	// from a machine whose config merely predates the key.
 	//
 	// The merge is written here and not inside the `old != nil` guard below
 	// because the block's source is now the file as much as the node: a first
@@ -2036,20 +2037,9 @@ func withCraft(c config.Crafts, name string, craft config.Craft) config.Crafts {
 // (CredentialCascade), and a block written with every member absent is no
 // statement at all (credentialsStated), the crafts block's own rule — and a
 // config that states the block wins member by member, because a file that
-// writes one member has said nothing about the others and a publish
+// writes `wait_threshold` has said nothing about the fallback and a publish
 // that read the silence as "the default" would put a project back on
 // oauth-only for a block nobody meant to change.
-//
-// The member-by-member merge is asked of the four members this release models.
-// Release 2's two retired members, `fallback` and `wait_threshold`, are not
-// merged and not stated: the chain of the routing table's entry is what serves
-// each model (R4), `fugaro update` takes the two lines out of this machine's
-// file (localcfg.RetireRelease2Members), and RetireRelease2 empties the node's
-// own before the bytes are written — so a publish that merged them back would
-// write a member no reader acts on, and would put a node the config did not
-// mention back on a switch the operator cannot see. A config that states no
-// member at all still hands the node's block back whole, the two included; the
-// drop is the price of the merge below, which writes the block the file states.
 //
 // The block's own type is carried rather than a value per key, and the two
 // pointer members are why: a written `false` for
@@ -2064,6 +2054,12 @@ func publishedCredentials(lc *localcfg.Config, node *projectpolicy.Credentials) 
 	}
 	out := *lc.CredentialCascade
 	if node != nil {
+		if out.Fallback == "" {
+			out.Fallback = node.Fallback
+		}
+		if out.WaitThreshold == "" {
+			out.WaitThreshold = node.WaitThreshold
+		}
 		switch {
 		case out.Backoff == nil:
 			out.Backoff = node.Backoff
@@ -2105,7 +2101,8 @@ func credentialsStated(c *projectpolicy.Credentials) bool {
 	if c.Backoff != nil && (c.Backoff.Initial != "" || c.Backoff.Cap != "") {
 		return true
 	}
-	return c.StopAfterExhaustionPerWindow != nil || c.ConcurrencyPerToken != nil
+	return c.Fallback != "" || c.WaitThreshold != "" ||
+		c.StopAfterExhaustionPerWindow != nil || c.ConcurrencyPerToken != nil
 }
 
 // publishedModelGrades is the model_grades block the node is written with: the
@@ -2250,9 +2247,8 @@ func routingRoutesClaude(r *projectpolicy.Routing) bool {
 // sends every call where it always went and changes only which credential pays
 // for it — that is exactly why it must be refused too, and not carried over in
 // silence: the cascade is what hands a run the project's other credentials
-// (the donated tier-A subscription tokens, and the chain of the routing
-// table's entry deciding when the paid tiers are reached). Deleting
-// routing.claude from the config reads as "cascade
+// (the donated tier-A subscription tokens, and with credentials.fallback: auto
+// the paid tiers). Deleting routing.claude from the config reads as "cascade
 // off", and until commit 653decaf this publish refused on that reading; that
 // commit narrowed the predicate to the routes, on the correct ground that the
 // cascade is not a route but the wrong conclusion that nothing therefore needed
@@ -3265,6 +3261,12 @@ func credentialsText(c *projectpolicy.Credentials) string {
 		return "none"
 	}
 	var parts []string
+	if c.Fallback != "" {
+		parts = append(parts, "fallback "+c.Fallback)
+	}
+	if c.WaitThreshold != "" {
+		parts = append(parts, "wait_threshold "+c.WaitThreshold)
+	}
 	if c.Backoff != nil {
 		if c.Backoff.Initial != "" {
 			parts = append(parts, "backoff.initial "+c.Backoff.Initial)
@@ -4446,7 +4448,7 @@ func printPolicy(out io.Writer, p *projectpolicy.Policy) {
 	// reason the clone URLs get one and one more: this Fugaro reads the block
 	// and no command of this release writes any of it (D153 — it is
 	// operator-written policy, per project), so this command is the only place
-	// an operator sees whether the cascade's backoff or D142's
+	// an operator sees whether the cascade's fallback, its threshold or D142's
 	// two controls are set — on the settings that decide whether the project
 	// spends money and whose subscription quota it spends. Printing a block the
 	// node does not carry would read as a policy that has one, so an absent
