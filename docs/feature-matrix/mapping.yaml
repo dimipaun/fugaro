@@ -514,4 +514,6 @@ excluded:
     reason: "Not mapped yet: a plan still being worked through; scoped verify flags land with its tasks."
   - spec: credsrv-on-exhausted
     reason: "A setting under the credential pause already mapped; the extra-usage slice that would be a capability is not built."
+  - spec: git-credentials-through-service
+    reason: "A plan not built yet: nothing a user runs ships from it."
 retired: []
