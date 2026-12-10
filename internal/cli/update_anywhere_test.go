@@ -423,18 +423,10 @@ func TestUpdateRebuildsTheProjectWhenOneCheckoutIsOnAnotherBranch(t *testing.T) 
 
 	out := convergeOn(t, r.convergeRig, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	// The sibling's job images moved: acme/sandbox's web workflow is rebuilt
-	// from this release's base. A run that skipped the images for the whole
-	// project — the incident — builds none of them. (acme/app's own workflows
-	// are the project's catalog entries, not derived images, so the checkout
-	// stage rebuilds none of them here: M7, D2312.)
-	built := map[string]bool{}
-	for _, s := range r.builder.specs {
-		built[s.Workflow] = true
-	}
-	if !built["web"] {
-		t.Errorf("acme/sandbox's web image was not rebuilt: one checkout on another branch left the project's images on the previous base (the 2026-12-01 incident)\n%s", out)
-	}
+	// No repository runs an image of its own any more (D3817): the checkout
+	// stage's cloud step rebuilds nothing, and acme/app's workflows are the
+	// project's catalog entries (M7, D2312).
+	//
 	// The branch is the walk's to cover, not the user's to fix: the run left
 	// nothing for the user at the repository stage.
 	if rows := stageRows(out + newestLog(t, "update")); rows[initflow.Repository].word == "left for you" {

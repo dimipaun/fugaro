@@ -14,8 +14,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -211,99 +209,6 @@ func TestGitHubAppPreCheck(t *testing.T) {
 	})
 }
 
-// The first billable build waits for the App: a failing pre-check leaves the
-// builds (needs-you, with the reason and the fix) before anything is offered
-// or submitted; a check that could not be made warns and the build is offered
-// as before; a fine App goes straight on.
-func TestFirstBuildWaitsForTheGitHubApp(t *testing.T) {
-	spec := infra.RepoSpec{Name: "acme/app", Provider: "github", GitHubAppID: "12345", Secrets: map[string]string{"github-app-key": "app-key-secret"},
-		BuildServiceAccountEmail: "b@x.iam", RegistryPath: "r"}
-	cfg := &config.Config{Workflows: map[string]config.Workflow{"app": {}}}
-	run := func(t *testing.T, g *githubRig) (*initRun, string, int) {
-		t.Helper()
-		fb := gcpfake.NewBuild(t)
-		// The pre-check resolves the git credential live before it asks
-		// GitHub (a project-wide copy may be the one a build reads, design
-		// project-secrets.md §6 step 4a): this rig stores the repository's
-		// own, so the ID it resolves is the one spec names and the check
-		// below is the App's own, as before.
-		sm := gcpfake.NewSecrets(t)
-		sm.Seed("app-key-secret", map[string]string{gcp.LabelManaged: gcp.ManagedValue}, []byte("stored-already-0001"))
-		r, _, out := conditions()[6].run(t, "") // no terminal: an offered build is left, never typed
-		r.o.checkApp = true
-		lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Region: "us-east5",
-			BaseImages: map[string]string{"base": "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:1.2.3"},
-			Endpoints:  localcfg.Endpoints{CloudBuild: fb.URL + "/", SecretManager: sm.URL + "/", NoAuth: true}}
-		built, err := r.offerBuilds(t.Context(), lc, cfg, spec, []string{"app"})
-		if err != nil || built != 0 {
-			t.Fatalf("built %d, %v", built, err)
-		}
-		posts := 0
-		for _, rq := range fb.Requests() {
-			if rq.Method == "POST" {
-				posts++
-			}
-		}
-		return r, out.String() + "\n" + strings.Join(r.res.Warnings, "\n"), posts
-	}
-	t.Run("not installed", func(t *testing.T) {
-		g := newGitHubRig(t)
-		g.status = 404
-		r, out, posts := run(t, g)
-		if posts != 0 || len(r.buildsLeft) != 1 || !strings.Contains(r.buildHold, "the GitHub App 12345 is not installed on acme/app") ||
-			!strings.Contains(out, "install it on this repository only") || !strings.Contains(out, "nothing was billed") || strings.Contains(out, "billable and was not confirmed") {
-			t.Fatalf("posts %d left %v hold %q\n%s", posts, r.buildsLeft, r.buildHold, out)
-		}
-	})
-	t.Run("missing permission", func(t *testing.T) {
-		g := newGitHubRig(t)
-		g.perms = map[string]string{"contents": "write", "pull_requests": "write", "metadata": "read"}
-		r, out, _ := run(t, g)
-		if !strings.Contains(r.buildHold, "Issues: Write") || !strings.Contains(out, "add Issues: Write, then accept the new permission on the installation") {
-			t.Fatalf("hold %q\n%s", r.buildHold, out)
-		}
-	})
-	t.Run("could not check", func(t *testing.T) {
-		g := newGitHubRig(t)
-		g.status = 500
-		r, out, _ := run(t, g)
-		// Not claimed fine, not blocked: a warning, and the build is offered
-		// (and left only because this run cannot type the confirmation).
-		// The rerun it names is the door this run is at, taken from the run's
-		// own options, not a hardcoded one (task W2.1): the warning is the
-		// converge's, and both doors offer builds.
-		if r.buildHold != "" || len(r.buildsLeft) != 1 || !strings.Contains(out, "does not say the App is fine") || !strings.Contains(out, "billable and was not confirmed") ||
-			!strings.Contains(out, "then "+r.o.doorProgram()+" --repo") {
-			t.Fatalf("hold %q\n%s", r.buildHold, out)
-		}
-	})
-	t.Run("fine", func(t *testing.T) {
-		g := newGitHubRig(t)
-		r, out, _ := run(t, g)
-		if r.buildHold != "" || len(g.auth) != 1 || strings.Contains(out, "GitHub App") {
-			t.Fatalf("hold %q asked %d\n%s", r.buildHold, len(g.auth), out)
-		}
-		if g.leaks(t, out) {
-			t.Errorf("output holds a secret:\n%s", out)
-		}
-	})
-	t.Run("not GitHub", func(t *testing.T) {
-		g := newGitHubRig(t)
-		g.status = 404
-		spec := spec
-		spec.Provider = "bitbucket"
-		fb := gcpfake.NewBuild(t)
-		r, _, _ := conditions()[6].run(t, "")
-		r.o.checkApp = true
-		lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Region: "us-east5",
-			BaseImages: map[string]string{"base": "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:1.2.3"},
-			Endpoints:  localcfg.Endpoints{CloudBuild: fb.URL + "/", NoAuth: true}}
-		if _, err := r.offerBuilds(t.Context(), lc, cfg, spec, []string{"app"}); err != nil || len(g.auth) != 0 || r.buildHold != "" {
-			t.Errorf("err %v, GitHub asked %d times, hold %q", err, len(g.auth), r.buildHold)
-		}
-	})
-}
-
 // The key is never read from Secret Manager without --check-github-app: the
 // check is then "not made" and says how to make it, and nothing is read or
 // sent. The key typed in this run is used from memory, with no read either.
@@ -330,40 +235,6 @@ func TestGitHubAppKeyIsReadOnlyBehindTheFlag(t *testing.T) {
 	}
 	if strings.Contains(notice.String(), "\n\n") || strings.Count(strings.TrimSpace(notice.String()), "\n") != 0 || g.reads != 1 {
 		t.Fatalf("notice %q reads %d", notice.String(), g.reads)
-	}
-}
-
-// Through init: without the flag, a key stored in an earlier run is not read
-// (the build is offered as before, with the warning); the key typed in this
-// run is used.
-func TestInitPreCheckWithoutFlagReadsNothing(t *testing.T) {
-	g := newGitHubRig(t)
-	spec := infra.RepoSpec{Name: "acme/app", Provider: "github", GitHubAppID: "12345", Secrets: map[string]string{"github-app-key": "app-key-secret"},
-		BuildServiceAccountEmail: "b@x.iam", RegistryPath: "r"}
-	cfg := &config.Config{Workflows: map[string]config.Workflow{"app": {}}}
-	fb := gcpfake.NewBuild(t)
-	lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Region: "us-east5",
-		BaseImages: map[string]string{"base": "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:1.2.3"},
-		Endpoints:  localcfg.Endpoints{CloudBuild: fb.URL + "/", NoAuth: true}}
-	r, _, out := conditions()[6].run(t, "")
-	if _, err := r.offerBuilds(t.Context(), lc, cfg, spec, []string{"app"}); err != nil {
-		t.Fatal(err)
-	}
-	if g.reads != 0 || len(g.auth) != 0 || r.buildHold != "" || !strings.Contains(out.String()+strings.Join(r.res.Warnings, "\n"), "rerun with --check-github-app") {
-		t.Fatalf("reads %d asked %d hold %q\n%s %v", g.reads, len(g.auth), r.buildHold, out.String(), r.res.Warnings)
-	}
-	r, _, _ = conditions()[6].run(t, "")
-	r.appKeyMem = append([]byte(nil), appKey(t)...)
-	held := r.appKeyMem
-	g.status = 404
-	defer func() {
-		// The typed copy is cleared right after the check, not at the run's end.
-		if r.appKeyMem != nil || strings.Trim(string(held), "\x00") != "" {
-			t.Errorf("the typed key copy was not cleared after the pre-check")
-		}
-	}()
-	if _, err := r.offerBuilds(t.Context(), lc, cfg, spec, []string{"app"}); err != nil || g.reads != 0 || len(g.auth) != 1 || !strings.Contains(r.buildHold, "not installed") {
-		t.Fatalf("typed key: %v reads %d asked %d hold %q", err, g.reads, len(g.auth), r.buildHold)
 	}
 }
 

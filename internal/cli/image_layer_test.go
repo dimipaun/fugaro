@@ -10,50 +10,11 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // release060 (a build with a project layer may start from it) is defined in
 // run_layer_test.go.
-
-// Review Focus 3.
-func TestImageBuildRefusesOldBaseWithLayer(t *testing.T) {
-	f := newCloudFixture(t)
-	env := fileEnv(t, f)
-	l, ps := config.ParseProjectLayer([]byte(testProjectLayer), config.LayerAnchor{})
-	if len(ps) > 0 {
-		t.Fatal(ps)
-	}
-	slug := mustSlug("github", "acme/other")
-	ctx := context.Background()
-	if _, err := prepareLayerCopy(ctx, env.bucket, slug, l, "ghcr.io/dimipaun/fugaro-base:0.5.1"); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "fugaro image refresh") {
-		t.Fatalf("old base: %v", err)
-	}
-	if bucketText(t, f, config.LayerCopyKey(slug)) != "" {
-		t.Fatal("a copy was written for a refused build")
-	}
-	sha, err := prepareLayerCopy(ctx, env.bucket, slug, l, release060)
-	if err != nil || sha != l.SHA256 || bucketText(t, f, config.LayerCopyKey(slug)) != testProjectLayer {
-		t.Fatalf("0.6.0 base: %q, %v", sha, err)
-	}
-	if sha, err := prepareLayerCopy(ctx, env.bucket, slug, l, release060); err != nil || sha != l.SHA256 {
-		t.Fatalf("an unchanged copy: %q, %v", sha, err)
-	}
-}
-
-func TestCloudBuildSpecCarriesTheLayer(t *testing.T) {
-	l, _ := config.ParseProjectLayer([]byte(testProjectLayer), config.LayerAnchor{})
-	cfg, _, ps := config.Resolve([]byte(minimalAnchored), l)
-	if len(ps) > 0 {
-		t.Fatal(ps)
-	}
-	rs := infra.RepoSpec{Slug: "s", Provider: "github", Workflows: map[string]infra.WorkflowSpec{config.ImplicitWorkflow: {}}}
-	spec, err := cloudBuildSpec(rs, cfg, config.ImplicitWorkflow, release060, "E2_HIGHCPU_8", "gs://fugaro-runs-proj-1234", "")
-	if err != nil || spec.ProjectLayerSHA256 != l.SHA256 {
-		t.Fatalf("spec %+v, %v", spec, err)
-	}
-}
 
 // Review fix (2): a missing copy is not "reading ... failed" with no next
 // step; it names the fix (fugaro config publish), the same as a repository
@@ -111,9 +72,8 @@ func TestImageRenderReadsTheCopyAndChecksItsSum(t *testing.T) {
 // anchor stages' own earlier read (the lenient, lc==nil
 // loadCheckoutResolved(ctx, dir, nil, layerOptions{Lenient: true}) repoEngine
 // makes, before lc itself is even loaded). A bucket that cannot be read, with
-// nothing cached, must refuse resolveForBuild outright, before
-// r.offerBuilds (and buildImages, and submitAndWait, and Submit) is ever
-// reached — the same contract fugaro run's own
+// nothing cached, must refuse resolveForBuild outright, before any build is
+// ever submitted — the same contract fugaro run's own
 // TestRunRefusesWhenTheLayerBucketIsUnreadable pins for launches, and
 // TestRefreshReloadRefusesWhenTheLayerBucketIsUnreadable pins for fugaro
 // image refresh.
@@ -131,7 +91,7 @@ func TestImageRenderReadsTheCopyAndChecksItsSum(t *testing.T) {
 // call to pass layerOptions{Lenient: true} instead of layerOptions{}, and
 // this test fails: a lenient read tolerates the unreadable bucket as
 // "unknown" instead of refusing.
-func TestResolveForBuildRefusesWhenTheLayerBucketIsUnreadable(t *testing.T) {
+func TestResolveForBuildFileRefusesWhenTheLayerBucketIsUnreadable(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
 	publishedLayer(t, f, testProjectLayer)
@@ -146,78 +106,7 @@ func TestResolveForBuildRefusesWhenTheLayerBucketIsUnreadable(t *testing.T) {
 	layerRead = func(context.Context, *blobx.Bucket) ([]byte, int64, error) {
 		return nil, 0, &net.OpError{Op: "dial", Err: errors.New("no route to host")}
 	}
-	if _, err := resolveForBuild(context.Background(), root, lc); err == nil {
+	if _, err := resolveForBuildFile(context.Background(), root, lc); err == nil {
 		t.Fatal("resolved despite an unreadable project layer bucket with nothing cached")
-	}
-}
-
-// TestTheBuildRefusesAServedBuildOnABaseThatPredatesTheFetch: a served build
-// mounts no secret for its credential step — the step asks the installation's
-// service instead, presenting the build account's own identity token — and the
-// binary that runs that step is the BASE image's fugaro. A base older than the
-// release that learned to read FUGARO_CREDENTIALS_SERVICE_URL therefore fails
-// at that step, minutes and a build-minute after the submission, which is what
-// this refusal is for: the operator is told before anything is submitted, with
-// both versions and the one command that rebuilds the base.
-//
-// A build the service does not serve (no address, or a class it does not
-// serve), a base whose release cannot be read, and an empty base are not
-// judged: an unreadable version means carry on (CLAUDE.md, "Unknown is not
-// older"), and a dev base is assumed current, as baseImagePredatesLayer
-// already does.
-//
-// Mutation (verified, run and restored): drop the
-// `!gcp.ServedByCredentialsService(serviceURL)` line and the two unserved rows
-// refuse; drop `if !predates { return nil }` and every current row refuses.
-func TestTheBuildRefusesAServedBuildOnABaseThatPredatesTheFetch(t *testing.T) {
-	serveBuildClassCLI(t)
-	const service = "https://credentials.example.com"
-	for _, c := range []struct {
-		name, base, service string
-		want                bool
-	}{
-		{name: "a base older than the fetch", base: "ghcr.io/dimipaun/fugaro-base:0.26.0", service: service, want: true},
-		{name: "the same release written with a v", base: "ghcr.io/dimipaun/fugaro-base:v0.26.0", service: service, want: true},
-		{name: "the release that carries the fetch", base: "ghcr.io/dimipaun/fugaro-base:0.27.0", service: service},
-		{name: "a newer release", base: "ghcr.io/dimipaun/fugaro-base:0.33.1", service: service},
-		{name: "a dev base", base: "fugaro-base:dev", service: service},
-		{name: "no base at all", base: "", service: service},
-		{name: "a build the service does not serve", base: "ghcr.io/dimipaun/fugaro-base:0.26.0", service: ""},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			err := refuseServedOnOldBase(c.base, c.service)
-			if (err != nil) != c.want {
-				t.Fatalf("refuseServedOnOldBase(%q, %q) = %v, want refused = %v", c.base, c.service, err, c.want)
-			}
-			if err == nil {
-				return
-			}
-			if ExitCode(err) != ExitUserError {
-				t.Errorf("the refusal is not a user error: %v", err)
-			}
-			msg := err.Error()
-			if strings.Contains(msg, "\n") {
-				t.Errorf("the refusal is more than one line: %q", msg)
-			}
-			for _, want := range []string{"0.26.0", Version, "fugaro update --base " + config.BaseKind} {
-				if !strings.Contains(msg, want) {
-					t.Errorf("the refusal does not name %q: %s", want, msg)
-				}
-			}
-		})
-	}
-}
-
-// TestAServedBuildIsNotJudgedWhenTheClassIsNotServed: what makes a served
-// build's credential step ask the service is that the class it serves includes
-// the build's own secrets. A project that serves only the git class still
-// mounts the workflow's build secrets, so an old base's step finds them the way
-// it always did and this gate must not refuse it.
-func TestAServedBuildIsNotJudgedWhenTheClassIsNotServed(t *testing.T) {
-	served := config.BuildServedSecretClasses
-	t.Cleanup(func() { config.BuildServedSecretClasses = served })
-	config.BuildServedSecretClasses = []string{config.BuildSecretClassGit}
-	if err := refuseServedOnOldBase("ghcr.io/dimipaun/fugaro-base:0.26.0", "https://credentials.example.com"); err != nil {
-		t.Errorf("a build whose class the service does not serve was refused: %v", err)
 	}
 }

@@ -8,10 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
-	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mirror"
 	"github.com/dimipaun/fugaro/internal/place"
 )
@@ -129,7 +127,7 @@ func TestUpdateWithoutAnInstallationNamesSetup(t *testing.T) {
 // themselves, pins that line, because an apply that stops at the installation
 // prints no left-for-you at all (report.Brief keeps one clause of a step's
 // reason; the whole of it is in the log the run names). The covered step is a
-// different matter, and TestUpdateAppliesTheThreeStepsItOwns pins it: D12 makes
+// different matter, and TestUpdateAppliesTheTwoStepsItOwns pins it: D12 makes
 // the step a covered one, which is why the sentence above says "by asking".
 func TestUpdateLeavesAnUnenrolledRepositoryAloneAndExitsOne(t *testing.T) {
 	// The rig of an installation that converges with nothing to do, not a bare
@@ -284,11 +282,15 @@ func contains(list []string, want string) bool {
 	return false
 }
 
-// TestUpdateAppliesTheThreeStepsItOwns is D12's call-site half, at the three
-// functions that take the steps. `update` covers all three: a billable first
-// image build, replacing a registry tag and onboarding an unlisted repository.
-// `setup` covers the same three, and each is covered in both doors, which is
-// the answer's own row-by-row statement of what moves.
+// TestUpdateAppliesTheTwoStepsItOwns is D12's call-site half, at the
+// functions that take the steps. `update` covers both that remain: replacing a
+// registry tag and onboarding an unlisted repository. `setup` covers the same
+// two, and each is covered in both doors, which is the answer's own row-by-row
+// statement of what moves.
+//
+// The billable first image build is no longer one of them: a catalog build is
+// the project's (D3817), and what bounds it is the lease its caller takes, not
+// a confirmation. The row went with the per-repository build chain.
 //
 // The Firestore database's location is no longer one of them: it is not a
 // confirmation at all any more (LP10 of docs/location-preference; D3090), so
@@ -297,89 +299,7 @@ func contains(list []string, want string) bool {
 // Planting the bug in either direction fails it: a call site left Typed fails
 // the arm that runs both doors, and one relaxed for a single door fails that
 // door's arm.
-func TestUpdateAppliesTheThreeStepsItOwns(t *testing.T) {
-	t.Run("a billable first image build", func(t *testing.T) {
-		cfg := &config.Config{Workflows: map[string]config.Workflow{"app": {}}}
-		spec := infra.RepoSpec{Name: "acme/app", Slug: "acme-app", RegistryPath: "r",
-			Workflows: map[string]infra.WorkflowSpec{"app": {}}}
-		lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Region: "us-east5",
-			BaseImages: map[string]string{"base": "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:1.2.3"}}
-		// Covered in BOTH front doors (D12: "become ordinary covered rows in
-		// both front doors"), so the arm that plants the bug is the one that
-		// leaves it Typed.
-		for _, door := range []string{setupDoor.name, updateDoor.name} {
-			t.Run(door+" own answer", func(t *testing.T) {
-				fb := useFakeBuilder(t)
-				fakeTerminal(t)
-				e, out := stageEngine(t, initProjectName+"\n", &initOptions{door: door, yes: true})
-				e.r.setProject(lc)
-				built, err := e.r.buildImages(t.Context(), lc, cfg, spec, []string{"app"})
-				if err != nil || built != 1 || len(fb.specs) != 1 {
-					t.Fatalf("%s's own answer did not build: built %d, err %v\n%s", door, built, err, out)
-				}
-				if !strings.Contains(out.String(), "confirmed by this run's own answer") {
-					t.Errorf("the covered build does not say how it was confirmed:\n%s", out)
-				}
-				if len(e.r.buildsLeft) != 0 {
-					t.Errorf("a covered build was left for the user: %v", e.r.buildsLeft)
-				}
-			})
-		}
-		// A terminal with no answer of its own confirms it by being there, in
-		// either door.
-		for _, door := range []string{setupDoor.name, updateDoor.name} {
-			fb := useFakeBuilder(t)
-			fakeTerminal(t)
-			e, out := stageEngine(t, initProjectName+"\n", &initOptions{door: door})
-			e.r.setProject(lc)
-			built, err := e.r.buildImages(t.Context(), lc, cfg, spec, []string{"app"})
-			if err != nil || built != 1 || len(fb.specs) != 1 || strings.Contains(out.String(), "confirmed by this run's own answer") {
-				t.Errorf("%s at a terminal: built %d, err %v\n%s", door, built, err, out)
-			}
-		}
-		// A run that cannot take it — no terminal, no flag — leaves the build,
-		// in either door, and the warning names the person at a real terminal
-		// rather than a flag.
-		for _, door := range []string{setupDoor.name, updateDoor.name} {
-			t.Run(door+" with no terminal", func(t *testing.T) {
-				noTerminal(t)
-				fb := useFakeBuilder(t)
-				e, out := stageEngine(t, initProjectName+"\n", &initOptions{door: door})
-				e.r.setProject(lc)
-				built, err := e.r.buildImages(t.Context(), lc, cfg, spec, []string{"app"})
-				if err != nil || built != 0 || len(fb.specs) != 0 {
-					t.Fatalf("%s with no terminal built: built %d, err %v\n%s", door, built, err, out)
-				}
-				if len(e.r.buildsLeft) != 1 || !strings.Contains(out.String(), "is billable and was not confirmed") || !strings.Contains(out.String(), "needs the person at a real terminal") {
-					t.Errorf("the run does not leave the build, sending the user to a real terminal: %v\n%s", e.r.buildsLeft, out)
-				}
-			})
-		}
-		// Except a coding agent's session, which reaches this warning in a
-		// --repo run (nothing gates the build in front of it there) and whose
-		// own session refuses to confirm: naming a flag would be a recipe for
-		// getting past the check, in text the agent reads (AgentAdvice). So the
-		// clause names the terminal alone, the same one for every session.
-		t.Run("a coding agent's session is left the build and handed no flag", func(t *testing.T) {
-			noTerminal(t)
-			fb := useFakeBuilder(t)
-			e, out := stageEngine(t, initProjectName+"\n", &initOptions{door: setupDoor.name})
-			// stageEngine clears the markers (the test session may be an
-			// agent's), so the marker is set after it, where the run reads it.
-			t.Setenv("CLAUDECODE", "1")
-			e.r.setProject(lc)
-			built, err := e.r.buildImages(t.Context(), lc, cfg, spec, []string{"app"})
-			if err != nil || built != 0 || len(fb.specs) != 0 {
-				t.Fatalf("built %d, err %v\n%s", built, err, out)
-			}
-			if !strings.Contains(out.String(), "is billable and was not confirmed") {
-				t.Fatalf("the run does not leave the build:\n%s", out)
-			}
-			if strings.Contains(out.String(), "--yes") {
-				t.Errorf("the warning hands the agent's session a flag, which its own session refuses:\n%s", out)
-			}
-		})
-	})
+func TestUpdateAppliesTheTwoStepsItOwns(t *testing.T) {
 
 	t.Run("replacing a registry tag", func(t *testing.T) {
 		pl := []planned{{item: imageItem{label: "base", kind: "base", dst: mirror.Ref{Host: "h", Repo: "r", Tag: "t"}},
