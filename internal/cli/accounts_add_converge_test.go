@@ -349,8 +349,15 @@ func TestAccountsAddNamesTheRepositoriesItCouldNotConverge(t *testing.T) {
 // names claude_accounts.<name>.allow_data_to may not do.
 func TestAccountsAddReportNamesTheListTheAccountEndsUpWith(t *testing.T) {
 	// The account is already there, reaching one repository, and the profile
-	// serves it: the shape every rotation starts from.
-	r := newAddRigWith(t, addRigLocal+"claude_accounts:\n  team-a:\n    allow_data_to:\n      - owner/repo-a\n")
+	// serves it: the shape every rotation starts from. The project enrolls both
+	// repositories, because an account's published reach is the enrolled
+	// repositories its own list names (canonicalReach): a repository the config
+	// does not enroll reaches nothing, however the account names it.
+	r := newAddRigWith(t, strings.Replace(addRigLocal,
+		"  owner/repo-a: { provider: github, github_app_id: \"12345\", workflows: [web] }\n",
+		"  owner/repo-a: { provider: github, github_app_id: \"12345\", workflows: [web] }\n"+
+			"  owner/repo-b: { provider: github, github_app_id: \"12345\" }\n", 1)+
+		"claude_accounts:\n  team-a:\n    allow_data_to:\n      - owner/repo-a\n")
 	out, _ := r.add(t, "team-a", "--repos", "owner/repo-b")
 
 	lc := r.addLocal(t)
