@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -341,6 +343,165 @@ func TestUpdatePublishesTheTableAndItsSharedPool(t *testing.T) {
 	pool, ok := publishedCraftPool(t, pol, routing.SharedPool)
 	if !ok || !pool.LegacyOpen {
 		t.Errorf("craft_pools %s = %+v (held %v), want the shared pool published legacy_open", routing.SharedPool, pool, ok)
+	}
+}
+
+// routingMigrateNoModelYAML is acme/api's own file as #5125 found it: an oauth
+// repository that names no model at all, so MG1 — which builds an entry per
+// model a file names — answered nothing and the repository stayed on Vertex.
+const routingMigrateNoModelYAML = "version: 1\nproject: aurora\ngit: { provider: github }\n" +
+	"agent: { auth: oauth }\n" +
+	"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
+
+// TestUpdateMigratesAModelLessOAuthRepository is #5125: a repository whose file
+// names `agent.auth: oauth` and no model, on an installation that names one
+// account, is migrated to a table that routes its calls to that account's pool
+// — and the table records no Vertex, so the repository is no longer left
+// reaching it (F49's one reading this retires).
+func TestUpdateMigratesAModelLessOAuthRepository(t *testing.T) {
+	e, path, _ := routingMigrateRig(t, routingMigrateNoModelYAML)
+	// The one account the installation names, admitted to the repository: the
+	// walk's last rung has a real account to answer rather than the placeholder.
+	const local = `version: 1
+name: aurora
+gcp_project: aurora-gcp
+region: us-east5
+runs_bucket: fugaro-runs-aurora-gcp
+claude_accounts:
+  ada: { allow_data_to: [acme/api] }
+repos:
+  acme/api: {}
+`
+	e.lc = parseLocalConfig(t, local)
+	convergeTail(t, e, path, nil)
+	written := parseLocalConfigBytes(t, readFile(t, path))
+
+	if len(written.ModelRouting) == 0 {
+		t.Fatalf("the migration wrote no routing table for a model-less oauth repository: %+v", written.ModelRouting)
+	}
+	entry, ok := routingEntryFor(written.ModelRouting, routingAnyModel)
+	if !ok {
+		t.Fatalf("the table has no entry for %s, the pattern a model-less repository's calls fall under: %+v", routingAnyModel, written.ModelRouting)
+	}
+	if want := (routing.Source{Kind: routing.KindPool, Pool: routing.SharedPool}); len(entry.Chain) != 1 || entry.Chain[0].Kind != want.Kind || entry.Chain[0].Pool != want.Pool {
+		t.Errorf("the entry's chain is %+v, want the shared pool %s alone: the repository's calls go out on its account, which the pool is", entry.Chain, routing.SharedPool)
+	}
+	// The pool the chain names holds the one account the installation declared,
+	// which is what "routes its default to that account" means: the account is a
+	// member, and its own allow_data_to is what admits this repository.
+	var shared config.Pool
+	held := false
+	for _, p := range written.Pools {
+		if p.Name == routing.SharedPool {
+			shared, held = p, true
+		}
+	}
+	if !held || !slices.Contains(shared.Members, "ada") {
+		t.Errorf("the shared pool %s = %+v (held %v), want the installation's one account ada among its members: the table routes the repository's calls to that account through the pool", routing.SharedPool, shared, held)
+	}
+	// No pool the migration wrote names the placeholder: the config refuses
+	// `default` as a credential's name, so a pool carrying it is a file the
+	// migration cannot write at all, which is what left the table unwritten.
+	for _, p := range written.Pools {
+		if p.Name == config.DefaultClaudeAccount {
+			t.Errorf("the migration wrote a pool named %q, which no credential may be named after: %+v", config.DefaultClaudeAccount, written.Pools)
+		}
+		for _, m := range p.Members {
+			if m == config.DefaultClaudeAccount {
+				t.Errorf("the pool %s names the placeholder %q: %+v", p.Name, config.DefaultClaudeAccount, p)
+			}
+		}
+	}
+	if plan := infra.ChainPlanFor(written, "acme/api"); !plan.Migrated || plan.Vertex {
+		t.Errorf("the migrated table records the repository on Vertex (plan %+v): %+v", plan, written.ModelRouting)
+	}
+}
+
+// TestUpdateSaysWhenNoAccountServesAModelLessOAuthRepository is #5125's other
+// half: the same repository on an installation that names no account has
+// nothing to migrate, and the migration says so in one line naming the command
+// that adds an account. Before this it wrote nothing and said nothing.
+func TestUpdateSaysWhenNoAccountServesAModelLessOAuthRepository(t *testing.T) {
+	e, path, out := routingMigrateRig(t, routingMigrateNoModelYAML)
+	const local = `version: 1
+name: aurora
+gcp_project: aurora-gcp
+region: us-east5
+runs_bucket: fugaro-runs-aurora-gcp
+repos:
+  acme/api: {}
+`
+	e.lc = parseLocalConfig(t, local)
+	convergeTail(t, e, path, nil)
+	got := out.String()
+	if !strings.Contains(got, "fugaro accounts add") {
+		t.Errorf("the migration wrote no table for a repository no account serves and does not name the command that adds one:\n%s", got)
+	}
+	if n := strings.Count(got, "no account serves"); n != 1 {
+		t.Errorf("the migration says no account serves the repository %d times, want exactly one line:\n%s", n, got)
+	}
+	if written := parseLocalConfigBytes(t, readFile(t, path)); len(written.ModelRouting) > 0 {
+		t.Errorf("the migration wrote a table with no account to serve it: %+v", written.ModelRouting)
+	}
+}
+
+// TestUpdateSaysWhenAMigratingRepositoryHasNoCheckoutHere is acceptance (d)'s
+// other no-write return: a repository this machine holds no checkout of leaves
+// the table unwritten even where another repository migrates, and the migration
+// says which repository and why rather than writing a table that would route the
+// absent repository's calls nowhere.
+func TestUpdateSaysWhenAMigratingRepositoryHasNoCheckoutHere(t *testing.T) {
+	e, path, out := routingMigrateRig(t, routingMigrateRepoYAML)
+	const local = `version: 1
+name: aurora
+gcp_project: aurora-gcp
+region: us-east5
+runs_bucket: fugaro-runs-aurora-gcp
+claude_accounts:
+  ada: { allow_data_to: [acme/api, acme/other] }
+repos:
+  acme/api: {}
+  acme/other: {}
+`
+	e.lc = parseLocalConfig(t, local)
+	convergeTail(t, e, path, nil)
+	got := out.String()
+	if !strings.Contains(got, "no checkout of acme/other is here") {
+		t.Errorf("the migration does not say which repository this machine holds no checkout of:\n%s", got)
+	}
+	if written := parseLocalConfigBytes(t, readFile(t, path)); len(written.ModelRouting) > 0 {
+		t.Errorf("the migration wrote a table while a repository's own file was not here: %+v", written.ModelRouting)
+	}
+}
+
+// TestUpdateSaysWhenNoAccountServesOneOfTwoRepositories is acceptance (d) where
+// the two no-write states meet: a repository whose file IS here and no account
+// serves, beside one this machine holds no checkout of. Neither may silence the
+// other — a machine that cannot read one repository's file still has to say what
+// it found for the other, and the one it could not read is a different fact with
+// a different fix.
+func TestUpdateSaysWhenNoAccountServesOneOfTwoRepositories(t *testing.T) {
+	e, path, out := routingMigrateRig(t, routingMigrateNoModelYAML)
+	const local = `version: 1
+name: aurora
+gcp_project: aurora-gcp
+region: us-east5
+runs_bucket: fugaro-runs-aurora-gcp
+repos:
+  acme/api: {}
+  acme/other: {}
+`
+	e.lc = parseLocalConfig(t, local)
+	convergeTail(t, e, path, nil)
+	got := out.String()
+	if !strings.Contains(got, "no account serves acme/api's calls") {
+		t.Errorf("the repository this machine read and no account serves is not named, because another repository's file was not here:\n%s", got)
+	}
+	if !strings.Contains(got, "no checkout of acme/other is here") {
+		t.Errorf("the repository this machine holds no checkout of is not named:\n%s", got)
+	}
+	if written := parseLocalConfigBytes(t, readFile(t, path)); len(written.ModelRouting) > 0 {
+		t.Errorf("the migration wrote a table while a repository's own file was not here: %+v", written.ModelRouting)
 	}
 }
 

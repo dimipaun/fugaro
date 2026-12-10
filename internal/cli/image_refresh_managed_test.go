@@ -157,6 +157,35 @@ func bothStale(t *testing.T) {
 	putWorkflowRecordFrom("api", "0.5.1", managedRef("base", "0.4.0"))
 }
 
+// swappingBuilder is a Cloud Build that changes the world before it submits:
+// the hook runs once, just before the first submission, so a test can change
+// the creation fact or the kill switch in the window between two builds. That
+// window is the whole reason admitBuild reads both before EACH build (D1013),
+// and a command that read either once per command cannot tell this builder
+// apart from an ordinary one.
+type swappingBuilder struct {
+	fakeBuilder
+	swap    func()
+	swapped bool
+}
+
+func (b *swappingBuilder) Submit(ctx context.Context, s gcp.BuildSpec) (gcp.BuildResult, error) {
+	if !b.swapped {
+		b.swapped = true
+		b.swap()
+	}
+	return b.fakeBuilder.Submit(ctx, s)
+}
+
+func useSwapBuilder(t *testing.T, swap func()) *swappingBuilder {
+	t.Helper()
+	b := &swappingBuilder{swap: swap}
+	old := newCloudBuilder
+	newCloudBuilder = func(context.Context, *localcfg.Config) (cloudBuilder, error) { return b, nil }
+	t.Cleanup(func() { newCloudBuilder = old })
+	return b
+}
+
 // A creation fact this program does not believe is not a permission: a version
 // it does not write is a project it cannot prove is managed, so the gate's door
 // stays shut and the command is refused exactly as it was before the gate

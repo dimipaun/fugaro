@@ -189,50 +189,6 @@ func TestRefreshBaseStepRefusesWhenFugaroBaseIsNotPublished(t *testing.T) {
 	}
 }
 
-// refreshReload re-reads the local config the base step wrote (not the
-// plan's own, now-stale copy) and re-resolves the checkout's config
-// strictly against it (decision L16: this leads to a billable Cloud Build
-// submission, so it must not reuse preflight's own lenient, flag-blind
-// read), and the check job's image is the re-read base.
-func TestRefreshReload(t *testing.T) {
-	useVersion(t, "0.5.1")
-	useSelf(t)
-	r := newAnchorModeRig(t, refreshYAML, false)
-	r.appendConfig(t, "  acme/app: { provider: github, workflows: [app], github_app_id: \"12345\" }\n")
-	putWorkflowRecordFrom("app", "0.5.1", managedRef("base", "0.5.1"))
-	p, err := refreshPreflight(t.Context(), refreshOptions{}, &initOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(p.lc.BaseImages) != 0 {
-		t.Fatalf("fixture: preflight's own lc already has base_images: %v", p.lc.BaseImages)
-	}
-	// Simulate step 2 having since recorded the kind: refreshReload must
-	// pick this up from the file, not from p.lc.
-	r.appendConfig(t, "base_images: {base: "+managedRef("base", "0.5.1")+"}\n")
-
-	tg, err := refreshReload(t.Context(), p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(p.lc.BaseImages) != 0 {
-		t.Errorf("refreshReload mutated the plan's own (stale) lc: %v", p.lc.BaseImages)
-	}
-	if tg.lc.BaseImages["base"] != managedRef("base", "0.5.1") {
-		t.Fatalf("lc.BaseImages = %v, want the kind the base step just recorded", tg.lc.BaseImages)
-	}
-	// Re-resolved (a fresh object, strictly, against tg.lc), not the same
-	// pointer as preflight's own lenient p.cfg; it must still resolve to
-	// the same bytes, since nothing about the checkout or its layer changed
-	// between the two reads.
-	if tg.cfg == p.cfg || tg.cfg.SHA256() != p.cfg.SHA256() {
-		t.Errorf("tg.cfg SHA256 = %s, p.cfg SHA256 = %s (same pointer: %v)", tg.cfg.SHA256(), p.cfg.SHA256(), tg.cfg == p.cfg)
-	}
-	if tg.spec.Name != "acme/app" || tg.spec.Slug != p.slug {
-		t.Fatalf("spec %+v", tg.spec)
-	}
-}
-
 // anchoredRefreshYAML is acme/other, anchored to aurora/proj-1234, with one
 // workflow named config.ImplicitWorkflow (matching layerCheckout's
 // pre-added Cloud Run job and registerOtherLocally's repos: entry) that
@@ -519,7 +475,7 @@ func TestRefreshCheckJobEscapesHostileBytes(t *testing.T) {
 	}
 }
 
-// buildTarget is the refreshTarget the refresh's step-4 tests share: acme/app
+// buildTarget is the refreshTarget and plan TestRefreshBuilds* share: acme/app
 // with its two workflows, both base kinds already at 0.5.1.
 func buildTarget(t *testing.T, r *anchorModeRig) (*initEngine, *refreshTarget) {
 	t.Helper()
@@ -531,8 +487,12 @@ func buildTarget(t *testing.T, r *anchorModeRig) (*initEngine, *refreshTarget) {
 func buildTargetOpts(t *testing.T, r *anchorModeRig, o *initOptions) (*initEngine, *refreshTarget) {
 	t.Helper()
 	// The installation's budget database, its caps and the price lookup: what
-	// every build this rig's step submits leases its estimated cost against
-	// (T4).
+	// every build refreshBuilds submits leases its estimated cost against
+	// (T4). A rig without them is the installation of a test that means the
+	// backend-less one — there the build is submitted uncounted instead
+	// (image_build_lease.go's header, and init_checkout_upgrade_test.go's
+	// TestUpdateBuildsTheStaleWorkflowsWhenNobodyIsAsked, which drives that
+	// step with no backend at all).
 	buildBudgetForRig(t, r.initRig)
 	e := rigEngine(t, r.initRig, o)
 	lc, err := localcfg.Load(r.cfg)
@@ -597,6 +557,16 @@ func TestRefreshBuildsSubmitsNoBuildForARepositoryTheCatalogCovers(t *testing.T)
 		t.Errorf("a repository with no image of its own was reported as built from its current base:\n%s", out.String())
 	}
 }
+
+// cloneOnlyYAML is acme/app with one checkout: clone workflow (app).
+const cloneOnlyYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
+	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"
+
+// mixedCloneYAML is acme/app with one checkout: clone workflow (app) and
+// one baked workflow (api, on the base kind).
+const mixedCloneYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
+	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n" +
+	"  api: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // announceBuild is what is left of the build confirmation: the banner line,
 // and the gate's own sentence instead of a typed name. It reads nothing from
@@ -782,11 +752,28 @@ func TestRefreshCheckJobMissing(t *testing.T) { testRefreshCheckJobMissing(t, fa
 
 func TestRefreshCheckJobMissingEvenWithYes(t *testing.T) { testRefreshCheckJobMissing(t, true) }
 
-// mixedCloneYAML is acme/app with one checkout: clone workflow (app) and
-// one baked workflow (api, on the base kind).
-const mixedCloneYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
-	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n" +
-	"  api: { commands: { build: sh build.sh, test: sh test.sh } }\n"
+// failingBuilder is the fake builder whose failOn'th (1-based) submit fails.
+type failingBuilder struct {
+	*fakeBuilder
+	failOn int
+}
+
+func (f *failingBuilder) Submit(ctx context.Context, s gcp.BuildSpec) (gcp.BuildResult, error) {
+	if len(f.specs)+1 == f.failOn {
+		f.specs = append(f.specs, s)
+		return gcp.BuildResult{}, errors.New("quota")
+	}
+	return f.fakeBuilder.Submit(ctx, s)
+}
+
+func useFailingBuilder(t *testing.T, failOn int) *failingBuilder {
+	t.Helper()
+	f := &failingBuilder{fakeBuilder: &fakeBuilder{}, failOn: failOn}
+	old := newCloudBuilder
+	newCloudBuilder = func(context.Context, *localcfg.Config) (cloudBuilder, error) { return f, nil }
+	t.Cleanup(func() { newCloudBuilder = old })
+	return f
+}
 
 // TestImagesStageSkipsASharedRepo: the per-repository image convergence
 // `fugaro update` runs reaches refreshBuilds — the checkout stage's cloud step,

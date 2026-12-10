@@ -610,6 +610,7 @@ func TestUpdateMigratesTheNodeBeforeItReplacesTheCredentialsService(t *testing.T
 	r := newConvergeRig(t, v7Node())
 	publishCredentialsImage(t, r.imagesRig, convergeRelease)
 	seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
+	seedRepoClaimDeploy(t, r.imagesRig)
 	// The installation root's plan holds the service's own revision moving, and
 	// the root is applied for it (a plan that reports no changes is never
 	// applied, TF.Plan's exit code being what says so). The rig's document

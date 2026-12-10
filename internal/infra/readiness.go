@@ -338,12 +338,14 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 		return ok, nil
 	}
 	hasVersion := func(logical string) (bool, error) { return hasVersionID(spec.Secrets[logical]) }
-	// resolveProject is Readiness's own repo-wins-else-project precedence
-	// (design docs/project-secrets/spec.md §5), through the one helper
-	// that decides it (resolveSecretID, ResolveSecretID's own body). It is
-	// only ever called for a logical name whose repository copy has no
-	// enabled version, so resolved is true exactly when the project copy is
-	// the one that resolves; fix names the command that would change that.
+	// resolveProject is Readiness's own precedence for a project candidate,
+	// through the one helper that decides it (resolveSecretID,
+	// ResolveSecretID's own body): while repository-level secrets are
+	// retired the project copy wins wherever this repository may use one and
+	// it has an enabled version (D2313, #5122), and §5's repo-overrides-
+	// project precedence is what a cleared door falls back to. resolved is
+	// true exactly when the project copy is the one that resolves; fix names
+	// the command that would change that.
 	resolveProject := func(logical string) (resolved bool, fix string, err error) {
 		// The command that would store a copy, from the one place that
 		// decides where it belongs (SecretFix): the bare command when this
@@ -456,21 +458,24 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 		// says it rather than leaving it to be inferred.
 		var ignoredHere []string
 		for _, logical := range uniqueSecrets(ws) {
-			ok, err := hasVersion(logical)
-			if err != nil {
-				return RepoSpec{}, nil, err
-			}
-			if ok {
-				continue
-			}
-			// The repository copy has no version: the project-wide one may
-			// still resolve it, optional secret or not, so this comes first
-			// (design docs/project-secrets/spec.md §5).
+			// The project's copy is resolved first: while repository-level
+			// secrets are retired it wins wherever this repository may use
+			// one (D2313, #5122), and the entry resolveProject writes is
+			// what puts it on the job's mount (MountSecretID). The
+			// repository's own copy is what a repository with no project
+			// copy still reads.
 			resolved, fix, err := resolveProject(logical)
 			if err != nil {
 				return RepoSpec{}, nil, err
 			}
 			if resolved {
+				continue
+			}
+			ok, err := hasVersion(logical)
+			if err != nil {
+				return RepoSpec{}, nil, err
+			}
+			if ok {
 				continue
 			}
 			// D2313: a repository-level secret is accepted and ignored, and
@@ -740,34 +745,32 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 		gitLogical, _ := GitSecret(spec.Provider)
 		gitSecretID := ""
 		for _, logical := range slices.Compact(slices.Sorted(maps.Values(out.Check.SecretEnv))) {
-			ok, err := hasVersion(logical)
-			if err != nil {
-				return RepoSpec{}, nil, err
-			}
-			if ok {
-				if logical == gitLogical {
-					gitSecretID = out.MountSecretID(logical)
-				}
-				continue
-			}
 			// B4: the check job mounts a subset of the same logical names,
 			// and reads the same repo-wide local.secrets Terraform local, so
 			// it resolves precedence identically -- which is why the ID it
 			// names comes from MountSecretID, the one spelling of that
-			// precedence, rather than from the maps here.
+			// precedence, rather than from the maps here. The project's copy
+			// is resolved first, as the workflow loop above does (D2313,
+			// #5122).
 			resolved, fix, err := resolveProject(logical)
 			if err != nil {
 				return RepoSpec{}, nil, err
 			}
-			if resolved {
-				if logical == gitLogical {
-					gitSecretID = out.MountSecretID(logical)
+			if !resolved {
+				ok, err := hasVersion(logical)
+				if err != nil {
+					return RepoSpec{}, nil, err
 				}
-				continue
+				if !ok {
+					unresolved = append(unresolved, logical)
+					missing = append(missing, Missing{Check: true, Kind: MissingSecret, Deployed: ex.CheckJob,
+						Reason: fmt.Sprintf("secret %s has no version: %s", logical, fix)})
+					continue
+				}
 			}
-			unresolved = append(unresolved, logical)
-			missing = append(missing, Missing{Check: true, Kind: MissingSecret, Deployed: ex.CheckJob,
-				Reason: fmt.Sprintf("secret %s has no version: %s", logical, fix)})
+			if logical == gitLogical {
+				gitSecretID = out.MountSecretID(logical)
+			}
 		}
 		if err := setCheckGitSecretID(out.Check, gitSecretID); err != nil {
 			return RepoSpec{}, nil, err
@@ -812,43 +815,75 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 	return out, missing, nil
 }
 
-// ResolveSecretID is the one place Readiness's own repo-wins-else-project
-// precedence lives, extracted so the CLI's own live call sites (image
-// builds, the GitHub App pre-checks) can resolve a single logical name
-// without a full Readiness pass. repoID is always checked first; projectID
-// is checked only if repoID has no enabled version, and projectID == "" means
-// no candidate exists for this repository (not eligible at all), in which
-// case repoID is returned regardless of its own version state -- byte-for-byte
+// ResolveSecretID is the one place the precedence a live read uses to name a
+// logical secret's copy lives, extracted so the CLI's own live call sites
+// (image builds, the GitHub App pre-checks, the update's lift) can resolve a
+// single logical name without a full Readiness pass. projectID == "" means no
+// candidate exists for this repository (not eligible at all), in which case
+// repoID is returned regardless of its own version state -- byte-for-byte
 // today's unconditional repo-only behavior for a non-eligible name. hasVersion
-// is the chosen ID's own version state, so a caller can report a
-// Missing-style error the same way Readiness already does. project is the
-// GCP project both IDs live in.
+// is the chosen ID's own version state, so a caller can report a Missing-style
+// error the same way Readiness already does. project is the GCP project both
+// IDs live in.
+//
+// Which copy wins is resolveSecretID's decision, and it is the one the job
+// model mounts: while repository-level secrets are retired (D2313) the
+// project's copy wins wherever this repository may use one and it has an
+// enabled version, and the repository's own copy is read only where no
+// project copy resolves. A read that preferred a repository's stale copy is
+// #5122: its own bitbucket-token outlives the project's workspace token, and
+// the update's lift reads the dead one and earns a 401.
 func ResolveSecretID(ctx context.Context, sm *secretmanager.Service, project, repoID, projectID string) (id string, hasVersion bool, err error) {
 	tg := target{project: project}
 	has := func(id string) (bool, error) { return hasEnabledVersion(ctx, sm, tg, id) }
 	return resolveSecretID(has, repoID, projectID)
 }
 
+// SecretCandidates is the order resolveSecretID tries a logical name's two
+// copies in: the project's first while repository-level secrets are retired
+// (config.RepoSecretsOff, D2313), the repository's own first otherwise. A
+// caller that must ask a second question in the same order -- the build
+// account's grant (GrantedSecretID, B1) -- asks here rather than restating
+// the predicate, so a grant on both copies cannot make the check refuse the
+// copy the resolution named.
+func SecretCandidates(repoID, projectID string) (preferred, fallback string) {
+	if config.RepoSecretsOff && projectID != "" && projectID != repoID {
+		return projectID, repoID
+	}
+	return repoID, projectID
+}
+
 // resolveSecretID is ResolveSecretID over a version lookup the caller
 // controls: Readiness passes its own memoized one, so the precedence is
 // still decided in one place while a full pass still asks about each
 // secret at most once.
+//
+// Which copy is preferred is D2313's (SecretCandidates): while
+// repository-level secrets are retired the project's copy is tried first, so
+// the resolution names the copy a shared job actually mounts whatever the
+// repository's own container holds (#5122 -- a repository's stale
+// bitbucket-token outliving the project's workspace token is what the
+// update's lift read). Clearing the door puts §5's repo-overrides-project
+// order back, the same way it puts back the store and the warning a
+// repository's own secret earns; the fallback to the other copy is unchanged
+// either way.
 func resolveSecretID(hasVersion func(string) (bool, error), repoID, projectID string) (string, bool, error) {
-	ok, err := hasVersion(repoID)
+	preferred, fallback := SecretCandidates(repoID, projectID)
+	ok, err := hasVersion(preferred)
 	if err != nil {
-		return repoID, false, err
+		return preferred, false, err
 	}
-	if ok || projectID == "" || projectID == repoID {
-		return repoID, ok, nil
+	if ok || fallback == "" || fallback == preferred {
+		return preferred, ok, nil
 	}
-	ok, err = hasVersion(projectID)
+	ok, err = hasVersion(fallback)
 	if err != nil {
-		return repoID, false, err
+		return preferred, false, err
 	}
 	if ok {
-		return projectID, true, nil
+		return fallback, true, nil
 	}
-	return repoID, false, nil
+	return preferred, false, nil
 }
 
 // setCheckGitSecretID rewrites the check job's own spec (CheckSpecEnv) with
