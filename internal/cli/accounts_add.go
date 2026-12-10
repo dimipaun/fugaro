@@ -743,9 +743,9 @@ func accountsAddBeyond(ctx context.Context, repos []string) []string {
 // The list is the one the account ends up with, read back from the config this
 // would write, and not the --repos it was given: re-declaring an account adds
 // to the list it already has, and a sentence built from the flag would print a
-// shorter list than the file it describes. The published list is
-// the derivation's — the account's repositories qualified with the provider of
-// the profile that serves it — so what the node will carry is stated, not
+// shorter list than the file it describes. The published list is the
+// derivation's — the account's own repositories, each qualified with the
+// provider of its own repos entry — so what the node will carry is stated, not
 // guessed.
 func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string, rotation bool, typ, pool string) string {
 	allow := lc.ClaudeAccounts[name].AllowDataTo
@@ -817,9 +817,10 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string,
 }
 
 // accountsAddPublishedRepos is the list accounts.<name>.allow_repos will carry,
-// through the derivation the Policy stage itself publishes with
-// (projectPublishMembers): ok is false for an account no profile names, which
-// has no entry in the block at all.
+// through projectPublishMembers' derivation: the account's own repositories,
+// each qualified with the provider of its own repos entry. ok is false for an
+// account the block does not carry, which is one whose allow_data_to names no
+// repository the config enrolls.
 func accountsAddPublishedRepos(lc *localcfg.Config, name string) ([]string, bool) {
 	members, err := projectPublishMembers(lc)
 	if err != nil {

@@ -872,9 +872,13 @@ func TestRefreshCredentialsServiceJobAccountsNeverNarrowsAMachineDerivedRow(t *t
 		t.Fatal(err)
 	}
 	// This machine's config records one repository of its own for the provider
-	// and none of the two above: a fresh teammate's clone, or a checkout that
-	// was never `fugaro repos add`ed for them.
-	narrow := parseLC(t, m4LocalConfig+
+	// and the block's own, and not the teammate's one above: a fresh teammate's
+	// clone, or a checkout that was never `fugaro repos add`ed for it. It has to
+	// record acme/webapp, because the account's own allow_data_to names it and
+	// the block is the account's own record now — a repository the config does
+	// not enroll is left off (projectpolicy.DeriveOwnAccounts), and a profile
+	// naming the account would then be refused rather than refreshed.
+	narrow := parseLC(t, m4LocalConfig+projectJobRepoLC+
 		"  acme/narrow: { provider: github, base_branch: main, workflows: [web], github_app_id: \"123456789\" }\n"+
 		m5Additions+credentialsBudgetLC+projectAccountLCBlock)
 	got, err := RefreshCredentialsServiceJobAccounts(vars, narrow)
