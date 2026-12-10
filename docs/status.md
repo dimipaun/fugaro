@@ -100,7 +100,7 @@ As of 2026-12-10 (US Eastern), read from `main` at `29bff7d795`, the pull reques
 | Spec | Merged | Left |
 | --- | --- | --- |
 | no-repo-credential-tie | 8/18 | reconciled and planned 2026-12-08: an account's own `allow_data_to` is the only reach, enforced by the credentials service at call time, and the per-repository child, profile and repository account lists and per-repository publish output go, in two releases; D3800 to D3809 answered by the owner 2026-12-08 (T8, T1, T1b, T2, T3, T6, T7 and T10 merged: #5047, #5055, #5110, #5109, #5149, #5154, #5051, #5150; T4, T5 and the rest follow by plan edges); owner Checks 1020 and 1021; every task is a security path |
-| test-level-selection | 10/17 | planned 2026-12-08 (#5060, decisions D3830-D3835); I1, T6 and S5 merged (#5092, #5120, #5119); T3, T4 (waits on Checks 1023 and 1024) and I2 follow by plan edges; owner steps: copy T6's ci.yml snippet in (docs/pending-workflows/ci-test-miss-report.yml.snippet), Check 1024; Check 1022 failed 2026-12-09 (no scoped runs yet; future launches carry `--verify-run` and `--verify-packages`), Check 1023 owed; open item O1 |
+| test-level-selection | 10/17 | planned 2026-12-08 (#5060, decisions D3830-D3835); I1, T6 and S5 merged (#5092, #5120, #5119); T3, T4 (waits on Checks 1023 and 1024) and I2 follow by plan edges; T6's ci.yml additions are copied in (the first scheduled run shows them); owner step: Check 1024; Check 1022 failed 2026-12-09 (no scoped runs yet; future launches carry `--verify-run` and `--verify-packages`), Check 1023 owed; open item O1 |
 
 ## To do or parked
 
