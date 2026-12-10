@@ -1998,3 +1998,40 @@ func TestWorkflowSecretsRechecksThePublishedAdmission(t *testing.T) {
 		}
 	})
 }
+
+// TestRepoFilesReadsWithATypedBitbucketToken: a bundle holding only a typed
+// token reads the repository's file when its coverage admits it, and refuses
+// when it does not.
+func TestRepoFilesReadsWithATypedBitbucketToken(t *testing.T) {
+	for _, tc := range []struct {
+		name, coverage string
+		wantOK         bool
+	}{
+		{"covering", "bitbucket/acme/*", true},
+		{"not covering", "bitbucket/other/*", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &fileHost{status: http.StatusOK, ctype: "text/plain", body: "workflows: {}\n"}
+			srv := httptest.NewServer(h)
+			defer srv.Close()
+			doc := []byte(config.BitbucketTokenKey("ws") + ": " + fakeCred(t, "bitbucket") + "\n")
+			r := &repoFiles{
+				bundles: &BundleLoader{Source: &dynReader{doc: doc}},
+				client:  srv.Client(),
+				baseURL: srv.URL + "/2.0",
+			}
+			pol := decodeTestPolicy(t, `{"version": 9, "budget": `+testBudgetDoc+`,
+				"allow_repos": ["`+bitbucketRepo+`"],
+				"bitbucket_tokens": {"entries": [{"name": "`+config.BitbucketTokenKey("ws")+`", "type": "workspace", "coverage": ["`+tc.coverage+`"]}]}}`)
+			_, err := r.Read(context.Background(), RepoFileQuery{
+				Provider: gitprov.KindBitbucket, Repo: bitbucketRepo, Path: fugaroYAMLPath, Policy: pol,
+			})
+			if tc.wantOK != (err == nil) {
+				t.Fatalf("read err = %v, want ok=%v", err, tc.wantOK)
+			}
+			if !tc.wantOK && errors.Is(err, ErrRepoFileUnreachable) {
+				t.Errorf("a refusal was read as unreachable: %v", err)
+			}
+		})
+	}
+}
