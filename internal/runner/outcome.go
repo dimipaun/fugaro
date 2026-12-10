@@ -19,8 +19,9 @@ import (
 // verified, or reads how its suite went, does such a record count. A record of
 // scope run, one of scope retry and one with no scope — written before the
 // scopes existed — all stand for the whole change: run is the whole selection
-// measured on sha, and retry is a rerun of the last verification's failures on
-// that same commit, which leaves them the only tests unaccounted for
+// measured on sha, and retry is a rerun of a whole-change verification's
+// failures on that same commit, which leaves them the only tests unaccounted
+// for — a rerun of a `since` or `failed` record keeps that scope instead
 // (internal/verify.Run). The run's own last verify leaves one on the commit it
 // ships (finalVerify, gate.go); a report run's step leaves one on the commit its
 // step made (digest.go, reports_commit.go).

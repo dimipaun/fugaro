@@ -140,7 +140,9 @@ const (
 	// change the way a pending failure always did — the failures are exactly the
 	// tests the last verification did not clear, and a rerun on that same commit
 	// has nothing committed since it — but it does not run the failing step's
-	// selection a second time.
+	// selection a second time. A rerun of a `failed` or `since` record keeps
+	// that record's scope: its failures are not the whole change's, so clearing
+	// them does not stand for it either.
 	ScopeRetry Scope = "retry"
 	// ScopeFailed is a test verify between fix rounds that follows a failed one
 	// on an earlier head: it re-runs only the tests that failed, and nothing
@@ -339,6 +341,14 @@ func Run(ctx context.Context, o Options) (Record, error) {
 				return Record{}, err
 			}
 			scope, base, retried, selection = ScopeRetry, prev.HeadSHA, prev.Failed, selectionFailed
+			// A retry stands for the whole change only when the verify whose
+			// failures it clears does: re-running a `failed` or `since`
+			// record's failures leaves the rest of the change unaccounted
+			// for, so the rerun keeps that scope and never certifies the
+			// commit (latestVerifiedTest, internal/runner).
+			if prev.Scope == ScopeFailed || prev.Scope == ScopeSince {
+				scope = prev.Scope
+			}
 		default:
 			if prev, retried, err = retryAfterFailure(ctx, repo, o.StateDir, s, sha); err != nil {
 				return Record{}, err
