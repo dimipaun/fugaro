@@ -188,10 +188,10 @@ Two releases (D3906): **release 1** (G1–G16b, G25) moves every reader and writ
 - Reviewer tier: opus, independent review.
 
 ### G12: every Bitbucket repository is admitted (tier medium)
-- Acceptance: a new `DeriveBitbucketTokenFor` takes the inventory and publishes `proxy: true` and `allow_repos` = every Bitbucket repository of it, whatever the local `proxy` key says; `project_cmd.go` and `project_profile.go` call it; `DeriveBitbucketToken` stays as a wrapper for its other callers until G13a, so the tree builds at every level (R7).
-- Files: `internal/projectpolicy/bitbucket.go`, `internal/projectpolicy/bitbucket_all_test.go` (new), `internal/cli/project_cmd.go`, `internal/cli/project_profile.go`.
-- Tests: `TestEveryBitbucketRepoAdmitted`, `TestProxyFalseStillPublishesTrue`.
-- Command: `go test ./internal/projectpolicy/ ./internal/cli/ -run 'TestEveryBitbucketRepoAdmitted|TestProxyFalseStillPublishesTrue' -count=1`.
+- Acceptance: a new `DeriveBitbucketTokenFor` takes the inventory and publishes `proxy: true` and `allow_repos` = every Bitbucket repository of it, whatever the local `proxy` key says, narrowed only by a written `allow_data_to` other than `["*"]`; an absent list is no longer refused, and neither is a bare `*` nor `*/*` (D3911); `project_cmd.go` and `project_profile.go` call it; `DeriveBitbucketToken` stays as a wrapper for its other callers until G13a, so the tree builds at every level (R7).
+- Files: `internal/projectpolicy/bitbucket.go`, `internal/projectpolicy/bitbucket_all_test.go` (new), `internal/cli/project_cmd.go`, `internal/cli/project_profile.go`, `internal/config/project_secrets.go` (`ProjectScopeByDefault` takes `bitbucket-token`), `internal/cli/secrets.go` (`projectWideAccepted`).
+- Tests: `TestEveryBitbucketRepoAdmitted`, `TestProxyFalseStillPublishesTrue`, `TestBitbucketAllowListNarrows`.
+- Command: `go test ./internal/projectpolicy/ ./internal/cli/ -run 'TestEveryBitbucketRepoAdmitted|TestProxyFalseStillPublishesTrue|TestBitbucketAllowListNarrows' -count=1`.
 - Red step: `TestProxyFalseStillPublishesTrue` fails while the local key decides.
 - Depends on: none.
 - Commit: `projectpolicy: every Bitbucket repository goes through the proxy`.
