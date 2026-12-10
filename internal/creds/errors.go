@@ -14,11 +14,9 @@ import (
 // subscription token must not reach either (F32). The names this answer is
 // about are the caller's own — it passed them in and knows them.
 //
-// The wait-or-switch rule is applied before this is returned (Select): it is
-// the answer for a wait inside the project's threshold, and for any wait at all
-// under `fallback: oauth-only`, where there is nothing to fail over to (D152).
-// A wait beyond the threshold under `auto` is not answered with this error —
-// the selection fails over to the next tier instead.
+// It is the answer for any wait among the tiers this selection serves: the
+// retired `credentials.wait_threshold` no longer moves a call to another tier,
+// and the chain serves a source outright without this answer (Select, chain.go).
 type ExhaustedUntil struct {
 	// At is the earliest time one of the candidates becomes usable. With Probe
 	// set it is still that time and no earlier: a probe is due on the credential
@@ -108,18 +106,18 @@ func (e *ExhaustedUntil) Error() string {
 var ErrNoCredential = errors.New("creds: no candidate is usable and none becomes usable by waiting: every candidate is broken (the operator clears one, C1.21), holds a mark with no time to wait for, or is refused by a concurrency cap no lapse frees")
 
 // ErrFallbackForbidden is what a selection answers when no shared subscription
-// credential can serve the call and the caller offered one that the
-// paid-fallback policy does not admit: the project's API key, under
-// `fallback: oauth-only` (the default, D152). Reaching for it would start
-// spending the project's money, so the call is refused instead.
+// credential can serve the call and the caller offered the project's own
+// Anthropic key, which the cascade does not serve: that credential reaches a
+// call only through the routing chain (R4). A call that spends the project's
+// money goes out only on the table that names it, so this is a refusal.
 //
 // It is kept apart from ErrNoCredential deliberately, because the two tell an
 // operator different things: ErrNoCredential says a token was refused and needs
-// replacing or clearing (C1.21), and this says the platform declined to spend
-// and that only a written `fallback: auto` changes that. A subscription token
-// that has died is exactly the case where the difference matters most: the run
-// halts and says why, rather than quietly failing over to the paid key.
-var ErrFallbackForbidden = errors.New("creds: no shared subscription credential can serve this call, and the project's paid key is not spent without a written `fallback: auto` (D152)")
+// replacing or clearing (C1.21), and this says the platform declined to serve
+// the paid key and that only the routing table changes that. A subscription
+// token that has died is exactly the case where the difference matters most:
+// the run halts and says why, rather than quietly spending on the paid key.
+var ErrFallbackForbidden = errors.New("creds: no shared subscription credential can serve this call, and the project's paid key is served only through the routing chain (R4)")
 
 // ErrNoCandidates is what a selection answers when it was offered nothing to
 // select from. It is a refusal rather than an empty answer, because an empty

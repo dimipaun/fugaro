@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/mattn/go-runewidth"
 )
 
 // spinFrames are the frames of the line a step in flight is drawn on, in
@@ -87,12 +89,14 @@ func (r *Reporter) drawRunning() {
 	// screen would be.
 	var b strings.Builder
 	r.appendErase(&b)
+	width := r.width()
 	switch n := len(r.running); {
 	case n == 0:
 	case n == 1:
 		s := r.running[0]
 		frame := spinFrames[r.spinFrame%len(spinFrames)]
-		fmt.Fprintf(&b, "\r%s %s (%s)", r.painted(frame, colourRunning), s.label(), r.elapsedOf(s))
+		elapsed := " (" + r.elapsedOf(s) + ")"
+		fmt.Fprintf(&b, "\r%s %s%s", r.painted(frame, colourRunning), clipLabel(s.label(), elapsed, width, len(frame)+1), elapsed)
 		r.blockDrawn = 1
 	default:
 		for i, s := range r.running {
@@ -100,11 +104,46 @@ func (r *Reporter) drawRunning() {
 				b.WriteString("\n")
 			}
 			frame := spinFrames[(r.spinFrame+i)%len(spinFrames)]
-			fmt.Fprintf(&b, "\r\x1b[K%s %s (%s)", r.painted(frame, colourRunning), s.label(), r.elapsedOf(s))
+			elapsed := " (" + r.elapsedOf(s) + ")"
+			fmt.Fprintf(&b, "\r\x1b[K%s %s%s", r.painted(frame, colourRunning), clipLabel(s.label(), elapsed, width, len(frame)+1), elapsed)
 		}
 		r.blockDrawn = n
 	}
 	fmt.Fprint(r.o.Out, b.String())
+}
+
+// width is how many columns the writer the line in flight is drawn on has,
+// read at every redraw so a window dragged narrower while a step runs is
+// followed (#5121). Options.Width is the reader, and 0 — a nil reader, or one
+// that cannot answer — is a width that is not known, where the line is drawn
+// whole exactly as it was before. Called with the lock held.
+func (r *Reporter) width() int {
+	if r.o.Width == nil {
+		return 0
+	}
+	return r.o.Width(r.o.Out)
+}
+
+// clipLabel cuts a step's label to what one row of a terminal width columns
+// can hold: a line wider than the terminal wraps, and a wrapped line leaves
+// its upper rows on the screen, one more on every redraw (#5121). tail is what
+// the line carries besides the label — the elapsed time — and prefix is the
+// columns before the label, the frame and its space; the last column is left
+// empty, because a terminal that fills its last column wraps on the next
+// character. The tail is never cut: the elapsed time stays visible on the
+// clipped line, and the label is what gives way. A width of 0 is unknown and
+// returns the label whole.
+func clipLabel(label, tail string, width, prefix int) string {
+	if width <= 0 {
+		return label
+	}
+	avail := width - 1 - prefix - runewidth.StringWidth(tail)
+	if avail <= 0 {
+		return ""
+	}
+	// runewidth cuts by display width and at a grapheme boundary, so a wide
+	// rune or an emoji sequence is never cut through the middle.
+	return runewidth.Truncate(label, avail, "")
 }
 
 // eraseBlock takes the block off the screen: back up over the lines that were

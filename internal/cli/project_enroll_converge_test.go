@@ -76,7 +76,7 @@ const (
 
 // enrolCheckoutYAML is the repository's own fugaro.yaml, which is where its
 // workflow list and its base branch are read from.
-const enrolCheckoutYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"
+const enrolCheckoutYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  web: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // enrolRigNoCatalogDefault is enrolRig with the catalog's one entry not marked
 // as its default: a workflow that names no entry of its own then runs the image
@@ -306,7 +306,7 @@ func TestReposAddRefusesWithTheFixingCommand(t *testing.T) {
 
 	t.Run("a fugaro.yaml naming no workflow", func(t *testing.T) {
 		r := newAddRigWith(t, enrolRigLocal)
-		enrolCheckout(t, "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\n")
+		enrolCheckout(t, "version: 1\nproject: aurora\ngit: { provider: github }\n")
 		out, _, err := r.enrol(t, enrolRepo)
 		if err == nil || !strings.Contains(err.Error(), "workflow list") {
 			t.Fatalf("err = %v, want the refusal that names the workflow list\nstdout:\n%s", err, out)
@@ -318,7 +318,7 @@ func TestReposAddRefusesWithTheFixingCommand(t *testing.T) {
 
 	t.Run("an image_name the catalog does not hold", func(t *testing.T) {
 		r := newAddRigWith(t, enrolRigLocal)
-		enrolCheckout(t, "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n  web: { image_name: nosuch, commands: { build: sh build.sh, test: sh test.sh } }\n")
+		enrolCheckout(t, "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  web: { image_name: nosuch, commands: { build: sh build.sh, test: sh test.sh } }\n")
 		out, _, err := r.enrol(t, enrolRepo)
 		if err == nil || !strings.Contains(err.Error(), "cannot read the image web's job runs") {
 			t.Fatalf("err = %v, want the refusal of the unresolved image\nstdout:\n%s", err, out)

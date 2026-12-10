@@ -134,26 +134,10 @@ func seg(what, v string) string {
 	return budget.Key(v)
 }
 
-// Fallback is the paid-fallback policy in force, spelled as the project policy
-// spells it (projectpolicy.FallbackOAuthOnly / FallbackAuto, D152). The zero
-// value is oauth-only: a Settings built without it is the protective one, and
-// only a written `auto` reaches the paid tiers.
-type Fallback string
-
-const (
-	OAuthOnly Fallback = "oauth-only"
-	Auto      Fallback = "auto"
-)
-
-// Spends reports whether this fallback may move a call off the shared
-// credentials and onto a paid tier.
-func (f Fallback) Spends() bool { return f == Auto }
-
 // Defaults, taken from the project policy's own so the two cannot drift. C1.11
 // reads them from the policy's accessors; these are what a Settings with a
 // member left at zero means.
 const (
-	DefaultWaitThreshold       = projectpolicy.DefaultWaitThreshold
 	DefaultBackoffInitial      = projectpolicy.DefaultBackoffInitial
 	DefaultBackoffCap          = projectpolicy.DefaultBackoffCap
 	DefaultConcurrencyPerToken = projectpolicy.DefaultConcurrencyPerToken
@@ -205,11 +189,11 @@ func ptrTo[T any](v T) *T { return &v }
 // included, so C1.11 reads the policy's accessors into this struct member for
 // member and a reader can see the mapping. Every member left at zero therefore
 // means what the policy's absent key means — which is the *protective*
-// configuration and never the permissive one: oauth-only, the default threshold
-// and backoffs, one run per token, and (the two this package owns) a five-hour
-// window and a ten-minute lease. That is deliberate: the two places a settings
-// value can be lost — a caller that forgets a member, a policy read that came
-// back empty — both have to fail toward doing less.
+// configuration and never the permissive one: the default backoffs, one run per
+// token, and (the two this package owns) a five-hour window and a ten-minute
+// lease. That is deliberate: the two places a settings value can be lost — a
+// caller that forgets a member, a policy read that came back empty — both have
+// to fail toward doing less.
 //
 // The two pointers are the reason this is a struct of pointers rather than of
 // values. For both of D142's controls the zero value is the wrong answer: false
@@ -217,13 +201,11 @@ func ptrTo[T any](v T) *T { return &v }
 // "no cap" where an absent key means one run at a time. So neither can be a
 // plain bool or int, and a caller that loses the member loses it toward the
 // protective reading rather than the spending one.
+//
+// The retired `credentials.fallback` and `credentials.wait_threshold` are not
+// members: the paid key reaches a call only through the routing chain (R4), and
+// a call whose shared tier is exhausted always waits for its reset.
 type Settings struct {
-	// Fallback is the paid-fallback policy; the zero value is oauth-only.
-	Fallback Fallback
-	// WaitThreshold is how long a run waits for an exhausted credential's reset
-	// before failing over to the next tier. Under oauth-only it is ignored
-	// (D152): there is nothing to fail over to.
-	WaitThreshold time.Duration
 	// Window is the subscription window D142's first control holds an exhausted
 	// token for; it applies only when the control is on (stops) and only to the
 	// shared tier (forTier).
@@ -279,9 +261,6 @@ func (s Settings) concurrency() int {
 // use rather than to the caller's Settings, so a caller's struct is never
 // rewritten and a zero Settings is always the safe one.
 func (s Settings) withDefaults() Settings {
-	if s.WaitThreshold <= 0 {
-		s.WaitThreshold = DefaultWaitThreshold
-	}
 	if s.BackoffInitial <= 0 {
 		s.BackoffInitial = DefaultBackoffInitial
 	}

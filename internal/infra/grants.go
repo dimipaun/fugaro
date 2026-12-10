@@ -20,8 +20,9 @@ import (
 // for (a repository's first build) has none of.
 //
 // ids are the candidates in the caller's own precedence order (the
-// repository's own secret ID, then the project-wide one; "" for a name with
-// no project candidate at all, which is skipped). A secret that does not
+// project-wide copy, then the repository's own -- the order ResolveSecretID
+// now decides; "" for a name with no project candidate at all, which is
+// skipped). A secret that does not
 // exist is skipped rather than an error: a project candidate nobody has
 // stored --project-wide yet has no container at all, and GetIamPolicy on it
 // would 404 the same way Get does (discover.go's own loop reads the policy

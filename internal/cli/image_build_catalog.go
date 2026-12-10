@@ -40,12 +40,11 @@ import (
 // hands the copy a file-backed provider here.
 var openCatalogProvider = OpenProvider
 
-// runImageBuildCatalogOrDerived is `fugaro image build` with no --workflow:
-// with a catalog published, the entry the operator named (or every entry that
-// has a Dockerfile) is built, and a project with no catalog and no name keeps
-// the command's meaning exactly by going on to the per-workflow path
-// (D1144).
-func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuildOptions) error {
+// runImageBuildCatalog is `fugaro image build`: with a catalog published, the
+// entry the operator named (or every entry that has a Dockerfile) is built,
+// and a project that has published none has nothing to build — the
+// per-workflow path this used to fall back on is gone (D3817).
+func runImageBuildFromCatalog(cmd *cobra.Command, name string, o imageBuildOptions) error {
 	ctx := cmd.Context()
 	if err := refuseHTTP2Debug(os.Getenv); err != nil {
 		return err
@@ -61,10 +60,9 @@ func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuild
 	}
 	cat, catErr := effectiveCatalog(ctx, env)
 	if catErr != nil {
-		// The published node is what decides between two different things
-		// here — the entry the operator named and the checkout's derived
-		// image — so a node this machine cannot read is said out loud rather
-		// than taken for an empty catalog.
+		// The published node is what says whether the project has a catalog,
+		// so a node this machine cannot read is said out loud rather than
+		// taken for an empty catalog.
 		fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: could not read the project's published policy (%s), so this machine's own configuration is what says whether the project has an image catalog\n", oneLine(catErr.Error()))
 	}
 	if cat != nil && len(cat.Entries) > 0 {
@@ -74,9 +72,10 @@ func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuild
 		}
 		return runImageBuildCatalog(cmd, o, env, cat, name, conds)
 	}
-	// No catalog and no name is the per-workflow build exactly, and that
-	// path opens the cloud itself: this read is closed again rather than
-	// passed on, which is what leaves it as it stands.
+	// A project that has published none has nothing to build, and no
+	// fallback of its own any more (D3817): every entry is the project's, so
+	// the refusal names the way to one. The cloud this read opened is closed
+	// again rather than passed on, which is what leaves it as it stands.
 	env.Close()
 	if name != "" {
 		return userErr("this project has no image catalog, so there is no entry %s to build: fugaro image add %s writes one, and image_name: points a workflow at it", pluginwire.Printable(name), pluginwire.Printable(name))
@@ -84,10 +83,7 @@ func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuild
 	if o.ref != "" {
 		return refWithoutASource()
 	}
-	if repoImagesOff {
-		return repoImagesRemoved()
-	}
-	return runImageBuildCloud(cmd, o)
+	return userErr("this project has published no image catalog: fugaro image add writes an entry, and image_name: points a workflow at it")
 }
 
 // runImageBuildCatalog submits one Cloud Build per entry of cat (D1144):
@@ -116,7 +112,7 @@ func runImageBuildCatalogOrDerived(cmd *cobra.Command, name string, o imageBuild
 // build account (catalogBuildWrongRepo) is reachable from no arm here any more,
 // and stays for the nightly check's own guard and for the plugin's pin on it.
 //
-// conds is the reading runImageBuildCatalogOrDerived refused on — the terminal,
+// conds is the reading runImageBuildFromCatalog refused on — the terminal,
 // --json and the coding agent's marker — and it is passed rather than read
 // again so that the session this arm was admitted for and the session its
 // refusal is scoped to are one reading of the same facts.
@@ -556,6 +552,12 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			ServiceAccount: gcp.BuildIdentityEmail(lc.GCPProject), MachineType: lc.Build.MachineType,
 			Bucket: lc.RecordBucketURL(), NoSmoke: o.noSmoke,
 			CredentialsServiceURL: serviceURL,
+			// The project's leak-scan allowances that cover this entry (issue
+			// #5146): the scan step runs the embedded rules plus these, so a
+			// public sample a dependency ships does not refuse the entry. They
+			// come from the catalog this command resolved — the same one the
+			// nightly rebuild's spec carries — so the two agree.
+			ScanAllow: config.ScanAllowForEntry(cat.ScanAllow, e.Name),
 			// The record carries the template this build ran, so a release that
 			// changes how catalog images are built reaches the entry the next
 			// time the check reads it (F33, D1402).
@@ -712,7 +714,13 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			// workflow's checks the image must pass, and only this directory
 			// holds that repository's config to read them out of (D3811).
 			smokeCfg, smokeWorkflow := t.smokeSource()
-			smoke, err := image.SpecForCloud(smokeCfg, smokeWorkflow, spec.Definition.SourceCommit, t.repoURL())
+			// Whether the definition bakes a checkout decides the smoke's
+			// shape, not only its directory: an entry baking none drops the
+			// checkout and mise checks, so turning baking off does not leave
+			// every dockerfile entry unbuildable on a checkout that was never
+			// put in the image (SpecForCloud, #5148).
+			bakedDir, baked := imagebake.BakedDir(data)
+			smoke, err := image.SpecForCloud(smokeCfg, smokeWorkflow, spec.Definition.SourceCommit, t.repoURL(), baked && builds)
 			if err != nil {
 				return withLease(userErr("%v", err), lease.release(ctx))
 			}
@@ -720,8 +728,8 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 			// composed definition bakes at imagebake.BakedDir, and a smoke still
 			// looking at /work/repo would fail the build this command just
 			// composed -- or, worse, pass on a checkout the image never baked.
-			if dir, baked := imagebake.BakedDir(data); baked && builds {
-				smoke.RepoDir = dir
+			if bakedDir != "" && builds {
+				smoke.RepoDir = bakedDir
 			}
 			selftestJSON, err := json.Marshal(smoke)
 			if err != nil {
@@ -783,8 +791,10 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 				// on a status read, or on a cancelled context, leaves a build
 				// that may still be running, and the whole reservation is what
 				// the day counts for one (buildLease.settle, and the same
-				// decision image.go makes for its own wait).
-				return failStep(rep.rep, step, withLease(remote(waitErr), lease.settle(ctx, gcp.TerminalStatus(done.Status))))
+				// decision image.go makes for its own wait). A build that
+				// stopped at its leak scan prints the findings it refused,
+				// under the failure line (scanReportContext).
+				return failStep(rep.rep, step, withLease(remote(waitErr), lease.settle(ctx, gcp.TerminalStatus(done.Status))), scanReportContext(res)...)
 			}
 		}
 		// The lease closes before the step is reported done: a settle that
@@ -827,6 +837,31 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 // answer must not hold a command that is otherwise ready to submit, and the
 // read is a small one (one ref advertisement) wherever the host does answer.
 const commitCheckRemoteTimeout = 20 * time.Second
+
+// scanReportContext is the lines a failed leak scan prints under the step that
+// stopped the build: the rule, the path inside the image and the severity of
+// each finding, and never a value a rule matched (the report carries none).
+// nil for a build that stopped anywhere else, so a passing scan or another
+// step's failure prints nothing new. A build that stopped at the scan whose
+// report could not be read back says so with the build's log link — the real
+// cause — rather than reading as a scan that refused nothing.
+//
+// The path comes from the image's own filesystem, which the repository's
+// Dockerfile controls, so each line goes through oneLine: a control sequence a
+// crafted filename carries must not reach the terminal or the run log.
+func scanReportContext(res gcp.BuildResult) []string {
+	if !res.ScanFailed {
+		return nil
+	}
+	if lines := image.ScanFindingLines(image.ParseScanFindings(res.ScanReport)); len(lines) > 0 {
+		safe := make([]string, len(lines))
+		for i, line := range lines {
+			safe[i] = oneLine(line)
+		}
+		return safe
+	}
+	return []string{"the scan's findings could not be read back; its log is at " + oneLine(res.LogURL)}
+}
 
 // refuseUnpushedCommit refuses a build whose clone cannot fetch the commit it
 // is pinned to. The clone step fetches that commit by id, so a commit the

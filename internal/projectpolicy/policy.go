@@ -727,6 +727,26 @@ type Policy struct {
 	// this key existed.
 	ImageServices ImageServices `json:"image_services,omitempty"`
 
+	// ImageScanAllow is the project's allowance list for the image leak scan
+	// (issue #5146): the path patterns a catalog build's scan excuses for a
+	// named scan rule, so a public sample a dependency ships does not refuse
+	// the whole entry.
+	//
+	// It is a key of its own BESIDE the catalog and not a member of an entry,
+	// for ImageServices' reason (F20): the image_catalog block decodes strictly
+	// (catalogEntryMembers, DisallowUnknownFields), so a member added inside an
+	// entry makes a reader of the release behind refuse the WHOLE node — and a
+	// node is re-read while runs are in flight, which the HARD RULE forbids.
+	// Every unknown key at this level is listed in UnknownKeys and tolerated
+	// (P8), so an older reader reads everything it understands and goes on. The
+	// list is published from the catalog by the publisher
+	// (ScanAllowFromCatalog), which is where the two spellings are kept in step.
+	//
+	// A list with no allowance is nil, so a project that excuses nothing writes
+	// no member and its node is byte for byte what it was before this key
+	// existed.
+	ImageScanAllow []config.ScanAllowance `json:"image_scan_allow,omitempty"`
+
 	// BakeRepos is whether a repository is baked into the image its job runs
 	// (D1901): the setup wizard's "Bake repos into the images for faster job
 	// starts?", asked with the answer yes.
@@ -924,6 +944,10 @@ var knownTopLevelKeys = map[string]bool{
 	// the release behind lists the new one in UnknownKeys and reads the rest
 	// of the policy (R4).
 	"repo_images": true, "image_map": true, "bake_repos": true, "image_services": true,
+	// The leak scan's allowance list (issue #5146): a top-level key beside the
+	// catalog, for the reason image_services is one — a reader of the release
+	// behind lists it in UnknownKeys and reads the rest of the node.
+	"image_scan_allow": true,
 	// The workflow-to-image map (IM7, F29): a key of its own, so a reader of
 	// the release behind lists it in UnknownKeys and reads every other member
 	// of the node.
@@ -1787,6 +1811,36 @@ func (p *Pause) PauseOff() bool {
 	return p != nil && p.Mode == PauseModeOff
 }
 
+// HaltsOnExhaustion reports whether the block can only halt a run: pausing is
+// off, or the list it states carries no pause step — every step it can take is
+// PauseStepHalt. Such a block decides no pause length, so min_pause and
+// max_pause are not rules it reads (ValidPause, and the block's own doc:
+// contract-pause.md's "a halt reads neither").
+//
+// It is the one question the two spellings share, which is what makes the
+// retired switch and the list that replaced it one answer: `mode: off` is the
+// halt the service answers, and `on_exhausted: [halt]` is that halt written in
+// the member this release reads. Every reader asks this rather than either
+// spelling, so a block migrated from the switch is held to exactly the rules
+// the block that carried the switch was held to.
+func (p *Pause) HaltsOnExhaustion() bool {
+	if p == nil {
+		return false
+	}
+	if p.Mode == PauseModeOff {
+		return true
+	}
+	if len(p.OnExhausted) == 0 {
+		return false
+	}
+	for _, step := range p.OnExhausted {
+		if step != PauseStepHalt {
+			return false
+		}
+	}
+	return true
+}
+
 // WaitInJobDuration is the in-job floor in force: the written duration, or
 // DefaultWaitInJob. The reader is the credentials block's (credentialsDuration),
 // so an absent member and a value the node could not have carried are the same
@@ -1864,14 +1918,15 @@ func validOnExhausted(steps []string, at string) error {
 // written in two documents, the node's `pause` and the local config's, and the
 // refusal names the key the operator wrote.
 //
-// Pausing off changes which of those rules apply. `mode: off` is a halt and not
-// a pause, so min_pause and max_pause decide nothing and are accepted beside it
-// whatever they say, and the order the three are held in is not read: a written
-// pair is ignored (the block's doc). The in-job floor still applies — a reset
-// nearer than it is waited out inside the job either way — so its own value is
-// still a positive duration, as min_pause's and max_pause's are, because a
-// member this document carries is a value the operator typed and a typo is
-// worth refusing wherever it lands.
+// A block that can only halt changes which of those rules apply. `mode: off` is
+// a halt and so is an `on_exhausted` list whose every step is halt, and neither
+// is a pause, so min_pause and max_pause decide nothing and are accepted beside
+// them whatever they say, and the order the three are held in is not read: a
+// written pair is ignored (the block's doc, HaltsOnExhaustion). The in-job floor
+// still applies — a reset nearer than it is waited out inside the job either way
+// — so its own value is still a positive duration, as min_pause's and
+// max_pause's are, because a member this document carries is a value the
+// operator typed and a typo is worth refusing wherever it lands.
 //
 // The three are compared as they would be USED — through the accessors, an
 // absent member being its default — and not as they were written, exactly as the
@@ -1910,11 +1965,12 @@ func ValidPause(p *Pause, at string) error {
 	if _, err := validCredentialsDuration("projectpolicy: "+at+".max_pause", p.MaxPause); err != nil {
 		return err
 	}
-	if p.PauseOff() {
-		// Pausing is off, so min_pause and max_pause decide nothing and the
-		// order they and the in-job floor are held in is not a rule a halt
-		// reads: a written pair is accepted and ignored (the block's doc). The
-		// in-job floor still applies, so its own shape was checked above.
+	if p.HaltsOnExhaustion() {
+		// The block can only halt — pausing is off, or every step of its list is
+		// halt — so min_pause and max_pause decide nothing and the order they
+		// and the in-job floor are held in is not a rule a halt reads: a written
+		// pair is accepted and ignored (the block's doc). The in-job floor still
+		// applies, so its own shape was checked above.
 		return nil
 	}
 	min, max := p.MinPauseDuration(), p.MaxPauseDuration()
@@ -2635,6 +2691,21 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			p.ImageServices = nil
 		}
 	}
+	if araw, ok := doc["image_scan_allow"]; ok && !IsNull(araw) {
+		if err := json.Unmarshal(araw, &p.ImageScanAllow); err != nil {
+			return nil, true, fmt.Errorf("projectpolicy: image_scan_allow: %w", err)
+		}
+		if ps := config.ValidateScanAllow("image_scan_allow", p.ImageScanAllow); len(ps) > 0 {
+			msgs := make([]string, len(ps))
+			for i, problem := range ps {
+				msgs[i] = problem.String()
+			}
+			return nil, true, fmt.Errorf("projectpolicy: %s", strings.Join(msgs, "; "))
+		}
+		if len(p.ImageScanAllow) == 0 {
+			p.ImageScanAllow = nil
+		}
+	}
 	if braw, ok := doc["bake_repos"]; ok && !IsNull(braw) {
 		if err := json.Unmarshal(braw, &p.BakeRepos); err != nil {
 			return nil, true, fmt.Errorf("projectpolicy: bake_repos: %w", err)
@@ -3065,6 +3136,23 @@ func ImageServicesFromCatalog(c *config.Catalog) ImageServices {
 		out[e.Name] = slices.Clone(e.Services)
 	}
 	return out
+}
+
+// ScanAllowFromCatalog derives the image_scan_allow block from a project's
+// catalog (issue #5146): the catalog's own allowance list, copied, since the
+// catalog is where an allowance is written — an entry member on the node is
+// what F20 refuses. It is the one derivation the publisher's node build and the
+// drift comparison both call, so the two cannot disagree about what the project
+// excuses.
+//
+// A catalog with no allowance derives nil, which omitempty drops: the node of a
+// project that excuses nothing is byte for byte what it was before this key
+// existed.
+func ScanAllowFromCatalog(c *config.Catalog) []config.ScanAllowance {
+	if c == nil || len(c.ScanAllow) == 0 {
+		return nil
+	}
+	return slices.Clone(c.ScanAllow)
 }
 
 // ValidImageServices checks the image_services block, entry by entry: each key

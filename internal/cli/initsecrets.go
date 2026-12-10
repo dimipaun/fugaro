@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -391,7 +392,7 @@ func (s *secretsStage) singleCheckout(ctx context.Context, f *os.File) bool {
 		return false
 	}
 	oi, ok := readOrigin(ctx, ".")
-	if !ok || !sameRepo(oi.Repo, s.tg.repo) || oi.Host != providerHosts[s.tg.provider] {
+	if !ok || !sameRepo(oi.Repo, s.tg.repo) || gitprov.KindForHost(oi.Host) != s.tg.provider {
 		return false
 	}
 	s.origin = oi
@@ -637,7 +638,7 @@ func (s *secretsStage) enrolledRepo(tg *secretTarget) bool {
 // live on. The door's gate reads nothing else of it -- there is no checkout
 // here to read.
 func originOf(tg *secretTarget) originInfo {
-	return originInfo{Repo: tg.repo, Host: providerHosts[tg.provider]}
+	return originInfo{Repo: tg.repo, Host: gitprov.HostForKind(tg.provider)}
 }
 
 // scopeTarget drops from one repository's wanted names the two the stage does

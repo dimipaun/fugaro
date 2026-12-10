@@ -116,7 +116,7 @@ func TestProviderFor(t *testing.T) {
 // credentials-belong-to-models' CM16, withdrawn 2026-11-22 by D3170 and carried
 // by model-credentials-routing's RT3, whose red step this is): a model is served
 // by the provider the project's routing names, and no per-repository key decides
-// whether it may be pinned. A repository that writes `agent.auth: cascade` — or
+// whether it may be pinned. A repository that writes `auth: cascade` — or
 // writes no auth at all — and pins a model its project's providers serve is not
 // refused: the run that reaches the provider is the run the routing table's
 // chain admits, and the credential is the service's to attach. The check that
@@ -466,7 +466,7 @@ defaults:
 // the claim must not erode: a route that names a Claude ID grants passage
 // through the *claim* rule and nothing else. The three refusals that guard a
 // provider model -- the repository's allow_data_to, the credential
-// (agent.auth api-key only) and the budget mode (enforce only) -- are asked
+// (auth api-key only) and the budget mode (enforce only) -- are asked
 // of a claimed Claude pin exactly as they are of any other provider model, so
 // a claim-shaped carve-out in any of them fails here. The coder stays a plain
 // provider model, so each row asserts both paths and a carve-out in either

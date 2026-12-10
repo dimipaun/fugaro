@@ -2,12 +2,14 @@ package credsvc
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/routing"
 )
 
 // candidatesFor runs the service's own candidate walk for the fixture's
@@ -71,24 +73,42 @@ func TestAClaudeCallIsServedAnAccountAndThenTheKey(t *testing.T) {
 	}
 }
 
-// TestAClaudeCallIsServedTheKeyWhenNoAccountIsAvailable: with every tier-A
-// account held, the same call moves to the project's key — the second half of
-// the order, and the paid tier's own answer.
+// TestAClaudeCallIsServedTheKeyWhenNoAccountIsAvailable: with every account of
+// the pool held, the chain's next source — the repository's own paid key —
+// serves. It is D152's second half read where T3a leaves it (R4): which
+// credential a call goes out on is the routing table's chain, and the paid key
+// is a source of that chain rather than a tier the cascade falls to. The call
+// carries the stage header, which is what makes the answer name the source it
+// was served from and whether it was the chain's first (R24, F57).
 func TestAClaudeCallIsServedTheKeyWhenNoAccountIsAvailable(t *testing.T) {
-	s := newSvc(t)
+	pool := teamPool("")
+	table := routing.Table{{Match: testModel, Chain: []routing.Source{
+		{Kind: routing.KindPool, Pool: pool.Name}, chainKey(),
+	}}}
+	s := chainFixture(t, table, pool)
 	held := s.now.Add(6 * time.Hour)
-	s.hold(config.DefaultClaudeAccount, s.now.Add(-time.Minute), held)
-	s.hold(testAccount, s.now.Add(-time.Minute), held)
+	s.hold(testPoolCredential, s.now.Add(-time.Minute), held)
+	s.hold(testSecondPoolCredential, s.now.Add(-time.Minute), held)
 
-	resp, body := s.call(t, callBody("served-key"))
+	resp, body := s.call(t, callBody("served-key"), func(r *http.Request) {
+		r.Header.Set(HeaderStage, "coder")
+	})
 	if resp.StatusCode != 200 {
 		t.Fatalf("the answer is %d, want the key's 200: %s", resp.StatusCode, body)
 	}
 	if n := s.up.Count(); n != 1 {
 		t.Fatalf("the upstream saw %d requests, want the one this call was forwarded as", n)
 	}
-	if placed, ok := s.state.placed(s.credsRun()); !ok || placed != config.AnthropicSecret {
-		t.Errorf("the call was served %q, want the project's key with every account held", placed)
+	if got := resp.Header.Get(HeaderTier); got != TierB {
+		t.Errorf("%s = %q, want %q: the paid key served", HeaderTier, got, TierB)
+	}
+	own := repoEntryKeyFor(t, "github", testRepoPath, config.AnthropicKeyAccount)
+	if got := resp.Header.Get(HeaderCredential); got != own {
+		t.Errorf("%s = %q, want %q: the chain's anthropic source reads the repository's own entry", HeaderCredential, got, own)
+	}
+	if got := resp.Header.Get(HeaderFallback); got != FallbackYes {
+		t.Errorf("%s = %q, want %q: the key is the chain's second source, so the call is a fallback",
+			HeaderFallback, got, FallbackYes)
 	}
 }
 

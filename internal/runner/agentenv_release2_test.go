@@ -20,7 +20,7 @@ import (
 // harness defaults to local, runner_test.go).
 //
 // There are two arms and no auth loop (RA27, R1): a cloud run reads no
-// agent.auth, so its environment is the cascade's where its job carries the
+// auth, so its environment is the cascade's where its job carries the
 // credentials service's address and the vertex arm where it does not — the
 // file's key makes no difference to either.
 //

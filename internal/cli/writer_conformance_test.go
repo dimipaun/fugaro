@@ -93,7 +93,7 @@ const (
 	// does not write the key: the probe's own hermetic fixture and value ladder
 	// are half of it (writerProbeWrite), and three of the keys the end-to-end
 	// walk watches a command write — crafts.coder.access,
-	// credential_cascade.fallback and the pools' own leaves — stand in this
+	// credential_cascade.backoff.cap and the pools' own leaves — stand in this
 	// state (config_ownership_e2e_test.go). A row here is one the ratchet has
 	// not proven, which is all the state says.
 	writerOpenWriterUnproven = "writer-unproven"
@@ -882,8 +882,8 @@ const writerGoldenHeader = `# Every registry row the writer conformance test can
 #     refused in the probe's own hermetic rig (a minimal installation that lacks
 #     the neighbour the write validates against), or it exited zero and the
 #     store still read what it read. It is a measurement of the probe as much as
-#     of the writer: crafts.coder.access, credential_cascade.fallback and the
-#     pools' leaves stand here and are keys the end-to-end walk watches a
+#     of the writer: crafts.coder.access, credential_cascade.backoff.cap and
+#     the pools' leaves stand here and are keys the end-to-end walk watches a
 #     command write (config_ownership_e2e_test.go), so a line leaves the file
 #     when either the probe or the writer changes.
 #

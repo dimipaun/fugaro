@@ -115,8 +115,8 @@
 #             exists, OFF when an existing job's account is not granted, and
 #             UNREAD — a row the check could not measure — otherwise. `fugaro
 #             doctor`'s `credentials-service-deployed` sentence is NOT the
-#             decision: the released doctor lists job accounts of workflow
-#             variants the repository does not deploy, so the doctor row is read
+#             decision: doctor judges the installation's ONE shared job account,
+#             not the repository's own jobs, so the doctor row is read
 #             only for the states where the service cannot serve a run at all —
 #             the installation has no credentials service, or it has one that
 #             admits every job account and holds nothing to serve a model
@@ -674,10 +674,10 @@ def invoker_verdict(bindings, member):
 # question. A grant arm means one thing only — doctor answered BEFORE it read
 # the bundle (doctorCredentialsServiceDeployed returns the missing-grant and the
 # custom-role arm; doctorCredentialsServiceServing, the read that sees the
-# bundle, runs only when every job account is admitted) — and the check then
-# reads the bundle itself, because in the very state this check exists for
-# (doctor naming the accounts of workflow variants a switched repository does
-# not deploy) doctor's row can never carry what the bundle holds.
+# bundle, runs only when the grant is in place) — and the check then reads the
+# bundle itself, because doctor's row decides nothing about the repository in
+# front of it: it judges the installation's one shared job account, while this
+# check measures the repository's own jobs.
 NOSERVICE = ("has no credentials service", "Cloud Run has no service")
 NOSERVE = ("it admits nobody: every job account may invoke it, and",)
 GRANT = ("grants no roles/run.invoker to",
@@ -699,13 +699,13 @@ def switch_state(problem):
     ENABLED — where every model call of every run is refused.
 
     `grant` is the two arms doctor answers about the INVOKER GRANT, before it
-    reads the bundle: the sentence that names the accounts the service does not
-    admit, and the one for a custom role doctor could not judge. Neither decides
-    the switch here — that is the service's own IAM policy crossed with the
-    repository's own jobs, which is the grant itself rather than a sentence about
-    it, and the released doctor names accounts of workflow variants a switched
-    repository does not deploy — and neither says whether the service has
-    anything to serve, so the caller reads the bundle itself for those two.
+    reads the bundle: the sentence that names the shared job account the service
+    does not admit, and the one for a custom role doctor could not judge. Neither
+    decides the switch here — that is the service's own IAM policy crossed with
+    the repository's own jobs, which is the grant itself rather than a sentence
+    about it, and doctor judges the installation's one shared account while this
+    check measures the jobs in front of it — and neither says whether the service
+    has anything to serve, so the caller reads the bundle itself for those two.
 
     `serving` is every other arm doctor answers while the service is there: the
     healthy one (no problem line) and the one whose verify route was emptied (a
@@ -951,10 +951,10 @@ elif cmd == "switch":
     # run at all (the `switch_state` reading above), and the row's own text, which
     # the block carries in every row it writes for context. The row is not the
     # switch: that is the service's own IAM policy crossed with the repository's
-    # own jobs (the `invoker` reading), because doctor's sentence lists job
-    # accounts of workflow variants a switched repository does not deploy — so a
-    # reading that answered `off` from it would stop a check whose runs are served
-    # exactly as its other rows say.
+    # own jobs (the `invoker` reading), because doctor's sentence judges the
+    # installation's one shared job account rather than the repository's jobs — so
+    # a reading that answered `off` from it would stop a check whose runs are
+    # served exactly as its other rows say.
     doc = load(sys.argv[2])
     checks = doc.get("checks") if isinstance(doc, dict) else None
     if not isinstance(checks, list):
@@ -1278,10 +1278,10 @@ audit_class_need() { # audit_class_need CLASS
 # row cannot carry it: the arms about the INVOKER GRANT are returned by
 # doctorCredentialsServiceDeployed BEFORE doctorCredentialsServiceServing — the
 # read that sees the bundle — runs, so in the very state this check exists for
-# (the released doctor naming the accounts of workflow variants a switched
-# repository does not deploy) doctor never looks at the bundle, and a row read
-# as "doctor questioned nothing" would launch three runs against a service that
-# refuses every model call they make. The two answers are the loader's own: a
+# (doctor answering a grant arm, which says nothing about the repository in
+# front of it) doctor never looks at the bundle, and a row read as "doctor
+# questioned nothing" would launch three runs against a service that refuses
+# every model call they make. The two answers are the loader's own: a
 # container with no version, and a newest version Secret Manager will not serve
 # (not ENABLED), are the states the loader fails closed in (credsvc's bundle
 # loader, and doctor's own reading of the same metadata), and a read that did
@@ -1315,19 +1315,18 @@ switch_bundle() {
 # flip and the inert half on its own: a repository is served only when the
 # installation has the service AND that repository's own auth is `cascade` AND
 # its record says the bundle holds a model credential (infra's
-# CredentialsServiceServes), and the repository's root is what writes its job
-# account the roles/run.invoker grant that follows (repoCredentialsService).
+# CredentialsServiceServes), and the job account each of its jobs runs as holds
+# the roles/run.invoker grant that follows.
 #
 # The grant IS the reading: the Cloud Run service's own IAM policy, and the
 # account each of $REPO's real jobs runs as. The service is what Cloud Run
 # answers about a caller with, so its policy is the fact rather than a report
 # about it, and the jobs are the repository's own — a job is the repository's
 # when its FUGARO_REMOTE names it, the same rule the `jobs` step reads them by.
-# Doctor's `credentials-service-deployed` row is NOT the switch: the released
-# doctor crosses every workflow with every allowed named account
-# (infra.CredentialsJobAccounts), so it lists accounts of variants a switched
-# repository does not deploy, and a reading that answered `off` from that
-# sentence stops a check whose runs are served exactly as the rows below say.
+# Doctor's `credentials-service-deployed` row is NOT the switch: doctor judges
+# the installation's one shared job account, not the jobs of the repository in
+# front of it, and a reading that answered `off` from that sentence stops a
+# check whose runs are served exactly as the rows below say.
 # The row is read for the states where the service cannot serve a run at all —
 # the installation has no credentials service, or it has one that admits every
 # job account and holds nothing to serve a model credential out of — and its
@@ -1365,10 +1364,9 @@ step_policy_switch() {
   # `grant`: doctor's row is about the INVOKER GRANT, which it answers before it
   # reads the bundle — so the bundle is read here, by this check, and a service
   # with nothing to serve a run's model credential out of stops the check the
-  # same way `noserve` does. It is the state the released doctor puts a switched
-  # repository in: its sentence names the job accounts of workflow variants the
-  # repository does not deploy, and in that state doctor never looked at the
-  # bundle at all.
+  # same way `noserve` does. Its sentence is about the installation's one shared
+  # job account, so it settles nothing about ${REPO}'s own jobs, and in that
+  # state doctor never looked at the bundle at all.
   grant)
     if ! why=$(switch_bundle); then
       unmeasured proxied "the credentials service fugaro-credentials cannot serve a run's model credential out of its bundle, read here by this check because doctor's own row does not carry it in this state: doctor answered its invoker-grant arm, which it returns BEFORE it reads the bundle (doctor: ${said}). The bundle reading says: ${why}. Every model call of a run against the service is refused while that holds, so whether ${REPO} is on the switch was NOT measured. Give the service a model credential ('fugaro creds set' is the bundle's only writer; a version Secret Manager will not serve has to be enabled first), make sure ${REPO} is on the switch, and run this check again"
@@ -1411,7 +1409,7 @@ step_policy_switch() {
     return 0
     ;;
   off)
-    fact proxied FAIL "the credentials-service switch is OFF for ${REPO}: the published policy admits it with proxy: true, and that half is INERT — the Cloud Run service fugaro-credentials' own IAM policy does not grant roles/run.invoker to every account ${REPO}'s jobs run as (its ${jobs_n} job(s) run as ${accounts}; the policy grants nothing to: ${missing}), so its root was never re-applied with the service's address: its job mounts the Bitbucket token and its runs push straight to Bitbucket, and not one of the rows below would be about the proxy. Re-apply it with a model credential in the service's bundle (fugaro creds set), run 'fugaro update', and run this check again. doctor's credentials-service-deployed line, for context: ${said}"
+    fact proxied FAIL "the credentials-service switch is OFF for ${REPO}: the published policy admits it with proxy: true, and that half is INERT — the Cloud Run service fugaro-credentials' own IAM policy does not grant roles/run.invoker to every account ${REPO}'s jobs run as (its ${jobs_n} job(s) run as ${accounts}; the policy grants nothing to: ${missing}), so its job mounts the Bitbucket token and its runs push straight to Bitbucket, and not one of the rows below would be about the proxy. Run 'fugaro update' (it re-applies the installation root, which writes the shared job account's invoker grant) with a model credential in the service's bundle (fugaro creds set), and run this check again. doctor's credentials-service-deployed line, for context: ${said}"
     return 1
     ;;
   # `unread` and anything else: the reading did not settle the switch, so it is

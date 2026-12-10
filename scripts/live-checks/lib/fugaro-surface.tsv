@@ -78,6 +78,10 @@ cmd	graph
 cmd	help
 cmd	image
 cmd	image add
+cmd	image allow
+cmd	image allow add
+cmd	image allow ls
+cmd	image allow rm
 cmd	image build
 cmd	image check
 cmd	image ls
@@ -300,9 +304,7 @@ flag	accounts cascade set	bool	-h	--help
 flag	accounts cascade set	value		--backoff-cap
 flag	accounts cascade set	value		--backoff-initial
 flag	accounts cascade set	value		--concurrency-per-token
-flag	accounts cascade set	value		--fallback
 flag	accounts cascade set	value		--layer
-flag	accounts cascade set	value		--wait-threshold
 flag	accounts clear	bool	-h	--help
 flag	accounts clear	value		--config
 flag	accounts clear	value		--gcp-project
@@ -661,6 +663,26 @@ flag	image add	value		--inline
 flag	image add	value		--project
 flag	image add	value		--region
 flag	image add	value		--tags
+flag	image allow	bool	-h	--help
+flag	image allow	bool	-v	--verbose
+flag	image allow add	bool	-h	--help
+flag	image allow add	value		--config
+flag	image allow add	value		--description
+flag	image allow add	value		--entry
+flag	image allow add	value		--gcp-project
+flag	image allow add	value		--project
+flag	image allow add	value		--region
+flag	image allow ls	bool	-h	--help
+flag	image allow ls	value		--config
+flag	image allow ls	value		--gcp-project
+flag	image allow ls	value		--project
+flag	image allow ls	value		--region
+flag	image allow rm	bool	-h	--help
+flag	image allow rm	value		--config
+flag	image allow rm	value		--entry
+flag	image allow rm	value		--gcp-project
+flag	image allow rm	value		--project
+flag	image allow rm	value		--region
 flag	image build	bool		--json
 flag	image build	bool		--local
 flag	image build	bool		--no-smoke
@@ -675,7 +697,6 @@ flag	image build	value		--ref
 flag	image build	value		--region
 flag	image build	value		--repo
 flag	image build	value		--tag
-flag	image build	value		--workflow
 flag	image check	bool		--catalog
 flag	image check	bool		--dry-run
 flag	image check	bool		--force

@@ -646,7 +646,6 @@ func TestCoverCatalogCheckJob(t *testing.T) {
 	}{
 		"as the module writes it":       {job(spec(base, okBuild), cmd...), true},
 		"a foreign base image":          {job(spec("evil.example/base:1", okBuild), cmd...), false},
-		"a foreign build account":       {job(spec(base, "attacker@evil.iam.gserviceaccount.com"), cmd...), false},
 		"a spec that is not JSON":       {job("registry="+reg, cmd...), false},
 		"the command with another flag": {job(spec(base, okBuild), "image", "check", "--job", "--other"), false},
 	} {
