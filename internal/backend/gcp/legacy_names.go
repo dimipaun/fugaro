@@ -14,17 +14,35 @@ package gcp
 // means the four have no caller left and J5d-b2 deletes them — while this file
 // goes on working, because the rule it holds is its own.
 //
-// A caller reads a name here only where the name is an old one by nature: the
-// deployer composing a per-account job, the credentials service admitting the
-// account a run in an old job calls as, the reporting and the retirement
-// finding a job an installation deployed before the switch, and the runner
-// placing a run a switch-off installation launched. Each returns the string it
-// has always returned, so nothing here changes a name, a message or a job.
+// What each old name was for, and what replaces it under the profile-job model:
+//
+//   - JobName and ServiceAccountID named a per-repository job and its dedicated
+//     account, over (slug, workflow). A run goes on a profile job now — the
+//     name internal/cli's launcher resolves from the published policy's mapping
+//     (gcp.ProfileJobName) — and every run of a profile shares one account
+//     (identitywire.ProfileJobAccountID). Both are the shape of an installation
+//     J5c's switch has not reached.
+//   - ProjectJobName and ProjectServiceAccountID named a per-account job and
+//     its account, over (profile, provider, account). Same replacement: the
+//     profile job's name, and the one shared account in place of one account
+//     per triple.
+//
+// The callers that still read one are the path J5a keeps for an installation
+// whose mapping is not whole (F30), and each is named by a plan task that takes
+// it away: internal/infra's deployer and tfvars writer plan the jobs a switched
+// installation no longer has (J5c, J5d-b2), internal/credsvc admits the
+// accounts those jobs call as (J5b, JX9, J5d-a), internal/runner places a run
+// an old job launched (JX9), and internal/cli's reporting — doctor, project
+// status, tell and the sweeper — reports a job still deployed (J5d-a). Moving
+// one of them to the profile-job name IS that deletion and not a rename: each
+// reads the name of a job or an account that exists only before the switch, so
+// the profile-job name would answer a different question. Each returns the
+// string it has always returned, so nothing here changes a name, a message or a
+// job.
 //
 // It is a frozen copy and not the derivation: the old names are never written
 // again, so the rule can no longer move under a reader, which is the one thing
-// a second copy of a live rule could not promise (F30: the old names are the
-// path J5a keeps for an installation whose mapping is not whole).
+// a second copy of a live rule could not promise.
 //
 // It lives in this package because it is the only one every caller can reach:
 // the callers span internal/backend, internal/infra, internal/credsvc,
