@@ -437,9 +437,9 @@ means every repository it matches, now and later: onboarding one mounts the
 project copy with nothing else to do.
 
 With --repo (owner/name, or with no value for this checkout's origin) the
-value is stored as the repository's own copy instead. That copy overrides
-the project copy from then on: disabling its last enabled version is the
-only way back.
+value is stored as the repository's own copy instead. Where the project also
+holds a copy, that is the one a run uses: a repository's own copy no longer
+wins over it.
 
 The policy flags write the entry that decides who may mount the value,
 instead of reading one:
@@ -1049,13 +1049,11 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 			pluginwire.Printable(name), pluginwire.Printable(repo), pluginwire.Printable(repo), projectWideHint(env.lc, name))
 	}
 	if !providerKey && repoMayUseProject(env.lc, name, r.repo) && projectValueStored(cmd.Context(), env, name) {
-		// §5's precedence has no override-the-override: a --repo copy of a
-		// name this repository may already read project-wide takes over from
-		// now on, and only disabling the copy's last enabled version gives
-		// the repository back to the project copy. The same footgun the
-		// secrets stage's own prompt and the GitHub App fixes warn about, on
-		// the command a person types by hand. On stderr, so --json's stdout
-		// stays the document alone.
+		// Where the project holds a copy it is the one a run uses (D2313,
+		// #5143): a --repo copy of a name this repository may already read
+		// project-wide is stored but not read while the project's copy is
+		// enabled. The note says so, on the command a person types by hand.
+		// On stderr, so --json's stdout stays the document alone.
 		//
 		// projectValueStored is the whole point of the check being live and
 		// not repoMayUseProject alone (#5127): repoMayUseProject is the
@@ -1064,7 +1062,7 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 		// project copy that did not exist. The note is about a stored value,
 		// so a stored value is what gates it.
 		fmt.Fprintf(cmd.ErrOrStderr(),
-			"note: %s is available project-wide to %s as well; this repository's own copy overrides the project copy from now on, and disabling the copy's last enabled version is the only way back\n",
+			"note: %s is available project-wide to %s as well; the project's copy is the one a run uses, so this repository's own copy is stored but not read while the project's is enabled\n",
 			pluginwire.Printable(name), pluginwire.Printable(r.repo))
 	}
 	// Everything above this line answered the question of whether this
@@ -2522,8 +2520,9 @@ instead: its own containers, each with SCOPE repo (the repository's own
 container), project (a project-wide container this repository may use and
 has no copy of), workflow (a project workflow secret this repository may
 read, which a shared job is served), or "project, repo override stored"
-(both exist; the repository's own version wins). Nothing about a repository
-is listed without --repo: the project's containers are not one repository's.
+(both exist; the project's copy is the one a run uses). Nothing about a
+repository is listed without --repo: the project's containers are not one
+repository's.
 
 In a --repo listing, MISSING marks a name a job of that repository needs
 and no enabled version resolves for: the answer to "which required secret
@@ -2577,8 +2576,8 @@ there may be stored per repository and perfectly present.`,
 // says where its value comes from: repo (the repository's own container),
 // project (an allow-listed project container with no copy of its own),
 // workflow (a project workflow secret the repository may read, which a shared
-// job is served), or "project, repo override stored" (both exist and the repo
-// copy wins, §5).
+// job is served), or "project, repo override stored" (both exist; the
+// project's copy is the one a run uses, §5, #5143).
 //
 // The override is a copy with an enabled version, not a container: a
 // repository container whose versions are all disabled resolves to the

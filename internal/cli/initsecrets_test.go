@@ -1174,10 +1174,10 @@ func TestUpdateRepoReadsTheAllowListFromTheNode(t *testing.T) {
 	// this machine cannot store the copy the stage's own decision picks.
 	// `secrets set` decides the scope from the local config alone, so with no
 	// entry of its own its --project-wide is refused and its bare form stores
-	// the repository's own copy -- the copy that then wins over the project's
-	// forever, which is exactly what find() refuses to prompt a covered name
-	// for. The line left is the run's own door, which asks at a terminal and
-	// stores the project's copy.
+	// the repository's own copy -- a copy the project's own leaves unread,
+	// which is exactly what find() refuses to prompt a covered name for. The
+	// line left is the run's own door, which asks at a terminal and stores
+	// the project's copy.
 	t.Run("a covered name with no project value leaves the run's own door", func(t *testing.T) {
 		r := newSecretsRig(t, bitbucketOrigin, strings.NewReader(""), func(o *initOptions) { o.door = updateDoor.name })
 		r.e.lc.ProjectSecrets = map[string]config.ProjectSecret{

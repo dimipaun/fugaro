@@ -1859,12 +1859,13 @@ func doctorProjectSecretScopeCheck(ctx context.Context, lc *localcfg.Config, fac
 // makes it readable in one place.
 //
 // "secret-scope-shadowed" is the warning: a name stored both project-wide
-// and in this repository's own container, where the repository copy wins
-// (design project-secrets.md §5) — the footgun `fugaro secrets set` already
-// warns about at store time (internal/cli/secrets.go's storeSecretValue
-// notes), now visible from a checkout instead of only at the moment of
-// storing. A warning, not red: the next update cannot change which copy
-// wins, so the fix is deliberate, and doctor without --strict still passes.
+// and in this repository's own container, where the project's copy is the one
+// a run uses (infra.SecretCandidates, D2313) — a copy that is stored and never
+// read, which `fugaro secrets set` already names at store time
+// (internal/cli/secrets.go's storeSecretValue notes), now visible from a
+// checkout instead of only at the moment of storing. A warning, not red: the
+// copy is disabled by hand or by the update that retires it, and doctor
+// without --strict still passes.
 //
 // It is the stored copies it compares, not a deployed job's mounts: that is
 // project-secret-scope-stale's own question, and a job that is merely behind
@@ -1896,7 +1897,7 @@ func doctorSecretScopeChecks(facts doctorRepoSecrets, listed []secretEntry, proj
 		printable := pluginwire.Printable(name)
 		switch {
 		case inRepo && inProject:
-			lines = append(lines, printable+" — repository copy, which wins over the project's")
+			lines = append(lines, printable+" — repository copy, which is not the copy a run uses")
 			shadowed = append(shadowed, name)
 		case inRepo:
 			lines = append(lines, printable+" — repository copy")
@@ -1925,18 +1926,10 @@ func doctorSecretScopeChecks(facts doctorRepoSecrets, listed []secretEntry, proj
 	}
 	if len(shadowed) > 0 {
 		printable := printableNames(shadowed)
-		// Every shadowed name gets its own command (code review, minor): the
-		// fix is printed to be pasted, and naming only the first left the
-		// others with no command at all.
-		cmds := make([]string, 0, len(shadowed))
-		for _, name := range shadowed {
-			cmds = append(cmds, selfCommand()+" secrets set "+quoteWord(name)+" --repo "+quoteWord(facts.repo))
-		}
 		out = append(out, doctorCheck{ID: "secret-scope-shadowed", Severity: "warning",
-			Problem: fmt.Sprintf("%s: stored in %s's own container and project-wide at once, and a repository copy with an enabled version wins over the project copy, so the project's value never reaches this repository",
+			Problem: fmt.Sprintf("%s: stored in %s's own container and project-wide at once, and the project's copy is the one a run uses, so this repository's own copy is not read",
 				strings.Join(printable, ", "), pluginwire.Printable(facts.repo)),
-			Fix: "store the value you mean with " + strings.Join(cmds, ", or ") +
-				" to keep this repository's own copy up to date, or disable the repository copy's versions (gcloud secrets versions disable) if the project's value is the one this repository should mount"})
+			Fix: "disable the repository copy's versions (gcloud secrets versions disable) if the project's value is the one this repository should mount"})
 	}
 	return out
 }

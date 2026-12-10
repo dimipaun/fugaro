@@ -144,8 +144,8 @@ prompt, never from an argument, a flag or the environment.
   can bound.
 - **A repository copy.** `fugaro secrets set claude-oauth-token-<name> --repo acme/webapp` (per
   installation, naming the repository; or per repository checkout without a value, which uses this
-  checkout's origin) stores the repository's own copy, which overrides the project copy for that
-  repository's *per-repository* jobs. **A repository copy does not reach a project job.** An account
+  checkout's origin) stores the repository's own copy, which no longer wins over the project's: where
+  the project holds one, that is the copy a run of that repository uses. **A repository copy does not reach a project job.** An account
   job mounts the project-wide copy by its static `secret_env` entry, so the repository copy is not
   what its runs hold — `fugaro doctor` says exactly this when a token is missing (§9).
 - **Reading the names back** — per installation, names only, never a value:

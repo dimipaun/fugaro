@@ -1881,7 +1881,7 @@ func TestDoctorFlagsUnstoredProjectSecret(t *testing.T) {
 	// The bare command leads (code review, low): it is D2's default store, so
 	// it is the command that puts the value where the repositories the owner
 	// allow-listed it for mount it. --repo first offered a repository copy --
-	// the one that wins over the project copy forever -- to a person whose
+	// one the project's copy would leave unread -- to a person whose
 	// repository may already mount the shared one. The sibling
 	// claude-accounts check leads the same way.
 	if first, _, _ := strings.Cut(c.Fix, ", or "); !strings.HasSuffix(first, "secrets set github-app-key") {
@@ -2571,12 +2571,11 @@ func TestDoctorSecretScopeSaysNoEnabledCopyNotNoCopyStored(t *testing.T) {
 }
 
 // TestDoctorWarnsOnAShadowedProjectName: the same name is stored both
-// project-wide and in this repository's own container. A repository copy
-// with an enabled version wins over the project's forever (design
-// project-secrets.md §5, the footgun `fugaro secrets set` warns about at
-// store time), so the project's value never reaches this repository. A
-// warning, not red: the next fugaro update --repo cannot change it, and the
-// value the repository mounts is the one its own copy holds.
+// project-wide and in this repository's own container. The project's copy is
+// the one a run uses (infra.SecretCandidates, D2313), so the repository's own
+// copy is stored and never read — the fact `fugaro secrets set` names at
+// store time. A warning, not red: disabling the copy is deliberate, and the
+// value the repository mounts is the project's.
 func TestDoctorWarnsOnAShadowedProjectName(t *testing.T) {
 	r := projectSecretsRig(t)
 	slug := mustSlug("github", "acme/app")
@@ -2596,11 +2595,11 @@ func TestDoctorWarnsOnAShadowedProjectName(t *testing.T) {
 	if !ok || c.OK || c.Severity != "warning" {
 		t.Fatalf("secret-scope-shadowed = %+v", c)
 	}
-	if !strings.Contains(c.Problem, "github-app-key") || !strings.Contains(c.Problem, "wins") {
+	if !strings.Contains(c.Problem, "github-app-key") || !strings.Contains(c.Problem, "is not read") {
 		t.Fatalf("the warning doesn't name the shadowed name and the rule: %q", c.Problem)
 	}
-	if !strings.Contains(c.Fix, "secrets set github-app-key --repo acme/app") {
-		t.Fatalf("the fix doesn't name the command that stores the repository's own value: %q", c.Fix)
+	if !strings.Contains(c.Fix, "disable the repository copy's versions") {
+		t.Fatalf("the fix doesn't name the way to stop storing a copy a run never reads: %q", c.Fix)
 	}
 	for _, leak := range []string{"project-value", "repo-value"} {
 		if strings.Contains(out, leak) {
@@ -2628,7 +2627,7 @@ func TestDoctorWarnsOnAShadowedProjectName(t *testing.T) {
 	if !ok || sc.OK || sc.Severity != "warning" {
 		t.Fatalf("GitHub App key stored both ways with no project_secrets entry: secret-scope-shadowed = %+v", sc)
 	}
-	if !strings.Contains(sc.Problem, "github-app-key") || !strings.Contains(sc.Fix, "secrets set github-app-key --repo acme/app") {
+	if !strings.Contains(sc.Problem, "github-app-key") || !strings.Contains(sc.Fix, "disable the repository copy's versions") {
 		t.Fatalf("the sweep's warning does not name the name and the fix: %+v", sc)
 	}
 	if strings.Contains(sout, "project-value") || strings.Contains(sout, "repo-value") {

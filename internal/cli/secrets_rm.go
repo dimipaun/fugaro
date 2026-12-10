@@ -309,16 +309,17 @@ func secretsRm(cmd *cobra.Command, o secretsRmOptions, name string) error {
 	} else {
 		st.Done("no container " + id + " exists")
 	}
-	// A repository copy with an enabled version wins over the project copy, so
-	// the project copy's removal does not reach those repositories: said, in
-	// the words `secrets set --project-wide` already uses for the same fact.
+	// The project copy is the one a run uses, so removing it hands those
+	// repositories back to their own copy where it has an enabled version:
+	// said, in the words `secrets set --project-wide` already uses for the
+	// same fact.
 	if repos, err := repoCopiesWithVersions(ctx, env, name); err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(),
-			"note: whether a repository's own copy of %s exists could not be read (%s); a repository copy with an enabled version is not affected by this removal\n",
+			"note: whether a repository's own copy of %s exists could not be read (%s); where one has an enabled version, this removal hands that repository back to it\n",
 			pluginwire.Printable(name), oneLine(err.Error()))
 	} else if len(repos) > 0 {
 		fmt.Fprintf(cmd.ErrOrStderr(),
-			"note: %s still has its own copy with an enabled version in %s, and a repository copy wins over the project copy: those repositories keep the value their own copy holds (`%s secrets ls --repo <repository>` names it)\n",
+			"note: %s still has its own copy with an enabled version in %s: with the project copy gone, those repositories read their own, whose value they keep (`%s secrets ls --repo <repository>` names it)\n",
 			pluginwire.Printable(name), pluginwire.Printable(strings.Join(repos, ", ")), selfCommand())
 	}
 	return nil

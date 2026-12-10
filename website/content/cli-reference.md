@@ -10057,8 +10057,9 @@ instead: its own containers, each with SCOPE repo (the repository's own
 container), project (a project-wide container this repository may use and
 has no copy of), workflow (a project workflow secret this repository may
 read, which a shared job is served), or "project, repo override stored"
-(both exist; the repository's own version wins). Nothing about a repository
-is listed without --repo: the project's containers are not one repository's.
+(both exist; the project's copy is the one a run uses). Nothing about a
+repository is listed without --repo: the project's containers are not one
+repository's.
 
 In a --repo listing, MISSING marks a name a job of that repository needs
 and no enabled version resolves for: the answer to "which required secret
@@ -10215,9 +10216,9 @@ means every repository it matches, now and later: onboarding one mounts the
 project copy with nothing else to do.
 
 With --repo (owner/name, or with no value for this checkout's origin) the
-value is stored as the repository's own copy instead. That copy overrides
-the project copy from then on: disabling its last enabled version is the
-only way back.
+value is stored as the repository's own copy instead. Where the project also
+holds a copy, that is the one a run uses: a repository's own copy no longer
+wins over it.
 
 The policy flags write the entry that decides who may mount the value,
 instead of reading one:
