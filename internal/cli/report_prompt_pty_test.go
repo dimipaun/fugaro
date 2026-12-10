@@ -11,6 +11,7 @@ package cli
 // vacuously true.
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -57,5 +58,8 @@ func TestCredsSetPromptIsNeverDrawnOver(t *testing.T) {
 	}
 	if got := f.value(t); !strings.Contains(got, credsValue(t, "typed")) {
 		t.Errorf("the bundle holds %q, want the value typed at the prompt", got)
+	}
+	if want := fmt.Sprintf("received %d characters", len(credsValue(t, "typed"))); !strings.Contains(tty.displayed(), want) {
+		t.Errorf("the terminal never said %q:\n%s", want, tty.displayed())
 	}
 }

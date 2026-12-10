@@ -367,7 +367,8 @@ func (s SecretManagerPerSecrets) Value(ctx context.Context, secretID string) (st
 // It is a LIST narrowed by name and never a secrets.get: the account holds no
 // get on the grammar, and the marker is a label — which no resource-name
 // condition can carry, so the lister is unconditioned and this read is the
-// reason it exists. The filter is a narrowing the API applies and not the
+// reason it exists. The filter names no project (Secret Manager stores the number, the
+// service may hold the ID); it is a narrowing the API applies and not the
 // answer: the entries are matched on the exact ID their resource name ends
 // with, so a container whose name merely BEGINS with this one's —
 // fugaro_p_deploy-token beside fugaro_p_deploy-token-2 — is not read as it.
@@ -381,7 +382,7 @@ func (s SecretManagerPerSecrets) Marked(ctx context.Context, secretID string) (b
 	parent := "projects/" + s.Project
 	marked := false
 	err := s.Service.Projects.Secrets.List(parent).
-		Filter("name:"+parent+"/secrets/"+secretID).
+		Filter("name:/secrets/"+secretID).
 		Pages(ctx, func(p *secretmanager.ListSecretsResponse) error {
 			for _, sec := range p.Secrets {
 				if sec != nil && lastSegment(sec.Name) == secretID && sec.Labels[workflowSecretLabel] == workflowSecretMarker {

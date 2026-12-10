@@ -114,7 +114,7 @@ func TestWorkflowSecretMarkerIsTheIntakesLabel(t *testing.T) {
 	if want := "/v1/projects/" + project + "/secrets"; s.path != want {
 		t.Errorf("the service listed %q, want %q", s.path, want)
 	}
-	if want := "name:projects/" + project + "/secrets/" + id; s.filter != want {
+	if want := "name:/secrets/" + id; s.filter != want {
 		t.Errorf("the service listed with filter %q, want %q", s.filter, want)
 	}
 }
@@ -200,5 +200,19 @@ func TestWorkflowSecretMarkerNeedsAClientAndAContainer(t *testing.T) {
 				t.Errorf("a reader with %s answered marked=%t err=%v, want a failed read", tc.name, marked, err)
 			}
 		})
+	}
+}
+
+// Secret Manager names a container by project number while the service holds
+// the ID (#5190): the marker is found on the ID or number alike.
+func TestWorkflowSecretMarkerFoundUnderTheProjectNumber(t *testing.T) {
+	const id = "fugaro_p_deploy-token"
+	s := &markerServer{secrets: []map[string]any{
+		container("123456789012", id, map[string]string{intake.LabelWorkflowSecret: intake.WorkflowSecretMarker}),
+	}}
+	src := credsvc.SecretManagerPerSecrets{Project: "fugaro-creds-test", Service: s.start(t)}
+	marked, err := src.Marked(context.Background(), id)
+	if err != nil || !marked {
+		t.Fatalf("marked=%t err=%v, want a marked container named by project number", marked, err)
 	}
 }
