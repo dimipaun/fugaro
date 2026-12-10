@@ -605,3 +605,73 @@ func TestUpdateRebuildsAStaleCatalogEntryOfACheckoutItIsNotIn(t *testing.T) {
 		}
 	}
 }
+
+// TestUpdateFromAScratchDirectoryLeavesNoCommand is D3811's whole, in the run
+// the owner met it in: a scratch directory that is no repository's checkout, a
+// stale entry of each of the project's two, and `fugaro update` alone. Both are
+// the project's images, and a rebuild reads the definition the runs bucket
+// holds and the commit the entry's record names rather than opening any
+// checkout (the resubmitter, D3811), so the run rebuilds both from here and
+// says so in one line.
+//
+// The command is what this pins: on 2026-12-08 `update` printed `fugaro image
+// build sandbox-web-gh` and `fugaro image build sandbox-web`, one per entry,
+// for checkouts the machine did not have. D3819 forbids it — the run rebuilds
+// the entry itself or names the nightly check — and a scratch-directory update
+// over two repositories' entries is the run that used to print them, so the
+// stage's line is read whole here rather than only where the entry is this
+// directory's.
+func TestUpdateFromAScratchDirectoryLeavesNoCommand(t *testing.T) {
+	useSelf(t)
+	r := newConvergeRig(t, currentNode())
+	r.appendConfig(t, catalogStaleYAML)
+	registerInstallation(t, r.initRig)
+	stubCatalogCredential(t)
+	stubCatalogProviderState(t, fake.State{Files: map[string]string{
+		"images/server.Dockerfile": "FROM example.invalid/base\nRUN true\n",
+		"images/worker.Dockerfile": "FROM example.invalid/base\nRUN true\n",
+	}})
+	putCatalogRecord(t, mustSlug("github", "acme/app"), "server", releaseBehindBuild())
+	putCatalogRecord(t, mustSlug("bitbucket", "acme/sandbox"), "worker", releaseBehindBuild())
+	// The enrolled list is the project's own, read from the code host and not
+	// from the directory the run is started in (C1, R10): capture the
+	// checkout's view before leaving it.
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := viewFrom(t, root, "acme/app")
+	stubEnrolledRepos(t, func(context.Context, enrolledIn) ([]repoView, []string) {
+		return []repoView{view}, nil
+	})
+	var rebuilt []string
+	prev := catalogRebuild
+	catalogRebuild = func(_ *cobra.Command, entry string, _ imageBuildOptions) error {
+		rebuilt = append(rebuilt, entry)
+		return nil
+	}
+	t.Cleanup(func() { catalogRebuild = prev })
+	// The scratch directory a person (or Check 180) runs update from: no
+	// fugaro.yaml and no git checkout.
+	t.Chdir(t.TempDir())
+
+	fakeTerminal(t)
+	out, errOut, err := executeStdin(t, "", "update")
+	all := out + errOut
+	if err != nil {
+		t.Fatalf("update run from a scratch directory over a catalog of two repositories failed (exit %d):\n%s", ExitCode(err), all)
+	}
+	got := append([]string(nil), rebuilt...)
+	sort.Strings(got)
+	if strings.Join(got, ",") != "server,worker" {
+		t.Errorf("the run rebuilt %v, want both stale entries: neither is built in a checkout this machine has, and both are the resubmitter's to rebuild from anywhere (D3811)", got)
+	}
+	if want := "rebuilt 2 catalog image(s) FROM this release's base image"; !strings.Contains(all, want) {
+		t.Errorf("the run does not say it rebuilt both entries:\n%s\nwant %q in it", all, want)
+	}
+	for _, unwanted := range []string{"fugaro image build", "not covered", "left for you (images"} {
+		if strings.Contains(all, unwanted) {
+			t.Errorf("the run leaves %q for an entry it rebuilt, so a scratch-directory update still hands the person a command (D3819):\n%s", unwanted, all)
+		}
+	}
+}
