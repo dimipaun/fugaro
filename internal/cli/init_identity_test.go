@@ -98,7 +98,11 @@ func newGrantRig(t *testing.T) *convergeRig {
 	// from.
 	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
 		lc.Budget.TokenSigner = grantSigner
-		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
+		// The record R1's gate reads (T13, T9): the release behind deployed a
+		// service that signs the repository claim, and the machine's own config
+		// says when. Without it this run's move onto this release's image is
+		// refused, which is a state of its own and not this fixture's.
+		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL, RepoClaimDeployedAt: repoClaimDeployAt}
 		lc.Terraform.Operators = []string{"group:eng@example.invalid", "user:bob@example.invalid"}
 	})
 	// And the copy the door reads: the rig's config in its own directory is

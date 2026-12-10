@@ -11,12 +11,12 @@ package credsvc
 //
 // The shape below is that installation: the bundle holds the named account's
 // oauth credential and nothing else (a repository whose runs are the cascade
-// under `oauth-only` has no paid key to fall back to), the shared node offers
-// that account to one repository, and the repository's own node is the
-// admission that decides whether it reaches the call. Each test here is one
-// answer to "why was this repository served nothing", and none of them is a
-// credential the repository may not use: the admission is the security
-// property and it is unchanged.
+// under `oauth-only` has no paid key to fall back to), and the shared node is
+// what decides whether the account reaches the call — the account's own record
+// and the project's allow-list, which is the whole of the admission since T2
+// (R1, F2). Each test here is one answer to "why was this repository served
+// nothing", and none of them is a credential the repository may not use: the
+// admission is the security property and it is unchanged.
 
 import (
 	"fmt"
@@ -33,14 +33,15 @@ import (
 const ownerAccount = "belong"
 
 // ownerShape is the installation the halt happened under: one named account in
-// the bundle, the shared node's accounts block as accountsBlock, and the
-// repository's own node as child.
-func ownerShape(t *testing.T, accountsBlock, child string) *svc {
+// the bundle and doc as the published shared node. The repository's own node is
+// the fixture's own — present, and read by nothing since T2 (F2): what decides
+// a call is the accounts block and the project's own allow-list, and a
+// repository node a release behind still writes is carried and ignored (R4b).
+func ownerShape(t *testing.T, doc string) *svc {
 	t.Helper()
 	return newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{[]byte(config.ClaudeOAuthTokenPrefix + ownerAccount + ": " + fakeCred(t, ownerAccount) + "\n")}
-		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto", accountsBlock))
-		s.policy.admissions[s.slug] = decodeTestChild(t, child)
+		s.policy.shared = decodeTestPolicy(t, doc)
 	})
 }
 
@@ -59,7 +60,7 @@ func ownerAccounts(allow ...string) string {
 // account serves the call with it, so a refusal there is the admission's
 // answer and not a fixture that cannot serve anything at all.
 func TestCascadeOwnerShapeIsServedWhenAdmitted(t *testing.T) {
-	s := ownerShape(t, ownerAccounts(testRepo), testChildDoc(ownerAccount))
+	s := ownerShape(t, testPolicyDocAccounts("auto", ownerAccounts(testRepo)))
 
 	resp, body := s.call(t, callBody("admitted"))
 	if resp.StatusCode != http.StatusOK {
@@ -74,32 +75,37 @@ func TestCascadeOwnerShapeIsServedWhenAdmitted(t *testing.T) {
 // repository admitted no credential gets, on both legs of the admission that
 // can produce it. The class is the assertion that matters most: state_unavailable
 // says the STATE could not be read and sends the operator to the database, and
-// what actually happened is that the state was read and the policy admitted
-// this repository nothing.
+// what actually happened is that the state was read and the published node
+// admitted this repository nothing.
+//
+// The sentence is D3807's: it names the repository and the one command that
+// fixes the leg that refused it, and it names no account — there is none to
+// name, and the two legs are fixed by two different commands.
 func TestCascadeNoCandidateCredentialsIsItsOwnRefusal(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		// what is the leg of O4's admission this case removes the credential by.
+		// what is the leg of the admission this case removes the credential by.
 		what string
-		// accountsBlock is the shared node's accounts block, child the
-		// repository's own node.
-		accountsBlock, child string
+		// doc is the published shared node.
+		doc string
+		// want is the command the refusal has to send the operator to.
+		want string
 	}{
 		{
-			name:          "the repository's own node does not name the account",
-			what:          "the repository's own node's credentials.accounts",
-			accountsBlock: ownerAccounts(testRepo),
-			child:         testChildDoc(config.DefaultClaudeAccount),
+			name: "the account's own record does not offer it to this repository",
+			what: "the account's own allow_data_to",
+			doc:  testPolicyDocAccounts("auto", ownerAccounts(testOtherRepo)),
+			want: "fugaro accounts allow <account> " + testRepoPath,
 		},
 		{
-			name:          "the shared node does not offer the account to this repository",
-			what:          "the account's allow_repos on the shared node",
-			accountsBlock: ownerAccounts(testOtherRepo),
-			child:         testChildDoc(ownerAccount),
+			name: "the project's allow-list does not name the repository",
+			what: "the project's own allow_repos",
+			doc:  testPolicyDocAllowRepos(`["`+testOtherRepo+`"]`, ownerAccounts(testRepo)),
+			want: "fugaro project repos add " + testRepoPath,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := ownerShape(t, tc.accountsBlock, tc.child)
+			s := ownerShape(t, tc.doc)
 
 			resp, body := s.call(t, callBody("no-candidates"))
 			if resp.StatusCode != StatusUnavailable {
@@ -110,8 +116,11 @@ func TestCascadeNoCandidateCredentialsIsItsOwnRefusal(t *testing.T) {
 				t.Errorf("the refusal is %q, want %q: %q says the state could not be read, and it was (%s)",
 					e.Error, ErrorNoCandidateCredentials, ErrorStateUnavailable, tc.what)
 			}
-			if !strings.Contains(e.Message, "the state was read") {
-				t.Errorf("the refusal does not say the state was read: %q", e.Message)
+			if !strings.Contains(e.Message, testRepoPath) || !strings.Contains(e.Message, tc.want) {
+				t.Errorf("the refusal is %q, want the repository %q named and the fix %q (D3807)", e.Message, testRepoPath, tc.want)
+			}
+			if strings.Contains(e.Message, ownerAccount) {
+				t.Errorf("the refusal is %q: it names the repository and the fix, and no account (F14)", e.Message)
 			}
 			// What was considered, and the one filter that removed it: the
 			// run's own answer, which is also what its halt is diagnosed from.
@@ -164,7 +173,6 @@ func TestCascadeNoCandidatesNamesAnEmptyBundle(t *testing.T) {
 	s := newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{[]byte(config.GitHubAppKeySecret + ": |\n" + indented + "\n")}
 		s.policy.shared = decodeTestPolicy(t, testPolicyDoc())
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(ownerAccount))
 	})
 
 	resp, body := s.call(t, callBody("empty-bundle"))
@@ -205,7 +213,6 @@ func TestCascadeNoCandidatesAtTheListBound(t *testing.T) {
 	s := newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{[]byte(doc.String())}
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto", ownerAccounts(testRepo)))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount))
 	})
 
 	resp, body := s.call(t, callBody("full-list"))
@@ -238,17 +245,17 @@ func TestCascadeNoCandidatesAtTheListBound(t *testing.T) {
 	}
 }
 
-// TestCascadeNoCandidatesOnTheAdmissionNamesTheReason: a call whose own
-// repository's admission names none of the credentials the bundle holds reaches
-// the list with nothing to select from, and the refusal names the credential
-// and the one reason it was dropped — the repository's own policy — rather than
-// sending the operator to the installation's bundle, which is where the
-// credential is.
+// TestCascadeNoCandidatesOnTheAdmissionNamesTheReason: the published node and
+// the bundle disagree about who serves this repository — the node admits an
+// account the bundle does not hold, and the one it does hold no account admits
+// — so the list the selection was handed is empty and the refusal names that
+// credential and the one reason it was dropped rather than sending the operator
+// to the installation's bundle, which is where it is.
 func TestCascadeNoCandidatesOnTheAdmissionNamesTheReason(t *testing.T) {
 	s := newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{[]byte(config.ClaudeOAuthTokenPrefix + ownerAccount + ": " + fakeCred(t, ownerAccount) + "\n")}
-		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto", ownerAccounts(testRepo)))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount))
+		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto",
+			`"`+testAccount+`": {"allow_repos": ["`+testRepo+`"]}`))
 	})
 
 	resp, body := s.call(t, callBody("admission-empty"))
@@ -301,7 +308,6 @@ func TestCascadeNoCandidatesOnTheAdmissionAtTheListBound(t *testing.T) {
 	s := newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{[]byte(doc.String())}
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto", ownerAccounts(testRepo)))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount))
 	})
 
 	resp, body := s.call(t, callBody("oauth-full-list"))
