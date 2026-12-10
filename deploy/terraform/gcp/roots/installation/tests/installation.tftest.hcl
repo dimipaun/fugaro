@@ -3440,9 +3440,14 @@ run "credentials_service_image_must_be_a_whole_digest" {
 # was edited by hand, or written by an older fugaro, reaches Terraform without
 # it.
 
-# An empty job table is a service that binds no run to a repository: it admits
-# nobody, which an operator would read as healthy while every run halted.
-run "credentials_service_job_table_must_not_be_empty" {
+# An empty job table is a project that has enrolled no repository: the service
+# is deployed with a table that admits nobody, and the first repository
+# onboarded reaches the service and the bundle beside it without a Terraform
+# change (docs/credentials-identity-repo, T9; Global Constraint 12). The table
+# is the config's fact and not a condition the service is deployed under, so
+# this run is the mutation lock for the check that used to refuse it: the plan
+# must go through, and the empty table must reach the process as a list.
+run "credentials_service_job_table_may_be_empty" {
   command = plan
 
   module {
@@ -3461,7 +3466,21 @@ run "credentials_service_job_table_must_not_be_empty" {
     }
   }
 
-  expect_failures = [var.credentials_service]
+  assert {
+    condition     = length(google_cloud_run_v2_service.credentials) == 1
+    error_message = "a project with no repository job must still get the credentials service: the table is the config's fact and not a condition the service is deployed under"
+  }
+  assert {
+    condition     = length(google_secret_manager_secret.credentials_bundle) == 1
+    error_message = "the key bundle container must exist beside a service with an empty table: the service's one container is what the owner-run fugaro creds set writes, and it is not created per repository"
+  }
+  assert {
+    condition = [
+      for e in google_cloud_run_v2_service.credentials[0].template[0].containers[0].env : e.value
+      if e.name == "FUGARO_JOB_ACCOUNTS"
+    ][0] == "[]"
+    error_message = "the empty table must reach the process as a list ([] and never null): the service decodes this document into its admissions, and a null is a value it refuses rather than an empty table it serves"
+  }
 }
 
 # A row needs its provider and repository; an empty workflow is allowed (the

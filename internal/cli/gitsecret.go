@@ -104,9 +104,11 @@ func appliedGitSecretID(spec infra.RepoSpec) string {
 // come through here (D3815).
 //
 // It resolves the logical name from live state (infra.ResolveSecretID: the
-// repository's own copy wins when it has an enabled version, else the
-// project-wide one) and compares that with the secret the build account is
-// actually granted (infra.GrantedSecretID, B1).
+// project-wide copy wins wherever this repository may use one and it has an
+// enabled version, else the repository's own -- D2313, #5122) and compares
+// that with the secret the build account is actually granted
+// (infra.GrantedSecretID, B1), asked in the same order so the two cannot
+// disagree about which copy the grant should name.
 //
 // The comparison is against the account's own live grant, never a deployed
 // job: the case this exists for -- a repository whose first image build is
@@ -133,7 +135,11 @@ func resolveGitSecretID(ctx context.Context, lc *localcfg.Config, gcpProject, re
 	if err != nil {
 		return "", remote(err)
 	}
-	granted, err := infra.GrantedSecretID(ctx, sm, gcpProject, buildSA, repoID, projectID)
+	// The grant is asked in the same order the resolution tried the two
+	// copies (SecretCandidates), so a grant on both cannot make this check
+	// refuse the copy ResolveSecretID just named.
+	preferred, fallback := infra.SecretCandidates(repoID, projectID)
+	granted, err := infra.GrantedSecretID(ctx, sm, gcpProject, buildSA, preferred, fallback)
 	if err != nil {
 		return "", remote(err)
 	}

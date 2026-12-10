@@ -53,6 +53,12 @@ func credentialsRigAt(t *testing.T, version string) *imagesRig {
 	// is what the refusals' own tests are for.
 	fakeTerminal(t)
 	r := newImagesRig(t, version)
+	// The runs bucket, served empty from the fixture's own records: every update
+	// these rigs run is judged by T9's phase-2 gate, which counts the runs from
+	// before the claim-signing deploy out of the runs bucket — and a bucket it
+	// cannot open is a refusal (init_stages.go's credentialsClaimHeld), as it is
+	// for the registry. A test that plants runs calls fakeRunsBucket itself.
+	fakeRunsBucket(t)
 	// The installation is a managed one (newInitRig's marks), so the steps
 	// these runs apply are the gate's and every one of them leaves a record
 	// naming who ran it (D1014) — a hermetic world has no credentials to answer
@@ -353,6 +359,42 @@ func TestUpdateSetsCredentialsServiceOnEveryInstallation(t *testing.T) {
 // run of an earlier release left it: an instant no run of this test can
 // produce, so a value that matches it was carried and not stamped again.
 const repoClaimDeployAt = "2026-01-02T03:04:05Z"
+
+// seedRepoClaimDeploy writes R1's record into the machine's own config as the
+// run that deployed its claim-signing service left it: the service's address,
+// and the instant of that deploy.
+//
+// A fixture whose run has to MOVE the credentials service onto this release's
+// image needs it (T9 of docs/credentials-identity-repo): the gate refuses that
+// move on a machine that shows no record, because a machine that cannot say
+// when its service began signing the claim cannot say either which of its runs
+// still need the repository table. The record's absence is a state of its own
+// and the refusals' tests write it: a machine that never ran a phase-1 release.
+//
+// The release numbers these rigs use are the rig's own scale and not the
+// timeline's — a rig at 1.2.3 whose installation carries 1.2.2 is one release
+// behind, and that release is a phase-1 one in every ordering an installation
+// can reach this binary by.
+func seedRepoClaimDeploy(t *testing.T, r *imagesRig) {
+	t.Helper()
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) {
+		if lc.CredentialsService == nil {
+			lc.CredentialsService = &localcfg.CredentialsService{}
+		}
+		// The address with the time: the block is one record, and a config
+		// naming a block without the service's URL is one the loader refuses —
+		// the run that deployed the service writes both.
+		lc.CredentialsService.URL = credentialsServiceURL
+		lc.CredentialsService.RepoClaimDeployedAt = repoClaimDeployAt
+	})
+	// A rig whose run reads the registered project config rather than the file
+	// FUGARO_CONFIG names — the converge rigs blank that variable and select the
+	// project by name — needs this edit copied there too. The copy is idempotent,
+	// and a rig with no XDG_CONFIG_HOME registered none to copy into.
+	if os.Getenv("XDG_CONFIG_HOME") != "" {
+		registerInstallation(t, r.initRig)
+	}
+}
 
 // TestUpdateRecordsTheRepoClaimDeploy is T13's red step. The run that gives an
 // installation a credentials service that signs the repository claim (T2)
@@ -727,6 +769,7 @@ func TestUpdateKeepsAnOptedInInstallationsServiceUnchanged(t *testing.T) {
 	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
 	credentialsOutputs(t, r)
 	seedCredentialsService(t, r, oldCredentialsRef("1.2.2"))
+	seedRepoClaimDeploy(t, r)
 	out, errOut, err := executeStdin(t, "", "update")
 	s := out + errOut
 	if err != nil {
@@ -1588,6 +1631,7 @@ func TestUpdateRepinsTheCredentialsImageOnAnOrdinaryUpdate(t *testing.T) {
 	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
 	credentialsOutputs(t, r)
 	seedCredentialsService(t, r, oldCredentialsRef("1.2.2"))
+	seedRepoClaimDeploy(t, r)
 	out, errOut, err := executeStdin(t, "", "update")
 	s := out + errOut
 	if err != nil {
@@ -1686,6 +1730,7 @@ func TestUpdateFirebaseProjectRepinsTheCredentialsImage(t *testing.T) {
 	})}
 	r.save(t)
 	seedCredentialsService(t, r, oldCredentialsRef("1.2.2"))
+	seedRepoClaimDeploy(t, r)
 	out, errOut, err := executeStdin(t, "", "update", "--firebase-project", fpID)
 	s := out + errOut
 	if err != nil {
@@ -1716,6 +1761,7 @@ func TestInstallationAtThePreviousVersionConvergesInOneUpdateCredentials(t *test
 	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
 	credentialsOutputs(t, r)
 	seedCredentialsService(t, r, oldCredentialsRef("0.14.2"))
+	seedRepoClaimDeploy(t, r)
 	out, errOut, err := executeStdin(t, "", "update")
 	s := out + errOut
 	if err != nil {
@@ -1764,6 +1810,7 @@ func TestUpdateConvergesAnInstallationThatSkippedTheIntakeInOneRun(t *testing.T)
 	// The installation's record: the service, on a release that predates the
 	// intake, and no intake block at all.
 	seedCredentialsService(t, r, oldCredentialsRef("0.22.3"))
+	seedRepoClaimDeploy(t, r)
 	applies := r.captureApplies(t)
 
 	out, errOut, err := executeStdin(t, "", "update")
@@ -1860,6 +1907,7 @@ func TestUpdateOutsideACheckoutConvergesTheReviewAdmissionGate(t *testing.T) {
 	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt(reviewAdmissionSince))...)
 	credentialsOutputs(t, r)
 	seedCredentialsService(t, r, oldCredentialsRef("0.20.3"))
+	seedRepoClaimDeploy(t, r)
 	// The base pin the last in-checkout update left, at a release this one
 	// postdates: r.Chdir(t.TempDir()) in the rig puts this run outside any
 	// checkout, so the images stage names no base kind and the pin stays.
@@ -1916,6 +1964,7 @@ func TestUpdateWithAFailedCredentialsRepinKeepsTheOptIn(t *testing.T) {
 	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
 	credentialsOutputs(t, r)
 	seedCredentialsService(t, r, oldCredentialsRef("1.2.2"))
+	seedRepoClaimDeploy(t, r)
 	r.resolveErr = errors.New("the signature of dimipaun/fugaro-credentials:1.2.3-pinned did not verify")
 
 	out, errOut, err := executeStdin(t, "", "update")
@@ -2022,6 +2071,7 @@ func TestUpdateReplacesACredentialsImageThatNamesNoRelease(t *testing.T) {
 	seeded := "us-east5-docker.pkg.dev/" + initProject + "/" + infra.GhcrRegistry +
 		"/dimipaun/fugaro-credentials@sha256:" + strings.Repeat("ab", 32)
 	seedCredentialsService(t, r, seeded)
+	seedRepoClaimDeploy(t, r)
 
 	out, errOut, err := executeStdin(t, "", "update")
 	s := out + errOut

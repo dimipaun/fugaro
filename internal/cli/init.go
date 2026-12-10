@@ -1187,6 +1187,12 @@ type initRun struct {
 	// ships none since DG3, D3430). It is set only by
 	// retireSharedRoot, which is the one caller that retires a root whole.
 	retireWholeRoot bool
+	// retireFromStateOnly is true when this run's whole-root retirement has no
+	// copy of the release behind's tree and plans the destroy from a root of
+	// its own (infra.PrepareRepoDestroyWorkdir, #5124). That root carries no
+	// module and so no lifecycle block to lift, which is the one thing the
+	// plan's own configuration does for the copy (retirePlan).
+	retireFromStateOnly bool
 }
 
 // initResult is what --json prints.
@@ -2232,12 +2238,29 @@ func (r *initRun) terraform(bin, dir, root string) (*infra.Workdir, *tf.TF, erro
 // with nothing to retire or forget never opens one.
 //
 // A workdir that holds no tree is a machine that never ran that release for
-// this repository, so there is no root of its to retire either: the caller
-// says so in one line rather than failing the update over it (D3457).
+// this repository. The retirement no longer stops there: it retires the root
+// from the state alone, through a root of this release's own
+// (repoDestroyTerraform, #5124). --forget has no such second reader -- a
+// rollback this machine cannot make stops and names the object to remove by
+// hand (D3457).
 func (r *initRun) repoRootTerraform(bin, dir string) (*infra.Workdir, *tf.TF, error) {
 	wd, err := infra.ReuseWorkdir(dir, "repo")
 	if err != nil {
 		return nil, nil, userErr("the repository's own Terraform root: %w", err)
+	}
+	return r.terraformAt(bin, wd)
+}
+
+// repoDestroyTerraform is the second reader of a repository's own root: the
+// destroy-only root this run prepares when the machine holds no copy of the tree
+// the state was applied with (infra.PrepareRepoDestroyWorkdir, #5124), and a
+// terraform that runs in it. It is written below the repository's workdir and
+// never into gcp/roots/repo, so ReuseWorkdir's own copy — the one the release
+// behind left — stays the only thing that seam opens.
+func (r *initRun) repoDestroyTerraform(bin, dir string, spec infra.RepoSpec) (*infra.Workdir, *tf.TF, error) {
+	wd, err := infra.PrepareRepoDestroyWorkdir(dir, spec.GCPProject, spec.Region)
+	if err != nil {
+		return nil, nil, userErr("the destroy-only root for the repository's own state: %v", err)
 	}
 	return r.terraformAt(bin, wd)
 }
@@ -4560,6 +4583,11 @@ func (r *initRun) installationPlanInputs(ctx context.Context, c *infra.Clients, 
 	var retiredCopies []infra.ProjectCopy
 	if retire {
 		retiredCopies = r.retireProjectCopies(ctx, c, lc, spec)
+		// The dead copy the doctor gap warns about (T2.4): a repository the node
+		// puts on a shared Bitbucket job reads the project's token, so its own is
+		// disabled here rather than left to expire. It shares this step's door,
+		// fence and warning shape; it touches nothing the check would keep.
+		r.retireSharedJobBitbucketCopies(ctx, lc)
 	}
 	im, err := infra.DiscoverInstallation(ctx, c, spec)
 	if err != nil {

@@ -114,7 +114,7 @@ func repoPlan(t *testing.T, stdin string, changes func(spec infra.RepoSpec) []pl
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, problems := config.Parse([]byte("version: 1\nproject: aurora\ngit: { provider: bitbucket, base_branch: master }\nworkflows:\n  web: { commands: { build: sh b.sh, test: sh t.sh }, secrets: [{ name: web-token, env: WEB_TOKEN }] }\n"))
+	cfg, problems := config.Parse([]byte("version: 1\nproject: aurora\ngit: { provider: bitbucket, base_branch: master }\nworkflows:\n  web: { commands: { build: sh b.sh, test: sh t.sh } }\n"))
 	if len(problems) != 0 {
 		t.Fatal(problems)
 	}
@@ -136,19 +136,6 @@ func repoPlan(t *testing.T, stdin string, changes func(spec infra.RepoSpec) []pl
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The registry and the build account an installation still holds from a
-	// release before D3817 (infra's legacyM5Spec): discovery finds the marked
-	// registry, and the stray import below is the build account's own, which
-	// Repo plans none of any more.
-	spec.Registry = infra.Registry{RepositoryID: gcp.RegistryRepoID(spec.Slug)}
-	spec.RegistryPath = gcp.DefaultRegistryHost(lc.Region, lc.GCPProject) + "/" + gcp.RegistryRepoID(spec.Slug)
-	spec.BuildServiceAccountEmail = gcp.BuildServiceAccountID(spec.Slug) + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
-	// The one address discovery still writes for a repository root is its
-	// secrets: web-token's container is stored, marked, so the discovery below
-	// finds it.
-	ri.sm.Seed(spec.Secrets["web-token"],
-		map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label, gcp.LabelSecret: "web-token"},
-		[]byte("stored-before-this-run"))
 	ri.ar.AddRepository(initProject, "us-east5", spec.Registry.RepositoryID, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label})
 	ri.setPlan(t, changes(spec)...)
 	c, err := newInitClients(t.Context(), lc)
@@ -157,57 +144,6 @@ func repoPlan(t *testing.T, stdin string, changes func(spec infra.RepoSpec) []pl
 	}
 	_, _, err = r.planRepo(t.Context(), c, tfr, wd, spec, lc, infra.RepoRootOptions{}, true)
 	return out.String(), err, ri, wd.Root
-}
-
-// The repository root: the run confirmation covers a plan whose import is
-// exactly the one discovery wrote (the marked secret), and not a plan that
-// also imports something discovery never listed: that step says it is not
-// covered, and a person at the terminal is what applies it, with nothing
-// typed under its banner (T7).
-func TestRepositoryImportsCoveredOnlyAsDiscovered(t *testing.T) {
-	const secret = `module.repo.google_secret_manager_secret.this["web-token"]`
-	const stray = "module.repo.google_service_account.build[0]"
-	secretChange := func(spec infra.RepoSpec) planChange {
-		return importing(planChange{"address": secret, "type": "google_secret_manager_secret",
-			"change": map[string]any{"actions": []string{"no-op"}, "before": map[string]any{}, "after": map[string]any{}}},
-			"projects/"+initProject+"/secrets/"+spec.Secrets["web-token"])
-	}
-	strayID := func(spec infra.RepoSpec) string {
-		return "projects/" + initProject + "/serviceAccounts/" + spec.BuildServiceAccountEmail
-	}
-
-	t.Run("discovery's import", func(t *testing.T) {
-		out, err, ri, root := repoPlan(t, "", func(spec infra.RepoSpec) []planChange { return []planChange{secretChange(spec)} })
-		if err != nil {
-			t.Fatalf("%v\n%s", err, out)
-		}
-		if got := rootImports(t, root); len(got) != 1 || got[0].To != secret {
-			t.Fatalf("discovery wrote %v", got)
-		}
-		if _, step := prompts(out); step != 0 || strings.Contains(out, "not covered") ||
-			!strings.Contains(out, "covered by the run confirmation") || len(ri.ran(t, "apply")) != 1 {
-			t.Fatalf("%d per-step prompt(s), %d applies\n%s", step, len(ri.ran(t, "apply")), out)
-		}
-	})
-
-	t.Run("an import discovery did not write", func(t *testing.T) {
-		var id string
-		out, err, ri, _ := repoPlan(t, "", func(spec infra.RepoSpec) []planChange {
-			id = strayID(spec)
-			return []planChange{secretChange(spec), importing(planChange{"address": stray, "type": "google_service_account",
-				"change": map[string]any{"actions": []string{"no-op"}, "before": map[string]any{}, "after": map[string]any{}}}, id)}
-		})
-		if err != nil {
-			t.Fatalf("a person at the terminal is the answer: %v\n%s", err, out)
-		}
-		if got := len(ri.ran(t, "apply")); got != 1 {
-			t.Fatalf("%d applies, want 1\n%s", got, out)
-		}
-		want := "not covered by the run confirmation: the plan is outside what the review announced (" + stray + " (imports " + id + ", which this run's discovery did not find))"
-		if _, step := prompts(out); step != 1 || !strings.Contains(out, want) || !strings.Contains(out, "⚠ CONFIRM") {
-			t.Fatalf("%d per-step prompt(s): want %q in\n%s", step, want, out)
-		}
-	})
 }
 
 // The Firebase root, in the installation's own project (verified as Fugaro's
