@@ -344,15 +344,16 @@ func (w *bitbucketStateWriters) writeStatus(ctx context.Context, entry, identity
 // does not: what the record states, the identity the check read, the scopes the
 // check could NOT prove (D470, D2353) and the republish the coverage needs.
 //
-// The identity is named only when the check read one. A repository token has
-// none — its own GET /user answers 403 (R14) — and an empty value printed as an
-// empty value would read as a failure rather than as the accepted answer it is.
+// The identity is named only when the check read one. An access token with no
+// identity at GET /user answers 403 there (R14), whatever its type, and an empty
+// value printed as an empty value would read as a failure rather than as the
+// accepted answer it is.
 func bitbucketWriteLines(out io.Writer, entry string, rec config.BitbucketToken, res bbtokens.Result) {
 	fmt.Fprintf(out, "%s: a %s token covering %s\n", safetext.Field(entry), safetext.Field(rec.Type), pluginwire.Printable(strings.Join(rec.Coverage, ", ")))
 	if res.Identity != "" {
 		fmt.Fprintf(out, "the check read the account UUID %s, which is recorded in the project's credential state\n", pluginwire.Printable(res.Identity))
 	} else {
-		fmt.Fprintf(out, "the check read no identity for this token, which is recorded as none: a repository token's own GET /user answers 403 (R14), so the set a run trusts is partial and the token still works\n")
+		fmt.Fprintf(out, "the check read no identity, recorded as none: an access token answers 403 on GET /user, so the trusted set is partial and the token works\n")
 	}
 	if !res.WriteVerified {
 		fmt.Fprintf(out, "write scopes not verified: %s were not tried, because Bitbucket has no dry run for a push or a pull request; the first real use is what tries them\n", pluginwire.Printable(strings.Join(res.WriteScopes, ", ")))

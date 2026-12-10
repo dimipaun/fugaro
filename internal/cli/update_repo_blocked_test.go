@@ -18,7 +18,7 @@ import (
 // never cleaned up. It is *invalid* — the strict reader refuses the line — so
 // the repository stage stops needs-you and the checkout it belongs to is not
 // onboarded again by this run.
-const convergeLegacyYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const convergeLegacyYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { base: server, commands: { build: sh build.sh, test: sh test.sh } }\n"
 
 // TestUpdateConvergesPastAnInvalidCheckoutFugaroYAML (#1836): a checkout whose

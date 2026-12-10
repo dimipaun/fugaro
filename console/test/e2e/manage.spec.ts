@@ -847,7 +847,7 @@ const EXPECTED: readonly { readonly group: string; readonly kinds: readonly Kind
         id: 'repos',
         title: 'Repositories',
         operation: 'repos.ls',
-        columns: ['repo', 'provider', 'branch', 'image', 'workflows', 'accounts', 'published', 'local'],
+        columns: ['repo', 'provider', 'branch', 'image', 'workflows', 'published', 'local'],
         rows: 2,
       },
       {

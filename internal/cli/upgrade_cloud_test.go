@@ -68,7 +68,7 @@ func TestCloudCheckReadsOnlyLocalFiles(t *testing.T) {
 func TestCloudCheckOnTheBaseKind(t *testing.T) {
 	useVersion(t, "0.5.1")
 	useSelf(t)
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 		"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	r := newAnchorModeRig(t, yaml, true)
 	r.appendConfig(t, "image_source: ghcr.io/"+refreshOwner+"\nbase_images: {base: "+pinnedRef("base", "0.5.1")+"}\n")

@@ -11,7 +11,7 @@ import (
 )
 
 // no_auth_reader_test.go is plan task RA27 of docs/retire-agent-auth: the
-// guard that no non-test file outside this package reads `Agent.Auth` any more
+// guard that no non-test file outside this package reads `auth` any more
 // (R1, D3762, D3764).
 //
 // Every reader of the retired key collapsed to its `vertex` arm (RA3–RA14,
