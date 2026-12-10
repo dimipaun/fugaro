@@ -475,14 +475,15 @@ func TestCatalogBuildSubmitsTheContextIdentity(t *testing.T) {
 	})
 	f.sm.AllowAccess()
 	putSecretID(t, f.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
+	f.appendConfig(t, "image_map:\n  acme/app: base\nbake_repos: true\n")
 
 	if _, stderr, err := executeBuild(t, "image", "build", "base", "--base", "b:1"); err != nil {
 		t.Fatalf("%v (%s)", err, stderr)
 	}
 	// The copy is the definition the resolved commit holds, and the two
 	// objects the entry's identity is read back from are beside it.
-	if got, _ := catalogCopy(t, gcs, "base"); got != catalogBuildFetched {
-		t.Fatalf("the copy is %q, want the definition the commit holds", got)
+	if got, _ := catalogCopy(t, gcs, "base"); !strings.HasPrefix(got, catalogBuildFetched) {
+		t.Fatalf("the copy is %q, want the definition the commit holds (plus its bake stage)", got)
 	}
 	b := gcs.Bucket(t, catalogBuildBucket)
 	for _, staged := range []struct {
@@ -523,18 +524,18 @@ func TestCatalogBuildSubmitsTheContextIdentity(t *testing.T) {
 	} else if env, _ := st["env"].([]any); !slices.Contains(env, "COMMIT="+sha) {
 		t.Errorf("the clone step's env is %v, want it to check out %s", env, sha)
 	}
-	// The smoke's own spec: this entry's definition bakes no checkout, so the
-	// smoke asks for none and names none — the checkout and mise checks are
-	// dropped rather than failed on a checkout the image never carried (#5148).
-	// The commit the smoke would be rendered from when baked, which for a
-	// context entry is the commit its definition was read at, is the submission
-	// identity asserted above.
+	// The smoke is rendered from the commit the build bakes, which for a
+	// context entry is the commit its definition was read at, not the
+	// checkout's HEAD: the two differ here.
 	var smoke image.SelftestSpec
 	if err := json.Unmarshal(catalogBuildSelftest(t, fb), &smoke); err != nil {
 		t.Fatalf("the smoke's spec is not one: %v", err)
 	}
-	if !smoke.NoCheckout || smoke.Mise || smoke.RepoDir != "" || smoke.Commit != "" || smoke.Origin != "" {
-		t.Errorf("the unbaked smoke is %+v, want no checkout check and no checkout named", smoke)
+	if smoke.Commit != sha {
+		t.Errorf("the smoke checks the checkout against %q, want the commit the build bakes (%s)", smoke.Commit, sha)
+	}
+	if smoke.Origin != "https://bitbucket.org/acme/app.git" {
+		t.Errorf("the smoke's origin is %q, want the entry's repository", smoke.Origin)
 	}
 }
 
