@@ -203,7 +203,7 @@ func TestUnswitchedOAuthRunHasNoGateway(t *testing.T) {
 }
 
 // TestGatewayUpstreamReadsNoAuth is RA10's red step (R1): a CLOUD run's
-// upstream reads no agent.auth at all. The file below is an api-key one and the
+// upstream reads no auth at all. The file below is an api-key one and the
 // job's environment carries the key that auth used to hand the gateway — and
 // the run's upstream is still the job's own Vertex identity, because the arms a
 // file's own key builds are a local `fugaro exec` run's alone (R8, D3764,
@@ -257,7 +257,7 @@ func TestGatewayUpstreamReadsNoAuth(t *testing.T) {
 
 // TestReviewClassTakesTheServiceUpstream (RA10, R1): the review class's model
 // path is its class's and never the file's auth, so a review-class run takes
-// the credentials service's upstream whatever agent.auth its file names —
+// the credentials service's upstream whatever auth its file names —
 // including the two arms a file's own key used to build (api-key's mounted key
 // and vertex's own GCP identity). The pairing the launcher chose is what serves
 // the reviewer (RA4's gate), and the job holds no credential of its own (O1).

@@ -41,8 +41,8 @@ func enrolStarterYAML(project, gcp, provider, baseBranch string) string {
 // enrolStarterHosts opens the host the starter's pull request goes through: the
 // workspace snapshot's own repository-write path (stateHostsFor), a var so a
 // test injects a host. Its argument is the token a Bitbucket host pushes with
-// and "" for every other provider.
-var enrolStarterHosts stateHostFor = stateHostsFor("")
+// and "" for every other provider; the opener it returns takes the provider.
+var enrolStarterHosts = stateHostsFor
 
 // enrolStarterTokenNotice is the one line printed before the Bitbucket token is
 // read: the read is with the person's own credentials, and the value reaches
@@ -139,7 +139,7 @@ func enrolOpenStarter(ctx context.Context, out io.Writer, lc *localcfg.Config, o
 			return "", err
 		}
 	}
-	host, err := enrolStarterHosts(token)
+	host, err := enrolStarterHosts(token)(provider)
 	if err != nil {
 		return "", err
 	}

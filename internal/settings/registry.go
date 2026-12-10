@@ -103,8 +103,7 @@ type Row struct {
 	// config.ScopeRow.RetiredWhy rather than restating it (yamlRow, buildRows),
 	// so the registry and the config's table cannot drift; the installation's
 	// own keys — the local config's `routing.claude.via` and
-	// `subscription_spread`, the policy's `credentials.fallback` and
-	// `credentials.wait_threshold` — carry the sentence here (MG5 of
+	// `subscription_spread` — carry the sentence here (MG5 of
 	// docs/model-credentials-routing/implementation-plan.md).
 	RetiredWhy string
 }
@@ -1444,6 +1443,17 @@ var localRows = []Row{
 	// entry and its path carries a `*`, so the generic write refuses it twice
 	// over (settings_set.go) and the family is the command that writes it.
 	loc("image_catalog.entries.*.services", "none: the run starts no backing service", "project", docImages),
+	// The leak-scan allowance list is the catalog's own policy one step to the
+	// side (issue #5146): the paths a build's secret scan excuses a finding at,
+	// each naming the scan rule it applies to, so it is written beside the
+	// catalog it is published with and owned by the `project` family like the
+	// entry rows above. Its rule refuses a pattern that covers every path and
+	// an allowance that names no rule (config.ValidateScanAllow), so the family
+	// is its door and the generic path refuses it.
+	loc("image_catalog.scan_allow.*.rule", "none", "project", docImages),
+	loc("image_catalog.scan_allow.*.path", "none", "project", docImages),
+	loc("image_catalog.scan_allow.*.entry", "none: the allowance covers every entry of the project", "project", docImages),
+	loc("image_catalog.scan_allow.*.description", "none", "project", docImages),
 	// The repo-to-image map is the catalog's counterpart one step down (D1906):
 	// which entry each of the project's repositories runs, so it is the image
 	// policy too and one row for the whole map because the map's keys are the
@@ -1890,14 +1900,17 @@ var cloudRows = []Row{
 //
 // The spelling is `credentials.<leaf>`, which is §4.4's own name for the block,
 // and the owner is the `accounts` family's, so the generic path refuses every
-// one of the six in that family's name rather than writing an operator's node
+// one of the four in that family's name rather than writing an operator's node
 // policy as a local setting (D2603, R1 of docs/config-ownership). `credentials.`
 // left the generic path's prefixes with K1, which registers `fugaro accounts
-// cascade set` as their writer, so a refusal now names that command.
+// cascade set` as their writer, so a refusal now names that command. The two
+// members R4 retires, `fallback` and `wait_threshold`, have no row left: the
+// chain of the routing table's entry is what replaced both, and a retired row
+// nothing reads any more is a key the surface would keep offering.
 //
-// The six stay testdata/writer_gaps.golden's, and the carrier's six beside
+// The four stay testdata/writer_gaps.golden's, and the carrier's six beside
 // them. A registered writer is measured where the row spells the key, and these
-// six are the node's own spelling while the write lands in this machine's
+// four are the node's own spelling while the write lands in this machine's
 // carrier (`credential_cascade.<leaf>`, writers_cascade.go) — and the carrier's
 // six owe the publish the write ends on (D2615), which a hermetic installation
 // cannot complete, so the command exits non-zero after the bytes land. That is
@@ -1906,27 +1919,12 @@ var cloudRows = []Row{
 // strict ratchet has a rig that can run a stage.
 //
 // Every default is a sentence naming the constant the node's own reader falls
-// back to (projectpolicy.FallbackValue, WaitThresholdDuration,
-// BackoffInitialDuration, BackoffCapDuration, StopsAfterExhaustion,
+// back to (BackoffInitialDuration, BackoffCapDuration, StopsAfterExhaustion,
 // ConcurrencyCap), because an absent member is the protective answer rather
 // than a value the node holds — and the two switches among them are written to
 // be turned off, which is why replacing this block's policy is the widening
 // its own family's write fences (D142).
 var policyRows = []Row{
-	// The first two are retired (R4 of
-	// docs/model-credentials-routing/reconciliation.md): a chain's own order
-	// replaces the fixed tier order, so `fugaro update` writes a key into the
-	// chain where `fallback: auto` was set and leaves it out for `oauth-only`,
-	// and a run moves to the next source at once rather than waiting for a
-	// reset. Release 2 rejects both; this release still reads them, which is
-	// why the rows keep their default. Their owner is the routing token and not
-	// the accounts family's (MG4 of docs/model-credentials-routing/): no
-	// command of that family writes them any more, and the chain of the routing
-	// table's entry is what replaced both.
-	{Key: "credentials.fallback", Layers: []string{LayerPolicy}, Merge: Replace, Default: unset("oauth-only: a run does not fail over to the paid tier (projectpolicy.FallbackOAuthOnly), and the one value that spends the project's money is written by an operator"), Owner: routingOwnerToken, Doc: docCredentialsCascade,
-		RetiredWhy: "the chain's own order replaces it: `fugaro update` puts the key in the chain where `fallback: auto` was set and leaves it out for `oauth-only`, then offers its removal, see docs/model-credentials-routing/spec.md"},
-	{Key: "credentials.wait_threshold", Layers: []string{LayerPolicy}, Merge: Replace, Default: unset("15m: how long a run waits for an exhausted credential's reset before failing over (projectpolicy.DefaultWaitThreshold)"), Owner: routingOwnerToken, Doc: docCredentialsCascade,
-		RetiredWhy: "the chain's own order replaces it: a run moves to the next source at once rather than waiting for a reset, and `fugaro update` offers its removal, see docs/model-credentials-routing/spec.md"},
 	{Key: "credentials.backoff.initial", Layers: []string{LayerPolicy}, Merge: Replace, Default: unset("15m: the first wait of a credential backed off with no reset time (projectpolicy.DefaultBackoffInitial)"), Owner: "accounts", Doc: docCredentialsCascade},
 	{Key: "credentials.backoff.cap", Layers: []string{LayerPolicy}, Merge: Replace, Default: unset("5h: the longest wait the doubling reaches (projectpolicy.DefaultBackoffCap)"), Owner: "accounts", Doc: docCredentialsCascade},
 	{Key: "credentials.stop_after_exhaustion_per_window", Layers: []string{LayerPolicy}, Merge: Replace, Default: unset("true: a credential exhausted within its window stops the runs that need it (projectpolicy.Credentials.StopsAfterExhaustion)"), Owner: "accounts", Doc: docCredentialsCascade},

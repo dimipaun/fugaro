@@ -13693,8 +13693,8 @@ with the repository's **real jobs** (the jobs whose own `FUGARO_REMOTE` names it
 check already reads): it is ON when every one of those jobs runs as an account that policy grants
 `roles/run.invoker` to and at least one job exists, OFF when an existing job's account is not granted, and
 UNREAD — a row the check could not measure — otherwise. `fugaro doctor`'s `credentials-service-deployed`
-sentence is **not** the decision: the released doctor lists job accounts of workflow variants the
-repository does not deploy, so that row is read only for the states where the service cannot serve a run
+sentence is **not** the decision: doctor judges the installation's ONE shared job account rather
+than the jobs of the repository in front of it, so that row is read only for the states where the service cannot serve a run
 at all — the installation has no credentials service, or it has one that admits every job account and
 holds nothing to serve a model credential out of — and its text is carried in the row for context. Those
 states are the ones doctor's own row can be trusted for; where the row is about the invoker grant, doctor
@@ -29202,6 +29202,8 @@ echo "Check 1012 ready: installation=$INST (never belong)"
 **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 
 ## Check 1022: Stage 1's narrowing and misses over ten scoped runs (the repository you name, never `belong`; run by you; NOT RUN)
+
+**Ran 2026-12-10 (owner): exit 2, the `scoped-runs` fact FAILED.** No run in the newest ten of `dimipaun/fugaro` named a verify scope, so the check had nothing to measure: every other fact passed and it wrote nothing. Not a verdict on U2. Re-run after ten scoped launches (`--verify-run` with `--verify-packages`); launches carry them from 2026-12-10.
 
 **NOT RUN.** Written by task **I1** of
 [docs/test-level-selection/implementation-plan.md](test-level-selection/implementation-plan.md), whose

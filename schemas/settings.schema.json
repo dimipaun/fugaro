@@ -678,16 +678,8 @@
         "credentials.concurrency_per_token": {
           "default": "unset = 1: how many runs may hold one shared credential at a time (projectpolicy.DefaultConcurrencyPerToken), where a written 0 is no cap at all"
         },
-        "credentials.fallback": {
-          "default": "unset = oauth-only: a run does not fail over to the paid tier (projectpolicy.FallbackOAuthOnly), and the one value that spends the project's money is written by an operator",
-          "retired": "the chain's own order replaces it: `fugaro update` puts the key in the chain where `fallback: auto` was set and leaves it out for `oauth-only`, then offers its removal, see docs/model-credentials-routing/spec.md"
-        },
         "credentials.stop_after_exhaustion_per_window": {
           "default": "unset = true: a credential exhausted within its window stops the runs that need it (projectpolicy.Credentials.StopsAfterExhaustion)"
-        },
-        "credentials.wait_threshold": {
-          "default": "unset = 15m: how long a run waits for an exhausted credential's reset before failing over (projectpolicy.DefaultWaitThreshold)",
-          "retired": "the chain's own order replaces it: a run moves to the next source at once rather than waiting for a reset, and `fugaro update` offers its removal, see docs/model-credentials-routing/spec.md"
         },
         "credentials_service.repo_claim_deployed_at": {
           "default": "unset = none: no deploy of a service that signs the repository claim is recorded"
@@ -951,6 +943,18 @@
           "default": "unset = none"
         },
         "image_catalog.entries.*.tags": {
+          "default": "unset = none"
+        },
+        "image_catalog.scan_allow.*.description": {
+          "default": "unset = none"
+        },
+        "image_catalog.scan_allow.*.entry": {
+          "default": "unset = none: the allowance covers every entry of the project"
+        },
+        "image_catalog.scan_allow.*.path": {
+          "default": "unset = none"
+        },
+        "image_catalog.scan_allow.*.rule": {
           "default": "unset = none"
         },
         "image_map": {

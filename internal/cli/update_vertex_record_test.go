@@ -1,7 +1,7 @@
 package cli
 
 // The stale Vertex record (owner 2026-12-06). A fugaro.yaml that names no
-// agent.auth resolves to the vertex default, and the release behind recorded
+// auth resolves to the vertex default, and the release behind recorded
 // repos.<r>.vertex: true out of it for a repository the project's routing table
 // routes nowhere near Vertex — enabling the Vertex AI API for a project that
 // makes no Vertex call. Once a table governs, the record is the table's answer
@@ -16,7 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
-// noAuthRootsYAML is the walk fixture's default branch with no agent.auth, so
+// noAuthRootsYAML is the walk fixture's default branch with no auth, so
 // the file resolves to the vertex default ("vertex") — the cause
 // of the stale record.
 const noAuthRootsYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\n" +

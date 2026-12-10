@@ -118,6 +118,67 @@ func TestCommitResolvesABranchAndTheDefaultBranch(t *testing.T) {
 	}
 }
 
+// TestCommitResolvesABranchHoldingASlash: a branch whose name holds a "/" —
+// Bitbucket's own convention (task/KEY-1-x) — is not resolved by the commit
+// endpoint, escaped or not (#5135), so it is resolved through the branch
+// listing, whose target hash is the commit. The commit endpoint is never
+// asked, which the server's record of the requests shows.
+func TestCommitResolvesABranchHoldingASlash(t *testing.T) {
+	f := newCommitsServer(t)
+	f.routes["/2.0/repositories/acme/web/refs/branches?q=name%3D%22task%2FKEY-1-x%22"] = commitsReply{
+		status: 200, ctype: "application/json",
+		body: `{"values": [{"name": "task/KEY-1-x", "target": {"hash": "` + commitSHA + `"}}]}`}
+	p := f.provider(t)
+	got, err := p.Commit(ctx, "task/KEY-1-x")
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if got != commitSHA {
+		t.Fatalf("Commit = %q, want %q", got, commitSHA)
+	}
+	if f.asked("/2.0/repositories/acme/web/commit/task%2FKEY-1-x") {
+		t.Error("the commit endpoint was asked for a branch name holding a slash")
+	}
+}
+
+// TestCommitABranchHoldingASlashTheListingOnlyNearMatches: the q filter
+// matches rather than identifies, so a listing whose value is a near match is
+// no answer: the branch does not resolve, the same not-found the plain commit
+// path gives.
+func TestCommitABranchHoldingASlashTheListingOnlyNearMatches(t *testing.T) {
+	f := newCommitsServer(t)
+	f.routes["/2.0/repositories/acme/web/refs/branches?q=name%3D%22task%2FKEY-1-x%22"] = commitsReply{
+		status: 200, ctype: "application/json",
+		body: `{"values": [{"name": "task/KEY-1-other", "target": {"hash": "` + commitSHA + `"}}]}`}
+	p := f.provider(t)
+	got, err := p.Commit(ctx, "task/KEY-1-x")
+	if err == nil {
+		t.Fatalf("Commit = %q, want the near-matched branch refused", got)
+	}
+	if !strings.Contains(err.Error(), "404") {
+		t.Errorf("Commit error = %v, want a not-found", err)
+	}
+}
+
+// TestCommitResolvesAFullHashAsBefore: a ref with no slash is read at the
+// commit endpoint as it always was, a full hash among them.
+func TestCommitResolvesAFullHashAsBefore(t *testing.T) {
+	f := newCommitsServer(t)
+	f.routes["/2.0/repositories/acme/web/commit/"+commitSHA] = commitsReply{
+		status: 200, ctype: "application/json", body: `{"hash": "` + commitSHA + `"}`}
+	p := f.provider(t)
+	got, err := p.Commit(ctx, commitSHA)
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if got != commitSHA {
+		t.Fatalf("Commit = %q, want %q", got, commitSHA)
+	}
+	if !f.asked("/2.0/repositories/acme/web/commit/" + commitSHA) {
+		t.Error("a full hash was not read at the commit endpoint")
+	}
+}
+
 // TestTreeReadsTheFilesUnderThePathAtTheCommit: the directory's files, at the
 // commit, each read from the src endpoint — with the paths relative to the
 // directory that was read, the entries that are not files left out, and the
@@ -152,6 +213,31 @@ func TestTreeReadsTheFilesUnderThePathAtTheCommit(t *testing.T) {
 		if g.Path != want[i].Path || string(g.Data) != string(want[i].Data) {
 			t.Errorf("Tree[%d] = %q %q, want %q %q", i, g.Path, g.Data, want[i].Path, want[i].Data)
 		}
+	}
+}
+
+// TestTreeResolvesABranchHoldingASlash: a context read at a branch whose name
+// holds a "/" resolves it through the branch listing first and then reads the
+// src listing at that commit (#5135), the same way the file read does.
+func TestTreeResolvesABranchHoldingASlash(t *testing.T) {
+	def := "FROM example.invalid/base\n"
+	f := newCommitsServer(t)
+	f.routes["/2.0/repositories/acme/web/refs/branches?q=name%3D%22task%2FKEY-1-x%22"] = commitsReply{
+		status: 200, ctype: "application/json",
+		body: `{"values": [{"name": "task/KEY-1-x", "target": {"hash": "` + commitSHA + `"}}]}`}
+	f.routes[srcBase+"ci/?pagelen=100&max_depth=100"] = commitsReply{status: 200, ctype: "application/json",
+		body: fmt.Sprintf(`{"values": [{"path": "ci/Dockerfile", "type": "commit_file", "size": %d}]}`, len(def))}
+	f.routes[srcBase+"ci/Dockerfile"] = commitsReply{status: 200, ctype: "application/octet-stream", body: def}
+	p := f.provider(t)
+	files, err := p.Tree(ctx, "ci", "task/KEY-1-x", gitprov.TreeLimit{MaxFiles: 10, MaxBytes: 1 << 20})
+	if err != nil {
+		t.Fatalf("Tree: %v", err)
+	}
+	if len(files) != 1 || files[0].Path != "Dockerfile" || string(files[0].Data) != def {
+		t.Fatalf("Tree = %v, want the one file under ci", files)
+	}
+	if f.asked("/2.0/repositories/acme/web/src/task%2FKEY-1-x/ci/?pagelen=100&max_depth=100") {
+		t.Error("the src listing was asked at the slash branch rather than its commit")
 	}
 }
 

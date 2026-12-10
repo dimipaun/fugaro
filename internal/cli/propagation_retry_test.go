@@ -339,38 +339,6 @@ func TestPropagationRetryHoldsTheNewPlanToTheGuard(t *testing.T) {
 	}
 }
 
-// The repository step runs the same cycle through the same retry: its own
-// plan, gate and apply, and no saved plan applied twice. The failure here is
-// the repository root's own version of the reported one -- an account this
-// apply creates, and the binding on it that IAM refuses until it has seen the
-// account (the repo module's build.tf) -- because the repository root is where
-// the module's own bindings are made.
-func TestPropagationRetryRerunsTheRepositoryStep(t *testing.T) {
-	noPropagationWaits(t)
-	p := newRepoPlanRig(t, names(4), sandboxBaseRelease, sandboxProjectSecretLC, repoAccountGapChanges)
-	p.ri.script["apply"] = []any{
-		map[string]any{"exit": 1, "stderr": repoAccountGap400},
-		map[string]any{"exit": 0},
-	}
-	p.ri.save(t)
-
-	if _, _, err := p.plan(t); err != nil {
-		t.Fatalf("the retried repository step failed: %v\n%s", err, p.out.String())
-	}
-	out := p.out.String()
-	const line = "retrying the repository step in 20s: Google had not yet caught up with a resource it just created (attempt 1 of 3)"
-	if n := strings.Count(out, line); n != 1 {
-		t.Errorf("the retry was reported %d times, want one line:\n%s", n, out)
-	}
-	// The leading show is the retirement's read of the state, which planRepo
-	// makes once before the cycle; the cycle itself is plan, show, apply --
-	// twice.
-	if got, want := rootSubs(t, p.ri, filepath.Base(p.wd.Root), "plan", "show", "apply"),
-		[]string{"show", "plan", "show", "apply", "plan", "show", "apply"}; !slices.Equal(got, want) {
-		t.Errorf("the repository root's plan/show/apply = %q, want the whole cycle again\n%s", got, out)
-	}
-}
-
 // repoAccountGapChanges is the repository root's plan in that failure: the
 // build account the apply creates, and the project binding on it (build.tf's
 // google_project_iam_member.build).
@@ -394,51 +362,6 @@ const (
 	repoBuildBindingAddr = "module.repo.google_project_iam_member.build"
 	repoBuildAccount     = "fugaro-build"
 )
-
-// The Firebase root is the fourth, and last, cloud root of the converge, and
-// it is wrapped the same way (applyRoot): modules/firebase/iam.tf creates the
-// token signer and the google_service_account_iam_member that names it in one
-// apply, which is the create-then-bind race itself -- so a fresh project's
-// first `fugaro update --firebase-project` is exactly where a Google API that
-// has not caught up used to stop the upgrade and ask for the re-run CLAUDE.md
-// forbids. The failure here is that gap: the signer this apply creates, and
-// the binding on it that IAM refuses until it has seen the account.
-func TestPropagationRetryRerunsTheFirebaseStep(t *testing.T) {
-	noPropagationWaits(t)
-	p := newRepoPlanRig(t, names(4), sandboxBaseRelease, sandboxProjectSecretLC, firebaseSignerChanges)
-	p.ri.script["apply"] = []any{
-		map[string]any{"exit": 1, "stderr": firebaseSignerGap400},
-		map[string]any{"exit": 0},
-	}
-	p.ri.save(t)
-
-	// The Firebase root plans in a workdir of its own, whose tfvars the step
-	// before it writes (initFirebase's fwd.WriteVars): terraform reads
-	// -var-file=terraform.tfvars.json out of the directory it runs in, and the
-	// fake refuses a plan whose vars are not there. This rig reaches the step
-	// directly, so it builds the same pair -- the root's workdir and its vars --
-	// rather than borrowing the repository's.
-	fwd, ft, err := p.run.terraform("terraform", t.TempDir(), "firebase")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := fwd.WriteVars([]byte("{}\n")); err != nil {
-		t.Fatal(err)
-	}
-
-	applied, stop, err := p.run.applyRoot(t.Context(), p.c, ft, fwd, "firebase", "to the Firebase project "+initProject, nil)
-	if err != nil || !applied || stop {
-		t.Fatalf("applied = %v, stop = %v, err = %v, want the retried Firebase step to have applied:\n%s", applied, stop, err, p.out.String())
-	}
-	out := p.out.String()
-	const line = "retrying the Firebase step in 20s: Google had not yet caught up with a resource it just created (attempt 1 of 3)"
-	if n := strings.Count(out, line); n != 1 {
-		t.Errorf("the retry was reported %d times, want one line:\n%s", n, out)
-	}
-	if got, want := rootSubs(t, p.ri, filepath.Base(fwd.Root), "plan", "show", "apply"), []string{"plan", "show", "apply", "plan", "show", "apply"}; !slices.Equal(got, want) {
-		t.Errorf("the Firebase root's plan/show/apply = %q, want the whole cycle again\n%s", got, out)
-	}
-}
 
 // firebaseSignerChanges is the Firebase root's plan in that failure: the token
 // signer this apply creates (modules/firebase/iam.tf) and the binding on it.

@@ -196,7 +196,7 @@ func TestProjectLayerSchemaClaudeModels(t *testing.T) {
 }
 
 // TestSchemasDropTheRetiredAuthKey is X2's reading of the two schemas' auth
-// node: release 2 retires agent.auth and defaults.agent.auth (R3), so the
+// node: release 2 retires auth and defaults.auth (R3), so the
 // schemas lose the property and refuse a document that still writes it — the
 // file an editor or a repository's CI validates, and the layer an operator
 // publishes — while config.ParseProjectLayer refuses the same layer. A

@@ -62,7 +62,6 @@ var oldJobNameFiles = map[string][]string{
 		"internal/backend/gcp/names.go",
 		"internal/cli/credentials_serve.go",
 		"internal/cli/doctor.go",
-		"internal/cli/doctor_brokering.go",
 		"internal/cli/doctor_secret_readers.go",
 		"internal/cli/project_status.go",
 		"internal/cli/run.go",

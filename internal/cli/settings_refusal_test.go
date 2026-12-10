@@ -116,7 +116,7 @@ func TestRefusalForAKeyWithoutAWriterKeepsTheFamilySentence(t *testing.T) {
 	}
 }
 
-// TestRetiredAgentAuthIsRefusedByTheGenericPath: the retired `agent.auth` row
+// TestRetiredAgentAuthIsRefusedByTheGenericPath: the retired `auth` row
 // stays for the read (D3766, D3761) and the generic path writes it no more
 // (RA20). Its owner is the routing family's, so `settings set` refuses it and
 // names the command that writes what replaced it — the same shape the grades'

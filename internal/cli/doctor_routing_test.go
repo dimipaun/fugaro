@@ -166,7 +166,7 @@ func doctorRoutingEntry(t *testing.T, slug, credential string) string {
 
 // TestDoctorRouting is RT7's own reading of the project's routing table: one
 // sub-test per report, plus the one report it no longer makes (the repository's
-// auth mode).
+// auth setting).
 func TestDoctorRouting(t *testing.T) {
 	// The red step: a table with an entry that reaches nothing. It fails doctor
 	// and not --strict alone, because a launch of this project is refused on it
@@ -514,7 +514,7 @@ func TestDoctorRouting(t *testing.T) {
 		})
 	})
 
-	// What doctor no longer reports: a repository's auth mode. The check that
+	// What doctor no longer reports: a repository's auth setting. The check that
 	// read it is gone, and neither the run nor the registries the views read
 	// carry it.
 	t.Run("no auth mode", func(t *testing.T) {

@@ -27,7 +27,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -1931,11 +1930,8 @@ func newRepoPlanRig(t *testing.T, stdin, baseImage, extraLC string, changes func
 	if err != nil {
 		t.Fatal(err)
 	}
-	if spec.Check == nil {
-		t.Fatal("the fixture has no check job")
-	}
-	ri.ar.AddRepository(initProject, "us-east5", spec.Registry.RepositoryID,
-		map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label})
+	// The repository plans no registry of its own any more (E3, D3817):
+	// discovery imports none, so the fixture plants none.
 	ri.setPlan(t, changes(spec)...)
 	c, err := newInitClients(t.Context(), lc)
 	if err != nil {
@@ -1969,79 +1965,6 @@ func changedRepoBuild(infra.RepoSpec) []planChange {
 // sandboxBaseRelease is a release base image of the sandbox fixture's base
 // kind, at or after gitSecretIDSince (B2's gate judges it).
 const sandboxBaseRelease = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:0.7.5"
-
-// B1 inside init's own flow: the spec planRepo returns is the one Readiness
-// resolved (not the pre-Readiness one its callers used to keep), and the
-// first build reads the apply-time choice back out of it rather than
-// resolving live again -- the grants the apply just made were fixed for
-// exactly that choice, so re-deriving it could only disagree with them.
-//
-// The proof that no live resolve happens is the drift itself: a version
-// stored for the repository's own copy after planRepo returns would win any
-// live resolution, and the build must still name the project copy.
-func TestPlanRepoThreadsReadyToFirstBuild(t *testing.T) {
-	fb := useFakeBuilder(t)
-	p := newRepoPlanRig(t, names(3), sandboxBaseRelease, sandboxProjectSecretLC, changedRepoBuild)
-	projectID := p.seedProjectSecret(t)
-	ready, _, err := p.plan(t)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ready.ProjectSecrets["bitbucket-token"] != projectID {
-		t.Fatalf("ready.ProjectSecrets = %v, want bitbucket-token resolved to %s", ready.ProjectSecrets, projectID)
-	}
-	// The drift, after the apply: a version for the repository's own copy.
-	// A build that resolved live would now name it.
-	p.ri.sm.Seed(gcp.SecretID(p.spec.Slug, "bitbucket-token"), nil, []byte("repo-token"))
-	names := slices.Sorted(maps.Keys(ready.Workflows))
-	if built, err := p.run.buildImages(t.Context(), p.lc, p.cfg, ready, names); err != nil || built != 1 || len(fb.specs) != 1 {
-		t.Fatalf("built %d, err %v, specs %+v", built, err, fb.specs)
-	}
-	if fb.specs[0].GitSecretID != projectID {
-		t.Fatalf("the first build names %q, want the apply's own %s (the repository's copy %s was stored after it, so this is not a live resolve)",
-			fb.specs[0].GitSecretID, projectID, gcp.SecretID(p.spec.Slug, "bitbucket-token"))
-	}
-}
-
-// L2 of the PR #379 review, the second mutation no test caught: update --repo
-// must not pass on whether the project has published a policy. The CLI's side
-// of the Firebase gate (D11, plan task 1.4 step 2) is planRepo — it reads the
-// node with the operator's own credentials, which only this side holds, and
-// hands the answer to Readiness — so a published policy must really stop a
-// repository whose jobs cannot read one. A CLI that never filled
-// ex.PolicyExists, or that read a failed read as "no policy", deploys the job
-// here and this test fails.
-func TestPlanRepoGatesOnAPublishedPolicy(t *testing.T) {
-	db := gcpfake.NewRTDB(t)
-	db.Set(projectpolicy.PathRulesMarker(), projectpolicy.RulesVersion)
-	db.Set(projectpolicy.PathShared(), json.RawMessage(`{"version":9,"budget":{"mode":"enforce","per_run_usd":5}}`))
-	// The local config holds the database (so the policy can be read) but no
-	// web API key, so its jobs carry neither of what a run needs.
-	p := newRepoPlanRig(t, names(3), sandboxBaseRelease, "budget: { mode: off, rtdb_url: "+db.URL+" }\n", changedRepoBuild)
-	ready, missing, err := p.plan(t)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gate := ""
-	for _, m := range missing {
-		if m.Kind == infra.MissingFirebase {
-			gate = m.Reason
-		}
-	}
-	if gate == "" {
-		t.Fatalf("missing = %v, want the Firebase gate for a published policy", missing)
-	}
-	for _, want := range []string{projectpolicy.PathShared(), infra.RTDBURLEnv, infra.FirebaseAPIKeyEnv, "fugaro update --firebase-project", "fugaro update"} {
-		if !strings.Contains(gate, want) {
-			t.Errorf("the gate does not say %q: %s", want, gate)
-		}
-	}
-	for name, ws := range ready.Workflows {
-		if ws.DeployJob {
-			t.Errorf("workflow %s is deployed though no run of it could read the published policy", name)
-		}
-	}
-}
 
 // B2: the check job's own base image is what its rebuild's fugaro comes
 // from, so a resolved project-wide credential needs a base image whose

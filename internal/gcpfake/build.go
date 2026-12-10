@@ -58,6 +58,13 @@ type Build struct {
 
 	// FailStep ends the build FAILURE at this step, before its effect.
 	FailStep string
+	// ScanReport is the report a build that FailStep stops at catalog-scan
+	// hands back as that step's builder output: the leak scan's findings
+	// (images/scan.sh's SCAN_REPORT, one "<rule>\t<path>\t<severity>" line
+	// each), which Cloud Build reads back per step whether or not the step
+	// succeeded. Empty hands back none, and the build reads as one whose scan
+	// report could not be read.
+	ScanReport string
 	// Steps are hooks by step ID, run in the build's workspace directory
 	// with the fake locked, so a hook must not call the fake.
 	Steps map[string]func(dir string) error
@@ -183,6 +190,9 @@ func (f *Build) run(id string, req map[string]any) *buildRun {
 			return r
 		}
 		if sid == f.FailStep {
+			if sid == "catalog-scan" && f.ScanReport != "" {
+				r.outputs[i] = base64.StdEncoding.EncodeToString([]byte(f.ScanReport))
+			}
 			return fail("failed")
 		}
 		if hook := f.Steps[sid]; hook != nil {
@@ -289,16 +299,20 @@ func (f *Build) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		if subs, ok := req["substitutions"].(map[string]any); ok {
 			out["substitutions"] = subs
 		}
-		if status == "SUCCESS" && !f.NoResults {
-			if f.NoStepOutputs {
-				name := ""
-				if subs, ok := req["substitutions"].(map[string]any); ok {
-					name, _ = subs["_IMAGE"].(string)
-				}
-				out["results"] = map[string]any{"images": []any{map[string]any{"name": name + ":latest", "digest": run.digest}}}
-			} else {
-				out["results"] = map[string]any{"buildStepOutputs": run.outputs}
+		switch {
+		case status == "SUCCESS" && !f.NoResults && f.NoStepOutputs:
+			name := ""
+			if subs, ok := req["substitutions"].(map[string]any); ok {
+				name, _ = subs["_IMAGE"].(string)
 			}
+			out["results"] = map[string]any{"images": []any{map[string]any{"name": name + ":latest", "digest": run.digest}}}
+		case status == "SUCCESS" && !f.NoResults:
+			out["results"] = map[string]any{"buildStepOutputs": run.outputs}
+		case f.ScanReport != "" && run.failAt >= 0:
+			// A failed build whose leak scan wrote a report carries that step's
+			// builder output, as Cloud Build reads it per step whether or not
+			// the step succeeded.
+			out["results"] = map[string]any{"buildStepOutputs": run.outputs}
 		}
 		writeJSON(w, http.StatusOK, out)
 	case r.Method == http.MethodGet && registryRE.MatchString(p):
