@@ -23,6 +23,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -102,32 +103,10 @@ func refuseBitbucketTokenReadInAgent(getenv func(string) string) error {
 	return refuseKeyReadInAgent(getenv, checkBitbucketTokenFlag, "the credentials service's bundle, which holds the Bitbucket token")
 }
 
-// credentialsServiceDeploys is the set of workflow keys repo's own root
-// deploys a job for — the keys a job account, and so a roles/run.invoker
-// grant, can exist for — or nil where the local config names no such
-// repository.
-//
-// A per-repository job carries no account segment any more (JX6): the root
-// deploys one job per workflow, and every other key the credentials service's
-// table lists for the repository is a retired per-account variant no job, and
-// no job account, answers to. So a row whose key is not a workflow name here
-// is skipped rather than reported missing — it is what `fugaro update` retires.
-func credentialsServiceDeploys(lc *localcfg.Config, repo string) map[string]bool {
-	r, ok := lc.Repos[repo]
-	if !ok {
-		return nil
-	}
-	out := map[string]bool{}
-	for _, w := range r.Workflows {
-		out[w] = true
-	}
-	return out
-}
-
 // doctorCredentialsServiceDeployed is doctor's "credentials-service-deployed"
 // check: what the installation's credentials service is, said in one line —
-// converged on or not, deployed or not, and, when it is deployed and every job
-// account may invoke it, whether it has anything to serve with.
+// converged on or not, deployed or not, and, when it is deployed and its
+// invoker grant is in place, whether it has anything to serve with.
 //
 // The ruling of 2026-11-05 (docs/credentials-service/default-on.md) is what
 // makes the states behind that one AHEAD of it doctor's business: the release
@@ -175,12 +154,22 @@ func credentialsServiceDeploys(lc *localcfg.Config, repo string) map[string]bool
 // re-applied and the service created, and the empty verify route, whose list is
 // written into the service by that apply and not by a publish.
 //
+// The grant it reads is ONE, and it is the installation's. Every launch of this
+// project runs on a profile job as the same account
+// (identitywire.ProfileJobAccount), and the installation root writes that one
+// account roles/run.invoker on the service
+// (google_cloud_run_v2_service_iam_member.profile_job_invoker). No repository
+// holds a grant of its own any more, so the check judges the single account
+// once and the fix is the ordinary `fugaro update`: an update re-applies the
+// installation root wherever it is run from — a checkout or none — and that
+// apply writes the grant for every repository at once.
+//
 // Both halves of the deployed service's state are read from the service's own
-// IAM policy, which is where the module writes the grant: one member, the
-// job's own account, roles/run.invoker on that one service. The project's
+// IAM policy, which is where the root writes the grant: one member, the
+// profile job's account, roles/run.invoker on that one service. The project's
 // policy is deliberately not read a second time — doctor reads it once, for
 // the reads that ask it a question no other answer covers
-// (TestDoctorSecretManagerChecksReadsTheProjectPolicyOnce) — so a job account
+// (TestDoctorSecretManagerChecksReadsTheProjectPolicyOnce) — so an account
 // granted the role at project level instead reads as missing, which is not
 // what an installation writes and is said in the fix. A service that is not
 // there is answered by Cloud Run as NOT_FOUND, which is the only way to see
@@ -192,16 +181,6 @@ func credentialsServiceDeploys(lc *localcfg.Config, repo string) map[string]bool
 // an installation mid-opt-in (the block written, the apply that creates the
 // service still to come) is a legitimate state, and --strict is where that is
 // a failure.
-//
-// The table it compares is the service's own (infra.CredentialsJobAccounts),
-// which is deliberately every account a repository MIGHT run under: the
-// service is the fail-closed side, and a row for an account no job exists for
-// costs it nothing, while a missing row refuses a real caller. The grants are
-// not that table: they are one per job a repository's root deploys
-// (modules/workflow/sa.tf), so a row whose repository deploys no such job can
-// never hold one and is not a missing grant. credentialsServiceDeploys is
-// where the two are told apart, and it is what keeps the line from naming a
-// switched repository for a variant its cascade root does not deploy.
 func doctorCredentialsServiceDeployed(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	const id = "credentials-service-deployed"
 	if lc.CredentialsService == nil {
@@ -213,10 +192,6 @@ func doctorCredentialsServiceDeployed(ctx context.Context, lc *localcfg.Config) 
 		return []doctorCheck{{ID: id, Severity: "warning", unread: true,
 			Problem: fmt.Sprintf("the credentials service could not be read. The installation has opted into the credentials service (%s), and %s could not be read: whether it is deployed and whether its callers may invoke it could not be checked", infra.CredentialsServiceName, what),
 			Fix:     "rerun doctor with your credentials and the Cloud Run API available, or check by hand: " + selfCommand() + " update re-applies the installation and its service"}}
-	}
-	jobs, err := infra.CredentialsJobAccounts(lc)
-	if err != nil {
-		return unreadable("the job accounts that may call it (" + oneLineCLI(err.Error()) + ")")
 	}
 	if lc.Endpoints.NoAuth && lc.Endpoints.Run == "" {
 		return unreadable("the Cloud Run service " + infra.CredentialsServiceName + ", in a test configuration")
@@ -237,98 +212,32 @@ func doctorCredentialsServiceDeployed(ctx context.Context, lc *localcfg.Config) 
 		return unreadable("the IAM policy of the Cloud Run service " + infra.CredentialsServiceName + " (" + oneLineCLI(err.Error()) + ")")
 	}
 	bindings := bindingsOf(pol.Bindings, runBindingFields)
-	var (
-		missing []string
-		// missingRepos is the repositories those accounts belong to, once each
-		// and in the order they first appear: one repository may have several
-		// workflows whose accounts the service does not admit, and the fix is
-		// one command per repository, not one per workflow.
-		missingRepos []string
-		unread       []string
-	)
-	deployed := map[string]map[string]bool{}
-	for _, j := range jobs {
-		if _, cached := deployed[j.Repo]; !cached {
-			deployed[j.Repo] = credentialsServiceDeploys(lc, j.Repo)
-		}
-		if set := deployed[j.Repo]; set != nil && !set[j.Workflow] {
-			continue
-		}
-		slug, err := task.Slug(j.Provider, j.Repo)
-		if err != nil {
-			// A repository whose provider the local config does not name: the
-			// same entry refuses the credentials stage, which is where it is
-			// worth saying, and a job account cannot be derived here.
-			continue
-		}
-		member := "serviceAccount:" + gcp.ServiceAccountID(slug, j.Workflow) + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
-		granted, unknown := invokerGranted(bindings, member)
-		switch {
-		case granted:
-		case unknown:
-			unread = append(unread, pluginwire.Printable(j.Repo)+" ("+pluginwire.Printable(j.Workflow)+")")
-		default:
-			missing = append(missing, pluginwire.Printable(j.Repo)+" ("+pluginwire.Printable(j.Workflow)+")")
-			if !slices.Contains(missingRepos, j.Repo) {
-				missingRepos = append(missingRepos, j.Repo)
-			}
-		}
-	}
+	member := "serviceAccount:" + identitywire.ProfileJobAccount(lc.GCPProject)
+	granted, unknown := invokerGranted(bindings, member)
 	switch {
-	case len(missing) == 0 && len(unread) == 0:
+	case granted:
 		return doctorCredentialsServiceServing(ctx, lc, id)
-	case len(missing) == 0:
-		// The one state of the grant's own read: every account the table names
-		// either holds the role or could not be judged, so what the line says is
-		// that nothing was read — the marker, not the sentence, is what tells a
-		// reader of this check (and the workspace's own read of a member's
-		// service) that this is doctor's state rather than the service's.
+	case unknown:
+		// The one state of the grant's own read: the account either holds the
+		// role or could not be judged, so what the line says is that nothing was
+		// read — the marker, not the sentence, is what tells a reader of this
+		// check (and the workspace's own read of a member's service) that this is
+		// doctor's state rather than the service's.
 		return []doctorCheck{{ID: id, Severity: "warning", unread: true,
-			Problem: fmt.Sprintf("the credentials service's invoker grant could not be read. The credentials service %s is deployed, and whether %s may invoke it could not be checked: a custom role on its or the project's policy could not be read", infra.CredentialsServiceName, strings.Join(unread, ", ")),
+			Problem: fmt.Sprintf("the credentials service's invoker grant could not be read. The credentials service %s is deployed, and whether %s may invoke it could not be checked: a custom role on its or the project's policy could not be read", infra.CredentialsServiceName, pluginwire.Printable(member)),
 			Fix:     "rerun doctor with the IAM API available, or read the policy yourself: gcloud run services get-iam-policy " + infra.CredentialsServiceName}}
 	}
-	// The fix names the other half of the grant as well, because an operator
-	// who reads the command alone would run it at a repository the switch is
-	// held off for and get no grant: the grant is written by a repository's own
-	// root and only where its record says the switch is on, so a repository has
-	// to hold the switch first — a record saying its root was
-	// applied with the service on, and a bundle entry the service can serve its
-	// runs under. That state is worth saying in the problem too, and it is the
-	// one where the published policy's proxy: true reads as a promise the
-	// installation keeps: nothing about such a repository is brokered, and its
-	// runs hold the Bitbucket token on their own job.
-	// The fix names the repositories rather than a placeholder, and the sentence
-	// above it names them too, because both are the check's own and the one
-	// screen prints only these two lines: a fix saying "each repository named
-	// above" pointed at names no line printed. Each name goes in the words
-	// around the command and never as its argument: `--repo` takes the
-	// checkout's PATH (or nothing, which is the checkout the command runs in),
-	// so a name there is refused (loadCheckoutResolved, image.go). The project
-	// is named with it because a checkout alone does not select one where this
-	// machine holds several project configs, and the config doctor read is the
-	// one whose service is short a grant, so the command has to be that
-	// project's. The first sentence ends at the command and nothing else rides
-	// in it, because the default view prints the first sentence alone
-	// (doctorShortFix): it is the line a reader copies, and every word after
-	// it is one the line does not need. One command serves a repository however
-	// many of its workflows are missing, and missingRepos holds each repository
-	// once.
-	names := make([]string, len(missingRepos))
-	for i, repo := range missingRepos {
-		names[i] = pluginwire.Printable(repo)
-	}
-	command := selfCommand() + " update --project " + pluginwire.Printable(lc.Name) + " --repo"
-	where := "from a checkout of " + names[0] + ", run " + command
-	sentence := "the credentials service does not admit " + names[0] + "'s job account."
-	if len(names) > 1 {
-		where = "from a checkout of each of " + strings.Join(names, ", ") + ", run " + command
-		sentence = "the credentials service does not admit job accounts of " + strings.Join(names, ", ") + "."
-	}
+	// The grant is one, and every repository of the project shares it: the fix
+	// names the ordinary update and nothing else. The installation root writes
+	// the grant, and `fugaro update` re-applies that root wherever it is run
+	// from, so there is no repository to name and no `--repo` to pass. The first
+	// sentence ends at the command and nothing else rides in it, because the
+	// default view prints the first sentence alone (doctorShortFix): it is the
+	// line a reader copies.
 	return []doctorCheck{{ID: id, Severity: "warning",
-		Problem: fmt.Sprintf("%s The credentials service %s is deployed and grants no %s to %s: a run of %s that is on the switch would fail to fetch a model credential%s. The grant follows the switch, and the switch follows a repository's own root: a repository whose root was applied with the service on reaches the service, and one that has not has no grant: the published policy's proxy: true is inert for it — it brokers nothing, and its runs hold their own Bitbucket token instead of being served one",
-			sentence, infra.CredentialsServiceName, runInvokeRoles[0], strings.Join(missing, ", "), strings.Join(missing, ", "),
-			noteIfAny("; not read: "+strings.Join(unread, ", "), len(unread) > 0)),
-		Fix: where + ". The command grants each repository's job accounts " + runInvokeRoles[0] + " on the service. For one of them the switch is held off until it holds: the service on for that repository's own root (" + selfCommand() + " update in its checkout) and a model credential in the service's bundle (" + selfCommand() + " creds set). Until then the switch is off for that repository, proxy: true is inert, and its runs hold their own Bitbucket token"}}
+		Problem: fmt.Sprintf("the credentials service does not admit the installation's job account. The credentials service %s is deployed and grants no %s to %s: every run of this project runs on the profile job as that one account, so a run on the switch would fail to fetch a model credential. The grant is the project's and it is written once: an ordinary %s writes it for every repository at once",
+			infra.CredentialsServiceName, runInvokeRoles[0], pluginwire.Printable(member), selfCommand()+" update"),
+		Fix: "run " + selfCommand() + " update (re-applies the installation root, which grants the installation's job account " + runInvokeRoles[0] + " on the service)"}}
 }
 
 // doctorCredentialsServiceServing is the rest of
