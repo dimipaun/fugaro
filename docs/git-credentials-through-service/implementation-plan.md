@@ -2,9 +2,9 @@
 
 **Status: plan only; nothing is implemented; no task approved.** Each task needs the owner's explicit go before any run starts. Every task is a security path (`internal/credsvc`, `internal/creds`, git providers, Terraform IAM and mounts, write guards, `SECURITY.md`, `.claude/rules`): each gets an independent security review (`fugaro review --pr N`), and landing needs the owner's word.
 
-This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), which wins where they differ. D3900–D3907 were answered by the owner on 2026-12-09; D3903 is not the recommendation (person Bitbucket reads go through the proxy, the read consumer goes); D3900 was amended after review (Bitbucket only) and confirmed.
+This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), which wins where they differ. D3900–D3908 were answered by the owner on 2026-12-09; D3903 and D3908 are not the recommendation (person Bitbucket reads go through the proxy and the read consumer goes; the act route carries state saves too); D3900 (Bitbucket only) and D3907 (the operators) were amended after review and confirmed.
 
-Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer onto the service and copies stored values into its bundle, leaving the App key's mounts and the Secret Manager copies in place, unread; **release 2** (G20–G24) removes them, the read consumer and the git names of `secrets set`.
+Two releases (D3906): **release 1** (G1–G16b, G25) moves every reader and writer onto the service and copies stored values into its bundle, leaving the App key's mounts and the Secret Manager copies in place, unread; **release 2** (G20–G24) removes them, the read consumer and the git names of `secrets set`.
 
 ## Conventions every task follows
 
@@ -20,24 +20,37 @@ Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer on
 | No raw git credential leaves the service, to a person or a job | G1, G2, G3, G11, G20 |
 | A person route acts only on a repository in the inventory and audits each request, failing closed | G1, G2, G3 |
 | A person proxy request can only read | G1 |
-| The act route admits owners only, the service's own audience only, writes only `fugaro/starter-fugaro-yaml` or `fugaro/state-<stamp>`, create-only, never a run branch, ten per hour per repository | G2 |
+| The act route admits the operators only, the service's own audience only, writes only `fugaro/starter-fugaro-yaml` or `fugaro/state-<stamp>`, create-only, never a run branch, ten per hour per repository | G2 |
 | An agent session is refused by the CLI before it calls the act route | G7 |
 | The coordinator keeps its narrow permission set | G1, G10 |
 | A run in flight on release N-1 still admits and finishes: the node keeps `proxy: true` | G12, Check 1102 |
+| A machine that has not run update still loads its config: the `proxy` field stays declared | G12b |
+| A state save writes only under the node's `reports_commit` | G2, G7 |
+| Two repositories never fold to one token name | G14 |
 | `fugaro update` alone migrates: values copied, `proxy` key removed, copies retired, one line each, skips naming their cause | G13a, G14, G21 |
 | Both a bundle value and a copy: the bundle wins, one line | G14 |
 | The service unreachable: a run halts (D143); a local command fails at once naming `fugaro doctor` (R6) | G4, G7, G8 |
 
 ## Slice 1 (release 1): the service routes
 
-### G1: person reads through the Bitbucket proxy; the coordinator's class (tier medium)
-- Acceptance: a person (`VerifyPersonCaller`) and the coordinator reach the proxy prefix for one repository in the inventory, dispatched in `aheadOfTheSharedParse` like a build; `gitproxy.Decide` admits reads only; each request is audited with caller and repository; the coordinator is admitted to `GitHubReadPath` minting `CoordinatorTokenPermissions` (R2, R5).
-- Files: `internal/credsvc/bitbucketproxy_person.go` (new), `internal/credsvc/bitbucketproxy_person_test.go` (new), `internal/credsvc/scope_installation.go`, `internal/credsvc/auth.go`, `internal/credsvc/githubread.go`.
-- Tests: `TestPersonProxyReadsOneRepository`, `TestPersonProxyRefusesWrite`, `TestPersonProxyRefusesRepoOutsideInventory`, `TestPersonProxyCrossClass`, `TestCoordinatorGitHubReadIsNarrow`.
-- Command: `go test ./internal/credsvc/ -run 'TestPersonProxy|TestCoordinatorGitHubRead' -count=1`.
-- Red step: `TestPersonProxyReadsOneRepository` fails while the proxy prefix needs a run or build identity.
+### G1: person reads through the Bitbucket proxy (tier medium)
+- Acceptance: a person (`VerifyPersonCaller`) or the coordinator (`VerifyReadCaller`) reaches the proxy prefix for one repository in the inventory, marked by its own header, dispatched in `aheadOfTheSharedParse` and in `ServeHTTP` in agreement (`TestInstallationScopeIsTodaysBehaviour` updated), refusing run-identity headers by name; `gitproxy` gains read calls (file contents, branch list, refs) for that class only, a run's admission unchanged; each request is audited with caller and repository (R5).
+- Files: `internal/credsvc/bitbucketproxy_person.go` (new), `internal/credsvc/bitbucketproxy_person_test.go` (new), `internal/credsvc/scope_installation.go`, `internal/credsvc/server.go`, `internal/gitproxy/rules.go`.
+- Tests: `TestPersonProxyReadsContents`, `TestPersonProxyRefusesWrite`, `TestPersonProxyRefusesRepoOutsideInventory`, `TestPersonProxyRefusesRunHeaders`, `TestPersonProxyCrossClass`, `TestRunProxyAdmitsNoNewCall`, `TestInstallationScopeIsTodaysBehaviour`.
+- Command: `go test ./internal/credsvc/ ./internal/gitproxy/ -run 'TestPersonProxy|TestRunProxyAdmitsNoNewCall|TestInstallationScopeIsTodaysBehaviour' -count=1`.
+- Red step: `TestPersonProxyReadsContents` fails while the prefix needs a run or build identity and `/src/` is not a named call.
 - Depends on: none.
 - Commit: `credsvc: a person reads a Bitbucket repository through the proxy (D3903)`.
+- Reviewer tier: opus, independent review.
+
+### G1b: the coordinator's GitHub read (tier small)
+- Acceptance: the coordinator is admitted to `GitHubReadPath` as its own class (`VerifyReadCaller`), minting `CoordinatorTokenPermissions`, never the person set (R2).
+- Files: `internal/credsvc/githubread.go`, `internal/credsvc/auth.go`, `internal/credsvc/githubread_coordinator_test.go` (new).
+- Tests: `TestCoordinatorGitHubReadIsNarrow`, `TestCoordinatorNotAPerson`.
+- Command: `go test ./internal/credsvc/ -run 'TestCoordinatorGitHubRead|TestCoordinatorNotAPerson' -count=1`.
+- Red step: `TestCoordinatorGitHubReadIsNarrow` fails while the coordinator is refused.
+- Depends on: none.
+- Commit: `credsvc: the coordinator reads GitHub with its own set`.
 - Reviewer tier: opus, independent review.
 
 ### G1c: the person proxy client (tier small)
@@ -51,17 +64,17 @@ Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer on
 - Reviewer tier: opus, independent review.
 
 ### G2: the Bitbucket act route (tier large)
-- Acceptance: the route of R8: owners only, the service's own audience only, the bundle's narrowest covering token used inside the service, one file pushed on `fugaro/starter-fugaro-yaml` or `fugaro/state-<stamp>`, create-only, base the default branch, the pull request opened or returned; the state-save repository and path from the published designation; ten writes per hour per repository; fail-closed audit naming person, repository and act. Its client lives in `internal/creds` like `labelclient.go` (D3900, D3907).
+- Acceptance: the route of R8: the operators only, the service's own audience only, the bundle's narrowest covering token used inside the service; a starter pushes `fugaro.yaml` on `fugaro/starter-fugaro-yaml` in a repository of the inventory; a state save pushes under the node's `reports_commit.dir` on `fugaro/state-<stamp>` in its `reports_commit.repo`, read by the service from the published node; create-only, base the default branch, the pull request opened or returned; ten writes per hour per repository per instance, in memory, as `MergeMintPath`; fail-closed audit naming person, repository and act. Its client lives in `internal/creds` like `labelclient.go` (D3900, D3907, D3908).
 - Files: `internal/credsvc/personact.go` (new), `internal/credsvc/personact_test.go` (new), `internal/creds/personact.go` (new), `internal/creds/personact_test.go` (new), `internal/credsvc/server.go`.
-- Tests: `TestPersonActOpensPullRequest`, `TestPersonActRefusesNonOwner`, `TestPersonActRefusesPersonAudience`, `TestPersonActRefusesRunBranch`, `TestPersonActRefusesExistingBranch`, `TestPersonActStatePathFromDesignation`, `TestPersonActRateLimited`, `TestPersonActAuditFailsClosed`, `TestPersonActCrossClass`.
+- Tests: `TestPersonActOpensStarterPullRequest`, `TestPersonActStateSaveUnderReportsCommit`, `TestPersonActRefusesOtherStateRepo`, `TestPersonActRefusesNonOperator`, `TestPersonActRefusesPersonAudience`, `TestPersonActRefusesRunBranch`, `TestPersonActRefusesExistingBranch`, `TestPersonActRateLimited`, `TestPersonActAuditFailsClosed`, `TestPersonActCrossClass`.
 - Command: `go test ./internal/credsvc/ ./internal/creds/ -run TestPersonAct -count=1`.
-- Red step: `TestPersonActOpensPullRequest` fails with no route.
-- Depends on: none.
+- Red step: `TestPersonActOpensStarterPullRequest` fails with no route.
+- Depends on: G1 (one file: `server.go`).
 - Commit: `credsvc: a person's Bitbucket push is the service's act (D3900)`.
 - Reviewer tier: opus, independent review.
 
 ### G3: the App and token check route (tier medium)
-- Acceptance: a person route answers the App's installations, and per repository its permissions (signed inside the service; U4), and per bundle Bitbucket token whether Bitbucket accepts it and what it covers; no value is returned; audited; the token probe is limited to six per hour per installation (D3902).
+- Acceptance: a person route answers the App's installations, and per repository its permissions (signed inside the service; U4), and per bundle Bitbucket token whether Bitbucket accepts it and what it covers; no value is returned; audited; the token probe is limited to six per hour per installation per instance, in memory (D3902).
 - Files: `internal/credsvc/personcheck.go` (new), `internal/credsvc/personcheck_test.go` (new), `internal/creds/personcheck.go` (new), `internal/creds/personcheck_test.go` (new), `internal/credsvc/server.go`.
 - Tests: `TestPersonCheckListsInstallations`, `TestPersonCheckReportsAppPermissions`, `TestPersonCheckProbesBitbucketTokens`, `TestPersonCheckReturnsNoValue`, `TestPersonCheckAudited`, `TestPersonCheckProbeRateLimited`, `TestPersonCheckCrossClass`.
 - Command: `go test ./internal/credsvc/ ./internal/creds/ -run TestPersonCheck -count=1`.
@@ -82,14 +95,14 @@ Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer on
 
 ## Slice 2 (release 1): every caller on the service
 
-### G4: Bitbucket reads in `openRepoProvider` (tier small)
-- Acceptance: `bitbucketProviderEnv` reads no secret; `openRepoProvider` opens Bitbucket through `bitbucket.PersonProxy` (F2); a service that cannot be reached fails in one line naming `fugaro doctor` (R6).
+### G4: reads in `openRepoProvider` (tier small)
+- Acceptance: `bitbucketProviderEnv` and the unserved arm of `githubProviderEnv` read no secret (F2, F12); `openRepoProvider` opens Bitbucket through `bitbucket.PersonProxy` and GitHub through the service; a service that cannot be reached fails in one line naming `fugaro doctor` (R6).
 - Files: `internal/cli/catalog_provider.go`, `internal/cli/catalog_provider_service_test.go` (new).
-- Tests: `TestCatalogReadBitbucketThroughService`, `TestCatalogReadReadsNoSecret`, `TestCatalogReadServiceDownOneLine`.
+- Tests: `TestCatalogReadBitbucketThroughService`, `TestCatalogReadReadsNoSecret`, `TestCatalogReadGitHubUnservedReadsNoKey`, `TestCatalogReadServiceDownOneLine`.
 - Command: `go test ./internal/cli/ -run 'TestCatalogRead' -count=1`.
 - Red step: `TestCatalogReadReadsNoSecret` fails while `readSecretValue` is called.
 - Depends on: G1c.
-- Commit: `cli: a Bitbucket repository is read through the service`.
+- Commit: `cli: repositories are read through the service`.
 - Reviewer tier: opus, independent review.
 
 ### G5: read-token callers move to the proxy client (tier medium)
@@ -113,12 +126,12 @@ Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer on
 - Reviewer tier: opus, independent review.
 
 ### G7: Bitbucket enroll starter and state save through the act route (tier medium)
-- Acceptance: the Bitbucket starter and a Bitbucket state save call the act client and read no secret; GitHub keeps the person's login; `agentMarker` refusals stay before the call; the refusal names the service, not `secrets set` (D3900, F3, F5, R8); service down fails in one line (R6).
-- Files: `internal/cli/project_enroll_starter.go`, `internal/cli/workspace_state.go`, `internal/cli/workspace_wiring.go`, `internal/cli/project_enroll_starter_test.go`.
-- Tests: `TestEnrolStarterBitbucketThroughService`, `TestEnrolStarterAgentRefusedBeforeService`, `TestStateSaveBitbucketThroughService`, `TestStateSaveAgentRefused`.
+- Acceptance: the Bitbucket starter and a Bitbucket state save call the act client and read no secret; a state save whose effective designation differs from the node's `reports_commit` is refused in one line naming `fugaro project policy publish`; GitHub keeps the person's login; `agentMarker` refusals stay before the call; the refusal names the service, not `secrets set` (D3900, D3908, R8); service down fails in one line (R6).
+- Files: `internal/cli/project_enroll_starter.go`, `internal/cli/workspace_state.go`, `internal/cli/workspace_wiring.go`, `internal/cli/project_enroll_starter_test.go`, `internal/cli/workspace_state_service_test.go` (new).
+- Tests: `TestEnrolStarterBitbucketThroughService`, `TestEnrolStarterAgentRefusedBeforeService`, `TestStateSaveBitbucketThroughService`, `TestStateSaveLocalDesignationRefused`, `TestStateSaveAgentRefused`.
 - Command: `go test ./internal/cli/ -run 'TestEnrolStarter|TestStateSave' -count=1`.
 - Red step: `TestEnrolStarterBitbucketThroughService` fails while `enrolStarterToken` is read.
-- Depends on: G2. Lands after #5164 (same file).
+- Depends on: G2.
 - Commit: `cli: a Bitbucket push goes through the service (D3900)`.
 - Reviewer tier: opus, independent review.
 
@@ -143,12 +156,12 @@ Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer on
 - Reviewer tier: opus, independent review.
 
 ### G10: the coordinator (tier small)
-- Acceptance: the coordinator reads GitHub through `GitHubReadPath` (its narrow set) and Bitbucket through the person proxy; `coordinatorAppCredential` goes (R2).
+- Acceptance: the coordinator reads GitHub through `GitHubReadPath` (its narrow set) and Bitbucket through the proxy's read class; `coordinatorAppCredential` goes (R2).
 - Files: `ee/coordinator/cli/coordinator.go`, `ee/coordinator/cli/coordinator_service_test.go` (new).
 - Tests: `TestCoordinatorReadsThroughService`.
 - Command: `go test ./ee/coordinator/cli/ -run TestCoordinatorReadsThroughService -count=1`.
 - Red step: fails while the coordinator signs with a mounted key.
-- Depends on: G1c.
+- Depends on: G1c, G1b.
 - Commit: `coordinator: reads through the service, no App key`.
 - Reviewer tier: opus, independent review.
 
@@ -163,13 +176,33 @@ Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer on
 - Reviewer tier: opus, independent review.
 
 ### G12: every Bitbucket repository is admitted (tier medium)
-- Acceptance: `DeriveBitbucketToken` publishes `proxy: true` and `allow_repos` = every Bitbucket repository of the inventory, whatever the local `proxy` key says; the `infra/spec.go` disagreement refusal goes; the runner's halt no longer names `secrets allow --proxy=true` (R7, F1).
-- Files: `internal/projectpolicy/bitbucket.go`, `internal/projectpolicy/bitbucket_all_test.go` (new), `internal/config/project_secrets.go`, `internal/infra/spec.go`, `internal/runner/runner.go`.
-- Tests: `TestEveryBitbucketRepoAdmitted`, `TestProxyFalseStillPublishesTrue`, `TestNoProxyDisagreementRefusal`.
-- Command: `go test ./internal/projectpolicy/ ./internal/infra/ -run 'TestEveryBitbucketRepoAdmitted|TestProxyFalseStillPublishesTrue|TestNoProxyDisagreementRefusal' -count=1`.
+- Acceptance: `DeriveBitbucketToken` takes the inventory and publishes `proxy: true` and `allow_repos` = every Bitbucket repository of it, whatever the local `proxy` key says; its callers pass the inventory (R7).
+- Files: `internal/projectpolicy/bitbucket.go`, `internal/projectpolicy/bitbucket_all_test.go` (new), `internal/cli/project_cmd.go`, `internal/cli/project_profile.go`.
+- Tests: `TestEveryBitbucketRepoAdmitted`, `TestProxyFalseStillPublishesTrue`.
+- Command: `go test ./internal/projectpolicy/ ./internal/cli/ -run 'TestEveryBitbucketRepoAdmitted|TestProxyFalseStillPublishesTrue' -count=1`.
 - Red step: `TestProxyFalseStillPublishesTrue` fails while the local key decides.
 - Depends on: none.
 - Commit: `projectpolicy: every Bitbucket repository goes through the proxy`.
+- Reviewer tier: opus, independent review.
+
+### G12b: the switch's readers ignore it (tier medium)
+- Acceptance: `ProjectSecret.Proxy` stays declared so a strict load still accepts it, and nothing reads it: `infra/spec.go`'s disagreement refusal goes; `config/workflow_secrets.go` stops reading it; the runner's halt no longer names `secrets allow --proxy=true` (R7, F21).
+- Files: `internal/config/project_secrets.go`, `internal/config/workflow_secrets.go`, `internal/infra/spec.go`, `internal/runner/runner.go`, `internal/runner/runner_proxy_halt_test.go` (new).
+- Tests: `TestProxyFieldLoadsAndIsIgnored`, `TestNoProxyDisagreementRefusal`, `TestProxyHaltNamesNoFlag`.
+- Command: `go test ./internal/config/ ./internal/infra/ ./internal/runner/ -run 'TestProxyFieldLoadsAndIsIgnored|TestNoProxyDisagreementRefusal|TestProxyHaltNamesNoFlag' -count=1`.
+- Red step: `TestNoProxyDisagreementRefusal` fails while the refusal stands.
+- Depends on: G12 (the node must already admit every repository).
+- Commit: `config: the Bitbucket proxy key is read by nothing`.
+- Reviewer tier: opus, independent review.
+
+### G12c: the CLI's other switch readers (tier small)
+- Acceptance: `doctor_brokering.go` and `secrets_rm.go` read no `proxy` key and report admission from the node (R7).
+- Files: `internal/cli/doctor_brokering.go`, `internal/cli/secrets_rm.go`, `internal/cli/proxy_readers_test.go` (new).
+- Tests: `TestDoctorReadsNoProxyKey`, `TestSecretsRmReadsNoProxyKey`.
+- Command: `go test ./internal/cli/ -run 'TestDoctorReadsNoProxyKey|TestSecretsRmReadsNoProxyKey' -count=1`.
+- Red step: fails while either reads the key.
+- Depends on: G12.
+- Commit: `cli: no command reads the proxy key`.
 - Reviewer tier: opus, independent review.
 
 ### G13a: update: the switch stage goes (tier medium)
@@ -178,7 +211,7 @@ Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer on
 - Tests: `TestUpdateRemovesProxyKey`, `TestUpdateRemovesProxyFalse`, `TestUpdateLeavesARunInFlightRunning`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateRemovesProxy|TestUpdateLeavesARunInFlightRunning' -count=1`.
 - Red step: `TestUpdateRemovesProxyFalse` fails while the 2026-11-18 hold stands.
-- Depends on: G12 (the key may go only once nothing reads it).
+- Depends on: G12b, G12c (the key may go only once nothing reads it).
 - Commit: `update: the Bitbucket proxy is not a switch (D3905)`.
 - Reviewer tier: opus, independent review.
 
@@ -188,14 +221,14 @@ Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer on
 - Tests: `TestSecretsHasNoProxyFlag`.
 - Command: `go test ./internal/cli/ -run TestSecretsHasNoProxyFlag -count=1`.
 - Red step: fails while the flag parses.
-- Depends on: G12.
+- Depends on: G12b.
 - Commit: `secrets: no proxy flag`.
 - Reviewer tier: opus, independent review.
 
 ### G14: update copies git values into the bundle (tier medium)
-- Acceptance: following `update_keys.go`, update copies each `bitbucket-token` and `github-app-key` copy the bundle lacks into it through `creds set`'s writer, as an owner; a repository's own token becomes `bitbucket-token--<name>` with its `bitbucket_tokens` record (R9); the bundle wins when both exist, one line; in an agent session or for a non-owner the step skips with one line naming its cause; an `inFlightSteps` line only if the step can reach a run (D3904).
+- Acceptance: following `update_keys.go`, update copies each `bitbucket-token` and `github-app-key` copy the bundle lacks into it through `creds set`'s writer, as an owner; a repository's own token becomes `bitbucket-token--<name>` with its `bitbucket_tokens` record and R9's collision-free name; the bundle wins when both exist, one line; in an agent session or for a non-owner the step skips with one line naming its cause; an `inFlightSteps` line only if the step can reach a run (D3904).
 - Files: `internal/cli/update_git_copies.go` (new), `internal/cli/update_git_copies_test.go` (new), `internal/cli/update_keys.go`, `internal/cli/init_stages.go`, `internal/cli/update_in_flight.go`.
-- Tests: `TestUpdateCopiesGitValuesIntoBundle`, `TestUpdateBundleWins`, `TestUpdateCopyWritesTokenRecord`, `TestUpdateCopyFoldsSlugName`, `TestUpdateCopySkipsAgentSession`, `TestUpdateCopySkipsNonOwner`.
+- Tests: `TestUpdateCopiesGitValuesIntoBundle`, `TestUpdateBundleWins`, `TestUpdateCopyWritesTokenRecord`, `TestUpdateCopyFoldsSlugName`, `TestUpdateCopyNamesNeverCollide`, `TestUpdateCopyLongSlugFits`, `TestUpdateCopySkipsAgentSession`, `TestUpdateCopySkipsNonOwner`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateCopies|TestUpdateBundleWins|TestUpdateCopy' -count=1`.
 - Red step: `TestUpdateCopiesGitValuesIntoBundle` fails with no step.
 - Depends on: none.
@@ -213,12 +246,12 @@ Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer on
 - Reviewer tier: opus, independent review.
 
 ### G16a: docs, release 1 (tier small)
-- Acceptance: `SECURITY.md` (and `website/content/security.md`, regenerated with `go run ./internal/clidoc`), `docs/git-providers.md`, `docs/project-layer.md`, `docs/dogfooding.md` and `docs/project-claude-accounts.md` describe one holder.
+- Acceptance: `SECURITY.md` (and `website/content/security.md`, regenerated with `go run ./internal/clidoc`), `docs/git-providers.md`, `docs/project-layer.md`, `docs/dogfooding.md` and `docs/project-claude-accounts.md` say every git operation goes through the service, and that the App key's job mounts and the Secret Manager copies remain, unread, until release 2 (O3).
 - Files: `SECURITY.md`, `website/content/security.md`, `docs/git-providers.md`, `docs/project-layer.md`, `docs/dogfooding.md`, `docs/project-claude-accounts.md`.
 - Tests: the Docs filter.
 - Command: `go test ./internal/cli/ -run Docs -count=1`.
 - Red step: a pinned sentence changed in one place only fails.
-- Depends on: G4–G10, G13a, G13b, G14, G15.
+- Depends on: G4–G10, G11, G13a, G13b, G14, G15, G25 (every release-1 task lands before the cut).
 - Commit: `docs: git credentials have one holder`.
 - Reviewer tier: opus, independent review.
 
@@ -235,18 +268,28 @@ Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer on
 ## Slice 3 (release 2): the old copies go
 
 ### G20: no job mounts the App key (tier large)
-- Acceptance: `ServiceHeldSecretNames` holds `github-app-key`; `modules/project` mounts and grants it nowhere; `coordinator_app_key` goes; the rule file says so (F18, R1).
-- Files: `internal/config/providers.go`, `internal/config/providers_test.go`, `deploy/terraform/gcp/modules/project/sa.tf`, `deploy/terraform/gcp/modules/installation/coordinator.tf`, `.claude/rules/credentials-service.md`.
-- Tests: `TestServiceHeldSecretNamesHoldTheAppKey` (replacing `TestServiceHeldSecretNamesAreEmptyUntilTheJobGivesTheAppKeyUp`), the installation root's `terraform test`, the `terraform`-tag module tests.
-- Command: `go test ./internal/config/ -run TestServiceHeldSecretNames -count=1 && go test -tags terraform ./internal/infra/... -count=1 && (cd deploy/terraform/gcp/roots/installation && terraform test) && scripts/gen-golden-plans.sh && terraform fmt -check -recursive deploy/terraform`.
+- Acceptance: `ServiceHeldSecretNames` holds `github-app-key`; `modules/project` mounts and grants it nowhere; the rule file and `docs/git-providers.md`'s pinned sentences say so (F18, R1).
+- Files: `internal/config/providers.go`, `internal/config/providers_test.go`, `deploy/terraform/gcp/modules/project/sa.tf`, `internal/infra/projectjobs_test.go`, `.claude/rules/credentials-service.md`, `docs/git-providers.md`.
+- Tests: `TestServiceHeldSecretNamesHoldTheAppKey` (replacing `TestServiceHeldSecretNamesAreEmptyUntilTheJobGivesTheAppKeyUp`), `projectjobs_test.go`'s mount cases, the Docs filter (`heldSecretsListNamesTheAppKey`), the `terraform`-tag module tests.
+- Command: `go test ./internal/config/ ./internal/infra/ -run 'TestServiceHeldSecretNames|TestProjectJob' -count=1 && go test ./internal/cli/ -run Docs -count=1 && go test -tags terraform ./internal/infra/... -count=1 && terraform fmt -check -recursive deploy/terraform`.
 - Red step: `TestServiceHeldSecretNamesHoldTheAppKey` fails while the list is empty.
 - Depends on: G10, G11, G16b (release 1 shipped).
 - Commit: `infra: no job mounts the App key`.
 - Reviewer tier: opus, independent review.
 
+### G20c: the coordinator's key goes (tier small)
+- Acceptance: `coordinator_app_key` and its installation-root test references go; Check 96's script stops expecting the grant.
+- Files: `deploy/terraform/gcp/modules/installation/coordinator.tf`, `deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl`, `scripts/live-checks/check96.sh`.
+- Tests: the installation root's `terraform test`, golden plans.
+- Command: `(cd deploy/terraform/gcp/roots/installation && terraform test) && scripts/gen-golden-plans.sh && terraform fmt -check -recursive deploy/terraform`.
+- Red step: the root test naming `coordinator_app_key` fails once the resource goes, until updated.
+- Depends on: G10, G16b.
+- Commit: `infra: the coordinator holds no App key`.
+- Reviewer tier: opus, independent review.
+
 ### G20b: the dead `modules/workflow` goes (tier small)
 - Acceptance: `deploy/terraform/gcp/modules/workflow` is deleted; `TestProxiedGitSecretNamesMatchTheModule` and every guard reading it are removed or repointed (F17).
-- Files: `deploy/terraform/gcp/modules/workflow/**` (deleted), `deploy/terraform/terraform_test.go`.
+- Files: `deploy/terraform/gcp/modules/workflow/**` (deleted), `deploy/terraform/terraform_test.go`, `deploy/terraform/proxied_git_test.go`, `deploy/terraform/secret_readers_test.go`.
 - Tests: the `deploy/terraform` package tests.
 - Command: `go test ./deploy/terraform/ -count=1 && terraform fmt -check -recursive deploy/terraform`.
 - Red step: the guard test fails once the module is gone, until repointed.
@@ -260,7 +303,7 @@ Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer on
 - Tests: `TestUpdateRetiresGitCopies`, `TestUpdateKeepsCopyAJobNames`, `TestUpdateRemovesReadConsumer`, `TestUpdateLeavesARunInFlightRunning`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateRetiresGitCopies|TestUpdateKeepsCopyAJobNames|TestUpdateRemovesReadConsumer|TestUpdateLeavesARunInFlightRunning' -count=1`.
 - Red step: `TestUpdateRetiresGitCopies` fails with no class.
-- Depends on: G14, G20, G22a (the consumer entry goes only once nothing reads it).
+- Depends on: G14, G20, G20c, G22a (the consumer entry goes only once nothing reads it).
 - Commit: `update: the git credential copies are retired`.
 - Reviewer tier: opus, independent review.
 
@@ -294,13 +337,13 @@ Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer on
 - Commit: `secrets: git credentials are stored with creds set`.
 - Reviewer tier: opus, independent review.
 
-### G24: the per-repository git secret path goes (tier medium)
-- Acceptance: `gitSecretID`, `runGitCredential`'s repository mode, `jobGitEnv`'s mount and `CatalogBuildSpec`'s unread `GitSecretID` go (D3901, F13).
-- Files: `internal/cli/gitsecret.go`, `internal/cli/gitcred.go`, `internal/cli/imagecheck.go`, `internal/backend/gcp/catalog.go`.
+### G24: the last per-repository git secret path goes (tier medium)
+- Acceptance: `gitSecretID`, `runGitCredential`'s repository mode, `BuildSpec.GitSecretID` and `CatalogBuildSpec`'s unread `GitSecretID` go; the setup/update first build (`submitAndWait`) is deleted if unreachable, else routed through the catalog build (D3901, F13, U3).
+- Files: `internal/cli/gitsecret.go`, `internal/cli/gitcred.go`, `internal/cli/image.go`, `internal/cli/init.go`, `internal/backend/gcp/build.go`.
 - Tests: `TestNoBuildReadsAGitSecret` (new).
 - Command: `go test ./internal/cli/ ./internal/backend/gcp/ -run TestNoBuildReadsAGitSecret -count=1`.
 - Red step: fails while `gitSecretID` exists.
-- Depends on: G16b; **and catalog-builds-are-the-projects E3 (D3817, draft #5106), outside this plan**.
+- Depends on: G16b, G8 (one file: `init.go`).
 - Commit: `image: no build reads a git secret (D3901)`.
 - Reviewer tier: opus, independent review.
 
@@ -308,29 +351,29 @@ Two releases (D3906): **release 1** (G1–G16b) moves every reader and writer on
 
 | Level | Tasks |
 | --- | --- |
-| 0 | G1, G2, G11, G12, G14, G15, G25 |
-| 1 | G1c, G3, G7, G13a, G13b |
-| 2 | G4, G5, G8, G9, G10 |
-| 3 | G6 |
+| 0 | G1, G1b, G11, G12, G14, G15, G25 |
+| 1 | G1c, G2, G12b, G12c |
+| 2 | G3, G4, G5, G7, G10, G13a, G13b |
+| 3 | G6, G8, G9 |
 | 4 | G16a |
 | 5 | G16b (release 1 cut after it) |
-| 6 | G20, G20b, G22a, G24 |
+| 6 | G20, G20b, G20c, G22a, G24 |
 | 7 | G21, G22b |
 | 8 | G23 |
 
-Critical path (from `fugaro plan graph`): G1 → G1c → G4 → G6 → G16a → G16b → G20 → G21 → G23, nine levels; release 1 is six of them. `internal/credsvc/server.go` is written by G2 and G3 (G3 waits on G2) and later G22a; `scope_installation.go` by G1 and G22a.
+Critical path (from `fugaro plan graph`): G1 → G1c → G4 → G6 → G16a → G16b → G20 → G21 → G23, nine levels; release 1 is six of them. `internal/credsvc/server.go` is written by G1, G2 and G3 in that order (G2 waits on G1, G3 on G2) and later G22a.
 
-**Edges broken:** none. **Edges kept:** each with its reason in the graph. **Considered and declined:** a contract over the person routes (client stubs, dispatch in an integration task): with G1 dispatching in `scope_installation.go` and G2 independent, only G3 waits on a route task, and the release boundary dominates the wall clock; `fugaro plan graph` reported no gain for the break in round 0, so none is taken. The decoupling switch (`planning.decoupling`) is on.
+**Edges broken:** none. **Edges kept:** each with its reason in the graph. **Considered and declined:** a contract over the person routes (client stubs, dispatch in an integration task) would let G2 and G3 start beside G1; the release boundary between G16b and G20 dominates the wall clock, and `fugaro plan graph` reported no gain for that break in round 0, so none is taken. The decoupling switch (`planning.decoupling`) is on.
 
-**Shared files:** no level holds two writers of one file. Files written at two levels: `internal/credsvc/server.go` (G2, G3, G22a), `internal/credsvc/scope_installation.go` (G1, G22a), `internal/cli/creds.go` (G15, G22b), `internal/cli/update_in_flight.go` (G13a, G14, G21: levels 1, 0 and 7), `internal/cli/secrets_git.go` (G15, G23), `SECURITY.md`, `website/content/security.md` and `docs/git-providers.md` (G16a, G23), `docs/gcp-live-checklist.md` and `.claude/rules/credentials-service.md` (G16b, G23 or G20).
+**Shared files:** no level holds two writers of one file. Files written at more than one level: `internal/credsvc/server.go` (G1, G2, G3, G22a), `internal/credsvc/scope_installation.go` (G1, G22a), `internal/cli/doctor_brokering.go` (G12c, G9), `internal/cli/init.go` (G8, G24), `internal/cli/creds.go` (G15, G22b), `internal/cli/update_in_flight.go` (G14, G13a, G21), `internal/cli/secrets_git.go` (G15, G23), `docs/git-providers.md` (G16a, G20, G23), `SECURITY.md` and `website/content/security.md` (G16a, G23), `docs/gcp-live-checklist.md` (G16b, G23), `.claude/rules/credentials-service.md` (G16b, G20).
 
-**Estimate:** fugaro 0.37.0's `plan graph` printed no estimate line for this plan (its output carries levels and the critical path only), so none is quoted; any figure would be informational and reserve no budget. 27 runs, each with an independent security review.
+**Estimate:** fugaro 0.37.0's `plan graph` printed no estimate line for this plan (its output carries levels and the critical path only), so none is quoted; any figure would be informational and reserve no budget. 31 runs, each with an independent security review.
 
 ## Checks the plan takes
 
 - **Check 1100** (owner, after release 1 and `fugaro update`): a run on a Bitbucket repository that had `proxy: false` is admitted and pushes through the proxy; `fugaro image build <entry>` on a Bitbucket repository and `fugaro doctor --check-github-app` succeed with the owner's Secret Manager access to the git containers revoked; the service's audit shows each request.
 - **Check 1101** (owner, after release 1): `fugaro project enroll` on a Bitbucket repository with no `fugaro.yaml` opens the starter pull request through the act route; no token appears in any output.
-- **Check 1102** (owner, after release 2): `fugaro update` with a run in flight: the run finishes; no job mounts `github-app-key`; the git copies are gone from Secret Manager (U1).
+- **Check 1102** (owner, after release 2): `fugaro update` with a run in flight: the run finishes and no job mounts `github-app-key`; a second `fugaro update` retires the git copies (the first keeps any a job still named before its apply); they are gone from Secret Manager (U1).
 
 Checks 1103–1109 stay reserved.
 

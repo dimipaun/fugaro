@@ -5,7 +5,7 @@
  "nodes": [
   {
    "id": "G1",
-   "title": "person reads through the Bitbucket proxy; the coordinator's class",
+   "title": "person reads through the Bitbucket proxy",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -16,8 +16,24 @@
      "internal/credsvc/bitbucketproxy_person.go",
      "internal/credsvc/bitbucketproxy_person_test.go",
      "internal/credsvc/scope_installation.go",
+     "internal/credsvc/server.go",
+     "internal/gitproxy/rules.go"
+    ]
+   }
+  },
+  {
+   "id": "G1b",
+   "title": "the coordinator's GitHub read",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/githubread.go",
      "internal/credsvc/auth.go",
-     "internal/credsvc/githubread.go"
+     "internal/credsvc/githubread_coordinator_test.go"
     ]
    }
   },
@@ -89,7 +105,7 @@
   },
   {
    "id": "G4",
-   "title": "Bitbucket reads in `openRepoProvider`",
+   "title": "reads in `openRepoProvider`",
    "run": null,
    "version": null,
    "tier": "small",
@@ -150,7 +166,8 @@
      "internal/cli/project_enroll_starter.go",
      "internal/cli/workspace_state.go",
      "internal/cli/workspace_wiring.go",
-     "internal/cli/project_enroll_starter_test.go"
+     "internal/cli/project_enroll_starter_test.go",
+     "internal/cli/workspace_state_service_test.go"
     ]
    }
   },
@@ -231,9 +248,42 @@
     "paths": [
      "internal/projectpolicy/bitbucket.go",
      "internal/projectpolicy/bitbucket_all_test.go",
+     "internal/cli/project_cmd.go",
+     "internal/cli/project_profile.go"
+    ]
+   }
+  },
+  {
+   "id": "G12b",
+   "title": "the switch's readers ignore it",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
      "internal/config/project_secrets.go",
+     "internal/config/workflow_secrets.go",
      "internal/infra/spec.go",
-     "internal/runner/runner.go"
+     "internal/runner/runner.go",
+     "internal/runner/runner_proxy_halt_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G12c",
+   "title": "the CLI's other switch readers",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/doctor_brokering.go",
+     "internal/cli/secrets_rm.go",
+     "internal/cli/proxy_readers_test.go"
     ]
    }
   },
@@ -354,8 +404,25 @@
      "internal/config/providers.go",
      "internal/config/providers_test.go",
      "deploy/terraform/gcp/modules/project/sa.tf",
+     "internal/infra/projectjobs_test.go",
+     ".claude/rules/credentials-service.md",
+     "docs/git-providers.md"
+    ]
+   }
+  },
+  {
+   "id": "G20c",
+   "title": "the coordinator's key goes",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
      "deploy/terraform/gcp/modules/installation/coordinator.tf",
-     ".claude/rules/credentials-service.md"
+     "deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl",
+     "scripts/live-checks/check96.sh"
     ]
    }
   },
@@ -370,7 +437,9 @@
     "prediction": true,
     "paths": [
      "deploy/terraform/gcp/modules/workflow/**",
-     "deploy/terraform/terraform_test.go"
+     "deploy/terraform/terraform_test.go",
+     "deploy/terraform/proxied_git_test.go",
+     "deploy/terraform/secret_readers_test.go"
     ]
    }
   },
@@ -446,7 +515,7 @@
   },
   {
    "id": "G24",
-   "title": "the per-repository git secret path goes",
+   "title": "the last per-repository git secret path goes",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -456,8 +525,9 @@
     "paths": [
      "internal/cli/gitsecret.go",
      "internal/cli/gitcred.go",
-     "internal/cli/imagecheck.go",
-     "internal/backend/gcp/catalog.go"
+     "internal/cli/image.go",
+     "internal/cli/init.go",
+     "internal/backend/gcp/build.go"
     ]
    }
   }
@@ -472,6 +542,46 @@
    "task": "G3",
    "needs": "G2",
    "reason": "one file: both register a route in internal/credsvc/server.go"
+  },
+  {
+   "task": "G2",
+   "needs": "G1",
+   "reason": "one file: both dispatch in internal/credsvc/server.go"
+  },
+  {
+   "task": "G10",
+   "needs": "G1b",
+   "reason": "needs the coordinator class on GitHubReadPath"
+  },
+  {
+   "task": "G12b",
+   "needs": "G12",
+   "reason": "the node must already admit every repository"
+  },
+  {
+   "task": "G12c",
+   "needs": "G12",
+   "reason": "the node must already admit every repository"
+  },
+  {
+   "task": "G20c",
+   "needs": "G10",
+   "reason": "the coordinator's key goes only once it reads through the service"
+  },
+  {
+   "task": "G20c",
+   "needs": "G16b",
+   "reason": "release 2 follows a shipped release 1"
+  },
+  {
+   "task": "G21",
+   "needs": "G20c",
+   "reason": "a copy is deleted only once no deployed job names it"
+  },
+  {
+   "task": "G24",
+   "needs": "G8",
+   "reason": "one file: internal/cli/init.go"
   },
   {
    "task": "G4",
@@ -510,12 +620,17 @@
   },
   {
    "task": "G13a",
-   "needs": "G12",
+   "needs": "G12b",
+   "reason": "the key may go only once nothing reads it"
+  },
+  {
+   "task": "G13a",
+   "needs": "G12c",
    "reason": "the key may go only once nothing reads it"
   },
   {
    "task": "G13b",
-   "needs": "G12",
+   "needs": "G12b",
    "reason": "the flag may go only once nothing reads the key"
   },
   {
@@ -596,7 +711,7 @@
   {
    "task": "G24",
    "needs": "G16b",
-   "reason": "release 2; also waits on catalog-builds-are-the-projects E3 (D3817, #5106), outside this plan"
+   "reason": "release 2 follows a shipped release 1"
   },
   {
    "task": "G16a",
@@ -635,6 +750,21 @@
   },
   {
    "task": "G16a",
+   "needs": "G11",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G12b",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G12c",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
    "needs": "G13a",
    "reason": "documents what it changes"
   },
@@ -651,6 +781,11 @@
   {
    "task": "G16a",
    "needs": "G15",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G25",
    "reason": "documents what it changes"
   }
  ],
