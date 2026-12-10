@@ -98,17 +98,14 @@ func (e *initEngine) foldBacklog(ctx context.Context) {
 	// repository whose host cannot list the tree is unread, and its line says
 	// why; the folder is not there for it and nothing is assumed about it.
 	//
-	// The list is read here and not taken from the run's own (e.repos, which
-	// memoizes the one the preview read): the preview Checks every stage before
-	// any stage runs, and the address this read opens a repository through is
-	// what the credentials stage's deploy writes into this machine's config —
-	// later in this same run. A fold over the memo would therefore open no
-	// repository on the one run that first publishes the address, and every
-	// folder would wait for an update the HARD RULE says nobody has to run. A
-	// read that still finds no address is a line of its own
-	// (enrolledNoServiceInRun) and never the command the run is already
-	// running.
-	views, _ := enrolledRepos(ctx, enrolledIn{LC: e.lc, ExtraPaths: updateExtraPaths, InRun: true})
+	// The run's own list (e.repos), the one the preview read and every stage
+	// after it sees: the repositories are read once per run, and this step is
+	// no exception (contract-repos.md §The list, memoized per run). That read
+	// comes before the credentials stage's deploy, so on the one run that first
+	// publishes the address every repository is unread, with the reason that
+	// names the read and never the command the run is already running
+	// (enrolledNoServiceInRun).
+	views, _ := e.repos(ctx)
 	// Every folder is read before anything is planned, because an id two
 	// repositories state is refused with both of them in hand (R5).
 	type folder struct {

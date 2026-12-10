@@ -262,21 +262,19 @@ func dropCredentialsServiceBlock(t *testing.T, r *anywhereRig) {
 	}
 }
 
-// TestUpdateFoldsTheListItReadAfterTheDeploy: the fold is a tail step, and the
-// list the run's stages read is the one the preview read — before any stage
-// ran, and so before the credentials stage deploys the service. A fold over
-// that list would open no repository on the one run that first publishes the
-// address, and every folder would wait for an update the HARD RULE says nobody
-// has to run. So the fold reads the repositories again, after the deploy, and
-// this is the run it has to hold: the fixture records no service until the run
-// itself writes the block, and nothing is reported unfolded.
+// TestUpdateFoldsTheMemoizedListAndNamesTheRead: the fold is a tail step, and
+// it reads the run's own list — the one the preview read, once, and every stage
+// and step of the run sees (contract-repos.md §The list). That read comes
+// before the credentials stage's deploy, so on the one run that first publishes
+// the address every repository is unread. The line it leaves must name that
+// read, and never hand the operator the command the run is already running:
+// `fugaro update` from inside `fugaro update`.
 //
-// Both halves are asserted. The run's own list really was read with no address
-// recorded — the repositories' own lines carry that reason, so the fixture is
-// not one where the fold's read could only agree with the memo — and the fold
-// is not what reported them, which is what a fold over the memo would have
-// printed (update_backlog.go's unfoldedWarn).
-func TestUpdateFoldsTheListItReadAfterTheDeploy(t *testing.T) {
+// The fixture records no service until the run itself writes the block, so the
+// run's own read really does find no address — the fold's line is asserted on
+// the reason that names the read, not on a rig where it could only agree with
+// it.
+func TestUpdateFoldsTheMemoizedListAndNamesTheRead(t *testing.T) {
 	r := newAnywhereRig(t, v7Node())
 	currentRelease(t)
 	dropCredentialsServiceBlock(t, r)
@@ -296,7 +294,20 @@ func TestUpdateFoldsTheListItReadAfterTheDeploy(t *testing.T) {
 	if !strings.Contains(account, enrolledNoServiceInRun) {
 		t.Fatalf("the fixture's run read its list with an address already recorded, so the fold's own read is not what this test holds:\n%s", account)
 	}
-	if strings.Contains(account, "was not folded into the backlog") {
-		t.Errorf("the fold reports the repositories its own list could not read, on the run that published the address:\n%s", account)
+	folded := false
+	for _, line := range strings.Split(account, "\n") {
+		if !strings.Contains(line, "was not folded into the backlog") {
+			continue
+		}
+		folded = true
+		if strings.Contains(line, "fugaro update") {
+			t.Errorf("the fold hands the run the command it is running: %s", line)
+		}
+		if !strings.Contains(line, enrolledNoServiceInRun) {
+			t.Errorf("the fold's line does not name the read that found no address: %s", line)
+		}
+	}
+	if !folded {
+		t.Errorf("the fold over the run's own list reported no repository unfolded:\n%s", account)
 	}
 }
