@@ -241,6 +241,7 @@ func TestUpdateKeepsTheVoiceHopOnAnInstallationThatOptedIn(t *testing.T) {
 	r.setPlanAt(t, "installation", installationServicePlan(voiceServiceShape(), "update", r.credentialsRef())...)
 	credentialsOutputs(t, r)
 	seedCredentialsService(t, r, oldCredentialsRef("0.22.3"))
+	seedRepoClaimDeploy(t, r)
 	seedVoiceService(t, r, oldCredentialsRef("0.22.3"))
 	applies := r.captureApplies(t)
 
