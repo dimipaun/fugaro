@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -2339,6 +2340,7 @@ func readHiddenLine(ctx context.Context, f *os.File, prompt io.Writer, text stri
 		if r.err != nil {
 			return nil, userErr("reading the value from the terminal: %v", r.err)
 		}
+		fmt.Fprintf(prompt, "received %d characters\n", utf8.RuneCount(r.b))
 		return r.b, nil
 	case <-ctx.Done():
 		_ = term.Restore(fd, state)

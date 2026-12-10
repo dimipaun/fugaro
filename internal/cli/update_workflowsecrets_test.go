@@ -575,6 +575,56 @@ func TestUpdateSkipsANameWithNoProjectCopy(t *testing.T) {
 	}
 }
 
+// TestUpdateRecordsAnEarlierGrammarCopy: a copy made earlier (secrets set, an
+// older release) with no project copy left is recorded from allow_data_to, and
+// an entry the record already holds is left as it is (#5191).
+func TestUpdateRecordsAnEarlierGrammarCopy(t *testing.T) {
+	for _, k := range agentMarkers {
+		t.Setenv(k, "")
+	}
+	operatorIdentity(t)
+	sm := gcpfake.NewSecrets(t)
+	sm.AllowAccess()
+	sm.Seed(grammarID(t, "api-token"), nil, []byte("v"))
+	sm.Seed(grammarID(t, "kept"), nil, []byte("v"))
+	db := gcpfake.NewRTDB(t)
+	db.Set(budget.PathProject, initProjectName)
+	db.Set(budget.PathMark, map[string]any{"managed_by": "fugaro", "version": 1, "project": initProjectName, "gcp_project": initProject})
+	lc := &localcfg.Config{
+		Version: 1, Name: initProjectName, GCPProject: initProject, Region: "us-east5",
+		Budget:    &localcfg.Budget{Mode: "enforce", PerRunUSD: 5, RTDBURL: db.URL, FirebaseProject: initProject},
+		Endpoints: localcfg.Endpoints{SecretManager: sm.URL + "/", NoAuth: true},
+		WorkflowSecrets: map[string]config.ProjectSecret{
+			"api-token": {AllowDataTo: []string{"acme/*"}},
+			"kept":      {AllowDataTo: []string{"acme/*"}},
+			"unnamed":   {AllowDataTo: []string{"acme/*"}},
+		},
+	}
+	seedDB, err := newBudgetClient(t.Context(), db.URL, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := creds.WriteProjectSecrets(t.Context(), seedDB, func(cur creds.ProjectSecrets, _ bool) (creds.ProjectSecrets, error) {
+		return cur.WithRule("kept", creds.ProjectSecretRule{}), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var w strings.Builder
+	e := &initEngine{lc: lc, r: &initRun{o: &initOptions{door: updateDoor.name}, w: &w}}
+	e.copyWorkflowSecretsToGrammar(t.Context())
+
+	ps, _ := projectSecretsOf(t, db)
+	if rule, ok := ps.Rule("api-token"); !ok || !slices.Equal(rule.Repos, []string{"acme/*"}) {
+		t.Errorf("api-token entry is %+v (held %v); want the config's list:\n%s", rule, ok, w.String())
+	}
+	if rule, _ := ps.Rule("kept"); len(rule.Repos) != 0 {
+		t.Errorf("an existing entry was widened: %+v", rule)
+	}
+	if _, ok := ps.Rule("unnamed"); ok {
+		t.Errorf("an entry was written for a name with no copy: %v", ps.Secrets)
+	}
+}
+
 // TestUpdateRecordsWhatItCopiedBeforeANoReadStopsIt: an operator with no read
 // on one project copy stops the step — every remaining name would be refused
 // the same way — but the names copied before it are recorded, because the
