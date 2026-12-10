@@ -662,11 +662,12 @@ func TestSetupRepoOnboardsAnUnlistedRepositoryAtTheTerminal(t *testing.T) {
 	if strings.Contains(all, "--onboard-repo") {
 		t.Errorf("the gate offered the opt-in flag for a step its own note covered:\n%s", all)
 	}
-	// Past the gate the engine runs as it always did (this rig's local config
-	// has no base image, which it refuses before any cloud call) — that is what
-	// says the repository was let through.
+	// Past the gate the engine runs as it always did and reads the state
+	// bucket before it stops — that is what says the repository was let through.
 	pastGate(t, err)
-	noCloudTouched(t, r, "an unlisted repository at the terminal")
+	if calls := r.calls(t); len(calls) != 0 {
+		t.Errorf("an unlisted repository at the terminal: terraform ran: %q", calls)
+	}
 }
 
 // TestSetupOnboardingIsASeparateAnswerFromTheProjectQuestion: the wizard asks
