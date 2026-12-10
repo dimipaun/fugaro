@@ -137,6 +137,13 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 			seedNamedRepoSecret(t, r, gitprov.KindBitbucket, repo, logical)
 		}
 	}
+	if o.proxy {
+		// The project's own Bitbucket token, the copy the node's proxy forwards
+		// and a shared job mounts instead of the repository's own: without it a
+		// project whose repositories' own copies the update retires would hold
+		// no token at all, which is a state the secrets stage is right to name.
+		putProjectSecret(t, r.sm, initProjectName, config.BitbucketSecret, []byte("stored-before-this-run"))
+	}
 	stubEnrolledRepos(t, func(ctx context.Context, in enrolledIn) ([]repoView, []string) {
 		return rig.readViews(ctx, in), nil
 	})
