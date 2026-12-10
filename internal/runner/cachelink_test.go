@@ -84,7 +84,7 @@ func TestAgentLinkedCacheRootIsNotWrittenBack(t *testing.T) {
 const linkCacheYAML = `version: 1
 project: aurora
 git: { provider: github, base_branch: main }
-agent: { review_rounds: 1 }
+agent: { auth: api-key, review_rounds: 1 }
 workflows:
   app:
     commands:

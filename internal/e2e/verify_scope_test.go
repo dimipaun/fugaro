@@ -222,7 +222,7 @@ func scopeFugaroYAML(t *testing.T) string {
 	}
 	var b strings.Builder
 	b.WriteString("version: 1\nproject: aurora\ngit:\n  provider: github\n  base_branch: main\n" +
-		"agent:\n  triage: false\n  review_rounds: 2\n" +
+		"agent:\n  auth: api-key\n  triage: false\n  review_rounds: 2\n" +
 		"workflows:\n  app:\n    commands:\n      build: sh build.sh\n      test: |\n")
 	for _, line := range strings.Split(strings.TrimRight(block, "\n"), "\n") {
 		b.WriteString("        " + line + "\n")

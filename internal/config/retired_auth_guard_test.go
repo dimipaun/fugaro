@@ -244,12 +244,22 @@ var retiredAuthAllow = []authAllow{
 	// The runner suite's own fixture: the local arms above are switched out of
 	// its baseline key, and every test that reads it reads a local run's file.
 	{path: "testdata/fixture-repo/fugaro.yaml", line: "auth: api-key", why: execHoldWhy},
+	// A harness fixture that is a local run of its own (runnertest sets
+	// Local, and `internal/runner`'s harness says so in as many words): its
+	// file's arm is the arm the run takes, so the line is load-bearing.
+	{path: "ee/governance/runner_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/cachelink_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/layer_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/lockcache_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/provision_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/runnertest/runnertest_test.go", line: "auth: api-key", why: execHoldWhy},
 
 	// -- A fixture cut from a repository that still writes the key, kept for
 	//    the drop: the launch's own read of such a ref is what these exercise
 	//    (D3762, RA20).
 	{path: "internal/cli/cascade_test.go", line: "auth: cascade", why: "a launch fixture that still writes the key, which is the drop its address and mount tests exercise (D3762, RA20)"},
 	{path: "internal/e2e/cloud_test.go", line: "auth: api-key", why: "the e2e fixture strips the key off the shared one, which is the drop a cloud ref reads (D3762, RA20)"},
+	{path: "internal/e2e/verify_scope_test.go", line: "auth: api-key", why: "the scope rig's own file, cut with the key so the rig's strip has one to drop (D3762, RA20)"},
 
 	// -- RA21's two security documents still describe the runs by the retired
 	//    key's values; the sweep found them once the values widened. Rewording
