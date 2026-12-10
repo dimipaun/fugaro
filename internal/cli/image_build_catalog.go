@@ -837,12 +837,20 @@ const commitCheckRemoteTimeout = 20 * time.Second
 // step's failure prints nothing new. A build that stopped at the scan whose
 // report could not be read back says so with the build's log link — the real
 // cause — rather than reading as a scan that refused nothing.
+//
+// The path comes from the image's own filesystem, which the repository's
+// Dockerfile controls, so each line goes through oneLine: a control sequence a
+// crafted filename carries must not reach the terminal or the run log.
 func scanReportContext(res gcp.BuildResult) []string {
 	if !res.ScanFailed {
 		return nil
 	}
 	if lines := image.ScanFindingLines(image.ParseScanFindings(res.ScanReport)); len(lines) > 0 {
-		return lines
+		safe := make([]string, len(lines))
+		for i, line := range lines {
+			safe[i] = oneLine(line)
+		}
+		return safe
 	}
 	return []string{"the scan's findings could not be read back; its log is at " + oneLine(res.LogURL)}
 }

@@ -742,6 +742,32 @@ func TestCatalogBuildNamesTheFindingsAFailedScanRefused(t *testing.T) {
 	}
 }
 
+// TestCatalogBuildNeutralizesAControlInAFindingPath: the path a finding names
+// comes from the image's own filesystem, which the repository's Dockerfile
+// controls, so a filename carrying a terminal escape must not reach the
+// operator's terminal or the run log as one. The line is printed with the
+// sequence neutralized and the rest of the finding still named.
+func TestCatalogBuildNeutralizesAControlInAFindingPath(t *testing.T) {
+	fb, _, _ := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+	stubCatalogProvider(t, map[string]string{".fugaro/base.Dockerfile": catalogBuildFetched})
+	fb.FailStep = "catalog-scan"
+	// OSC 52 (clipboard write) behind an ESC, in the path itself.
+	fb.ScanReport = "aws-access-key-id\t/app/\x1b]52;c;ZG9uZQ\x07config.json\tHIGH\n"
+
+	out, stderr, err := executeBuild(t, "image", "build", "tools", "--base", "b:1")
+	if err == nil {
+		t.Fatalf("the build's scan failed and the command exited zero:\n%s%s", out, stderr)
+	}
+	for what, text := range map[string]string{"stdout": out, "stderr": stderr} {
+		if strings.ContainsRune(text, 0x1b) {
+			t.Errorf("%s carries the report path's escape byte:\n%q", what, text)
+		}
+	}
+	if !strings.Contains(out, "[HIGH] /app/config.json: aws-access-key-id") {
+		t.Errorf("the failure does not name the finding with the path's control neutralized:\n%s", out)
+	}
+}
+
 // TestCatalogBuildSaysWhenTheScanReportCouldNotBeRead: a build that stopped at
 // its leak scan whose report the API did not hand back says so in one line,
 // with the build's log link — the real cause — rather than reading as a scan
