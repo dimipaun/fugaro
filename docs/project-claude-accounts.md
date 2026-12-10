@@ -605,9 +605,9 @@ Per repository checkout, `fugaro doctor` carries three checks for this feature:
   check, so the check returns nothing rather than a line saying so — and a warning when the
   project's secrets could not be listed at all.
 - **`claude-accounts-stored`** — every named account this repository may choose has a stored token,
-  in either scope (the repository's own copy if it has one, the project's otherwise). It is silent
-  when this repository may choose no named account, and a warning — never silence — when the
-  listings could not be made.
+  in either scope (the project's copy where it has one, the repository's own otherwise). It is
+  silent when this repository may choose no named account, and a warning — never silence — when
+  the listings could not be made.
 
 The job and launcher reach lines cover account jobs like any other Cloud Run job: an account job is
 a job, and who may launch it is the launcher's own reach.

@@ -2253,15 +2253,20 @@ func TestDoctorNoStaleScopeWhenTheJobAlreadyMountsTheProjectCopy(t *testing.T) {
 	}
 }
 
-// TestDoctorFlagsStaleScopeWhenTheRepoCopyComesBack: the same repository
-// moving the other way. The deployed job was applied while the project-wide
-// copy was the one Readiness resolved, and a repository copy has since been
-// stored again (`fugaro secrets set github-app-key --repo acme/app`). The
-// job still mounts the project's ID, while the copy Fugaro resolves for it
-// now is the repository's own -- so the warning has to fire in this
-// direction too, or a job keeps reading the project value after the
-// operator moved the name back, with nothing said.
-func TestDoctorFlagsStaleScopeWhenTheRepoCopyComesBack(t *testing.T) {
+// TestDoctorFlagsStaleScopeWhenTheProjectCopyArrives: the same repository
+// moving the other way. Both copies have an enabled version, so the project's
+// is the one Readiness resolves for this name (infra.SecretCandidates,
+// D2313); a deployed job that still mounts the repository's own ID is the
+// stale one and the warning has to fire, or a job keeps reading a value the
+// operator has moved off. The same fixture with the job mounting the
+// project's copy is correct, and says nothing.
+//
+// D2313's door is turned on for this one: TestMain opens it for the package
+// (the repository-scope machinery's own tests need it open), and the state
+// this test is about -- both copies stored, the project's resolving -- only
+// exists with the ruling as the CLI ships it.
+func TestDoctorFlagsStaleScopeWhenTheProjectCopyArrives(t *testing.T) {
+	repoSecretsOn(t)
 	r := projectSecretsRig(t)
 	slug := mustSlug("github", "acme/app")
 	repoID := gcp.SecretID(slug, "github-app-key")
@@ -2269,12 +2274,15 @@ func TestDoctorFlagsStaleScopeWhenTheRepoCopyComesBack(t *testing.T) {
 		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: repoLabel(t, slug), gcp.LabelSecret: "github-app-key"}, []byte("repo-value"))
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
 
-	// The deployed job's own mounted reference: the project-wide copy, as
-	// the apply that ran before this repository had one of its own wrote it.
+	// The deployed job's own mounted reference: the repository's own copy, as
+	// the apply that ran before the project held one wrote it.
 	job := gcp.JobName(slug, "app")
-	r.run.SetJobJSON(job, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+job+`",
+	jobJSON := func(id string) string {
+		return `{"name":"projects/proj-1234/locations/us-east5/jobs/` + job + `",
 	  "template":{"template":{"containers":[{"image":"fake/app","env":[
-	    {"name":"FUGARO_GITHUB_APP_PRIVATE_KEY","valueSource":{"secretKeyRef":{"secret":"`+projID+`","version":"latest"}}}]}]}}}`)
+	    {"name":"FUGARO_GITHUB_APP_PRIVATE_KEY","valueSource":{"secretKeyRef":{"secret":"` + id + `","version":"latest"}}}]}]}}}`
+	}
+	r.run.SetJobJSON(job, jobJSON(repoID))
 
 	out, _, err := execute(t, "doctor", "--json")
 	if err != nil {
@@ -2286,10 +2294,25 @@ func TestDoctorFlagsStaleScopeWhenTheRepoCopyComesBack(t *testing.T) {
 	}
 	c, ok := doctorCheckByID(o.Checks, "project-secret-scope-stale")
 	if !ok || c.OK || c.Severity != "warning" {
-		t.Fatalf("project-secret-scope-stale = %+v, want a warning: the job mounts the project copy and the repository's own copy wins now", c)
+		t.Fatalf("project-secret-scope-stale = %+v, want a warning: the job mounts the repository copy and the project's is the one resolved now", c)
 	}
 	if !strings.Contains(c.Problem, "github-app-key") || !strings.Contains(c.Problem, projID) || !strings.Contains(c.Problem, repoID) {
 		t.Fatalf("problem doesn't name the secret and both copies: %q", c.Problem)
+	}
+
+	// Re-applied: the job mounts the copy resolved now, so there is nothing
+	// to say about it.
+	r.run.SetJobJSON(job, jobJSON(projID))
+	out, _, err = execute(t, "doctor", "--json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	var again doctorOutput
+	if jerr := json.Unmarshal([]byte(out), &again); jerr != nil {
+		t.Fatalf("json: %v\n%s", jerr, out)
+	}
+	if c, ok := doctorCheckByID(again.Checks, "project-secret-scope-stale"); ok && !c.OK {
+		t.Fatalf("project-secret-scope-stale = %+v, want nothing: the job already mounts the resolved copy", c)
 	}
 }
 
