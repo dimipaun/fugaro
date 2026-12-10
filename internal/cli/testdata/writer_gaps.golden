@@ -109,9 +109,7 @@ credentials.backoff.initial	open:writer-unproven
 credentials.concurrency_per_token	open:writer-unproven
 credentials.conformance.name	open:no-writer
 credentials.conformance.type	open:no-writer
-credentials.fallback	open:no-writer
 credentials.stop_after_exhaustion_per_window	open:writer-unproven
-credentials.wait_threshold	open:no-writer
 credentials_service.repo_claim_deployed_at	label:plumbing
 credentials_service.url	label:plumbing
 endpoints.api_keys	label:fake-endpoint

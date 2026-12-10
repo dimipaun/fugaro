@@ -23,19 +23,15 @@ const (
 	newBase = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:0.5.1"
 )
 
-// The rewrite is byte for byte what Repo renders for the new base: the next
-// fugaro update from that local config plans no change to the job.
+// The rewrite is byte for byte what the release behind rendered for the new
+// base, so the job keeps the spec an older fugaro wrote it with and only the
+// base moves. Repo renders no check spec at all any more (D3817), so the
+// rendering it is held to is the fixture's own (legacyM5Spec).
 func TestRewriteCheckSpecEqualsTerraformRendering(t *testing.T) {
-	before, err := Repo(sandboxInputs(t, m5Additions))
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := legacyM5Spec(t, sandboxInputs(t, m5Additions), "web")
 	in := sandboxInputs(t, m5Additions)
 	in.LC.BaseImages = map[string]string{"base": newBase} // the fixture's local config already sets base_images
-	after, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	after := legacyM5Spec(t, in, "web")
 	if before.Check.Image != oldBase || after.Check.Image != newBase {
 		t.Fatalf("fixture: %s, %s", before.Check.Image, after.Check.Image)
 	}
@@ -57,10 +53,7 @@ func TestRewriteCheckSpecEqualsTerraformRendering(t *testing.T) {
 // CheckJobSpec without loss, so it is refused when a base must move; when
 // none moves it is not a change at all, whatever its form.
 func TestRewriteCheckSpecRefusals(t *testing.T) {
-	rs, err := Repo(sandboxInputs(t, m5Additions))
-	if err != nil {
-		t.Fatal(err)
-	}
+	rs := legacyM5Spec(t, sandboxInputs(t, m5Additions), "web")
 	canon := rs.Check.Env[CheckSpecEnv]
 	var m map[string]any
 	if err := json.Unmarshal([]byte(canon), &m); err != nil {
@@ -212,10 +205,7 @@ func specEntry(j map[string]any) map[string]any {
 func checkJobCloud(t *testing.T, edit func(j map[string]any)) (*cloud, RepoSpec, CheckJobOwner) {
 	t.Helper()
 	f := newCloud(t)
-	rs, err := Repo(sandboxInputs(t, m5Additions))
-	if err != nil {
-		t.Fatal(err)
-	}
+	rs := legacyM5Spec(t, sandboxInputs(t, m5Additions), "web")
 	f.run.SetJobJSON(rs.Check.Job, checkJobJSON(t, rs, edit))
 	old := checkJobPoll
 	checkJobPoll = 0
@@ -278,10 +268,7 @@ func workflowJobJSON(t *testing.T, ws WorkflowSpec, repoLabel, image string, edi
 func workflowJobCloud(t *testing.T, edit func(j map[string]any)) (*cloud, RepoSpec, WorkflowSpec, CheckJobOwner) {
 	t.Helper()
 	f := newCloud(t)
-	rs, err := Repo(sandboxInputs(t, m5Additions))
-	if err != nil {
-		t.Fatal(err)
-	}
+	rs := legacyM5Spec(t, sandboxInputs(t, m5Additions), "web")
 	ws := rs.Workflows["web"]
 	f.run.SetJobJSON(ws.Job, workflowJobJSON(t, ws, rs.Label, oldBase, edit))
 	old := checkJobPoll
@@ -312,10 +299,7 @@ func TestApplyCheckJobChangesOnlyImageAndSpec(t *testing.T) {
 	after := f.run.JobJSON("proj-1234", "us-east5", rs.Check.Job)
 	in := sandboxInputs(t, m5Additions)
 	in.LC.BaseImages = toNew
-	rendered, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rendered := legacyM5Spec(t, in, "web")
 	if container(after)["image"] != rendered.Check.Image || specEntry(after)["value"] != rendered.Check.Env[CheckSpecEnv] {
 		t.Fatalf("after: %v %v", container(after)["image"], specEntry(after)["value"])
 	}

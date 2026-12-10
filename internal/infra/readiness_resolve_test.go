@@ -21,15 +21,48 @@ func resolveSM(t *testing.T, f *cloud) *secretmanager.Service {
 	return sm
 }
 
-// The precedence itself, extracted from Readiness: a repository copy with an
-// enabled version wins even when the project copy has one too.
-func TestResolveSecretIDPrefersRepoWhenVersioned(t *testing.T) {
+// The precedence itself, extracted from Readiness: while repository-level
+// secrets are retired (D2313's door, which TestMain clears for this package
+// and this test turns back on) a project copy with an enabled version wins
+// even when the repository's own copy has one too -- a shared job mounts only
+// the project's copy, and the read has to name the same one (#5122).
+func TestResolveSecretIDPrefersProjectWhenVersioned(t *testing.T) {
+	repoSecretsOn(t)
+	f := newCloud(t)
+	f.sm.Seed("repo-id", nil, []byte("repo"))
+	f.sm.Seed("project-id", nil, []byte("project"))
+	id, ok, err := ResolveSecretID(t.Context(), resolveSM(t, f), "proj-1234", "repo-id", "project-id")
+	if err != nil || !ok || id != "project-id" {
+		t.Fatalf("id %q, hasVersion %v, err %v: want the project-wide copy", id, ok, err)
+	}
+}
+
+// #5122: a repository's own bitbucket-token left over from an older release
+// has an enabled version, and the project has since stored its own copy. The
+// repository's copy is the stale one -- its token expired when the project
+// moved to a workspace token -- and the read must name the project's copy, or
+// the update's lift reads the dead one and earns a 401 it never clears.
+func TestResolveSecretIDIgnoresAStaleRepoCopy(t *testing.T) {
+	repoSecretsOn(t)
+	f := newCloud(t)
+	f.sm.Seed("repo-bitbucket-token", nil, []byte("stale"))
+	f.sm.Seed("project-bitbucket-token", nil, []byte("workspace"))
+	id, ok, err := ResolveSecretID(t.Context(), resolveSM(t, f), "proj-1234", "repo-bitbucket-token", "project-bitbucket-token")
+	if err != nil || !ok || id != "project-bitbucket-token" {
+		t.Fatalf("id %q, hasVersion %v, err %v: want the project copy", id, ok, err)
+	}
+}
+
+// The control: clearing D2313's door (this package's own default) puts §5's
+// repo-overrides-project precedence back, so the flip above is the ruling and
+// not a resolution that stopped reading the repository's own copy at all.
+func TestResolveSecretIDPrefersRepoWhenTheDoorIsOff(t *testing.T) {
 	f := newCloud(t)
 	f.sm.Seed("repo-id", nil, []byte("repo"))
 	f.sm.Seed("project-id", nil, []byte("project"))
 	id, ok, err := ResolveSecretID(t.Context(), resolveSM(t, f), "proj-1234", "repo-id", "project-id")
 	if err != nil || !ok || id != "repo-id" {
-		t.Fatalf("id %q, hasVersion %v, err %v: want the repository's own copy", id, ok, err)
+		t.Fatalf("id %q, hasVersion %v, err %v: with the door off want the repository's own copy", id, ok, err)
 	}
 }
 

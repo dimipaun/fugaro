@@ -1403,6 +1403,7 @@ const (
 	bitbucketTokenKey    = "bitbucket_token"
 	bitbucketAPIRootsKey = "bitbucket_api_roots"
 	verifierAccountsKey  = "verifier_accounts"
+	accountsKey          = "accounts"
 	mobileKey            = "mobile"
 	policyMigrationWhat  = "this rewrites the published policy node in place"
 	policyPublishWhat    = "this rewrites the published policy node in place, from your local config"
@@ -1414,11 +1415,11 @@ const (
 // withDerivedMembers patches into the node the members a publish would have
 // derived from the project's local config and the node cannot state — the
 // bitbucket_token block, the typed bitbucket_tokens key, the
-// bitbucket_api_roots allow-list and the verifier_accounts list — using the
-// publisher's own functions (DeriveBitbucketToken, DeriveBitbucketTokens, and
-// the config's bitbucket_api_roots and verifier_accounts, which the publisher
-// copies). The returned node is the input byte for byte when there was nothing
-// to add.
+// bitbucket_api_roots allow-list, the verifier_accounts list and the accounts
+// block — using the publisher's own functions (DeriveBitbucketToken,
+// DeriveBitbucketTokens, DeriveOwnAccounts, and the config's
+// bitbucket_api_roots and verifier_accounts, which the publisher copies). The
+// returned node is the input byte for byte when there was nothing to add.
 //
 // It runs whether or not the migration would have refused, and before it: a
 // version-3 node whose profile mounts the project's Bitbucket credential is
@@ -1508,6 +1509,29 @@ func withDerivedMembers(raw []byte, lc *localcfg.Config, identities map[string]s
 		var err error
 		if node, err = patchPolicyJSON(node, projectpolicy.MobileCrashReportsKey, projectpolicy.MobileCrashReportsForPublish(nil)); err != nil {
 			return raw, userErr("carrying the policy's %s key into %s: %v", projectpolicy.MobileCrashReportsKey, lc.Name, err)
+		}
+	}
+	// The accounts block is the same case one member over (D3800, R5): a publish
+	// DERIVES it from the file — each account's own
+	// claude_accounts.<name>.allow_data_to, qualified by the provider of its
+	// repositories entry (DeriveOwnAccounts) — and no key of the file states it,
+	// so a node this migration writes without one is a difference the very next
+	// run publishes. That run takes the publish path, which rebuilds every member
+	// from the file, and the node's own members go with it: the allow-list an
+	// owner narrowed by hand in bitbucket_api_roots is replaced by this machine's
+	// (the rule above, one door over). Carrying the derivation is what keeps a
+	// migration the node's own where the node states something, and a block the
+	// node already carries is never rewritten, for the reason the four above are
+	// not.
+	if !carries(accountsKey) {
+		accounts, err := projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos())
+		if err != nil {
+			return raw, userErr("%v", err)
+		}
+		if accounts != nil {
+			if node, err = patchPolicyJSON(node, accountsKey, accounts); err != nil {
+				return raw, userErr("deriving the policy's %s block from %s: %v", accountsKey, lc.Name, err)
+			}
 		}
 	}
 	return node, nil

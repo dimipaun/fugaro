@@ -2,11 +2,29 @@ package report
 
 import (
 	"bytes"
+	"io"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mattn/go-runewidth"
 )
+
+// aTerminalOf is a terminal cols columns wide: the stand-in for the width
+// reader a real run gets from the terminal itself (cli's terminalWidth).
+func aTerminalOf(cols int) func(io.Writer) int { return func(io.Writer) int { return cols } }
+
+// ansiEscape matches one SGR sequence, which is not a column.
+var ansiEscape = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// visibleWidth is what a frame occupies on the screen: its display width with
+// the colour off, because the escapes termenv writes are not columns.
+func visibleWidth(s string) int {
+	s = strings.TrimPrefix(s, "\r")
+	return runewidth.StringWidth(ansiEscape.ReplaceAllString(s, ""))
+}
 
 // fakeClock is the reporter's clock under a test's hand: the elapsed time the
 // liveness lines carry is read from it, so a step that has to run for a minute
@@ -234,4 +252,95 @@ func TestSeveralStepsDrawAsABlock(t *testing.T) {
 		t.Errorf("the step still running is not drawn under the one that ended: %q", got)
 	}
 	b.Done("")
+}
+
+// TestLineInFlightFitsTheTerminal: a label wider than the terminal is clipped,
+// so the line in flight stays on one row — a wrapped line leaves its upper rows
+// on the screen and every redraw adds another (#5121) — and the elapsed time is
+// still on it, because it is the label that gives way.
+func TestLineInFlightFitsTheTerminal(t *testing.T) {
+	was := spinInterval
+	spinInterval = time.Hour
+	t.Cleanup(func() { spinInterval = was })
+
+	clock := &fakeClock{at: time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)}
+	var out syncBuf
+	r := New(Options{Out: &out, Getenv: noEnv, IsTerminal: aTerminal, Width: aTerminalOf(40), Now: clock.now})
+	label := "Setting the bitbucket token for the repository that owns the deploy"
+	step := r.Step(label)
+
+	frame := lastFrame(out.String())
+	if !strings.Contains(frame, "(0s)") {
+		t.Errorf("the clipped line dropped the elapsed time: %q", frame)
+	}
+	if w := visibleWidth(frame); w >= 40 {
+		t.Errorf("the line in flight is %d columns on a 40-column terminal: %q", w, frame)
+	}
+	if strings.Contains(frame, label) {
+		t.Errorf("the whole label was drawn on a 40-column terminal: %q", frame)
+	}
+	step.Done("")
+}
+
+// TestLineInFlightWholeWithNoWidth: a width that cannot be read — no reader at
+// all, or one that answers 0 — is today's line, whole, however long the label.
+func TestLineInFlightWholeWithNoWidth(t *testing.T) {
+	was := spinInterval
+	spinInterval = time.Hour
+	t.Cleanup(func() { spinInterval = was })
+
+	label := "Setting the bitbucket token for the repository that owns the deploy"
+	for _, c := range []struct {
+		name  string
+		width func(io.Writer) int
+	}{
+		{"no width reader", nil},
+		{"a width that cannot be read", aTerminalOf(0)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var out syncBuf
+			r := New(Options{Out: &out, Getenv: noEnv, IsTerminal: aTerminal, Width: c.width})
+			step := r.Step(label)
+			if frame := lastFrame(out.String()); !strings.Contains(frame, label+" (0s)") {
+				t.Errorf("the line in flight is not the whole label: %q", frame)
+			}
+			step.Done("")
+		})
+	}
+}
+
+// TestLineInFlightCountsWideRunes: the clip is by display width and not by
+// bytes or runes, so a CJK or emoji label fills the row rather than overrunning
+// it or stopping early.
+func TestLineInFlightCountsWideRunes(t *testing.T) {
+	was := spinInterval
+	spinInterval = time.Hour
+	t.Cleanup(func() { spinInterval = was })
+
+	for _, c := range []struct{ name, label string }{
+		{"CJK", strings.Repeat("世界", 20)},
+		{"emoji", strings.Repeat("🚀", 20)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var out syncBuf
+			r := New(Options{Out: &out, Getenv: noEnv, IsTerminal: aTerminal, Width: aTerminalOf(40)})
+			step := r.Step(c.label)
+
+			frame := lastFrame(out.String())
+			if !strings.Contains(frame, "(0s)") {
+				t.Errorf("the clipped line dropped the elapsed time: %q", frame)
+			}
+			w := visibleWidth(frame)
+			if w >= 40 {
+				t.Errorf("the line in flight is %d columns on a 40-column terminal: %q", w, frame)
+			}
+			// A line clipped by bytes or by runes would not come near the
+			// terminal's own width; one clipped by display width fills it to
+			// within the one column the clip leaves empty.
+			if w < 38 {
+				t.Errorf("the line in flight is %d columns on a 40-column terminal, so the label was not counted by display width: %q", w, frame)
+			}
+			step.Done("")
+		})
+	}
 }

@@ -616,8 +616,9 @@ func TestAccountsRmTakesAKeyCredentialsOwnContainer(t *testing.T) {
 	if slices.ContainsFunc(lc.Credentials, func(c config.Credential) bool { return c.Name == "team-a" }) {
 		t.Errorf("the credentials block still declares team-a: %v, want the typed entry gone with the account it named", lc.Credentials)
 	}
-	if p := r.policy(t); len(p.Accounts) != 0 {
-		t.Errorf("the published node still carries accounts = %v, want the account gone", slices.Sorted(maps.Keys(p.Accounts)))
+	p := r.policy(t)
+	if _, ok := p.Accounts["team-a"]; ok {
+		t.Errorf("the published node still names team-a among its accounts = %v, want the account gone", slices.Sorted(maps.Keys(p.Accounts)))
 	}
 }
 

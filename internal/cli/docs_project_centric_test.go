@@ -1413,7 +1413,7 @@ func chk49MustContain(t *testing.T, got, part string, want []string) {
 // records, the script that measures it, the two halves a routed call needs,
 // and the restore. The stale premise it was written on — a job mounting
 // ANTHROPIC_API_KEY, a secret version disabled and re-enabled, and the
-// `agent.auth` note an old step read a message from — is asserted ABSENT
+// `auth` note an old step read a message from — is asserted ABSENT
 // instead, because every model key now reaches a run through the credentials
 // service and the section must measure the installation as it is now.
 func TestChecklistHasCheck50(t *testing.T) {
@@ -1584,7 +1584,7 @@ func TestChecklistHasCheck50(t *testing.T) {
 	)
 
 	// The premise this check was written on is gone: a mounted ANTHROPIC_API_KEY
-	// with its secret version, and the `agent.auth` note the old steps read a
+	// with its secret version, and the `auth` note the old steps read a
 	// message from. Every model key now reaches a run through the credentials
 	// service (IS6, IS7), so a section that still disables a secret version or
 	// stops on that note is measuring a job that no longer exists.

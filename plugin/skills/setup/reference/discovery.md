@@ -42,7 +42,7 @@ Look at `.github/workflows/*.yml`, `bitbucket-pipelines.yml`, `.gitlab-ci.yml`, 
 
 ## Git
 
-- `git.provider` from `git remote get-url origin`: `github.com` is `github`, `bitbucket.org` is `bitbucket`. A host other than these needs `FUGARO_GIT_PROVIDER` at run time; tell the user.
+- `git.provider` from `git remote get-url origin`: `github.com` is `github`, `bitbucket.org` and `ssh.bitbucket.org` are `bitbucket`. A host other than these needs `FUGARO_GIT_PROVIDER` at run time; tell the user.
 - `git.base_branch` from the remote's default branch (`git symbolic-ref refs/remotes/origin/HEAD`, which fails when the clone never set it), else the branch CI treats as main (`on: push: branches:`), else ask.
 - The image keeps the https form of the remote as its `origin`, even when your clone uses SSH.
 

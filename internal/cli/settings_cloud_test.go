@@ -536,14 +536,13 @@ func TestSettingsReadsThePolicyOnlyRowsFromTheNode(t *testing.T) {
 	// Written false and not absent: the two are different states for this key,
 	// and a node that carries the opt-out is a node this read must show.
 	node["credentials"] = map[string]any{
-		"fallback":                         "auto",
 		"stop_after_exhaustion_per_window": false,
 		"concurrency_per_token":            3,
 		"backoff":                          map[string]any{"cap": "2h"},
 	}
 	f.db.Set(projectpolicy.PathShared(), node)
 
-	doc := readSettingsJSON(t, "credentials.fallback", "credentials.concurrency_per_token",
+	doc := readSettingsJSON(t, "credentials.concurrency_per_token",
 		"credentials.stop_after_exhaustion_per_window", "credentials.backoff.cap", "credentials.backoff.initial")
 	for _, want := range []struct{ key, value string }{
 		{"credentials.concurrency_per_token", "3"},

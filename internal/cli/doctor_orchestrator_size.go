@@ -9,10 +9,10 @@ import (
 )
 
 // orchestratorSizeCheckID is doctor's one line about a state node close to its
-// size cap. It is the early warning the node itself cannot give: every write to
-// a node over MaxStateBytes is refused (Apply's fence), and a node whose live
-// work fills it is one a compaction cannot bring back under, so a person has to
-// see it coming while there is still room to act.
+// size cap. It is the early warning the node itself cannot give: a node over
+// MaxStateBytes refuses the write that would grow it (Apply's fence), and a
+// node whose live work fills it is one a compaction cannot bring back under, so
+// a person has to see it coming while there is still room to act.
 const orchestratorSizeCheckID = "orchestrator-state-size"
 
 // orchestratorSizeWarnPercent is the fraction of MaxStateBytes above which the

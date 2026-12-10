@@ -673,7 +673,6 @@ flag	image build	value		--ref
 flag	image build	value		--region
 flag	image build	value		--repo
 flag	image build	value		--tag
-flag	image build	value		--workflow
 flag	image check	bool		--catalog
 flag	image check	bool		--dry-run
 flag	image check	bool		--force

@@ -147,7 +147,7 @@ func TestRegistryDefaultsMatchApplyDefaults(t *testing.T) {
 }
 
 // TestRetiredAuthRowsCarryNoDefault: the two retired rows stay (D3766, D3761)
-// and claim no built-in default value: a repository has no auth mode any more,
+// and claim no built-in default value: a repository has no auth setting any more,
 // the project's routing table and pools decide a model call's credential, and
 // what each row reads is an "unset means" sentence rather than the `vertex` it
 // used to read from "vertex" (RA15).

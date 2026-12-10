@@ -583,7 +583,6 @@ func catalogTeam() string {
 func TestRepoEngineAsksNoBuildForACatalogWorkflow(t *testing.T) {
 	r := repoBuildRig(t, catalogTeam())
 	yaml := "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket, base_branch: main }\n" +
-		"agent: { auth: oauth }\n" +
 		"workflows:\n  app: { image_name: team, commands: { build: sh build.sh, test: sh test.sh } }\n"
 	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml))
 	seedRepoSecrets(t, r, "bitbucket-token", "claude-oauth-token")
@@ -652,7 +651,6 @@ func sharedRepoCheckout(t *testing.T) string {
 	t.Helper()
 	return repoCheckout(t, "https://bitbucket.org/acme/sandbox.git",
 		"version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket, base_branch: main }\n"+
-			"agent: { auth: oauth }\n"+
 			"workflows:\n  app:\n    commands: { build: sh build.sh, test: sh test.sh }\n"+
 			"    secrets:\n      - { name: npm-token, env: WORKFLOW_SECRET }\n")
 }
@@ -736,7 +734,6 @@ func TestRepoEngineAppliesNoRepoRoot(t *testing.T) {
 	db := buildBudgetForRig(t, r)
 	publishSharedNode(t, db, "bitbucket", "bitbucket/other/repo")
 	yaml := "version: 1\nproject: aurora\ngcp_project: proj-1234\ngit: { provider: bitbucket, base_branch: main }\n" +
-		"agent: { auth: oauth }\n" +
 		"workflows:\n  app: { image_name: team, commands: { build: sh build.sh, test: sh test.sh } }\n"
 	t.Chdir(repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", yaml))
 	e := rigEngine(t, r, &initOptions{yes: true})
