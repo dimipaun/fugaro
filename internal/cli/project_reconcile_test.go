@@ -141,9 +141,9 @@ func TestReconcileSilenceKeepsTheNode(t *testing.T) {
 // publish that read that silence as "the default" would put a project back on
 // a schedule nobody meant to change; a grade written with a model and no access
 // keeps the access the node serves it on. The two members R4 retired are the
-// one exception, and the reason this test names them: a publish never writes
-// one, so the file's `wait_threshold` and the node's `fallback` are both gone
-// from the block it writes.
+// one exception, and the reason this test names them: the file's statement
+// under them is the migration's, and the node's own are what the block comes
+// out with, because the credentials service still reads them.
 func TestReconcileWrittenValueWinsFieldByField(t *testing.T) {
 	f := newProjectFixture(t, "")
 	reconciledNode(t, f)
@@ -166,11 +166,11 @@ func TestReconcileWrittenValueWinsFieldByField(t *testing.T) {
 	if got := p.Credentials.Backoff.Cap; got != "30s" {
 		t.Errorf("credentials.backoff.cap = %q, want the node's 30s: the file says nothing about it", got)
 	}
-	if got := p.Credentials.Fallback; got != "" {
-		t.Errorf("credentials.fallback = %q, want it unwritten: the publish writes no member R4 retired", got)
+	if got := p.Credentials.Fallback; got != projectpolicy.FallbackAuto {
+		t.Errorf("credentials.fallback = %q, want the node's own auto: the file states none and the service still reads one", got)
 	}
-	if got := p.Credentials.WaitThreshold; got != "" {
-		t.Errorf("credentials.wait_threshold = %q, want it unwritten: the publish writes no member R4 retired", got)
+	if got := p.Credentials.WaitThreshold; got != "45s" {
+		t.Errorf("credentials.wait_threshold = %q, want the node's own 45s: the file states none", got)
 	}
 	if p.Credentials.StopAfterExhaustionPerWindow == nil || !*p.Credentials.StopAfterExhaustionPerWindow {
 		t.Errorf("credentials.stop_after_exhaustion_per_window = %v, want the node's true", p.Credentials.StopAfterExhaustionPerWindow)
@@ -213,11 +213,17 @@ func TestReconcileWrittenValueWinsFieldByField(t *testing.T) {
 // TestReconcileNeverPublishesARetiredCascadeMember: a file that still states
 // one of the two members R4 retired states it for the migration alone
 // (localcfg.RetireRelease2Members), and the publish never carries it onto the
-// node. Without the drop the node would come out holding `fallback: auto` —
-// the paid tier for every run of the project — out of a file whose statement
-// the routing table's chain replaced, and no fence covers the write any more:
-// the retired members are no longer grants the publish adds, so nothing else
-// in the path refuses it.
+// node — the node's own are carried instead, because the credentials service
+// still reads them (creds/select.go, credsvc/cascade.go) and the routing
+// migration has not reached every node. The file here states a wait threshold
+// of 90s over a node holding 45s, so the block coming out with 45s is the
+// node's own and not the file's.
+//
+// Without the carry the node comes out holding no fallback at all, which the
+// service reads as oauth-only: a project the migration has not reached would
+// drop to the free tier mid-flight, and no fence covers it any more — the
+// retired members are no longer grants a publish adds, so nothing else in the
+// path refuses the write.
 func TestReconcileNeverPublishesARetiredCascadeMember(t *testing.T) {
 	f := newProjectFixture(t, "")
 	reconciledNode(t, f)
@@ -231,11 +237,11 @@ func TestReconcileNeverPublishesARetiredCascadeMember(t *testing.T) {
 	if p.Credentials == nil {
 		t.Fatal("the publish dropped the cascade the node carried")
 	}
-	if got := p.Credentials.Fallback; got != "" {
-		t.Errorf("credentials.fallback = %q, want it unwritten: the file's retired statement is the migration's to read", got)
+	if got := p.Credentials.Fallback; got != projectpolicy.FallbackAuto {
+		t.Errorf("credentials.fallback = %q, want the node's own auto: the file's retired statement is the migration's to read", got)
 	}
-	if got := p.Credentials.WaitThreshold; got != "" {
-		t.Errorf("credentials.wait_threshold = %q, want it unwritten: the file's retired statement is the migration's to read", got)
+	if got := p.Credentials.WaitThreshold; got != "45s" {
+		t.Errorf("credentials.wait_threshold = %q, want the node's own 45s, not the file's 90s: the file's retired statement is the migration's to read", got)
 	}
 	if p.Credentials.Backoff == nil || p.Credentials.Backoff.Initial != "2s" || p.Credentials.Backoff.Cap != "30s" {
 		t.Errorf("credentials.backoff = %+v, want the file's 2s initial over the node's 30s cap", p.Credentials.Backoff)
@@ -308,8 +314,8 @@ func TestReconcileFirstRunNeverDeletes(t *testing.T) {
 		p.Credentials.Backoff.Initial != "2s" || p.Credentials.Backoff.Cap != "30s" {
 		t.Fatalf("credentials = %+v, want the file's initial on the node's cap", p.Credentials)
 	}
-	if p.Credentials.Fallback != "" || p.Credentials.WaitThreshold != "" {
-		t.Errorf("credentials = %+v, want no member R4 retired: a publish writes none", p.Credentials)
+	if p.Credentials.Fallback != projectpolicy.FallbackAuto || p.Credentials.WaitThreshold != "45s" {
+		t.Errorf("credentials = %+v, want the node's own retired members: the file states none and the service still reads them", p.Credentials)
 	}
 	after := reconciledMembersOf(t, f)
 	delete(before, "credentials")
@@ -481,8 +487,8 @@ func TestPolicyPublishAndUpdateReconcileTheSameNode(t *testing.T) {
 		p.Credentials.Backoff.Initial != "2s" || p.Credentials.Backoff.Cap != "30s" {
 		t.Errorf("credentials = %+v, want the file's initial on the node's cap", p.Credentials)
 	}
-	if p.Credentials.Fallback != "" || p.Credentials.WaitThreshold != "" {
-		t.Errorf("credentials = %+v, want no member R4 retired: a publish writes none", p.Credentials)
+	if p.Credentials.Fallback != projectpolicy.FallbackAuto || p.Credentials.WaitThreshold != "45s" {
+		t.Errorf("credentials = %+v, want the node's own retired members: the file states none and the service still reads them", p.Credentials)
 	}
 	if got := p.ModelGrades.Of(config.GradeStrong); got.Model != "claude-opus-5-5" || got.Access != "node-main" {
 		t.Errorf("model_grades.strong = %+v, want the file's model and the node's access", got)
