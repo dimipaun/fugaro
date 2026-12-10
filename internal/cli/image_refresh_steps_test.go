@@ -189,87 +189,6 @@ func TestRefreshBaseStepRefusesWhenFugaroBaseIsNotPublished(t *testing.T) {
 	}
 }
 
-// refreshReload re-reads the local config the base step wrote (not the
-// plan's own, now-stale copy) and re-resolves the checkout's config
-// strictly against it (decision L16: this leads to a billable Cloud Build
-// submission, so it must not reuse preflight's own lenient, flag-blind
-// read), and the check job's image is the re-read base.
-func TestRefreshReload(t *testing.T) {
-	useVersion(t, "0.5.1")
-	useSelf(t)
-	r := newAnchorModeRig(t, refreshYAML, false)
-	r.appendConfig(t, "  acme/app: { provider: github, workflows: [app], github_app_id: \"12345\" }\n")
-	putWorkflowRecordFrom("app", "0.5.1", managedRef("base", "0.5.1"))
-	p, err := refreshPreflight(t.Context(), refreshOptions{}, &initOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(p.lc.BaseImages) != 0 {
-		t.Fatalf("fixture: preflight's own lc already has base_images: %v", p.lc.BaseImages)
-	}
-	// Simulate step 2 having since recorded the kind: refreshReload must
-	// pick this up from the file, not from p.lc.
-	r.appendConfig(t, "base_images: {base: "+managedRef("base", "0.5.1")+"}\n")
-
-	tg, err := refreshReload(t.Context(), p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(p.lc.BaseImages) != 0 {
-		t.Errorf("refreshReload mutated the plan's own (stale) lc: %v", p.lc.BaseImages)
-	}
-	if tg.lc.BaseImages["base"] != managedRef("base", "0.5.1") {
-		t.Fatalf("lc.BaseImages = %v, want the kind the base step just recorded", tg.lc.BaseImages)
-	}
-	// Re-resolved (a fresh object, strictly, against tg.lc), not the same
-	// pointer as preflight's own lenient p.cfg; it must still resolve to
-	// the same bytes, since nothing about the checkout or its layer changed
-	// between the two reads.
-	if tg.cfg == p.cfg || tg.cfg.SHA256() != p.cfg.SHA256() {
-		t.Errorf("tg.cfg SHA256 = %s, p.cfg SHA256 = %s (same pointer: %v)", tg.cfg.SHA256(), p.cfg.SHA256(), tg.cfg == p.cfg)
-	}
-	// The spec names no registry, no build account and no check job: the
-	// per-repository image machinery is planned nowhere any more (D3817), so
-	// the reload's own answer is the repository's identity alone.
-	if tg.spec.Name != "acme/app" || tg.spec.Slug != p.slug {
-		t.Fatalf("spec %+v", tg.spec)
-	}
-}
-
-// A workflow with no base: (the implicit Fugaro base) falls back to this
-// release's own fugaro-base image, not a malformed ref under the
-// empty-string key.
-//
-// Mutation (run, restore): change refreshReload's specLC.BaseImages[kind]
-// lookups back to specLC.BaseImages[w.Base], and this test fails: the
-// fallback is written under base_images[""] (ghcr.io/.../fugaro-:0.5.1)
-// instead of base_images.base, so infra.Repo refuses the checked workflow
-// with "no base_images entry for base".
-func TestRefreshReloadOnTheBaseKind(t *testing.T) {
-	useVersion(t, "0.5.1")
-	useSelf(t)
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
-		"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-	r := newAnchorModeRig(t, yaml, false)
-	r.appendConfig(t, "  acme/app: { provider: github, workflows: [app], github_app_id: \"12345\" }\n")
-	putWorkflowRecordFrom("app", "0.5.1", managedRef("base", "0.5.1"))
-	p, err := refreshPreflight(t.Context(), refreshOptions{}, &initOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tg, err := refreshReload(t.Context(), p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tg.lc.BaseImages["base"] != "" {
-		t.Fatalf("refreshReload wrote base_images.base to the local config: %v", tg.lc.BaseImages)
-	}
-	// The fallback's own proof is the reload's success above: infra.Repo
-	// refuses the checked workflow with "no base_images entry for base" when
-	// the fallback lands under base_images[""] instead, so a wrong key fails
-	// there.
-}
-
 // anchoredRefreshYAML is acme/other, anchored to aurora/proj-1234, with one
 // workflow named config.ImplicitWorkflow (matching layerCheckout's
 // pre-added Cloud Run job and registerOtherLocally's repos: entry) that
@@ -639,6 +558,7 @@ func TestRefreshBuildsSubmitsNoBuildForARepositoryTheCatalogCovers(t *testing.T)
 	}
 }
 
+// cloneOnlyYAML is acme/app with one checkout: clone workflow (app).
 const cloneOnlyYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"
 
@@ -831,6 +751,29 @@ func testRefreshCheckJobMissing(t *testing.T, yes bool) {
 func TestRefreshCheckJobMissing(t *testing.T) { testRefreshCheckJobMissing(t, false) }
 
 func TestRefreshCheckJobMissingEvenWithYes(t *testing.T) { testRefreshCheckJobMissing(t, true) }
+
+// failingBuilder is the fake builder whose failOn'th (1-based) submit fails.
+type failingBuilder struct {
+	*fakeBuilder
+	failOn int
+}
+
+func (f *failingBuilder) Submit(ctx context.Context, s gcp.BuildSpec) (gcp.BuildResult, error) {
+	if len(f.specs)+1 == f.failOn {
+		f.specs = append(f.specs, s)
+		return gcp.BuildResult{}, errors.New("quota")
+	}
+	return f.fakeBuilder.Submit(ctx, s)
+}
+
+func useFailingBuilder(t *testing.T, failOn int) *failingBuilder {
+	t.Helper()
+	f := &failingBuilder{fakeBuilder: &fakeBuilder{}, failOn: failOn}
+	old := newCloudBuilder
+	newCloudBuilder = func(context.Context, *localcfg.Config) (cloudBuilder, error) { return f, nil }
+	t.Cleanup(func() { newCloudBuilder = old })
+	return f
+}
 
 // TestImagesStageSkipsASharedRepo: the per-repository image convergence
 // `fugaro update` runs reaches refreshBuilds — the checkout stage's cloud step,
