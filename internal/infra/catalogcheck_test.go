@@ -830,3 +830,32 @@ func TestCatalogCheckRecordsRowsAllowDelete(t *testing.T) {
 		t.Fatalf("the list named %q for no plan", got)
 	}
 }
+
+// TestCatalogCheckJobCarriesTheProjectsScanAllowances: the nightly rebuild the
+// check job submits reads the same leak-scan allowances the manual build does
+// (issue #5146) — the ones the operator wrote with `fugaro image allow add` —
+// so a public sample a dependency ships is excused in the nightly rebuild as it
+// is in a manual one. The job's spec carries them as image_scan_allow, the key
+// the job reads them from, and a project with none carries no member.
+func TestCatalogCheckJobCarriesTheProjectsScanAllowances(t *testing.T) {
+	_, none := catalogCheckJob(t, catalogCheckLocal)
+	if len(none.ImageScanAllow) != 0 {
+		t.Errorf("a project with no allowance carries %+v, want none", none.ImageScanAllow)
+	}
+
+	yaml := catalogCheckLocal + `  scan_allow:
+    - rule: gcp-service-account
+      path: '^home/fugaro/go/pkg/mod/gocloud\.dev@[^/]+/blob/gcsblob/gcsblob\.go$'
+      description: gocloud.dev's placeholder service-account JSON
+    - rule: fugaro-netrc
+      path: '^home/fugaro/\.netrc$'
+      entry: tools
+`
+	_, spec := catalogCheckJob(t, yaml)
+	if len(spec.ImageScanAllow) != 2 {
+		t.Fatalf("ImageScanAllow = %+v, want the project's two allowances", spec.ImageScanAllow)
+	}
+	if spec.ImageScanAllow[0].Rule != "gcp-service-account" || spec.ImageScanAllow[1].Entry != "tools" {
+		t.Errorf("ImageScanAllow = %+v, want the catalog's allowances whole", spec.ImageScanAllow)
+	}
+}
