@@ -12,6 +12,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/runstore"
 )
 
@@ -87,6 +88,7 @@ func orchestratorRig(t *testing.T) *imagesRig {
 	})}
 	r.save(t)
 	seedCredentialsService(t, r, oldCredentialsRef(convergePrev))
+	seedRepoClaimDeploy(t, r)
 	seedIntake(t, r, oldCredentialsRef(convergePrev))
 	return r
 }
@@ -264,6 +266,7 @@ func orchestratorConvergeRig(t *testing.T, withBlock bool) *convergeRig {
 	currentRelease(t)
 	publishCredentialsImage(t, r.imagesRig, convergeRelease)
 	seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
+	seedRepoClaimDeploy(t, r.imagesRig)
 	if withBlock {
 		seedOrchestratorBlock(t, r.imagesRig, oldCredentialsRef(convergePrev))
 	}
@@ -417,19 +420,17 @@ func TestUpdateConvergesAnInstallationAtThePreviousVersionWithAndWithoutTheBlock
 // the block has no database to be pointed at.
 func (r *imagesRig) dropBudgetFromConfig(t *testing.T) {
 	t.Helper()
-	b, err := os.ReadFile(r.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var kept []string
-	for _, line := range strings.Split(string(b), "\n") {
-		if !strings.HasPrefix(line, "budget:") {
-			kept = append(kept, line)
+	// Through the loader and the writer, not by dropping the line: a config
+	// this rig has already rewritten carries the block in the writer's own
+	// layout, and a line-wise edit of it leaves the block's members under the
+	// key before it.
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) {
+		if lc.Budget == nil {
+			t.Fatal("the rig's config carries no budget block to drop the database from")
 		}
-	}
-	if err := os.WriteFile(r.cfg, []byte(strings.Join(kept, "\n")), 0o600); err != nil {
-		t.Fatal(err)
-	}
+		lc.Budget.RTDBURL = ""
+		lc.Budget.FirebaseProject = ""
+	})
 }
 
 // marshalBlock renders a tfvars block for comparison, so an assertion about

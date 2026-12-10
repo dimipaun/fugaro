@@ -667,3 +667,55 @@ func TestTrivyConfigAllowsTheGoToolchainFalsePositives(t *testing.T) {
 		}
 	}
 }
+
+// TestTrivyConfigAllowsThePublicDependencyFalsePositives pins the findings a
+// JVM or AWS test image raises on the public sample material a dependency ships
+// in its own source -- which a Dockerfile cannot remove: localstack's and
+// moto's AWS-shaped sample access-key IDs (aws-access-key-id), moto's proxy CA
+// keys (private-key) and Debian's ssl-cert snakeoil key (private-key). Each
+// allowance is anchored to the file inside site-packages, or to the snakeoil
+// key's one fixed path, so the same rule on a lookalike path -- an
+// application's own source, a differently named package -- stays a finding.
+func TestTrivyConfigAllowsThePublicDependencyFalsePositives(t *testing.T) {
+	for _, p := range []string{
+		"usr/local/lib/python3.12/site-packages/localstack/aws/accounts.py",
+		"usr/local/lib/python3.12/site-packages/localstack/aws/accounts.pyc",
+		"usr/local/lib/python3.12/site-packages/localstack/aws/__pycache__/accounts.cpython-312.pyc",
+		"home/fugaro/.venv/lib/python3.11/site-packages/localstack/aws/accounts.py",
+		"usr/local/lib/python3.12/site-packages/moto/ec2/models/elastic_network_interfaces.py",
+		"usr/local/lib/python3.12/site-packages/moto/ec2/models/__pycache__/elastic_network_interfaces.cpython-312.pyc",
+		"home/fugaro/.venv/lib/python3.11/site-packages/moto/ec2/models/elastic_network_interfaces.py",
+		"usr/local/lib/python3.12/site-packages/moto/moto_proxy/ca.key",
+		"usr/local/lib/python3.12/site-packages/moto/moto_proxy/cert.key",
+		"home/fugaro/.venv/lib/python3.11/site-packages/moto/moto_proxy/ca.key",
+		"etc/ssl/private/ssl-cert-snakeoil.key",
+	} {
+		if !allowedByTrivyConfig(t, p) {
+			t.Errorf("%s is public dependency material and the config does not allow it", p)
+		}
+	}
+	for _, p := range []string{
+		// The same rule on a path that is not the dependency's own source.
+		"app/aws_keys.py",
+		"work/repo/app/aws_keys.py",
+		"work/repo/accounts.py",
+		"work/repo/localstack/aws/accounts.py",
+		"usr/local/lib/python3.12/site-packages/myapp/aws/accounts.py",
+		"usr/local/lib/python3.12/site-packages/localstack/aws/config.py",
+		"usr/local/lib/python3.12/site-packages/localstack/aws/accounts_test.py",
+		"work/repo/elastic_network_interfaces.py",
+		"work/repo/moto/ec2/models/elastic_network_interfaces.py",
+		"usr/local/lib/python3.12/site-packages/mymoto/ec2/models/elastic_network_interfaces.py",
+		"work/repo/moto/moto_proxy/ca.key",
+		"work/repo/moto/moto_proxy/cert.key",
+		"usr/local/lib/python3.12/site-packages/mymoto/moto_proxy/ca.key",
+		"usr/local/lib/python3.12/site-packages/moto/moto_proxy/server.key",
+		"etc/ssl/private/server.key",
+		"etc/ssl/private/ssl-cert-snakeoil.pem",
+		"work/repo/etc/ssl/private/ssl-cert-snakeoil.key",
+	} {
+		if allowedByTrivyConfig(t, p) {
+			t.Errorf("%s is allowed and must stay a finding", p)
+		}
+	}
+}

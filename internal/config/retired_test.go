@@ -9,7 +9,7 @@ import (
 
 // wantRetired is R3's list (docs/credentials-belong-to-models/reconciliation.md)
 // spelled out as this test's own expectation, so it is red before the table and
-// the note exist at all: `agent.auth` and `defaults.agent.auth`, a repository's
+// the note exist at all: `auth` and `defaults.auth`, a repository's
 // `agent.crafts.<craft>.access`, `model_grades.<grade>.access` in a repository's
 // file (F38), and `agent.oauth_token`. R3's other keys — a stage's
 // `claude_account` and `default_claude_account` — are the installation config's
@@ -175,7 +175,7 @@ func TestAFileWithNoRetiredKeySaysNothing(t *testing.T) {
 // reads them as ignored off the default branch — the resolution drops every one
 // and names it, and the config a run carries holds none of the file's values —
 // while the same file on the default branch is refused (ResolveDefaultBranch)
-// and a project layer that writes defaults.agent.auth is refused outright. The
+// and a project layer that writes defaults.auth is refused outright. The
 // note CM3 added is now the refusal's sentence, and the drop is what makes the
 // key decide nothing.
 func TestARetiredKeyIsIgnored(t *testing.T) {

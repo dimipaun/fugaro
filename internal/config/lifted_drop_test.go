@@ -148,7 +148,7 @@ func TestResolveDropsLiftedKeys(t *testing.T) {
 }
 
 // TestResolveDropsMCRRetiredKeys is the release-2 half of R1 (X2): the keys
-// model-credentials-routing retired — agent.auth, agent.oauth_token, a craft's
+// model-credentials-routing retired — auth, agent.oauth_token, a craft's
 // access and a grade's access — are dropped on every ref beside the lifted
 // models, so the config a run carries holds neither the file's own auth nor its
 // access, and the resolution names each in its own list.

@@ -787,15 +787,12 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 				out.Check.Env[runner.SecretEnvsVar] = redactionEnvs(out.Check.SecretEnv)
 			}
 		}
-		// D1900: the per-repository check job is no longer emitted, so a
-		// repository that has none is never given one — a project's images are
-		// what its jobs run, and the check rebuilds the repository's own
-		// derived tag, which they no longer use. One that already exists stays
-		// deployed, and this is the only fact that says so: it is live state,
-		// which is what ex is, and dropping the three addresses from a spec the
-		// state holds them for would make fugaro update plan a retirement
-		// (retire.go) — a deletion, or a second command, and neither is this
-		// change (D1194).
+		// D3817: no spec emits the per-repository check job any more — a
+		// project's images are what its jobs run, and the check rebuilt the
+		// repository's own derived tag, which they no longer use — so this
+		// stays false, and the three addresses the job declared left Addresses()
+		// with it. A state that still holds them retires them on the next
+		// update (retire.go); ex.CheckJob has no writer left to say otherwise.
 		out.Check.DeployJob = ex.CheckJob
 		// Paused unless there is at least one workflow and each has a
 		// record, so an empty list fails safe. The spec's runs bucket is
@@ -944,14 +941,22 @@ func hasEnabledVersion(ctx context.Context, sm *secretmanager.Service, tg target
 // asked of the shared registry by catalogImageBuilt instead, and a workflow
 // whose image is an entry never reaches here (IM4, R5). gcp.ImageName's
 // package is one path component, so it needs no escaping in the tag's name.
+//
+// The registry the tag lives in is derived from the installation and the
+// slug, the way the job's own image is rendered (registryPath) — never read
+// off the spec, which plans no registry at all any more (D3817): the one
+// image this probe is still asked about is the release-behind tag of a project
+// that has published no catalog, and that registry is the release behind's.
 func hasLatest(ctx context.Context, c *Clients, tg target, spec RepoSpec, image string) (bool, error) {
-	rest, ok := strings.CutPrefix(image, spec.RegistryPath+"/")
+	repoID := gcp.RegistryRepoID(spec.Slug)
+	path := spec.Installation.RegistryHost + "/" + repoID
+	rest, ok := strings.CutPrefix(image, path+"/")
 	pkg, tagged := strings.CutSuffix(rest, ":latest")
 	m := registryHostRE.FindStringSubmatch(spec.Installation.RegistryHost)
 	if !ok || !tagged || pkg == "" || strings.ContainsAny(pkg, "/:@") || m == nil {
-		return false, fmt.Errorf("image %s is not <registry>/<package>:latest in the repository's registry %s", image, spec.RegistryPath)
+		return false, fmt.Errorf("image %s is not <registry>/<package>:latest in the repository's registry %s", image, path)
 	}
-	name := "projects/" + spec.GCPProject + "/locations/" + m[1] + "/repositories/" + spec.Registry.RepositoryID +
+	name := "projects/" + spec.GCPProject + "/locations/" + m[1] + "/repositories/" + repoID +
 		"/packages/" + pkg + "/tags/latest"
 	_, err := c.AR.Projects.Locations.Repositories.Packages.Tags.Get(name).Context(ctx).Do()
 	switch {

@@ -43,7 +43,7 @@ import (
 // set aside for them (D1900) and neither is a job the entry would be handed to.
 // It is the shape of TestUpdateConvergesAPrebuiltDefaultBesideAWorkflowsOwnImage,
 // for the same reason.
-const bakedWorkflowYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const bakedWorkflowYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { dockerfile: .fugaro/app.Dockerfile, commands: { build: sh build.sh, test: sh test.sh } }\n" +
 	"  api: { dockerfile: .fugaro/api.Dockerfile, commands: { build: sh build.sh, test: sh test.sh } }\n"
 

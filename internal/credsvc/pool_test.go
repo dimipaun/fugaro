@@ -137,7 +137,7 @@ func poolSvcAdmitted(t *testing.T, block string, accounts ...string) *svc {
 	return newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{poolBundleDoc(t)}
 		s.policy.shared = decodeTestPolicy(t, poolNode(block))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(accounts...))
+		admitOnly(t, s, testRepo, accounts...)
 	})
 }
 
@@ -152,7 +152,7 @@ func poolSvcHolding(t *testing.T, block string, bundle ...string) *svc {
 	return newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{poolBundleDoc(t, bundle...)}
 		s.policy.shared = decodeTestPolicy(t, poolNode(block))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount, testAccount, testPoolAccount))
+		admitOnly(t, s, testRepo, config.DefaultClaudeAccount, testAccount, testPoolAccount)
 	})
 }
 
@@ -383,8 +383,7 @@ func TestReviewCraftPoolOnlyReviewClass(t *testing.T) {
 			"craft_pools": [{"name": "`+testPoolName+`", "owner": "`+testPoolOwner+`", "members": ["`+testAccount+`", "`+testPoolAccount+`"]}],
 			"crafts": {"senior-review": {"access": "`+testPoolName+`"}, "security-review": {"access": "`+testPoolName+`"}},
 			"subscription_spread": true`))
-		s.policy.admissions[s.slug] = decodeTestChild(t,
-			testChildDoc(config.DefaultClaudeAccount, testAccount, testPoolAccount))
+		admitOnly(t, s, testRepo, config.DefaultClaudeAccount, testAccount, testPoolAccount)
 	})
 
 	resp, body := s.callTokens(t, callBody("review-class-pool"), s.reviewRunToken(), s.reviewJobToken(), s.job)
@@ -650,7 +649,7 @@ func TestProviderKeyIsAnsweredAsHeldAndNeverSelected(t *testing.T) {
 		return [][]byte{append(poolBundleDoc(t), providerKeyDoc(t, testProviderBase, providerAuthBearer)...)}
 	}
 	admissions := func(s *svc) {
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount, testAccount, testPoolAccount))
+		admitOnly(t, s, testRepo, config.DefaultClaudeAccount, testAccount, testPoolAccount)
 	}
 
 	t.Run("a craft's access", func(t *testing.T) {
@@ -875,7 +874,7 @@ func TestRunnerPathMemberIsNotOfferedToTheService(t *testing.T) {
 			}
 		}
 		s.policy.shared = p
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount, testAccount, testPoolAccount))
+		admitOnly(t, s, testRepo, config.DefaultClaudeAccount, testAccount, testPoolAccount)
 	})
 
 	// The bundle the offering is read off is the one the service holds, the
