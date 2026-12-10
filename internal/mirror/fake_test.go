@@ -62,19 +62,37 @@ type image struct {
 }
 
 func makeImage(arch string, layers ...string) image {
-	cfg, _ := json.Marshal(map[string]string{"os": "linux", "architecture": arch})
-	return makeImageFromCfg(cfg, layers...)
+	return buildImage(arch, nil, layers...)
 }
 
-// makeImageFromCfg is makeImage with a config the caller wrote, so a test can
-// give the image the labels a release image carries.
-func makeImageFromCfg(cfg []byte, layers ...string) image {
-	im := image{cfg: cfg}
+// makeLabelledImage is makeImage with the licence label and entrypoint every
+// Fugaro release image carries: the shape OwnEarlier reads to know an image is
+// one of Fugaro's own, and what a test holds a copy of.
+func makeLabelledImage(arch string, layers ...string) image {
+	return buildImage(arch, map[string]any{
+		"Labels":     map[string]string{licenceLabel: "MIT AND " + fugaroLicenceMarker},
+		"Entrypoint": []string{"/usr/local/bin/fugaro"},
+	}, layers...)
+}
+
+func buildImage(arch string, cfgExtra map[string]any, layers ...string) image {
+	im := image{}
 	type desc struct {
 		MediaType string `json:"mediaType"`
 		Digest    string `json:"digest"`
 		Size      int64  `json:"size"`
 	}
+	diffs := make([]string, 0, len(layers))
+	for _, l := range layers {
+		diffs = append(diffs, dg([]byte(l)))
+	}
+	cfgObj := map[string]any{"os": "linux", "architecture": arch,
+		"rootfs": map[string]any{"type": "layers", "diff_ids": diffs}}
+	if cfgExtra != nil {
+		cfgObj["config"] = cfgExtra
+	}
+	cfg, _ := json.Marshal(cfgObj)
+	im.cfg = cfg
 	m := struct {
 		SchemaVersion int    `json:"schemaVersion"`
 		MediaType     string `json:"mediaType"`
@@ -89,16 +107,6 @@ func makeImageFromCfg(cfg []byte, layers ...string) image {
 	im.manifest, _ = json.Marshal(m)
 	im.digest = dg(im.manifest)
 	return im
-}
-
-// fugaroCfg is a linux image config carrying the licence label every Fugaro
-// release image does: what OwnEarlier reads to know an image is Fugaro's own.
-func fugaroCfg(arch string) []byte {
-	cfg, _ := json.Marshal(map[string]any{
-		"os": "linux", "architecture": arch,
-		"config": map[string]any{"Labels": map[string]string{licenceLabel: "MIT AND " + fugaroLicenceMarker}},
-	})
-	return cfg
 }
 
 func (s *store) put(im image) {

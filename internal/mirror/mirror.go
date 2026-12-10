@@ -313,33 +313,32 @@ func (m *Mirror) Copy(ctx context.Context, p *Plan) (Result, error) {
 
 // OwnEarlier says whether the destination tag the plan found (DestDigest) is
 // an image one of Fugaro's own releases published, so the tag may be moved
-// off it to this release's image with no flag. It decides by the image's own
-// label, never by walking the source's tags: the destination's linux/amd64
-// image is read — a manifest and its config, resolving an index the way a
-// copy writes one — and recognised when the config carries the licence label
-// every release image does, whatever manifest bytes or media type an earlier
-// copy left. Reading one image rather than every release's manifest is what
-// lets an installation any number of releases behind converge; a foreign or
-// customised image carries no such label and is refused, and a destination
-// that cannot be read proves nothing, so it answers false and the caller
-// keeps its refusal.
+// off it to this release's image with no flag. It decides by what the image
+// is, never by walking the source's tags: the destination's linux/amd64 image
+// is read — a manifest and its config, resolving an index the way a copy
+// writes one — and recognised when the config carries the licence label every
+// release image does AND the shape a release image has, the entrypoint and
+// layer count of the release being installed (its own tag, one image).
+// Reading two images rather than every release's manifest is what lets an
+// installation any number of releases behind converge. An image built on top
+// of one of ours inherits the label and entrypoint but adds a layer, so it is
+// the person's own, not ours, and is refused; so is a foreign image, which
+// carries no label. A destination that cannot be read proves nothing, so it
+// answers false and the caller keeps its refusal: no image is replaced
+// silently.
 func (m *Mirror) OwnEarlier(ctx context.Context, p *Plan) bool {
 	if p.DestDigest == "" || p.Present {
 		return false
 	}
-	raw, ok := m.destImageManifest(ctx, p.Dest)
+	dest, ok := m.destShape(ctx, p.Dest)
+	if !ok || !strings.Contains(dest.licence, fugaroLicenceMarker) {
+		return false
+	}
+	rel, ok := m.releaseShape(ctx, p.Source)
 	if !ok {
 		return false
 	}
-	cfgDigest, ok := manifestConfig(raw)
-	if !ok {
-		return false
-	}
-	cfg, err := m.destBlobBytes(ctx, p.Dest, cfgDigest)
-	if err != nil {
-		return false
-	}
-	return isFugaroImage(cfg)
+	return dest.entry == rel.entry && dest.layers == rel.layers
 }
 
 // licenceLabel is the label the release images carry their licence under;
@@ -351,31 +350,85 @@ const (
 	fugaroLicenceMarker = "LicenseRef-Fugaro-Subscription"
 )
 
-// manifestConfig is an image manifest's config digest.
-func manifestConfig(raw []byte) (string, bool) {
+// imageShape is what tells one of Fugaro's release images from an image built
+// on top of one: the licence label, the entrypoint and the layer count. A
+// derived image (FROM a release image, plus a layer) inherits the label and
+// entrypoint but has a layer more, so the label alone would call the person's
+// own image ours.
+type imageShape struct {
+	licence string
+	entry   string
+	layers  int
+}
+
+// parseImageShape reads what OwnEarlier compares from an image config.
+func parseImageShape(raw []byte) (imageShape, bool) {
+	var c struct {
+		Config struct {
+			Labels     map[string]string `json:"Labels"`
+			Entrypoint []string          `json:"Entrypoint"`
+		} `json:"config"`
+		RootFS struct {
+			DiffIDs []string `json:"diff_ids"`
+		} `json:"rootfs"`
+	}
+	if json.Unmarshal(raw, &c) != nil {
+		return imageShape{}, false
+	}
+	return imageShape{
+		licence: c.Config.Labels[licenceLabel],
+		entry:   strings.Join(c.Config.Entrypoint, "\x00"),
+		layers:  len(c.RootFS.DiffIDs),
+	}, true
+}
+
+// destShape reads the destination tag's linux/amd64 image config.
+func (m *Mirror) destShape(ctx context.Context, dst Ref) (imageShape, bool) {
+	raw, ok := m.destImageManifest(ctx, dst)
+	if !ok {
+		return imageShape{}, false
+	}
+	digest, _, ok := manifestConfig(raw)
+	if !ok {
+		return imageShape{}, false
+	}
+	cfg, err := m.destBlobBytes(ctx, dst, digest)
+	if err != nil {
+		return imageShape{}, false
+	}
+	return parseImageShape(cfg)
+}
+
+// releaseShape reads the release image the plan's source tag names (its own
+// tag, one image, never a walk), which is the shape a copy of it keeps.
+func (m *Mirror) releaseShape(ctx context.Context, src Ref) (imageShape, bool) {
+	raw, ok := m.imageManifest(ctx, src)
+	if !ok {
+		return imageShape{}, false
+	}
+	digest, size, ok := manifestConfig(raw)
+	if !ok {
+		return imageShape{}, false
+	}
+	cfg, err := m.getBlobBytes(ctx, src, Blob{Digest: digest, Size: size})
+	if err != nil {
+		return imageShape{}, false
+	}
+	return parseImageShape(cfg)
+}
+
+// manifestConfig is an image manifest's config: its digest and size.
+func manifestConfig(raw []byte) (digest string, size int64, ok bool) {
 	var im struct {
 		Config struct {
 			Digest string `json:"digest"`
+			Size   int64  `json:"size"`
 		} `json:"config"`
 	}
 	if json.Unmarshal(raw, &im) != nil || !digestRE.MatchString(im.Config.Digest) {
-		return "", false
+		return "", 0, false
 	}
-	return im.Config.Digest, true
-}
-
-// isFugaroImage reports whether an image config is one of Fugaro's own: its
-// licence label names the subscription reference every release image carries.
-func isFugaroImage(cfg []byte) bool {
-	var c struct {
-		Config struct {
-			Labels map[string]string `json:"Labels"`
-		} `json:"config"`
-	}
-	if json.Unmarshal(cfg, &c) != nil {
-		return false
-	}
-	return strings.Contains(c.Config.Labels[licenceLabel], fugaroLicenceMarker)
+	return im.Config.Digest, im.Config.Size, true
 }
 
 // destImageManifest reads the destination tag's linux/amd64 image manifest
@@ -397,6 +450,27 @@ func (m *Mirror) destImageManifest(ctx context.Context, dst Ref) ([]byte, bool) 
 		return nil, false
 	}
 	return childRaw, true
+}
+
+// imageManifest reads the source tag's linux/amd64 image manifest, resolving
+// an index the way a copy writes one.
+func (m *Mirror) imageManifest(ctx context.Context, src Ref) ([]byte, bool) {
+	top, _, mt, err := m.getManifest(ctx, src, src.Tag)
+	if err != nil {
+		return nil, false
+	}
+	if !isIndex(mt) {
+		return top, true
+	}
+	child, err := amd64Entry(top)
+	if err != nil {
+		return nil, false
+	}
+	raw, _, mt2, err := m.getChild(ctx, src, child)
+	if err != nil || isIndex(mt2) {
+		return nil, false
+	}
+	return raw, true
 }
 
 // destManifest reads one manifest from the destination.

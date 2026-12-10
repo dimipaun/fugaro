@@ -108,6 +108,34 @@ func (r *convergeRig) holdCopied(t *testing.T, srcTag string, rewrite func([]byt
 	return d
 }
 
+// holdDerived makes the registry hold history:latest as an image a person
+// built on top of the previous release's image: a fresh config the builder
+// generated from it, carrying Fugaro's label and entrypoint but a layer more.
+func (r *convergeRig) holdDerived(t *testing.T, srcTag string) string {
+	t.Helper()
+	release := []byte("history of " + srcTag)
+	extra := []byte("a customer's layer on top of " + srcTag)
+	cfg, _ := json.Marshal(map[string]any{
+		"os": "linux", "architecture": "amd64",
+		"rootfs": map[string]any{"type": "layers", "diff_ids": []string{cdg(release), cdg(extra)}},
+		"config": map[string]any{
+			"Labels":     map[string]string{"org.opencontainers.image.licenses": "MIT AND LicenseRef-Fugaro-Subscription"},
+			"Entrypoint": []string{"/usr/local/bin/fugaro"},
+		},
+	})
+	r.dst.blobs[cdg(cfg)], r.dst.blobs[cdg(release)], r.dst.blobs[cdg(extra)] = cfg, release, extra
+	im, _ := json.Marshal(map[string]any{"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+		"config": map[string]any{"digest": cdg(cfg), "size": len(cfg)},
+		"layers": []any{
+			map[string]any{"digest": cdg(release), "size": len(release)},
+			map[string]any{"digest": cdg(extra), "size": len(extra)},
+		}})
+	r.dst.mans[cdg(im)], r.dst.types[cdg(im)] = im, "application/vnd.oci.image.manifest.v1+json"
+	r.dst.tags[historyTag] = cdg(im)
+	r.historyImage()
+	return cdg(im)
+}
+
 func TestUpdateReplacesAnEarlierReleasesHistoryImageByItself(t *testing.T) {
 	r := ownEarlierRig(t)
 	prev := r.holdAsCopied(t, convergePrev)
@@ -180,6 +208,30 @@ func TestUpdateStillRefusesAHistoryImageFugaroNeverPublished(t *testing.T) {
 	}
 	if r.dst.tags[historyTag] != other {
 		t.Error("the foreign image was replaced")
+	}
+}
+
+// An image a person built on top of a release's history image inherits
+// Fugaro's licence label and entrypoint but adds a layer, so it is the
+// person's own, not Fugaro's, and is refused with no flag — never replaced
+// silently. It is not a foreign digest: the label alone would have called it
+// Fugaro's own.
+func TestUpdateStillRefusesAHistoryImageBuiltOnTopOfOne(t *testing.T) {
+	r := ownEarlierRig(t)
+	derived := r.holdDerived(t, convergePrev)
+	currentRelease(t)
+	fakeTerminal(t)
+
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	if err == nil {
+		t.Fatalf("update replaced a customised history image:\n%s", out)
+	}
+	msg := ErrorText(err) + out + errOut
+	if !strings.Contains(msg, derived) || !strings.Contains(msg, "--replace-image history") {
+		t.Errorf("the refusal does not print the digest and the fix:\n%s", msg)
+	}
+	if r.dst.tags[historyTag] != derived {
+		t.Error("the customised image was replaced")
 	}
 }
 

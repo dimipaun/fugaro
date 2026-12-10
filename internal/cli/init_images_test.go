@@ -63,10 +63,18 @@ func (r *imagesRegistry) publish(repo, tag string) { r.publishLayer(repo, tag, "
 // publishLayer is publish with the one layer's content named, so two releases
 // of a repository can be two different images.
 func (r *imagesRegistry) publishLayer(repo, tag, content string) {
-	// Every release image carries the licence label Fugaro's own images do, so
-	// OwnEarlier recognises one an earlier release copied by its label.
-	cfg := []byte(`{"os":"linux","architecture":"amd64","config":{"Labels":{"org.opencontainers.image.licenses":"MIT AND LicenseRef-Fugaro-Subscription"}}}`)
 	layer := []byte(content)
+	// Every release image carries the licence label and entrypoint Fugaro's own
+	// images do, so OwnEarlier recognises one an earlier release copied by its
+	// shape: the label, the entrypoint and one layer.
+	cfg, _ := json.Marshal(map[string]any{
+		"os": "linux", "architecture": "amd64",
+		"rootfs": map[string]any{"type": "layers", "diff_ids": []string{cdg(layer)}},
+		"config": map[string]any{
+			"Labels":     map[string]string{"org.opencontainers.image.licenses": "MIT AND LicenseRef-Fugaro-Subscription"},
+			"Entrypoint": []string{"/usr/local/bin/fugaro"},
+		},
+	})
 	r.blobs[cdg(cfg)], r.blobs[cdg(layer)] = cfg, layer
 	im, _ := json.Marshal(map[string]any{"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
 		"config": map[string]any{"digest": cdg(cfg), "size": len(cfg)}, "layers": []any{map[string]any{"digest": cdg(layer), "size": len(layer)}}})

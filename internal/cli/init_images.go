@@ -699,9 +699,9 @@ func (s *imagesStage) read(ctx context.Context, m *mirror.Mirror, items []imageI
 		// An image this source published for an earlier release is Fugaro's
 		// own, and moving the tag off it to this release's replaces nothing
 		// that is not ours: no flag and no confirmation, which is the whole of
-		// `fugaro update` for an installation one release behind. Only an image
-		// the source never published (a customised or foreign digest) is
-		// refused below.
+		// `fugaro update` for an installation one release behind. A customised
+		// image (one built FROM a release image, which keeps the label but not
+		// the release's shape) and a foreign digest are refused below.
 		p.OwnEarlier = m.OwnEarlier(ctx, p)
 		if p.OwnEarlier {
 			p.AllowReplace = true
