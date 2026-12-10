@@ -113,8 +113,7 @@ func refuseBitbucketTokenReadInAgent(getenv func(string) string) error {
 // ends with the service deployed on every installation and a run switched to it
 // only when it can serve that run, so an installation that carries no service at
 // all (DON1's own state: `fugaro update` deploys one on every installation that
-// can hold it — it needs the installation's Firebase backend and at least one
-// repository job), one whose bundle holds no version (or only one that is
+// can hold it — it needs the installation's Firebase backend), one whose bundle holds no version (or only one that is
 // switched off) and one whose verifier list is empty are states a release leaves
 // behind rather than faults in an installation. The first is what DON1 turns the
 // opt-in into, and that is what its one line has to say: nothing there is broken
@@ -185,7 +184,7 @@ func doctorCredentialsServiceDeployed(ctx context.Context, lc *localcfg.Config) 
 	const id = "credentials-service-deployed"
 	if lc.CredentialsService == nil {
 		return []doctorCheck{{ID: id, OK: true, Severity: "info",
-			Problem: fmt.Sprintf("the installation has no credentials service (%s): an ordinary %s deploys one on every installation that can hold it — it needs the installation's Firebase backend and at least one repository job — and writes the block this check reads, so this installation has either not run an update of this release or cannot carry one: either way its runs fetch their model credential the way they did before the service existed, and nothing here is broken or behind", infra.CredentialsServiceName, selfCommand()+" update"),
+			Problem: fmt.Sprintf("the installation has no credentials service (%s): an ordinary %s deploys one on every installation that can hold it — it needs only the installation's Firebase backend, and an empty routing table (no repository admitted yet) does not stop it — and writes the block this check reads, so this installation has either not run an update of this release or cannot carry one: either way its runs fetch their model credential the way they did before the service existed, and nothing here is broken or behind", infra.CredentialsServiceName, selfCommand()+" update"),
 			Fix:     "nothing to run for this: where " + selfCommand() + " update does deploy one, the deploy alone switches nothing on — a run reaches it only where the bundle holds the credential its auth needs and that repository's own root has been re-applied with the switch, which a cascade repository of any installation that has a service is on, and an api-key or oauth one only where its budget mode is observe or enforce and the bundle holds that credential (the credential is dropped from the job's mounts by the apply that turns the switch on: from the flip a switched api-key or oauth repository's job mounts neither the Anthropic key nor the Claude OAuth token, its provider keys staying its own), and a GitHub run of such a repository refuses to mint until the bundle holds the App's key (" + selfCommand() + " creds set github-app-key)"}}
 	}
 	unreadable := func(what string) []doctorCheck {
