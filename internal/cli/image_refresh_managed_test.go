@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	managed "github.com/dimipaun/fugaro/internal/infra/managed"
@@ -188,79 +186,6 @@ func useSwapBuilder(t *testing.T, swap func()) *swappingBuilder {
 	return b
 }
 
-// A managed refresh builds every stale workflow the plan names, and each build
-// is its own admission: what bounded this loop was a count in the project's
-// creation fact, and T4 replaced it with the lease (D1543) — so the count a
-// marker records is read by nothing here, and the records are one admission per
-// build, each over its own document.
-func TestImageRefreshManagedBuildsEveryBuildInThePlan(t *testing.T) {
-	useVersion(t, "0.5.1")
-	// A marker recording ONE build, and a plan naming two: the count is not a
-	// bound any more.
-	r := newManagedRefreshRig(t, managedRefreshMarker(1))
-	fb := useFakeBuilder(t)
-	bothStale(t)
-	p := r.plan(r.door(t))
-	if err := r.e.r.refreshBuilds(t.Context(), p, r.tg); err != nil {
-		t.Fatalf("a managed refresh stopped before it built the plan: %v", err)
-	}
-	if len(fb.specs) != 2 {
-		t.Fatalf("submitted %d builds (%+v), want both", len(fb.specs), fb.specs)
-	}
-	got := r.audits(t)
-	if len(got) != 2 {
-		t.Fatalf("the day holds %d records, want one admission per build (D1014: an admission is recorded after the write)", len(got))
-	}
-	digests := map[string]bool{}
-	for _, rec := range got {
-		if rec.Verdict != managedmode.AuditAdmitted {
-			t.Errorf("record %+v is not an admission", rec)
-			continue
-		}
-		digests[rec.PlanDigest] = true
-	}
-	// The admissions' records are the judged documents': a command that
-	// submitted a build and never called gate.recorded would leave fewer, and a
-	// record whose digest is not the document's would name bytes nobody judged
-	// (D1022).
-	for _, build := range p.builds {
-		doc, err := refreshBuildDocBytes(r.tg, build, "base", p.builds, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !digests[gateDigest(doc)] {
-			t.Errorf("no admission's plan_digest is the sha256 of %s's document (%q)", build, gateDigest(doc))
-		}
-	}
-}
-
-// The rules over one build are the plan's M4 entry, and the build account is
-// one of them: an account that is not this project's own is a build this
-// installation's grant does not run, and the gate refuses it before the
-// submission rather than after.
-func TestImageRefreshManagedRefusesABuildThatIsNotTheProjectsOwn(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newManagedRefreshRig(t, managedRefreshMarker(2))
-	fb := useFakeBuilder(t)
-	bothStale(t)
-	r.tg.spec.BuildServiceAccountEmail = "builder@another-project.iam.gserviceaccount.com"
-	p := r.plan(r.door(t))
-	err := r.e.r.refreshBuilds(t.Context(), p, r.tg)
-	if err == nil {
-		t.Fatal("a build ran under an account that is not this project's")
-	}
-	if !strings.Contains(err.Error(), "this project's own build account") {
-		t.Errorf("the refusal does not name the rule that fired:\n%v", err)
-	}
-	if len(fb.specs) != 0 {
-		t.Errorf("submitted %d builds under an account that is not this project's", len(fb.specs))
-	}
-	got := r.audits(t)
-	if len(got) != 1 || got[0].Verdict != managedmode.AuditRefused {
-		t.Fatalf("the day holds %d records, want the refusal alone (%+v)", len(got), got)
-	}
-}
-
 // A creation fact this program does not believe is not a permission: a version
 // it does not write is a project it cannot prove is managed, so the gate's door
 // stays shut and the command is refused exactly as it was before the gate
@@ -286,69 +211,6 @@ func TestImageRefreshManagedUnknownMarkerVersionGoesOnAsAPersonsRun(t *testing.T
 	}
 	if got := r.audits(t); len(got) != 0 {
 		t.Errorf("the day holds %d records for a project that never was managed", len(got))
-	}
-}
-
-// The kill switch is read before each build too, and a switch that cannot be
-// read is one this program honours rather than one it ignores (D1013): the
-// build does not run, the refusal names the read that failed and the command
-// that shows the owner the switch, and the refusal is recorded (D1025).
-func TestImageRefreshManagedUnreadableKillSwitchStops(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newManagedRefreshRig(t, managedRefreshMarker(2))
-	fb := useFakeBuilder(t)
-	bothStale(t)
-	p := r.plan(r.door(t))
-	// The operator's own grant was taken away, or the rules no longer let this
-	// account read the switch: the read answers 401. It is denied after the
-	// door, because the ownership question the gate asks before it reads the
-	// marks reads the database's root (a rule that hides one switch hides that
-	// too), and this test is about the read a BUILD makes.
-	r.db.DenyRead(budget.PathKillGlobal)
-	err := r.e.r.refreshBuilds(t.Context(), p, r.tg)
-	if err == nil {
-		t.Fatal("a build was started with the kill switch unreadable")
-	}
-	if !errors.Is(err, managedmode.ErrNotConverged) {
-		t.Errorf("the build was stopped by %v, want the gate's own refusal", err)
-	}
-	if !strings.Contains(err.Error(), "kill switch could not be read") || !strings.Contains(err.Error(), "budget show") {
-		t.Errorf("the refusal does not say which read failed and how the owner checks it:\n%v", err)
-	}
-	if len(fb.specs) != 0 {
-		t.Errorf("submitted %d builds with the kill switch unreadable", len(fb.specs))
-	}
-	got := r.audits(t)
-	if len(got) != 1 || got[0].Verdict != managedmode.AuditRefused {
-		t.Fatalf("the day holds %d records, want the refusal alone (%+v)", len(got), got)
-	}
-	if !strings.Contains(strings.Join(got[0].Rules, "; "), "kill switch") {
-		t.Errorf("the refused record's rules are %q, and the switch that refused is not among them", got[0].Rules)
-	}
-}
-
-// The project's kill switch is read before each build, never once for the
-// command: an operator stopping the project while a refresh runs means the
-// build AFTER that stops. (What the bound's own re-read pinned is covered by the
-// switch's: the bound is gone, T4, D1543 — a build is bounded by its lease, and
-// a lease is taken per build.)
-func TestImageRefreshManagedReadsTheKillSwitchBeforeEachBuild(t *testing.T) {
-	useVersion(t, "0.5.1")
-	r := newManagedRefreshRig(t, managedRefreshMarker(2))
-	fb := useSwapBuilder(t, func() {
-		r.db.Set(budget.PathKillRepo(mustSlug("github", "acme/app")), map[string]any{"on": true, "reason": "the project is being stopped"})
-	})
-	bothStale(t)
-	p := r.plan(r.door(t))
-	err := r.e.r.refreshBuilds(t.Context(), p, r.tg)
-	if err == nil {
-		t.Fatal("the run went on after the project's kill switch was turned on mid-run")
-	}
-	if !strings.Contains(err.Error(), "kill switch is on") || !strings.Contains(err.Error(), "budget resume") {
-		t.Errorf("the refusal does not say which switch stopped it and how the owner lifts it:\n%v", err)
-	}
-	if len(fb.specs) != 1 {
-		t.Fatalf("submitted %d builds, want the first alone: the switch is re-read before each one", len(fb.specs))
 	}
 }
 

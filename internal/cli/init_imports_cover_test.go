@@ -114,7 +114,7 @@ func repoPlan(t *testing.T, stdin string, changes func(spec infra.RepoSpec) []pl
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, problems := config.Parse([]byte("version: 1\nproject: aurora\ngit: { provider: bitbucket, base_branch: master }\nworkflows:\n  web: { commands: { build: sh b.sh, test: sh t.sh } }\n"))
+	cfg, problems := config.Parse([]byte("version: 1\nproject: aurora\ngit: { provider: bitbucket, base_branch: master }\nworkflows:\n  web: { commands: { build: sh b.sh, test: sh t.sh }, secrets: [{ name: web-token, env: WEB_TOKEN }] }\n"))
 	if len(problems) != 0 {
 		t.Fatal(problems)
 	}
@@ -136,6 +136,19 @@ func repoPlan(t *testing.T, stdin string, changes func(spec infra.RepoSpec) []pl
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The registry and the build account an installation still holds from a
+	// release before D3817 (infra's legacyM5Spec): discovery finds the marked
+	// registry, and the stray import below is the build account's own, which
+	// Repo plans none of any more.
+	spec.Registry = infra.Registry{RepositoryID: gcp.RegistryRepoID(spec.Slug)}
+	spec.RegistryPath = gcp.DefaultRegistryHost(lc.Region, lc.GCPProject) + "/" + gcp.RegistryRepoID(spec.Slug)
+	spec.BuildServiceAccountEmail = gcp.BuildServiceAccountID(spec.Slug) + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
+	// The one address discovery still writes for a repository root is its
+	// secrets: web-token's container is stored, marked, so the discovery below
+	// finds it.
+	ri.sm.Seed(spec.Secrets["web-token"],
+		map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label, gcp.LabelSecret: "web-token"},
+		[]byte("stored-before-this-run"))
 	ri.ar.AddRepository(initProject, "us-east5", spec.Registry.RepositoryID, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label})
 	ri.setPlan(t, changes(spec)...)
 	c, err := newInitClients(t.Context(), lc)
@@ -147,28 +160,28 @@ func repoPlan(t *testing.T, stdin string, changes func(spec infra.RepoSpec) []pl
 }
 
 // The repository root: the run confirmation covers a plan whose import is
-// exactly the one discovery wrote (the marked registry), and not a plan that
+// exactly the one discovery wrote (the marked secret), and not a plan that
 // also imports something discovery never listed: that step says it is not
 // covered, and a person at the terminal is what applies it, with nothing
 // typed under its banner (T7).
 func TestRepositoryImportsCoveredOnlyAsDiscovered(t *testing.T) {
-	const registry = "module.repo.google_artifact_registry_repository.images[0]"
+	const secret = `module.repo.google_secret_manager_secret.this["web-token"]`
 	const stray = "module.repo.google_service_account.build[0]"
-	registryChange := func(spec infra.RepoSpec) planChange {
-		return importing(planChange{"address": registry, "type": "google_artifact_registry_repository",
+	secretChange := func(spec infra.RepoSpec) planChange {
+		return importing(planChange{"address": secret, "type": "google_secret_manager_secret",
 			"change": map[string]any{"actions": []string{"no-op"}, "before": map[string]any{}, "after": map[string]any{}}},
-			"projects/"+initProject+"/locations/us-east5/repositories/"+spec.Registry.RepositoryID)
+			"projects/"+initProject+"/secrets/"+spec.Secrets["web-token"])
 	}
 	strayID := func(spec infra.RepoSpec) string {
 		return "projects/" + initProject + "/serviceAccounts/" + spec.BuildServiceAccountEmail
 	}
 
 	t.Run("discovery's import", func(t *testing.T) {
-		out, err, ri, root := repoPlan(t, "", func(spec infra.RepoSpec) []planChange { return []planChange{registryChange(spec)} })
+		out, err, ri, root := repoPlan(t, "", func(spec infra.RepoSpec) []planChange { return []planChange{secretChange(spec)} })
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		if got := rootImports(t, root); len(got) != 1 || got[0].To != registry {
+		if got := rootImports(t, root); len(got) != 1 || got[0].To != secret {
 			t.Fatalf("discovery wrote %v", got)
 		}
 		if _, step := prompts(out); step != 0 || strings.Contains(out, "not covered") ||
@@ -181,7 +194,7 @@ func TestRepositoryImportsCoveredOnlyAsDiscovered(t *testing.T) {
 		var id string
 		out, err, ri, _ := repoPlan(t, "", func(spec infra.RepoSpec) []planChange {
 			id = strayID(spec)
-			return []planChange{registryChange(spec), importing(planChange{"address": stray, "type": "google_service_account",
+			return []planChange{secretChange(spec), importing(planChange{"address": stray, "type": "google_service_account",
 				"change": map[string]any{"actions": []string{"no-op"}, "before": map[string]any{}, "after": map[string]any{}}}, id)}
 		})
 		if err != nil {

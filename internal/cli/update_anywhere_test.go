@@ -398,12 +398,12 @@ func TestUpdateFromThePreviousReleaseConvergesWithTheEnrolledList(t *testing.T) 
 //
 // The walk reads every repository at its default branch, so the branch this run
 // was started on is not the walk's to refuse (R2): the repository stage covers
-// the project (covers(), init_repo_stage.go:92), the checkout stage's cloud step
-// builds every repository's job images — the sibling's, which no directory here
-// is even in, included — and nothing reads the working tree's unmerged edit.
-// Before that, the branch stopped the repository stage and, behind it, the
-// images' rebuild for the whole project: 0.32.0's go image stayed on the 0.31.0
-// base and every cloud run died at bootstrap.
+// the project (covers(), init_repo_stage.go:92) and nothing reads the working
+// tree's unmerged edit. Before that, the branch stopped the repository stage
+// and, behind it, the images' rebuild for the whole project: 0.32.0's go image
+// stayed on the 0.31.0 base and every cloud run died at bootstrap. The images
+// that rebuild existed for are gone (D3817), so the end state this run pins is
+// the branch being covered and the run converging with nothing built.
 //
 // What this run pins is that end state, not the per-repository drop: the walk
 // covers the branch here, so the repository stage never stops and the drop is
@@ -423,17 +423,13 @@ func TestUpdateRebuildsTheProjectWhenOneCheckoutIsOnAnotherBranch(t *testing.T) 
 
 	out := convergeOn(t, r.convergeRig, []string{"policy-rules-skew", "repo-plugin-pin"})
 
-	// The sibling's job images moved: acme/sandbox's web workflow is rebuilt
-	// from this release's base. A run that skipped the images for the whole
-	// project — the incident — builds none of them. (acme/app's own workflows
-	// are the project's catalog entries, not derived images, so the checkout
-	// stage rebuilds none of them here: M7, D2312.)
-	built := map[string]bool{}
-	for _, s := range r.builder.specs {
-		built[s.Workflow] = true
-	}
-	if !built["web"] {
-		t.Errorf("acme/sandbox's web image was not rebuilt: one checkout on another branch left the project's images on the previous base (the 2026-12-01 incident)\n%s", out)
+	// No repository's image is rebuilt: a repository runs no derived image of
+	// its own any more (D3817), so the incident's failure mode — a checkout on
+	// another branch leaving the project's images on the previous base — went
+	// with the images it stranded. What this run still pins is the branch
+	// itself: the walk covers it and nothing is left for the user.
+	if n := len(r.builder.specs); n != 0 {
+		t.Errorf("the run submitted %d job image build(s), want none: a repository runs no derived image of its own (D3817)\n%s", n, out)
 	}
 	// The branch is the walk's to cover, not the user's to fix: the run left
 	// nothing for the user at the repository stage.

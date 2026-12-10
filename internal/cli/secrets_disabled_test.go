@@ -262,6 +262,23 @@ func TestRepoScopeSecretsCommandsAnswerTheNotice(t *testing.T) {
 	})
 }
 
+// repoBuildSpec is the spec the two structural halves below build a Cloud
+// Build request from. infra.Repo plans no derived image of a repository any
+// more (D3817), so it leaves the registry path and the build account empty —
+// and gcp.BuildRequest refuses a request that names neither — while the
+// mounts these tests are about are still the ones a spec carries. The two
+// fields are filled in here, the shape the pre-D3817 converge handed over.
+func repoBuildSpec(t *testing.T, lc *localcfg.Config, cfg *config.Config) infra.RepoSpec {
+	t.Helper()
+	spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: "acme/app", Cfg: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.RegistryPath = gcp.DefaultRegistryHost(lc.Region, lc.GCPProject) + "/" + gcp.RegistryRepoID(spec.Slug)
+	spec.BuildServiceAccountEmail = gcp.BuildServiceAccountID(spec.Slug) + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
+	return spec
+}
+
 // TestTheBuildReadsTheMountsTheDeploymentHas: the derived-image build a
 // repository is offered reads the containers the spec it is handed mounts, each
 // by the precedence the plan's merge takes, and nothing for a name that spec
@@ -298,10 +315,7 @@ func TestTheBuildReadsTheMountsTheDeploymentHas(t *testing.T) {
 		t.Fatal(problems)
 	}
 	repoSecretsOn(t)
-	spec, err := infra.Repo(infra.Inputs{LC: repoSecretsLC(t), Repo: "acme/app", Cfg: cfg})
-	if err != nil {
-		t.Fatal(err)
-	}
+	spec := repoBuildSpec(t, repoSecretsLC(t), cfg)
 	repoID, projectID := gcp.SecretID(spec.Slug, "npm-token"), gcp.ProjectSecretID("aurora", "deploy-token")
 	if got := spec.Secrets["npm-token"]; got != repoID {
 		t.Fatalf("the spec's own container for npm-token is %q, want %q: the fixture is not the state this case is about", got, repoID)
@@ -401,10 +415,7 @@ func TestVertexRepoBuildRequestNamesNoWorkflowSecret(t *testing.T) {
 		t.Fatal(problems)
 	}
 	repoSecretsOn(t)
-	spec, err := infra.Repo(infra.Inputs{LC: repoSecretsLC(t), Repo: "acme/app", Cfg: cfg})
-	if err != nil {
-		t.Fatal(err)
-	}
+	spec := repoBuildSpec(t, repoSecretsLC(t), cfg)
 	ws := spec.Workflows["app"]
 	if logical, mounted := ws.SecretEnv["NPM_TOKEN"]; !mounted {
 		t.Fatalf("the fixture mounts no NPM_TOKEN (%v): there would be no fetched name to leave the request", ws.SecretEnv)

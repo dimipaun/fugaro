@@ -664,9 +664,21 @@ func TestSetupRepoOnboardsAnUnlistedRepositoryAtTheTerminal(t *testing.T) {
 	}
 	// Past the gate the engine runs as it always did (this rig's local config
 	// has no base image, which it refuses before any cloud call) — that is what
-	// says the repository was let through.
+	// says the repository was let through. The one cloud call the path makes
+	// before that refusal is the repository stage's retirement listing of this
+	// repository's own state bucket (retireSharedRoot's one GCS listing, which
+	// answers whether the repository has a root at all); nothing else is
+	// touched and terraform never runs.
 	pastGate(t, err)
-	noCloudTouched(t, r, "an unlisted repository at the terminal")
+	if calls := r.calls(t); len(calls) != 0 {
+		t.Errorf("an unlisted repository at the terminal: terraform ran: %q", calls)
+	}
+	state := "/storage/v1/b/fugaro-tfstate-proj-1234"
+	for _, rq := range r.gcs.Requests() {
+		if !strings.HasPrefix(rq.Path, state) {
+			t.Errorf("an unlisted repository at the terminal: Cloud Storage was reached beyond its own state bucket: %s %s", rq.Method, rq.Path)
+		}
+	}
 }
 
 // TestSetupOnboardingIsASeparateAnswerFromTheProjectQuestion: the wizard asks

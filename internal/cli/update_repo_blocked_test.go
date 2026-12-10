@@ -161,16 +161,17 @@ func TestUpdateDoesNotBuildFromACheckoutFileTheRunDidNotOnboard(t *testing.T) {
 // What this pins is both halves of F13's sentence: the held repository is
 // still not built — not one of its workflows reaches Cloud Build, and the
 // checkout stage's own line for it says its job images are not refreshed here
-// — and another repository's is, in the same run: acme/sandbox's web image,
-// which no directory here is even in, is rebuilt off this release's base. The
-// held repository is neither a success (the owner owes the ID) nor a failure
-// (the project's other repositories converged).
+// — while the project's other repositories converge in the same run, with no
+// image built for any of them (a repository runs no derived image of its own:
+// D3817, which retired the rebuild this test once pinned). The held repository
+// is neither a success (the owner owes the ID) nor a failure (the project's
+// other repositories converged).
 //
 // Mutation (run, restore): make a held repository a failure again (return the
 // error from initflow's turnOf instead of a held stop) and the run stops the
-// whole project at it, so acme/sandbox's web is never built; drop the held arm
-// from the checkout stage's placeFor and its line stops saying the held
-// repository's images are left alone.
+// whole project at it, so the sibling's stages behind it never run; drop the
+// held arm from the checkout stage's placeFor and its line stops saying the
+// held repository's images are left alone.
 func TestUpdateDoesNotBuildPastARepositoryStopThatIsNotAboutTheFile(t *testing.T) {
 	r := newAnywhereRig(t, v7Node())
 	currentRelease(t)
@@ -216,17 +217,17 @@ func TestUpdateDoesNotBuildPastARepositoryStopThatIsNotAboutTheFile(t *testing.T
 	if got := strings.Join(account, "\n"); !strings.Contains(got, anywhereApp+": needs you: held for you in this run, so its job images are not refreshed here") {
 		t.Errorf("the checkout stage does not leave %s's job images alone:\n%s", anywhereApp, out)
 	}
-	built := map[string]bool{}
 	for _, s := range r.builder.specs {
-		built[s.Workflow] = true
 		if s.Workflow == "app" || s.Workflow == "api" {
 			t.Errorf("a job image of the held repository reached Cloud Build: %+v\n%s", s, out)
 		}
 	}
-	// ...and another repository's does, in this very run.
-	if !built["web"] {
-		t.Errorf("%s's web image was not rebuilt: one held repository left the project's other images on the base of the release behind\n%+v\n%s",
-			anywhereSandbox, r.builder.specs, out)
+	// ...and none reaches Cloud Build for any repository: a repository runs no
+	// derived image of its own any more (D3817), so a held repository strands
+	// nothing of the project's images behind it.
+	if len(r.builder.specs) != 0 {
+		t.Errorf("the run submitted job image build(s) with a repository held, want none: a repository runs no derived image of its own (D3817)\n%+v\n%s",
+			r.builder.specs, out)
 	}
 
 	// The plugin stage is ahead of the repository stage and is this machine's
