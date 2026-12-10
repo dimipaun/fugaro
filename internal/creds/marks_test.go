@@ -358,7 +358,7 @@ func TestAFailedProbeDoesNotShortenAnExhaustedHold(t *testing.T) {
 // shortened by a call it was already holding against is a hold that cannot be
 // relied on at all.
 func TestARacingResetNeverShortensAHold(t *testing.T) {
-	set := Settings{Fallback: Auto}.forTier(TierB)
+	set := Settings{}.forTier(TierB)
 	reset := now.Add(4 * time.Hour)
 	held := Exhaust(Mark{}, now, reset, set)
 	if held.State != StateExhausted || !held.Until.Equal(reset) {
