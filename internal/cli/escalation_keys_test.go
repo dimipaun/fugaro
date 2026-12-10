@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels escalation
+
 import (
 	"slices"
 	"strings"

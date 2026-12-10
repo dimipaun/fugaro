@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels user
+
 import (
 	"context"
 	"encoding/json"

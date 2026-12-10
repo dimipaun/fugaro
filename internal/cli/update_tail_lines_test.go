@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // update_tail_lines_test.go is NU6's door-level test (D3474): the tail steps of
 // initEngine.outcome are steps of the run, and the screen says so.
 //

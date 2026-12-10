@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The workspaces capability's security claims, pinned.
 //
 // W0-W8 built the thing: a workspace's own project and database, the record

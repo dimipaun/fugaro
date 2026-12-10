@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels plan
+
 // The runs these tests join come from the run index, and this file is the
 // reader they come through.
 //

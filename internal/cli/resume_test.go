@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels resume
+
 // `fugaro resume RUN`'s own half (contract-pause "Resuming", D3186 revisited):
 // the launcher of a paused run starts the run that continues it, by hand, when
 // the resident orchestrator is not there to do it.

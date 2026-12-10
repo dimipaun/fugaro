@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The mobile identity pairing's security claims, pinned (the mobile identity
 // plan's D1, F27; D2798).
 //

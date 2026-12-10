@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels push
+
 // The sender (mobile plan Task P5.2.6, SECURITY-SENSITIVE): `internal/cli/
 // push.go`, driven through the real command tree (`budget history --sweep`),
 // against the task's own verification list — one push per category per run per

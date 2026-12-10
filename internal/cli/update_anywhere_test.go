@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // update_anywhere_test.go is I1's end-to-end half: `fugaro update` run over a
 // two-repository project, from an empty directory and from each of its
 // checkouts, with the real enrolled-list reader (U2) under it.

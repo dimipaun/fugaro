@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels personid
+
 // A person's own Google ID token (A3, D902, personid.go): the document the mint
 // reads, the exchange it makes, the argv the gcloud fallback is run with, and
 // the refusals a machine that can mint one neither way gets.

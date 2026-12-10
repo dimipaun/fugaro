@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels run
+
 // run_verify_scope_test.go is S1 (docs/test-level-selection/verify-scope.md):
 // a launch scopes its verify with --verify-run and --verify-packages, stored
 // in the task and handed to the run's own test command as FUGARO_VERIFY_RUN

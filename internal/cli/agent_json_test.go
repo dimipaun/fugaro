@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // agent_json_test.go is CO4: an agent session gets the --json document (D3437).
 //
 // A coding agent reads a command's result document and the person it works for

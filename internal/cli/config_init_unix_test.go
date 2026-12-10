@@ -2,6 +2,8 @@
 
 package cli
 
+//fugaro:labels config
+
 import (
 	"os"
 	"path/filepath"

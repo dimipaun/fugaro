@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels backlog
+
 // `fugaro backlog add` files a WORK ITEM (docs/orchestrator-graph-estimates, B1,
 // D2715–D2717): a `work_item_upsert` with no spec, written to the orchestrator's
 // own backlog node — `orchestrator/<project>/backlog` (D2735) — queued and

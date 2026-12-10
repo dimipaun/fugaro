@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels report
+
 import (
 	"reflect"
 	"testing"

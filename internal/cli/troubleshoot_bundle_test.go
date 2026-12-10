@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels troubleshoot
+
 // troubleshoot_bundle_test.go drives the three functions of the cloud tier
 // that touch a bucket: the bundle's upload, the answer's read-back and the
 // delete. Nothing here starts a run, calls a model or reaches the network: the

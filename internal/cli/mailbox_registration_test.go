@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels mailbox
+
 // fugaro mailbox (mobile P5.2.4): the registration message applied to the
 // sibling node `config/admin/push/$uid`, tested against the task's own
 // verification list — the node written once, a re-registration overwriting the

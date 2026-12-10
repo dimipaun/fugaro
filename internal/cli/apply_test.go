@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels apply
+
 import (
 	"bytes"
 	"context"

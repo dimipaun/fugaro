@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 import ()
 
 // l8b_skew_test.go is XB4's half of lift L8: release B's launch gate

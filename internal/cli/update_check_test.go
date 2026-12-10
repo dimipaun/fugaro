@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // U4 of docs/plugin-user-scope/implementation-plan.md (D948, D950): one
 // command. `fugaro upgrade` stops existing — cobra's unknown command, no
 // tombstone — and the read-only mode it had is `fugaro update --check`'s.

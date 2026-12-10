@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // family_report_test.go is CL7a: the accounts, secrets and creds commands that
 // store, remove or clear a credential print one line per step through the
 // reporter (D1354) with the closing line under them, keep the run's own output

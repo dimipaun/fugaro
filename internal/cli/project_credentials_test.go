@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels project
+
 import (
 	"encoding/json"
 	"maps"

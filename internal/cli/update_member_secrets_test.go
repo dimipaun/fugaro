@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // The converge deletes no current member's secret (D3432, D3434) end to end
 // through the one command a user runs. `fugaro update` retires the project-wide
 // copies the release behind left (IS6) -- a container the plan no longer

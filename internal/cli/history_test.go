@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels history
+
 import (
 	"net/http"
 	"strings"

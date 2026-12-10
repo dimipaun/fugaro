@@ -24716,6 +24716,12 @@
       "any": true
     },
     {
+      "package": "./scripts/test-labels-seed",
+      "reads": [
+        "docs/test-labels/map.json"
+      ]
+    },
+    {
       "package": "./scripts/test-miss-report",
       "reads": [
         "docs/ci-affected-tests/read-map.json",

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // update_project_e2e_test.go is PU2's acceptance (D3476, spec §Requirement 2):
 // one `fugaro update`, run from a directory that is not a checkout, covers a
 // three-repository project end to end — every repository's deployed jobs are

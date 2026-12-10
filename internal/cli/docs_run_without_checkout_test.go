@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // Launching a run for a repository without its checkout (docs/run-without-checkout/):
 // the folder in which the owner answered that a launch outside a checkout reads
 // the ref's `fugaro.yaml` through the installation's credentials service, as the

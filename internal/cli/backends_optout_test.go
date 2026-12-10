@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels backends
+
 import (
 	"context"
 	"net/http"

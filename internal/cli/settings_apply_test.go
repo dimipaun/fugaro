@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels settings
+
 // settings_apply_test.go is AP5's own half of the composite design
 // (docs/composite-commands/implementation-plan.md, the section "AP5:
 // `settings set` / `unset` run their chain"): a settings write runs the

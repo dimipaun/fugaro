@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels gitsecret
+
 import (
 	"testing"
 

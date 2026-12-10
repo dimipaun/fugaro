@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // docs/project-workflow-secrets/ is the design-only folder for issue #1678:
 // a workflow's own secret (`workflows.<w>.secrets`) that can be stored once
 // for the project behind an operator-local allow-list. This file pins the

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels models
+
 import (
 	"os"
 	"path/filepath"

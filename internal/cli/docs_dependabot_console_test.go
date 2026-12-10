@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // Dependabot's watch over the console's npm dependencies, staged as
 // docs/pending-workflows/dependabot-console.yml (desktop-console plan, open
 // item 5; the owner's ruling of 2026-10-22).

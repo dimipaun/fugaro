@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The CLI output contract's pin: docs/design/v1.md §9.2, written by task CL11
 // of docs/cli-output-console-graph/implementation-plan-output.md.
 //

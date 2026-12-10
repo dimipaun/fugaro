@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels access
+
 // RS6c's enforcement at the command level: the image, budget, accounts, secrets
 // and project-repository commands ask the resolver before they write
 // (docs/roles-scopes/implementation-plan.md, findings F19 and D1584/D1586).

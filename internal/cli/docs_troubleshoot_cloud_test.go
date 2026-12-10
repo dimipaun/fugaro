@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The cloud tier of `fugaro troubleshoot` as the documents describe it
 // (docs/troubleshoot-cloud, D2400): T-TC9's sentences, the recipe they run
 // through and the release notes that carry them.

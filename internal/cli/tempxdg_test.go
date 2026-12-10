@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels tempxdg
+
 import (
 	"os"
 	"path/filepath"

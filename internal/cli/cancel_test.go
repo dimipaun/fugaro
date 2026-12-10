@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels cancel
+
 import (
 	"context"
 	"encoding/json"

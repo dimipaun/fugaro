@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels edition
+
 import (
 	"go/ast"
 	"go/parser"

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The census of every file that still names `fugaro init`, and the line the
 // rename must not cross (setup-wizard plan, Task W0.2, emptied by W2.6;
 // reconciliation §4, F20 and D9; Global Constraints 3 and 7; Convention 11).

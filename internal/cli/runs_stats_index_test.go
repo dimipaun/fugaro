@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels runs
+
 // IR6 of docs/console-fixes: `runs stats` -- the Spend screen's read -- takes
 // its rows from the run index, one page of entries for its window, and reads no
 // run object at all (F32).

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels watch
+
 import (
 	"encoding/json"
 	"strconv"

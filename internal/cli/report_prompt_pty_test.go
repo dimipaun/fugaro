@@ -2,6 +2,8 @@
 
 package cli
 
+//fugaro:labels report
+
 // report_prompt_pty_test.go is CL7a's G1 pin for the hidden prompt of the
 // commands that read a value: the step's line in flight is taken down before
 // the prompt is written and stays down until the answer is in (stepRun.ask),

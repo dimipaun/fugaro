@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels runs
+
 // fugaro runs digest: one closed period's report of one repository, written
 // into the repository's own docs tree. The command is the terminal half of
 // D320 (the report run is the other), and these tests hold the four things

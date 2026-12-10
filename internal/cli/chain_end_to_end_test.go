@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels chain
+
 // I1's end-to-end test: the chain serves an installation the update migrated.
 //
 // It is the one test that holds the two halves of release 1 to each other.

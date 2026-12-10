@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels apply
+
 // apply_enforce_test.go is AP9's half of the composite design
 // (docs/composite-commands/implementation-plan.md, the section "AP9:
 // enforcement"): the two checks that keep the rule true now that the tasks that

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The website redesign's live check 70b, the gist above the fold (website redesign plan
 // docs/website/redesign/implementation-plan.md §3 and §8, part P5; decision D187;
 // reconciliation findings RF23 and RF5).

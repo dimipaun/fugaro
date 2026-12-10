@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels budget
+
 // fugaro budget chain raise: raising a chain that has spent its limit
 // (docs/run-limit-carry-over L9, D1061, F22, spec §4). A chain's limit is a
 // launcher's number held in the stored task of the run that began the chain

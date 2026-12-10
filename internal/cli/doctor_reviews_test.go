@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels doctor
+
 // fugaro doctor's reviews-due line (D963, R2): the checkout's own report
 // folder, read the way `fugaro runs digest --due` reads it, reported as one
 // check. It warns when a period has closed with no report at all, says an

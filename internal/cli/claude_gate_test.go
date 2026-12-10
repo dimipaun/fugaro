@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels claude
+
 import (
 	"context"
 	"strings"

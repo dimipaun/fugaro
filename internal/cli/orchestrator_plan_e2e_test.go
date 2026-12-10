@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels orchestrator
+
 // A plan's whole way through the daemon, at the command (W1): the session
 // imports the plan's graph, the person approves the items it wrote, the daemon
 // launches the one task nothing waits on, the run leaves a pull request, the

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels runs
+
 // fugaro runs show: one run's chain and what is left of its limits
 // (docs/run-limit-carry-over spec §7, D1055, D1056). The chain is the unit of
 // work whose limits its runs share (D1045), so the command answers the question

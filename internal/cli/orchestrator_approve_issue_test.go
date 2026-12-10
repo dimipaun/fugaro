@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels orchestrator
+
 // fugaro orchestrator patch, approving an issue item (G4, D2741): the approver
 // reads the issue before the approval lands.
 //

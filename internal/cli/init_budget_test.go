@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels init
+
 import (
 	"encoding/json"
 	"fmt"

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels routing
+
 import (
 	"strings"
 	"testing"

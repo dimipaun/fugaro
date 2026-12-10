@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels init
+
 // The shared rig the preview, image-refresh and anchor-check tests read a
 // checkout through: a fake terraform on PATH, a checkout of acme/app as the
 // working directory, a fake runs bucket for build records and a file:// bucket

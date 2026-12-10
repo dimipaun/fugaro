@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels init
+
 // init_identity_test.go is LM14 of docs/launcher-does-not-mint: the update that
 // moves the runs' identity off the people's minter rows and the resident
 // orchestrator's, onto the credentials service. The fixture is the update

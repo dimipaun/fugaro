@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels user
+
 import (
 	"bytes"
 	"encoding/json"

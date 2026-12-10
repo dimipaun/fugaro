@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels retired
+
 import (
 	"encoding/json"
 	"os"

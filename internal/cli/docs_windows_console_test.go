@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The console-on-Windows documents' Go-side pins (docs/console-windows/).
 //
 // This file exists for the reason every other docs_*_test.go here does: a

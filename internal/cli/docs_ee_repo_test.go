@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The one reader for the real repository's ee/ tree (licensing plan L1.2).
 //
 // ee/ holds the business-licensed features (D532): a README, `ee/LICENSE`, and

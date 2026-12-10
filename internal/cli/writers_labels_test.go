@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels writers
+
 import (
 	"strings"
 	"testing"

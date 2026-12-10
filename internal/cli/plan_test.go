@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels plan
+
 import (
 	"encoding/json"
 	"errors"

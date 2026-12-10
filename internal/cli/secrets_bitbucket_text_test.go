@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels secrets
+
 // T1.2 (Bitbucket workspace or project tokens, 0.12.1): the secrets help text
 // names the workspace or project case and the wildcard entry that serves it.
 //

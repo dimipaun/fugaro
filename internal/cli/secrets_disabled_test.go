@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels secrets
+
 // D2313 (docs/shared-jobs-default/reconciliation.md, plan task M1): a
 // repository's `secrets:` is accepted and ignored with a warning, "in a way
 // similar to repository-level images" (D1900) — disabled for now, the

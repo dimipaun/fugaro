@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels run
+
 // A launch is a work item (SF3 of docs/stalled-pr-follow-up, D3620).
 //
 // `fugaro run` used to spend the project's money on a run nothing recorded: the

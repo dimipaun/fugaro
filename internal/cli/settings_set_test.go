@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels settings
+
 import (
 	"context"
 	"os"

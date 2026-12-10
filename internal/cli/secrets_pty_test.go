@@ -2,6 +2,8 @@
 
 package cli
 
+//fugaro:labels secrets
+
 import (
 	"bytes"
 	"context"

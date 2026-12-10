@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels extend
+
 import (
 	"context"
 	"errors"

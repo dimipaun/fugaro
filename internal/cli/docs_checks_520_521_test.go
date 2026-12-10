@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // Checks 520 and 521 — the vision-model work's owner-run checks — as the
 // register writes them.
 //

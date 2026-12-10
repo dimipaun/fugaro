@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels safetext
+
 import (
 	"context"
 	"encoding/json"

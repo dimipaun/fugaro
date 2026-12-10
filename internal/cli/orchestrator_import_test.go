@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels orchestrator
+
 // O11's import, the one-time session dump (docs/stateless-orchestrator, spec
 // "Migration"). The dump is the first document in this loop a model writes, so
 // these tests pin the things that make it safe to read: it goes through the

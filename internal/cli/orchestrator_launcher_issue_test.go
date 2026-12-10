@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels orchestrator
+
 // An issue item's brief, pinned to the body a person approved (B9, D2720).
 //
 // A whole cycle of the real daemon runs here — the seams `newTick` builds, the

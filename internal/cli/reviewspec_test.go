@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels reviewspec
+
 import (
 	"bytes"
 	"context"

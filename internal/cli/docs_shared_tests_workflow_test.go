@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The staged CI job for the shared package's tests (mobile plan, Task P4.3).
 //
 // shared/ (P0.1-P1.5) is a second artifact outside the Go module -- `go test

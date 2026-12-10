@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // T2.4's other half: `fugaro update` retires the dead copy doctor warns about.
 // A repository the published node puts on a shared Bitbucket job holds no
 // credential at run time, so its own bitbucket-token copy is disabled by the one

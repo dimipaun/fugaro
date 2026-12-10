@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 import (
 	"fmt"
 	"go/ast"

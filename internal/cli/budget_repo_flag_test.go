@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels budget
+
 // The budget commands' bare --repo: `fugaro budget set --repo` with no value
 // means the repository this checkout belongs to, the reading secrets set/ls
 // already give the same spelling (NormalizeRepoArgs rewrites a bare --repo to

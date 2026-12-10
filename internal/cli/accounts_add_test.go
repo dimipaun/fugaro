@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels accounts
+
 import (
 	"path/filepath"
 	"slices"

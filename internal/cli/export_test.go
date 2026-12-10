@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 import (
 	"github.com/spf13/cobra"
 )

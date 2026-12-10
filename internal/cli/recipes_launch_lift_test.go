@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels recipes
+
 import (
 	"os"
 	"path/filepath"
