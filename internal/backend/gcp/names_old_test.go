@@ -14,10 +14,11 @@ package gcp
 // cannotPlaceJob detail) is deliberately left alone here, because the deletion
 // changes no message a person reads.
 //
-// The whole surface is two files: names.go, which defines the four, and
-// legacy_names.go, the one helper every remaining caller reads an old name
-// from. A call in any other shipping file is the defect, and J5d-b2 deletes
-// the four and legacy_names.go together when this stays green.
+// The whole surface is one file: names.go, which defines the four. Every
+// remaining caller reads an old name from legacy_names.go, which holds its own
+// copy of the rule and so calls none of the four. A call anywhere else is the
+// defect, and a green run is what arms J5d-b2's deletion: no caller left means
+// the four can go.
 
 import (
 	"go/ast"
@@ -32,13 +33,14 @@ import (
 )
 
 // oldJobNames is the four names J5d deletes, and oldJobNameOwners is the only
-// two non-test .go files allowed to reach them: the file that defines them and
-// the one helper the transition's callers read them from.
+// non-test .go file allowed to reach them: the file that defines them. The
+// transition's callers read an old name from legacy_names.go, which holds the
+// rule itself and calls none of the four, so it needs no exemption and a green
+// run really does mean the four have no caller.
 var (
 	oldJobNames      = []string{"JobName", "ServiceAccountID", "ProjectJobName", "ProjectServiceAccountID"}
 	oldJobNameOwners = map[string]bool{
-		"internal/backend/gcp/names.go":        true,
-		"internal/backend/gcp/legacy_names.go": true,
+		"internal/backend/gcp/names.go": true,
 	}
 )
 
@@ -165,6 +167,6 @@ func TestNoOldJobNames(t *testing.T) {
 		return
 	}
 	sort.Strings(offences)
-	t.Fatalf("the old job names leave with their last callers (job-model J5d-b, F1, F11, F30: a job is a profile and a catalog entry). JobName, ServiceAccountID and ProjectJobName's triple may only be reached from names.go, which defines them, and legacy_names.go, the one helper the transition's callers read them from; J5d-b2 deletes the four with that helper:\n  %s",
+	t.Fatalf("the old job names leave with their last callers (job-model J5d-b, F1, F11, F30: a job is a profile and a catalog entry). JobName, ServiceAccountID and ProjectJobName's triple may only be reached from names.go, which defines them; every other caller reads an old name from legacy_names.go, which holds the rule itself. A green run is what arms J5d-b2's deletion of the four:\n  %s",
 		strings.Join(offences, "\n  "))
 }
