@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -385,6 +386,19 @@ repos:
 	if want := (routing.Source{Kind: routing.KindPool, Pool: routing.SharedPool}); len(entry.Chain) != 1 || entry.Chain[0].Kind != want.Kind || entry.Chain[0].Pool != want.Pool {
 		t.Errorf("the entry's chain is %+v, want the shared pool %s alone: the repository's calls go out on its account, which the pool is", entry.Chain, routing.SharedPool)
 	}
+	// The pool the chain names holds the one account the installation declared,
+	// which is what "routes its default to that account" means: the account is a
+	// member, and its own allow_data_to is what admits this repository.
+	var shared config.Pool
+	held := false
+	for _, p := range written.Pools {
+		if p.Name == routing.SharedPool {
+			shared, held = p, true
+		}
+	}
+	if !held || !slices.Contains(shared.Members, "ada") {
+		t.Errorf("the shared pool %s = %+v (held %v), want the installation's one account ada among its members: the table routes the repository's calls to that account through the pool", routing.SharedPool, shared, held)
+	}
 	// No pool the migration wrote names the placeholder: the config refuses
 	// `default` as a credential's name, so a pool carrying it is a file the
 	// migration cannot write at all, which is what left the table unwritten.
@@ -419,11 +433,44 @@ repos:
 `
 	e.lc = parseLocalConfig(t, local)
 	convergeTail(t, e, path, nil)
-	if !strings.Contains(out.String(), "fugaro accounts add") {
-		t.Errorf("the migration wrote no table for a repository no account serves and does not name the command that adds one:\n%s", out.String())
+	got := out.String()
+	if !strings.Contains(got, "fugaro accounts add") {
+		t.Errorf("the migration wrote no table for a repository no account serves and does not name the command that adds one:\n%s", got)
+	}
+	if n := strings.Count(got, "no account serves"); n != 1 {
+		t.Errorf("the migration says no account serves the repository %d times, want exactly one line:\n%s", n, got)
 	}
 	if written := parseLocalConfigBytes(t, readFile(t, path)); len(written.ModelRouting) > 0 {
 		t.Errorf("the migration wrote a table with no account to serve it: %+v", written.ModelRouting)
+	}
+}
+
+// TestUpdateSaysWhenAMigratingRepositoryHasNoCheckoutHere is acceptance (d)'s
+// other no-write return: a repository this machine holds no checkout of leaves
+// the table unwritten even where another repository migrates, and the migration
+// says which repository and why rather than writing a table that would route the
+// absent repository's calls nowhere.
+func TestUpdateSaysWhenAMigratingRepositoryHasNoCheckoutHere(t *testing.T) {
+	e, path, out := routingMigrateRig(t, routingMigrateRepoYAML)
+	const local = `version: 1
+name: aurora
+gcp_project: aurora-gcp
+region: us-east5
+runs_bucket: fugaro-runs-aurora-gcp
+claude_accounts:
+  ada: { allow_data_to: [acme/api, acme/other] }
+repos:
+  acme/api: {}
+  acme/other: {}
+`
+	e.lc = parseLocalConfig(t, local)
+	convergeTail(t, e, path, nil)
+	got := out.String()
+	if !strings.Contains(got, "no checkout of acme/other is here") {
+		t.Errorf("the migration does not say which repository this machine holds no checkout of:\n%s", got)
+	}
+	if written := parseLocalConfigBytes(t, readFile(t, path)); len(written.ModelRouting) > 0 {
+		t.Errorf("the migration wrote a table while a repository's own file was not here: %+v", written.ModelRouting)
 	}
 }
 
