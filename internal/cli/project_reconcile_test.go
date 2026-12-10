@@ -210,6 +210,38 @@ func TestReconcileWrittenValueWinsFieldByField(t *testing.T) {
 	}
 }
 
+// TestReconcileNeverPublishesARetiredCascadeMember: a file that still states
+// one of the two members R4 retired states it for the migration alone
+// (localcfg.RetireRelease2Members), and the publish never carries it onto the
+// node. Without the drop the node would come out holding `fallback: auto` —
+// the paid tier for every run of the project — out of a file whose statement
+// the routing table's chain replaced, and no fence covers the write any more:
+// the retired members are no longer grants the publish adds, so nothing else
+// in the path refuses it.
+func TestReconcileNeverPublishesARetiredCascadeMember(t *testing.T) {
+	f := newProjectFixture(t, "")
+	reconciledNode(t, f)
+	rewriteProjectConfig(t, f, "credential_cascade: { fallback: auto, wait_threshold: 90s, backoff: { initial: 2s } }\n")
+
+	out, _, err := execute(t, "project", "policy", "publish")
+	if err != nil {
+		t.Fatalf("the publish was refused: %v\n%s", err, out)
+	}
+	p := publishedPolicy(t, f)
+	if p.Credentials == nil {
+		t.Fatal("the publish dropped the cascade the node carried")
+	}
+	if got := p.Credentials.Fallback; got != "" {
+		t.Errorf("credentials.fallback = %q, want it unwritten: the file's retired statement is the migration's to read", got)
+	}
+	if got := p.Credentials.WaitThreshold; got != "" {
+		t.Errorf("credentials.wait_threshold = %q, want it unwritten: the file's retired statement is the migration's to read", got)
+	}
+	if p.Credentials.Backoff == nil || p.Credentials.Backoff.Initial != "2s" || p.Credentials.Backoff.Cap != "30s" {
+		t.Errorf("credentials.backoff = %+v, want the file's 2s initial over the node's 30s cap", p.Credentials.Backoff)
+	}
+}
+
 // TestReconcileExplicitUnsetRemoves: a name in the file's `node_removals`
 // record is the one statement that takes a member away (D2607's removal half,
 // F22). Without it a revoked grant stays served: a credential the file no
