@@ -20,7 +20,7 @@ import (
 // N1 added (docs/config-ownership/implementation-plan.md, K1; D2607, D2613,
 // D2617). The two the chain replaced — `fallback` and `wait_threshold` — are no
 // longer among them (MG4 of docs/model-credentials-routing/implementation-plan.md),
-// and the tests below pin their refusal instead of their write.
+// and T3b of docs/credsrv-on-exhausted/ takes their flags away entirely.
 
 // accountsCascadeHome is the installation these tests write into: the fixture
 // A2's tests use, whose project config declares the credentials and the crafts
@@ -199,30 +199,29 @@ func TestCascadeSetWideningSaysWhatItWidens(t *testing.T) {
 	}
 }
 
-// TestCascadeFallbackIsRetired is the flag's own answer now (MG4, R4): whether a
-// run waits for its credential's reset or falls over to the next source is the
-// project's routing table's chain, so no value of this flag is written — not the
-// two the old vocabulary knew and not a name outside it — and the refusal names
-// the key and the command that owns the write.
-func TestCascadeFallbackIsRetired(t *testing.T) {
+// TestCascadeRetiredFlagsAreGone: the two flags the chain replaced are now no
+// part of the command at all (MG4, R4; T3b of docs/credsrv-on-exhausted/): a
+// call that still spells one is refused as an unknown flag and writes nothing,
+// which is all the retired door can do once no command reads or writes the
+// member. The key itself is the routing table's (`fugaro routing set`), and the
+// registry row that names it is not this command's to write.
+func TestCascadeRetiredFlagsAreGone(t *testing.T) {
 	path := accountsCascadeHome(t)
 	before := readFileString(t, path)
 
-	for _, value := range []string{projectpolicy.FallbackOAuthOnly, projectpolicy.FallbackAuto, "spend-it"} {
-		_, _, err := execute(t, "accounts", "cascade", "set", "--fallback", value)
+	for _, args := range [][]string{
+		{"accounts", "cascade", "set", "--fallback", projectpolicy.FallbackAuto},
+		{"accounts", "cascade", "set", "--wait-threshold", "30m"},
+	} {
+		_, _, err := execute(t, args...)
 		if err == nil {
-			t.Fatalf("--fallback %s wrote a cascade", value)
+			t.Fatalf("%v wrote a cascade", args)
 		}
-		if ExitCode(err) != ExitUserError {
-			t.Errorf("exit %d, want a user error: %v", ExitCode(err), err)
-		}
-		for _, want := range []string{"credential_cascade.fallback", "fugaro routing set", "fugaro accounts pool add", "nothing was written"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("--fallback %s: the refusal does not name %q: %v", value, want, err)
-			}
+		if !strings.Contains(err.Error(), "unknown flag") {
+			t.Errorf("%v: the refusal is %v, want an unknown flag", args, err)
 		}
 		if got := readFileString(t, path); got != before {
-			t.Errorf("the refused write changed the file:\n%s", got)
+			t.Errorf("%v: the refused write changed the file:\n%s", args, got)
 		}
 	}
 }
@@ -264,8 +263,7 @@ func TestCascadeSetRefusesWhatTheLoaderRefuses(t *testing.T) {
 // TestCascadeSetSaysWhichFlagsItTakes is the call that names no member: the
 // command writes nothing and answers with the members it writes, so a person who
 // typed the command without a value is told what there is to write rather than
-// left with a file the command read and did not change. The two the chain
-// replaced are not offered, because every value of them is refused (MG4).
+// left with a file the command read and did not change.
 func TestCascadeSetSaysWhichFlagsItTakes(t *testing.T) {
 	path := accountsCascadeHome(t)
 	before := readFileString(t, path)
@@ -275,12 +273,6 @@ func TestCascadeSetSaysWhichFlagsItTakes(t *testing.T) {
 		t.Fatal("accounts cascade set with no member wrote something")
 	}
 	for _, leaf := range cascadeWriterLeaves {
-		if accountsCascadeRetiredLeaf(leaf.leaf) {
-			if strings.Contains(err.Error(), leaf.flagArg()) {
-				t.Errorf("the refusal offers %s, and every value of it is refused: %v", leaf.flagArg(), err)
-			}
-			continue
-		}
 		if !strings.Contains(err.Error(), leaf.flagArg()) {
 			t.Errorf("the refusal does not name %s: %v", leaf.flagArg(), err)
 		}
@@ -388,16 +380,11 @@ func TestCascadeSetEndsWithTheAfterWriteHook(t *testing.T) {
 // store the bytes land in, and the node flag that says the published node
 // serves the key besides.
 //
-// The two members R4 retires are the exception, and their line is the routing
-// command's: `accounts cascade set` refuses `--fallback` and `--wait-threshold`
-// (MG4), so a refusal naming them would hand a person a line that refuses in
-// turn. The retired rows' own sentence is pinned in
-// TestRetiredRowsNameTheRoutingCommand (accounts_routing_test.go).
+// The two members R4 retired, `fallback` and `wait_threshold`, are not among
+// them: no command of this release reads or writes either (T3b), so no line of
+// this command could write one.
 func TestCascadeWritersRegisterTheirKeys(t *testing.T) {
 	for _, leaf := range cascadeWriterLeaves {
-		if accountsCascadeRetiredLeaf(leaf.leaf) {
-			continue
-		}
 		for _, spelling := range []string{"credential_cascade." + leaf.leaf, "credentials." + leaf.leaf} {
 			w, ok := settings.WriterOf(spelling)
 			if !ok {

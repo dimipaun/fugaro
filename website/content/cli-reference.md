@@ -473,14 +473,10 @@ Write credential_cascade.<member> in this installation's own config. A member
 left out keeps what the file already holds, so one flag changes one member and
 touches nothing else: every comment and every other byte of the file are kept.
 
---fallback and --wait-threshold are retired: which source a run falls over to
-when its credential is exhausted, and whether it waits for a reset first, are
-the own order of the project's routing table's chain now
-(docs/model-credentials-routing/spec.md), so `fugaro routing ls` shows what serves
-each model and `fugaro routing set` writes the chain. Both are kept for one
-release so that a line already written down is answered rather than refused as
-an unknown flag, and neither is read; `fugaro update` carries a written `auto`
-into the chain and leaves it out where the member said oauth-only.
+Which source a run falls over to when its credential is exhausted, and whether
+it waits for a reset first, are the own order of the project's routing table's
+chain (docs/model-credentials-routing/spec.md), so `fugaro routing ls` shows what
+serves each model and `fugaro routing set` writes the chain.
 
 --backoff-initial and --backoff-cap are the wait a credential is held for when
 its exhaustion came with no reset time: the first wait and the longest the
@@ -511,11 +507,9 @@ Flags:
 | `--backoff-cap` | string | "" | no | the longest that wait doubles to (a duration; default 5h, and a cap below the first wait is refused) |
 | `--backoff-initial` | string | "" | no | the first wait for a credential whose exhaustion came with no reset time (a duration; default 15m) |
 | `--concurrency-per-token` | int | `0` | no | how many runs may hold one shared credential at a time (default 1; 0 is no cap at all) |
-| `--fallback` | string | "" | no | retired: the project's routing table's chain says which source a run falls over to, and `fugaro routing set` writes it |
 | `-h`, `--help` | bool | `false` | no | help for set |
 | `--layer` | string | "" | no | the layer to write (local, project, repo); the cascade is this installation's own config, so local is the layer it has |
 | `--stop-after-exhaustion-per-window` | bool | `true` | no | stop the runs that need a credential which has exhausted its window (the default; --stop-after-exhaustion-per-window=false lets them spend past it) |
-| `--wait-threshold` | string | "" | no | retired: a run moves to the next source of the chain at once rather than waiting for a reset |
 
 Subcommands:
 

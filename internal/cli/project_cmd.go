@@ -2061,14 +2061,9 @@ func withCraft(c config.Crafts, name string, craft config.Craft) config.Crafts {
 // file's: the chain of the routing table's entry carries what they decided, so
 // a file that still states one is read by the migration alone
 // (update_routing_migrate) and a publish that wrote it would hand every run a
-// spend the node did not hold — the grant D2617 fences, which this write no
-// longer needs to be. The node's own are carried instead, because the
-// credentials service still reads them (creds/select.go, credsvc/cascade.go)
-// and the routing migration has not reached every node: a publish that dropped
-// them would take such a project off the paid tier, runs in flight included. A
-// block those two were all the file stated is no statement at all, the rule
-// RetireRelease2Members applies to the file itself, so the node's own block is
-// kept whole.
+// spend the node did not hold — the grant D2617 fences. The service no longer
+// reads them (T3a of docs/credsrv-on-exhausted/), so the publish drops them
+// from the node too.
 //
 // The block's own type is carried rather than a value per key, and the two
 // pointer members are why: a written `false` for
@@ -2084,7 +2079,6 @@ func publishedCredentials(lc *localcfg.Config, node *projectpolicy.Credentials) 
 	out := *lc.CredentialCascade
 	out.Fallback, out.WaitThreshold = "", ""
 	if node != nil {
-		out.Fallback, out.WaitThreshold = node.Fallback, node.WaitThreshold
 		switch {
 		case out.Backoff == nil:
 			out.Backoff = node.Backoff
@@ -3281,12 +3275,6 @@ func credentialsText(c *projectpolicy.Credentials) string {
 		return "none"
 	}
 	var parts []string
-	if c.Fallback != "" {
-		parts = append(parts, "fallback "+c.Fallback)
-	}
-	if c.WaitThreshold != "" {
-		parts = append(parts, "wait_threshold "+c.WaitThreshold)
-	}
 	if c.Backoff != nil {
 		if c.Backoff.Initial != "" {
 			parts = append(parts, "backoff.initial "+c.Backoff.Initial)

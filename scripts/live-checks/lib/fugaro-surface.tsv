@@ -304,9 +304,7 @@ flag	accounts cascade set	bool	-h	--help
 flag	accounts cascade set	value		--backoff-cap
 flag	accounts cascade set	value		--backoff-initial
 flag	accounts cascade set	value		--concurrency-per-token
-flag	accounts cascade set	value		--fallback
 flag	accounts cascade set	value		--layer
-flag	accounts cascade set	value		--wait-threshold
 flag	accounts clear	bool	-h	--help
 flag	accounts clear	value		--config
 flag	accounts clear	value		--gcp-project

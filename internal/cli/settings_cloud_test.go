@@ -518,12 +518,18 @@ func TestSettingsCapsRowsSurviveACheckoutlessRepo(t *testing.T) {
 
 // TestSettingsReadsThePolicyOnlyRowsFromTheNode: the cascade the credentials
 // service runs on (D152, D153) is stated in the published node and nowhere
-// else, so its six rows are the one family whose only store is that layer — and
-// a read that answered them from the registry's default while the node carried
-// a value would print a figure no run of the project gets, WINS default for a
-// node that decided it. The members the node does not carry keep the protective
-// default the row states, which is what a run gets for them, and an unread node
-// is the STATE and nothing else, the shape capsRow already has.
+// else, so the rows this release reads are the one family whose only store is
+// that layer — and a read that answered them from the registry's default while
+// the node carried a value would print a figure no run of the project gets,
+// WINS default for a node that decided it. The members the node does not carry
+// keep the protective default the row states, which is what a run gets for
+// them, and an unread node is the STATE and nothing else, the shape capsRow
+// already has.
+//
+// The two members release 2 retired, `fallback` and `wait_threshold`, are the
+// exception: no command of this release reads them off the node (T3b of
+// docs/credsrv-on-exhausted/), so a node that carries one is answered by its
+// row's own retirement sentence and not by the value on the node.
 func TestSettingsReadsThePolicyOnlyRowsFromTheNode(t *testing.T) {
 	f := settingsCloudFixture(t)
 	node := settingsCloudPolicyNode("enforce", 5)
@@ -561,6 +567,13 @@ func TestSettingsReadsThePolicyOnlyRowsFromTheNode(t *testing.T) {
 	}
 	if deref(row.Value) == "" {
 		t.Error("credentials.backoff.initial prints no value, and a read never prints a blank (a blank reads as off)")
+	}
+	// The retired member the node carries is not read off it: its row keeps the
+	// default and the retirement's own sentence, because no command of this
+	// release reads the value and the row would otherwise print a figure that
+	// says where the project spends rather than what a run does with it.
+	if row := rowOf(t, doc, "credentials.fallback", "project"); row.Wins != "default" || len(row.Levels) != 0 {
+		t.Errorf("credentials.fallback = %q/%+v, want the registry default: the member is retired and no command reads it", row.Wins, row.Levels)
 	}
 
 	// The node was not read at all: the reason is the row's state and the value
