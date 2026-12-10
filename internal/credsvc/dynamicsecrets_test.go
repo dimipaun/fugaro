@@ -275,7 +275,7 @@ func TestPerSecretCandidateIsProbed(t *testing.T) {
 	// a probe that works leaves the credential held until the window's end, and
 	// the call this test wants served would be refused — correctly, and for a
 	// reason that is not the probe's being made.
-	s.policy.shared = decodeTestPolicy(t, testPolicyDocControls("oauth-only", false, 0))
+	s.policy.shared = decodeTestPolicy(t, testPolicyDocControls(false, 0))
 	name := mustUserName(t, testLauncherSub, testAccount)
 	rotated := fakeCred(t, "rotated")
 	s.dyn.values[name] = rotated

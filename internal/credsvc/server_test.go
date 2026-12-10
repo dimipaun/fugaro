@@ -174,7 +174,7 @@ func testPolicyDocNoAllowList() string {
 // out at their opt-out values, which is the other half of "an absent key is not
 // the written value": false is the written "do not stop after one exhaustion",
 // and 0 is the written "no cap at all" rather than the absent key's one.
-func testPolicyDocControls(fallback string, stops bool, concurrency int) string {
+func testPolicyDocControls(stops bool, concurrency int) string {
 	return `{
 		"version": 9,
 		"budget": ` + testBudgetDoc + `,
@@ -183,7 +183,7 @@ func testPolicyDocControls(fallback string, stops bool, concurrency int) string 
 			"default": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]},
 			"` + testAccount + `": {"allow_repos": ["` + testRepo + `", "` + testOtherRepo + `"]}
 		},
-		"credentials": {"fallback": "` + fallback + `", "stop_after_exhaustion_per_window": ` +
+		"credentials": {"stop_after_exhaustion_per_window": ` +
 		strconv.FormatBool(stops) + `, "concurrency_per_token": ` + strconv.Itoa(concurrency) + `}
 	}`
 }

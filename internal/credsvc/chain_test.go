@@ -186,6 +186,43 @@ func chainKey() routing.Source {
 	return routing.Source{Kind: routing.KindAnthropic, Admit: []string{testRepo}}
 }
 
+// paidOnTheChain makes this fixture's calls go out on the repository's own paid
+// key: the project publishes a table whose chain for the fixture's model is that
+// key (installTable), and the bundle is given the repository's Anthropic entry
+// the source resolves (chainPaidBundleDoc). Tier B reaches a call only through
+// the chain — the cascade's own tier order stops at the subscriptions
+// (cascadeTiers) and reads no fallback key any more (T3a) — and the chain's
+// `anthropic` source is the repository's OWN entry where the bundle holds one
+// (planSource), so a fixture that wants a paid call needs both halves.
+func paidOnTheChain(t *testing.T, s *svc) {
+	t.Helper()
+	installTable(t, routing.Table{{Match: testModel, Chain: []routing.Source{chainKey()}}})
+	s.src.docs = [][]byte{chainPaidBundleDoc(t)}
+}
+
+// chainPaidKey is the fixture's repository own Anthropic entry, as a document
+// line: the credential chainKey's source is served by. It is the repository's
+// own key and not the project's (D3008): the two are the same paid tier, and
+// what a chain of that kind reaches is the repository's entry — so a test that
+// asserts a credential NAME asserts this family's document key
+// (repoEntryKeyFor), and the project's key is not in such a bundle beside it.
+func chainPaidKey(t *testing.T) []byte {
+	t.Helper()
+	own := repoEntryKeyFor(t, "github", testRepoPath, config.AnthropicKeyAccount)
+	return repoEntryDoc(t, own, fakeCred(t, "chain-paid"), "https://api.anthropic.com", providerAuthXAPIKey)
+}
+
+// chainPaidBundleDoc is the fixture's own bundle with the project's Anthropic
+// key swapped for the repository's: the two subscription accounts stay, so a
+// test that plants a mark or reads the tier-B name sees the bundle an
+// installation serving a repository with its own key holds.
+func chainPaidBundleDoc(t *testing.T) []byte {
+	t.Helper()
+	doc := []byte(config.ClaudeOAuthToken + ": " + fakeCred(t, "default") + "\n" +
+		config.ClaudeOAuthTokenPrefix + testAccount + ": " + fakeCred(t, testAccount) + "\n")
+	return append(doc, chainPaidKey(t)...)
+}
+
 // chainBinding is the verified slip of a run whose grant covers these sources,
 // built directly: what this file tests about a grant is the SET of sources it
 // covers, and the route that writes the record has its own tests.
@@ -867,9 +904,9 @@ func TestAProbeAsksTheModelTheProbedSourceServes(t *testing.T) {
 // where a call the cascade serves is filtered by the policy (probeCandidates).
 //
 // The difference is a dead end and not a preference. The table REPLACES the
-// fixed tier order (R4, D3170), so the walk serves the project's paid key under
-// `oauth-only` when the chain names it, and a probe is the only thing that clears
-// a backed-off mark (creds.free, Mark.NeedsProbe): a member the policy's gate
+// fixed tier order (R4, D3170), so the walk serves the project's paid key when
+// the chain names it, and a probe is the only thing that clears
+// a backed-off mark (creds.free, Mark.NeedsProbe): a member the cascade's gate
 // dropped from the probe's list would be a source this call can be served by and
 // can never come back — the walk serves nothing of the chain that is left, the
 // mark never clears, and every call of the step is answered the same wait.
@@ -877,18 +914,16 @@ func TestAChainProbeMayAskAnySourceItServes(t *testing.T) {
 	src := chainKey()
 	s := chainFixture(t, routing.Table{{Match: testModel, Chain: []routing.Source{src}}})
 	w := s.walk(t, callBody("probe"), chainBinding(coverage(src), ""))
-	// The policy does not spend, which is what withdraws the paid tier from the
-	// cascade's own probe list. It is the fixture's own policy changed for this
-	// test's two readings rather than a second document, because what the test
-	// is about is a chain-served call's list differing from the policy's.
-	w.sel.Settings = creds.Settings{Fallback: creds.OAuthOnly}
-
+	// The cascade's own list withdraws the paid tier, because the cascade does
+	// not serve it. It is the fixture's own policy and the fixture's own
+	// selector, because what the test is about is a chain-served call's list
+	// differing from the cascade's.
 	paid := creds.Credential{Name: "paid", Tier: creds.TierB}
 	provider := creds.Credential{Name: "provider-key", Tier: creds.TierC, Provider: "openrouter"}
 	cands := []creds.Credential{{Name: "default", Tier: creds.TierA}, paid, provider}
 
-	if got := probeCandidates(cands, w.sel.Settings, w.sel.Model, w.sel.Provider); len(got) != 1 {
-		t.Fatalf("the policy's own list holds %d candidates, want the subscription one alone: this test says nothing "+
+	if got := probeCandidates(cands, w.sel.Model, w.sel.Provider); len(got) != 1 {
+		t.Fatalf("the cascade's own list holds %d candidates, want the subscription one alone: this test says nothing "+
 			"about the chain's list unless the two differ", len(got))
 	}
 	if got := probeCandidatesFor(w.cl, cands, w.sel); len(got) != len(cands) {

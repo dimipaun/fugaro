@@ -120,11 +120,28 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 		// who the caller is (pairReview), and a call its credential can run is
 		// offered exactly that credential.
 		model, _ := callModel(body)
-		out, skipped, err := s.offeringsForReview(ctx, id, canonical, reviewAccountName(shared, ra.Account), reviewOfferings(b), model)
+		account := reviewAccountName(shared, ra.Account)
+		out, skipped, err := s.offeringsForReview(ctx, id, canonical, account, reviewOfferings(b), model)
 		if err != nil {
 			return nil, creds.StrategyFailover, "", nil, err
 		}
-		return out, creds.StrategyFailover, "", skipped, nil
+		// A list that is the pairing's OWN credential and nothing else is served
+		// outright (creds.Selector.Exclusive): the pairing named one credential
+		// for this call, and the cascade's tier order — the ladder the tier gate
+		// holds a pooled call to — is not a question a review call asks, because
+		// what it may go out on was decided before the ladder (offeringsForReview,
+		// CS13). It is what keeps a review paired with the project's Anthropic key
+		// served now that the paid key left the cascade (T3a, AK4): the pairing
+		// names it, no ladder reaches it, and the call's own right is the one
+		// thing that serves it. The list is the pairing's alone only where
+		// offeringsForReview took the pairing's own arm; a Claude call of a job
+		// paired with the PROVIDER key is offered the admitted Claude set instead
+		// and keeps the ordinary selection.
+		exclusive := ""
+		if len(out) == 1 && offeredToReview(out[0], account) {
+			exclusive = out[0].Name
+		}
+		return out, creds.StrategyFailover, exclusive, skipped, nil
 	}
 	// The project's crafts narrow the pool one step further (poolOffering, MC6),
 	// which is where a pool's members enter this list and where a credential no

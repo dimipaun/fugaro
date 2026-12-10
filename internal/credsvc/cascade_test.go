@@ -1377,7 +1377,6 @@ func TestSettingsOfReadsAPolicyWithNoCredentialsBlock(t *testing.T) {
 	cases := []struct {
 		name        string
 		policy      *projectpolicy.Policy
-		wantFall    creds.Fallback
 		wantStops   bool
 		wantConc    int
 		wantBackoff time.Duration
@@ -1385,7 +1384,6 @@ func TestSettingsOfReadsAPolicyWithNoCredentialsBlock(t *testing.T) {
 		{
 			name:        "no policy at all",
 			policy:      nil,
-			wantFall:    creds.OAuthOnly,
 			wantStops:   true,
 			wantConc:    1,
 			wantBackoff: projectpolicy.DefaultBackoffCap,
@@ -1393,23 +1391,20 @@ func TestSettingsOfReadsAPolicyWithNoCredentialsBlock(t *testing.T) {
 		{
 			name:        "a policy with no credentials block",
 			policy:      decodeTestPolicy(t, testPolicyDocNoCredentials()),
-			wantFall:    creds.OAuthOnly,
 			wantStops:   true,
 			wantConc:    1,
 			wantBackoff: projectpolicy.DefaultBackoffCap,
 		},
 		{
 			name:        "the written opt-outs",
-			policy:      decodeTestPolicy(t, testPolicyDocControls("oauth-only", false, 0)),
-			wantFall:    creds.OAuthOnly,
+			policy:      decodeTestPolicy(t, testPolicyDocControls(false, 0)),
 			wantStops:   false,
 			wantConc:    0,
 			wantBackoff: projectpolicy.DefaultBackoffCap,
 		},
 		{
-			name:        "the written cascade",
-			policy:      decodeTestPolicy(t, testPolicyDocControls("auto", true, 3)),
-			wantFall:    creds.Auto,
+			name:        "the written controls",
+			policy:      decodeTestPolicy(t, testPolicyDocControls(true, 3)),
 			wantStops:   true,
 			wantConc:    3,
 			wantBackoff: projectpolicy.DefaultBackoffCap,
@@ -1418,9 +1413,6 @@ func TestSettingsOfReadsAPolicyWithNoCredentialsBlock(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := settingsOf(tc.policy)
-			if got.Fallback != tc.wantFall {
-				t.Errorf("Fallback = %v, want %v", got.Fallback, tc.wantFall)
-			}
 			if got.StopAfterExhaustionPerWindow == nil {
 				t.Fatal("StopAfterExhaustionPerWindow is nil: the control in force is not readable")
 			}
@@ -1433,9 +1425,6 @@ func TestSettingsOfReadsAPolicyWithNoCredentialsBlock(t *testing.T) {
 			}
 			if *got.ConcurrencyPerToken != tc.wantConc {
 				t.Errorf("ConcurrencyPerToken = %d, want %d", *got.ConcurrencyPerToken, tc.wantConc)
-			}
-			if got.WaitThreshold != projectpolicy.DefaultWaitThreshold {
-				t.Errorf("WaitThreshold = %v, want the default %v", got.WaitThreshold, projectpolicy.DefaultWaitThreshold)
 			}
 			if got.BackoffCap != tc.wantBackoff {
 				t.Errorf("BackoffCap = %v, want %v", got.BackoffCap, tc.wantBackoff)

@@ -476,8 +476,17 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 	// they already were. A name the caller's list does not hold is no candidate
 	// at all, which is the same rule read the other way and the reason a caller
 	// whose list was narrowed by an admission keeps its ordinary selection.
+	//
+	// The tier is NOT one of the judgements here, and that is the same rule read
+	// one more way: which tier a call may go out on is the answer of a LADDER —
+	// the cascade's order, or the project's routing table — and a caller that
+	// named one candidate outright is not walking one. What the caller named is
+	// what serves it, whatever tier that is. The class rule (checkCandidates) is
+	// asked above and is not suspended: a credential this call's model cannot be
+	// run on is still refused, so a caller that named a provider's key for a
+	// Claude model meets the Check 50 sentence rather than the key.
 	for _, c := range cs {
-		if s.Exclusive == "" || c.Name != s.Exclusive || !reachable(c) || !free(c, marks, leases, run, now, set) {
+		if s.Exclusive == "" || c.Name != s.Exclusive || !free(c, marks, leases, run, now, set) {
 			continue
 		}
 		if place {
