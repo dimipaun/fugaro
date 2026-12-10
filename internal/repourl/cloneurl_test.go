@@ -26,11 +26,6 @@ func TestCloneURLAcceptsThisRepository(t *testing.T) {
 		{"github, mixed case", "github", "acme/app", "https://github.com/ACME/App.git", "https://github.com/ACME/App.git"},
 		{"github, trailing slash", "github", "acme/app", "https://github.com/acme/app/", "https://github.com/acme/app/"},
 		{"bitbucket", "bitbucket", "acme/app", "https://bitbucket.org/acme/app.git", "https://bitbucket.org/acme/app.git"},
-		// Bitbucket's SSH host (ssh.bitbucket.org) is bitbucket's too, so a URL
-		// naming it is this repository on this provider's host. Fugaro builds no
-		// such URL itself (ProviderHost stays on bitbucket.org), but a given one
-		// is not refused for its host.
-		{"bitbucket, ssh host", "bitbucket", "acme/app", "https://ssh.bitbucket.org/acme/app.git", "https://ssh.bitbucket.org/acme/app.git"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := repourl.CloneURL(tc.provider, tc.repo, tc.given)
@@ -114,6 +109,11 @@ func TestCloneURLRefuses(t *testing.T) {
 		{"another provider's host", "bitbucket", "acme/app", "https://github.com/acme/app.git", "not on bitbucket's host"},
 		{"github against bitbucket", "github", "acme/app", "https://bitbucket.org/acme/app.git", "not on github's host"},
 		{"unknown host", "github", "acme/app", "https://gitlab.com/acme/app.git", "not on github's host"},
+		// Bitbucket's SSH host (ssh.bitbucket.org) is read as bitbucket for an
+		// origin, but a clone URL is https and stays on bitbucket.org, the host
+		// the credential step serves, so a given URL on the SSH host is refused
+		// rather than deployed into a job that would clone with no credential.
+		{"bitbucket's SSH host", "bitbucket", "acme/app", "https://ssh.bitbucket.org/acme/app.git", "not on bitbucket's host"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := repourl.CloneURL(tc.provider, tc.repo, tc.given)

@@ -15,6 +15,7 @@ package repourl
 import (
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -62,7 +63,14 @@ func CloneURL(provider, repo, given string) (string, error) {
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Host == "" || u.Port() != "" || u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("the repository URL %s is not an https URL without credentials", redactURL(given))
 	}
-	if gitprov.KindForURL(given) != provider {
+	// The host must be the provider's canonical https host, not merely one
+	// gitprov.KindForURL reads as that provider: Bitbucket's SSH-only host
+	// (ssh.bitbucket.org) is read as bitbucket for an origin, but a clone URL
+	// is https and stays on bitbucket.org, the host the build's and the run's
+	// git credential is scoped to. A URL on the SSH host would deploy a job
+	// that clones with no credential (the credential step serves bitbucket.org
+	// alone), so it is refused here rather than failed late at the clone.
+	if host := gitprov.HostForKind(provider); host == "" || !strings.EqualFold(u.Host, host) {
 		return "", fmt.Errorf("the repository URL %s is not on %s's host", given, provider)
 	}
 	// The URL is where the build and the run clone from, so it must be this

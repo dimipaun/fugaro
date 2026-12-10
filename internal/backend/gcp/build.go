@@ -482,8 +482,11 @@ func CheckRepoURL(provider, repoURL string) error {
 	}
 	// The clone sends the provider credential to the URL's host, and the
 	// credential is scoped to the provider's: any other host (or port) is
-	// refused.
-	if provider == "" || u.Port() != "" || gitprov.KindForURL(repoURL) != provider {
+	// refused. The host must be the provider's canonical https host, not merely
+	// one gitprov.KindForURL reads as that provider: Bitbucket's SSH-only host
+	// (ssh.bitbucket.org) is read as bitbucket for an origin, but a clone URL is
+	// https and stays on bitbucket.org, the host the credential step serves.
+	if provider == "" || u.Port() != "" || !strings.EqualFold(u.Host, gitprov.HostForKind(provider)) {
 		return fmt.Errorf("the repository URL %s is not on %s's host; the build would send its credential there", RedactURL(repoURL), cmp.Or(provider, "the git provider"))
 	}
 	return nil
