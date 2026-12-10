@@ -977,27 +977,13 @@ func TestCloudBuildConfirmationStaysOutsideTheCoveredPath(t *testing.T) {
 			t.Errorf("image.go uses %s", bad)
 		}
 	}
-	// Review fix, kept under T4's own door: prepareLayerCopy writes
-	// builds/<slug>/project-layer.yaml (billable build aside, a mutation of
-	// its own), so runImageBuildCloud must not reach it before the lease the
-	// build takes, or a build under a cap it cannot fit would still publish
-	// the copy.
-	imgSrc := string(img)
-	rb := func(sig string) string {
-		i := strings.Index(imgSrc, sig)
-		if i < 0 {
-			t.Fatalf("%s not found", sig)
-		}
-		body := imgSrc[i:]
-		if j := strings.Index(body[1:], "\nfunc "); j >= 0 {
-			body = body[:j+1]
-		}
-		return body
-	}
-	ib := rb("func runImageBuildCloud(")
-	if bl, pc := strings.Index(ib, "openBuildLease("), strings.Index(ib, "prepareLayerCopy("); bl < 0 || pc < 0 || bl > pc {
-		t.Errorf("runImageBuildCloud must lease its cost (at %d) before prepareLayerCopy (at %d)", bl, pc)
-	}
+	// What stood here read the order of prepareLayerCopy against the lease
+	// out of image.go's runImageBuildCloud: the derived `image build` arm took
+	// that function with it (D3817), and the catalog arm's own copy is pinned
+	// behaviourally instead (TestCatalogBuildCopiesNothingOverCap — a build the
+	// cap refuses copies nothing). The converge's own first builds take no
+	// budget lease at all (submitAndWait, above): `fugaro update` must not
+	// need the budget database.
 }
 
 // fakeBuilder is a Cloud Build that records the specs it is given and
@@ -1069,6 +1055,42 @@ func TestFirstBuildsUseSubmitAndWait(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "built acme/app/app (Cloud Build build b0001)") || len(e.r.res.Builds) != 1 {
 		t.Fatalf("output %s, builds %v", out.String(), e.r.res.Builds)
+	}
+}
+
+// TestFirstBuildRefusesAServedBaseThatPredatesTheFetch: the converge's own
+// first build is the one path left that submits a served repository's build
+// (image.go's runImageBuildCloud went with the derived `image build` arm,
+// D3817), and a served build on a base older than the release that learned to
+// read the credentials service's address fails at its credential step, minutes
+// and a build-minute after the submission. The refusal is what the operator
+// meets instead, before anything is submitted, with both versions and the one
+// command that rebuilds the base.
+func TestFirstBuildRefusesAServedBaseThatPredatesTheFetch(t *testing.T) {
+	serveBuildClassCLI(t)
+	fb := useFakeBuilder(t)
+	fakeTerminal(t)
+	e, _ := stageEngine(t, initProjectName+"\n", nil)
+	const base = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:0.26.0"
+	lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Region: "us-east5", BaseImages: map[string]string{"base": base},
+		CredentialsService: &localcfg.CredentialsService{URL: credentialsServiceURL}}
+	e.r.setProject(lc)
+	cfg := &config.Config{Workflows: map[string]config.Workflow{"app": {}}}
+	spec := infra.RepoSpec{Name: "acme/app", Slug: "acme-app", BuildServiceAccountEmail: "b@x.iam", RegistryPath: "r",
+		Installation: infra.RepoInstallation{CredentialsService: &infra.CredentialsService{Name: "fugaro-credentials", Region: "us-east5"}},
+		Workflows:    map[string]infra.WorkflowSpec{"app": {}}}
+
+	_, err := e.r.buildImages(t.Context(), lc, cfg, spec, []string{"app"})
+	if err == nil || ExitCode(err) != ExitUserError {
+		t.Fatalf("exit %d, err %v: a served build on a base that predates the fetch is refused", ExitCode(err), err)
+	}
+	for _, want := range []string{"0.26.0", Version, "fugaro update --base " + config.BaseKind} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %q: %v", want, err)
+		}
+	}
+	if len(fb.specs) != 0 {
+		t.Errorf("the refused build was submitted anyway: %+v", fb.specs)
 	}
 }
 

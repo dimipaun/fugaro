@@ -33,6 +33,14 @@ type contentsServer struct {
 	mainBranch string
 	redirect   string // when set, every request is answered with a redirect to it
 
+	// The branch listing a ref holding a "/" is resolved through (#5135):
+	// branchName is the value's own name, "" answering with the branch that
+	// was asked for, and branchTarget its commit. branchStatus, when set,
+	// refuses the listing.
+	branchName   string
+	branchTarget string
+	branchStatus int
+
 	// The two reads an absent file is confirmed against (Contents' own
 	// srcReadAnswer): the repository object and the commit a ref names. Both
 	// answer 200 unless the case sets a status, which is how a test says which
@@ -57,7 +65,11 @@ func newContentsServer(t *testing.T) *contentsServer {
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.hits.Add(1)
-		f.seen = append(f.seen, contentsCall{r.Method, r.URL.EscapedPath(), r.Header.Get("Authorization")})
+		at := r.URL.EscapedPath()
+		if r.URL.RawQuery != "" {
+			at += "?" + r.URL.RawQuery
+		}
+		f.seen = append(f.seen, contentsCall{r.Method, at, r.Header.Get("Authorization")})
 		if f.redirect != "" {
 			http.Redirect(w, r, f.redirect, http.StatusFound)
 			return
@@ -80,12 +92,44 @@ func newContentsServer(t *testing.T) *contentsServer {
 			fmt.Fprintf(w, `{"hash":%q}`, f.commitHash)
 			return
 		}
+		if strings.Contains(r.URL.Path, "/refs/branches") {
+			w.Header().Set("Content-Type", "application/json")
+			if f.branchStatus != 0 {
+				w.WriteHeader(f.branchStatus)
+				return
+			}
+			name := f.branchName
+			if name == "" {
+				name = branchFromQ(r.URL.Query().Get("q"))
+			}
+			target := f.branchTarget
+			if target == "" {
+				target = f.commitHash
+			}
+			fmt.Fprintf(w, `{"values":[{"name":%q,"target":{"hash":%q}}]}`, name, target)
+			return
+		}
 		w.Header().Set("Content-Type", f.ctype)
 		w.WriteHeader(f.status)
 		_, _ = w.Write(f.body)
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+// branchFromQ is the branch name a refs query asked for: the value inside the
+// q filter's name="..." literal, which a test uses to answer as that branch.
+func branchFromQ(q string) string {
+	const p = `name="`
+	i := strings.Index(q, p)
+	if i < 0 {
+		return ""
+	}
+	s := q[i+len(p):]
+	if j := strings.Index(s, `"`); j >= 0 {
+		return s[:j]
+	}
+	return s
 }
 
 func (f *contentsServer) provider(t *testing.T) *Provider {
@@ -126,18 +170,51 @@ func TestContentsReadsAFileAtABranch(t *testing.T) {
 	}
 }
 
-// TestContentsEscapesEachPathSegmentAndTheRef: a segment's own "?" or "#"
-// stays in the file's name, and a branch's "/" stays in the ref rather than
-// becoming two path segments.
-func TestContentsEscapesEachPathSegmentAndTheRef(t *testing.T) {
+// TestContentsEscapesEachPathSegment: a segment's own "?" or "#" stays in the
+// file's name rather than being read as part of the API's path.
+func TestContentsEscapesEachPathSegment(t *testing.T) {
 	f := newContentsServer(t)
 	p := f.provider(t)
-	if _, err := p.Contents(ctx, "docker/agent#1.Dockerfile", "release/1.0"); err != nil {
+	if _, err := p.Contents(ctx, "docker/agent#1.Dockerfile", "release-1.0"); err != nil {
 		t.Fatalf("Contents: %v", err)
 	}
-	want := "/2.0/repositories/acme/web/src/release%2F1.0/docker/agent%231.Dockerfile"
+	want := "/2.0/repositories/acme/web/src/release-1.0/docker/agent%231.Dockerfile"
 	if len(f.seen) != 1 || f.seen[0].path != want {
 		t.Fatalf("the read went to %v, want %s", f.seen, want)
+	}
+}
+
+// TestContentsResolvesABranchHoldingASlash: a branch whose name holds a "/"
+// is resolved through the branch listing first — the src endpoint does not
+// resolve one, escaped or not (#5135) — and the file is then read at that
+// commit. The query is the escaped q filter, not the raw name.
+func TestContentsResolvesABranchHoldingASlash(t *testing.T) {
+	f := newContentsServer(t)
+	p := f.provider(t)
+	if _, err := p.Contents(ctx, "docker/agent.Dockerfile", "release/1.0"); err != nil {
+		t.Fatalf("Contents: %v", err)
+	}
+	wantQ := "/2.0/repositories/acme/web/refs/branches?q=name%3D%22release%2F1.0%22"
+	wantSrc := "/2.0/repositories/acme/web/src/" + f.commitHash + "/docker/agent.Dockerfile"
+	if len(f.seen) != 2 || f.seen[0].path != wantQ || f.seen[1].path != wantSrc {
+		t.Fatalf("the read went to %v, want the branch listing then the file at its commit", f.seen)
+	}
+}
+
+// TestContentsABranchHoldingASlashTheListingOnlyNearMatchesIsTheAbsentRefRow:
+// the q filter matches rather than identifies, so a listing whose value is a
+// near match is no answer: the branch does not resolve, and that is the
+// absent-ref row, never the absent file's.
+func TestContentsABranchHoldingASlashTheListingOnlyNearMatchesIsTheAbsentRefRow(t *testing.T) {
+	f := newContentsServer(t)
+	f.branchName = "release/1.0-other"
+	p := f.provider(t)
+	_, err := p.Contents(ctx, "docker/agent.Dockerfile", "release/1.0")
+	if !errors.Is(err, ErrRefNotFound) {
+		t.Fatalf("a branch the listing only near-matches: err = %v, want ErrRefNotFound", err)
+	}
+	if errors.Is(err, ErrFileNotFound) {
+		t.Errorf("the near-matched branch is answered as the absent file: %v", err)
 	}
 }
 

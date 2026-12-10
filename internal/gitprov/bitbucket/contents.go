@@ -94,9 +94,8 @@ var (
 // recorded response; the owner should confirm both in the sandbox the way
 // resolveFullHash's comment asks for its own, before relying on
 // `fugaro image build` against a real Bitbucket repository. A branch name
-// holding a "/" is sent as one escaped segment, which is what keeps it one
-// segment; whether the live endpoint resolves it is part of the same
-// unverified shape.
+// holding a "/" is resolved to its commit first (#5135): the src endpoint,
+// like the commit endpoint, does not resolve one, escaped or not.
 func (p *Provider) Contents(ctx context.Context, path, ref string) ([]byte, error) {
 	// The path in a message is the caller's value printed through
 	// pluginwire.Printable, as every other value that reaches a log here is:
@@ -118,7 +117,14 @@ func (p *Provider) Contents(ctx context.Context, path, ref string) ([]byte, erro
 		}
 		rev = name
 	}
-	data, ctype, err := p.srcFile(ctx, path, rev, gitprov.MaxContentsBytes)
+	resolved, err := p.resolveRef(ctx, rev)
+	if err != nil {
+		// The ref itself did not resolve, which is the absent-ref row: it is
+		// read through srcReadAnswer so a repository this token cannot reach
+		// stays the refusal it is, and a missing branch stays ErrRefNotFound.
+		return nil, p.srcReadAnswer(ctx, at, rev, err)
+	}
+	data, ctype, err := p.srcFile(ctx, path, resolved, gitprov.MaxContentsBytes)
 	if err != nil {
 		return nil, p.srcReadAnswer(ctx, at, rev, fmt.Errorf("reading %s: %w", at, err))
 	}
@@ -249,9 +255,10 @@ func (p *Provider) defaultBranch(ctx context.Context) (string, error) {
 // contentsURL is the src API's path for one file: each segment escaped on its
 // own, so a segment can never be read as part of the API's own path (the
 // file's "a/b" stays two segments, and a segment's "?" or "#" stays in the
-// file's name), and the ref escaped the same way for the same reason -- a
-// branch named "release/1.0" is one segment, not a path into another
-// directory.
+// file's name), and the ref escaped the same way for the same reason -- the
+// ref is one segment, never a path into another directory. A ref holding a
+// "/" is resolved to its commit before it gets here (Contents), because this
+// API does not resolve such a ref at all (#5135).
 func (p *Provider) contentsURL(path, ref string) string {
 	segs := strings.Split(path, "/")
 	for i, s := range segs {

@@ -416,7 +416,7 @@ func oauthBK(t *testing.T, mode string, script ...anthropicfake.Reply) *bk {
 }
 
 // TestGraceHaltsAfterThreeMinutes: the backend gone for the whole grace halts
-// the run, whatever the auth mode and whether the budget enforces or observes
+// the run, whatever the auth setting and whether the budget enforces or observes
 // (D14). The window is shortened by the session's configuration; the default
 // is pinned by TestGraceDefaultIsThreeMinutes.
 func TestGraceHaltsAfterThreeMinutes(t *testing.T) {

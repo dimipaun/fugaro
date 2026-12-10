@@ -50,7 +50,7 @@ func chainVertexFixture(t *testing.T, table routing.Table, script ...anthropicfa
 	installTable(t, table)
 	s.src.docs = [][]byte{chainBundleDoc(t)}
 	s.policy.shared = decodeTestPolicy(t, vertexPolicyDoc(t))
-	s.policy.admissions[s.slug] = decodeTestChild(t, chainAdmits())
+	chainAdmits(t, s)
 	return s, watch, token
 }
 
