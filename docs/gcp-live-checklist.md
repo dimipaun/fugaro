@@ -29203,6 +29203,8 @@ echo "Check 1012 ready: installation=$INST (never belong)"
 
 ## Check 1022: Stage 1's narrowing and misses over ten scoped runs (the repository you name, never `belong`; run by you; NOT RUN)
 
+**Ran 2026-12-10 (owner): exit 2, the `scoped-runs` fact FAILED.** No run in the newest ten of `dimipaun/fugaro` named a verify scope, so the check had nothing to measure: every other fact passed and it wrote nothing. Not a verdict on U2. Re-run after ten scoped launches (`--verify-run` with `--verify-packages`); launches carry them from 2026-12-10.
+
 **NOT RUN.** Written by task **I1** of
 [docs/test-level-selection/implementation-plan.md](test-level-selection/implementation-plan.md), whose
 **Check 1022** is stage 1's **O1c**. It answers **U2** — how far stage 1 narrows a typical one-area run,

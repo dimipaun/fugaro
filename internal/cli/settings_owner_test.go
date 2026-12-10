@@ -196,26 +196,25 @@ func TestSettingsOwnerMovesLeaveTheRefusalAlone(t *testing.T) {
 	}
 }
 
-// TestGenericPathRefusesTheCascadeRows is R1's pin on the six cascade leaves
-// (docs/config-ownership, D2613): they keep the owner token `accounts`, the
-// family whose command K1 adds, so the generic path refuses them in that
-// family's name — and since K1 landed, in the writer table's own sentence,
-// which names a command rather than the token alone: `fugaro accounts cascade
-// set` for the four members it still writes, and `fugaro routing set` for the
-// two R4 retires, whose flag the command refuses (MG4). The owner is what
-// decides that: `settingsRefuseRow` asks the family first, so what the reader
-// sees is the writer's line and never the allowlist's, which `credentials.`
-// left with K1 (settingsGenericPrefixes).
+// TestGenericPathRefusesTheCascadeRows is R1's pin on the four cascade leaves
+// the node still carries (docs/config-ownership, D2613): they keep the owner
+// token `accounts`, the family whose command K1 adds, so the generic path
+// refuses them in that family's name — and since K1 landed, in the writer
+// table's own sentence, which names a command rather than the token alone:
+// `fugaro accounts cascade set` for the four members it still writes. The two
+// members R4 retired, `fallback` and `wait_threshold`, have no row left (T3c of
+// docs/credsrv-on-exhausted/), so `fugaro routing set` is no answer here. The
+// owner is what decides that: `settingsRefuseRow` asks the family first, so
+// what the reader sees is the writer's line and never the allowlist's, which
+// `credentials.` left with K1 (settingsGenericPrefixes).
 //
 // The row's Layers stay the policy node's alone: the carrier N1 added is the
 // key K1's command edits (`credential_cascade.*`), not a settings layer, and a
 // write through the generic path would have nowhere to land even if the
-// spelling were admitted. `fugaro settings` reads the same six rows as
+// spelling were admitted. `fugaro settings` reads the same four rows as
 // `accounts`'s.
 func TestGenericPathRefusesTheCascadeRows(t *testing.T) {
 	for _, key := range []string{
-		"credentials.fallback",
-		"credentials.wait_threshold",
 		"credentials.backoff.initial",
 		"credentials.backoff.cap",
 		"credentials.stop_after_exhaustion_per_window",
@@ -226,16 +225,9 @@ func TestGenericPathRefusesTheCascadeRows(t *testing.T) {
 			t.Errorf("%s: no registry row, and the cascade block's leaves each have one (R1)", key)
 			continue
 		}
-		// The two members R4 retires name the routing token instead (MG4):
-		// `fugaro accounts cascade set` refuses their flags, so the family whose
-		// command K1 registers is no longer the answer for them. What the token
-		// is read for is the same in both cases — a family the write's map
-		// carries, so the refusals below are the writer's line and never the
-		// allowlist's.
+		// The owner is the family the write's map carries, so the refusals below
+		// are the writer's line and never the allowlist's.
 		want := "accounts"
-		if accountsCascadeRetiredLeaf(strings.TrimPrefix(key, "credentials.")) {
-			want = "routing"
-		}
 		if row.Owner != want {
 			t.Errorf("%s: Owner = %q, and the cascade rows name the family whose command writes them: %q (D2613, MG4)", key, row.Owner, want)
 		}
@@ -249,16 +241,10 @@ func TestGenericPathRefusesTheCascadeRows(t *testing.T) {
 		}
 		// K1's registration is what the sentence is read for: the refusal names
 		// the command that writes the key, which is the accounts family's and one
-		// spelling of the family token the head carries. The two members R4
-		// retires answer with the routing command instead (MG4): `accounts
-		// cascade set` refuses `--fallback` and `--wait-threshold`, and the line
-		// a refusal prints has to run.
+		// spelling of the family token the head carries.
 		head, line := "is written by "+settingsFamilyCommands["accounts"], "run `fugaro accounts cascade set "
-		if accountsCascadeRetiredLeaf(strings.TrimPrefix(key, "credentials.")) {
-			head, line = "is written by fugaro routing set", "run `fugaro routing set "
-		}
 		if !strings.Contains(err.Error(), head) {
-			t.Errorf("%s: the write refuses it in %v, and the six are refused in the name of the command that owns them (D2613): want %q", key, err, head)
+			t.Errorf("%s: the write refuses it in %v, and the four are refused in the name of the command that owns them (D2613): want %q", key, err, head)
 		}
 		if !strings.Contains(err.Error(), line) {
 			t.Errorf("%s: the refusal does not print the line of the command that owns the write now (%q): %v", key, line, err)

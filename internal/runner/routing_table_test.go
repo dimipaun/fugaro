@@ -17,7 +17,7 @@ package runner
 //     runs as its file names (R8, D3764): its calls are its own credential's, a
 //     `vertex` file's run is the developer's own GCP identity and is refused
 //     under `enforce` as it was, and its live entry keeps the auth the file
-//     writes. A cloud run reads no agent.auth at all (RA10, R1), so no cloud run
+//     writes. A cloud run reads no auth at all (RA10, R1), so no cloud run
 //     has such a path to keep.
 //
 // What decides between the two is one fact and not the auth: whether this run's
@@ -139,7 +139,7 @@ func tableRun(t *testing.T, auth string) (*run, func() []*http.Request) {
 // chain's own answer about each call reaches the run — the stage's row in its
 // record, and the live registry entry a watcher reads.
 //
-// A cloud run reads no agent.auth (R1): every run takes this path whatever its
+// A cloud run reads no auth (R1): every run takes this path whatever its
 // file says, so the job carries the launch's own entry for a repository the
 // table serves (CS10) and from there the runner chooses no upstream of its own.
 // A local `fugaro exec` run is the one that keeps its own credential's path,
@@ -241,7 +241,7 @@ func TestTheLiveEntryCarriesTheSource(t *testing.T) {
 // the rest of the run feed (D3763).
 //
 // The cloud run this test was written for is no longer the same run (RA10, R1):
-// a cloud run reads no agent.auth at all, so a repository the service does not
+// a cloud run reads no auth at all, so a repository the service does not
 // serve has no path of its own left to take — the exec hold is the whole of
 // these arms, which is why the run here is a local invocation.
 //

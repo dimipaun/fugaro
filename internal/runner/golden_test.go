@@ -96,7 +96,7 @@ func oldFlow(cfg string) string {
 // print — and the record has no policy object. Two later fields of the
 // record are in the golden for the same reason: a stage's agents and repeats
 // (T1.3, T1.4), which the relay counts over every stage's own stream for
-// every auth mode, so no policy and every policy write them alike, and a
+// every auth setting, so no policy and every policy write them alike, and a
 // stage's served_by (AK3, D1415), which the runner writes for every stage a
 // credential class served — this fixture's run is an api-key one, so both its
 // stages carry "api-key".
@@ -131,7 +131,7 @@ func oldFlow(cfg string) string {
 // the stage's own since-scope test and the run's final one, so the table has a
 // second passing row and the record a second entry with scope "run".
 //
-// And once more when the runner stopped honouring a retired agent.auth a
+// And once more when the runner stopped honouring a retired auth a
 // branch file writes (RA11, D3762): the fixture's file writes one, the config
 // the run resolves no longer carries it, and config_sha256 — the hash of that
 // resolved config — moves with it, as it does whenever the resolution changes

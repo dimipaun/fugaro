@@ -27,7 +27,7 @@ import (
 // nothing beside it (F24, the separate tests in baked_checkout_test.go).
 //
 // The cloud run it builds is a served one (attachBackend): since RA10 a cloud
-// run reads no agent.auth (R1), so its model path is the credentials service's
+// run reads no auth (R1), so its model path is the credentials service's
 // and a job that carries no service address has none at all (noAuthRefusal). A
 // job whose image bakes a checkout is a per-repository job of a served
 // repository, so the service's address is what the run is started with.

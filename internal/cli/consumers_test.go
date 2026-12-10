@@ -64,12 +64,6 @@ func TestEveryConsumerResolvesTheSameBytes(t *testing.T) {
 	}
 	sums["cloud build render (the copy)"] = rr.Res.ConfigSHA256
 
-	head, err := jobHeadConfig(ctx, env.bucket, slug, cloneOf(t, map[string]string{"fugaro.yaml": repoYAML}), func(string) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sums["check job (the copy, over head)"] = head.SHA256()
-
 	want := sums["cli (validate, run, config show)"]
 	for who, got := range sums {
 		if got != want {

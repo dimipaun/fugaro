@@ -169,11 +169,14 @@ func probeSvc(t *testing.T, mutate func(*svc, *Config)) (*svc, *logBuf) {
 		// the probe's own effect on the mark and not the window it opens.
 		// TestProbeSuccessInsideTheWindow writes the first one back on.
 		sv.policy.shared = decodeTestPolicy(t, testPolicyDocControls("oauth-only", false, 0))
-		sv.policy.admissions[sv.slug] = decodeTestChild(t, testChildDoc("default"))
 		cfg.AuditLog = slog.NewJSONHandler(auditLog, nil)
 		if mutate != nil {
 			mutate(sv, cfg)
 		}
+		// After the mutation, which may publish a policy of its own: this
+		// fixture's repository is served by the default account alone, so the
+		// probe is the only thing between a backed-off credential and the call.
+		admitOnly(t, sv, testRepo, "default")
 	})
 	return s, auditLog
 }

@@ -14,17 +14,18 @@ func accessor(member string) []gcpfake.Binding {
 }
 
 // B1: which of the candidates the build account's own live grant names.
-// The repository copy's grant is the answer when both grant it: it is the
-// caller's own precedence order, the same one ResolveSecretID uses.
+// The project copy's grant is the answer when both grant it: it is the
+// caller's own precedence order, the same one ResolveSecretID decides
+// (project first while repository-level secrets are retired, #5122).
 func TestGrantedSecretIDFindsRepoGrant(t *testing.T) {
 	f := newCloud(t)
 	f.sm.Seed("repo-id", nil, []byte("v"))
 	f.sm.Seed("project-id", nil, []byte("v"))
 	f.sm.SetPolicy("repo-id", accessor("serviceAccount:build@proj-1234.iam.gserviceaccount.com"))
 	f.sm.SetPolicy("project-id", accessor("serviceAccount:build@proj-1234.iam.gserviceaccount.com"))
-	id, err := GrantedSecretID(t.Context(), resolveSM(t, f), "proj-1234", "serviceAccount:build@proj-1234.iam.gserviceaccount.com", "repo-id", "project-id")
-	if err != nil || id != "repo-id" {
-		t.Fatalf("id %q, err %v: want the repository's own copy", id, err)
+	id, err := GrantedSecretID(t.Context(), resolveSM(t, f), "proj-1234", "serviceAccount:build@proj-1234.iam.gserviceaccount.com", "project-id", "repo-id")
+	if err != nil || id != "project-id" {
+		t.Fatalf("id %q, err %v: want the project-wide copy", id, err)
 	}
 }
 
