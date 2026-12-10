@@ -15,6 +15,7 @@ package repourl
 import (
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -62,7 +63,14 @@ func CloneURL(provider, repo, given string) (string, error) {
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Host == "" || u.Port() != "" || u.RawQuery != "" || u.Fragment != "" {
 		return "", fmt.Errorf("the repository URL %s is not an https URL without credentials", redactURL(given))
 	}
-	if gitprov.KindForURL(given) != provider {
+	// The host must be the provider's canonical https host, not merely one
+	// gitprov.KindForURL reads as that provider: Bitbucket's SSH-only host
+	// (ssh.bitbucket.org) is read as bitbucket for an origin, but a clone URL
+	// is https and stays on bitbucket.org, the host the build's and the run's
+	// git credential is scoped to. A URL on the SSH host would deploy a job
+	// that clones with no credential (the credential step serves bitbucket.org
+	// alone), so it is refused here rather than failed late at the clone.
+	if host := gitprov.HostForKind(provider); host == "" || !strings.EqualFold(u.Host, host) {
 		return "", fmt.Errorf("the repository URL %s is not on %s's host", given, provider)
 	}
 	// The URL is where the build and the run clone from, so it must be this
@@ -91,9 +99,11 @@ func CloneURL(provider, repo, given string) (string, error) {
 // from: github.com for github, bitbucket.org for bitbucket, "" for any other
 // kind. The runner holds a launcher-set remote to exactly this host (review
 // C3 of plan task 3.3), since the git credential is scoped to the remote's
-// host and an alias spelling names a repository it cannot verify.
+// host and an alias spelling names a repository it cannot verify. The table is
+// internal/gitprov's (HostForKind), which also reads Bitbucket's SSH host
+// (ssh.bitbucket.org) as bitbucket; a clone URL stays on the canonical host.
 func ProviderHost(kind string) string {
-	return map[string]string{gitprov.KindGitHub: "github.com", gitprov.KindBitbucket: "bitbucket.org"}[kind]
+	return gitprov.HostForKind(kind)
 }
 
 // redactURL is a URL as a refusal may quote it: without its userinfo, so a

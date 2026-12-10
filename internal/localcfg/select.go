@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 )
 
 // Checkout is the checkout a command acts on, when its git toplevel holds
@@ -353,13 +354,16 @@ func (s *selector) withNotes(sel Selection, c *Config) (Selection, *Config, erro
 	return sel, c, nil
 }
 
-// ProviderHosts is the host each provider's repositories live on.
-var ProviderHosts = map[string]string{"github": "github.com", "bitbucket": "bitbucket.org"}
-
 // byOrigin selects the project config that lists repo among its repos, when
 // exactly one does; otherwise it returns no config (nothing is guessed), and
 // listed names the projects that do list it.
 func (s *selector) byOrigin(names []string, host, repo string) (sel Selection, c *Config, listed []string) {
+	// The provider is the host's, read by the one table of that pair
+	// (internal/gitprov): a repository's own provider field is its config's,
+	// and the host the checkout's origin names is the only thing that decides
+	// which provider's repository it is. Both of Bitbucket's hosts
+	// (bitbucket.org and ssh.bitbucket.org) name a bitbucket repository.
+	kind := gitprov.KindForHost(host)
 	var hitCfg *Config
 	var hitPath string
 	for _, n := range names {
@@ -369,7 +373,7 @@ func (s *selector) byOrigin(names []string, host, repo string) (sel Selection, c
 		}
 		for r, rc := range pc.Repos {
 			// The same repository name on another host is another repository.
-			if ProviderHosts[rc.Provider] != strings.ToLower(host) {
+			if rc.Provider == "" || rc.Provider != kind {
 				continue
 			}
 			if strings.EqualFold(strings.TrimSuffix(r, ".git"), strings.TrimSuffix(repo, ".git")) {

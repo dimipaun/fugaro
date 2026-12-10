@@ -307,6 +307,29 @@ func TestInitRepoAloneOptIns(t *testing.T) {
 	}
 }
 
+// An origin on Bitbucket's SSH-only host (ssh.bitbucket.org) names the same
+// repository as one on bitbucket.org, so a checkout cloned over it is the
+// project's listed repository and the gate does not ask about it — the failure
+// issue #5123 reports, where such a checkout was refused as not one of the
+// project's and setup would have re-enrolled it under the wrong name. The
+// scp-like and ssh:// spellings are read alike (internal/gitprov's table).
+func TestInitRepoReadsBitbucketsSSHHost(t *testing.T) {
+	gate := "is not one of project"
+	for _, origin := range []string{"git@ssh.bitbucket.org:acme/sandbox.git", "ssh://git@ssh.bitbucket.org/acme/sandbox.git"} {
+		t.Run(origin, func(t *testing.T) {
+			r := newInitRig(t)
+			r.stateBucket()
+			dir := repoCheckout(t, origin, strings.Replace(checkoutYAML("bitbucket", "api-key", "aurora", ""), "app:", "web:", 1))
+			t.Chdir(t.TempDir())
+			_, _, err := executeStdin(t, "", "setup", "--repo", dir)
+			if err != nil && strings.Contains(err.Error(), gate) {
+				t.Errorf("a listed repository on Bitbucket's SSH host was gated: %v", err)
+			}
+			pastGate(t, err)
+		})
+	}
+}
+
 // --onboard-repo is admitted in an agent's environment since AG2a (D3425): the
 // flag validates the value it was handed and not the session, and whether the
 // run may onboard the repository at all is the repository gate's own decision

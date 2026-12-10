@@ -644,6 +644,7 @@ func remoteAdmissionRefusal(remote, kind, repo, slug string) error {
 	// answer from the scp-like branch and the opposite from this one, on a
 	// premise ("the credential sent in cleartext") that does not hold where no
 	// credential is scoped at all (the review finding on this change).
+	host, hostKind, hostNamed := remoteHost(remote)
 	if scheme, port, endpoint := remoteEndpoint(remote); endpoint {
 		switch strings.ToLower(scheme) {
 		case "http":
@@ -654,9 +655,22 @@ func remoteAdmissionRefusal(remote, kind, repo, slug string) error {
 				return fmt.Errorf("the run would clone from %s, whose authority names the port %s: the remote the run clones from (the job's environment, %s, or the origin of a checkout in the work directory) may only tighten the run's admission, never change where its git credential is sent — and the run scopes this repository's git credential to the remote's endpoint (internal/gitops' CredentialURL, which has no allow-list of its own), so the credential for %s would go to the endpoint that port names and not to the one the launcher wrote, while the launcher writes no port at all (internal/infra's repoURL refuses a repository URL with one before it deploys anything) — so the run stops before any git credential is requested",
 					remoteDisplay(remote), port, RemoteEnv, repo)
 			}
+			// An https remote on the provider's SSH-only host (Bitbucket's
+			// ssh.bitbucket.org): an origin may name it — both of Bitbucket's
+			// hosts are bitbucket's (gitprov.KindForHost), and this binding
+			// reads a checkout's origin — but a clone URL is https and stays on
+			// the provider's canonical host (gitprov.HostForKind), which is the
+			// host the run's git credential is scoped to and the one the
+			// credential step serves. An https remote on the SSH host would
+			// clone with no credential, so it is refused here rather than
+			// failed late at the clone; an ssh remote on it sends no credential
+			// anywhere and is left to the host comparison below.
+			if canonical := gitprov.HostForKind(kind); canonical != "" && hostNamed && hostKind == kind && !strings.EqualFold(host, canonical) {
+				return fmt.Errorf("the run would clone from %s, whose host %s is the provider's SSH host and not the host its https clone URL is built on (%s): the remote the run clones from (the job's environment, %s, or the origin of a checkout in the work directory) may only tighten the run's admission, never change where its git credential is sent — and the run scopes this repository's git credential to the remote's host, which the credential step serves for %s alone, so the run stops before any git credential is requested",
+					remoteDisplay(remote), host, canonical, RemoteEnv, canonical)
+			}
 		}
 	}
-	host, hostKind, hostNamed := remoteHost(remote)
 	if hostNamed && hostKind != kind {
 		// The remote is where the clone comes from, and it is the job's own
 		// environment (Deps.Remote, RemoteEnv) or the origin of a checkout
