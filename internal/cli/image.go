@@ -7,11 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -24,7 +22,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/report"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 func newImageCmd() *cobra.Command {
@@ -88,8 +85,8 @@ type imageBuildOptions struct {
 	// belong to that run's account and its one log rather than to a second
 	// `image-build` log opened beside it (D1352, D1354). Nil is this package's
 	// own: the build opens its own run when its first entry proceeds.
-	run                                 *stepRun
-	repo, workflow, base, tag, platform string
+	run                       *stepRun
+	repo, base, tag, platform string
 	// ref pins the git ref a catalog entry's source repository is read at
 	// (D3811): the entry's default branch is what a build from anywhere reads
 	// when it names none, and this is the one other ref it may name. It applies
@@ -137,11 +134,10 @@ func repoImagesCheckJobGone(w io.Writer) error {
 }
 
 // repoImagesOff is D1900's ruling as the door this package's commands read,
-// narrowed by job-model IM5 to the commands a person runs: the local and the
-// per-workflow arms of fugaro image build, the fallthrough that builds one in a
-// project with no catalog, the local check, and the refresh command all answer
-// the refusal above instead, while the repository's deployed check job answers
-// the exit-0 notice (a scheduled execution must not fail). It does NOT gate the
+// narrowed by job-model IM5 to the commands a person runs: the local arm of
+// fugaro image build, the local check, and the refresh command all answer the
+// refusal above instead, while the repository's deployed check job answers the
+// exit-0 notice (a scheduled execution must not fail). It does NOT gate the
 // steps a Cloud Build runs --
 // render, gate, record, git-credential, selftest -- because `fugaro update`
 // still converges a release-behind installation with the derived build's own
@@ -190,7 +186,7 @@ func newImageBuildCmd() *cobra.Command {
 	var o imageBuildOptions
 	cmd := &cobra.Command{
 		Use:   "build [name]",
-		Short: "Build a catalog entry's image with Cloud Build, or the workflow's derived image; --local builds the derived one with local Docker",
+		Short: "Build a catalog entry's image with Cloud Build",
 		Long: "Build an image with Cloud Build.\n\n" +
 			"With an image catalog published (fugaro image ls lists its entries), it\n" +
 			"submits the catalog entry you name, or every entry of this checkout's\n" +
@@ -199,22 +195,18 @@ func newImageBuildCmd() *cobra.Command {
 			"the definition is copied into the project's bucket, the build reads that\n" +
 			"one object, mounts the workflow's secrets as file secrets, smoke-tests\n" +
 			"the candidate without network and promotes it into the installation's\n" +
-			"shared registry with a content tag naming the definition it built. An\n" +
-			"entry whose source is a prebuilt image is not built: its run is the\n" +
-			"smoke of that reference against the runtime contract alone, and the\n" +
-			"record it writes is what fugaro doctor reads back — --no-smoke has\n" +
-			"nothing to leave out of it. Run it from the checkout of the entry's own\n" +
-			"repository: the build account, the provider credential and the secrets\n" +
-			"are that repository's.\n\n" +
-			"Without a catalog — or with --workflow, which selects the per-workflow\n" +
-			"case — Cloud Build builds the workflow's derived image from the\n" +
-			"repository's base branch as the repository's build account (cloning with\n" +
-			"its bitbucket-token, or a read-only token its GitHub App mints) and\n" +
-			"pushes it to the repository's own registry, which fugaro update\n" +
-			"creates. It pushes a candidate, smoke-tests it without network, and only\n" +
-			"then points latest at it and records what it was built from, unless a\n" +
-			"newer build is already recorded. Run it from the repository's checkout:\n" +
-			"the checkout's fugaro.yaml and origin say what to build.\n\n" +
+			"shared registry with a content tag naming the definition it built. The\n" +
+			"build runs as the project's build identity: a catalog build holds no\n" +
+			"repository account and no repository secret, whoever's Dockerfile the\n" +
+			"entry names, and it runs from any directory. An entry whose source is a\n" +
+			"prebuilt image is not built: its run is the smoke of that reference\n" +
+			"against the runtime contract alone, and the record it writes is what\n" +
+			"fugaro doctor reads back — --no-smoke has nothing to leave out of it.\n\n" +
+			"A project that has published no image catalog has nothing to build:\n" +
+			"fugaro image add writes an entry, and a workflow names it with\n" +
+			"image_name:. There is no per-workflow build any more, and every\n" +
+			"image is a catalog entry, built as the project's build identity\n" +
+			"(D3817).\n\n" +
 			"A Cloud Build is billable, so it asks nothing: the build's estimated cost\n" +
 			"is reserved against the project's budget before it is submitted, the way a\n" +
 			"run's is, and a build no cap has room for is refused with the cap, what the\n" +
@@ -239,7 +231,6 @@ func newImageBuildCmd() *cobra.Command {
 	f := cmd.Flags()
 	f.BoolVar(&o.local, "local", false, "build with the local Docker daemon from the checkout you are in")
 	f.StringVar(&o.repo, "repo", "", "owner/name (or a path inside its checkout) of the repository to build with Cloud Build (default: the checkout's origin, which it must match)")
-	f.StringVar(&o.workflow, "workflow", "", "workflow to build; optional when fugaro.yaml defines one")
 	f.StringVar(&o.ref, "ref", "", "git ref (branch or tag) of the entry's source repository to read the entry at (default: its default branch)")
 	f.StringVar(&o.base, "base", "", "base image (default: for a Cloud Build build the local config's base_images entry for the workflow's base, else the published fugaro-base matching this fugaro version)")
 	f.StringVar(&o.tag, "tag", "", "tag for the built image (default fugaro-<dir>-<workflow>:local)")
@@ -271,28 +262,13 @@ func runImageBuild(cmd *cobra.Command, name string, o imageBuildOptions) error {
 	if o.asJSON {
 		return userErr("--json prints the local build's report: run fugaro image build --local --json, or drop --json (a Cloud Build reports its status as text)")
 	}
-	// --workflow selects the per-workflow case, which a catalog entry's name
-	// is not: one command names one image (D1144).
-	if o.workflow != "" {
-		if name != "" {
-			return &ExitError{Code: ExitUserError, Err: errors.New("--workflow names a workflow's derived image and a positional name names a catalog entry: give one of them, not both")}
-		}
-		if o.ref != "" {
-			return refWithoutASource()
-		}
-		if repoImagesOff {
-			return repoImagesRemoved()
-		}
-		return runImageBuildCloud(cmd, o)
-	}
-	return runImageBuildCatalogOrDerived(cmd, name, o)
+	return runImageBuildFromCatalog(cmd, name, o)
 }
 
 // refWithoutASource is what --ref answers where the build reads no catalog
-// entry's source: --local builds the checkout's derived image with Docker, and
-// --workflow selects the per-workflow Cloud Build, whose clone reads the
-// checkout's base branch and nothing else. Both read no entry at all, so a ref
-// given with either pins nothing and is refused rather than ignored.
+// entry's source: --local builds the checkout's own image with Docker, and the
+// clone that would read an entry is not made for it, so a ref given with it
+// pins nothing and is refused rather than ignored.
 func refWithoutASource() error {
 	return userErr("--ref pins the git ref a catalog entry's source is read at, and this build reads no catalog source: drop --ref")
 }
@@ -304,7 +280,7 @@ func runImageBuildLocal(cmd *cobra.Command, o imageBuildOptions) error {
 	if o.repo != "" {
 		return &ExitError{Code: ExitUserError, Err: errors.New("--repo applies to Cloud Build; --local builds the checkout you are in")}
 	}
-	root, cfg, name, err := loadCheckout(ctx, o.workflow)
+	root, cfg, name, err := loadCheckout(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -367,251 +343,6 @@ func openBuildCloud(ctx context.Context, o imageBuildOptions) (*cloudEnv, error)
 		return openCloudFor(ctx, o.lc)
 	}
 	return openCloud(ctx, o.cloud)
-}
-
-// runImageBuildCloud submits the derived-image build of the checkout's
-// repository and workflow to Cloud Build and, unless --no-wait, waits for
-// it. The build clones the base branch itself; only the checkout's
-// fugaro.yaml and origin are read here.
-func runImageBuildCloud(cmd *cobra.Command, o imageBuildOptions) error {
-	ctx := cmd.Context()
-	if err := refuseHTTP2Debug(os.Getenv); err != nil {
-		return err
-	}
-	env, err := openBuildCloud(ctx, o)
-	if err != nil {
-		return err
-	}
-	defer env.Close()
-	lc := env.lc
-	for _, w := range lc.Warnings() {
-		fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", w)
-	}
-	_, rf, name, err := loadCheckoutWorkflow(ctx, o.workflow, lc, layerOptions{})
-	if err != nil {
-		return err
-	}
-	cfg := rf.Cfg
-	origin, err := originRepo(ctx)
-	if err != nil {
-		return err
-	}
-	repo := o.repo
-	if repo, err = repoArg(ctx, o.cloud, repo); err != nil {
-		return err
-	}
-	if repo == "" {
-		repo = origin
-	}
-	if a, err1 := task.CanonicalRepo(origin); err1 != nil {
-		return userErr("%v", err1)
-	} else if b, err2 := task.CanonicalRepo(repo); err2 != nil {
-		return userErr("%v", err2)
-	} else if a != b {
-		return userErr("--repo %s is not this checkout's origin (%s); run from %s's checkout", repo, origin, repo)
-	}
-	repoURL, err := originURL(ctx)
-	if err != nil {
-		return err
-	}
-	base := o.base
-	if base == "" {
-		base = lc.BaseImage(cfg.Workflows[name].BaseKind())
-	}
-	if base == "" {
-		if base, err = image.BaseRef(Version); err != nil {
-			return userErr("%v", err)
-		}
-	}
-	// The base image reaches the build's FROM line as it stands, so a
-	// reference under the installation's remote (pull-through) repository
-	// that is not a pin this tool wrote is refused here, not taken as the
-	// operator's own image: the proxy serves all of ghcr.io, and every job
-	// of this repository would pull whatever that path's owner publishes.
-	// The same goes for every other kind's entry, which goes into the
-	// repository's spec beside it (design §3.6, §10.7).
-	host, err := infra.RegistryHost(lc)
-	if err != nil {
-		return userErr("%v", err)
-	}
-	kind := cfg.Workflows[name].BaseKind()
-	for _, k := range slices.Sorted(maps.Keys(lc.BaseImages)) {
-		if foreignProxyRef(lc.BaseImages[k], host, k, baseOwner(lc)) {
-			return foreignProxyRefusal("the base image for "+k, lc.BaseImages[k], host, k, baseOwner(lc))
-		}
-	}
-	if foreignProxyRef(base, host, kind, baseOwner(lc)) {
-		return foreignProxyRefusal("the base image for "+kind, base, host, kind, baseOwner(lc))
-	}
-	// Every name comes from the repository's spec, as fugaro update
-	// creates them: the build account, the registry (refused when its host
-	// names another GCP project than the config's own) and the provider
-	// credential. The spec's check job needs a base image, which this
-	// build doesn't use; the one the build uses stands in for a kind the
-	// local config has none for.
-	specLC := *lc
-	specLC.BaseImages = maps.Clone(lc.BaseImages)
-	if specLC.BaseImages == nil {
-		specLC.BaseImages = map[string]string{}
-	}
-	for _, w := range cfg.Workflows {
-		kind := w.BaseKind()
-		specLC.BaseImages[kind] = cmp.Or(specLC.BaseImages[kind], base)
-	}
-	rs, err := infra.Repo(infra.Inputs{LC: &specLC, Repo: repo, Cfg: cfg, FileSetsBaseBranch: fileSetsBaseBranch(rf), RepoURL: repoURL})
-	if err != nil {
-		return userErr("%v", err)
-	}
-	if note := buildRecordNote(lc); note != "" {
-		fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", note)
-	}
-	// A repository the credentials service serves names no secret at all
-	// (B4.9, D2076): its build account holds no accessor to check this ID
-	// against and the request mounts none of them, so the resolution — and the
-	// grant check it makes, which would refuse a build that is exactly the one
-	// the flip exists to serve — is the unserved builds' own.
-	serviceURL, err := buildServiceURL(lc, repo, rs.BuildMountsServed())
-	if err != nil {
-		return err
-	}
-	gitID := ""
-	if serviceURL == "" {
-		// The provider credential's ID as live state resolves it, checked
-		// against what this repository's build account is actually granted
-		// (B1): a build submitted with an ID that account may not read fails
-		// its clone at the build's end, long after it was billed.
-		if gitID, err = gitSecretID(ctx, lc, rs, nodePolicy(ctx, &env.policy, lc), "the image build of "+rs.Name); err != nil {
-			return err
-		}
-	}
-	spec, err := cloudBuildSpec(rs, cfg, name, base, lc.Build.MachineType, lc.RecordBucketURL(), gitID)
-	if err != nil {
-		return err
-	}
-	spec.CredentialsServiceURL = serviceURL
-	if err := refuseServedOnOldBase(base, serviceURL); err != nil {
-		return err
-	}
-	spec.NoSmoke = o.noSmoke
-	b, err := gcp.NewBuilder(ctx, env.gcp, lc.BuildRegion())
-	if err != nil {
-		return remote(err)
-	}
-	// A push to a missing registry would fail only at the build's end. An
-	// operator who may submit builds need not be able to read the
-	// registry: then the build goes ahead, and a missing registry fails it.
-	switch exists, err := b.RegistryExists(ctx, rs.RegistryPath); {
-	case errors.Is(err, gcp.ErrRegistryUnchecked):
-		fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: could not check that the image registry %s exists (%s); submitting the build anyway: if the registry is missing, the build fails when it pushes\n", rs.RegistryPath, oneLine(err.Error()))
-	case err != nil:
-		return remote(err)
-	case !exists:
-		return userErr("project %s has no image registry %s for %s yet, so the build would have nowhere to push. fugaro update creates it: run that from this checkout first", lc.GCPProject, rs.RegistryPath, repo)
-	}
-	// The lease is taken for THIS build: the repository it is charged to (repo,
-	// the name the refusal and `fugaro budget set` name) and the slug its cap
-	// and its day counter live under.
-	lease, err := openBuildLease(ctx, cmd.ErrOrStderr(), lc, repo, rs.Slug, nil, &buildPricerCache{})
-	if err != nil {
-		return err
-	}
-	// This command's run: the reporter, its log under this command's own name
-	// (D1352), and the one step this build is. All of it opens after the
-	// lease above, so a build nobody can confirm — an agent's session, a
-	// pipe, --json — and one the person declined keeps no log, not even an
-	// empty one (D1354), and no frame is ever drawn over the typed name (G1).
-	sr := stepRunFor(cmd, "image-build", cmd.OutOrStdout())
-	defer sr.close()
-	step := sr.rep.Step(name)
-	// The build's own progress is the run's output (D1352, D1354): the log
-	// always and the terminal under --verbose, so the default view is the step
-	// line alone; a run whose log could not be opened keeps printing it where
-	// it always did (G5, G8).
-	w := streamOut(sr.rep, sr.log, cmd.ErrOrStderr())
-	// The banner is not that progress but the line T4 left where the typed
-	// confirmation stood: what this command is about to bill for, said before it
-	// submits. So the screen keeps it whatever session is running, and the log
-	// keeps it beside everything else the run said (D1352), which is sayThrough:
-	// a person's own line, with the spinner taken down around the write (G1).
-	fmt.Fprintf(sayThrough(sr.rep, cmd.ErrOrStderr()), "fugaro: %s\n", cloudBuildBanner(repo, name, lc.Build.MachineType, rs.BuildServiceAccountEmail, rs.RegistryPath))
-	// Writes the repository's copy of the project layer only now, after the
-	// lease above: like the converge's own buildImages/submitAndWait, a build
-	// this command does not submit — refused by a cap, unpriceable — must
-	// leave no trace in the bucket. A submission that fails from here on
-	// gives the reservation back, because nothing of it was billed.
-	if cfg.Layer != nil {
-		rb, err := env.recordBucket(ctx)
-		if err != nil {
-			return failStep(sr.rep, step, withLease(remote(err), lease.release(ctx)))
-		}
-		if spec.ProjectLayerSHA256, err = prepareLayerCopy(ctx, rb, rs.Slug, cfg.Layer, base); err != nil {
-			return failStep(sr.rep, step, withLease(err, lease.release(ctx)))
-		}
-	}
-	res, err := b.Submit(ctx, spec)
-	switch {
-	case errors.Is(err, gcp.ErrBadBuildSpec):
-		return failStep(sr.rep, step, withLease(userErr("%v", err), lease.release(ctx)))
-	case err != nil:
-		return failStep(sr.rep, step, withLease(remote(err), lease.release(ctx)))
-	}
-	// Recorded before it is waited for: a build that fails where its own record
-	// step never runs is one fugaro can still name (buildrecord.go).
-	rec := submittedBuild(lc, repo, name, base, res)
-	warnBuildRecord(cmd.ErrOrStderr(), recordBuild(ctx, lc, rs.Slug, name, rec), res.LogURL)
-	// The sentence this command has always printed on stdout is the step's own
-	// line now: one line per step, on the screen and in the log.
-	if o.noWait {
-		submitted := fmt.Sprintf("submitted Cloud Build build %s of %s; log: %s", oneLine(res.ID), oneLine(res.Image), oneLine(res.LogURL))
-		// The settle is this run's last act on the unwatched arm, and it is the
-		// sentence above that fails with it: nothing waited for this build, so
-		// it is running and billing from here on, and a run that could not
-		// record what it reserved is the last place that knows which build it is
-		// (G8 — the context of the failure, not a "Done" the command did not do).
-		if err := lease.settle(ctx, false); err != nil {
-			return failStep(sr.rep, step, err, submitted)
-		}
-		step.Done(submitted)
-		return nil
-	}
-	fmt.Fprintf(w, "fugaro: Cloud Build build %s of %s submitted; log: %s\n", oneLine(res.ID), oneLine(res.Image), oneLine(res.LogURL))
-	done, waitErr := b.Wait(ctx, res.ID, 0)
-	if done.Image == "" {
-		done.Image = res.Image
-	}
-	if done.LogURL == "" {
-		done.LogURL = res.LogURL
-	}
-	res = done
-	// The wait's answer is written only when it really saw the end: a build
-	// nobody watched is not one that succeeded (imagecheck.Build.Status).
-	if gcp.TerminalStatus(res.Status) {
-		warnBuildRecord(cmd.ErrOrStderr(), recordBuild(ctx, lc, rs.Slug, name, endedBuild(rec, res)), res.LogURL)
-	}
-	if waitErr != nil {
-		waitErr = remote(waitErr)
-	}
-	// Settled before the step is failed or done: an unrecorded spend is the
-	// error the person sees, and the account never ends on a "Done" it contradicts.
-	if err := lease.settle(ctx, gcp.TerminalStatus(res.Status)); err != nil {
-		return failStep(sr.rep, step, withLease(waitErr, err))
-	}
-	if waitErr != nil {
-		return failStep(sr.rep, step, waitErr)
-	}
-	if res.Digest == "" {
-		// SUCCESS covers the promotion, so the tag is there; only the
-		// digest report is missing.
-		step.Done(fmt.Sprintf("built %s, digest unknown: Cloud Build reported no pushed image (Cloud Build build %s)", oneLine(res.Image), oneLine(res.ID)))
-		return nil
-	}
-	if res.Superseded {
-		step.Done(fmt.Sprintf("built %s@%s (Cloud Build build %s), but a newer build is already recorded, so latest and the record stay as they were",
-			oneLine(res.Image), oneLine(res.Digest), oneLine(res.ID)))
-		return nil
-	}
-	step.Done(fmt.Sprintf("built %s@%s (Cloud Build build %s)", oneLine(strings.TrimSuffix(res.Image, ":latest")), oneLine(res.Digest), oneLine(res.ID)))
-	return nil
 }
 
 // cloudBuildBanner is what a Cloud Build does, said before it is submitted:

@@ -286,7 +286,7 @@ is told in the run that moves the job.
   `TestImageRmRefusesAnEntryAJobStillPointsAt` fails (nothing refuses).
 - **Tests:** `TestImageLsListsCatalogEntriesAndTheDefault`, `TestImageLsSharedListsTheLockEntries`,
   `TestImageAddWritesAnEntry`, `TestImageRmRefusesAnEntryAJobStillPointsAt`,
-  `TestImageBuildWithACatalogBuildsTheEntry`, `TestImageBuildWithoutACatalogKeepsItsMeaning`,
+  `TestImageBuildWithACatalogBuildsTheEntry`, `TestImageBuildWithoutACatalogBuildsNothing`,
   `TestImagePromoteCopiesTheDefinitionAndRepointsTheRepo`, `TestImagePromoteIsNeverAutomatic`,
   `TestImageCatalogGateIsSpelledApartFromThePriceCatalog`.
 - **Reviewer:** opus.

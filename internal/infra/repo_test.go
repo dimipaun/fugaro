@@ -418,8 +418,9 @@ func TestMissingKinds(t *testing.T) {
 }
 
 // --registry-cleanup off deletes nothing anywhere: the base registry's
-// cleanup is disabled and stays a dry run, and the dry run the
-// installation outputs, which every repository registry copies, stays on.
+// cleanup is disabled and stays a dry run. A repository plans no registry of
+// its own to copy that dry run into (D3817), which is the one thing the
+// repository half of this test can still say.
 func TestRegistryCleanupOffDeletesNothing(t *testing.T) {
 	lc := parseLC(t, m4LocalConfig+m5Additions)
 	for mode, want := range map[string]RegistryCleanup{
@@ -436,7 +437,10 @@ func TestRegistryCleanupOffDeletesNothing(t *testing.T) {
 			t.Errorf("%q: registry_cleanup = %+v, want %+v", mode, s.RegistryCleanup, want)
 		}
 		// The installation root outputs registry_cleanup.dry_run as
-		// registry_cleanup_dry_run; the repository's registry copies it.
+		// registry_cleanup_dry_run. The repository's registry used to copy
+		// it; no spec plans one any more, so what is left to assert here is
+		// that the installation's own answer reaches the repository spec as
+		// no registry at all.
 		in := sandboxInputs(t, m5Additions)
 		dry := s.RegistryCleanup.DryRun
 		in.Installation.RegistryCleanupDryRun = &dry
@@ -444,8 +448,8 @@ func TestRegistryCleanupOffDeletesNothing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if deletes := !rs.Registry.CleanupDryRun; deletes != (mode == "on") {
-			t.Errorf("%q: the repository registry's cleanup deletes = %v", mode, deletes)
+		if rs.Registry != (Registry{}) {
+			t.Errorf("%q: the repository plans registry %+v, want none", mode, rs.Registry)
 		}
 	}
 }
@@ -625,13 +629,12 @@ func TestNoPerRepoJobPlanned(t *testing.T) {
 		}
 	}
 	// What the switch does NOT take: the containers still hold the values a
-	// profile job's fetch reads, and the build account, the registry and the
-	// check job are not this step's (IM3, IM4, IM5).
+	// profile job's fetch reads. The build account, the registry and the
+	// check job are no spec's any more (D3817) — not this step's and not any
+	// repository root's — and the one a state still holds is the retirement's
+	// (retire.go).
 	if !slices.Contains(switched.Addresses(), `module.repo.google_secret_manager_secret.this["npm-token"]`) {
 		t.Errorf("the spec of a switched repository root stopped producing its secret containers: %v", switched.Addresses())
-	}
-	if !slices.Contains(switched.Addresses(), "module.repo.google_service_account.build[0]") {
-		t.Errorf("the spec of a switched repository root stopped producing its build account: %v", switched.Addresses())
 	}
 	planned, err := RepoRootVars(spec, RepoRootOptions{})
 	if err != nil {
@@ -774,8 +777,11 @@ func refreshedCredentialsJobs(t *testing.T, vars []byte, lc *localcfg.Config) []
 // installation at release N converges": one update, no second run, no address
 // of the old jobs left in Terraform's state.
 //
-// The build account, the registry and the secret containers stay: the step
-// retires the workflow instances and nothing else (IM3, IM4, IM5).
+// The secret containers stay: the step retires the workflow instances and
+// nothing else (IM3, IM4, IM5). The build account and the registry go with the
+// same update, and with no step of this one: no spec plans either any more
+// (D3817), so a state that still holds them is a set difference however the
+// repository's configuration changed.
 func TestNoPerRepoJobPlannedRetiresTheReleaseNJobs(t *testing.T) {
 	lc := parseLC(t, noPerRepoJobLC)
 	spec, err := Repo(Inputs{LC: lc, Repo: "acme/webapp", Cfg: parseCfg(t, []byte(webappYAML)), Installation: installationOutputs()})
@@ -815,13 +821,26 @@ func TestNoPerRepoJobPlannedRetiresTheReleaseNJobs(t *testing.T) {
 			t.Errorf("%s is an address of a workflow instance and the switched spec does not produce it, so it is a retirement; the set is %v", addr, addressesOf(rets))
 		}
 	}
+	if _, ok := byAddr[`module.repo.google_secret_manager_secret.this["npm-token"]`]; ok {
+		t.Errorf("the npm-token container is retired by the switch, and it is not a per-repository job's (IM3, IM4, IM5): the address a profile job's fetch reads its value from stays")
+	}
+	// The per-repository image machinery the release-N state holds is retired
+	// by the same update, and by no step of this one: no spec plans a build
+	// account or a registry any more (D3817), so both are a set difference
+	// here. The registry keeps its promise (KeptRegistry) — its images are
+	// the repository's own, and nothing but Artifact Registry's own cleanup
+	// policy deletes one.
 	for _, addr := range []string{
 		"module.repo.google_service_account.build",
 		"module.repo.google_artifact_registry_repository.images",
-		`module.repo.google_secret_manager_secret.this["npm-token"]`,
 	} {
-		if _, ok := byAddr[addr]; ok {
-			t.Errorf("%s is retired by the switch, and it is not a per-repository job's (IM3, IM4, IM5): the address a profile job's fetch reads its value from, and the build the repository still runs, stay", addr)
+		got, ok := byAddr[addr]
+		if !ok {
+			t.Errorf("%s is not retired though no spec produces it (D3817) and the release-N state holds it; the set is %v", addr, addressesOf(rets))
+			continue
+		}
+		if addr == "module.repo.google_artifact_registry_repository.images" && got.Kept != KeptRegistry {
+			t.Errorf("%s: Kept = %q, want %q", addr, got.Kept, KeptRegistry)
 		}
 	}
 	// The job goes through the Cloud Run API delete, not the plan: the plan's

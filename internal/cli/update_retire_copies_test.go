@@ -48,7 +48,7 @@ import (
 // workflow naming a secret: what these tests are about is the copies the
 // installation already holds and the record it already has, not the mounts a
 // repository's jobs carry.
-const retireCopiesYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const retireCopiesYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n" +
 	"  api: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 

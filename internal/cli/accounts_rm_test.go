@@ -1872,7 +1872,6 @@ const accountsRmRepoYAML = `version: 1
 project: aurora
 git: { provider: github }
 agent:
-  auth: oauth
   oauth_token: team-a
 workflows:
   web:
@@ -1886,8 +1885,6 @@ workflows:
 const accountsRmRepoYAMLWithoutToken = `version: 1
 project: aurora
 git: { provider: github }
-agent:
-  auth: oauth
 workflows:
   web:
     commands: { build: go build ./..., test: go test ./... }
@@ -1910,8 +1907,6 @@ a_key_this_fugaro_does_not_know: 1
 const accountsRmRepoYAMLBogusBranch = `version: 1
 project: aurora
 git: { provider: github, base_branch: a-ref-this-checkout-does-not-hold }
-agent:
-  auth: oauth
 workflows:
   web:
     commands: { build: go build ./..., test: go test ./... }
@@ -1924,8 +1919,6 @@ workflows:
 const accountsRmRepoYAMLRelease = `version: 1
 project: aurora
 git: { provider: github, base_branch: release }
-agent:
-  auth: oauth
 workflows:
   web:
     commands: { build: go build ./..., test: go test ./... }
@@ -1941,7 +1934,6 @@ const accountsRmRepoYAMLReleaseWithToken = `version: 1
 project: aurora
 git: { provider: github, base_branch: release }
 agent:
-  auth: oauth
   oauth_token: team-a
 workflows:
   web:

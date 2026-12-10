@@ -429,8 +429,14 @@ const (
 // one `pause.` row the generic writer names beside `mode`, so the registry and
 // the named half of the allowlist move together once more and the rows without
 // a writer stay where they were.
+//
+// T3c of docs/credsrv-on-exhausted/ is the last mover, by two rows and by none:
+// the two members R4 retires, `credentials.fallback` and `credentials.wait_threshold`,
+// leave the registry, and their owner is the routing token rather than a family
+// of the allowlist, so neither a name nor a prefix carried them — the rows
+// without a writer fall by two with the registry.
 const (
-	cfmRegistryRows   = 549
+	cfmRegistryRows   = 547
 	cfmAllowlistNamed = 126
 )
 
