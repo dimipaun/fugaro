@@ -1010,6 +1010,66 @@ func TestAChainIsNarrowedByTheScopesOffering(t *testing.T) {
 	})
 }
 
+// TestAChainServesTheProjectsKeyOnlyWhereTheScopeOffersIt: the `anthropic`
+// source that answers the PROJECT's key is narrowed by the scope's offering too
+// (planSource), and it is the one credential of that kind the offering can leave
+// out. A pool's members are read out of the bundle the scope answers with, so an
+// installation's own list and its scope's agree by construction; the project's
+// key is not a member of any list a scope builds, so a workspace member whose own
+// administrator shared no key would be served the WORKSPACE's own paid key —
+// the ceiling R5/D1298 puts on a member — unless the walk intersects it here.
+//
+// The bundle is the installation's, which holds the project's key and no
+// repository entry of its own, so anthropicSource answers the project's arm and
+// not the repository's (D3008). The two subtests differ in nothing but what the
+// scope offers, and the first is what makes the second a fact about the
+// intersection rather than about the fixture: without it the refusal below would
+// hold for a key this chain never served.
+func TestAChainServesTheProjectsKeyOnlyWhereTheScopeOffersIt(t *testing.T) {
+	table := routing.Table{{Match: testModel, Chain: []routing.Source{chainKey()}}}
+	fixture := func(t *testing.T) *svc {
+		t.Helper()
+		s := chainFixture(t, table)
+		s.src.docs = [][]byte{testBundleDoc(t)}
+		return s
+	}
+
+	t.Run("the scope offers it", func(t *testing.T) {
+		s := fixture(t)
+		sc := scopeWithout{Scope: installationScope{s: s.server},
+			offering: poolOfferingWithout{{Name: config.AnthropicSecret, Tier: creds.TierB}}}
+		w := s.walkIn(t, withScope(context.Background(), sc), callBody("project-key"),
+			chainBinding(coverage(table[0].Chain...), ""))
+		if got := w.picked(t); got.Name != config.AnthropicSecret {
+			t.Errorf("the call was served by %q, want the project's key %q: the scope offers the credential this "+
+				"source answers with, so nothing narrows it away", got.Name, config.AnthropicSecret)
+		}
+		if len(w.plan.skipped) != 0 {
+			t.Errorf("the chain dropped %+v, want nothing: the scope offers the credential it serves", w.plan.skipped)
+		}
+	})
+
+	t.Run("the scope leaves it out", func(t *testing.T) {
+		s := fixture(t)
+		// A member's shared node that names another credential and not this one:
+		// what the workspace's administrator shared with the member is the
+		// member's ceiling (R5, D1298).
+		sc := scopeWithout{Scope: installationScope{s: s.server},
+			offering: poolOfferingWithout{{Name: testSecondPoolCredential, Tier: creds.TierA}}}
+		w := s.walkIn(t, withScope(context.Background(), sc), callBody("project-key"),
+			chainBinding(coverage(table[0].Chain...), ""))
+		if len(w.plan.sources) != 0 {
+			t.Fatalf("the call is served by %d sources, want none: the project's key is one the offering can leave "+
+				"out, and this scope offers no credential of the source's kind at all", len(w.plan.sources))
+		}
+		wantChainSkipped(t, w.plan, ReasonNotAdmitted)
+		if got := w.plan.skipped[0].Name; got != config.AnthropicSecret {
+			t.Errorf("the dropped credential is %q, want the project's key %q: the credential left out is the one the "+
+				"source answered with", got, config.AnthropicSecret)
+		}
+	})
+}
+
 // ---------------------------------------------------------------------------
 // 13. A review call is never served by the chain
 // ---------------------------------------------------------------------------

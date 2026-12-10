@@ -549,9 +549,9 @@ func (s *Selector) selectCredential(ctx context.Context, run Run, candidates []C
 		// Nothing in this tier can be used now, so the run waits for the
 		// earliest reset the tier's marks and leases name. The wait is returned
 		// whatever its length: the retired `credentials.wait_threshold` no
-		// longer moves a call to another tier, and the class rule makes a
-		// call's candidates all of one tier anyway (checkCandidates), so there
-		// is no other tier left to move to.
+		// longer moves a call to another tier, and this loop walks every tier
+		// this selection serves (cascadeTiers), so the one tier left to move to
+		// — B — is one a cascade call is never served by.
 		if at, held, about, probe, ok := earliest(group, marks, leases, run, now, set); ok {
 			wait := waitUntil(now, at)
 			return Credential{}, wait, &ExhaustedUntil{At: at, Wait: wait, Probe: probe, Held: held, Earliest: about}
