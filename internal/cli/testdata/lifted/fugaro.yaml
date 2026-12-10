@@ -3,7 +3,6 @@ project: aurora
 gcp_project: proj-1234
 git: { provider: github, base_branch: main }
 agent:
-  auth: api-key
   triage: false
   review_rounds: 2
   model: repo-9

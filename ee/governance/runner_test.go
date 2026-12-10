@@ -83,7 +83,6 @@ default_profile: app
 const layeredRepo = `version: 1
 project: aurora
 gcp_project: proj-1234
-agent: { auth: api-key }
 workflows:
   app:
     profile: app

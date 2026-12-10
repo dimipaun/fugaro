@@ -148,7 +148,7 @@ func providerFirstLine(t *testing.T, mode string) string {
 }
 
 // apiKeyReviewRun is the ask's own configuration (docs/api-key-review §1, F1):
-// providerPinned's repository — auth: api-key, the coder on the
+// providerPinned's repository — the coder on the
 // provider's route and the reviewer on a Claude ID no route claims — with the
 // review's replies scripted on ANTHROPIC's fake, which the provider's fake is
 // never asked for. A test that publishes a review stage account passes none:

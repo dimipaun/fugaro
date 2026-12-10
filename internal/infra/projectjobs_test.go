@@ -2433,7 +2433,7 @@ func TestReviewJobVariantMountsNoSecretAtAll(t *testing.T) {
 // the entry is the whole of the grant.
 //
 // The two Vertex names stay in the variant's plain environment: they are not a
-// grant, and an agent on `auth: vertex` refuses to start without
+// grant, and a run on the vertex arm refuses to start without
 // CLOUD_ML_REGION and ANTHROPIC_VERTEX_PROJECT_ID (internal/agent/env.go) — a
 // variant that cannot start is not a narrower variant. What it does not hold is
 // the grant that would let a Vertex call leave the container.

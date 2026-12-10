@@ -1,9 +1,9 @@
 package runner_test
 
 // U1 of docs/secrets-brokering/image-secrets/reconciliation.md, settled where
-// it says to settle it: a run of a repository on `auth: vertex` holds a
-// run identity, which is what the credentials service verifies a fetch by and
-// what fetchWorkflowSecrets refuses without ("this run has no run identity").
+// it says to settle it: a run of a vertex repository holds a run identity,
+// which is what the credentials service verifies a fetch by and what
+// fetchWorkflowSecrets refuses without ("this run has no run identity").
 //
 // It matters because D3326 as amended by F17 hands a vertex repository the
 // service's ADDRESS — the one auth the switch holds off and the address still
@@ -42,7 +42,7 @@ import (
 )
 
 // vertexSecretsRun is secretsRun's shape on the other auth: the fixture
-// repository's job run whose fugaro.yaml says `auth: vertex` (so the run
+// repository's job run, on the vertex arm (so the run
 // reads no credential of the service's and takes no model route through it),
 // whose job carries the credentials service's URL — which IS what D3326 hands
 // this auth — and whose environment holds no value for the fixture's declared

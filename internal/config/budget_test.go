@@ -27,7 +27,7 @@ func TestBudgetBlockValid(t *testing.T) {
 		t.Fatalf("budget = %+v", b)
 	}
 	// enforce without a cap is valid here: the owner's ceiling may supply it.
-	y := minimalYAML + "agent:\n  auth: api-key\nbudget:\n  mode: enforce\n"
+	y := minimalYAML + "budget:\n  mode: enforce\n"
 	if _, ps := Parse([]byte(y)); len(ps) > 0 {
 		t.Errorf("enforce without per_run_usd: %v", ps)
 	}
@@ -127,12 +127,12 @@ func TestPerDayKeyNoLongerRefused(t *testing.T) {
 	}
 	// Same range rules as per_run_usd.
 	for _, v := range []string{"-1", "100001", "0.0000001", ".nan", ".inf"} {
-		y := minimalYAML + "agent:\n  auth: api-key\nbudget: { per_day_usd: " + v + " }\n"
+		y := minimalYAML + "budget: { per_day_usd: " + v + " }\n"
 		if cfg, ps := Parse([]byte(y)); cfg != nil || len(ps) == 0 || ps[0].Path != "budget.per_day_usd" {
 			t.Errorf("per_day_usd %s: cfg %v, problems %v", v, cfg != nil, ps)
 		}
 	}
-	if cfg, ps := Parse([]byte(minimalYAML + "agent:\n  auth: api-key\nbudget: { per_day_usd: lots }\n")); cfg != nil || len(ps) == 0 {
+	if cfg, ps := Parse([]byte(minimalYAML + "budget: { per_day_usd: lots }\n")); cfg != nil || len(ps) == 0 {
 		t.Errorf("a string cap parsed: %v", ps)
 	}
 	// Zero is unset.

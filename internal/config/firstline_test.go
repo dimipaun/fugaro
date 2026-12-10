@@ -19,7 +19,7 @@ func firstLineCfg(t *testing.T, agentYAML string) Config {
 // planned (internal/runner's planOf, internal/cli's previewKnobsOf). The mode
 // is not known at load, which is why the default cannot be applied here.
 func TestFirstLineDefaults(t *testing.T) {
-	a := firstLineCfg(t, "  auth: api-key").Agent
+	a := firstLineCfg(t, "  review_rounds: 2").Agent
 	if a.FirstLineReview != "auto" || a.FirstLineRounds != 0 {
 		t.Fatalf("defaults = %q, %d; want auto and an unset 0 (the mode's default is applied at the run)", a.FirstLineReview, a.FirstLineRounds)
 	}

@@ -1116,7 +1116,7 @@ const tableLaunchYAML = `version: 1
 project: aurora
 git: { provider: github }
 agent:
-  auth: vertex
+  review_rounds: 2
 workflows:
   web: { commands: { build: sh build.sh, test: sh test.sh } }
 `

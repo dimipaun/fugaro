@@ -30,7 +30,7 @@ import (
 const cacheYAML = `version: 1
 project: aurora
 git: { provider: github, base_branch: main }
-agent: { auth: api-key, review_rounds: 1 }
+agent: { review_rounds: 1 }
 workflows:
   app:
     commands:
@@ -433,7 +433,7 @@ func TestCachesRestoredAndWrittenBack(t *testing.T) {
 const implicitBaseCacheYAML = `version: 1
 project: aurora
 git: { provider: github, base_branch: main }
-agent: { auth: api-key, review_rounds: 1 }
+agent: { review_rounds: 1 }
 workflows:
   app:
     commands:

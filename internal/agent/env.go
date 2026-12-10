@@ -24,7 +24,7 @@ var baseEnv = []string{
 	"DISABLE_AUTOUPDATER", "COREPACK_ENABLE_DOWNLOAD_PROMPT", "COREPACK_HOME", "PLAYWRIGHT_BROWSERS_PATH",
 }
 
-// vertexEnv is passed through with auth: vertex. CLOUD_ML_REGION and
+// vertexEnv is passed through on the vertex arm. CLOUD_ML_REGION and
 // ANTHROPIC_VERTEX_PROJECT_ID are required; ANTHROPIC_VERTEX_BASE_URL points
 // Claude Code at a gateway.
 var vertexEnv = []string{"CLOUD_ML_REGION", "ANTHROPIC_VERTEX_PROJECT_ID", "GOOGLE_CLOUD_PROJECT", "ANTHROPIC_VERTEX_BASE_URL"}

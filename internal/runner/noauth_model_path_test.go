@@ -157,7 +157,7 @@ func namedInTheResolution(res *config.Resolution, key string) bool {
 // TestARunWithNoResolutionIsReadAsTheFilesOwn: a fixture built from a
 // configuration directly has no resolution, and is read as the file's own —
 // which is what every such fixture means (vertexNamedByTheFile). A cloud run
-// with no service address and such a file's `auth: vertex` keeps the job's own
+// with no service address and a vertex file keeps the job's own
 // GCP identity; a real resolution never does (RA11).
 func TestARunWithNoResolutionIsReadAsTheFilesOwn(t *testing.T) {
 	r := withoutCredentialsService(codingRun(t, "vertex", "enforce"))

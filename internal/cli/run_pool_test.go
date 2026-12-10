@@ -50,7 +50,6 @@ git:
   provider: github
   base_branch: main
 agent:
-  auth: cascade
   model: claude-sonnet-5-5
 workflows:
   web:

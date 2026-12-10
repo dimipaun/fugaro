@@ -49,7 +49,6 @@ workflows:
 const brokeringCascadeBitbucketYAML = `version: 1
 project: aurora
 git: { provider: bitbucket }
-agent: { auth: cascade }
 workflows:
   app: { commands: { build: sh build.sh, test: sh test.sh } }
 `
@@ -940,7 +939,7 @@ func brokeringServiceStates() []brokeringServiceState {
 			// repository's credential out of its jobs is the switch, so what is
 			// pinned here is the deploy's own reach and what the switch costs
 			// when it is on. The switch's terms are pinned as of B2.4: the pin
-			// used to be "auth: cascade", which was the whole of the
+			// used to be the cascade alone, which was the whole of the
 			// condition while the switch admitted the cascade alone, and the
 			// line now has to name the two the other auths add — the budget
 			// mode, and the bundle entry the auth's runs are served under.

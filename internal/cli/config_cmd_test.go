@@ -676,7 +676,7 @@ func TestConfigInitRejectsBadProfileAndBranchShapes(t *testing.T) {
 	if _, _, err := execute(t, "config", "init", "--project", "aurora", "--profile", "not a profile!"); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "is not a profile name") {
 		t.Fatalf("bad --profile: %v", err)
 	}
-	if _, _, err := execute(t, "config", "init", "--project", "aurora", "--base-branch", "main\nagent:\n  auth: api-key"); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "is not a plain git branch name") {
+	if _, _, err := execute(t, "config", "init", "--project", "aurora", "--base-branch", "main\nproject: x"); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "is not a plain git branch name") {
 		t.Fatalf("a newline in --base-branch: %v", err)
 	}
 }

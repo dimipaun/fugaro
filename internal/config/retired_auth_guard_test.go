@@ -28,10 +28,18 @@ import (
 // what makes it the plan's closing assertion rather than another reader.
 
 // mention matches the retired key and the ways a file names it: the key
-// itself, its layer spelling, its oauth value as a fixture writes it, and the
-// words "auth mode". Case-insensitive, so `Agent.Auth` and `agent.auth` are one
-// match (A1).
-var mention = regexp.MustCompile(`(?i)agent\.auth|agent_auth|auth: oauth|auth mode`)
+// itself, its layer spelling, each of the four values A1 gives it as a fixture
+// writes one, and the words "auth mode". Case-insensitive, so `Agent.Auth` and
+// `agent.auth` are one match.
+//
+// All four values are here, not the `oauth` one alone: a fixture that writes
+// `agent: { auth: api-key }` or `auth: vertex` names the retired key exactly as
+// `auth: oauth` does, and a sweep that saw only the last would pass the class
+// the plan exists to remove. The value is the bare spelling a document writes,
+// as it was for the `oauth` arm: a quoted one is a Go literal of the record's
+// own mark (D3763) or of `EnvSpec.Auth` (the exec hold), which this sweep does
+// not carry.
+var mention = regexp.MustCompile(`(?i)agent\.auth|agent_auth|auth:[[:space:]]*(vertex|api-key|oauth|cascade)\b|auth mode`)
 
 // goNames are A1's Go symbols that carried the key. Release 2 deleted every one
 // (RA20, RA27), so the only way a line names one is history, the retired-key
@@ -191,6 +199,7 @@ var retiredAuthAllow = []authAllow{
 	{path: "internal/agent/agent_test.go", line: "auth: oauth", why: execHoldWhy},
 	{path: "internal/agent/env.go", line: "auth: oauth", why: execHoldWhy},
 	{path: "internal/agent/env.go", line: "which holds none", why: execHoldWhy},
+	{path: "internal/e2e/live_gateway_test.go", line: "auth: api-key", why: execHoldWhy},
 	{path: "internal/runner/gateway_test.go", line: "auth: oauth", why: execHoldWhy},
 	{path: "internal/runner/gateway_test.go", line: "agent.auth", why: execHoldWhy},
 	{path: "internal/runner/gateway.go", line: "agent.auth cascade needs", why: execHoldWhy},
@@ -215,6 +224,40 @@ var retiredAuthAllow = []authAllow{
 	{path: "internal/runner/runner_test.go", line: "auth: oauth", why: execHoldWhy},
 	{path: "internal/runner/gateway.go", line: "Use agent.auth api-key or oauth locally", why: execHoldWhy},
 	{path: "internal/runner/runner.go", line: "rawAuth is the retired agent.auth", why: execHoldWhy},
+	// The arms' own values in the fixture each test switches to: every one of
+	// these is `strings.Replace(..., "auth: api-key", "auth: <arm>")` on the
+	// shared fixture, which is the local run's arm and nothing else.
+	{path: "internal/agent/env.go", line: "auth: api-key runs through the gateway", why: execHoldWhy},
+	{path: "internal/runner/backend_run_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/cascade_notional_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/exec_auth_hold_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/gateway_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/lifted_readers_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/policy_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/provider_policy_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/shadow_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/stamp_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/triage_stage_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/triage_stage_test.go", line: "Contains(cfg, \"auth: vertex\")", why: execHoldWhy},
+	{path: "internal/runner/workflowsecrets_test.go", line: "auth: api-key", why: execHoldWhy},
+	{path: "internal/runner/workflowsecrets_vertex_test.go", line: "auth: api-key", why: execHoldWhy},
+	// The runner suite's own fixture: the local arms above are switched out of
+	// its baseline key, and every test that reads it reads a local run's file.
+	{path: "testdata/fixture-repo/fugaro.yaml", line: "auth: api-key", why: execHoldWhy},
+
+	// -- A fixture cut from a repository that still writes the key, kept for
+	//    the drop: the launch's own read of such a ref is what these exercise
+	//    (D3762, RA20).
+	{path: "internal/cli/cascade_test.go", line: "auth: cascade", why: "a launch fixture that still writes the key, which is the drop its address and mount tests exercise (D3762, RA20)"},
+	{path: "internal/e2e/cloud_test.go", line: "auth: api-key", why: "the e2e fixture strips the key off the shared one, which is the drop a cloud ref reads (D3762, RA20)"},
+
+	// -- RA21's two security documents still describe the runs by the retired
+	//    key's values; the sweep found them once the values widened. Rewording
+	//    them is RA21's own, pinned work (its acceptance names both files), so
+	//    RA25 reports rather than edits them: the pull request's Deferred
+	//    section carries them.
+	{path: "SECURITY.md", line: "auth: vertex", why: "RA21's document still describes the runs by the retired values (follow-up: RA21's reword, pinned by internal/cli/docs_security_test.go)"},
+	{path: "website/content/security.md", line: "auth: vertex", why: "RA21's document still describes the runs by the retired values (follow-up: RA21's reword, pinned by internal/cli/docs_security_test.go)"},
 }
 
 // execHoldWhy is the reason every entry of the exec hold carries (R8, D3764):

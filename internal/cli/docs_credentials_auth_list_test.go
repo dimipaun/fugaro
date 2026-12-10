@@ -194,8 +194,8 @@ func namesEveryAuth(t *testing.T, where, text string, auths []string) {
 }
 
 // TestDocsMultiModelDocumentsTheCascadeSwitch is Task C1.22's other half of the
-// doc sweep: docs/multi-model.md §5 refuses a provider model under
-// `auth: cascade` and never says what the value *is* for. This pins the
+// doc sweep: docs/multi-model.md §5 refuses a provider model on a cascade
+// and never says what the cascade *is* for. This pins the
 // section that does, and it is checked against that section alone (docSection)
 // so a claim that lives only in §5's refusal does not make it pass. The claims
 // are the ones an author has to get right: the cascade is a credential switch
@@ -250,7 +250,7 @@ func TestDocsMultiModelDocumentsTheCascadeSwitch(t *testing.T) {
 		"byte for byte what it was",
 		// The section said, since B2.3 landed, that "the half this release
 		// does not carry is the other auth settings'" and told the operator
-		// to run such a project's workflows with `auth: cascade`, on the
+		// to run such a project's workflows on the cascade, on the
 		// ground that only a cascade run's calls go through the service. That
 		// was false when it was written: the switch admits
 		// api-key and oauth under a live budget mode (B2.3, D2071) and the

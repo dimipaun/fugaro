@@ -27,7 +27,6 @@ version: 1
 project: aurora
 git: { provider: github }
 agent:
-  auth: api-key
   models: { coder: deepseek/deepseek-v4-flash, reviewer: claude-sonnet-5-5 }
 budget:
   mode: enforce
@@ -465,7 +464,7 @@ func TestSecurityKeyIsBounded(t *testing.T) {
 // reads every value back against fugaro.schema.json, and its helper marshals
 // the parsed document to JSON, which has no NaN to marshal.
 func TestReviewStopFractionNaNIsRefused(t *testing.T) {
-	const file = minimalRepo + "git: { provider: github }\nagent:\n  auth: api-key\n  review_stop_fraction: .nan\n" +
+	const file = minimalRepo + "git: { provider: github }\nagent:\n  review_stop_fraction: .nan\n" +
 		"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 	cfg, ps := Parse([]byte(file))
 	if cfg != nil {

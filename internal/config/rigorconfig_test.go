@@ -333,7 +333,7 @@ func TestRigorSpellingsAreReadFromTheText(t *testing.T) {
 		{"the scalar shorthand", minimalRepo + "rigor: critical\n", false, true},
 		{"the released area key", minimalRepo + "rigor:\n  areas:\n    - {name: docs, match: \"docs/**\", mode: pro}\n", false, false},
 		{"a block that names neither", minimalRepo + "rigor: { default: critical }\n", false, false},
-		{"no rigor key at all", minimalRepo + "agent: { auth: api-key }\n", false, false},
+		{"no rigor key at all", minimalRepo + "agent: { review_rounds: 2 }\n", false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cfg, _, ps := Resolve([]byte(c.text), layer)

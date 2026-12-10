@@ -17,8 +17,6 @@ project: aurora
 git:
   provider: github
   base_branch: main
-agent:
-  auth: api-key
 workflows:
   app:
     commands:
@@ -60,7 +58,7 @@ default_profile: app
 const layeredRepo = `version: 1
 project: aurora
 gcp_project: proj-1234
-agent: { auth: api-key }
+agent: { review_rounds: 2 }
 budget: { per_run_usd: 9 }
 workflows:
   app:

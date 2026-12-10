@@ -693,7 +693,7 @@ func TestBuildEnvPassesNetworkAndImageVariables(t *testing.T) {
 		t.Errorf("NO_PROXY = %q, want the runner's own value with the gateway's loopback appended", got)
 	}
 	if slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "VERTEX_REGION_") }) {
-		t.Errorf("a Vertex region override passed without auth: vertex: %v", env)
+		t.Errorf("a Vertex region override passed on a run that is not a vertex one: %v", env)
 	}
 	// DOCKER_HOST reaches the agent only for a run that asked for Docker,
 	// and the ask is the one the runner passes in, not the presence of the
@@ -1015,8 +1015,8 @@ func TestBuildEnvRefusesCompressionWithOAuth(t *testing.T) {
 func TestBuildEnvRefusesCompressionWithVertex(t *testing.T) {
 	parent := []string{"CLOUD_ML_REGION=us-east5", "ANTHROPIC_VERTEX_PROJECT_ID=p"}
 	spec := EnvSpec{Auth: "vertex", Gateway: &Gateway{BaseURL: "http://127.0.0.1:9000", Token: "gateway-token-abcdef"}, Compression: &CompressionProxy{BaseURL: "http://127.0.0.1:9100"}}
-	if _, _, err := BuildEnv(parent, spec); err == nil || !strings.Contains(err.Error(), "agent.compression") || !strings.Contains(err.Error(), "auth: vertex") {
-		t.Fatalf("vertex + compression: err = %v, want a refusal naming agent.compression and auth: vertex", err)
+	if _, _, err := BuildEnv(parent, spec); err == nil || !strings.Contains(err.Error(), "agent.compression") || !strings.Contains(err.Error(), "auth: "+spec.Auth) {
+		t.Fatalf("vertex + compression: err = %v, want a refusal naming agent.compression and the arm it cannot combine with", err)
 	}
 }
 

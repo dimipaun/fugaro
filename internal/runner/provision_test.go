@@ -26,7 +26,6 @@ git:
   provider: github
   base_branch: main
 agent:
-  auth: api-key
   review_rounds: 2
 workflows:
   app:
