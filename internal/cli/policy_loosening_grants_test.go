@@ -46,18 +46,6 @@ func TestGrantMembersAreLoosening(t *testing.T) {
 		want     []string
 	}{
 		{
-			name: "a cascade member the node does not carry",
-			old:  none,
-			new:  cascade(projectpolicy.Credentials{Fallback: projectpolicy.FallbackAuto}),
-			want: []string{"credentials fallback"},
-		},
-		{
-			name: "a cascade member whose value moves",
-			old:  cascade(projectpolicy.Credentials{WaitThreshold: "30s"}),
-			new:  cascade(projectpolicy.Credentials{WaitThreshold: "45s"}),
-			want: []string{"credentials wait_threshold"},
-		},
-		{
 			name: "a backoff member",
 			old:  cascade(projectpolicy.Credentials{Backoff: &projectpolicy.Backoff{Initial: "1s", Cap: "30s"}}),
 			new:  cascade(projectpolicy.Credentials{Backoff: &projectpolicy.Backoff{Initial: "2s", Cap: "30s"}}),

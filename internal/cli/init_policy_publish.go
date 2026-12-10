@@ -1367,23 +1367,19 @@ func policyCraftGrantValues(p *projectpolicy.Policy) map[string]string {
 // the member that moved rather than the block.
 //
 // The cascade is a grant because it decides how a run's calls go out when a
-// credential is exhausted (D152, D153): `fallback` is whether a run may spend
-// the project's money at all — `auto` is openrouter when the run holds no
-// Anthropic key (D1b) — and D142's two controls decide how much of it a window
-// admits. A member this publish removes is left out here and is not a widening
-// (policyCraftWidening's own rule): it takes the statement away.
+// credential is exhausted (D153): D142's two controls decide how much of the
+// project's money a window admits, and the backoff's two decide how long a run
+// waits. The two members R4 retired, `fallback` and `wait_threshold`, are not
+// here: the chain of the routing table's entry replaced both, so this publish
+// neither reports nor writes either. A member this publish removes is left out
+// here and is not a widening (policyCraftWidening's own rule): it takes the
+// statement away.
 func credentialsGrantLines(p *projectpolicy.Policy) map[string]string {
 	out := map[string]string{}
 	if p == nil || p.Credentials == nil {
 		return out
 	}
 	c := p.Credentials
-	if c.Fallback != "" {
-		out["credentials fallback"] = c.Fallback
-	}
-	if c.WaitThreshold != "" {
-		out["credentials wait_threshold"] = c.WaitThreshold
-	}
 	if c.Backoff != nil {
 		if c.Backoff.Initial != "" {
 			out["credentials backoff.initial"] = c.Backoff.Initial
