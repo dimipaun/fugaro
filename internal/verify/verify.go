@@ -422,9 +422,17 @@ func Run(ctx context.Context, o Options) (Record, error) {
 				rec.Warning = "this workflow declares no test report paths, so the record carries no test counts"
 			}
 		}
-		if prev == nil {
+		switch {
+		case prev == nil:
 			rec.Tests, rec.Skipped, rec.Failed = summarize(cases)
-		} else {
+		case o.Final:
+			// The final verify ran the whole selection, so its counts are that
+			// selection's, not the earlier failing record's. Flaky/Failed still
+			// compare against the earlier failure, so a test that failed before
+			// and passes now is recorded flaky, never dropped as fixed.
+			rec.Tests, rec.Skipped, _ = summarize(cases)
+			rec.Flaky, rec.Failed = compareRerun(prev.Failed, cases)
+		default:
 			rec.Tests, rec.Skipped = prev.Tests, prev.Skipped
 			rec.Flaky, rec.Failed = compareRerun(prev.Failed, cases)
 		}

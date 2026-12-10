@@ -713,8 +713,16 @@ func TestVerifyFinalOnTheFailingRecordsCommitRunsTheWholeSelection(t *testing.T)
 // still recorded flaky.
 func TestVerifyFinalAfterFailureIsFullScope(t *testing.T) {
 	f := setup(t)
-	f.fails(t, "beta")
-	run(t, f, KindTest, false)
+	// The failing record on an earlier head re-ran one failure by name, so it
+	// counts one test. The final verify runs the whole three-test selection, so
+	// its counts are that selection's, never the earlier record's.
+	failing := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	if err := writeRecord(f.stateDir, &Record{
+		Kind: KindTest, HeadSHA: failing, CleanTree: true, ExitCode: 1, Passed: false,
+		Tests: 1, Failures: 1, Failed: []string{"pkg.Suite.beta"},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	commit(t, f, "fix.txt")
 	f.fails(t, "")
 
@@ -733,6 +741,9 @@ func TestVerifyFinalAfterFailureIsFullScope(t *testing.T) {
 	}
 	if len(rec.Retried) != 0 {
 		t.Fatalf("the final verify re-ran failures by name: %v", rec.Retried)
+	}
+	if rec.Tests != 3 {
+		t.Fatalf("record tests = %d, want the whole selection's 3, not the earlier failing record's count", rec.Tests)
 	}
 	if !slices.Equal(rec.Flaky, []string{"pkg.Suite.beta"}) {
 		t.Fatalf("record flaky = %v, want the test that failed before and passes now, never dropped as fixed", rec.Flaky)
