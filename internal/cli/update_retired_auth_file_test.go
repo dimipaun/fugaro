@@ -14,6 +14,7 @@ package cli
 // records the edit, and nothing of a checkout moves until it is applied.
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,7 +112,7 @@ func TestUpdateTakesTheRetiredAuthFromTheCheckout(t *testing.T) {
 func TestUpdateTakesTheRetiredAuthFromTheCheckoutThroughTheDoor(t *testing.T) {
 	// A repository of its own, so the rig's own checkout of acme/app is not the
 	// entry the removal reads (checkoutKeyFor keys on the identity).
-	r, _ := liftStillWrittenRig(t, "acme/other")
+	r, _ := retiredAuthRig(t, "acme/other")
 	// The table goes in before the copy the door reads is taken: this rig keeps
 	// FUGARO_CONFIG empty, so the run reads the installation's file in the XDG
 	// projects directory (installationConfigPath).
@@ -155,7 +156,7 @@ func TestUpdateTakesTheRetiredAuthFromTheCheckoutThroughTheDoor(t *testing.T) {
 // left unwritten — must find the held checkout's file exactly as it was, with
 // the retired key still in it and named to the person.
 func TestTheRetiredAuthRemovalWaitsForTheTable(t *testing.T) {
-	r, _ := liftStillWrittenRig(t, "acme/other")
+	r, _ := retiredAuthRig(t, "acme/other")
 	// The project's second enrolled repository, which this machine holds no
 	// checkout of: the routing migration reads it as unseen, so it writes no
 	// table this run — the table would route that repository's calls nowhere.
@@ -233,7 +234,7 @@ func TestUpdateNamesTheKeyItCannotReach(t *testing.T) {
 // acceptance: a repository this machine holds no checkout of is one the update
 // cannot reach, and the line it prints names the file and the key to delete.
 func TestUpdateNamesTheFileToDeleteThroughTheDoor(t *testing.T) {
-	r, _ := liftStillWrittenRig(t, "acme/unheld")
+	r, _ := retiredAuthRig(t, "acme/unheld")
 
 	out := convergeOn(t, r, liftStale)
 
@@ -323,7 +324,7 @@ func TestTheRetiredAuthRemovalCarriesTheValueItCould(t *testing.T) {
 // key the way every other door does. A run that said "removed" without editing
 // the file is the bug this task is about, one door over.
 func TestUpdatePlanOnlyOnlyNames(t *testing.T) {
-	_, _ = liftStillWrittenRig(t, "acme/other")
+	_, _ = retiredAuthRig(t, "acme/other")
 	const origin = "https://github.com/acme/other.git"
 	dir := checkoutsAt(t, filepath.Join(t.TempDir(), "other"), retiredAuthCheckoutFile, origin)
 	checkoutsRemember(t, initProjectName, dir, origin)
@@ -405,4 +406,21 @@ func authLine(lines []string) string {
 		}
 	}
 	return ""
+}
+
+// retiredAuthRig is liftStillWrittenRig with the default branch still writing
+// the retired `agent.auth`, which that fixture no longer does.
+func retiredAuthRig(t *testing.T, repos ...string) (*convergeRig, string) {
+	t.Helper()
+	r, dir := liftStillWrittenRig(t, repos...)
+	inner := liftRepositories
+	liftRepositories = func(ctx context.Context, e *initEngine, lc *localcfg.Config, held []string) ([]lift.Repo, []string, error) {
+		list, skipped, err := inner(ctx, e, lc, held)
+		for i := range list {
+			list[i].Config = []byte(strings.Replace(string(list[i].Config), "agent:\n", "agent:\n  auth: oauth\n", 1))
+		}
+		return list, skipped, err
+	}
+	t.Cleanup(func() { liftRepositories = inner })
+	return r, dir
 }
