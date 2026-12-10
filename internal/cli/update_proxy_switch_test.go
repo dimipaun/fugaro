@@ -326,10 +326,16 @@ func TestUpdateAsksForTheWorkspaceTokenOnce(t *testing.T) {
 // they were — the runs of the project keep the mounted credential they have.
 func TestUpdateHoldsTheSwitchBackForASecondBitbucketWorkspace(t *testing.T) {
 	f, sm := proxySwitchFixture(t)
-	publishProxySwitchNode(t, f)
 	seedProxyBundle(t, sm, proxySwitchBundle(t))
 	rewriteConfigLine(t, "  acme/other: { provider: bitbucket, workflows: [web] }",
 		"  acme/other: { provider: bitbucket, workflows: [web] }\n  other-ws/repo: { provider: bitbucket, workflows: [web] }")
+	// The node is published from the file as it now stands: the state of an
+	// installation up to date on everything but the proxy. The new repository is
+	// in the accounts block (the axis's two non-account values reach every
+	// repository the project enrolls, D3804), so a node published from the file
+	// before this edit would leave the policy stage a member to converge and the
+	// switch would no longer be the only thing this run has to decide.
+	publishProxySwitchNode(t, f)
 	before := readFileString(t, f.path)
 	beforeNode, err := json.Marshal(f.db.Value(projectpolicy.PathShared()))
 	if err != nil {

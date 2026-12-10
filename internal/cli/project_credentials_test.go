@@ -18,8 +18,8 @@ import (
 // accountAdmissionsYAML is an operator's config with two Claude accounts, both
 // admitted to acme/app, and one profile that serves them over that repository
 // only. acme/other is enrolled in the project's repos: map — it is in the
-// allow-list — but no account admits it, which is the case the admissions must
-// not invent a child for.
+// allow-list — but no Claude account admits it: only the axis's two non-account
+// values do, which reach every enrolled repository (D3804).
 const accountAdmissionsYAML = "claude_accounts:\n" +
 	"  ops: { allow_data_to: [acme/app] }\n" +
 	"  spare: { allow_data_to: [acme/app] }\n" +
@@ -54,10 +54,9 @@ const swappedAccountYAML = "claude_accounts:\n" +
 	"  standard: { provider: github, cpu: 2, memory: 4Gi, timeout_class: 6h, claude_accounts: [spare], allow_repos: [\"github/acme/app\"] }\n"
 
 // TestPolicyAdmissionsPublishedNamesOnly: O4's publishing half, end to end.
-// Each repository some account admits gets a node of its own under
-// config/policy/repos/$slug — keyed by the slug the repository's own run token
-// carries — and that node holds the NAMES of the accounts admitting it and
-// nothing else. A repository no account admits gets no node at all.
+// Each enrolled repository gets a node of its own under config/policy/repos/$slug
+// — keyed by the slug the repository's own run token carries — and that node
+// holds the NAMES of the accounts admitting it and nothing else.
 //
 // Names only is the security claim (O4): the node is readable by the run whose
 // slug it is, so a token or a secret name written here is a value a
@@ -79,32 +78,36 @@ func TestPolicyAdmissionsPublishedNamesOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(b), `{"credentials":{"accounts":["ops","spare"]}}`; got != want {
+	if got, want := string(b), `{"credentials":{"accounts":["anthropic-api-key--project","ops","provider-key--project","spare"]}}`; got != want {
 		t.Errorf("the node at %s is %s, want %s (the account NAMES only, sorted, and nothing else)", projectpolicy.PathRepo(slug), got, want)
 	}
 	rp, found, err := projectpolicy.DecodeRepo(b)
 	if err != nil || !found {
 		t.Fatalf("the published child does not decode (found=%v): %v", found, err)
 	}
-	if got := rp.AdmittedAccounts(); len(got) != 2 || got[0] != "ops" || got[1] != "spare" {
-		t.Errorf("the published admissions = %v, want [ops spare]", got)
+	if got := rp.AdmittedAccounts(); !slices.Equal(got, []string{"anthropic-api-key--project", "ops", "provider-key--project", "spare"}) {
+		t.Errorf("the published admissions = %v, want the four names of the node", got)
 	}
-	// The repository no account admits has no child: its absence is the
-	// statement ("this repository may use no account's token"), and a child
-	// with an empty list would be a spelling DecodeRepo refuses.
+	// Every enrolled repository has a child: the axis's two non-account values
+	// admit every repository the project enrolls (D3804), so a repository no
+	// Claude account admits is one the project's own credentials still reach.
 	other, err := task.Slug("bitbucket", "acme/other")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v := f.db.Value(projectpolicy.PathRepo(other)); v != nil {
-		t.Errorf("a repository no account admits got a child: %v", v)
+	otherBody, _ := json.Marshal(f.db.Value(projectpolicy.PathRepo(other)))
+	if got, want := string(otherBody), `{"credentials":{"accounts":["anthropic-api-key--project","provider-key--project"]}}`; got != want {
+		t.Errorf("the node at %s is %s, want %s (no Claude account admits it, and the project's own two credentials do)", projectpolicy.PathRepo(other), got, want)
 	}
-	// The operator reads the admission: the line names the slug and the
-	// accounts, so a publish that changed who may use a token is visible in it.
-	for _, want := range []string{"admits " + slug, "ops", "spare"} {
+	// The operator reads the reach as a COUNT, and no line pairs a repository
+	// with an account (D3803): the list is `fugaro accounts ls NAME`'s.
+	for _, want := range []string{"account ops: 1 repositories", "account spare: 1 repositories"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the publish output does not contain %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "admits ") {
+		t.Errorf("the publish prints a per-repository admission line:\n%s", out)
 	}
 	// The child key is a slug: it is what the run's own token carries in its
 	// `fs` claim (task.Slug), not a second spelling of the repository's name.
@@ -115,19 +118,15 @@ func TestPolicyAdmissionsPublishedNamesOnly(t *testing.T) {
 
 // TestPolicyAdmissionsFollowTheConfig: a publish is the whole of what the
 // admissions are, in both directions. Publishing the same config twice changes
-// nothing, an account list that loses its last account leaves no child behind —
-// a stale child is an admission the service still reads (C1.11), so a publish
-// that left one would be a revoked token still being handed out — and a child
-// that changes hands admits the account the config now names.
+// nothing, a config that loses its accounts takes them off the child — a stale
+// name is an admission the service still reads (C1.11), so a publish that left
+// one would be a revoked token still being handed out — and a child that
+// changes hands admits the account the config now names.
 //
-// The third case is the review finding on this change: a repository whose child
-// admits ops and is then served by spare. The narrowing phase runs first and
-// finds nothing to keep — it cannot leave ops admitted while the shared node no
-// longer admits it, and a written empty list is a document DecodeRepo refuses —
-// so the child goes there and the widening phase writes it again. That is not a
-// removal, and the publish used to say it was: the operator read "removed (no
-// account admits this repository)" and, on the very next line, "admits <slug>:
-// spare". The first line was untrue.
+// The axis's two non-account values stay on every child throughout (D3804):
+// they reach every repository the project enrolls, so they are not a Claude
+// account a config can take away, and the child is never empty (a written empty
+// list is a document DecodeRepo refuses).
 func TestPolicyAdmissionsFollowTheConfig(t *testing.T) {
 	f := newProjectFixture(t, accountAdmissionsYAML)
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
@@ -141,20 +140,24 @@ func TestPolicyAdmissionsFollowTheConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(f.db.Value(projectpolicy.PathRepo(slug)))
-	if got, want := string(b), `{"credentials":{"accounts":["ops","spare"]}}`; got != want {
+	if got, want := string(b), `{"credentials":{"accounts":["anthropic-api-key--project","ops","provider-key--project","spare"]}}`; got != want {
 		t.Fatalf("a second publish changed the admissions: %s, want %s", got, want)
 	}
-	// The config loses the accounts: the child goes.
+	// The config loses the accounts: the child keeps the project's own two
+	// credentials and names no Claude account any more, and the diff says the
+	// two reaches are gone as counts.
 	rewriteProjectExtra(t, f, accountAdmissionsYAML, withoutTheAccountsYAML)
 	out, _, err := execute(t, "project", "policy", "publish")
 	if err != nil {
 		t.Fatalf("publish: %v\n%s", err, out)
 	}
-	if v := f.db.Value(projectpolicy.PathRepo(slug)); v != nil {
-		t.Errorf("the child of a repository no account admits survived the publish: %v", v)
+	if got, _ := json.Marshal(f.db.Value(projectpolicy.PathRepo(slug))); string(got) != `{"credentials":{"accounts":["anthropic-api-key--project","provider-key--project"]}}` {
+		t.Errorf("the child of a config that names no account is %s, want the project's own two credentials alone", got)
 	}
-	if !strings.Contains(out, "removed") {
-		t.Errorf("the publish does not say the admission was removed:\n%s", out)
+	for _, want := range []string{"- account ops: 1 repositories", "- account spare: 1 repositories"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the diff does not say %q:\n%s", want, out)
+		}
 	}
 
 	// And the swap: the child admits ops, and the config moves ops elsewhere and
@@ -164,7 +167,7 @@ func TestPolicyAdmissionsFollowTheConfig(t *testing.T) {
 	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatalf("publish: %v\n%s", err, out)
 	}
-	if got, _ := json.Marshal(f.db.Value(projectpolicy.PathRepo(slug))); string(got) != `{"credentials":{"accounts":["ops"]}}` {
+	if got, _ := json.Marshal(f.db.Value(projectpolicy.PathRepo(slug))); string(got) != `{"credentials":{"accounts":["anthropic-api-key--project","ops","provider-key--project"]}}` {
 		t.Fatalf("the fixture did not publish the admission this case is about: %s", got)
 	}
 	rewriteProjectExtra(t, f, oneAccountYAML, swappedAccountYAML)
@@ -172,18 +175,15 @@ func TestPolicyAdmissionsFollowTheConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("publish: %v\n%s", err, out)
 	}
-	if got, _ := json.Marshal(f.db.Value(projectpolicy.PathRepo(slug))); string(got) != `{"credentials":{"accounts":["spare"]}}` {
+	if got, _ := json.Marshal(f.db.Value(projectpolicy.PathRepo(slug))); string(got) != `{"credentials":{"accounts":["anthropic-api-key--project","provider-key--project","spare"]}}` {
 		t.Errorf("after the swap the child is %s, want the account the config now admits", got)
 	}
-	if strings.Contains(out, "removed") {
-		t.Errorf("the publish says the repository's admission was removed and admits one on the next line:\n%s", out)
-	}
-	// What truly happens, said: the account that no longer admits the repository
-	// is named, and the one that does is admitted.
-	for _, want := range []string{"ops no longer admits this repository", "admits " + slug + ": spare"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the publish does not say %q:\n%s", want, out)
-		}
+	// What changed, said: the account that no longer admits the repository is
+	// gone from the child and the one that does is on it, and the diff says so
+	// as a count. ops keeps a reach of its own — it moved to acme/other — so the
+	// only count that moves is spare's.
+	if !strings.Contains(out, "+ account spare: 1 repositories") {
+		t.Errorf("the diff does not say the new account's reach:\n%s", out)
 	}
 }
 
@@ -491,9 +491,11 @@ func TestPolicyPublishWarnsBeforeTheMembersOlderReadersRefuse(t *testing.T) {
 //
 // The test drives the failure: a project whose child admits ops and spare, a
 // config that has dropped spare, and a shared node whose compare-and-set is
-// refused. The child must already have lost spare, and the failure must say so
-// — the operator's next publish will not (the child already reads as narrowed),
-// so this message is the only place it is said.
+// refused. The child must already have lost spare, and the failure must say the
+// children were narrowed — the operator's next publish will not (the child
+// already reads as narrowed), so this message is the only place it is said. It
+// says it about the children as a set: a publish prints no repository and no
+// account (D3803), so the message names neither.
 //
 // Mutations (verified, run and restored): swap the phases (widen before the
 // shared node) — the child keeps spare and this test fails; drop the narrowed
@@ -515,7 +517,7 @@ func TestPolicyAdmissionsAreTightenedBeforeTheSharedNode(t *testing.T) {
 		t.Fatalf("the publish succeeded although the shared node's write was refused:\n%s", out)
 	}
 	b, _ := json.Marshal(f.db.Value(projectpolicy.PathRepo(slug)))
-	if got, want := string(b), `{"credentials":{"accounts":["ops"]}}`; got != want {
+	if got, want := string(b), `{"credentials":{"accounts":["anthropic-api-key--project","ops","provider-key--project"]}}`; got != want {
 		t.Errorf("after a publish that could not write the shared node, %s is %s, want %s: the children are narrowed first, so the revocation of spare landed even though the config's own node did not", projectpolicy.PathRepo(slug), got, want)
 	}
 	// And the omission is real: the shared node still carries the accounts of
@@ -525,11 +527,10 @@ func TestPolicyAdmissionsAreTightenedBeforeTheSharedNode(t *testing.T) {
 	} else if accounts, _ := node["accounts"].(map[string]any); accounts["spare"] == nil {
 		t.Errorf("the shared node no longer admits spare, so this test does not drive the state it is about: %v", node["accounts"])
 	}
-	// The failure says what landed: the narrowed child, by name.
-	for _, want := range []string{"narrowed", slug, "spare"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the failure does not name what it narrowed (%q missing): %v", want, err)
-		}
+	// The failure says what landed: the children were narrowed, as the note
+	// says it.
+	if want := "the children at " + projectpolicy.PathRepos() + " were narrowed first, and a narrowing is not undone by this failure"; !strings.Contains(err.Error(), want) {
+		t.Errorf("the failure does not say %q: %v", want, err)
 	}
 }
 
@@ -596,7 +597,8 @@ func otherPolicyNode(t *testing.T, f *projectFixture) map[string]any {
 // narrowed). The phrase asserted is the note's, not the word "narrowed": the
 // refusal to run over an unreadable child carries that word on its own, and an
 // assertion that a message merely says "narrowed" would pass with no note at
-// all.
+// all. The note names no repository and no account (D3803), so the phrase is
+// the whole of what a failure says about the narrowing.
 func publishNarrowedOnARetry(t *testing.T, breakRetry func(f *projectFixture)) (*projectFixture, error) {
 	t.Helper()
 	f := newProjectFixture(t, accountAdmissionsYAML)
@@ -625,13 +627,11 @@ func publishNarrowedOnARetry(t *testing.T, breakRetry func(f *projectFixture)) (
 		t.Fatal("the publish never retried: the first attempt has to narrow the child and then lose the compare-and-set")
 	}
 	b, _ := json.Marshal(f.db.Value(projectpolicy.PathRepo(slug)))
-	if got, want := string(b), `{"credentials":{"accounts":["ops"]}}`; got != want {
+	if got, want := string(b), `{"credentials":{"accounts":["anthropic-api-key--project","ops","provider-key--project"]}}`; got != want {
 		t.Errorf("after the failed publish %s is %s, want %s: the first attempt's narrowing landed and nothing undid it", projectpolicy.PathRepo(slug), got, want)
 	}
-	for _, want := range []string{"a narrowing is not undone by this failure", slug, "spare"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the failure does not name what already landed (%q missing): %v", want, err)
-		}
+	if want := "a narrowing is not undone by this failure"; !strings.Contains(err.Error(), want) {
+		t.Errorf("the failure does not say %q: %v", want, err)
 	}
 	return f, err
 }
@@ -652,8 +652,8 @@ func TestPolicyPublishSaysWhatLandedWhenTheRetryCannotReadTheNode(t *testing.T) 
 // TestPolicyPublishSaysWhatLandedWhenTheRetryCannotReadTheAdmissions: the
 // second attempt reads the shared node and then cannot read the admissions
 // children. Nothing of this attempt was written either, and the revocation the
-// first attempt landed has to be named — otherwise the one write this command
-// must never lose track of is reported by nothing at all.
+// first attempt landed has to be reported — otherwise the one write this
+// command must never lose track of is reported by nothing at all.
 //
 // Mutation (verified, run and restored): drop the note from that return
 // (project_cmd.go, the projectpolicy.PathRepos read) — the message assertion
