@@ -645,13 +645,16 @@ func TestPolicyPublishManagedRefusesAWidenedProfileScope(t *testing.T) {
 // The same rule over the accounts block, which is the other list a layer change
 // can grow: an account's allow_repos is which repositories may hold that
 // token, so one more entry is one more repository whose runs hold it. The
-// project's own allow_repos is untouched by the second publish — without
-// --seed-repos a publish keeps the node's list — so the accounts rule is the
-// only one that fires, and the refusal is what says so.
+// entry added here is the project's other enrolled repository, which no profile
+// admits: the account's reach grows by it, and the profile's own list — the
+// rule's other half (D3) — is untouched. The project's own allow_repos is
+// untouched by the second publish — without --seed-repos a publish keeps the
+// node's list — so the accounts rule is the only one that fires, and the
+// refusal is what says so.
 func TestPolicyPublishManagedRefusesAWidenedAccountScope(t *testing.T) {
 	one := "claude_accounts:\n  ops: { allow_data_to: [acme/app] }\n" +
 		"profiles:\n  standard: { provider: github, cpu: 1, memory: 512Mi, timeout_class: 6h, claude_accounts: [ops], allow_repos: [github/acme/app] }\n"
-	two := strings.Replace(one, "allow_data_to: [acme/app]", "allow_data_to: [acme/app, acme/lib]", 1)
+	two := strings.Replace(one, "allow_data_to: [acme/app]", "allow_data_to: [acme/app, acme/other]", 1)
 	f := newManagedPolicyFixture(t, one)
 	f.db.Set(projectpolicy.PathShared(), staleBudgetNode())
 	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {

@@ -618,8 +618,11 @@ func TestAccountsRmDeletesTheSecretAndConverges(t *testing.T) {
 		!strings.HasPrefix(rest, config.ClaudeAccountSecret("team-a")+" deleted: ") {
 		t.Errorf("the block's secret line is %q / %q, want the account in the value column and the secret's ID opening the rest", value, rest)
 	}
-	if p := r.policy(t); len(p.Accounts) != 0 {
-		t.Errorf("the published node still carries accounts = %v, want the account gone", slices.Sorted(maps.Keys(p.Accounts)))
+	// The node no longer names the account. Its block is not empty: the axis's
+	// two non-account values are published for every enrolled repository (D3804).
+	p := r.policy(t)
+	if _, ok := p.Accounts["team-a"]; ok {
+		t.Errorf("the published node still names team-a among its accounts = %v, want the account gone", slices.Sorted(maps.Keys(p.Accounts)))
 	}
 	if got := r.projectJobs(t); func() bool { _, ok := got[job]; return ok }() {
 		t.Errorf("the job set still has %s: jobs = %v", job, slices.Sorted(maps.Keys(got)))
@@ -2317,8 +2320,9 @@ func TestAccountsRmDoesNotWriteAJobForAHeldDefaultProfile(t *testing.T) {
 	if _, ok := r.addLocal(t).ClaudeAccounts["team-a"]; ok {
 		t.Errorf("the door left the team-a declaration in the local config: %v", slices.Sorted(maps.Keys(r.addLocal(t).ClaudeAccounts)))
 	}
-	if p := r.policy(t); len(p.Accounts) != 0 {
-		t.Errorf("the published node still carries accounts = %v, want the account gone", slices.Sorted(maps.Keys(p.Accounts)))
+	p := r.policy(t)
+	if _, ok := p.Accounts["team-a"]; ok {
+		t.Errorf("the published node still names team-a among its accounts = %v, want the account gone", slices.Sorted(maps.Keys(p.Accounts)))
 	}
 }
 
