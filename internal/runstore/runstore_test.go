@@ -1875,7 +1875,7 @@ func schemaNames(props map[string]any) []string {
 }
 
 // TestCredentialForAuth (RA14, D3767) pins the answer ServedBy is written
-// from now that a repository has no auth mode: the credentials service chooses
+// from now that a repository has no auth setting: the credentials service chooses
 // the credential per call, so no single class is the run's own. The account's
 // own credential reaches the record through StageTiming.Credential, and
 // TestStageNamesTheCredentialThatServedIt pins that.

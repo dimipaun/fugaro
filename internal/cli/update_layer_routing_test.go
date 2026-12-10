@@ -59,19 +59,31 @@ func TestUpdateRewritesThePublishedLayer(t *testing.T) {
 	}
 }
 
+// retiredCraftAccessYAML is acme/app still writing a craft's retired access
+// key, which the repository-file offer carries as a diff. `agent.auth` is the
+// one retired key the offer does not carry — the lift step's own removal takes
+// it out of the checkout (#5124, update_retired_auth_file.go) — so the
+// fixture writes a craft's access key instead.
+const retiredCraftAccessYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent:\n  crafts:\n    coder: { access: team-a }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
+
+// retiredCraftAccessDiff is the removal the offer prints for that file: the
+// block the removal empties goes with the key (DropEmptyParents), so the whole
+// `agent:` block is the diff.
+const retiredCraftAccessDiff = "  - agent:\n  -   crafts:\n  -     coder: { access: team-a }"
+
 // TestTheFileRemovalIsOfferedAsADiff: a repository whose own file still writes
 // a retired routing key gets one line from `update` naming the file, and the
 // removal itself as a diff — and nothing writes the repository's file, because
 // the edit is its owner's to commit or not (X5; U6a's rule for a working tree).
 func TestTheFileRemovalIsOfferedAsADiff(t *testing.T) {
-	root := repoCheckout(t, githubOrigin, refreshYAML)
+	root := repoCheckout(t, githubOrigin, retiredCraftAccessYAML)
 	t.Chdir(root)
 	e, out := checkoutEngine(t, nil)
 
 	e.rewriteLayerRouting(theUpdateLeavesTheRemoval(t.Context()))
 
 	seen := out.String()
-	if !strings.Contains(seen, "  - agent: { auth: oauth }") {
+	if !strings.Contains(seen, retiredCraftAccessDiff) {
 		t.Fatalf("the run printed no diff of the removal for the file that writes it:\n%s", seen)
 	}
 	if !strings.Contains(seen, repoNoticeYAMLFile+": "+layerRoutingEdit) {
@@ -80,7 +92,7 @@ func TestTheFileRemovalIsOfferedAsADiff(t *testing.T) {
 	if !strings.Contains(seen, "acme/app: "+string(initflow.RepoNeedsYou)+": ") {
 		t.Errorf("the offer does not name the repository and its state:\n%s", seen)
 	}
-	if got := convergeRead(t, filepath.Join(root, repoNoticeYAMLFile)); got != refreshYAML {
+	if got := convergeRead(t, filepath.Join(root, repoNoticeYAMLFile)); got != retiredCraftAccessYAML {
 		t.Errorf("%s after the step:\n%s\nwant it left exactly as the repository committed it", repoNoticeYAMLFile, got)
 	}
 }
@@ -91,7 +103,7 @@ func TestTheFileRemovalIsOfferedAsADiff(t *testing.T) {
 // enough lines that the table would be enormous gets the skip note instead of
 // the diff, so the update cannot be OOMed by a checkout (X5).
 func TestTheOfferedRemovalDiffIsBounded(t *testing.T) {
-	root := repoCheckout(t, githubOrigin, refreshYAML+strings.Repeat("# filler\n", 4000))
+	root := repoCheckout(t, githubOrigin, retiredCraftAccessYAML+strings.Repeat("# filler\n", 4000))
 	t.Chdir(root)
 	e, out := checkoutEngine(t, nil)
 
@@ -101,13 +113,13 @@ func TestTheOfferedRemovalDiffIsBounded(t *testing.T) {
 	if !strings.Contains(seen, "the diff is skipped") {
 		t.Fatalf("the offer built the full diff for a file whose table would be enormous:\n%s", seen)
 	}
-	if strings.Contains(seen, "  - agent: { auth: oauth }") {
+	if strings.Contains(seen, retiredCraftAccessDiff) {
 		t.Errorf("the offer printed the diff it meant to skip:\n%s", seen)
 	}
 }
 
 // TestUpdateStripsTheRetiredLayerKeyBeforeTheImagesRebuild: an installation
-// at 0.33.1 whose published layer still writes defaults.agent.auth reaches the
+// at 0.33.1 whose published layer still writes defaults.auth reaches the
 // end of `fugaro update` alone. The images stage's catalog rebuild resolves
 // against the published layer, which this release refuses while it writes a
 // retired key, so the key must be out of the object before that stage runs

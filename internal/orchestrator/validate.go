@@ -139,8 +139,9 @@ func EncodeState(s State) ([]byte, error) {
 // decodeStateForStore is the reading the state node's own store does: DecodeState's
 // strict decode and shape check, with the size target left out.
 //
-// A node past MaxStateBytes refuses every write and the compaction is the one
-// write that brings it back under (compact.go) — and a compaction has to read
+// A node past MaxStateBytes refuses every write that would grow it and the
+// compaction is the write that brings it back under (compact.go) — and a
+// compaction has to read
 // the node to compute it. A store that refused the document would leave the
 // node unreadable by the daemon and by the person's own `fugaro orchestrator
 // compact`, which is the corner with no way out. Every other reading of a state
@@ -233,7 +234,8 @@ func ValidateState(s State) error { return validateState(s, true) }
 // shrinks an over-target node is not refused by the size it is there to fix
 // (applyCompact, patch.go). What the state it makes is held to is Apply's own
 // question and not this flag's: the result is accepted over target only when
-// the patch compacted the node strictly smaller.
+// the patch compacted the node strictly smaller or wrote nothing but what a
+// fold writes (foldWrite).
 func validateState(s State, sizeCheck bool) error {
 	if s.SchemaVersion != SchemaVersion {
 		return fmt.Errorf("%w: the document says %d, this release writes %d", ErrSchemaVersion, s.SchemaVersion, SchemaVersion)

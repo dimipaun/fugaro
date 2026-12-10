@@ -210,9 +210,9 @@ func TestARefusedRunWhoseWriteFailsIsAskedAboutOnTheRetry(t *testing.T) {
 // keeps the daemon able to write at all. A workspace refusing an hour raises a
 // question an hour, and nothing retires one — retention stops at an open
 // decision and the loop calls no retention pass at all — so the document fills:
-// past MaxStateBytes and MaxDecisions every write from every class is refused
-// with ErrTooLarge, a person's included, with nothing in the loop able to bring
-// the node back under.
+// past MaxStateBytes and MaxDecisions the next question is refused with
+// ErrTooLarge, a person's included, and the daemon can fold over the node but
+// not move the work it holds.
 //
 // The lapsed questions go out with the next one the fold raises, so a window's
 // worth of refusals leaves the node at one question and still writable.

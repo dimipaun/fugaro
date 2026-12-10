@@ -104,6 +104,12 @@ type enrolledIn struct {
 	// every path the run needs, so one stage's request is answered out of the
 	// same views as the next one's (contract-repos.md §Extra files).
 	ExtraPaths []string
+	// InRun is a read the run makes of itself, mid-update. It changes one
+	// reason: a project that publishes no credentials service, where a step
+	// that read before the credentials stage deployed it must not answer "run
+	// `fugaro update`" from inside that very update (enrolledNoServiceInRun).
+	// A caller outside a run -- doctor, `update --check` -- leaves it false.
+	InRun bool
 }
 
 // updateExtraPaths are the repository files `fugaro update` reads beside every
@@ -215,7 +221,7 @@ func repoProviderOf(lc *localcfg.Config, repo string) string {
 // (updateExtraPaths): the list is read once, so a stage that asked for a path
 // of its own would otherwise be answered out of views read before it asked.
 func (e *initEngine) repos(ctx context.Context) ([]repoView, []string) {
-	return enrolledRepos(ctx, enrolledIn{LC: e.lc, Memo: &e.reposState, ExtraPaths: updateExtraPaths})
+	return enrolledRepos(ctx, enrolledIn{LC: e.lc, Memo: &e.reposState, ExtraPaths: updateExtraPaths, InRun: true})
 }
 
 // reportRepos records the lines a stage or a step after the loop reports under

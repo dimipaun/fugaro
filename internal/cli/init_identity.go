@@ -114,7 +114,7 @@ func probeIssuer(ctx context.Context, service string, mint func(context.Context,
 		return out, errProbeReleaseBehind
 	}
 	if resp.StatusCode != http.StatusOK {
-		return out, errProbeRefused
+		return out, probeRefused(resp.StatusCode, data)
 	}
 	if len(data) > maxProbeAnswerBytes {
 		return out, errProbeUnusable
@@ -136,6 +136,23 @@ var (
 	errProbeRefused       = fmt.Errorf("the credentials service refused the probe")
 	errProbeUnusable      = fmt.Errorf("the credentials service's probe answer could not be used")
 )
+
+// probeRefused is errProbeRefused with the two facts that make the refusal
+// actable: the status the service answered with, and — when the body is one of
+// this contract's — the code it named. The body is read by the same reader the
+// ticket route's refusal is (credsvc.ReadWireError), so what reaches the line is
+// a word of the contract's own closed set and never the service's own message,
+// which is another writer's sentence written for an operator's log: the rule
+// launchTicketRefusal keeps, kept here too.
+//
+// A body this contract did not write costs the code and not the line: the status
+// alone is still what tells the operator the call arrived and was answered.
+func probeRefused(status int, body []byte) error {
+	if e, err := credsvc.ReadWireError(status, body); err == nil && e.Error != "" {
+		return fmt.Errorf("%w (HTTP %d, %s)", errProbeRefused, status, safetext.Field(e.Error))
+	}
+	return fmt.Errorf("%w (HTTP %d)", errProbeRefused, status)
+}
 
 // minterGrantRecorded reports whether this installation records what a move is
 // made of at all: the runs' signer, the credentials service's address, and a

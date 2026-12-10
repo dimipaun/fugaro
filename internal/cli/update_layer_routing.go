@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,6 +42,11 @@ import (
 // own sentence names, printed as the diff they apply and commit or do not — the
 // notice the pin and `budget.mode: off` already get (repo_notices.go), with the
 // lines this removal is made of.
+//
+// `agent.auth` is the one retired key this offer does not carry: the lift
+// step's own removal takes it out of the checkout a machine holds and says
+// what its value became (#5124, update_retired_auth_file.go), so offering it
+// here would name it a second time on every run.
 //
 // # Why it cannot fail an update
 //
@@ -93,7 +99,12 @@ const (
 )
 
 // retiredKeysRemoved is data without every retired key doc still writes, and the
-// notes of the ones taken out, in the path order RetiredKeyNotes answers.
+// notes of the ones taken out, in the path order RetiredKeyNotes answers. A
+// path in skip is left standing (its note is not answered): the one caller that
+// skips is the repository-file offer, which skips `agent.auth` because the lift
+// step takes that key out of the checkout itself (#5124,
+// update_retired_auth_file.go), so offering it here would name it a second time
+// and every run.
 //
 // It removes one path at a time, so a document writing several loses each of
 // them and the block a removal empties goes with it: a layer left as
@@ -102,8 +113,15 @@ const (
 // the edit's own (an anchored ancestor, a mapping carrying `<<`): a caller that
 // cannot make the edit reports it and leaves the document as it is, because a
 // half-stripped document is worse than a retired key (D3063).
-func retiredKeysRemoved(data []byte, doc config.Scope) ([]byte, []config.RetiredKeyNote, error) {
-	notes := config.RetiredKeyNotes(data, doc)
+func retiredKeysRemoved(data []byte, doc config.Scope, skip ...string) ([]byte, []config.RetiredKeyNote, error) {
+	all := config.RetiredKeyNotes(data, doc)
+	notes := make([]config.RetiredKeyNote, 0, len(all))
+	for _, n := range all {
+		if slices.Contains(skip, n.Path) {
+			continue
+		}
+		notes = append(notes, n)
+	}
 	if len(notes) == 0 {
 		return data, nil, nil
 	}
@@ -188,7 +206,9 @@ func (e *initEngine) offerRetiredKeyRemoval(ctx context.Context) {
 		if len(v.YAML) == 0 {
 			continue
 		}
-		out, notes, err := retiredKeysRemoved(v.YAML, config.InRepo)
+		// agent.auth is skipped: the lift step's own removal deals with it
+		// (#5124), so this offer does not name it every run.
+		out, notes, err := retiredKeysRemoved(v.YAML, config.InRepo, retiredAuthKey)
 		if err != nil || len(notes) == 0 {
 			continue
 		}

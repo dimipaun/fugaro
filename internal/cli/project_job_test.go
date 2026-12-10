@@ -112,7 +112,7 @@ const projectJobCascadePolicy = `{"version":9,"allow_repos":["github/acme/*"],` 
 // cascade switch published with the allow-list beside the profile that serves
 // the job, the credentials rules marker the launch reads out of the database,
 // and a checkout of acme/app written from yaml — the document the launch
-// resolves its agent.auth from.
+// resolves its auth from.
 func newCascadeProjectJobFixture(t *testing.T, yaml string) *projectJobFixture {
 	t.Helper()
 	f := newProjectJobFixtureMode(t, "observe")
@@ -590,9 +590,11 @@ workflows:
     timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
 `
 
-// projectJobOAuthRepoYAML is the same checkout under agent.auth: oauth, the
-// mode a named Claude account is only legal in (claudeAccountAllowed), which
-// is what a repository whose fugaro.yaml names one has.
+// projectJobOAuthRepoYAML is the same checkout as projectJobRepoYAML: the
+// document a repository whose runs select a named Claude account has. The
+// file carries no auth (a launch reads none out of it any more, R1/D3762), and
+// the name is the account gate's question (claudeAccountAllowed) rather than
+// the file's.
 const projectJobOAuthRepoYAML = `version: 1
 project: aurora
 git:
@@ -609,7 +611,7 @@ workflows:
     timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }
 `
 
-// projectJobCascadeRepoYAML is the same clone checkout under agent.auth:
+// projectJobCascadeRepoYAML is the same clone checkout under auth:
 // cascade, the one auth the credentials service's bridge serves ("cascade").
 // It is what a repository launched on an
 // installation whose switch is on carries, which is the shape a test about
@@ -643,7 +645,7 @@ func projectJobCheckout(t *testing.T) string {
 // projectJobCheckoutYAML is projectJobCheckout with the repository's own
 // fugaro.yaml spelled by the caller, committed on main and published as
 // origin/main — the ref a launch's spec.Ref names, and the one the launch
-// reads agent.auth from (projectJobAgentAuth): a checkout with no commit has
+// reads auth from (projectJobAgentAuth): a checkout with no commit has
 // no ref for a launch to be judged on, which is not the state these tests are
 // about.
 func projectJobCheckoutYAML(t *testing.T, yaml string) string {
@@ -670,27 +672,6 @@ func projectJobCheckoutYAMLAt(t *testing.T, working, committed string) string {
 	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	return dir
-}
-
-// projectJobRefAccountYAML is projectJobAnchoredRepoYAML with an agent block
-// naming an OAuth Claude account — or, with "", no account at all: the two
-// documents a checkout can put at odds about which account a run is.
-func projectJobRefAccountYAML(token string) string {
-	agent := "agent: { auth: oauth }"
-	if token != "" {
-		agent = "agent: { auth: oauth, oauth_token: " + token + " }"
-	}
-	return strings.Replace(projectJobAnchoredRepoYAML, "git:\n", agent+"\ngit:\n", 1)
-}
-
-// projectJobLayerAuthRepoYAML is the anchored checkout with an agent block
-// that only names the account and writes no auth of its own: the shape a
-// project that has adopted Claude accounts writes, because agent.auth is the
-// project layer's to set (docs/layered-config/spec.md's scopes table, and
-// the fixture layer's defaults say `agent: { auth: oauth }`) while only a
-// repository may name an account (named-oauth-tokens T2 — no layer may).
-func projectJobLayerAuthRepoYAML(token string) string {
-	return strings.Replace(projectJobAnchoredRepoYAML, "git:\n", "agent: { oauth_token: "+token+" }\ngit:\n", 1)
 }
 
 // And a checkout that does not hold the ref at all cannot show the document
@@ -1864,7 +1845,7 @@ const (
 // bitbucketCheckout puts a checkout of a Bitbucket repository of the fixture's
 // owner in the working directory: projectJobRepoYAML with the provider moved,
 // committed on main and published as origin/main — the ref the launch reads
-// agent.auth from (projectJobAgentAuth), which projectJobCheckoutYAMLAt does
+// auth from (projectJobAgentAuth), which projectJobCheckoutYAMLAt does
 // for the fixture's GitHub repository — with workflowKeys added under the web:
 // workflow when the caller names any.
 func bitbucketCheckout(t *testing.T, repo, workflowKeys string) {
@@ -2613,7 +2594,7 @@ func TestSharedJobIsGatedOnTheAddressAlone(t *testing.T) {
 
 	// A profile this config does not declare: the shared job's answer is nil,
 	// so the launch is refused where it needs the address — on --context, with
-	// the fix named and no agent.auth in the text (R1, D3762).
+	// the fix named and no auth in the text (R1, D3762).
 	_ = newProjectJobFixture(t)
 	projectJobCheckoutYAML(t, projectJobRepoYAML)
 	dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "profiles:")
@@ -3247,7 +3228,7 @@ func TestProjectJobAgentAuthRefusesAnAgentSessionBeforeTheForgeRead(t *testing.T
 // read's own refusal, in spec.md §7's words — not a sentence about the
 // credential. The decision refuses this launch with exactly this line, and the
 // two readers of one read that disagreed about it would tell the operator about
-// agent.auth when what failed is the read (and would report an unreachable
+// auth when what failed is the read (and would report an unreachable
 // service as a local condition).
 //
 // Mutation (run, restore): word the failure here as checkProjectJobAuthUnknown

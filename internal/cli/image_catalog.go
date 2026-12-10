@@ -182,7 +182,18 @@ func publishedCatalog(ctx context.Context, env *cloudEnv) (*config.Catalog, erro
 	if p == nil {
 		return nil, nil
 	}
-	return p.ImageCatalog, nil
+	cat := p.ImageCatalog
+	if cat == nil {
+		return nil, nil
+	}
+	// The leak-scan allowances live beside the catalog on the node (issue
+	// #5146, F20) and not inside it, because the block is decoded strictly and
+	// an older reader would refuse the whole node for one member it does not
+	// know. A machine that reads the catalog from the node reads them with it,
+	// so a manual build there scans with what the nightly rebuild scans with.
+	out := *cat
+	out.ScanAllow = slices.Clone(p.ImageScanAllow)
+	return &out, nil
 }
 
 // publishedNode is the project's published policy node, nil when nothing is

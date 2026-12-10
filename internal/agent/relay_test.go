@@ -54,7 +54,7 @@ func TestRelay(t *testing.T) {
 // TestRelayCountsSubAgents: the relay counts the stage's sub-agent tool
 // calls -- the tool-use blocks naming the sub-agent tool ("Agent", or its
 // "Task" alias) -- and not its other tool uses, so the runner can record the
-// stage's own figure for every auth mode (task-governance T1.3).
+// stage's own figure for every auth setting (task-governance T1.3).
 func TestRelayCountsSubAgents(t *testing.T) {
 	var buf bytes.Buffer
 	r := NewRelay(slog.New(slog.NewJSONHandler(&buf, nil)), nil)

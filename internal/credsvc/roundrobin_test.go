@@ -342,7 +342,7 @@ func TestRoundRobinCompareAndSetUnderConcurrentSelectors(t *testing.T) {
 			defer wg.Done()
 			sel := &creds.Selector{
 				Store:    store,
-				Settings: creds.Settings{Fallback: creds.Auto, ConcurrencyPerToken: intPtr(0)},
+				Settings: creds.Settings{ConcurrencyPerToken: intPtr(0)},
 				Now:      func() time.Time { return now },
 				Strategy: creds.StrategyRoundRobin,
 			}

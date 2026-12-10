@@ -389,7 +389,6 @@ describe('the repositories kind', () => {
       branch: 'main',
       image: 'image node22-playwright (workflow)',
       workflows: 'implement, review',
-      accounts: 'ana@example.invalid',
       published: 'github/acme/*',
       local: 'acme/app',
     })
@@ -403,7 +402,6 @@ describe('the repositories kind', () => {
       branch: 'main',
       image: 'image this project builds for the repository (repo)',
       workflows: 'none',
-      accounts: 'none',
       published: '',
       local: '',
     })
@@ -463,8 +461,8 @@ describe('the repositories kind', () => {
     // above. The other cells are **prose** -- a sentence the CLI wrote (a row's
     // `problem` and `fix`, the console's folding words) -- and the free-text rules
     // rewriting a path or an address inside a sentence are the console's own rule
-    // (`sanitize.ts`), not a mismatch: `repos-status.fix`'s own doctor command, or
-    // `repos.accounts`' address, is drawn that way on purpose.
+    // (`sanitize.ts`), not a mismatch: `repos-status.fix`'s own doctor command is
+    // drawn that way on purpose.
     for (const [kind, doc] of [
       [reposKind, REPOS_DOC],
       [reposStatusKind, STATUS_DOC],

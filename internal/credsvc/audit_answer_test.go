@@ -688,14 +688,6 @@ func TestEveryRefusalBeforeACredentialAnswersIsAudited(t *testing.T) {
 			message: ErrBundleUnreadable.Error(),
 		},
 		{
-			name: "the repository's admissions could not be read",
-			setup: func(_ *testing.T, s *svc) {
-				s.policy.admErr = errors.New("the child node could not be read")
-			},
-			status: StatusUnavailable, errorType: ErrorStateUnavailable,
-			message: "the repository's admissions could not be read",
-		},
-		{
 			name: "the cascade's state could not be read",
 			setup: func(_ *testing.T, s *svc) {
 				// The marks alone, and not s.state.err, which fails every read
@@ -845,12 +837,6 @@ func TestARefusalBelowTheMintBranchCarriesTheRoutesPurpose(t *testing.T) {
 			name: "the bundle could not be read",
 			setup: func(_ *testing.T, s *svc) {
 				s.src.errs = []error{errors.New("secretmanager: permission denied on projects/aurora/secrets/creds-bundle/versions/latest")}
-			},
-		},
-		{
-			name: "the repository's admissions could not be read",
-			setup: func(_ *testing.T, s *svc) {
-				s.policy.admErr = errors.New("the child node could not be read")
 			},
 		},
 	}

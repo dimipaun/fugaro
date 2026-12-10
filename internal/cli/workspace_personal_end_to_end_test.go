@@ -577,10 +577,17 @@ func (e2eOffSwitch) PersonSwitchOn(context.Context, string) (bool, error) { retu
 
 // TestAPersonsTokenEndToEnd is the plan's own acceptance list, one scenario
 // each: a roster person stores a token, launches in a member with the switch on
-// and is served it; a second person's run in the same member is served the
+// and is served it; a second person's run in the same member is refused the
 // shared entry; the switch off serves no personal token; a deleted container
-// refuses; an exhausted token moves to the shared entry and that call is
-// reserved.
+// refuses; an exhausted token is refused rather than moved to the shared entry.
+//
+// The shared entry this workspace offers its member is the PAID key, and T3a
+// took the paid key out of the cascade: it reaches a call through the routing
+// chain alone (R4), and this member publishes no table. So the two scenarios
+// that once ended on the shared entry now end on the refusal that names the
+// chain, and neither the workspace's key nor its money is spent reaching it.
+// A member that HAS published a table is the other stand's subject
+// (workspace_end_to_end_test.go, e2eRoutedPolicy).
 func TestAPersonsTokenEndToEnd(t *testing.T) {
 	now := time.Now().UTC()
 	st := e2ePersonalStandUp(t, now)
@@ -625,6 +632,13 @@ func TestAPersonsTokenEndToEnd(t *testing.T) {
 	}
 
 	// ---- A second person's run is served the shared entry ------------------
+	// The shared entry this workspace offers its member is the PAID key, and a
+	// paid key reaches a call through the routing chain alone (R4, T3a): this
+	// member publishes no table, so a run the workspace granted no slip has
+	// nothing the call may be served by and is refused, with the sentence that
+	// names the chain. It is not served the person's token either — that
+	// person holds none — and the month is never charged for a call that was
+	// never made.
 	before = len(e2eAnthropicCalls(st))
 	spendBefore, _ := e2eWorkspaceSpend(t, st.e2eStand)
 	otherSlip, otherSaid := e2ePersonalLaunch(t, st, e2ePersonTwo, e2ePersonTwoSub, st.bb.run)
@@ -632,21 +646,15 @@ func TestAPersonsTokenEndToEnd(t *testing.T) {
 		t.Fatalf("the launch of a person who holds no token was handed the slip %q and printed %q: holding no token is an ANSWER, not a fault — that person's runs start on the shared entries and the launch says nothing (R8, D3147)", otherSlip, otherSaid)
 	}
 	g = e2ePersonalGateway(t, ctx, st, st.bb, st.route, "", "")
-	if code, body := e2ePersonalModelCall(t, g); code != http.StatusOK {
-		t.Fatalf("the model call of a run the workspace granted no slip answered %d %s, want the shared entry", code, body)
+	if code, body := e2ePersonalModelCall(t, g); code == http.StatusOK {
+		t.Fatalf("the model call of a run the workspace granted no slip was served (%s), and the shared entry it would have gone out on is the paid key: this member publishes no routing table, so the call has no source to be served by (R4, T3a)", body)
 	}
-	calls = e2eAnthropicCalls(st)
-	if len(calls) != before+1 {
-		t.Fatalf("the workspace's service made %d Anthropic calls for a run holding no slip, want exactly one on the shared entry", len(calls)-before)
+	if got := len(e2eAnthropicCalls(st)); got != before {
+		t.Errorf("the workspace's service reached Anthropic %d times for a run it granted no slip, want none: no credential of the workspace's was read", got-before)
 	}
-	shared := calls[len(calls)-1]
-	if shared.apiKey != st.world.workspace.side.modelKey {
-		t.Errorf("the slip-less run was served the credential %q, want the workspace's own shared model key: a run the workspace granted no slip is served the pool exactly as it was before the personal half existed (A3)", shared.apiKey)
-	}
-	// The shared entry is the PAID tier, so the call is reserved (D3144).
 	spendAfter, found := e2eWorkspaceSpend(t, st.e2eStand)
-	if !found || spendAfter.Settled() <= spendBefore.Settled() {
-		t.Errorf("the workspace's meter holds %d settled micros after a call on the shared entry, want it above the %d it held: a paid call through the pool is charged to the member that made it", spendAfter.Settled(), spendBefore.Settled())
+	if found && spendAfter.Settled() != spendBefore.Settled() {
+		t.Errorf("the workspace's meter holds %d settled micros after a refused call, want the %d it held: nothing was served and nothing is charged", spendAfter.Settled(), spendBefore.Settled())
 	}
 
 	// ---- A deleted container refuses --------------------------------------
@@ -664,7 +672,12 @@ func TestAPersonsTokenEndToEnd(t *testing.T) {
 		t.Errorf("the workspace's service reached Anthropic %d times for a call whose personal container is gone, want none", got-before)
 	}
 
-	// ---- An exhausted token moves to the shared entry ----------------------
+	// ---- An exhausted token has no shared entry to move to -----------------
+	// The move D2974 makes is to a shared entry of the workspace's, and the one
+	// this workspace offers its member is the paid key — which reaches a call
+	// through the routing chain alone (R4, T3a). The member publishes no table,
+	// so the attempt on the person's own token is the whole of what this call
+	// gets: the token is marked exhausted and the call is refused.
 	st.secrets.store(personName, st.personToken)
 	st.exhaust.Store(true)
 	before = len(e2eAnthropicCalls(st))
@@ -672,25 +685,21 @@ func TestAPersonsTokenEndToEnd(t *testing.T) {
 	g = e2ePersonalGateway(t, ctx, st, st.bb, st.route, slip, claim.ClaimSecret)
 	code, body := e2ePersonalModelCall(t, g)
 	st.exhaust.Store(false)
-	if code != http.StatusOK {
-		t.Fatalf("the model call answered %d %s after the person's own token met a usage limit, want the shared entry served in its place (D2974)", code, body)
+	if code == http.StatusOK {
+		t.Fatalf("the model call was served (%s) after the person's own token met a usage limit, and the move cannot land on the shared entry: it is the paid key, which reaches a call through the routing chain alone (R4, T3a), and this member publishes no table (D2974)", body)
 	}
 	calls = e2eAnthropicCalls(st)
-	if len(calls) != before+2 {
-		t.Fatalf("the workspace's service made %d Anthropic calls for an exhausted personal token, want two: the token, then the shared entry the walk moves to", len(calls)-before)
+	if len(calls) != before+1 {
+		t.Fatalf("the workspace's service made %d Anthropic calls for an exhausted personal token, want one: the person's own attempt, and nothing served after it", len(calls)-before)
 	}
-	first, second := calls[len(calls)-2], calls[len(calls)-1]
-	if first.auth != "Bearer "+st.personToken {
-		t.Errorf("the first call presented %q, want the person's own token", first.auth)
+	if got := calls[len(calls)-1]; got.auth != "Bearer "+st.personToken {
+		t.Errorf("the call presented %q, want the person's own token: the attempt is made on the token the slip names and the refusal that follows it serves nothing else", got.auth)
 	}
-	if second.apiKey != st.world.workspace.side.modelKey {
-		t.Errorf("the call the walk moved to was served %q, want the workspace's shared model key", second.apiKey)
-	}
-	// And that call is RESERVED: the shared entry is the paid tier, so the
-	// workspace's own cap pays for it (D2965, D3144).
+	// Nothing was reserved: the month is where the person's own attempt left it,
+	// and a subscription call reserves nothing of the workspace's cap (D2965).
 	spendAfter, found = e2eWorkspaceSpend(t, st.e2eStand)
-	if !found || spendAfter.Settled() <= spendBefore.Settled() {
-		t.Errorf("the workspace's meter holds %d settled micros after the walk moved to the shared entry, want it above the %d it held: the call that followed the exhausted token is a paid call and is reserved", spendAfter.Settled(), spendBefore.Settled())
+	if found && spendAfter.Settled() != spendBefore.Settled() {
+		t.Errorf("the workspace's meter holds %d settled micros after the refused call, want the %d it held: no paid credential was served", spendAfter.Settled(), spendBefore.Settled())
 	}
 
 	// ---- The switch off serves no personal token ---------------------------

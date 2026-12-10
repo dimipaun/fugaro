@@ -15,8 +15,8 @@
 #     refused in the probe's own hermetic rig (a minimal installation that lacks
 #     the neighbour the write validates against), or it exited zero and the
 #     store still read what it read. It is a measurement of the probe as much as
-#     of the writer: crafts.coder.access, credential_cascade.fallback and the
-#     pools' leaves stand here and are keys the end-to-end walk watches a
+#     of the writer: crafts.coder.access, credential_cascade.backoff.cap and
+#     the pools' leaves stand here and are keys the end-to-end walk watches a
 #     command write (config_ownership_e2e_test.go), so a line leaves the file
 #     when either the probe or the writer changes.
 #
@@ -101,17 +101,15 @@ crafts.senior-review.model	open:no-writer
 credential_cascade.backoff.cap	open:writer-unproven
 credential_cascade.backoff.initial	open:writer-unproven
 credential_cascade.concurrency_per_token	open:writer-unproven
-credential_cascade.fallback	open:writer-unproven
+credential_cascade.fallback	open:no-writer
 credential_cascade.stop_after_exhaustion_per_window	open:writer-unproven
-credential_cascade.wait_threshold	open:writer-unproven
+credential_cascade.wait_threshold	open:no-writer
 credentials.backoff.cap	open:writer-unproven
 credentials.backoff.initial	open:writer-unproven
 credentials.concurrency_per_token	open:writer-unproven
 credentials.conformance.name	open:no-writer
 credentials.conformance.type	open:no-writer
-credentials.fallback	open:writer-unproven
 credentials.stop_after_exhaustion_per_window	open:writer-unproven
-credentials.wait_threshold	open:writer-unproven
 credentials_service.repo_claim_deployed_at	label:plumbing
 credentials_service.url	label:plumbing
 endpoints.api_keys	label:fake-endpoint
@@ -153,6 +151,10 @@ image_catalog.entries.tools.source.kind	open:no-writer
 image_catalog.entries.tools.source.path	open:no-writer
 image_catalog.entries.tools.source.repo	open:no-writer
 image_catalog.entries.tools.tags	open:no-writer
+image_catalog.scan_allow.conformance.description	open:no-writer
+image_catalog.scan_allow.conformance.entry	open:no-writer
+image_catalog.scan_allow.conformance.path	open:no-writer
+image_catalog.scan_allow.conformance.rule	open:no-writer
 image_map	open:no-writer
 image_source	label:plumbing
 images.retention_days	label:file

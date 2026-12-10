@@ -166,8 +166,8 @@ func (r *settingsRead) readPolicyLayer(ctx context.Context) {
 // rows are `LayerPolicy`, and an installation where the node carries no cascade
 // block at all keeps the protective defaults above — so a member the node does
 // not carry is left out of this map for the same reason the budget members are,
-// and `credentials.fallback` reads `auto` exactly as a run of that project would
-// get it. The daemon's switch and the project's issue adapter are the third
+// and `credentials.backoff.cap` reads `5h` exactly as a run of that project
+// would get it. The daemon's switch and the project's issue adapter are the third
 // family of that kind (R1 of docs/orchestrator-graph-estimates): the node is
 // their only store too, so they read out of the same block and by the same rule.
 //
@@ -205,13 +205,11 @@ func policyValues(p *projectpolicy.Policy) map[string]string {
 		// Every pointer here is `nil` for a member the node does not carry, and
 		// that is the difference this map keeps: `false` is the written opt-out
 		// of stop_after_exhaustion_per_window and not the absent default, which
-		// is why the struct spells it as a pointer in the first place.
-		if c.Fallback != "" {
-			out["credentials.fallback"] = c.Fallback
-		}
-		if c.WaitThreshold != "" {
-			out["credentials.wait_threshold"] = c.WaitThreshold
-		}
+		// is why the struct spells it as a pointer in the first place. The two
+		// members release 2 retired, `fallback` and `wait_threshold`, are not
+		// read here (T3b of docs/credsrv-on-exhausted/): no command of this
+		// release writes them, and their rows answer with the retirement's own
+		// sentence (RetiredWhy) rather than with a value read off the node.
 		if c.Backoff != nil {
 			if c.Backoff.Initial != "" {
 				out["credentials.backoff.initial"] = c.Backoff.Initial

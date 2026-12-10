@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -61,14 +62,37 @@ type image struct {
 }
 
 func makeImage(arch string, layers ...string) image {
+	return buildImage(arch, nil, layers...)
+}
+
+// makeLabelledImage is makeImage with the licence label and entrypoint every
+// Fugaro release image carries: the shape OwnEarlier reads to know an image is
+// one of Fugaro's own, and what a test holds a copy of.
+func makeLabelledImage(arch string, layers ...string) image {
+	return buildImage(arch, map[string]any{
+		"Labels":     map[string]string{licenceLabel: "MIT AND " + fugaroLicenceMarker},
+		"Entrypoint": []string{"/usr/local/bin/fugaro"},
+	}, layers...)
+}
+
+func buildImage(arch string, cfgExtra map[string]any, layers ...string) image {
 	im := image{}
-	cfg, _ := json.Marshal(map[string]string{"os": "linux", "architecture": arch})
-	im.cfg = cfg
 	type desc struct {
 		MediaType string `json:"mediaType"`
 		Digest    string `json:"digest"`
 		Size      int64  `json:"size"`
 	}
+	diffs := make([]string, 0, len(layers))
+	for _, l := range layers {
+		diffs = append(diffs, dg([]byte(l)))
+	}
+	cfgObj := map[string]any{"os": "linux", "architecture": arch,
+		"rootfs": map[string]any{"type": "layers", "diff_ids": diffs}}
+	if cfgExtra != nil {
+		cfgObj["config"] = cfgExtra
+	}
+	cfg, _ := json.Marshal(cfgObj)
+	im.cfg = cfg
 	m := struct {
 		SchemaVersion int    `json:"schemaVersion"`
 		MediaType     string `json:"mediaType"`
@@ -210,6 +234,7 @@ func (r *reg) handle(w http.ResponseWriter, q *http.Request) {
 				tags = append(tags, t)
 			}
 		}
+		sort.Strings(tags)
 		_ = json.NewEncoder(w).Encode(map[string]any{"name": repo, "tags": tags})
 	case strings.Contains(p, "/blobs/uploads/"):
 		r.upload(w, q, p)

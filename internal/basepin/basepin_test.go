@@ -247,14 +247,35 @@ func TestCosignVerifierRefusesWhenCosignRejects(t *testing.T) {
 }
 
 // TestCosignVerifierNamesAMissingBinary: the operator has to know it is
-// cosign that is missing, not a signature.
+// cosign that is missing, not a signature, and the message has to name the
+// artifact whose signature it would check: the default is a base image, whose
+// verification the --base-image flag avoids, and a verifier that names
+// something else says that instead — the flag is no fix for it.
 func TestCosignVerifierNamesAMissingBinary(t *testing.T) {
 	old := CosignBin
 	CosignBin = filepath.Join(t.TempDir(), "not-here")
 	t.Cleanup(func() { CosignBin = old })
 
-	err := (CosignVerifier{}).Verify(context.Background(), "ghcr.io/dimipaun/fugaro-base@"+testDigest, Identity("dimipaun", "fugaro", "0.7.1"))
+	ref := "ghcr.io/dimipaun/fugaro-base@" + testDigest
+	id := Identity("dimipaun", "fugaro", "0.7.1")
+	err := (CosignVerifier{}).Verify(context.Background(), ref, id)
 	if err == nil || !strings.Contains(err.Error(), "not installed") {
 		t.Errorf("err = %v, want a missing-binary refusal", err)
+	}
+	for _, want := range []string{"a release's base image", "--base-image"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the base image's refusal %q does not name %q", err, want)
+		}
+	}
+
+	err = (CosignVerifier{What: "the credentials service's image"}).Verify(context.Background(), ref, id)
+	if err == nil {
+		t.Fatal("a missing binary must refuse whatever is verified")
+	}
+	if !strings.Contains(err.Error(), "the credentials service's image") {
+		t.Errorf("the refusal %q does not name what it verifies", err)
+	}
+	if strings.Contains(err.Error(), "--base-image") {
+		t.Errorf("the refusal %q offers a flag that does not avoid verifying this artifact", err)
 	}
 }

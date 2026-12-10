@@ -2401,7 +2401,7 @@ func TestReviewCallerWithoutAPairedIdentityIsRefused(t *testing.T) {
 		{
 			name: "a repository whose admission does not name the review account",
 			mutate: func(s *svc, _ *Config) {
-				s.policy.admissions[bitbucketSlug(t, testBitbucketRepo)] = decodeTestChild(t, testChildDoc(config.DefaultClaudeAccount))
+				admitOnly(t, s, testCanonical(t, proxySiblingRepo), config.DefaultClaudeAccount)
 			},
 			runTok: func(s *svc) string { return s.reviewRunToken() },
 			jobTok: func(s *svc) string { return s.reviewJobToken() },

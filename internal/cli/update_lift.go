@@ -40,17 +40,28 @@ import (
 // for the folder, the one `doctor`, `validate` and the launch print
 // (recipesCleanupDiff).
 //
-// # It asks nothing, writes nothing and stops nothing
+// # It asks nothing and stops nothing
 //
-// The stage is a read with lines: it opens the runs bucket for the project's
-// recipe store, reads the repositories through the provider's credential (the
-// read every other repository read of this command makes), and prints. It has
-// no confirmation and no write, so it answers Done — with the count of the
+// The stage is mostly a read with lines: it opens the runs bucket for the
+// project's recipe store, reads the repositories through the provider's
+// credential (the read every other repository read of this command makes), and
+// prints. It has no confirmation, so it answers Done — with the count of the
 // repositories it named — or Skipped where it could not read the world at all,
 // and nothing of the run waits on it: a person fixes what it named in their own
 // checkout, which is the HARD RULE's one documented upgrade step. Nothing is
 // typed anywhere in this file and no step of it waits on a question
 // (docs/no-prompt-policy).
+//
+// # The one thing it writes
+//
+// An applying `fugaro update` takes the retired `agent.auth` out of every
+// checkout this machine holds (#5124, update_retired_auth_file.go): a plain
+// edit in a git working tree, which the person reviews and commits or does not,
+// and the line it prints says what the value became. Every other door, and a
+// planning run, names the key as a retired one and edits nothing. The read
+// decides and the execution pass writes, so the loop's read-only preview
+// (initflow.loop.preview) edits no working tree and a plan read again after a
+// hold still names the removal.
 //
 // # What it names
 //
@@ -142,6 +153,18 @@ type liftPlan struct {
 	// run for stays owed (initflow.Status.Undone).
 	skip       string
 	skipUndone bool
+
+	// authRemoval is true for the update door's applying run, the one run this
+	// stage takes the retired `agent.auth` out of a checkout for (#5124,
+	// update_retired_auth_file.go); every other door names it as before. A
+	// planning run writes nothing anywhere, so it names it as before too. lc
+	// and remembered are the project and the checkouts the removal reads, the
+	// same read the routing migration makes, and authEdits is the removals the
+	// read decided on, made by the execution pass (say).
+	authRemoval bool
+	lc          *localcfg.Config
+	remembered  map[string]string
+	authEdits   []liftAuthEdit
 }
 
 // plan reads the world once per run.
@@ -160,9 +183,14 @@ func (s *liftStage) plan(ctx context.Context) (*liftPlan, error) {
 // is met.
 func liftPlanFor(ctx context.Context, e *initEngine, lc *localcfg.Config, held []string) (*liftPlan, error) {
 	p := &liftPlan{}
+	p.authRemoval = e != nil && e.r != nil && e.r.o.door == updateDoor.name && !e.r.o.planOnly
 	if lc == nil {
 		p.skip = "no project is selected, so there is no repository to read"
 		return p, nil
+	}
+	p.lc = lc
+	if p.authRemoval {
+		p.remembered = rememberedCheckoutDirs(lc)
 	}
 	p.url = recordReadURL(lc)
 	if p.url == "" {
@@ -222,7 +250,34 @@ func (p *liftPlan) nameRepo(r lift.Repo, store map[string]string) {
 	// same way: update offers their removal from the checkout's file, which the
 	// repository commits or does not. The sentence carries no path, so the line
 	// leads with the key.
+	//
+	// `agent.auth` is this task's own on the update door (#5124): update takes
+	// it out of the checkout's file itself and says what its value became, and
+	// that line stands in for the note below for the repository it named; a
+	// checkout the removal already took the key out of says nothing at all
+	// (authOurs), because the note would promise a removal the update no longer
+	// has to offer. Where this run has nothing of its own — the key is still in
+	// the checkout and the routing table is not settled, so the key may not come
+	// out yet — the note names it as every other door does
+	// (update_retired_auth_file.go).
+	authOurs := false
+	if p.authRemoval {
+		if line, edit, ours := p.removeRetiredAuth(r); ours {
+			authOurs = true
+			if line != "" {
+				p.lines = append(p.lines, r.Repo+": "+line)
+				named = true
+			}
+			if edit != nil {
+				edit.line = len(p.lines) - 1
+				p.authEdits = append(p.authEdits, *edit)
+			}
+		}
+	}
 	for _, n := range config.RetiredKeyNotes(r.Config, config.InRepo) {
+		if authOurs && n.Path == retiredAuthKey {
+			continue
+		}
 		p.lines = append(p.lines, r.Repo+": "+n.Path+" "+n.Why)
 		named = true
 	}
@@ -239,9 +294,10 @@ func (p *liftPlan) nameRepo(r lift.Repo, store map[string]string) {
 }
 
 // liftRecipeCleanupLines is PR5's diff (recipes_cleanup.go) over a default
-// branch's tree instead of a checkout: the folder is a repository's own and
-// `fugaro update` may not touch a person's working directory, so the files come
-// from the read this stage already made and the sentences are PR5's own — a
+// branch's tree instead of a checkout: the folder is a repository's own, and
+// the one thing this stage edits in a working directory is the retired
+// `agent.auth` (#5124), so the files come from the read this stage already made
+// and the sentences are PR5's own — a
 // file whose text the store holds is named with the name it is stored under,
 // the removal is offered only where EVERY file is stored, and a file with no
 // copy gets `fugaro recipes publish <file>` first, because it is then the only
@@ -408,15 +464,17 @@ func liftOpener(ctx context.Context, e *initEngine, lc *localcfg.Config) gitprov
 	}
 }
 
-// say prints every line, once. An applying run prints in the execution pass,
-// once the repository stage has held what it could not finish, so a held
-// repository is left out of the lines; a plan-only run has no execution pass
-// and prints them in its preview.
+// say makes the plan's removals and prints every line, once. An applying run
+// prints in the execution pass, once the repository stage has held what it
+// could not finish, so a held repository is left out of the lines; a plan-only
+// run has no execution pass and prints them in its preview, and it has no
+// removal to make (authRemoval is an applying update run's alone).
 func (s *liftStage) say(p *liftPlan) {
 	if s.said {
 		return
 	}
 	s.said = true
+	p.applyAuthEdits()
 	for _, ln := range p.lines {
 		fmt.Fprintln(s.e.r.w, ln)
 	}
@@ -432,10 +490,11 @@ func (s *liftStage) executing() bool {
 	return s.e.previewed != nil || s.e.r.o.planOnly
 }
 
-// Check names what the repositories still write and answers Done — this stage
-// writes nothing, so there is nothing for the run to apply — or Skipped where
-// it could not read the world at all, which leaves the step this stage was run
-// for owed rather than answered (Undone).
+// Check names what the repositories still write and answers Done — the whole
+// of what this stage writes is the retired key's checkout edit, which say makes
+// in the pass that executes — or Skipped where it could not read the world at
+// all, which leaves the step this stage was run for owed rather than answered
+// (Undone).
 func (s *liftStage) Check(ctx context.Context) (initflow.Status, error) {
 	p, err := s.plan(ctx)
 	if err != nil {
@@ -451,7 +510,8 @@ func (s *liftStage) Check(ctx context.Context) (initflow.Status, error) {
 }
 
 // Plan is the view's own line. The lines went out in the check above and are
-// not said twice, and the stage has nothing to apply whatever they are.
+// not said twice, and the stage applies nothing: the checkout edit is the
+// check's own, in the pass that executes.
 func (s *liftStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
 	p, err := s.plan(ctx)
 	if err != nil {
@@ -463,9 +523,9 @@ func (s *liftStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, er
 	return initflow.Plan{NothingToDo: true, Detail: p.detail()}, nil
 }
 
-// Apply is the interface's own: the step names and writes nothing, so a run
-// never has anything to apply here and the loop never reaches this — the check
-// answers Done, and Done is settled without an apply.
+// Apply is the interface's own: the step has nothing left for an apply, the
+// checkout edit having been made by the check, so the loop never reaches this —
+// the check answers Done, and Done is settled without an apply.
 func (s *liftStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outcome, error) {
 	p, err := s.plan(ctx)
 	if err != nil {
@@ -474,5 +534,6 @@ func (s *liftStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outcome
 	return initflow.Outcome{Detail: p.detail()}, nil
 }
 
-// Verify reads back nothing, because nothing was written.
+// Verify reads back nothing: the checkout edit is the person's to review in
+// git, not a state this stage holds.
 func (s *liftStage) Verify(context.Context) error { return nil }
