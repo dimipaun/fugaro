@@ -159,6 +159,12 @@ func (e *initEngine) copyWorkflowSecretsToGrammar(ctx context.Context) {
 			already++
 			copied = append(copied, copiedName)
 		case copyNothing:
+			// The old project copy is gone but a grammar copy made earlier
+			// (secrets set, an older release) may stand: its record is owed too.
+			if v, err := workflowGrammarCopyVersion(ctx, svc, name); err == nil && v != "" {
+				already++
+				copied = append(copied, name)
+			}
 		default:
 			skipped++
 			r.warn(copySkipLine(state, name, cause))
@@ -265,6 +271,14 @@ func copyOneWorkflowSecret(ctx context.Context, svc *gcp.Secrets, fugaroProject,
 	}
 	clear(value)
 	return name, copyDone, nil
+}
+
+func workflowGrammarCopyVersion(ctx context.Context, svc *gcp.Secrets, name string) (string, error) {
+	dst, err := secretname.Project(name)
+	if err != nil {
+		return "", err
+	}
+	return svc.LatestEnabled(ctx, dst)
 }
 
 // redactValue takes the copy's bytes out of a failure before it can reach a
