@@ -16,6 +16,7 @@
      "internal/credsvc/bitbucketproxy_person.go",
      "internal/credsvc/bitbucketproxy_person_test.go",
      "internal/credsvc/scope_installation.go",
+     "internal/credsvc/scope_workspace.go",
      "internal/credsvc/server.go",
      "internal/gitproxy/rules.go"
     ]
@@ -205,6 +206,24 @@
    }
   },
   {
+   "id": "G10b",
+   "title": "the coordinator's settle route",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/settlemint.go",
+     "internal/credsvc/settlemint_test.go",
+     "internal/creds/settleclient.go",
+     "internal/creds/settleclient_test.go",
+     "internal/credsvc/server.go"
+    ]
+   }
+  },
+  {
    "id": "G10",
    "title": "the coordinator",
    "run": null,
@@ -215,6 +234,7 @@
     "prediction": true,
     "paths": [
      "ee/coordinator/cli/coordinator.go",
+     "ee/coordinator/cli/coordinator_settle.go",
      "ee/coordinator/cli/coordinator_service_test.go"
     ]
    }
@@ -300,8 +320,24 @@
      "internal/cli/update_proxy_switch.go",
      "internal/cli/init_policy_migrate.go",
      "internal/cli/init_policy_publish.go",
-     "internal/cli/update_in_flight.go",
+     "internal/projectpolicy/bitbucket.go",
      "internal/cli/update_proxy_key_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G13c",
+   "title": "the in-flight steps and their page",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_in_flight.go",
+     "internal/cli/update_in_flight_test.go",
+     "docs/design/update-in-flight.md"
     ]
    }
   },
@@ -334,8 +370,7 @@
      "internal/cli/update_git_copies.go",
      "internal/cli/update_git_copies_test.go",
      "internal/cli/update_keys.go",
-     "internal/cli/init_stages.go",
-     "internal/cli/update_in_flight.go"
+     "internal/cli/init_stages.go"
     ]
    }
   },
@@ -404,6 +439,21 @@
      "internal/config/providers.go",
      "internal/config/providers_test.go",
      "deploy/terraform/gcp/modules/project/sa.tf",
+     "deploy/terraform/gcp/roots/installation/tests/project_job.tftest.hcl",
+     "deploy/terraform/terraform_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G20d",
+   "title": "the App key's docs and rules, release 2",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
      "internal/infra/projectjobs_test.go",
      ".claude/rules/credentials-service.md",
      "docs/git-providers.md"
@@ -412,7 +462,7 @@
   },
   {
    "id": "G20c",
-   "title": "the coordinator's key goes",
+   "title": "the coordinator's key goes from Terraform",
    "run": null,
    "version": null,
    "tier": "small",
@@ -422,7 +472,27 @@
     "paths": [
      "deploy/terraform/gcp/modules/installation/coordinator.tf",
      "deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl",
-     "scripts/live-checks/check96.sh"
+     "internal/infra/installation.go",
+     "internal/infra/tf/cover_golden_test.go",
+     "internal/infra/tf/testdata/golden/installation-coordinator.plan.json"
+    ]
+   }
+  },
+  {
+   "id": "G20e",
+   "title": "Check 96 and the secret readers follow",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "scripts/live-checks/check96.sh",
+     "scripts/live-checks/check96_test.sh",
+     "scripts/live-checks/lib/allow/check96.gcloud",
+     "internal/cli/docs_check96_test.go",
+     "deploy/terraform/secret_readers_test.go"
     ]
    }
   },
@@ -455,7 +525,8 @@
     "paths": [
      "internal/cli/update_retire_copies.go",
      "internal/cli/update_retire_git_test.go",
-     "internal/cli/update_in_flight.go"
+     "internal/cli/update_in_flight.go",
+     "docs/design/update-in-flight.md"
     ]
    }
   },
@@ -473,7 +544,8 @@
      "internal/credsvc/server.go",
      "internal/credsvc/scope_installation.go",
      "internal/credsvc/bundle.go",
-     "internal/credsvc/audit.go"
+     "internal/credsvc/audit.go",
+     "internal/credsvc/wire.go"
     ]
    }
   },
@@ -491,6 +563,23 @@
      "internal/gitprov/bitbucket/service.go",
      "internal/cli/creds.go",
      "internal/cli/creds_read_consumer_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G22c",
+   "title": "clients stop reading the read consumer's wire code",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/creds/labelclient.go",
+     "internal/cli/orchestrator_mergeread.go",
+     "internal/cli/update_repos_read.go",
+     "internal/cli/read_consumer_readers_test.go"
     ]
    }
   },
@@ -515,7 +604,24 @@
   },
   {
    "id": "G24",
-   "title": "the last per-repository git secret path goes",
+   "title": "catalog builds name no git secret",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/image_build_catalog.go",
+     "internal/cli/catalog_provider.go",
+     "internal/cli/catalog_resubmit.go",
+     "internal/backend/gcp/catalog.go"
+    ]
+   }
+  },
+  {
+   "id": "G24b",
+   "title": "the last per-repository build goes",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -579,7 +685,67 @@
    "reason": "a copy is deleted only once no deployed job names it"
   },
   {
-   "task": "G24",
+   "task": "G10b",
+   "needs": "G3",
+   "reason": "one file: both register a route in internal/credsvc/server.go"
+  },
+  {
+   "task": "G10",
+   "needs": "G10b",
+   "reason": "calls the settle client"
+  },
+  {
+   "task": "G13c",
+   "needs": "G13a",
+   "reason": "removes the step G13a deletes"
+  },
+  {
+   "task": "G13c",
+   "needs": "G14",
+   "reason": "describes the step G14 adds"
+  },
+  {
+   "task": "G20d",
+   "needs": "G20",
+   "reason": "the docs follow the flipped list"
+  },
+  {
+   "task": "G20e",
+   "needs": "G20c",
+   "reason": "the check follows the removed grant"
+  },
+  {
+   "task": "G20b",
+   "needs": "G20",
+   "reason": "one file: deploy/terraform/terraform_test.go"
+  },
+  {
+   "task": "G20b",
+   "needs": "G20e",
+   "reason": "one file: deploy/terraform/secret_readers_test.go"
+  },
+  {
+   "task": "G21",
+   "needs": "G13c",
+   "reason": "one file each: update_in_flight.go and the in-flight page"
+  },
+  {
+   "task": "G22a",
+   "needs": "G22c",
+   "reason": "no reader of its wire code left"
+  },
+  {
+   "task": "G22c",
+   "needs": "G16b",
+   "reason": "release 2 follows a shipped release 1"
+  },
+  {
+   "task": "G24b",
+   "needs": "G24",
+   "reason": "the catalog callers of gitSecretID go first"
+  },
+  {
+   "task": "G24b",
    "needs": "G8",
    "reason": "one file: internal/cli/init.go"
   },
@@ -650,11 +816,6 @@
   },
   {
    "task": "G20",
-   "needs": "G16b",
-   "reason": "release 2 follows a shipped release 1"
-  },
-  {
-   "task": "G20b",
    "needs": "G16b",
    "reason": "release 2 follows a shipped release 1"
   },
@@ -750,6 +911,11 @@
   },
   {
    "task": "G16a",
+   "needs": "G10b",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
    "needs": "G11",
    "reason": "documents what it changes"
   },
@@ -771,6 +937,11 @@
   {
    "task": "G16a",
    "needs": "G13b",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G13c",
    "reason": "documents what it changes"
   },
   {

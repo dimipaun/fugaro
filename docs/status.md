@@ -107,7 +107,7 @@ As of 2026-12-10 (US Eastern), read from `main` at `2046ac9f7a`, the pull reques
 
 | Spec | State |
 | --- | --- |
-| git-credentials-through-service | reconciled and planned 2026-12-09: every git credential (Bitbucket token, GitHub App key, read consumer) goes through the credentials service, in two releases; D3900 to D3908 answered by the owner 2026-12-09; 31 tasks, none approved; owner Checks 1100 to 1102; every task is a security path |
+| git-credentials-through-service | reconciled and planned 2026-12-09: every git credential (Bitbucket token, GitHub App key, read consumer) goes through the credentials service, in two releases; D3900 to D3910 answered by the owner 2026-12-09 and 2026-12-10; 37 tasks, none approved; owner Checks 1100 to 1102; every task is a security path |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
