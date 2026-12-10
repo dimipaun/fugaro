@@ -5,7 +5,7 @@
   "nodes": [
     {
       "id": "T1",
-      "title": "launch-default-fallback: an unmapped workflow runs on the default entry's job",
+      "title": "launch-default-fallback: an unmapped workflow runs on base's job",
       "run": null,
       "version": null,
       "tier": "small",
@@ -20,7 +20,7 @@
     },
     {
       "id": "T2",
-      "title": "update-drops-default-mappings: an absent key means the default entry",
+      "title": "update-drops-base-mappings: an absent key means base, both publish doors",
       "run": null,
       "version": null,
       "tier": "small",
@@ -31,7 +31,8 @@
           "internal/cli/update_job_model_migrate.go",
           "internal/cli/update_job_model.go",
           "internal/cli/init_policy_publish.go",
-          "internal/cli/update_default_mapping_test.go"
+          "internal/cli/project_cmd.go",
+          "internal/cli/update_base_mapping_test.go"
         ]
       }
     },
@@ -87,8 +88,27 @@
       }
     },
     {
-      "id": "T5",
-      "title": "policy-version-14: an account's reach may be a pattern",
+      "id": "T5a",
+      "title": "policy-version-14: the migration step, its rows and the pinned docs",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/version.go",
+          "internal/projectpolicy/version_since_test.go",
+          "internal/projectpolicy/migrate.go",
+          "internal/projectpolicy/migrate_test.go",
+          "internal/cli/update_converge_test.go",
+          "docs/**"
+        ]
+      }
+    },
+    {
+      "id": "T5b",
+      "title": "account-reach-pattern-decode: validAccounts takes a literal-owner pattern at 14",
       "run": null,
       "version": null,
       "tier": "small",
@@ -96,8 +116,6 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/projectpolicy/version.go",
-          "internal/projectpolicy/version_test.go",
           "internal/projectpolicy/accounts.go",
           "internal/projectpolicy/accounts_test.go"
         ]
@@ -105,7 +123,7 @@
     },
     {
       "id": "T6",
-      "title": "reach-publishes-patterns: patterns qualified from allow_repos; provider key reach is allow_repos",
+      "title": "reach-derives-patterns: DeriveOwnAccountsAdmitting, literal allow_repos qualifiers",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -119,12 +137,12 @@
       }
     },
     {
-      "id": "I1",
-      "title": "pattern-only-repository-end-to-end: callers pass allow_repos; publish, admit, launch",
+      "id": "T8",
+      "title": "publish-passes-allow-repos: callers, warnings, repoAdmissions skips patterns",
       "run": null,
       "version": null,
-      "tier": "medium",
-      "size": 2,
+      "tier": "small",
+      "size": 1,
       "footprint": {
         "prediction": true,
         "paths": [
@@ -132,7 +150,35 @@
           "internal/cli/init_policy_migrate.go",
           "internal/cli/init_policy_publish.go",
           "internal/cli/project_cmd.go",
+          "internal/cli/publish_pattern_reach_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "gate-accounts-pattern: the deploy gate reads a workspace pattern",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
           "internal/localcfg/localcfg.go",
+          "internal/localcfg/gate_pattern_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "pattern-only-repository-end-to-end: publish, admit, launch",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
           "internal/cli/workspace_pattern_e2e_test.go",
           "internal/credsvc/workspace_pattern_test.go"
         ]
@@ -168,9 +214,34 @@
       "reason": "kept: the fields have readers until T3a"
     },
     {
+      "task": "T5b",
+      "needs": "T5a",
+      "reason": "kept: behaviour; the rule is keyed on version 14"
+    },
+    {
+      "task": "T8",
+      "needs": "T6",
+      "reason": "kept: interface only, but T8 waits on T2 for two files, so a contract gains nothing"
+    },
+    {
+      "task": "T8",
+      "needs": "T2",
+      "reason": "kept: two files, init_policy_publish.go and project_cmd.go"
+    },
+    {
+      "task": "T9",
+      "needs": "T6",
+      "reason": "kept: interface only, but T9 waits on T3b for localcfg.go, so a contract gains nothing"
+    },
+    {
+      "task": "T9",
+      "needs": "T3b",
+      "reason": "kept: one file, localcfg.go"
+    },
+    {
       "task": "I1",
       "needs": "T1",
-      "reason": "kept: behaviour; the end-to-end launch needs the fallback"
+      "reason": "kept: behaviour; the end-to-end launch"
     },
     {
       "task": "I1",
@@ -179,23 +250,18 @@
     },
     {
       "task": "I1",
-      "needs": "T5",
-      "reason": "kept: behaviour; the node must decode a pattern"
+      "needs": "T5b",
+      "reason": "kept: behaviour; the node decodes a pattern"
     },
     {
       "task": "I1",
-      "needs": "T6",
-      "reason": "kept: behaviour; the derivation it wires"
+      "needs": "T8",
+      "reason": "kept: behaviour; publish carries the pattern"
     },
     {
       "task": "I1",
-      "needs": "T2",
-      "reason": "kept: one file, init_policy_publish.go"
-    },
-    {
-      "task": "I1",
-      "needs": "T3b",
-      "reason": "kept: one file, localcfg.go"
+      "needs": "T9",
+      "reason": "kept: behaviour; the deploy gate passes"
     },
     {
       "task": "T7",

@@ -107,6 +107,7 @@ As of 2026-12-10 (US Eastern), read from `main` at `29bff7d795`, the pull reques
 | Spec | State |
 | --- | --- |
 | git-credentials-through-service | reconciled and planned 2026-12-09: every git credential (Bitbucket token, GitHub App key, read consumer) goes through the credentials service, in two releases; D3900 to D3910 answered by the owner 2026-12-09 and 2026-12-10; 37 tasks, all approved by the owner 2026-12-10, none launched (cloud launches wait until the owner runs `fugaro update` on a build with #5183); owner Checks 1100 to 1102; every task is a security path |
+| workspace-pattern-enrolment | reconciled and planned 2026-12-10 from issue #5217: a workspace pattern in `allow_repos` is a whole enrolment for the default image (unmapped workflow on `base`'s job, served keys retired, `allow_data_to` takes `ws/*` at policy version 14); D3930 to D3937 answered by the owner 2026-12-10, D3931 and D3934 amended after review (O1); 12 tasks in one release, none approved; owner Check 1110 |
 | gitlab-support | parked by the owner: 0 merged; not built until a named need (a GitLab customer or repository), and then only after its own reconciliation of tokens and `Draft:` semantics (D610); no plan, no reconciliation written, nothing approved |
 | voice-module, collateral, backlog, plans, design | no plan or not a spec (plans holds v1's milestone plans M0 to M6, design holds v1 and update-in-flight) |
 
