@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -128,18 +129,12 @@ type originInfo struct {
 	Rewritten      bool   // the two differ in host or repository: url.<base>.insteadOf in the checkout's config
 }
 
-// providerHosts is the host each provider's repositories live on. GitHub
-// Enterprise and self-hosted Bitbucket are out of scope: their hosts are
-// "unusual" and always take the typed confirmation.
-var providerHosts = localcfg.ProviderHosts
-
+// standardHost reports whether the origin's host is one a provider kind lives
+// on (internal/gitprov's table). GitHub Enterprise and self-hosted Bitbucket
+// are out of scope: their hosts are "unusual" and always take the typed
+// confirmation.
 func (o originInfo) standardHost() bool {
-	for _, h := range providerHosts {
-		if o.Host == h {
-			return true
-		}
-	}
-	return false
+	return gitprov.KindForHost(o.Host) != ""
 }
 
 // typed is the text the user types to opt a repository in: owner/name, and
@@ -196,7 +191,7 @@ func repoKnown(lc *localcfg.Config, o originInfo) bool {
 	}
 	for name, r := range lc.Repos {
 		if c, err := task.CanonicalRepo(name); err == nil && c == want {
-			return providerHosts[r.Provider] == o.Host && o.Host != ""
+			return r.Provider != "" && gitprov.KindForHost(o.Host) == r.Provider
 		}
 	}
 	return false

@@ -330,16 +330,16 @@ func (r *run) setWaitingUntil(at time.Time) {
 // waited, and a HaltError of its own when the wait does not fit in the job.
 //
 // No threshold is applied here. Which wait is too long to wait out, and
-// whether a paid tier may be switched to instead — the wait-or-switch rule,
-// and `fallback: oauth-only`, which ignores the threshold and waits for the
-// earliest reset (spec §"Paid fallback policy", D152) — is the service's
-// decision, taken where the credentials' state is. What the runner owns is
+// whether another credential may serve the call instead — the routing chain,
+// which serves a source outright and never as a fallback (R4) — is the
+// service's decision, taken where the credentials' state is. What the runner
+// owns is
 // the job's own clock: a wait that would end after the job must already be
 // over resumes nothing, so it halts the run named (HaltNoCredential) instead
 // of idling into a timeout whose message would blame the wrong limit.
 func (r *run) waitForCredential(ctx context.Context, name string, until time.Time) error {
 	if final := r.budget.finalizeAt(); !until.Before(final) {
-		return r.haltNoCredential(fmt.Sprintf("no credential was usable before this job's own timeout: the credential service answered that the earliest reset is %s, and this job must be finished by %s (see 'fugaro accounts ls' for the accounts' states; the project policy's credentials.fallback decides whether another tier may be used)",
+		return r.haltNoCredential(fmt.Sprintf("no credential was usable before this job's own timeout: the credential service answered that the earliest reset is %s, and this job must be finished by %s (see 'fugaro accounts ls' for the accounts' states; a model route in the project's routing table decides whether another credential may serve the call)",
 			until.UTC().Format(time.RFC3339), final.UTC().Format(time.RFC3339)))
 	}
 	// A halt recorded between the stage's own check and here (a kill switch,

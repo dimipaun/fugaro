@@ -715,7 +715,7 @@ func (t *catalogCheckTarget) submitOne(ctx context.Context, e catalogJobEnv, r *
 // that looked at /work/repo instead would fail the smoke of an image whose
 // checkout is where the engine bakes it.
 func catalogSmokeSpec(r catalogCheckRepo, commit, bakedDir string) ([]byte, error) {
-	spec, err := image.SpecForCloud(&config.Config{Workflows: map[string]config.Workflow{r.Workflow: {}}}, r.Workflow, commit, r.RepoURL)
+	spec, err := image.SpecForCloud(&config.Config{Workflows: map[string]config.Workflow{r.Workflow: {}}}, r.Workflow, commit, r.RepoURL, bakedDir != "")
 	if err != nil {
 		return nil, err
 	}

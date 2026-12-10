@@ -87,25 +87,40 @@ var cleanFixture = scanFixture{
 // scanFakeDocker stands in for the docker CLI: it logs every call, answers the
 // calls the leak check makes from the fixture it was given -- the container it
 // creates, the export, the config's environment, the layer count and the file
-// it copies out of the container -- and exits FAKE_EXIT for everything else,
-// the one trivy container, whose exit code the scan passes on.
+// it copies out of the container -- and for everything else, the one trivy
+// container, prints FAKE_TRIVY_OUT, the findings a real Trivy renders on its
+// stdout, and exits FAKE_EXIT, whose code the scan passes on. FAKE_FAIL names
+// one call the daemon fails, for a test that holds the scan's own error
+// handling to refusing the image rather than reading empty data: a call's own
+// name (create, save), or "env" for the inspect that reads the config's
+// environment alone.
 const scanFakeDocker = `#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
+[ "${FAKE_FAIL:-}" = "$1" ] && exit 1
 case "$1" in
   create) echo fugaro-fixture-container ;;
   export) cat "$FAKE_ROOTFS" ;;
   inspect)
     case "$*" in
       *RootFS.Layers*) cat "${FAKE_LAYERS:?}" ;;
-      *) cat "$FAKE_ENV" ;;
+      *)
+        [ "${FAKE_FAIL:-}" = env ] && exit 1
+        cat "$FAKE_ENV" ;;
     esac ;;
   cp) member=${2#*:}; tar -xOf "$FAKE_ROOTFS" "${member#/}" > "${3:?}" ;;
   save) cat "$FAKE_SAVE" > "${3:?}" ;;
-  *) exit "${FAKE_EXIT:-0}" ;;
+  *) cat "${FAKE_TRIVY_OUT:-/dev/null}"; exit "${FAKE_EXIT:-0}" ;;
 esac
 `
 
 func runScan(t *testing.T, f scanFixture, exit string, args ...string) (string, string, error) {
+	t.Helper()
+	return runScanEnv(t, f, exit, nil, args...)
+}
+
+// runScanEnv is runScan with extra environment set for the scan, for a test
+// that drives a knob of its own: SCAN_REPORT, which only a catalog build sets.
+func runScanEnv(t *testing.T, f scanFixture, exit string, extraEnv []string, args ...string) (string, string, error) {
 	t.Helper()
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
@@ -158,9 +173,48 @@ func runScan(t *testing.T, f scanFixture, exit string, args ...string) (string, 
 	cmd.Env = append(envWithPath(dir+string(os.PathListSeparator)+os.Getenv("PATH")),
 		"FAKE_LOG="+log, "FAKE_EXIT="+exit, "FAKE_ROOTFS="+rootfs, "FAKE_SAVE="+save,
 		"FAKE_ENV="+envFile, "FAKE_LAYERS="+layers, "TRIVY_CACHE_DIR="+t.TempDir())
+	cmd.Env = append(cmd.Env, extraEnv...)
 	out, err := cmd.CombinedOutput()
 	logged, _ := os.ReadFile(log)
 	return string(out), string(logged), err
+}
+
+// TestScanReportsTheFindingsForABuildReadsThem is the report a catalog build
+// hands its caller (internal/backend/gcp's catalog-scan step copies SCAN_REPORT
+// to the step's builder output): one "<rule>\t<path>\t<severity>" line per
+// finding, Trivy's lines and the scan's own checks', and never the text a check
+// matched, which the build prints. The lines the fake docker prints on stdout
+// are what a real Trivy renders there -- the report is filled from Trivy's
+// stdout, not from a --output path, since the Trivy container is not given the
+// host directory $report lives in -- and images/scan_catalog_docker_test.go
+// pins the template against the real Trivy.
+func TestScanReportsTheFindingsForABuildReadsThem(t *testing.T) {
+	f := cleanFixture
+	f.files = map[string]string{"root/.netrc": "machine github.com login fugaro password secret-value\n"}
+	dir := t.TempDir()
+	report := filepath.Join(dir, "scan-findings")
+	trivyOut := filepath.Join(dir, "trivy-out")
+	if err := os.WriteFile(trivyOut, []byte("aws-access-key-id\t/app/config.json\tHIGH\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, log, err := runScanEnv(t, f, "0", []string{"SCAN_REPORT=" + report, "FAKE_TRIVY_OUT=" + trivyOut}, "--secrets", "fugaro-base:ci")
+	if err == nil {
+		t.Fatal("an image carrying a .netrc passed the scan")
+	}
+	if strings.Contains(log, "--output ") {
+		t.Errorf("Trivy is asked to write the report itself, to a path its own container cannot see: %s", log)
+	}
+	body, err := os.ReadFile(report)
+	if err != nil {
+		t.Fatalf("the scan wrote no report to SCAN_REPORT: %v", err)
+	}
+	want := "aws-access-key-id\t/app/config.json\tHIGH\n" + "fugaro-credential-file\t/root/.netrc\tCRITICAL\n"
+	if string(body) != want {
+		t.Errorf("the report is %q, want %q", body, want)
+	}
+	if strings.Contains(string(body), "secret-value") {
+		t.Errorf("the report carries the text the check matched: %q", body)
+	}
 }
 
 // writeRootfs writes the fixture's files as the tar `docker export` streams.
@@ -582,6 +636,24 @@ func TestScanRefusesAnImageItCannotRead(t *testing.T) {
 	f.files = nil
 	if _, _, err := runScan(t, f, "0", "--secrets", "fugaro-base:ci"); err == nil {
 		t.Fatal("an image whose filesystem came back empty passed the scan")
+	}
+}
+
+// TestScanRefusesAnImageWhenADaemonReadFails: every read the leak check makes
+// of the daemon must refuse the image when it fails, never be passed over. The
+// check runs under set -e, and a function called on the left of a || runs with
+// errexit off for its whole body, so leaks is called as a plain statement: an
+// `inspect` of the config's environment that fails would otherwise read an
+// empty environment and clear an image whose ENV carries a credential. The
+// fixture is the clean one, so only the failed read can refuse the image.
+func TestScanRefusesAnImageWhenADaemonReadFails(t *testing.T) {
+	for _, call := range []string{"create", "env", "save"} {
+		t.Run(call, func(t *testing.T) {
+			out, _, err := runScanEnv(t, cleanFixture, "0", []string{"FAKE_FAIL=" + call}, "--secrets", "fugaro-base:ci")
+			if err == nil {
+				t.Fatalf("a failed docker %s read cleared the image: the scan passed on empty data\n%s", call, out)
+			}
+		})
 	}
 }
 

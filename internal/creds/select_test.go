@@ -621,77 +621,29 @@ func TestSelectRefusesAnEmptyCandidateList(t *testing.T) {
 	}
 }
 
-// D152's wait-or-switch rule at the tier boundary: under auto a short wait is
-// waited out and a long one fails over to the paid tier; under oauth-only the
-// run always waits, because there is nothing to fail over to.
-func TestWaitOrSwitchAtTheTierBoundary(t *testing.T) {
+// The retired wait-or-switch rule is gone: a shared token's reset is always
+// waited for, however far away, and the paid key is never reached by the
+// cascade. The two cases are the same wait at different lengths, because the
+// length no longer decides anything (D152's threshold is retired, T3a).
+func TestTheCascadeAlwaysWaitsForTheSharedTier(t *testing.T) {
 	st := newFakeStore()
 	st.setMark(a1.Name, Mark{State: StateExhausted, Since: now, Until: now.Add(5 * time.Minute)})
 
-	set := noWindow()
-	set.WaitThreshold = 15 * time.Minute
-	set.Fallback = Auto
-
-	// Inside the threshold: wait for the shared token, do not spend on tier B.
-	_, wait, err := selector(st, set).Select(ctx, run, []Credential{a1, b1})
+	_, wait, err := selector(st, noWindow()).Select(ctx, run, []Credential{a1, b1})
 	var eu *ExhaustedUntil
 	if !errors.As(err, &eu) || wait != 5*time.Minute {
-		t.Fatalf("a 5m wait under a 15m threshold = %s, %v; want the wait", wait, err)
+		t.Fatalf("a 5m wait = %s, %v; want the wait", wait, err)
 	}
 
-	// Beyond it: the call moves to the API key rather than idling.
+	// A long wait is the same answer: the run waits rather than spending the
+	// project's money on the key the cascade does not serve.
 	st.setMark(a1.Name, Mark{State: StateExhausted, Since: now, Until: now.Add(20 * time.Minute)})
-	c, _, err := selector(st, set).Select(ctx, run, []Credential{a1, b1})
-	if err != nil || c.Name != b1.Name {
-		t.Fatalf("a 20m wait under a 15m threshold = %q, %v; want %q", c.Name, err, b1.Name)
-	}
-
-	// oauth-only ignores the threshold: the run waits for the reset whatever it
-	// is, because spending the project's money is not something it may do
-	// (D152). A run of its own, so what is asserted is the rule and not the
-	// stickiness the call above just recorded on the API key.
-	set.Fallback = OAuthOnly
-	_, wait, err = selector(st, set).Select(ctx, Run{Slug: run.Slug, ID: "r3"}, []Credential{a1, b1})
+	_, wait, err = selector(st, noWindow()).Select(ctx, Run{Slug: run.Slug, ID: "r3"}, []Credential{a1, b1})
 	if !errors.As(err, &eu) || wait != 20*time.Minute {
-		t.Fatalf("under oauth-only a 20m wait = %s, %v; want the wait", wait, err)
+		t.Fatalf("a 20m wait = %s, %v; want the wait", wait, err)
 	}
-}
-
-// The wait-or-switch boundary at its exact value: a wait EQUAL to the threshold
-// waits, and the paid tier is not spent. spec.md's rule is a credential that
-// "resets within a threshold" and C1.11's is a wait "under the threshold"; the
-// code takes the spec's inclusive reading, and this is the case that says so —
-// without it, either comparison could be flipped to a strict one and the whole
-// suite would still pass.
-func TestWaitOrSwitchAtTheThresholdExactly(t *testing.T) {
-	st := newFakeStore()
-	threshold := 15 * time.Minute
-	st.setMark(a1.Name, Mark{State: StateExhausted, Since: now, Until: now.Add(threshold)})
-
-	set := noWindow()
-	set.WaitThreshold = threshold
-	set.Fallback = Auto
-
-	_, wait, err := selector(st, set).Select(ctx, run, []Credential{a1, b1})
-	var eu *ExhaustedUntil
-	if !errors.As(err, &eu) || wait != threshold {
-		t.Fatalf("a wait of exactly the %s threshold = %s, %v; want the wait", threshold, wait, err)
-	}
-	if !eu.At.Equal(now.Add(threshold)) {
-		t.Fatalf("the answer's time = %s; want the reset %s", eu.At, now.Add(threshold))
-	}
-	// The run idles rather than spending: nothing was selected, so nothing was
-	// placed on the paid key.
 	if len(st.leases) != 0 || len(st.current) != 0 {
-		t.Fatalf("the paid key was taken for a wait of exactly the threshold: %d leases, %d placements", len(st.leases), len(st.current))
-	}
-
-	// One second past it, the same fixture fails over — the boundary is the
-	// threshold and not a little more.
-	st.setMark(a1.Name, Mark{State: StateExhausted, Since: now, Until: now.Add(threshold + time.Second)})
-	c, _, err := selector(st, set).Select(ctx, run, []Credential{a1, b1})
-	if err != nil || c.Name != b1.Name {
-		t.Fatalf("a wait one second past the threshold = %q, %v; want the paid key", c.Name, err)
+		t.Fatalf("the paid key was taken for a wait: %d leases, %d placements", len(st.leases), len(st.current))
 	}
 }
 
@@ -715,44 +667,40 @@ func TestAProbeIsDueExactlyAtTheMarksWait(t *testing.T) {
 	}
 }
 
-// D152 is a rule about spending, and it has to hold on every path out of
-// Select — not only where the wait-or-switch threshold is applied. A dead
-// subscription token is exactly the case it exists for: the platform refuses
-// and says why, rather than starting to spend the project's money on the API
-// key it was also offered.
-func TestOAuthOnlyNeverReachesThePaidTier(t *testing.T) {
+// The cascade never serves the project's paid key: that credential reaches a
+// call only through the routing chain (R4), so a call whose shared tier is dead
+// is refused rather than quietly spending, and a run a chain placed on the paid
+// key does not keep spending on a cascade call.
+func TestTheCascadeNeverServesThePaidKey(t *testing.T) {
 	st := newFakeStore()
 	st.setMark(a1.Name, Break(now))
 
-	// The zero Settings is oauth-only (state.go), and the paid key is on offer:
-	// the call is refused, and refused with the error that says a policy wrote
-	// this and only a policy changes it.
+	// The shared token is broken and the paid key is on offer: the call is
+	// refused, and refused with the error that names the routing table.
 	_, _, err := selector(st, Settings{}).Select(ctx, run, []Credential{a1, b1})
 	if !errors.Is(err, ErrFallbackForbidden) {
-		t.Fatalf("with every shared token broken under oauth-only the selection = %v; want ErrFallbackForbidden", err)
+		t.Fatalf("with every shared token broken the selection = %v; want ErrFallbackForbidden", err)
 	}
 
-	// The same state under `auto` takes the paid key — so what the assertion
-	// above pins is the policy and not the broken mark.
-	c, _, err := selector(st, Settings{Fallback: Auto}).Select(ctx, run, []Credential{a1, b1})
-	if err != nil || c.Name != b1.Name {
-		t.Fatalf("the same call under auto = %q, %v; want the paid %q", c.Name, err, b1.Name)
+	// The chain serves the paid key outright (Serve, chain.go): that is the one
+	// path a tier B credential reaches a call on.
+	if _, err := selector(st, Settings{}).Serve(ctx, run, b1); err != nil {
+		t.Fatalf("the chain's own serve of the paid key = %v; want it served", err)
 	}
 
-	// Offered nothing but the paid key, oauth-only refuses rather than serving.
+	// Offered nothing but the paid key, the cascade refuses rather than serving.
 	_, _, err = selector(st, Settings{}).Select(ctx, Run{Slug: run.Slug, ID: "r2"}, []Credential{b1})
 	if !errors.Is(err, ErrFallbackForbidden) {
 		t.Fatalf("a call only the paid key could serve = %v; want ErrFallbackForbidden", err)
 	}
 
-	// A run already placed on the paid key — by a policy that was `auto` — does
-	// not keep spending after the policy is turned back: its call moves to a
-	// shared credential (D152's rule is not weaker for being mid-run).
+	// A run already placed on the paid key — by a chain — does not keep spending
+	// on a cascade call: its call moves to a shared credential.
 	sticky := newFakeStore()
 	if err := sticky.SetPlacement(ctx, run, b1.Name, Lease{Credential: b1.Name, Until: now.Add(DefaultLeaseTTL)}); err != nil {
 		t.Fatal(err)
 	}
-	c, _, err = selector(sticky, Settings{}).Select(ctx, run, []Credential{a1, b1})
+	c, _, err := selector(sticky, Settings{}).Select(ctx, run, []Credential{a1, b1})
 	if err != nil || c.Name != a1.Name {
 		t.Fatalf("a run sticky on the paid key = %q, %v; want it moved to %q", c.Name, err, a1.Name)
 	}
@@ -762,12 +710,12 @@ func TestOAuthOnlyNeverReachesThePaidTier(t *testing.T) {
 }
 
 // ErrFallbackForbidden says the credentials that could serve the call are all of
-// a tier this policy does not admit, and it has to be true when it is said: a
-// paid key that is broken, or one whose mark carries no time to wait for, cannot
-// serve the call and no `fallback: auto` would make it. Naming the policy there
-// sends the operator to a change that changes nothing; the honest answer is
-// ErrNoCredential, the one that names what stands in the way.
-func TestAnUnusablePaidKeyIsNotAPolicyRefusal(t *testing.T) {
+// the paid key, which the cascade does not serve, and it has to be true when it
+// is said: a paid key that is broken, or one whose mark carries no time to wait
+// for, cannot serve the call and a routing table would not make it. Naming the
+// table there sends the operator to a change that changes nothing; the honest
+// answer is ErrNoCredential, the one that names what stands in the way.
+func TestAnUnusablePaidKeyIsNotARoutingRefusal(t *testing.T) {
 	for _, tc := range []struct {
 		what string
 		mark Mark
@@ -781,18 +729,18 @@ func TestAnUnusablePaidKeyIsNotAPolicyRefusal(t *testing.T) {
 
 		_, _, err := selector(st, Settings{}).Select(ctx, run, []Credential{a1, b1})
 		if !errors.Is(err, ErrNoCredential) {
-			t.Fatalf("with a %s paid key under oauth-only the selection = %v; want ErrNoCredential", tc.what, err)
+			t.Fatalf("with a %s paid key the selection = %v; want ErrNoCredential", tc.what, err)
 		}
 	}
 
-	// The case the policy error is for, and the reason the two are worth telling
-	// apart: the paid key could serve the call, so the refusal names the policy.
-	// (Pinned in full by TestOAuthOnlyNeverReachesThePaidTier.)
+	// The case the routing error is for, and the reason the two are worth telling
+	// apart: the paid key could serve the call, so the refusal names the table.
+	// (Pinned in full by TestTheCascadeNeverServesThePaidKey.)
 	st := newFakeStore()
 	st.setMark(a1.Name, Break(now))
 	_, _, err := selector(st, Settings{}).Select(ctx, run, []Credential{a1, b1})
 	if !errors.Is(err, ErrFallbackForbidden) {
-		t.Fatalf("with a usable paid key under oauth-only the selection = %v; want ErrFallbackForbidden", err)
+		t.Fatalf("with a usable paid key the selection = %v; want ErrFallbackForbidden", err)
 	}
 }
 
@@ -893,8 +841,8 @@ func TestBackedOffMarkAsksForAProbeNotASleep(t *testing.T) {
 }
 
 // The answer carries the EARLIEST time a candidate becomes usable — the number
-// C1.10 puts on the wire and D152's threshold compares — over both reasons a
-// candidate is not usable: its mark, and the leases holding it.
+// C1.10 puts on the wire — over both reasons a candidate is not usable: its
+// mark, and the leases holding it.
 func TestWaitAnswersTheEarliestOfTheCandidates(t *testing.T) {
 	st := newFakeStore()
 	st.setMark(a1.Name, Mark{State: StateExhausted, Since: now, Until: now.Add(40 * time.Minute)})
@@ -904,7 +852,6 @@ func TestWaitAnswersTheEarliestOfTheCandidates(t *testing.T) {
 	// reported and nothing else: this test is about which of the two times is
 	// answered, not about the window.
 	set := noWindow()
-	set.WaitThreshold = time.Hour
 	_, wait, err := selector(st, set).Select(ctx, run, []Credential{a1, a2})
 	var eu *ExhaustedUntil
 	if !errors.As(err, &eu) {
@@ -1212,17 +1159,16 @@ func TestTheSharedControlsDoNotReachThePaidTier(t *testing.T) {
 	}
 
 	// The paid key, under the default settings: the window control is on and the
-	// cap is one, and the selection goes there anyway.
-	set := Settings{Fallback: Auto}
-	c, wait, err := selector(state(), set).Select(ctx, run, []Credential{b1})
-	if err != nil || wait != 0 || c.Name != b1.Name {
-		t.Fatalf("a tier B selection = %q, %s, %v; want the paid key: neither D142 control reaches tier B", c.Name, wait, err)
+	// cap is one, and the chain's own serve of it goes through anyway.
+	set := Settings{}
+	if _, err := selector(state(), set).Serve(ctx, run, b1); err != nil {
+		t.Fatalf("a tier B serve = %v; want the paid key: neither D142 control reaches tier B", err)
 	}
 
 	// The same state on a shared token is held, by the window and by the cap:
 	// that is what makes the assertion above about the tier rather than about
 	// the state it was in.
-	_, _, err = selector(state(), set).Select(ctx, run, []Credential{a1})
+	_, err := selector(state(), set).Serve(ctx, run, a1)
 	var eu *ExhaustedUntil
 	if !errors.As(err, &eu) {
 		t.Fatalf("the same state on a shared token = %v; want an ExhaustedUntil answer", err)
@@ -1235,23 +1181,23 @@ func TestTheSharedControlsDoNotReachThePaidTier(t *testing.T) {
 	// about two facts rather than one: with no mark at all the shared token is
 	// still refused, by the cap, and for as long as the holding leases run. This
 	// is the half the four run ids are for — with a1's holds keyed together the
-	// token ends with a single one, room under a cap of one, and the selection
-	// goes through instead of answering.
+	// token ends with a single one, room under a cap of one, and the serve goes
+	// through instead of answering.
 	byCap := func() *fakeStore {
 		st := newFakeStore()
 		holds(st, a1.Name, "other-1", "other-2")
 		holds(st, b1.Name, "other-3", "other-4")
 		return st
 	}
-	_, _, err = selector(byCap(), set).Select(ctx, run, []Credential{a1})
+	_, err = selector(byCap(), set).Serve(ctx, run, a1)
 	if !errors.As(err, &eu) {
 		t.Fatalf("a shared token held twice under a cap of one = %v; want an ExhaustedUntil answer", err)
 	}
 	if want := now.Add(30 * time.Minute); !eu.At.Equal(want) {
 		t.Errorf("the cap's answer = %s; want %s, when the holding leases lapse", eu.At, want)
 	}
-	if c, _, err := selector(byCap(), set).Select(ctx, run, []Credential{b1}); err != nil || c.Name != b1.Name {
-		t.Errorf("the paid key under the same two holds = %q, %v; want it selected: the cap is the shared tier's", c.Name, err)
+	if _, err := selector(byCap(), set).Serve(ctx, run, b1); err != nil {
+		t.Errorf("the paid key under the same two holds = %v; want it served: the cap is the shared tier's", err)
 	}
 }
 
@@ -1279,11 +1225,12 @@ func TestAFreshUsageLimitBacksOffATierBKey(t *testing.T) {
 	}
 	clock := func() time.Time { return at }
 
-	// The reader agrees the paid key is usable — that is why the call went there.
+	// The reader agrees the paid key is usable — that is why the chain's serve of
+	// it went there.
 	st := newStore(b1.Name)
-	s := &Selector{Store: st, Settings: Settings{Fallback: Auto}, Now: clock}
-	if c, _, err := s.Select(ctx, run, []Credential{b1}); err != nil || c.Name != b1.Name {
-		t.Fatalf("the paid key after its reset = %q, %v; want it selected", c.Name, err)
+	s := &Selector{Store: st, Settings: Settings{}, Now: clock}
+	if _, err := s.Serve(ctx, run, b1); err != nil {
+		t.Fatalf("the paid key after its reset = %v; want it served", err)
 	}
 
 	// And the 429 it answers with carries no reset header: a backoff, not the
@@ -1316,7 +1263,7 @@ func TestAFailedProbeBacksOffATierBKey(t *testing.T) {
 	st := newFakeStore()
 	st.setMark(b1.Name, Mark{State: StateExhausted, Until: reset, Since: now})
 
-	s := &Selector{Store: st, Settings: Settings{Fallback: Auto}, Now: func() time.Time { return at }}
+	s := &Selector{Store: st, Settings: Settings{}, Now: func() time.Time { return at }}
 	m, err := s.ProbeFailed(ctx, b1.Name, TierB)
 	if err != nil {
 		t.Fatal(err)
@@ -1328,20 +1275,21 @@ func TestAFailedProbeBacksOffATierBKey(t *testing.T) {
 
 // The exhausted-side in-flight race, through the public API: a credential
 // exhausted for four hours, and a 429 arriving from a call that was already in
-// flight carrying no reset header. The mark, and therefore the wait Select
-// answers with, must stay the reset's.
+// flight carrying no reset header. The mark, and therefore the wait the chain's
+// own judgement answers with, must stay the reset's.
 func TestARacingUsageLimitKeepsTheResetInTheAnswer(t *testing.T) {
 	st := newFakeStore()
 	reset := now.Add(4 * time.Hour)
 	st.setMark(b1.Name, Mark{State: StateExhausted, Since: now, Until: reset})
 
 	// Tier B — the tier the review reproduced this on, and the one whose early
-	// hand-back spends money.
-	s := selector(st, Settings{Fallback: Auto})
-	_, _, err := s.Select(ctx, run, []Credential{b1})
+	// hand-back spends money. The chain's Judge reads it without the tier gate
+	// (Select never serves tier B).
+	s := selector(st, Settings{})
+	_, err := s.Judge(ctx, run, b1)
 	var eu *ExhaustedUntil
 	if !errors.As(err, &eu) {
-		t.Fatalf("a selection against a four-hour reset = %v; want an ExhaustedUntil answer", err)
+		t.Fatalf("a judgement against a four-hour reset = %v; want an ExhaustedUntil answer", err)
 	}
 	if eu.Wait != 4*time.Hour || !eu.At.Equal(reset) {
 		t.Fatalf("the answer = %+v; want the reset %s four hours out", eu, reset)
@@ -1354,7 +1302,7 @@ func TestARacingUsageLimitKeepsTheResetInTheAnswer(t *testing.T) {
 	if got := st.mark(b1.Name); !reflect.DeepEqual(got, Mark{State: StateExhausted, Since: now, Until: reset}) {
 		t.Fatalf("a racing no-reset 429 left %+v; want the reset %s", got, reset)
 	}
-	_, _, err = s.Select(ctx, run, []Credential{b1})
+	_, err = s.Judge(ctx, run, b1)
 	if !errors.As(err, &eu) || eu.Wait != 4*time.Hour {
 		t.Fatalf("the answer after the racing 429 = %v; want the reset's four hours", err)
 	}
@@ -1578,39 +1526,34 @@ func TestAnExhaustedMarkIsNeverAskedForAProbe(t *testing.T) {
 	}
 }
 
-// The threshold a Settings never filled in is the policy's own 15 minutes, not
-// zero: with a zero threshold every wait is over it, so a run would fail over to
-// the paid key — or, under oauth-only, be told to wait — for a reset a minute
-// away, and the "wait for a credential that resets soon" rule would be dead in
-// the configuration every caller that forgets the member has.
-//
-// Review finding N2: withDefaults' `<= 0` was untested, so it could be a `< 0`
-// and no test went red.
-func TestAnUnsetThresholdIsThePolicyDefault(t *testing.T) {
-	if got := (Settings{}).withDefaults().WaitThreshold; got != projectpolicy.DefaultWaitThreshold {
-		t.Fatalf("an unset threshold defaulted to %s; want the policy's %s", got, projectpolicy.DefaultWaitThreshold)
+// A Settings whose backoff members were never filled in reads the policy's own
+// defaults, not zero (review finding N2: withDefaults' `<= 0` was untested, so
+// it could be a `< 0` and no test went red). The retired threshold is no longer
+// a member; the two backoffs are what is left to default.
+func TestAnUnsetSettingsReadsThePolicyDefaults(t *testing.T) {
+	set := Settings{}.withDefaults()
+	if set.BackoffInitial != projectpolicy.DefaultBackoffInitial {
+		t.Fatalf("an unset backoff initial defaulted to %s; want the policy's %s", set.BackoffInitial, projectpolicy.DefaultBackoffInitial)
+	}
+	if set.BackoffCap != projectpolicy.DefaultBackoffCap {
+		t.Fatalf("an unset backoff cap defaulted to %s; want the policy's %s", set.BackoffCap, projectpolicy.DefaultBackoffCap)
 	}
 
 	st := newFakeStore()
 	st.setMark(a1.Name, Mark{State: StateExhausted, Since: now, Until: now.Add(time.Minute)})
 
-	// The member left at zero, which is every caller that does not fill it in,
-	// and the paid key on offer. The window is off, so the wait in play is the
-	// reset the response named: a minute, well inside any threshold, and the
-	// question is only whether an unset member counts as zero.
-	set := noWindow()
-	set.Fallback = Auto
-	_, wait, err := selector(st, set).Select(ctx, run, []Credential{a1, b1})
+	// A one-minute reset on the shared tier, with the paid key also on offer:
+	// the run waits for the minute and nothing is placed on the key.
+	_, wait, err := selector(st, noWindow()).Select(ctx, run, []Credential{a1, b1})
 	var eu *ExhaustedUntil
 	if !errors.As(err, &eu) {
-		t.Fatalf("a one-minute wait under a threshold nobody set = %v; want the run to wait", err)
+		t.Fatalf("a one-minute wait = %v; want the run to wait", err)
 	}
 	if wait != time.Minute {
 		t.Fatalf("the wait = %s; want the minute's reset", wait)
 	}
-	// Nothing was spent: the run idles rather than moving to the paid key.
 	if len(st.leases) != 0 || len(st.current) != 0 {
-		t.Fatalf("a one-minute wait under an unset threshold took the paid key: %d leases, %d placements", len(st.leases), len(st.current))
+		t.Fatalf("a one-minute wait took the paid key: %d leases, %d placements", len(st.leases), len(st.current))
 	}
 }
 

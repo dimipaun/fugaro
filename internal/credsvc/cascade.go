@@ -120,11 +120,28 @@ func (s *Server) candidatesFor(ctx context.Context, id Identity, canonical strin
 		// who the caller is (pairReview), and a call its credential can run is
 		// offered exactly that credential.
 		model, _ := callModel(body)
-		out, skipped, err := s.offeringsForReview(ctx, id, canonical, reviewAccountName(shared, ra.Account), reviewOfferings(b), model)
+		account := reviewAccountName(shared, ra.Account)
+		out, skipped, err := s.offeringsForReview(ctx, id, canonical, account, reviewOfferings(b), model)
 		if err != nil {
 			return nil, creds.StrategyFailover, "", nil, err
 		}
-		return out, creds.StrategyFailover, "", skipped, nil
+		// A list that is the pairing's OWN credential and nothing else is served
+		// outright (creds.Selector.Exclusive): the pairing named one credential
+		// for this call, and the cascade's tier order — the ladder the tier gate
+		// holds a pooled call to — is not a question a review call asks, because
+		// what it may go out on was decided before the ladder (offeringsForReview,
+		// CS13). It is what keeps a review paired with the project's Anthropic key
+		// served now that the paid key left the cascade (T3a, AK4): the pairing
+		// names it, no ladder reaches it, and the call's own right is the one
+		// thing that serves it. The list is the pairing's alone only where
+		// offeringsForReview took the pairing's own arm; a Claude call of a job
+		// paired with the PROVIDER key is offered the admitted Claude set instead
+		// and keeps the ordinary selection.
+		exclusive := ""
+		if len(out) == 1 && offeredToReview(out[0], account) {
+			exclusive = out[0].Name
+		}
+		return out, creds.StrategyFailover, exclusive, skipped, nil
 	}
 	// The project's crafts narrow the pool one step further (poolOffering, MC6),
 	// which is where a pool's members enter this list and where a credential no
@@ -444,6 +461,31 @@ func ownNamedEntry(b *Bundle, slug, credential string, tier creds.Tier) (creds.C
 		return creds.Credential{}, false
 	}
 	return creds.Credential{Name: name, Tier: tier}, true
+}
+
+// anthropicSource is the paid key a chain's `anthropic` source serves a
+// repository with: the repository's own entry where the bundle holds one
+// (RepoCredentialKey with config.AnthropicKeyAccount, D3008), else the
+// project's own key (config.AnthropicSecret, at tier B). The second answer is
+// reported, because the two arms are judged differently by the caller: the
+// project's key is one the OFFERING can leave out (planSource).
+//
+// The project's key is not a member of C1's family — it is the bundle's own
+// KindModel entry under its secret's name — and the resolver refuses to build
+// one: ProjectProviderKey answers the family's spelling of a provider, and the
+// project's Anthropic key has never been one of those (provider_project_wire.go).
+// Before T3a the cascade offered it directly; with the fixed tier order gone a
+// paid key reaches a call through the chain alone (R4, D3170), so the source
+// reads it here, and the two arms keep D3008's rule — one repository, one entry
+// for its Anthropic key.
+func anthropicSource(b *Bundle, slug string) (c creds.Credential, project, ok bool) {
+	if c, ok := ownNamedEntry(b, slug, config.AnthropicKeyAccount, creds.TierB); ok {
+		return c, false, true
+	}
+	if _, ok := b.Lookup(config.AnthropicSecret); !ok {
+		return creds.Credential{}, false, false
+	}
+	return creds.Credential{Name: config.AnthropicSecret, Tier: creds.TierB}, true, true
 }
 
 // lookupCredential is a candidate list's member by name, for the callers that
@@ -775,17 +817,23 @@ func (s *Server) admittedAccounts(ctx context.Context, id Identity, canonical st
 // D142's two controls, which are pointers and are read through
 // StopsAfterExhaustion and ConcurrencyCap rather than off the block — so an
 // installation that publishes no credentials block reads the protective
-// defaults (oauth-only, the 15-minute threshold, both controls at their
-// protective values) rather than a zero no comparison matches, and a policy
-// whose block is absent does not reach a nil *Credentials at all. That is the
-// case Decode leaves for a document with no `credentials` key, and it is every
-// call's case: an absent block is a policy, not a malformed one.
+// defaults (both controls at their protective values, the default backoffs)
+// rather than a zero no comparison matches, and a policy whose block is absent
+// does not reach a nil *Credentials at all. That is the case Decode leaves for
+// a document with no `credentials` key, and it is every call's case: an absent
+// block is a policy, not a malformed one.
 //
 // The two controls are handed to creds as pointers to the values the accessors
 // answer, which is what creds' own members mean: nil is the absent key and
 // reads as the same default (stops, concurrency) the accessor answers, so
 // spelling it out cannot change which control is in force — and it keeps the
 // default in one place, the policy's, rather than in a second one here.
+//
+// The retired `credentials.fallback` and `credentials.wait_threshold` are not
+// read: the paid key reaches a call only through the routing chain (R4), and a
+// call whose shared tier is exhausted always waits for its reset. The
+// migration that reads `fallback` off an older node lives in projectpolicy
+// alone.
 //
 // Window and LeaseTTL are left zero: both are creds' own bounds (the
 // subscription window D142's first control measures, and the lease TTL), they
@@ -795,15 +843,9 @@ func settingsOf(p *projectpolicy.Policy) creds.Settings {
 	if p != nil {
 		c = p.Credentials
 	}
-	fallback := creds.OAuthOnly
-	if c.FallbackValue() == projectpolicy.FallbackAuto {
-		fallback = creds.Auto
-	}
 	stops := c.StopsAfterExhaustion()
 	concurrency := c.ConcurrencyCap()
 	return creds.Settings{
-		Fallback:                     fallback,
-		WaitThreshold:                c.WaitThresholdDuration(),
 		StopAfterExhaustionPerWindow: &stops,
 		ConcurrencyPerToken:          &concurrency,
 		BackoffInitial:               c.BackoffInitialDuration(),

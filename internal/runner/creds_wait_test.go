@@ -12,7 +12,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gateway"
-	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -425,21 +424,13 @@ func TestResumeLoopIsBounded(t *testing.T) {
 	}
 }
 
-// TestOAuthOnlyIgnoresThreshold: with no credentials block the project's
-// fallback is oauth-only, which ignores the wait-or-switch threshold (D152,
-// spec §"Paid fallback policy"): there is nothing to fail over to, so the
-// run waits for the earliest reset whatever it says. That decision is the
-// service's — it is the service that answers exhausted-until, and no
-// threshold may be applied a second time here: a runner that refused the
-// wait below would halt a run the service meant to be waited out.
-//
-// The default threshold is fifteen minutes (projectpolicy.DefaultWaitThreshold)
-// and the reset here is forty minutes away, inside a job whose own timeout
-// is two hours.
-func TestOAuthOnlyIgnoresThreshold(t *testing.T) {
-	if got := projectpolicy.DefaultWaitThreshold; got != 15*time.Minute {
-		t.Fatalf("the default wait threshold moved to %s; this test's reset must be past it", got)
-	}
+// TestTheRunnerWaitsForTheResetTheServiceNames: the wait is the service's
+// answer and the runner applies no threshold of its own (spec §"Paid fallback
+// policy"). The reset here is forty minutes away, past the fifteen-minute
+// threshold the retired `credentials.wait_threshold` used to hold, and inside a
+// job whose own timeout is two hours: a runner that still measured the wait
+// would refuse this one and halt a run the service meant to be waited out.
+func TestTheRunnerWaitsForTheResetTheServiceNames(t *testing.T) {
 	cfg := strings.Replace(testutil.FixtureFiles(t)["fugaro.yaml"],
 		"timeouts: { total: 5m, stage: 2m, verify: 1m, finalize_reserve: 30s }",
 		"timeouts: { total: 2h, stage: 30m, verify: 5m, finalize_reserve: 5m }", 1)
@@ -462,7 +453,7 @@ func TestOAuthOnlyIgnoresThreshold(t *testing.T) {
 		t.Fatalf("rec = %+v, err = %v; want a run that waited out the reset", rec, err)
 	}
 	if len(waits) != 1 || waits[0] <= 39*time.Minute || waits[0] > 40*time.Minute {
-		t.Fatalf("waits = %v; want the wait for a reset past the 15m threshold to be taken, whatever its length", waits)
+		t.Fatalf("waits = %v; want the wait for the reset the service named to be taken, whatever its length", waits)
 	}
 }
 
@@ -485,7 +476,7 @@ func TestWaitBeyondTimeoutHalts(t *testing.T) {
 	if rec.Status != runstore.StatusHalted || rec.Halt == nil || rec.Halt.Reason != runstore.HaltNoCredential || rec.Halt.Scope != "run" {
 		t.Fatalf("rec = %+v, halt = %+v; want a halted run with reason %q", rec, rec.Halt, runstore.HaltNoCredential)
 	}
-	for _, want := range []string{reset.UTC().Format(time.RFC3339), "fugaro accounts ls", "credentials.fallback"} {
+	for _, want := range []string{reset.UTC().Format(time.RFC3339), "fugaro accounts ls", "routing table"} {
 		if !strings.Contains(rec.Halt.Detail, want) {
 			t.Errorf("the halt's detail lacks %q: %q", want, rec.Halt.Detail)
 		}

@@ -436,29 +436,28 @@ func TestServiceHasNoAdminRoutes(t *testing.T) {
 // The two tiers are two different questions and both are asked, because the two
 // upstream paths are built by two different helpers: the shared tier's is an
 // allow-list (Check 90's, and a header the client invented cannot ride beside a
-// subscription credential), while the paid tier's is the gateway's usual
-// "everything but the credentials" — and that one would carry this contract's
-// own headers upstream if the call were not read without them.
+// subscription credential), and the paid key's is the provider route's own
+// allow-list — a key reached through the routing chain is one repository's
+// entry, and the entry carries where the call goes and how it is authenticated
+// rather than letting the caller's own headers through (R4, T3a). Neither
+// carries this contract's own headers upstream either, because the call is read
+// without them.
 func TestServiceNeverLogsHeaders(t *testing.T) {
 	const marker = "marker-only-this-call-carried"
 	cases := []struct {
 		name string
-		// paidOnly serves the call from the project's own key: the bundle holds
-		// no shared token, so the cascade has no tier A to consider.
+		// paidOnly serves the call from a paid key, which reaches a call through
+		// the routing chain alone (R4, T3a).
 		paidOnly bool
-		// inventedReaches is whether a header this contract knows nothing about
-		// may reach Anthropic on this tier: the shared tier's allow-list drops
-		// it, and the paid tier's forward-everything rule does not.
-		inventedReaches bool
 	}{
-		{name: "the shared tier", inventedReaches: false},
-		{name: "the project's own key", paidOnly: true, inventedReaches: true},
+		{name: "the shared tier"},
+		{name: "the paid key through the chain", paidOnly: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newSvcWith(t, func(s *svc, _ *Config) {
 				if tc.paidOnly {
-					s.src.docs = [][]byte{testBundlePaidOnlyDoc(t)}
+					paidOnTheChain(t, s)
 				}
 			})
 			runTok, jobTok := s.runToken(), s.jobToken()
@@ -478,8 +477,8 @@ func TestServiceNeverLogsHeaders(t *testing.T) {
 			if got := req.Header.Get("Authorization"); strings.Contains(got, jobTok) {
 				t.Error("the job's ID token reached Anthropic")
 			}
-			if got := req.Header.Get("X-Test-Marker"); (got != "") != tc.inventedReaches {
-				t.Errorf("a header the client invented reached Anthropic: got %v, want %v", got != "", tc.inventedReaches)
+			if got := req.Header.Get("X-Test-Marker"); got != "" {
+				t.Error("a header the client invented reached Anthropic")
 			}
 			for _, value := range []string{runTok, jobTok, marker, fakeCred(t, "default"), fakeCred(t, testAccount), fakeCred(t, "paid")} {
 				if strings.Contains(s.logs.String(), value) {
@@ -548,34 +547,47 @@ func TestServiceStopsOnKillWithoutFallback(t *testing.T) {
 // O4's admission, from the service's side
 // ---------------------------------------------------------------------------
 
+// wantRoutingTableRefusal is the refusal a cascade call gets when the paid key
+// is the only credential left: a 503 whose sentence names the routing chain,
+// and no upstream request. The paid key reaches a call through the chain alone
+// (R4, T3a), so a call the cascade can serve with nothing else is refused and
+// not served — the run waits for a subscription token or the table changes.
+func wantRoutingTableRefusal(t *testing.T, s *svc, resp *http.Response, body []byte) {
+	t.Helper()
+	if resp.StatusCode != StatusUnavailable {
+		t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+	}
+	e := refusal(t, resp.StatusCode, body)
+	if e.Error != ErrorStateUnavailable {
+		t.Errorf("the refusal is %q, want %q", e.Error, ErrorStateUnavailable)
+	}
+	if !strings.Contains(e.Message, "routing chain") {
+		t.Errorf("the refusal %q does not say the paid key is reached through the routing chain", e.Message)
+	}
+	if n := s.up.Count(); n != 0 {
+		t.Errorf("the upstream saw %d requests, want none: nothing was sent", n)
+	}
+}
+
 // TestServiceNeverGivesTierAToUnadmittedRepository is O4's first leg: a
-// repository whose own node names no account is admitted to nothing, and the
-// call is served by the project's own key — which is what the policy admits —
-// or refused, but never by a subscription token the repository's administrator
-// did not admit it to.
+// repository whose own node names no account is admitted to nothing, so no
+// subscription token the repository's administrator did not admit it to can
+// serve the call. What the list is left with is the paid key, which the cascade
+// does not serve (R4, T3a), so the call is refused — and the admission was
+// still ASKED, which is the leg this test holds: an absent child is an empty
+// admission and not a reason to skip the question.
 func TestServiceNeverGivesTierAToUnadmittedRepository(t *testing.T) {
 	s := newSvcWith(t, func(s *svc, _ *Config) {
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto",
 			`"default": {"allow_repos": ["`+testOtherRepo+`"]},
 			"`+testAccount+`": {"allow_repos": ["`+testOtherRepo+`"]}`))
 	})
-	resp, _ := s.call(t, callBody("unadmitted"))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the answer is %d, want the paid key's 200", resp.StatusCode)
-	}
-	if got := resp.Header.Get(HeaderTier); got != TierB {
-		t.Fatalf("%s = %q, want %q: no shared token is admitted to this repository", HeaderTier, got, TierB)
-	}
-	req := s.up.Seen()[0]
-	if got := req.Header.Get("x-api-key"); got != fakeCred(t, "paid") {
-		t.Error("the call did not carry the project's own key")
-	}
-	if got := req.Header.Get("Authorization"); got != "" {
-		t.Error("the call carried a subscription credential")
-	}
-	// The admission is what decided this, and it read no per-repository node:
-	// the accounts' own records are the leg that excludes the repository, and
-	// they are read off the shared node alone (T2, R1).
+	resp, body := s.call(t, callBody("unadmitted"))
+	wantRoutingTableRefusal(t, s, resp, body)
+	// The admission was still asked: the answer is "this repository is admitted
+	// to nothing", and not "the question was skipped". It was read off the
+	// shared node alone — the accounts' own records and the project's list, and
+	// no per-repository record (T2, R1).
 	if got := s.policy.readAdmissions(); len(got) != 0 {
 		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
 	}
@@ -585,18 +597,14 @@ func TestServiceNeverGivesTierAToUnadmittedRepository(t *testing.T) {
 // shared token, so a bundle that holds none is a bundle whose call never asks
 // it. A service that read an admission anyway would be reading a node for an
 // answer it could not use — and, on a repository whose child is missing or
-// unreadable, would refuse a call the project's own key can serve.
+// unreadable, would refuse a call over a node no answer of this call depends
+// on.
 func TestServiceTierBOnlyIgnoresAdmissions(t *testing.T) {
 	s := newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{testBundlePaidOnlyDoc(t)}
 	})
-	resp, _ := s.call(t, callBody("paid-only"))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the answer is %d, want 200", resp.StatusCode)
-	}
-	if got := resp.Header.Get(HeaderTier); got != TierB {
-		t.Errorf("%s = %q, want %q", HeaderTier, got, TierB)
-	}
+	resp, body := s.call(t, callBody("paid-only"))
+	wantRoutingTableRefusal(t, s, resp, body)
 	if got := s.policy.readAdmissions(); len(got) != 0 {
 		t.Errorf("the admissions read were %v, want none: there is no shared token to admit", got)
 	}
@@ -651,16 +659,8 @@ func TestServiceNeverGivesTierAWhenTheProjectNoLongerAdmitsTheRepository(t *test
 			"`+testAccount+`": {"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"]}`))
 		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default", testAccount))
 	})
-	resp, _ := s.call(t, callBody("removed-from-the-allow-list"))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the answer is %d, want the paid key's 200", resp.StatusCode)
-	}
-	if got := resp.Header.Get(HeaderTier); got != TierB {
-		t.Fatalf("%s = %q, want %q: the project no longer admits this repository", HeaderTier, got, TierB)
-	}
-	if got := s.up.Seen()[0].Header.Get("Authorization"); got != "" {
-		t.Error("the call carried a shared token to a repository the project removed")
-	}
+	resp, body := s.call(t, callBody("removed-from-the-allow-list"))
+	wantRoutingTableRefusal(t, s, resp, body)
 	// The admission was still asked: the answer is "this repository is admitted
 	// to nothing", and not "the question was skipped".
 	if got := s.policy.readAdmissions(); len(got) != 0 {
@@ -1311,8 +1311,10 @@ func TestServiceNeverFollowsAnUpstreamRedirect(t *testing.T) {
 	}))
 	defer other.Close()
 
+	// The call goes out on the repository's own paid key through the routing
+	// chain: the paid key reaches a call that way alone (R4, T3a).
 	s := newSvcWith(t, func(s *svc, _ *Config) {
-		s.src.docs = [][]byte{testBundlePaidOnlyDoc(t)}
+		paidOnTheChain(t, s)
 	})
 	cred := fakeCred(t, "paid")
 	s.up.Script = []anthropicfake.Reply{{
@@ -1358,7 +1360,7 @@ func TestServiceNeverFollowsAnUpstreamRedirect(t *testing.T) {
 	if strings.Contains(string(body), cred) {
 		t.Fatalf("the credential reached the client in the redirect's body:\n%s", body)
 	}
-	if got := resp.Header.Get(HeaderCredential); got != "anthropic-api-key" {
+	if got := resp.Header.Get(HeaderCredential); got != s.tierBName(t) {
 		t.Errorf("%s = %q, want the credential that was sent", HeaderCredential, got)
 	}
 	// The relayed answer names the other host: it is the upstream's own
@@ -1393,13 +1395,23 @@ func TestServiceNeverSendsTheCallersTokensUpstream(t *testing.T) {
 		name   string
 		bundle func(*testing.T) []byte
 		tier   string
+		// chain is whether the call goes out on the paid key, which reaches a
+		// call through the routing chain alone (R4, T3a): the fixture wires the
+		// table and the repository's own entry.
+		chain bool
 	}{
-		{"a tier-A call", func(t *testing.T) []byte { return testBundleDoc(t) }, TierA},
-		{"a tier-B call", testBundlePaidOnlyDoc, TierB},
+		{"a tier-A call", func(t *testing.T) []byte { return testBundleDoc(t) }, TierA, false},
+		{"a tier-B call", nil, TierB, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			s := newSvcWith(t, func(s *svc, _ *Config) { s.src.docs = [][]byte{tc.bundle(t)} })
+			s := newSvcWith(t, func(s *svc, _ *Config) {
+				if tc.chain {
+					paidOnTheChain(t, s)
+					return
+				}
+				s.src.docs = [][]byte{tc.bundle(t)}
+			})
 			run, job := s.runToken(), s.jobToken()
 			// The body carries both tokens as a run might have pasted them —
 			// in a message's text — and the two extra headers carry them where

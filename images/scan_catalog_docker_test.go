@@ -108,12 +108,33 @@ func TestScanSecretsOnACatalogShapedImage(t *testing.T) {
 
 	t.Run("a key in the checkout is still refused", func(t *testing.T) {
 		leak := loadScanCatalogImage(t, scanCatalogLeakTag, scanCatalogLeakLayers(t, files))
-		out, err := scanSecrets(t, "scan.sh", leak, nil)
+		// SCAN_REPORT is set the way a catalog build sets it, so this also
+		// pins what the build reads back: one "<rule>\t<path>\t<severity>"
+		// line per finding, never a value the rule matched (internal/backend/
+		// gcp's catalog-scan step copies the report to the step's builder
+		// output, which the CLI prints under the failure line).
+		report := filepath.Join(t.TempDir(), "scan-findings")
+		out, err := scanSecrets(t, "scan.sh", leak, append(os.Environ(), "SCAN_REPORT="+report))
 		if err == nil {
 			t.Fatalf("the scan cleared an image holding a private key at %s:\n%s", scanLeakPath, out)
 		}
 		if !strings.Contains(out, "key.pem") {
 			t.Errorf("the refusal does not name the file the scan found: %s", out)
+		}
+		body, readErr := os.ReadFile(report)
+		if readErr != nil {
+			t.Fatalf("the scan wrote no report to SCAN_REPORT: %v", readErr)
+		}
+		line := strings.TrimSpace(string(body))
+		if fields := strings.Split(line, "\t"); len(fields) != 3 || fields[0] == "" || fields[2] == "" {
+			t.Errorf("the report is %q, want one \"<rule>\\t<path>\\t<severity>\" line", line)
+		} else if fields[1] != scanLeakPath && fields[1] != strings.TrimPrefix(scanLeakPath, "/") {
+			t.Errorf("the report names %q, want the path the key sits at (%s)", fields[1], scanLeakPath)
+		}
+		// The report is printed to the caller: the text Trivy matched must not
+		// be in it. The key's body is the middle line of the fixture PEM.
+		if key := strings.Split(strings.TrimSpace(files["key.pem"]), "\n"); len(key) > 1 && strings.Contains(string(body), key[1]) {
+			t.Errorf("the report carries the text the rule matched: %q", body)
 		}
 	})
 

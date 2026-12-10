@@ -970,6 +970,18 @@ func TestCatalogBuildStepsRunTheScanBeforePromote(t *testing.T) {
 		if !strings.Contains(got.out, "BITBUCKET_TOKEN") {
 			t.Errorf("the failure does not name the variable:\n%s", got.out)
 		}
+		// The report the step hands the caller names the rule, the variable it
+		// matched and the severity, and never the value the variable holds:
+		// that is what the CLI prints, and a value there would put a credential
+		// in a line, a log and a document (CLAUDE.md).
+		for _, want := range []string{"fugaro-env-credential", "BITBUCKET_TOKEN", "CRITICAL"} {
+			if !strings.Contains(got.report, want) {
+				t.Errorf("the scan's report does not name %q:\n%s", want, got.report)
+			}
+		}
+		if strings.Contains(got.report, "fixture") {
+			t.Errorf("the scan's report carries the variable's value:\n%s", got.report)
+		}
 	})
 
 	t.Run("a finding trivy reports fails the build", func(t *testing.T) {
@@ -1056,6 +1068,9 @@ var catalogScanDigest = "sha256:" + strings.Repeat("d", 64)
 type catalogScanRun struct {
 	calls []string
 	out   string
+	// report is what the step copied to $BUILDER_OUTPUT/output, the findings
+	// images/scan.sh wrote to SCAN_REPORT, "" when the step wrote none.
+	report string
 }
 
 // call returns the arguments of the step's first docker call whose subcommand
@@ -1138,6 +1153,10 @@ exit 0
 		"FAKE_DOCKER_CALLS=" + calls, "FAKE_DOCKER_ROOTFS=" + rootfs, "FAKE_DOCKER_CONFIG=" + config,
 		"FAKE_DOCKER_SAVE=" + save,
 		"OUT=" + out, "SCANDIR=" + scan, "TRIVY_CACHE_DIR=" + filepath.Join(dir, "trivy"),
+		// The step copies its report to $BUILDER_OUTPUT/output, which Cloud
+		// Build sets in a real build: the shim stands it in where the smoke
+		// step's own already does.
+		"BUILDER_OUTPUT=" + out,
 	}
 	for _, e := range st.Env {
 		switch {
@@ -1156,6 +1175,12 @@ exit 0
 	run := catalogScanRun{out: string(data)}
 	if raw, err := os.ReadFile(calls); err == nil {
 		run.calls = strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	}
+	// The step copies the scan's report to $BUILDER_OUTPUT/output, which Cloud
+	// Build reads back per step; BUILDER_OUTPUT is out here, as it is for the
+	// smoke step's own shim.
+	if raw, err := os.ReadFile(filepath.Join(out, "output")); err == nil {
+		run.report = string(raw)
 	}
 	return run, err
 }

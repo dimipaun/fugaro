@@ -692,8 +692,9 @@ func TestWorkspaceScopeAnswersOnlyC1sTwoErrorShapes(t *testing.T) {
 // offering is the bundle the member's run is served every credential the
 // workspace holds, which is what R5 and D1298 exist to prevent. The offering is
 // the INTERSECTION — the node's shared entries the bundle carries, narrowed by
-// the member's own policy and by the admission of the repository the run is on —
-// and it is read from the MEMBER's database and from no other.
+// the member's own policy and by that member's account record for the
+// repository the run is on — and it is read from the MEMBER's database and from
+// no other.
 func TestWorkspaceScopeOffersOnlyTheIntersection(t *testing.T) {
 	ctx := context.Background()
 	b := wsPool(t)
@@ -705,10 +706,10 @@ func TestWorkspaceScopeOffersOnlyTheIntersection(t *testing.T) {
 		Name: config.AnthropicSecret, Kind: projectpolicy.SharedKindModel, Projects: []string{wsMemberA},
 	})
 	s := newWS2Scope(t, wsPublished(node))
-	// Member A's own policy admits one of the three, and its repository child
-	// admits it there. Member B's policy admits the second — and this call is
-	// not B's, which is what makes the read's own database part of the test: a
-	// reader that consulted the wrong member would offer two.
+	// Member A's own policy admits one of the three, and its account record
+	// names the run's repository. Member B's policy admits the second — and this
+	// call is not B's, which is what makes the read's own database part of the
+	// test: a reader that consulted the wrong member would offer two.
 	s.setPolicy(wsMemberA, wsPoolName)
 	s.setPolicy(wsMemberB, config.AnthropicKeyAccount)
 
@@ -717,13 +718,13 @@ func TestWorkspaceScopeOffersOnlyTheIntersection(t *testing.T) {
 		t.Fatalf("Offering: %v", err)
 	}
 	if len(got) != 1 || got[0].Name != wsPoolName {
-		t.Errorf("Offering = %v, want just %q: the pool is the intersection of the workspace's share, the member's own policy and the repository's admission", got, wsPoolName)
+		t.Errorf("Offering = %v, want just %q: the pool is the intersection of the workspace's share, the member's own policy and its account record's reach", got, wsPoolName)
 	}
 	if !s.dbs[wsMemberA].read(projectpolicy.PathShared()) {
 		t.Error("the calling member's own policy was not read: the intersection's member leg is that member's database")
 	}
-	if !s.dbs[wsMemberA].read(projectpolicy.PathRepo(wsSlug)) {
-		t.Error("the run's repository child was not read: the admission of the repository the run verified is the member's other leg")
+	if s.dbs[wsMemberA].read(projectpolicy.PathRepo(wsSlug)) {
+		t.Error("the run's repository child was read: the member's other leg is the account's own record, and no per-repository admission node decides")
 	}
 	if len(s.dbs[wsMemberB].paths) != 0 {
 		t.Errorf("another member's database was read (%v): the read is the calling member's own", s.dbs[wsMemberB].paths)
