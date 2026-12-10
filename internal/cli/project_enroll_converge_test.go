@@ -16,6 +16,7 @@ package cli
 // answer the command takes.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -27,7 +28,10 @@ import (
 	"testing"
 
 	accesslib "github.com/dimipaun/fugaro/internal/access"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -131,7 +135,45 @@ func enrolRigWith(t *testing.T, local string, defaultBranch bool) *addRig {
 	r.script["output@installation"] = map[string]any{"stdout": outputsJSON(t)}
 	r.save(t)
 	enrolCheckoutAt(t, enrolCheckoutYAML, defaultBranch)
+	enrolRecords(t, "base")
 	return r
+}
+
+// enrolRecords stands a fake runs bucket in for the real one, holding the build
+// record of each entry named: the enrolment reads it to learn an image is built.
+func enrolRecords(t *testing.T, built ...string) {
+	t.Helper()
+	gcs := gcpfake.NewGCS(t)
+	for _, entry := range built {
+		key, err := gcp.CatalogRecordKey(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := gcs.Bucket(t, "fugaro-runs-proj-1234").Put(t.Context(), key, []byte("{}"), "application/json"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prev := openRecordBucket
+	openRecordBucket = func(context.Context, string) (*blobx.Bucket, error) {
+		return gcs.Bucket(t, "fugaro-runs-proj-1234"), nil
+	}
+	t.Cleanup(func() { openRecordBucket = prev })
+}
+
+// TestReposAddRefusesAnImageNoBuildHasProduced is issue #5124's last comment: a
+// job on a catalog image nobody built fails only in Cloud Run, after the
+// converge, so the command names the build first and changes nothing.
+func TestReposAddRefusesAnImageNoBuildHasProduced(t *testing.T) {
+	r := enrolRig(t)
+	enrolRecords(t)
+	before := readFileString(t, r.cfg)
+	out, _, err := r.enrol(t, enrolRepo, "--no-apply")
+	if err == nil || !strings.Contains(err.Error(), "image build base") || !strings.Contains(err.Error(), "nothing was enrolled") {
+		t.Fatalf("err = %v, want the refusal naming `image build base`\n%s", err, out)
+	}
+	if readFileString(t, r.cfg) != before {
+		t.Error("the refused run wrote the config")
+	}
 }
 
 // enrolLanded commits the gcp_project line the Repository stage wrote into this

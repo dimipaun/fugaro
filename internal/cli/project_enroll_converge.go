@@ -192,6 +192,17 @@ func runProjectReposEnroll(cmd *cobra.Command, o *projectReposOptions, arg strin
 		fmt.Fprintf(cmd.OutOrStdout(), "fugaro.yaml for %s: pull request %s\nmerge it, then run `fugaro project repos add %s` again to finish\n", pluginwire.Printable(arg), safetext.Field(plan.starterPR), arg)
 		return nil
 	}
+	// A job on an image no build has produced is refused by Cloud Run only
+	// after the converge; say the real cause first. An unreadable record is
+	// not a refusal.
+	if plan.imageEntry != "" {
+		switch entry, err := unbuiltCatalogEntry(ctx, lc, []string{plan.imageEntry}); {
+		case err != nil:
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: whether the image of %s is built is not checked: %s\n", pluginwire.Printable(plan.imageEntry), oneLineCLI(err.Error()))
+		case entry != "":
+			return userErr("the image of %s is not built yet, so its job would not start: run `%s image build %s`, then add the repository again; nothing was enrolled", pluginwire.Printable(entry), selfCommand(), pluginwire.Printable(entry))
+		}
+	}
 	reposEnrolmentPlan(cmd.OutOrStdout(), lc, plan)
 	// One question for the whole convergence. Nothing on the command line
 	// answers it — `--yes` is gone (F5, D2403) and `--allow-list-only` takes
