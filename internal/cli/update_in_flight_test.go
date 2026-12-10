@@ -379,6 +379,18 @@ func TestUpdateLeavesARunInFlightRunning(t *testing.T) {
 // the database's leftovers; and a machine with no pause says nothing about one.
 // Each is read off the note the door really printed, over a run really in flight
 // beside the paused one.
+// withoutJobSwitchStep drops the always-kept mapping's step, whose own wording
+// names a paused run and is not a pause the update holds.
+func withoutJobSwitchStep(got string) string {
+	var kept []string
+	for _, l := range strings.Split(got, "\n") {
+		if !strings.Contains(l, "job model switch:") {
+			kept = append(kept, l)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
 func TestUpdateCountsPausedRuns(t *testing.T) {
 	line := func(t *testing.T, paused bool, cancelled bool) string {
 		t.Helper()
@@ -403,7 +415,7 @@ func TestUpdateCountsPausedRuns(t *testing.T) {
 		if !strings.Contains(got, "1 run in flight") {
 			t.Errorf("the note does not count the running run alone over a chain its launcher cancelled: %q", got)
 		}
-		if strings.Contains(got, "paused") {
+		if strings.Contains(withoutJobSwitchStep(got), "paused") {
 			t.Errorf("the note counts a cancelled pause as a run in flight, and the launcher took that chain out of flight (D3197): %q", got)
 		}
 	})
@@ -414,7 +426,7 @@ func TestUpdateCountsPausedRuns(t *testing.T) {
 		// that ended `paused`, which is the half a resume reads.
 		startPausedRunWith(t, r.db, false, runstore.StatusSucceeded, time.Now().Add(time.Hour))
 		got := inFlightLine(t, convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"}))
-		if !strings.Contains(got, "1 run in flight") || strings.Contains(got, "paused") {
+		if !strings.Contains(got, "1 run in flight") || strings.Contains(withoutJobSwitchStep(got), "paused") {
 			t.Errorf("the note counts a node whose run did not end paused as a paused run in flight, and nothing will resume it: %q", got)
 		}
 	})
@@ -441,7 +453,7 @@ func TestUpdateCountsPausedRuns(t *testing.T) {
 	})
 	t.Run("no pause, no line", func(t *testing.T) {
 		got := line(t, false, false)
-		if !strings.Contains(got, "1 run in flight") || strings.Contains(got, "paused") {
+		if !strings.Contains(got, "1 run in flight") || strings.Contains(withoutJobSwitchStep(got), "paused") {
 			t.Errorf("the note says something about a pause over a machine holding none: %q", got)
 		}
 	})
@@ -979,7 +991,7 @@ func TestUpdateInFlightLineNamesTheCredentialsServiceWindow(t *testing.T) {
 		}
 		for _, named := range strings.Split(got, "\n  ")[1:] {
 			if strings.HasPrefix(named, "resident orchestrator:") || strings.HasPrefix(named, "retirement:") ||
-				strings.HasPrefix(named, "model container:") {
+				strings.HasPrefix(named, "model container:") || strings.HasPrefix(named, "job model switch:") {
 				continue
 			}
 			t.Errorf("the note names a step of its own over a run this update leaves where it is: %q\n%s", named, got)
