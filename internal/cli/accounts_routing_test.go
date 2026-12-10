@@ -158,26 +158,21 @@ func TestAccountsCommandsWriteNoAccess(t *testing.T) {
 
 	t.Run("cascade", func(t *testing.T) {
 		path := accountsCascadeHome(t)
-		before := readFileString(t, path)
 
-		// The two members the chain replaced, refused whether or not the value is
-		// one the old vocabulary knew: what a run does when its credential is
-		// exhausted is the chain's own order, and the chain says it at once rather
-		// than after a wait (R4 of the reconciliation).
-		for _, tc := range []struct{ flag, value string }{
+		// The two members the chain replaced are gone from the command entirely
+		// (T3b of docs/credsrv-on-exhausted/): a call that still spells one is an
+		// unknown flag, and the members the cascade still owns are still written —
+		// a command that refused everything would leave the backoff and the two
+		// headroom controls of D142/D153 with no door at all.
+		flags := []struct{ flag, value string }{
 			{"--fallback", "oauth-only"},
 			{"--wait-threshold", "30m"},
-		} {
-			out, _, err := execute(t, "accounts", "cascade", "set", tc.flag, tc.value)
-			if err == nil {
-				t.Fatalf("accounts cascade set %s wrote a member the table owns:\n%s", tc.flag, out)
-			}
-			accountsFixNamed(t, "accounts cascade set "+tc.flag, err.Error())
-			accountsUnchanged(t, "accounts cascade set "+tc.flag, path, before)
 		}
-		// The members the cascade still owns are still written: a command that
-		// refused everything would leave the backoff and the two headroom controls
-		// of D142/D153 with no door at all.
+		for _, tc := range flags {
+			if _, _, err := execute(t, "accounts", "cascade", "set", tc.flag, tc.value); err == nil {
+				t.Fatalf("accounts cascade set %s wrote a member the table owns", tc.flag)
+			}
+		}
 		out, _, err := execute(t, "accounts", "cascade", "set", "--concurrency-per-token", "2")
 		if err != nil {
 			t.Fatalf("accounts cascade set --concurrency-per-token: %v\n%s", err, out)
@@ -193,15 +188,16 @@ func TestAccountsCommandsWriteNoAccess(t *testing.T) {
 // leaves the generic refusal printing a family a person would have to look up
 // (W3) — and the line it answers with is the routing command's, which runs,
 // rather than the retired command's, which refuses.
+//
+// The cascade's two retired members are not here: T3b of
+// docs/credsrv-on-exhausted/ took their writer registration away, so no line
+// from this command is offered for them and the registry row is removed with
+// the rest of the retired keys (T3c).
 func TestRetiredRowsNameTheRoutingCommand(t *testing.T) {
 	for _, key := range []string{
 		"crafts.coder.access",
 		"model_grades.strong.access",
 		"layer.defaults.model_grades.strong.access",
-		"credential_cascade.fallback",
-		"credentials.fallback",
-		"credential_cascade.wait_threshold",
-		"credentials.wait_threshold",
 	} {
 		t.Run(key, func(t *testing.T) {
 			w, ok := settings.WriterOf(key)

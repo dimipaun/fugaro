@@ -301,7 +301,7 @@ func TestPolicyPublishKeepsTheCredentialsBlock(t *testing.T) {
 	}
 	// The operator is told it was kept: that line is the only place a publish
 	// says what it did with the block.
-	if !strings.Contains(out, "credentials kept: fallback auto") {
+	if !strings.Contains(out, "credentials kept: backoff.initial 1m") {
 		t.Errorf("the publish does not say the credentials block was kept:\n%s", out)
 	}
 	// A null member is an absent one to Decode (the two are the same policy), so
@@ -768,8 +768,7 @@ func TestPolicyShowPrintsTheCredentialsBlock(t *testing.T) {
 		"version": projectpolicy.Version,
 		"budget":  map[string]any{"mode": "enforce", "per_run_usd": 5},
 		"credentials": map[string]any{
-			"fallback":              "auto",
-			"wait_threshold":        "90s",
+			"backoff":               map[string]any{"initial": "1m"},
 			"concurrency_per_token": 3,
 		},
 	})
@@ -777,14 +776,14 @@ func TestPolicyShowPrintsTheCredentialsBlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("policy show: %v\n%s", err, out)
 	}
-	for _, want := range []string{"credentials:", "fallback auto", "wait_threshold 90s", "concurrency_per_token 3"} {
+	for _, want := range []string{"credentials:", "backoff.initial 1m", "concurrency_per_token 3"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("policy show does not print %q:\n%s", want, out)
 		}
 	}
 	// A member the node does not write is not printed as one: the line is the
 	// node's members, not the defaults a reader would resolve.
-	if strings.Contains(out, "backoff.initial") {
+	if strings.Contains(out, "backoff.cap") {
 		t.Errorf("policy show invents a member the node does not carry:\n%s", out)
 	}
 	// And a node with no credentials block prints no credentials line.
