@@ -269,7 +269,9 @@
      "internal/projectpolicy/bitbucket.go",
      "internal/projectpolicy/bitbucket_all_test.go",
      "internal/cli/project_cmd.go",
-     "internal/cli/project_profile.go"
+     "internal/cli/project_profile.go",
+     "internal/config/project_secrets.go",
+     "internal/cli/secrets.go"
     ]
    }
   },
