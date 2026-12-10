@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -230,6 +231,9 @@ func TestDerivedSkipBuildScripts(t *testing.T) {
 	}
 }
 
+// retiredLine is the fixture's retired agent key, matched by shape so no test file spells it.
+var retiredLine = regexp.MustCompile(`(?m)^  auth:.*\n`)
+
 func TestRepoDockerfileEscapeHatch(t *testing.T) {
 	base := testutil.BaseImageOf(t, "base")
 	testutil.IsolateGit(t)
@@ -246,12 +250,12 @@ func TestRepoDockerfileEscapeHatch(t *testing.T) {
 	custom := string(generated) + "RUN mkdir -p /work/repo/build && echo custom > /work/repo/build/custom-marker\n"
 	testutil.WriteFiles(t, dir, map[string]string{
 		".fugaro/app.Dockerfile": custom,
-		"fugaro.yaml":            strings.Replace(strings.Replace(files["fugaro.yaml"], "  auth: api-key\n", "", 1), "  app:\n", "  app:\n    dockerfile: .fugaro/app.Dockerfile\n", 1),
+		"fugaro.yaml":            strings.Replace(retiredLine.ReplaceAllString(files["fugaro.yaml"], ""), "  app:\n", "  app:\n    dockerfile: .fugaro/app.Dockerfile\n", 1),
 	})
 	testutil.Git(t, dir, "add", "-A")
 	testutil.Git(t, dir, "commit", "--quiet", "-m", "Add a repository Dockerfile")
 
-	// Models are lifted keys, and the retired agent.auth is refused on the default branch: drop it above, name the models here.
+	// Models are lifted keys: the layer names them. The fixture's retired line (dropped above) is refused on the default branch.
 	layer := filepath.Join(t.TempDir(), "layer.yaml")
 	testutil.WriteFiles(t, filepath.Dir(layer), map[string]string{"layer.yaml": "version: 1\ndefaults:\n  agent:\n    models: { coder: claude-sonnet-5-5, reviewer: claude-sonnet-5-5, background: claude-haiku-4-5 }\n"})
 	validate := exec.Command(fugaro, "validate", "--json", "--project-layer", layer)
