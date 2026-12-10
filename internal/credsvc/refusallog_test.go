@@ -257,8 +257,17 @@ func TestRefusalLogNamesTheReadThatFailed(t *testing.T) {
 	}
 }
 
-// TestTheRefusalLogLeavesTheCandidateListsOwnFailureUnlabelled: the repository's
-// own node cannot be read, and the refusal of it is the candidate list's — the
+// unreadableOffering is a scope whose own pool cannot be read: the candidate
+// list's first step fails, and the refusal is that step's — the one failure on
+// this path the service has no sentence of its own for.
+type unreadableOffering struct{ err error }
+
+func (o unreadableOffering) Offering(context.Context, *Bundle) ([]creds.Credential, error) {
+	return nil, o.err
+}
+
+// TestTheRefusalLogLeavesTheCandidateListsOwnFailureUnlabelled: the scope's own
+// pool cannot be read, and the refusal of it is the candidate list's — the
 // crafts narrow the list and the admissions fill it, and the one sentence they
 // share names the read for the operator ("the repository's admissions could not
 // be read", server.go's admissions branch), so the line carries that sentence
@@ -268,9 +277,11 @@ func TestRefusalLogNamesTheReadThatFailed(t *testing.T) {
 // read="" as "no read failed" — here a read did, and the sentence says which.
 func TestTheRefusalLogLeavesTheCandidateListsOwnFailureUnlabelled(t *testing.T) {
 	sentinel := fakeCred(t, "sentinel")
-	s, auditLog := refusalSvc(t, func(s *svc, _ *Config) {
-		s.policy.admErr = &refusalTestErr{text: "reading " + sentinel + " failed"}
-	})
+	s, auditLog := refusalSvc(t, nil)
+	s.server.resolver = resolverWithout{
+		inner:    installationResolver{s: s.server},
+		offering: unreadableOffering{err: &refusalTestErr{text: "reading " + sentinel + " failed"}},
+	}
 
 	resp, body := s.call(t, callBody("refused"))
 	if resp.StatusCode != StatusUnavailable {

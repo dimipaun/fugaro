@@ -207,8 +207,12 @@ type CatalogCheckRepoSpec struct {
 	// Workflow is the name the build's smoke spec is rendered for: an entry is
 	// not a workflow, and image.SpecForCloud reads a config only to check that
 	// the name it is given exists, so this is the repository's own first.
-	Workflow            string `json:"workflow"`
-	BuildServiceAccount string `json:"build_service_account"`
+	//
+	// No build account is written here any more (D3815, D3817): every build
+	// this job submits runs as the project's build identity, and no repository
+	// has an account of its own. The job's reader still carries the field and
+	// ignores it, so a spec an older update wrote is read rather than refused.
+	Workflow string `json:"workflow"`
 	// grantedGitSecretID is the credential the build identity's grant names
 	// whether or not the repository's own copy won (see catalogCheckRepo); the
 	// job's wire format never carries it.
@@ -699,9 +703,8 @@ func catalogCheckRepo(lc *localcfg.Config, name string, containers map[string]st
 	return CatalogCheckRepoSpec{
 		Repo: name, Slug: slug, Provider: r.Provider, RepoURL: url, BaseBranch: branch,
 		GitSecretID: id, GitUser: gitUser, GitHubAppID: r.GitHubAppID,
-		grantedGitSecretID:  granted,
-		Workflow:            workflows[0],
-		BuildServiceAccount: serviceAccountEmail(gcp.BuildServiceAccountID(slug), lc.GCPProject),
+		grantedGitSecretID: granted,
+		Workflow:           workflows[0],
 	}, true, nil
 }
 

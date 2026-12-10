@@ -28,12 +28,6 @@ const refreshYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nage
 	"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n" +
 	"  api: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
-// cloneRefreshYAML is acme/app with one checkout: clone workflow (no
-// legacy base:), for the review-fix test that refresh asks for the base
-// kind, never the legacy kind a bare w.Base would give.
-const cloneRefreshYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
-	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n"
-
 func useVersion(t *testing.T, v string) {
 	t.Helper()
 	old := Version

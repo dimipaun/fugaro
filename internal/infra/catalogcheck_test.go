@@ -186,8 +186,8 @@ func TestCatalogCheckAssignsEveryEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if app.Slug != slug || app.BuildServiceAccount != gcp.BuildServiceAccountID(slug)+"@proj-1234.iam.gserviceaccount.com" {
-		t.Errorf("acme/app is %s built as %s, want %s and its own build account", app.Slug, app.BuildServiceAccount, slug)
+	if app.Slug != slug {
+		t.Errorf("acme/app's slug is %s, want %s", app.Slug, slug)
 	}
 	if app.Provider != gitprov.KindBitbucket || app.GitUser != bitbucket.GitUsername ||
 		app.RepoURL != "https://bitbucket.org/acme/app.git" || app.BaseBranch != "main" {

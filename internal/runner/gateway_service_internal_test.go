@@ -235,7 +235,7 @@ func TestExecUnchanged(t *testing.T) {
 // launcher has.
 //
 // The cascade file is no longer a case of its own here: a cloud run reads no
-// agent.auth (RA10, R1), so a run the service would serve is refused for the
+// auth (RA10, R1), so a run the service would serve is refused for the
 // missing address whatever its file says. serviceUpstream's own D147 sentence
 // is reached only where the address is there and the upstream is built, which
 // is the review class's arm (modelAuth) rather than a coding run's.

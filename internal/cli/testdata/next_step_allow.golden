@@ -87,8 +87,6 @@ image_refresh_rules.go	with fugaro image build
 image_refresh_steps.go	fugaro update in this checkout deploys it
 image_refresh_steps.go	next fugaro update
 image_survey.go	fugaro update publishes it
-imagecheck.go	run fugaro config publish
-imagecheck.go	run fugaro update
 imagecheck.go	with fugaro image build
 init.go	rerun fugaro update
 init.go	run fugaro image build
