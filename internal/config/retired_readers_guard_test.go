@@ -24,7 +24,7 @@ import (
 // included, which CM8 and CM4 replace; neither of those SERVES a call, which
 // here is the credentials service's act of answering one with a credential and
 // a model. What this guard holds is the rule release 1 is: what serves a call
-// no longer chooses its credential by `agent.auth` or by a craft's or a grade's
+// no longer chooses its credential by `auth` or by a craft's or a grade's
 // access -- the project's routing table and its pools do (R3, D3171).
 //
 // A directory is swept whole, so a reader added in a file beside the walk is
@@ -77,10 +77,10 @@ var retiredKeyReaders = []struct {
 // TestNoReaderOfTheRetiredKeys is the guard on the serving path's half of the
 // migration's promise (R3, D3171, F46): once `fugaro update` has written the
 // project's routing table, a call is served by it and by its pools, and nothing
-// that serves a call reads the run's `agent.auth`, a craft's access or a
+// that serves a call reads the run's `auth`, a craft's access or a
 // grade's access again.
 //
-// A reader is a selector of the run's own configuration -- `Agent.Auth`,
+// A reader is a selector of the run's own configuration -- `auth`,
 // `Agent.Crafts....Access`, `Agent.ModelGrades....Access` -- or a call to
 // craft.LegacyAccess, which is the retired vocabulary read as a whole. The
 // sweep is over the syntax and not over types, so a value passed under another

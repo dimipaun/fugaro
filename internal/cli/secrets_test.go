@@ -1622,7 +1622,7 @@ func secretsMissingByName(list []lsEntry) map[string]bool {
 	return got
 }
 
-// appCheckoutAuth is appCheckout with agent.auth set to auth.
+// appCheckoutAuth is appCheckout with auth set to auth.
 func appCheckoutAuth(t *testing.T, auth string) {
 	t.Helper()
 	appCheckout(t)

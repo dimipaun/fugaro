@@ -5,7 +5,7 @@ package infra
 //
 //   - TestSpecFromTheTable — what a job mounts and whether it is told about the
 //     credentials service come from the table and the pools and not from
-//     agent.auth: no secret is mounted for a served source, the admission is
+//     auth: no secret is mounted for a served source, the admission is
 //     read per repository, and the release-1 bridge is what the same repository
 //     plans without a table.
 //   - TestTheServiceIsPlannedVertexWhereNamed — the installation plans Vertex
@@ -170,10 +170,10 @@ func mountKindsOf(mounts []string) (claude, provider, other []string) {
 
 // TestSpecFromTheTable is CS11's first clause: the infra spec derives what a job
 // mounts and whether it is told about the service from the table and the pools,
-// not from agent.auth.
+// not from auth.
 //
 // The facts it pins, in order: a repository the table serves mounts no model
-// credential at all and is told about the service, whatever its agent.auth says
+// credential at all and is told about the service, whatever its auth says
 // (the fixture's is `api-key`, whose own arm mounts the Anthropic key and the
 // provider's key); a repository the table's sources are not admitted to is
 // served the same as the bridge — nothing about the job is planned from a chain
@@ -248,7 +248,7 @@ func TestSpecFromTheTable(t *testing.T) {
 // — the fact `fugaro update` records as repos.<repo>.vertex and the installation
 // enables the Vertex AI API from — is the routing table's answer once the
 // project publishes one, and never the vertex default a fugaro.yaml that names
-// no agent.auth resolves to (owner 2026-12-06). Without a table the old rule
+// no auth resolves to (owner 2026-12-06). Without a table the old rule
 // stands: the file's own auth, the release-1 bridge.
 func TestAVertexRecordFollowsTheTableOnceOneGoverns(t *testing.T) {
 	// An empty agent block is a file naming no auth: it resolves to
@@ -420,7 +420,7 @@ func chainProjectLC(budget string) string {
 // what a `vertex` repository gets, the installation's own block handed to every
 // repository of it (CredentialsServiceAddress(installed, "vertex"), D3326/F17).
 //
-// A repository's file could once set agent.auth and the release-1 bridge read
+// A repository's file could once set auth and the release-1 bridge read
 // it; the key is retired and the field is gone (RA20, A2, R1), so the switch
 // has nothing left to read but the table.
 func TestServiceSwitchIsTheChainArm(t *testing.T) {

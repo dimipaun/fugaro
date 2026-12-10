@@ -237,7 +237,7 @@ func TestAccountsLsExcludesUnlistedRepo(t *testing.T) {
 func TestAccountsLsDefaultsToCheckoutOrigin(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, claudeAccountsConfig)
-	oauthCheckout(t, f, "")
+	otherCheckout(t, f)
 	out, _, err := execute(t, "accounts", "ls", "--json")
 	if err != nil {
 		t.Fatal(err)

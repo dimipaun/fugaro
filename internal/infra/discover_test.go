@@ -142,15 +142,27 @@ func legacyDisplay(ws WorkflowSpec) string { return gcp.LegacyJobSADisplayName(w
 func newDisplay(ws WorkflowSpec) string    { return ws.ServiceAccount.DisplayName }
 
 // m5 adds what an earlier M5 apply made for spec: the repository's
-// registry, its build account and its check job.
+// registry and its build account. The check job it also made is seeded by the
+// tests that need it; no spec plans one any more (D3817), so discovery neither
+// finds nor imports it.
 func (f *cloud) m5(t *testing.T, spec RepoSpec) {
 	t.Helper()
 	f.ar.AddRepository(spec.GCPProject, spec.Region, spec.Registry.RepositoryID, with(managed, gcp.LabelRepo, spec.Label))
 	f.iam.AddServiceAccount(spec.GCPProject, spec.BuildServiceAccountEmail, spec.BuildServiceAccount.DisplayName)
-	if spec.Check != nil {
-		f.run.SetJob(spec.Check.Job, with(managed, gcp.LabelRepo, spec.Label, gcp.LabelRole, gcp.RoleCheck), spec.Check.Image)
-		f.sched.SetJob(spec.GCPProject, spec.Check.SchedulerRegion, spec.Check.SchedulerJob, checkRunURI(spec), spec.Installation.SchedulerServiceAccount)
+}
+
+// checkJob seeds the per-repository daily check job and its Scheduler job an
+// installation a release behind still holds. No spec plans either any more
+// (D3817), so this is what the retirement reads, never something discovery
+// adopts or readiness deploys.
+func (f *cloud) checkJob(t *testing.T, spec RepoSpec) {
+	t.Helper()
+	if spec.Check == nil {
+		t.Fatal("the fixture must carry the check spec a release behind built")
 	}
+	f.run.SetJob(spec.Check.Job, with(managed, gcp.LabelRepo, spec.Label, gcp.LabelRole, gcp.RoleCheck), spec.Check.Image)
+	uri := "https://run.googleapis.com/v2/projects/" + spec.GCPProject + "/locations/" + spec.Region + "/jobs/" + spec.Check.Job + ":run"
+	f.sched.SetJob(spec.GCPProject, spec.Check.SchedulerRegion, spec.Check.SchedulerJob, uri, spec.Installation.SchedulerServiceAccount)
 }
 
 // m5Installation adds what an earlier M5 installation apply made, which
@@ -170,13 +182,13 @@ func (f *cloud) m5Installation(inst InstallationSpec) {
 	f.logs.AddBucket(inst.Project, "global", LogBucket, "ACTIVE", LogBucketDescription)
 }
 
+// sandboxSpec is acme/sandbox as an installation an earlier release made it:
+// the M5 cloud these tests seed (f.m5) is that release's, so the spec that
+// describes it carries the per-repository image machinery that release planned
+// (legacyM5Spec). Repo plans none of it any more (D3817).
 func sandboxSpec(t *testing.T) RepoSpec {
 	t.Helper()
-	rs, err := Repo(sandboxInputs(t, m5Additions))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rs
+	return legacyM5Spec(t, sandboxInputs(t, m5Additions), "web")
 }
 
 func importMap(im Imports) map[string]string {
@@ -198,13 +210,12 @@ func TestDiscoverImportsOwned(t *testing.T) {
 	}
 	web := spec.Workflows["web"]
 	p := "projects/proj-1234/"
+	// The repository's registry, its build account and its daily check job are
+	// not imported: the plan names none of them any more (D3817), so a copy in
+	// the cloud is nothing this root holds.
 	want := map[string]string{
 		`module.repo.google_secret_manager_secret.this["bitbucket-token"]`:   p + "secrets/" + spec.Secrets["bitbucket-token"],
 		`module.repo.google_secret_manager_secret.this["sandbox-probe"]`:     p + "secrets/" + spec.Secrets["sandbox-probe"],
-		`module.repo.google_artifact_registry_repository.images[0]`:          p + "locations/us-east5/repositories/" + spec.Registry.RepositoryID,
-		`module.repo.google_service_account.build[0]`:                        p + "serviceAccounts/" + spec.BuildServiceAccountEmail,
-		`module.repo.google_cloud_run_v2_job.check[0]`:                       p + "locations/us-east5/jobs/" + spec.Check.Job,
-		`module.repo.google_cloud_scheduler_job.check[0]`:                    p + "locations/" + spec.Check.SchedulerRegion + "/jobs/" + spec.Check.SchedulerJob,
 		`module.repo.module.workflow["web"].google_service_account.job`:      p + "serviceAccounts/" + web.ServiceAccountEmail,
 		`module.repo.module.workflow["web"].google_cloud_run_v2_job.this[0]`: p + "locations/us-east5/jobs/" + web.Job,
 	}
@@ -301,12 +312,6 @@ func TestDiscoverRefusesOtherRepoJob(t *testing.T) {
 	f.run.SetJob(web.Job, with(web.Labels, gcp.LabelWorkflow, "api"), "img")
 	_, _, err = DiscoverRepo(context.Background(), f.c, spec)
 	foreign(t, err, web.Job, "fugaro_workflow=api")
-
-	// The check job must carry the check role.
-	f.run.SetJob(web.Job, web.Labels, "img")
-	f.run.SetJob(spec.Check.Job, with(managed, gcp.LabelRepo, spec.Label), spec.Check.Image)
-	_, _, err = DiscoverRepo(context.Background(), f.c, spec)
-	foreign(t, err, spec.Check.Job, "fugaro_role=none")
 }
 
 func TestDiscoverRefusesSADisplayName(t *testing.T) {
@@ -316,13 +321,6 @@ func TestDiscoverRefusesSADisplayName(t *testing.T) {
 	web := spec.Workflows["web"]
 	_, _, err := DiscoverRepo(context.Background(), f.c, spec)
 	foreign(t, err, web.ServiceAccountEmail, "Someone else's account")
-
-	// A build account must carry the build display name.
-	f = newCloud(t)
-	f.bootstrap(t, spec, newDisplay)
-	f.iam.AddServiceAccount(spec.GCPProject, spec.BuildServiceAccountEmail, gcp.JobSADisplayName(spec.Slug, "web"))
-	_, _, err = DiscoverRepo(context.Background(), f.c, spec)
-	foreign(t, err, spec.BuildServiceAccountEmail)
 }
 
 func TestDiscoverAcceptsLegacySADisplayName(t *testing.T) {
@@ -890,46 +888,6 @@ func TestDiscoverRefusesForeignSingletons(t *testing.T) {
 	}
 }
 
-// After fugaro update --forget, the repository's Scheduler job is still
-// there, in the scheduler region, and is imported by its name and target.
-func TestDiscoverImportsSchedulerJob(t *testing.T) {
-	ctx := context.Background()
-	spec := sandboxSpec(t)
-	if spec.Check == nil || spec.Check.SchedulerRegion == spec.Region {
-		t.Fatalf("the fixture needs a check in another region than the job's: %+v", spec.Check)
-	}
-	f := newCloud(t)
-	f.bootstrap(t, spec, newDisplay)
-	f.m5(t, spec)
-	im, _, err := DiscoverRepo(ctx, f.c, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "projects/proj-1234/locations/" + spec.Check.SchedulerRegion + "/jobs/" + spec.Check.SchedulerJob
-	if got := importMap(im)["module.repo.google_cloud_scheduler_job.check[0]"]; got != want {
-		t.Errorf("scheduler job import = %q, want %q", got, want)
-	}
-
-	// One under our name that starts another job, or as another account,
-	// isn't ours.
-	for name, set := range map[string]func(*cloud){
-		"target": func(f *cloud) {
-			f.sched.SetJob(spec.GCPProject, spec.Check.SchedulerRegion, spec.Check.SchedulerJob, "https://example.com/", spec.Installation.SchedulerServiceAccount)
-		},
-		"account": func(f *cloud) {
-			f.sched.SetJob(spec.GCPProject, spec.Check.SchedulerRegion, spec.Check.SchedulerJob, checkRunURI(spec), "x@proj-1234.iam.gserviceaccount.com")
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newCloud(t)
-			f.bootstrap(t, spec, newDisplay)
-			set(f)
-			_, _, err := DiscoverRepo(ctx, f.c, spec)
-			foreign(t, err, "Cloud Scheduler job "+spec.Check.SchedulerJob)
-		})
-	}
-}
-
 // The singletons' lookups fail closed too: a 403 or a 500 is a remote
 // error, never "doesn't exist".
 func TestSingletonLookupsFailClosed(t *testing.T) {
@@ -942,7 +900,6 @@ func TestSingletonLookupsFailClosed(t *testing.T) {
 		// The log bucket's read is the listing across every location, not a
 		// get: a bucket's location is not derivable from its ID (LP6, R5).
 		{"log bucket", "/locations/-/buckets"},
-		{"scheduler job", "/jobs/" + spec.Check.SchedulerJob},
 	} {
 		for _, code := range []int{http.StatusForbidden, http.StatusInternalServerError} {
 			t.Run(fmt.Sprintf("%s %d", tc.name, code), func(t *testing.T) {
@@ -955,12 +912,7 @@ func TestSingletonLookupsFailClosed(t *testing.T) {
 				f.bootstrap(t, spec, newDisplay)
 				f.m5(t, spec)
 				f.m5Installation(inst)
-				var im Imports
-				if tc.name == "scheduler job" {
-					im, _, err = DiscoverRepo(ctx, c, spec)
-				} else {
-					im, err = DiscoverInstallation(ctx, c, inst)
-				}
+				im, err := DiscoverInstallation(ctx, c, inst)
 				var ue *UserError
 				if err == nil || errors.As(err, &ue) || len(im.List) != 0 {
 					t.Errorf("err = %v, imports %v; want a remote error and no imports", err, im.List)
@@ -975,14 +927,10 @@ func TestDiscoverRefusesUnlabelledRegistry(t *testing.T) {
 	f := newCloud(t)
 	spec := sandboxSpec(t)
 	f.bootstrap(t, spec, newDisplay)
-	f.ar.AddRepository("proj-1234", "us-east5", spec.Registry.RepositoryID, managed)
-	_, _, err := DiscoverRepo(ctx, f.c, spec)
-	foreign(t, err, spec.Registry.RepositoryID, "fugaro_repo=none")
-
 	inst := installationSpec(t)
 	f.gcs.AddBucket(inst.RunsBucket, testProjectNumber, managed)
 	f.ar.AddRepository("proj-1234", "us-east5", BaseRegistry, nil)
-	_, err = DiscoverInstallation(ctx, f.c, inst)
+	_, err := DiscoverInstallation(ctx, f.c, inst)
 	foreign(t, err, BaseRegistry, "fugaro=none")
 
 	// An unmarked legacy registry is not ours to adopt, and nothing plans
@@ -1220,14 +1168,11 @@ func TestReadinessWaitsForImageAndSecrets(t *testing.T) {
 	}
 }
 
-// TestReadinessGatesCheckJob: the check job's gate and the fix line the
-// operator is handed for its unversioned credential. The check job mounts the
-// provider credential at latest, which Cloud Run checks when it creates the
-// job, so a check job that exists is reported missing that credential until it
-// has a version — and D1900 (IS2) is what the rest of the gate is now: the job
-// is not emitted, so nothing about the credential brings one into being, and
-// only a cloud that already holds one keeps it (TestNoRepoCheckJobEmitted is
-// the emission rule itself).
+// TestReadinessGatesCheckJob: the fix line the operator is handed for the
+// credential the check spec's job would mount. D3817 removed the per-repository
+// check job from the plan, so this spec is the one a release behind built and
+// the job is never deployed; what is left to pin is the message a repository
+// whose git credential has no version is told, over the fixture's own spec.
 //
 // The assertion pins the whole command, not a prefix of it: the check job's
 // credential is the sandbox's git token, which is the one reserved name D2's
@@ -1310,94 +1255,39 @@ func TestReadinessGatesCheckJob(t *testing.T) {
 	if got, missing := gate(f); got.Check.DeployJob || len(missing) != 0 {
 		t.Errorf("with the credential and no check job in the cloud: deploy %v, missing %+v", got.Check.DeployJob, missing)
 	}
-
-	// An existing check job is never removed by the gate: a missing
-	// credential version is only a warning.
-	f = newCloud(t)
-	f.gcs.AddBucket(spec.Installation.RunsBucket, testProjectNumber, managed)
-	f.seedVersions(spec)
-	f.m5(t, spec)
-	got, missing = gate(f)
-	if !got.Check.DeployJob || len(missing) != 1 || !missing[0].Deployed || !strings.Contains(missing[0].String(), "stays deployed") {
-		t.Errorf("an existing check job: deploy %v, missing %+v", got.Check.DeployJob, missing)
-	}
 }
 
-// TestNoRepoCheckJobEmitted: D1900 (2026-11-09) disables repo-level images
-// and keeps the code, so the per-repository daily image check job -- whose
-// whole work is rebuilding the repository's own image on a schedule -- is no
-// longer emitted. A repository that has none gets none: the readiness output
-// says deploy_job false, Addresses names none of the three resources
-// check.tf declares, and the plan of the repository root therefore creates no
-// job, no invoker grant and no Scheduler job.
+// TestNoRepoCheckJobEmitted: D3817 removes the per-repository daily image
+// check job outright -- the whole of its work was rebuilding the repository's
+// own derived tag, which no job runs any more. No spec emits one, so Addresses
+// names none of the three resources check.tf declared, and the plan of the
+// repository root creates no job, no invoker grant and no Scheduler job.
 //
-// The other half is the one that keeps `fugaro update` converging (the HARD
-// RULE): a repository that already has one keeps it. check.tf's count reads
-// the same deploy_job, so a false one for a job the state holds would be a
-// destroy of a deletion-protected job, and an address the state holds that
-// the spec stops producing is a retirement -- D1194's second command, which
-// is not this task's (nothing is deleted).
+// The cloud holding one changes nothing: discovery does not adopt it (nothing
+// this root holds), so the address the state carries is a retirement the
+// update's own flow takes (retire.go).
 func TestNoRepoCheckJobEmitted(t *testing.T) {
 	ctx := context.Background()
 	spec := sandboxSpec(t)
 	if spec.Check == nil {
-		t.Fatal("the fixture must carry a check spec: this test is about the job it would emit")
+		t.Fatal("the fixture must carry the check spec a release behind built: this test is about the job it would have emitted")
 	}
-	creds := slices.Sorted(maps.Values(spec.Check.SecretEnv))
-	if len(creds) != 1 {
-		t.Fatalf("check secrets = %v, want the provider credential alone", creds)
-	}
-	// A fresh repository, with the credential the check job mounts stored:
-	// nothing but the emission rule below decides.
-	f := newCloud(t)
-	f.gcs.AddBucket(spec.Installation.RunsBucket, testProjectNumber, managed)
-	f.seedVersions(spec, creds[0])
-	_, ex, err := DiscoverRepo(ctx, f.c, spec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ex.CheckJob {
-		t.Fatal("this fixture's cloud must hold no check job")
-	}
-	got, _, err := Readiness(ctx, f.c, spec, ex, false, "update")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Check == nil {
-		t.Fatal("the check spec left the readiness output: discovery reads it to find a job an earlier release made")
-	}
-	if got.Check.DeployJob {
-		t.Error("a repository with no check job must emit none (D1900)")
-	}
-	for _, a := range got.Addresses() {
+	for _, a := range spec.Addresses() {
 		if strings.Contains(a, "check") {
 			t.Errorf("the spec still produces %s, which check.tf would deploy", a)
 		}
 	}
-
-	// A repository that already has one keeps it, and every address the state
-	// holds stays in the spec: this is what leaves the update planning no
-	// destroy and no retirement.
-	g := newCloud(t)
-	g.gcs.AddBucket(spec.Installation.RunsBucket, testProjectNumber, managed)
-	g.seedVersions(spec)
-	g.m5(t, spec)
-	_, ex, err = DiscoverRepo(ctx, g.c, spec)
+	f := newCloud(t)
+	f.bootstrap(t, spec, newDisplay)
+	f.checkJob(t, spec)
+	im, _, err := DiscoverRepo(ctx, f.c, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !ex.CheckJob {
-		t.Fatal("the fixture's own apply must be found: it is the job this half keeps")
-	}
-	kept, _, err := Readiness(ctx, g.c, spec, ex, false, "update")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !kept.Check.DeployJob {
-		t.Error("an existing check job must stay deployed: nothing here deletes one")
-	}
-	if !slices.Contains(kept.Addresses(), "module.repo.google_cloud_run_v2_job.check[0]") {
-		t.Errorf("the spec no longer produces the deployed check job: %v", kept.Addresses())
+	for _, i := range im.List {
+		if strings.Contains(i.To, "check") {
+			t.Errorf("discovery imports %s: no spec holds it any more (D3817)", i.To)
+		}
 	}
 }
 
@@ -1466,7 +1356,6 @@ func TestLookupsFailClosed(t *testing.T) {
 		{"bucket policy", "/b/" + spec.Installation.RunsBucket + "/iam", false},
 		{"secret", "/secrets/" + spec.Secrets["sandbox-probe"], false},
 		{"secret policy", ":getIamPolicy", false},
-		{"registry", "/repositories/" + spec.Registry.RepositoryID, false},
 		{"account", "/serviceAccounts/" + web.ServiceAccountEmail, false},
 		{"job", "/jobs/" + web.Job, false},
 		{"tag", "/tags/latest", true},
@@ -1608,13 +1497,11 @@ const noListProviderLC = `providers:
     models: ["x/*"]
 `
 
+// projectSpec is sandboxSpec with extra projection configuration: the same
+// installation an earlier release made, so it carries the machinery too.
 func projectSpec(t *testing.T, extraLC string) RepoSpec {
 	t.Helper()
-	rs, err := Repo(sandboxInputs(t, m5Additions+extraLC))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rs
+	return legacyM5Spec(t, sandboxInputs(t, m5Additions+extraLC), "web")
 }
 
 // seedProjectSecret stores the project copy of logical, correctly labelled,
@@ -2029,49 +1916,6 @@ func TestReadinessOmitsUnresolvableMountFromExistingJob(t *testing.T) {
 	}
 	if strings.Contains(ws.Env[runner.SecretEnvsVar], env) {
 		t.Errorf("%s = %q, still names %s: the redaction list must be recomputed", runner.SecretEnvsVar, ws.Env[runner.SecretEnvsVar], env)
-	}
-}
-
-// P7a for the check job (readiness.go's own branch, review L3): the check
-// job runs as the build account from the base image, so an unresolvable entry
-// left in its secret_env points secret_key_ref at a secret with zero
-// versions, and its daily rebuild fails with no way to see why. The workflow
-// jobs' half of P7a is the test above; this one fails if the check job's
-// branch is disabled, which no test caught before.
-func TestReadinessOmitsUnresolvableMountFromExistingCheckJob(t *testing.T) {
-	f := newCloud(t)
-	spec := projectSpec(t, projectSecretLC)
-	f.bootstrap(t, spec, legacyDisplay)
-	f.m5(t, spec) // the check job exists
-	var gitEnv string
-	for env, logical := range spec.Check.SecretEnv {
-		if logical == "bitbucket-token" {
-			gitEnv = env
-		}
-	}
-	if gitEnv == "" {
-		t.Fatalf("the sandbox fixture's check job mounts no bitbucket-token: %v", spec.Check.SecretEnv)
-	}
-	// No version anywhere: the repo copy is unversioned and no project copy
-	// exists.
-	f.sm.Seed(spec.Secrets["bitbucket-token"], with(managed, gcp.LabelRepo, spec.Label, gcp.LabelSecret, "bitbucket-token"), nil)
-	got, missing, _ := readinessOf(t, f, spec)
-	if _, ok := got.Check.SecretEnv[gitEnv]; ok {
-		t.Errorf("the existing check job still mounts %s: %v", gitEnv, got.Check.SecretEnv)
-	}
-	if env := config.ReservedSecrets["bitbucket-token"]; env != gitEnv {
-		t.Errorf("the git credential's env name is %s, not %s", env, gitEnv)
-	}
-	if !got.Check.DeployJob {
-		t.Error("the check job must stay deployed: check.tf's count would destroy it outright")
-	}
-	if !slices.ContainsFunc(missing, func(m Missing) bool {
-		return m.Check && m.Kind == MissingSecret && m.Deployed && strings.Contains(m.Reason, "bitbucket-token")
-	}) {
-		t.Errorf("missing = %v, want a Deployed MissingSecret for the check job", missing)
-	}
-	if strings.Contains(got.Check.Env[runner.SecretEnvsVar], gitEnv) {
-		t.Errorf("%s = %q, still names %s: the redaction list must be recomputed", runner.SecretEnvsVar, got.Check.Env[runner.SecretEnvsVar], gitEnv)
 	}
 }
 

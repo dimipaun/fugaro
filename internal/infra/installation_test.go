@@ -253,7 +253,7 @@ func TestInstallationCredentialsServiceVars(t *testing.T) {
 			got.FirebaseProject, got.RTDBURL, credentialsFP)
 	}
 	if got := doc.CredentialsService.JobAccounts; len(got) != 1 || got[0] != (CredentialsJob{Provider: "bitbucket", Repo: "acme/sandbox"}) {
-		t.Errorf("credentials_service.job_accounts = %+v, want the config's one repository job (bitbucket acme/sandbox, naming no workflow, J5d-a): the service binds a caller to its repository, and an empty table refuses every caller", got)
+		t.Errorf("credentials_service.job_accounts = %+v, want the config's one repository job (bitbucket acme/sandbox, naming no workflow, J5d-a): the service binds a caller to its repository through the row's provider and repository", got)
 	}
 	if doc.CredentialsService.URL != "" {
 		t.Errorf("credentials_service.url = %q, want it empty on the spec the stage writes to CREATE the service: Cloud Run assigns the URL, and the stage fills it on the apply after this one (fillAudience)", doc.CredentialsService.URL)
@@ -261,12 +261,15 @@ func TestInstallationCredentialsServiceVars(t *testing.T) {
 }
 
 // CredentialsJobAccounts is the derivation the service's binding is built
-// from, and it has three failure modes worth pinning: a repository whose
-// provider the config does not name (no row is derivable, and skipping it
-// would deploy a service that refuses that repository's calls), an
-// installation with no job at all (the service refuses an empty table), and
-// the axes that name nothing per job — one row per repository, naming no
-// workflow and no named Claude account (JX7, J5d-a).
+// from, and it has three answers worth pinning: a repository whose provider
+// the config does not name (refused — no row is derivable, and skipping it
+// would deploy a service that refuses that repository's calls), a config that
+// names no repository at all (an EMPTY table and no error, T9,
+// docs/credentials-identity-repo: the service takes the repository from the
+// run's identity, so the empty table is a project with no repository and not
+// one that cannot have a service), and the axes that name nothing per job — one
+// row per repository, naming no workflow and no named Claude account (JX7,
+// J5d-a).
 func TestCredentialsJobAccountsDerivesTheTable(t *testing.T) {
 	lc := credentialsLC(t)
 	jobs, err := CredentialsJobAccounts(lc)
@@ -304,13 +307,37 @@ claude_accounts: {bmb: {allow_data_to: ["acme/sandbox"]}}
 		t.Errorf("a repository with no provider = %v, want a refusal naming the key to add", err)
 	}
 
-	// Nothing to bind: refused, because the service will not serve an empty
-	// table at all.
+	// Nothing to bind: an empty table and no error (T9). The module renders it
+	// as `[]`, so what this hands the stage must not be nil: an absent member
+	// is a plan with no shape for the key, and the service of a project with no
+	// repository is a service that admits nobody rather than one the project
+	// cannot have.
 	noRepos := parseLC(t, credentialsBudgetYAML+`repos:
   acme/sandbox: { provider: bitbucket, base_branch: master, workflows: [] }
 `)
-	if _, err := CredentialsJobAccounts(noRepos); err == nil || !strings.Contains(err.Error(), "no repository job") {
-		t.Errorf("an installation with no repository job = %v, want a refusal", err)
+	empty, err := CredentialsJobAccounts(noRepos)
+	if err != nil {
+		t.Fatalf("a config naming no repository job = %v, want an empty table and no error", err)
+	}
+	if empty == nil || len(empty) != 0 {
+		t.Errorf("jobs = %+v, want an empty and non-nil table (JSON `[]`, never `null`)", empty)
+	}
+	if b, err := json.Marshal(empty); err != nil || string(b) != "[]" {
+		t.Errorf("an empty job table marshals as %s (%v), want []", b, err)
+	}
+	// And the whole spec Credentials composes carries it, because the
+	// installation's tfvars are written from the spec and not from this table
+	// alone: a config with no repository is an installation the service
+	// deploys into, with the table it must render as [].
+	pinned := "us-east5-docker.pkg.dev/proj-1234/fugaro-ghcr/dimipaun/fugaro-credentials:1.2.3@sha256:" + strings.Repeat("ab", 32)
+	spec, err := Credentials(noRepos, pinned, nil)
+	if err != nil {
+		t.Fatalf("Credentials over a config that names no repository job = %v, want a spec carrying the empty table", err)
+	}
+	if doc, err := SetCredentialsService([]byte("{}"), spec); err != nil {
+		t.Fatal(err)
+	} else if !strings.Contains(string(doc), `"job_accounts": []`) {
+		t.Errorf("the installation's tfvars carry no empty job table:\n%s", doc)
 	}
 }
 
