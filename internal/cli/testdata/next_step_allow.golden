@@ -84,7 +84,6 @@ image_refresh.go	run next (fugaro image refresh
 image_refresh.go	with fugaro update
 image_refresh_rules.go	rerun %s. To keep your own base image, rebuild from it with fugaro image build
 image_refresh_rules.go	with fugaro image build
-image_refresh_steps.go	fugaro update in this checkout deploys it
 image_refresh_steps.go	next fugaro update
 image_survey.go	fugaro update publishes it
 imagecheck.go	with fugaro image build
