@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitops"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
@@ -196,19 +197,19 @@ func gitDirAbs(root, p string) string {
 }
 
 // providerForHost is the provider whose repositories live on host
-// (localcfg.ProviderHosts, inverted), "" for a host no provider lives on —
-// GitHub Enterprise and self-hosted Bitbucket included, whose repositories
-// this tree does not name by provider anywhere.
+// (internal/gitprov's table, read by KindForHost), "" for a host no provider
+// lives on — GitHub Enterprise and self-hosted Bitbucket included, whose
+// repositories this tree does not name by provider anywhere.
 //
 // **It is the only source of the provider a checkout's repository is named
 // by, and the origin's host is the only thing that decides it.** A repository
 // is known to a provider only when that provider's host is the origin's host
-// (repoKnown's rule, localcfg.ProviderHosts), and the console rebuilds
-// provider-host links from this pair (design §5.1 rule 2), so a fugaro.yaml
-// that says bitbucket over a github.com origin — a copied config, a checkout
-// re-pointed at another forge — must not make this machine remember
-// "bitbucket/owner/name": a name no provider serves, and one the console
-// would turn into a link on the wrong host.
+// (repoKnown's rule, the same table), and the console rebuilds provider-host
+// links from this pair (design §5.1 rule 2), so a fugaro.yaml that says
+// bitbucket over a github.com origin — a copied config, a checkout re-pointed
+// at another forge — must not make this machine remember "bitbucket/owner/name":
+// a name no provider serves, and one the console would turn into a link on the
+// wrong host.
 //
 // The checkout's own git.provider is not consulted, not even for a host no
 // provider lives on (a GitHub Enterprise or self-hosted Bitbucket box): that
@@ -227,8 +228,9 @@ func gitDirAbs(root, p string) string {
 // disagreement is resolved the only way that leaves a name some provider
 // actually serves: the origin's host.
 func providerForHost(host string) string {
+	kind := gitprov.KindForHost(host)
 	for _, p := range config.Providers {
-		if localcfg.ProviderHosts[p] == host {
+		if p == kind {
 			return p
 		}
 	}

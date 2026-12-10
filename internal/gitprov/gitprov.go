@@ -795,10 +795,25 @@ func SplitRemoteUserinfo(authority string) (userinfo, host string, ok bool) {
 	return authority[:i], authority[i+1:], true
 }
 
+// ProviderHosts names every host a provider kind's repositories are read from,
+// the canonical host first. It is the one table of that pair: the readers of an
+// origin's host (KindForHost) and the builders of a clone URL (HostForKind) all
+// ask it, so a host a provider gains is added here once.
+//
+// Bitbucket Cloud is the reason there is more than one host per kind: Atlassian
+// moved git-over-ssh from bitbucket.org to ssh.bitbucket.org and is retiring
+// bitbucket.org's SSH, while https stays on bitbucket.org. Both spellings name
+// the same repository, and only the first is a clone URL (HostForKind).
+var ProviderHosts = map[string][]string{
+	KindGitHub:    {"github.com"},
+	KindBitbucket: {"bitbucket.org", "ssh.bitbucket.org"},
+}
+
 // KindForHost names the provider hosting a git host: KindGitHub for github.com,
-// KindBitbucket for bitbucket.org, and "" for anything else (another host, a
-// host with a port, or nothing). It is the half of KindForURL that reads a host
-// on its own, for the caller holding one SplitRemoteRaw read.
+// KindBitbucket for bitbucket.org and its SSH host ssh.bitbucket.org, and "" for
+// anything else (another host, a host with a port, or nothing). It is the half
+// of KindForURL that reads a host on its own, for the caller holding one
+// SplitRemoteRaw read.
 //
 // The host is compared as written, which is how both readers return it: a host
 // naming a port ("github.com:443") is "" here, because the port is not part of a
@@ -806,21 +821,34 @@ func SplitRemoteUserinfo(authority string) (userinfo, host string, ok bool) {
 // refuses it rather than comparing the host alone (the review finding on this
 // change — SplitRemote used to strip the port, so this never saw it).
 func KindForHost(host string) string {
-	switch strings.ToLower(host) {
-	case "github.com":
-		return KindGitHub
-	case "bitbucket.org":
-		return KindBitbucket
+	host = strings.ToLower(host)
+	for _, kind := range Kinds {
+		for _, h := range ProviderHosts[kind] {
+			if host == h {
+				return kind
+			}
+		}
+	}
+	return ""
+}
+
+// HostForKind is the canonical host a provider kind's repositories clone from
+// over https: github.com for github, bitbucket.org for bitbucket, "" for any
+// other kind. Bitbucket's SSH host (ssh.bitbucket.org) is never one: Fugaro
+// clones over https, which stays on bitbucket.org.
+func HostForKind(kind string) string {
+	if hosts := ProviderHosts[kind]; len(hosts) > 0 {
+		return hosts[0]
 	}
 	return ""
 }
 
 // KindForURL names the provider hosting a git remote URL: KindGitHub for
-// github.com, KindBitbucket for bitbucket.org, and "" for anything else
-// (a local path, another host, a host naming a port). A URL SplitRemote
-// refuses reads as "" too, which for a caller that refuses an unknown host is
-// the refusal it wants and for one that would admit "" is not: SplitRemoteRaw is
-// what tells the two apart.
+// github.com, KindBitbucket for bitbucket.org and ssh.bitbucket.org, and "" for
+// anything else (a local path, another host, a host naming a port). A URL
+// SplitRemote refuses reads as "" too, which for a caller that refuses an
+// unknown host is the refusal it wants and for one that would admit "" is not:
+// SplitRemoteRaw is what tells the two apart.
 func KindForURL(remote string) string {
 	host, _, _ := SplitRemote(remote)
 	return KindForHost(host)

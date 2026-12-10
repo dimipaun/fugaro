@@ -25,13 +25,23 @@ func TestDraftTitle(t *testing.T) {
 
 func TestKindForURL(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://bitbucket.org/acme/web.git":      KindBitbucket,
-		"https://x-token-auth@bitbucket.org/a/b":  KindBitbucket,
-		"git@bitbucket.org:acme/web.git":          KindBitbucket,
-		"https://github.com/acme/web.git":         KindGitHub,
-		"ssh://git@GitHub.com/acme/web.git":       KindGitHub,
-		"https://github.example.com/acme/web.git": "",
-		"http://127.0.0.1:8080/remote.git":        "",
+		"https://bitbucket.org/acme/web.git":     KindBitbucket,
+		"https://x-token-auth@bitbucket.org/a/b": KindBitbucket,
+		"git@bitbucket.org:acme/web.git":         KindBitbucket,
+		// Bitbucket Cloud's git-over-ssh host, in both the scp-like and the URL
+		// spellings, is bitbucket's: Atlassian moved SSH off bitbucket.org, and
+		// a checkout that followed is the same repository.
+		"git@ssh.bitbucket.org:acme/web.git":       KindBitbucket,
+		"ssh://git@ssh.bitbucket.org/acme/web.git": KindBitbucket,
+		"https://ssh.bitbucket.org/acme/web.git":   KindBitbucket,
+		"ssh.bitbucket.org:acme/web.git":           KindBitbucket,
+		// The host is matched whole, never as a suffix: a look-alike host is no
+		// provider's.
+		"git@ssh.bitbucket.org.evil.example:acme/web.git": "",
+		"https://github.com/acme/web.git":                 KindGitHub,
+		"ssh://git@GitHub.com/acme/web.git":               KindGitHub,
+		"https://github.example.com/acme/web.git":         "",
+		"http://127.0.0.1:8080/remote.git":                "",
 		// A host naming a port is not the provider's host: KindForHost's own
 		// doc says so, and SplitRemote keeping the port is what makes the two
 		// agree here (the review finding on this change).
@@ -257,8 +267,11 @@ func TestKindForHost(t *testing.T) {
 		{"github.com", KindGitHub},
 		{"GitHub.com", KindGitHub},
 		{"bitbucket.org", KindBitbucket},
+		{"ssh.bitbucket.org", KindBitbucket},
+		{"SSH.Bitbucket.org", KindBitbucket},
 		{"evil.example", ""},
 		{"github.com.evil.example", ""},
+		{"ssh.bitbucket.org.evil.example", ""},
 		{"github.com:443", ""},
 		{"github.com\\acme", ""},
 		{"", ""},
@@ -267,10 +280,27 @@ func TestKindForHost(t *testing.T) {
 			t.Errorf("KindForHost(%q) = %q, want %q", tc.host, got, tc.want)
 		}
 	}
-	for _, remote := range []string{"https://github.com/acme/web.git", "git@bitbucket.org:acme/web.git", "/tmp/web.git"} {
+	for _, remote := range []string{"https://github.com/acme/web.git", "git@bitbucket.org:acme/web.git", "git@ssh.bitbucket.org:acme/web.git", "/tmp/web.git"} {
 		host, _, _ := SplitRemote(remote)
 		if got, want := KindForURL(remote), KindForHost(host); got != want {
 			t.Errorf("KindForURL(%q) = %q but KindForHost(%q) = %q: the two readers of a host must agree", remote, got, host, want)
+		}
+	}
+}
+
+// HostForKind is the canonical host a clone URL is built on, and it stays the
+// https host: a Bitbucket repository clones from bitbucket.org, never from the
+// SSH host a checkout's origin may name (ssh.bitbucket.org), because Fugaro
+// clones over https.
+func TestHostForKind(t *testing.T) {
+	for _, tc := range []struct{ kind, want string }{
+		{KindGitHub, "github.com"},
+		{KindBitbucket, "bitbucket.org"},
+		{"gitlab", ""},
+		{"", ""},
+	} {
+		if got := HostForKind(tc.kind); got != tc.want {
+			t.Errorf("HostForKind(%q) = %q, want %q", tc.kind, got, tc.want)
 		}
 	}
 }

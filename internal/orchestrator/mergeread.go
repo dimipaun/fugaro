@@ -276,12 +276,18 @@ type nodeOp struct {
 // repositories they are on, in the order the cycle works the nodes and, inside
 // one node, in the order the node carries them.
 //
-// A node another writer has moved, and one over its size target, is left out
-// with its items: Apply validates the state a patch is made from, so an op built
-// for either is a patch the node refuses, and that refusal would end the whole
-// cycle — the state node's launches and every node beside it included — where a
-// node over its cap is that node's own affair (OverCap, planNode, and X4's
-// acceptance that it stops that node alone).
+// A node another writer has moved is left out with its items: the patch built
+// from it is one the node refuses (ErrStaleRev), and that refusal would end the
+// whole cycle — the state node's launches and every node beside it included.
+//
+// A node over its size target is read all the same. What this read lands moves
+// an item terminal, so the write shrinks the node, and the fence admits it
+// wherever it admits the fold's own write (patch.go) — while a node whose bulk
+// is items in `review` is exactly one that cannot shrink for as long as the
+// read that would finish them skips it: the pull requests merge and the daemon
+// never asks. A write that is refused anyway is that node's own affair,
+// compacted for and named (applyOrCompact, Overflow), and the nodes beside it
+// are unaffected (X4).
 //
 // An item with no repository is left out, as it is of every read a repository is
 // the unit of; and an item whose phase is `review` but which no run of the node
@@ -293,7 +299,7 @@ func (c *cycle) mergeWaits(states []State) []mergeGroup {
 		at  = map[string]int{}
 	)
 	for i, s := range states {
-		if !c.nodes[i].fresh || OverCap(s) {
+		if !c.nodes[i].fresh {
 			continue
 		}
 		for _, w := range s.WorkItems {

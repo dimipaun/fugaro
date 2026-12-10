@@ -318,7 +318,7 @@ func lineFor(t *testing.T, lines []catalogCheckLine, entry string) catalogCheckL
 // be the same bytes.
 func catalogCheckSelftest(t *testing.T, repo, commit string) []byte {
 	t.Helper()
-	spec, err := image.SpecForCloud(&config.Config{Workflows: map[string]config.Workflow{"app": {}}}, "app", commit, "https://bitbucket.org/"+repo+".git")
+	spec, err := image.SpecForCloud(&config.Config{Workflows: map[string]config.Workflow{"app": {}}}, "app", commit, "https://bitbucket.org/"+repo+".git", false)
 	if err != nil {
 		t.Fatal(err)
 	}

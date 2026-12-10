@@ -312,6 +312,40 @@ func TestSelectNameAndOrigin(t *testing.T) {
 	}
 }
 
+// A Bitbucket repository is selected by either of Bitbucket's hosts: the
+// checkout's origin may name bitbucket.org (https) or ssh.bitbucket.org (the
+// SSH host Atlassian moved git-over-ssh to), and both are the same repository.
+// A look-alike host that merely ends in the SSH host's name is no provider's.
+func TestSelectOriginReadsBitbucketsSSHHost(t *testing.T) {
+	xdg := t.TempDir()
+	getenv := func(k string) string { return map[string]string{"XDG_CONFIG_HOME": xdg}[k] }
+	write := func(name, gcp, repos string) {
+		writeFile(t, filepath.Join(xdg, "fugaro", "projects", name+".yaml"), projectYAML(name, gcp)+repos)
+	}
+	write("aurora", "aurora-gcp-1", "repos:\n  acme/sandbox:\n    provider: bitbucket\n    workflows: [fix]\n")
+	write("borealis", "proj-1234", "repos:\n  acme/sandbox:\n    provider: github\n    workflows: [fix]\n")
+	at := func(host string) func() (string, string) {
+		return func() (string, string) { return host, "acme/sandbox" }
+	}
+	// Both of Bitbucket's hosts select the Bitbucket project, and the same
+	// owner/name under GitHub is another repository.
+	for host, want := range map[string]string{
+		"bitbucket.org":     "aurora",
+		"ssh.bitbucket.org": "aurora",
+		"SSH.Bitbucket.org": "aurora",
+		"github.com":        "borealis",
+	} {
+		sel, cfg, err := Select(SelectInput{Origin: at(host), Getenv: getenv})
+		if err != nil || cfg == nil || sel.Name != want {
+			t.Fatalf("origin %s: %+v, %v, want project %s", host, sel, err, want)
+		}
+	}
+	// The host is matched whole: a look-alike is no provider's.
+	if _, _, err := Select(SelectInput{Origin: at("ssh.bitbucket.org.evil.example"), Getenv: getenv}); err == nil {
+		t.Fatal("a look-alike host selected the Bitbucket project")
+	}
+}
+
 // With exactly one project config, fugaro setup's --name for another project
 // is a first run of that project; its own name selects it; without Creating
 // --name never selects.
