@@ -7,9 +7,9 @@ import (
 )
 
 // TestDocsExamplesResolveOnTheDefaultBranch is F1 of
-// docs/retire-agent-auth/reconciliation.md. A repository has no auth mode since
+// docs/retire-agent-auth/reconciliation.md. A repository has no auth setting since
 // release 2 of docs/model-credentials-routing (X2), so a file that writes
-// `agent.auth` is refused on the default branch. The README's two example
+// `auth` is refused on the default branch. The README's two example
 // files, the sandbox's own fugaro.yaml and the template `fugaro config example`
 // prints still taught the key: a reader who copied one met the refusal, and the
 // sample repository the live checks run against could not bootstrap at all.
@@ -28,10 +28,9 @@ import (
 // `agent.models.*` (S1, D3237) and cannot resolve on the default branch by
 // itself, which is why the retired-key scan above is what judges it.
 //
-// Mutation (run, restored): write `auth: oauth` back into README.md's
-// per-repository example, `agent: { auth: oauth, ... }` back into
-// deploy/sandbox/fugaro.yaml, or `auth: api-key` back into the OpenRouter
-// fragment — each fails, naming the key it offers.
+// Mutation (run, restored): write the retired `auth` key back into README.md's
+// per-repository example and deploy/sandbox/fugaro.yaml, or `auth: api-key`
+// back into the OpenRouter fragment — each fails, naming the key it offers.
 func TestDocsExamplesResolveOnTheDefaultBranch(t *testing.T) {
 	const readme = "README.md"
 	doc := readDoc(t, readme)

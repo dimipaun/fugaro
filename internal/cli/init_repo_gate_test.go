@@ -262,11 +262,10 @@ func otherDoorName(door string) string {
 }
 
 // pastGate: the engine went on beyond the gate to its own first check (this
-// rig's local config has no base image for the repository's workflow, which it
-// refuses before any cloud call).
+// rig holds no installation state, which the engine reads first).
 func pastGate(t *testing.T, err error) {
 	t.Helper()
-	if err == nil || !strings.Contains(err.Error(), "no base_images entry") {
+	if err == nil || !strings.Contains(err.Error(), "no base_images entry") && !strings.Contains(err.Error(), "holds no installation state") {
 		t.Errorf("the engine did not run past the gate: %v", err)
 	}
 }
@@ -686,11 +685,12 @@ func TestSetupRepoOnboardsAnUnlistedRepositoryAtTheTerminal(t *testing.T) {
 	if strings.Contains(all, "--onboard-repo") {
 		t.Errorf("the gate offered the opt-in flag for a step its own note covered:\n%s", all)
 	}
-	// Past the gate the engine runs as it always did (this rig's local config
-	// has no base image, which it refuses before any cloud call) — that is what
-	// says the repository was let through.
+	// Past the gate the engine runs as it always did and reads the state
+	// bucket before it stops — that is what says the repository was let through.
 	pastGate(t, err)
-	noCloudTouched(t, r, "an unlisted repository at the terminal")
+	if calls := r.calls(t); len(calls) != 0 {
+		t.Errorf("an unlisted repository at the terminal: terraform ran: %q", calls)
+	}
 }
 
 // TestSetupOnboardingIsASeparateAnswerFromTheProjectQuestion: the wizard asks

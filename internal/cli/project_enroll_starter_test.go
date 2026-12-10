@@ -32,6 +32,7 @@ type starterHost struct {
 	got    []statePublish
 	open   string // the pull request the branch already has, "" for none
 	token  string // what the command handed enrolStarterHosts
+	kind   string // the provider the command opened the host for
 	asked  []string
 	seeErr error
 }
@@ -53,9 +54,11 @@ func (h *starterHost) Publish(_ context.Context, p statePublish) (string, error)
 func useStarterHost(t *testing.T, h *starterHost) *starterHost {
 	t.Helper()
 	old := enrolStarterHosts
-	enrolStarterHosts = func(token string) (stateHost, error) {
-		h.token = token
-		return h, nil
+	enrolStarterHosts = func(token string) stateHostFor {
+		return func(kind string) (stateHost, error) {
+			h.token, h.kind = token, kind
+			return h, nil
+		}
 	}
 	t.Cleanup(func() { enrolStarterHosts = old })
 	return h
@@ -195,6 +198,9 @@ func TestReposAddPushesABitbucketStarterWithTheInstallationsToken(t *testing.T) 
 	if host.token != bitbucketStarterToken {
 		t.Errorf("the host was opened with %q, want the installation's own token", host.token)
 	}
+	if host.kind != gitprov.KindBitbucket {
+		t.Errorf("the host was opened for %q, want %q", host.kind, gitprov.KindBitbucket)
+	}
 	if len(host.got) != 1 {
 		t.Fatalf("publishes = %d, want 1", len(host.got))
 	}
@@ -204,6 +210,27 @@ func TestReposAddPushesABitbucketStarterWithTheInstallationsToken(t *testing.T) 
 	}
 	if strings.Contains(out+errOut, bitbucketStarterToken) {
 		t.Errorf("the token reached the output:\nstdout:\n%s\nstderr:\n%s", out, errOut)
+	}
+}
+
+// The real opener takes the token and the provider apart: a Bitbucket
+// repository gets a Bitbucket host holding the token, and no refusal it can
+// print carries the token.
+func TestEnrolStarterHostsOpensBitbucketWithTheToken(t *testing.T) {
+	const token = "test-token-value"
+	host, err := enrolStarterHosts(token)(gitprov.KindBitbucket)
+	if err != nil {
+		t.Fatalf("opening a Bitbucket host: %v", err)
+	}
+	bb, ok := host.(stateBitbucketHost)
+	if !ok || bb.token != token {
+		t.Errorf("host = %#v, want a Bitbucket host holding the token", host)
+	}
+	if _, err := enrolStarterHosts(token)("gitlab"); err == nil || strings.Contains(err.Error(), token) {
+		t.Errorf("an unknown provider's refusal = %v, want one that never names the token", err)
+	}
+	if _, err := enrolStarterHosts("")(gitprov.KindBitbucket); err == nil {
+		t.Error("a Bitbucket host with no token was opened")
 	}
 }
 

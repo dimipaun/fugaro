@@ -38,7 +38,7 @@ import (
 // about is the review job, not the checkout's onboarding. So the fixture starts
 // from the file that person's merge leaves: the installation is the previous
 // version's exactly as before, and the checkout is one that has been onboarded.
-const anchoredYAML = "version: 1\nproject: aurora\ngcp_project: " + initProject + "\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+const anchoredYAML = "version: 1\nproject: aurora\ngcp_project: " + initProject + "\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n" +
 	"  api: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 

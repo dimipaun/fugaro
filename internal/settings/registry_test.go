@@ -163,7 +163,7 @@ func TestRegistryCoversEveryConfigField(t *testing.T) {
 	// config.Scopes marks retired is named retired here too, with that row's
 	// own sentence, and a key the config does not retire carries none. The
 	// layer's spelling of a retired key is retired with the key it is —
-	// `layer.defaults.agent.auth` is `agent.auth` in a project layer, which is
+	// `layer.defaults.auth` is `auth` in a project layer, which is
 	// the document config.RetiredKeyNotes reports it in.
 	for _, s := range config.Scopes {
 		r, ok := Lookup(s.Key)
@@ -191,7 +191,7 @@ func TestRegistryCoversEveryConfigField(t *testing.T) {
 	}
 	// The reverse direction, as the config's own test has it: a row the
 	// registry marks retired is a key config.Scopes retires, or one of the
-	// installation's own four — a mark nothing reads would leave a live key
+	// installation's own two — a mark nothing reads would leave a live key
 	// reading as retired.
 	for _, r := range Rows() {
 		if r.RetiredWhy == "" || strings.HasPrefix(r.Key, "layer.") {
@@ -216,15 +216,14 @@ type retiredKeyPin struct {
 }
 
 // installationRetired is MG5's other half: the keys of the installation's own
-// files — the local config's `routing.claude.via` and `subscription_spread`,
-// the policy's `credentials.fallback` and `credentials.wait_threshold`. Each
-// sentence says what replaced the key and names the document that states it,
-// and the coverage test above holds this list to the registry's marks so that
-// no fifth key is retired by accident.
+// files — the local config's `routing.claude.via` and `subscription_spread`.
+// Each sentence says what replaced the key and names the document that states
+// it, and the coverage test above holds this list to the registry's marks so
+// that no third key is retired by accident. The policy's `credentials.fallback`
+// and `credentials.wait_threshold` left it with their rows (T3c of
+// docs/credsrv-on-exhausted/): the surface no longer carries either.
 var installationRetired = []retiredKeyPin{
 	{"routing.claude.via", []string{"routing table"}},
-	{"credentials.fallback", []string{"chain"}},
-	{"credentials.wait_threshold", []string{"chain"}},
 	{"subscription_spread", []string{"pool"}},
 }
 
@@ -352,11 +351,11 @@ func TestRegistryOwnerNamesACommand(t *testing.T) {
 		// will not write (D1178, F13).
 		"settings block",
 		// The keys the routing table replaced (MG4 of
-		// docs/model-credentials-routing/): a craft's access, a grade's access
-		// and the cascade's two retired members. The accounts family wrote them
-		// until the table did, so the token names the command that writes what
-		// replaced them — the read prints that command and the write's refusal
-		// is built from the same token.
+		// docs/model-credentials-routing/): a craft's access and a grade's
+		// access. The accounts family wrote them until the table did, so the
+		// token names the command that writes what replaced them — the read
+		// prints that command and the write's refusal is built from the same
+		// token.
 		routingOwnerToken,
 	}
 	for _, r := range Rows() {

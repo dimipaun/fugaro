@@ -95,7 +95,7 @@ func TestDisabledAPIOtherConsumerFailsClosed(t *testing.T) {
 	f.bootstrap(t, spec, newDisplay)
 	f.m5(t, spec)
 	f.su.Consumer = "projects/999"
-	f.su.Disable("cloudscheduler.googleapis.com", f.sched.Server)
+	f.su.Disable("run.googleapis.com", f.run.Server)
 	im, _, err := DiscoverRepo(context.Background(), f.c, spec)
 	var ue *UserError
 	if err == nil || errors.As(err, &ue) || len(im.List) != 0 {
@@ -215,7 +215,9 @@ func TestEnableServiceNeedsEndpoint(t *testing.T) {
 }
 
 // disabledAddresses are the import addresses of the resources each API
-// holds.
+// holds. Cloud Scheduler is not one of them any more: no spec plans the
+// per-repository check job it scheduled (D3817), so discovery reads nothing
+// from it.
 var disabledAddresses = map[string]string{
 	"storage.googleapis.com":          "google_storage_bucket",
 	"iam.googleapis.com":              "google_service_account|google_project_iam_custom_role",
@@ -223,7 +225,6 @@ var disabledAddresses = map[string]string{
 	"run.googleapis.com":              "google_cloud_run_v2_job",
 	"secretmanager.googleapis.com":    "google_secret_manager_secret",
 	"logging.googleapis.com":          "google_logging",
-	"cloudscheduler.googleapis.com":   "google_cloud_scheduler_job",
 }
 
 func heldBy(service, address string) bool {
@@ -346,7 +347,6 @@ func TestPermissionDeniedStillFailsClosed(t *testing.T) {
 		srv  func(*cloud) *gcpfake.Server
 		repo bool
 	}{
-		{"scheduler", func(f *cloud) *gcpfake.Server { return f.sched.Server }, true},
 		{"logging", func(f *cloud) *gcpfake.Server { return f.logs.Server }, false},
 		{"iam", func(f *cloud) *gcpfake.Server { return f.iam.Server }, false},
 		{"run", func(f *cloud) *gcpfake.Server { return f.run.Server }, true},
