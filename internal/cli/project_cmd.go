@@ -3925,15 +3925,14 @@ func profilesText(p *projectpolicy.Policy) string {
 }
 
 // accountsText is the policy's account names as one line, for the diff's
-// summary row (the per-account lines carry the repositories). The empty row
-// names BOTH sources of the block, because either one alone may fill it: the
-// profiles that name an account, and the repositories whose own
-// repos.<owner/name>.claude_accounts does (DeriveAccounts). A row that named
-// the profiles only would tell an operator whose per-repository job is the
-// whole point of the entry that there is nothing to look for.
+// summary row (the per-account lines carry the counts). The empty row says why
+// the block is empty, because an operator reading it wants the reason rather
+// than the word: the block is each account's own allow_data_to
+// (DeriveOwnAccounts), so an empty one means no account reaches a repository
+// this project enrolls — the axis's two non-account values included (D3804).
 func accountsText(p *projectpolicy.Policy) string {
 	if len(p.Accounts) == 0 {
-		return "none (no profile and no repository entry serves a Claude account)"
+		return "none (no account reaches an enrolled repository)"
 	}
 	return strings.Join(p.AccountNames(), ", ")
 }
