@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
@@ -302,6 +303,57 @@ func TestModelsUseNamesTheCommandThatCreatesTheLayerFile(t *testing.T) {
 		}
 		if all := err.Error(); !strings.Contains(all, "seeds it from the published layer") {
 			t.Errorf("the refusal does not name the seed the published layer makes real: %s", all)
+		}
+	})
+}
+
+// TestModelsUseEditsTheMinimalLayerFileOnlyUntilALayerIsPublished: the file
+// `fugaro update` writes when the project had published nothing is the landing
+// pad a project-layer write needs, not the owner's document
+// (init_layer_stage.go's writeShell) — the file it tells the owner to edit and
+// publish. So an edit lands in it while nothing is published, and is refused
+// once a layer is: the write would land in a file nothing reads, and the next
+// update would publish the three anchor keys over the published layer for
+// every repository (an adoption, its confirmation the only guard).
+func TestModelsUseEditsTheMinimalLayerFileOnlyUntilALayerIsPublished(t *testing.T) {
+	shell := layerRigorShell(&localcfg.Config{Name: "aurora", GCPProject: "aurora-gcp"})
+
+	t.Run("nothing is published", func(t *testing.T) {
+		modelsWriteHomeWith(t, modelsUseLayerProject)
+		rigorPublishedLayer(t, false, nil)
+		path := localLayerPath(t)
+		if err := os.WriteFile(path, shell, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		out, _, err := execute(t, "models", "use", "coder", "deepseek/deepseek-v4-flash")
+		if err != nil && strings.Contains(err.Error(), "no local project layer file") {
+			t.Fatalf("the minimal file was refused as absent: %v\n%s", err, out)
+		}
+		if after := readFileString(t, path); !strings.Contains(after, "coder: deepseek/deepseek-v4-flash") {
+			t.Errorf("the switch did not land in the minimal file:\n%s", after)
+		}
+	})
+
+	t.Run("a layer is published", func(t *testing.T) {
+		modelsWriteHomeWith(t, modelsUseLayerProject)
+		rigorPublishedLayer(t, true, nil)
+		path := localLayerPath(t)
+		if err := os.WriteFile(path, shell, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		before := readFileString(t, path)
+
+		_, _, err := execute(t, "models", "use", "coder", "deepseek/deepseek-v4-flash")
+		if err == nil || ExitCode(err) != ExitUserError {
+			t.Fatalf("a write into the minimal file was not refused: %v", err)
+		}
+		all := err.Error()
+		if !strings.Contains(all, "no local project layer file at "+path) || !strings.Contains(all, "seeds it from the published layer") {
+			t.Errorf("the refusal does not name the file as absent and the seed: %s", all)
+		}
+		if got := readFileString(t, path); got != before {
+			t.Errorf("the refused switch wrote the minimal file:\n%s", got)
 		}
 	})
 }

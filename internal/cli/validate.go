@@ -2261,17 +2261,21 @@ func newValidateCmd() *cobra.Command {
 				}
 			}
 			// A file that names a project but no gcp_project: resolves with no
-			// project layer (decision L9), so a role the layer would have pinned
-			// reads as missing. Name the cause once, before the lines it
-			// explains, and point those lines at it: "set it" sends the operator
-			// to a pin the project layer was to supply, and the fix is the anchor
-			// the layer needs.
+			// project layer (decision L9): none of the layer applies, and a role
+			// it would have pinned reads as missing. Name the cause once. As a
+			// problem — first, before the lines it explains — when it explains
+			// one: "set it" would send the operator to a pin the project layer
+			// was to supply, and the fix is the anchor the layer needs. As a
+			// warning otherwise, where the file has nothing else to report and
+			// silence would read as the layer applying.
 			if cause := layerUnappliedCause(data); cause != "" {
 				if missing := missingModelProblems(problems); len(missing) > 0 {
 					for _, i := range missing {
 						problems[i].Message = "is required with a budget: no project layer applies (its fugaro.yaml needs gcp_project:)"
 					}
 					problems = append([]config.Problem{{Path: "project layer", Message: cause}}, problems...)
+				} else {
+					warnings = append(warnings, config.Problem{Path: "project layer", Message: cause})
 				}
 			}
 			if lcErr != nil {

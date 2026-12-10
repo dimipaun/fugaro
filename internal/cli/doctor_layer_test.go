@@ -476,6 +476,32 @@ func TestDoctorSaysNothingAboutTheMinimalLayerFile(t *testing.T) {
 	}
 }
 
+// TestDoctorReadsTheMinimalLayerFileAsAbsentWhenOneIsPublished: the same shell
+// once the project has published a layer. The file is still not the owner's
+// document — it is the file `fugaro update` seeds over — so an edit at that
+// path lands in a file nothing reads and the next update would publish the
+// three anchor keys over the published layer. Doctor names the seed instead,
+// the same line it gives an installation with no file at all.
+func TestDoctorReadsTheMinimalLayerFileAsAbsentWhenOneIsPublished(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234"}
+	path, err := localcfg.LayerFile(os.Getenv, lc.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, layerRigorShell(lc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	published := resolvedFile{Layer: foundLayer{Layer: &config.ProjectLayer{Version: 1, Project: lc.Name, GCPProject: lc.GCPProject, SHA256: "cafe"}}}
+	cs := localLayerFileCheck(lc, published)
+	if len(cs) != 1 || !strings.Contains(cs[0].Problem, "does not exist while a project layer is published") {
+		t.Fatalf("the shell is reported as the owner's file: %+v", cs)
+	}
+}
+
 // TestDoctorReportsALocalLayerFileThatIsUnpublished: doctor's own door on the
 // one local layer file (D830) — §1's path, the shared word `unpublished` and
 // the cause the record tells apart (D854) — and the checks that were already
