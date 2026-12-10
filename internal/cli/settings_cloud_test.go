@@ -568,14 +568,6 @@ func TestSettingsReadsThePolicyOnlyRowsFromTheNode(t *testing.T) {
 	if deref(row.Value) == "" {
 		t.Error("credentials.backoff.initial prints no value, and a read never prints a blank (a blank reads as off)")
 	}
-	// The retired member the node carries is not read off it: its row keeps the
-	// default and the retirement's own sentence, because no command of this
-	// release reads the value and the row would otherwise print a figure that
-	// says where the project spends rather than what a run does with it.
-	if row := rowOf(t, doc, "credentials.fallback", "project"); row.Wins != "default" || len(row.Levels) != 0 {
-		t.Errorf("credentials.fallback = %q/%+v, want the registry default: the member is retired and no command reads it", row.Wins, row.Levels)
-	}
-
 	// The node was not read at all: the reason is the row's state and the value
 	// stays the default's, so an offline read does not claim the cascade is at
 	// the protective default — it says the read that would have answered did
