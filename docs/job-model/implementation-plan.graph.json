@@ -706,22 +706,346 @@
    }
   },
   {
-   "id": "J5d-b",
-   "title": "the four old names and the project module go (F1, F11, F30)",
+   "id": "J5d-b1",
+   "title": "the ratchet becomes one data file per task",
    "run": null,
    "version": null,
-   "tier": "medium",
-   "size": 1.5,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/backend/gcp/names_old_test.go",
+     "internal/backend/gcp/testdata/oldnames/**",
+     "internal/testutil/jobnamed.go",
+     "internal/testutil/jobnamed_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b2",
+   "title": "the backend's comments stop naming the old jobs",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/backend/codec.go",
+     "internal/backend/deployedjob.go",
+     "internal/backend/batch/account.go",
+     "internal/backend/batch/batch.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b3",
+   "title": "the sweeper keeps an entry a stranger's execution may hold",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/budget/sweep.go",
+     "internal/budget/sweep_test.go",
+     "internal/cli/history.go",
+     "internal/cli/history_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b4",
+   "title": "Backend.TaskTimeout and JobPath go",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/backend/backend.go",
+     "internal/backend/gcp/run.go",
+     "internal/backend/batch/run.go",
+     "internal/backend/backendtest/backendtest.go",
+     "internal/cli/cloud.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b5",
+   "title": "doctor reads the profile jobs for the Bitbucket mount",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/doctor_brokering.go",
+     "internal/cli/doctor_brokering_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b6",
+   "title": "doctor and status name no retired account",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/doctor.go",
+     "internal/cli/doctor_secret_readers.go",
+     "internal/cli/project_status.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b7",
+   "title": "comments elsewhere stop naming the old jobs",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/config/claude_accounts.go",
+     "internal/gcpfake/run.go",
+     "internal/sharedjob/sharedjob.go",
+     "internal/watch/facts.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b8",
+   "title": "the survivors of projectjobs.go move out",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/projectjobs.go",
+     "internal/infra/jobsurvivors.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b9",
+   "title": "no per-workflow job spec is built",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/spec.go",
+     "internal/infra/repo.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b10",
+   "title": "the credentials service's job tables may be absent (contract)",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/tables_contract_test.go",
+     "internal/credsvc/testdata/tables_absent.json"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b11",
+   "title": "a review runs on a profile job",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/project_job.go",
+     "internal/cli/review.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b12",
+   "title": "tell places a run on a retired job without deriving it",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/tell.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b13",
+   "title": "the runner places a run on a profile job only",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/projectjob.go",
+     "internal/runner/routing.go",
+     "internal/runner/project.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b14",
+   "title": "the credentials service has no job tables of its own",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/server.go",
+     "internal/credsvc/review.go",
+     "internal/cli/credentials_serve.go",
+     "internal/cli/run.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b15",
+   "title": "the installation root declares no project job",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/tfvars.go",
+     "internal/infra/retirejobs.go",
+     "deploy/terraform/gcp/roots/installation/main.tf",
+     "deploy/terraform/gcp/roots/installation/tests/project_job.tftest.hcl"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b16",
+   "title": "the update steps stop reading project jobs",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_stages.go",
+     "internal/cli/init.go",
+     "internal/cli/update_retire_copies.go",
+     "internal/cli/update_managed.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b17",
+   "title": "test fixtures name no old job: cli a to l",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/[a-l]*_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b18",
+   "title": "test fixtures name no old job: cli m to z",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/[m-z]*_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b19",
+   "title": "test fixtures name no old job: other packages",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/*_test.go",
+     "internal/infra/*_test.go",
+     "internal/credsvc/*_test.go",
+     "internal/budget/*_test.go",
+     "ee/**/*_test.go",
+     "internal/e2e/*_test.go",
+     "internal/backend/batch/*_test.go",
+     "internal/backend/gcp/run_test.go",
+     "internal/backend/gcp/catalog_test.go",
+     "internal/backend/gcp/conformance_test.go",
+     "internal/backend/gcp/live_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b20",
+   "title": "the project job deployer and modules/project are deleted",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/projectjobs.go",
+     "internal/infra/tf/cover.go",
+     "deploy/terraform/gcp/modules/project/**",
+     "deploy/terraform/terraform_test.go"
+    ]
+   }
+  },
+  {
+   "id": "J5d-b21",
+   "title": "the four names go; the ratchet is 0",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 0.5,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/backend/gcp/names.go",
-     "internal/cli/accounts_add.go",
-     "internal/cli/accounts_add_converge.go",
-     "internal/cli/accounts_rm.go",
-     "internal/cli/updatewarn.go",
-     "internal/infra/projectjobs.go",
-     "deploy/terraform/gcp/modules/project/**"
+     "internal/backend/gcp/names_test.go",
+     "internal/backend/gcp/names_old_test.go",
+     "internal/backend/gcp/testdata/oldnames/**"
     ]
    }
   },
@@ -763,6 +1087,38 @@
      "docs/releases/**"
     ]
    }
+  },
+  {
+   "id": "R-RS-review-names",
+   "title": "amend the run-scope contract: a comment names two deleted functions",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/job-model/contract-run-scope.md",
+     "internal/identitywire/runscope.go"
+    ]
+   },
+   "kind": "contract_change"
+  },
+  {
+   "id": "R-JOBNAME-old-names",
+   "title": "amend the job name contract: its test stops naming the old functions",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 0.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/job-model/contract-job-name.md",
+     "internal/backend/gcp/jobname_test.go"
+    ]
+   },
+   "kind": "contract_change"
   }
  ],
  "edges": [
@@ -1042,16 +1398,6 @@
    "reason": "behaviour: nothing plans with the old names"
   },
   {
-   "task": "J6b",
-   "needs": "J5d-b",
-   "reason": "behaviour: the notes describe it"
-  },
-  {
-   "task": "P3",
-   "needs": "J5d-b",
-   "reason": "behaviour: no job name carries the provider"
-  },
-  {
    "task": "P3",
    "needs": "JX9",
    "reason": "behaviour: no job name carries the provider"
@@ -1072,14 +1418,379 @@
    "reason": "one file: update_profile_keys.go"
   },
   {
-   "task": "J5d-b",
+   "task": "J5d-b1",
    "needs": "J5d-a",
-   "reason": "behaviour: nothing calls the four names or deploys modules/project"
+   "reason": "behaviour: nothing launches, places, admits or plans an old job"
   },
   {
-   "task": "J5d-b",
+   "task": "J5d-b1",
    "needs": "JX9",
    "reason": "one file: names.go"
+  },
+  {
+   "task": "J5d-b2",
+   "needs": "J5d-b1",
+   "reason": "the ratchet's data files and testutil.JobNamed"
+  },
+  {
+   "task": "J5d-b3",
+   "needs": "J5d-b1",
+   "reason": "the ratchet's data files and testutil.JobNamed"
+  },
+  {
+   "task": "J5d-b4",
+   "needs": "J5d-b1",
+   "reason": "the ratchet's data files and testutil.JobNamed"
+  },
+  {
+   "task": "J5d-b5",
+   "needs": "J5d-b1",
+   "reason": "the ratchet's data files and testutil.JobNamed"
+  },
+  {
+   "task": "J5d-b6",
+   "needs": "J5d-b1",
+   "reason": "the ratchet's data files and testutil.JobNamed"
+  },
+  {
+   "task": "J5d-b7",
+   "needs": "J5d-b1",
+   "reason": "the ratchet's data files and testutil.JobNamed"
+  },
+  {
+   "task": "J5d-b8",
+   "needs": "J5d-b1",
+   "reason": "the ratchet's data files and testutil.JobNamed"
+  },
+  {
+   "task": "J5d-b9",
+   "needs": "J5d-b1",
+   "reason": "the ratchet's data files and testutil.JobNamed"
+  },
+  {
+   "task": "J5d-b10",
+   "needs": "J5d-b1",
+   "reason": "the ratchet's data files and testutil.JobNamed"
+  },
+  {
+   "task": "J5d-b11",
+   "needs": "J5d-b8",
+   "reason": "behaviour: the review profile's survivor is in place"
+  },
+  {
+   "task": "J5d-b11",
+   "needs": "J5d-b9",
+   "reason": "behaviour: nothing plans a per-workflow job"
+  },
+  {
+   "task": "J5d-b12",
+   "needs": "J5d-b11",
+   "reason": "behaviour: the cli callers of ProjectJobOfPolicy are final"
+  },
+  {
+   "task": "J5d-b13",
+   "needs": "J5d-b11",
+   "reason": "behaviour: the cli callers of ProjectJobOfPolicy are final"
+  },
+  {
+   "task": "J5d-b14",
+   "needs": "J5d-b10",
+   "reason": "the tables' optional shape (contract)"
+  },
+  {
+   "task": "J5d-b14",
+   "needs": "J5d-b11",
+   "reason": "behaviour: nothing derives the review names"
+  },
+  {
+   "task": "J5d-b15",
+   "needs": "J5d-b8",
+   "reason": "behaviour: the survivors are out of projectjobs.go"
+  },
+  {
+   "task": "J5d-b15",
+   "needs": "J5d-b10",
+   "reason": "the tables' optional shape (contract)"
+  },
+  {
+   "task": "J5d-b15",
+   "needs": "J5d-b11",
+   "reason": "behaviour: nothing derives the review names"
+  },
+  {
+   "task": "J5d-b16",
+   "needs": "J5d-b15",
+   "reason": "behaviour: the project jobs are no longer planned"
+  },
+  {
+   "task": "J5d-b16",
+   "needs": "J5d-b11",
+   "reason": "behaviour"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b2",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b3",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b4",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b5",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b6",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b7",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b8",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b9",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b10",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b11",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b12",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b13",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b14",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b17",
+   "needs": "J5d-b15",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b2",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b3",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b4",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b5",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b6",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b7",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b8",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b9",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b10",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b11",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b12",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b13",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b14",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b18",
+   "needs": "J5d-b15",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b2",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b3",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b4",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b5",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b6",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b7",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b8",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b9",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b10",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b11",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b12",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b13",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b14",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b19",
+   "needs": "J5d-b15",
+   "reason": "behaviour: each task moves its own tests first"
+  },
+  {
+   "task": "J5d-b20",
+   "needs": "J5d-b15",
+   "reason": "behaviour: nothing reads the deployer or the module"
+  },
+  {
+   "task": "J5d-b20",
+   "needs": "J5d-b16",
+   "reason": "behaviour: nothing reads the deployer or the module"
+  },
+  {
+   "task": "J5d-b20",
+   "needs": "J5d-b17",
+   "reason": "behaviour: nothing reads the deployer or the module"
+  },
+  {
+   "task": "J5d-b20",
+   "needs": "J5d-b18",
+   "reason": "behaviour: nothing reads the deployer or the module"
+  },
+  {
+   "task": "J5d-b20",
+   "needs": "J5d-b19",
+   "reason": "behaviour: nothing reads the deployer or the module"
+  },
+  {
+   "task": "J5d-b21",
+   "needs": "J5d-b20",
+   "reason": "behaviour: the last caller is gone"
+  },
+  {
+   "task": "J5d-b21",
+   "needs": "JX9",
+   "reason": "one file: names.go"
+  },
+  {
+   "task": "J6b",
+   "needs": "J5d-b21",
+   "reason": "behaviour: the notes describe it"
+  },
+  {
+   "task": "P3",
+   "needs": "J5d-b21",
+   "reason": "behaviour: no job name carries the provider"
+  },
+  {
+   "task": "R-RS-review-names",
+   "needs": "C-RS",
+   "reason": "amends a file C-RS creates"
+  },
+  {
+   "task": "R-JOBNAME-old-names",
+   "needs": "C-JOBNAME",
+   "reason": "amends a file C-JOBNAME creates"
   }
  ],
  "decoupling": [
@@ -1167,6 +1878,24 @@
     "J1",
     "J2b",
     "J3"
+   ]
+  },
+  {
+   "change": "R-RS-review-names",
+   "contract": "C-RS",
+   "raised_by": "J5d-b14",
+   "reason": "if J5d-b14 deletes ReviewJobName and ReviewServiceAccountID, which runscope.go's comment names",
+   "affects": [
+    "J5d-b14"
+   ]
+  },
+  {
+   "change": "R-JOBNAME-old-names",
+   "contract": "C-JOBNAME",
+   "raised_by": "J5d-b21",
+   "reason": "jobname_test.go names JobName and ProjectJobName, which J5d-b21 deletes",
+   "affects": [
+    "J5d-b21"
    ]
   }
  ]
