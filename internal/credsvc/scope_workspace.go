@@ -978,10 +978,10 @@ func workspaceNodeAdmits(node *projectpolicy.WorkspaceCredentials, call MemberCa
 // of the member the token's pins were held to, so a second member's list can
 // never answer for this call (finding 6's derivation read one layer up).
 //
-// A name task.Slug refuses is skipped rather than fatal, for canonicalOfSlug's
-// reason: the node's own writer refuses such a list, and a hand-written one
-// that names a repository no repository can be is a row that neither matches nor
-// stops the others from being asked.
+// A name task.Slug refuses is skipped rather than fatal: the node's own writer
+// refuses such a list, and a hand-written one that names a repository no
+// repository can be is a row that neither matches nor stops the others from
+// being asked.
 func workspaceAccountRepos(node *projectpolicy.WorkspaceCredentials, call MemberCall) map[string]string {
 	m, repos, found := workspaceAccountMember(node, call.Account)
 	if !found || m.Project != call.Member.Project {
@@ -992,10 +992,8 @@ func workspaceAccountRepos(node *projectpolicy.WorkspaceCredentials, call Member
 
 // slugOfCanonical is the slug a canonical repository name hashes to, which is
 // what a run identity's `fs` carries and what the pairing is keyed by. It is
-// canonicalOfSlug's direction reversed, and neither is the other's inverse in
-// general — a slug cannot be turned back into a name (F18) — so the direction is
-// written where it is used and the search that needs the other one is
-// canonicalOfSlug's.
+// one way only: a slug cannot be turned back into a name (F18), and nothing here
+// tries to — the pairing is written from the canonical side and read by slug.
 // workspaceAccountMember answers the member whose row holds one job account,
 // and the account's own repository table, keyed by the slug a run identity
 // carries. It is the one place the node's account lookup is made, so the two

@@ -505,32 +505,3 @@ func ResetReindex(ctx context.Context, db *rtdb.Client, st Store, holder string,
 	}
 	return claim.Cursor != "" || owed, nil
 }
-
-// WalkOwed reports whether the index is owed a walk: the summary says it is not
-// complete -- or is not there at all -- or the lease carries the cursor of an
-// unfinished walk (F39, D3215).
-//
-// It is what `fugaro update` asks before it starts the first reindex (RI5), so
-// an installation whose index is built and whose stamp is current is left
-// exactly as it is rather than walked over again: the walk reads every run in
-// the bucket, and an upgrade must not cost that on an installation that has
-// nothing to repair. `fugaro runs reindex` does not ask: a person who runs the
-// command wants the walk.
-func WalkOwed(ctx context.Context, db *rtdb.Client, st Store) (bool, error) {
-	if db == nil || st == nil {
-		return false, errors.New("runindex: whether a walk is owed needs the budget database and a Firestore client")
-	}
-	var cur LeaseDoc
-	found, err := db.Get(ctx, PathLease, &cur)
-	if err != nil {
-		return false, err
-	}
-	if found && cur.Cursor != "" {
-		return true, nil
-	}
-	sum, found, err := summaryDoc(ctx, st)
-	if err != nil {
-		return false, err
-	}
-	return !found || !sum.Complete, nil
-}
