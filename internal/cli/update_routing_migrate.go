@@ -60,7 +60,10 @@ import (
 // the migrated file would refuse, a name no credential may carry. Each is a
 // warning naming what happened and the config keeps the routing it has today,
 // which is the state an installation that never migrated is already in (X2
-// refuses the retired keys in a later release; this release still reads them).
+// refuses the retired keys in a later release). The service reads neither key
+// any more (T3a), so a node left here with `fallback: auto` and no table beside
+// it has no paid fallback left: tier B reaches a call through the chain alone,
+// and the plan's Deferred section carries that gap.
 // The one state that is neither a write nor a warning is a migration with no
 // entry to write, and routingMigrationFor says why.
 //
