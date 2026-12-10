@@ -1,86 +1,91 @@
 # Reconciliation: every git credential goes through the credentials service
 
-Checked against `main` at `ec21005ee3`, 2026-12-09. Where this document and `spec.md` disagree, this document wins. Decisions D3900–D3929 and Checks 1100–1109 are this spec's block.
+Checked against `main` at `ec21005ee3`, 2026-12-09; amended after review round 1 the same day. Where this document and `spec.md` disagree, this document wins. Decisions D3900–D3929 and Checks 1100–1109 are this spec's block.
 
 ## Assumptions
 
-- A1. "Git credentials" are the Bitbucket access tokens (`bitbucket-token`, the `bitbucket-token--<name>` family) and the GitHub App's private key (`github-app-key`), plus the Bitbucket read consumer (`bitbucket-read-consumer`), which is the Bitbucket person-read route's source today. Model credentials are out of scope.
-- A2. "Through the service" means the credentials service (`internal/credsvc`) holds the value in its bundle and either does the act itself (proxy, label, merge) or hands out a short-lived token scoped to one repository. A raw upstream value never leaves the service.
-- A3. The workspace service (`bundle_workspace.go`) is a credentials service too: a workspace-routed run that gets its git credential from it already complies.
-- A4. The credentials service is on for every installation (`fugaro update` deploys it everywhere, CLAUDE.md "Cloud side"), so "the service is off" is not a state this spec keeps.
-- A5. `fugaro creds set` writing the bundle is the one way a person stores a git credential; reading one back stays the service's alone.
+- A1. "Git credentials" are the Fugaro-held Bitbucket access tokens (`bitbucket-token`, the `bitbucket-token--<name>` family), the GitHub App's private key (`github-app-key`) and the Bitbucket read consumer (`bitbucket-read-consumer`). A person's own `gh` or git login is not a Fugaro credential and is out of scope. Model credentials are out of scope.
+- A2. "Through the service" means the credentials service (`internal/credsvc`) holds the value in its bundle and either does the act itself (proxy, label, merge, the new act route) or hands out a short-lived token scoped to one repository. A raw upstream value never leaves the service.
+- A3. The workspace service (`bundle_workspace.go`) is a credentials service too: a workspace-routed run that gets its git credential from it already complies. The new person routes live on the installation's service only (R10).
+- A4. The credentials service is on for every installation (`fugaro update` deploys it everywhere, CLAUDE.md "Cloud side").
+- A5. `fugaro creds set`'s writer is the one path that writes a git credential into the bundle; update's copy (D3904) and `secrets set` (R4) call it rather than add a writer.
 
 ## What the repository already has
 
 | Spec concept | Already there |
 | --- | --- |
 | Service holds the git credential | The bundle (`config.CredentialsBundleSecret`) holds `github-app-key`, `bitbucket-token`, `bitbucket-token--<name>` (D2350) and `bitbucket-read-consumer`; the service reads git values from the bundle only (`internal/credsvc/bundle.go`, `bitbucketproxy.go` `bundleTokensOf`) |
-| Run gets a short-lived token | GitHub: `MintPath` `/v1/github/installation-token` (`github.go`). Bitbucket: `BitbucketProxyPrefix`, the job never sees the token (`bitbucketproxy.go`, `internal/gitproxy`) |
-| Person read | GitHub: `GitHubReadPath` (`githubread.go`, `VerifyPersonCaller`, read permissions). Bitbucket: `BitbucketReadPath` (`bitbucket.go`), minted from the read consumer (`bitbucket.MintAccessToken`), reaches the whole workspace |
-| Build | `BuildTokenPath` `/v1/build/token` (`buildtoken.go`) for the project build identity: a GitHub read token, or a Bitbucket proxy grant (D2302) |
-| Daemon writes | `MergeMintPath`, `LabelPath`, `IssuePath`: the service mints a bound token or does the act |
-| Retiring copies | `update_retire_copies.go` `retireProjectCopies` (IS13/D3325, KS16): mark, drop the state row, delete once no deployed job names the container |
-| Copying values | `update_workflowsecrets.go` `copyWorkflowSecretsToGrammar`: the operator copies the newest enabled version |
+| No job mounts the Bitbucket token | Shared project jobs mount none and require the proxy (`internal/infra/projectjobs.go`, D2302); the per-repository module went with UO6 (D3451, `internal/infra/spec.go`) |
+| Run gets a short-lived token | GitHub: `MintPath` (`github.go`). Bitbucket: `BitbucketProxyPrefix` (`bitbucketproxy.go`, `internal/gitproxy`) |
+| Person read | GitHub: `GitHubReadPath` (`githubread.go`, `VerifyPersonCaller`, `PersonReadTokenPermissions`). Bitbucket: `BitbucketReadPath` (`bitbucket.go`), minted from the read consumer (`bitbucket.MintAccessToken`), reaching the whole workspace |
+| Build | `BuildTokenPath` (`buildtoken.go`) for the project build identity: a GitHub read token or a Bitbucket proxy grant |
+| Daemon acts | `MergeMintPath`, `LabelPath`, `IssuePath`, for the orchestrator class (`VerifyOrchestrator`) |
+| Copying a value into the bundle | `update_keys.go` (KS12: `copyProviderKeys`, `copyRepositoryKeys`): owner-only probe (D3006), marker (D3014), redaction |
+| Retiring copies | `update_retire_copies.go` `retireProjectCopies` (IS13/D3325, KS16) |
 | In-flight safety | `update_in_flight.go` `inFlightSteps`, `docs/design/update-in-flight.md` |
 
 ## Findings
 
 **Bitbucket**
 
-- F1 (Gap). Run jobs of a non-proxied repository read a mounted `bitbucket-token` (`internal/runner` via `providers.FromEnv`, `FUGARO_BITBUCKET_TOKEN`). Proxying is a switch: `project_secrets.bitbucket-token.proxy` (`config.ProjectSecret.Proxying`), the node's `bitbucket_token` block (`projectpolicy.DeriveBitbucketToken`), the runner's `proxiedBitbucket` gate (`internal/runner/project.go`), Terraform's drop (`infra.RepoSpec.DropsBitbucketToken`, `config.ProxiedGitSecretNames`). `update_proxy_switch.go` flips it on unless `proxy: false` was written. Consequence: with the switch gone, every one of these readers changes in one slice.
-- F2 (Gap). `fugaro image build <entry>`, `fugaro followups` (the person arm), `fugaro update`'s catalog guard and lift read the token from Secret Manager with the person's credentials (`catalog_provider.go` `bitbucketProviderEnv`); `openRepoProvider` has a service arm for GitHub and skips Bitbucket.
-- F3 (Gap). `fugaro project enroll`'s starter pull request reads the repository's own or the project-wide token and pushes with it (`project_enroll_starter.go` `enrolStarterToken`). No service route lets a person write.
-- F4 (Bug, outside this spec). `enrolStarterHosts(token)` passes the token as the provider kind; on Bitbucket the refusal prints the token. Owner 2026-12-09: a hotfix now, separate from this plan (#5164).
-- F5 (Exists, dead path). A state save into a Bitbucket repository (`workspace_state.go` `stateHostsFor`, `stateBitbucketHost`) is refused today: both callers pass `""`. Its refusal tells the person to `secrets set bitbucket-token`. Consequence: the save gets the same service route as F3, and the message changes.
-- F6 (Gap). `doctor --check-bitbucket-token` reads the service's bundle container directly with the person's credentials and calls Bitbucket with each token (`doctor_brokering.go` `doctorBundleChecks`, `walkBitbucketTokens`).
-- F7 (Gap). Shell-only readers (`orchestrator_triage.go`, `image_survey.go`, `update_jobimages.go` `checkoutJobRepos`) open providers from `os.Environ()` and work only with an exported `FUGARO_BITBUCKET_TOKEN` or App key.
-- F8 (Exists). The person read route mints from a second credential, the read consumer, whose token reaches the whole workspace (U3 in its own code). D3903 retires it: person reads go through the proxy.
+- F1 (Wrong in the spec, amended after review). No job mounts the Bitbucket token today. What `proxy` still decides is **admission**: the node's `bitbucket_token.{proxy, allow_repos}` (`projectpolicy.DeriveBitbucketToken`, from local `project_secrets.bitbucket-token.{proxy, allow_data_to}`), read by `gitproxy.Decide` (`ReasonProxyOff`), the runner (`sharedJobNeedsTheProxy`), `launch_budget.go` and `update_in_flight.go`. `update_proxy_switch.go` turns it on and extends `allow_data_to` to every project Bitbucket repository, unless `proxy: false` was written; `infra/spec.go` refuses a run when the local entry and the node disagree. With it off, a Bitbucket run halts. `update_proxied.go` `refuseTheProxiedDrop` has no caller.
+- F2 (Gap). `fugaro image build <entry>`, `fugaro followups` (the person arm), update's catalog guard and lift read the token from Secret Manager with the person's credentials (`catalog_provider.go` `bitbucketProviderEnv`); `openRepoProvider` has a service arm for GitHub and none for Bitbucket.
+- F3 (Gap, amended after review). The Bitbucket starter pull request of `fugaro project enroll` reads the repository's own or the project-wide token and pushes with it (`project_enroll_starter.go` `enrolStarterToken`). The GitHub starter and GitHub state saves push with the person's own `gh` login (`stateGitHubHost`), which is not a Fugaro credential (A1). No service route lets a person write.
+- F4 (Bug, outside this spec). `enrolStarterHosts(token)` passed the token as the provider kind; on Bitbucket the refusal printed it. Fixed separately, #5164 (owner 2026-12-09).
+- F5 (Exists, dead path). A Bitbucket state save (`workspace_state.go` `stateBitbucketHost`) is refused today: both callers pass `""`. Its refusal names `secrets set bitbucket-token`.
+- F6 (Gap). `doctor --check-bitbucket-token` opens the service's bundle directly and calls Bitbucket with each token (`doctor_brokering.go` `doctorBundleChecks`).
+- F7 (Gap, amended after review). `image_survey.go` and `update_jobimages.go` `checkoutJobRepos` open providers from `os.Environ()` and work only with an exported key. `orchestrator_triage.go` does too, but it is the orchestrator daemon (`orchestratorIdentity`, the merge mint installed): it is the orchestrator class, not a person.
+- F8 (Exists). The person read route and the Bitbucket label route (`labelroute_bitbucket.go`) both mint from the read consumer, a second credential whose token reaches the whole workspace. D3903 retires it.
 
 **GitHub**
 
-- F9 (Gap). `config.ServiceHeldSecretNames` is `[]` (C2.2 shipped, C2.3 did not): every shared project job still mounts `github-app-key` and holds its accessor (`modules/project`); `providers.FromEnv` simply does not read it when `FUGARO_CREDENTIALS_SERVICE_URL` is set. A launch that withholds that URL (`credentialsServiceLaunchEnv` returns nil: a profile `CredentialsServiceServesProfile` does not serve, or no URL in the local config) mints in-job from the mount.
-- F10 (Gap). The coordinator (`ee/coordinator/cli/coordinator.go` `coordinatorAppCredential`) mints from a mounted App key (`coordinator.tf` `coordinator_app_key`, D365). `GitHubReadPath` deliberately does not admit the coordinator.
-- F11 (Gap). App-level diagnostics sign as the App: `doctor --check-github-app` (`githubapp.go` `checkGitHubApp`), setup/update's App check (`init.go` `appPreCheck`), `project sync --github-app-key` (`project_enroll.go` `syncAppKey`). No service route answers an App JWT question.
-- F12 (Exists). `githubProviderEnv` reads the key only when the repository is not served (`appliedBuildMountsServed` false: no `credentials_service` block or the repository not in `lc.Repos`). With A4 that fallback goes.
+- F9 (Gap, amended after review). `config.ServiceHeldSecretNames` is `[]`: every shared project job still mounts `github-app-key` (`modules/project`); `providers.FromEnv` does not read it when `FUGARO_CREDENTIALS_SERVICE_URL` is set, and mints in-job from the mount when it is not. `credentialsServiceLaunchEnv` returns nil for a review on purpose (the review deployment carries the address; `run.go`). `CredentialsServiceServesProfile` is the model-mount drop and not this spec's.
+- F10 (Gap, amended after review). The coordinator (`ee/coordinator/cli/coordinator.go` `coordinatorAppCredential`) mints from a mounted App key (`coordinator.tf` `coordinator_app_key`, D365) with its own narrow set, `github.CoordinatorTokenPermissions`, which leaves contents out on purpose.
+- F11 (Gap). App diagnostics sign as the App: `doctor --check-github-app` (`githubapp.go` `checkGitHubApp`, called from `doctor.go`), setup/update's `appPreCheck` (`init.go`), `project sync --github-app-key` (`project_enroll.go` `syncAppKey`, which lists the App's installations).
+- F12 (Exists). `githubProviderEnv` reads the key only when the repository is not served (`appliedBuildMountsServed`).
 
 **Both**
 
-- F13 (Gap, blocked). Per-repository builds (`image.go`, `image_refresh_steps.go`, `init.go`'s first build, `imagecheck.go` `submitRebuild`) mount the git secret into Cloud Build; the per-repository check job reads its mount (`imagecheck.go` `jobGitEnv`). The build class is withdrawn (2026-12-05, #4903): a repository build account cannot mint the ID token the service verifies. The project build identity can (`build_identity.tf`, `roles/iam.serviceAccountOpenIdTokenCreator` on itself), and catalog builds already use `/v1/build/token`. catalog-builds-are-the-projects D3815/D3817 removes the per-repository build account, the derived build and the per-repository check job.
-- F14 (Gap). Nothing copies a git value from a Secret Manager copy into the bundle; an installation can hold two different values (bundle and copy). `secrets set bitbucket-token|github-app-key` writes the copies (`secrets.go` `storeSecret`, `gcp.SecretID`, `gcp.ProjectSecretID`); `creds set` writes the bundle.
-- F15 (Rule). This spec reverses recorded decisions: D145's Bitbucket half and D147's per-installation opt-in (credentials-service), D365 (coordinator key), D363 and plan G9 (bitbucket-credentials), D473 (a Bitbucket profile's shared job mounts `bitbucket-token`, bitbucket-workspace-token), D502 opt-in, D493/D1275 `--proxy`, plan G9 (secrets-brokering), D2306 (update turns the switch on) and the 2026-11-18 ruling that update never lifts `proxy: false`. D2314 (a second workspace keeps the mounted credential) goes with the mounts; the proxy already picks the narrowest covering token across workspaces (D2354/D2355).
-- F16 (Rule). Docs pin today's behaviour: the `secrets set` help, `docs/git-providers.md`, `SECURITY.md`'s credential tables, `plugin/skills` lines that name `secrets set bitbucket-token`. Each change runs `go test ./internal/cli/ -run Docs` and the plugin tests.
-- F17 (Open). Dead Terraform: `modules/workflow` (`sa.tf` `service_held_secret_names`, `proxied_git_secret_names`) appears to have no instantiating root (U2); Go still mirrors it. Removing it belongs to the release-2 retirement.
+- F13 (Gap, blocked). Per-repository builds and the per-repository check job read a mounted git secret (`image.go`, `image_refresh_steps.go`, `init.go`, `imagecheck.go` `jobGitEnv`); the build class is withdrawn (2026-12-05, #4903). catalog-builds-are-the-projects E3 (D3817, #5106) removes them.
+- F14 (Gap). Nothing copies a git value from a Secret Manager copy into the bundle; `secrets set bitbucket-token|github-app-key` writes copies (`secrets.go` `storeSecret`).
+- F15 (Rule). Reversed: D145's Bitbucket half and D147's opt-in (credentials-service), D365 (coordinator key), D363 and plan G9 (bitbucket-credentials), D473 (bitbucket-workspace-token), D502, D493/D1275 `--proxy`, plan G9 (secrets-brokering), D2306, and the 2026-11-18 ruling that update never lifts `proxy: false`. D2314 goes: the proxy already picks the narrowest covering token (D2354/D2355).
+- F16 (Rule). Docs pin today's behaviour: the `secrets set` help, `docs/git-providers.md`, `SECURITY.md` (and its generated `website/content/security.md`), `docs/project-layer.md`, `docs/dogfooding.md`, `docs/project-claude-accounts.md`, plugin skills.
+- F17 (Exists). `modules/workflow` has no instantiating root (only comments name it); a Go guard test still reads it (`deploy/terraform/terraform_test.go` `TestProxiedGitSecretNamesMatchTheModule`), and `internal/config` pins the empty list (`TestServiceHeldSecretNamesAreEmptyUntilTheJobGivesTheAppKeyUp`).
+- F18 (Rule, found in review). `.claude/rules/credentials-service.md` says `ServiceHeldSecretNames` stays empty until the owner's go (Checks 94–96, 99) and `ProxiedGitSecretNames` changes only with it, and calls `creds set` the bundle's only writer. The owner's answer to this spec (scope: every git credential, 2026-12-09) is that go; the rule file is edited with the tasks that act on it.
+- F19 (Exists, declined). `project sync --bitbucket` uses a token the person types (`syncBitbucketSource`), never a stored one: no change.
 
 ## Decisions
 
 | # | Question | Recommendation | Answer |
 | --- | --- | --- | --- |
-| D3900 | How does a person's push (enroll starter, state save) get its credential? | The service does the act: a person route that pushes one named file on a `fugaro/` branch and opens the pull request, bound to the installation's inventory and audited, like `LabelPath` | 2026-12-09: as recommended. No write token leaves the service. |
-| D3901 | Per-repository builds and check job | Depend on catalog-builds-are-the-projects E3 (D3817): they go, every build runs as the project build identity | 2026-12-09: as recommended. This plan's build half waits on that task; no self-grant. |
-| D3902 | App-level diagnostics and the Bitbucket token probe | The service answers them: a person route reporting the App's installations and permissions per repository, and probing each Bitbucket token | 2026-12-09: as recommended. |
-| D3903 | Person Bitbucket reads | Keep the read consumer | 2026-12-09: **not the recommendation**. "Since we can enforce whatever we want at the proxy level, no read-only token on top of the read-write one": person reads go through the proxy with the bundle's token, the proxy enforcing read-only; the read consumer and `BitbucketReadPath`'s mint go. |
-| D3904 | A value only in a Secret Manager copy | Update copies the newest into the bundle (a repository's own Bitbucket token becomes `bitbucket-token--<slug>`), then retires the copies once no deployed job names them; the bundle wins when both exist, one line | 2026-12-09: as recommended. |
-| D3905 | A written `proxy: false` | Update removes the key with one line | 2026-12-09: as recommended. Reverses the 2026-11-18 hold. |
-| D3906 | Releases | Two: readers first, retirement second | 2026-12-09: as recommended. |
+| D3900 | How does a person's push get its credential? | The service does the act | 2026-12-09: as recommended. **Amended after review** (F3: GitHub pushes use the person's own login, not a Fugaro credential): the act route is Bitbucket-only; GitHub keeps the person's login. Owner confirmed the amended text 2026-12-09. |
+| D3901 | Per-repository builds and check job | Depend on catalog-builds E3 (D3817) | 2026-12-09: as recommended. |
+| D3902 | App diagnostics and the Bitbucket token probe | The service answers them | 2026-12-09: as recommended. |
+| D3903 | Person Bitbucket reads | Keep the read consumer | 2026-12-09: **not the recommendation**. "Since we can enforce whatever we want at the proxy level, no read-only token on top of the read-write one": person reads go through the proxy, read-only by its rules; the read consumer goes, and the label route moves to the bundle's tokens. |
+| D3904 | A value only in a Secret Manager copy | Copy into the bundle, then retire the copies | 2026-12-09: as recommended. |
+| D3905 | A written `proxy: false` | Update removes the key with one line | 2026-12-09: as recommended. |
+| D3906 | Releases | Two | 2026-12-09: as recommended. |
+| D3907 | Who may call the act route | Owners on the people list only | 2026-12-09: as recommended. |
 
 **Resolutions** (one defensible answer, stated rather than asked):
 
-- R1 (F9). `ServiceHeldSecretNames` gets `github-app-key`; no job mounts it or holds its accessor (release 2). Every launch carries the service URL (A4); the keyed arm of `providers.FromEnv` goes.
-- R2 (F10). The coordinator is admitted to the person-read class's GitHub read the way it already is for Bitbucket (`VerifyReadCaller`), then to the proxy per D3903; `coordinator_app_key` goes. Reverses D365.
-- R3 (F7). Shell-only readers open the repository's provider through the service like the rest (`openRepoProvider`); an exported key is no longer read anywhere.
-- R4 (F14). `secrets set` refuses `bitbucket-token` and `github-app-key` naming `creds set` (release 2); in release 1 it writes the bundle instead, so the two cannot drift again.
-- R5 (F2, D3903). A person read on Bitbucket is a proxy request authenticated as a person (`VerifyPersonCaller`), repository-bound to the inventory, read-only by `gitproxy.Decide` (the review-run read rule), audited per request.
-- R6. Every git operation now depends on the service: a run halts as today (D143); a local command fails at once with one line naming the service and `fugaro doctor`.
+- R1 (F9). `ServiceHeldSecretNames` gets `github-app-key` and no job mounts it (release 2); `providers.FromEnv`'s keyed GitHub arm goes once every job reaches the service address, from its launch or, for a review, its deployment.
+- R2 (F10, amended after review). The coordinator is admitted to `GitHubReadPath` under its own class, minting `CoordinatorTokenPermissions` (no contents), and to the person proxy for Bitbucket reads; `coordinator_app_key` goes. Reverses D365.
+- R3 (F7, amended after review). `image_survey.go` and `checkoutJobRepos` open providers through `openRepoProvider`; the orchestrator's triage reads through the orchestrator class's existing routes (`orchestrator_mergeread.go`). No command reads an exported key.
+- R4 (F14). In release 1, `secrets set bitbucket-token|github-app-key` writes the bundle through `creds set`'s writer, keeping its agent and run refusal; in release 2 it is refused, naming `creds set`.
+- R5 (F2, D3903). A person read on Bitbucket is a proxy request authenticated as a person (`VerifyPersonCaller`), bound to one repository in the inventory, read-only by `gitproxy.Decide`, audited per request.
+- R6. Every git operation depends on the service: a run halts as today (D143); a local command fails at once with one line naming the service and `fugaro doctor`.
+- R7 (F1, D3905). Admission stops being a switch: the node keeps `bitbucket_token.proxy: true` (the field keeps its meaning, and a reader one release behind still admits) and `allow_repos` is every Bitbucket repository of the project's inventory; the local `proxy` key is ignored, then removed by update; the `infra/spec.go` disagreement refusal goes with it.
+- R8 (D3900, D3907). The act route takes the service's own audience only (as `MergeMintPath`), admits owners on the people list, writes only the exact branch families `fugaro/starter-fugaro-yaml` and `fugaro/state-<stamp>`, create-only, no force, base the default branch, never a run branch; the state-save repository and path come from the published designation (E6) and the caller, never from the request; ten writes per hour per repository; a fail-closed audit line. It cannot tell an agent session from its person, so the CLI keeps `agentMarker` refusals before calling it, and no doc claims the route fences agents.
+- R9 (D3904). A repository's own Bitbucket token is copied as `bitbucket-token--<name>`, with `<name>` the repository's slug folded to the account-name rule (`config.ClaudeAccountNameRE`), and a `bitbucket_tokens` record (type repository, coverage that repository) so the proxy selects it. Copying follows `update_keys.go`: owner only; in an agent session or for a non-owner, the step skips with one line naming its cause.
+- R10 (A3). The person routes are on the installation's service; a workspace service is unchanged.
 
 ## Open tensions and items
 
-- None between answers.
-- O1. D3900's route is a new person write path. Its admission (any person on the people list, or only an owner) and per-repository rate limit are set in the contract task; the plan recommends: any person on the people list, a fixed path set (`fugaro.yaml`, the state-save tree), `fugaro/` branches only, ten per hour per repository like `MergeMintPath`.
-- O2. D3903 removes the read consumer, which `bitbucket-credentials` D361/D362 introduced for the coordinator. Release 2 deletes `bitbucket-read-consumer` from the bundle with update's retirement line.
+- None between answers. D3900's amended text was confirmed by the owner on 2026-12-09.
 
 ## UNVERIFIED
 
-- U1. Whether Cloud Run lets a started execution keep a deleted secret's environment value. The retire step's "no deployed job names it" guard and two releases make it moot; settled by Check 1102.
-- U2. Whether any root still instantiates `modules/workflow`. A `terraform` grep on `deploy/terraform/gcp` settles it in the release-2 task.
-- U3. Whether any live installation still has per-repository build accounts or a per-repository check job (catalog-builds F5). Settled by that plan's E3.
-- U4. Whether a GitHub App installation's permissions are readable with an installation token (D3902's route may need an App JWT inside the service, which it can sign). Settled in the D3902 contract task.
+- U1. Whether Cloud Run lets a started execution keep a deleted secret's environment value. Moot under the retire guard and two releases; Check 1102 settles it.
+- U3. Whether any live installation still has per-repository build accounts or a per-repository check job (catalog-builds F5); that plan's E3 settles it.
+- U4. Whether a GitHub App installation's permissions are readable with an installation token, or need an App JWT inside the service (which it can sign); G3 settles it.

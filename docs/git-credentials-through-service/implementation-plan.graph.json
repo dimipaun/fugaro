@@ -5,7 +5,7 @@
  "nodes": [
   {
    "id": "G1",
-   "title": "service: person reads through the Bitbucket proxy; the coordinator in the read class",
+   "title": "person reads through the Bitbucket proxy; the coordinator's class",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -13,17 +13,17 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/credsvc/bitbucketproxy.go",
      "internal/credsvc/bitbucketproxy_person.go",
      "internal/credsvc/bitbucketproxy_person_test.go",
+     "internal/credsvc/scope_installation.go",
      "internal/credsvc/auth.go",
-     "internal/credsvc/server.go"
+     "internal/credsvc/githubread.go"
     ]
    }
   },
   {
    "id": "G1c",
-   "title": "client: the person Bitbucket proxy client",
+   "title": "the person proxy client",
    "run": null,
    "version": null,
    "tier": "small",
@@ -38,7 +38,7 @@
   },
   {
    "id": "G2",
-   "title": "service and client: the person act route (one file, one pull request)",
+   "title": "the Bitbucket act route",
    "run": null,
    "version": null,
    "tier": "large",
@@ -56,7 +56,7 @@
   },
   {
    "id": "G3",
-   "title": "service and client: the App and token check route",
+   "title": "the App and token check route",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -73,8 +73,23 @@
    }
   },
   {
+   "id": "G25",
+   "title": "the label route uses the bundle's token",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/labelroute_bitbucket.go",
+     "internal/credsvc/labelroute_bitbucket_test.go"
+    ]
+   }
+  },
+  {
    "id": "G4",
-   "title": "cli: Bitbucket repository reads through the service in openRepoProvider",
+   "title": "Bitbucket reads in `openRepoProvider`",
    "run": null,
    "version": null,
    "tier": "small",
@@ -89,7 +104,7 @@
   },
   {
    "id": "G5",
-   "title": "cli: the read-token callers move to the proxy client",
+   "title": "read-token callers move to the proxy client",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -107,7 +122,7 @@
   },
   {
    "id": "G6",
-   "title": "cli: shell-only readers open providers through openRepoProvider",
+   "title": "environment-only readers",
    "run": null,
    "version": null,
    "tier": "small",
@@ -118,13 +133,13 @@
      "internal/cli/orchestrator_triage.go",
      "internal/cli/image_survey.go",
      "internal/cli/update_jobimages.go",
-     "internal/cli/shell_readers_test.go"
+     "internal/cli/env_readers_test.go"
     ]
    }
   },
   {
    "id": "G7",
-   "title": "cli: enroll starter and state save push through the act route",
+   "title": "Bitbucket enroll starter and state save through the act route",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -141,7 +156,7 @@
   },
   {
    "id": "G8",
-   "title": "cli: App diagnostics through the check route",
+   "title": "App diagnostics through the check route",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -150,6 +165,7 @@
     "prediction": true,
     "paths": [
      "internal/cli/githubapp.go",
+     "internal/cli/doctor.go",
      "internal/cli/init.go",
      "internal/cli/project_enroll.go",
      "internal/cli/githubapp_service_test.go"
@@ -158,7 +174,7 @@
   },
   {
    "id": "G9",
-   "title": "cli: doctor's Bitbucket token probe through the check route",
+   "title": "doctor's Bitbucket token probe",
    "run": null,
    "version": null,
    "tier": "small",
@@ -173,7 +189,7 @@
   },
   {
    "id": "G10",
-   "title": "coordinator: reads through the service, no App key",
+   "title": "the coordinator",
    "run": null,
    "version": null,
    "tier": "small",
@@ -188,7 +204,7 @@
   },
   {
    "id": "G11",
-   "title": "every launch carries the service URL; the keyed GitHub arm goes",
+   "title": "the keyed GitHub arm goes",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -197,7 +213,7 @@
     "prediction": true,
     "paths": [
      "internal/cli/run.go",
-     "internal/infra/projectjobs.go",
+     "internal/cli/run_service_url_test.go",
      "internal/gitprov/providers/providers.go",
      "internal/gitprov/providers/providers_test.go"
     ]
@@ -205,7 +221,7 @@
   },
   {
    "id": "G12",
-   "title": "every Bitbucket repository is proxied",
+   "title": "every Bitbucket repository is admitted",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -213,16 +229,17 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/runner/project.go",
      "internal/projectpolicy/bitbucket.go",
+     "internal/projectpolicy/bitbucket_all_test.go",
      "internal/config/project_secrets.go",
-     "internal/runner/project_proxy_test.go"
+     "internal/infra/spec.go",
+     "internal/runner/runner.go"
     ]
    }
   },
   {
-   "id": "G13",
-   "title": "update: the proxy switch goes",
+   "id": "G13a",
+   "title": "update: the switch stage goes",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -231,9 +248,26 @@
     "prediction": true,
     "paths": [
      "internal/cli/update_proxy_switch.go",
-     "internal/cli/update_proxied.go",
-     "internal/cli/secrets.go",
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/init_policy_publish.go",
+     "internal/cli/update_in_flight.go",
      "internal/cli/update_proxy_key_test.go"
+    ]
+   }
+  },
+  {
+   "id": "G13b",
+   "title": "the `--proxy` flag and the dead refusal go",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/secrets.go",
+     "internal/cli/update_proxied.go",
+     "internal/cli/secrets_proxy_flag_test.go"
     ]
    }
   },
@@ -249,6 +283,7 @@
     "paths": [
      "internal/cli/update_git_copies.go",
      "internal/cli/update_git_copies_test.go",
+     "internal/cli/update_keys.go",
      "internal/cli/init_stages.go",
      "internal/cli/update_in_flight.go"
     ]
@@ -256,7 +291,7 @@
   },
   {
    "id": "G15",
-   "title": "secrets set writes git names to the bundle",
+   "title": "`secrets set` writes git names to the bundle",
    "run": null,
    "version": null,
    "tier": "small",
@@ -271,8 +306,8 @@
    }
   },
   {
-   "id": "G16",
-   "title": "docs and release notes, release 1",
+   "id": "G16a",
+   "title": "docs, release 1",
    "run": null,
    "version": null,
    "tier": "small",
@@ -281,15 +316,34 @@
     "prediction": true,
     "paths": [
      "SECURITY.md",
+     "website/content/security.md",
      "docs/git-providers.md",
-     "docs/releases/*.md",
-     "plugin/skills/**"
+     "docs/project-layer.md",
+     "docs/dogfooding.md",
+     "docs/project-claude-accounts.md"
+    ]
+   }
+  },
+  {
+   "id": "G16b",
+   "title": "notes, skills, rules and checks, release 1",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/releases/vX.Y.Z.md",
+     "plugin/skills/**",
+     ".claude/rules/credentials-service.md",
+     "docs/gcp-live-checklist.md"
     ]
    }
   },
   {
    "id": "G20",
-   "title": "release 2: no job mounts a git credential",
+   "title": "no job mounts the App key",
    "run": null,
    "version": null,
    "tier": "large",
@@ -298,16 +352,31 @@
     "prediction": true,
     "paths": [
      "internal/config/providers.go",
+     "internal/config/providers_test.go",
      "deploy/terraform/gcp/modules/project/sa.tf",
-     "deploy/terraform/gcp/modules/project/job.tf",
      "deploy/terraform/gcp/modules/installation/coordinator.tf",
-     "deploy/terraform/gcp/modules/workflow/**"
+     ".claude/rules/credentials-service.md"
+    ]
+   }
+  },
+  {
+   "id": "G20b",
+   "title": "the dead `modules/workflow` goes",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "deploy/terraform/gcp/modules/workflow/**",
+     "deploy/terraform/terraform_test.go"
     ]
    }
   },
   {
    "id": "G21",
-   "title": "release 2: update retires the Secret Manager copies",
+   "title": "update retires the copies",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -322,8 +391,26 @@
    }
   },
   {
-   "id": "G22",
-   "title": "release 2: the read consumer goes",
+   "id": "G22a",
+   "title": "the read consumer goes from the service",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/bitbucket.go",
+     "internal/credsvc/server.go",
+     "internal/credsvc/scope_installation.go",
+     "internal/credsvc/bundle.go",
+     "internal/credsvc/audit.go"
+    ]
+   }
+  },
+  {
+   "id": "G22b",
+   "title": "the read consumer goes from the clients",
    "run": null,
    "version": null,
    "tier": "small",
@@ -331,16 +418,16 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/credsvc/bitbucket.go",
      "internal/gitprov/bitbucket/oauth.go",
      "internal/gitprov/bitbucket/service.go",
-     "internal/cli/creds.go"
+     "internal/cli/creds.go",
+     "internal/cli/creds_read_consumer_test.go"
     ]
    }
   },
   {
    "id": "G23",
-   "title": "release 2: secrets set refuses git names",
+   "title": "`secrets set` refuses git names",
    "run": null,
    "version": null,
    "tier": "small",
@@ -351,13 +438,15 @@
      "internal/cli/secrets_git.go",
      "internal/cli/secrets_git_test.go",
      "docs/git-providers.md",
-     "SECURITY.md"
+     "SECURITY.md",
+     "website/content/security.md",
+     "docs/gcp-live-checklist.md"
     ]
    }
   },
   {
    "id": "G24",
-   "title": "release 2: the per-repository git secret path goes",
+   "title": "the per-repository git secret path goes",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -377,12 +466,7 @@
   {
    "task": "G1c",
    "needs": "G1",
-   "reason": "the client's test drives the real person handler"
-  },
-  {
-   "task": "G2",
-   "needs": "G1",
-   "reason": "one file: both register a route in internal/credsvc/server.go"
+   "reason": "its test drives the real person handler"
   },
   {
    "task": "G3",
@@ -400,9 +484,9 @@
    "reason": "calls the person proxy client"
   },
   {
-   "task": "G10",
-   "needs": "G1c",
-   "reason": "calls the person proxy client and needs the read class G1 admits it to"
+   "task": "G6",
+   "needs": "G4",
+   "reason": "uses the Bitbucket arm of openRepoProvider"
   },
   {
    "task": "G7",
@@ -420,84 +504,44 @@
    "reason": "calls the check client"
   },
   {
-   "task": "G12",
-   "needs": "G11",
-   "reason": "the runner proxies only with the service URL in the job, which G11 makes true for every launch"
+   "task": "G10",
+   "needs": "G1c",
+   "reason": "calls the person proxy client and needs G1's coordinator class"
   },
   {
-   "task": "G13",
+   "task": "G13a",
    "needs": "G12",
-   "reason": "the key may go only once every reader ignores it"
+   "reason": "the key may go only once nothing reads it"
   },
   {
-   "task": "G16",
-   "needs": "G4",
-   "reason": "documents the reads"
-  },
-  {
-   "task": "G16",
-   "needs": "G5",
-   "reason": "documents the reads"
-  },
-  {
-   "task": "G16",
-   "needs": "G6",
-   "reason": "documents the shell readers"
-  },
-  {
-   "task": "G16",
-   "needs": "G7",
-   "reason": "documents the act route"
-  },
-  {
-   "task": "G16",
-   "needs": "G8",
-   "reason": "documents the diagnostics"
-  },
-  {
-   "task": "G16",
-   "needs": "G9",
-   "reason": "documents the probe"
-  },
-  {
-   "task": "G16",
-   "needs": "G10",
-   "reason": "documents the coordinator"
-  },
-  {
-   "task": "G16",
-   "needs": "G13",
-   "reason": "documents the switch's removal"
-  },
-  {
-   "task": "G16",
-   "needs": "G14",
-   "reason": "the release notes name the copy step"
-  },
-  {
-   "task": "G16",
-   "needs": "G15",
-   "reason": "one file: docs/git-providers.md"
-  },
-  {
-   "task": "G20",
-   "needs": "G16",
-   "reason": "release 2 follows a shipped release 1"
-  },
-  {
-   "task": "G20",
-   "needs": "G11",
-   "reason": "a mount goes only once no launch reads it"
-  },
-  {
-   "task": "G20",
+   "task": "G13b",
    "needs": "G12",
-   "reason": "the Bitbucket mount goes only once every repository is proxied"
+   "reason": "the flag may go only once nothing reads the key"
+  },
+  {
+   "task": "G16b",
+   "needs": "G16a",
+   "reason": "one release: notes after the docs they point at"
   },
   {
    "task": "G20",
    "needs": "G10",
    "reason": "the coordinator's key goes only once it reads through the service"
+  },
+  {
+   "task": "G20",
+   "needs": "G11",
+   "reason": "the mount goes only once no run reads it"
+  },
+  {
+   "task": "G20",
+   "needs": "G16b",
+   "reason": "release 2 follows a shipped release 1"
+  },
+  {
+   "task": "G20b",
+   "needs": "G16b",
+   "reason": "release 2 follows a shipped release 1"
   },
   {
    "task": "G21",
@@ -510,19 +554,34 @@
    "reason": "a copy is deleted only once no deployed job names it"
   },
   {
-   "task": "G22",
+   "task": "G21",
+   "needs": "G22a",
+   "reason": "the consumer entry goes only once nothing reads it"
+  },
+  {
+   "task": "G22a",
    "needs": "G5",
-   "reason": "the mint goes only once no caller uses it"
+   "reason": "no person caller of the mint left"
   },
   {
-   "task": "G22",
+   "task": "G22a",
    "needs": "G10",
-   "reason": "the coordinator was the mint's other caller"
+   "reason": "the coordinator was a caller"
   },
   {
-   "task": "G22",
-   "needs": "G16",
+   "task": "G22a",
+   "needs": "G25",
+   "reason": "the label route was a caller"
+  },
+  {
+   "task": "G22a",
+   "needs": "G16b",
    "reason": "release 2 follows a shipped release 1"
+  },
+  {
+   "task": "G22b",
+   "needs": "G22a",
+   "reason": "the client goes after the route"
   },
   {
    "task": "G23",
@@ -536,8 +595,63 @@
   },
   {
    "task": "G24",
-   "needs": "G16",
+   "needs": "G16b",
    "reason": "release 2; also waits on catalog-builds-are-the-projects E3 (D3817, #5106), outside this plan"
+  },
+  {
+   "task": "G16a",
+   "needs": "G4",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G5",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G6",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G7",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G8",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G9",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G10",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G13a",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G13b",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G14",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G15",
+   "reason": "documents what it changes"
   }
  ],
  "decoupling": [],
