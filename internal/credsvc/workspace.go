@@ -11,7 +11,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // The workspace's credentials service: one deployment in the workspace's own
@@ -303,13 +302,18 @@ type WorkspaceCaller struct {
 type MemberCall struct {
 	WorkspaceCaller
 	verified bool
-	// member is the project of the member Verify resolved and slug is the run
-	// identity's verified repository, and they are what the routes below read:
-	// the embedded Member and Identity are exported, so the member a route acts
-	// for and the repository it asks about have to come from fields a caller
-	// cannot rewrite.
+	// member is the project of the member Verify resolved; slug is the run
+	// identity's verified repository slug; and repo is its canonical
+	// "provider/owner/name" (the identity's frp claim). They are what the
+	// routes below read: the embedded Member and Identity are exported, so the
+	// member a route acts for and the repository it asks about have to come
+	// from fields a caller cannot rewrite. repo is what Shared asks the
+	// member's own account record and the project's allow_repos about, so a
+	// rewritten Identity.Repo — which the slug comparison would not catch —
+	// could otherwise reach a repository the run is not on.
 	member string
 	slug   string
+	repo   string
 }
 
 // refuseUnverified holds every route that acts for a member to the mark Verify
@@ -329,6 +333,9 @@ func (c MemberCall) refuseUnverified() error {
 		return fmt.Errorf("%w: the member this call names is not the member Verify resolved, so the routes that act for a member are closed", ErrUnverifiedJob)
 	}
 	if c.Identity.Slug != c.slug {
+		return fmt.Errorf("%w: the repository this call names is not the one Verify resolved, so the routes that act for a member are closed", ErrUnverifiedJob)
+	}
+	if c.Identity.Repo != c.repo {
 		return fmt.Errorf("%w: the repository this call names is not the one Verify resolved, so the routes that act for a member are closed", ErrUnverifiedJob)
 	}
 	return nil
@@ -666,7 +673,7 @@ func (w *Workspace) Verify(ctx context.Context, req Request) (MemberCall, error)
 		return MemberCall{}, err
 	}
 	caller.Identity = id
-	return MemberCall{WorkspaceCaller: caller, verified: true, member: caller.Member.Project, slug: caller.Identity.Slug}, nil
+	return MemberCall{WorkspaceCaller: caller, verified: true, member: caller.Member.Project, slug: caller.Identity.Slug, repo: caller.Identity.Repo}, nil
 }
 
 // Owner is Caller for the workspace owner's class, and it is the only producer
@@ -752,65 +759,49 @@ func (w *Workspace) Kills() budget.KillGetter { return w.kills }
 // Shared is the effective set of the workspace's pool for this caller: the
 // credentials the workspace offers this member (the node's shared entries with
 // the tiers the bundle carries, D1298's allow-list) whose name the member's own
-// policy admits AND whose name the repository this run is on was admitted to in
-// the member's own database.
+// policy admits AND whose own account record admits the repository the run
+// identity verified.
 //
-// **The member's side is two reads, and the second is the repository's own
-// node.** One is the member's published policy, asked by the credential's NAME
+// **The member's side is one policy, read two ways, and no per-repository
+// child.** The policy is the member's own published node, read from the
+// member's database. The first read is the credential's NAME
 // (creds.AdmitShared's member leg): the member's `accounts` block is the
-// vocabulary both nodes speak, so the leg is one name lookup. The other is the
-// repository child at the slug the run identity VERIFIED (projectpolicy.PathRepo
-// over the verified slug this call carries unexported, MemberCall.slug) —
-// `Admissions` in the installation's own cascade, read
-// there for the cascade's tier-A admission and here for the pooled credential —
-// whose `credentials.accounts` are the account names an administrator admitted
-// that repository to. A credential the member's policy names but that
-// repository's node does not is not served: the repository is the member's own
-// narrowing.
+// vocabulary both nodes speak, so the leg is one name lookup. The second is the
+// repository: the call's canonical `provider/owner/name` — the identity's own
+// frp claim, the one Verify validated against the run's slug — must be admitted
+// by the account's own record (Account.Reach: the account's `allow_data_to`, or
+// the `allow_repos` mirror a release-behind node still carries, R4b) AND by the
+// project's own `allow_repos`. The project's leg is what closes the `repos rm`
+// gap (R2): a repository removed from the project's list stops being served with
+// no account edit, exactly as the member's own cascade refuses it.
 //
-// **The member's two `allow_repos` legs are asked too, and the name they need is
-// recovered rather than inverted.** The member's own cascade scopes the
-// credential by the canonical `owner/repo` name as WELL as by the child
-// (admittedAccounts): the project's own `allow_repos`, which is the leg that
-// closes the `repos rm` gap, and the account's. A slug cannot be turned back
-// into a name (F18), but it does not have to be: the account's list is exact —
-// projectpolicy.validAccounts refuses a wildcard — so the run's repository is
-// the entry whose task.Slug is the verified slug, which is the direction the
-// publish path keys the child with (repoAdmissions). The account's leg is that
-// entry and the project's list is then asked with the recovered name
-// (canonicalOfSlug), so a child left behind by a narrowed account list or by a
-// narrowed project list is refused here exactly as the member's own cascade
-// refuses it, and the pool cannot widen a member by serving a decision that
-// member's database no longer holds.
+// **No child node is read, and the repository is not recovered from the
+// account's list.** docs/no-repo-credential-tie retires the per-repository
+// admission record (projectpolicy.PathRepo, R1): an account is admitted by its
+// own record, and the run's repository is the identity's own canonical name
+// (MemberCall.repo), so the search that turned a slug back into a name
+// (canonicalOfSlug) is not needed — and neither is the slug.
 //
-// **The slug is the run's own repository, and this function does not hold it to
-// the calling job account — the SCOPE does, one layer up (F28, R19).** The
-// identity Verify returned carries the slug its own token proved and this
-// function reads the copy Verify kept (MemberCall.slug), so the child read here
-// is the run's repository and not one a caller named. What no longer stands is
-// what this comment used to say beside that: the account is not compared with
-// the repository here, but it is compared with it before this function is ever
-// reached, because the scope answers `Repos()` with the repositories the
-// workspace owner's node declares for the CALLING account (C3's
-// JobAccountRepos, D2992) and the front door resolves the run's slug through
-// that table (internal/credsvc/server.go's pairing, C1's rule 3). A run of a
-// repository the owner did not declare for its account is refused there,
-// whatever the member's own lists say — so the second repository this comment
-// used to be about (review finding N1, docs/workspaces/spec.md §8's residual
-// risk 7) can no longer be presented at all, and the two legs below are asked
-// only for a slug the owner's own declaration already holds the account to.
-//
-// This function is unchanged by that and stays honest on its own: called
-// without a scope — as its own tests do — it answers the intersection for
-// whatever slug the call verified, and nothing here reads the node's
-// per-account repositories. Holding the two together is the scope's job, and
-// TestWorkspaceScopeHoldsTheSlugToTheCallingAccount is where that is pinned.
+// **The repository is the run's own, and this function does not hold it to the
+// calling job account — the SCOPE does, one layer up (F28, R19).** The identity
+// Verify returned carries the slug and the canonical name its own token proved,
+// and this function reads the copies Verify kept (MemberCall.slug,
+// MemberCall.repo), so the repository asked about is the run's own and not one a
+// caller named. The account is not compared with the repository here, but it is
+// compared with it before this function is ever reached, because the scope
+// answers `Repos()` with the repositories the workspace owner's node declares
+// for the CALLING account (C3's JobAccountRepos, D2992) and the front door
+// resolves the run's slug through that table (internal/credsvc/server.go's
+// pairing, C1's rule 3). A run of a repository the owner did not declare for its
+// account is refused there, whatever the member's own lists say (review finding
+// N1, docs/workspaces/spec.md §8's residual risk 7). Holding the two together is
+// the scope's job, and TestWorkspaceScopeHoldsTheSlugToTheCallingAccount is
+// where that is pinned.
 //
 // The refusal an operator reads for one named credential is creds.AdmitShared's,
 // and this answers the SET, which is what the cascade is offered: the legs are
-// the same either way. A policy or an admission node that could not be read is a
-// refusal and never an empty set, because one that could not be read is not one
-// that admits nothing.
+// the same either way. A policy that could not be read is a refusal and never an
+// empty set, because one that could not be read is not one that admits nothing.
 func (w *Workspace) Shared(ctx context.Context, c MemberCall, offered []creds.Shared) ([]creds.Credential, error) {
 	if c.Class != ClassWorkspaceMember {
 		return nil, fmt.Errorf("%w: the shared pool is served to a member's job, and the caller is not one", ErrUnverifiedJob)
@@ -822,90 +813,18 @@ func (w *Workspace) Shared(ctx context.Context, c MemberCall, offered []creds.Sh
 	if !found {
 		policy = nil
 	}
-	admitted, err := w.admittedOn(ctx, c)
-	if err != nil {
-		return nil, err
+	var allow []string
+	if policy != nil {
+		allow = policy.AllowRepos
 	}
+	projectAdmits := projectpolicy.AdmitRepo(allow, c.repo)
 	member := creds.MemberPolicy(func(name string) bool {
-		if !admitted[name] || !projectpolicy.MemberAdmitsShared(policy, name) {
+		if !projectAdmits || !projectpolicy.MemberAdmitsShared(policy, name) {
 			return false
 		}
-		repo, ok := canonicalOfSlug(policy.Accounts[name].AllowRepos, c.slug)
-		return ok && projectpolicy.AdmitRepo(policy.AllowRepos, repo)
+		return projectpolicy.AdmitRepo(policy.Accounts[name].Reach(), c.repo)
 	})
 	return creds.SharedFor(c.member, offered, member), nil
-}
-
-// canonicalOfSlug is the canonical name of the run's own repository, recovered
-// from the member's own policy rather than from the slug: the entry of an
-// account's `allow_repos` whose task.Slug is the slug the run identity verified.
-//
-// **The direction is canonical -> slug, the direction the publish path keys the
-// repository's child with** (repoAdmissions, internal/cli/project_cmd.go), and
-// the member's account lists are exact — projectpolicy.validAccounts refuses a
-// wildcard — which is what makes the search decide. A slug cannot be inverted
-// into a name (F18), and nothing here tries: the candidates are in the policy
-// this call already read, and hashing each of them and comparing is the whole of
-// the arithmetic. So the two legs the member's own cascade asks by the canonical
-// name can be asked here too, and the pool is bounded by the member's policy and
-// not only by the child a publish derived from it.
-//
-// An entry task.Slug refuses is skipped rather than fatal: the publish path
-// refuses to write such a list (repoAdmissions), and a hand-written one neither
-// matches nor stops the other entries from being asked.
-func canonicalOfSlug(allowRepos []string, slug string) (string, bool) {
-	for _, canonical := range allowRepos {
-		provider, repo, ok := strings.Cut(canonical, "/")
-		if !ok || provider == "" || repo == "" {
-			continue
-		}
-		if s, err := task.Slug(provider, repo); err == nil && s == slug {
-			return canonical, true
-		}
-	}
-	return "", false
-}
-
-// admittedOn is the account names the run's OWN repository is admitted to, read
-// from the member's own database at the node the run identity's verified slug
-// names (projectpolicy.PathRepo, `Admissions` in the installation's cascade).
-//
-// An absent node is an empty admission and never an error — a repository the
-// member's administrator admitted to no account is admitted to none, which is
-// the same reading the cascade makes — and an unreadable node is a refusal,
-// because a reader that turned one into an empty set would answer a permission
-// question with a database outage (fail closed is a refusal, not a silent
-// nothing). The slug is the verified one and not a value a caller supplied: the
-// run identity carries `fs` and `fr`, both of them held to the uid the token's
-// own Firebase project minted, so the node read here is the calling run's own
-// repository — and the slug read is MemberCall.slug, the field Verify set, not
-// the exported Identity it was copied from, so a call whose Identity.Slug was
-// rewritten after Verify is refused by refuseUnverified instead of naming the
-// node to read. What is not asked HERE is whether that repository is the calling
-// ACCOUNT's; that question is the scope's, and it is answered by the
-// repositories the workspace owner's node declares for the account (Shared's own
-// doc, and TestWorkspaceScopeHoldsTheSlugToTheCallingAccount). The shipped
-// behaviour of this function is pinned either way — the node read is the run's
-// own repository and nothing falls back to another — by
-// TestWorkspaceSharedReadsTheRepositoryOfTheRunIdentityNotTheCallers, so a
-// change that widens it has to say so.
-func (w *Workspace) admittedOn(ctx context.Context, c MemberCall) (map[string]bool, error) {
-	db, err := w.database(c)
-	if err != nil {
-		return nil, err
-	}
-	child, found, err := RTDBPolicy{DB: db}.Admissions(ctx, c.slug)
-	if err != nil {
-		return nil, fmt.Errorf("credsvc: the repository's own admission node could not be read, so the workspace's pool is not served to this run: %w", err)
-	}
-	if !found || child == nil || child.Credentials == nil {
-		return nil, nil
-	}
-	admitted := make(map[string]bool, len(child.Credentials.Accounts))
-	for _, name := range child.Credentials.Accounts {
-		admitted[name] = true
-	}
-	return admitted, nil
 }
 
 // database is the member's database as this deployment opened it, and it is

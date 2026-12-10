@@ -1953,6 +1953,21 @@ func currentPolicyNode() map[string]any {
 		"budget":                            map[string]any{"mode": "enforce", "per_run_usd": 5},
 		"mobile":                            defaultMobileNode(),
 		projectpolicy.MobileCrashReportsKey: projectpolicy.DefaultMobileCrashReports,
+		"accounts":                          fixtureSentinelAccounts(),
+	}
+}
+
+// fixtureSentinelAccounts is the accounts block every node this release
+// publishes for the fixture's own config: the account axis's two non-account
+// values, each reaching every repository the project enrolls (D3804, which
+// reads no profile and no repos entry). A hand-built node that states no
+// accounts is one no release since this one would publish, and the policy stage
+// reads the difference as drift and publishes over it.
+func fixtureSentinelAccounts() map[string]any {
+	both := []string{"bitbucket/acme/other", "github/acme/app"}
+	return map[string]any{
+		config.AnthropicKeyAccount: map[string]any{"allow_repos": both},
+		config.ProviderKeyAccount:  map[string]any{"allow_repos": both},
 	}
 }
 

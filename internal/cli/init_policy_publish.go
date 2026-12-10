@@ -50,6 +50,11 @@ type policyDrift struct {
 	Member string
 	File   string // the local config's value, when it is a scalar worth printing
 	Node   string // the published node's value, the same way
+	// Lines, when set, is what the printer prints for this member instead of the
+	// Member: File -> Node row. The accounts block is the one member that uses
+	// it: it prints one count line per account and never a repository beside an
+	// account (D3803).
+	Lines []string
 }
 
 // publishedMode is the mode a local config's spelling asks for (AB8a): the word
@@ -421,13 +426,12 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 		add("orchestrator", lc.OrchestratorEffective(p.Orchestrator), p.Orchestrator, false)
 	}
 	// The members a publish DERIVES from the local config are compared too, by
-	// their own derivation: the accounts block, which is the operator's
-	// claude_accounts.<name>.allow_data_to qualified with the provider of the
-	// profile that names the account (D3), and each profile's list of the
-	// accounts it serves. Without them a config edit that only declares an
-	// account is a config the node never learns: the account keys are looked up
-	// per named account here and the naming profile beside them, so a profile
-	// that gains a name moves this member and nothing else.
+	// their own derivation: the accounts block, which is each account's OWN
+	// claude_accounts.<name>.allow_data_to (DeriveOwnAccounts, D3800), and each
+	// profile's list of the accounts it serves. Without them a config edit that
+	// only declares an account is a config the node never learns: the account
+	// keys are looked up per account here and the naming profile beside them, so
+	// a profile that gains a name moves this member and nothing else.
 	//
 	// The comparison is the derivation and never the profiles block as a whole,
 	// because the rest of a profile is the node's own — `fugaro project repos
@@ -435,17 +439,25 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	// rewrite the node on every run of the project without ever closing the gap
 	// it fired on.
 	profiles := policyProfiles(lc)
-	accounts, err := projectpolicy.DeriveAccounts(profiles, lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepoAccounts())
+	accounts, err := projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos())
 	if err != nil {
 		// The config names an account that cannot be published at all (one no
-		// field defines, an empty allow_data_to, a pattern where an exact
-		// repository is required). There is no pair of documents to compare
-		// then, and the entry stands for the member: it sends the run to the
-		// publisher, whose own refusal names the file and the entry to fix.
+		// field defines, a repository an account names whose repos entry carries
+		// no provider). There is no pair of documents to compare then, and the
+		// entry stands for the member: it sends the run to the publisher, whose
+		// own refusal names the file and the entry to fix.
 		out = append(out, policyDrift{Member: "accounts"})
 		return out
 	}
-	add("accounts", accounts, p.Accounts, false)
+	// The member is printed as one count line per account (D3803), never as the
+	// repositories beside an account: the drift row carries the lines, and the
+	// printers print them instead of a Member: File -> Node row. The lines are
+	// the node's against the derivation's, so a reach that moved over other
+	// repositories at the same count is a line marked as changed here too —
+	// otherwise the one row this comparison fired on would read as no change.
+	if jsonText(accounts) != jsonText(p.Accounts) {
+		out = append(out, policyDrift{Member: "accounts", Lines: accountDiffText(p.Accounts, accounts)})
+	}
 	for _, name := range slices.Sorted(maps.Keys(profiles)) {
 		np, ok := p.Profiles[name]
 		if !ok {
@@ -1611,6 +1623,10 @@ func printFirstPublishDiff(w io.Writer, drift []policyDrift, sources map[string]
 	}
 	fmt.Fprintf(w, "%s: this publish creates the node, carrying what the local config states\n", projectpolicy.PathShared())
 	for _, d := range drift {
+		if len(d.Lines) > 0 {
+			printDriftLines(w, d)
+			continue
+		}
 		if d.File == "" {
 			fmt.Fprintf(w, "  %s differs\n", d.Member)
 			continue
@@ -1627,6 +1643,8 @@ func printFirstPublishDiff(w io.Writer, drift []policyDrift, sources map[string]
 func printPolicyDrift(w io.Writer, drift []policyDrift) {
 	for _, d := range drift {
 		switch {
+		case len(d.Lines) > 0:
+			printDriftLines(w, d)
 		case d.File == "" && d.Node == "":
 			fmt.Fprintf(w, "  %s differs\n", d.Member)
 		case d.File == "":
@@ -1634,6 +1652,14 @@ func printPolicyDrift(w io.Writer, drift []policyDrift) {
 		default:
 			fmt.Fprintf(w, "  %s: %s (this machine) -> %s (published)\n", d.Member, d.File, d.Node)
 		}
+	}
+}
+
+// printDriftLines prints a member whose drift is its own lines rather than a
+// File -> Node row: the accounts block, one count line per account (D3803).
+func printDriftLines(w io.Writer, d policyDrift) {
+	for _, line := range d.Lines {
+		fmt.Fprintln(w, line)
 	}
 }
 
@@ -1646,6 +1672,8 @@ func printPolicyDrift(w io.Writer, drift []policyDrift) {
 func printReseedDrift(w io.Writer, drift []policyDrift) {
 	for _, d := range drift {
 		switch {
+		case len(d.Lines) > 0:
+			printDriftLines(w, d)
 		case d.File == "" && d.Node == "":
 			fmt.Fprintf(w, "  %s differs\n", d.Member)
 		case d.File == "":
@@ -2086,6 +2114,16 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 			// (MobileCrashReportsForPublish), so there is nothing in this file
 			// for a re-seed to bring in line, and sending the operator to a hand
 			// edit for it would ask for a key the config has no place for.
+		case "accounts":
+			// The same, for the block the publish DERIVES: no key of the local
+			// config holds it, and the file already holds its sources —
+			// claude_accounts, project_secrets and the repositories' own
+			// providers. A hand edit cannot state a derived block, so a refusal
+			// naming this member would send the operator to a key that does not
+			// exist and stop the one command that is the whole upgrade (the
+			// 2026-12-08 stall, R4b). The members above the accounts block in
+			// this file's diff are spliced as usual, and the next publish derives
+			// the block from the file the re-seed left.
 		default:
 			// The account-choice members — default_claude_account and each
 			// claude_account_stages.<stage> — land here, and the refusal above
