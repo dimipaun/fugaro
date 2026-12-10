@@ -397,7 +397,7 @@ The owner deferred J5d-b to CLI 0.39.0 on 2026-12-10, a gate item, because its f
 | `backend/gcp/names.go` | 4 | the definitions | b21 |
 | about 100 test files | 0 | tests and fixtures | b17, b18, b19 and each task's own |
 
-**Tasks J5d-b2 to J5d-b21.** Each is tier trivial or small and about five files or fewer (the three test sweeps are the stated exception, D2). Rigor and review as the plan's conventions: opus with independent review where the task touches `internal/credsvc/**`, IAM or Terraform, standard otherwise. Commit subjects are `job-model J5d-bN: <title>`. None is approved.
+**Tasks J5d-b2 to J5d-b21.** Each is tier trivial or small and about five files or fewer (the three test sweeps are the stated exception, D2, answered 2026-12-10, owner: allowed). Rigor and review as the plan's conventions: opus with independent review where the task touches `internal/credsvc/**`, IAM or Terraform, standard otherwise. Commit subjects are `job-model J5d-bN: <title>`. None is approved.
 
 ##### J5d-b1: the ratchet becomes one data file per task (contract)
 - Acceptance: the ratchet's list lives in `testdata/oldnames/<task>.txt` files, the scanner globs them and fails on an entry missing from the code or a hit in no file; the 48 entries are partitioned as the table above says; `testutil.JobNamed(slug, workflow)` returns an opaque fixture job name and imports nothing from `internal/backend/gcp` (that package's tests import `testutil`, so it would be a cycle).
@@ -413,7 +413,7 @@ The owner deferred J5d-b to CLI 0.39.0 on 2026-12-10, a gate item, because its f
 - Depends on: J5d-b1. Reviewer tier: standard (trivial).
 
 ##### J5d-b3: the sweeper keeps an entry a stranger's execution may hold
-- Acceptance: `budget.Sweeper` loses `JobOf`; an execution that names no run keeps every live entry of its job (the direction `isLive` already errs towards), and `history`'s wiring drops `gcp.JobName` (D3).
+- Acceptance: `budget.Sweeper` loses `JobOf`; an execution that names no run keeps every live entry of its job (the direction `isLive` already errs towards), and `history`'s wiring drops `gcp.JobName` (D3, answered 2026-12-10, owner: yes).
 - Files: `internal/budget/sweep.go`, `internal/budget/sweep_test.go`, `internal/cli/history.go`, `internal/cli/history_test.go`. Entries removed: 2.
 - Verification: `go test ./internal/budget/ -run 'TestSweepKeepsLiveRuns|TestSweepRemovesEndedExecutions' -count=1 && go test ./internal/cli/ -run 'TestHistorySweep' -count=1`. Ratchet if merged alone in the order above: 38.
 - Depends on: J5d-b1. Reviewer tier: standard.
@@ -431,7 +431,7 @@ The owner deferred J5d-b to CLI 0.39.0 on 2026-12-10, a gate item, because its f
 - Depends on: J5d-b1. Reviewer tier: standard.
 
 ##### J5d-b6: doctor and status name no retired account
-- Acceptance: the secret-reader sweep and the repository job-grant row attribute the one shared job account and each profile job's account; a grant left on a retired per-repository or per-account account is reported as a stranger's with the line "run `fugaro update`" (D4); no derivation of a retired name remains.
+- Acceptance: the secret-reader sweep and the repository job-grant row attribute the one shared job account and each profile job's account; a grant left on a retired per-repository or per-account account is reported as a stranger's with the line "run `fugaro update`"; a run's job is read from the run record's own job, never derived (D4, answered 2026-12-10, owner); no derivation of a retired name remains.
 - Files: `internal/cli/doctor.go`, `internal/cli/doctor_secret_readers.go`, `internal/cli/project_status.go` and their tests. Entries removed: 4 (doctor S1, secret_readers S1 A1, project_status S1).
 - Verification: `go test ./internal/cli/ -run 'TestDoctorSecretReaders|TestReposStatus|TestProjectStatus' -count=1`. Ratchet if merged alone in the order above: 31.
 - Depends on: J5d-b1. Reviewer tier: standard.
@@ -462,13 +462,13 @@ The owner deferred J5d-b to CLI 0.39.0 on 2026-12-10, a gate item, because its f
 - Depends on: J5d-b1. Reviewer tier: opus.
 
 ##### J5d-b11: a review runs on a profile job
-- Acceptance: a review or a diagnosis launches on a profile job (`runner.reviewClassJob` already serves the review class from any profile job); `credsvc.ReviewJobName`, `ReviewServiceAccountID` and the implicit review job's launch path in `cli/review.go` go; `projectJobReviewFor` and `checkProjectJobAccountCovers` no longer derive `ProjectJobName` or `ProjectServiceAccountID` (D1).
+- Acceptance: a review or a diagnosis launches on a profile job (`runner.reviewClassJob` already serves the review class from any profile job); `credsvc.ReviewJobName`, `ReviewServiceAccountID` and the implicit review job's launch path in `cli/review.go` go; `projectJobReviewFor` and `checkProjectJobAccountCovers` no longer derive `ProjectJobName` or `ProjectServiceAccountID` (D1, answered 2026-12-10, owner: yes).
 - Files: `internal/cli/project_job.go`, `internal/cli/review.go`, `internal/cli/project_job_test.go`, `internal/cli/review_test.go`. Entries removed: 2 (project_job P1 A1).
 - Verification: `go test ./internal/cli/ -run 'TestReview|TestProfileJobLaunchNamesTheSharedAccount|TestLaunchAsksTheSelectedJobsTimeout' -count=1 && go test ./internal/identitywire/ -count=1`. Ratchet if merged alone in the order above: 22.
 - Depends on: J5d-b8 (behaviour: the review profile's survivor is in place), J5d-b9 (behaviour: nothing plans a per-workflow job). Reviewer tier: opus.
 
 ##### J5d-b12: `tell` places a run on a retired job without deriving it
-- Acceptance: `tell`'s token-read for a run whose record names a job places it by `ProfileJobOfPolicy`; a run recorded on a retired per-account job answers "this run was on a retired job" and writes nothing (D4).
+- Acceptance: `tell`'s token-read for a run whose record names a job places it by `ProfileJobOfPolicy`; a run recorded on a retired per-account job answers "this run was on a retired job" and writes nothing; the job is the run record's own (D4, answered 2026-12-10, owner).
 - Files: `internal/cli/tell.go`, `internal/cli/tell_test.go`. Entries removed: 1.
 - Verification: `go test ./internal/cli/ -run 'TestTell' -count=1`. Ratchet if merged alone in the order above: 21.
 - Depends on: J5d-b11 (behaviour: `projectJobOfRecord` is final). Reviewer tier: standard.
@@ -497,7 +497,7 @@ The owner deferred J5d-b to CLI 0.39.0 on 2026-12-10, a gate item, because its f
 - Verification: `go test ./internal/cli/ -run 'TestUpdateRetiresOldJobs|TestUpdateLeavesARunInFlightRunning|TestLaconic' -count=1`.
 - Depends on: J5d-b15, J5d-b11. Reviewer tier: opus.
 
-##### J5d-b17, b18, b19: the test fixtures name no old job (mechanical, D2)
+##### J5d-b17, b18, b19: the test fixtures name no old job (mechanical, D2, answered 2026-12-10, owner: allowed)
 - Acceptance: every remaining `gcp.JobName(slug, wf)` or `gcp.ServiceAccountID(slug, wf)` fixture in a test names `testutil.JobNamed(slug, wf)`; a test that pins an old name's own behaviour (`names_test.go`, `jobname_test.go`, the project-job golden) is left for J5d-b20, J5d-b21 and R-JOBNAME-old-names, which delete it with the code. b17 is the `internal/cli` tests whose file names start `a` to `l` (about 35 files), b18 those from `m` to `z` (about 35 files), b19 everything else (`runner`, `infra`, `credsvc`, `budget`, `backend`, `ee`, `e2e`, about 30 files); each skips the files a b-task above already moved.
 - Files: the test files only; one `perl -pi -e` rule per group, no hand edits.
 - Verification: `go vet ./internal/cli/ ./internal/runner/ ./internal/infra/ ./internal/credsvc/ ./internal/budget/ ./internal/backend/... ./ee/... ./internal/e2e/` (compiles every test) and `go test ./internal/cli/ -run 'TestCancel|TestFollowup|TestRuns' -count=1` for b17 and b18; the matching named tests for b19. No ratchet change.
