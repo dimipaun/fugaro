@@ -7522,7 +7522,7 @@ func (r *initRun) enrolSharedRepo(ctx context.Context, lc *localcfg.Config, spec
 	// converge's secrets stage says it for the names it therefore does not
 	// take; this is the door's own line, where `fugaro update` has no
 	// stage before it to say it.
-	for _, p := range config.RepoSecretsWarnings(cfg) {
+	for _, p := range config.RepoSecretsWarnings(cfg, workflowSecretAdmitted(lc, spec.Name)) {
 		r.warn(p.Path + ": " + p.Message)
 	}
 	r.enrolmentNote = fmt.Sprintf("enrolled %s with no repository-level Terraform: it runs on the project's shared jobs, so this run planned and applied nothing of its own (D2312)", oneLineCLI(spec.Name))

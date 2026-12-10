@@ -107,7 +107,7 @@ func TestRepoSecretsWarningsAreOnePerRepository(t *testing.T) {
 	if got := RepoSecretsIgnored(c); !slices.Equal(got, []string{"npm-token", "sandbox-probe"}) {
 		t.Fatalf("RepoSecretsIgnored = %v, want the two repository-level names once each and in name order", got)
 	}
-	ws := RepoSecretsWarnings(c)
+	ws := RepoSecretsWarnings(c, nil)
 	if len(ws) != 1 {
 		t.Fatalf("RepoSecretsWarnings = %v, want one warning for the file", ws)
 	}
@@ -134,12 +134,12 @@ func TestRepoSecretsWarningsAreOnePerRepository(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
-	if ws := RepoSecretsWarnings(bare); ws != nil {
+	if ws := RepoSecretsWarnings(bare, nil); ws != nil {
 		t.Errorf("a file declaring no secret got %v", ws)
 	}
 	t.Cleanup(func() { RepoSecretsOff = true })
 	RepoSecretsOff = false
-	if ws := RepoSecretsWarnings(c); ws != nil {
+	if ws := RepoSecretsWarnings(c, nil); ws != nil {
 		t.Errorf("with the door off: %v, want none", ws)
 	}
 }
@@ -153,7 +153,7 @@ func TestCheckWarningsCarriesTheRepoSecretsWarning(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
-	ws := CheckWarnings(c, t.TempDir())
+	ws := CheckWarnings(c, t.TempDir(), nil)
 	found := false
 	for _, w := range ws {
 		if w.Path == "workflows.api.secrets" {
@@ -162,5 +162,19 @@ func TestCheckWarningsCarriesTheRepoSecretsWarning(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("CheckWarnings = %v, want the repository-level secrets warning among them", ws)
+	}
+}
+
+func TestRepoSecretsWarningsSkipAdmittedNames(t *testing.T) {
+	c, problems := Parse([]byte(repoSecretYAML))
+	if len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	ws := RepoSecretsWarnings(c, func(n string) bool { return n == "npm-token" })
+	if len(ws) != 1 || strings.Contains(ws[0].Message, "npm-token") || !strings.Contains(ws[0].Message, "sandbox-probe") {
+		t.Errorf("want only sandbox-probe named, got %v", ws)
+	}
+	if ws := RepoSecretsWarnings(c, func(string) bool { return true }); ws != nil {
+		t.Errorf("every name admitted: got %v, want none", ws)
 	}
 }

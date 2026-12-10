@@ -2177,7 +2177,7 @@ func newValidateCmd() *cobra.Command {
 				ecfg := withRecipeRoles(filepath.Dir(path), cfg)
 				bp, bw, bn := budgetProblems(cmd.Context(), ecfg, lc, claimed)
 				problems, warnings, notes = append(problems, bp...), append(bw, rw...), append(notes, bn...)
-				warnings = append(warnings, config.CheckWarnings(cfg, filepath.Dir(path))...)
+				warnings = append(warnings, config.CheckWarnings(cfg, filepath.Dir(path), workflowSecretAdmitted(lc, repo))...)
 				warnings = append(warnings, ignoredKeysWarnings(cfg)...)
 				pp, pw, pn := providerProblems(cmd.Context(), ecfg, lc, claimed)
 				problems, warnings, notes = append(problems, pp...), append(warnings, pw...), append(notes, pn...)
@@ -2379,4 +2379,13 @@ func missingModelProblems(ps []config.Problem) []int {
 		}
 	}
 	return idx
+}
+
+// workflowSecretAdmitted says whether the local config's workflow_secrets
+// admits repo to a name; nil when it cannot.
+func workflowSecretAdmitted(lc *localcfg.Config, repo string) func(string) bool {
+	if lc == nil || repo == "" {
+		return nil
+	}
+	return func(name string) bool { return config.AllowedForWorkflowSecret(lc.WorkflowSecrets, name, repo) }
 }

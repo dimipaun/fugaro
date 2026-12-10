@@ -112,8 +112,12 @@ func RepoSecretsIgnored(c *Config) []string {
 // reader of the file finds the declaration this is about. `fugaro validate`
 // prints it through CheckWarnings, and `fugaro update` through its own warning
 // line for the repository it converges.
-func RepoSecretsWarnings(c *Config) []Problem {
-	names := RepoSecretsIgnored(c)
+//
+// admitted (nil: none) says whether a workflow_secrets entry already admits this
+// repository to a name: such a name is served from the project's copy, so the
+// warning leaves it out.
+func RepoSecretsWarnings(c *Config, admitted func(name string) bool) []Problem {
+	names := slices.DeleteFunc(RepoSecretsIgnored(c), func(n string) bool { return admitted != nil && admitted(n) })
 	if len(names) == 0 {
 		return nil
 	}
