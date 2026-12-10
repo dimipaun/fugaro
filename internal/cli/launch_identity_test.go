@@ -764,8 +764,8 @@ func TestTicketCarriesPurposeAndJob(t *testing.T) {
 	if req.Purpose != identitywire.PurposeCode {
 		t.Errorf("the ask names the purpose %q, and a coding launch is the one that pushes its branch: want %q", req.Purpose, identitywire.PurposeCode)
 	}
-	if req.ProfileJob != "" {
-		t.Errorf("the ask names the profile job %q, and no launch of this release lands on one: a profile job is a name once J3 targets it (C-RS)", req.ProfileJob)
+	if want := gcp.ProfileJobName("standard", projectJobMappedEntry); req.ProfileJob != want {
+		t.Errorf("the ask names the profile job %q, want %q: without it the run is refused at its storage token", req.ProfileJob, want)
 	}
 
 	// The wire names, not the Go fields: these are the two sides' contract and
@@ -782,8 +782,8 @@ func TestTicketCarriesPurposeAndJob(t *testing.T) {
 	if got, ok := wire["purpose"].(string); !ok || got != string(identitywire.PurposeCode) {
 		t.Errorf("the ask carries its purpose as %v, want %q under `purpose`", wire["purpose"], identitywire.PurposeCode)
 	}
-	if _, ok := wire["profile_job"]; ok {
-		t.Errorf("the ask carries `profile_job` while it names none: an absent claim is written not at all, and the service reads that as the launcher's own word that it landed the run on no profile job")
+	if _, ok := wire["profile_job"].(string); !ok {
+		t.Errorf("the ask carries no `profile_job`, and the launch lands on a profile job")
 	}
 
 	// The read-only arms. The spec is the launch's own, mutated one way at a
@@ -900,5 +900,25 @@ func TestLaunchNamesTheUpdateWhenTheServiceDoesNotKnowTheAsk(t *testing.T) {
 	}
 	if objs := bucketObjects(t, r.f.cloudFixture); len(objs) != 0 {
 		t.Fatalf("a refused launch wrote %v, want nothing of the run", objs)
+	}
+}
+
+func TestTicketAskNamesTheProfileJobItLandsOn(t *testing.T) {
+	r := servedTicketWorld(t, releaseIdentity, ticketAnswers(time.Now().Add(30*time.Minute)))
+	account := "job@proj-1234.iam.gserviceaccount.com"
+	for _, arm := range []struct {
+		job  *launchProjectJob
+		want string
+	}{
+		{&launchProjectJob{Name: gcp.ProfileJobName("standard", projectJobMappedEntry), ProfileJob: true, Profile: "standard", Timeout: time.Hour}, gcp.ProfileJobName("standard", projectJobMappedEntry)},
+		{&launchProjectJob{Name: "per-account", Timeout: time.Hour}, ""},
+	} {
+		req, err := r.env.launchTicketRequest(context.Background(), appSlug, r.spec, account, arm.job, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if req.ProfileJob != arm.want {
+			t.Errorf("ask names the profile job %q, want %q", req.ProfileJob, arm.want)
+		}
 	}
 }

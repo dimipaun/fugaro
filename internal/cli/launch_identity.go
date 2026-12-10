@@ -508,12 +508,12 @@ func (e *cloudEnv) launchTicketRequest(ctx context.Context, slug string, spec *t
 		// the service refuses the code purpose to an ask that names no branch
 		// (token.Claims.ValidateAt), so the ask and the claim set it becomes
 		// cannot disagree.
-		//
-		// ProfileJob is left empty, and that is C-RS's own arm for it: no
-		// launch of this release lands on a profile job — one lands on the
-		// per-account job the release behind deploys, whose placement is that
-		// job's own — and a launcher names one once J3 targets it.
 		Workflow: spec.Workflow, Purpose: purpose,
+	}
+	// Without fpj a run on a profile job is refused at its storage token
+	// (credsvc RunScope); a per-account job names none.
+	if job != nil && job.ProfileJob {
+		req.ProfileJob = job.Name
 	}
 	if e.issuerAttempt != "" || spec.Resumes != "" {
 		// A run the resident re-issues reads no context repository (D3136): the
