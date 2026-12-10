@@ -2364,8 +2364,9 @@ const (
 // secretEntry is one line of secrets ls: a secret's metadata, never its value.
 type secretEntry struct {
 	Name string `json:"name,omitempty"` // the logical name, from the fugaro_secret label
-	// Scope is where this secret's value comes from: repo, project, or
-	// project with a repo override stored that wins (design §5).
+	// Scope is where this secret's value comes from: repo, project,
+	// workflow (a project workflow secret, fugaro_p_<name>), or project
+	// with a repo override stored that wins (design §5).
 	Scope string `json:"scope,omitempty"`
 	// Allowed are the repositories the local config lets use this
 	// project-wide secret (--project-wide only); never a live call.
