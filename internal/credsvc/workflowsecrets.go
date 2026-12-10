@@ -136,6 +136,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -249,6 +250,10 @@ type RepoFileQuery struct {
 	// DEFAULT branch, which is the only ref this route ever names (D3459): the
 	// branch a run itself pushes is not one its own secrets are declared at.
 	Ref string
+	// Policy is the shared policy a Bitbucket read chooses its token under:
+	// the coverage of the typed tokens lives there, and it is the one the git
+	// proxy chooses by. Nil reads with the legacy bitbucket-token alone.
+	Policy *projectpolicy.Policy
 }
 
 // ErrRepoFileUnreachable is the one failure of a repository-file read that a
@@ -354,12 +359,12 @@ func (r *repoFiles) Read(ctx context.Context, q RepoFileQuery) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		entry, ok := b.BitbucketToken()
-		if !ok || entry.Value() == "" {
-			return nil, errors.New("credsvc: the credentials bundle holds no Bitbucket credential, so a Bitbucket repository's own file cannot be read")
+		token, err := r.bitbucketToken(ctx, b, q)
+		if err != nil {
+			return nil, err
 		}
 		p, err := bitbucket.New(bitbucket.Options{
-			Workspace: workspace, Slug: name, Token: entry.Value(),
+			Workspace: workspace, Slug: name, Token: token,
 			BaseURL: r.baseURL, HTTP: r.client,
 		})
 		if err != nil {
@@ -374,6 +379,44 @@ func (r *repoFiles) Read(ctx context.Context, q RepoFileQuery) ([]byte, error) {
 		return nil, hostAnswer(err)
 	}
 	return data, nil
+}
+
+// allAvailable is the status store of a read that marks nothing: the file read
+// is one call, so no token is held back for a throttle it did not earn.
+type allAvailable struct{ bbtokens.StatusStore }
+
+func (allAvailable) Read(context.Context, bbtokens.Name) (bbtokens.Status, error) {
+	return bbtokens.Status{}, nil
+}
+
+// bitbucketToken is the token a repository's own file is read with: the one the
+// git proxy would choose for the repository, so a bundle holding only a typed
+// token reads it too.
+func (r *repoFiles) bitbucketToken(ctx context.Context, b *Bundle, q RepoFileQuery) (string, error) {
+	noCredential := errors.New("credsvc: the credentials bundle holds no Bitbucket credential, so a Bitbucket repository's own file cannot be read")
+	// The legacy entry reads as it always did, with no coverage check: the
+	// token the typed family adds is chosen by coverage only when it is absent.
+	if entry, ok := b.BitbucketToken(); ok && entry.Value() != "" {
+		return entry.Value(), nil
+	}
+	if q.Policy == nil {
+		return "", noCredential
+	}
+	snap := bbtokens.Snapshot{Policy: q.Policy, Bundle: bundleTokensOf(b)}
+	records := tokenRecords(snap)
+	sel := bbtokens.NewSelector(records, bbtokens.NewProjectLookup(records, snap.Bundle, r.client), allAvailable{})
+	choice, err := sel.Select(ctx, snap, q.Repo, false)
+	if err != nil {
+		var refusal *bbtokens.Refusal
+		if errors.As(err, &refusal) && refusal.Class == bbtokens.ClassNoToken {
+			return "", noCredential
+		}
+		return "", fmt.Errorf("credsvc: no Bitbucket token in the credentials bundle covers %s, so its own file cannot be read: %w", q.Repo, err)
+	}
+	if v, ok := snap.Bundle.Value(choice.Name); ok && v != "" {
+		return v, nil
+	}
+	return "", noCredential
 }
 
 // staticToken is a gitprov.TokenSource over one already-minted token: the read
@@ -1041,9 +1084,15 @@ func (s *Server) workflowSecretsFromFile() bool {
 // request), both wrapped and read with errors.Is; everything else is a file
 // this release cannot read and is a refusal.
 func (s *Server) repoWorkflowSecrets(ctx context.Context, repo, workflow, appID string) ([]config.Secret, bool, error) {
-	data, err := s.cfg.RepoFiles.Read(ctx, RepoFileQuery{
-		Provider: providerOf(repo), Repo: repo, AppID: appID, Path: fugaroYAMLPath, Ref: "",
-	})
+	q := RepoFileQuery{Provider: providerOf(repo), Repo: repo, AppID: appID, Path: fugaroYAMLPath, Ref: ""}
+	if q.Provider == gitprov.KindBitbucket && s.cfg.Policy != nil {
+		shared, found, err := s.cfg.Policy.Shared(ctx)
+		if err != nil || !found {
+			return nil, false, errors.New("credsvc: the project's policy could not be read, so a Bitbucket repository's own file cannot be read")
+		}
+		q.Policy = shared
+	}
+	data, err := s.cfg.RepoFiles.Read(ctx, q)
 	if err != nil {
 		return nil, false, err
 	}
