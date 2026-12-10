@@ -307,7 +307,7 @@ func TestTheLegacyRuleAnswersEveryOldAuthValue(t *testing.T) {
 			// follows the coder, so a repository whose coder's craft names a pool
 			// serves its first-line review on that pool today. Answering the
 			// retired auth chain here would drop the owner's pool and send the
-			// review wherever agent.auth points, which is the move a migration
+			// review wherever auth points, which is the move a migration
 			// may not make (R3).
 			name: "a craft that follows the coder goes out on the access the coder's craft names (Inherited)",
 			edit: func(in *LegacyInput) {

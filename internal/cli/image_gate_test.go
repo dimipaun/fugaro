@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 )
 
 // executeBuild is executeStdin with an answer on stdin that nothing reads: a
@@ -41,12 +42,13 @@ func executeBuildCtx(t *testing.T, ctx context.Context, args ...string) (string,
 // unable to answer, so a person at their own terminal, a pipe and a coding
 // agent's session all submit the build — and what bounds the billable build is
 // the lease each submission takes first (image_build_lease.go), not a
-// confirmation. The lease's own refusals are TestImageBuildOverCapFailsWithThe-
-// SpecError's and image_cost_test.go's.
+// confirmation. The lease's own refusals are TestCatalogBuildCopiesNothingOverCap's
+// and image_cost_test.go's.
 //
 // The mutation this catches is the prompt coming back for a session the manager
 // gate does not cover: the sentence the typed confirmation printed is nowhere
-// for any of these rows, and every one of them submits its build.
+// for any of these rows, and every one of them submits its build. The build is
+// a catalog entry's, which is the only one `image build` submits (D3817).
 func TestImageBuildAsksNothing(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -64,14 +66,23 @@ func TestImageBuildAsksNothing(t *testing.T) {
 		{"a coding agent, a pipe", false, "CURSOR_AGENT"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fb, _ := cloudBuildCheckout(t, false)
+			fb, _, f := catalogBuildCheckout(t, bitbucketYAML, catalogBuildYAML)
+			stubCatalogProvider(t, map[string]string{
+				".fugaro/base.Dockerfile":  catalogBuildFetched,
+				".fugaro/other.Dockerfile": catalogBuildFetched,
+			})
+			// The copy of a repository-sourced entry reads the project's own
+			// credential before it opens the provider (the fixture
+			// TestImageBuildWithACatalogBuildsTheEntry builds on).
+			f.sm.AllowAccess()
+			putSecretID(t, f.sm, mustSlug(gitprov.KindBitbucket, "acme/app"), config.BitbucketSecret, []byte(catalogTokenPlaceholder))
 			if tc.terminal {
 				fakeTerminal(t)
 			}
 			if tc.marker != "" {
 				t.Setenv(tc.marker, "1")
 			}
-			out, errOut, err := executeStdin(t, "aurora\n", "image", "build", "--base", "b:1")
+			out, errOut, err := executeStdin(t, "aurora\n", "image", "build", "tools", "--base", "b:1")
 			if err != nil || buildPosts(fb) != 1 {
 				t.Fatalf("err %v, %d builds\n%s%s", err, buildPosts(fb), out, errOut)
 			}
@@ -103,8 +114,10 @@ func TestImageBuildLocalNeedsNoConfirmation(t *testing.T) {
 // admitted like any other session (D3425): no build asks a session for an
 // answer, and what bounds each job is its own decision, not this guard (see
 // refuseJobSubmission). --dry-run submits nothing either, so it is always
-// allowed.
+// allowed. The job is the project's catalog one, the repository's own check job
+// being gone (D3817).
 func TestImageCheckJobRefusals(t *testing.T) {
+	t.Setenv(catalogCheckSpecEnv, "")
 	for _, tc := range []struct {
 		name, job, agent string
 		args             []string
@@ -127,7 +140,7 @@ func TestImageCheckJobRefusals(t *testing.T) {
 			if tc.agent != "" {
 				t.Setenv(tc.agent, "1")
 			}
-			_, _, err := execute(t, append([]string{"image", "check", "--job"}, tc.args...)...)
+			_, _, err := execute(t, append([]string{"image", "check", "--job", "--catalog"}, tc.args...)...)
 			if tc.refused != "" {
 				if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), tc.refused) {
 					t.Fatalf("exit %d, err %v", ExitCode(err), err)
@@ -135,7 +148,7 @@ func TestImageCheckJobRefusals(t *testing.T) {
 				return
 			}
 			// Past the gate: the job's own spec is what is missing here.
-			if err == nil || !strings.Contains(err.Error(), "is not set") {
+			if err == nil || !strings.Contains(err.Error(), catalogCheckSpecEnv) {
 				t.Fatalf("err = %v", err)
 			}
 		})
@@ -152,46 +165,5 @@ func TestImageBuildJSONRefusalPrecedesTheCloud(t *testing.T) {
 	_, _, err := execute(t, "image", "build", "--json")
 	if err == nil || !strings.Contains(err.Error(), "--json") || !strings.Contains(err.Error(), "--local") {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-// A build the caps have no room for fails with the budget's own error before
-// Cloud Build is handed anything, and it is the ONLY thing that stops a
-// submission now that the prompt is gone (T4, D1543). The refusal is the
-// estimator's — what the build reserves at most, the cap that refused it, what
-// the day already counts and the one command that raises it — and it exits 1,
-// because an operator can lift it. Nothing is submitted and nothing is counted
-// for the build that never ran.
-//
-// Mutation (run, restore): take the lease after the submission instead of
-// before it — or drop the lease and submit — and this test fails: the fake's
-// request list holds the build the cap refused.
-func TestImageBuildOverCapFailsWithTheSpecError(t *testing.T) {
-	fb, f := cloudBuildCheckout(t, false)
-	// Enforce, and a repository cap far below what one build reserves: the
-	// world buildBudgetWorld makes is observe (the database's own absent node,
-	// D1548), where the same build would be recorded and submitted.
-	f.db.Set(budget.PathMode, budget.ModeEnforce)
-	slug := mustSlug("bitbucket", "acme/app")
-	f.db.Set(budget.PathCapsRepo(slug), map[string]any{"dailyMicros": usd1 / 2})
-	out, errOut, err := executeBuild(t, "image", "build", "--base", "b:1")
-	if err == nil {
-		t.Fatalf("a build over the repository's daily cap was submitted\n%s%s", out, errOut)
-	}
-	if ExitCode(err) != ExitUserError {
-		t.Fatalf("exit %d, err %v: the operator can raise the cap", ExitCode(err), err)
-	}
-	for _, want := range []string{
-		"$0.94",                       // what the build reserves at the most
-		"$0.50",                       // the cap that refused it
-		"fugaro budget set --repo",    // the one command that raises it
-		"jobs and its settled builds", // what the day already counts
-	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q:\n%v", want, err)
-		}
-	}
-	if buildPosts(fb) != 0 {
-		t.Errorf("submitted %d builds under a cap the first one met", buildPosts(fb))
 	}
 }

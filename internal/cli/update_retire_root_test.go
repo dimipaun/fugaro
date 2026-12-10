@@ -74,7 +74,7 @@ type enrolledRootsOpts struct {
 	// (createDefaultProfiles) and the list UO2 holds to the enrolment.
 	written map[string]any
 	// yaml is the repository's default branch, enrolledRootsYAML when empty: the
-	// one test about the stale Vertex record names no agent.auth in its file.
+	// one test about the stale Vertex record names no auth in its file.
 	yaml string
 }
 
@@ -198,7 +198,7 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 // enrolledRootsYAML is a repository's default branch: the project's own file,
 // with the workflow the project's config entry for it names.
 const enrolledRootsYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\n" +
-	"git: { provider: bitbucket, base_branch: main }\nagent: { auth: oauth }\n" +
+	"git: { provider: bitbucket, base_branch: main }\n" +
 	"workflows:\n  app:\n    commands: { build: sh build.sh, test: sh test.sh }\n"
 
 // readViews is the project's repositories as the reader answers: one view per

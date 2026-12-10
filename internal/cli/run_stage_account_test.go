@@ -23,7 +23,7 @@ func stageAccountConfig(pairs ...string) string {
 // TestRunLaunchesWithRetiredStageAccounts: release 2 retired the per-stage
 // account choice (D3171), and an operator's file that still names stage
 // accounts and a project default (an update that stopped before it stripped
-// them) launches, with one note naming the skipped keys and no auth mode.
+// them) launches, with one note naming the skipped keys and no auth setting.
 func TestRunLaunchesWithRetiredStageAccounts(t *testing.T) {
 	f := newCloudFixture(t)
 	f.appendConfig(t, "default_claude_account: acme-overflow\n"+stageAccountConfig("review", "acme-overflow", "adversarial", "acme-overflow"))

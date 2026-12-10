@@ -107,7 +107,7 @@ func TestTheOfferedRemovalDiffIsBounded(t *testing.T) {
 }
 
 // TestUpdateStripsTheRetiredLayerKeyBeforeTheImagesRebuild: an installation
-// at 0.33.1 whose published layer still writes defaults.agent.auth reaches the
+// at 0.33.1 whose published layer still writes defaults.auth reaches the
 // end of `fugaro update` alone. The images stage's catalog rebuild resolves
 // against the published layer, which this release refuses while it writes a
 // retired key, so the key must be out of the object before that stage runs

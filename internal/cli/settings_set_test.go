@@ -707,7 +707,7 @@ func TestSettingsSetUnknownKeyHintNamesOnlyKeysItCouldWrite(t *testing.T) {
 		{"budget.per_dy_usd", "budget.per_day_usd"},
 		{"budget.mod", "budget.mode"},
 		// A row a family owns is not the answer: agent.model is the models
-		// family's and agent.auth the routing family's (RA20), and the nearest
+		// family's and auth the routing family's (RA20), and the nearest
 		// names this command writes are the agent block's own.
 		{"agent.modl", "agent.review"},
 	} {
