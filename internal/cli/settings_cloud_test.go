@@ -518,12 +518,16 @@ func TestSettingsCapsRowsSurviveACheckoutlessRepo(t *testing.T) {
 
 // TestSettingsReadsThePolicyOnlyRowsFromTheNode: the cascade the credentials
 // service runs on (D152, D153) is stated in the published node and nowhere
-// else, so its six rows are the one family whose only store is that layer — and
+// else, so its rows are the one family whose only store is that layer — and
 // a read that answered them from the registry's default while the node carried
 // a value would print a figure no run of the project gets, WINS default for a
 // node that decided it. The members the node does not carry keep the protective
 // default the row states, which is what a run gets for them, and an unread node
 // is the STATE and nothing else, the shape capsRow already has.
+//
+// The two members R4 retired are the exception: no CLI command reads the node's
+// `fallback` or `wait_threshold` any more (T3b of docs/credsrv-on-exhausted/),
+// so a node that carries one is not answered from it.
 func TestSettingsReadsThePolicyOnlyRowsFromTheNode(t *testing.T) {
 	f := settingsCloudFixture(t)
 	node := settingsCloudPolicyNode("enforce", 5)
@@ -540,7 +544,6 @@ func TestSettingsReadsThePolicyOnlyRowsFromTheNode(t *testing.T) {
 	doc := readSettingsJSON(t, "credentials.fallback", "credentials.concurrency_per_token",
 		"credentials.stop_after_exhaustion_per_window", "credentials.backoff.cap", "credentials.backoff.initial")
 	for _, want := range []struct{ key, value string }{
-		{"credentials.fallback", "auto"},
 		{"credentials.concurrency_per_token", "3"},
 		{"credentials.stop_after_exhaustion_per_window", "false"},
 		{"credentials.backoff.cap", "2h"},
@@ -553,6 +556,11 @@ func TestSettingsReadsThePolicyOnlyRowsFromTheNode(t *testing.T) {
 		if len(row.Levels) != 1 || row.Levels[0].Layer != "policy" || row.Levels[0].Outcome != "wins" {
 			t.Errorf("%s levels = %+v, want the policy layer winning alone", want.key, row.Levels)
 		}
+	}
+	// The retired member the node carries is not read off it: its row keeps the
+	// registry's default, because no command of this release reads the member.
+	if row := rowOf(t, doc, "credentials.fallback", "project"); row.Wins != "default" || len(row.Levels) != 0 {
+		t.Errorf("credentials.fallback = %q/%+v, want the registry default: no CLI command reads the node's member any more", row.Wins, row.Levels)
 	}
 	// A member the node is silent about: the protective default stands, WINS
 	// stays default, and nothing claims a level that set no value.
