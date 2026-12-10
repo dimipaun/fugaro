@@ -4322,8 +4322,8 @@ Remove a leak-scan allowance from this machine's project config
 Remove an allowance from this machine's project config, naming the rule and
 the path it was written with (--entry too, for one that named an entry).
 fugaro image allow ls lists the allowances the project has. The removal
-takes effect at the entry's next build, once fugaro update has published
-it: a finding the allowance was hiding then refuses the build again.
+takes effect at the entry's next build, once this machine's copy is
+published: a finding the allowance was hiding then refuses the build again.
 
 The write is your own terminal's and not a coding agent's, as the add is.
 
