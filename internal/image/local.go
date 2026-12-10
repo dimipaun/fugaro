@@ -177,7 +177,7 @@ func BuildLocal(ctx context.Context, o LocalOptions) (*LocalResult, error) {
 		return res, errors.New(problem)
 	}
 	if u, err := url.Parse(res.Origin); err == nil && u.Scheme == "https" && gitprov.KindForHost(u.Hostname()) == "" {
-		fmt.Fprintf(o.Log, "fugaro: the origin host %s is neither github.com nor bitbucket.org, so runs must set FUGARO_GIT_PROVIDER\n", u.Hostname())
+		fmt.Fprintf(o.Log, "fugaro: the origin host %s is not a host github or bitbucket owns, so runs must set FUGARO_GIT_PROVIDER\n", u.Hostname())
 	}
 
 	buildDir, err := os.MkdirTemp("", "fugaro-image-")
