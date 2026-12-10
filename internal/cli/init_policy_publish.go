@@ -1206,8 +1206,8 @@ func policyAccountWidening(old, new *projectpolicy.Policy) []policyCeiling {
 // node it replaces carries them not at all or carries another value: a
 // credential the node does not name, a credential whose type changes, a pool the
 // node does not name or one whose members, strategy, owner or users change, a
-// craft's access, a member of the cascade (its fallback, its threshold, its
-// backoff and D142's two controls), and a model grade's access.
+// craft's access, a member of the cascade (its backoff and D142's two controls),
+// and a model grade's access.
 //
 // They are the node's spending and egress grant (F12/D1628, D2617): a credential
 // is a token a run's calls go out on, a pool is the set of them a craft may be
@@ -1367,23 +1367,19 @@ func policyCraftGrantValues(p *projectpolicy.Policy) map[string]string {
 // the member that moved rather than the block.
 //
 // The cascade is a grant because it decides how a run's calls go out when a
-// credential is exhausted (D152, D153): `fallback` is whether a run may spend
-// the project's money at all — `auto` is openrouter when the run holds no
-// Anthropic key (D1b) — and D142's two controls decide how much of it a window
-// admits. A member this publish removes is left out here and is not a widening
-// (policyCraftWidening's own rule): it takes the statement away.
+// credential is exhausted (D153): D142's two controls decide how much of the
+// project's money a window admits, and the backoff's two decide how long a run
+// waits. The two members R4 retired, `fallback` and `wait_threshold`, are not
+// here: the chain of the routing table's entry replaced both, so this publish
+// neither reports nor writes either. A member this publish removes is left out
+// here and is not a widening (policyCraftWidening's own rule): it takes the
+// statement away.
 func credentialsGrantLines(p *projectpolicy.Policy) map[string]string {
 	out := map[string]string{}
 	if p == nil || p.Credentials == nil {
 		return out
 	}
 	c := p.Credentials
-	if c.Fallback != "" {
-		out["credentials fallback"] = c.Fallback
-	}
-	if c.WaitThreshold != "" {
-		out["credentials wait_threshold"] = c.WaitThreshold
-	}
 	if c.Backoff != nil {
 		if c.Backoff.Initial != "" {
 			out["credentials backoff.initial"] = c.Backoff.Initial

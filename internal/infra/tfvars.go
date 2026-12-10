@@ -936,23 +936,26 @@ func implicitAdmins(members []string) []string {
 
 // CredentialsInstallationFacts is Credentials' own question about the
 // installation, asked on its own: does this project's config name everything
-// the service needs to exist in it at all — the Firebase database it reads,
-// and at least one repository job it may admit? It is what a caller asks
-// BEFORE it resolves the service's image, so a run whose installation cannot
-// carry the service spends no registry read, no signature check and no pull
-// on one; Credentials asks it too (credentialsInstallation, below), so the
-// two can never disagree about an installation.
+// the service needs to exist in it at all — the Firebase database it reads?
+// The repository table is no longer one of them (T9 of
+// docs/credentials-identity-repo): the service takes the repository from the
+// run's own identity, so a project with no repository is a service that
+// admits nobody and not a project that cannot have one. It is what a caller
+// asks BEFORE it resolves the service's image, so a run whose installation
+// cannot carry the service spends no registry read, no signature check and no
+// pull on one; Credentials asks it too (credentialsInstallation, below), so
+// the two can never disagree about an installation.
 func CredentialsInstallationFacts(lc *localcfg.Config) error {
 	_, _, err := credentialsInstallation(lc)
 	return err
 }
 
 // credentialsInstallation is the budget block and the job table Credentials
-// builds the service from, and the refusals an installation that names
-// neither gets: the service reads the installation's own database and admits
-// its repository jobs, so a project with no database named and a project
-// whose table binds no run to a repository are installations the service
-// cannot be deployed into (its own Authenticator refuses a table of none).
+// builds the service from, and the refusal an installation that names no
+// database gets: the service reads the installation's own database, so a
+// project with none named is an installation the service cannot be deployed
+// into. The table may be empty and is a fact of the config rather than a
+// condition (CredentialsJobAccounts).
 func credentialsInstallation(lc *localcfg.Config) (*localcfg.Budget, []CredentialsJob, error) {
 	b, err := firebaseBackend(lc, "the credentials service")
 	if err != nil {
@@ -1027,8 +1030,7 @@ func CredentialsGitHubAppIDs(lc *localcfg.Config) []CredentialsGitHubApp {
 
 // CredentialsJobAccounts is every job of the installation that may call the
 // credentials service, as the triples the module's var.credentials_service
-// carries: one row per repository and workflow — or, once the job model's switch is on, one row per
-// repository with no workflow in it at all (below).
+// carries: one row per repository with no workflow in it at all (below).
 //
 // It is the same set the repository roots grant roles/run.invoker to
 // (modules/workflow/sa.tf creates one job account per workflow), derived from
@@ -1046,20 +1048,28 @@ func CredentialsGitHubAppIDs(lc *localcfg.Config) []CredentialsGitHubApp {
 // a repository, which is right for a check that lists who owns a secret and
 // wrong for the table a running service authenticates against.
 //
-// Once the job model's switch is on (ProjectJobModelSwitchOn), no repository
-// has a job of its own: the root plans none (J5c), so a row naming one would
-// bind the service to an account nothing deploys. What this table still owes
-// its readers is the REPOSITORY, and that is the row it carries then: one per
-// repository the config names with a workflow, naming no workflow at all. Such
-// a row binds no caller — the service derives no job service account from it —
-// and it is what the launch scope resolves a run's slug with and what the
-// repository's own build is admitted by. A repository whose config names no
-// workflow is left out, exactly as it is with the switch off: there has never
-// been a job of it to bind.
+// A config that names no repository at all gets an EMPTY table and no error
+// (T9 of docs/credentials-identity-repo): the service takes the repository
+// from the run's own identity, so a project with no repository has a service
+// that admits nobody rather than one it cannot have — the key bundle
+// container and the service deploy there, and the first repository onboarded
+// reaches both through this table without a Terraform change. The empty table
+// is rendered as `[]` and never as `null`: the module decodes it as a list,
+// and an absent key is a plan it has no shape for.
+//
+// No repository has a job of its own: the root plans none (J5c), so a row
+// naming one would bind the service to an account nothing deploys. What this
+// table still owes its readers is the REPOSITORY, and that is the row it
+// carries: one per repository the config names with a workflow, naming no
+// workflow at all. Such a row binds no caller — the service derives no job
+// service account from it — and it is what the launch scope resolves a run's
+// slug with and what the repository's own build is admitted by. A repository
+// whose config names no workflow is left out: there has never been a job of it
+// to bind.
 //
 // The rows are sorted (provider, repo, workflow) and carry no duplicates.
 func CredentialsJobAccounts(lc *localcfg.Config) ([]CredentialsJob, error) {
-	var out []CredentialsJob
+	out := []CredentialsJob{}
 	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
 		r := lc.Repos[repo]
 		if _, err := task.Slug(r.Provider, repo); err != nil {
@@ -1069,20 +1079,19 @@ func CredentialsJobAccounts(lc *localcfg.Config) ([]CredentialsJob, error) {
 			out = append(out, CredentialsJob{Provider: r.Provider, Repo: repo})
 		}
 	}
-	if len(out) == 0 {
-		return nil, userErr("the installation has no repository job to bind the credentials service to (the local config names no repository with a workflow): the service refuses a table that binds no run to a repository, so an installation with no jobs cannot have it")
-	}
 	slices.SortFunc(out, func(a, b CredentialsJob) int { return strings.Compare(credentialsJobKey(a), credentialsJobKey(b)) })
 	return out, nil
 }
 
 // CredentialsNamesRepositoryJob is whether the local config names a repository
 // with a workflow — the rows CredentialsJobAccounts builds the service's table
-// from. A config that names none has no table for the service, so its bundle
-// container is not created either, and this is the typed answer to that
-// question: CredentialsJobAccounts refuses the same state with an error, and
-// its error is not a marker, because it also refuses a repository that names no
-// git provider — a state with a different remedy.
+// from. A config that names none gets an empty table from it and a service
+// that admits nobody (T9), so what this answers is which of the two tables an
+// installation renders: the rows, or the empty one. Its callers ask it about a
+// BUNDLE, not about whether the service may exist: creds.go's bundleNextStep
+// reads an installation that has never had a repository onboarded as one an
+// earlier release could not create the container for, and one whose first
+// repository is still to come.
 func CredentialsNamesRepositoryJob(lc *localcfg.Config) bool {
 	for _, r := range lc.Repos {
 		if len(r.Workflows) > 0 {
@@ -3603,12 +3612,26 @@ type repoVars struct {
 	Region        string           `json:"region"`
 	Installation  RepoInstallation `json:"installation"`
 	GitHubAppID   *string          `json:"github_app_id"`
-	Repo          RepoSpec         `json:"repo"`
+	Repo          repoVarsRepo     `json:"repo"`
+}
+
+// repoVarsRepo is the tfvars' repo object: the spec, and the one key it no
+// longer carries a field for. derived_image is what the repository module of
+// the release behind gates its per-repository image machinery on — the
+// registry, the build account and the daily check job — and this binary plans
+// none of it (D3817), so the key is written false rather than omitted: an
+// omitted key reads true there (the module's optional default), and the
+// retirement of that root applies the module with these vars, so a missing key
+// would plan the machinery back. Nothing in this binary reads it.
+type repoVarsRepo struct {
+	RepoSpec
+	DerivedImage bool `json:"derived_image"`
 }
 
 // RepoVars is the repository root's terraform.tfvars.json for spec.
 func RepoVars(spec RepoSpec) ([]byte, error) {
-	v := repoVars{Project: spec.GCPProject, FugaroProject: spec.Installation.ProjectName, Region: spec.Region, Installation: spec.Installation, Repo: spec}
+	v := repoVars{Project: spec.GCPProject, FugaroProject: spec.Installation.ProjectName, Region: spec.Region, Installation: spec.Installation,
+		Repo: repoVarsRepo{RepoSpec: spec}}
 	if spec.GitHubAppID != "" {
 		id := spec.GitHubAppID
 		v.GitHubAppID = &id

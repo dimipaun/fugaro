@@ -7994,7 +7994,7 @@ func TestDocsDesktopConsoleScrubVocabularyMatchesTheGoSource(t *testing.T) {
 	stages = append(stages, collect(queuedSrc, `\.Stage = "([a-z_]+)"`)...)
 	sameSet(t, "stage", stages, tsList(t, scrub, `\bstage: \[([^\]]*)\]`, "VOCAB.stage"))
 
-	// The auth values: the four the retired `agent.auth` took, which is what an
+	// The auth values: the four the retired `auth` took, which is what an
 	// entry an older image wrote may still carry (retiredAgentAuths, RA20), plus
 	// the dash the wall view writes for an empty one. RA26 stops a new run's
 	// entry carrying one; the vocabulary stays until the console stops reading
