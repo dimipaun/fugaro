@@ -917,6 +917,14 @@ echo "smoked $$ref"`},
 // The trivy container needs nothing of the network and no registry credential:
 // it reads the image out of the worker's own docker daemon, which is where the
 // build step left it.
+//
+// A refused image carries its findings back to the caller: scan.sh writes them
+// to SCAN_REPORT, one "<rule>\t<path>\t<severity>" line each and never a
+// finding's value, and the step copies that report to $BUILDER_OUTPUT/output
+// whether the scan passed or failed. Cloud Build reads a step's builder output
+// back per step, so a build that ended FAILURE at this step still hands the
+// caller the rules, paths and severities it refused for rather than one line in
+// a log (Wait's ScanFailed/ScanReport).
 func catalogScanStep(s CatalogBuildSpec) *cloudbuild.BuildStep {
 	// The three paths reach the script through env: and are read as quoted
 	// "$$VAR" (the rule images/derived/cloudbuild.yaml states). SCANDIR and the
@@ -952,7 +960,13 @@ install -d -m 0755 "$$SCANDIR"
 ` + strings.Join(writes, "\n") + `
 digest=$$(cat "$$OUT/image-digest")
 case "$$digest" in sha256:*) ;; *) echo "no pushed digest" >&2; exit 1 ;; esac
-sh "$$SCANDIR/scan.sh" --secrets "$$IMAGE@$$digest"
+export SCAN_REPORT="$$OUT/scan-findings"
+status=0
+sh "$$SCANDIR/scan.sh" --secrets "$$IMAGE@$$digest" || status=$$?
+if [ -n "$${BUILDER_OUTPUT:-}" ] && [ -s "$$SCAN_REPORT" ]; then
+  cp "$$SCAN_REPORT" "$$BUILDER_OUTPUT/output"
+fi
+[ "$$status" -eq 0 ] || exit "$$status"
 echo "scanned $$IMAGE@$$digest"`},
 	}
 }

@@ -138,6 +138,15 @@ type BuildResult struct {
 	// ended other than SUCCESS, "" when it names none: what a build record
 	// keeps so a failed build's log can be read at the step it stopped.
 	FailedStep string `json:"failed_step,omitempty"`
+	// ScanFailed reports that the build stopped at the leak scan
+	// (catalog-scan), the one failure whose reason the build's own step
+	// output carries: the caller can then name the findings it refused.
+	ScanFailed bool `json:"scan_failed,omitempty"`
+	// ScanReport is that step's report when it could be read back
+	// (images/scan.sh's SCAN_REPORT: one "<rule>\t<path>\t<severity>" line
+	// per finding, and never a finding's value), "" when the build stopped
+	// elsewhere or the report was gone.
+	ScanReport string `json:"scan_report,omitempty"`
 }
 
 // TemplateSaltV2Prefix marks the salt of TemplateSalt: a record that carries it
@@ -787,6 +796,31 @@ func failedStep(bd *cloudbuild.Build) string {
 	return ""
 }
 
+// failedStepOutput is the builder output of the step Cloud Build marked
+// FAILURE, "" when the API returned none or the value is not base64: a step
+// writes its report to $BUILDER_OUTPUT/output, which Cloud Build reads back
+// per step whether or not the step succeeded, so a build that stopped at its
+// leak scan carries the findings it refused while the build's log still
+// exists. Every other read error is the same fact — the report cannot be read
+// back — and is not distinguished here.
+func failedStepOutput(bd *cloudbuild.Build) string {
+	if bd.Results == nil {
+		return ""
+	}
+	outs := bd.Results.BuildStepOutputs
+	for i, st := range bd.Steps {
+		if st == nil || st.Status != "FAILURE" || i >= len(outs) {
+			continue
+		}
+		data, err := base64.StdEncoding.DecodeString(outs[i])
+		if err != nil {
+			return ""
+		}
+		return string(data)
+	}
+	return ""
+}
+
 // noPush reports whether bd is a prebuilt entry's run: the smoke-only request
 // is the only one without a step that pushes an image, and promote is that
 // step. Such a run smokes a reference somebody else published — it moves no
@@ -840,6 +874,10 @@ func (b *Builder) Wait(ctx context.Context, id string, poll time.Duration) (Buil
 		if slices.Contains(terminal, bd.Status) {
 			if bd.Status != "SUCCESS" {
 				res.FailedStep = failedStep(bd)
+				if res.FailedStep == catalogScanStepID {
+					res.ScanFailed = true
+					res.ScanReport = failedStepOutput(bd)
+				}
 				at := ""
 				if res.FailedStep != "" {
 					at = " at step " + res.FailedStep
