@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The coordinator agent's docs package, pinned.
 //
 // docs/coordinator/ holds the owner's spec for a per-project coordinator agent

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels report
+
 // report_run_test.go is CL7c: the run and runs writers -- `run`'s launch
 // lines, `cancel`, `reaper` and the `backlog` writers -- print their steps
 // through the reporter (D1354's second stage), each opening its own log

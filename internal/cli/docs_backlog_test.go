@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // docs/backlog/ is this repository's backlog history (rigor-modes, the owner's
 // ruling of 2026-10-20: D26–D32, plan T4.3 and T4.4) — the ruling the
 // orchestrator graph estimates work retires: the standing backlog is the

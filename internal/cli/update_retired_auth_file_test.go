@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // update_retired_auth_file_test.go is issue #5124's own test: `fugaro update`
 // does what its sentence about the retired `agent.auth` says it does — it takes
 // the key out of the checkout this machine holds and reports what its value

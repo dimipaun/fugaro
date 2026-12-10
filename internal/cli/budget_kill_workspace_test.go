@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels budget
+
 // The workspace scope of `fugaro budget kill` and `budget resume` (D1302,
 // budget_kill_workspace.go).
 //

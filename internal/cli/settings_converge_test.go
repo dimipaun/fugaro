@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels settings
+
 // S11: the converge loop, end to end — set a key, read it back as
 // `unpublished`, run the stage `fugaro update` publishes it with, read it back
 // as `ok`.

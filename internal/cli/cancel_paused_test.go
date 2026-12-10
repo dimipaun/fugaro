@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels cancel
+
 // PR10's CLI half: what `fugaro cancel` does to a run that ended paused
 // (docs/model-credentials-routing, contract-pause "Cancelling", D3195, D3197).
 //

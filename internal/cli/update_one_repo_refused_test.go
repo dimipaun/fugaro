@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // update_one_repo_refused_test.go is UR3 of docs/release-safety-audit, the
 // end-to-end test of the per-repository hold (D3644): `fugaro update` over a
 // project of three repositories, one of which the run's own read refuses —

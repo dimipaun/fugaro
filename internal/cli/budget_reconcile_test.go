@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels budget
+
 import (
 	"encoding/json"
 	"strings"

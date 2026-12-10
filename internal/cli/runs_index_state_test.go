@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels runs
+
 // runs_index_state_test.go is the read-count measurement this change is
 // accepted on: `runs ls --state paused`, `--state running` and `--pr N` must
 // read O(rows returned) objects of the runs bucket and never the window, which

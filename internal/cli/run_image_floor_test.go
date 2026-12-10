@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels run
+
 // run_image_floor_test.go is VI5 (D3467): no task reaches a runner too old to
 // upgrade itself. A runner picks up the release it must run as from the task's
 // own stamp (VS2, VS5), and a runner older than selfupgrade.MinRunner refuses

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // `fugaro update` folds docs/backlog/ into the standing backlog, once
 // (docs/orchestrator-graph-estimates, B2, D2716).
 //

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels runs
+
 // fugaro runs summary: the run counts and the spend of one window, read from
 // the budget database and the spend history and from no run object at all.
 //

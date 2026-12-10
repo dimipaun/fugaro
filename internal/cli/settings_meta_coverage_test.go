@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels settings
+
 // settings_meta_coverage_test.go is SMC of docs/console-improvements/implementation-plan.md:
 // the join of SM-E and the four backfills. SM1 to SM4 each cover their own
 // family, and a key that falls between the families — named in

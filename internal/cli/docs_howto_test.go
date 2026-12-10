@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 import (
 	"path/filepath"
 	"slices"

@@ -2,6 +2,8 @@
 
 package cli
 
+//fugaro:labels creds
+
 import (
 	"bytes"
 	"encoding/hex"

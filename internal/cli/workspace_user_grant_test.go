@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // WU8's tests: `fugaro workspace user grant|revoke` against a member's own
 // documents.
 //

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // Checks 301 and 302 — the stateless orchestrator's daemon and its cutover —
 // registered as ONE script each rather than as a list of steps. Both are
 // owner-run on the owner's own machines, both span something a single run

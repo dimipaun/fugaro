@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The Go/site boundary, the site's own facts, and the console-link rule
 // (website plan, Task W0.2; reconciliation findings 1, 2, 25 and 63, D90, D91,
 // D92, D95, D97 and D109; Global Constraints 2, 6 and 9).

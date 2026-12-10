@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels project
+
 // RE4's tests: `fugaro project repos rm` is the inverse of the converge
 // `fugaro project repos add` runs, store by store, and every test here is about
 // one of those stores rather than about the command having run.

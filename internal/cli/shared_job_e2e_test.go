@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // shared_job_e2e_test.go is I1's own half of docs/shared-jobs-default: the two
 // halves of a shared project job held together, for both providers.
 //

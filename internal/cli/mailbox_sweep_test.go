@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels mailbox
+
 // fugaro mailbox sweep (mobile P6.13): the owner-run sweeper's rule for stored
 // prompts, tested against the task's own verification list.
 //

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels orchestrator
+
 // This file drives P5.1d's half of the resident service: the launch requests a
 // node's own record already holds, which this pass reads and starts. The store,
 // the route and the strictness of the node's decoder are P5.1c's

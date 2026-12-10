@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // E1 of docs/one-provider-key: an installation at the PREVIOUS shape — one
 // `repo-credential--<slug>--<provider>` entry per repository for a provider
 // whose key they all share, plus a repository's own Anthropic key under its

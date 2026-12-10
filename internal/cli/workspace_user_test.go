@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // WU7's tests: `workspace user add|rm|ls` and `workspace domains add|rm|ls`.
 //
 // Every fake and helper here carries the task's id (wu7…), so the level-2 tasks

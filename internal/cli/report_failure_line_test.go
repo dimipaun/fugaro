@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels report
+
 // report_failure_line_test.go is T-DG9: a command that failed under a log
 // prints the one line naming the command that explains it. The run ID is the
 // stem of that log, so what the failure prints is what `fugaro troubleshoot`

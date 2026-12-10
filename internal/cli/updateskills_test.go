@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels updateskills
+
 import (
 	"encoding/json"
 	"os"

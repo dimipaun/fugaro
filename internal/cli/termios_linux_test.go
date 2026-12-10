@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 import "golang.org/x/sys/unix"
 
 const (

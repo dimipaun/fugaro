@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels catalog
+
 // catalog_bake_e2e_test.go is I2's own file: the two halves of one catalog
 // build, held together. A build of an entry serves every repository the
 // project's map puts on it (D2301), so its definition carries one bake stage

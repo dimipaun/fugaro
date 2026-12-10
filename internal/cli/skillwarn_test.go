@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels skillwarn
+
 import (
 	"bytes"
 	"os"

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels pair
+
 // `fugaro pair` asks the installation's credentials service for its two tokens
 // (LM10): these tests hold the command to that ask, to R7's bridge and to what
 // its refusals say.

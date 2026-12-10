@@ -125,7 +125,7 @@ func Check(root string, m Map) ([]string, error) {
 	}
 	for rel, labels := range labelsOf {
 		for _, label := range labels {
-			if label == Core {
+			if label == Core || label == Unplaced {
 				continue
 			}
 			if _, ok := m.Labels[label]; !ok {

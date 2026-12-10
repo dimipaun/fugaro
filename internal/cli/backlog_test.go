@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels backlog
+
 // `fugaro backlog index` and `fugaro backlog list`: the pairing the backlog
 // command family has had since rigor modes (D28, plan T4.4) and the two halves
 // it has now (docs/orchestrator-graph-estimates, D2715–D2717).

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels catalog
+
 import (
 	"bytes"
 	"context"

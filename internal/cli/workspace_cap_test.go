@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // The workspace's own cap (F10, D1299/D1303): `fugaro workspace cap set
 // --workspace <name> --monthly <amount>` records it in the config of the
 // project the workspace is named after, and only there — `fugaro update`

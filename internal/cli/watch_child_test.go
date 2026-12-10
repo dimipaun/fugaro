@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels watch
+
 // The facts of the feed contract's section 10 that only a real process can
 // show: what a closed stdout does to the child (section 10.4), what SIGTERM
 // does to it (section 10.12), and which stream the degraded retry line goes to

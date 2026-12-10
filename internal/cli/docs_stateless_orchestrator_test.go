@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The stateless orchestrator design folder, pinned.
 //
 // docs/stateless-orchestrator/ is design-only: spec.md (the owner's, verbatim,

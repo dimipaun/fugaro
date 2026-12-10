@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels operator
+
 import (
 	"bytes"
 	"context"

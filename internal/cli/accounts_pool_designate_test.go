@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels accounts
+
 // accounts_pool_designate_test.go is PL5's own file: the acts a person makes
 // for themselves through the installation's two services — recording their own
 // designation for the project (the credentials service's designation route,

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The hosted MCP server's design folder, pinned.
 //
 // docs/mcp-server/ is a design-only folder: README.md (the index, the reading

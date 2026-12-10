@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels launch
+
 // A launch asks the installation's credentials service for its run's ticket
 // (LM6 of docs/launcher-does-not-mint): these tests hold every way in to that
 // ask, to R7's bridge, to the fix a refusal carries, to LM8's gate and to the

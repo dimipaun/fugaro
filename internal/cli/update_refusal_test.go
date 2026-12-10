@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // update_refusal_test.go is one thing: a run that failed a stage and then stops
 // at a stage only a real terminal can confirm returns the refusal, and the
 // refusal is the only place the run says how to get past it. It is not an error

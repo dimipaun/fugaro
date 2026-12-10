@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels report
+
 // report_writers_test.go is CL7b: the project and config writers — `config
 // publish`, the managed family, `restore` and the budget's
 // writers — print through the reporter. Each of them opens its own log under

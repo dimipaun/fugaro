@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels runs
+
 // PR7 of docs/model-credentials-routing: `runs ls` shows a paused run as paused,
 // with the instant its resume is due at and the run that resumed it (R15,
 // D3195), in text and in --json.

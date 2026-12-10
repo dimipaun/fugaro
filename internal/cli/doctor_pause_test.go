@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels doctor
+
 // Requirement 5 of the resume work: `fugaro doctor` names the pause nothing has
 // resumed, in one line under 140 characters — the count, the oldest and the
 // command that brings it back (`fugaro resume <short id>`), which is the thing

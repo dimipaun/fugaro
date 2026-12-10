@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels runs
+
 // fugaro runs digest --submit-draft: a redacted learning draft a person can
 // file as a "Skill learning" issue (D327/D328). The command is the terminal
 // half of the submission channel: it prints, and it sends nothing.

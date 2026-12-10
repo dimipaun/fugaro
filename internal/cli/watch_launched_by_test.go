@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels watch
+
 // fugaro watch and fugaro runs ls read the same launch.json, so they must
 // agree about who started a run: the same full identity in both --json
 // documents, the same short form in both text frames, and no key at all when

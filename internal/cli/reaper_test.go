@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels reaper
+
 import (
 	"bytes"
 	"context"

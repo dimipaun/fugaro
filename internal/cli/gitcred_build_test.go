@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels gitcred
+
 // gitcred_build_test.go holds the entry mode's client on its own (gitcred_build.go):
 // the address the build's own identity token may be sent to, the two refusals
 // that come before anything is asked for, the redirect it does not follow and

@@ -2,6 +2,8 @@
 
 package cli
 
+//fugaro:labels init
+
 import (
 	"path/filepath"
 	"syscall"

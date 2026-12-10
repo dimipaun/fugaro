@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels mailbox
+
 import (
 	"context"
 	"crypto/ed25519"

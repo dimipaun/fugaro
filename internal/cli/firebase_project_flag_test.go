@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // `--firebase-project` is a string flag with no default, so a remedy that stops
 // at the flag prints a command that fails on a missing argument, and the person
 // reading it is sent to fix something with a command that refuses before it does

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels estimate
+
 import (
 	"context"
 	"encoding/json"

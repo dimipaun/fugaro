@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // TestUntaggedBuildHasNoLicenceCommand: an untagged build has no `licence`
 // command at all, and — unlike every other paid name — no stub for it either
 // (F6, D523, D524). The reason is in the name: the sentence D522's stub carries

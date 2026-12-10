@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels run
+
 // run_stamp_test.go is VS2 of docs/ground-rules: the launcher stamps every task
 // it writes with the release it ran as (task.Spec.CLIVersion, D3441), so the
 // runner can upgrade itself in place to exactly that release before it runs the

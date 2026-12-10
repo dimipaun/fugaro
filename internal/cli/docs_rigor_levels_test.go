@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 import (
 	"crypto/sha1"
 	"encoding/hex"

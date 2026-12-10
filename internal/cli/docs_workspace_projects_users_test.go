@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The workspace-projects-users addendum's documentation, pinned.
 //
 // docs/workspace-projects-users/ designs a workspace's IAM authority over its

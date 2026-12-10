@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels project
+
 import (
 	"context"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"

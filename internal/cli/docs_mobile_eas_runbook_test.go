@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // Task P4.4 of docs/mobile/implementation-plan.md -- "The EAS project, the
 // signing keys and the store entries -- owner-run" -- is the one task in the
 // mobile plan that **no agent performs a step of**, and its verification is

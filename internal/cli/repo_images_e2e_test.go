@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels repo
+
 // repo_images_e2e_test.go is X1's file: L11's project — one name at two
 // providers — read by every reader of the map at once.
 //

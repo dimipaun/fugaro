@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // S0.1 pins the first global constraint of the subscriptions work: no price,
 // currency amount, discount offer, fee rate or Enterprise minimum enters this
 // repository (D430, T22). The repository is public and the business figures are

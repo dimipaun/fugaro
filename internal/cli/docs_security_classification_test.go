@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // Security classification (docs/security-classification/): the folder in which
 // the owner asks that each project say what counts as security-sensitive for
 // its own situation -- a project-level component and an optional repo-level

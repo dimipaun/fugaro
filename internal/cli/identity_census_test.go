@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // identity_census_test.go is LM18's census: the one place in this repository
 // that builds a run's identity is the credentials service, and no launcher,
 // runner or other command holds a signer of its own.

@@ -42,6 +42,8 @@
 
 package cli
 
+//fugaro:labels update
+
 import (
 	"slices"
 	"strings"

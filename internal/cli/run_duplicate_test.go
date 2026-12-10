@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels run
+
 // The duplicate guard's tests (run_duplicate.go): a launch of a plan task
 // refuses while a run of it is going or a run of it left a pull request
 // behind, warns and launches when it cannot find out, and is escaped with

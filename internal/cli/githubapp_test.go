@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels githubapp
+
 import (
 	"context"
 	"encoding/base64"

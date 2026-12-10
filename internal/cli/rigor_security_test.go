@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels rigor
+
 import (
 	"path/filepath"
 	"strings"

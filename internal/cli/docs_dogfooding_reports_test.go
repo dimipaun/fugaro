@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // Fugaro's own reports, as the page a person running Fugaro on this repository
 // reads them (plan T4.4, D324).
 //

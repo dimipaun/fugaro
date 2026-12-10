@@ -1383,7 +1383,7 @@ test_an_installation_with_no_credentials_service_is_a_failure() {
   # warning arm). Nothing is served either way, so `proxy: true` brokers nothing
   # and the check may not pass `proxied` on the policy alone.
   cat >"$dir/state/doctor.json" <<'DOCTOR_EOF'
-{"ok":true,"checks":[{"id":"credentials-service-deployed","ok":true,"severity":"info","problem":"the installation has no credentials service (fugaro-credentials): an ordinary fugaro update deploys one on every installation that can hold it — it needs the installation's Firebase backend and at least one repository job — and writes the block this check reads"}],"project":{"name":"fugaro","gcp_project":"fugaro-dev","region":"us-east5"}}
+{"ok":true,"checks":[{"id":"credentials-service-deployed","ok":true,"severity":"info","problem":"the installation has no credentials service (fugaro-credentials): an ordinary fugaro update deploys one on every installation that can hold it — it needs only the installation's Firebase backend, and an empty routing table (no repository admitted yet) does not stop it — and writes the block this check reads"}],"project":{"name":"fugaro","gcp_project":"fugaro-dev","region":"us-east5"}}
 DOCTOR_EOF
   run_check "$dir" "$script"
   expect_status "$status" 1 "an installation with no credentials service"

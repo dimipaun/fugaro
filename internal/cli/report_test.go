@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels report
+
 // The cases of `fugaro report`'s tests that stay with the core (E2.2b, D444,
 // T11): they test a symbol the core keeps, not the command, which moved to
 // ee/report/cli with its own cases.

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The staged "core without ee/" workflow (licensing plan task L1.7).
 //
 // The open-core skeleton's boundary is worth nothing unless the core really

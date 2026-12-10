@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels troubleshoot
+
 // troubleshoot_test.go drives the whole command in the hermetic world, with
 // every call it makes outside its own process replaced by a seam (the header of
 // troubleshoot.go names them). What each test is about is one sentence of the

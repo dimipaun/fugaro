@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels report
+
 // report_json_test.go is CL10: the pin that `--json` is never touched by the
 // human formatting (G2, D1352, F8).
 //

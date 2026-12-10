@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The cloud senior reviewer's docs package, pinned.
 //
 // docs/cloud-senior-review/ is a design-only folder: README.md (the index),

@@ -2,6 +2,8 @@
 
 package cli
 
+//fugaro:labels accounts
+
 import (
 	"strings"
 	"testing"

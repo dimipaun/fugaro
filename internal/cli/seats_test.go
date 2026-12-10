@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels seats
+
 // fugaro seats (subscriptions S4.1, rulings D439 and T14): the advisory seat
 // estimate.
 //

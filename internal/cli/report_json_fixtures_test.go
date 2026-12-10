@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels report
+
 // report_json_fixtures_test.go is CL10's half of the `--json` pin: one
 // hermetic run per command that carries a `--json` flag, so
 // report_json_test.go can put every one of them under the environment a

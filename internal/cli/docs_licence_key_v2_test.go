@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // This folder's pin over the amendment the portal makes (P9.1 of
 // docs/portal/implementation-plan.md, from its reconciliation's "What this
 // changes in licence key v2").

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The staged release workflow for the mobile app (docs/pending-workflows/mobile-release.yml).
 //
 // The mobile app is its own artifact outside the Go module (mobile plan D125)

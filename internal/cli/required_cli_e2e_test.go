@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels required
+
 import (
 	"net/http"
 	"os"

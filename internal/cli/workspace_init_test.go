@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // workspace_init_test.go is WU24's tests (docs/workspace-projects-users/
 // implementation-plan.md §3): `workspace init` against fakes and never a cloud.
 //

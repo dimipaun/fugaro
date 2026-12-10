@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels settings
+
 // settings_meta_git_test.go is SM2 of docs/console-improvements/implementation-plan.md:
 // the metadata of the six families `git.`, `followup.`, `clone_urls.`,
 // `credentials.`, `watch.` and `governance.`, and the two facts a console needs

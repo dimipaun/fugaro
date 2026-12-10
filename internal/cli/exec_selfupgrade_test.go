@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels exec
+
 import (
 	"archive/tar"
 	"bytes"

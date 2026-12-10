@@ -2,6 +2,8 @@
 
 package cli
 
+//fugaro:labels adcpath
+
 import (
 	"os"
 	"path/filepath"

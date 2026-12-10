@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 import (
 	"os"
 	"path/filepath"

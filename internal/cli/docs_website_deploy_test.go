@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The website's two deploy workflows, staged for the owner to copy (website
 // plan Task W2.1; owner ruling of 2026-10-18; D91, D109, F4, F14).
 //

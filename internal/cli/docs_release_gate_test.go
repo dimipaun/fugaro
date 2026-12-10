@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // S0.7 (D448, T17): the first licensed release of each stream sits behind
 // counsel's sign-off of D432, D433 and D436 (S8.4), honour-based, with no key
 // check until the key service ships. Console 0.113.0 was tagged on 2026-10-27

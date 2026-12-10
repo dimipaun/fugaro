@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The diagnose-agent plan folder, pinned.
 //
 // docs/diagnose-agent/ holds the owner's spec verbatim, a reconciliation with

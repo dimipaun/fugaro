@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // WU11's tests. Every fake and helper here carries the task's id (wu11…), so the
 // level-2 tasks that land in this package later merge without a name clash
 // (plan §1).

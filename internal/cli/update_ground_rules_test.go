@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // DG4 (D3427, D3430, D3431, D3450, D3421): deletes by class, end to end.
 //
 // One `fugaro update` in a managed project, with a run in flight, and what it

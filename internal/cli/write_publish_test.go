@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels write
+
 import (
 	"fmt"
 	"io"

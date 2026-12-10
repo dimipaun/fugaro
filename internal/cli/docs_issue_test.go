@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The issues page, pinned where it can rot silently.
 //
 // docs/issues.md is the page a person reads to learn what the `fugaro issue`

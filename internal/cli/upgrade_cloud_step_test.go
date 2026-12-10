@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels upgrade
+
 import (
 	"context"
 	"encoding/json"

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels security
+
 import (
 	"strings"
 	"testing"

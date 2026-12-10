@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The CLI output and console dependency graph plan folder, pinned.
 //
 // docs/cli-output-console-graph/ is a plan-only folder: spec.md (the owner's

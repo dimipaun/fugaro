@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels update
+
 // U10 of docs/update-from-anywhere: `update --check` reads the project's own
 // repositories through C1's view, at U4's offline staleness rule, instead of
 // one checkout at PATH (R17, D3349 as amended). The mode still answers what it

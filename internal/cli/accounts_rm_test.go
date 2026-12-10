@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels accounts
+
 // accounts_rm_test.go is `fugaro accounts rm`'s world, built on the same rig
 // `accounts add` runs in: the accounts these tests remove are ones the add half
 // of the pair made, so what they read is the state that command leaves rather

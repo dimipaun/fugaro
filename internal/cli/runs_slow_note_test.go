@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels runs
+
 // The slow-listing note (Do 4): a listing that took longer than lsSlowNote
 // says, in one line on stderr, what it read and how many runs. Which path
 // answered is the thing the line is for -- a --pr listing reads the pull

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels pause
+
 // A pause the orchestrator already resumed does not stand.
 //
 // A resume starts a new run of the chain and never rewrites the old record, so

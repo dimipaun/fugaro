@@ -2,6 +2,8 @@
 
 package cli
 
+//fugaro:labels initsecrets
+
 import (
 	"bufio"
 	"context"

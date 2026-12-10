@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels user
+
 // user_revoke_test.go is DG5's own test file: the membership commands revoke
 // the IAM grants they can reach, at once and before the list or roster edit,
 // and record the removal in the roster for the grant they cannot reach.

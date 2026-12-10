@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // I1's end-to-end test: a provider model served from a key the update copied.
 //
 // It is the one test that holds every side of C1 together over one run: the

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels verify
+
 import (
 	"path/filepath"
 	"strings"

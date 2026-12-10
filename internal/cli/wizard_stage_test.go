@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels wizard
+
 import (
 	"bufio"
 	"context"

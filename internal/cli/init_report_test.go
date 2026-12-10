@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels init
+
 // init_report_test.go is CL5b: `fugaro setup` and `fugaro update` print their
 // converge through the reporter — one line per stage, a closing line, the log
 // path on a failure — and the run's own output, Terraform's above all, goes to

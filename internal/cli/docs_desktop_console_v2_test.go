@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The console v2 design's decisions, pinned (desktop-console-v2 plan, V2.0.1
 // and V2.0.2).
 //

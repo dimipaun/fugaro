@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels artifacts
+
 import (
 	"bytes"
 	"context"

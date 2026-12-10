@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The portal docs folder, pinned.
 //
 // docs/portal/ is a design folder: spec.md (the owner's spec, verbatim),

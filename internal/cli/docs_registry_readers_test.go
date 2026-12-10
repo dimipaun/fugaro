@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // C6 of docs/forge-authorship-images, as re-pointed by the owner's answer to
 // D651 (docs/forge-authorship-images/reconciliation-image-setup.md §5): the
 // images a repository's jobs actually run are the catalog's, so the sentence

@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels secrets
+
 // secrets_allow_test.go is `fugaro secrets allow|deny`'s world: the local
 // config's project_secrets block, edited through the settings write path by the
 // same function `secrets set`'s policy flags reach, on the fixture those flags'

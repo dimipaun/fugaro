@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels unplaced
+
 // The repository-image-removal docs folder, pinned.
 //
 // docs/repo-image-removal/ is a design-only folder: README.md (the index, the

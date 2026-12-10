@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels imagecheck
+
 import (
 	"context"
 	"encoding/json"

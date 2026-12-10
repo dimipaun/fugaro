@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels review
+
 // RA10 of docs/review-against-task, the launcher's half: `fugaro review --pr N`
 // drives a pull request a run opened all the way to the task the job is handed.
 //

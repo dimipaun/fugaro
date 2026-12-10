@@ -1,5 +1,7 @@
 package cli
 
+//fugaro:labels workspace
+
 // workspace_personal_end_to_end_test.go is I1's own file: the personal half of
 // docs/workspace-credentials driven end to end over the fakes, from the launcher
 // that asks the workspace for a grant, through the claim the run makes, to the
