@@ -9488,6 +9488,7 @@
         "internal/claudeplugin/**",
         "internal/cli/**",
         "internal/cli/cascade_test.go",
+        "internal/cli/chain_end_to_end_test.go",
         "internal/cli/docs_cloud_senior_review_test.go",
         "internal/cli/docs_mixed_credentials_test.go",
         "internal/cli/docs_project_centric_test.go",

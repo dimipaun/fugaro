@@ -260,6 +260,7 @@ var retiredAuthAllow = []authAllow{
 	{path: "internal/cli/cascade_test.go", line: "auth: cascade", why: "a launch fixture that still writes the key, which is the drop its address and mount tests exercise (D3762, RA20)"},
 	{path: "internal/e2e/cloud_test.go", line: "auth: api-key", why: "the e2e fixture strips the key off the shared one, which is the drop a cloud ref reads (D3762, RA20)"},
 	{path: "internal/e2e/verify_scope_test.go", line: "auth: api-key", why: "the scope rig's own file, cut with the key so the rig's strip has one to drop (D3762, RA20)"},
+	{path: "internal/cli/chain_end_to_end_test.go", line: "auth: api-key", why: "the chain fixture's own file: the migration reads both sources out of it, and its bytes are pinned into the pause record fixtures (D3762, RA20)"},
 
 	// -- RA21's two security documents still describe the runs by the retired
 	//    key's values; the sweep found them once the values widened. Rewording
