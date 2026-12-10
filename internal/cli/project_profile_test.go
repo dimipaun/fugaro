@@ -243,6 +243,12 @@ func TestProjectProfileRefusesInAnAgentSession(t *testing.T) {
 // and whose account reaches another: a state that publishes, and one an edit
 // naming the account on the profile turns into a node the publisher refuses.
 //
+// The repos entry is what puts the account in the block at all: the derivation
+// reads each account's OWN allow_data_to and qualifies it with the provider of
+// the repository's own repos entry, so an account naming a repository the config
+// does not enroll is left out, and the refusal would be about a missing account
+// rather than about the profile's list.
+//
 // The subset rule is kept on this guard for this release even though the read
 // path has dropped it (D3805): the release behind still refuses the whole node
 // over one such pair (F6, D3801). It is release N+1 work, beside the
@@ -252,6 +258,9 @@ claude_accounts:
   team-a:
     allow_data_to:
       - acme/other
+repos:
+  acme/other:
+    provider: github
 profiles:
   standard:
     provider: github

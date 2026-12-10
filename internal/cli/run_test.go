@@ -2488,8 +2488,9 @@ func TestLaunchWithoutCheckoutInAnAgentSessionIsRefusedBeforeAnyRead(t *testing.
 // the order of the two refusals, and it is the catalog's (catalogProviderEnv): a
 // value is refused where it would actually be read. An installation with no
 // credentials service has no read to refuse, so an agent's session gets the
-// no-service line rather than the terminal-window one — and that line's way out,
-// the repository's own checkout, is one an agent can take.
+// no-service line rather than the terminal-window one. Since J5d-a that line is
+// the launch identity's, which comes before the read, and its way out is
+// `fugaro update`.
 func TestLaunchWithoutCheckoutInAnAgentSessionWithoutAServiceNamesTheCheckout(t *testing.T) {
 	newProjectJobFixture(t).cloudFixture.noCredentialsService(t)
 	isolateCache(t)
@@ -2501,7 +2502,7 @@ func TestLaunchWithoutCheckoutInAnAgentSessionWithoutAServiceNamesTheCheckout(t 
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v, want a user error", err)
 	}
-	if !strings.Contains(err.Error(), "this installation has no credentials service") {
+	if !strings.Contains(err.Error(), "no credentials service address") || !strings.Contains(err.Error(), "update") {
 		t.Errorf("the refusal is not the no-service one: %v", err)
 	}
 	if strings.Contains(err.Error(), "coding agent's session") {

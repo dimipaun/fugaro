@@ -445,6 +445,7 @@ func TestRunLauncherTakesNoJobFromItsWorkingDirectory(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLauncherProfilesFixture(t)
+			realRepoConfigRead(t)
 			tc.where(t)
 			l := f.launcher(t)
 			ctx := context.Background()

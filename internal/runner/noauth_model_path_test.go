@@ -1,6 +1,6 @@
 package runner
 
-// A no-auth run's model path. X2 resolves a file that writes no agent.auth to
+// A no-auth run's model path. X2 resolves a file that writes no auth to
 // the default `vertex` ("vertex"), and X8 has taken the Vertex
 // permission from every job's account — so such a repository's models are the
 // routing table's, and the runner must not build the job's own Vertex identity
@@ -10,7 +10,7 @@ package runner
 //     carrying the service's address, builds the service upstream; its agent's
 //     environment is the cascade's and reads no Vertex name.
 //   - TestABranchFileWithTheRetiredAuthRunsAsTheTableSays — a branch file that
-//     still writes `agent.auth` is dropped on the ref and named (RA11, D3762),
+//     still writes `auth` is dropped on the ref and named (RA11, D3762),
 //     so it goes the way a file without it goes: the service's where the job
 //     carries the address, refused with noAuthRefusal where it does not, never
 //     the job's own GCP identity (F4, F22).
@@ -39,8 +39,8 @@ import (
 )
 
 // noAuthResolution is what config.Resolve answers for a file that writes no
-// agent.auth: X2's default fills the auth in, and the retired notes carry no
-// agent.auth entry. A file that still writes the key resolves to the same
+// auth: X2's default fills the auth in, and the retired notes carry no
+// auth entry. A file that still writes the key resolves to the same
 // config with the key named as dropped (RA11, D3762).
 func noAuthResolution() *config.Resolution {
 	return &config.Resolution{Sources: map[string]string{}}
@@ -100,7 +100,7 @@ func TestANoAuthRunGoesThroughTheService(t *testing.T) {
 }
 
 // TestABranchFileWithTheRetiredAuthRunsAsTheTableSays (RA11, D3762): the runner
-// resolves a branch file with config.Resolve, so the agent.auth it still writes
+// resolves a branch file with config.Resolve, so the auth it still writes
 // is dropped on the ref and named, and the run takes the path a file that writes
 // none takes — the routing table's. The key decides nothing any more, on either
 // side of the address: a job carrying the service's address serves the run, and

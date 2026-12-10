@@ -3,7 +3,7 @@ package config
 import "testing"
 
 // TestRetiredAuthOfReadsTheRawKey: RetiredAuthOf answers the retired
-// `agent.auth` a document writes, from the bytes alone — the value Resolve no
+// `auth` a document writes, from the bytes alone — the value Resolve no
 // longer carries, because it drops the key (F25, D3761). The last case is the
 // point of the function: a resolved config answers the default, so the migration
 // has to read the file.
@@ -42,7 +42,7 @@ func TestRetiredAuthOfReadsTheRawKey(t *testing.T) {
 }
 
 // TestRetiredAuthIsDroppedOnEveryRef: the field is gone (RA20), so a document
-// that still writes the retired `agent.auth` is dropped before every strict
+// that still writes the retired `auth` is dropped before every strict
 // decode rather than refused as an unknown key (F12). A branch file that writes
 // it is dropped and named on every reader — resolve, AgentOf, RepoOf,
 // SecurityOf — and a default-branch file is refused with the fix; the key is
@@ -91,7 +91,7 @@ func TestRetiredAuthIsDroppedOnEveryRef(t *testing.T) {
 	// What the drop removes is the scalar the key always held: a list at it is
 	// no value any release read, and it is refused as the unknown field the key
 	// now is — which is what stops a write of one from landing and reporting
-	// success (`settings set agent.auth --add`, D3766's row).
+	// success (`settings set auth --add`, D3766's row).
 	listFile := []byte("version: 1\nproject: aurora\ngit: { provider: github }\n" +
 		"agent: { auth: [api-key] }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n")
 	if _, _, ps := Resolve(listFile, nil); len(ps) == 0 {

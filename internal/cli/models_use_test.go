@@ -137,23 +137,6 @@ workflows:
       build: go build ./...
 `
 
-// modelsUseOAuthYAML pins a Claude model under oauth, where a provider model is
-// refused: the file itself is fine, the switch is not.
-const modelsUseOAuthYAML = `version: 1
-project: aurora
-git:
-  provider: github
-agent:
-  auth: oauth
-  models:
-    reviewer: claude-sonnet-5-5
-workflows:
-  web:
-    commands:
-      test: go test ./...
-      build: go build ./...
-`
-
 // modelsUseFileAllowedYAML is the repository's file with an allow-list of its
 // own: the project's list admits the model the switch names, this file's does
 // not, and the file is the tighter of the two — the one a launch is judged
@@ -217,13 +200,6 @@ const modelsUseLayerCommented = `defaults:
 
 // modelsUseLayerNoModels is modelsUseNoModelsYAML under defaults:.
 const modelsUseLayerNoModels = "defaults:\n  agent:\n"
-
-// modelsUseLayerOAuth is modelsUseOAuthYAML under defaults:.
-const modelsUseLayerOAuth = `defaults:
-  agent:
-    models:
-      reviewer: claude-sonnet-5-5
-`
 
 // modelsUseLayerClaudeCoder is modelsUseClaudeCoderYAML under defaults:.
 const modelsUseLayerClaudeCoder = `defaults:
@@ -454,7 +430,7 @@ func TestModelsUseWritesIntoAFileWhoseLevelsAlreadyRefuse(t *testing.T) {
 }
 
 // TestModelsUseNeverReadsAnUnsetAuthAsVertex: a project layer that states no
-// agent.auth has not chosen vertex, so a provider model is written to it and
+// auth has not chosen vertex, so a provider model is written to it and
 // each repository's own stated auth judges its launch.
 func TestModelsUseNeverReadsAnUnsetAuthAsVertex(t *testing.T) {
 	path := modelsUseProjectHome(t, "defaults:\n  rigor:\n    default: startup\n")

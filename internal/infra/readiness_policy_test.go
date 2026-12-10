@@ -22,10 +22,16 @@ func readyJob(t *testing.T, f *cloud, spec RepoSpec) {
 	for logical, id := range spec.Secrets {
 		f.sm.Seed(id, with(managed, gcp.LabelRepo, spec.Label, gcp.LabelSecret, logical), []byte("v"))
 	}
-	f.ar.AddRepository(spec.GCPProject, "us-east5", spec.Registry.RepositoryID, with(managed, gcp.LabelRepo, spec.Label))
+	// The registry the jobs' images live in, as hasLatest derives it: the
+	// installation's host and the repository's own registry ID. The spec
+	// names none of it any more (D3817), which is why the fixture cannot read
+	// it off the spec.
+	repoID := gcp.RegistryRepoID(spec.Slug)
+	registryPath := spec.Installation.RegistryHost + "/" + repoID
+	f.ar.AddRepository(spec.GCPProject, "us-east5", repoID, with(managed, gcp.LabelRepo, spec.Label))
 	for _, ws := range spec.Workflows {
-		pkg := strings.TrimSuffix(strings.TrimPrefix(ws.Image, spec.RegistryPath+"/"), ":latest")
-		f.ar.SetTag(spec.GCPProject, "us-east5", spec.Registry.RepositoryID, pkg, "latest")
+		pkg := strings.TrimSuffix(strings.TrimPrefix(ws.Image, registryPath+"/"), ":latest")
+		f.ar.SetTag(spec.GCPProject, "us-east5", repoID, pkg, "latest")
 	}
 }
 

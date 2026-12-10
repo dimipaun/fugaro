@@ -15,7 +15,7 @@ import (
 // The dash is not a new spelling: `auth` keeps its member and its meaning, and
 // the dash is the same "nothing to say" every other absent value of the row
 // already prints — which is why a release-behind console drawing the row as it
-// always did draws no auth mode rather than an empty one. What replaces it is
+// always did draws no auth setting rather than an empty one. What replaces it is
 // `source`, the kind of the source that served the stage and its name after a
 // colon when the kind names one, and `fallback` beside it when the stage was
 // served by something other than the first of its chain.

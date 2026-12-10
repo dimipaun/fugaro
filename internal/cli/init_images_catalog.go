@@ -49,9 +49,9 @@ const catalogRebuildAtOnce = 4
 // an entry there is a run using that registry's image.
 //
 // The rebuild is
-// eager — this stage submits it here, in process, by the machinery
-// `fugaro image build <entry>` runs (runImageBuildCatalogOrDerived), and waits
-// for it. A record stating no epoch is release A's own case: every entry an
+// eager — this stage submits it here, in process, through R1's
+// catalogResubmitter (D3811), and waits for it. A record stating no epoch is
+// release A's own case: every entry an
 // earlier release built is rebuilt once, which is D3445's one eager rebuild. A
 // build that fails here fails the images step in one line naming the entry —
 // it is on a runner the launcher may refuse, so it is never left silently
@@ -99,27 +99,28 @@ const catalogRebuildAtOnce = 4
 //
 // A rebuild is bounded the way `fugaro image build <entry>`'s builds are, by
 // the banner, the lease and the managed gate, never by a confirmation of this
-// stage's, which a Cloud Build does not ask. An entry whose build belongs to
-// another checkout is NOT passed over in silence while it is behind: a
-// catalog build runs as the build account of the checkout it is submitted
-// from, holding that repository's credential and secrets, so this run cannot
-// submit it — it prints one line per such entry naming the command to run in
-// that checkout and ends not covered, and the stage never prints "No changes"
+// stage's, which a Cloud Build does not ask. Every stale entry is rebuilt here,
+// from any machine (D3811): the resubmitter reads the definition the manual
+// build copied into the runs bucket and the commit the entry's record names, so
+// no entry is another checkout's any more and the stage leaves no command
+// behind. An entry the run does not rebuild — a session the managed gate
+// refuses, or a caller the project-admin gate refuses — is named in one line
+// per entry that gives the real cause: the nightly check for an entry stale by
+// its record, an admin's `fugaro update` for one the shared registry no longer
+// holds the image of (D3819 as the owner ruled 2026-12-09). The stage never
+// prints the command the owner objected to, and it never prints "No changes"
 // while an entry is on an older base image. An entry past its rebuild age and
-// no further behind is in no set of this stage's at all, whoever builds it:
+// no further behind is in no set of this stage's at all:
 // the entry is current, and a step for it every update would be a run that
 // never finishes over an image that is fine.
 //
 // A rebuild this run submits can also end on the entry's own definition being
 // refused — a pinned branch whose Dockerfile mounts a secret, a definition
-// over the ceiling — and such an entry is not handed a command: the run
-// watched `fugaro image build <entry>` refuse those bytes once, so the line
-// prints the refusal, which names the line and the change, instead of a
+// over the ceiling — and such an entry is not handed a command: the resubmitter
+// reads the definition the runs bucket holds and refuses those bytes itself, so
+// the line prints the refusal, which names the line and the change, instead of a
 // command that would fail the same way and say nothing (the owner's 0.26.0
-// update, where the images step ended on exactly that command). It is the
-// refusal and not a reading of the file this run makes a second time: the
-// rebuild IS the command, its first stage the resolve and the validation, so
-// what the line says is what the person would have watched happen.
+// update, where the images step ended on exactly that command).
 //
 // The epoch and release halves of the rule are offline and record-only: they
 // read the epoch and the base the entry's own record carries. An entry with no
@@ -151,9 +152,8 @@ type catalogStaleEntry struct {
 // they could not.
 //
 // There is no "here" split: an entry carries its building repository and
-// nothing about where this run stands, and whether this run may submit its
-// rebuild is asked of the repositories it read (buildable), the way every
-// other per-repository decision is (C1, R9).
+// nothing about where this run stands, and every stale entry is rebuilt here
+// from any machine (D3811), so no entry is another checkout's.
 type catalogStaleSet struct {
 	// entries are the stale entries, in the order their building repositories
 	// are named (infra.CatalogRepos: one repository's entries together).
@@ -176,11 +176,18 @@ type catalogStaleSet struct {
 func (s catalogStaleSet) any() bool { return len(s.entries) > 0 }
 
 // staleCatalog reads every catalog entry's build record and lists the stale
-// ones with their building repository. It changes nothing and returns no
-// error: a record the run cannot read is a state the stage reports, never a
-// failure — `fugaro update` is the whole upgrade (the HARD RULE), and a
-// project whose records are unreadable still has every other stage applied.
-func (s *imagesStage) staleCatalog(ctx context.Context) catalogStaleSet {
+// ones with their building repository. When migrate is set it first runs A3's
+// migration, which moves each entry's record from the per-repository key a
+// release behind wrote to the project-wide key this release reads (D3812):
+// `fugaro update` runs it before it judges any entry, so an installation
+// reaches this release with `update` alone (the HARD RULE). Check and Plan
+// read the records and change nothing, so they pass false.
+//
+// It returns no error: a record the run cannot read is a state the stage
+// reports, never a failure — `fugaro update` is the whole upgrade (the HARD
+// RULE), and a project whose records are unreadable still has every other stage
+// applied.
+func (s *imagesStage) staleCatalog(ctx context.Context, migrate bool) catalogStaleSet {
 	lc := s.e.lc
 	if lc == nil || releaseVersion() == "" || s.only != nil {
 		// A development build has no release base for a build to be older
@@ -210,6 +217,14 @@ func (s *imagesStage) staleCatalog(ctx context.Context) catalogStaleSet {
 		return catalogStaleSet{unread: oneLine(err.Error())}
 	}
 	defer func() { _ = rb.Close() }()
+	if migrate {
+		if _, err := migrateCatalogRecords(ctx, rb, cat, repos); err != nil {
+			// The old key stays readable for one release (A1's fallback), so a
+			// migration that could not finish leaves every entry judged as it
+			// was rather than failing the update over the move.
+			s.e.r.warn(fmt.Sprintf("the catalog records were not moved to the project's key (%s); the old key is still read, so the entries are judged as before", oneLine(err.Error())))
+		}
+	}
 	target := s.catalogBaseTarget()
 	var set catalogStaleSet
 	for _, rs := range repos {
@@ -238,22 +253,6 @@ func (s *imagesStage) staleCatalog(ctx context.Context) catalogStaleSet {
 		}
 	}
 	return set
-}
-
-// buildable reports whether this run may submit the entry's rebuild: its build
-// runs as the build account of the repository whose Dockerfile it reads, with
-// that repository's credential and secrets, so this run can submit it only from
-// that repository's own checkout — and the repositories it reads are the ones
-// C1 answers for it (the checkout this run is in, until I1 reads every enrolled
-// repository at its default branch). Which builds `update` may submit is L3's.
-func (s *imagesStage) buildable(ctx context.Context, se catalogStaleEntry) bool {
-	views, _ := s.e.repos(ctx)
-	for _, v := range views {
-		if v.Read() && sameRepo(v.Repo, se.repo.Repo) {
-			return true
-		}
-	}
-	return false
 }
 
 // catalogRecordStale reports whether an entry's build record says its image is
@@ -363,43 +362,18 @@ func catalogImageGone(ctx context.Context, rec *imagecheck.CatalogRecordState) b
 // because a real Cloud Build is not something a test has an account for: the
 // stage's decision — which entries it rebuilds, which it names, and that it
 // never reports "No changes" while one is behind — is what a test can drive,
-// and the submission itself is runImageBuildCatalog's own tests'
-// (image_build_catalog_test.go). The stage calls it once per entry, with the
+// and the submission itself is the resubmitter's own tests'
+// (catalog_check_spec_test.go). The stage calls it once per entry, with the
 // entry's name.
-var catalogRebuild = runImageBuildCatalogOrDerived
-
-// catalogLeft is one stale entry this run did not rebuild, with the reason it
-// was not. Every entry here is one of another checkout's — this run rebuilds
-// its own entries eagerly, and a rebuild that fails fails the stage, so nothing
-// else reaches this — and the command under the line is the one to run in that
-// checkout.
-type catalogLeft struct {
-	entry catalogStaleEntry
-	why   string
-}
+var catalogRebuild = runCatalogResubmit
 
 // catalogPlanDetail is the catalog half of a plan line: what the run will
-// rebuild here and wait for, what it will name, and whether it could tell at
-// all.
+// rebuild here and wait for, and whether it could tell at all.
 func (s *imagesStage) catalogPlanDetail(ctx context.Context, set catalogStaleSet) string {
-	var mine, others []catalogStaleEntry
-	for _, se := range set.entries {
-		if s.buildable(ctx, se) {
-			mine = append(mine, se)
-			continue
-		}
-		others = append(others, se)
-	}
+	mine := set.entries
 	var parts []string
 	if len(mine) > 0 {
 		parts = append(parts, fmt.Sprintf("rebuilds %d catalog image(s) FROM this release's base image with Cloud Build and waits for it (%s)", len(mine), strings.Join(catalogEntryNames(mine), ", ")))
-	}
-	if len(others) > 0 {
-		// "stale" and not "behind this release's base image": an entry whose
-		// registry no longer holds its image is stale with its base where it
-		// was (D3456), and this line is about what this run will do with the
-		// entries it cannot build.
-		parts = append(parts, fmt.Sprintf("%d catalog image(s) are stale and are built from another checkout: this run names each one and the command that rebuilds it", len(others)))
 	}
 	if names := catalogRecreatedNames(mine); len(names) > 0 {
 		parts = append(parts, fmt.Sprintf("the shared image registry no longer holds %s, so this run rebuilds them whatever their base", strings.Join(names, ", ")))
@@ -561,13 +535,14 @@ func (s *imagesStage) catalogLeases(ctx context.Context) catalogLeaseEnv {
 
 // rebuildCatalog runs the entries' rebuilds, four at a time, and returns one
 // result per entry in the entries' order. Each runs in this process the way
-// `fugaro image build <entry>` does — the entry's Dockerfile is copied out of
-// this checkout, the build runs as this repository's build account with its
-// credential and secrets, it is bounded by its own lease, and the record it
-// writes carries this release's base for the next check to read — on a command
-// of its own that shares the run's flags and its input. The input is what the
-// managed gate reads a person at a terminal by, so the build is judged as it
-// would be on the run's own command.
+// `fugaro image build <entry>` does — the resubmitter reads the definition the
+// runs bucket holds and the commit the entry's record names, opening no
+// checkout, and the build runs as the project's build identity (D3811); it is
+// bounded by its own lease and, in a managed project, the gate's own verdict,
+// and the record it writes carries this release's base for the next check to
+// read — on a command of its own that shares the run's flags and its input.
+// The input is what the managed gate reads a person at a terminal by, so the
+// build is judged as it would be on the run's own command.
 //
 // Every one of them is waited for: an entry is in this set because its image
 // is on a base the launcher may refuse, and the run that hands it out before
@@ -875,9 +850,8 @@ func (s *imagesStage) registryRecreation(ctx context.Context, eager []catalogSta
 }
 
 // catalogOutcome is the images stage's catalog half, run once the base these
-// builds start FROM is recorded: it rebuilds the stale entries of the
-// repositories this run reads, prints one line per entry it cannot, and adds
-// the half to the stage's own line.
+// builds start FROM is recorded: it rebuilds every stale entry, prints one line
+// per entry it could not, and adds the half to the stage's own line.
 //
 // A "No changes" the ordinary half answered is replaced, never kept beside
 // these lines: the stage may not report nothing to do while a catalog image
@@ -892,10 +866,12 @@ func (s *imagesStage) registryRecreation(ctx context.Context, eager []catalogSta
 // and not an omission: a Cloud Build keeps its own bounds (a new file may not
 // call init_review.go's run confirmation at all, TestRunConfirmationCallSites),
 // and what bounds one is the banner the build prints, the lease it takes and —
-// in a managed project — the gate's own verdict, exactly as they bound the
-// checkout stage's image rebuilds and `fugaro image build <entry>` itself. A
-// session the gate refuses builds nothing here either: it is left the command,
-// which is the same step a stale entry of another checkout is left.
+// in a managed project — the gate's own verdict, exactly as they bound
+// `fugaro image build <entry>` itself. An entry the run does not rebuild — a
+// session the managed gate refuses, or a caller the project-admin gate refuses
+// (F19) — is named in one line whose words are the entry's real cause
+// (catalogSkipLine, D3819 as the owner ruled 2026-12-09), with no command, and
+// the stage goes on rather than failing over a build the gate did not admit.
 func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, out initflow.Outcome) (initflow.Outcome, error) {
 	if !set.any() && !set.uncertain() {
 		return out, nil
@@ -905,30 +881,31 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 	if out.Changed && out.Detail != "" {
 		parts = append(parts, out.Detail)
 	}
-	var missed []catalogLeft
-	var eager []catalogStaleEntry
-	for _, se := range set.entries {
-		if !s.buildable(ctx, se) {
-			missed = append(missed, catalogLeft{entry: se, why: fmt.Sprintf("its build runs as %s's build account, with that repository's credential and secrets", pluginwire.Printable(se.repo.Repo))})
-			continue
-		}
-		eager = append(eager, se)
-	}
-	var built, byOther []string
-	eager, recreationDeferred := s.registryRecreation(ctx, eager)
+	var built, byOther, refusedNightly, refusedAdmin []string
+	eager, recreationDeferred := s.registryRecreation(ctx, set.entries)
 	if recreationDeferred {
 		fmt.Fprintf(w, "  the shared image registry is not rebuilt: a run in flight uses its images, and a later update rebuilds it once that run has finished\n")
 		parts = append(parts, "the shared image registry is not rebuilt while a run in flight uses its images; a later update rebuilds it")
 	}
-	var otherRepo []string
 	for i, res := range s.rebuildCatalog(ctx, eager) {
-		// An entry whose Dockerfile is another repository's is refused by the
-		// nested build before anything is submitted: this checkout cannot build
-		// it, and that must not stop the stages after this one (the HARD RULE).
-		if errors.As(res.err, new(catalogOtherRepoError)) {
+		// A session the managed gate refused, or a caller the project-admin
+		// gate refused, submitted nothing: the entry is not rebuilt here, and
+		// one line per entry names who does rebuild it — the nightly check for
+		// an entry stale by its record, an admin's `fugaro update` for one the
+		// shared registry no longer holds the image of (catalogSkipLine, D3819
+		// as the owner ruled 2026-12-09). No command is offered (the thing the
+		// owner objected to), and it is never a failure: the gate's refusal is
+		// the rule working, not a build that went wrong.
+		var refusedAgent *initflow.AgentError
+		var refusedNotAdmin *catalogNotAdminError
+		if errors.As(res.err, &refusedAgent) || errors.As(res.err, &refusedNotAdmin) {
 			name := pluginwire.Printable(eager[i].entry.Name)
-			s.e.r.warn(catalogOtherRepoSkip(name, pluginwire.Printable(eager[i].entry.Source.Repo), eager[i].recreated))
-			otherRepo = append(otherRepo, name)
+			s.e.r.warn(catalogSkipLine(name, eager[i].recreated))
+			if eager[i].recreated {
+				refusedAdmin = append(refusedAdmin, name)
+			} else {
+				refusedNightly = append(refusedNightly, name)
+			}
 			continue
 		}
 		if res.err != nil {
@@ -943,9 +920,12 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		}
 		built = append(built, pluginwire.Printable(eager[i].entry.Name))
 	}
-	parts = append(parts, reportCatalogBuilds(w, built, byOther, missed)...)
-	if len(otherRepo) > 0 {
-		parts = append(parts, fmt.Sprintf("%d catalog image(s) not rebuilt from this directory's checkout (%s)", len(otherRepo), strings.Join(otherRepo, ", ")))
+	parts = append(parts, reportCatalogBuilds(w, built, byOther)...)
+	if len(refusedNightly) > 0 {
+		parts = append(parts, fmt.Sprintf("%d catalog image(s) not rebuilt here: the nightly check rebuilds them (%s)", len(refusedNightly), strings.Join(refusedNightly, ", ")))
+	}
+	if len(refusedAdmin) > 0 {
+		parts = append(parts, fmt.Sprintf("%d catalog image(s) not rebuilt here: run %s as a project admin (%s)", len(refusedAdmin), selfCommand()+" update", strings.Join(refusedAdmin, ", ")))
 	}
 	if len(set.notJudged) > 0 {
 		reportNotJudged(w, set.notJudged)
@@ -959,27 +939,29 @@ func (s *imagesStage) catalogOutcome(ctx context.Context, set catalogStaleSet, o
 		detail = "No changes"
 	}
 	changed := out.Changed || len(built) > 0 || len(byOther) > 0
-	return initflow.Outcome{Changed: changed, Detail: detail, Left: catalogLeftFor(missed)}, nil
+	return initflow.Outcome{Changed: changed, Detail: detail}, nil
 }
 
-// catalogOtherRepoSkip is the one line for a stale entry this checkout cannot
-// rebuild. An entry stale by its base or epoch is rebuilt by the nightly check,
-// which builds it under whichever repository's Dockerfile it reads, so no hand
-// step is left. One stale only because the shared registry was recreated is
-// not — the nightly check has no trigger for a missing image — so that line
-// names the command from the checkout that can instead.
-func catalogOtherRepoSkip(entry, repo string, recreated bool) string {
+// catalogSkipLine is the one line for a stale entry this run did not rebuild,
+// naming the real cause: an entry the shared registry no longer holds the image
+// of is stale in a way the nightly check cannot see — the registry read is this
+// stage's own (D3456) — so only a project admin's `fugaro update` rebuilds it;
+// an entry stale by its record is the nightly check's own trigger (D3444). No
+// `image build` command is offered — the thing the owner objected to — because
+// a session the gate refuses cannot run one either. The owner ruled the split
+// on 2026-12-09, and each line names its cause under one line's width.
+func catalogSkipLine(entry string, recreated bool) string {
 	if recreated {
-		return fmt.Sprintf("%s: not rebuilt here, its Dockerfile is %s's: run %s there", entry, repo, catalogBuildCommand(entry))
+		return fmt.Sprintf("%s: not rebuilt here: run %s as a project admin", entry, selfCommand()+" update")
 	}
-	return fmt.Sprintf("%s: not rebuilt here, its Dockerfile is %s's: the nightly check rebuilds it", entry, repo)
+	return fmt.Sprintf("%s: not rebuilt here: the nightly check rebuilds it", entry)
 }
 
 // reportCatalogBuilds prints what a run's catalog rebuilds came to — the ones
-// it rebuilt and waited for, the ones another update's build rebuilt while
-// this run waited on their lease, and one line per entry it did not rebuild —
-// and returns the parts of the stage's own line.
-func reportCatalogBuilds(w io.Writer, built, byOther []string, missed []catalogLeft) []string {
+// it rebuilt and waited for, and the ones another update's build rebuilt while
+// this run waited on their lease — and returns the parts of the stage's own
+// line.
+func reportCatalogBuilds(w io.Writer, built, byOther []string) []string {
 	var parts []string
 	if len(built) > 0 {
 		fmt.Fprintf(w, "  rebuilt %d catalog image(s) FROM this release's base image: %s\n", len(built), strings.Join(built, ", "))
@@ -992,60 +974,5 @@ func reportCatalogBuilds(w io.Writer, built, byOther []string, missed []catalogL
 		fmt.Fprintf(w, "  rebuilt by another update: %d catalog image(s)\n", len(byOther))
 		parts = append(parts, fmt.Sprintf("%d catalog image(s) rebuilt by another update (%s)", len(byOther), strings.Join(byOther, ", ")))
 	}
-	if len(missed) > 0 {
-		for _, m := range missed {
-			fmt.Fprintf(w, "  %s: NOT rebuilt: %s; run %s in %s's checkout\n",
-				pluginwire.Printable(m.entry.entry.Name), m.why, catalogBuildCommand(m.entry.entry.Name), pluginwire.Printable(m.entry.repo.Repo))
-		}
-		fmt.Fprintf(w, "  not covered: %d catalog image(s) this run did not rebuild\n", len(missed))
-		parts = append(parts, catalogNotCovered(len(missed)))
-	}
 	return parts
-}
-
-// catalogLeftFor is the step this run leaves for the person when a stale
-// catalog image of another checkout is not rebuilt here: one line per entry
-// naming it and why it was not, and the command that rebuilds it, in the
-// checkout whose build account that entry's build runs as. It is what makes the
-// run end not finished (exit 1) rather than reporting a stage that skipped half
-// of itself as done.
-//
-// The step's reason is set here and not left to the loop: this stage applied
-// what it could before it left this, so its own line is a success line and not
-// a reason (loop.applied reads none from it), and what the reader is owed is
-// the fact the stage's own line carries — this run did not rebuild them.
-func catalogLeftFor(missed []catalogLeft) *initflow.Left {
-	if len(missed) == 0 {
-		return nil
-	}
-	var cmds, names []string
-	for _, m := range missed {
-		names = append(names, fmt.Sprintf("%s (%s's checkout): %s", pluginwire.Printable(m.entry.entry.Name), pluginwire.Printable(m.entry.repo.Repo), m.why))
-		cmds = append(cmds, catalogBuildCommand(m.entry.entry.Name))
-	}
-	text := fmt.Sprintf("this run did not rebuild %d catalog image(s) that are on a base older than this release's: %s. Run each command below in the checkout it names, then fugaro update again", len(missed), strings.Join(names, ", "))
-	return &initflow.Left{
-		Stage:    initflow.Images,
-		Kind:     initflow.LeftCommand,
-		Text:     text,
-		Commands: cmds,
-		Why:      catalogNotCovered(len(missed)),
-	}
-}
-
-// catalogNotCovered is the fact the stage's own line and the step it leaves
-// both carry: this run did not rebuild them. It is one sentence in two places
-// — the stage's line, where it follows what it did rebuild, and the step's
-// reason, where it stands alone — so the two can never disagree about what was
-// left behind. Why one entry was left is on the line that names it: what the
-// entries have in common is that this run did not rebuild them.
-func catalogNotCovered(n int) string {
-	return fmt.Sprintf("not covered: %d catalog image(s) this run did not rebuild", n)
-}
-
-// catalogBuildCommand is the command that rebuilds one catalog entry from the
-// checkout its build runs as: the command whose machinery the stage runs in
-// process for the entries of this checkout.
-func catalogBuildCommand(entry string) string {
-	return selfCommand() + " image build " + quoteWord(entry)
 }
