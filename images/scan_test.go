@@ -87,8 +87,9 @@ var cleanFixture = scanFixture{
 // scanFakeDocker stands in for the docker CLI: it logs every call, answers the
 // calls the leak check makes from the fixture it was given -- the container it
 // creates, the export, the config's environment, the layer count and the file
-// it copies out of the container -- and exits FAKE_EXIT for everything else,
-// the one trivy container, whose exit code the scan passes on.
+// it copies out of the container -- and for everything else, the one trivy
+// container, prints FAKE_TRIVY_OUT, the findings a real Trivy renders on its
+// stdout, and exits FAKE_EXIT, whose code the scan passes on.
 const scanFakeDocker = `#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
 case "$1" in
@@ -101,7 +102,7 @@ case "$1" in
     esac ;;
   cp) member=${2#*:}; tar -xOf "$FAKE_ROOTFS" "${member#/}" > "${3:?}" ;;
   save) cat "$FAKE_SAVE" > "${3:?}" ;;
-  *) exit "${FAKE_EXIT:-0}" ;;
+  *) cat "${FAKE_TRIVY_OUT:-/dev/null}"; exit "${FAKE_EXIT:-0}" ;;
 esac
 `
 
@@ -174,22 +175,33 @@ func runScanEnv(t *testing.T, f scanFixture, exit string, extraEnv []string, arg
 // TestScanReportsTheFindingsForABuildReadsThem is the report a catalog build
 // hands its caller (internal/backend/gcp's catalog-scan step copies SCAN_REPORT
 // to the step's builder output): one "<rule>\t<path>\t<severity>" line per
-// finding of the scan's own checks, and never the text a check matched, which
-// the build prints. The Trivy half of the report is a template the fake docker
-// never runs, and images/scan_catalog_docker_test.go pins it against the real
-// Trivy.
+// finding, Trivy's lines and the scan's own checks', and never the text a check
+// matched, which the build prints. The lines the fake docker prints on stdout
+// are what a real Trivy renders there -- the report is filled from Trivy's
+// stdout, not from a --output path, since the Trivy container is not given the
+// host directory $report lives in -- and images/scan_catalog_docker_test.go
+// pins the template against the real Trivy.
 func TestScanReportsTheFindingsForABuildReadsThem(t *testing.T) {
 	f := cleanFixture
 	f.files = map[string]string{"root/.netrc": "machine github.com login fugaro password secret-value\n"}
-	report := filepath.Join(t.TempDir(), "scan-findings")
-	if _, _, err := runScanEnv(t, f, "0", []string{"SCAN_REPORT=" + report}, "--secrets", "fugaro-base:ci"); err == nil {
+	dir := t.TempDir()
+	report := filepath.Join(dir, "scan-findings")
+	trivyOut := filepath.Join(dir, "trivy-out")
+	if err := os.WriteFile(trivyOut, []byte("aws-access-key-id\t/app/config.json\tHIGH\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, log, err := runScanEnv(t, f, "0", []string{"SCAN_REPORT=" + report, "FAKE_TRIVY_OUT=" + trivyOut}, "--secrets", "fugaro-base:ci")
+	if err == nil {
 		t.Fatal("an image carrying a .netrc passed the scan")
+	}
+	if strings.Contains(log, "--output ") {
+		t.Errorf("Trivy is asked to write the report itself, to a path its own container cannot see: %s", log)
 	}
 	body, err := os.ReadFile(report)
 	if err != nil {
 		t.Fatalf("the scan wrote no report to SCAN_REPORT: %v", err)
 	}
-	want := "fugaro-credential-file\t/root/.netrc\tCRITICAL\n"
+	want := "aws-access-key-id\t/app/config.json\tHIGH\n" + "fugaro-credential-file\t/root/.netrc\tCRITICAL\n"
 	if string(body) != want {
 		t.Errorf("the report is %q, want %q", body, want)
 	}

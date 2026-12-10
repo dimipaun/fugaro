@@ -245,11 +245,14 @@ if [ "$mode" = secrets ]; then
     # The report names the rule, the target and the severity and never the
     # matched text; the same lines reach the log so the build's log says what
     # the caller will print, and a catalog build refuses an image on any of
-    # them (--exit-code 1).
+    # them (--exit-code 1). The findings come back on stdout, which the shell
+    # writes to $report: Trivy runs in a container of its own, which the
+    # report's host path is not mounted into, so Trivy's own --output names a
+    # directory that container cannot see and every scan would fail on it.
     trivy --scanners secret --image-config-scanners secret --secret-config /trivy-secret.yaml \
       --format template \
       --template '{{- range .}}{{- $t := .Target}}{{- range .Secrets}}{{printf "%s\t%s\t%s\n" .RuleID $t .Severity}}{{end}}{{end}}' \
-      --output "$report" --exit-code 1 || status=$?
+      --exit-code 1 > "$report" || status=$?
     if [ -s "$report" ]; then
       while IFS= read -r line; do
         printf 'scan.sh: %s\n' "$(printf '%s' "$line" | tr '\t' ' ')" >&2
