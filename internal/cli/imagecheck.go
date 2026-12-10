@@ -65,7 +65,7 @@ func newImageCheckCmd() *cobra.Command {
 			"With --job --catalog it is the project's catalog check job instead (D1148): one\n" +
 			"run of the project's own job, reading its spec from " + catalogCheckSpecEnv + ",\n" +
 			"deciding every entry of the project's image catalog and submitting at most one\n" +
-			"Cloud Build per entry that fires, as the entry's own repository's build account.\n" +
+			"Cloud Build per entry that fires, as the project's build identity.\n" +
 			"It writes builds/<slug>/catalog/<entry>/check.json and logs one JSON line per\n" +
 			"entry it decides (an entry a prebuilt image answers has nothing to build).",
 		Args: cobra.NoArgs,

@@ -110,13 +110,12 @@ var allowedTypes = map[string]bool{
 //
 // CatalogCheck is the project's catalog check job account (D1148 task (ii)),
 // its own kind for the same reason and one more: its grants are things no job
-// account holds — actAs on EVERY repository's build account, a read of every
-// repository's build records and check state, the copied catalog definitions
+// account holds — a read of every repository's build records and check state, the copied catalog definitions
 // project-wide — so as one of FugaroAccounts a plan could have added any
 // toAccounts row's role to it, and as its own kind every one of its grants is
 // refused until a row names that exact (type, role, condition) on purpose. The
 // rules that accept a job account's grants would otherwise accept the project
-// job's too: a build account's read of the copied definitions carries the
+// job's too: a job account's read of the copied definitions carries the
 // expression byte for byte (catalogReadGrant), and the records grant carries
 // the shape of a per-repository prefix condition, so only the account differs
 // (TestCatalogCheckAccountIsItsOwnPrincipalKind, TestCatalogCheckRecordsGrant).
@@ -5296,9 +5295,8 @@ func (c Cover) bucketValues(env string) string {
 // with the same tags: encoding/json's case-insensitive keys and last
 // duplicate), so the two cannot read different values out of one string.
 type checkSpec struct {
-	Registry            string            `json:"registry"`
-	BuildServiceAccount string            `json:"build_service_account"`
-	BaseImages          map[string]string `json:"base_images"`
+	Registry   string            `json:"registry"`
+	BaseImages map[string]string `json:"base_images"`
 }
 
 // catalogCheckSpec is the part of the catalog check job's
@@ -5317,7 +5315,7 @@ type catalogCheckSpec struct {
 
 // checkCatalogSpec holds the catalog check job's document to what
 // checkSpecs holds a repository check's: every base image in this run's
-// registry and every build account one of this run's Fugaro accounts.
+// registry.
 func (c Cover) checkCatalogSpec(value, proj, prefix string) string {
 	var s catalogCheckSpec
 	if err := json.Unmarshal([]byte(value), &s); err != nil {
@@ -5349,14 +5347,6 @@ var (
 	pinVersionRE = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 	pinDigestRE  = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
-
-// buildAccount: the spec's build_service_account is the email of a Fugaro job
-// account (fugaro-<readable>-<8 hex>) in one of this run's projects. The fixed
-// accounts (scheduler, history, token signer) are not build accounts.
-func (c Cover) buildAccount(email string) bool {
-	sm := saMember.FindStringSubmatch("serviceAccount:" + email)
-	return sm != nil && slices.Contains(c.Projects, sm[2]) && jobAccountID(sm[1])
-}
 
 // baseImageOK reports whether ref may appear as an image in a covered plan:
 // under this run's registry, then either outside the remote (pull-through)
@@ -6152,11 +6142,6 @@ func (c Cover) checkSpecs(m map[string]any, unk any, envPath []any, proj string)
 		}
 		if !inRegistry(s.Registry, proj) {
 			return fmt.Sprintf("a check spec whose registry %q is outside this run's %s", s.Registry, prefix)
-		}
-		// The account the check's builds run as: one of this run's Fugaro job
-		// accounts (the repository's build account), never an arbitrary one.
-		if !c.buildAccount(s.BuildServiceAccount) {
-			return fmt.Sprintf("a check spec whose build service account is %q, not a Fugaro service account of this run", s.BuildServiceAccount)
 		}
 		for _, k := range slices.Sorted(maps.Keys(s.BaseImages)) {
 			if ref := s.BaseImages[k]; !inRegistry(ref, proj) {

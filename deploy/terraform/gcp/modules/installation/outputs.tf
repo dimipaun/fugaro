@@ -111,7 +111,7 @@ output "mcpauth_store_bucket" {
 }
 
 output "catalog_check_service_account" {
-  description = "The project's catalog check job account email (D1148), or null on an installation whose project publishes no catalog. fugaro update passes it to every repository root, which grants it actAs (roles/iam.serviceAccountUser) on that repository's build account — the one grant that lets a scheduled catalog rebuild run as the entry's own repository."
+  description = "The project's catalog check job account email (D1148), or null on an installation whose project publishes no catalog. a scheduled catalog rebuild runs as the project's build identity, so no repository root grants it anything."
   value       = var.catalog_check == null ? null : google_service_account.catalog_check[0].email
 }
 
