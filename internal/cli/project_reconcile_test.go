@@ -248,6 +248,89 @@ func TestReconcileNeverPublishesARetiredCascadeMember(t *testing.T) {
 	}
 }
 
+// publishedCascadeOf is the published node's `credentials` block as its own
+// document, nil when the node carries none: a test that says a member is
+// absent, rather than empty, has to read the document rather than the type.
+func publishedCascadeOf(t *testing.T, f *projectFixture) map[string]any {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(nodeJSON(t, f, projectpolicy.PathShared())), &doc); err != nil {
+		t.Fatal(err)
+	}
+	blk, _ := doc["credentials"].(map[string]any)
+	return blk
+}
+
+// TestReconcileFirstPublishDropsTheFilesRetiredMembers: with no node to carry
+// from, the file's retired members are dropped outright, and this is the one
+// path where nothing else can — RetireRelease2 empties them on a node that has
+// a routing table, and this project has neither a node nor a table. A publish
+// that wrote the file's `fallback: auto` here would hand every run the paid
+// tier (D152), and no fence would report it: the retired members are no longer
+// grants a publish adds (D2617).
+func TestReconcileFirstPublishDropsTheFilesRetiredMembers(t *testing.T) {
+	f := newProjectFixture(t, "")
+	rewriteProjectConfig(t, f, "credential_cascade: { fallback: auto, backoff: { initial: 1s } }\n")
+
+	out, _, err := execute(t, "project", "policy", "publish")
+	if err != nil {
+		t.Fatalf("the publish was refused: %v\n%s", err, out)
+	}
+	p := publishedPolicy(t, f)
+	if p.Credentials == nil || p.Credentials.Backoff == nil || p.Credentials.Backoff.Initial != "1s" {
+		t.Fatalf("credentials = %+v, want the file's backoff: the file states one", p.Credentials)
+	}
+	if got := p.Credentials.Fallback; got != "" {
+		t.Errorf("credentials.fallback = %q, want none: the file's statement is the migration's to read", got)
+	}
+	if got := p.Credentials.WaitThreshold; got != "" {
+		t.Errorf("credentials.wait_threshold = %q, want none: the file states none", got)
+	}
+	blk := publishedCascadeOf(t, f)
+	for _, retired := range []string{"fallback", "wait_threshold"} {
+		if _, ok := blk[retired]; ok {
+			t.Errorf("the published node carries %s: %v", retired, blk)
+		}
+	}
+}
+
+// TestReconcileAFileStatingOnlyRetiredMembersWritesNoBlock: a file whose only
+// cascade statement is one R4 retired is no statement at all — the rule
+// RetireRelease2Members applies to the file itself — so a publish writes no
+// cascade member rather than an empty one, and reports no difference for the
+// block. An empty block is what the database keeps none of, so a publish that
+// wrote one would report the same difference against the node it had just
+// written on every run after it (the HARD RULE's own loss), which is what the
+// second run here is for.
+func TestReconcileAFileStatingOnlyRetiredMembersWritesNoBlock(t *testing.T) {
+	f := newProjectFixture(t, "")
+	rewriteProjectConfig(t, f, "credential_cascade: { fallback: auto, wait_threshold: 90s }\n")
+
+	for run := 1; run <= 2; run++ {
+		out, _, err := execute(t, "project", "policy", "publish")
+		if err != nil {
+			t.Fatalf("publish %d was refused: %v\n%s", run, err, out)
+		}
+		if row := cascadeDiffRow(out); row != "" {
+			t.Errorf("publish %d reports a cascade block a file stated nothing in: %q", run, row)
+		}
+	}
+	if blk := publishedCascadeOf(t, f); blk != nil {
+		t.Errorf("the published node carries a cascade block the file said nothing in: %v", blk)
+	}
+}
+
+// cascadeDiffRow is the publish's diff line for the cascade block, empty when
+// the diff says nothing about it.
+func cascadeDiffRow(out string) string {
+	for _, line := range strings.Split(out, "\n") {
+		if line = strings.TrimSpace(line); strings.HasPrefix(line, "credentials") {
+			return line
+		}
+	}
+	return ""
+}
+
 // TestReconcileExplicitUnsetRemoves: a name in the file's `node_removals`
 // record is the one statement that takes a member away (D2607's removal half,
 // F22). Without it a revoked grant stays served: a credential the file no
