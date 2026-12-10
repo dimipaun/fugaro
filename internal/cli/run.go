@@ -323,7 +323,7 @@ type runOptions struct {
 	// this run uses: fugaro run --token. A follow-up (--pr) inherits its
 	// previous run's account when this is empty; an explicit value overrides
 	// it instead (owner ruling, 2026-10-12, task 9b review), through the
-	// same allow-list, agent.auth and version-gate checks a first run's does.
+	// same allow-list, credential and version-gate checks a first run's does.
 	// Either name may be an alias of the owner's local config, and what the
 	// launch resolves it to is account below.
 	//
@@ -3407,7 +3407,7 @@ func reviewSpec(ctx context.Context, env *cloudEnv, o *runOptions, rr *resolvedR
 // edit, would otherwise select the account the launch runs as: the job it
 // lands on holds that account's token, and that account's allow_repos is what
 // decides whether this repository may use it. Nothing else is read there: the
-// launch reads no agent.auth any more (R1, D3762), so a name is judged against
+// launch reads no auth any more (R1, D3762), so a name is judged against
 // whether a document could be read at all, never against the auth it carries
 // (agentAtRef, and claudeAccountAllowed's own `""` arm).
 //
@@ -3591,7 +3591,7 @@ func mixRoutes(env *cloudEnv, repo string, co *config.Config) map[string]config.
 // (docs/named-oauth-tokens/spec.md T2) and no project layer may name one — so
 // the file's own value is the run's, via the strict config.AgentOf.
 //
-// It read agent.auth out of the same bytes too, resolved over the project layer
+// It read the credential out of the same bytes too, resolved over the project layer
 // the task carries (runner.ResolveConfig, which is what projectJobAgentAuth
 // still resolves a credential with). The launch reads no auth any more (R1,
 // D3762), so the layer no longer enters this read and the second answer this
@@ -3960,7 +3960,7 @@ func releaseBRefusal(ctx context.Context, env *cloudEnv, spec *task.Spec, warn i
 		return userErr("%s (the default branch of %s)", notes[0].Why, repo)
 	}
 	// The retired keys of model-credentials-routing's release 2 (X2), refused on
-	// the default branch beside the lifted ones: a file that writes agent.auth, a
+	// the default branch beside the lifted ones: a file that writes the retired key, a
 	// craft's or a grade's access or agent.oauth_token is one the repository has
 	// to fix before a run bootstraps from it, and the fix is the row's own
 	// sentence. The sentence names no path, so the refusal names the key.
@@ -6023,7 +6023,7 @@ func servicesLaunchEnv(entry config.Entry) string {
 // a service that cannot serve it would lose the credential it has and get
 // nothing in its place.
 //
-// The launch reads no agent.auth (R1, D3762), so the arm every document takes is
+// The launch reads no auth (R1, D3762), so the arm every document takes is
 // the one A VERTEX REPOSITORY always took (D3326): the address is what its
 // runner fetches its workflow secrets through (internal/runner's
 // fetchWorkflowSecrets), and an installation that carries the block hands it to

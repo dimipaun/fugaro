@@ -162,7 +162,7 @@ func (r *run) chainServed() bool {
 // resolveMixedStages answers the run's stage accounts: the stages of the one
 // mix the owner's B0 ruling admits, and the account each of them runs on
 // (docs/mixed-credentials/spec.md §11). A run whose own credential is a
-// provider key — agent.auth is api-key — may hold exactly one stage-scoped
+// provider key — an api-key run's credential — may hold exactly one stage-scoped
 // Claude OAuth account, declared by that stage's own key in the project's
 // published policy, and it serves the senior review and the adversarial review
 // and no other stage. Every other run, and every node that names no stage
@@ -585,7 +585,7 @@ func (r *run) modelTakesImages(model string) bool {
 // what keep a repository's own settings from rerouting the agent.
 //
 // A review-mode run is the one exception, and it is not about the gateway at
-// all: with auth: oauth and the budget off — the cloud reviewer's own
+// all: with an oauth credential and the budget off — the cloud reviewer's own
 // configuration, where the gateway is off — this run's one stage is the one
 // stage that reads a pull request's own head, and its posture (D894(a)) is
 // what that stage must be launched under whatever the budget says. Such a run

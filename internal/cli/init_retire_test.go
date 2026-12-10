@@ -166,7 +166,7 @@ type retireOpts struct {
 type retireRig struct {
 	*initRig
 	label string // the repository's label, as the spec and the cloud carry it
-	auth  string // the checkout's agent.auth, which is what its jobs mount
+	auth  string // the checkout's own credential, which is what its jobs mount
 }
 
 // newRetireRig builds the rig, in the checkout of acme/sandbox.

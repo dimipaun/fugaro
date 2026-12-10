@@ -2464,7 +2464,7 @@ func TestReviewJobVariantCarriesNoVertexGrant(t *testing.T) {
 			t.Errorf("the review variant %s carries its coding job's Vertex flag: the module would grant the account roles/aiplatform.user, which the design's grant list does not name", name)
 		}
 		if v.Env[VertexRegionEnv] != c.Region || v.Env[VertexProjectEnv] != c.GCPProject {
-			t.Errorf("the review variant %s carries %s = %q and %s = %q, want the installation's own region and project: the names are what an agent on agent.auth: vertex needs to start, and they are not the grant", name, VertexRegionEnv, v.Env[VertexRegionEnv], VertexProjectEnv, v.Env[VertexProjectEnv])
+			t.Errorf("the review variant %s carries %s = %q and %s = %q, want the installation's own region and project: the names are what an agent on the vertex path needs to start, and they are not the grant", name, VertexRegionEnv, v.Env[VertexRegionEnv], VertexProjectEnv, v.Env[VertexProjectEnv])
 		}
 	}
 }

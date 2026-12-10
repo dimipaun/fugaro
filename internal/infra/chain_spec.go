@@ -181,7 +181,7 @@ func VertexGrantForJob(mode string) bool {
 // Where the project publishes a table the answer is the table's alone
 // (ChainPlan.Vertex): a repository the table routes nowhere near Vertex reaches
 // it nowhere. Without a table every repository does: a file names no
-// `agent.auth` any more, so every one resolves to the vertex default, and the
+// auth of its own any more, so every one resolves to the vertex default, and the
 // release-1 rule that read the file's own value answers true for all of them
 // (R1, D3762).
 //

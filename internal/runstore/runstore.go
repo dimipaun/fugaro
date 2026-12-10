@@ -1474,7 +1474,7 @@ type StageTiming struct {
 	// sub-agent tool calls its own stream carried. Calls is the gateway's
 	// stage report, absent without a gateway (an oauth run has no call
 	// count); Agents is the relay's count of the sub-agent tool calls the
-	// stream named, for every auth mode, gateway or not. The gateway's count
+	// stream named, for every credential, gateway or not. The gateway's count
 	// of distinct agent IDs is a different figure and is never recorded: it
 	// rests on the agent ID a client claims, which nothing verifies. Both are
 	// pointers because a stage nobody counted has the field absent, and that
@@ -1617,7 +1617,7 @@ const CredentialOAuth = "oauth"
 const CredentialAPIKey = "api-key"
 
 // CredentialForAuth is the credential a run's own model path serves its stages
-// on, as StageTiming.ServedBy names it. A repository has no auth mode (RA14,
+// on, as StageTiming.ServedBy names it. A repository has no auth setting (RA14,
 // D3767): the routing table and the credentials service choose the credential
 // per call, so no single class is the run's own and the answer is "". A stage a
 // stage-scoped Claude OAuth account served is named by StageTiming.Credential

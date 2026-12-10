@@ -359,8 +359,8 @@ type craftLsServe struct {
 	prices  *pricing.Table
 	// priced is whether a price row is required of a craft's model at all: a
 	// run prices its calls whenever it has a gateway, which every run has now
-	// that no auth mode is left (the retired `agent.auth: oauth` was the one
-	// shape of a run without one, D3026, R12). The retired mode was the second
+	// that no credential without one is left (the retired oauth value was the
+	// one shape of a run without one, D3026, R12). The retired mode was the second
 	// condition here, so a craft under an off mode was never priced (AB4,
 	// D3020): every run is accounted for now, and the price of a craft's model
 	// is what says a run of that craft can be.

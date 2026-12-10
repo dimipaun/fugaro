@@ -159,7 +159,7 @@ type ModelTokenCounts struct {
 }
 
 // ModelBasis is the basis a new record costs against: the list-price one every
-// run takes now that a repository has no auth mode (RA14, D3767). The
+// run takes now that a repository has no auth setting (RA14, D3767). The
 // subscription basis stays for records written before that, which a reader
 // reaches through Cost.ModelBasis (Cost.ModelSubscriptionUSD, Cost.AllNotional).
 func ModelBasis() string { return BasisAPIList }

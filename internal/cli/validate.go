@@ -573,7 +573,7 @@ func providerProblems(ctx context.Context, cfg *config.Config, lc *localcfg.Conf
 			// provider there is nothing to route around.
 			msg = anthropicKeyNoEnforce
 		}
-		notes = append(notes, config.Problem{Path: "agent.auth", Message: msg})
+		notes = append(notes, config.Problem{Message: msg})
 	}
 	warnings = append(warnings, config.PinWarnings(agent, prices)...)
 	return problems, warnings, notes
@@ -1619,7 +1619,7 @@ const (
 // credential) and a resolution no run takes.
 //
 // The configuration this command judges is the vertex arm (R1): the resolution
-// drops the retired agent.auth on every ref (D3762), so the credential is the
+// drops the retired key on every ref (D3762), so the credential is the
 // vertex default and the gateway is on. The states the api-key and oauth arms
 // used to answer are not this command's to judge — a cloud run's model path is
 // the vertex arm or the served one — and the vertex arm never reaches via:
@@ -1854,7 +1854,7 @@ func claudeSwitchOf(r *config.Routing) *config.RoutingClaude {
 //
 // It is a note and never a problem for the reason the resolution lines beside it
 // are notes: whether the job holds a key is the one fact this command cannot read
-// offline (the agent.auth note above says the key is *needed*, and the version
+// offline (the credential note above says the key is *needed*, and the version
 // that would settle it is the cloud's). A refusal here would fail a
 // configuration that is valid whenever one is stored, and would tell an operator
 // who has one to send Claude prompts to a third party. So the sentence names
