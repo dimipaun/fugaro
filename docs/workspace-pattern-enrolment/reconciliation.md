@@ -64,6 +64,7 @@ One capability, not decomposed: the three items are one enrolment path, and F4 s
 
 - **O1.** D3935 and the in-flight HARD RULE meet at U1. If a run in flight re-reads the policy node, version 14 refuses it, and the version task must make the run keep its bootstrap read. The task's acceptance holds `TestUpdateLeavesARunInFlightRunning`.
 - **O2.** Ordering with no-repo-credential-tie (F12). This plan's account tasks follow its T9 and R1 on the shared files; edges in the plan.
+- **O3.** no-repo-credential-tie R1 also bumps the policy version and writes the same four files as T5. Both land in one bump to 14; whichever merges second takes the other's row.
 
 ## UNVERIFIED
 
