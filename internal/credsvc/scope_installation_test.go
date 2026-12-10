@@ -500,8 +500,8 @@ func TestTheModelPathReadsTheScopesReadersAndNotTheDeployments(t *testing.T) {
 	if got := policySharedReads(scopedPolicy); got < 2 {
 		t.Errorf("the scope's policy answered %d reads of the shared node, want the front door's own and the admission's", got)
 	}
-	if got := scopedPolicy.readAdmissions(); len(got) != 1 || got[0] != s.slug {
-		t.Errorf("the scope's policy answered the admissions read %v, want the caller's own repository %q", got, s.slug)
+	if got := scopedPolicy.readAdmissions(); len(got) != 0 {
+		t.Errorf("the scope's policy answered the admissions read %v, want none: the admission is the shared node's (T2, R1)", got)
 	}
 	if placed, ok := scopedState.placed(s.credsRun()); !ok {
 		t.Error("the call wrote no placement in the scope's state, and the selector has to be built over it")
