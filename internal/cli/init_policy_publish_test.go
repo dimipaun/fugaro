@@ -1001,6 +1001,52 @@ func TestUpdatePolicyReseedWithAMigrationRecordsTheGenerationItWrote(t *testing.
 	}
 }
 
+// TestUpdatePolicyReseedLetsTheDerivedAccountsBlockMoveOn: the accounts block is
+// the one member of the drift a publish DERIVES and no key of this file holds,
+// so a re-seed has no shape to write it into — and the file already holds its
+// sources (claude_accounts, project_secrets and the repositories' own
+// providers), so the next publish derives the block from the file this run
+// leaves. A re-seed that refused the member instead would send the operator to a
+// hand edit for a key that does not exist, and that refusal is the one that stops
+// `fugaro update` — the command that is the whole upgrade (the 2026-12-08 stall,
+// R4b). The node here is the state that reaches it: an accounts block naming a
+// reach this file's repositories cannot derive.
+//
+// The generation is recorded all the same. The file is the node's own on every
+// member the re-seed has a shape for, so the run leaves it written from this
+// node — and a record left at the older generation would refuse the operator's
+// own next edit against the node this very run re-seeded from.
+func TestUpdatePolicyReseedLetsTheDerivedAccountsBlockMoveOn(t *testing.T) {
+	f := newProjectFixture(t, "")
+	setConfig(t, f, func(s string) string { return s + "policy_generation: etag-from-an-earlier-publish\n" })
+	node := staleBudgetNodeAt(5)
+	accounts := fixtureSentinelAccounts()
+	accounts[config.AnthropicKeyAccount] = map[string]any{"allow_repos": []string{"github/acme/nowhere"}}
+	node["accounts"] = accounts
+	f.db.Set(projectpolicy.PathShared(), node)
+	h := newMigrationRig(t, f, &initOptions{})
+
+	lc, err := localcfg.Load(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var members []string
+	for _, d := range policyConfigDrift(lc, publishedPolicy(t, f), nil) {
+		members = append(members, d.Member)
+	}
+	if !slices.Equal(members, []string{"accounts"}) {
+		t.Fatalf("the fixture's drift is %v, want the derived accounts block alone: this test is about the one member a re-seed cannot write", members)
+	}
+
+	out, err := h.apply(t, true)
+	if err != nil {
+		t.Fatalf("the re-seed refused the block a publish derives: %v\n%s", err, out)
+	}
+	if gen, want := recordedGeneration(t, f), nodeETag(t, f); gen != want {
+		t.Errorf("policy_generation = %q, want the generation of the node this run re-seeded from (%q)", gen, want)
+	}
+}
+
 // TestUpdatePolicyStageAdoptsTheGenerationWhenNothingIsRecorded: the other half
 // of D854, and the state of every installation before its first publish of this
 // release — a file that records no generation has no baseline to compare
