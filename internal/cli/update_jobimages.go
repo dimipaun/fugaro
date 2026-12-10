@@ -99,7 +99,9 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 	unread := 0
 	for _, repo := range repos {
 		if !repo.Read() {
-			unread++
+			if !e.warnNoReadConsumer(repo) {
+				unread++
+			}
 			continue
 		}
 		if _, err := e.moveRepoJobImages(ctx, c, policy, repo); err != nil {

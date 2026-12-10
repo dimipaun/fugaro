@@ -172,6 +172,8 @@ type initEngine struct {
 	// and the lines each stage and step reported about them
 	// (update_repos.go).
 	reposState reposState
+	// noReadConsumerSaid keeps the missing Bitbucket read consumer to one warning per run.
+	noReadConsumerSaid bool
 
 	// The runs in flight as this run read them (readRunsInFlight): the
 	// registry's document and the project's paused chains, read once for the

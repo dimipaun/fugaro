@@ -157,6 +157,22 @@ func TestFoldSaysWhyARepositoryWasNotFolded(t *testing.T) {
 	}
 }
 
+// TestFoldSaysAMissingReadConsumerOnce: the gap is one warning however many
+// repositories it leaves unread, and a second step asking is not warned twice.
+func TestFoldSaysAMissingReadConsumerOnce(t *testing.T) {
+	e, _ := foldUpdateRig(t, false,
+		repoView{Repo: "acme/app", Unread: enrolledNoReadConsumer},
+		repoView{Repo: "acme/web", Unread: enrolledNoReadConsumer},
+	)
+	e.foldBacklog(t.Context())
+	if n := len(e.r.res.Warnings); n != 1 || !strings.Contains(e.r.res.Warnings[0], enrolledNoReadConsumer) {
+		t.Errorf("the run warned %q, want one line naming the missing read consumer", e.r.res.Warnings)
+	}
+	if !e.warnNoReadConsumer(repoView{Unread: enrolledNoReadConsumer}) || len(e.r.res.Warnings) != 1 {
+		t.Errorf("a later step warned again: %q", e.r.res.Warnings)
+	}
+}
+
 // TestFoldFromEveryDefaultBranch is U8's red step: the run stands in a
 // directory that is no checkout, and the items are on two repositories' default
 // branches, which the fold reads through the project's list and folds under
