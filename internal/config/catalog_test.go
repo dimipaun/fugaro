@@ -633,6 +633,9 @@ scan_allow:
 		{"a bare star", `*`, "not '*': write the path"},
 		{"a regexp that matches every path", `.*`, "covers every path"},
 		{"an anchored every-path regexp", `^.*$`, "covers every path"},
+		{"a single-character regexp", `.`, "covers every path"},
+		{"a one-or-more regexp", `.+`, "covers every path"},
+		{"an anchored one-or-more regexp", `^.+$`, "covers every path"},
 		{"an empty pattern", ``, "must name the path the finding is in"},
 		{"a pattern that is not a regexp", `[`, "must be a regular expression"},
 	} {

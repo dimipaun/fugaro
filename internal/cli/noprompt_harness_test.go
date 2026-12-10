@@ -427,22 +427,22 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	// set that reaches the command's body; what the body answers in this world is
 	// the leaf's own business, and what the harness reads is that it answers with
 	// its stdin closed and asks nothing.
-	"fugaro accounts clear":       {args: []string{"team-a"}},
-	"fugaro accounts rm":          {args: []string{"team-a"}},
-	"fugaro artifacts get":        {args: []string{"run-1"}},
-	"fugaro artifacts ls":         {args: []string{"run-1"}},
-	"fugaro budget preview":       {args: []string{"--recipe", "r", "--runs", "1"}},
-	"fugaro budget history":       {args: []string{"--sweep"}},
-	"fugaro budget reconcile":     {args: []string{"--from", "2026-10-12", "--to", "2026-11-16", "--all"}},
-	"fugaro cancel":               {args: []string{"run-1"}},
-	"fugaro pause":                {args: []string{"run-1"}},
-	"fugaro tell":                 {args: []string{"run-1", "check the flaky test"}},
-	"fugaro creds set":            {args: []string{"NAME"}},
-	"fugaro diagnose":             {args: []string{"run-1"}},
-	"fugaro estimate":             {args: []string{"--run", "run-1", "--model", "claude-opus-5-5"}},
-	"fugaro exec":                 {args: []string{"--bucket", "file:///nonexistent"}},
-	"fugaro followups":            {args: []string{"run-1"}},
-	"fugaro image add": {args: []string{"base"}},
+	"fugaro accounts clear":   {args: []string{"team-a"}},
+	"fugaro accounts rm":      {args: []string{"team-a"}},
+	"fugaro artifacts get":    {args: []string{"run-1"}},
+	"fugaro artifacts ls":     {args: []string{"run-1"}},
+	"fugaro budget preview":   {args: []string{"--recipe", "r", "--runs", "1"}},
+	"fugaro budget history":   {args: []string{"--sweep"}},
+	"fugaro budget reconcile": {args: []string{"--from", "2026-10-12", "--to", "2026-11-16", "--all"}},
+	"fugaro cancel":           {args: []string{"run-1"}},
+	"fugaro pause":            {args: []string{"run-1"}},
+	"fugaro tell":             {args: []string{"run-1", "check the flaky test"}},
+	"fugaro creds set":        {args: []string{"NAME"}},
+	"fugaro diagnose":         {args: []string{"run-1"}},
+	"fugaro estimate":         {args: []string{"--run", "run-1", "--model", "claude-opus-5-5"}},
+	"fugaro exec":             {args: []string{"--bucket", "file:///nonexistent"}},
+	"fugaro followups":        {args: []string{"run-1"}},
+	"fugaro image add":        {args: []string{"base"}},
 	// The leak-scan allowance's two writes (issue #5146) take a rule and a
 	// path, and those arguments are the whole of what stands between a bare run
 	// and their bodies. This world's project config states no catalog, so what

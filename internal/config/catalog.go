@@ -486,10 +486,13 @@ func scanAllowPathMessage(f string) string {
 		return "must be a regular expression naming the path the finding is in, such as ^home/fugaro/.netrc$"
 	}
 	// A pattern that matches every path is a rule turned off, whatever it is
-	// spelled with: `**` and `*` do not compile at all, and `.*` and `^.*$` do
-	// and match everything. The probe is a few paths no allowance could mean to
-	// cover together.
-	for _, probe := range []string{"", "a", "/", "home/fugaro/.netrc"} {
+	// spelled with: `**` and `*` do not compile at all, and `.*`, `^.*$`, `.+`
+	// and a bare `.` do and match every path a finding can name. The probe is a
+	// few paths no allowance could mean to cover together, and none of them is
+	// empty: the empty string is no path a finding carries, and probing with it
+	// would answer a pattern that covers every path it can carry (`.`, `.+`)
+	// with a pass.
+	for _, probe := range []string{"a", "/", "home/fugaro/.netrc"} {
 		if !re.MatchString(probe) {
 			return ""
 		}
