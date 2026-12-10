@@ -1698,11 +1698,13 @@ func (c *cycle) capped(i int, s State) {
 func (c *cycle) fold(ctx context.Context, reports []RunReport) error {
 	// The fold is not skipped for a node over its cap, and it is not refused
 	// there either: every op it writes is the outcome of an attempt the node
-	// already carries, so the fence admits the whole patch over the cap
-	// (foldWrite) — an item left `running` is work in flight, which no
-	// compaction may drop, so the fold is the only way out of a corner the
-	// compaction alone cannot leave. A write that still will not land is named
-	// (Overflow) and the cycle carries on.
+	// already carries, or the one question a refusal raises beside them
+	// (foldWrite), and the graph's ops are left out before the patch is built
+	// (foldDiscovered) — so the fence admits the patch over the cap. An item
+	// left `running` is work in flight, which no compaction may drop, so the
+	// fold is the only way out of a corner the compaction alone cannot leave.
+	// A write that still will not land is named (Overflow) and the cycle
+	// carries on.
 	ops, notes, err := foldOps(c.state, reports)
 	if err != nil {
 		return err
