@@ -252,11 +252,16 @@ func (p *liftPlan) nameRepo(r lift.Repo, store map[string]string) {
 	// leads with the key.
 	//
 	// `agent.auth` is this task's own on the update door (#5124): update takes
-	// it out of the checkout's file itself and says what its value became,
-	// rather than offering it once per run, so the note below never names it
-	// there — a second update reads a checkout whose file no longer writes the
-	// key and says nothing about it. Every other door, and a planning run,
-	// names it with the rest (update_retired_auth_file.go).
+	// it out of the checkout's file itself and says what its value became, and
+	// that line stands in for the note below for the repository it named
+	// (removalNamed). Where the removal said nothing — a checkout this machine
+	// remembers but cannot read, or one whose file writes no key while the
+	// branch still writes one — the note names it as every other door does, so
+	// a converging run is never quieter about the key than `--plan-only` is and
+	// no repository is passed over in silence. The note is the branch's own
+	// sentence and goes when the removal is committed
+	// (update_retired_auth_file.go).
+	removalNamed := false
 	if p.authRemoval {
 		if line, edit, ok := p.removeRetiredAuth(r); ok {
 			p.lines = append(p.lines, r.Repo+": "+line)
@@ -264,11 +269,12 @@ func (p *liftPlan) nameRepo(r lift.Repo, store map[string]string) {
 				edit.line = len(p.lines) - 1
 				p.authEdits = append(p.authEdits, *edit)
 			}
+			removalNamed = true
 			named = true
 		}
 	}
 	for _, n := range config.RetiredKeyNotes(r.Config, config.InRepo) {
-		if p.authRemoval && n.Path == retiredAuthKey {
+		if removalNamed && n.Path == retiredAuthKey {
 			continue
 		}
 		p.lines = append(p.lines, r.Repo+": "+n.Path+" "+n.Why)

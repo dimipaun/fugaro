@@ -43,10 +43,13 @@ import (
 // repository whose default branch no longer writes the key earns no line.
 //
 // The retired-key note the lift step prints for every other key
-// (update_lift.go's nameRepo) never names this one on an applying update run:
-// the removal's own line is what the key is named by, and a second update —
-// which reads a checkout whose file no longer writes it — says nothing at all,
-// so the naming cannot become a loop.
+// (update_lift.go's nameRepo) stands down for `agent.auth` only where this
+// run's own removal line named it, so no repository is passed over in silence
+// and an applying run is never quieter about the key than `--plan-only` is:
+// where the removal said nothing — the checkout is remembered but its file
+// cannot be read, or the file writes no key while the branch still writes one —
+// the note names it, in the branch's own sentence, and the note goes when the
+// removal is committed and the branch stops writing it.
 //
 // # The plan reads, the execution pass writes
 //
@@ -60,8 +63,9 @@ import (
 // claiming a removal.
 //
 // It is an applying update run's alone, and it never loops: a second update
-// reads a checkout whose file no longer writes the key and says nothing about
-// it.
+// reads a checkout whose file no longer writes the key, makes no edit and
+// claims no removal — it says nothing about the key once the removal is
+// committed and the default branch stops writing it.
 
 // retiredAuthKey is the retired `agent.auth` path, spelled once for the two
 // places this file and the repository-file offer (update_layer_routing.go) name
@@ -119,9 +123,10 @@ func rememberedCheckoutDirs(lc *localcfg.Config) map[string]string {
 
 // removeRetiredAuth reads the retired `agent.auth` one repository's file
 // writes: the line says what its value became, the edit is the checkout to
-// rewrite, or the delete line is answered where there is no checkout to edit.
-// It writes nothing — the edit is liftPlan.applyAuthEdits' (say, when the run
-// executes).
+// rewrite, or the delete line is answered where there is no checkout to edit —
+// including one this machine remembers but cannot read, which is a file this
+// run cannot reach however well it remembers the directory. It writes nothing —
+// the edit is liftPlan.applyAuthEdits' (say, when the run executes).
 //
 // The became sentence is repoAuthSources' own answer, the same words the
 // routing migration prints for the repository, so the removal and the migration
@@ -134,18 +139,16 @@ func (p *liftPlan) removeRetiredAuth(r lift.Repo) (string, *liftAuthEdit, bool) 
 		dir = p.remembered[checkoutKeyFor(r.Repo, p.remembered)]
 	}
 	if dir == "" {
-		// No checkout to reach: the default branch's own bytes decide whether
-		// the line is owed, so a branch that no longer writes the key earns
-		// none.
-		if config.RetiredAuthOf(r.Config) == "" {
-			return "", nil, false
-		}
-		return liftAuthDeleteLine, nil, true
+		return unreachableAuthLine(r.Config)
 	}
 	path := filepath.Join(dir, repoNoticeYAMLFile)
 	data, err := readFugaroYAML(path)
 	if err != nil {
-		return "", nil, false
+		// The remembered checkout cannot be read (moved or deleted, a symlink,
+		// a file too big): as unreachable as one this machine never held, so
+		// the key is named rather than passed over in silence — an applying run
+		// is never quieter than `--plan-only`, which opens no checkout.
+		return unreachableAuthLine(r.Config)
 	}
 	auth := config.RetiredAuthOf(data)
 	if auth == "" {
@@ -157,6 +160,18 @@ func (p *liftPlan) removeRetiredAuth(r lift.Repo) (string, *liftAuthEdit, bool) 
 	}
 	became := repoSourceSentence(sources)
 	return fmt.Sprintf(liftAuthRemovedLine, became), &liftAuthEdit{repo: r.Repo, path: path, became: became}, true
+}
+
+// unreachableAuthLine is the line for a repository whose file this run cannot
+// open: no checkout is held, or the remembered one cannot be read. The default
+// branch's own bytes answer it — a branch that no longer writes the key earns
+// nothing, a branch that still writes one gets the delete line — so the same
+// bytes decide the same way wherever the file could not be reached.
+func unreachableAuthLine(branch []byte) (string, *liftAuthEdit, bool) {
+	if config.RetiredAuthOf(branch) == "" {
+		return "", nil, false
+	}
+	return liftAuthDeleteLine, nil, true
 }
 
 // applyAuthEdits makes the removals the plan read, once, in the pass that

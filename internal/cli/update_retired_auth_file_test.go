@@ -34,9 +34,12 @@ const retiredAuthCheckoutFile = "version: 1\nproject: aurora\ngit: { provider: g
 // TestUpdateTakesTheRetiredAuthFromTheCheckout is the acceptance over the step
 // this machine holds the repository's checkout on: the read names the removal
 // in one line saying what its value became (the account ada, the credential and
-// never a repository auth mode) and writes nothing, the execution pass takes
-// `agent.auth` out of the checkout's fugaro.yaml, and a second read of the file
-// the first one left finds no key and says nothing about it.
+// never a repository auth mode) and writes nothing, and the execution pass
+// takes `agent.auth` out of the checkout's fugaro.yaml. A second read of the
+// file the first one left finds no key and makes no edit, and names the key the
+// way every door names it — the note, because the repository's default branch
+// still writes it: the removal is the person's to commit, and until they do,
+// the update says what the branch still says.
 func TestUpdateTakesTheRetiredAuthFromTheCheckout(t *testing.T) {
 	lc := parseLocalConfig(t, routingMigrateLocalYAML)
 	const origin = "https://github.com/acme/api.git"
@@ -68,11 +71,21 @@ func TestUpdateTakesTheRetiredAuthFromTheCheckout(t *testing.T) {
 		t.Errorf("the execution pass left the retired agent.auth in the checkout (%q):\n%s", got, convergeRead(t, path))
 	}
 
-	// The second read, over the file the first one left: no key, no line.
+	// The second read, over the file the first one left: the checkout writes no
+	// key, so no edit and no removal line — but the branch still writes one
+	// until the person commits, so the key is named by the note every other
+	// door prints, never passed over in silence.
 	second := &liftPlan{authRemoval: true, lc: lc, remembered: remembered}
 	second.nameRepo(repo, nil)
-	if got := authLine(second.lines); got != "" {
-		t.Errorf("the second update still names the key: %q", got)
+	got := authLine(second.lines)
+	if !strings.HasPrefix(got, "acme/api: agent.auth ") {
+		t.Errorf("the second read did not name the key the branch still writes: %q", got)
+	}
+	if strings.Contains(got, "removed agent.auth") {
+		t.Errorf("the second read claimed a removal it did not make: %q", got)
+	}
+	if len(second.authEdits) != 0 {
+		t.Errorf("the second read recorded an edit for a file that writes no key: %+v", second.authEdits)
 	}
 }
 
@@ -80,8 +93,8 @@ func TestUpdateTakesTheRetiredAuthFromTheCheckout(t *testing.T) {
 // over the whole `fugaro update`: a project that lists a repository this machine
 // holds a checkout of, whose file still writes the retired `agent.auth`, gets
 // the key taken out of the checkout and the line saying what its value became —
-// and the update after it names nothing, so the removal is one run's and never a
-// loop.
+// and the update after it takes nothing more out and claims no removal, so the
+// removal is one run's and never a loop.
 func TestUpdateTakesTheRetiredAuthFromTheCheckoutThroughTheDoor(t *testing.T) {
 	// A repository of its own, so the rig's own checkout of acme/app is not the
 	// entry the removal reads (checkoutKeyFor keys on the identity).
@@ -103,14 +116,61 @@ func TestUpdateTakesTheRetiredAuthFromTheCheckoutThroughTheDoor(t *testing.T) {
 		t.Errorf("the checkout still writes the retired agent.auth (%q):\n%s", got, after)
 	}
 
-	// The update after it: the checkout writes no key, so nothing about one is
-	// said — neither the removal nor a file to delete.
+	// The update after it: the checkout writes no key, so this run makes no edit
+	// and claims no removal — the removal is one run's and never a loop. The key
+	// is still the branch's, though, because committing the removal is the
+	// person's, so the second update names it the way every other door does
+	// (the note), never as a removal it did not make. The note goes when the
+	// commit lands and the branch stops writing the key: a branch that writes
+	// none earns no line at all (TestUpdateNamesTheFileToDeleteWithNoCheckout).
 	out2, errOut2, err := repeatUpdate(t, r)
 	if err != nil {
 		t.Fatalf("the second fugaro update stopped (exit %d):\n%s\n%s", ExitCode(err), out2, errOut2)
 	}
-	if strings.Contains(out2, "agent.auth") {
-		t.Errorf("the second update still names the retired key, so the removal loops:\n%s", out2)
+	if strings.Contains(out2, "removed agent.auth") {
+		t.Errorf("the second update claimed the removal again, so the removal loops:\n%s", out2)
+	}
+	if !strings.Contains(out2, "acme/other: agent.auth ") {
+		t.Errorf("the second update named nothing about the key the branch still writes:\n%s", out2)
+	}
+}
+
+// TestUpdateNamesTheKeyItCannotReach: a checkout this machine remembers can be
+// gone by the time the run would edit it (moved, deleted, a symlink, a file it
+// cannot read), and the removal line is then one it cannot make. The default
+// branch's own bytes decide, exactly as they do for a repository with no
+// checkout at all: the key is named to delete where the branch still writes it,
+// and nothing is owed where it does not. An applying update is never quieter
+// about the key than `--plan-only` is (#5124).
+func TestUpdateNamesTheKeyItCannotReach(t *testing.T) {
+	lc := parseLocalConfig(t, routingMigrateLocalYAML)
+	const origin = "https://github.com/acme/api.git"
+	dir := checkoutsAt(t, filepath.Join(t.TempDir(), "api"), retiredAuthCheckoutFile, origin)
+	remembered := map[string]string{
+		localcfg.CheckoutIdentity{Provider: "github", Repo: "acme/api"}.Key(): dir,
+	}
+	repo := lift.Repo{Repo: "acme/api", Provider: "github", Config: []byte(retiredAuthCheckoutFile)}
+
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatalf("removing the checkout: %v", err)
+	}
+	p := &liftPlan{authRemoval: true, lc: lc, remembered: remembered}
+	p.nameRepo(repo, nil)
+	want := "acme/api: delete agent.auth from fugaro.yaml: a repository has no auth mode any more"
+	if got := authLine(p.lines); got != want {
+		t.Fatalf("the line for a checkout this run cannot read = %q, want %q", got, want)
+	}
+	if len(p.authEdits) != 0 {
+		t.Errorf("the read recorded an edit for a checkout it cannot read: %+v", p.authEdits)
+	}
+
+	// An unreadable checkout whose branch writes no key either: nothing is owed,
+	// so the key is not named twice over for one stale memory.
+	clean := lift.Repo{Repo: "acme/api", Provider: "github", Config: []byte(routingMigrateLocalYAML)}
+	none := &liftPlan{authRemoval: true, lc: lc, remembered: remembered}
+	none.nameRepo(clean, nil)
+	if got := authLine(none.lines); got != "" {
+		t.Errorf("an unreadable checkout on a branch that writes no key still earns a line: %q", got)
 	}
 }
 
