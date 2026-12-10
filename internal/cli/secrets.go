@@ -2576,8 +2576,8 @@ there may be stored per repository and perfectly present.`,
 // says where its value comes from: repo (the repository's own container),
 // project (an allow-listed project container with no copy of its own),
 // workflow (a project workflow secret the repository may read, which a shared
-// job is served), or "project, repo override stored" (both exist; the
-// project's copy is the one a run uses, §5, #5143).
+// job is served), or "project, repo override stored" (both exist, and the
+// project's copy is the one a run uses — infra.SecretCandidates, #5143).
 //
 // The override is a copy with an enabled version, not a container: a
 // repository container whose versions are all disabled resolves to the
