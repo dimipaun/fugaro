@@ -51,7 +51,7 @@ removal and not a separate one.
 | Command | Disposition |
 | --- | --- |
 | `fugaro image build` | **loses its repository arm.** It builds a catalog entry, named or all (`internal/cli/image_build_catalog.go:37`); the derived fall-through (`internal/cli/image.go:194`) is deleted, and with it `--workflow`, `--local`, `--base` and `--no-smoke`'s derived meaning |
-| `fugaro image refresh` | **loses its repository-image steps**: `refreshCheckJob` (`internal/cli/image_refresh_steps.go:110`) and `refreshBuilds` (`:325`). The base pin and `refreshCloneJobs` (`:244`) stay — a `checkout: clone` job's image is the installation's base and still moves |
+| `fugaro image refresh` | **loses its repository-image steps**: `refreshCheckJob` (`internal/cli/image_refresh_steps.go:110`) and `refreshBuilds` (`:239`). The base pin and `refreshCloneJobs` (`:244`) stay — a `checkout: clone` job's image is the installation's base and still moves |
 | `fugaro image check` | **loses its repository arms and keeps the catalog job's.** The local workflow check and the per-repository `--job` mode go with the repository image — they read `rebuild.*` and the repository's registry, and the job they serve is R4's. **`--job --catalog` stays** (`internal/cli/image_check_catalog.go:31`, merged as #1679): one run of the installation's catalog check job, reading its spec out of `catalogCheckSpecEnv` and deciding every entry of the project's catalog — that is D1148's driver, and not this removal's to delete |
 | `fugaro image status` | **removed** (`internal/cli/imagecheck.go:548`) |
 | `fugaro image render` | **removed** (`internal/cli/image.go:510`). It prints the Dockerfile the template generates, and there is no template |

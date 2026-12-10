@@ -157,35 +157,6 @@ func bothStale(t *testing.T) {
 	putWorkflowRecordFrom("api", "0.5.1", managedRef("base", "0.4.0"))
 }
 
-// swappingBuilder is a Cloud Build that changes the world before it submits:
-// the hook runs once, just before the first submission, so a test can change
-// the creation fact or the kill switch in the window between two builds. That
-// window is the whole reason admitBuild reads both before EACH build (D1013),
-// and a command that read either once per command cannot tell this builder
-// apart from an ordinary one.
-type swappingBuilder struct {
-	fakeBuilder
-	swap    func()
-	swapped bool
-}
-
-func (b *swappingBuilder) Submit(ctx context.Context, s gcp.BuildSpec) (gcp.BuildResult, error) {
-	if !b.swapped {
-		b.swapped = true
-		b.swap()
-	}
-	return b.fakeBuilder.Submit(ctx, s)
-}
-
-func useSwapBuilder(t *testing.T, swap func()) *swappingBuilder {
-	t.Helper()
-	b := &swappingBuilder{swap: swap}
-	old := newCloudBuilder
-	newCloudBuilder = func(context.Context, *localcfg.Config) (cloudBuilder, error) { return b, nil }
-	t.Cleanup(func() { newCloudBuilder = old })
-	return b
-}
-
 // A creation fact this program does not believe is not a permission: a version
 // it does not write is a project it cannot prove is managed, so the gate's door
 // stays shut and the command is refused exactly as it was before the gate
@@ -193,7 +164,7 @@ func useSwapBuilder(t *testing.T, swap func()) *swappingBuilder {
 func TestImageRefreshManagedUnknownMarkerVersionGoesOnAsAPersonsRun(t *testing.T) {
 	useVersion(t, "0.5.1")
 	r := newManagedRefreshRig(t, managedRefreshUnknownVersionMarker())
-	fb := useFakeBuilder(t)
+	useFakeBuilder(t)
 	bothStale(t)
 	if m := openRefreshManaged(t.Context(), gateCmd(), refreshOptions{}, &initOptions{cloud: cloudOptions{stderr: func() io.Writer { return io.Discard }}}); m != nil {
 		t.Fatal("a creation fact this program does not write opened the gate")
@@ -205,9 +176,6 @@ func TestImageRefreshManagedUnknownMarkerVersionGoesOnAsAPersonsRun(t *testing.T
 	}
 	if got, want := strings.Join(*ran, ","), "base,check job,builds"; got != want {
 		t.Errorf("the steps that ran are %q, want %q: a session goes on as a person's run does (D3425)", got, want)
-	}
-	if len(fb.specs) != 0 {
-		t.Errorf("submitted %d builds, and every step here is stubbed", len(fb.specs))
 	}
 	if got := r.audits(t); len(got) != 0 {
 		t.Errorf("the day holds %d records for a project that never was managed", len(got))
@@ -322,7 +290,7 @@ func TestImageRefreshReadsTheGateBeforeAnyWrite(t *testing.T) {
 	} {
 		t.Run(tc.what, func(t *testing.T) {
 			r := newManagedRefreshRig(t, managedRefreshMarker(1))
-			fb := useFakeBuilder(t)
+			useFakeBuilder(t)
 			bothStale(t)
 			if tc.breakIt {
 				r.gcs.FailObjectGetsAfter(initRunsBucket, managed.MarkerObject, 0)
@@ -335,79 +303,8 @@ func TestImageRefreshReadsTheGateBeforeAnyWrite(t *testing.T) {
 			if strings.Join(*ran, ",") != strings.Join(tc.want, ",") {
 				t.Errorf("the steps that ran are %q, want %q", *ran, tc.want)
 			}
-			if len(fb.specs) != 0 {
-				t.Errorf("submitted %d builds, and every step here is stubbed", len(fb.specs))
-			}
 			if got := r.audits(t); len(got) != 0 && tc.breakIt {
 				t.Errorf("the day holds %d records for a gate that never read a mark", len(got))
-			}
-		})
-	}
-}
-
-// A billable build's own line asks nothing in either world, and the two are
-// told apart by the sentence under it and by the record the run leaves: in a
-// managed project the gate's verdict is printed over the cost line and an
-// admission lands in the owner's own bucket once the build is out; in a project
-// whose creation fact this program does not believe there is no verdict to
-// print and no record to write — but there is no question either, because the
-// promised project name went with the prompts (T4). What the gate's own read
-// decides is the sentence and the record, never whether this build runs: the
-// lease bounds that (D1543).
-//
-// The mutation caught: announceBuild printing the gate's sentence without the
-// gate having admitted anything (Managed.Removes answering true for a project
-// this program cannot prove is managed) — the unproven case then reads exactly
-// like the managed one, and this test fails on it.
-func TestImageRefreshManagedOwnerTerminalAsksNoBuildQuestion(t *testing.T) {
-	useVersion(t, "0.5.1")
-	for _, tc := range []struct {
-		what    string
-		marker  []byte
-		managed bool
-	}{
-		{"the project is managed, so the verdict is what the owner reads", managedRefreshMarker(1), true},
-		{"the project is unproven, so there is no verdict to read", managedRefreshUnknownVersionMarker(), false},
-	} {
-		t.Run(tc.what, func(t *testing.T) {
-			r := newManagedRefreshRig(t, tc.marker)
-			noAgentSession(t)
-			// The door is the real one, made the way runImageRefresh makes it:
-			// a person's own run, at a terminal, in the directory the rig is a
-			// checkout of.
-			out := atTerminal(t, r.e, "")
-			m := openRefreshManaged(t.Context(), r.e.r.cmd, refreshOptions{}, &initOptions{})
-			if (m != nil) != tc.managed {
-				t.Fatalf("the gate's door answered %v, want managed=%v", m != nil, tc.managed)
-			}
-			p := r.plan(m)
-			host, err := infra.RegistryHost(r.tg.lc)
-			if err != nil {
-				t.Fatal(err)
-			}
-			g := initflow.Managed{}
-			if m != nil {
-				if g, err = m.admitBuild(t.Context(), p, r.tg, "app", host); err != nil {
-					t.Fatalf("the gate refused a build it should have admitted: %v", err)
-				}
-			}
-			banner := cloudBuildBanner(r.tg.spec.Name, "app", r.tg.lc.Build.MachineType, r.tg.spec.BuildServiceAccountEmail, r.tg.spec.RegistryPath)
-			if err := r.e.r.announceBuild(banner, g); err != nil {
-				t.Fatalf("the build's own line refused this session: %v\n%s", err, out)
-			}
-			got := out.String()
-			if !strings.Contains(got, banner) {
-				t.Errorf("the cost line was not printed:\n%s", got)
-			}
-			if strings.Contains(got, "Type "+initProjectName+" to confirm") || strings.Contains(got, "⚠ CONFIRM") {
-				t.Errorf("the removed prompt is still printed:\n%s", got)
-			}
-			// The build's own line is the whole of what the owner reads: the
-			// sentence accounting for the confirmation the verdict replaced is
-			// what made a finished step read as a question (the owner's run of
-			// 2026-11-27/28).
-			if strings.Contains(got, initflow.GateProceeded()) {
-				t.Errorf("a step that needs no answer read the sentence of a confirmation:\n%s", got)
 			}
 		})
 	}

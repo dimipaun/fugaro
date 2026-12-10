@@ -815,32 +815,29 @@ func TestLiveCacheOnGCS(t *testing.T) {
 }
 
 // TestLiveCloudBuildSecretAndDigest submits one small Cloud Build build, as
-// the repository's build account, that does what the derived-image build
-// does and nothing it doesn't need: it pulls the base image, pins it by its
+// the project's build identity, that does what a catalog build does and
+// nothing it doesn't need: it pulls the base image, pins it by its
 // RepoDigest, and builds FROM repo@sha256:… with the sandbox-probe workflow
 // secret written to a file and passed as `--secret id=SANDBOX_PROBE,src=…`,
 // and mounted as a file with required=true, under the same pinned
-// dockerfile frontend (# syntax=) as the derived template, exactly as the
-// derived build passes and mounts workflow secrets. (Without the syntax
-// line this check once passed while the derived build failed: the pinned
-// frontend asked the daemon for env= secret mounts, which Cloud Build's
-// docker refuses.) Like the derived build, it pushes that image as
-// candidate-<build ID> to the workflow's image in the repository's own
-// registry, and runs the pushed digest in a step like the smoke's; it
-// promotes nothing, writes no record, and deletes the candidate in its
-// cleanup. It records whether the secret was mounted and how the digest
-// FROM resolves (from the local image or the registry).
+// dockerfile frontend (# syntax=) as the catalog template, exactly as a
+// catalog build passes and mounts its secrets. (Without the syntax line
+// this check once passed while the build failed: the pinned frontend asked
+// the daemon for env= secret mounts, which Cloud Build's docker refuses.)
+// Like a catalog build, it pushes that image as candidate-<build ID> into
+// the project's shared registry, and runs the pushed digest in a step like
+// the smoke's; it promotes nothing, writes no record, and deletes the
+// candidate in its cleanup. It records whether the secret was mounted and
+// how the digest FROM resolves (from the local image or the registry).
 //
-// The account and the image are the ones `fugaro image build` uses:
-// BuildRequest derives them from the slug and refuses any other. Only a
-// local config with no installation (no terraform.state_bucket) that still
-// names the deprecated build.service_account builds as that account, into
-// the legacy registry.
+// The account and the registry are the project's: a catalog build runs as
+// the project's build identity (gcp.BuildIdentityEmail, D3817) and pushes
+// into the project's shared registry, and this probe does the same.
 //
 // It also probes the build isolation boundary (design §7.2): repository
 // code runs in the Dockerfile's RUN steps and in the smoke test, and must
-// not reach the metadata server, which would hand it the build account's
-// token (the repository's build secrets, and write access to its images).
+// not reach the metadata server, which would hand it the build identity's
+// token (the project's build secrets, and write access to its images).
 // metaProbe tries the token endpoint by name and by address from five
 // places:
 //   - "step": a Cloud Build step on the cloudbuild network, the control,
@@ -870,13 +867,11 @@ func TestLiveCloudBuildSecretAndDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tgt := e.probeTarget(t)
-	fact(t, "probe build runs as %s and pushes to %s (legacy account: %v)", tgt.sa, tgt.image, tgt.legacy)
-	if !tgt.legacy {
-		registry := tgt.image[:strings.LastIndex(tgt.image, "/")]
-		if ok, err := bld.RegistryExists(ctx, registry); err != nil || !ok {
-			t.Fatalf("the repository's registry %s: exists=%v, %v (run fugaro update first)", registry, ok, err)
-		}
+	sa, image := e.probeBuildTarget(t)
+	fact(t, "probe build runs as %s and pushes to %s", sa, image)
+	registry := image[:strings.LastIndex(image, "/")]
+	if ok, err := bld.RegistryExists(ctx, registry); err != nil || !ok {
+		t.Fatalf("the project's shared registry %s: exists=%v, %v (run fugaro update first)", registry, ok, err)
 	}
 	// The markers the RUN steps echo are split with "" so BuildKit's echo
 	// of the command line itself never matches them.
@@ -916,15 +911,15 @@ docker run --rm --entrypoint sh "$$candidate" /probe.sh run-default || echo "LIV
 			// Pulls the base, and runs the metadata control on the cloudbuild network.
 			{Id: "pull", Name: e.lc.BaseImage("base"), Entrypoint: "sh", Args: []string{"-c", metaProbe, "sh", "step"}},
 			{Id: "probe", Name: "gcr.io/cloud-builders/docker", Entrypoint: "bash",
-				Env: []string{"DOCKER_BUILDKIT=1", "FUGARO_BASE=" + e.lc.BaseImage("base"), "IMAGE=" + tgt.image, "BUILD_ID=$BUILD_ID",
+				Env: []string{"DOCKER_BUILDKIT=1", "FUGARO_BASE=" + e.lc.BaseImage("base"), "IMAGE=" + image, "BUILD_ID=$BUILD_ID",
 					"META_PROBE=" + metaProbe, "DOCKERFILE_SYNTAX=" + dockerfileSyntax}, SecretEnv: []string{"SANDBOX_PROBE"},
 				Args: []string{"-c", script}},
-			{Id: "smoke-probe", Name: tgt.smoke.Name, Entrypoint: "bash", Args: []string{"-c", runScript}},
+			{Id: "smoke-probe", Name: "gcr.io/cloud-builders/docker", Entrypoint: "bash", Args: []string{"-c", runScript}},
 		},
 		AvailableSecrets: &cloudbuild.Secrets{SecretManager: []*cloudbuild.SecretManagerSecret{{
 			Env: "SANDBOX_PROBE", VersionName: "projects/" + liveProject + "/secrets/" + gcp.SecretID(e.slug, "sandbox-probe") + "/versions/latest",
 		}}},
-		ServiceAccount: "projects/" + liveProject + "/serviceAccounts/" + tgt.sa,
+		ServiceAccount: "projects/" + liveProject + "/serviceAccounts/" + sa,
 		Options:        &cloudbuild.BuildOptions{Logging: "CLOUD_LOGGING_ONLY"},
 		Timeout:        probeBuildTime,
 		Tags:           []string{"fugaro-live"},
@@ -941,7 +936,7 @@ docker run --rm --entrypoint sh "$$candidate" /probe.sh run-default || echo "LIV
 			_, err := bld.SvcForLive().Projects.Locations.Builds.Cancel(name, &cloudbuild.CancelBuildRequest{Name: name, ProjectId: liveProject, Id: buildID}).Context(cctx).Do()
 			t.Logf("CLEANUP: cancel build %s: %v", buildID, err)
 		}
-		deleteCandidate(t, cctx, bld, tgt.image, "candidate-"+buildID)
+		deleteCandidate(t, cctx, bld, image, "candidate-"+buildID)
 	})
 	op, err := bld.SvcForLive().Projects.Locations.Builds.Create(bld.ParentForLive(), req).Context(ctx).Do()
 	if err != nil {
@@ -994,8 +989,8 @@ docker run --rm --entrypoint sh "$$candidate" /probe.sh run-default || echo "LIV
 	if !regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`).MatchString(digest) {
 		t.Errorf("base digest %q is not repo@sha256:<64 hex>", digest)
 	}
-	if rest, ok := strings.CutPrefix(candidate, tgt.image+"@"); !ok || !gcp.IsDigest(rest) {
-		t.Errorf("pushed candidate %q is not %s@sha256:<64 hex>", candidate, tgt.image)
+	if rest, ok := strings.CutPrefix(candidate, image+"@"); !ok || !gcp.IsDigest(rest) {
+		t.Errorf("pushed candidate %q is not %s@sha256:<64 hex>", candidate, image)
 	}
 	checkMetadataProbes(t, meta)
 }
@@ -1037,8 +1032,8 @@ func TestLiveCloudBuildCopiesTheCheckoutAsAnImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tgt := e.probeTarget(t)
-	fact(t, "checkout handover runs as %s", tgt.sa)
+	sa, _ := e.probeBuildTarget(t)
+	fact(t, "checkout handover runs as %s", sa)
 	const script = `set -euo pipefail
 base=$$(docker image inspect --format '{{index .RepoDigests 0}}' "$$FUGARO_BASE") \
   || { echo "the base image $$FUGARO_BASE is not on this worker" >&2; exit 1; }
@@ -1076,7 +1071,7 @@ if [ "$$rc" = 0 ]; then echo "LIVE build-context accepted"; else echo "LIVE buil
 				Env:  []string{"DOCKER_BUILDKIT=1", "FUGARO_BASE=" + e.lc.BaseImage("base"), "DOCKERFILE_SYNTAX=" + dockerfileSyntax},
 				Args: []string{"-c", script}},
 		},
-		ServiceAccount: "projects/" + liveProject + "/serviceAccounts/" + tgt.sa,
+		ServiceAccount: "projects/" + liveProject + "/serviceAccounts/" + sa,
 		Options:        &cloudbuild.BuildOptions{Logging: "CLOUD_LOGGING_ONLY"},
 		Timeout:        probeBuildTime,
 		Tags:           []string{"fugaro-live"},
@@ -1136,63 +1131,21 @@ if [ "$$rc" = 0 ]; then echo "LIVE build-context accepted"; else echo "LIVE buil
 	}
 }
 
-// probeTarget is who the probe build runs as and where it pushes.
-type probeTarget struct {
-	sa    string // the build account's email
-	image string // the workflow's image, untagged
-	// smoke is the derived build's smoke step, whose builder the run
-	// probes use.
-	smoke *cloudbuild.BuildStep
-	// legacy is the deprecated build.service_account and legacy registry.
-	legacy bool
-}
-
-// probeTarget is the build account and image `fugaro image build` would use
-// for the sandbox's workflow, taken from the request BuildRequest makes for
-// it (which refuses any account or image but the repository's own). With no
-// installation in the local config but a build.service_account, it is that
-// deprecated account and the legacy registry instead.
-func (e *liveEnv) probeTarget(t *testing.T) probeTarget {
+// probeBuildTarget is the account and the image a probe build runs as and
+// pushes to: the project's build identity, and a throwaway entry in the
+// project's shared registry. Both are the catalog build's (D3817): the
+// per-repository build account and registry are gone, and a catalog build
+// runs as the project's identity and pushes into the shared registry. The
+// candidate tag the probe pushes is deleted in cleanup.
+func (e *liveEnv) probeBuildTarget(t *testing.T) (sa, image string) {
 	t.Helper()
 	// The registry host as infra.RegistryHost picks it (this package can't
 	// import infra): the local config's, else DefaultRegistryHost.
 	host := cmp.Or(e.lc.RegistryHost, gcp.DefaultRegistryHost(e.lc.Region, e.lc.GCPProject))
-	spec := gcp.BuildSpec{
-		Slug: e.slug, GitProvider: liveProvider, RepoURL: "https://bitbucket.org/" + liveRepo + ".git",
-		BaseBranch: cmp.Or(e.lc.Repos[liveRepo].BaseBranch, "master"), Workflow: liveWorkflow, Base: e.lc.BaseImage("base"),
-		Image:       gcp.ImageName(host+"/"+gcp.RegistryRepoID(e.slug), e.slug, liveWorkflow),
-		GitSecretID: gcp.SecretID(e.slug, "bitbucket-token"), GitUser: "x-token-auth",
-		ServiceAccount: gcp.BuildServiceAccountID(e.slug) + "@" + liveProject + ".iam.gserviceaccount.com",
-		Bucket:         "gs://" + e.lc.RunsBucket,
+	if !strings.HasSuffix(host, "-docker.pkg.dev/"+liveProject) {
+		t.Fatalf("the registry host %s is not <region>-docker.pkg.dev/%s", host, liveProject)
 	}
-	req, err := gcp.BuildRequest(liveProject, spec)
-	if err != nil {
-		t.Fatalf("the image build's request for %s: %v", liveRepo, err)
-	}
-	tgt := probeTarget{
-		sa:    strings.TrimPrefix(req.ServiceAccount, "projects/"+liveProject+"/serviceAccounts/"),
-		image: req.Substitutions["_IMAGE"],
-	}
-	for _, st := range req.Steps {
-		if st.Id == "smoke" {
-			tgt.smoke = st
-		}
-	}
-	if tgt.smoke == nil || !strings.Contains(strings.Join(tgt.smoke.Args, " "), "docker run --rm -i --network none ") {
-		t.Fatal("the derived build's smoke step no longer runs the candidate under docker run --network none; update the run probes to match it")
-	}
-	if e.lc.Terraform.StateBucket == "" && e.lc.Build.ServiceAccount != "" {
-		// Nothing may be pushed, or run as, outside the live project.
-		if !strings.HasSuffix(e.lc.Build.ServiceAccount, "@"+liveProject+".iam.gserviceaccount.com") {
-			t.Fatalf("the deprecated build.service_account %s is not an account of %s", e.lc.Build.ServiceAccount, liveProject)
-		}
-		image := gcp.ImageName(e.lc.Registry, e.slug, liveWorkflow)
-		if e.lc.Registry == "" || strings.Count(e.lc.Registry, "/") != 2 || candidatePackage(image) == "" {
-			t.Fatalf("the legacy registry %q is not <region>-docker.pkg.dev/%s/<repository>", e.lc.Registry, liveProject)
-		}
-		tgt.sa, tgt.image, tgt.legacy = e.lc.Build.ServiceAccount, image, true
-	}
-	return tgt
+	return gcp.BuildIdentityEmail(liveProject), host + "/" + gcp.SharedRegistryRepoID() + "/live-probe"
 }
 
 // candidatePackage is the Artifact Registry package resource of image

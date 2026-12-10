@@ -22,7 +22,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -1977,95 +1976,6 @@ const sandboxBaseRelease = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro
 // all (a custom or development build) has an unknown fugaro version, so the
 // run warns and goes on -- the identical distinction baseRefReason draws
 // between an old release and a dev ref for its own constant.
-
-// appPreCheckRig is init's GitHub App pre-check (init.go's appPreCheck) with
-// --check-github-app on -- the one path that reads the App's key from Secret
-// Manager, so the only one a resolved secret ID decides anything for.
-type appPreCheckRig struct {
-	ri     *initRig
-	run    *initRun
-	out    *strings.Builder
-	lc     *localcfg.Config
-	spec   infra.RepoSpec
-	readID string // the secret ID the check read the key from
-	auth   *[]string
-}
-
-// newAppPreCheckRig prepares it for the rig's acme/sandbox as a GitHub
-// repository, with bitbucket-token's sibling github-app-key allow-listed
-// project-wide for that repository.
-func newAppPreCheckRig(t *testing.T, stdin string) *appPreCheckRig {
-	t.Helper()
-	ri := newInitRig(t)
-	ri.appendConfig(t, "project_secrets:\n  github-app-key: { allow_data_to: [acme/sandbox] }\n")
-	lc, err := localcfg.Load(ri.cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	slug := mustSlug(gitprov.KindGitHub, "acme/sandbox")
-	spec := infra.RepoSpec{Name: "acme/sandbox", Slug: slug, Provider: gitprov.KindGitHub, GitHubAppID: "12345",
-		GCPProject:               initProject,
-		BuildServiceAccountEmail: gcp.BuildServiceAccountID(slug) + "@" + initProject + ".iam.gserviceaccount.com",
-		Secrets:                  map[string]string{"github-app-key": gcp.SecretID(slug, "github-app-key")}}
-	r, _, out, _, _ := condition{"a terminal", initOptions{checkApp: true}, true, ""}.reviewRun(t, stdin, true)
-	rg := &appPreCheckRig{ri: ri, run: r, out: out, lc: lc, spec: spec}
-	oldRead, oldAPI := readSecretValue, githubAPIURL
-	readSecretValue = func(_ context.Context, _ *localcfg.Config, id string) ([]byte, error) {
-		rg.readID = id
-		return []byte(appKeyPEM(t)), nil
-	}
-	t.Cleanup(func() { readSecretValue, githubAPIURL = oldRead, oldAPI })
-	rg.auth = gitHubAppServer(t, 200, fullPerms)
-	return rg
-}
-
-// check runs the pre-check and returns why the first build must wait ("" to
-// go on).
-func (g *appPreCheckRig) check(t *testing.T) string {
-	t.Helper()
-	return g.run.appPreCheck(t.Context(), g.lc, g.spec)
-}
-
-// Small item 5's fifth call site, and B1 at it: the key this pre-check signs
-// with is the one live state resolves for github-app-key -- here the
-// project-wide copy, since the repository's own has no version -- and only
-// after the build account's own grant is found to name that same ID.
-func TestInitAppPreCheckResolvesLiveNotAlwaysRepoID(t *testing.T) {
-	g := newAppPreCheckRig(t, "")
-	projectID := projectLabelsSeed(t, g.ri.sm, "github-app-key", []byte(appKeyPEM(t)))
-	grantBuildAccountFor(t, g.ri.sm, projectID, g.spec.BuildServiceAccountEmail)
-	if why := g.check(t); why != "" {
-		t.Fatalf("the pre-check held the build: %s\n%s", why, g.out.String())
-	}
-	if g.readID != projectID {
-		t.Fatalf("the key was read from %q, want the project-wide copy %s (the repository's own %s has no version)",
-			g.readID, projectID, g.spec.Secrets["github-app-key"])
-	}
-}
-
-// B1's mismatch case at init's own call site: a repository override stored
-// with no apply in between, while the build account's grant still names the
-// project copy. The build is held, with both IDs and the apply that fixes
-// them, rather than offered on a key the build's clone would not read.
-func TestInitAppPreCheckRefusesOnGrantMismatch(t *testing.T) {
-	g := newAppPreCheckRig(t, "")
-	repoID := g.spec.Secrets["github-app-key"]
-	g.ri.sm.Seed(repoID, nil, []byte(appKeyPEM(t))) // the override, versioned
-	projectID := projectLabelsSeed(t, g.ri.sm, "github-app-key", nil)
-	grantBuildAccountFor(t, g.ri.sm, projectID, g.spec.BuildServiceAccountEmail)
-	why := g.check(t)
-	if !strings.Contains(why, repoID) || !strings.Contains(why, projectID) {
-		t.Fatalf("the hold does not name both IDs: %q", why)
-	}
-	// The fix line names the door the run is at: the rig's options carry no
-	// door, so the held build names the fallback doorName documents (W2.1).
-	if out := g.out.String(); !strings.Contains(out, " "+g.run.o.doorName()+" --repo in acme/sandbox's checkout") || !strings.Contains(out, "not offered") {
-		t.Fatalf("the hold names no fix:\n%s", out)
-	}
-	if g.readID != "" || len(*g.auth) != 0 {
-		t.Errorf("the check read %q and asked GitHub %d times, want neither", g.readID, len(*g.auth))
-	}
-}
 
 // projectLabelsSeed creates (or updates) the project-wide container of
 // logical in the rig's fake Secret Manager, marked as the installation

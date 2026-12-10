@@ -133,9 +133,8 @@ func tokenReadHint(cause error) string {
 // repoServiceURL is the installation's credentials service for repository repo,
 // and "" where the service does not serve it: the address the installation
 // publishes (configuredCredentialsServiceURL), for a repository whose root was
-// applied with the service on (appliedBuildMountsServed -- the record
-// buildServiceURL judges a per-workflow build by, and the same two facts this
-// command's build is submitted with, image_build_catalog's serviceURL).
+// applied with the service on (appliedBuildMountsServed, the record of that
+// apply).
 //
 // It is read from the local config and never from the environment: the
 // credentials-service URL variable providers.FromEnv reads is a JOB's fact

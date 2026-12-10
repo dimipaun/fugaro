@@ -17,7 +17,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
-	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -168,7 +167,7 @@ func TestRefreshBaseStepRefusesWhenFugaroBaseIsNotPublished(t *testing.T) {
 	r := newImagesRig(t, "1.2.3")
 	delete(r.src.tags, "dimipaun/fugaro-base:1.2.3-pinned")
 	t.Chdir(repoCheckout(t, githubOrigin, implicitBaseRefreshYAML))
-	fb := useFakeBuilder(t)
+	useFakeBuilder(t)
 	e := rigEngine(t, r.initRig, &initOptions{})
 	out := atTerminal(t, e, initProjectName+"\n")
 	err := e.r.refreshBase(t.Context(), e, []string{"base"})
@@ -183,9 +182,6 @@ func TestRefreshBaseStepRefusesWhenFugaroBaseIsNotPublished(t *testing.T) {
 	}
 	if got := r.localConfig(t).BaseImages["base"]; got != "" {
 		t.Errorf("base_images.base was recorded: %s", got)
-	}
-	if len(fb.specs) != 0 {
-		t.Errorf("a build was submitted: %+v", fb.specs)
 	}
 }
 
@@ -203,8 +199,8 @@ var anchoredRefreshYAML = "version: 1\nproject: aurora\ngcp_project: proj-1234\n
 // a billable Cloud Build submission, never lenient like refreshPreflight's
 // earlier, flag-blind read (loadCheckoutConfigAt, lc==nil). A bucket that
 // cannot be read, with nothing cached, must refuse before refreshReload ever
-// hands a config to refreshBuilds, so submitAndWait (and Submit) are never
-// reached — the same contract fugaro run's own TestRunRefusesWhenTheLayerBucketIsUnreadable
+// hands a config to refreshBuilds, so no build is ever submitted — the same
+// contract fugaro run's own TestRunRefusesWhenTheLayerBucketIsUnreadable
 // pins for launches.
 //
 // Mutation (run, restore): change refreshReload's `cfg := rf.Cfg` back to
@@ -233,10 +229,9 @@ func TestRefreshReloadRefusesWhenTheLayerBucketIsUnreadable(t *testing.T) {
 	layerRead = func(context.Context, *blobx.Bucket) ([]byte, int64, error) {
 		return nil, 0, &net.OpError{Op: "dial", Err: errors.New("no route to host")}
 	}
-	// refreshReload itself refuses, so refreshBuilds (and submitAndWait,
-	// and Submit) is never even reached: there is nothing here to build
-	// against yet, which is the whole point — a build is never submitted
-	// over an unknown or stale layer.
+	// refreshReload itself refuses, so refreshBuilds is never even reached:
+	// there is nothing here to build against yet, which is the whole point —
+	// a build is never submitted over an unknown or stale layer.
 	if _, err := refreshReload(t.Context(), p); err == nil {
 		t.Fatal("reloaded despite an unreadable project layer bucket with nothing cached")
 	}
@@ -523,18 +518,13 @@ func buildTargetOpts(t *testing.T, r *anchorModeRig, o *initOptions) (*initEngin
 // account at all — and the account a build runs as is the whole point of this
 // step's own rule.
 //
-// Mutation (run, restore, both verified): drop BOTH skips and this test fails
-// on the first assertion — the step submits a request per workflow with no
-// service account at all and a hostless image name (`/acme-app-app-…`), which
-// gcp.BuildRequest refuses, so the update stops at this stage instead of
-// converging. Drop the repository-wide guard alone and the builds stay
-// unsubmitted (the per-workflow skip catches both) but the run reports a
-// repository with no image of its own as "No changes: every selected image is
-// built from its current base".
+// Mutation (run, restore): drop the repository-wide guard and this test fails
+// — the run reports a repository with no image of its own as "No changes:
+// every selected image is built from its current base".
 func TestRefreshBuildsSubmitsNoBuildForARepositoryTheCatalogCovers(t *testing.T) {
 	useVersion(t, "0.5.1")
 	r := newAnchorModeRig(t, refreshYAML, true)
-	fb := useFakeBuilder(t)
+	useFakeBuilder(t)
 	e, tg := buildTarget(t, r)
 	tg.spec.RegistryPath = ""
 	tg.spec.BuildServiceAccountEmail = ""
@@ -546,9 +536,6 @@ func TestRefreshBuildsSubmitsNoBuildForARepositoryTheCatalogCovers(t *testing.T)
 	out := atTerminal(t, e, "")
 	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if len(fb.specs) != 0 {
-		t.Fatalf("a build was submitted for a repository the catalog covers: %+v", fb.specs)
 	}
 	if !strings.Contains(out.String(), "acme/app runs no image of its own") {
 		t.Errorf("the run does not say why it rebuilt nothing:\n%s", out.String())
@@ -567,68 +554,6 @@ const cloneOnlyYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nw
 const mixedCloneYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n" +
 	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n" +
 	"  api: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-
-// announceBuild is what is left of the build confirmation: the banner line,
-// and the gate's own sentence instead of a typed name. It reads nothing from
-// the person's stdin in any session (the caller here gives it an
-// unreadStdin), which is the whole of "a build asks nothing".
-func TestAnnounceBuildAsksNothing(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		g    initflow.Managed
-		want []string
-	}{
-		{name: "no gate at all", g: initflow.Managed{}, want: []string{"do the thing"}},
-		// The gate's verdict adds no sentence: the step's own line is the whole
-		// of what a step nobody is asked about prints (the owner's run of
-		// 2026-11-27/28).
-		{name: "the gate's verdict", g: initflow.Managed{Managed: true, Admitted: true}, want: []string{"do the thing"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := newInitRig(t)
-			e := rigEngine(t, r, &initOptions{})
-			out := atTerminal(t, e, "aurora\n")
-			if err := e.r.announceBuild("do the thing", tc.g); err != nil {
-				t.Fatalf("%v\n%s", err, out.String())
-			}
-			for _, want := range tc.want {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("output lacks %q:\n%s", want, out.String())
-				}
-			}
-			for _, bad := range []string{"⚠ CONFIRM", "Type ", "confirmed by --yes", "not confirmed"} {
-				if strings.Contains(out.String(), bad) {
-					t.Errorf("the build asked %q:\n%s", bad, out.String())
-				}
-			}
-		})
-	}
-}
-
-// Defence in depth: announceBuild refuses an agent's session itself, --yes
-// included, even if the up-front refusal were bypassed (it is called directly
-// here). Mutation: drop the agent check and --yes submits the build.
-func TestAnnounceBuildRefusesAnAgentSession(t *testing.T) {
-	for _, marker := range agentMarkers {
-		t.Run(marker, func(t *testing.T) {
-			for _, k := range agentMarkers {
-				t.Setenv(k, "")
-			}
-			t.Setenv(marker, "1")
-			r := newInitRig(t)
-			e := rigEngine(t, r, &initOptions{yes: true})
-			out := atNoTerminal(e)
-			err := e.r.announceBuild("do the thing", initflow.Managed{})
-			var ae *initflow.AgentError
-			if !errors.As(err, &ae) || ae.Marker != marker {
-				t.Fatalf("err=%v", err)
-			}
-			if strings.Contains(out.String(), "do the thing") {
-				t.Errorf("the build's own line was printed for a session that is refused:\n%s", out.String())
-			}
-		})
-	}
-}
 
 // longJob sets up a check job whose spec is long (repo_url, workflows,
 // registry, service account), so that its base_images, the spec's last field,
@@ -752,29 +677,6 @@ func TestRefreshCheckJobMissing(t *testing.T) { testRefreshCheckJobMissing(t, fa
 
 func TestRefreshCheckJobMissingEvenWithYes(t *testing.T) { testRefreshCheckJobMissing(t, true) }
 
-// failingBuilder is the fake builder whose failOn'th (1-based) submit fails.
-type failingBuilder struct {
-	*fakeBuilder
-	failOn int
-}
-
-func (f *failingBuilder) Submit(ctx context.Context, s gcp.BuildSpec) (gcp.BuildResult, error) {
-	if len(f.specs)+1 == f.failOn {
-		f.specs = append(f.specs, s)
-		return gcp.BuildResult{}, errors.New("quota")
-	}
-	return f.fakeBuilder.Submit(ctx, s)
-}
-
-func useFailingBuilder(t *testing.T, failOn int) *failingBuilder {
-	t.Helper()
-	f := &failingBuilder{fakeBuilder: &fakeBuilder{}, failOn: failOn}
-	old := newCloudBuilder
-	newCloudBuilder = func(context.Context, *localcfg.Config) (cloudBuilder, error) { return f, nil }
-	t.Cleanup(func() { newCloudBuilder = old })
-	return f
-}
-
 // TestImagesStageSkipsASharedRepo: the per-repository image convergence
 // `fugaro update` runs reaches refreshBuilds — the checkout stage's cloud step,
 // which is `fugaro image refresh` run in process — and for a repository a
@@ -799,7 +701,7 @@ func TestImagesStageSkipsASharedRepo(t *testing.T) {
 	r := newAnchorModeRig(t, mixedCloneYAML, true)
 	db := buildBudgetForRig(t, r.initRig)
 	publishSharedNode(t, db, "github", "github/acme/app")
-	fb := useFakeBuilder(t)
+	useFakeBuilder(t)
 	e := rigEngine(t, r.initRig, &initOptions{})
 	lc, err := localcfg.Load(r.cfg)
 	if err != nil {
@@ -825,9 +727,6 @@ func TestImagesStageSkipsASharedRepo(t *testing.T) {
 	out := atTerminal(t, e, "")
 	if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
-	}
-	if len(fb.specs) != 0 {
-		t.Errorf("a Cloud Build was submitted for a shared repository's derived image: %+v", fb.specs)
 	}
 	if len(r.run.Patches()) != 0 {
 		t.Errorf("%d job patches, want none: a shared repository's workflows run the project's catalog entries, so no job image of it moves\n%s", len(r.run.Patches()), out.String())
@@ -870,7 +769,7 @@ func TestImagesStageSkipsASharedRepoBehind(t *testing.T) {
 			r := newAnchorModeRig(t, mixedCloneYAML, true)
 			db := buildBudgetForRig(t, r.initRig)
 			publishSharedNodeAt(t, db, tc.version, "github", "github/acme/app")
-			fb := useFakeBuilder(t)
+			useFakeBuilder(t)
 			e := rigEngine(t, r.initRig, &initOptions{})
 			lc, err := localcfg.Load(r.cfg)
 			if err != nil {
@@ -896,9 +795,6 @@ func TestImagesStageSkipsASharedRepoBehind(t *testing.T) {
 			out := atTerminal(t, e, "")
 			if err := e.r.refreshBuilds(t.Context(), p, tg); err != nil {
 				t.Fatalf("%v\n%s", err, out.String())
-			}
-			if len(fb.specs) != 0 {
-				t.Errorf("a Cloud Build was submitted for a shared repository's derived image, on a version-%d node: %+v", tc.version, fb.specs)
 			}
 			if len(r.run.Patches()) != 0 {
 				t.Errorf("%d job patches, want none: the node's version does not change the mark it carries\n%s", len(r.run.Patches()), out.String())

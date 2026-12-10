@@ -214,11 +214,11 @@ type CatalogDefinition struct {
 // account_id is this literal).
 //
 // It is a per-PROJECT account and not a repository's, and that is why a
-// catalog build runs as it (B6): a repository's build account
-// (BuildServiceAccountID) is derived from the repository and dies with the
-// repository's root, while a catalog entry may name a repository whose root is
-// gone and whose images are still built — M2 retires every root — so the
-// account a build of that entry runs as has to outlive every repository the
+// catalog build runs as it (B6): a repository's own build account (retired with
+// the per-repository build, D3817) was derived from the repository and died
+// with the repository's root, while a catalog entry may name a repository whose
+// root is gone and whose images are still built — M2 retires every root — so
+// the account a build of that entry runs as has to outlive every repository the
 // entry names.
 //
 // internal/infra's BuildIdentityAccountID is the same literal on the apply's
@@ -256,7 +256,7 @@ type CatalogBuildSpec struct {
 	// (CatalogReadCondition).
 	Slug string
 	// GitProvider, RepoURL, BaseBranch, GitSecretID, GitUser and
-	// GitHubAppID are the entry's source repository, as BuildSpec's are: the
+	// GitHubAppID are the entry's source repository: the
 	// image bakes that repository's source, which the clone step clones and
 	// the entry's own build copies out of the build context it is handed
 	// (B8, F19). GitSecretID and GitUser are READ BY NOTHING here since IS8
@@ -522,11 +522,11 @@ var slugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 var catalogCommitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // CatalogBuildRequest is the Cloud Build request of a catalog entry in
-// project: the steps images/derived/cloudbuild.yaml states for a derived
-// image, minus the ones only a repository's own image has (source, render,
-// gate, record), plus the catalog build's own (PIC3's read of the copy, the
-// pin, the content tag and the record) — or, for a spec whose entry is a
-// prebuilt image, the smoke-only run catalogPrebuiltRequest builds. Its
+// project: the steps images/derived/cloudbuild.yaml states, minus the ones
+// only a repository's own image had (source, render, gate, record), plus the
+// catalog build's own (PIC3's read of the copy, the pin, the content tag and
+// the record) — or, for a spec whose entry is a prebuilt image, the
+// smoke-only run catalogPrebuiltRequest builds. Its
 // substitutions are only the ones its steps reference, and it names no secret
 // at all: the credential the clone step reads is the installation's service's
 // answer, which the credential step fetches as the project's build identity
@@ -685,10 +685,9 @@ func CatalogBuildRequest(project string, s CatalogBuildSpec) (*cloudbuild.Build,
 	}
 	b.Options.MachineType = s.MachineType
 	b.Options.Logging = "CLOUD_LOGGING_ONLY"
-	// The catalog check job's build is bound the same way the derived build
-	// is: the timeout the estimator prices, over a queue wait the lease's
-	// deadline also covers (BuildRequest, and the test that pins all four
-	// against internal/budget's two constants).
+	// The timeout the estimator prices, over a queue wait the lease's
+	// deadline also covers (the test that pins all four against
+	// internal/budget's two constants).
 	b.Timeout = "3600s"
 	b.QueueTtl = "3600s"
 	return b, nil
@@ -837,11 +836,10 @@ func catalogCredentialStep(s CatalogBuildSpec, cred *cloudbuild.BuildStep) error
 }
 
 // SubmitCatalog starts the build of s and returns it as queued: the catalog
-// path's submit, whose request CatalogBuildRequest builds rather than
-// BuildRequest's (PIC4). Everything after the request — the POST, the
-// operation it answers with and the queued BuildResult — is Submit's own
-// call (create), so the two paths cannot drift apart in what they send or in
-// how they report it. The image that names the build there is the entry's
+// path's submit, whose request CatalogBuildRequest builds (PIC4). Everything
+// after the request — the POST, the operation it answers with and the queued
+// BuildResult — is create's own call, so a submission, its errors and its
+// result cannot drift. The image that names the build there is the entry's
 // own reference for a prebuilt one, which builds and pushes nothing.
 func (b *Builder) SubmitCatalog(ctx context.Context, s CatalogBuildSpec) (BuildResult, error) {
 	req, err := CatalogBuildRequest(b.project, s)
@@ -881,9 +879,8 @@ func catalogPrebuiltRequest(project string, s CatalogBuildSpec) *cloudbuild.Buil
 			Logging:     "CLOUD_LOGGING_ONLY",
 		},
 		ServiceAccount: "projects/" + project + "/serviceAccounts/" + s.ServiceAccount,
-		// The derived and the catalog builds' own bounds: the timeout the
-		// estimator prices, over a queue wait the lease's deadline also
-		// covers (BuildRequest, and the test that pins all four against
+		// The timeout the estimator prices, over a queue wait the lease's
+		// deadline also covers (the test that pins all four against
 		// internal/budget's two constants).
 		Timeout:  "3600s",
 		QueueTtl: "3600s",

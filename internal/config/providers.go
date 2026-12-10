@@ -740,13 +740,12 @@ const (
 
 // BuildServedSecretClasses are the classes of secret the credentials service
 // SERVES to a repository's builds (B4.9, the S4 flip; D2076, D2077): a class
-// listed here is served, so a switched repository's build request names none
-// of that class's secrets (internal/backend/gcp's BuildRequest), Cloud Build's
-// request carries no availableSecrets for them, and the build account keeps no
-// secretAccessor — the credential step asks the
-// installation's credentials service for the git credential, and for the
-// workflow's own build secrets with it (B4.5's fetch), which is where they come
-// from instead.
+// listed here is served, so a switched repository's build names none
+// of that class's secrets, Cloud Build's request carries no availableSecrets
+// for them, and the build account keeps no secretAccessor — the credential
+// step asks the installation's credentials service for the git credential,
+// and for the workflow's own build secrets with it (B4.5's fetch), which is
+// where they come from instead.
 //
 // G22's shape, one list at a time, exactly as VaultFetchedSecretClasses is: it
 // says nothing about ServiceHeldSecretNames, ProxiedGitSecretNames or

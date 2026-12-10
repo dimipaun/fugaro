@@ -669,7 +669,7 @@ func TestSetupOutsideACheckoutSaysHowToEnrol(t *testing.T) {
 // what no flag gives is the origin whose identity is not the one it claims,
 // which the next test pins.
 func TestSetupRepoOnboardsAnUnlistedRepositoryAtTheTerminal(t *testing.T) {
-	r, dir := hostileRepoRig(t, "https://github.com/acme/hostile.git")
+	_, dir := hostileRepoRig(t, "https://github.com/acme/hostile.git")
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--github-app-id", "42", dir)
 	all := out + errOut
@@ -688,9 +688,6 @@ func TestSetupRepoOnboardsAnUnlistedRepositoryAtTheTerminal(t *testing.T) {
 	// Past the gate the engine runs as it always did and reads the state
 	// bucket before it stops — that is what says the repository was let through.
 	pastGate(t, err)
-	if calls := r.calls(t); len(calls) != 0 {
-		t.Errorf("an unlisted repository at the terminal: terraform ran: %q", calls)
-	}
 }
 
 // TestSetupOnboardingIsASeparateAnswerFromTheProjectQuestion: the wizard asks
