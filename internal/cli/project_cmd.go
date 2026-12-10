@@ -2040,6 +2040,17 @@ func withCraft(c config.Crafts, name string, craft config.Craft) config.Crafts {
 // that read the silence as "the default" would put a project back on
 // oauth-only for a block nobody meant to change.
 //
+// The member-by-member merge is asked of the four members this release models.
+// Release 2's two retired members, `fallback` and `wait_threshold`, are not
+// merged and not stated: the chain of the routing table's entry is what serves
+// each model (R4), `fugaro update` takes the two lines out of this machine's
+// file (localcfg.RetireRelease2Members), and RetireRelease2 empties the node's
+// own before the bytes are written — so a publish that merged them back would
+// write a member no reader acts on, and would put a node the config did not
+// mention back on a switch the operator cannot see. A config that states no
+// member at all still hands the node's block back whole, the two included; the
+// drop is the price of the merge below, which writes the block the file states.
+//
 // The block's own type is carried rather than a value per key, and the two
 // pointer members are why: a written `false` for
 // stop_after_exhaustion_per_window and a written 0 for concurrency_per_token
