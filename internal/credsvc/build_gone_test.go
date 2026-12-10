@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 )
 
@@ -65,7 +64,10 @@ func TestVerifyOnlyKnownClasses(t *testing.T) {
 		t.Fatalf("the build route refused the project's build identity: HTTP %d %s", resp.StatusCode, b)
 	}
 
-	removed := serviceAccountEmail(gcp.BuildServiceAccountID(githubSlug(t, testRepoPath)), testFirebase)
+	// A per-repository build account: the class D3815 removed, whose ID the
+	// release behind derived from the repository (fugaro-b-<slug>-<hash>) and
+	// which no release derives any more.
+	removed := serviceAccountEmail("fugaro-b-acme-app-00000000", testFirebase)
 	resp, b = s.buildCall(t, body, s.jobToken(func(c map[string]any) { c["email"] = removed }))
 	if resp.StatusCode == http.StatusOK {
 		t.Fatalf("the build route served a repository's build account, which D3815 removed: %s", b)

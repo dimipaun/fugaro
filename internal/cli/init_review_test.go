@@ -16,7 +16,6 @@ import (
 	"github.com/spf13/cobra"
 
 	gcp "github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -169,24 +168,6 @@ func TestRunConfirmationNeverCoversTheSeparateSteps(t *testing.T) {
 		r, _ := taken(t, "")
 		if ok, reachable, err := r.askTyped("REPLACES a tag"); ok || !reachable || err != nil {
 			t.Fatalf("confirmed %v, reachable %v, err %v: the run confirmation covered a typed step", ok, reachable, err)
-		}
-	})
-	t.Run("a Cloud Build", func(t *testing.T) {
-		fb := gcpfake.NewBuild(t)
-		r, _ := taken(t, "")
-		lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Region: "us-east5",
-			BaseImages: map[string]string{"base": "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:1.2.3"},
-			Endpoints:  localcfg.Endpoints{CloudBuild: fb.URL + "/", NoAuth: true}}
-		cfgs := &config.Config{Workflows: map[string]config.Workflow{"app": {}}}
-		spec := infra.RepoSpec{Name: initProjectName, BuildServiceAccountEmail: "b@x.iam", RegistryPath: "r"}
-		built, err := r.buildImages(t.Context(), lc, cfgs, spec, []string{"app"})
-		for _, rq := range fb.Requests() {
-			if rq.Method == "POST" {
-				t.Fatalf("a build was submitted on the run confirmation: %s", rq.Path)
-			}
-		}
-		if built != 0 || err != nil && !strings.Contains(err.Error(), "not confirmed") {
-			t.Fatalf("built %d, err %v", built, err)
 		}
 	})
 	t.Run("an unlisted repository", func(t *testing.T) {
@@ -925,73 +906,24 @@ func TestReviewScreenShowsTheCarriedBillingAccount(t *testing.T) {
 	}
 }
 
-// The first Cloud Build's confirmation is never on the ordinary covered path:
-// the function that offers it uses the step's own confirmation (askCovered:
-// D12's answer of 2026-10-20 covers a billable first image build in BOTH front
-// doors, and in neither of them does the run's own answer stand in for it), and
-// never the run confirmation.
-func TestCloudBuildConfirmationStaysOutsideTheCoveredPath(t *testing.T) {
-	b, err := os.ReadFile("init.go")
-	if err != nil {
-		t.Fatal(err)
+// exitCode is the process exit code err carries, for the tests that assert a
+// refusal's class rather than its words.
+func exitCode(t *testing.T, err error) int {
+	t.Helper()
+	var ee *ExitError
+	if !errors.As(err, &ee) {
+		t.Fatalf("not an ExitError: %v", err)
 	}
-	src := string(b)
-	funcBody := func(sig string) string {
-		i := strings.Index(src, sig)
-		if i < 0 {
-			t.Fatalf("%s not found", sig)
-		}
-		body := src[i:]
-		if j := strings.Index(body[1:], "\nfunc "); j >= 0 {
-			body = body[:j+1]
-		}
-		return body
-	}
-	body := funcBody("func (r *initRun) buildImages(")
-	if !strings.Contains(body, "r.askCovered(") {
-		t.Error("buildImages no longer asks the step's own confirmation")
-	}
-	if a, s := strings.Index(body, "r.askCovered("), strings.Index(body, "r.submitAndWait("); a < 0 || s < 0 || a > s {
-		t.Errorf("buildImages must ask the step's confirmation (at %d) before r.submitAndWait( (at %d)", a, s)
-	}
-	if strings.Contains(body, "r.askTyped(") {
-		t.Error("buildImages asks the Typed confirmation: the billable build is covered in both doors (D12)")
-	}
-	for _, bad := range []string{"confirmOrdinary", "askOrdinary", "runCovers", "r.confirm(", "r.ask("} {
-		if strings.Contains(body, bad) {
-			t.Errorf("buildImages uses %s", bad)
-		}
-	}
-	sw := funcBody("func (r *initRun) submitAndWait(")
-	for _, bad := range []string{"r.confirm(", "runCovers", "askTyped"} {
-		if strings.Contains(sw, bad) {
-			t.Errorf("submitAndWait uses %s", bad)
-		}
-	}
-	img, err := os.ReadFile("image.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, bad := range []string{"confirmOrdinary", "askOrdinary", "runCovers"} {
-		if strings.Contains(string(img), bad) {
-			t.Errorf("image.go uses %s", bad)
-		}
-	}
-	// What stood here read the order of prepareLayerCopy against the lease
-	// out of image.go's runImageBuildCloud: the derived `image build` arm took
-	// that function with it (D3817), and the catalog arm's own copy is pinned
-	// behaviourally instead (TestCatalogBuildCopiesNothingOverCap — a build the
-	// cap refuses copies nothing). The converge's own first builds take no
-	// budget lease at all (submitAndWait, above): `fugaro update` must not
-	// need the budget database.
+	return ee.Code
 }
 
-// fakeBuilder is a Cloud Build that records the specs it is given and
-// succeeds.
+// fakeBuilder is a Cloud Build whose waits and status reads the tests drive.
 type fakeBuilder struct {
-	specs     []gcp.BuildSpec
-	submitErr error // Submit returns it, after recording the spec
-	waitErr   error // Wait returns it
+	// specs is what the Cloud Build seam submitted. The seam submits no
+	// per-repository build any more (D3817), so it stays empty and every test
+	// that reads it reads "no build was submitted".
+	specs   []gcp.CatalogBuildSpec
+	waitErr error // Wait returns it
 	// statuses is what Status answers per build ID; a build it does not name
 	// is WORKING, the state a lease names while its build runs.
 	statuses map[string]string
@@ -1013,14 +945,6 @@ func (f *fakeBuilder) Status(_ context.Context, id string) (string, error) {
 	return "WORKING", nil
 }
 
-func (f *fakeBuilder) Submit(_ context.Context, s gcp.BuildSpec) (gcp.BuildResult, error) {
-	f.specs = append(f.specs, s)
-	if f.submitErr != nil {
-		return gcp.BuildResult{}, f.submitErr
-	}
-	return gcp.BuildResult{ID: fmt.Sprintf("b%04d", len(f.specs)), Image: s.Image + ":latest", LogURL: "https://log/" + s.Workflow}, nil
-}
-
 func (f *fakeBuilder) Wait(_ context.Context, id string, _ time.Duration) (gcp.BuildResult, error) {
 	if f.waitErr != nil {
 		return gcp.BuildResult{}, f.waitErr
@@ -1035,179 +959,6 @@ func useFakeBuilder(t *testing.T) *fakeBuilder {
 	newCloudBuilder = func(context.Context, *localcfg.Config) (cloudBuilder, error) { return f, nil }
 	t.Cleanup(func() { newCloudBuilder = old })
 	return f
-}
-
-// The first builds go through the seam and submitAndWait, after the typed
-// confirmation, from the local config's base.
-func TestFirstBuildsUseSubmitAndWait(t *testing.T) {
-	fb := useFakeBuilder(t)
-	fakeTerminal(t)
-	e, out := stageEngine(t, initProjectName+"\n", nil)
-	lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Region: "us-east5",
-		BaseImages: map[string]string{"base": "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:1.2.3"}}
-	e.r.setProject(lc)
-	cfg := &config.Config{Workflows: map[string]config.Workflow{"app": {}}}
-	spec := infra.RepoSpec{Name: "acme/app", Slug: "acme-app", BuildServiceAccountEmail: "b@x.iam", RegistryPath: "r",
-		Workflows: map[string]infra.WorkflowSpec{"app": {}}}
-	built, err := e.r.buildImages(t.Context(), lc, cfg, spec, []string{"app"})
-	if err != nil || built != 1 || len(fb.specs) != 1 || fb.specs[0].Base != lc.BaseImages["base"] {
-		t.Fatalf("built %d, err %v, specs %+v", built, err, fb.specs)
-	}
-	if !strings.Contains(out.String(), "built acme/app/app (Cloud Build build b0001)") || len(e.r.res.Builds) != 1 {
-		t.Fatalf("output %s, builds %v", out.String(), e.r.res.Builds)
-	}
-}
-
-// TestFirstBuildRefusesAServedBaseThatPredatesTheFetch: the converge's own
-// first build is the one path left that submits a served repository's build
-// (image.go's runImageBuildCloud went with the derived `image build` arm,
-// D3817), and a served build on a base older than the release that learned to
-// read the credentials service's address fails at its credential step, minutes
-// and a build-minute after the submission. The refusal is what the operator
-// meets instead, before anything is submitted, with both versions and the one
-// command that rebuilds the base.
-func TestFirstBuildRefusesAServedBaseThatPredatesTheFetch(t *testing.T) {
-	serveBuildClassCLI(t)
-	fb := useFakeBuilder(t)
-	fakeTerminal(t)
-	e, _ := stageEngine(t, initProjectName+"\n", nil)
-	const base = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:0.26.0"
-	lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Region: "us-east5", BaseImages: map[string]string{"base": base},
-		CredentialsService: &localcfg.CredentialsService{URL: credentialsServiceURL}}
-	e.r.setProject(lc)
-	cfg := &config.Config{Workflows: map[string]config.Workflow{"app": {}}}
-	spec := infra.RepoSpec{Name: "acme/app", Slug: "acme-app", BuildServiceAccountEmail: "b@x.iam", RegistryPath: "r",
-		Installation: infra.RepoInstallation{CredentialsService: &infra.CredentialsService{Name: "fugaro-credentials", Region: "us-east5"}},
-		Workflows:    map[string]infra.WorkflowSpec{"app": {}}}
-
-	_, err := e.r.buildImages(t.Context(), lc, cfg, spec, []string{"app"})
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("exit %d, err %v: a served build on a base that predates the fetch is refused", ExitCode(err), err)
-	}
-	for _, want := range []string{"0.26.0", Version, "fugaro update --base " + config.BaseKind} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not name %q: %v", want, err)
-		}
-	}
-	if len(fb.specs) != 0 {
-		t.Errorf("the refused build was submitted anyway: %+v", fb.specs)
-	}
-}
-
-// A workflow with no base: (the implicit Fugaro base) builds from
-// base_images.base, not a malformed ref for kind "".
-//
-// Mutation (run, restore): change buildImages' lc.BaseImage/image.BaseRef
-// calls back to the raw cfg.Workflows[name].Base, and this test fails:
-// lc.BaseImage("") misses the base_images.base entry entirely, so it falls
-// through to image.BaseRef("", Version), computing the malformed
-// ghcr.io/dimipaun/fugaro-:1.2.3 instead of reusing lc.BaseImages["base"].
-func TestFirstBuildsOnTheBaseKindUseSubmitAndWait(t *testing.T) {
-	fb := useFakeBuilder(t)
-	fakeTerminal(t)
-	e, out := stageEngine(t, initProjectName+"\n", nil)
-	lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Region: "us-east5",
-		BaseImages: map[string]string{"base": "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:1.2.3"}}
-	e.r.setProject(lc)
-	cfg := &config.Config{Workflows: map[string]config.Workflow{"app": {}}}
-	spec := infra.RepoSpec{Name: "acme/app", Slug: "acme-app", BuildServiceAccountEmail: "b@x.iam", RegistryPath: "r",
-		Workflows: map[string]infra.WorkflowSpec{"app": {}}}
-	built, err := e.r.buildImages(t.Context(), lc, cfg, spec, []string{"app"})
-	if err != nil || built != 1 || len(fb.specs) != 1 || fb.specs[0].Base != lc.BaseImages["base"] {
-		t.Fatalf("built %d, err %v, specs %+v", built, err, fb.specs)
-	}
-	if !strings.Contains(out.String(), "built acme/app/app (Cloud Build build b0001)") || len(e.r.res.Builds) != 1 {
-		t.Fatalf("output %s, builds %v", out.String(), e.r.res.Builds)
-	}
-}
-
-// twoWorkflowBuild is a project with two workflows to build, the typed
-// confirmation for each on stdin.
-func twoWorkflowBuild(t *testing.T) (*initEngine, *syncBuf, *localcfg.Config, *config.Config, infra.RepoSpec) {
-	t.Helper()
-	fakeTerminal(t)
-	e, out := stageEngine(t, initProjectName+"\n"+initProjectName+"\n", nil)
-	lc := &localcfg.Config{Name: initProjectName, GCPProject: initProject, Region: "us-east5", RunsBucket: "proj-runs",
-		Bucket: "gs://other-read", Build: localcfg.Build{MachineType: "E2_HIGHCPU_32"},
-		BaseImages: map[string]string{"base": "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:1.2.3"}}
-	e.r.setProject(lc)
-	cfg := &config.Config{Workflows: map[string]config.Workflow{"a": {}, "b": {}}}
-	spec := infra.RepoSpec{Name: "acme/app", Slug: "acme-app", BuildServiceAccountEmail: "b@x.iam", RegistryPath: "r",
-		Workflows: map[string]infra.WorkflowSpec{"a": {}, "b": {}}}
-	return e, out, lc, cfg, spec
-}
-
-func exitCode(t *testing.T, err error) int {
-	t.Helper()
-	var ee *ExitError
-	if !errors.As(err, &ee) {
-		t.Fatalf("not an ExitError: %v", err)
-	}
-	return ee.Code
-}
-
-// A bad build spec is the user's to fix, and the loop stops at the first
-// workflow: the second is never submitted.
-func TestSubmitAndWaitBadSpecIsUserErrorAndStopsLoop(t *testing.T) {
-	fb := useFakeBuilder(t)
-	fb.submitErr = fmt.Errorf("wrapped: %w", gcp.ErrBadBuildSpec)
-	e, _, lc, cfg, spec := twoWorkflowBuild(t)
-	built, err := e.r.buildImages(t.Context(), lc, cfg, spec, []string{"a", "b"})
-	if err == nil || exitCode(t, err) != ExitUserError {
-		t.Fatalf("err = %v, want a user error", err)
-	}
-	if built != 0 || len(fb.specs) != 1 || len(e.r.res.Builds) != 0 {
-		t.Fatalf("built %d, specs %d, builds %v", built, len(fb.specs), e.r.res.Builds)
-	}
-}
-
-// Any other Submit error is remote, and also stops the loop.
-func TestSubmitAndWaitSubmitErrorIsRemoteAndStopsLoop(t *testing.T) {
-	fb := useFakeBuilder(t)
-	fb.submitErr = errors.New("boom")
-	e, _, lc, cfg, spec := twoWorkflowBuild(t)
-	built, err := e.r.buildImages(t.Context(), lc, cfg, spec, []string{"a", "b"})
-	if err == nil || exitCode(t, err) != ExitRemoteError {
-		t.Fatalf("err = %v, want a remote error", err)
-	}
-	if built != 0 || len(fb.specs) != 1 {
-		t.Fatalf("built %d, specs %d", built, len(fb.specs))
-	}
-}
-
-// A failed Wait counts nothing and records no build.
-func TestSubmitAndWaitWaitErrorIsRemoteAndRecordsNothing(t *testing.T) {
-	fb := useFakeBuilder(t)
-	fb.waitErr = errors.New("build failed")
-	e, out, lc, cfg, spec := twoWorkflowBuild(t)
-	built, err := e.r.buildImages(t.Context(), lc, cfg, spec, []string{"a", "b"})
-	if err == nil || exitCode(t, err) != ExitRemoteError {
-		t.Fatalf("err = %v, want a remote error", err)
-	}
-	if built != 0 || len(e.r.res.Builds) != 0 || len(fb.specs) != 1 || strings.Contains(out.String(), "built acme/app") {
-		t.Fatalf("built %d, builds %v, specs %d, out %s", built, e.r.res.Builds, len(fb.specs), out.String())
-	}
-}
-
-// The spec given to Submit carries the machine type, the record bucket and
-// the base.
-func TestSubmitAndWaitSpecCarriesMachineBucketBase(t *testing.T) {
-	fb := useFakeBuilder(t)
-	e, _, lc, cfg, spec := twoWorkflowBuild(t)
-	if _, err := e.r.buildImages(t.Context(), lc, cfg, spec, []string{"a"}); err != nil || len(fb.specs) != 1 {
-		t.Fatalf("err %v, specs %d", err, len(fb.specs))
-	}
-	got := fb.specs[0]
-	want, err := cloudBuildSpec(spec, cfg, "a", lc.BaseImages["base"], "E2_HIGHCPU_32", "gs://proj-runs", appliedGitSecretID(spec))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.MachineType != "E2_HIGHCPU_32" || got.Bucket != "gs://proj-runs" || got.Base != lc.BaseImages["base"] {
-		t.Fatalf("machine %q, bucket %q, base %q", got.MachineType, got.Bucket, got.Base)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("spec = %+v, want %+v", got, want)
-	}
 }
 
 // TestInitRepoAcceptsAForkPinWithTheRecordedOwner is why the owner is

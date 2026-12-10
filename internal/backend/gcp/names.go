@@ -415,13 +415,6 @@ func ImageName(registry, slug, workflow string) string {
 // NUL before the slug), so none can equal a name of another kind: a build
 // account is never a job account, even of a workflow named "build".
 
-// BuildServiceAccountID is the repository's build service account, which
-// its image builds and daily checks run as: fugaro-b-<slug>, within 30
-// characters.
-func BuildServiceAccountID(slug string) string {
-	return derive(sanitize("fugaro-b-"+readableSlug(slug)), "build\x00"+slug, "", maxSAID, saHashHex)
-}
-
 // RegistryRepoID is the repository's own Artifact Registry repository,
 // which holds its derived images: fugaro-<slug>-<12 hex>. It is never the
 // legacy fugaro or the base registry, since it always ends in a hash.

@@ -250,10 +250,10 @@ func ForgetRepoState(ctx context.Context, c *Clients, stateBucket, slug string) 
 //
 // A project-wide copy Readiness has already resolved for this repository
 // (spec is the spec Readiness returned, ProjectSecrets its decision) counts
-// too, and it is read back rather than resolved live again, for the reason
-// appliedGitSecretID gives: the grants the apply just made were fixed for
-// exactly that choice, so a second resolution could only disagree with them
-// (and it would re-read a container Readiness already read).
+// too, and it is read back rather than resolved live again, for the same
+// reason a build's own credential is: the grants the apply just made were
+// fixed for exactly that choice, so a second resolution could only disagree
+// with them (and it would re-read a container Readiness already read).
 func SecretVersions(ctx context.Context, c *Clients, spec RepoSpec) (map[string]bool, error) {
 	tg := target{project: spec.GCPProject}
 	has := func(id string) (bool, error) { return hasEnabledVersion(ctx, c.Secrets, tg, id) }

@@ -97,6 +97,14 @@ func (e *initEngine) foldBacklog(ctx context.Context) {
 	// the repository it was read from whatever machine the run is on. A
 	// repository whose host cannot list the tree is unread, and its line says
 	// why; the folder is not there for it and nothing is assumed about it.
+	//
+	// The run's own list (e.repos), the one the preview read and every stage
+	// after it sees: the repositories are read once per run, and this step is
+	// no exception (contract-repos.md §The list, memoized per run). That read
+	// comes before the credentials stage's deploy, so on the one run that first
+	// publishes the address every repository is unread, with the reason that
+	// names the read and never the command the run is already running
+	// (enrolledNoServiceInRun).
 	views, _ := e.repos(ctx)
 	// Every folder is read before anything is planned, because an id two
 	// repositories state is refused with both of them in hand (R5).

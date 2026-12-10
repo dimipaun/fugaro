@@ -300,7 +300,7 @@ func TestCatalogCheckSpecIgnoresOldAccountFields(t *testing.T) {
 	// And the shape an earlier update left: both present, the account another
 	// project's, and empty on the second repository — which is the value the
 	// requirement that is gone refused.
-	other := gcp.BuildServiceAccountID(mustSlug("bitbucket", "acme/app")) + "@proj-9999.iam.gserviceaccount.com"
+	other := "fugaro-b-acme-app@proj-9999.iam.gserviceaccount.com"
 	for i, r := range repos {
 		m := r.(map[string]any)
 		m["build_service_account"], m["git_secret_id"] = other, "projects/proj-9999/secrets/elsewhere"

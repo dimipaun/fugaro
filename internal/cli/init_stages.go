@@ -3397,7 +3397,11 @@ func newCredentialsStage(e *initEngine) *engineStage {
 					off := false
 					e.spec.PeopleMinter = &off
 				case why != "":
-					fmt.Fprintf(e.r.w, "the runs' identity grant stays where it is: %s\n", why)
+					// The cause reaches the run's log beside the screen, as
+					// every other line this stage says does: a refusal whose
+					// status and code were read back is the one fact an
+					// operator reads afterwards.
+					fmt.Fprintf(loggedOut(e.r.w, e.r.repLog), "the runs' identity grant stays where it is: %s\n", why)
 				}
 			}
 			// The shared project jobs of the profiles that serve a repository the

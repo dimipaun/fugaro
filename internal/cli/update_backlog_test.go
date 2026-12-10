@@ -240,3 +240,74 @@ func TestUpdateOutsideCheckoutFoldsNothing(t *testing.T) {
 		t.Errorf("a run that is not in a checkout wrote the backlog node: %v", v)
 	}
 }
+
+// dropCredentialsServiceBlock takes the credentials service's block out of the
+// project's config, as an installation that has not recorded one yet: what puts
+// it there is the run's own deploy, from the installation's outputs (init.go's
+// writeConfig), so the address is a fact the run gains partway through and the
+// list its stages read was read without one.
+func dropCredentialsServiceBlock(t *testing.T, r *anywhereRig) {
+	t.Helper()
+	path := anywhereConfigPath()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := "credentials_service: { url: " + r.mint.url + " }\n"
+	if !strings.Contains(string(data), block) {
+		t.Fatalf("the fixture's config does not carry the service's own block:\n%s", data)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(data), block, "", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestUpdateFoldsTheMemoizedListAndNamesTheRead: the fold is a tail step, and
+// it reads the run's own list — the one the preview read, once, and every stage
+// and step of the run sees (contract-repos.md §The list). That read comes
+// before the credentials stage's deploy, so on the one run that first publishes
+// the address every repository is unread. The line it leaves must name that
+// read, and never hand the operator the command the run is already running:
+// `fugaro update` from inside `fugaro update`.
+//
+// The fixture records no service until the run itself writes the block, so the
+// run's own read really does find no address — the fold's line is asserted on
+// the reason that names the read, not on a rig where it could only agree with
+// it.
+func TestUpdateFoldsTheMemoizedListAndNamesTheRead(t *testing.T) {
+	r := newAnywhereRig(t, v7Node())
+	currentRelease(t)
+	dropCredentialsServiceBlock(t, r)
+	fakeTerminal(t)
+	isolateGateCredentials(t)
+
+	out, errOut, err := executeStdin(t, "aurora\n", "update")
+	account := out + newestLog(t, "update")
+	// The fold's own step line, which the door draws for every tail step it
+	// runs: a run that stopped before the tail holds nothing about the fold,
+	// and this test would pass by asserting over an account the step never
+	// reached. The exit code is not what is read here — a run that leaves a
+	// repository for the owner is exit 1 and still folds.
+	if tailStepLineOf(reportLines(account), "Folding the checkout's backlog") == "" {
+		t.Fatalf("the run never reached the fold (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
+	}
+	if !strings.Contains(account, enrolledNoServiceInRun) {
+		t.Fatalf("the fixture's run read its list with an address already recorded, so the fold's own read is not what this test holds:\n%s", account)
+	}
+	folded := false
+	for _, line := range strings.Split(account, "\n") {
+		if !strings.Contains(line, "was not folded into the backlog") {
+			continue
+		}
+		folded = true
+		if strings.Contains(line, "fugaro update") {
+			t.Errorf("the fold hands the run the command it is running: %s", line)
+		}
+		if !strings.Contains(line, enrolledNoServiceInRun) {
+			t.Errorf("the fold's line does not name the read that found no address: %s", line)
+		}
+	}
+	if !folded {
+		t.Errorf("the fold over the run's own list reported no repository unfolded:\n%s", account)
+	}
+}

@@ -879,6 +879,40 @@ func TestRemoteAdmissionErr(t *testing.T) {
 	}
 }
 
+// An https remote on Bitbucket's SSH-only host is refused: both of Bitbucket's
+// hosts are bitbucket's for reading an origin (gitprov.KindForHost), but a
+// clone URL is https and stays on bitbucket.org, the host the run's git
+// credential is scoped to and the one the credential step serves — so a remote
+// on the SSH host would clone with no credential. The ssh spellings of the same
+// host scope no credential and are admitted, as they are for github.com.
+func TestRemoteAdmissionRefusesHTTPSOnBitbucketsSSHHost(t *testing.T) {
+	slug, err := task.Slug("bitbucket", "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, remote, want string
+	}{
+		{"refused: https on Bitbucket's SSH host", "https://ssh.bitbucket.org/acme/app.git", "ssh.bitbucket.org"},
+		{"admitted: the ssh:// spelling, which scopes no credential", "ssh://git@ssh.bitbucket.org/acme/app.git", ""},
+		{"admitted: the scp-like spelling, which is ssh to that host", "git@ssh.bitbucket.org:acme/app.git", ""},
+		{"admitted: https on the host Bitbucket's clone URLs are built on", "https://bitbucket.org/acme/app.git", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := remoteAdmissionErr(tc.remote, "bitbucket", "acme/app", slug)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("remoteAdmissionErr(%q) = %v, want it admitted", tc.remote, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("remoteAdmissionErr(%q) = %v, want a refusal naming %q", tc.remote, err, tc.want)
+			}
+		})
+	}
+}
+
 // controlByteRemotes is every spelling an edited job environment can write a
 // control character into a remote with, each of them a string no host name can
 // hold and no log may carry: a newline and a carriage return (two lines in a

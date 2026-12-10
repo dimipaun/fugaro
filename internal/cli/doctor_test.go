@@ -1123,7 +1123,7 @@ func doctorAppChecks(t *testing.T) []doctorCheck {
 // account: the check resolves the project's secret whatever this grant names.
 func grantBuildAccount(t *testing.T, r *doctorRig, secretID, repo string) {
 	t.Helper()
-	member := buildAccountMember(gcp.BuildServiceAccountID(mustSlug("github", repo)) + "@" + initProject + ".iam.gserviceaccount.com")
+	member := buildAccountMember("fugaro-b-legacy@" + initProject + ".iam.gserviceaccount.com")
 	r.sm.SetPolicy(secretID, []gcpfake.Binding{{Role: gcp.SecretAccessorRole, Members: []string{member}}})
 }
 
@@ -2727,7 +2727,7 @@ func TestDoctorNoExtraAccessorWhenTheRepoIsAllowed(t *testing.T) {
 	r.sm.SetPolicy(projID, []gcpfake.Binding{
 		{Role: "roles/secretmanager.secretAccessor", Members: []string{
 			"serviceAccount:" + gcp.ServiceAccountID(slug, "app") + "@proj-1234.iam.gserviceaccount.com",
-			"serviceAccount:" + gcp.BuildServiceAccountID(slug) + "@proj-1234.iam.gserviceaccount.com"}},
+			"serviceAccount:fugaro-b-legacy@proj-1234.iam.gserviceaccount.com"}},
 		{Role: "roles/secretmanager.secretAccessor", Members: []string{
 			"serviceAccount:" + old + "@proj-1234.iam.gserviceaccount.com"}}})
 

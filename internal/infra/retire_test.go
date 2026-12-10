@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // --- Retirements (plan docs/config-transitions/implementation-plan.md Task 2)
@@ -2240,5 +2241,22 @@ func TestRootRetirementsIgnoresTheSpecsOwnAddresses(t *testing.T) {
 	}
 	if got := RootRetirements(st, spec); len(got) != len(st.Addresses()) {
 		t.Errorf("RootRetirements = %d rows, want the state's %d addresses whatever the spec produces", len(got), len(st.Addresses()))
+	}
+}
+
+// TestLegacyBuildAccountIDNamesTheReleaseBehind pins the frozen derivation: an
+// installation updated from a release that planned per-repository build
+// accounts still holds one under google_service_account.build, and the row
+// that retires it must name it exactly as that release created it, or an
+// operator is told the wrong account leaves. The literal is the one the gcp
+// package's own TestNewNamesOfRealSlugs pinned before the derivation moved
+// here with the build chain (D3817).
+func TestLegacyBuildAccountIDNamesTheReleaseBehind(t *testing.T) {
+	slug, err := task.Slug("bitbucket", "acme/sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := legacyBuildAccountID(slug), "fugaro-b-acme-sandbox-78cbc6a5"; got != want {
+		t.Errorf("legacyBuildAccountID(%q) = %q, want %q", slug, got, want)
 	}
 }

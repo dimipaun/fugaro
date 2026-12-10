@@ -304,7 +304,7 @@ func TestCoverNamesAreTheCodes(t *testing.T) {
 		t.Error("a project role to the build identity is covered: its whole reach is the credentials service's invoker bit and the one logging role its own step logs need, and every other row's role is refused")
 	}
 	c := tf.Cover{Projects: []string{"proj-1"}}
-	for _, id := range []string{gcp.ServiceAccountID("acme-web", "web"), gcp.BuildServiceAccountID("acme-web")} {
+	for _, id := range []string{gcp.ServiceAccountID("acme-web", "web"), legacyBuildAccountID("acme-web")} {
 		if p := &(tf.Plan{ResourceChanges: []tf.ResourceChange{{Address: "m.google_project_iam_member.x", Type: "google_project_iam_member",
 			Change: tf.Change{Actions: []string{"create"}, After: map[string]any{"member": "serviceAccount:" + id + "@proj-1.iam.gserviceaccount.com", "role": "roles/logging.logWriter"}, AfterUnknown: map[string]any{}}}}}); len(c.NotCovered(p, nil)) != 0 {
 			t.Errorf("%s: %v", id, c.NotCovered(p, nil))

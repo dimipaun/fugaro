@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/basepin"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
@@ -41,6 +42,46 @@ import (
 // credentialsRig is the images rig plus the credentials service's own pieces:
 // the released image, the budget backend and its marker.
 func credentialsRig(t *testing.T) *imagesRig { return credentialsRigAt(t, "1.2.3") }
+
+// stubDigestResolver answers the one digest the resolve-and-verify path asks a
+// registry for, so a test can drive that path with no registry and reach the
+// verifier's own refusal.
+type stubDigestResolver struct{ digest string }
+
+func (s stubDigestResolver) ResolveDigest(context.Context, string, string, string) (string, error) {
+	return s.digest, nil
+}
+
+// TestTheCredentialsImageRefusalNamesTheServiceAndNotABase: the credentials
+// service's image goes through the base kinds' own resolve and verifier, and
+// the message a missing cosign printed named a BASE image and offered
+// --base-image — a flag that avoids verifying a base and does nothing for the
+// credentials service's image, so the fix a person was handed could not help
+// them.
+//
+// The base image's own wording stays where a base image is verified, which is
+// the default this one departs from.
+func TestTheCredentialsImageRefusalNamesTheServiceAndNotABase(t *testing.T) {
+	old := basepin.CosignBin
+	basepin.CosignBin = filepath.Join(t.TempDir(), "cosign-not-here")
+	t.Cleanup(func() { basepin.CosignBin = old })
+	digest := "sha256:" + strings.Repeat("a", 64)
+	_, err := basepin.Resolve(context.Background(), stubDigestResolver{digest},
+		basepin.CosignVerifier{What: verifiedWhat(credentialsKind)},
+		"dimipaun", "fugaro", "ghcr.io/dimipaun", credentialsKind, "0.37.0")
+	if err == nil {
+		t.Fatal("a missing cosign must refuse the credentials service's image")
+	}
+	if !strings.Contains(err.Error(), "install cosign to verify the credentials service's image") {
+		t.Errorf("the refusal %q does not name the credentials service's image", err)
+	}
+	if strings.Contains(err.Error(), "--base-image") {
+		t.Errorf("the refusal %q offers --base-image, which does not avoid verifying this image", err)
+	}
+	if got := verifiedWhat(config.BaseKind); got != "" {
+		t.Errorf("verifiedWhat(%q) = %q, want the base image's own wording", config.BaseKind, got)
+	}
+}
 
 // credentialsRigAt is credentialsRig for a CLI that is another release: the rig
 // whose credentials image is published under version, which is what an upgrade

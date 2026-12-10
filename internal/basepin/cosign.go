@@ -43,10 +43,29 @@ func CosignPath() string {
 // and repository (Fulcio's event_name and repository extensions, which are
 // what make it a push of THIS repository rather than a workflow_dispatch
 // run against the same tag ref, or a run in a fork).
-type CosignVerifier struct{}
+//
+// What is the artifact whose signature this verifier is checking, and it is
+// the whole of what the one message a missing binary prints varies by: a
+// verifier left zero verifies a base image, which is the case that can be
+// avoided altogether by naming a base explicitly, and a caller verifying
+// something that is not a base names that instead — the flag is no fix for
+// it, and a message offering it sends the operator after the wrong thing.
+type CosignVerifier struct {
+	// What is the clause "install cosign to verify <What>". Empty is a base
+	// image's own wording.
+	What string
+}
+
+// whatVerified is the artifact the missing-binary message names.
+func (v CosignVerifier) whatVerified() string {
+	if v.What != "" {
+		return v.What
+	}
+	return "a release's base image, or name a base explicitly with --base-image"
+}
 
 // Verify implements OCIVerifier.
-func (CosignVerifier) Verify(ctx context.Context, ref string, id CertIdentity) error {
+func (v CosignVerifier) Verify(ctx context.Context, ref string, id CertIdentity) error {
 	args := []string{
 		"verify",
 		"--certificate-identity", id.WorkflowRef,
@@ -65,7 +84,7 @@ func (CosignVerifier) Verify(ctx context.Context, ref string, id CertIdentity) e
 	var ee *exec.ExitError
 	switch {
 	case errors.Is(err, exec.ErrNotFound), errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("%s is not installed: install cosign to verify a release's base image, or name a base explicitly with --base-image", CosignBin)
+		return fmt.Errorf("%s is not installed: install cosign to verify %s", CosignBin, v.whatVerified())
 	case errors.As(err, &ee):
 		return fmt.Errorf("cosign rejected %s (it must be signed by %s from %s, by a %s of %s): %s",
 			ref, id.WorkflowRef, id.Issuer, id.Trigger, id.Repository, firstLine(errb.String()))

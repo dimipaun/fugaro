@@ -72,7 +72,7 @@ amended after review and confirmed.
 | A missing or invalid `fugaro.yaml` is `unread`, naming why (R13) | U2 |
 | In `update`, no value is asked for without `--ask`, in an agent's session, or under `--json`; `setup` keeps its prompt (acceptance 3, D3347) | U3b |
 | A run in flight is untouched on a two-repository project (acceptance 7) | I1 |
-| `update` writes no working tree, the anchor included (acceptance 5) | U6a, U9b, I1 |
+| `update` writes no working tree, the anchor included (acceptance 5) — but for the retired `agent.auth` it takes out of a checkout's `fugaro.yaml` (**#5124**) | U6a, U9b, I1 |
 | Repository-controlled text is sanitised before it is printed (R12) | C1, U13 |
 | `doctor --offline` and `--plugin` make no network call (R15) | U6b |
 | No key or token reaches the admin's machine; every read is the credentials service's read mint (D3343) | U2, I1 |

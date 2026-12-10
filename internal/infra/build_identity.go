@@ -15,11 +15,10 @@ import (
 // account_id is this literal).
 //
 // It is a per-PROJECT account and not a repository's, and that is the whole of
-// the task: a repository's build account (gcp.BuildServiceAccountID) is derived
-// from the repository and dies with the repository's root, while a catalog
-// build bakes an entry that may name repositories whose root is gone (M2) — so
-// the account it runs as has to be one that outlives every repository the
-// entry names.
+// the task: a repository's own build account was derived from the repository
+// and died with the repository's root, while a catalog build bakes an entry
+// that may name repositories whose root is gone (M2) — so the account it runs
+// as has to be one that outlives every repository the entry names.
 //
 // It is a constant here because the module's account ID is a LITERAL, which is
 // what makes the address a fact of the configuration rather than of the apply

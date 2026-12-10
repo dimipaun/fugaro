@@ -137,6 +137,10 @@ func repoPlan(t *testing.T, stdin string, changes func(spec infra.RepoSpec) []pl
 		t.Fatal(err)
 	}
 	ri.ar.AddRepository(initProject, "us-east5", spec.Registry.RepositoryID, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label})
+	// The repository's own secret, live and marked the way discovery wants it:
+	// the one import this root's discovery still writes for the fixture.
+	ri.sm.Seed(gcp.SecretID(spec.Slug, "bitbucket-token"), map[string]string{
+		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: spec.Label, gcp.LabelSecret: "bitbucket-token"}, []byte("repo-token"))
 	ri.setPlan(t, changes(spec)...)
 	c, err := newInitClients(t.Context(), lc)
 	if err != nil {

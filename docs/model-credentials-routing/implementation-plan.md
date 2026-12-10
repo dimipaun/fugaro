@@ -1176,7 +1176,7 @@ kept as the record; the task comes back only by a plan edit after the check is r
 ### X5: release 2: `fugaro update` rewrites the published layer
 
 - Module: `migration`.
-- Acceptance: `fugaro update` removes the retired keys from the published project layer in place and offers their removal from a checkout's `fugaro.yaml` as a diff the user commits or does not; it asks nothing.
+- Acceptance: `fugaro update` removes the retired keys from the published project layer in place and offers their removal from a checkout's `fugaro.yaml` as a diff the user commits or does not — except `agent.auth`, which the update takes out of that checkout's file itself, in one edit the person reviews and commits (**#5124**, 2026-12-10; credentials belong to models' **D3063** as amended); it asks nothing.
 - Files: `internal/cli/config_publish.go`, `internal/cli/update_layer_routing.go` (new), `internal/cli/update_layer_routing_test.go` (new).
 - Interfaces: Consumes I1.
 - Tests: `TestUpdateRewritesThePublishedLayer`, `TestTheFileRemovalIsOfferedAsADiff`.

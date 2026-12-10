@@ -75,7 +75,7 @@ var secretReaderExceptions = []struct {
 			"deploy/terraform/gcp/modules/installation/coordinator.tf google_cloud_run_v2_job.coordinator",
 		},
 	},
-	{id: "E6", keys: []string{"internal/backend/gcp/build.go", "internal/backend/gcp/catalog.go"}},
+	{id: "E6", keys: []string{"internal/backend/gcp/catalog.go"}},
 	{
 		id: "E7",
 		keys: []string{

@@ -1,6 +1,6 @@
 # Git providers
 
-Fugaro opens pull requests on **Bitbucket Cloud** and **GitHub**. It picks the provider from `git.provider` in the repository's `fugaro.yaml`. The runner may need credentials before it has read that file, for its first `git fetch`. In that case it takes the provider from the origin URL's host (`bitbucket.org` or `github.com`), or from `fugaro exec --provider` (default `$FUGARO_GIT_PROVIDER`). Every source that names a provider must agree with `git.provider`, or the run fails with `infra_error`.
+Fugaro opens pull requests on **Bitbucket Cloud** and **GitHub**. It picks the provider from `git.provider` in the repository's `fugaro.yaml`. The runner may need credentials before it has read that file, for its first `git fetch`. In that case it takes the provider from the origin URL's host (`bitbucket.org`, `ssh.bitbucket.org` or `github.com`), or from `fugaro exec --provider` (default `$FUGARO_GIT_PROVIDER`). Every source that names a provider must agree with `git.provider`, or the run fails with `infra_error`.
 
 ## Supported forges
 

@@ -12,10 +12,8 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/image"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -236,29 +234,6 @@ func cloudBuildCheckout(t *testing.T, bare bool) (*gcpfake.Build, *cloudFixture)
 	// part of what a checkout that can build is.
 	buildBudgetWorld(t, f)
 	return fb, f
-}
-
-// cloudBuildSpec's GitSecretID is the parameter it is given, never
-// rs.Secrets[ws.GitSecret] looked up inside again (N1): the repository's own
-// copy is not what Readiness may have resolved the logical name to, so a
-// regression to the old internal read would submit every build naming a
-// secret ID the build account may not be granted.
-func TestCloudBuildSpecUsesPassedGitSecretID(t *testing.T) {
-	cfg, problems := config.Parse([]byte(bitbucketYAML))
-	if len(problems) != 0 {
-		t.Fatal(problems)
-	}
-	rs := infra.RepoSpec{Name: "acme/app", Slug: mustSlug("bitbucket", "acme/app"), Provider: "bitbucket",
-		RepoURL:   "https://bitbucket.org/acme/app.git",
-		Workflows: map[string]infra.WorkflowSpec{"app": {}},
-		Secrets:   map[string]string{"bitbucket-token": "repo-scoped-id"}}
-	spec, err := cloudBuildSpec(rs, cfg, "app", "b:1", "E2_HIGHCPU_8", "gs://runs", "project-wide-id")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if spec.GitSecretID != "project-wide-id" {
-		t.Fatalf("GitSecretID = %q, want the parameter project-wide-id (not the repository's own %q)", spec.GitSecretID, rs.Secrets["bitbucket-token"])
-	}
 }
 
 // TestImageBuildCountsWhatAWatchedBuildSpent: the other direction of the settle

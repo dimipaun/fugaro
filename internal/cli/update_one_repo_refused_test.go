@@ -239,15 +239,9 @@ func TestUpdateConvergesTheOthersPastOneRefusedRepository(t *testing.T) {
 	}
 
 	// The held repository is left exactly as it was: the checkout stage's own
-	// line for it says its job images are not refreshed here, and none of its
-	// workflows reaches Cloud Build.
+	// line for it says its job images are not refreshed here.
 	if got := strings.Join(account, "\n"); !strings.Contains(got, anywhereApp+": needs you: held for you in this run, so its job images are not refreshed here") {
 		t.Errorf("the checkout stage does not leave %s's job images alone:\n%s", anywhereApp, out)
-	}
-	for _, s := range r.builder.specs {
-		if s.Workflow == "app" || s.Workflow == "api" {
-			t.Errorf("a job image of the held repository reached Cloud Build: %+v\n%s", s, out)
-		}
 	}
 	for _, repo := range []string{anywhereSandbox, thirdRepo} {
 		if got := strings.Join(account, "\n"); !strings.Contains(got, repo+": done: ") {

@@ -640,14 +640,17 @@ documents:** CM24 to CM27.
 
 ### CM19: the update says what will change, first (withdrawn 2026-11-22 by D3170)
 
-*Withdrawn 2026-11-22 by D3170; carried by model credentials routing's MG2.*
+*Withdrawn 2026-11-22 by D3170; carried by model credentials routing's MG2. **Amended
+2026-12-10:** a retired key is taken out of the checkout's `fugaro.yaml` by the update itself —
+one edit the person reviews and commits, with one line saying what its value became — rather than
+printed as a diff for the person to apply by hand (#5124; D3063 as amended).*
 
 - Acceptance: before it changes anything, `fugaro update` prints R8's lines for the repository
-  it is run for; each retired key in the checkout is offered its removal as a diff, by the
-  anchor's precedent, exactly as the anchor's diff is handled today, with nothing typed, and only
-  where every job image of that repository is at or after release 1 (F27), the images named
-  where it is not; a repository none of whose declared credentials reaches a craft's model is
-  told so, with the two fixes, by `update` and by `setup` alike, which are one engine (`init.go`); with runs in flight it prints
+  it is run for; each retired key in the checkout is taken out of its `fugaro.yaml` by the
+  update itself, in one edit the person reviews and commits, saying what the value became, with
+  nothing typed, and only where every job image of that repository is at or after release 1
+  (F27), the images named where it is not; a repository none of whose declared credentials
+  reaches a craft's model is told so, with the two fixes, by `update` and by `setup` alike, which are one engine (`init.go`); with runs in flight it prints
   the one line R10 names; the Vertex and cascade gates of the update read the crafts. It asks
   nothing new.
 - Files: `internal/cli/update_access_notice.go` (new),
