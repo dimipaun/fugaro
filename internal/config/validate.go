@@ -877,7 +877,7 @@ func checkBaseWorkflow(p, root string, w Workflow) []Problem {
 // and whose mise config is not this checkout's to read (D1155), so the
 // warning would be about an image no job of it runs. The entry's own build is
 // what carries the runtimes, and nothing here can read that image.
-func CheckWarnings(c *Config, root string) []Problem {
+func CheckWarnings(c *Config, root string, admitted func(name string) bool) []Problem {
 	var ps []Problem
 	for _, name := range sortedKeys(c.Workflows) {
 		w := c.Workflows[name]
@@ -888,7 +888,7 @@ func CheckWarnings(c *Config, root string) []Problem {
 			ps = append(ps, Problem{Path: "workflows." + showKey(name), Message: "no mise.toml, .tool-versions or image.tools: the image installs no language runtime (docs/base-image.md)"})
 		}
 	}
-	return append(ps, RepoSecretsWarnings(c)...)
+	return append(ps, RepoSecretsWarnings(c, admitted)...)
 }
 
 // badUSD reports a dollar amount no limit may be: negative, NaN or infinite.
