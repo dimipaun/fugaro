@@ -22,7 +22,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/place"
@@ -117,6 +116,57 @@ func sandboxInputs(t *testing.T, extraLC string) Inputs {
 		RepoURL:      "https://bitbucket.org/acme/sandbox.git",
 		Installation: installationOutputs(),
 	}
+}
+
+// legacyM5Spec is the spec a release before D3817 built for in, which planned
+// the per-repository image machinery: the registry, the build account with its
+// bucket condition, and the daily check job of checked. Repo plans none of it
+// any more, so a test whose subject is an installation that still holds it —
+// discovery, readiness, the check job's own rewrite — spells it out here, as
+// that release rendered it (repoCtx.registryPath and repoCtx.check).
+func legacyM5Spec(t *testing.T, in Inputs, checked ...string) RepoSpec {
+	t.Helper()
+	rs, err := Repo(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := resolve(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buildID := gcp.BuildServiceAccountID(rs.Slug)
+	rs.Registry = Registry{RepositoryID: gcp.RegistryRepoID(rs.Slug), CleanupDryRun: *c.inst.RegistryCleanupDryRun}
+	rs.BuildServiceAccount = ServiceAccount{AccountID: buildID, DisplayName: gcp.BuildSADisplayName(rs.Slug)}
+	rs.BuildBucketCondition = Condition{
+		Title:      gcp.BucketConditionTitle(buildID),
+		Expression: gcp.BucketCondition(c.bucket, gcp.BuildBucketPrefixes, rs.Slug),
+	}
+	rs.RegistryPath = c.registryPath()
+	rs.BuildServiceAccountEmail = serviceAccountEmail(buildID, c.lc.GCPProject)
+	if len(checked) > 0 {
+		if rs.Check, err = c.check(rs, checked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return rs
+}
+
+// checkedSpec is legacyM5Spec for in with every workflow its config still
+// checks: the spec a release before D3817 built, which a test whose subject is
+// the check job it described reads rs.Check off.
+func checkedSpec(t *testing.T, in Inputs) RepoSpec {
+	t.Helper()
+	var names []string
+	for name, w := range in.Cfg.Workflows {
+		if w.Rebuild.Defaults().Check != "off" {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	if len(names) == 0 {
+		t.Fatal("the fixture checks no workflow: it carries no check spec")
+	}
+	return legacyM5Spec(t, in, names...)
 }
 
 const webappYAML = `version: 1
@@ -227,31 +277,6 @@ func conditionMatches(t *testing.T, cond, name string) bool {
 	return false
 }
 
-func TestBuildConditionCoversRecordPaths(t *testing.T) {
-	rs, err := Repo(sandboxInputs(t, m5Additions))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cond := rs.BuildBucketCondition.Expression
-	obj := func(rest string) string { return "projects/_/buckets/fugaro-runs-proj-1234/objects/" + rest }
-	for _, p := range []string{"builds/" + rs.Slug + "/web/image.json", "builds/" + rs.Slug + "/web/check.json"} {
-		if !conditionMatches(t, cond, obj(p)) {
-			t.Errorf("the build condition doesn't cover %s", p)
-		}
-	}
-	for _, p := range []string{"builds/" + rs.Slug + "-x/web/image.json", "builds/" + rs.Slug, "runs/" + rs.Slug + "/r/result.json", "cache/" + rs.Slug + "/k"} {
-		if conditionMatches(t, cond, obj(p)) {
-			t.Errorf("the build condition covers %s", p)
-		}
-	}
-	if rs.BuildBucketCondition.Title != gcp.BucketConditionTitle(rs.BuildServiceAccount.AccountID) {
-		t.Errorf("title = %q", rs.BuildBucketCondition.Title)
-	}
-	if rs.BuildServiceAccount.AccountID != gcp.BuildServiceAccountID(rs.Slug) || rs.BuildServiceAccount.DisplayName != gcp.BuildSADisplayName(rs.Slug) {
-		t.Errorf("build account = %+v", rs.BuildServiceAccount)
-	}
-}
-
 func TestRepoSpecBitbucket(t *testing.T) {
 	in := sandboxInputs(t, m5Additions)
 	rs, err := Repo(in)
@@ -259,77 +284,32 @@ func TestRepoSpecBitbucket(t *testing.T) {
 		t.Fatal(err)
 	}
 	slug := rs.Slug
-	if rs.Label != slug || rs.Registry.RepositoryID != gcp.RegistryRepoID(slug) || !rs.Registry.CleanupDryRun {
+	if rs.Label != slug {
 		t.Errorf("repo = %+v", rs)
-	}
-	if want := []string{"bitbucket-token", "sandbox-probe"}; !slices.Equal(rs.BuildSecrets, want) {
-		t.Errorf("build_secrets = %v, want %v", rs.BuildSecrets, want)
 	}
 	for _, l := range []string{"bitbucket-token", "sandbox-probe"} {
 		if rs.Secrets[l] != gcp.SecretID(slug, l) {
 			t.Errorf("secrets[%s] = %q", l, rs.Secrets[l])
 		}
 	}
-	c := rs.Check
-	if c == nil {
-		t.Fatal("no check")
+	// A Bitbucket repository reads no check job any more, and no spec plans
+	// one (D3817): the check job and the per-repository image half it read
+	// (the registry, the build account, the check spec's own copy of both)
+	// left with the derived build.
+	if rs.Check != nil {
+		t.Errorf("check = %+v, want none", rs.Check)
 	}
-	if c.Job != gcp.CheckJobName(slug) || c.SchedulerJob != gcp.SchedulerJobName(slug) || c.SchedulerRegion != "us-east4" || !c.Paused ||
-		c.Image != in.LC.BaseImage("base") {
-		t.Errorf("check = %+v", c)
-	}
-	if !regexp.MustCompile(`^([0-9]|[1-5][0-9]) [56] \* \* \*$`).MatchString(c.Schedule) {
-		t.Errorf("schedule = %q, want a minute between 05:00 and 06:59", c.Schedule)
-	}
-	if !maps.Equal(c.SecretEnv, map[string]string{"FUGARO_BITBUCKET_TOKEN": "bitbucket-token"}) {
-		t.Errorf("check secret_env = %v", c.SecretEnv)
-	}
-	var spec CheckJobSpec
-	if err := json.Unmarshal([]byte(c.Env[CheckSpecEnv]), &spec); err != nil {
-		t.Fatalf("%s: %v", CheckSpecEnv, err)
-	}
-	want := CheckJobSpec{
-		Repo: "acme/sandbox", Provider: "bitbucket", RepoURL: "https://bitbucket.org/acme/sandbox.git", BaseBranch: "master",
-		Workflows: []string{"web"}, Registry: "us-east5-docker.pkg.dev/proj-1234/" + gcp.RegistryRepoID(slug),
-		BuildServiceAccount: gcp.BuildServiceAccountID(slug) + "@proj-1234.iam.gserviceaccount.com",
-		MachineType:         "E2_HIGHCPU_8", BuildRegion: "us-east5", BaseImages: map[string]string{"base": in.LC.BaseImage("base")},
-	}
-	if !equalJSON(t, spec, want) {
-		t.Errorf("check spec = %+v, want %+v", spec, want)
-	}
-	for _, k := range []string{"FUGARO_BACKEND", "FUGARO_BUCKET", "FUGARO_GCP_PROJECT", "FUGARO_PROJECT", "FUGARO_REGION"} {
-		if c.Env[k] != rs.Workflows["web"].Env[k] {
-			t.Errorf("check env %s = %q", k, c.Env[k])
-		}
-	}
-	if c.Env[runner.SecretEnvsVar] != "FUGARO_BITBUCKET_TOKEN" {
+	if c := rs.Workflows["web"]; c.SecretEnv["FUGARO_BITBUCKET_TOKEN"] != "bitbucket-token" {
 		t.Errorf("check %s = %q", runner.SecretEnvsVar, c.Env[runner.SecretEnvsVar])
 	}
 	if rs.GitHubAppID != "" || rs.GitUser != "x-token-auth" {
 		t.Errorf("app id %q, git user %q", rs.GitHubAppID, rs.GitUser)
-	}
-	// A scheduler region in the local config wins.
-	in = sandboxInputs(t, m5Additions+"scheduler_region: us-central1\n")
-	if rs, err := Repo(in); err != nil || rs.Check.SchedulerRegion != "us-central1" {
-		t.Errorf("scheduler_region: %+v, %v", rs.Check, err)
 	}
 }
 
 func equalJSON(t *testing.T, a, b any) bool {
 	t.Helper()
 	return bytes.Equal(mustJSON(t, a), mustJSON(t, b))
-}
-
-func TestSchedulerRegionUnknown(t *testing.T) {
-	in := sandboxInputs(t, m5Additions)
-	in.LC.Region = "mars-north1"
-	in.LC.RegistryHost = ""
-	in.Installation = InstallationOutputs{}
-	_, err := Repo(in)
-	var ue *UserError
-	if !errors.As(err, &ue) || !strings.Contains(err.Error(), "--scheduler-region") {
-		t.Fatalf("err = %v", err)
-	}
 }
 
 func TestGitHubSpec(t *testing.T) {
@@ -342,7 +322,7 @@ func TestGitHubSpec(t *testing.T) {
 	if web.SecretEnv["FUGARO_GITHUB_APP_PRIVATE_KEY"] != "github-app-key" || rs.Secrets["github-app-key"] != gcp.SecretID(rs.Slug, "github-app-key") {
 		t.Errorf("web secret_env = %v, secrets = %v", web.SecretEnv, rs.Secrets)
 	}
-	if web.Env["FUGARO_GITHUB_APP_ID"] != "123456" || rs.GitHubAppID != "123456" || rs.Check.Env["FUGARO_GITHUB_APP_ID"] != "123456" {
+	if web.Env["FUGARO_GITHUB_APP_ID"] != "123456" || rs.GitHubAppID != "123456" {
 		t.Errorf("app id: env %q, spec %q", web.Env["FUGARO_GITHUB_APP_ID"], rs.GitHubAppID)
 	}
 	if rs.GitUser != "x-access-token" || rs.RepoURL != "https://github.com/acme/webapp.git" {
@@ -350,16 +330,6 @@ func TestGitHubSpec(t *testing.T) {
 	}
 	if _, ok := rs.Secrets["bitbucket-token"]; ok {
 		t.Error("a GitHub repository mounts bitbucket-token")
-	}
-	if !slices.Contains(rs.BuildSecrets, "github-app-key") || !slices.Contains(rs.BuildSecrets, "npm-token") {
-		t.Errorf("build_secrets = %v", rs.BuildSecrets)
-	}
-	if !maps.Equal(rs.Check.SecretEnv, map[string]string{"FUGARO_GITHUB_APP_PRIVATE_KEY": "github-app-key"}) {
-		t.Errorf("check secret_env = %v", rs.Check.SecretEnv)
-	}
-	var spec CheckJobSpec
-	if err := json.Unmarshal([]byte(rs.Check.Env[CheckSpecEnv]), &spec); err != nil || !slices.Equal(spec.Workflows, []string{"web"}) {
-		t.Errorf("check spec workflows = %v, %v (api has check: off)", spec.Workflows, err)
 	}
 	// The price override reaches the jobs, in the form the runner reads.
 	p, ok, err := runner.PricesFromEnv(func(k string) string { return web.Env[k] })
@@ -776,8 +746,6 @@ func TestSpecRefuses(t *testing.T) {
 		"tag mover role of another project": func(in *Inputs) {
 			in.Installation.RoleIDs.TagMover = "projects/other-proj/roles/" + RoleTagMover
 		},
-		"no base image":                         func(in *Inputs) { in.LC.BaseImages = nil },
-		"no base image for the workflow's kind": func(in *Inputs) { in.LC.BaseImages = map[string]string{"go": "ghcr.io/dimipaun/fugaro-go:1"} },
 		"secret env collides": func(in *Inputs) {
 			w := in.Cfg.Workflows["web"]
 			w.Secrets = []config.Secret{{Name: "x", Env: "FUGARO_BUCKET"}}
@@ -1250,15 +1218,10 @@ func TestWorkflowEnvBudgetObserveNoCap(t *testing.T) {
 	}
 }
 
-// The check job calls no model, so it gets none of the budget.
+// The check job calls no model, so it gets none of the budget. It is the job a
+// release before D3817 built (checkedSpec): Repo plans none any more.
 func TestCheckJobHasNoBudgetEnv(t *testing.T) {
-	rs, err := Repo(budgetInputs(t, "budget: { mode: enforce, per_run_usd: 5, max_run_tokens: 9, allowed_models: [claude-sonnet-5-5] }\nmodel_prices: { claude-sonnet-5-5: { input_per_m: 3, output_per_m: 15 } }\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rs.Check == nil {
-		t.Fatal("no check job")
-	}
+	rs := checkedSpec(t, budgetInputs(t, "budget: { mode: enforce, per_run_usd: 5, max_run_tokens: 9, allowed_models: [claude-sonnet-5-5] }\nmodel_prices: { claude-sonnet-5-5: { input_per_m: 3, output_per_m: 15 } }\n"))
 	if got := onlyBudgetEnv(rs.Check.Env); len(got) != 0 {
 		t.Errorf("check env has %v", got)
 	}
@@ -1646,7 +1609,7 @@ func TestTheJobProvidersEnvNeverCarriesALayerClaim(t *testing.T) {
 }
 
 // A checked workflow without base: builds from base_images.base, and the
-// check job runs from it.
+// check job a release before D3817 built runs from it.
 func TestCheckJobOnTheBaseKind(t *testing.T) {
 	in := webappInputs(t)
 	for name, w := range in.Cfg.Workflows {
@@ -1656,10 +1619,7 @@ func TestCheckJobOnTheBaseKind(t *testing.T) {
 	}
 	base := "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:1.2.3"
 	in.LC.BaseImages = map[string]string{"base": base}
-	rs, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rs := checkedSpec(t, in)
 	if rs.Check.Image != base {
 		t.Errorf("check image = %s, want %s", rs.Check.Image, base)
 	}
@@ -1702,11 +1662,8 @@ func TestRepoSpecBaseBranchFallsBackToTheCheckout(t *testing.T) {
 	if want == "" {
 		t.Fatal("the checkout has no base branch")
 	}
-	rs, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rs.BaseBranch != want || rs.Check == nil {
+	rs := checkedSpec(t, in)
+	if rs.BaseBranch != want {
 		t.Fatalf("base branch %q, want the checkout's %q", rs.BaseBranch, want)
 	}
 	var spec CheckJobSpec
@@ -1721,9 +1678,9 @@ func TestRepoSpecBaseBranchFallsBackToTheCheckout(t *testing.T) {
 	data, _ := os.ReadFile("../../deploy/sandbox/fugaro.yaml")
 	cfg := parseCfg(t, []byte(strings.Replace(string(data), "base_branch: "+want, "", 1)))
 	in.Cfg = cfg
-	rs, err = Repo(in)
-	if err != nil || rs.BaseBranch == "" {
-		t.Errorf("no base_branch anywhere: %q, %v (config base_branch %q)", rs.BaseBranch, err, cfg.Git.BaseBranch)
+	got, err := Repo(in)
+	if err != nil || got.BaseBranch == "" {
+		t.Errorf("no base_branch anywhere: %q, %v (config base_branch %q)", got.BaseBranch, err, cfg.Git.BaseBranch)
 	}
 }
 
@@ -1756,10 +1713,7 @@ func TestRepoSpecBaseBranchPrecedence(t *testing.T) {
 			cfg := *in.Cfg
 			in.Cfg = &cfg
 			in.Cfg.Git.BaseBranch = tc.fileBranch
-			rs, err := Repo(in)
-			if err != nil {
-				t.Fatal(err)
-			}
+			rs := checkedSpec(t, in)
 			if rs.BaseBranch != tc.want {
 				t.Fatalf("base branch %q, want %q", rs.BaseBranch, tc.want)
 			}
@@ -2120,25 +2074,28 @@ func variantKeys(addrs []string) []string {
 	return out
 }
 
-// A checkout: clone workflow has no derived image, so it is never checked:
-// with no checked workflow at all the check job, its invoker grant and its
-// Scheduler job are gone, and so are their addresses.
-func TestRepoAddressesIncludesCheckOnlyWhenChecked(t *testing.T) {
+// No spec's addresses name the daily check job any more (D3817): the check
+// job, its invoker grant and its Scheduler job rebuild a repository's own
+// derived image, so they left with it. The baked fixture — a repository whose
+// every workflow used to be checked — is the case that names them on a release
+// that still plans one; the fixture whose only workflow has its check off is
+// the shape a check spec was dropped for.
+func TestRepoAddressesNamesNoCheckJob(t *testing.T) {
 	checked := repoRootSpec(t, repoRootOAuthAgent)
-	if checked.Check == nil {
-		t.Fatal("the baked fixture has no check")
+	if checked.Check != nil {
+		t.Fatalf("the baked fixture has a check spec (%+v): no spec plans one (D3817)", checked.Check)
 	}
-	for _, want := range []string{
+	for _, gone := range []string{
 		"module.repo.google_cloud_run_v2_job.check[0]",
 		"module.repo.google_cloud_run_v2_job_iam_member.check_invoker[0]",
 		"module.repo.google_cloud_scheduler_job.check[0]",
 	} {
-		if !slices.Contains(checked.Addresses(), want) {
-			t.Errorf("a checked workflow's addresses are missing %s", want)
+		if slices.Contains(checked.Addresses(), gone) {
+			t.Errorf("a repository's addresses still name %s", gone)
 		}
 	}
-	// A repository whose only workflow turns its daily check off: Repo sets
-	// no Check at all (no workflow is in checked).
+	// A repository whose only workflow turns its daily check off: no Check
+	// spec exists to be absent, and its addresses name none either.
 	offLC := parseLC(t, `version: 1
 name: aurora
 gcp_project: proj-1234
@@ -2174,106 +2131,98 @@ workflows:
 	}
 }
 
-// TestNoDerivedImagePlanned is IM3 (R4): a repository whose every workflow
-// runs the project's image — a catalog entry, or the installation's base
-// image — plans no per-repository image machinery at all: no registry, no
-// build account, no daily check job and no Scheduler. The catalog is the
-// project's now, and the image the job runs is the entry's, so the tag, the
-// account that writes it and the check that rebuilds it are nothing this
-// repository has.
+// TestRepoSpecHasNoBuildAccount is D3815/D3817: no repository plans the
+// per-repository image machinery — no registry, no build account, no daily
+// check job and no Scheduler — whether or not the project's catalog covers its
+// workflows. The images a job runs are the project's, so the tag, the account
+// that wrote it and the check that rebuilt it are nothing a repository has,
+// and the account's name (gcp.BuildServiceAccountID's) is in no spec field.
+// The case with no catalog is the one that must not slip back: the module of
+// the release behind reads derived_image, and the spec plans none of it there
+// either.
 //
-// A repository that still runs an image of its own — here, one whose project
-// publishes no catalog, so every workflow falls back to the repository's own
-// tag (O4 b) — keeps all of it, which is the half that makes the assertion
-// about the catalog mean something rather than a spec that plans nothing.
-//
-// Mutation (run, restore): drop the DerivedImage gate in Repo() (or the
-// `derived_image` gate on registry.tf, build.tf or check.tf), and the
-// catalog-covered fixture plans a registry again.
-func TestNoDerivedImagePlanned(t *testing.T) {
-	t.Run("the catalog covers the repository", func(t *testing.T) {
-		spec, err := Repo(budgetInputs(t, catalogBlock))
-		if err != nil {
-			t.Fatal(err)
-		}
-		// The fixture must be the one this test is about: every workflow's job
-		// runs the entry, so none of them runs the repository's own tag.
-		for name, ws := range spec.Workflows {
-			if !strings.Contains(ws.Image, "/"+catalogImagePrefix+"base:latest") {
-				t.Fatalf("workflow %s's image is %s, want the catalog entry's: the fixture must pin nothing of its own", name, ws.Image)
+// Mutation (run, restore): put the registry, the build account, the bucket
+// condition or the check back into Repo(), derive derived_image from the
+// spec again, or drop the gate in Addresses(), and one of the two cases fails.
+func TestRepoSpecHasNoBuildAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		catalog string
+		// covered is whether the fixture's every workflow runs the catalog
+		// entry: the case with no catalog falls back to the repository's own
+		// tag (O4 b), which is a source, not a planned registry.
+		covered bool
+	}{
+		{name: "the catalog covers the repository", catalog: catalogBlock, covered: true},
+		{name: "the project publishes no catalog", catalog: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec, err := Repo(budgetInputs(t, tc.catalog))
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-		if spec.DerivedImage {
-			t.Error("a repository the catalog covers still carries a derived image")
-		}
-		if spec.Registry != (Registry{}) || spec.RegistryPath != "" {
-			t.Errorf("a repository the catalog covers plans registry %+v (%q), want none", spec.Registry, spec.RegistryPath)
-		}
-		if spec.BuildServiceAccount != (ServiceAccount{}) || spec.BuildServiceAccountEmail != "" {
-			t.Errorf("a repository the catalog covers plans build account %+v (%q), want none", spec.BuildServiceAccount, spec.BuildServiceAccountEmail)
-		}
-		if spec.Check != nil {
-			t.Errorf("a repository the catalog covers plans a check job %+v, want none", spec.Check)
-		}
-		// The tfvars the module reads say so too: an optional key an older
-		// writer omitted reads true, so the writer must write false.
-		vars, err := RepoVars(spec)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var doc struct {
-			Repo struct {
-				DerivedImage bool `json:"derived_image"`
-			} `json:"repo"`
-		}
-		if err := json.Unmarshal(vars, &doc); err != nil {
-			t.Fatal(err)
-		}
-		if doc.Repo.DerivedImage {
-			t.Error("the tfvars a catalog-covered repository writes still say derived_image")
-		}
-		// Addresses() mirrors the module's count and for_each, so every
-		// per-repository image resource must be absent from it as well.
-		got := spec.Addresses()
-		for _, a := range []string{
-			"google_artifact_registry_repository.images[0]",
-			"google_service_account.build[0]",
-			"google_artifact_registry_repository_iam_member.build_images[0]",
-			"google_artifact_registry_repository_iam_member.build_shared[0]",
-			"google_artifact_registry_repository_iam_member.build_shared_tag_mover[0]",
-			"google_artifact_registry_repository_iam_member.build_base[0]",
-			"google_artifact_registry_repository_iam_member.build_ghcr[0]",
-			"google_service_account_iam_member.build_self[0]",
-			"google_storage_bucket_iam_member.build[0]",
-			"google_storage_bucket_iam_member.catalog_read[0]",
-			"google_cloud_run_v2_job.check[0]",
-			"google_cloud_run_v2_job_iam_member.check_invoker[0]",
-			"google_cloud_scheduler_job.check[0]",
-		} {
-			if slices.Contains(got, "module.repo."+a) {
-				t.Errorf("a repository the catalog covers still plans %s", a)
+			if tc.covered {
+				for name, ws := range spec.Workflows {
+					if !strings.Contains(ws.Image, "/"+catalogImagePrefix+"base:latest") {
+						t.Fatalf("workflow %s's image is %s, want the catalog entry's: the fixture must pin nothing of its own", name, ws.Image)
+					}
+				}
 			}
-		}
-	})
-
-	t.Run("the repository keeps its own image", func(t *testing.T) {
-		spec, err := Repo(budgetInputs(t, ""))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !spec.DerivedImage {
-			t.Fatal("a repository whose project publishes no catalog runs no image of its own, want the O4 b fallback")
-		}
-		if spec.Registry.RepositoryID == "" || spec.RegistryPath == "" {
-			t.Error("a repository that runs its own image plans no registry")
-		}
-		if spec.BuildServiceAccount.AccountID == "" || spec.BuildServiceAccountEmail == "" {
-			t.Error("a repository that runs its own image plans no build account")
-		}
-		if spec.Check == nil {
-			t.Error("a repository with a checked workflow plans no check job")
-		}
-	})
+			if spec.BuildBucketCondition != (Condition{}) {
+				t.Errorf("the spec plans bucket condition %+v, want none", spec.BuildBucketCondition)
+			}
+			if spec.Registry != (Registry{}) || spec.RegistryPath != "" {
+				t.Errorf("the spec plans registry %+v (%q), want none", spec.Registry, spec.RegistryPath)
+			}
+			if spec.BuildServiceAccount != (ServiceAccount{}) || spec.BuildServiceAccountEmail != "" {
+				t.Errorf("the spec plans build account %+v (%q), want none", spec.BuildServiceAccount, spec.BuildServiceAccountEmail)
+			}
+			if spec.Check != nil {
+				t.Errorf("the spec plans a check job %+v, want none", spec.Check)
+			}
+			// The tfvars the release-behind module reads say so too: an
+			// optional key an older writer omitted reads true there, so the
+			// writer must write false.
+			vars, err := RepoVars(spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc struct {
+				Repo struct {
+					DerivedImage bool `json:"derived_image"`
+				} `json:"repo"`
+			}
+			if err := json.Unmarshal(vars, &doc); err != nil {
+				t.Fatal(err)
+			}
+			if doc.Repo.DerivedImage {
+				t.Error("the tfvars still say derived_image: the release-behind module would plan the machinery of a repository that has none")
+			}
+			// Addresses() mirrors the module's count and for_each, so no
+			// address of the per-repository image machinery may survive in it:
+			// the registry, the build account and every grant it holds, and the
+			// daily check's two jobs and its invoker.
+			for _, a := range spec.Addresses() {
+				for _, gone := range []string{
+					"registry_repository.images[",
+					"service_account.build[",
+					"_iam_member.build",
+					"_iam_member.operator_build[",
+					"_iam_member.operator_images[",
+					"storage_bucket_iam_member.build",
+					"storage_bucket_iam_member.catalog_read[",
+					"cloud_run_v2_job.check[",
+					"cloud_run_v2_job_iam_member.check_invoker[",
+					"cloud_scheduler_job.check[",
+					"cloud_run_v2_service_iam_member.build_credentials[",
+				} {
+					if strings.Contains(a, gone) {
+						t.Errorf("the spec still plans %s", a)
+					}
+				}
+			}
+		})
+	}
 }
 
 // No spec's addresses name a job's Vertex grant: X8's release 2 plans no job's
@@ -2541,25 +2490,17 @@ func TestRepoAddressesMatchTheVertexServedGolden(t *testing.T) {
 	if slices.Contains(got, `module.repo.module.workflow["web"].google_secret_manager_secret_iam_member.job["npm-token"]`) {
 		t.Error("the vertex repository's job account holds an accessor on npm-token, which a real plan of its root does not: the flip is the ADDRESS's and not the service's, so the job gives up the workflow secret the run fetches even where the service serves it nothing (IS6, D3326)")
 	}
-	// The build is not served (the build class is withdrawn: its account
-	// cannot mint the ID token the service asks for), so it keeps its mounts.
-	if !slices.Contains(got, `module.repo.google_secret_manager_secret_iam_member.build["github-app-key"]`) {
-		t.Error("the vertex repository's build account holds no accessor on its git credential, which its mounted build reads")
-	}
+	// The build account and its two service-address grants are gone with the
+	// per-repository build (D3817): the plan names no build account at all, so
+	// the build class's half of the address set has nothing to hang on.
 	for _, unwanted := range []string{
+		"google_secret_manager_secret_iam_member.build[",
 		"google_secret_manager_secret_iam_member.service[",
+		"google_cloud_run_v2_service_iam_member.build_credentials[",
 	} {
 		if slices.ContainsFunc(got, func(a string) bool { return strings.Contains(a, unwanted) }) {
-			t.Errorf("the vertex repository's addresses name %s, which a real plan of its root does not: the service serves this repository nothing, so it is granted none of its containers (D3326, F17)", unwanted)
+			t.Errorf("the vertex repository's addresses name %s, which no spec plans any more: the repository builds no image of its own (D3817)", unwanted)
 		}
-	}
-	// And the build account's own invoker grant is there (IS6): the vertex
-	// repository's build request names no secret either, because the container
-	// it would otherwise name is the installation's fugaro_p_<name> copy, which
-	// this release stopped deriving (D3324), so its build fetches at the address
-	// exactly as a served repository's does.
-	if want := `module.repo.google_cloud_run_v2_service_iam_member.build_credentials[0]`; !slices.Contains(got, want) {
-		t.Errorf("the vertex repository's addresses are missing %s, which a real plan of its root has: its build names no secret of its own, so its credential step fetches at the service's address (IS6, B4.5)", want)
 	}
 }
 
@@ -2711,30 +2652,9 @@ func TestWorkflowSecretsServedForVertex(t *testing.T) {
 	for _, key := range slices.Sorted(maps.Keys(on.Workflows)) {
 		wantGained = append(wantGained, `module.repo.module.workflow[`+strconv.Quote(key)+`].`+invoker)
 	}
-	// And the build account's own invoker grant on the same service (IS6): the
-	// vertex repository's build request names no secret either — the container
-	// it would otherwise name is the installation's fugaro_p_<name> copy, which
-	// this release stopped deriving (D3324) — so its credential step fetches at
-	// the address exactly as a served repository's does, and an account that
-	// could not call the service is a build whose clone step has no credential.
-	if config.BuildServesClass(config.BuildSecretClassBuild) {
-		wantGained = append(wantGained, `module.repo.google_cloud_run_v2_service_iam_member.build_credentials[0]`)
-	}
 	slices.Sort(wantGained)
 	if !slices.Equal(gained, wantGained) {
-		t.Errorf("the vertex repository's root gained %v over the same repository with no service (missing: %v), want exactly the job invoker grants and the build account's own %v: those are the ones D3326's address adds, and a vertex run reads no credential of the service's so nothing else of its may move (F17, G7, IS6)", gained, missingFrom(wantGained, gained), wantGained)
-	}
-	// The other direction, and the half IS6 adds: the build account's own
-	// secret-level accessors leave with the address, while the same repository
-	// with no service keeps every one of them.
-	const buildAccessor = `module.repo.google_secret_manager_secret_iam_member.build[`
-	if !slices.ContainsFunc(off.Addresses(), func(a string) bool { return strings.Contains(a, buildAccessor) }) {
-		t.Fatal("the unswitched fixture names no build accessor: there would be none for the address to take away, and the assertion below would hold for the wrong reason")
-	}
-	for _, a := range on.Addresses() {
-		if strings.Contains(a, buildAccessor) {
-			t.Errorf("the vertex repository's root still names the build account's accessor %s: its build request names no secret at all, because the container behind that accessor is the installation's fugaro_p_<name> copy, which this release stopped deriving (IS6, D3324, D2077)", a)
-		}
+		t.Errorf("the vertex repository's root gained %v over the same repository with no service (missing: %v), want exactly the job invoker grants %v: those are the ones D3326's address adds, and a vertex run reads no credential of the service's so nothing else of its may move (F17, G7). The build account's own grants are not here any more: no spec plans a build account (D3817)", gained, missingFrom(wantGained, gained), wantGained)
 	}
 	if slices.ContainsFunc(on.Addresses(), func(a string) bool {
 		return strings.Contains(a, "google_secret_manager_secret_iam_member.service[")
@@ -3246,107 +3166,6 @@ func serveBuildClass(t *testing.T) {
 	t.Cleanup(func() { config.BuildServedSecretClasses = saved })
 }
 
-// TestEmptyBuildListChangesNothing is the build flip's inert state pinned
-// (B4.9, D2076, D2077): while config.BuildServedSecretClasses is empty no
-// build takes anything from the credentials service, so a switched repository
-// plans exactly what it planned before — the build account's accessor list
-// with the provider credential and the workflow's own build secret in it, and
-// the check job's own mount of the git credential, with the redaction list
-// that follows it.
-//
-// The list is cleared here and restored afterwards rather than assumed empty,
-// so this is the same test in the flip's first commit and its second: it is
-// the counterfactual the filled pair below is read against.
-func TestEmptyBuildListChangesNothing(t *testing.T) {
-	saved := config.BuildServedSecretClasses
-	config.BuildServedSecretClasses = nil
-	t.Cleanup(func() { config.BuildServedSecretClasses = saved })
-
-	off := vaultSpecUnswitched(t)
-	on := repoRootServed(t, repoRootCascadeAgent, repoRootServedLC, config.BudgetEnforce)
-	if on.Installation.CredentialsService == nil {
-		t.Fatal("the fixture is not on the switch: nothing below would be about a switched repository")
-	}
-	if off.Check == nil || on.Check == nil {
-		t.Fatal("the fixture plans no check job: the check's own mount is half of what this flip moves")
-	}
-	if got, want := on.BuildSecrets, off.BuildSecrets; !slices.Equal(got, want) {
-		t.Errorf("the switched repository's build secrets are %v, want the unswitched one's %v: with the class list empty no build is served, so the build account's accessor list does not move (D147's shape, D2076)", got, want)
-	}
-	if !slices.Contains(on.BuildSecrets, config.BitbucketSecret) && !slices.Contains(on.BuildSecrets, "github-app-key") {
-		t.Errorf("the fixture's build secrets are %v and name no provider credential: the test would be vacuous", on.BuildSecrets)
-	}
-	if !maps.Equal(on.Check.SecretEnv, off.Check.SecretEnv) {
-		t.Errorf("the switched repository's check job mounts %v, want the unswitched one's %v: the class list is empty, so the job keeps the credential it mounts and fetches nothing", on.Check.SecretEnv, off.Check.SecretEnv)
-	}
-	if got, want := on.Check.Env[runner.SecretEnvsVar], redactionEnvs(on.Check.SecretEnv); got != want {
-		t.Errorf("the switched check job's %s = %q, want %q: a mount that moved without its redaction entry is one the run would print", runner.SecretEnvsVar, got, want)
-	}
-	if _, named := on.Check.Env[providers.EnvCredentialsServiceURL]; named {
-		t.Errorf("the switched check job's environment names a credentials service (%v): with no class served the job mounts its credential and asks nobody for it", on.Check.Env)
-	}
-	if got, want := buildAccessors(on), buildAccessors(off); !slices.Equal(got, want) {
-		t.Errorf("the switched repository's build account holds the accessors %v, want %v: no build named a service, so no accessor moves", got, want)
-	}
-}
-
-// TestFilledBuildListDropsTheBuildAccessor is B4.9's flip pinned where it
-// holds: the class list is filled, so a repository the credentials service
-// serves plans its build account without a single secretAccessor — the
-// request names no secret for it to read (gcp.BuildRequest, whose own test
-// holds the request half) and the check job's mount goes with it (check.tf) —
-// while a repository the switch holds off keeps every one of them.
-func TestFilledBuildListDropsTheBuildAccessor(t *testing.T) {
-	serveBuildClass(t)
-	off := vaultSpecUnswitched(t)
-	on := repoRootServed(t, repoRootCascadeAgent, repoRootVaultLC, config.BudgetEnforce)
-	if on.Installation.CredentialsService == nil {
-		t.Fatal("the fixture is not on the switch: nothing below would be about a switched repository")
-	}
-	if len(buildAccessors(off)) == 0 {
-		t.Fatalf("the unswitched fixture's build account holds no accessor at all: the test would be vacuous")
-	}
-	if got := buildAccessors(on); len(got) != 0 {
-		t.Errorf("the switched repository's build account holds the accessors %v, want none: the request names no secret, so an accessor kept here is one nothing reads (D2076)", got)
-	}
-	if got := on.BuildSecrets; len(got) != 0 {
-		t.Errorf("the switched repository's build secrets are %v, want none: the tfvars answer is the module's for_each, and the two are one list", got)
-	}
-	if got, want := buildAccessors(off), buildAccessors(vaultSpecUnswitched(t)); !slices.Equal(got, want) {
-		t.Errorf("an unswitched repository's build accessors are %v and then %v: the flip moves a served repository's list alone (G9, D147)", got, want)
-	}
-}
-
-// TestFilledBuildListDropsTheCheckMounts is the check job's half of the same
-// flip: the daily check runs as the build account, so the accessor its mount
-// of the repository's git credential is read under is the one the class
-// "build" takes away — the mount goes with either class (C2.3) and the job
-// fetches the credential from the service instead, which is what the address
-// its environment now carries is for (B4.5's checkGitCredential).
-func TestFilledBuildListDropsTheCheckMounts(t *testing.T) {
-	serveBuildClass(t)
-	off := vaultSpecUnswitched(t)
-	on := repoRootServed(t, repoRootCascadeAgent, repoRootServedLC, config.BudgetEnforce)
-	if off.Check == nil || on.Check == nil {
-		t.Fatal("the fixture plans no check job: nothing below would be about its mounts")
-	}
-	if len(off.Check.SecretEnv) == 0 {
-		t.Fatalf("the unswitched fixture's check job mounts nothing: the test would be vacuous")
-	}
-	if len(on.Check.SecretEnv) != 0 {
-		t.Errorf("the switched repository's check job mounts %v, want none: the job runs as the build account, whose accessor on the credential the same flip takes away, and Cloud Run refuses a job that mounts a secret its account may not read (C2.3)", on.Check.SecretEnv)
-	}
-	if got := on.Check.Env[runner.SecretEnvsVar]; got != redactionEnvs(on.Check.SecretEnv) {
-		t.Errorf("the switched check job's %s = %q, want %q: the list follows the mounts", runner.SecretEnvsVar, got, redactionEnvs(on.Check.SecretEnv))
-	}
-	if got := on.Check.Env[providers.EnvCredentialsServiceURL]; got != "https://fugaro-credentials-123456789012.us-east5.run.app" {
-		t.Errorf("the switched check job's %s = %q, want the installation's service: the job mounts no credential, so the address is the only way it can fetch one (B4.5, D2076)", providers.EnvCredentialsServiceURL, got)
-	}
-	if !maps.Equal(off.Check.SecretEnv, map[string]string{"FUGARO_GITHUB_APP_PRIVATE_KEY": "github-app-key"}) {
-		t.Errorf("the unswitched repository's check job mounts %v: a repository the switch holds off keeps the mount and reads it itself (G9, D147)", off.Check.SecretEnv)
-	}
-}
-
 // moduleResources are the resource blocks the repository's own modules
 // declare, as "type.name", for the modules a repository root includes. The
 // repository module was the other entry until ground-rules UO6 deleted it with
@@ -3754,57 +3573,6 @@ func TestEmptyProxiedListKeepsTheMountAndAccessor(t *testing.T) {
 		if !slices.Contains(s.spec.Addresses(), bitbucketTokenAccessor) {
 			t.Errorf("%s produces no %s, want the job's own accessor kept: the flip's accessor half is the list too", s.what, bitbucketTokenAccessor)
 		}
-	}
-}
-
-// TestFilledProxiedListDropsMountAndAccessor is what the flip buys, read off
-// config.ProxiedGitSecretNames as the tree spells it: a proxied repository's
-// job gives up the mount, the secret id and the redaction entry, and the plan
-// gives up the account's accessor on it — together, always, because a container
-// that still mounted a secret its account cannot resolve is a job Cloud Run
-// refuses to create. The check job kept its own until S4, because it runs as
-// the build account and cloned with the token (D148, F3); B4.9 is that
-// release, so the check job gives the mount up too and fetches the credential
-// at the service, which is what its environment now names. The guard below is
-// the list's own half: with it emptied again the mount and the accessor come
-// back, which TestEmptyProxiedListKeepsTheMountAndAccessor reads.
-func TestFilledProxiedListDropsMountAndAccessor(t *testing.T) {
-	if !slices.Contains(config.ProxiedGitSecretNames, config.BitbucketSecret) {
-		t.Fatalf("config.ProxiedGitSecretNames = %v does not name %s: the flip is B1.13 part two, and until it fills the list a proxied repository's job keeps the mount and the accessor this test is written to see go", config.ProxiedGitSecretNames, config.BitbucketSecret)
-	}
-	spec, err := Repo(proxiedSandboxInputs(t, proxiedLocalEntry, publishedNode(t, true, "acme/sandbox")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !spec.BitbucketProxied {
-		t.Fatal("BitbucketProxied = false for a repository the node admits with proxy: true: the assertions below would pass vacuously")
-	}
-	if got := spec.Workflows["web"].SecretEnv[bitbucketTokenEnv]; got != config.BitbucketSecret {
-		t.Fatalf("the spec's web job mounts %s -> %q, want %s: the fixture must carry the mount the drop takes away", bitbucketTokenEnv, got, config.BitbucketSecret)
-	}
-	f := newCloud(t)
-	ready, _, _ := readinessOf(t, f, spec)
-	ws := ready.Workflows["web"]
-	if _, mounted := ws.SecretEnv[bitbucketTokenEnv]; mounted {
-		t.Errorf("a proxied repository's job still mounts %s -> %q: the service holds the token for it, so the account keeps no accessor and the mount goes with it (D500, D502)", bitbucketTokenEnv, ws.SecretEnv[bitbucketTokenEnv])
-	}
-	if id, named := ws.SecretIDs[config.BitbucketSecret]; named {
-		t.Errorf("a proxied repository's job still names the token's secret %q, want none: it has no mount of it left to point at", id)
-	}
-	if got := ws.Env[runner.SecretEnvsVar]; strings.Contains(got, bitbucketTokenEnv) {
-		t.Errorf("a proxied repository's job's %s = %q, want the variables that are left: the redactor masks exactly what the job mounts", runner.SecretEnvsVar, got)
-	}
-	if slices.Contains(ready.Addresses(), bitbucketTokenAccessor) {
-		t.Errorf("the plan still produces %s, want it gone: the job's account reads no token, so it needs no accessor on one (D500, G1)", bitbucketTokenAccessor)
-	}
-	if ready.Secrets[config.BitbucketSecret] == "" {
-		t.Error("the token's container left rs.Secrets: the build account clones with it and its versions are the operator's to store (D148, F3)")
-	}
-	if ready.Check == nil {
-		t.Fatal("the fixture deploys no check job: the assertion below would pass vacuously")
-	}
-	if got, mounted := ready.Check.SecretEnv[bitbucketTokenEnv]; mounted {
-		t.Errorf("the check job's SecretEnv = %v, want no %s mount: it runs as the build account, whose accessor on the token B4.9's flip takes away with the build's own (D2076, C2.3) — and D148's 'the check job keeps its own' is what that release supersedes", ready.Check.SecretEnv, got)
 	}
 }
 
@@ -4551,45 +4319,6 @@ func TestSpecCatalogOnlyRepoNeedsNoBaseImage(t *testing.T) {
 	}
 	if rs.Check != nil {
 		t.Errorf("the repository has a daily image check job %s, want none: every workflow runs a catalog entry", rs.Check.Job)
-	}
-}
-
-// TestSpecCheckCoversTheWorkflowsWithoutACatalogImage: the exclusion is per
-// workflow, not per repository. The project marks no default, which is the one
-// state a workflow that names no entry and needs no tag is not the selection's
-// (O4 b): its job keeps the image this project builds for it, so the repository
-// keeps its daily check and the check covers that workflow alone.
-//
-// The default is what it turns on: with one marked, every workflow of the file
-// runs it whatever its own keys say (D1900), and no workflow of the repository
-// is left for the check. That is why the entry standard is unmarked here and
-// bare — the workflow that names nothing — is pinned instead of left alone.
-//
-// Every entry here is one Fugaro builds, so that the one workflow the check
-// covers is not the catalog's for the reason this test is about: a built
-// entry's image is the catalog's own to rebuild, and the check's own rules are
-// what this test reads.
-func TestSpecCheckCoversTheWorkflowsWithoutACatalogImage(t *testing.T) {
-	entries := catalogEntries()
-	for i := range entries {
-		if entries[i].Name == "standard" {
-			entries[i].Default = false
-		}
-	}
-	in := catalogInputs(t, &config.Catalog{Entries: entries})
-	w := in.Cfg.Workflows["api"]
-	w.Needs = nil
-	w.Image = config.Image{Tools: config.MiseTools{"node": "24"}}
-	in.Cfg.Workflows["api"] = w
-	bare := in.Cfg.Workflows["bare"]
-	bare.ImageName = "standard"
-	in.Cfg.Workflows["bare"] = bare
-	rs, err := Repo(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rs.Check == nil || !slices.Equal(rs.Check.Workflows, []string{"api"}) {
-		t.Fatalf("the daily check covers %v, want only the workflow that builds an image of its own", rs.Check)
 	}
 }
 
