@@ -2037,9 +2037,18 @@ func withCraft(c config.Crafts, name string, craft config.Craft) config.Crafts {
 // (CredentialCascade), and a block written with every member absent is no
 // statement at all (credentialsStated), the crafts block's own rule — and a
 // config that states the block wins member by member, because a file that
-// writes `wait_threshold` has said nothing about the fallback and a publish
-// that read the silence as "the default" would put a project back on
-// oauth-only for a block nobody meant to change.
+// writes `backoff.cap` has said nothing about the initial and a publish that
+// read the silence as "the default" would put a project back on the schedule
+// nobody meant to change.
+//
+// The two members R4 retired, `fallback` and `wait_threshold`, are never
+// written: the chain of the routing table's entry carries what they decided, so
+// a file that still states one is read by the migration alone
+// (update_routing_migrate) and a publish that wrote it would hand every run a
+// spend the node did not hold — the grant D2617 fences, which this write no
+// longer needs to be. A block those two were all it stated is no statement at
+// all, the rule RetireRelease2Members applies to the file itself, so the node's
+// own block is kept whole.
 //
 // The block's own type is carried rather than a value per key, and the two
 // pointer members are why: a written `false` for
@@ -2053,13 +2062,8 @@ func publishedCredentials(lc *localcfg.Config, node *projectpolicy.Credentials) 
 		return node
 	}
 	out := *lc.CredentialCascade
+	out.Fallback, out.WaitThreshold = "", ""
 	if node != nil {
-		if out.Fallback == "" {
-			out.Fallback = node.Fallback
-		}
-		if out.WaitThreshold == "" {
-			out.WaitThreshold = node.WaitThreshold
-		}
 		switch {
 		case out.Backoff == nil:
 			out.Backoff = node.Backoff
@@ -2087,13 +2091,15 @@ func publishedCredentials(lc *localcfg.Config, node *projectpolicy.Credentials) 
 	return &out
 }
 
-// credentialsStated is whether a cascade block states a member at all, one
-// level down included: a block written with every member absent — and a
-// `backoff:` written with both of its own absent — is no statement, the crafts
-// block's rule ("a block that sets no craft is no block"). It is what keeps a
-// publish from writing an empty member: the database keeps none for an empty
-// object, so a publish that wrote one would report a difference against the
-// node it just wrote on every run after it (the HARD RULE's own loss).
+// credentialsStated is whether a cascade block states a member a publish would
+// write at all, one level down included: a block written with every member
+// absent — and a `backoff:` written with both of its own absent — is no
+// statement, the crafts block's rule ("a block that sets no craft is no
+// block"), and so is one whose only members are the two R4 retired
+// (publishedCredentials). It is what keeps a publish from writing an empty
+// member: the database keeps none for an empty object, so a publish that wrote
+// one would report a difference against the node it just wrote on every run
+// after it (the HARD RULE's own loss).
 func credentialsStated(c *projectpolicy.Credentials) bool {
 	if c == nil {
 		return false
@@ -2101,8 +2107,7 @@ func credentialsStated(c *projectpolicy.Credentials) bool {
 	if c.Backoff != nil && (c.Backoff.Initial != "" || c.Backoff.Cap != "") {
 		return true
 	}
-	return c.Fallback != "" || c.WaitThreshold != "" ||
-		c.StopAfterExhaustionPerWindow != nil || c.ConcurrencyPerToken != nil
+	return c.StopAfterExhaustionPerWindow != nil || c.ConcurrencyPerToken != nil
 }
 
 // publishedModelGrades is the model_grades block the node is written with: the

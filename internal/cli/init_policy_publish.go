@@ -1206,8 +1206,8 @@ func policyAccountWidening(old, new *projectpolicy.Policy) []policyCeiling {
 // node it replaces carries them not at all or carries another value: a
 // credential the node does not name, a credential whose type changes, a pool the
 // node does not name or one whose members, strategy, owner or users change, a
-// craft's access, a member of the cascade (its fallback, its threshold, its
-// backoff and D142's two controls), and a model grade's access.
+// craft's access, a member of the cascade (its backoff and D142's two controls),
+// and a model grade's access.
 //
 // They are the node's spending and egress grant (F12/D1628, D2617): a credential
 // is a token a run's calls go out on, a pool is the set of them a craft may be

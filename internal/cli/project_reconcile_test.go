@@ -137,14 +137,17 @@ func TestReconcileSilenceKeepsTheNode(t *testing.T) {
 // TestReconcileWrittenValueWinsFieldByField: a member the file writes is the
 // member the node is written with, and the members it leaves out are the
 // node's — one block at a time and one half of a value at a time (D2607). A
-// file that writes `wait_threshold` has said nothing about the fallback, and a
+// file that writes `backoff.initial` has said nothing about the cap, and a
 // publish that read that silence as "the default" would put a project back on
-// oauth-only for a block nobody meant to change; a grade written with a model
-// and no access keeps the access the node serves it on.
+// a schedule nobody meant to change; a grade written with a model and no access
+// keeps the access the node serves it on. The two members R4 retired are the
+// one exception, and the reason this test names them: a publish never writes
+// one, so the file's `wait_threshold` and the node's `fallback` are both gone
+// from the block it writes.
 func TestReconcileWrittenValueWinsFieldByField(t *testing.T) {
 	f := newProjectFixture(t, "")
 	reconciledNode(t, f)
-	rewriteProjectConfig(t, f, "credential_cascade: { wait_threshold: 90s }\n"+
+	rewriteProjectConfig(t, f, "credential_cascade: { backoff: { initial: 2s } }\n"+
 		"model_grades:\n  strong: { model: claude-opus-5-5 }\n"+
 		"credentials:\n  - { name: node-main, type: anthropic }\n"+
 		"pools:\n  - { name: node-pool, members: [node-main] }\n"+
@@ -157,14 +160,17 @@ func TestReconcileWrittenValueWinsFieldByField(t *testing.T) {
 	if p.Credentials == nil {
 		t.Fatal("the publish dropped the cascade the node carried")
 	}
-	if got := p.Credentials.WaitThreshold; got != "90s" {
-		t.Errorf("credentials.wait_threshold = %q, want the file's 90s", got)
+	if p.Credentials.Backoff == nil || p.Credentials.Backoff.Initial != "2s" {
+		t.Errorf("credentials.backoff = %+v, want the file's 2s initial", p.Credentials.Backoff)
 	}
-	if got := p.Credentials.Fallback; got != projectpolicy.FallbackAuto {
-		t.Errorf("credentials.fallback = %q, want the node's %s: the file says nothing about it", got, projectpolicy.FallbackAuto)
+	if got := p.Credentials.Backoff.Cap; got != "30s" {
+		t.Errorf("credentials.backoff.cap = %q, want the node's 30s: the file says nothing about it", got)
 	}
-	if p.Credentials.Backoff == nil || p.Credentials.Backoff.Initial != "1s" || p.Credentials.Backoff.Cap != "30s" {
-		t.Errorf("credentials.backoff = %+v, want the node's 1s/30s", p.Credentials.Backoff)
+	if got := p.Credentials.Fallback; got != "" {
+		t.Errorf("credentials.fallback = %q, want it unwritten: the publish writes no member R4 retired", got)
+	}
+	if got := p.Credentials.WaitThreshold; got != "" {
+		t.Errorf("credentials.wait_threshold = %q, want it unwritten: the publish writes no member R4 retired", got)
 	}
 	if p.Credentials.StopAfterExhaustionPerWindow == nil || !*p.Credentials.StopAfterExhaustionPerWindow {
 		t.Errorf("credentials.stop_after_exhaustion_per_window = %v, want the node's true", p.Credentials.StopAfterExhaustionPerWindow)
@@ -260,17 +266,18 @@ func TestReconcileFirstRunNeverDeletes(t *testing.T) {
 	f := newProjectFixture(t, "")
 	reconciledNode(t, f)
 	before := reconciledMembersOf(t, f)
-	rewriteProjectConfig(t, f, "credential_cascade: { wait_threshold: 90s }\n")
+	rewriteProjectConfig(t, f, "credential_cascade: { backoff: { initial: 2s } }\n")
 
 	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatalf("the publish was refused: %v\n%s", err, out)
 	}
 	p := publishedPolicy(t, f)
-	if p.Credentials == nil || p.Credentials.WaitThreshold != "90s" {
-		t.Fatalf("credentials = %+v, want the threshold the file writes", p.Credentials)
+	if p.Credentials == nil || p.Credentials.Backoff == nil ||
+		p.Credentials.Backoff.Initial != "2s" || p.Credentials.Backoff.Cap != "30s" {
+		t.Fatalf("credentials = %+v, want the file's initial on the node's cap", p.Credentials)
 	}
-	if p.Credentials.Fallback != projectpolicy.FallbackAuto {
-		t.Errorf("credentials.fallback = %q, want the node's %s", p.Credentials.Fallback, projectpolicy.FallbackAuto)
+	if p.Credentials.Fallback != "" || p.Credentials.WaitThreshold != "" {
+		t.Errorf("credentials = %+v, want no member R4 retired: a publish writes none", p.Credentials)
 	}
 	after := reconciledMembersOf(t, f)
 	delete(before, "credentials")
@@ -410,7 +417,7 @@ func TestOwnerlessLocalPoolIsSkippedNotRefused(t *testing.T) {
 // leave a project whose node depends on which command the operator ran, which
 // is the state this release exists to remove (D2607).
 func TestPolicyPublishAndUpdateReconcileTheSameNode(t *testing.T) {
-	extra := "credential_cascade: { wait_threshold: 90s }\n" +
+	extra := "credential_cascade: { backoff: { initial: 2s } }\n" +
 		"model_grades:\n  strong: { model: claude-opus-5-5 }\n" +
 		"credentials:\n  - { name: acme-main, type: openrouter }\n" +
 		"pools:\n  - { name: node-pool, members: [acme-main], owner: owner@example.com }\n" +
@@ -438,8 +445,12 @@ func TestPolicyPublishAndUpdateReconcileTheSameNode(t *testing.T) {
 		t.Errorf("the two doors reconciled one config into two nodes:\nupdate   %s\npublish  %s", byStage, byDoor)
 	}
 	p := publishedPolicy(t, stage)
-	if p.Credentials == nil || p.Credentials.WaitThreshold != "90s" || p.Credentials.Fallback != projectpolicy.FallbackAuto {
-		t.Errorf("credentials = %+v, want the file's threshold and the node's fallback", p.Credentials)
+	if p.Credentials == nil || p.Credentials.Backoff == nil ||
+		p.Credentials.Backoff.Initial != "2s" || p.Credentials.Backoff.Cap != "30s" {
+		t.Errorf("credentials = %+v, want the file's initial on the node's cap", p.Credentials)
+	}
+	if p.Credentials.Fallback != "" || p.Credentials.WaitThreshold != "" {
+		t.Errorf("credentials = %+v, want no member R4 retired: a publish writes none", p.Credentials)
 	}
 	if got := p.ModelGrades.Of(config.GradeStrong); got.Model != "claude-opus-5-5" || got.Access != "node-main" {
 		t.Errorf("model_grades.strong = %+v, want the file's model and the node's access", got)
