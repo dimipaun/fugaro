@@ -79,6 +79,7 @@ func TestExecInDerivedImage(t *testing.T) {
 		"  review_rounds: 2\n  models: { coder: claude-sonnet-5-5, reviewer: claude-sonnet-5-5, background: claude-haiku-4-5 }\n", 1)
 	files["fugaro.yaml"] = strings.Replace(files["fugaro.yaml"], "  app:\n",
 		"  app:\n    image:\n      setup: [\"mkdir -p build && echo warm > build/warm-marker\"]\n", 1)
+	files, layer := liftPins(files)
 	remote := testutil.NewRemote(t, files)
 
 	// Build the derived image from a developer-style clone.
@@ -105,7 +106,7 @@ func TestExecInDerivedImage(t *testing.T) {
 	claude := testutil.LinuxBinary(t, "github.com/dimipaun/fugaro/internal/agent/fakeclaude", claudeDir, "claude")
 	testutil.WriteFiles(t, run, map[string]string{
 		"claude/script.json": `{"calls":[` + implementWarm + `,` + reviewShip + `]}`,
-		"task.json":          `{"version":1,"run_id":"` + runID + `","repo":"acme/app","ref":"main","task":"Add a feature"}`,
+		"task.json":          string(taskJSON(t, layer)),
 		"fails":              "",
 		// The bare remote belongs to the host user, and git in the container
 		// runs as uid 1000, so it needs safe.directory. It is set through
