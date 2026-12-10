@@ -822,7 +822,7 @@ func TestUpdateNamesARepositorysLiftedKeys(t *testing.T) {
 	// directory: the document the Layer stage publishes, and the one a run of
 	// the repository resolves against.
 	layerPath := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initRepoProjectName+".layer.yaml")
-	shell := []byte("version: 1\nproject: " + initRepoProjectName + "\ngcp_project: " + initRepoProject + "\n")
+	shell := []byte("# the owner's own file, so it is no shell and is published\nversion: 1\nproject: " + initRepoProjectName + "\ngcp_project: " + initRepoProject + "\n")
 	if err := os.WriteFile(layerPath, shell, 0o600); err != nil {
 		t.Fatal(err)
 	}
