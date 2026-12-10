@@ -190,13 +190,14 @@ landed.
 ## G5. The layer write publishes through `update` (D1176). **SEC**
 
 - **Interface.** `fugaro update`'s Layer stage publishes a layer file a writer here has just written,
-  idempotently: an unchanged file is a no-op that says so, and the stage is **skipped** when there is no
-  local layer file. `fugaro config publish` (`internal/cli/config_publish.go:27`) keeps its behaviour and
+  idempotently: an unchanged file is a no-op that says so, and with no local layer file and nothing
+  published it writes the minimal one (`version`, `project`, `gcp_project`) for a writer here to fill in.
+  `fugaro config publish` (`internal/cli/config_publish.go:27`) keeps its behaviour and
   its generation record (`:255`).
 - **Red step.** `TestUpdatePublishesALayerFileAWriterJustWrote` — a layer file written through the write
   path, then `update`'s Layer stage, then the published object carries the entry — which fails today
   because the stage does not publish a local edit. Then `TestUpdateLayerStageIsANoOpWhenNothingChanged`
-  and `TestUpdateLayerStageSkipsWhenNoLayerFile`.
+  and `TestUpdateLayerStageWithNoLayerFile`.
 - **Files (≤6).** `internal/cli/init.go` (the Layer stage), `internal/cli/config_publish.go` (its
   `publishLayer` **called, never copied**), a new `internal/cli/update_layer.go` if the call site needs
   one, and the tests. Hermetic: `internal/gcpfake`, `t.TempDir()`.

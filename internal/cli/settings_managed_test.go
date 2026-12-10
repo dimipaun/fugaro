@@ -427,7 +427,11 @@ func TestSettingsSetManagedRefusesAStaleLayerByTheGate(t *testing.T) {
 func TestSettingsSetManagedAdmitsALayerWrittenFromThePublishedGeneration(t *testing.T) {
 	r := newSettingsManagedRig(t, settingsMarksManaged)
 	publishedLayer(t, r.cloudFixture, managedLayer)
-	path := settingsManagedLayerFile(t, minimalAnchored)
+	// The published object's own bytes: the three anchors plus the round count
+	// this machine wrote from it. The bare minimalAnchored is the file `fugaro
+	// update` writes when nothing is published, which a write here refuses once
+	// a layer is (init_layer_stage.go's writeShell).
+	path := settingsManagedLayerFile(t, managedLayer)
 	// Off GCS every object's generation is the zero blobx documents, so a file
 	// recorded from generation 0 is a file this machine wrote from the
 	// published object — the state an owner's own edit starts from.

@@ -308,12 +308,11 @@ installation that has never had one.
   file appears with the published bytes, mode 0600, and the update says what it wrote),
   `TestUpdateSeedWritesNothingWhenTheLocalFileExists` (an owner's file is never overwritten by the
   seed, even when it differs — that is the publish half's job, after a diff),
-  `TestUpdateSeedWritesNothingWhenNoLayerIsPublished` (the first `update` of a project that has never
-  published one leaves no empty file behind),
+  `TestUpdateWritesTheMinimalLayerFileWhenNoneIsPublished` (the first `update` of a project that has
+  never published one leaves the three-anchor file behind and publishes nothing, and a second `update`
+  reads it as no file of the owner's and leaves it as it is),
   `TestUpdatePublishesTheProjectLayerWhenItIsUnpublished` (the diff is printed, the object is
   written once, the fan-out runs),
-  `TestUpdateLayerStageSkipsWithNoLocalFileAndNoPublishedLayer` (the one case where there is nothing
-  to seed from and nothing to publish, said in a sentence),
   `TestUpdateLayerStageRefusesAFileThatDoesNotParse`,
   `TestUpdateLayerStageRefusesExecutableChangesWithoutTheFlag` (the same banner and refusal
   `config publish` gives), `TestUpdateLayerStageAppliesNothingInAnAgentSession`,

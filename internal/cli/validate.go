@@ -2260,6 +2260,24 @@ func newValidateCmd() *cobra.Command {
 					}
 				}
 			}
+			// A file that names a project but no gcp_project: resolves with no
+			// project layer (decision L9): none of the layer applies, and a role
+			// it would have pinned reads as missing. Name the cause once. As a
+			// problem — first, before the lines it explains — when it explains
+			// one: "set it" would send the operator to a pin the project layer
+			// was to supply, and the fix is the anchor the layer needs. As a
+			// warning otherwise, where the file has nothing else to report and
+			// silence would read as the layer applying.
+			if cause := layerUnappliedCause(data); cause != "" {
+				if missing := missingModelProblems(problems); len(missing) > 0 {
+					for _, i := range missing {
+						problems[i].Message = "is required with a budget: no project layer applies (its fugaro.yaml needs gcp_project:)"
+					}
+					problems = append([]config.Problem{{Path: "project layer", Message: cause}}, problems...)
+				} else {
+					warnings = append(warnings, config.Problem{Path: "project layer", Message: cause})
+				}
+			}
 			if lcErr != nil {
 				// Prepended, not appended: this is the reason the lines below it
 				// said less — there is no switch to resolve, and the budget and
@@ -2334,4 +2352,31 @@ func usesProfiles(c *config.Config) bool {
 		}
 	}
 	return false
+}
+
+// layerUnappliedCause is the sentence naming why no project layer applies to a
+// fugaro.yaml that names a project but no gcp_project: — the anchor a layer is
+// matched against (decision L9) — in the words `fugaro config layer` uses. ""
+// when the file is not in that state, and "" too when gcp_project: is present
+// but malformed: the file's own rule already names that value.
+func layerUnappliedCause(data []byte) string {
+	project, perr := config.ProjectOf(data)
+	gcp, gerr := config.GCPProjectOf(data)
+	if perr != nil || gerr != nil || project == "" || gcp != "" {
+		return ""
+	}
+	return "no project layer applies to this checkout (its fugaro.yaml needs gcp_project:, and the project must publish one with fugaro config publish)"
+}
+
+// missingModelProblems are the indices of the "is required with a budget"
+// findings in ps: the pins a project layer would have set, which is what
+// layerUnappliedCause explains when the layer did not apply.
+func missingModelProblems(ps []config.Problem) []int {
+	var idx []int
+	for i, p := range ps {
+		if strings.HasPrefix(p.Message, "is required with a budget") {
+			idx = append(idx, i)
+		}
+	}
+	return idx
 }

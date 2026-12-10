@@ -121,9 +121,25 @@ func TestValidateWarnsNoLanguageRuntime(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("invalid JSON %q: %v", out, err)
 	}
-	if !got.Valid || len(got.Warnings) != 1 || got.Warnings[0].Path != "workflows.app" {
+	// The warnings about the project layer are the fixture's own and not what
+	// this test counts: a file that names a project and no gcp_project: is one
+	// no layer applies to (L9), which carries a warning of its own, and one
+	// whose layer is published carries the line naming it.
+	if rest := aside(got.Warnings); !got.Valid || len(rest) != 1 || rest[0].Path != "workflows.app" {
 		t.Fatalf("got %+v", got)
 	}
+}
+
+// aside drops the project layer's own warnings, which every validate over a
+// fixture whose file is anchored carries: what is left is what the test counts.
+func aside(ps []config.Problem) []config.Problem {
+	out := make([]config.Problem, 0, len(ps))
+	for _, p := range ps {
+		if p.Path != "project layer" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // cliImageKeysYAML is cliBaseYAML with the three baked-only keys a shared job
@@ -438,6 +454,55 @@ func TestValidateAppliesPinsWhenBudgetOn(t *testing.T) {
 	}
 }
 
+// TestValidateNamesTheUnappliedProjectLayer: a file that names a project but no
+// gcp_project: resolves with no project layer (decision L9), so every role the
+// layer pinned reads as unset. The line said "set it, or agent.model" — a pin
+// the project layer was to supply, sent back to the repository to write — and
+// nothing named the layer that did not apply. The cause is said once, first, in
+// the words `fugaro config layer` uses, and the finding it explains says so
+// instead.
+func TestValidateNamesTheUnappliedProjectLayer(t *testing.T) {
+	path := budgetProject(t, "budget: { mode: enforce, per_run_usd: 5 }\n", "  model: sonnet")
+	anchored := readFileString(t, path)
+	// budgetProject's file carries the anchor its layer is matched by; taking it
+	// back out is the state this test is about.
+	body := strings.Replace(anchored, "gcp_project: "+testutil.PinsGCPProject+"\n", "", 1)
+	if body == anchored {
+		t.Fatal("the fixture's file carries no anchor to remove")
+	}
+	out, err := validateProblems(t, writeRawConfig(t, body))
+	if ExitCode(err) != ExitUserError {
+		t.Fatalf("exit %d, want %d (err %v)\n%s", ExitCode(err), ExitUserError, err, out)
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	if !strings.Contains(first, "project layer: no project layer applies to this checkout (its fugaro.yaml needs gcp_project:") {
+		t.Errorf("the first line does not name the unapplied layer and the key the file lacks: %q\n%s", first, out)
+	}
+	if !strings.Contains(out, "agent.models.coder: is required with a budget: no project layer applies") {
+		t.Errorf("the missing-model finding does not point at the cause:\n%s", out)
+	}
+	if strings.Contains(out, "set it, or agent.model") {
+		t.Errorf("a finding the layer explains still sends the operator to a pin:\n%s", out)
+	}
+}
+
+// TestValidateWarnsWhenTheProjectLayerDoesNotApply: a file naming the project
+// with no gcp_project:, pinned and with no budget, so nothing is missing and
+// nothing else is reported. The layer still does not apply — its governance,
+// its rigor, its model pins — and a valid file that said nothing about that
+// would read as the layer applying. It is a warning, not a problem: the file
+// itself is complete, and what the anchor costs is the layer's other keys.
+func TestValidateWarnsWhenTheProjectLayerDoesNotApply(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	out, errOut, err := execute(t, "validate", writeRawConfig(t, cliPinnedYAML))
+	if err != nil {
+		t.Fatalf("a file with its own pins was refused: %v\n%s%s", err, out, errOut)
+	}
+	if !strings.Contains(errOut, "warning: project layer: no project layer applies to this checkout (its fugaro.yaml needs gcp_project:") {
+		t.Errorf("the warning does not name the unapplied layer and the key the file lacks:\n%s", errOut)
+	}
+}
+
 // TestValidateDoesNotClampTheProjectLayersGovernance: the ceiling a run's
 // governance keys are merged under still carries the project layer's block
 // (resolvePolicy puts it in the runner's first layer), but a build that links
@@ -620,19 +685,6 @@ func TestValidateNotOnDefaultBranchSaysSo(t *testing.T) {
 		t.Fatalf("on the default branch: exit %d, out %q, stderr %q, want the refusal carrying %q", ExitCode(err), out, errOut, model.Why)
 	}
 	testutil.Git(t, root, "checkout", "-q", "-b", "feature")
-	// The warnings about the project layer are the fixture's own, and not what
-	// this test counts: the file's models are the layer's since S1 (D3237), so
-	// this world publishes one, and every validate over it says which layer it
-	// resolved. What is left is the warning the test is about.
-	aside := func(ps []config.Problem) []config.Problem {
-		out := make([]config.Problem, 0, len(ps))
-		for _, p := range ps {
-			if p.Path != "project layer" {
-				out = append(out, p)
-			}
-		}
-		return out
-	}
 	// A file with no budget or token key has no policy to bound: no branch
 	// note. The one warning present (no mise config) is unrelated to it.
 	out, errOut, err := execute(t, "validate", "--json", file)
