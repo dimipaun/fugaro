@@ -21,9 +21,9 @@ import (
 // here rather than discovered later:
 //
 //   - `credentials.` — every row is either a map entry of the craft-credential
-//     block (`credentials.*.name`, `credentials.*.type`), a policy-layer cap
+//     block (`credentials.*.name`, `credentials.*.type`) or a policy-layer cap
 //     this machine's file does not state (`credentials.backoff.cap` and the
-//     seven beside it) or a key the accounts family owns (`credentials.fallback`);
+//     five beside it);
 //   - `clone_urls.` — the registry holds the block row `clone_urls` and no leaf
 //     under it, and the block is a shape with no value of its own, so a
 //     `clone_urls.` key is one a person writes with `fugaro project clone-url`.

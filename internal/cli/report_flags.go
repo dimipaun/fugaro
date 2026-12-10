@@ -23,9 +23,28 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/dimipaun/fugaro/internal/report"
 )
+
+// terminalWidth is how many columns the terminal a command's line in flight is
+// drawn on has: the reporter asks at every redraw, so a window dragged narrower
+// while a step runs is followed (#5121). A writer that is not a terminal, and a
+// size that cannot be read, are 0 — the reporter's "no width", which draws the
+// line whole. A variable, like the terminal seam beside it, so a test can stand
+// in for a terminal of its own.
+var terminalWidth = func(w io.Writer) int {
+	f, ok := w.(*os.File)
+	if !ok {
+		return 0
+	}
+	cols, _, err := term.GetSize(int(f.Fd()))
+	if err != nil || cols <= 0 {
+		return 0
+	}
+	return cols
+}
 
 // verboseFlag is the persistent flag's name, read by reporterFor and declared
 // by the root (newCoreRoot).
@@ -171,6 +190,7 @@ func openReporter(cmd *cobra.Command, name string, secrets func() []string, conv
 		Err:        cmd.ErrOrStderr(),
 		Getenv:     os.Getenv,
 		IsTerminal: writerIsTerminal,
+		Width:      terminalWidth,
 		Verbose:    boolFlag(cmd, verboseFlag),
 		JSON:       boolFlag(cmd, "json"),
 		NoColor:    boolFlag(cmd, "no-color"),

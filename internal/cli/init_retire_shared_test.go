@@ -78,8 +78,9 @@ type sharedRetireOpts struct {
 	// the repository is left the way one that was never applied is.
 	forget bool
 	// noTree is a workdir that holds no copy of the repository root the release
-	// behind wrote there: an installation that skipped that release, so the root
-	// it still has in its state is one this machine cannot take apart (D3457).
+	// behind wrote there: an installation that skipped that release. The
+	// retirement reads the state alone and prepares a destroy-only root of its
+	// own (#5124).
 	noTree bool
 }
 
@@ -341,7 +342,7 @@ func repoRootTreeFiles() map[string]string {
 // gcp/modules/repo from the binary, so the retirement of a root that release
 // applied opens the copy it wrote there (infra.ReuseWorkdir) instead of one
 // this binary would rebuild — and a workdir with no copy is a machine that
-// never ran that release, which retires nothing and says so (D3457).
+// never ran that release, which retires the root from the state alone (#5124).
 func seedRepoRootWorkdir(t *testing.T, slug string, files map[string]string) {
 	t.Helper()
 	wd, err := infra.RepoWorkdir(os.Getenv, initProject, slug)
@@ -501,12 +502,19 @@ func TestUpdateRetiresTheRepoJobsOfAMigratedRepo(t *testing.T) {
 // callsPlanDestroy is whether one of the run's plans was a destroy plan:
 // tf.TF.PlanDestroy's own flag, read off the fake's log.
 func callsPlanDestroy(calls [][]string) bool {
+	return len(planDestroys(calls)) > 0
+}
+
+// planDestroys are the destroy plans among calls: the same read, when a test
+// has to count them (a second update makes none).
+func planDestroys(calls [][]string) [][]string {
+	var out [][]string
 	for _, c := range calls {
 		if len(c) > 0 && c[0] == "plan" && slices.Contains(c, "-destroy") {
-			return true
+			out = append(out, c)
 		}
 	}
-	return false
+	return out
 }
 
 // TestUpdateRetiringARootLeavesItsSecretContainers: the containers hold the
@@ -626,35 +634,44 @@ func TestUpdateLiftsTheRegistryGuardTheReleaseBehindLeft(t *testing.T) {
 	}
 }
 
-// TestUpdateRetiresNothingWithoutTheReleaseBehind: D3457. The tree the
-// retirement runs against is the one the release behind wrote into the
-// repository's workdir, so an installation that skipped that release has no
-// copy of it — and no way to plan a destroy of the root it still has in its
-// state. That is one line naming the manual removal the release notes
-// describe, never a failed update (CLAUDE.md's HARD RULE), and it reaches
-// terraform not at all.
-func TestUpdateRetiresNothingWithoutTheReleaseBehind(t *testing.T) {
-	r := newSharedRetireRig(t, sharedRetireOpts{proxy: true, noTree: true})
+// TestUpdateRetiresARootWithoutTheReleaseBehind: #5124, on the checkout door.
+// The tree the retirement runs against is the one the release behind wrote into
+// the repository's workdir, and an installation that skipped that release holds
+// none. D3457 made that a line naming the manual removal the release notes
+// describe -- the one thing CLAUDE.md's HARD RULE forbids an update to leave
+// behind -- and the state is what closes it: the addresses it names are the
+// whole of what the root manages, so the update prepares a destroy-only root of
+// its own (infra.PrepareRepoDestroyWorkdir), plans the same destroy through the
+// same wrapper, and applies it. Nothing is asked and nothing is handed back.
+func TestUpdateRetiresARootWithoutTheReleaseBehind(t *testing.T) {
+	r := newSharedRetireRig(t, sharedRetireOpts{proxy: true, noTree: true, forget: true})
 	out, err := r.update(t)
 	if err != nil {
 		t.Fatalf("an update with no copy of the release behind's tree failed: %v\n%s", err, out)
 	}
-	want := "note: acme/sandbox's own root is not retired here: this machine holds no copy of the tree it was applied with; the release notes say how to remove it by hand"
-	if !strings.Contains(out, want) {
-		t.Errorf("the run does not name the missing tree and the manual removal the release notes describe:\n%s", out)
-	}
-	// No call names the repository's own state: the workdir holds no tree to
-	// plan against, so the run reaches terraform for that root not at all. The
-	// installation's own root is what this update is for and is not this
-	// check's business.
-	prefix := infra.RepoStatePrefix(r.slug)
-	for _, c := range r.calls(t) {
-		if slices.ContainsFunc(c, func(a string) bool { return strings.Contains(a, prefix) }) {
-			t.Errorf("terraform ran with %s, the repository's own state, for a root this machine holds no tree of: %q", prefix, c)
+	for _, absent := range []string{"holds no copy of the tree", "the release notes say how"} {
+		if strings.Contains(out, absent) {
+			t.Errorf("the run still hands the retirement back to the owner (%q):\n%s", absent, out)
 		}
 	}
-	if names := r.stateObjects(t); len(names) == 0 {
-		t.Fatal("the state object went, and nothing of this run may touch it without a tree to plan against")
+	if !callsPlanDestroy(r.calls(t)) {
+		t.Errorf("the run planned no destroy of the root the state still holds:\n%s", strings.Join(r.retireCalls(t), "\n"))
+	}
+	// The calls naming the repository's own state are the retirement's own: the
+	// init, the state read, the removal, the destroy plan and the apply.
+	prefix := infra.RepoStatePrefix(r.slug)
+	if !slices.ContainsFunc(r.calls(t), func(c []string) bool {
+		return slices.ContainsFunc(c, func(a string) bool { return strings.Contains(a, prefix) })
+	}) {
+		t.Errorf("no call names %s, so this root's own state was never read", prefix)
+	}
+	if names := r.stateObjects(t); len(names) != 0 {
+		t.Errorf("the retired repository still holds %v in gs://%s", names, initStateBucket)
+	}
+	for _, job := range []string{sharedWorkflowJobName, sharedCheckJobName} {
+		if r.run.HasJob(job) {
+			t.Errorf("%s is still there after the update, so the repository still runs on its own job", job)
+		}
 	}
 }
 

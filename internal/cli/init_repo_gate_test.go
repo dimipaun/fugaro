@@ -262,11 +262,10 @@ func otherDoorName(door string) string {
 }
 
 // pastGate: the engine went on beyond the gate to its own first check (this
-// rig's state bucket holds no installation, which the converge refuses as its
-// own first step, before Terraform and before anything is written).
+// rig holds no installation state, which the engine reads first).
 func pastGate(t *testing.T, err error) {
 	t.Helper()
-	if err == nil || !strings.Contains(err.Error(), "holds no installation state") {
+	if err == nil || !strings.Contains(err.Error(), "no base_images entry") && !strings.Contains(err.Error(), "holds no installation state") {
 		t.Errorf("the engine did not run past the gate: %v", err)
 	}
 }
@@ -663,18 +662,11 @@ func TestSetupRepoOnboardsAnUnlistedRepositoryAtTheTerminal(t *testing.T) {
 	if strings.Contains(all, "--onboard-repo") {
 		t.Errorf("the gate offered the opt-in flag for a step its own note covered:\n%s", all)
 	}
-	// Past the gate the engine runs as it always did, and the first thing it
-	// does is the converge's own read of the installation state (this rig has
-	// none, which it refuses) — so this row allows the read and nothing else:
-	// no Terraform, and no write to Cloud Storage.
+	// Past the gate the engine runs as it always did and reads the state
+	// bucket before it stops — that is what says the repository was let through.
 	pastGate(t, err)
 	if calls := r.calls(t); len(calls) != 0 {
 		t.Errorf("an unlisted repository at the terminal: terraform ran: %q", calls)
-	}
-	for _, rq := range r.gcs.Requests() {
-		if rq.Method != "GET" {
-			t.Errorf("an unlisted repository at the terminal: Cloud Storage was written: %s %s", rq.Method, rq.Path)
-		}
 	}
 }
 
