@@ -200,7 +200,7 @@ implemented and no task is approved**: each needs the owner's explicit go. Shape
 - Tests: `TestProfileWithNoProviderIsValid`, `TestDefaultProfileIgnoresForge`, `TestReleaseNReaderValidatesProfileAfterP3`.
 - Command: `go test ./internal/projectpolicy/ ./internal/runner/ -run 'TestProfileWithNoProviderIsValid|TestDefaultProfileIgnoresForge|TestReleaseNReaderValidatesProfileAfterP3' -count=1 && go test ./internal/cli/ -run Docs -count=1`
 - Red step: `TestProfileWithNoProviderIsValid` fails: `providerRequired`.
-- Depends on: J5d-b, JX9 (behaviour: no job name carries the provider).
+- Depends on: J5d-b21, JX9 (behaviour: no job name carries the provider; J5d-b13 is the last J5d writer of `projectjob.go` before it).
 - Gate: not launched before release N is cut.
 - Commit: `job-model P3: no reader needs a profile's provider`
 - Reviewer tier: standard.
@@ -368,12 +368,152 @@ Split from J5d by the owner on 2026-12-07 (reconciliation.md): the old names hav
 - Red step: fails: the callers exist.
 - Depends on: JX9, J5c (behaviour: nothing plans with them). Launched by plan edges after the 0.36.0 release. Commit: `job-model J5d-a: the switch-off path goes`. Reviewer tier: opus, independent review.
 
-#### J5d-b: the four old names and the project module go (F1, F11, F30)
-- Acceptance: `JobName`, `ServiceAccountID`, `ProjectJobName` and `ProjectServiceAccountID` are deleted; `modules/project` and `internal/infra/projectjobs.go` are deleted, its survivors (`SharedJobProvider`, `ProjectJobImage`, `CredentialsServiceServesProfile`, `RefuseProjectJobDeletes`, the implicit review profile) relocated first.
-- Files: `internal/backend/gcp/names.go`, `internal/cli/accounts_add.go`, `internal/cli/accounts_add_converge.go`, `internal/cli/accounts_rm.go`, `internal/cli/updatewarn.go`, `internal/infra/projectjobs.go` (deleted), `deploy/terraform/gcp/modules/project/` (deleted), `internal/backend/gcp/names_old_test.go` (replaced by `TestNoOldJobNames`).
-- Tests: `TestNoOldJobNames`. Command: `go build ./... && go test ./internal/backend/gcp/ -run TestNoOldJobNames -count=1`
-- Red step: fails: the functions exist.
-- Depends on: J5d-a (behaviour: nothing calls the names or deploys the module), JX9 (one file: `names.go`). Commit: `job-model J5d-b: the old job names go`. Reviewer tier: opus, independent review.
+#### J5d-b: the four old names and the project module go (F1, F11, F30), as 21 small tasks
+The owner deferred J5d-b to CLI 0.39.0 on 2026-12-10, a gate item, because its first attempt was too big: #5142 (J5d-b1, "every caller moves off the four old job names") and #5096 were closed after runs that spent three hours in the test verify. The ratchet (`TestOldJobNamesOnlyShrink`, #5003) counts 48 (name, file) entries in non-test files: `JobName` 10, `ServiceAccountID` 13, `ProjectJobName` 14, `ProjectServiceAccountID` 11, four of them the definitions in `names.go`; 33 are code sites and the rest comments the ratchet also counts. About 340 references sit in 106 test files. The re-plan cuts the work by consumer, not by name, and keeps the ratchet's budget moving down task by task.
+
+**Interface kept for the rest of the plan.** J5d-b ends with `names.go` holding none of the four names, `modules/project` and `internal/infra/projectjobs.go` gone, and the ratchet at 0 (J5d-b21). P3 and J6b depend on J5d-b21 (behaviour: no job name carries the provider); P4 follows P3. `internal/runner/projectjob.go` has J5d-b13 as its last J5d writer before P3, and `names.go` has J5d-b21 as its last.
+
+**What each consumer kind does after it.** Launch and resume read the profile job from the published policy's mapping (J5d-a, #5183, #5201 left every launch on one); review launches run on a profile job (D1); status, diagnose and doctor name the profile job or say a run was on a retired job; update retires the old jobs by listing them, never by deriving a name; tests name a fixture job with `testutil.JobNamed` (J5d-b1) or are deleted with the code they pin.
+
+**The ratchet across the tasks.** J5d-b1 turns the list into one data file per task under `internal/backend/gcp/testdata/oldnames/` (`b2.txt` … `b15.txt`, `b20.txt`, one line `Name path` per entry) so that no two tasks write one file; the scanner globs them, and a task deletes its own file when its entries are gone. A task removes exactly the entries in its file, all occurrences in a file (comments too), so it cannot skip a site. The total is 48 minus the entries of the tasks merged; checkpoints: after level 1, 24; after level 2, 22; after level 3, 8; after level 4, 8 (b16 and the sweeps remove none); after level 5, 4; J5d-b21 leaves 0. In the order below (one task at a time): b2 40, b3 38, b4 36, b5 35, b6 31, b7 26, b9 24, b11 22, b12 21, b13 19, b14 11, b15 8, b20 4, b21 0.
+
+**Sites by package and consumer kind** (entries = ratchet entries; the test counts are of references, re-verified at launch):
+
+| Package | Entries | Consumer kind | Task |
+| --- | --- | --- | --- |
+| `internal/backend` (`codec.go`, `deployedjob.go`), `backend/batch` (`account.go`, `batch.go`) | 8 | comments only | b2 |
+| `internal/budget`, `cli/history.go` | 2 | status: the sweeper's `JobOf` | b3 |
+| `internal/backend` (`backend.go`), `backend/gcp/run.go` | 2 | `Backend.TaskTimeout` and `JobPath`: no caller outside `backendtest` | b4 |
+| `cli/doctor_brokering.go` | 1 | doctor: which jobs still mount the Bitbucket token | b5 |
+| `cli/doctor.go`, `doctor_secret_readers.go`, `project_status.go` | 4 | doctor and status: whose account a grant is | b6 |
+| `config/claude_accounts.go`, `gcpfake/run.go`, `sharedjob`, `watch/facts.go` | 5 | comments only | b7 |
+| `infra/spec.go` | 2 | update/Terraform: the per-workflow job spec | b9 |
+| `cli/project_job.go` (and `cli/review.go`, `infra/projectjobs.go`'s review jobs) | 2 | launch and review: the review variant | b11 |
+| `cli/tell.go` | 1 | status: a run's recorded job | b12 |
+| `runner/projectjob.go` | 2 | resume and placement: the per-account branch | b13 |
+| `credsvc/server.go`, `credsvc/review.go`, `cli/credentials_serve.go`, `cli/run.go` | 8 | credentials service: job and review tables | b14 |
+| `infra/tfvars.go`, root `main.tf` | 3 | update/Terraform: the project jobs a root declares | b15 |
+| `infra/projectjobs.go`, `infra/tf/cover.go`, `modules/project` | 4 | update/Terraform: the deployer | b20 |
+| `backend/gcp/names.go` | 4 | the definitions | b21 |
+| about 100 test files | 0 | tests and fixtures | b17, b18, b19 and each task's own |
+
+**Tasks J5d-b2 to J5d-b21.** Each is tier trivial or small and about five files or fewer (the three test sweeps are the stated exception, D2). Rigor and review as the plan's conventions: opus with independent review where the task touches `internal/credsvc/**`, IAM or Terraform, standard otherwise. Commit subjects are `job-model J5d-bN: <title>`. None is approved.
+
+##### J5d-b1: the ratchet becomes one data file per task (contract)
+- Acceptance: the ratchet's list lives in `testdata/oldnames/<task>.txt` files, the scanner globs them and fails on an entry missing from the code or a hit in no file; the 48 entries are partitioned as the table above says; `testutil.JobNamed(slug, workflow)` returns an opaque fixture job name and imports nothing from `internal/backend/gcp` (that package's tests import `testutil`, so it would be a cycle).
+- Files: `internal/backend/gcp/names_old_test.go`, `internal/backend/gcp/testdata/oldnames/*.txt` (generated by one command from the current map), `internal/testutil/jobnamed.go`, `internal/testutil/jobnamed_test.go`.
+- Interfaces: the data-file line `Name path`; `func JobNamed(slug, workflow string) string`.
+- Verification: `go test ./internal/backend/gcp/ -run TestOldJobNamesOnlyShrink -count=1 && go test ./internal/testutil/ -run TestJobNamed -count=1`. The ratchet total stays 48.
+- Depends on: J5d-a (merged). Reviewer tier: standard.
+
+##### J5d-b2: the backend's comments stop naming the old jobs
+- Acceptance: no occurrence of the four names in `internal/backend/codec.go`, `deployedjob.go`, `batch/account.go`, `batch/batch.go`; the comments say "a profile job" or `ProfileJobName`; no code change.
+- Files: those four. Entries removed: 8 (codec J1, deployedjob J1 P1, account S1 P1, batch J1 S1 P1).
+- Verification: `go build ./internal/backend/... && go test ./internal/backend/gcp/ -run TestOldJobNamesOnlyShrink -count=1`. Ratchet if merged alone in the order above: 40.
+- Depends on: J5d-b1. Reviewer tier: standard (trivial).
+
+##### J5d-b3: the sweeper keeps an entry a stranger's execution may hold
+- Acceptance: `budget.Sweeper` loses `JobOf`; an execution that names no run keeps every live entry of its job (the direction `isLive` already errs towards), and `history`'s wiring drops `gcp.JobName` (D3).
+- Files: `internal/budget/sweep.go`, `internal/budget/sweep_test.go`, `internal/cli/history.go`, `internal/cli/history_test.go`. Entries removed: 2.
+- Verification: `go test ./internal/budget/ -run 'TestSweepKeepsLiveRuns|TestSweepRemovesEndedExecutions' -count=1 && go test ./internal/cli/ -run 'TestHistorySweep' -count=1`. Ratchet if merged alone in the order above: 38.
+- Depends on: J5d-b1. Reviewer tier: standard.
+
+##### J5d-b4: `Backend.TaskTimeout` and `JobPath` go
+- Acceptance: the method has no caller outside `backendtest`; it leaves the `Backend` interface, both implementations and the conformance run; `LongestTaskTimeout` stays; `batchTimeouts.TaskTimeout` in `cli/cloud.go` goes with it.
+- Files: `internal/backend/backend.go`, `internal/backend/gcp/run.go`, `internal/backend/batch/run.go`, `internal/backend/backendtest/backendtest.go`, `internal/cli/cloud.go`; fakes that implement the interface follow. Entries removed: 2.
+- Verification: `go build ./... && go test ./internal/backend/... -count=1 -run 'Conformance|TestBatch|TestGCP'`. Ratchet if merged alone in the order above: 36.
+- Depends on: J5d-b1. Reviewer tier: standard.
+
+##### J5d-b5: doctor reads the profile jobs for the Bitbucket mount
+- Acceptance: `fugaro doctor`'s "does a job still mount the Bitbucket token" check lists the profile jobs the published policy maps (`ProfileJobName` of each profile and entry) instead of one per-repository job per workflow; same findings, same messages.
+- Files: `internal/cli/doctor_brokering.go`, `internal/cli/doctor_brokering_test.go`. Entries removed: 1.
+- Verification: `go test ./internal/cli/ -run 'TestDoctorBrokering|TestDoctorMarksTheReadFailure' -count=1`. Ratchet if merged alone in the order above: 35.
+- Depends on: J5d-b1. Reviewer tier: standard.
+
+##### J5d-b6: doctor and status name no retired account
+- Acceptance: the secret-reader sweep and the repository job-grant row attribute the one shared job account and each profile job's account; a grant left on a retired per-repository or per-account account is reported as a stranger's with the line "run `fugaro update`" (D4); no derivation of a retired name remains.
+- Files: `internal/cli/doctor.go`, `internal/cli/doctor_secret_readers.go`, `internal/cli/project_status.go` and their tests. Entries removed: 4 (doctor S1, secret_readers S1 A1, project_status S1).
+- Verification: `go test ./internal/cli/ -run 'TestDoctorSecretReaders|TestReposStatus|TestProjectStatus' -count=1`. Ratchet if merged alone in the order above: 31.
+- Depends on: J5d-b1. Reviewer tier: standard.
+
+##### J5d-b7: comments elsewhere stop naming the old jobs
+- Acceptance: no occurrence of the four names in `internal/config/claude_accounts.go`, `internal/gcpfake/run.go`, `internal/sharedjob/sharedjob.go`, `internal/watch/facts.go`; comments only.
+- Files: those four. Entries removed: 5 (claude_accounts P1, gcpfake P1, sharedjob P1 A1, watch P1).
+- Verification: `go build ./... && go test ./internal/backend/gcp/ -run TestOldJobNamesOnlyShrink -count=1`. Ratchet if merged alone in the order above: 26.
+- Depends on: J5d-b1. Reviewer tier: standard (trivial).
+
+##### J5d-b8: the survivors of `projectjobs.go` move out
+- Acceptance: `SharedJobProvider`, `ProjectJobImage`, `CredentialsServiceServesProfile`, `RefuseProjectJobDeletes` and the implicit review profile are in `internal/infra/jobsurvivors.go`, same package and signatures, so no caller changes; `projectjobs.go` keeps only what J5d-b20 deletes.
+- Files: `internal/infra/projectjobs.go`, `internal/infra/jobsurvivors.go` (new), and the tests of the moved functions. No ratchet change.
+- Verification: `go build ./... && go test ./internal/infra/ -run 'TestSharedJobProvider|TestProjectJobImage|TestRefuseProjectJobDeletes' -count=1`.
+- Depends on: J5d-b1. Reviewer tier: opus (it is `internal/infra/**`).
+
+##### J5d-b9: no per-workflow job spec is built
+- Acceptance: `repoCtx.workflow` and `WorkflowSpec`'s `Job`, service account and secret mounts go if nothing reads them (what still does, among the credentials table, doctor and image refresh, is read at launch and recorded in the PR); `fugaro update` of an installation at the previous release converges and retires what the spec used to name.
+- Files: `internal/infra/spec.go`, `internal/infra/repo.go`, `internal/infra/spec_test.go`, `internal/infra/repo_test.go`. Entries removed: 2 (J1 S1).
+- Verification: `go test ./internal/infra/ -run 'TestRepoRootVars|TestNoPerRepoJobPlanned' -count=1 && go test ./internal/cli/ -run 'TestConvergesFromReleaseN|TestUpdateLeavesARunInFlightRunning' -count=1`. Ratchet if merged alone in the order above: 24.
+- Depends on: J5d-b1. Reviewer tier: opus.
+
+##### J5d-b10: the credentials service's job tables may be absent (contract)
+- Acceptance: a service built from this tree starts and admits only the run identity when `job_accounts`, `shared_job_accounts` and `review_job_accounts` are absent from its document; the writer (J5d-b15) and the reader (J5d-b14) are developed against this fixture; an older service that reads a document without the keys treats them as empty, so no version gate is needed.
+- Files: `internal/credsvc/tables_contract_test.go`, `internal/credsvc/testdata/tables_absent.json`.
+- Interfaces: the three keys optional; unknown keys ignored (CLAUDE.md, independent components).
+- Verification: `go test ./internal/credsvc/ -run TestServiceStartsWithoutJobTables -count=1`. No ratchet change.
+- Depends on: J5d-b1. Reviewer tier: opus.
+
+##### J5d-b11: a review runs on a profile job
+- Acceptance: a review or a diagnosis launches on a profile job (`runner.reviewClassJob` already serves the review class from any profile job); `credsvc.ReviewJobName`, `ReviewServiceAccountID` and the implicit review job's launch path in `cli/review.go` go; `projectJobReviewFor` and `checkProjectJobAccountCovers` no longer derive `ProjectJobName` or `ProjectServiceAccountID` (D1).
+- Files: `internal/cli/project_job.go`, `internal/cli/review.go`, `internal/cli/project_job_test.go`, `internal/cli/review_test.go`. Entries removed: 2 (project_job P1 A1).
+- Verification: `go test ./internal/cli/ -run 'TestReview|TestProfileJobLaunchNamesTheSharedAccount|TestLaunchAsksTheSelectedJobsTimeout' -count=1 && go test ./internal/identitywire/ -count=1`. Ratchet if merged alone in the order above: 22.
+- Depends on: J5d-b8 (behaviour: the review profile's survivor is in place), J5d-b9 (behaviour: nothing plans a per-workflow job). Reviewer tier: opus.
+
+##### J5d-b12: `tell` places a run on a retired job without deriving it
+- Acceptance: `tell`'s token-read for a run whose record names a job places it by `ProfileJobOfPolicy`; a run recorded on a retired per-account job answers "this run was on a retired job" and writes nothing (D4).
+- Files: `internal/cli/tell.go`, `internal/cli/tell_test.go`. Entries removed: 1.
+- Verification: `go test ./internal/cli/ -run 'TestTell' -count=1`. Ratchet if merged alone in the order above: 21.
+- Depends on: J5d-b11 (behaviour: `projectJobOfRecord` is final). Reviewer tier: standard.
+
+##### J5d-b13: the runner places a run on a profile job only
+- Acceptance: `matchJobName` has the profile branch and the refusal only; `jobTriple`'s per-account shape, `projectJobCandidates`, `implicitReviewCandidates`, `ProjectJobOfPolicy`, `ProjectJobIsImplicitReviewJob`, `reviewVariantAccount` and the message that spells `gcp.JobName` go; the refusal names the profile jobs the policy defines.
+- Files: `internal/runner/projectjob.go`, `internal/runner/routing.go`, `internal/runner/project.go`, `internal/runner/projectjob_internal_test.go`, `internal/runner/projectjob_test.go`. Entries removed: 2.
+- Verification: `go test ./internal/runner/ -run 'TestRunnerPlacesByProfileEntry|TestPerRepositoryJobNameIsRefused|TestJobIdentityRefusesAnUnknownProjectJob|TestJobIdentityRefusesANameItCannotPlace' -count=1`. Ratchet if merged alone in the order above: 19.
+- Depends on: J5d-b11 (the cli callers of `ProjectJobOfPolicy` are gone). Reviewer tier: opus.
+
+##### J5d-b14: the credentials service has no job tables of its own
+- Acceptance: the per-repository, shared and review admission rows, `SharedJobAccountFor`, `ReviewJobName` and `ReviewServiceAccountID` go; the service admits by run identity alone; `cli/credentials_serve.go` stops building the tables; the claim check in `cli/run.go` names no per-account account.
+- Files: `internal/credsvc/server.go`, `internal/credsvc/review.go`, `internal/cli/credentials_serve.go`, `internal/cli/run.go`, `internal/credsvc/sharedjobs_test.go`; `internal/identitywire/runscope.go` (C-RS's file) has a comment that names the two deleted functions, so the change goes through R-RS-review-names, not this task. Entries removed: 8 (server S1 A1, review S1 P1 A1, credentials_serve S1, run S1 A1).
+- Verification: `go test ./internal/credsvc/ -run 'TestServiceStartsWithoutJobTables|TestPairReview|TestReviewAccountIsAdmittedOnTheModelPathForItsOwnAccount' -count=1 && go test ./internal/cli/ -run 'TestCredentialsServe' -count=1`. Ratchet if merged alone in the order above: 11.
+- Depends on: J5d-b10, J5d-b11 (nothing derives the review names). Reviewer tier: opus, independent review.
+
+##### J5d-b15: the installation root declares no project job
+- Acceptance: `roots/installation/main.tf` stops calling `modules/project` (`project` and `project_review`); `tfvars.go` stops writing `project_jobs` and the three credentials tables; `fugaro update` of an installation at the previous release retires every instance (`retirejobs.go`, `RefuseProjectJobDeletes` defers one with a run on it) and converges, with a test; a run in flight keeps its job.
+- Files: `internal/infra/tfvars.go`, `internal/infra/retirejobs.go`, `deploy/terraform/gcp/roots/installation/main.tf`, `deploy/terraform/gcp/roots/installation/tests/project_job.tftest.hcl`, `internal/cli/update_retire_jobs_test.go`. Entries removed: 3 (tfvars S1 P1 A1).
+- Verification: `terraform fmt -check -recursive deploy/terraform && go test ./internal/infra/ -run 'TestProjectJobRetirement|TestWithoutOldProjectJobs' -count=1 && go test ./internal/cli/ -run 'TestUpdateRetiresOldJobs|TestRetireSkipsJobInFlight|TestConvergesFromReleaseN|TestUpdateLeavesARunInFlightRunning' -count=1`. Ratchet if merged alone in the order above: 8.
+- Depends on: J5d-b8, J5d-b10, J5d-b11. Reviewer tier: opus, independent review.
+
+##### J5d-b16: the update steps stop reading project jobs
+- Acceptance: `init_stages.go`, `init.go`, `update_retire_copies.go` and `update_managed.go` stop calling `ProjectJob`, `ProjectJobs`, `ProjectReviewJobs`, `ProjectJobsCredentialsServiceStale`, `RefreshProjectJobCredentialsService` and `ProjectModelContainers`; the update's output keeps one line per step it still runs.
+- Files: `internal/cli/init_stages.go`, `internal/cli/init.go`, `internal/cli/update_retire_copies.go`, `internal/cli/update_managed.go`, `internal/cli/init_test.go`. No ratchet change.
+- Verification: `go test ./internal/cli/ -run 'TestUpdateRetiresOldJobs|TestUpdateLeavesARunInFlightRunning|TestLaconic' -count=1`.
+- Depends on: J5d-b15, J5d-b11. Reviewer tier: opus.
+
+##### J5d-b17, b18, b19: the test fixtures name no old job (mechanical, D2)
+- Acceptance: every remaining `gcp.JobName(slug, wf)` or `gcp.ServiceAccountID(slug, wf)` fixture in a test names `testutil.JobNamed(slug, wf)`; a test that pins an old name's own behaviour (`names_test.go`, `jobname_test.go`, the project-job golden) is left for J5d-b20, J5d-b21 and R-JOBNAME-old-names, which delete it with the code. b17 is the `internal/cli` tests whose file names start `a` to `l` (about 35 files), b18 those from `m` to `z` (about 35 files), b19 everything else (`runner`, `infra`, `credsvc`, `budget`, `backend`, `ee`, `e2e`, about 30 files); each skips the files a b-task above already moved.
+- Files: the test files only; one `perl -pi -e` rule per group, no hand edits.
+- Verification: `go vet ./internal/cli/ ./internal/runner/ ./internal/infra/ ./internal/credsvc/ ./internal/budget/ ./internal/backend/... ./ee/... ./internal/e2e/` (compiles every test) and `go test ./internal/cli/ -run 'TestCancel|TestFollowup|TestRuns' -count=1` for b17 and b18; the matching named tests for b19. No ratchet change.
+- Depends on: J5d-b2 to J5d-b15 (each moves its own tests first); each skips the test files J5d-b16 names. Reviewer tier: standard (trivial).
+
+##### J5d-b20: the project job deployer and `modules/project` are deleted
+- Acceptance: `internal/infra/projectjobs.go` and its tests, `deploy/terraform/gcp/modules/project/` and the module's golden and cover code in `internal/infra/tf/` are deleted; the survivors are in `jobsurvivors.go` (J5d-b8).
+- Files: `internal/infra/projectjobs.go` (deleted), `internal/infra/tf/cover.go`, `internal/infra/tf/project_golden_test.go` (deleted), `deploy/terraform/gcp/modules/project/` (deleted), `deploy/terraform/terraform_test.go`. Entries removed: 4 (projectjobs P1 A1, cover S1 A1).
+- Verification: `go build ./... && terraform fmt -check -recursive deploy/terraform && go test ./internal/infra/tf/ ./deploy/terraform/ -run 'Cover|Golden|Secret' -count=1`. Ratchet if merged alone in the order above: 4.
+- Depends on: J5d-b15, J5d-b16, J5d-b17, J5d-b18, J5d-b19. Reviewer tier: opus, independent review.
+
+##### J5d-b21: the four names go; the ratchet is 0
+- Acceptance: `JobName`, `ServiceAccountID`, `ProjectJobName` and `ProjectServiceAccountID` are deleted with their tests; `TestNoOldJobNames` replaces the ratchet, fails on any of the four names in a shipping file, and is red on the tree before the deletion (no early return that passes on an empty list).
+- Files: `internal/backend/gcp/names.go`, `internal/backend/gcp/names_test.go`, `internal/backend/gcp/names_old_test.go`; `jobname_test.go` (C-JOBNAME's file) goes through R-JOBNAME-old-names, not this task, `internal/backend/gcp/testdata/oldnames/` (deleted). Entries removed: 4.
+- Verification: `go build ./... && go test ./internal/backend/gcp/ -run TestNoOldJobNames -count=1`. Ratchet leaves 0.
+- Depends on: J5d-b20. Reviewer tier: opus, independent review.
 
 #### JX6: no caller derives a job per account (model-credentials-routing X6, handed over)
 - Acceptance: as X6: no command or doctor report derives a job, an account or a secret per named account; `doctor` reports a still-deployed per-account job as one `update` retires.
@@ -408,7 +548,7 @@ Split from J5d by the owner on 2026-12-07 (reconciliation.md): the old names hav
 - Files: `SECURITY.md`, `website/content/security.md` (regenerated), `docs/releases/` (release N+1's notes), `website/data/release-summaries.yaml`.
 - Tests: as J6a. Command: `go run ./internal/clidoc && go test ./internal/cli/ -run 'Docs' -count=1`
 - Red step: the D4 sentence test fails until updated.
-- Depends on: JX9, J5d-b, P2, P3, IM6 (behaviour: the notes describe them); J6a (one file: `SECURITY.md`). Commit: `job-model J6b: release N+1 notes`. Reviewer tier: opus.
+- Depends on: JX9, J5d-b21, P2, P3, IM6 (behaviour: the notes describe them); J6a (one file: `SECURITY.md`). Commit: `job-model J6b: release N+1 notes`. Reviewer tier: opus.
 
 #### CK: the owner's check scripts
 - Acceptance: `scripts/check-980.sh` and `scripts/check-981.sh` run each check with one command and print PASS or FAIL per step; `docs/gcp-live-checklist.md` has rows 980 and 981.
@@ -431,35 +571,56 @@ Split from J5d by the owner on 2026-12-07 (reconciliation.md): the old names hav
 | 5 | J2c, I-JOBNAME |
 | 6 | J4 |
 | 7 | J6a |
-| N+1 | J5a; then J5b, JX6, P2, IM1; then JX7; then JX9, J5c, IM3; then J5d-a; then J5d-b, IM4, IM5; then IM6, P3; then J6b |
+| N+1 | J5a; then J5b, JX6, P2, IM1; then JX7; then JX9, J5c, IM3; then J5d-a; then J5d-b1 to J5d-b21 in seven levels below (J5d-b1; b2 to b10; b11; b12 to b15; b16 to b19; b20; b21), IM4, IM5 running beside them; then IM6, P3; then J6b |
 | N+2 | P4 |
 
 ### Edges broken and kept
 
 - Broken by **C-RS**: RS2a ← RS1, RS2b ← RS1, RS6 ← RS1 and RS7 ← RS1 (each needs the claim shape, not the admission), RS4 ← RS3 (the runner needs the storage answer's shape, not the route); **I-RS** joins them.
 - Broken by **C-JOBNAME**: J1 ← J2b and J3 ← J2b (runner and launcher need the name function, not the deployed jobs); **I-JOBNAME** joins them.
-- Kept: RS3, RS5 ← RS0 (the mechanism is the spike's result); IM7 ← P1 (one file: the schema); J3 ← IM7 (the launcher reads the mapping IM7 records); J1, J2a ← I-RS (no grants are safe only once the service serves per run); J2b ← J2a, P1; J2c ← J2b (goldens are its output); CK ← I-RS; J4 ← I-JOBNAME, J2c, IM7, RS5, IM2; J5a, J6a ← J4; J5b, JX6, P2, IM1, IM3 ← J5a; JX7 ← JX6; JX9 ← JX7, J5b; J5c ← JX7 (one file: `repo.go`); J5d ← JX9 (one file: `names.go`), J5c; IM4, IM5 ← IM3; IM6 ← IM5; J6b ← JX9, J5d, P2, P3, IM6, J6a; P3 ← J5d, JX9; P4 ← P3, P2 (one file: `update_profile_keys.go`). Release N+1's order also keeps one writer per file at each step (`spec.go`: JX7 then IM3; `repo.go`: JX7 then J5c; `names.go`: JX9 then J5d).
+- Kept: RS3, RS5 ← RS0 (the mechanism is the spike's result); IM7 ← P1 (one file: the schema); J3 ← IM7 (the launcher reads the mapping IM7 records); J1, J2a ← I-RS (no grants are safe only once the service serves per run); J2b ← J2a, P1; J2c ← J2b (goldens are its output); CK ← I-RS; J4 ← I-JOBNAME, J2c, IM7, RS5, IM2; J5a, J6a ← J4; J5b, JX6, P2, IM1, IM3 ← J5a; JX7 ← JX6; JX9 ← JX7, J5b; J5c ← JX7 (one file: `repo.go`); J5d ← JX9 (one file: `names.go`), J5c; IM4, IM5 ← IM3; IM6 ← IM5; J6b ← JX9, J5d-b21, P2, P3, IM6, J6a; P3 ← J5d-b21, JX9; P4 ← P3, P2 (one file: `update_profile_keys.go`). Release N+1's order also keeps one writer per file at each step (`spec.go`: JX7 then IM3; `repo.go`: JX7 then J5c; `names.go`: JX9 then J5d).
+
+### J5d-b's own levels
+
+| Level | Tasks |
+| --- | --- |
+| 0 | J5d-b1 (contract) |
+| 1 | J5d-b2, b3, b4, b5, b6, b7, b8, b9, b10 (contract) |
+| 2 | J5d-b11 |
+| 3 | J5d-b12, b13, b14, b15 |
+| 4 | J5d-b16, b17, b18, b19 |
+| 5 | J5d-b20 |
+| 6 | J5d-b21 |
+
+Critical path of J5d-b (`fugaro plan graph`): J5d-b1, b8, b11, b12, b17, b20, b21, seven small tasks in seven levels (b13 to b16 and b18 to b19 sit beside it). Edges: every b2 to b10 needs b1 (the data files and `JobNamed`); b11 needs b8 and b9; b12, b13 need b11; b14 needs b10 and b11 (b10 is the contract between the service, b14, and the writer, b15: an edge that carried only an interface); b15 needs b8, b10 and b11; b16 needs b15 and b11; b17 to b19 need b2 to b15; b20 needs b15 to b19; b21 needs b20. No level holds two writers of one file (the new rows in the table below).
 
 ### Gain
 
-Seven edges broken by two contracts; the critical path's weight goes from 20 to 19.5 at fourteen tasks (`fugaro plan graph`); most of the path is release N+1's ordered steps.
+Seven edges broken by two contracts; the critical path's weight goes from 27 to 26.5 over 21 levels (`fugaro plan graph`, J5d-b included); most of the path is release N+1's ordered steps, and J5d-b adds seven levels to it.
+
+J5d-b's own contract, J5d-b10, breaks one edge: J5d-b15 (the writer of the credentials tables) no longer waits on J5d-b14 (the service that reads them), because both need only the tables' optional shape; no integration task is added, J5d-b15's update convergence test is where the two meet.
 
 ### Shared files
 
 | File | Writers (level) |
 | --- | --- |
 | `internal/credsvc/identity_ticket.go` | RS1 (0), J5b (N+1 step 2), JX9 (N+1 step 4) |
-| `internal/credsvc/review.go` | RS2a (1), J5b (N+1 step 2), JX9 (N+1 step 4), J5d-a (N+1 step 5) |
-| `internal/credsvc/server.go` | JX9 (N+1 step 4), J5d-a (N+1 step 5) |
-| `internal/cli/credentials_serve.go` | J5b (N+1 step 2), JX9 (N+1 step 4) |
+| `internal/credsvc/review.go` | RS2a (1), J5b (N+1 step 2), JX9 (N+1 step 4), J5d-a (N+1 step 5), J5d-b14 (level 3) |
+| `internal/credsvc/server.go` | JX9 (N+1 step 4), J5d-a (N+1 step 5), J5d-b14 (level 3) |
+| `internal/cli/credentials_serve.go` | J5b (N+1 step 2), JX9 (N+1 step 4), J5d-b14 (level 3) |
 | `internal/infra/spec.go` | J2a (3), JX7 (N+1 step 3), IM3 (N+1 step 4) |
-| `internal/infra/tfvars.go` | J2b (4), JX7 (N+1 step 3), J5d-a (N+1 step 5) |
+| `internal/infra/tfvars.go` | J2b (4), JX7 (N+1 step 3), J5d-a (N+1 step 5), J5d-b15 (level 3) |
 | `deploy/terraform/gcp/roots/installation/main.tf` | J2a (3), J2b (4), J5a (N+1 step 1) |
-| `internal/runner/projectjob.go` | J1 (3), I-JOBNAME (5), JX9 (N+1 step 4), J5d-a (N+1 step 5), P3 (N+1 step 7) |
+| `internal/runner/projectjob.go` | J1 (3), I-JOBNAME (5), JX9 (N+1 step 4), J5d-a (N+1 step 5), J5d-b13 (level 3), P3 (N+1 step 7) |
 | `internal/runner/runner.go` | RS4 (1), J1 (3) |
-| `internal/cli/project_job.go` | J3 (2), I-JOBNAME (5), JX6 (N+1 step 2), J5d-a (N+1 step 5) |
-| `internal/backend/gcp/names.go` | J2b (4), JX9 (N+1 step 4), J5d-b (N+1 step 6) |
-| `internal/infra/repo.go` | JX7 (N+1 step 3), J5c (N+1 step 4), J5d-a (N+1 step 5) |
+| `internal/cli/project_job.go` | J3 (2), I-JOBNAME (5), JX6 (N+1 step 2), J5d-a (N+1 step 5), J5d-b11 (level 2) |
+| `internal/backend/gcp/names.go` | J2b (4), JX9 (N+1 step 4), J5d-b21 (N+1 step 6, level 6) |
+| `internal/infra/repo.go` | JX7 (N+1 step 3), J5c (N+1 step 4), J5d-a (N+1 step 5), J5d-b9 (level 1) |
+| `internal/infra/spec.go` (J5d-b) | J5d-b9 (level 1) |
+| `internal/infra/projectjobs.go` | J5d-b8 (level 1), J5d-b20 (level 5) |
+| `internal/cli/run.go` | J5d-b14 (level 3) |
+| `internal/backend/gcp/testdata/oldnames/*.txt` | one file per task, J5d-b1 (level 0) creates them; each of b2 to b15 and b20 deletes its own |
+| `internal/backend/gcp/names_old_test.go` | J5d-b1 (level 0), J5d-b21 (level 6) |
 | `internal/config/config.go` | P1 (0), IM1 (N+1 step 2), P4 (N+2) |
 | `internal/projectpolicy/policy.go` | IM7 (1), P2 (N+1 step 2), P4 (N+2) |
 | `schemas/project-layer.schema.json` | P1 (0), IM7 (1), P4 (N+2) |
@@ -470,6 +631,8 @@ Seven edges broken by two contracts; the critical path's weight goes from 20 to 
 
 ### Contract changes anticipated
 
+- **R-JOBNAME-old-names** (J5d-b): `jobname_test.go` names `JobName` and `ProjectJobName`, which J5d-b21 deletes; reaches J5d-b21.
+- **R-RS-review-names** (J5d-b): if J5d-b14 deletes `ReviewJobName` and `ReviewServiceAccountID`, which a comment in `runscope.go` names; reaches J5d-b14.
 - **R-RS-claims**: if RS0 shows the storage answer needs another field; reaches RS3, RS4.
 - **R-JOBNAME-default**: if the default entry's name is not stable across `update`; reaches J1, J2b, J3.
 
