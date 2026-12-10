@@ -115,12 +115,14 @@ const (
 	// the fix has to survive in it.
 	enrolledNoService = "no credentials service is published for this project: run `fugaro update`"
 	// enrolledNoServiceInRun is the same empty answer read by a run that is
-	// itself the update: the step read the repositories before the credentials
-	// stage deployed the service, so the list it holds carries no address for
-	// one. The fix above is no fix here -- the reader is already running the
-	// command it would be told to run -- so the line names the failed read
-	// instead, which is the step's own.
-	enrolledNoServiceInRun = "this step read the repositories before this run deployed the credentials service"
+	// itself the update: the address is what the credentials stage's deploy
+	// writes into this machine's config, so a list read before that write — or
+	// by a run whose deploy did not land, or under --plan-only — carries no
+	// address for any repository. The fix above is no fix here: the reader is
+	// already running the command it would be told to run. The line therefore
+	// names the read that found no address, and claims nothing about a deploy
+	// this run may never have made.
+	enrolledNoServiceInRun = "no credentials service address was recorded for this project when the repositories were read"
 
 	// What a read the installation's credentials service would not make is, by
 	// the class of answer the service gave (R1). Every one is this read's own

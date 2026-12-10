@@ -219,7 +219,8 @@ func TestEnrolledReposNameTheFix(t *testing.T) {
 		// service (the preview Checks every stage first, and the list is
 		// memoized), so the fold's warning would otherwise tell the operator to
 		// run the command that is running: `fugaro update` from inside
-		// `fugaro update`.
+		// `fugaro update`. What the line names instead is the read: the address
+		// was not recorded yet when the repositories were read.
 		lc := enrolledLC(map[string]localcfg.Repo{
 			"acme/app": {Provider: gitprov.KindGitHub, GitHubAppID: reviewHeadAppID},
 		})
@@ -229,7 +230,7 @@ func TestEnrolledReposNameTheFix(t *testing.T) {
 		if strings.Contains(reason, "fugaro update") {
 			t.Errorf("the reason %q tells a run to run itself", reason)
 		}
-		for _, want := range []string{"credentials service", "read the repositories"} {
+		for _, want := range []string{"no credentials service address was recorded", "when the repositories were read"} {
 			if !strings.Contains(reason, want) {
 				t.Errorf("the reason %q does not name %q", reason, want)
 			}
