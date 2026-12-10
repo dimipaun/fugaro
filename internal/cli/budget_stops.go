@@ -173,18 +173,6 @@ func capsText(caps budget.GlobalCaps, defaults budget.DefaultCaps) string {
 		usd(caps.DailyMicros), usd(caps.PerRunMicros), usd(defaults.RepoDailyMicros))
 }
 
-// credentialsServiceInstalled is the switch's first condition as this machine's
-// local config carries it: the block the update that deployed the service wrote
-// there, which is also the reading openBundleStore makes of a config before it
-// reads a bundle at all.
-//
-// It is not the installation's own outputs, which is what the apply and the
-// record read: those are a terraform state read, and this listing is printed
-// before the update's first stage and may not spend one.
-func (e *initEngine) credentialsServiceInstalled() bool {
-	return e.lc != nil && e.lc.CredentialsService != nil && e.lc.CredentialsService.URL != ""
-}
-
 // announceBudgetStops prints R8's lines, and it is the update door's alone:
 // `fugaro setup` creates an installation rather than moving one, and the lines
 // are about what this release stops on an installation that exists.
