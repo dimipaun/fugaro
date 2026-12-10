@@ -306,9 +306,8 @@ type TicketRequest struct {
 	// the record (signableClaims).
 	Purpose Purpose `json:"purpose,omitempty"`
 	// ProfileJob is the job the launcher lands this run on, as C-JOBNAME
-	// derives it (`fpj`, RS7), and it is empty on every launch of this release:
-	// one lands its runs on the per-account job the release behind deploys, and
-	// a launcher names no profile job until J3 targets one.
+	// derives it (`fpj`, RS7), and it is empty only on a launch that lands on a
+	// per-account job.
 	//
 	// It travels as `profile_job` because Job above is already the full
 	// resource name of a Cloud Batch job, and a field never changes meaning

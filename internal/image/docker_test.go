@@ -251,7 +251,10 @@ func TestRepoDockerfileEscapeHatch(t *testing.T) {
 	testutil.Git(t, dir, "add", "-A")
 	testutil.Git(t, dir, "commit", "--quiet", "-m", "Add a repository Dockerfile")
 
-	validate := exec.Command(fugaro, "validate", "--json")
+	// Models are lifted keys: a checkout validates only against a project layer that names them.
+	layer := filepath.Join(t.TempDir(), "layer.yaml")
+	testutil.WriteFiles(t, filepath.Dir(layer), map[string]string{"layer.yaml": "version: 1\ndefaults:\n  agent:\n    models: { coder: claude-sonnet-5-5, reviewer: claude-sonnet-5-5, background: claude-haiku-4-5 }\n"})
+	validate := exec.Command(fugaro, "validate", "--json", "--project-layer", layer)
 	validate.Dir = dir
 	if out, err := validate.CombinedOutput(); err != nil {
 		t.Fatalf("fugaro validate: %v\n%s", err, out)
