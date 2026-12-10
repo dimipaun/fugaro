@@ -12,6 +12,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -79,7 +80,12 @@ const jobModelRoutingRelease2 = 2
 // no build was ever going to record it, so waiting would drop the whole mapping
 // (jobModelPrebuiltEntries).
 func (e *initEngine) jobModelUnbuiltEntry(ctx context.Context) (string, error) {
-	url := recordReadURL(e.lc)
+	return unbuiltCatalogEntry(ctx, e.lc, jobModelMappedEntries(e.lc.WorkflowImages))
+}
+
+// unbuiltCatalogEntry is jobModelUnbuiltEntry over any list of entries.
+func unbuiltCatalogEntry(ctx context.Context, lc *localcfg.Config, entries []string) (string, error) {
+	url := recordReadURL(lc)
 	if url == "" {
 		return "", errors.New("the runs bucket, which holds the catalog build records, is not named in this config")
 	}
@@ -88,9 +94,9 @@ func (e *initEngine) jobModelUnbuiltEntry(ctx context.Context) (string, error) {
 		return "", err
 	}
 	defer b.Close()
-	slugs := e.jobModelRecordSlugs()
-	prebuilt := e.jobModelPrebuiltEntries()
-	for _, entry := range jobModelMappedEntries(e.lc.WorkflowImages) {
+	slugs := jobModelRecordSlugs(lc)
+	prebuilt := jobModelPrebuiltEntries(lc)
+	for _, entry := range entries {
 		if prebuilt[entry] {
 			continue
 		}
@@ -128,9 +134,9 @@ func (e *initEngine) jobModelUnbuiltEntry(ctx context.Context) (string, error) {
 // reference, so a plain or clone workflow AS6 maps onto it (D3680, R7) is one
 // nothing will ever build: without this exemption the gate would wait on a
 // record that never comes and drop the whole mapping.
-func (e *initEngine) jobModelPrebuiltEntries() map[string]bool {
+func jobModelPrebuiltEntries(lc *localcfg.Config) map[string]bool {
 	out := map[string]bool{}
-	cat := e.lc.ImageCatalogEffective(nil)
+	cat := lc.ImageCatalogEffective(nil)
 	defined := cat != nil && slices.ContainsFunc(cat.Entries, func(x config.Entry) bool {
 		return x.Name == config.DefaultCatalogEntry
 	})
@@ -151,14 +157,14 @@ func (e *initEngine) jobModelPrebuiltEntries() map[string]bool {
 // jobModelRecordSlugs is where the mapped entries' build records may live: the
 // slug of each mapping's own repository first, then every repository this
 // project declares.
-func (e *initEngine) jobModelRecordSlugs() []string {
+func jobModelRecordSlugs(lc *localcfg.Config) []string {
 	var out []string
 	add := func(slug string) {
 		if slug != "" && !slices.Contains(out, slug) {
 			out = append(out, slug)
 		}
 	}
-	for _, key := range slices.Sorted(maps.Keys(e.lc.WorkflowImages)) {
+	for _, key := range slices.Sorted(maps.Keys(lc.WorkflowImages)) {
 		repo, _, ok := projectpolicy.CutWorkflowImageKey(key)
 		if !ok {
 			continue
@@ -171,8 +177,8 @@ func (e *initEngine) jobModelRecordSlugs() []string {
 			add(slug)
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(e.lc.Repos)) {
-		if slug, err := task.Slug(e.lc.Repos[name].Provider, name); err == nil {
+	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
+		if slug, err := task.Slug(lc.Repos[name].Provider, name); err == nil {
 			add(slug)
 		}
 	}
