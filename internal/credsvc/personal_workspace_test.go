@@ -644,27 +644,28 @@ func TestAnExhaustedTokenMovesToTheSharedEntries(t *testing.T) {
 	}
 }
 
-// TestThePaidCallAfterTheMoveIsReserved: D2965 and D3144, and the one pair of
-// facts only the meter can state. A call served the person's own token is a
+// TestTheCallAfterThePersonTokenIsExhaustedIsRefused: D2965's first half, and
+// T3a's answer to the move. A call served the person's own token is a
 // subscription call: it reserves nothing of the workspace's money, because the
-// cap follows the credential actually served. The attempt that follows it — the
-// paid key the move lands on — is reserved before it goes out, exactly as every
-// other paid call of a member's run is (WS8).
+// cap follows the credential actually served (D3144). When that token answers a
+// usage limit the move cannot land on the project's paid key any more — tier B
+// reaches a call through the routing chain alone (R4, D3170) — and this
+// repository is admitted no shared account, so there is nothing the call may be
+// served by and it is refused with the sentence that names the chain.
 //
-// The two readings are the month as the meter saw it at each upstream request,
-// which is the only vantage point from which "before the call" is a fact.
-func TestThePaidCallAfterTheMoveIsReserved(t *testing.T) {
+// The month is read at both vantage points: the person's own attempt reserved
+// nothing, and the refused call left the month where it was.
+func TestTheCallAfterThePersonTokenIsExhaustedIsRefused(t *testing.T) {
 	personalSwitch(t, true, nil)
 	s := newPersonalSvc(t, true, func(sv *svc, _ *Config) {
 		// The repository is admitted no shared subscription account, so the
-		// only candidate the move can land on is the paid key.
+		// person's token is the only credential the call may be served by.
 		delete(sv.policy.admissions, sv.slug)
 	})
 	own := personalName(t)
 	rotated := fakeCred(t, "own")
 	s.dyn.values[own] = rotated
 	sl := s.claimedSlip(t, 3600, own)
-	paid := s.tierBName(t)
 	s.up.Script = []anthropicfake.Reply{
 		{
 			Status: http.StatusTooManyRequests,
@@ -675,17 +676,15 @@ func TestThePaidCallAfterTheMoveIsReserved(t *testing.T) {
 	}
 
 	resp, body := s.slipCall(t, sl, "paid-after-the-move")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the answer is %d, want the paid key's 200: %s", resp.StatusCode, body)
+	if resp.StatusCode == http.StatusOK {
+		t.Fatalf("the move was served a credential: %d %s", resp.StatusCode, body)
 	}
-	if got := resp.Header.Get(HeaderTier); got != TierB {
-		t.Fatalf("%s = %q, want %q: this test is about the paid call the move lands on", HeaderTier, got, TierB)
+	e := refusal(t, resp.StatusCode, body)
+	if !strings.Contains(e.Message, "routing chain") {
+		t.Errorf("the refusal %q does not name the routing chain: a paid key reaches a call through the chain alone (R4, T3a)", e.Message)
 	}
-	if got := resp.Header.Get(HeaderCredential); got != paid {
-		t.Fatalf("%s = %q, want %q", HeaderCredential, got, paid)
-	}
-	if n := s.up.Count(); n != 2 {
-		t.Fatalf("the upstream saw %d requests, want the person's token and the paid key", n)
+	if n := s.up.Count(); n != 1 {
+		t.Fatalf("the upstream saw %d requests, want the person's token alone: the refused call is not forwarded", n)
 	}
 	if got := s.servedBy(t, 0); got != rotated {
 		t.Error("the first attempt did not carry the person's own token")
@@ -693,17 +692,9 @@ func TestThePaidCallAfterTheMoveIsReserved(t *testing.T) {
 	if got := s.watch.reservedAt(t, 0).Reserved; got != 0 {
 		t.Errorf("the person's own token had %v reserved before its call, want nothing: a subscription token is not a cost the workspace reserves", got.USD())
 	}
-	callWorst := wsWorst(t, testModel, []byte(callBody("paid-after-the-move")), 16)
-	if got := s.watch.reservedAt(t, 1).Reserved; got != callWorst {
-		t.Errorf("the paid call had %v reserved, want its own worst case %v: the cap follows the credential actually served",
-			got.USD(), callWorst.USD())
-	}
-	room := s.wsRoom(t)
-	if want := wsRow(t, testModel).Rates.Cost(testUsage); room.Settled != want {
-		t.Errorf("the month settled at %v, want %v: the exhausted attempt was not billed and the paid call was", room.Settled.USD(), want.USD())
-	}
-	if room.Reserved != 0 {
-		t.Errorf("the month still holds %v of room after both attempts, want none", room.Reserved.USD())
+	if room := s.wsRoom(t); room.Settled != 0 || room.Reserved != 0 {
+		t.Errorf("the month is at %v settled and %v reserved, want nothing of either: no paid call was made",
+			room.Settled.USD(), room.Reserved.USD())
 	}
 }
 

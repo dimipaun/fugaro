@@ -196,7 +196,16 @@ func chainKey() routing.Source {
 // (planSource), so a fixture that wants a paid call needs both halves.
 func paidOnTheChain(t *testing.T, s *svc) {
 	t.Helper()
-	installTable(t, routing.Table{{Match: testModel, Chain: []routing.Source{chainKey()}}})
+	paidOnTheChainModel(t, s, testModel)
+}
+
+// paidOnTheChainModel is paidOnTheChain for a model that is not the fixture's
+// own: the table's chain names the repository's paid key for THIS model, which
+// is what a test about a model of its own choosing needs — the chain has to
+// reach the call before anything behind it (the meter, say) is asked about it.
+func paidOnTheChainModel(t *testing.T, s *svc, model string) {
+	t.Helper()
+	installTable(t, routing.Table{{Match: model, Chain: []routing.Source{chainKey()}}})
 	s.src.docs = [][]byte{chainPaidBundleDoc(t)}
 }
 
