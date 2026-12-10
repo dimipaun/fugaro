@@ -15,12 +15,15 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -373,6 +376,59 @@ func TestUpdateKeepsTheGrantAndSaysWhy(t *testing.T) {
 				t.Errorf("credentials_service.image = %v after a run whose probe failed, want %s: the installation stayed on the previous release's service", got, r.credentialsRefAt(convergeRelease))
 			}
 		})
+	}
+}
+
+// TestProbeRefusalNamesTheStatusAndTheCode: the one line R8 prints about a
+// probe the service answered and did not serve. The status and the service's
+// own code are the whole of what an operator can act on, and before this every
+// non-200 answered the same sentence — a service refusing the caller, one that
+// was busy and one whose route is behind a proxy read alike.
+//
+// The service's own message is deliberately not in the line: it is another
+// writer's sentence, written for an operator's log, and the code is what this
+// CLI acts on (launchTicketRefusal's rule, kept here).
+func TestProbeRefusalNamesTheStatusAndTheCode(t *testing.T) {
+	const code = identitywire.RefusalCallerNotAdmitted
+	const said = "the service's own sentence, which the line must not carry"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(credsvc.WireError{Error: code, Message: said})
+	}))
+	defer srv.Close()
+	mint := func(context.Context, string) (personMint, error) { return personMint{Token: "t"}, nil }
+	_, err := probeIssuer(context.Background(), srv.URL, mint)
+	if err == nil {
+		t.Fatal("a probe the service refused came back as an answer")
+	}
+	for _, want := range []string{"the credentials service refused the probe", "HTTP 403", code} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal %q does not name %q", err.Error(), want)
+		}
+	}
+	if strings.Contains(err.Error(), said) {
+		t.Errorf("the refusal repeats the service's own message: %q", err.Error())
+	}
+}
+
+// TestProbeRefusalWithoutACodeNamesTheStatus: a body this contract did not
+// write costs the code and not the line. The status alone still says the call
+// arrived and was answered, which is the fact the operator had none of before.
+func TestProbeRefusalWithoutACodeNamesTheStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte("a proxy's own page\n"))
+	}))
+	defer srv.Close()
+	mint := func(context.Context, string) (personMint, error) { return personMint{Token: "t"}, nil }
+	_, err := probeIssuer(context.Background(), srv.URL, mint)
+	if err == nil {
+		t.Fatal("a probe the service refused came back as an answer")
+	}
+	for _, want := range []string{"the credentials service refused the probe", "HTTP 502"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal %q does not name %q", err.Error(), want)
+		}
 	}
 }
 
