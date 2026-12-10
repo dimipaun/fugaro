@@ -164,11 +164,15 @@ func (e *initEngine) reindexRunIndex(ctx context.Context) {
 	case rep.Held:
 		// Another writer -- the history job's own sweep or a reindex execution --
 		// holds the lease, so nothing was read and nothing written: the walk it
-		// is on is the one the index is owed.
-		fmt.Fprintf(r.w, "run index: %s holds the index, so nothing was walked; the next `fugaro update` rebuilds it\n", oneLine(rep.Holder))
+		// is on is the one the index is owed. The line names no command for the
+		// reader to run, because there is none: this step is the upgrade's.
+		fmt.Fprintf(r.w, "run index: %s holds the index, so nothing was walked; its walk is the one the index is owed\n", oneLine(rep.Holder))
 	case rep.Done:
 		fmt.Fprintf(r.w, "run index: rebuilt over the runs bucket's %d run(s), so `fugaro runs ls` reads the whole history. No run was waited for.\n", count)
 	default:
-		fmt.Fprintf(r.w, "run index: walked %d of the runs bucket's %d run(s) and left its position; the next `fugaro update` continues\n", rep.Walked, count)
+		// The position is left beside the lease, so the pass that comes after
+		// this one carries on from it rather than beginning at the top of
+		// history (Fold.Walk, the code comment above).
+		fmt.Fprintf(r.w, "run index: walked %d of the runs bucket's %d run(s) and left its position; a later pass carries on from there\n", rep.Walked, count)
 	}
 }
