@@ -159,6 +159,12 @@ func anchorCheckoutFile(t *testing.T) {
 	if err := os.WriteFile("fugaro.yaml", []byte(anchoredText(string(b))), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// A launch reads the file at the base refs, so the anchored one is committed there.
+	if wd, err := os.Getwd(); err == nil {
+		if _, err := os.Stat(filepath.Join(wd, ".git")); err == nil {
+			commitCheckoutRefs(t, wd)
+		}
+	}
 }
 
 // isolateCache gives the test a cache directory of its own.
@@ -422,8 +428,29 @@ func layerCheckout(t *testing.T, f *cloudFixture, repoYAML string) string {
 	testutil.Git(t, dir, "remote", "add", "origin", "git@github.com:acme/other.git")
 	body := publishFilePins(t, f, repoYAML)
 	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": body, "build.sh": "true\n", "test.sh": "true\n", "package-lock.json": "{}\n"})
+	commitCheckoutRefs(t, dir)
 	t.Chdir(dir)
 	return dir
+}
+
+// commitCheckoutRefs commits a fixture checkout's fugaro.yaml (or paths) under the base refs a
+// test names: a launch reads the repository's fugaro.yaml at its base ref out
+// of the checkout (J5d-a).
+func commitCheckoutRefs(t *testing.T, dir string, paths ...string) {
+	t.Helper()
+	if len(paths) == 0 {
+		paths = []string{"fugaro.yaml"}
+		if _, err := os.Stat(filepath.Join(dir, "fugaro.yaml")); err != nil {
+			paths = nil
+		}
+	}
+	if len(paths) > 0 {
+		testutil.Git(t, dir, append([]string{"add"}, paths...)...)
+	}
+	testutil.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "fixture")
+	for _, ref := range []string{"main", "develop"} {
+		testutil.Git(t, dir, "update-ref", "refs/remotes/origin/"+ref, "HEAD")
+	}
 }
 
 // publishFilePinsHere publishes a repository file's own lifted keys as aurora's

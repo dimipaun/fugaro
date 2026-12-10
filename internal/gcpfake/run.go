@@ -1184,3 +1184,25 @@ func (f *Run) list(w http.ResponseWriter, r *http.Request, parent string) {
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
+
+// AddJobEnv adds kv to job's environment and keeps the rest of it.
+func (f *Run) AddJobEnv(job string, kv map[string]string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	j := f.jobs[job]
+	if j == nil {
+		f.t.Fatalf("gcpfake: AddJobEnv(%q): no such job", job)
+	}
+	if j.env == nil {
+		j.env = map[string]string{}
+	}
+	maps.Copy(j.env, kv)
+	j.raw = nil
+}
+
+// RemoveJob deletes job: the state after an update retired it.
+func (f *Run) RemoveJob(job string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.jobs, job)
+}

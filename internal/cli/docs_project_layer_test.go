@@ -527,7 +527,7 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 // VersionSince[10] = "0.26.0", the designated reports repository R14 ships, and
 // VersionSince[11] = "0.30.0", the version an identity-issuing installation
 // publishes, LM21, and VersionSince[12] = "0.36.0", the version that carries the
-// pause switch, R11, and VersionSince[13] = "0.37.0", the version whose pause is
+// pause switch, R11, and VersionSince[13] = "0.38.0", the version whose pause is
 // an on-exhausted list, D3853), so the sentence must name the version and release
 // this tree writes. The paragraph now leads with version 13 and keeps version 12
 // as the node that came before it, which is what the table says.

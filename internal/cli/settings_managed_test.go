@@ -98,6 +98,15 @@ func newSettingsManagedRig(t *testing.T, marks settingsManagedMarks) *settingsMa
 		labelled(crm, managedPublishGCP)
 	}
 	f := newCloudFixture(t, "storage: "+gcs.URL+"/storage/v1/", "resource_manager: "+crm.URL+"/")
+	// The fixture declares a github profile, which the apply that follows a write plans from only with an App ID recorded.
+	cfgPath := os.Getenv("FUGARO_CONFIG")
+	cfg, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(strings.Replace(string(cfg), "acme/app: { provider: github,", `acme/app: { provider: github, github_app_id: "12345",`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return &settingsManagedRig{cloudFixture: f, gcs: gcs, crm: crm, s: managedStorage(t, gcs)}
 }
 

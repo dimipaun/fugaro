@@ -17,7 +17,7 @@ The console's Windows installer pack,
 `console-windows.yml`, was copied in on **2026-11-10** and its staged copy
 removed; it was a release-time job rather than a pull-request check (see
 `## console-windows.yml` below, which is the record of that change).
-**Seven further files here are not workflows at all: `website-promote-comments.md`, `mobile-release-comments.md`, `console-release-comments.md`, `console-linux-comments.md`, `console-tests-comments.md`, `console-windows-comments.md` and `ci-hygiene.yml.snippet`.** Six of them are comment-only corrections. Three were staged on **2026-11-07**, for three workflow files whose comments still say a reviewer approves a release; `console-linux-comments.md`, staged on **2026-11-09**, corrects a comment of `.github/workflows/console-linux.yml` whose count of pinned Electron hashes went stale when the `win32-x64` hash landed; and the comment `#3566`'s Node range invalidated, on **2026-11-22**, is staged in `console-tests-comments.md` and `console-windows-comments.md`, and as a second correction inside `console-release-comments.md` and `console-linux-comments.md`. The seventh, `ci-hygiene.yml.snippet`, is the `hygiene` step for the `check` job of `.github/workflows/ci.yml`. The six are `.md` and the seventh is a `.yml.snippet` for the same reason: none of the seven is a pending workflow, none is enumerated as such by the docs tests or by `website/test/readme.mjs` (both walk this directory for `.ya?ml` alone), and neither count above moves. See `## The comment-only fragments` below — which maintains the six remaining names in the list above, and only those — and `## ci-hygiene.yml.snippet` for the seventh.
+**Eight further files here are not workflows at all: `website-promote-comments.md`, `mobile-release-comments.md`, `console-release-comments.md`, `console-linux-comments.md`, `console-tests-comments.md`, `console-windows-comments.md`, `ci-hygiene.yml.snippet` and `ci-test-miss-report.yml.snippet`.** Six of them are comment-only corrections. Three were staged on **2026-11-07**, for three workflow files whose comments still say a reviewer approves a release; `console-linux-comments.md`, staged on **2026-11-09**, corrects a comment of `.github/workflows/console-linux.yml` whose count of pinned Electron hashes went stale when the `win32-x64` hash landed; and the comment `#3566`'s Node range invalidated, on **2026-11-22**, is staged in `console-tests-comments.md` and `console-windows-comments.md`, and as a second correction inside `console-release-comments.md` and `console-linux-comments.md`. The two `.yml.snippet` files are a step each for a job of `.github/workflows/ci.yml`: `ci-hygiene.yml.snippet` is the `hygiene` step for its `check` job, and `ci-test-miss-report.yml.snippet` is the miss report for its full run. The six are `.md` and the two are `.yml.snippet` for the same reason: none of the eight is a pending workflow, none is enumerated as such by the docs tests or by `website/test/readme.mjs` (both walk this directory for `.ya?ml` alone), and neither count above moves. See `## The comment-only fragments` below — which maintains the six remaining names in the list above, and only those — and `## ci-hygiene.yml.snippet` and `## ci-test-miss-report.yml.snippet` for the two.
 **Two other files stay staged here by design: `console-tests.yml` and `console-release.yml`.** Both were copied into `.github/workflows/` by the owner, and unlike every other file here their staged copies are kept, because their tests assert the copy under `.github/workflows/` is byte-identical to the staged one (see their sections below). Nothing else is pending: the shared package's test job, `shared-tests.yml` (mobile plan Task P4.3), was copied into `.github/workflows/` by the owner on 2026-10-22 (its staged copy is removed; see `## shared-tests.yml` below); Dependabot's watch over `console/`'s npm dependencies, `dependabot-console.yml`, was copied over `.github/dependabot.yml` on the owner's approval of 2026-10-23 (its staged copy is removed; see `## dependabot-console.yml` below); the mobile app's release workflow, `mobile-release.yml`, was copied into `.github/workflows/` on the owner's approval of 2026-10-23 (its staged copy is removed; see `## mobile-release.yml` below); the website's two manual deploy workflows, `website-preview.yml` and `website-promote.yml` (#566), were copied into `.github/workflows/` by the owner (their staged copies are removed); `ci.yml` was copied in on 2026-10-17 (#504, staged copy removed in #508) and staged
 again on 2026-11-08 for the workspaces work's `workspace` root and the longer test timeout,
 which entered the tree after that copy; that staging was copied in on **2026-11-11** (#2350) and
@@ -4028,6 +4028,48 @@ does not get either way.
 verified offline is the script and its test, in fixture repositories and
 against this tree. That the step runs in the `check` job is what the first
 dispatch after the copy-in shows.
+
+## `ci-test-miss-report.yml.snippet`
+
+**Status: staged and pending.** It is not a workflow of its own and never
+becomes one: it holds two additions to `.github/workflows/ci.yml` — a `failed
+tests` step of the `shard` job and a `miss-report` job after `test`. It was
+staged by T6 of `docs/test-level-selection/implementation-plan.md`, because no
+agent run may push a `.github/workflows/**` change and GitHub refuses the push.
+
+**What the two additions do.** The shard step writes the tests that failed in
+that shard — the same `test.json` the `timings` step already reads — to
+`test-failed.tsv` and uploads it as a `test-failed-<name>` artifact, beside the
+`test-times-<name>` and `reads-<name>` it already uploads. The `miss-report`
+job runs only when a full run had a failing shard — the nightly `schedule`, or a
+dispatch with `full=true` (a selected dispatch runs what the change reaches and
+never reaches here): it downloads every shard's `test-failed-*`, measures the
+change since the last green full run (`gh run list --workflow ci.yml --event
+schedule --status success`), and runs `go run ./scripts/test-miss-report
+--failed failed --base <sha>`. The lines it prints — each a test that failed in the full run and the
+labelled selection would not have run, a wrong map entry — go to the job
+summary, one per line. The job never fails on a finding: a miss is a report for
+a person to read, not an error (D3835).
+
+**Why the shard, and a job of its own.** The failed names are per shard, and
+the shard is where `test.json` already exists; the aggregating `test` job has
+no checkout and a five-minute limit, so it is not the place (D3835). The
+`miss-report` job is separate from `test` so a finding never turns the required
+`test` check red.
+
+**Not verified.** Neither addition has run in the workflow. What is verified
+offline is the program and its own tests (`scripts/test-miss-report`) and the
+owner-run replay, `scripts/live-checks/check1024.sh`, with its test. That the
+step uploads the artifact and the job writes the summary is what the first
+scheduled run after the copy-in shows.
+
+**Copy in.** Paste both additions into `.github/workflows/ci.yml` — the step
+after the `test-times-${{ matrix.name }}` upload of the `shard` job, the job
+after the `test` job — commit, then delete the snippet and this section:
+
+```sh
+git rm docs/pending-workflows/ci-test-miss-report.yml.snippet
+```
 
 ## `ci-live-no-trace.yml.snippet`
 

@@ -541,7 +541,7 @@ func TestRefreshCredentialsServiceJobAccountsUnionsTheInstallationsJobs(t *testi
 		t.Fatalf("credentials_service was dropped:\n%s", got)
 	}
 	want := []CredentialsJob{
-		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web"},
+		{Provider: "bitbucket", Repo: "acme/sandbox"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web_bmb"},
 	}
@@ -658,10 +658,12 @@ func TestRefreshCredentialsServiceJobAccountsUnionsTheReviewVariants(t *testing.
 		{Profile: "standard", Provider: "github", Account: "acme-personal", Repos: []string{"github/acme/webapp"}},
 	}
 	// The coding table's rows are the record's own plus the derivation's, one
-	// per workflow (JX7): the named-account variant the block already holds
-	// stays, because the union never narrows, and the derivation adds none.
+	// per repository and naming no workflow (JX7, J5d-a): the rows the block
+	// already holds stay, because the union never narrows, and the derivation
+	// adds only the repository's own row.
 	svc.JobAccounts = []CredentialsJob{
-		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web"},
+		{Provider: "bitbucket", Repo: "acme/sandbox"},
+		{Provider: "github", Repo: "acme/webapp"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web_bmb"},
 	}
@@ -774,10 +776,12 @@ func TestRefreshCredentialsServiceJobAccountsUnionsTheSharedJobs(t *testing.T) {
 		{Profile: "standard", Provider: "github", Account: config.DefaultClaudeAccount},
 	}
 	// The coding table's rows are the record's own plus the derivation's, one
-	// per workflow (JX7): the named-account variant the block already holds
-	// stays, because the union never narrows, and the derivation adds none.
+	// per repository and naming no workflow (JX7, J5d-a): the rows the block
+	// already holds stay, because the union never narrows, and the derivation
+	// adds only the repository's own row.
 	svc.JobAccounts = []CredentialsJob{
-		{Provider: "bitbucket", Repo: "acme/sandbox", Workflow: "web"},
+		{Provider: "bitbucket", Repo: "acme/sandbox"},
+		{Provider: "github", Repo: "acme/webapp"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web"},
 		{Provider: "github", Repo: "acme/webapp", Workflow: "web_bmb"},
 	}
@@ -868,9 +872,13 @@ func TestRefreshCredentialsServiceJobAccountsNeverNarrowsAMachineDerivedRow(t *t
 		t.Fatal(err)
 	}
 	// This machine's config records one repository of its own for the provider
-	// and none of the two above: a fresh teammate's clone, or a checkout that
-	// was never `fugaro repos add`ed for them.
-	narrow := parseLC(t, m4LocalConfig+
+	// and the block's own, and not the teammate's one above: a fresh teammate's
+	// clone, or a checkout that was never `fugaro repos add`ed for it. It has to
+	// record acme/webapp, because the account's own allow_data_to names it and
+	// the block is the account's own record now — a repository the config does
+	// not enroll is left off (projectpolicy.DeriveOwnAccounts), and a profile
+	// naming the account would then be refused rather than refreshed.
+	narrow := parseLC(t, m4LocalConfig+projectJobRepoLC+
 		"  acme/narrow: { provider: github, base_branch: main, workflows: [web], github_app_id: \"123456789\" }\n"+
 		m5Additions+credentialsBudgetLC+projectAccountLCBlock)
 	got, err := RefreshCredentialsServiceJobAccounts(vars, narrow)

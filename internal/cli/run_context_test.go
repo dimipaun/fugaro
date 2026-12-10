@@ -248,41 +248,6 @@ func TestRunContextReposNeedARole(t *testing.T) {
 	}
 }
 
-// TestRunContextRefusedWithNoPolicy: a context repository is admitted by the
-// project's published allow_repos (plan task C5a), and an installation that has
-// published no policy has no list that could admit one — the absent node is
-// read as no policy rather than as an empty list, which is what keeps a launch
-// that names no context repository possible there (launchPolicyGates' own
-// `!found` return). So the launch that names one is refused, before the task is
-// stored and before the claim that would name the repository is minted.
-func TestRunContextRefusedWithNoPolicy(t *testing.T) {
-	f := contextLaunchFixture(t)
-	_, _, err := contextRun(t, f, "acme/lib")
-	if err == nil || ExitCode(err) != ExitUserError {
-		t.Fatalf("a context repository with no policy published: err = %v (exit %d), want a refusal", err, ExitCode(err))
-	}
-	for _, want := range []string{"no policy is published", "project policy publish", "project repos add", "drop --context"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if launchedAny(f) {
-		t.Fatal("a refused launch started an execution")
-	}
-	if storedTask(t, f.cloudFixture) {
-		t.Error("the refused launch stored its task")
-	}
-	// The same installation launches a run naming no context repository, so the
-	// refusal above is the list's and not the absent policy's.
-	plain := contextLaunchFixture(t)
-	if _, _, err := runBudget(t); err != nil {
-		t.Fatalf("a launch naming no context repository on an installation with no policy was refused: %v", err)
-	}
-	if !launchedAny(plain) {
-		t.Fatal("the launch that was not refused started no execution")
-	}
-}
-
 // TestRunContextReposAreStoredCanonical: the list a launch carries is written in
 // the one form the allow-list, the task and the claim are all judged in
 // (task.CanonicalRepo). A person who types a spelling of a repository — a
@@ -343,4 +308,22 @@ func contextCascadeSharedPolicy() string {
 		`"routing":{"claude":{"via":"cascade"}},` +
 		`"budget":{"mode":"enforce","per_run_usd":5,"allowed_models":["claude-sonnet-5-5"]},` +
 		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
+}
+
+// TestRunContextRefusedWithNoPolicy: with no policy published no workflow has a
+// profile job (J5d-a), so a launch naming a context repository is refused before
+// the task is stored or a claim is minted.
+func TestRunContextRefusedWithNoPolicy(t *testing.T) {
+	f := contextLaunchFixture(t)
+	f.db.Set(projectpolicy.PathShared(), nil)
+	_, _, err := contextRun(t, f, "acme/lib")
+	if err == nil || ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "no profile job") {
+		t.Fatalf("a context repository with no policy published: err = %v (exit %d), want the no-profile-job refusal", err, ExitCode(err))
+	}
+	if launchedAny(f) {
+		t.Fatal("a refused launch started an execution")
+	}
+	if storedTask(t, f.cloudFixture) {
+		t.Error("the refused launch stored its task")
+	}
 }

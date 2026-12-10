@@ -75,8 +75,8 @@ func newProjectRoutingSetCmd() *cobra.Command {
 			"with it is what setting the switch is.\n\n" +
 			"via: cascade keeps every call going to Anthropic and hands the credential\n" +
 			"choice to the credentials service: an exhausted shared subscription token is\n" +
-			"replaced by the next usable credential, and with credentials.fallback: auto\n" +
-			"that reaches the paid tiers.\n\n" +
+			"replaced by the next usable credential in the project's routing chain, which\n" +
+			"is what reaches the paid tiers.\n\n" +
 			"Sending the switch to a route is a data-egress change and is the widening of\n" +
 			"this block: a coding agent's session writes it to no document, whatever the flags\n" +
 			"says, and a narrowing (direct, cascade, an unset) is the owner's ordinary\n" +

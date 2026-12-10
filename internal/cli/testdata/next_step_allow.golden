@@ -97,7 +97,6 @@ init.go	run fugaro update
 init_firebase.go	next fugaro update
 init_firebase.go	then run fugaro update
 init_images.go	then fugaro update
-init_images_catalog.go	Run each command below in the checkout it names, then fugaro update
 init_new_machine.go	run fugaro update
 init_plugin_stage.go	then fugaro update
 init_policy_publish.go	fugaro update publishes it
@@ -115,6 +114,7 @@ issue_mine.go	run fugaro update
 launch_budget.go	run cannot use. Nothing is launched: run fugaro update
 launch_budget.go	run fugaro update
 launch_budget.go	then run fugaro update
+launch_identity.go	run fugaro update
 operator_write.go	with fugaro update
 orchestrator_identity.go	run fugaro update
 pair.go	run fugaro update

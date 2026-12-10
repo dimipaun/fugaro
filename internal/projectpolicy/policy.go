@@ -1726,7 +1726,16 @@ type Pause struct {
 	// and still applies when pausing is off. Any other value is refused
 	// (ValidPause). A written min_pause or max_pause beside PauseModeOff is
 	// accepted and ignored, because a halt reads neither.
-	Mode string `json:"mode,omitempty" yaml:"mode,omitempty"`
+	//
+	// The yaml tag names no key, so the settings registry's walk of the local
+	// config (TestRegistryCoversEveryConfigField) does not carry `pause.mode`:
+	// `pause.on_exhausted` is the one setting of this decision (D3853), and the
+	// member stays only for the migration that reads an older file's switch. It
+	// is not a settings key of its own any more (T7 of
+	// docs/credsrv-on-exhausted/). yaml.v3 falls back to the lowercased field
+	// name, so the local file's `mode:` still decodes and a node's `"mode"`
+	// still carries it for the migration.
+	Mode string `json:"mode,omitempty" yaml:",omitempty"`
 	// WaitInJob is the in-job floor (D3184): a credential whose reset is nearer
 	// than this is waited out inside the run's own job rather than suspending it.
 	// Absent is DefaultWaitInJob. A written value at or above min_pause is
@@ -1776,6 +1785,36 @@ func (p *Pause) SetsNothing() bool {
 // durations, answered through an accessor).
 func (p *Pause) PauseOff() bool {
 	return p != nil && p.Mode == PauseModeOff
+}
+
+// HaltsOnExhaustion reports whether the block can only halt a run: pausing is
+// off, or the list it states carries no pause step — every step it can take is
+// PauseStepHalt. Such a block decides no pause length, so min_pause and
+// max_pause are not rules it reads (ValidPause, and the block's own doc:
+// contract-pause.md's "a halt reads neither").
+//
+// It is the one question the two spellings share, which is what makes the
+// retired switch and the list that replaced it one answer: `mode: off` is the
+// halt the service answers, and `on_exhausted: [halt]` is that halt written in
+// the member this release reads. Every reader asks this rather than either
+// spelling, so a block migrated from the switch is held to exactly the rules
+// the block that carried the switch was held to.
+func (p *Pause) HaltsOnExhaustion() bool {
+	if p == nil {
+		return false
+	}
+	if p.Mode == PauseModeOff {
+		return true
+	}
+	if len(p.OnExhausted) == 0 {
+		return false
+	}
+	for _, step := range p.OnExhausted {
+		if step != PauseStepHalt {
+			return false
+		}
+	}
+	return true
 }
 
 // WaitInJobDuration is the in-job floor in force: the written duration, or
@@ -1855,14 +1894,15 @@ func validOnExhausted(steps []string, at string) error {
 // written in two documents, the node's `pause` and the local config's, and the
 // refusal names the key the operator wrote.
 //
-// Pausing off changes which of those rules apply. `mode: off` is a halt and not
-// a pause, so min_pause and max_pause decide nothing and are accepted beside it
-// whatever they say, and the order the three are held in is not read: a written
-// pair is ignored (the block's doc). The in-job floor still applies — a reset
-// nearer than it is waited out inside the job either way — so its own value is
-// still a positive duration, as min_pause's and max_pause's are, because a
-// member this document carries is a value the operator typed and a typo is
-// worth refusing wherever it lands.
+// A block that can only halt changes which of those rules apply. `mode: off` is
+// a halt and so is an `on_exhausted` list whose every step is halt, and neither
+// is a pause, so min_pause and max_pause decide nothing and are accepted beside
+// them whatever they say, and the order the three are held in is not read: a
+// written pair is ignored (the block's doc, HaltsOnExhaustion). The in-job floor
+// still applies — a reset nearer than it is waited out inside the job either way
+// — so its own value is still a positive duration, as min_pause's and
+// max_pause's are, because a member this document carries is a value the
+// operator typed and a typo is worth refusing wherever it lands.
 //
 // The three are compared as they would be USED — through the accessors, an
 // absent member being its default — and not as they were written, exactly as the
@@ -1901,11 +1941,12 @@ func ValidPause(p *Pause, at string) error {
 	if _, err := validCredentialsDuration("projectpolicy: "+at+".max_pause", p.MaxPause); err != nil {
 		return err
 	}
-	if p.PauseOff() {
-		// Pausing is off, so min_pause and max_pause decide nothing and the
-		// order they and the in-job floor are held in is not a rule a halt
-		// reads: a written pair is accepted and ignored (the block's doc). The
-		// in-job floor still applies, so its own shape was checked above.
+	if p.HaltsOnExhaustion() {
+		// The block can only halt — pausing is off, or every step of its list is
+		// halt — so min_pause and max_pause decide nothing and the order they
+		// and the in-job floor are held in is not a rule a halt reads: a written
+		// pair is accepted and ignored (the block's doc). The in-job floor still
+		// applies, so its own shape was checked above.
 		return nil
 	}
 	min, max := p.MinPauseDuration(), p.MaxPauseDuration()
