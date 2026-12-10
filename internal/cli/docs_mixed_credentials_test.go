@@ -27,7 +27,7 @@ import (
 // review stage — and every document here says so.
 //
 // The rule itself, in one sentence: a run whose own credential is a provider
-// key (`agent.auth: api-key`) may declare ONE stage-scoped Claude OAuth
+// key (`auth: api-key`) may declare ONE stage-scoped Claude OAuth
 // account — a name of the owner's local `claude_accounts`, chosen by that
 // stage's own key, `stages.<stage>.claude_account` (accounts-add spec
 // §11.1-§11.2, rung 2), or, since 2026-11-05, by the project's
@@ -302,7 +302,7 @@ func TestDocsMixedCredentialsCorrectsTheStaleMissingList(t *testing.T) {
 // list (§5) and its credential section (§3) both carry the exception, because
 // a reader meets the rule in either place: §5 states what is refused, §3 what
 // a key is. §5's bullet is the mix's own since the owner's ruling of
-// 2026-11-28 took `agent.auth` out of the refusal list — what a provider-served
+// 2026-11-28 took `auth` out of the refusal list — what a provider-served
 // pin is refused by is the gateway rule and never the credential — so the
 // bullet this reads is the one that kept the exception: a stage-scoped account
 // outside the one mix that is admitted. This test is that bullet and the
@@ -402,7 +402,7 @@ func TestDocsMultiModelRecordsTheReviewAccountException(t *testing.T) {
 }
 
 // TestDocsMultiModelNamesTheReviewOnTheRunsOwnKey is AK2's user-doc half
-// (docs/api-key-review): the configuration §4 shows — `agent.auth: api-key`, a
+// (docs/api-key-review): the configuration §4 shows — `auth: api-key`, a
 // coder a route claims and a Claude reviewer no route claims — is the one whose
 // review the run's own Anthropic key serves, and §3 said only what such a key
 // is for. What the pinned section adds is the answer to the question that

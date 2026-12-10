@@ -1,6 +1,7 @@
 package localcfg
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,19 +84,50 @@ func TestPauseCarrierValidatesAtLoad(t *testing.T) {
 	if _, err := Parse([]byte(sample + "pause: {wait_in_job: 30m, min_pause: 30m, max_pause: 30m}\n")); err != nil {
 		t.Errorf("a block whose three settings are equal was refused: %v", err)
 	}
-	// The switch is the node's member and the file's alike (the owner's answer
-	// of 2026-12-07): a written `mode: off` is carried, read through the
-	// accessor every reader reads it by, and it takes the ordering rule off the
-	// durations beside it — a halt reads neither.
+	// The switch version 12 wrote is read as the member that replaced it (T1 of
+	// docs/credsrv-on-exhausted/): a written `mode: off` is held as the
+	// `on_exhausted: [halt]` the halt means, a written `mode: on` as the pausing
+	// an absent member already means, and neither keeps the member — so the
+	// publish carries the list the node carries rather than putting the retired
+	// switch back (foldRetiredPauseSwitch). The halt takes the ordering rule off
+	// the durations beside it, exactly as the switch did.
 	if off, err := Parse([]byte(sample + "pause: {mode: off, min_pause: 8h, max_pause: 20m}\n")); err != nil {
 		t.Errorf("a pause block turning pausing off beside an unordered pair was refused: %v", err)
-	} else if !off.Pause.PauseOff() {
-		t.Errorf("the file wrote pause.mode: off and the config does not read it as off: %+v", off.Pause)
+	} else {
+		if !slices.Equal(off.Pause.OnExhausted, []string{projectpolicy.PauseStepHalt}) {
+			t.Errorf("the file wrote pause.mode: off and the config does not carry the halt that replaced it: %+v", off.Pause)
+		}
+		if off.Pause.Mode != "" {
+			t.Errorf("the file wrote pause.mode: off and the config still carries the retired member: %+v", off.Pause)
+		}
+		if !off.Pause.HaltsOnExhaustion() {
+			t.Errorf("the file wrote pause.mode: off and the config does not read it as a halt: %+v", off.Pause)
+		}
 	}
 	if on, err := Parse([]byte(sample + "pause: {mode: on, wait_in_job: 2m}\n")); err != nil {
 		t.Errorf("a pause block writing mode: on was refused: %v", err)
-	} else if on.Pause.PauseOff() {
-		t.Errorf("the file wrote pause.mode: on and the config reads it as off: %+v", on.Pause)
+	} else if on.Pause.Mode != "" || len(on.Pause.OnExhausted) != 0 {
+		t.Errorf("the file wrote pause.mode: on and the config kept the retired member: %+v", on.Pause)
+	}
+	// What the update's rewrite reads is the document's own text, because the
+	// config it read has already lost the member (WrittenPauseSwitch).
+	for _, tc := range []struct {
+		name   string
+		block  string
+		word   string
+		listed bool
+		ok     bool
+	}{
+		{"the halt", "pause: {mode: off}\n", projectpolicy.PauseModeOff, false, true},
+		{"the pausing", "pause: {mode: on}\n", projectpolicy.PauseModeOn, false, true},
+		{"no switch", "pause: {wait_in_job: 2m}\n", "", false, false},
+		{"no block", "", "", false, false},
+		{"the switch beside the list", "pause: {mode: off, on_exhausted: [halt]}\n", projectpolicy.PauseModeOff, true, true},
+	} {
+		word, listed, ok := WrittenPauseSwitch([]byte(sample + tc.block))
+		if word != tc.word || listed != tc.listed || ok != tc.ok {
+			t.Errorf("%s: WrittenPauseSwitch = (%q, %v, %v), want (%q, %v, %v)", tc.name, word, listed, ok, tc.word, tc.listed, tc.ok)
+		}
 	}
 	// The refusal is the node's own rule and not a second copy of it: the two
 	// documents agree on every member but the one the file cannot state.

@@ -155,8 +155,8 @@ type secretsRig struct {
 
 var realWriterIsTerminal = writerIsTerminal
 
-// checkoutYAML is a fugaro.yaml of project aurora for provider, with agent.auth auth
-// (and extra lines of the workflow, such as secrets).
+// checkoutYAML is a fugaro.yaml of project aurora for provider, with the auth
+// set to the caller's value (and extra lines of the workflow, such as secrets).
 func checkoutYAML(provider, auth, project string, workflowExtra string) string {
 	return "version: 1\nproject: " + project + "\ngit: { provider: " + provider + " }\nagent: { auth: " + auth + " }\nworkflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh }" + workflowExtra + " }\n"
 }
@@ -467,7 +467,7 @@ func TestSecretsWithoutFugaroYAMLTakesOnlyTheGitCredential(t *testing.T) {
 // TestInitSecretsAskNoAuthEntry: the stage asks for no entry because of the
 // auth a file writes. On the tree before this task an `oauth` file got its own
 // entry per allowed named account (the account loop initsecrets gated on
-// agent.auth: oauth); the key is retired and the field is gone (RA20), so the
+// the file's auth); the key is retired and the field is gone (RA20), so the
 // names a repository's jobs mount are its git credential and the workflows'
 // own, whatever its file says.
 func TestInitSecretsAskNoAuthEntry(t *testing.T) {
@@ -578,7 +578,7 @@ func TestInitNeverPromptsForWorkflowDeclaredClaudeOAuthName(t *testing.T) {
 	r.e.lc.ClaudeAccounts = map[string]config.ClaudeAccount{
 		"other-team": {AllowDataTo: []string{"acme/other"}}, // not this repository
 	}
-	r.writeConfig(t, "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n"+
+	r.writeConfig(t, "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n"+
 		"  app: { commands: { build: sh build.sh, test: sh test.sh }, secrets: [{ name: claude-oauth-token-other-team, env: FOO_TOKEN }] }\n")
 	res, err := r.run(t)
 	if err != nil || len(res.Left) != 1 {

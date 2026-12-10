@@ -189,7 +189,11 @@ homebrew_casks:
     homepage: https://github.com/dimipaun/fugaro
     description: Fleeting cloud workers that run coding-agent tasks and always end with a pull request
     license: MIT AND LicenseRef-Fugaro-Subscription
-    # The binary is not signed or notarized by Apple.
+    # The binary is not signed or notarized by Apple, so the quarantine is
+    # cleared by hand. Homebrew deprecates the `postflight` block this generates
+    # and wants `postflight_steps`; the pinned GoReleaser emits `postflight` and
+    # offers no config for the newer stanza. See docs/release.md, "The
+    # `postflight` deprecation warning".
     hooks:
       post:
         install: |
