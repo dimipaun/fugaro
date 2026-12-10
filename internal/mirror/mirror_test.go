@@ -829,40 +829,51 @@ func TestDestinationRejectionShowsItsStatus(t *testing.T) {
 	}
 }
 
-// A destination tag holding a copy of a release image is recognised as
-// Fugaro's own; a foreign image, and a customised image built FROM a release
-// image (which keeps the licence label and entrypoint but adds a layer), are
-// not, and neither is one that cannot be read. It is decided by the image
-// itself, so no source tag is walked: an installation any number of releases
-// behind converges in the reads of two images.
-func TestOwnEarlierRecognisesOnlyAReleaseImage(t *testing.T) {
+// A destination tag holding an image carrying Fugaro's own licence label is
+// recognised as the source's own, whatever its shape; one without the label is
+// not, and neither is one that cannot be read. It is decided by the
+// destination image's own label, so no source tag is walked: an installation
+// any number of releases behind converges in the reads of one image.
+func TestOwnEarlierRecognisesOnlyALabelledRelease(t *testing.T) {
 	e := newEnv(t)
-	releaseAt(t, e)
-	earlier := makeLabelledImage("amd64", "earlier-layer-one", "earlier-layer-two")
-	e.dst2.put(earlier)
-	e.dst2.tags[dstRepo+":1.2.3"] = earlier.digest
+	own := makeLabelledImage("amd64", "an-earlier-release-layer")
+	e.dst2.put(own)
+	e.dst2.tags[dstRepo+":1.2.3"] = own.digest
 	p, err := e.plan()
 	if err != nil {
 		t.Fatal(err)
 	}
 	before := e.src.count("GET", "/tags/list")
 	if !e.m.OwnEarlier(context.Background(), p) {
-		t.Error("a copy of a release image was not recognised as Fugaro's own")
+		t.Error("a Fugaro-labelled image was not recognised as the source's own")
 	}
 	if n := e.src.count("GET", "/tags/list"); n != before {
-		t.Errorf("OwnEarlier listed the source's tags %d times; it reads the release's own image", n-before)
+		t.Errorf("OwnEarlier listed the source's tags %d times; it decides by the destination image's label", n-before)
 	}
 
-	// Built on top of a release image: the same label and entrypoint, one
-	// layer more. It is the person's own, not ours, and is refused.
-	derived := makeLabelledImage("amd64", "earlier-layer-one", "earlier-layer-two", "a-customer-layer")
+	// The label is the whole of the test: an image a person built on top of one
+	// of ours inherits it and is treated as ours, whatever its shape.
+	derived := makeLabelledImage("amd64", "an-earlier-release-layer", "a-customer-layer")
 	e.dst2.put(derived)
 	e.dst2.tags[dstRepo+":1.2.3"] = derived.digest
 	if p, err = e.plan(); err != nil {
 		t.Fatal(err)
 	}
+	if !e.m.OwnEarlier(context.Background(), p) {
+		t.Error("a labelled image was not recognised as the source's own")
+	}
+
+	// A foreign image that happens to share a release's entrypoint and layer
+	// count carries no label, and is refused: the shape never makes an image
+	// ours.
+	shaped := buildImage("amd64", map[string]any{"Entrypoint": []string{"/usr/local/bin/fugaro"}}, "release-layer-one", "release-layer-two")
+	e.dst2.put(shaped)
+	e.dst2.tags[dstRepo+":1.2.3"] = shaped.digest
+	if p, err = e.plan(); err != nil {
+		t.Fatal(err)
+	}
 	if e.m.OwnEarlier(context.Background(), p) {
-		t.Error("a labelled image built on top of a release image was recognised as ours")
+		t.Error("a label-less image of a release's shape was recognised as the source's own")
 	}
 
 	foreign := makeImage("amd64", "hand-pushed")
@@ -872,27 +883,17 @@ func TestOwnEarlierRecognisesOnlyAReleaseImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if e.m.OwnEarlier(context.Background(), p) {
-		t.Error("a foreign image was recognised as Fugaro's own")
+		t.Error("a foreign image was recognised as the source's own")
 	}
 
-	e.dst2.tags[dstRepo+":1.2.3"] = earlier.digest
+	e.dst2.tags[dstRepo+":1.2.3"] = own.digest
 	if p, err = e.plan(); err != nil {
 		t.Fatal(err)
 	}
 	e.dst.srv.Close()
 	if e.m.OwnEarlier(context.Background(), p) {
-		t.Error("an unreadable destination proved an image was Fugaro's own")
+		t.Error("an unreadable destination proved an image was the source's own")
 	}
-}
-
-// releaseAt publishes a Fugaro release image — two layers, the licence label
-// and the release entrypoint — at the source's own tag, so a destination copy
-// has a shape to match.
-func releaseAt(t *testing.T, e *env) image {
-	t.Helper()
-	im := makeLabelledImage("amd64", "release-layer-one", "release-layer-two")
-	e.sst.publishIndex(srcRepo, "1.2.3", map[string]image{"amd64": im, "arm64": makeImage("arm64", "arm-layer")})
-	return im
 }
 
 // Artifact Registry answers a blob GET with a 302 to a download URL, so the
@@ -902,17 +903,16 @@ func releaseAt(t *testing.T, e *env) image {
 func TestOwnEarlierFollowsADestinationBlobRedirect(t *testing.T) {
 	e := newEnv(t)
 	cdn := newReg(t, e.dst2)
-	releaseAt(t, e)
-	earlier := makeLabelledImage("amd64", "earlier-layer-one", "earlier-layer-two")
-	e.dst2.put(earlier)
-	e.dst2.tags[dstRepo+":1.2.3"] = earlier.digest
+	own := makeLabelledImage("amd64", "an-earlier-release-layer")
+	e.dst2.put(own)
+	e.dst2.tags[dstRepo+":1.2.3"] = own.digest
 	p, err := e.plan()
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.dst.redirectBlobTo = cdn.srv.URL
 	if !e.m.OwnEarlier(context.Background(), p) {
-		t.Fatal("a release image was not recognised when the destination redirects a blob GET")
+		t.Fatal("a labelled image was not recognised when the destination redirects a blob GET")
 	}
 	if cdn.count("GET", "/cdn/") == 0 {
 		t.Fatal("the blob redirect was not followed")
@@ -927,8 +927,8 @@ func TestOwnEarlierFollowsADestinationBlobRedirect(t *testing.T) {
 // An earlier release's image whose manifest an earlier copy rewrote — a
 // re-encoded single-platform manifest, a changed media type, or the whole
 // index rather than its amd64 entry — still carries the same config, so
-// OwnEarlier recognises it by the image itself rather than by the manifest's
-// own digest, which matches no published tag.
+// OwnEarlier recognises it by the image's own label rather than by the
+// manifest's own digest, which matches no published tag.
 func TestOwnEarlierRecognisesARewrittenManifest(t *testing.T) {
 	rewrites := map[string]func(t *testing.T, e *env, old image) string{
 		"re-encoded": func(t *testing.T, e *env, old image) string {
@@ -944,8 +944,7 @@ func TestOwnEarlierRecognisesARewrittenManifest(t *testing.T) {
 	for name, rewrite := range rewrites {
 		t.Run(name, func(t *testing.T) {
 			e := newEnv(t)
-			releaseAt(t, e)
-			old := makeLabelledImage("amd64", "earlier-layer-one", "earlier-layer-two")
+			old := makeLabelledImage("amd64", "an-earlier-release-layer")
 			e.sst.publishIndex(srcRepo, "1.2.2", map[string]image{"amd64": old})
 			e.dst2.put(old)
 			e.dst2.tags[dstRepo+":1.2.3"] = rewrite(t, e, old)

@@ -64,9 +64,10 @@ func (r *imagesRegistry) publish(repo, tag string) { r.publishLayer(repo, tag, "
 // of a repository can be two different images.
 func (r *imagesRegistry) publishLayer(repo, tag, content string) {
 	layer := []byte(content)
-	// Every release image carries the licence label and entrypoint Fugaro's own
-	// images do, so OwnEarlier recognises one an earlier release copied by its
-	// shape: the label, the entrypoint and one layer.
+	// Every release image carries the licence label Fugaro's own images do, so
+	// OwnEarlier recognises one an earlier release copied by its label. The
+	// entrypoint and one layer are a release's shape, which a foreign image
+	// may share; the label is what makes it Fugaro's own.
 	cfg, _ := json.Marshal(map[string]any{
 		"os": "linux", "architecture": "amd64",
 		"rootfs": map[string]any{"type": "layers", "diff_ids": []string{cdg(layer)}},

@@ -696,12 +696,13 @@ func (s *imagesStage) read(ctx context.Context, m *mirror.Mirror, items []imageI
 		// live installs have a hand-pushed one, and we cannot tell a copy this
 		// tool made from one an older CLI or a person made).
 		replace := slices.Contains(s.e.r.o.replaceImages, it.key())
-		// An image this source published for an earlier release is Fugaro's
-		// own, and moving the tag off it to this release's replaces nothing
-		// that is not ours: no flag and no confirmation, which is the whole of
-		// `fugaro update` for an installation one release behind. A customised
-		// image (one built FROM a release image, which keeps the label but not
-		// the release's shape) and a foreign digest are refused below.
+		// An image carrying Fugaro's own licence label — one this source
+		// published for an earlier release, or one built on top of such an
+		// image, which inherits the label — is Fugaro's own, and moving the
+		// tag off it to this release's replaces nothing that is not ours: no
+		// flag and no confirmation, which is the whole of `fugaro update` for
+		// an installation one release behind. An image with no label (a
+		// foreign digest) is refused below.
 		p.OwnEarlier = m.OwnEarlier(ctx, p)
 		if p.OwnEarlier {
 			p.AllowReplace = true

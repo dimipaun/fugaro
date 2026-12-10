@@ -136,6 +136,27 @@ func (r *convergeRig) holdDerived(t *testing.T, srcTag string) string {
 	return cdg(im)
 }
 
+// holdForeign makes the registry hold history:latest as an image carrying no
+// Fugaro label but the release's entrypoint and layer count: the shape alone
+// must never make an image Fugaro's own.
+func (r *convergeRig) holdForeign(t *testing.T) string {
+	t.Helper()
+	layer := []byte("a foreign history image")
+	cfg, _ := json.Marshal(map[string]any{
+		"os": "linux", "architecture": "amd64",
+		"rootfs": map[string]any{"type": "layers", "diff_ids": []string{cdg(layer)}},
+		"config": map[string]any{"Entrypoint": []string{"/usr/local/bin/fugaro"}},
+	})
+	r.dst.blobs[cdg(cfg)], r.dst.blobs[cdg(layer)] = cfg, layer
+	im, _ := json.Marshal(map[string]any{"schemaVersion": 2, "mediaType": "application/vnd.oci.image.manifest.v1+json",
+		"config": map[string]any{"digest": cdg(cfg), "size": len(cfg)},
+		"layers": []any{map[string]any{"digest": cdg(layer), "size": len(layer)}}})
+	r.dst.mans[cdg(im)], r.dst.types[cdg(im)] = im, "application/vnd.oci.image.manifest.v1+json"
+	r.dst.tags[historyTag] = cdg(im)
+	r.historyImage()
+	return cdg(im)
+}
+
 func TestUpdateReplacesAnEarlierReleasesHistoryImageByItself(t *testing.T) {
 	r := ownEarlierRig(t)
 	prev := r.holdAsCopied(t, convergePrev)
@@ -212,26 +233,41 @@ func TestUpdateStillRefusesAHistoryImageFugaroNeverPublished(t *testing.T) {
 }
 
 // An image a person built on top of a release's history image inherits
-// Fugaro's licence label and entrypoint but adds a layer, so it is the
-// person's own, not Fugaro's, and is refused with no flag — never replaced
-// silently. It is not a foreign digest: the label alone would have called it
-// Fugaro's own.
-func TestUpdateStillRefusesAHistoryImageBuiltOnTopOfOne(t *testing.T) {
+// Fugaro's licence label, so it is treated as Fugaro's own and the update
+// converges with no flag: the label is the whole of the test.
+func TestUpdateReplacesALabelledHistoryImageBuiltOnTopOfOne(t *testing.T) {
 	r := ownEarlierRig(t)
 	derived := r.holdDerived(t, convergePrev)
+	run := startRunInFlight(t, r)
+
+	convergeOn(t, r, nil)
+
+	now := r.dst.tags[historyTag]
+	if now == derived || now == "" {
+		t.Fatalf("history:latest is %q, still the customised image %s", now, derived)
+	}
+	run.laterWrites(t, r)
+}
+
+// A foreign image that happens to share the release's entrypoint and layer
+// count carries no Fugaro label, so it is refused with no flag: the shape
+// never makes an image Fugaro's own.
+func TestUpdateStillRefusesAForeignHistoryImageOfTheReleaseShape(t *testing.T) {
+	r := ownEarlierRig(t)
+	foreign := r.holdForeign(t)
 	currentRelease(t)
 	fakeTerminal(t)
 
 	out, errOut, err := executeStdin(t, "aurora\n", "update")
 	if err == nil {
-		t.Fatalf("update replaced a customised history image:\n%s", out)
+		t.Fatalf("update replaced a foreign history image:\n%s", out)
 	}
 	msg := ErrorText(err) + out + errOut
-	if !strings.Contains(msg, derived) || !strings.Contains(msg, "--replace-image history") {
+	if !strings.Contains(msg, foreign) || !strings.Contains(msg, "--replace-image history") {
 		t.Errorf("the refusal does not print the digest and the fix:\n%s", msg)
 	}
-	if r.dst.tags[historyTag] != derived {
-		t.Error("the customised image was replaced")
+	if r.dst.tags[historyTag] != foreign {
+		t.Error("the foreign image was replaced")
 	}
 }
 
