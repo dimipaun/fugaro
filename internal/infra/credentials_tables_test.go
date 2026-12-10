@@ -60,10 +60,14 @@ func TestSharedTableUnionsDeployedRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// This machine's config records none of the two repositories above: it is a
-	// teammate's clone, or a checkout that was never added for the repository the
-	// block's row serves.
-	narrow := parseLC(t, m4LocalConfig+
+	// This machine's config records the block's own repository and one of its
+	// own, and not the teammate's one the carried row holds: a teammate's clone,
+	// or a checkout that was never `fugaro repos add`ed for it. It has to record
+	// acme/webapp, because the account's own allow_data_to names it and the block
+	// is the account's own record now — a repository the config does not enroll
+	// is left off (projectpolicy.DeriveOwnAccounts), and a profile naming the
+	// account would then be refused rather than refreshed.
+	narrow := parseLC(t, m4LocalConfig+projectJobRepoLC+
 		"  acme/narrow: { provider: github, base_branch: main, workflows: [web], github_app_id: \"123456789\" }\n"+
 		m5Additions+credentialsBudgetLC+projectAccountLCBlock)
 	got, err := RefreshCredentialsServiceJobAccounts(vars, narrow)

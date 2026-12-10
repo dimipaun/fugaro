@@ -1,0 +1,83 @@
+# The missed-test report for .github/workflows/ci.yml (D3835). Not a workflow of
+# its own: two additions to ci.yml, staged here because a Fugaro run cannot push
+# a `.github/workflows/**` change (GitHub refuses the push). See
+# docs/pending-workflows/README.md, `## ci-test-miss-report.yml.snippet`, for
+# the copy-in.
+#
+# First addition: a step of the `shard` job, after the `test-times-<name>`
+# upload step. Each shard writes the tests that failed in it (the same `test.json`
+# the `timings` step reads) and uploads them as a `test-failed-<name>` artifact,
+# beside the `test-times-<name>` and `reads-<name>` it already uploads.
+
+      - name: failed tests
+        if: always()
+        run: |
+          test -s test.json || exit 0
+          jq -r 'select(.Test != null and .Action == "fail") | "\(.Package)\t\(.Test)"' test.json \
+            | sort -u > test-failed.tsv
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-failed-${{ matrix.name }}
+          path: test-failed.tsv
+          if-no-files-found: ignore
+
+# Second addition: a job of its own, after the `test` job. It runs only when a
+# full run had a failing shard: the nightly `schedule`, or a dispatch with
+# `full=true` (a selected dispatch runs what the change reaches, not everything,
+# and never reaches here). It downloads
+# every shard's `test-failed-*` artifact, measures the change since the last
+# green full run, and writes the failures the labelled selection would not have
+# run to the job summary -- a finding for a person, one line each, and the job
+# never fails on one. `scripts/test-miss-report` is the program (T6); its
+# `--failed` takes the downloaded directory and `--base` the last green run's
+# head.
+
+  miss-report:
+    needs: [select, shard]
+    if: >-
+      always() && needs.shard.result == 'failure'
+      && (github.event_name == 'schedule' || github.event.inputs.full == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-failed-*
+          path: failed
+      - name: the last green full run
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base=$(gh run list --workflow ci.yml --branch main --event schedule --status success \
+            --limit 1 --json headSha -q '.[0].headSha')
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+      - name: report the misses
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # A shard that failed before running a test (a build error) uploads no
+          # test-failed-* artifact, so download-artifact may leave no directory:
+          # an empty one is no failures, not a broken step.
+          mkdir -p failed
+          {
+            echo "### Tests a labelled selection would have missed"
+            echo
+            if [ -z "$BASE" ]; then
+              echo "no green full run to measure from yet"
+            else
+              go run ./scripts/test-miss-report --failed failed --base "$BASE" --root .
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

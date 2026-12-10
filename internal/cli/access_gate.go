@@ -166,7 +166,7 @@ func accessDecide(judged *accessJudged, action accesslib.Action, repo, declined,
 	if accesslib.Allowed(judged.in, judged.caller, action, repo) {
 		return nil
 	}
-	return accessRefusal(judged, role, repo, declined, what)
+	return &accessDenied{err: accessRefusal(judged, role, repo, declined, what)}
 }
 
 // accessActionRole is the least role an action takes and whether this gate
@@ -182,6 +182,21 @@ func accessActionRole(action accesslib.Action) (accesslib.Role, bool) {
 	}
 	return accesslib.RoleNone, false
 }
+
+// accessDenied marks the one answer of this gate that says the caller may not:
+// a roster the caller is not in, as opposed to a read that failed (a roster or
+// a credential this machine could not read) or a refusal of the environment
+// (GODEBUG's http2debug). The two are the same error to a command that stops on
+// either — which is every caller but one — and the update's catalog rebuild
+// reads the difference: a caller the roster does not admit is the rule working
+// and is printed as the entry's one-line not-rebuilt refusal, while a gate that
+// could not run is the stage's own failure and keeps its own sentence
+// (admitCatalogResubmit, catalogOutcome).
+type accessDenied struct{ err error }
+
+func (e *accessDenied) Error() string { return e.err.Error() }
+
+func (e *accessDenied) Unwrap() error { return e.err }
 
 // accessRefusal is the sentence a refused command prints: the role and the
 // scope the action needs, what the caller holds instead, and the grant to ask
