@@ -260,12 +260,19 @@ func Apply(s State, p Patch, a Actor) (State, error) {
 	if err := validateState(next, false); err != nil {
 		return State{}, err
 	}
-	// The size target is every write's, and a compaction is the one write
-	// exempt from it — but only when it really compacted: a result over the
-	// target is accepted for a compact patch alone, and only when it is
-	// strictly smaller than the state it came from. A compaction that grows the
-	// node, or leaves it the same size, is refused like any other write.
-	if OverCap(next) && !(compact && stateBytes(next) < stateBytes(s)) {
+	// The size target is every write's, with one repair admitted over it: a
+	// patch whose result is not larger than the state it came from. A node over
+	// its cap refuses the fold that would move its work forward, and a fold
+	// that shrinks the node — the outcome written, the item moved terminal, the
+	// approval cleared — is the way out of a corner the compaction alone cannot
+	// leave when the node's own work in flight is what fills it. So the fence
+	// is growth: a patch over the cap that grows the node is refused, and one
+	// that holds or shrinks it lands. A compaction is held to the stricter
+	// rule it always was — it must strictly shrink, because a compaction that
+	// drops nothing is not a write at all (compact.go's compacted).
+	over := OverCap(next)
+	shrunk := stateBytes(next) < stateBytes(s)
+	if over && (stateBytes(next) > stateBytes(s) || (compact && !shrunk)) {
 		return State{}, fmt.Errorf("%w: %d bytes, the target is %d", ErrTooLarge, stateBytes(next), MaxStateBytes)
 	}
 	return next, nil

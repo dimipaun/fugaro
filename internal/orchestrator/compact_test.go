@@ -684,9 +684,11 @@ func overTargetPartialCompactionState(t *testing.T, now time.Time) orchestrator.
 	return s
 }
 
-// TestCompactIsAllowedOverTarget: the one write exempt from the size fence. A
-// compact patch lands on an over-target node when it strictly shrinks it, any
-// other op is still refused, and a compact that does not shrink is refused too.
+// TestCompactIsAllowedOverTarget: the fence over an over-target node. A write
+// that grows it is refused, a compaction that does not strictly shrink it is
+// refused too, and a compact patch — and any write that holds or shrinks the
+// node — lands, so the fold that moves work forward is never the write a full
+// node turns away.
 func TestCompactIsAllowedOverTarget(t *testing.T) {
 	now := o6Now()
 	s := overTargetPartialCompactionState(t, now)
@@ -721,25 +723,31 @@ func TestCompactIsAllowedOverTarget(t *testing.T) {
 		}
 	})
 
-	t.Run("a shrinking op that is not a compact is still refused over target", func(t *testing.T) {
+	t.Run("a shrinking op that is not a compact lands over target", func(t *testing.T) {
 		held := overTargetPartialCompactionState(t, now)
 		held.Facts = map[string]orchestrator.Fact{
 			"big": {Value: strings.Repeat("x", 250), By: orchestrator.Daemon},
 		}
+		before := stateBytes(t, held)
 		// The fact_delete makes the node smaller but leaves it over the target: the
 		// fact is inside MaxFactValueRunes, and dropping 250 bytes off a node that
-		// is tens of kilobytes over brings it nowhere near the target. Shrinking is
-		// not enough: the exemption is a compact's alone, so this is ErrTooLarge
-		// where the same drop under a compact patch would land.
-		_, err := orchestrator.Apply(held, orchestrator.Patch{
+		// is tens of kilobytes over brings it nowhere near the target. It lands all
+		// the same: the fence refuses only a write that grows or holds an over-target
+		// node, so the fold that moves work forward is never the write a full node
+		// turns away (requirement (d)), and the compaction rather than the fence is
+		// what brings such a node back under its target.
+		next, err := orchestrator.Apply(held, orchestrator.Patch{
 			BaseRev: held.Rev,
 			Ops:     []orchestrator.Op{{Op: orchestrator.OpFactDelete, Fact: &orchestrator.FactOp{Key: "big"}}},
 		}, orchestrator.Actor{Class: orchestrator.Daemon, Now: now})
-		if err == nil {
-			t.Fatalf("a fact_delete shrank an over-target node and landed, and only a compaction may write over target")
+		if err != nil {
+			t.Fatalf("a fact_delete that shrank an over-target node was refused: %v", err)
 		}
-		if !errors.Is(err, orchestrator.ErrTooLarge) {
-			t.Errorf("the refusal was %v, not ErrTooLarge", err)
+		if after := stateBytes(t, next); after >= before {
+			t.Errorf("the shrinking write left %d bytes where it started at %d", after, before)
+		}
+		if !orchestrator.OverCap(next) {
+			t.Fatalf("the node is %d bytes after the write, under the %d cap, so this case is not the one under test", stateBytes(t, next), orchestrator.MaxStateBytes)
 		}
 	})
 

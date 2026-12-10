@@ -1555,6 +1555,13 @@ func (d *orchestratorDaemon) report(rep orchestrator.Report, err error) {
 		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes with nothing droppable; most in %s; writes skipped\n",
 			safetext.Field(d.id), safetext.Field(c.Node), c.Bytes, safetext.Field(c.Section))
 	}
+	for _, c := range rep.OverTarget {
+		// A node past its target that the compaction cannot bring down while it
+		// is still under its cap: its writes land, so this is the warning that
+		// comes before the cap rather than the one that comes with it.
+		fmt.Fprintf(d.warn, "orchestrator %s: the %s node is %d bytes with nothing droppable; most in %s\n",
+			safetext.Field(d.id), safetext.Field(c.Node), c.Bytes, safetext.Field(c.Section))
+	}
 	for _, o := range rep.Overflow {
 		fmt.Fprintf(d.warn, "orchestrator %s: a write to the %s node would pass %d bytes; most in %s; skipped\n",
 			safetext.Field(d.id), safetext.Field(o.Node), o.Bytes, safetext.Field(o.Section))
