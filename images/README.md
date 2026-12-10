@@ -17,6 +17,11 @@ scripts with the `docker` build tag.
   digest. `--secrets` is the leak route a catalog build runs before it
   promotes: every layer and the config for secrets, plus the checks Trivy's own
   rules cannot state (images/trivy-secret.yaml, and `leaks` inside the script).
+  A project may excuse a finding it knows is public sample material a
+  dependency ships with its own `scan_allow` list, published as the policy
+  node's `image_scan_allow` and written by `fugaro image allow`: a catalog build
+  and the nightly rebuild compile the same list into this config, so the two
+  scan alike.
 - `size-budget.sh IMAGE [MAX_MB [WARN_MB]]` bounds a published image's size and
   `verify-public.sh [--arm64] REF...` checks a pushed one.
 

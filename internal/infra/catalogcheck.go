@@ -156,6 +156,14 @@ type CatalogCheckJobSpec struct {
 	// computed from the local config, and the published node is a copy of it
 	// (D1140).
 	Catalog *config.Catalog `json:"catalog"`
+	// ImageScanAllow are the project's leak-scan allowances (issue #5146), as
+	// the installation's own catalog holds them: config.Catalog.ScanAllow
+	// travels here because the node's catalog block is strict and the
+	// allowances are a key of their own (projectpolicy's image_scan_allow,
+	// F20), so the job's rebuild of an entry runs the same allowances a manual
+	// `fugaro image build` does. Empty for a project that excuses nothing,
+	// which is the node it wrote before this key existed.
+	ImageScanAllow []config.ScanAllowance `json:"image_scan_allow,omitempty"`
 	// Repositories are the repositories the catalog's entries build in, each
 	// with the facts a build of one of them is submitted with.
 	Repositories []CatalogCheckRepoSpec `json:"repositories"`
@@ -295,6 +303,7 @@ func catalogCheckSpec(lc *localcfg.Config, bucket string, paused bool, container
 	raw, err := json.Marshal(CatalogCheckJobSpec{
 		Version:         CatalogCheckSpecVersion,
 		Catalog:         cat,
+		ImageScanAllow:  cat.ScanAllow,
 		Repositories:    repos,
 		BaseImages:      maps.Clone(lc.BaseImages),
 		MachineType:     lc.Build.MachineType,

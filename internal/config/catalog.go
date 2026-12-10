@@ -28,6 +28,48 @@ type Catalog struct {
 	// refused with a message naming the two entries that collide
 	// (reconciliation §3.1 picks between candidates by name).
 	Entries []Entry `yaml:"entries,omitempty" json:"entries,omitempty"`
+	// ScanAllow is the project's allowance list for the image leak scan (issue
+	// #5146): the path patterns a catalog build's scan excuses for a NAMED
+	// scan rule, so a public sample a dependency ships (a placeholder password
+	// in a maven settings.xml, say) does not refuse the whole entry. It is a
+	// field of the CONFIG and never of the node's image_catalog block, which is
+	// what `json:"-"` holds (F20): that block decodes strictly, so a member a
+	// reader of the release behind does not know makes it refuse the WHOLE
+	// policy — and a node is re-read while runs are in flight, which the HARD
+	// RULE forbids. The published node carries the same fact as the top-level
+	// image_scan_allow key, which every older reader lists in UnknownKeys and
+	// tolerates (P8); the publisher derives it from this list
+	// (projectpolicy.ScanAllowFromCatalog), as it does for an entry's services.
+	ScanAllow []ScanAllowance `yaml:"scan_allow,omitempty" json:"-"`
+}
+
+// ScanAllowance is one project-level allowance of the image leak scan: a path
+// pattern that excuses a finding of a named scan rule (config.Catalog.ScanAllow,
+// issue #5146). It is the project's answer to a false positive a dependency
+// ships in its own source, published with the catalog so a manual build and the
+// nightly rebuild use the same one.
+//
+// It can only EXCUSE: it names one rule and one path, and the two must both
+// match a finding for it to apply. There is no way to turn a rule off, and a
+// pattern that covers every path (`**`, `*`, an empty one) is refused where it
+// is written.
+type ScanAllowance struct {
+	// Rule is the scan rule the allowance excuses: a rule id the scan raises,
+	// either a Trivy built-in (gcp-service-account, private-key) or one of
+	// Fugaro's own (fugaro-netrc, fugaro-git-credentials,
+	// fugaro-git-config-credential). It is required — an allowance that named
+	// no rule would excuse every rule at the path, which is a rule turned off.
+	Rule string `yaml:"rule" json:"rule"`
+	// Path is the regular expression, over the finding's layer-relative path
+	// with no leading slash, that the allowance covers. It is required and it
+	// must name a file or directory rather than every path: `**`, `*` and an
+	// empty pattern are refused where the allowance is written.
+	Path string `yaml:"path" json:"path"`
+	// Entry is the catalog entry the allowance covers, "" for one that covers
+	// every entry of the project.
+	Entry string `yaml:"entry,omitempty" json:"entry,omitempty"`
+	// Description is for a person reading the catalog; nothing reads it.
+	Description string `yaml:"description,omitempty" json:"description,omitempty"`
 }
 
 // Entry is one named image of a project's catalog (spec.md §Catalog entry).
@@ -156,7 +198,49 @@ const (
 	// reads, so a definition that is not a Dockerfile's size must be refused
 	// where it is written rather than published.
 	maxCatalogInlineBytes = 64 << 10
+	// maxScanAllowPathLen bounds an allowance's path pattern, and
+	// maxScanAllowDescriptionLen its description, which reaches the published
+	// node and a person's listing. Both are the catalog description's kind of
+	// value, so neither is unbounded.
+	maxScanAllowPathLen        = 512
+	maxScanAllowDescriptionLen = 200
 )
+
+// scanAllowRuleRE is the shape an allowance's rule id must have: the ids the
+// scan raises are Trivy built-ins (gcp-service-account, private-key) and
+// Fugaro's own (fugaro-netrc), so the allowlist is what both spellings share.
+// It is an allowlist because the value reaches the Trivy config the build
+// writes, next to the credential scan's own rules.
+var scanAllowRuleRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// ScanAllowForEntry returns the allowances that cover a catalog entry: the ones
+// that name no entry (the project's own) and the ones that name this one. It is
+// the one filter every build path applies — the manual `fugaro image build` and
+// the nightly rebuild both call it — so the two cannot disagree about which
+// allowances an entry's build runs with.
+func ScanAllowForEntry(allow []ScanAllowance, entry string) []ScanAllowance {
+	var out []ScanAllowance
+	for _, a := range allow {
+		if a.Entry == "" || a.Entry == entry {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// ValidateScanAllow checks an allowance list against the rule the catalog's own
+// list is held to, for a caller outside ValidateCatalog — the published policy
+// node's image_scan_allow key, which has no catalog in hand to check an entry
+// name against. It returns the same problems the catalog's own validation
+// would, with an empty entries set: an allowance that names an entry is checked
+// where the catalog is, and on the node it is taken as written.
+func ValidateScanAllow(p string, list []ScanAllowance) []Problem {
+	var ps []Problem
+	validateCatalogScanAllow(p, list, nil, func(path, format string, args ...any) {
+		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
+	})
+	return ps
+}
 
 // CatalogDockerfileKey is where an entry's Dockerfile is copied into the
 // project's bucket, before a build reads it (D1140, spec.md §Where
@@ -331,7 +415,89 @@ func ValidateCatalog(p string, c Catalog) []Problem {
 		}
 		marked = i
 	}
+	validateCatalogScanAllow(p+".scan_allow", c.ScanAllow, names, add)
 	return ps
+}
+
+// validateCatalogScanAllow checks a catalog's scan_allow list (issue #5146):
+// each allowance names a rule and a path, the path is a regular expression that
+// does not cover every path, an allowance that names an entry names one of the
+// catalog's own, and no two allowances are the same. The list is the project's
+// answer to a false positive, so the rules are the security half: an allowance
+// that named no rule, or a path that matched everything, would be a rule turned
+// off rather than one finding excused.
+func validateCatalogScanAllow(path string, list []ScanAllowance, entries map[string]int, add func(path, format string, args ...any)) {
+	seen := make(map[string]int, len(list))
+	for i, a := range list {
+		ap := fmt.Sprintf("%s[%d]", path, i)
+		switch {
+		case a.Rule == "":
+			add(ap+".rule", "must name the scan rule it excuses, such as gcp-service-account or fugaro-netrc: an allowance that names none excuses every rule at the path")
+		case !scanAllowRuleRE.MatchString(a.Rule):
+			add(ap+".rule", "must be a scan rule id of 1 to 64 of a-z, A-Z, 0-9, '.', '_' and '-'")
+		}
+		if msg := scanAllowPathMessage(a.Path); msg != "" {
+			add(ap+".path", "%s", msg)
+		}
+		if a.Entry != "" && !ValidCatalogName(a.Entry) {
+			add(ap+".entry", "%s", CatalogNameMessage)
+		} else if a.Entry != "" && entries != nil {
+			if _, ok := entries[a.Entry]; !ok {
+				add(ap+".entry", "names no entry of this catalog: fugaro image ls lists the entries it has")
+			}
+		}
+		if strings.ContainsFunc(a.Description, badKeyRune) {
+			add(ap+".description", "must hold no control character")
+		} else if len(a.Description) > maxScanAllowDescriptionLen {
+			add(ap+".description", "must be at most %d characters", maxScanAllowDescriptionLen)
+		}
+		key := a.Rule + "\x00" + a.Path + "\x00" + a.Entry
+		if j, dup := seen[key]; dup {
+			add(ap, "duplicates scan_allow[%d]: an allowance is one rule at one path", j)
+			continue
+		}
+		seen[key] = i
+	}
+}
+
+// scanAllowPathMessage names what is wrong with an allowance's path, "" when
+// nothing is. It is an error rather than a plain message because the path is a
+// regular expression the scan applies to a finding's path: a pattern that does
+// not compile is refused where it is written rather than reaching the build,
+// and a pattern that covers every path is the wildcard-everything case the
+// allowance may not be.
+func scanAllowPathMessage(f string) string {
+	switch {
+	case f == "":
+		return "must name the path the finding is in, as a regular expression such as ^home/fugaro/go/pkg/mod/gocloud\\.dev@[^/]+/blob/gcsblob/gcsblob\\.go$"
+	case strings.ContainsFunc(f, badKeyRune):
+		return "must hold no control character"
+	case utf8.RuneCountInString(f) > maxScanAllowPathLen:
+		return fmt.Sprintf("must be at most %d characters", maxScanAllowPathLen)
+	case strings.Trim(f, "*") == "":
+		// `*` and `**` do not even compile as a Go regular expression, but the
+		// refusal names them for what they are — a pattern that covers every
+		// path, a rule turned off — and not as a syntax error, so the operator
+		// reads the mistake they made rather than a message about regexps.
+		return "must name the path the finding is in, not '*': write the path, such as ^home/fugaro/.netrc$"
+	}
+	re, err := regexp.Compile(f)
+	if err != nil {
+		return "must be a regular expression naming the path the finding is in, such as ^home/fugaro/.netrc$"
+	}
+	// A pattern that matches every path is a rule turned off, whatever it is
+	// spelled with: `**` and `*` do not compile at all, and `.*`, `^.*$`, `.+`
+	// and a bare `.` do and match every path a finding can name. The probe is a
+	// few paths no allowance could mean to cover together, and none of them is
+	// empty: the empty string is no path a finding carries, and probing with it
+	// would answer a pattern that covers every path it can carry (`.`, `.+`)
+	// with a pass.
+	for _, probe := range []string{"a", "/", "home/fugaro/.netrc"} {
+		if !re.MatchString(probe) {
+			return ""
+		}
+	}
+	return "must name the path the finding is in, not a pattern that covers every path"
 }
 
 // validateCatalogTags checks one list of tags — an entry's tags: or a

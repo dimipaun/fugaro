@@ -4153,6 +4153,7 @@ Flags:
 Subcommands:
 
 - `fugaro image add` -- Add an image catalog entry to this machine's project config
+- `fugaro image allow` -- Excuse a known leak-scan false positive (the project's image_scan_allow)
 - `fugaro image build` -- Build a catalog entry's image with Cloud Build
 - `fugaro image check` -- Decide whether each workflow's image needs a rebuild (the daily check; locally it only prints the decision)
 - `fugaro image ls` -- List the project's image catalog entries, or the shared-image lock's with --shared
@@ -4213,6 +4214,125 @@ Flags:
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--tags` | stringSlice | `[]` | no | the tags the image provides (node, postgres, redis, firebase-emulator, docker); comma-separated or repeated |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro image allow`
+
+Excuse a known leak-scan false positive (the project's image_scan_allow)
+
+Usage: `fugaro image allow`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `-h`, `--help` | bool | `false` | no | help for allow |
+
+Subcommands:
+
+- `fugaro image allow add` -- Excuse a scan rule's finding at a path, in this machine's project config
+- `fugaro image allow ls` -- List the project's leak-scan allowances (image_scan_allow)
+- `fugaro image allow rm` -- Remove a leak-scan allowance from this machine's project config
+
+## `fugaro image allow add`
+
+Excuse a scan rule's finding at a path, in this machine's project config
+
+Excuse a finding the image leak scan raises at a path, in this machine's
+project config: the copy fugaro update publishes to the project's policy
+node (image_scan_allow). The allowance names one scan rule — a Trivy
+built-in such as gcp-service-account or private-key, or one of Fugaro's
+own such as fugaro-netrc — and one path, a regular expression over the
+finding's path in the image. It applies only when both match, so it
+excuses one rule's finding at one place and never turns a rule off.
+
+Use it for a known false positive a dependency ships in its own source,
+such as a placeholder password in a maven settings.xml, and not to hide a
+real secret. A path that covers every path ('*', '**', '.*') is refused,
+as is an empty one.
+
+--entry limits the allowance to one catalog entry; without it the
+allowance covers every entry of the project. --description is for a person
+reading the catalog.
+
+The write is your own terminal's and not a coding agent's: it widens what
+the scan lets through. fugaro update publishes it, and the entry's next
+build — manual or the nightly rebuild — scans with it.
+
+Usage: `fugaro image allow add <rule> <path>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--description` | string | "" | no | why the finding is excused, for a person reading the catalog |
+| `--entry` | string | "" | no | limit the allowance to this catalog entry (default: every entry) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for add |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro image allow ls`
+
+List the project's leak-scan allowances (image_scan_allow)
+
+List the allowances the project has for its image leak scan: this machine's
+project config when it states a catalog, the project's published policy
+node otherwise (the catalog's keep rule). Each row is one rule excused at
+one path, with the entry it is limited to (a dash for one that covers
+every entry) and the description a person wrote.
+
+This is a read and prints the effective list; a coding agent's session may
+run it.
+
+Usage: `fugaro image allow ls`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for ls |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
+
+Subcommands:
+
+This command has no subcommands.
+
+## `fugaro image allow rm`
+
+Remove a leak-scan allowance from this machine's project config
+
+Remove an allowance from this machine's project config, naming the rule and
+the path it was written with (--entry too, for one that named an entry).
+fugaro image allow ls lists the allowances the project has. The removal
+takes effect at the entry's next build, once this machine's copy is
+published: a finding the allowance was hiding then refuses the build again.
+
+The write is your own terminal's and not a coding agent's, as the add is.
+
+Usage: `fugaro image allow rm <rule> <path>`
+
+Flags:
+
+| Flag | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
+| `--entry` | string | "" | no | the catalog entry the allowance named (default: one that covered every entry) |
+| `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
+| `-h`, `--help` | bool | `false` | no | help for rm |
+| `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
+| `--region` | string | "" | no | GCP region (overrides the project config's) |
 
 Subcommands:
 

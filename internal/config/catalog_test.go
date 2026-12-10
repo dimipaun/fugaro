@@ -602,3 +602,121 @@ entries:
 		t.Fatalf("decoding an entry with `service:` = %v, want the unknown-member refusal: a member outside the documented spelling is an error and never a silently dropped service", err)
 	}
 }
+
+// TestCatalogScanAllowExcusesOneRuleAtOnePath pins the project's leak-scan
+// allowance list (issue #5146): an allowance names a scan rule and a path, and
+// the pair is what the scan applies — one rule excused at one place and never a
+// rule turned off. A pattern that covers every path, a rule that names none and
+// an entry the catalog does not have are each refused where the operator writes
+// them, and the refusals name the fix.
+func TestCatalogScanAllowExcusesOneRuleAtOnePath(t *testing.T) {
+	good := catalogOf(t, `
+entries:
+  - name: agent
+    source: { kind: inline, inline: "FROM node:24\n" }
+scan_allow:
+  - rule: gcp-service-account
+    path: '^home/fugaro/go/pkg/mod/gocloud\.dev@[^/]+/blob/gcsblob/gcsblob\.go$'
+    description: gocloud.dev's placeholder service-account JSON
+  - rule: fugaro-netrc
+    path: '^home/fugaro/\.netrc$'
+    entry: agent
+`)
+	if ps := ValidateCatalog("image_catalog", good); len(ps) > 0 {
+		t.Fatalf("a catalog whose allowances name a rule and a path was refused: %v", ps)
+	}
+
+	for _, tc := range []struct {
+		name, path, want string
+	}{
+		{"a pattern that covers every path", `**`, "not '*': write the path"},
+		{"a bare star", `*`, "not '*': write the path"},
+		{"a regexp that matches every path", `.*`, "covers every path"},
+		{"an anchored every-path regexp", `^.*$`, "covers every path"},
+		{"a single-character regexp", `.`, "covers every path"},
+		{"a one-or-more regexp", `.+`, "covers every path"},
+		{"an anchored one-or-more regexp", `^.+$`, "covers every path"},
+		{"an empty pattern", ``, "must name the path the finding is in"},
+		{"a pattern that is not a regexp", `[`, "must be a regular expression"},
+	} {
+		c := catalogOf(t, `
+entries:
+  - name: agent
+    source: { kind: inline, inline: "FROM node:24\n" }
+scan_allow:
+  - rule: gcp-service-account
+    path: '`+tc.path+`'
+`)
+		ps := ValidateCatalog("image_catalog", c)
+		if len(ps) == 0 {
+			t.Errorf("%s (%q) was accepted: an allowance may not cover every path", tc.name, tc.path)
+			continue
+		}
+		if got := ps[0].Message; !strings.Contains(got, tc.want) {
+			t.Errorf("%s: message = %q, want it to name the fix (%q)", tc.name, got, tc.want)
+		}
+	}
+
+	// The rule is required: an allowance that named none would excuse every
+	// rule at the path, which is a rule turned off rather than one finding
+	// excused.
+	noRule := catalogOf(t, `
+entries:
+  - name: agent
+    source: { kind: inline, inline: "FROM node:24\n" }
+scan_allow:
+  - path: '^home/fugaro/\.netrc$'
+`)
+	if ps := ValidateCatalog("image_catalog", noRule); len(ps) == 0 || !strings.Contains(ps[0].Message, "must name the scan rule") {
+		t.Fatalf("an allowance naming no rule was accepted or refused for the wrong reason: %v", ps)
+	}
+
+	// An allowance limited to an entry names one the catalog has, and no two
+	// allowances are the same rule at the same path.
+	unknownEntry := catalogOf(t, `
+entries:
+  - name: agent
+    source: { kind: inline, inline: "FROM node:24\n" }
+scan_allow:
+  - rule: fugaro-netrc
+    path: '^home/fugaro/\.netrc$'
+    entry: worker
+`)
+	if ps := ValidateCatalog("image_catalog", unknownEntry); len(ps) == 0 || !strings.Contains(ps[0].Message, "names no entry of this catalog") {
+		t.Fatalf("an allowance naming an entry the catalog lacks was accepted or refused for the wrong reason: %v", ps)
+	}
+	dup := catalogOf(t, `
+entries:
+  - name: agent
+    source: { kind: inline, inline: "FROM node:24\n" }
+scan_allow:
+  - rule: fugaro-netrc
+    path: '^home/fugaro/\.netrc$'
+  - rule: fugaro-netrc
+    path: '^home/fugaro/\.netrc$'
+`)
+	if ps := ValidateCatalog("image_catalog", dup); len(ps) == 0 || !strings.Contains(ps[0].Message, "duplicates") {
+		t.Fatalf("the same allowance twice was accepted or refused for the wrong reason: %v", ps)
+	}
+}
+
+// TestScanAllowForEntryFiltersByEntry: the filter every build path applies, so
+// the manual build and the nightly rebuild cannot disagree about which
+// allowances an entry's build runs with. A project-wide allowance (no entry)
+// covers every entry; an entry's own covers only it.
+func TestScanAllowForEntryFiltersByEntry(t *testing.T) {
+	allow := []ScanAllowance{
+		{Rule: "gcp-service-account", Path: "^a$"},
+		{Rule: "fugaro-netrc", Path: "^b$", Entry: "agent"},
+		{Rule: "private-key", Path: "^c$", Entry: "worker"},
+	}
+	if got := ScanAllowForEntry(allow, "agent"); len(got) != 2 || got[0].Rule != "gcp-service-account" || got[1].Rule != "fugaro-netrc" {
+		t.Errorf("ScanAllowForEntry(agent) = %v, want the project-wide allowance and the agent's own", got)
+	}
+	if got := ScanAllowForEntry(allow, "worker"); len(got) != 2 || got[1].Rule != "private-key" {
+		t.Errorf("ScanAllowForEntry(worker) = %v, want the project-wide allowance and the worker's own", got)
+	}
+	if got := ScanAllowForEntry(allow, "other"); len(got) != 1 || got[0].Rule != "gcp-service-account" {
+		t.Errorf("ScanAllowForEntry(other) = %v, want only the project-wide allowance", got)
+	}
+}

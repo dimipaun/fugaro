@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
 // catalogResubmitter submits a catalog entry's rebuild from anywhere: the
@@ -74,7 +75,10 @@ func (rs *catalogResubmitter) Resubmit(ctx context.Context, e config.Entry) (str
 		return "", err
 	}
 	t := &catalogCheckTarget{
-		spec:       catalogCheckSpec{MachineType: rs.lc.Build.MachineType},
+		spec: catalogCheckSpec{
+			MachineType:    rs.lc.Build.MachineType,
+			ImageScanAllow: projectpolicy.ScanAllowFromCatalog(rs.cat),
+		},
 		gcpProject: rs.lc.GCPProject,
 		region:     rs.lc.Region,
 		bucket:     bucket,

@@ -205,6 +205,13 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 		// the catalog alone would leave an entry's services on the node exactly
 		// as they were, and the run would start what the operator just removed.
 		add("image_services", projectpolicy.ImageServicesFromCatalog(cat), p.ImageServices, false)
+		// The leak-scan allowances a catalog states (issue #5146) are derived
+		// from that same catalog and travel as a key of their own (F20), so a
+		// config that allows a path and a node that carries none is the gap this
+		// stage exists to close: the rebuild reads the node, and an allowance
+		// that never reached it would leave the finding in every image built
+		// there.
+		add("image_scan_allow", projectpolicy.ScanAllowFromCatalog(cat), p.ImageScanAllow, false)
 	}
 	// The repo-to-image map is compared the same way and for the same reason
 	// (D1906): it is where a run's own repository is looked up, so a config that
