@@ -1444,6 +1444,17 @@ var localRows = []Row{
 	// entry and its path carries a `*`, so the generic write refuses it twice
 	// over (settings_set.go) and the family is the command that writes it.
 	loc("image_catalog.entries.*.services", "none: the run starts no backing service", "project", docImages),
+	// The leak-scan allowance list is the catalog's own policy one step to the
+	// side (issue #5146): the paths a build's secret scan excuses a finding at,
+	// each naming the scan rule it applies to, so it is written beside the
+	// catalog it is published with and owned by the `project` family like the
+	// entry rows above. Its rule refuses a pattern that covers every path and
+	// an allowance that names no rule (config.ValidateScanAllow), so the family
+	// is its door and the generic path refuses it.
+	loc("image_catalog.scan_allow.*.rule", "none", "project", docImages),
+	loc("image_catalog.scan_allow.*.path", "none", "project", docImages),
+	loc("image_catalog.scan_allow.*.entry", "none: the allowance covers every entry of the project", "project", docImages),
+	loc("image_catalog.scan_allow.*.description", "none", "project", docImages),
 	// The repo-to-image map is the catalog's counterpart one step down (D1906):
 	// which entry each of the project's repositories runs, so it is the image
 	// policy too and one row for the whole map because the map's keys are the

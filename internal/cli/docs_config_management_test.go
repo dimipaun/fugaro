@@ -429,8 +429,15 @@ const (
 // one `pause.` row the generic writer names beside `mode`, so the registry and
 // the named half of the allowlist move together once more and the rows without
 // a writer stay where they were.
+//
+// The image catalog's leak-scan allowance list (issue #5146) is the last mover,
+// by four rows and by none: the project states a path a build's secret scan
+// excuses a named rule's finding at (`image_catalog.scan_allow.*.rule`, `.path`,
+// `.entry` and `.description`), and its owner is the `project` family — the
+// catalog's own — so the generic path refuses the four and the named half of the
+// allowlist does not move.
 const (
-	cfmRegistryRows   = 549
+	cfmRegistryRows   = 553
 	cfmAllowlistNamed = 126
 )
 

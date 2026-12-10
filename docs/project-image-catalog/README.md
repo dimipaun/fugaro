@@ -50,6 +50,15 @@ detection, **no** generating, composing or layering images automatically, **no**
 Terraform and no heavy per-repository init. The earlier repo image spec — detect dependencies,
 generate an image — is out of scope.
 
+**The leak scan's allowance list is the catalog's own** (issue #5146): a project may excuse a
+finding its image scan raises on public sample material a dependency ships in its own source — a
+placeholder password in a maven `settings.xml`, a sample service-account JSON in a vendored package.
+The list is the catalog config's `scan_allow` member, one rule and one path per entry or for the
+whole project, published with the catalog as the policy node's `image_scan_allow` so a manual build
+and the nightly rebuild read the same one (`fugaro image allow add|rm|ls` writes it). It can only
+excuse: an allowance names one scan rule at one path, and a pattern that covers every path or names
+no rule is refused where it is written.
+
 ## How this relates to `docs/forge-authorship-images/`
 
 That folder's **shared-images** design ([shared-images.md](../forge-authorship-images/shared-images.md),
