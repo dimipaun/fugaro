@@ -80,17 +80,21 @@ const (
 	// it names the file and the key to delete.
 	liftAuthDeleteLine = "delete agent.auth from fugaro.yaml: a repository has no auth mode any more"
 	// liftAuthWriteWarn is said where the checkout's file could not be
-	// rewritten: the key is still there and the person deletes it by hand.
-	liftAuthWriteWarn = "agent.auth is still in fugaro.yaml, so its value had to be read as it was: %s. Delete it by hand"
+	// rewritten: the key is still there and the person deletes it by hand. Its
+	// first %s is the credential the removal line names — the migration is done
+	// whatever the file says — and the second is the write's own error.
+	liftAuthWriteWarn = "agent.auth is still in fugaro.yaml: its runs go out on %s, so delete the key by hand (the write failed: %s)"
 )
 
 // liftAuthEdit is one removal a plan read and the execution pass makes: the
-// repository it is about, the file to rewrite, and which of the plan's lines to
-// replace if the write fails (liftAuthWriteWarn).
+// repository it is about, the file to rewrite, the credential the removal line
+// names its runs go out on (liftAuthWriteWarn says the same words where the
+// write fails), and which of the plan's lines to replace if it does.
 type liftAuthEdit struct {
-	repo string
-	path string
-	line int
+	repo   string
+	path   string
+	became string
+	line   int
 }
 
 // rememberedCheckoutDirs is every repository this machine has a checkout of,
@@ -151,17 +155,19 @@ func (p *liftPlan) removeRetiredAuth(r lift.Repo) (string, *liftAuthEdit, bool) 
 	if len(sources) == 0 {
 		return liftAuthDeleteLine, nil, true
 	}
-	return fmt.Sprintf(liftAuthRemovedLine, repoSourceSentence(sources)), &liftAuthEdit{repo: r.Repo, path: path}, true
+	became := repoSourceSentence(sources)
+	return fmt.Sprintf(liftAuthRemovedLine, became), &liftAuthEdit{repo: r.Repo, path: path, became: became}, true
 }
 
 // applyAuthEdits makes the removals the plan read, once, in the pass that
 // executes. A write that fails replaces the line it was read for with the one
-// saying the key is still there, so no line claims a removal the run did not
-// make.
+// saying the key is still there — naming what its value became all the same,
+// because the migration is done whatever the file says — so no line claims a
+// removal the run did not make.
 func (p *liftPlan) applyAuthEdits() {
 	for _, e := range p.authEdits {
 		if err := removeRetiredAuthKey(e.path); err != nil {
-			p.lines[e.line] = e.repo + ": " + fmt.Sprintf(liftAuthWriteWarn, oneLineCLI(err.Error()))
+			p.lines[e.line] = e.repo + ": " + fmt.Sprintf(liftAuthWriteWarn, e.became, oneLineCLI(err.Error()))
 		}
 	}
 }

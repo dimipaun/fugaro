@@ -14,6 +14,7 @@ package cli
 // records the edit, and nothing of a checkout moves until it is applied.
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -228,6 +229,54 @@ func TestUpdatePlanOnlyOnlyNames(t *testing.T) {
 	}
 	if got := config.RetiredAuthOf([]byte(convergeRead(t, path))); got != "oauth" {
 		t.Errorf("a planning run wrote the checkout (%q):\n%s", got, convergeRead(t, path))
+	}
+}
+
+// TestTheRemovalThatCouldNotBeWrittenStillNamesTheCredential: the write of the
+// removal can fail — the checkout is gone between the read that decided the
+// line and the execution pass that writes it — and the line then says the key is
+// still there and what to do by hand, naming what its value became all the
+// same: the migration is done whether or not the file was rewritten, so the
+// person is told the one thing the removal's own line tells.
+func TestTheRemovalThatCouldNotBeWrittenStillNamesTheCredential(t *testing.T) {
+	lc := parseLocalConfig(t, routingMigrateLocalYAML)
+	const origin = "https://github.com/acme/api.git"
+	dir := checkoutsAt(t, filepath.Join(t.TempDir(), "api"), retiredAuthCheckoutFile, origin)
+	remembered := map[string]string{
+		localcfg.CheckoutIdentity{Provider: "github", Repo: "acme/api"}.Key(): dir,
+	}
+	repo := lift.Repo{Repo: "acme/api", Provider: "github", Config: []byte(retiredAuthCheckoutFile)}
+
+	p := &liftPlan{authRemoval: true, lc: lc, remembered: remembered}
+	p.nameRepo(repo, nil)
+	if len(p.authEdits) != 1 {
+		t.Fatalf("the read recorded %d edits, want the one checkout to rewrite", len(p.authEdits))
+	}
+	// The credential the removal line names, which the failed write has to name
+	// too: the migration is done whatever the file says.
+	const names = "its runs go out on "
+	removal := authLine(p.lines)
+	i := strings.Index(removal, names)
+	if i < 0 {
+		t.Fatalf("the removal line does not name the credential: %q", removal)
+	}
+	became := removal[i+len(names):]
+
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatalf("removing the checkout: %v", err)
+	}
+	p.applyAuthEdits()
+
+	line := authLine(p.lines)
+	want := "acme/api: agent.auth is still in fugaro.yaml"
+	if !strings.HasPrefix(line, want) {
+		t.Fatalf("the failed-write line = %q, want it to start %q", line, want)
+	}
+	if !strings.Contains(line, names+became) {
+		t.Errorf("the failed-write line does not name the credential the removal line names (%q): %q", became, line)
+	}
+	if !strings.Contains(line, "delete the key by hand") {
+		t.Errorf("the failed-write line does not say what to do: %q", line)
 	}
 }
 
