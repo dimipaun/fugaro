@@ -84,7 +84,7 @@ func refreshReload(ctx context.Context, p *refreshPlan) (*refreshTarget, error) 
 	// Re-resolved strictly through the shared helper, against this
 	// freshly reloaded lc, rather than reused from p.cfg
 	// (refreshPreflight's loadCheckoutConfigAt, read lc==nil, flag-blind,
-	// and lenient): resolveForBuild's own doc comment has why.
+	// and lenient): resolveForBuildFile's own doc comment has why.
 	rf, err := resolveForBuildFile(ctx, p.root, lc)
 	if err != nil {
 		return nil, err

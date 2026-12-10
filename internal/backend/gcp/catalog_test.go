@@ -274,7 +274,7 @@ func TestCatalogBuildRequestNamesNoSecret(t *testing.T) {
 	// mount resolved and the provider secret's variable are both gone.
 	for _, st := range b.Steps {
 		joined := strings.Join(st.Args, " ") + " " + strings.Join(st.Env, " ")
-		for _, gone := range []string{"projects/proj-1234/secrets/", gitTokenEnv, gitTokenEnv + "=", githubAppKeyEnv} {
+		for _, gone := range []string{"projects/proj-1234/secrets/", gitTokenEnv, gitTokenEnv + "=", "GITHUB_APP_KEY"} {
 			if strings.Contains(joined, gone) {
 				t.Fatalf("step %s still carries %q, want a build whose credential is the service's answer only", st.Id, joined)
 			}
@@ -700,12 +700,12 @@ func TestCatalogBuildRefusesAnImageOutsideTheSharedRegistry(t *testing.T) {
 // the account the module grants those roles to are the same one.
 //
 // The red step of this task was the fixture: with catalogBuildSpec naming the
-// identity, check and checkPrebuilt — which still required
-// BuildServiceAccountID(s.Slug) — refused the request with "the build service
-// account ... is not the repository's build account". The refusals at the end
-// are what the check says now, and they are why the identity is not merely
-// accepted but required: a build submitted as any other account would run
-// somewhere the installation's registry grants do not reach.
+// identity, check and checkPrebuilt — which still required the repository's own
+// build account — refused the request with "the build service account ... is
+// not the repository's build account". The refusals at the end are what the
+// check says now, and they are why the identity is not merely accepted but
+// required: a build submitted as any other account would run somewhere the
+// installation's registry grants do not reach.
 func TestCatalogBuildRunsAsTheBuildIdentity(t *testing.T) {
 	const project = "proj-1234"
 	identity := BuildIdentityEmail(project)
@@ -742,15 +742,10 @@ func TestCatalogBuildRunsAsTheBuildIdentity(t *testing.T) {
 	}
 
 	// Everything else a caller could name is refused, each for its own good
-	// reason: the repository's own build account is the value this task
-	// replaced (it dies with the repository's root), another repository's is
-	// an account of a repository this build has nothing to do with, a job's
-	// is an account Cloud Run runs, another project's identity holds nothing
-	// here, and an empty field is no account at all.
+	// reason: a job's account is one Cloud Run runs, another project's
+	// identity holds nothing here, and an empty field is no account at all.
 	slug := catalogSlug(t)
 	for _, tc := range []struct{ what, sa, want string }{
-		{"the repository's own build account", BuildServiceAccountID(slug) + "@" + project + ".iam.gserviceaccount.com", "is not the project's build identity"},
-		{"another repository's build account", BuildServiceAccountID(slug+"x") + "@" + project + ".iam.gserviceaccount.com", "is not the project's build identity"},
 		{"a job account", ServiceAccountID(slug, "web") + "@" + project + ".iam.gserviceaccount.com", "is not the project's build identity"},
 		{"the identity of another project", BuildIdentityEmail("proj-5678"), "is not the project's build identity"},
 		{"no account at all", "", "has no build identity"},
@@ -1338,9 +1333,8 @@ func TestCatalogContextEntryBuildsTheCopiedDockerfile(t *testing.T) {
 
 // TestCatalogBuildWithoutAContextBuildsTheCopiedDefinition: an entry that names
 // no context builds the directory the derived path already builds — the copied
-// definition's own — and the derived build, which runs the same template, states
-// the same one (F23's regression grammar: the build step and what it builds are
-// unchanged, and what changed is where its Dockerfile gets the repository's
+// definition's own (F23's regression grammar: the build step and what it builds
+// are unchanged, and what changed is where its Dockerfile gets the repository's
 // files from). The clone step is in this request too, at the commit the copied
 // definition was taken from, and it writes the checkout the entry's build copies
 // as an image — it is not the directory this build step builds from.
@@ -1350,17 +1344,9 @@ func TestCatalogBuildWithoutAContextBuildsTheCopiedDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The substitution the template's build step reads keeps its default, and
-	// the derived build states the same one.
+	// The substitution the template's build step reads keeps its default.
 	if got := b.Substitutions["_CONTEXT_DIR"]; got != contextDirDefault {
 		t.Fatalf("_CONTEXT_DIR = %q, want %q", got, contextDirDefault)
-	}
-	derived, err := BuildRequest("proj-1234", buildSpec(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := derived.Substitutions["_CONTEXT_DIR"]; got != contextDirDefault {
-		t.Fatalf("the derived build's _CONTEXT_DIR = %q, want %q", got, contextDirDefault)
 	}
 	// The Dockerfile is the copied one, and the positional context is the
 	// directory it lives in: the checkout the clone step wrote is an image and
@@ -1369,11 +1355,8 @@ func TestCatalogBuildWithoutAContextBuildsTheCopiedDefinition(t *testing.T) {
 	if !strings.Contains(script, "--file /workspace/context/Dockerfile") || !strings.Contains(script, `--tag "$$candidate" "$$CONTEXT_DIR"`) {
 		t.Fatalf("the build step does not build the copied definition: %q", script)
 	}
-	// The derived build is handed no checkout at all: it clones in its own
-	// Dockerfile, with the credential, which is what a catalog entry may no
-	// longer do (B8 is the catalog path's).
-	if derivedBuild := strings.Join(step(t, derived, "build").Args, "\n"); strings.Contains(derivedBuild, catalogCloneImage) {
-		t.Fatalf("the derived build is handed a checkout it does not have: %q", derivedBuild)
+	if strings.Contains(script, catalogCloneImage) {
+		t.Fatalf("the build step is handed a checkout it does not have: %q", script)
 	}
 }
 
@@ -2069,8 +2052,8 @@ func TestPrebuiltEntrySmoked(t *testing.T) {
 		"no entry":                   func(s *CatalogBuildSpec) { s.Entry = "" },
 		"no repository":              func(s *CatalogBuildSpec) { s.Slug = "" },
 		"no build identity":          func(s *CatalogBuildSpec) { s.ServiceAccount = "" },
-		"the repository's build account": func(s *CatalogBuildSpec) {
-			s.ServiceAccount = BuildServiceAccountID(catalogSlug(t)) + "@proj-1234.iam.gserviceaccount.com"
+		"an account that is not the identity": func(s *CatalogBuildSpec) {
+			s.ServiceAccount = "someone@proj-1234.iam.gserviceaccount.com"
 		},
 		"a smoke with no tools":    func(s *CatalogBuildSpec) { s.Selftest = []byte(`{"tools":"none"}`) },
 		"a smoke that is not JSON": func(s *CatalogBuildSpec) { s.Selftest = []byte("critical") },

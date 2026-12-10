@@ -259,8 +259,8 @@ func TestEntryBuildCarriesNoSecretAndNoIdentity(t *testing.T) {
 			if len(build.Volumes) != 0 {
 				t.Fatalf("the entry's build mounts the volume the credential lives in: %+v", build.Volumes)
 			}
-			if slices.Contains(build.SecretEnv, credentialSecretEnv[tc.spec.GitProvider]) {
-				t.Fatalf("the entry's build mounts the provider credential: %v", build.SecretEnv)
+			if len(build.SecretEnv) != 0 {
+				t.Fatalf("the entry's build mounts a secret: %v", build.SecretEnv)
 			}
 			// The checkout crosses between the two builds as the image the clone
 			// step tagged, so this step names it in no argument and in no env
@@ -393,20 +393,16 @@ func commandWord(field string) string {
 // nothing, was spared.
 //
 // Every docker command of every step a catalog build runs is read here — an
-// entry that names a context and one that names none, and a repository's own
-// build, which runs the same template — and every flag is answered for against
-// what that subcommand takes. A flag outside the table fails, and so does a
-// subcommand the table does not know, so a step cannot pass by being unread.
+// entry that names a context and one that names none — and every flag is
+// answered for against what that subcommand takes. A flag outside the table
+// fails, and so does a subcommand the table does not know, so a step cannot
+// pass by being unread.
 func TestNoStepRunsAFlagTheWorkersDockerDoesNotTake(t *testing.T) {
 	plain, err := CatalogBuildRequest("proj-1234", catalogBuildSpec(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	context, err := CatalogBuildRequest("proj-1234", catalogContextSpec(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	derived, err := BuildRequest("proj-1234", buildSpec(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +413,6 @@ func TestNoStepRunsAFlagTheWorkersDockerDoesNotTake(t *testing.T) {
 	}{
 		{"a catalog entry that names a context", context},
 		{"a catalog entry that names none", plain},
-		{"a repository's own build", derived},
 	} {
 		for _, st := range tc.build.Steps {
 			for _, cmd := range dockerCommands(st.Id, strings.Join(st.Args, "\n")) {

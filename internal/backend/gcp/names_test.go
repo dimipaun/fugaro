@@ -230,35 +230,6 @@ func randomSlugs(t *testing.T, n int) []string {
 	return out
 }
 
-// A build account's ID must never be a job account's, even for a workflow
-// named build, or one account would hold both sets of grants.
-func TestBuildSAIDDisjoint(t *testing.T) {
-	jobs := map[string]string{}
-	slugs := randomSlugs(t, 2000)
-	for _, s := range slugs {
-		for _, wf := range []string{"build", "web", "b", "x"} {
-			jobs[ServiceAccountID(s, wf)] = s + " " + wf
-		}
-	}
-	builds := map[string]string{}
-	for _, s := range slugs {
-		id := BuildServiceAccountID(s)
-		if len(id) < 6 || len(id) > 30 || !saIDRE.MatchString(id) {
-			t.Errorf("BuildServiceAccountID(%q) = %q (%d)", s, id, len(id))
-		}
-		if other, dup := jobs[id]; dup {
-			t.Errorf("BuildServiceAccountID(%q) = %q, the job account of %s", s, id, other)
-		}
-		if other, dup := builds[id]; dup {
-			t.Errorf("BuildServiceAccountID(%q) = %q, as for %s", s, id, other)
-		}
-		builds[id] = s
-	}
-	if id := BuildServiceAccountID(slugs[0]); id != BuildServiceAccountID(slugs[0]) || !strings.HasPrefix(id, "fugaro-b-") {
-		t.Errorf("BuildServiceAccountID = %q", id)
-	}
-}
-
 var registryIDRE = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 func TestRegistryRepoID(t *testing.T) {
@@ -523,7 +494,6 @@ func TestLauncherBucketConditionRejectsBadBucketNames(t *testing.T) {
 func TestNewNamesOfRealSlugs(t *testing.T) {
 	s := realSlug(t, "bitbucket", "acme/sandbox")
 	for _, c := range []struct{ got, want string }{
-		{BuildServiceAccountID(s), "fugaro-b-acme-sandbox-78cbc6a5"},
 		{RegistryRepoID(s), "fugaro-acme-sandbox-6a12f465054d"},
 		{CheckJobName(s), "fugarochk-acme-sandbox-39759bd68a27"},
 		{SchedulerJobName(s), "fugarochk-acme-sandbox-5d4307f21198"},

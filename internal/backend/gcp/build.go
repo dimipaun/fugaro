@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -36,8 +35,7 @@ var (
 )
 
 // embeddedBuild is images/derived/cloudbuild.yaml as a Cloud Build request,
-// before any substitution is set or any step is chosen: the derived build
-// (BuildRequest) runs it as it stands, and a catalog build
+// before any substitution is set or any step is chosen: a catalog build
 // (CatalogBuildRequest) reuses its steps.
 func embeddedBuild() (*cloudbuild.Build, error) {
 	var raw map[string]any
@@ -53,73 +51,6 @@ func embeddedBuild() (*cloudbuild.Build, error) {
 		return nil, fmt.Errorf("converting the embedded cloudbuild.yaml: %w", err)
 	}
 	return &b, nil
-}
-
-// BuildSecret is one workflow secret a derived-image build reads: the
-// environment variable the build step sees it as, and the Secret Manager
-// container to read it from.
-//
-// The container travels with the entry instead of being derived from
-// (slug, name) the way the git credential's is, because the repository's own
-// container of that name is not necessarily the one a job mounts: Readiness
-// resolves a name the project covers to the project's copy, and under D2313 a
-// repository-level name is mounted nowhere at all — its container is kept
-// (var.repo.secrets, prevent_destroy) with no version in it, because no store
-// may fill one. A request that named that container asks Cloud Build for a
-// version that does not exist, which it refuses, so the build is one that can
-// only fail.
-type BuildSecret struct {
-	Name string // the logical name, for the refusals below
-	Env  string // the variable the build step reads it as
-	ID   string // the mounted container: SecretID or ProjectSecretID built it
-}
-
-// BuildSpec is one derived-image build of (repository, workflow).
-type BuildSpec struct {
-	Slug        string // the repository's storage slug
-	GitProvider string // gitprov.KindBitbucket or KindGitHub; RepoURL must be on its host
-	RepoURL     string // https clone URL without credentials, on GitProvider's host
-	BaseBranch  string
-	Workflow    string
-	Base        string // the fugaro base image, by tag or digest
-	// Image is the untagged image in the repository's own registry:
-	// ImageName(<region>-docker.pkg.dev/<project>/RegistryRepoID(Slug), Slug, Workflow).
-	Image string
-	// GitSecretID is the provider credential's secret ID: SecretID(slug,
-	// "bitbucket-token"), or SecretID(slug, "github-app-key") for GitHub.
-	GitSecretID string
-	GitUser     string // Bitbucket: the token's https username, such as x-token-auth
-	GitHubAppID string // GitHub: the App's ID, which is not a secret
-	// CredentialsServiceURL is the installation's credentials service, "" for
-	// a repository that is not switched to it: the credential step then fetches
-	// the build's git credential — and the workflow's build secrets — from that
-	// service with the build account's own identity, instead of the step
-	// holding the provider credential the request mounts for it (B4.5, D2076,
-	// D2077). It reaches the step as the env variable of the substitution
-	// below, so a build on a base image whose fugaro predates this release is
-	// served the mounted secret exactly as before. The step is the one that
-	// judges the address before it sends its identity token to it
-	// (internal/cli's checkBuildServiceURL), and a value that is not one fails
-	// the build there rather than reaching another host with a token.
-	CredentialsServiceURL string
-	// ServiceAccount is the email of the repository's build account
-	// (BuildServiceAccountID), which the build runs as.
-	ServiceAccount string
-	MachineType    string
-	// WorkflowSecrets become env BuildKit secrets of the build step. Every
-	// entry names the container a job of this repository mounts for it:
-	// one that names none is not a request this package builds (check).
-	WorkflowSecrets []BuildSecret
-	// Bucket is the runs bucket as gs://<name>, where the build's record
-	// step writes builds/<Slug>/<Workflow>/image.json.
-	Bucket string
-	// NoSmoke leaves out the candidate's smoke test (fugaro image build
-	// --no-smoke). The daily check never sets it.
-	NoSmoke bool
-	// ProjectLayerSHA256 is the project layer's sha256, "" for none: the
-	// render step reads the repository's copy (builds/<Slug>/project-layer.yaml)
-	// and refuses one with another sum.
-	ProjectLayerSHA256 string
 }
 
 // BuildResult is a submitted or finished Cloud Build build.
@@ -175,15 +106,12 @@ func TemplateSaltV1(version string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// ErrBadBuildSpec wraps BuildRequest's (and so Submit's) refusal of an
-// incomplete or unsafe BuildSpec, before any call is made.
+// ErrBadBuildSpec wraps CatalogBuildRequest's (and so SubmitCatalog's)
+// refusal of an incomplete or unsafe spec, before any call is made.
 var ErrBadBuildSpec = errors.New("invalid Cloud Build request")
 
 var (
-	// secretEnvRE is what a workflow secret's variable may be; the build
-	// step re-checks it before using the name in --secret.
-	secretEnvRE = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
-	appIDRE     = regexp.MustCompile(`^[0-9]{1,20}$`)
+	appIDRE = regexp.MustCompile(`^[0-9]{1,20}$`)
 	// bucketURLRE is a GCS bucket as a gocloud URL, with no path.
 	bucketURLRE = regexp.MustCompile(`^gs://[a-z0-9][a-z0-9._-]{1,220}[a-z0-9]$`)
 	// digestRE is an image digest.
@@ -209,12 +137,10 @@ var (
 )
 
 // The credential step's provider secret, as the variable it reads, and the
-// env it gets besides: as cloudbuild.yaml writes it (Bitbucket), and as
-// BuildRequest rewrites it for GitHub.
+// env it gets besides: as cloudbuild.yaml writes it (Bitbucket).
 const (
-	gitTokenEnv     = "GIT_TOKEN"
-	githubAppKeyEnv = "GITHUB_APP_KEY"
-	credentialStep  = "credential"
+	gitTokenEnv    = "GIT_TOKEN"
+	credentialStep = "credential"
 )
 
 // credentialServiceEnv are the credential step's variables of the fetch from
@@ -237,8 +163,6 @@ var credentialEnv = map[string][]string{
 	gitprov.KindGitHub:    append([]string{"PROVIDER=" + gitprov.KindGitHub, "REPO_URL=${_REPO_URL}", "GITHUB_APP_ID=${_GITHUB_APP_ID}"}, credentialServiceEnv...),
 }
 
-var credentialSecretEnv = map[string]string{gitprov.KindBitbucket: gitTokenEnv, gitprov.KindGitHub: githubAppKeyEnv}
-
 // contextDirDefault is the directory a build builds from when nothing names
 // another: the copied definition's own directory in the template's
 // /workspace, which is where CatalogDockerfileStep leaves the Dockerfile. A
@@ -246,180 +170,14 @@ var credentialSecretEnv = map[string]string{gitprov.KindBitbucket: gitTokenEnv, 
 // reaches the build step as _CONTEXT_DIR.
 const contextDirDefault = "/workspace/context"
 
-// served is whether the credentials service serves this build's secrets
-// (B4.9, the S4 flip; D2076, D2077): the spec names the service's address and
-// the class list carries the build's own classes.
-//
-// Both halves are needed. The address alone is what B4.5 already puts on the
-// rebuild of a check job whose environment names a service — that job's
-// request kept every mount until this flip — and the class is a Go fact rather
-// than a per-repository one, so it is the address that decides WHICH builds it
-// moves: a catalog build carries none (its identity is not one the build route
-// admits, internal/cli's gitcred_build), so it is never served and keeps every
-// secret it mounted.
-func (s BuildSpec) served() bool {
-	return ServedByCredentialsService(s.CredentialsServiceURL)
-}
-
 // ServedByCredentialsService reports whether a build whose request names
-// serviceURL is served by the credentials service (B4.9): served()'s own two
-// conditions, exported for a caller that judges a build before composing it —
-// internal/cli's base-image gate, which refuses a served build whose base
-// image's fugaro does not read the address.
+// serviceURL is served by the credentials service (B4.9): the address is set
+// and the class list carries the build's own classes. Exported for a caller
+// that judges a build before composing it — internal/cli's base-image gate,
+// which refuses a served build whose base image's fugaro does not read the
+// address.
 func ServedByCredentialsService(serviceURL string) bool {
 	return serviceURL != "" && config.BuildServesClass(config.BuildSecretClassBuild)
-}
-
-// servedURL is the address a build's credential step fetches at: the
-// service's for a served build, "" for one that reads its mounts.
-func servedURL(s BuildSpec) string {
-	if !s.served() {
-		return ""
-	}
-	return s.CredentialsServiceURL
-}
-
-// BuildRequest is the Cloud Build request for s in project: images.CloudBuild
-// with its substitutions set, the credential step's secret and env chosen
-// by provider, the provider credential's version in availableSecrets, and
-// each workflow secret added to availableSecrets and to the build step's
-// secretEnv (and nowhere else).
-//
-// A repository the credentials service serves names no secret at all (B4.9,
-// D2076, D2077): s.CredentialsServiceURL is set and the class list carries the
-// build's own classes, so the request carries no availableSecrets — neither
-// the provider credential nor a workflow's build secrets — and no step holds a
-// secret in its secretEnv. Its credential step fetches the git credential from
-// the service with the build account's own identity, and the workflow's build
-// secrets with it (B4.5), which is where they come from instead; the account
-// keeps no accessor on any of them. What stays is the
-// address and the list of variables to fetch: _SECRET_ENVS is the same list of
-// names either way, and a name is not a value.
-//
-// It always names the repository's build
-// account: a request without one would run as the project's default build
-// identity. It makes no calls.
-func BuildRequest(project string, s BuildSpec) (*cloudbuild.Build, error) {
-	b, err := embeddedBuild()
-	if err != nil {
-		return nil, err
-	}
-	if b.AvailableSecrets == nil || len(b.AvailableSecrets.SecretManager) != 1 || b.AvailableSecrets.SecretManager[0].Env != gitTokenEnv {
-		return nil, errNoGitTokenSecret
-	}
-	var build, cred *cloudbuild.BuildStep
-	for _, st := range b.Steps {
-		switch st.Id {
-		case "build":
-			build = st
-		case credentialStep:
-			cred = st
-		}
-	}
-	if build == nil || cred == nil || !slices.Equal(cred.SecretEnv, []string{gitTokenEnv}) || !slices.Equal(cred.Env, credentialEnv[gitprov.KindBitbucket]) {
-		return nil, errNoCredentialStep
-	}
-	if err := s.check(project, reservedEnv(build)); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrBadBuildSpec, err)
-	}
-	if s.NoSmoke {
-		b.Steps = slices.DeleteFunc(b.Steps, func(st *cloudbuild.BuildStep) bool { return st.Id == "smoke" })
-	}
-
-	// Every workflow secret's variable name, whether or not its value is
-	// mounted below: _SECRET_ENVS is how the build step is told which name to
-	// read a file secret under, and the credential step which ones to fetch,
-	// so it is the same list for a repository the service serves and one it
-	// does not.
-	envs := make([]string, 0, len(s.WorkflowSecrets))
-	for _, ws := range s.WorkflowSecrets {
-		envs = append(envs, ws.Env)
-	}
-	// A repository the service serves names no secret here (B4.9, D2076,
-	// D2077): the values come from the service at the credential step, which
-	// is what the address below is for. Everything a mount would have carried
-	// goes — the provider credential's availableSecrets entry, the build
-	// step's own secretEnv and the workflow secrets' entries with it — because
-	// the build account holds no accessor on any of them once the class list
-	// carries the build's classes (config.BuildServedSecretClasses), and Cloud
-	// Build fails a build that names a secret its account cannot read.
-	if s.served() {
-		b.AvailableSecrets = nil
-		cred.SecretEnv = nil
-	} else {
-		version := func(id string) string { return "projects/" + project + "/secrets/" + id + "/versions/latest" }
-		b.AvailableSecrets.SecretManager[0].Env = credentialSecretEnv[s.GitProvider]
-		b.AvailableSecrets.SecretManager[0].VersionName = version(s.GitSecretID)
-		cred.SecretEnv = []string{credentialSecretEnv[s.GitProvider]}
-		for _, ws := range s.WorkflowSecrets {
-			b.AvailableSecrets.SecretManager = append(b.AvailableSecrets.SecretManager,
-				&cloudbuild.SecretManagerSecret{Env: ws.Env, VersionName: version(ws.ID)})
-			build.SecretEnv = append(build.SecretEnv, ws.Env)
-		}
-	}
-	cred.Env = slices.Clone(credentialEnv[s.GitProvider])
-	// Cloud Build refuses a substitution the request doesn't reference, so
-	// each provider sends only its own.
-	b.Substitutions = map[string]string{
-		"_REPO_URL":             s.RepoURL,
-		"_BASE_BRANCH":          s.BaseBranch,
-		"_WORKFLOW":             s.Workflow,
-		"_FUGARO_BASE":          s.Base,
-		"_IMAGE":                s.Image,
-		"_SECRET_ENVS":          strings.Join(envs, " "),
-		"_BUCKET":               s.Bucket,
-		"_SLUG":                 s.Slug,
-		"_PROJECT_LAYER_SHA256": s.ProjectLayerSHA256,
-		// The installation's credentials service, "" for a build it does not
-		// serve: the credential step fetches there whenever it is set (B4.5),
-		// so a request that mounts its secrets must not name it.
-		"_CREDENTIALS_SERVICE_URL": servedURL(s),
-		// The directory the build step builds from. A repository's own image
-		// renders its Dockerfile beside the checkout the source step made, so
-		// this is the template's default; a catalog entry that names a
-		// context sends its own directory instead.
-		"_CONTEXT_DIR": contextDirDefault,
-	}
-	switch s.GitProvider {
-	case gitprov.KindBitbucket:
-		b.Substitutions["_GIT_USER"] = s.GitUser
-	case gitprov.KindGitHub:
-		b.Substitutions["_GITHUB_APP_ID"] = s.GitHubAppID
-	}
-	b.ServiceAccount = "projects/" + project + "/serviceAccounts/" + s.ServiceAccount
-	if b.Options == nil {
-		b.Options = &cloudbuild.BuildOptions{}
-	}
-	b.Options.MachineType = s.MachineType
-	b.Options.Logging = "CLOUD_LOGGING_ONLY"
-	// The timeout is what the estimator prices the build at, and it counts
-	// from the moment the build starts; the queue TTL is how long the build
-	// may wait for a worker before that, and the lease's deadline covers both
-	// (internal/budget's MaxBuildSeconds and MaxBuildQueueSeconds, each pinned
-	// equal to these two by a test). Both are set rather than left to Cloud
-	// Build's defaults, which the deadline's arithmetic would depend on.
-	b.Timeout = "3600s"
-	b.QueueTtl = "3600s"
-	return b, nil
-}
-
-// reservedEnv is every variable a workflow secret may not reuse: the build
-// step's own env: and secretEnv:, and the credential step's in either
-// provider's form, whose secret shares availableSecrets with the workflow
-// secrets. The variables bash, the docker CLI and the step image read are
-// in config.ReservedEnv, which check applies too.
-func reservedEnv(build *cloudbuild.BuildStep) map[string]bool {
-	used := map[string]bool{}
-	for _, envs := range append([][]string{build.Env, build.SecretEnv}, slices.Collect(maps.Values(credentialEnv))...) {
-		for _, e := range envs {
-			name, _, _ := strings.Cut(e, "=")
-			used[name] = true
-		}
-	}
-	for _, e := range credentialSecretEnv {
-		used[e] = true
-	}
-	return used
 }
 
 // catalogDockerfileStepID is the id of the step below, in the build a
@@ -433,7 +191,7 @@ const catalogDockerfileStepID = "dockerfile"
 // checkout and the record of what was built names exactly that object
 // (D1140, spec.md §Where Dockerfiles live).
 //
-// bucket is the runs bucket as gs://<name>, the form BuildSpec.Bucket
+// bucket is the runs bucket as gs://<name>, the form CatalogBuildSpec.Bucket
 // carries, and name the entry's own name. The key is derived here through
 // the helper the copy used and never taken from a request: a request cannot
 // point the step at another object, and the name's grammar keeps the key
@@ -489,92 +247,7 @@ func CheckRepoURL(provider, repoURL string) error {
 	return nil
 }
 
-// check refuses a spec that is incomplete or would put an unsafe value in
-// the build of project. reserved are the variables a workflow secret may
-// not reuse.
-func (s BuildSpec) check(project string, reserved map[string]bool) error {
-	fields := []struct{ name, v string }{
-		{"repository slug", s.Slug}, {"repository URL", s.RepoURL}, {"base branch", s.BaseBranch},
-		{"workflow", s.Workflow}, {"base image", s.Base}, {"image", s.Image},
-		{"build service account", s.ServiceAccount}, {"runs bucket", s.Bucket},
-	}
-	// A build the service serves names no git credential secret (B4.9, D2076):
-	// its credential step fetches the credential there, so the ID a mounted
-	// request needs is one this request has nothing to do with — and the
-	// account holds no accessor on any container it could name.
-	if !s.served() {
-		fields = append(fields, struct{ name, v string }{"git credential secret", s.GitSecretID})
-	}
-	for _, f := range fields {
-		if f.v == "" {
-			return fmt.Errorf("the Cloud Build request has no %s", f.name)
-		}
-	}
-	if !imageRefRE.MatchString(s.Base) {
-		return fmt.Errorf("the base image %q is not a container image reference such as ghcr.io/owner/image:1.2", s.Base)
-	}
-	switch s.GitProvider {
-	case gitprov.KindBitbucket:
-		if s.GitUser == "" {
-			return errors.New("the Cloud Build request has no git user")
-		}
-	case gitprov.KindGitHub:
-		if !appIDRE.MatchString(s.GitHubAppID) {
-			return fmt.Errorf("the GitHub App ID %q is not 1 to 20 digits", s.GitHubAppID)
-		}
-	default:
-		return fmt.Errorf("the git provider %q is not %s or %s", s.GitProvider, gitprov.KindBitbucket, gitprov.KindGitHub)
-	}
-	if err := CheckRepoURL(s.GitProvider, s.RepoURL); err != nil {
-		return err
-	}
-	if !bucketURLRE.MatchString(s.Bucket) {
-		return fmt.Errorf("the runs bucket %q is not gs://<bucket>; the build records its image there", s.Bucket)
-	}
-	if s.ProjectLayerSHA256 != "" && !sha256HexRE.MatchString(s.ProjectLayerSHA256) {
-		return fmt.Errorf("the project layer sum %q is not 64 hex digits", s.ProjectLayerSHA256)
-	}
-	// The build account holds the repository's secrets and writes its
-	// registry; any other account (the retired shared one, another
-	// repository's, a job's) is refused.
-	if want := BuildServiceAccountID(s.Slug) + "@" + project + ".iam.gserviceaccount.com"; s.ServiceAccount != want {
-		return fmt.Errorf("the build service account %s is not the repository's build account %s", s.ServiceAccount, want)
-	}
-	// Only the repository's own registry, in this project, which only its
-	// build account writes.
-	regID := "/" + RegistryRepoID(s.Slug) + "/"
-	host, _, ok := strings.Cut(s.Image, regID)
-	if m := registryHostRE.FindStringSubmatch(host); !ok || m == nil || m[2] != project ||
-		s.Image != ImageName(host+strings.TrimSuffix(regID, "/"), s.Slug, s.Workflow) {
-		return fmt.Errorf("the image %s is not the workflow's image in the repository's own registry of project %s", s.Image, project)
-	}
-	seen := map[string]bool{}
-	for _, ws := range s.WorkflowSecrets {
-		// A build reads a secret through the version this request names, so
-		// an entry with no container would be a request for
-		// projects/<p>/secrets//versions/latest: a malformed one Cloud Build
-		// answers with nothing a reader can act on, instead of the spec's own
-		// answer. The caller drops such an entry (internal/cli's buildSecrets);
-		// reaching here with one is a bug in the caller, and the request is
-		// the last place it can be caught.
-		if ws.ID == "" {
-			return fmt.Errorf("workflow secret %s: no container to read it from", ws.Name)
-		}
-		if !secretEnvRE.MatchString(ws.Env) {
-			return fmt.Errorf("workflow secret %s: variable %q is not [A-Z_][A-Z0-9_]*", ws.Name, ws.Env)
-		}
-		if reserved[ws.Env] || config.ReservedEnv(ws.Env) {
-			return fmt.Errorf("workflow secret %s: variable %s is one the image build sets or uses itself; rename it", ws.Name, ws.Env)
-		}
-		if seen[ws.Env] {
-			return fmt.Errorf("workflow secret %s: variable %s is already used in the build", ws.Name, ws.Env)
-		}
-		seen[ws.Env] = true
-	}
-	return nil
-}
-
-// Builder submits derived-image builds to Cloud Build in one region, and
+// Builder submits catalog builds to Cloud Build in one region, and
 // checks the registries they push to.
 type Builder struct {
 	svc             *cloudbuild.Service
@@ -665,15 +338,6 @@ var buildIDRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 
 // IsDigest reports whether s is an image digest (sha256:<64 hex>).
 func IsDigest(s string) bool { return digestRE.MatchString(s) }
-
-// Submit starts the build of s and returns it as queued.
-func (b *Builder) Submit(ctx context.Context, s BuildSpec) (BuildResult, error) {
-	req, err := BuildRequest(b.project, s)
-	if err != nil {
-		return BuildResult{}, err
-	}
-	return b.create(ctx, s.Image, req)
-}
 
 // create posts req to Cloud Build and returns the started build as queued.
 // image is the untagged image the request builds, which names the build in

@@ -1374,10 +1374,11 @@ func TestWorkflowSecretsV2RefusesEachOtherClass(t *testing.T) {
 	})
 	t.Run("a repository's build account", func(t *testing.T) {
 		f := newWorkflowSvc(t)
-		// The account D3815 removed: its address is derived here exactly as the
-		// repository root deployed it, and a token naming it is an unknown class
-		// the route refuses.
-		removed := serviceAccountEmail(gcp.BuildServiceAccountID(githubSlug(t, testRepoPath)), testFirebase)
+		// The account D3815 removed: a per-repository build account, whose ID
+		// the release behind derived from the repository (fugaro-b-<slug>-<hash>)
+		// and which no release derives any more, so a token naming it is an
+		// unknown class the route refuses.
+		removed := serviceAccountEmail("fugaro-b-acme-app-00000000", testFirebase)
 		resp, body := fetchWorkflowSecretsBody(t, f.svc, workflowBodyV2(testSharedName), f.runToken(), f.jobToken(func(c map[string]any) { c["email"] = removed }), f.job)
 		assertRefusedV2(t, "a repository's build account", resp, body, f.svc, f.workflowReads, StatusUnverified, 0, ErrorUnverifiedJobIdentity)
 	})

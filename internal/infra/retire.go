@@ -2,12 +2,15 @@ package infra
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -572,14 +575,48 @@ func registryCause(RepoSpec) string {
 }
 
 // buildAccountCause is why the repository's build account retired, naming it by
-// the ID the release behind created it under (gcp.BuildServiceAccountID). No
+// the ID the release behind created it under (legacyBuildAccountID). No
 // spec plans a build account any more (D3817), so the name survives only here,
 // where the row that retires one needs it. Its Kind stays the design's "service
 // account": the build account is not a kind of its own, and an operator reads
 // which account leaves in the cause.
 func buildAccountCause(spec RepoSpec) string {
-	return "the repository builds no image of its own, so its build account " + gcp.BuildServiceAccountID(spec.Slug) + " leaves the state"
+	return "the repository builds no image of its own, so its build account " + legacyBuildAccountID(spec.Slug) + " leaves the state"
 }
+
+// legacyBuildAccountID is the per-repository build account's ID as the release
+// behind derived it (internal/backend/gcp's BuildServiceAccountID, retired with
+// the per-repository build, D3817): the account a state still holds under
+// google_service_account.build, which nothing plans any more and update retires.
+// The derivation is frozen here — it must keep naming what an earlier release
+// created, so it never follows a change to the gcp package's own naming — and
+// its only reader is buildAccountCause, naming the account an operator watches
+// leave.
+func legacyBuildAccountID(slug string) string {
+	readable := legacySlugHashRE.ReplaceAllString(slug, "")
+	readable = legacyUnsafeNameRE.ReplaceAllString(strings.ToLower("fugaro-b-"+readable), "-")
+	for strings.Contains(readable, "--") {
+		readable = strings.ReplaceAll(readable, "--", "-")
+	}
+	readable = strings.Trim(readable, "-")
+	sum := sha256.Sum256([]byte("build\x00" + slug + "\x00"))
+	suffix := "-" + hex.EncodeToString(sum[:])[:8]
+	if len(readable) > 30-len(suffix) {
+		readable = strings.TrimRight(readable[:30-len(suffix)], "-")
+	}
+	if readable == "" {
+		return suffix[1:]
+	}
+	return readable + suffix
+}
+
+// legacySlugHashRE is task.Slug's 16-hex hash suffix, which a legacy name's
+// readable part leaves out, and legacyUnsafeNameRE is what the release behind
+// turned into "-" when it sanitized one.
+var (
+	legacySlugHashRE   = regexp.MustCompile(`-[0-9a-f]{16}$`)
+	legacyUnsafeNameRE = regexp.MustCompile(`[^a-z0-9-]+`)
+)
 
 // FillFromState fills Logical, SecretID, Job, Region and Protected for every
 // Retirement from the state's own resource attribute values, walking the
