@@ -642,11 +642,17 @@ func reposRemovalWriteLocal(out io.Writer, plan reposRemoval) error {
 
 // reposRemovalAdmission takes away the published per-repository node, through
 // the publish's own removal path and not through a second writer of it (F18):
-// the node's admissions are derived from the config (DeriveAccounts,
-// deriveRepoAccounts), so the question "is this repository still admitted" is
+// the node's admissions are derived from the config (DeriveOwnAccounts,
+// repoAdmissions), so the question "is this repository still admitted" is
 // answered by the publish's own build (policyNodeForPublish) and written by the
 // publish's own narrowing (tightenAdmissions), which is the same pair
 // `fugaro project policy publish` runs before it writes the shared node.
+//
+// The narrowing is quiet (D3803): nothing names the repository or the accounts
+// a child lost, and a repository that had no child reads as already absent.
+// What the child still holds is read back below, so a repository the config
+// still admits somewhere else is named as such rather than left as a silent
+// half-removal.
 //
 // A config that cannot be published leaves the node as it is, loudly: the
 // repository's enrolment is what this command is here to remove, and a
@@ -693,15 +699,11 @@ func reposRemovalAdmission(ctx context.Context, out io.Writer, db *rtdb.Client, 
 	if child, ok := parent[plan.slug]; ok {
 		existing[plan.slug] = child
 	}
-	_, lines, err := tightenAdmissions(ctx, db, lc, desired, existing)
-	if err != nil {
+	if _, _, err := tightenAdmissions(ctx, db, lc, desired, existing); err != nil {
 		return err
 	}
-	if len(lines) == 0 {
+	if _, hadChild := existing[plan.slug]; !hadChild {
 		fmt.Fprintf(out, "%s: already absent\n", projectpolicy.PathRepo(plan.slug))
-	}
-	for _, line := range lines {
-		fmt.Fprintln(out, line)
 	}
 	// The node is read back rather than assumed gone: the admission is the
 	// config's derivation and not this command's to compute, so what is here

@@ -241,12 +241,13 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		return err
 	}
 	out := cmd.OutOrStdout()
-	// narrowedSoFar is what the tightening phase has already written when a
-	// later write of this publish fails: the failure message has to say it,
-	// because the operator's next publish will not (the child already reads as
-	// narrowed). It is accumulated across the retries of the loop, because a
-	// narrowing that landed stays landed.
-	var narrowedSoFar []string
+	// narrowedSoFar is whether the tightening phase has already written
+	// anything when a later write of this publish fails: the failure message
+	// has to say it, because the operator's next publish will not (the child
+	// already reads as narrowed) — and it says it as a count of children, never
+	// as a repository beside an account (D3803). It is accumulated across the
+	// retries of the loop, because a narrowing that landed stays landed.
+	var narrowedSoFar bool
 	// emptyAllowListConfirmed is whether this run's one empty-allow-list
 	// confirmation has been answered, so a retry of the write loop does not ask
 	// the operator the same question again.
@@ -404,7 +405,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		if err != nil {
 			return publishFailure(err, narrowedSoFar)
 		}
-		narrowedSoFar = append(narrowedSoFar, narrowed...)
+		narrowedSoFar = narrowedSoFar || narrowed
 		err = db.PutIfMatch(ctx, projectpolicy.PathShared(), etag, json.RawMessage(body))
 		switch {
 		case err == nil:
@@ -420,13 +421,9 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			if err := gate.recorded(ctx); err != nil {
 				return err
 			}
-			admissions, err := widenAdmissions(ctx, db, lc, desired, desiredBytes, now)
-			if err != nil {
+			if err := widenAdmissions(ctx, db, lc, desired, desiredBytes, now); err != nil {
 				return fmt.Errorf("%w; %s was set, but the admissions at %s are not as the config asks: they were narrowed first and never widened, so the repositories that lost an account stay admitted to the accounts they kept; run the publish again",
 					err, projectpolicy.PathShared(), projectpolicy.PathRepos())
-			}
-			for _, line := range append(append([]string{}, narrowed...), admissions...) {
-				fmt.Fprintln(out, line)
 			}
 			// The declared allowlist's own half, after the node's write for the
 			// reason the admissions are widened after it: it admits people, so a
@@ -1218,19 +1215,24 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		return nil, false, userErr("--remove-routing drops the published policy's routing block, and %s writes one (routing: %s): one of the two has to go", lc.Name, routingText(lc.Routing))
 	}
 	keepRouting := silent && !removeRouting
-	// The accounts block is DERIVED, never written by hand (D3): it is the
-	// operator's claude_accounts.<name>.allow_data_to, qualified with the
-	// provider of the profile(s) that name the account, for the accounts some
-	// profile names. The refusal below is the operator's file being wrong
-	// about an account — one nothing defines, or one whose allow_data_to is
-	// empty — and it is made here, before the node is built, so the sentence
-	// names the file rather than the node. The profiles are then judged
-	// against it by the node's own rules (checkPolicyBytes decodes the
-	// document this function returns), which is where the subset rule fires:
-	// a profile admitting a repository one of its accounts does not cover is
-	// refused before anything is written.
+	// The accounts block is DERIVED, never written by hand (D3): each account's
+	// OWN claude_accounts.<name>.allow_data_to, qualified with the provider of
+	// the repository's own repos entry, plus the entries project_secrets
+	// carries for the default account and the account axis's two non-account
+	// values (DeriveOwnAccounts, D3804). No profile and no
+	// repos.<r>.claude_accounts widens it: a credential's reach is a property
+	// of the credential, not of the jobs it is mounted on. An account whose
+	// allow_data_to is empty is left out of the block, so the release behind —
+	// which refuses an empty allow_repos node-wide — never meets one and
+	// `fugaro update` cannot stall on it (R4b). The refusal below is the
+	// operator's file being wrong about an account, and it is made here, before
+	// the node is built, so the sentence names the file rather than the node.
+	// The profiles are then judged against the block by the node's own rules
+	// (checkPolicyBytes decodes the document this function returns), which is
+	// where the subset rule fires: a profile admitting a repository one of its
+	// accounts does not cover is refused before anything is written.
 	profiles := policyProfiles(lc)
-	accounts, err := projectpolicy.DeriveAccounts(profiles, lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepoAccounts())
+	accounts, err := projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos())
 	if err != nil {
 		if gaps := repoAccountGaps(lc); len(gaps) > 0 {
 			return nil, false, userErr("%v. The one command that fixes it: %s", err, gaps[0].fix())
@@ -2760,14 +2762,15 @@ func patchPolicyJSON(raw []byte, key string, val any) ([]byte, error) {
 // tightenAdmissions before the shared node's own write, widenAdmissions after
 // it.
 //
-// The admissions are the accounts block inverted: accounts.<name>.allow_repos
-// says which repositories an account's token may be used by, and the service
-// that holds those tokens reads the question the other way round — for this
-// repository, which accounts may it use (the plan's C1.11). The names come from
-// the same derived block the shared node carries (projectpolicy.DeriveAccounts,
-// from the operator's config), so the two are one answer written twice, and the
-// node holds names only: an account's token is a secret version the service
-// reads as its own service account, never something published here.
+// The admissions are the accounts block inverted: an account's own reach
+// (Account.Reach: its allow_data_to, else the allow_repos mirror) says which
+// repositories its token may be used by, and the service that holds those
+// tokens reads the question the other way round — for this repository, which
+// accounts may it use (the plan's C1.11). The names come from the same derived
+// block the shared node carries (projectpolicy.DeriveOwnAccounts, from the
+// operator's config), so the two are one answer written twice, and the node
+// holds names only: an account's token is a secret version the service reads as
+// its own service account, never something published here.
 //
 // The key is the repository's slug — task.Slug(provider, owner/name), the
 // string the run's own token carries as its `fs` claim and the key
@@ -2831,10 +2834,16 @@ func admissionPatch(desired map[string][]string) (map[string]json.RawMessage, er
 // tightenAdmissions is the first of the admissions' two writes: it takes away
 // what the config no longer admits, and it writes *before* the shared node.
 // `now` is what each existing child holds once it has run, so the widening
-// phase knows what it still has to write; `lines` says what it narrowed, and
-// the caller repeats them in the failure message when a later write of the same
-// publish fails (a narrowing is not undone by that failure, and the operator is
-// not told about it anywhere else).
+// phase knows what it still has to write; `narrowed` is whether anything was
+// written at all, and the caller carries it into the failure message when a
+// later write of the same publish fails (a narrowing is not undone by that
+// failure, and the operator is not told about it anywhere else).
+//
+// The narrowing is silent (D3803): no line names the repository or the accounts
+// a child lost, because publish and update output pairs no repository with an
+// account — the account's own count line is all either door prints about
+// accounts, and the children are written and tightened for a workspace service
+// a release behind with nothing said about them (D3801).
 //
 // The direction is the security decision. A child is what the service reads to
 // decide whether a repository's run may be handed somebody's subscription token
@@ -2848,13 +2857,13 @@ func admissionPatch(desired map[string][]string) (map[string]json.RawMessage, er
 // set of accounts it admits is exactly what this function has to narrow, and a
 // node whose meaning is unknown is a node whose narrowing cannot be computed.
 // (Removing such a child is refused by the same rule, below.)
-func tightenAdmissions(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, desired map[string][]string, existing map[string]json.RawMessage) (now map[string][]string, lines []string, err error) {
+func tightenAdmissions(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, desired map[string][]string, existing map[string]json.RawMessage) (now map[string][]string, narrowed bool, err error) {
 	now = make(map[string][]string, len(existing))
 	updates := make(map[string]any, len(existing))
 	for _, key := range slices.Sorted(maps.Keys(existing)) {
 		decoded, found, err := projectpolicy.DecodeRepo(existing[key])
 		if err != nil {
-			return nil, nil, userErr("%s/%s is a node this Fugaro cannot read (%v), so this publish cannot say what it admits: it will not be narrowed and it will not be removed. A node this reader does not understand is a node whose admissions it cannot compute, and a publish that wrote over it would be a publish that changed an admission it could not read; fix it by hand, or remove it with 'fugaro project policy publish --delete'",
+			return nil, false, userErr("%s/%s is a node this Fugaro cannot read (%v), so this publish cannot say what it admits: it will not be narrowed and it will not be removed. A node this reader does not understand is a node whose admissions it cannot compute, and a publish that wrote over it would be a publish that changed an admission it could not read; fix it by hand, or remove it with 'fugaro project policy publish --delete'",
 				projectpolicy.PathRepos(), key, err)
 		}
 		if !found {
@@ -2880,89 +2889,66 @@ func tightenAdmissions(ctx context.Context, db *rtdb.Client, lc *localcfg.Config
 		if len(keep) == 0 {
 			// Nothing the child admits survives, so it goes — a written empty
 			// list is a document DecodeRepo refuses, and leaving the child as it
-			// is would leave an admission the shared node no longer covers.
-			// Two different facts wear that same shape, and the line has to say
-			// which one it is (the review finding on this change): the
-			// repository is admitted by no account at all any more, or it has
-			// changed hands — the accounts that used to serve it do not any
-			// more, and the widening phase writes the ones the config admits
-			// below, once the shared node carries them. Reporting the swap as a
-			// removal put "no account admits this repository" over the very
-			// next line's "admits <slug>: spare", and the first line was untrue.
+			// is would leave an admission the shared node no longer covers. The
+			// repository is either admitted by no account any more or it has
+			// changed hands; either way the widening phase writes the accounts
+			// the config admits below, once the shared node carries them, and
+			// neither state is named here (D3803).
 			updates[key] = nil
 			now[key] = nil
-			if len(desired[key]) == 0 {
-				lines = append(lines, fmt.Sprintf("  admits %s: removed (no account admits this repository)", key))
-			} else {
-				lines = append(lines, fmt.Sprintf("  admits %s: %s no longer admits this repository (the child is written again below)", key, strings.Join(admitted, ", ")))
-			}
 			continue
 		}
 		raw, err := admissionBytes(key, keep)
 		if err != nil {
-			return nil, nil, err
+			return nil, false, err
 		}
 		updates[key] = raw
 		now[key] = keep
-		lines = append(lines, fmt.Sprintf("  admits %s: narrowed to %s (%s no longer admits this repository)", key, strings.Join(keep, ", "), strings.Join(accountsWithout(admitted, keep), ", ")))
 	}
 	if len(updates) == 0 {
-		return now, nil, nil
+		return now, false, nil
 	}
 	if err := db.Patch(ctx, projectpolicy.PathRepos(), updates); err != nil {
-		return nil, nil, dbErr(lc, err, true)
+		return nil, false, dbErr(lc, err, true)
 	}
-	return now, lines, nil
+	return now, true, nil
 }
 
 // widenAdmissions is the second write: the children brought up to what the
-// config admits, and it runs only once the shared node carries that config.
-// Every repository the config admits is reported (that line is the statement of
-// who may use a token, and an operator reading a publish has to see it), but a
+// config admits, and it runs only once the shared node carries that config. A
 // child that already holds the desired names is not written again — so a
 // publish of an unchanged config writes no child at all, and cannot fail on
-// one.
-func widenAdmissions(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, desired map[string][]string, desiredBytes map[string]json.RawMessage, now map[string][]string) ([]string, error) {
+// one. Nothing is reported (D3803): the child is written for a workspace
+// service a release behind, and publish output pairs no repository with an
+// account.
+func widenAdmissions(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, desired map[string][]string, desiredBytes map[string]json.RawMessage, now map[string][]string) error {
 	updates := make(map[string]any, len(desired))
-	var lines []string
 	for _, slug := range slices.Sorted(maps.Keys(desired)) {
-		lines = append(lines, fmt.Sprintf("  admits %s: %s", slug, strings.Join(desired[slug], ", ")))
 		if cur := now[slug]; len(cur) == len(desired[slug]) && slices.Equal(cur, desired[slug]) {
 			continue
 		}
 		updates[slug] = desiredBytes[slug]
 	}
 	if len(updates) == 0 {
-		return lines, nil
+		return nil
 	}
 	if err := db.Patch(ctx, projectpolicy.PathRepos(), updates); err != nil {
-		return nil, dbErr(lc, err, true)
+		return dbErr(lc, err, true)
 	}
-	return lines, nil
-}
-
-// accountsWithout is the elements of have that keep does not hold, in have's
-// order: the accounts a narrowing took away, for the line that says so.
-func accountsWithout(have, keep []string) []string {
-	var out []string
-	for _, name := range have {
-		if !slices.Contains(keep, name) {
-			out = append(out, name)
-		}
-	}
-	return out
+	return nil
 }
 
 // narrowedNote is the tail of a failure message that follows the tightening
-// phase: nothing at all when it narrowed nothing, and otherwise what it did,
-// because that write is not undone by whatever failed afterwards and no other
-// line of this command reports it.
-func narrowedNote(narrowed []string) string {
-	if len(narrowed) == 0 {
+// phase: nothing at all when it narrowed nothing, and otherwise that the
+// children were narrowed, because that write is not undone by whatever failed
+// afterwards and no other line of this command reports it. It names the subtree
+// and never a repository or an account (D3803).
+func narrowedNote(narrowed bool) string {
+	if !narrowed {
 		return ""
 	}
-	return fmt.Sprintf("; the admissions at %s were narrowed first, and a narrowing is not undone by this failure:\n%s",
-		projectpolicy.PathRepos(), strings.Join(narrowed, "\n"))
+	return fmt.Sprintf("; the children at %s were narrowed first, and a narrowing is not undone by this failure",
+		projectpolicy.PathRepos())
 }
 
 // publishFailure is the failure return of runProjectPolicyPublish's loop: the
@@ -2977,12 +2963,17 @@ func narrowedNote(narrowed []string) string {
 // when it did (or, on the next publish, that it happened when it did not). The
 // note is empty on a first attempt that narrowed nothing, so those messages
 // read as they always did.
-func publishFailure(err error, narrowedSoFar []string) error {
+func publishFailure(err error, narrowedSoFar bool) error {
 	return fmt.Errorf("%w%s", err, narrowedNote(narrowedSoFar))
 }
 
 // repoAdmissions is the accounts block inverted: the slug of each repository an
 // account admits, to the sorted names of the accounts admitting it.
+//
+// Each account's list is its own reach (Account.Reach), so a reader takes
+// allow_data_to where the node carries it and the allow_repos mirror otherwise
+// (R6): the same set either spelling holds, and the release after this one
+// writes allow_data_to alone.
 //
 // The entries are canonical names (projectpolicy.Canonical's spelling,
 // validated by the node's
@@ -2997,7 +2988,7 @@ func repoAdmissions(pol *projectpolicy.Policy) (map[string][]string, error) {
 	}
 	out := make(map[string][]string, len(pol.Accounts))
 	for _, name := range pol.AccountNames() {
-		for _, canonical := range pol.Accounts[name].AllowRepos {
+		for _, canonical := range pol.Accounts[name].Reach() {
 			provider, repo, ok := strings.Cut(canonical, "/")
 			if !ok || provider == "" || repo == "" {
 				return nil, userErr("the accounts block holds %q for account %s, which is not a canonical repository name (provider/owner/name): this publish cannot say which repository's node that admission belongs to", canonical, name)
@@ -3063,10 +3054,15 @@ func printPolicyDiff(out io.Writer, old, new *projectpolicy.Policy, sources map[
 	diffLines(out, profileLines(old), profileLines(new))
 	// The accounts block is derived from the operator's config, and it is
 	// what decides which repositories may use which account's token (D3), so
-	// a change to it is a line an operator reading a publish must see: a list
-	// that grew is one more repository whose runs hold that token, and one
-	// that shrank is a run that will be refused.
-	diffLines(out, accountLines(old), accountLines(new))
+	// a change to it is a line an operator reading a publish must see: a count
+	// that grew is one more repository whose runs hold that token, and one that
+	// shrank is a run that will be refused. The line is the COUNT and never the
+	// repositories (D3803, F14): publish and update pair no repository with an
+	// account, and the list is `fugaro accounts ls NAME`'s to print. A reach
+	// that moved without changing size is a line too — the token is usable by a
+	// repository it could not reach before — and accountDiffText prints that
+	// one marked as changed.
+	accountDiffLines(out, policyAccounts(old), policyAccounts(new))
 	// The Bitbucket block and the API-root allow-list are derived from this
 	// machine's local config, so they are replaced on every publish — and a
 	// replacement is what the operator has to read, because both are decisions
@@ -3584,18 +3580,76 @@ func skewWarning(p *projectpolicy.Policy) []string {
 	return out
 }
 
-// accountLines is one line per account of the accounts block, for the diff
-// and for `policy show`: the repositories that account's token may be used by
-// (D3). A nil policy (no node published) has no accounts.
-func accountLines(p *projectpolicy.Policy) map[string]string {
+// policyAccounts is the accounts block of a node, for the doors that diff it: a
+// nil policy (no node published) has no accounts.
+func policyAccounts(p *projectpolicy.Policy) map[string]projectpolicy.Account {
 	if p == nil {
 		return nil
 	}
-	out := make(map[string]string, len(p.Accounts))
-	for _, name := range p.AccountNames() {
-		out["account "+name] = accountText(p.Accounts[name])
+	return p.Accounts
+}
+
+// accountReachSets is each account's reach as a sorted set, keyed by name: the
+// comparison behind the count line. Two reaches of the same size are not the
+// same reach — an account that moved from one repository to another may use its
+// token by a repository it could not reach before — so the comparison is the
+// set and not the count.
+func accountReachSets(accounts map[string]projectpolicy.Account) map[string][]string {
+	if len(accounts) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(accounts))
+	for name, a := range accounts {
+		reach := slices.Clone(a.Reach())
+		slices.Sort(reach)
+		out[name] = reach
 	}
 	return out
+}
+
+// accountCountText is one account's line body: the NUMBER of repositories that
+// account's token may be used by, never the repositories themselves (D3803,
+// F14). The list is `fugaro accounts ls NAME`'s to print; publish and update
+// pair no repository with an account.
+func accountCountText(reach []string) string {
+	return fmt.Sprintf("%d repositories", len(reach))
+}
+
+// accountDiffText is the accounts block as the lines a door prints for the
+// diff: one per account, sorted, the count alone (D3803). A count that kept its
+// size but moved over other repositories is printed as changed rather than as
+// an unchanged line: that line is the whole of what the operator reads it for,
+// and a reach that moved to a repository it could not reach before is a
+// widening a diff printing nothing about the account would report as nothing.
+func accountDiffText(before, now map[string]projectpolicy.Account) []string {
+	was, has := accountReachSets(before), accountReachSets(now)
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(has)) {
+		reach := has[name]
+		old, had := was[name]
+		switch {
+		case !had:
+			out = append(out, fmt.Sprintf("  + account %s: %s", name, accountCountText(reach)))
+		case slices.Equal(old, reach):
+		case len(old) == len(reach):
+			out = append(out, fmt.Sprintf("  ~ account %s: %s (changed)", name, accountCountText(reach)))
+		default:
+			out = append(out, fmt.Sprintf("  ~ account %s: %s → %s", name, accountCountText(old), accountCountText(reach)))
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(was)) {
+		if _, still := has[name]; !still {
+			out = append(out, fmt.Sprintf("  - account %s: %s", name, accountCountText(was[name])))
+		}
+	}
+	return out
+}
+
+// accountDiffLines is accountDiffText written out.
+func accountDiffLines(out io.Writer, before, now map[string]projectpolicy.Account) {
+	for _, line := range accountDiffText(before, now) {
+		fmt.Fprintln(out, line)
+	}
 }
 
 // accountText is one account as one line: its repositories, which is the whole
@@ -3933,15 +3987,14 @@ func profilesText(p *projectpolicy.Policy) string {
 }
 
 // accountsText is the policy's account names as one line, for the diff's
-// summary row (the per-account lines carry the repositories). The empty row
-// names BOTH sources of the block, because either one alone may fill it: the
-// profiles that name an account, and the repositories whose own
-// repos.<owner/name>.claude_accounts does (DeriveAccounts). A row that named
-// the profiles only would tell an operator whose per-repository job is the
-// whole point of the entry that there is nothing to look for.
+// summary row (the per-account lines carry the counts). The empty row says why
+// the block is empty, because an operator reading it wants the reason rather
+// than the word: the block is each account's own allow_data_to
+// (DeriveOwnAccounts), so an empty one means no account reaches a repository
+// this project enrolls — the axis's two non-account values included (D3804).
 func accountsText(p *projectpolicy.Policy) string {
 	if len(p.Accounts) == 0 {
-		return "none (no profile and no repository entry serves a Claude account)"
+		return "none (no account reaches an enrolled repository)"
 	}
 	return strings.Join(p.AccountNames(), ", ")
 }
