@@ -250,14 +250,15 @@ func Selftest(ctx context.Context, spec SelftestSpec, log io.Writer) Report {
 			checkContract(r.Checks[first:], add)
 		}
 	}
-	// An image that carries no checkout is one the mise check has nothing to
-	// read either: bind the checkout's result to true so neither runs.
+	// An image that carries no checkout has nothing for the checkout check or
+	// the mise check to read: skip both, and let the checks that remain speak
+	// for it.
 	checkoutOK := true
 	if !spec.NoCheckout {
 		checkoutOK = checkCheckout(ctx, spec, add)
-	}
-	if spec.Mise && checkoutOK {
-		checkMise(ctx, spec.RepoDir, add)
+		if spec.Mise && checkoutOK {
+			checkMise(ctx, spec.RepoDir, add)
+		}
 	}
 	checkHome(add)
 	if spec.CheckMiseCache {

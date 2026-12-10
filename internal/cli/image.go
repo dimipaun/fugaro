@@ -49,9 +49,13 @@ func newImageSelftestCmd() *cobra.Command {
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			var spec image.SelftestSpec
-			dec := json.NewDecoder(cmd.InOrStdin())
-			dec.DisallowUnknownFields()
-			if err := dec.Decode(&spec); err != nil {
+			// The spec is written by the fugaro that rendered it — `fugaro
+			// image render` in a build, or the submitter of a catalog build —
+			// and read here by the candidate image's own fugaro, which may be
+			// an older release than the writer: a key this reader does not
+			// know is skipped, never a whole spec refused (CLAUDE.md,
+			// "Independent components ignore what they do not know").
+			if err := json.NewDecoder(cmd.InOrStdin()).Decode(&spec); err != nil {
 				return fmt.Errorf("reading the selftest spec from stdin: %w", err)
 			}
 			rep := image.Selftest(cmd.Context(), spec, cmd.ErrOrStderr())

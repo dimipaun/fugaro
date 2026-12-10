@@ -559,6 +559,35 @@ func TestSelftestSkipVerify(t *testing.T) {
 	}
 }
 
+// TestSelftestNoCheckoutSkipsTheCheckoutAndMise: an image that carries no
+// checkout — a dockerfile entry built with baking off — is asked nothing of a
+// checkout, so the smoke reports no checkout, origin, git-credentials or mise
+// check. RepoDir is empty and Mise is set, so a gate that ran either check
+// would say so. With NoCheckout off, the same empty RepoDir is the missing
+// checkout it always was. It does not use selftestEnv, which skips as root:
+// the gate it pins is root-independent, and the run must catch a mutation
+// wherever the tests run.
+func TestSelftestNoCheckoutSkipsTheCheckoutAndMise(t *testing.T) {
+	testutil.IsolateGit(t)
+	t.Setenv("HOME", t.TempDir())
+	spec := SelftestSpec{NoCheckout: true, Mise: true}
+	r := Selftest(context.Background(), spec, &bytes.Buffer{})
+	for _, name := range []string{"checkout", "origin", "git-credentials", "mise"} {
+		if c, ok := checkNamed(r, name); ok {
+			t.Errorf("a checkout-free image reported a %s check: %+v", name, c)
+		}
+	}
+	if _, ok := checkNamed(r, "user"); !ok {
+		t.Errorf("a checkout-free image still reports the checks it can be held to: %+v", r)
+	}
+
+	spec.NoCheckout = false
+	r = Selftest(context.Background(), spec, &bytes.Buffer{})
+	if c, ok := checkNamed(r, "checkout"); !ok || c.OK {
+		t.Errorf("NoCheckout off with an empty RepoDir = %+v, want a failing checkout check", r)
+	}
+}
+
 // --- The managed settings directory (/etc/claude-code).
 
 // ownerIDs are the uid and gid that own a directory the test just made.
