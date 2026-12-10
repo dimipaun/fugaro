@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -170,14 +169,7 @@ func projectCheckoutWritten(lc *localcfg.Config) (map[string]*config.Config, map
 // over the project layer, as the file writes it, the resolution, the retired
 // `agent.auth` the file writes, and the repositories it cannot read.
 func readCheckoutConfigs(lc *localcfg.Config) (map[string]*config.Config, map[string]*config.Resolution, map[string]*config.Config, map[string]string, []string) {
-	checkouts, err := localcfg.LoadCheckouts(os.Getenv)
-	if err != nil {
-		checkouts = localcfg.EmptyCheckouts()
-	}
-	remembered := map[string]string{}
-	for _, c := range checkouts.ProjectCheckouts(lc.Name) {
-		remembered[localcfg.CheckoutIdentity{Provider: c.Provider, Repo: c.Repo}.Key()] = checkoutPath(c)
-	}
+	remembered := rememberedCheckoutDirs(lc)
 	layer := modelsLayer(lc.Name)
 	out := map[string]*config.Config{}
 	resolved := map[string]*config.Resolution{}

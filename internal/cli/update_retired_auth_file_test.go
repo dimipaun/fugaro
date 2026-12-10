@@ -4,8 +4,14 @@ package cli
 // does what its sentence about the retired `agent.auth` says it does — it takes
 // the key out of the checkout this machine holds and reports what its value
 // became in one line, or names the file to delete where it holds no checkout.
-// The removal is the lift step's (update_retired_auth_file.go); the two tests at
-// the end drive it through the door, the one at the top through the step.
+// The removal is the lift step's (update_retired_auth_file.go); the two tests
+// that drive the door are the acceptance, the others pin the step's own halves
+// — the read that decides and the execution pass that writes, and the value the
+// sentence carries.
+//
+// The write is the execution pass's and never the read's (liftPlan.applyAuthEdits,
+// liftStage.say), so a test of the step drives those two by hand: the read
+// records the edit, and nothing of a checkout moves until it is applied.
 
 import (
 	"path/filepath"
@@ -24,11 +30,12 @@ const retiredAuthCheckoutFile = "version: 1\nproject: aurora\ngit: { provider: g
 	"agent: { auth: oauth, oauth_token: ada, model: claude-haiku-4-5 }\n" +
 	"workflows:\n  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
 
-// TestUpdateTakesTheRetiredAuthFromTheCheckout is the acceptance over the door
-// this machine holds the repository's checkout on: one `fugaro update` takes
-// `agent.auth` out of the checkout's fugaro.yaml, says in one line what its
-// value became (the account ada, the credential and never a repository auth
-// mode), and a second update finds no key and says nothing about it.
+// TestUpdateTakesTheRetiredAuthFromTheCheckout is the acceptance over the step
+// this machine holds the repository's checkout on: the read names the removal
+// in one line saying what its value became (the account ada, the credential and
+// never a repository auth mode) and writes nothing, the execution pass takes
+// `agent.auth` out of the checkout's fugaro.yaml, and a second read of the file
+// the first one left finds no key and says nothing about it.
 func TestUpdateTakesTheRetiredAuthFromTheCheckout(t *testing.T) {
 	lc := parseLocalConfig(t, routingMigrateLocalYAML)
 	const origin = "https://github.com/acme/api.git"
@@ -39,29 +46,41 @@ func TestUpdateTakesTheRetiredAuthFromTheCheckout(t *testing.T) {
 	path := filepath.Join(dir, repoNoticeYAMLFile)
 	repo := lift.Repo{Repo: "acme/api", Provider: "github", Config: []byte(retiredAuthCheckoutFile)}
 
-	p := &liftPlan{authRemoval: true, write: true, lc: lc, remembered: remembered}
+	p := &liftPlan{authRemoval: true, lc: lc, remembered: remembered}
 	p.nameRepo(repo, nil)
 	line := authLine(p.lines)
 	if !strings.HasPrefix(line, "acme/api: removed agent.auth from fugaro.yaml: its runs go out on the account ") {
 		t.Fatalf("the removal line = %q, want a line saying what the value became", line)
 	}
-	if got := config.RetiredAuthOf([]byte(convergeRead(t, path))); got != "" {
-		t.Errorf("the checkout still writes the retired agent.auth (%q):\n%s", got, convergeRead(t, path))
+	if len(p.authEdits) != 1 {
+		t.Fatalf("the read recorded %d edits, want the one checkout to rewrite", len(p.authEdits))
+	}
+	// The read is a read: the checkout's file moves only when the execution
+	// pass makes the edit (the loop's preview pass checks every stage
+	// read-only).
+	if got := config.RetiredAuthOf([]byte(convergeRead(t, path))); got != "oauth" {
+		t.Fatalf("the read already wrote the checkout (%q): the preview pass would edit a working tree:\n%s", got, convergeRead(t, path))
 	}
 
-	// The second update, over the file the first one left: no key, no line.
-	second := &liftPlan{authRemoval: true, write: true, lc: lc, remembered: remembered}
+	p.applyAuthEdits()
+	if got := config.RetiredAuthOf([]byte(convergeRead(t, path))); got != "" {
+		t.Errorf("the execution pass left the retired agent.auth in the checkout (%q):\n%s", got, convergeRead(t, path))
+	}
+
+	// The second read, over the file the first one left: no key, no line.
+	second := &liftPlan{authRemoval: true, lc: lc, remembered: remembered}
 	second.nameRepo(repo, nil)
 	if got := authLine(second.lines); got != "" {
 		t.Errorf("the second update still names the key: %q", got)
 	}
 }
 
-// TestUpdateTakesTheRetiredAuthFromTheCheckoutThroughTheDoor runs the whole
-// `fugaro update` over a project that lists a repository this machine holds a
-// checkout of, whose file still writes the retired `agent.auth`: the door takes
-// it out of the checkout and reports what its value became, the same removal the
-// step makes when it is driven directly.
+// TestUpdateTakesTheRetiredAuthFromTheCheckoutThroughTheDoor is the acceptance
+// over the whole `fugaro update`: a project that lists a repository this machine
+// holds a checkout of, whose file still writes the retired `agent.auth`, gets
+// the key taken out of the checkout and the line saying what its value became —
+// and the update after it names nothing, so the removal is one run's and never a
+// loop.
 func TestUpdateTakesTheRetiredAuthFromTheCheckoutThroughTheDoor(t *testing.T) {
 	// A repository of its own, so the rig's own checkout of acme/app is not the
 	// entry the removal reads (checkoutKeyFor keys on the identity).
@@ -82,6 +101,16 @@ func TestUpdateTakesTheRetiredAuthFromTheCheckoutThroughTheDoor(t *testing.T) {
 	if got := config.RetiredAuthOf([]byte(after)); got != "" {
 		t.Errorf("the checkout still writes the retired agent.auth (%q):\n%s", got, after)
 	}
+
+	// The update after it: the checkout writes no key, so nothing about one is
+	// said — neither the removal nor a file to delete.
+	out2, errOut2, err := repeatUpdate(t, r)
+	if err != nil {
+		t.Fatalf("the second fugaro update stopped (exit %d):\n%s\n%s", ExitCode(err), out2, errOut2)
+	}
+	if strings.Contains(out2, "agent.auth") {
+		t.Errorf("the second update still names the retired key, so the removal loops:\n%s", out2)
+	}
 }
 
 // TestUpdateNamesTheFileToDeleteThroughTheDoor is the other half of the
@@ -98,18 +127,6 @@ func TestUpdateNamesTheFileToDeleteThroughTheDoor(t *testing.T) {
 	}
 }
 
-// authLine is the one line of lines that is about the retired agent.auth, "" if
-// there is none: the removal and the delete are both about it and nothing else
-// a repository's file earns is.
-func authLine(lines []string) string {
-	for _, l := range lines {
-		if strings.Contains(l, "agent.auth") {
-			return l
-		}
-	}
-	return ""
-}
-
 // TestUpdateNamesTheFileToDeleteWithNoCheckout: a repository this machine holds
 // no checkout of is one whose file cannot be reached, so the line names the
 // file and the key to delete instead. The repository's default-branch bytes
@@ -118,16 +135,19 @@ func TestUpdateNamesTheFileToDeleteWithNoCheckout(t *testing.T) {
 	lc := parseLocalConfig(t, routingMigrateLocalYAML)
 	repo := lift.Repo{Repo: "acme/api", Provider: "github", Config: []byte(retiredAuthCheckoutFile)}
 
-	p := &liftPlan{authRemoval: true, write: true, lc: lc, remembered: map[string]string{}}
+	p := &liftPlan{authRemoval: true, lc: lc, remembered: map[string]string{}}
 	p.nameRepo(repo, nil)
 	want := "acme/api: delete agent.auth from fugaro.yaml: a repository has no auth mode any more"
 	if got := authLine(p.lines); got != want {
 		t.Fatalf("the no-checkout line = %q, want %q", got, want)
 	}
+	if len(p.authEdits) != 0 {
+		t.Errorf("the read recorded an edit for a repository it cannot reach: %+v", p.authEdits)
+	}
 
 	// A branch that writes no key: nothing is owed.
 	clean := lift.Repo{Repo: "acme/api", Provider: "github", Config: []byte(routingMigrateLocalYAML)}
-	none := &liftPlan{authRemoval: true, write: true, lc: lc, remembered: map[string]string{}}
+	none := &liftPlan{authRemoval: true, lc: lc, remembered: map[string]string{}}
 	none.nameRepo(clean, nil)
 	if got := authLine(none.lines); got != "" {
 		t.Errorf("a branch that writes no agent.auth still earns a line: %q", got)
@@ -148,7 +168,7 @@ func TestTheRetiredAuthRemovalCarriesTheValueItCould(t *testing.T) {
 		localcfg.CheckoutIdentity{Provider: "github", Repo: "acme/api"}.Key(): dir,
 	}
 
-	p := &liftPlan{authRemoval: true, write: true, lc: lc, remembered: remembered}
+	p := &liftPlan{authRemoval: true, lc: lc, remembered: remembered}
 	p.nameRepo(lift.Repo{Repo: "acme/api", Provider: "github", Config: []byte(apiKeyFile)}, nil)
 	want := "acme/api: removed agent.auth from fugaro.yaml: its runs go out on the project's Anthropic key"
 	if got := authLine(p.lines); got != want {
@@ -168,12 +188,57 @@ func TestTheRetiredAuthRemovalCarriesTheValueItCould(t *testing.T) {
 	remembered2 := map[string]string{
 		localcfg.CheckoutIdentity{Provider: "github", Repo: "acme/api"}.Key(): dir2,
 	}
-	p2 := &liftPlan{authRemoval: true, write: true, lc: lc, remembered: remembered2}
+	p2 := &liftPlan{authRemoval: true, lc: lc, remembered: remembered2}
 	p2.nameRepo(lift.Repo{Repo: "acme/api", Provider: "github", Config: []byte(unknownFile)}, nil)
 	if !strings.Contains(authLine(p2.lines), "delete agent.auth from fugaro.yaml") {
 		t.Fatalf("an auth no source answers did not get the delete line: %q", p2.lines)
 	}
+	if len(p2.authEdits) != 0 {
+		t.Errorf("the read recorded an edit for a value no source answers: %+v", p2.authEdits)
+	}
+	p2.applyAuthEdits()
 	if got := config.RetiredAuthOf([]byte(convergeRead(t, filepath.Join(dir2, repoNoticeYAMLFile)))); got != "saml" {
 		t.Errorf("the key a source cannot answer was carried away (%q): the file no longer writes agent.auth", got)
 	}
+}
+
+// TestUpdatePlanOnlyOnlyNames: a planning run writes nothing anywhere, so it
+// takes no key out of a checkout and claims no removal — it names the retired
+// key the way every other door does. A run that said "removed" without editing
+// the file is the bug this task is about, one door over.
+func TestUpdatePlanOnlyOnlyNames(t *testing.T) {
+	_, _ = liftStillWrittenRig(t, "acme/other")
+	const origin = "https://github.com/acme/other.git"
+	dir := checkoutsAt(t, filepath.Join(t.TempDir(), "other"), retiredAuthCheckoutFile, origin)
+	checkoutsRemember(t, initProjectName, dir, origin)
+
+	currentRelease(t)
+	fakeTerminal(t)
+	isolateGateCredentials(t)
+	out, errOut, err := executeStdin(t, "aurora\n", "update", "--plan-only")
+	if err != nil {
+		t.Fatalf("fugaro update --plan-only stopped (exit %d):\n%s\n%s", ExitCode(err), out, errOut)
+	}
+	path := filepath.Join(dir, repoNoticeYAMLFile)
+	if strings.Contains(out, "removed agent.auth from fugaro.yaml") {
+		t.Errorf("a planning run claimed a removal it did not make:\n%s", out)
+	}
+	if !strings.Contains(out, "acme/other: agent.auth ") {
+		t.Errorf("a planning run did not name the retired key at all:\n%s", out)
+	}
+	if got := config.RetiredAuthOf([]byte(convergeRead(t, path))); got != "oauth" {
+		t.Errorf("a planning run wrote the checkout (%q):\n%s", got, convergeRead(t, path))
+	}
+}
+
+// authLine is the one line of lines that is about the retired agent.auth, "" if
+// there is none: the removal and the delete are both about it and nothing else
+// a repository's file earns is.
+func authLine(lines []string) string {
+	for _, l := range lines {
+		if strings.Contains(l, "agent.auth") {
+			return l
+		}
+	}
+	return ""
 }

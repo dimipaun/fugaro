@@ -42,9 +42,26 @@ import (
 // decides it is the lift step's own default-branch read (r.Config), so a
 // repository whose default branch no longer writes the key earns no line.
 //
-// It is the update door's alone and a planning run writes nothing; and it never
-// loops: a second update reads a checkout whose file no longer writes the key
-// and says nothing about it.
+// The retired-key note the lift step prints for every other key
+// (update_lift.go's nameRepo) never names this one on an applying update run:
+// the removal's own line is what the key is named by, and a second update —
+// which reads a checkout whose file no longer writes it — says nothing at all,
+// so the naming cannot become a loop.
+//
+// # The plan reads, the execution pass writes
+//
+// The edit is not made by the read that picks the line: the loop's preview pass
+// checks every stage read-only (initflow.loop.preview), so removeRetiredAuth
+// only decides, and records the checkout in the plan. liftStage.say makes the
+// edits when the run executes, before it prints the lines, so the preview pass
+// edits nothing and a plan the execution pass reads again — a repository held
+// after the preview (UR5) — still finds the key and still names the removal. A
+// write that fails leaves the line saying the key is still there rather than
+// claiming a removal.
+//
+// It is an applying update run's alone, and it never loops: a second update
+// reads a checkout whose file no longer writes the key and says nothing about
+// it.
 
 // retiredAuthKey is the retired `agent.auth` path, spelled once for the two
 // places this file and the repository-file offer (update_layer_routing.go) name
@@ -67,10 +84,19 @@ const (
 	liftAuthWriteWarn = "agent.auth is still in fugaro.yaml, so its value had to be read as it was: %s. Delete it by hand"
 )
 
-// liftRememberedCheckouts is every repository this machine has a checkout of,
+// liftAuthEdit is one removal a plan read and the execution pass makes: the
+// repository it is about, the file to rewrite, and which of the plan's lines to
+// replace if the write fails (liftAuthWriteWarn).
+type liftAuthEdit struct {
+	repo string
+	path string
+	line int
+}
+
+// rememberedCheckoutDirs is every repository this machine has a checkout of,
 // keyed by the identity readCheckoutConfigs keys on, so the two reads pick the
 // same directory for one owner/name.
-func liftRememberedCheckouts(lc *localcfg.Config) map[string]string {
+func rememberedCheckoutDirs(lc *localcfg.Config) map[string]string {
 	out := map[string]string{}
 	if lc == nil {
 		return out
@@ -87,17 +113,18 @@ func liftRememberedCheckouts(lc *localcfg.Config) map[string]string {
 	return out
 }
 
-// removeRetiredAuth is the retired `agent.auth` one repository's file writes:
-// the key is taken out of the checkout's file and the line says what its value
-// became, or the delete line is answered where there is no checkout to edit.
-// p.write is false for a run that plans, which edits no file.
+// removeRetiredAuth reads the retired `agent.auth` one repository's file
+// writes: the line says what its value became, the edit is the checkout to
+// rewrite, or the delete line is answered where there is no checkout to edit.
+// It writes nothing — the edit is liftPlan.applyAuthEdits' (say, when the run
+// executes).
 //
 // The became sentence is repoAuthSources' own answer, the same words the
 // routing migration prints for the repository, so the removal and the migration
 // cannot name two different credentials for one value. cfg is nil because the
 // account a value reaches is read from the installation's config alone
 // (infra.WorkflowAccounts keeps lc and the repository), not from the file.
-func (p *liftPlan) removeRetiredAuth(r lift.Repo) (string, bool) {
+func (p *liftPlan) removeRetiredAuth(r lift.Repo) (string, *liftAuthEdit, bool) {
 	dir := ""
 	if p.remembered != nil {
 		dir = p.remembered[checkoutKeyFor(r.Repo, p.remembered)]
@@ -107,32 +134,53 @@ func (p *liftPlan) removeRetiredAuth(r lift.Repo) (string, bool) {
 		// the line is owed, so a branch that no longer writes the key earns
 		// none.
 		if config.RetiredAuthOf(r.Config) == "" {
-			return "", false
+			return "", nil, false
 		}
-		return liftAuthDeleteLine, true
+		return liftAuthDeleteLine, nil, true
 	}
 	path := filepath.Join(dir, repoNoticeYAMLFile)
 	data, err := readFugaroYAML(path)
 	if err != nil {
-		return "", false
+		return "", nil, false
 	}
 	auth := config.RetiredAuthOf(data)
 	if auth == "" {
-		return "", false
+		return "", nil, false
 	}
 	sources := repoAuthSources(infra.RepoSpec{Name: r.Repo, Provider: r.Provider}, auth, nil, p.lc)
 	if len(sources) == 0 {
-		return liftAuthDeleteLine, true
+		return liftAuthDeleteLine, nil, true
 	}
-	if !p.write {
-		return fmt.Sprintf(liftAuthRemovedLine, repoSourceSentence(sources)), true
+	return fmt.Sprintf(liftAuthRemovedLine, repoSourceSentence(sources)), &liftAuthEdit{repo: r.Repo, path: path}, true
+}
+
+// applyAuthEdits makes the removals the plan read, once, in the pass that
+// executes. A write that fails replaces the line it was read for with the one
+// saying the key is still there, so no line claims a removal the run did not
+// make.
+func (p *liftPlan) applyAuthEdits() {
+	for _, e := range p.authEdits {
+		if err := removeRetiredAuthKey(e.path); err != nil {
+			p.lines[e.line] = e.repo + ": " + fmt.Sprintf(liftAuthWriteWarn, oneLineCLI(err.Error()))
+		}
+	}
+}
+
+// removeRetiredAuthKey takes `agent.auth` out of one checkout's file, with the
+// block a removal empties (DropEmptyParents): the same edit the repository-file
+// offer shows as a diff. A file that no longer writes the key is left alone,
+// so a plan read once and applied once cannot fail on its own removal.
+func removeRetiredAuthKey(path string) error {
+	data, err := readFugaroYAML(path)
+	if err != nil {
+		return err
+	}
+	if config.RetiredAuthOf(data) == "" {
+		return nil
 	}
 	next, err := yamledit.RemoveKeyWithOptions(data, []string{"agent", "auth"}, yamledit.RemoveOptions{DropEmptyParents: true})
 	if err != nil {
-		return fmt.Sprintf(liftAuthWriteWarn, oneLineCLI(err.Error())), true
+		return err
 	}
-	if err := writeFileAtomic(path, next); err != nil {
-		return fmt.Sprintf(liftAuthWriteWarn, oneLineCLI(err.Error())), true
-	}
-	return fmt.Sprintf(liftAuthRemovedLine, repoSourceSentence(sources)), true
+	return writeFileAtomic(path, next)
 }
