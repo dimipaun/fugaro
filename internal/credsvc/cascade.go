@@ -431,6 +431,31 @@ func ownNamedEntry(b *Bundle, slug, credential string, tier creds.Tier) (creds.C
 	return creds.Credential{Name: name, Tier: tier}, true
 }
 
+// anthropicSource is the paid key a chain's `anthropic` source serves a
+// repository with: the repository's own entry where the bundle holds one
+// (RepoCredentialKey with config.AnthropicKeyAccount, D3008), else the
+// project's own key (config.AnthropicSecret, at tier B). The second answer is
+// reported, because the two arms are judged differently by the caller: the
+// project's key is one the OFFERING can leave out (planSource).
+//
+// The project's key is not a member of C1's family — it is the bundle's own
+// KindModel entry under its secret's name — and the resolver refuses to build
+// one: ProjectProviderKey answers the family's spelling of a provider, and the
+// project's Anthropic key has never been one of those (provider_project_wire.go).
+// Before T3a the cascade offered it directly; with the fixed tier order gone a
+// paid key reaches a call through the chain alone (R4, D3170), so the source
+// reads it here, and the two arms keep D3008's rule — one repository, one entry
+// for its Anthropic key.
+func anthropicSource(b *Bundle, slug string) (c creds.Credential, project, ok bool) {
+	if c, ok := ownNamedEntry(b, slug, config.AnthropicKeyAccount, creds.TierB); ok {
+		return c, false, true
+	}
+	if _, ok := b.Lookup(config.AnthropicSecret); !ok {
+		return creds.Credential{}, false, false
+	}
+	return creds.Credential{Name: config.AnthropicSecret, Tier: creds.TierB}, true, true
+}
+
 // lookupCredential is a candidate list's member by name, for the callers that
 // ask about a list this file built and not about the selection's own copy of
 // one (creds' lookup is that one's).
