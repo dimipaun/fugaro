@@ -742,55 +742,6 @@ func TestManagedAskGivesThePluginStageNoQuestion(t *testing.T) {
 	}
 }
 
-// A billable build is the one surface --ask does not put back: the project's
-// name typed at each build went with the prompts (T4), and a build asks nothing
-// in any session — a managed project's own terminal included. What --ask
-// restores are the steps that still ask (the base pin, the check-job update);
-// the build keeps its cost line either way, with the gate's own sentence under
-// it where the gate's verdict is what the owner reads, and without it where the
-// flag asked for the questions back (there is no question here left to ask).
-//
-// The mutation caught: announceBuild reading the confirmation conditions and
-// asking for the build's own name again — the flag case then prints a prompt
-// and fails the first assertion, and the loudest shape of it fails the control.
-func TestManagedAskDoesNotPutTheBuildsNameBack(t *testing.T) {
-	g := initflow.Managed{Managed: true, Admitted: true}
-	for _, ask := range []bool{false, true} {
-		name := "the flag"
-		if !ask {
-			name = "no flag (the control)"
-		}
-		t.Run(name, func(t *testing.T) {
-			r, _ := confirmRig(t, confirmRow{terminal: true, ask: ask}, "y")
-			out := &syncBuf{}
-			r.w = out
-			r.cmd.SetOut(out) // askConfirm prints its question on the command, not through r.w
-			fakeTerminal(t)
-			noAgentSession(t)
-			// This command's own read of the marks, which is the one --ask
-			// answers for here: `fugaro image refresh` reads them into
-			// r.refresh, and non-nil is exactly a project they answered
-			// "managed" for (openRefreshManaged, and r.gateRestores).
-			r.refresh = &refreshManaged{}
-
-			if err := r.announceBuild("builds the image for acme/app", g); err != nil {
-				t.Fatal(err)
-			}
-			if !strings.Contains(out.String(), "builds the image for acme/app") {
-				t.Errorf("the build's own line was not printed:\n%s", out.String())
-			}
-			if strings.Contains(out.String(), "to confirm") || strings.Contains(out.String(), "⚠ CONFIRM") {
-				t.Errorf("the removed prompt is still printed:\n%s", out.String())
-			}
-			// Whatever --ask did, the owner reads the build's own line and no
-			// sentence: a step that needs no answer may not read as a question.
-			if strings.Contains(out.String(), initflow.GateProceeded()) {
-				t.Errorf("a step that needs no answer read the sentence of a confirmation:\n%s", out.String())
-			}
-		})
-	}
-}
-
 // Where the flag lives, and where it deliberately does not. It is on the
 // commands whose steps the managed gate covers. `fugaro setup` declares it and
 // HIDES it from its help (the foreign-flag mechanism, so a reader is never

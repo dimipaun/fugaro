@@ -16,9 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/infra"
-	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -226,48 +224,8 @@ func TestRefreshReload(t *testing.T) {
 	if tg.cfg == p.cfg || tg.cfg.SHA256() != p.cfg.SHA256() {
 		t.Errorf("tg.cfg SHA256 = %s, p.cfg SHA256 = %s (same pointer: %v)", tg.cfg.SHA256(), p.cfg.SHA256(), tg.cfg == p.cfg)
 	}
-	if tg.spec.Name != "acme/app" || tg.spec.Slug != p.slug || tg.spec.RegistryPath == "" || tg.spec.BuildServiceAccountEmail == "" {
+	if tg.spec.Name != "acme/app" || tg.spec.Slug != p.slug {
 		t.Fatalf("spec %+v", tg.spec)
-	}
-	if tg.spec.Check == nil || tg.spec.Check.Image != managedRef("base", "0.5.1") {
-		t.Fatalf("check image = %+v, want %s", tg.spec.Check, managedRef("base", "0.5.1"))
-	}
-}
-
-// A workflow with no base: (the implicit Fugaro base) falls back to this
-// release's own fugaro-base image, not a malformed ref under the
-// empty-string key.
-//
-// Mutation (run, restore): change refreshReload's specLC.BaseImages[kind]
-// lookups back to specLC.BaseImages[w.Base], and this test fails: the
-// fallback is written under base_images[""] (ghcr.io/.../fugaro-:0.5.1)
-// instead of base_images.base, so infra.Repo refuses the checked workflow
-// with "no base_images entry for base".
-func TestRefreshReloadOnTheBaseKind(t *testing.T) {
-	useVersion(t, "0.5.1")
-	useSelf(t)
-	yaml := "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
-		"  app: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-	r := newAnchorModeRig(t, yaml, false)
-	r.appendConfig(t, "  acme/app: { provider: github, workflows: [app], github_app_id: \"12345\" }\n")
-	putWorkflowRecordFrom("app", "0.5.1", managedRef("base", "0.5.1"))
-	p, err := refreshPreflight(t.Context(), refreshOptions{}, &initOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tg, err := refreshReload(t.Context(), p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tg.lc.BaseImages["base"] != "" {
-		t.Fatalf("refreshReload wrote base_images.base to the local config: %v", tg.lc.BaseImages)
-	}
-	want, err := image.BaseRef("0.5.1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tg.spec.Check == nil || tg.spec.Check.Image != want {
-		t.Fatalf("check image = %+v, want the release fallback %s", tg.spec.Check, want)
 	}
 }
 
@@ -640,105 +598,6 @@ const cloneOnlyYAML = "version: 1\nproject: aurora\ngit: { provider: github }\na
 const mixedCloneYAML = "version: 1\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
 	"  app: { checkout: clone, commands: { build: sh build.sh, test: sh test.sh } }\n" +
 	"  api: { commands: { build: sh build.sh, test: sh test.sh } }\n"
-
-// Step 4's billable builds ask nothing (T4): what stood here was askBuild —
-// the project's name typed at a real terminal, or --yes — and the policy
-// removed the prompt. What replaces it is the lease refreshBuilds takes
-// immediately before each submission (openBuildLease, D1543), so this test
-// pins both halves of the replacement: the loop calls announceBuild (the line
-// a session reads instead of a question) and openBuildLease, and it reaches
-// no confirmation helper of any kind.
-//
-// It is a structural test on purpose, like the one it replaces: "asked
-// nothing" is a claim about an absence, and the build tests around it would
-// pass just as well with a prompt in front of them — they answer one.
-func TestRefreshBuildsAsksNothing(t *testing.T) {
-	src, err := os.ReadFile("image_refresh_steps.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := string(src)
-	i := strings.Index(body, "func (r *initRun) refreshBuilds(")
-	if i < 0 {
-		t.Fatal("refreshBuilds not found")
-	}
-	body = body[i:]
-	if j := strings.Index(body[1:], "\nfunc "); j >= 0 {
-		body = body[:j+1]
-	}
-	for _, want := range []string{"r.announceBuild(", "openBuildLease(ctx, r.w,"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("refreshBuilds does not go through %s", want)
-		}
-	}
-	for _, bad := range []string{"askBuild", "confirmOrdinary", "askOrdinary", "runCovers", "r.confirm(", "r.ask(", "r.askTyped("} {
-		if strings.Contains(body, bad) {
-			t.Errorf("refreshBuilds asks through %s, and a billable build asks nothing (T4)", bad)
-		}
-	}
-}
-
-// announceBuild is what is left of the build confirmation: the banner line,
-// and the gate's own sentence instead of a typed name. It reads nothing from
-// the person's stdin in any session (the caller here gives it an
-// unreadStdin), which is the whole of "a build asks nothing".
-func TestAnnounceBuildAsksNothing(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		g    initflow.Managed
-		want []string
-	}{
-		{name: "no gate at all", g: initflow.Managed{}, want: []string{"do the thing"}},
-		// The gate's verdict adds no sentence: the step's own line is the whole
-		// of what a step nobody is asked about prints (the owner's run of
-		// 2026-11-27/28).
-		{name: "the gate's verdict", g: initflow.Managed{Managed: true, Admitted: true}, want: []string{"do the thing"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := newInitRig(t)
-			e := rigEngine(t, r, &initOptions{})
-			out := atTerminal(t, e, "aurora\n")
-			if err := e.r.announceBuild("do the thing", tc.g); err != nil {
-				t.Fatalf("%v\n%s", err, out.String())
-			}
-			for _, want := range tc.want {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("output lacks %q:\n%s", want, out.String())
-				}
-			}
-			for _, bad := range []string{"⚠ CONFIRM", "Type ", "confirmed by --yes", "not confirmed"} {
-				if strings.Contains(out.String(), bad) {
-					t.Errorf("the build asked %q:\n%s", bad, out.String())
-				}
-			}
-		})
-	}
-}
-
-// Defence in depth: announceBuild refuses an agent's session itself, --yes
-// included, even if the up-front refusal were bypassed (it is called directly
-// here). Mutation: drop the agent check and --yes submits the build.
-func TestAnnounceBuildRefusesAnAgentSession(t *testing.T) {
-	for _, marker := range agentMarkers {
-		t.Run(marker, func(t *testing.T) {
-			for _, k := range agentMarkers {
-				t.Setenv(k, "")
-			}
-			t.Setenv(marker, "1")
-			r := newInitRig(t)
-			e := rigEngine(t, r, &initOptions{yes: true})
-			out := atNoTerminal(e)
-			err := e.r.announceBuild("do the thing", initflow.Managed{})
-			var ae *initflow.AgentError
-			if !errors.As(err, &ae) || ae.Marker != marker {
-				t.Fatalf("err=%v", err)
-			}
-			if strings.Contains(out.String(), "do the thing") {
-				t.Errorf("the build's own line was printed for a session that is refused:\n%s", out.String())
-			}
-		})
-	}
-}
 
 // longJob sets up a check job whose spec is long (repo_url, workflows,
 // registry, service account), so that its base_images, the spec's last field,

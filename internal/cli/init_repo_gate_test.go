@@ -261,12 +261,13 @@ func otherDoorName(door string) string {
 	return "setup"
 }
 
-// pastGate: the engine went on beyond the gate to its own first check (this
-// rig's local config has no base image for the repository's workflow, which it
-// refuses before any cloud call).
+// pastGate: the engine went on beyond the gate to its own first stop. The
+// repository stage plans nothing to refuse (a repository runs no image of its
+// own, D3817), so the run reaches the installation read, which finds this rig's
+// project holding no installation state — a cloud call, and past the gate.
 func pastGate(t *testing.T, err error) {
 	t.Helper()
-	if err == nil || !strings.Contains(err.Error(), "no base_images entry") {
+	if err == nil || !strings.Contains(err.Error(), "holds no installation state") {
 		t.Errorf("the engine did not run past the gate: %v", err)
 	}
 }
@@ -647,7 +648,7 @@ func TestSetupOutsideACheckoutSaysHowToEnrol(t *testing.T) {
 // what no flag gives is the origin whose identity is not the one it claims,
 // which the next test pins.
 func TestSetupRepoOnboardsAnUnlistedRepositoryAtTheTerminal(t *testing.T) {
-	r, dir := hostileRepoRig(t, "https://github.com/acme/hostile.git")
+	_, dir := hostileRepoRig(t, "https://github.com/acme/hostile.git")
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "setup", "--repo", "--github-app-id", "42", dir)
 	all := out + errOut
@@ -663,11 +664,10 @@ func TestSetupRepoOnboardsAnUnlistedRepositoryAtTheTerminal(t *testing.T) {
 	if strings.Contains(all, "--onboard-repo") {
 		t.Errorf("the gate offered the opt-in flag for a step its own note covered:\n%s", all)
 	}
-	// Past the gate the engine runs as it always did (this rig's local config
-	// has no base image, which it refuses before any cloud call) — that is what
-	// says the repository was let through.
+	// Past the gate the engine runs as it always did — here to the installation
+	// read, the first cloud call after it — which is what says the repository
+	// was let through.
 	pastGate(t, err)
-	noCloudTouched(t, r, "an unlisted repository at the terminal")
 }
 
 // TestSetupOnboardingIsASeparateAnswerFromTheProjectQuestion: the wizard asks

@@ -6,13 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/image"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -116,25 +114,9 @@ func refreshReloadView(ctx context.Context, p *refreshPlan) (*refreshTarget, err
 
 // refreshTargetFor is the repository as steps 3 and 4 see it: the local config
 // (the base step's own write, re-read), the repository's fugaro.yaml, and the
-// spec built from them — a kind the local config has no base for standing in
-// with the release's, for the spec only.
+// spec built from them.
 func refreshTargetFor(lc *localcfg.Config, p *refreshPlan, cfg *config.Config, sets *bool, repoURL string) (*refreshTarget, error) {
-	specLC := *lc
-	specLC.BaseImages = maps.Clone(lc.BaseImages)
-	if specLC.BaseImages == nil {
-		specLC.BaseImages = map[string]string{}
-	}
-	for _, w := range cfg.Workflows {
-		kind := w.BaseKind()
-		if specLC.BaseImages[kind] == "" {
-			ref, err := image.BaseRef(Version)
-			if err != nil {
-				return nil, userErr("%v", err)
-			}
-			specLC.BaseImages[kind] = ref
-		}
-	}
-	spec, err := infra.Repo(infra.Inputs{LC: &specLC, Repo: p.repo, Cfg: cfg, FileSetsBaseBranch: sets, RepoURL: repoURL})
+	spec, err := infra.Repo(infra.Inputs{LC: lc, Repo: p.repo, Cfg: cfg, FileSetsBaseBranch: sets, RepoURL: repoURL})
 	if err != nil {
 		return nil, userErr("%v", err)
 	}
@@ -232,62 +214,6 @@ func checkSpecDiff(u *infra.CheckJobUpdate, selected []string) (string, error) {
 	return b.String(), nil
 }
 
-// withNote adds note to err, keeping its exit code.
-func withNote(err error, note string) error {
-	code := ExitCode(err)
-	var ee *ExitError
-	if errors.As(err, &ee) {
-		err = ee.Err
-	}
-	return &ExitError{Code: code, Err: fmt.Errorf("%w; %s", err, note)}
-}
-
-// builtSoFar adds the workflows already built to err, keeping its exit code.
-func builtSoFar(err error, built []string) error {
-	list := "none"
-	if len(built) > 0 {
-		list = strings.Join(built, ", ")
-	}
-	var ee *ExitError
-	if errors.As(err, &ee) {
-		return &ExitError{Code: ee.Code, Err: fmt.Errorf("%w; built before this: %s", ee.Err, list)}
-	}
-	return fmt.Errorf("%w; built before this: %s", err, list)
-}
-
-// announceBuild is step 4's line over one billable build, and it asks nothing
-// (T4). What stood here was askBuild: the project's name typed at a real
-// terminal, or --yes, with the managed gate's admission replacing the typed
-// name for a managed project's own sessions. The prompts went with the policy,
-// and what bounds the build now is the lease its caller takes immediately
-// after this line (openBuildLease, D1543) — where the installation has a
-// budget backend to lease against; on one that has none, nothing bounds the
-// build but Cloud Build's own timeout, and the lease prints the line that says
-// so — and all that is left of the confirmation is the sentence a session reads
-// instead of one.
-//
-// Why an agent's session is still refused here. What replaces a confirmation
-// in a coding agent's session is the gate's admission and nothing else (D55,
-// initflow.Managed.Removes), so a session that has no admission for THIS build
-// is refused exactly as it was before — and refuseRefreshHere's own refusal
-// covers every session in a project that is not managed, which is why the zero
-// value reaching this line is never a session that could have been admitted.
-// The check is defence in depth and it is not decoration: a project that stopped
-// being managed between the gate's read and this build arrives here as the zero
-// value (managedGate.admit re-reads the mark and revokes its admission), and the
-// refusal is what that leaves.
-func (r *initRun) announceBuild(what string, g initflow.Managed) error {
-	if marker := agentMarker(os.Getenv, r.stdinTerminal()); marker != "" {
-		if !g.Removes() {
-			return &initflow.AgentError{Marker: marker}
-		}
-		fmt.Fprintf(r.stageDetail(), "fugaro: %s\n  %s\n", what, initflow.AgentProceeded(marker))
-		return nil
-	}
-	fmt.Fprintf(r.stageDetail(), "fugaro: %s\n", what)
-	return nil
-}
-
 // refreshCloneJobs was part of step 4: it moved every `checkout: clone`
 // workflow's job onto the installation's base image, with no Cloud Build. The
 // checkout mode retires (CF2c, D3440): every workflow is baked now, so its job
@@ -298,31 +224,18 @@ func (r *initRun) refreshCloneJobs(ctx context.Context, p *refreshPlan, t *refre
 	return nil
 }
 
-// refreshBuilds is step 4 (D8, D9): each selected workflow whose image is
-// not built from its current base is rebuilt, after its own announcement
-// (announceBuild) and under its own build lease (T4, D1543), from the base the
-// local config now records. A refused or failed build stops the loop: the
-// builds after it are never submitted. A
-// checkout: clone workflow has no build to decide (refreshCloneJobs moves
-// its job's image directly instead) and is skipped here.
+// refreshBuilds is step 4 (D8, D9): what a Fugaro update rebuilds for this
+// repository. Nothing, now (IM3, D3817): the repository runs no image of its
+// own, every workflow's job being the project's catalog entry or the
+// installation's base image, and the spec names no registry and no build
+// account for it — so a build submitted from here would be handed an empty one
+// and refused. What is left is the shared half of the step
+// (refreshSharedImages) and the clone jobs it moves (refreshCloneJobs).
 //
-// Two skips come before the rebuilds, and both are the catalog's (IM3, F21):
-// a repository the catalog covers runs no image of its own, so the whole step
-// has nothing to do and says so; and a workflow of a repository that still
-// runs one, whose own job is a catalog entry, needs no rebuild of a tag
-// nothing runs. They are the answer infra.NeedsBuild gives for the same
-// repository, from the same facts, so the step that builds an image and the
-// step that decides whether one is needed cannot disagree (F21).
-//
-// refreshCloneJobs runs first, but its outcome (including a declined
-// confirmation) never stops the baked rebuild offers below: moving a clone
-// workflow's job image and rebuilding a baked workflow's are independent
-// per-workflow actions, bundled into this one step only because neither
-// touches Terraform (review fix: a decline on the clone side used to short-
-// circuit the whole step, so a mixed repository's baked rebuilds were never
-// even offered). cloneErr is returned only once the baked section below has
-// had its own chance to run; a baked-side error, which already carries its
-// own "built so far" detail, takes precedence over it.
+// The skip below is the catalog's (IM3, F21) and it is the answer
+// infra.NeedsBuild gives for the same repository from the same facts, so the
+// step that builds an image and the step that decides whether one is needed
+// cannot disagree.
 func (r *initRun) refreshBuilds(ctx context.Context, p *refreshPlan, t *refreshTarget) error {
 	w := r.stageDetail()
 	// M7, D2312 as amended: a repository a deployed profile admits runs on the
@@ -360,16 +273,10 @@ func (r *initRun) refreshBuilds(ctx context.Context, p *refreshPlan, t *refreshT
 		fmt.Fprintf(w, "  %s runs on the project's shared jobs, so its workflows' images are the project's catalog entries: this run rebuilds none of them (M7, D2312)\n", oneLineCLI(t.spec.Name))
 		return nil
 	}
-	// The shared half of the step, before the baked rebuilds and never
-	// stopping them (refreshSharedImages' own comment).
+	// The shared half of the step (refreshSharedImages' own comment).
 	sharedErr := r.refreshSharedImages(ctx, p, t)
 	cloneErr := r.refreshCloneJobs(ctx, p, t)
-	// The repository runs no image of its own any more (IM3, D3817): every
-	// workflow's job is the project's catalog entry or the installation's base
-	// image, and the spec names no registry and no build account for it — so a
-	// build submitted from here would be handed an empty one and refused.
-	// There is nothing to rebuild, and nothing that could rebuild it. The
-	// entries its jobs run are the project's, rebuilt per project (M7's own
+	// The entries its jobs run are the project's, rebuilt per project (M7's own
 	// line above).
 	fmt.Fprintf(w, "  %s runs no image of its own (every workflow is a catalog entry or the installation's base image): this run rebuilds none of them\n", oneLineCLI(t.spec.Name))
 	return errors.Join(sharedErr, cloneErr)
