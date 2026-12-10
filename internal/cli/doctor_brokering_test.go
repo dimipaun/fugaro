@@ -987,8 +987,8 @@ func brokeringServiceStates() []brokeringServiceState {
 			// line now has to name the two the other auths add — the budget
 			// mode, and the bundle entry the auth's runs are served under.
 			name:     "the installation carries no credentials service",
-			names:    []string{infra.CredentialsServiceName, selfCommand() + " update", "deploys one on every installation", "re-applied with the switch", "an api-key or oauth one only where its budget mode is observe or enforce", selfCommand() + " creds set github-app-key"},
-			absent:   []string{"has not converged", "opt in", "provision-credentials", "nothing for a run to fetch"},
+			names:    []string{infra.CredentialsServiceName, selfCommand() + " update", "deploys one on every installation", "needs only the installation's Firebase backend", "an empty routing table", "re-applied with the switch", "an api-key or oauth one only where its budget mode is observe or enforce", selfCommand() + " creds set github-app-key"},
+			absent:   []string{"repository job", "has not converged", "opt in", "provision-credentials", "nothing for a run to fetch"},
 			severity: "info",
 			build:    newBrokeringNoServiceRig,
 		},
