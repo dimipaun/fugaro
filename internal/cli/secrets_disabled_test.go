@@ -94,7 +94,7 @@ func TestWorkflowSecretsAreAcceptedAndIgnoredBySharedJobs(t *testing.T) {
 			t.Errorf("the declared secret is a problem: %v", p)
 		}
 	}
-	if ws := config.RepoSecretsWarnings(cfg); len(ws) != 1 {
+	if ws := config.RepoSecretsWarnings(cfg, nil); len(ws) != 1 {
 		t.Fatalf("the file's declared secrets earn one warning; got %v", ws)
 	}
 

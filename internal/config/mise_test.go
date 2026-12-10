@@ -205,13 +205,13 @@ func TestCheckSurfacesAMiseConfigFilesError(t *testing.T) {
 
 func TestCheckWarningsNoRuntime(t *testing.T) {
 	c, _ := Parse([]byte(baseYAML))
-	ws := CheckWarnings(c, t.TempDir())
+	ws := CheckWarnings(c, t.TempDir(), nil)
 	if len(ws) != 1 || !strings.Contains(ws[0].Message, "installs no language runtime") {
 		t.Fatalf("CheckWarnings = %v", ws)
 	}
 	root := t.TempDir()
 	testutil.WriteFiles(t, root, map[string]string{".tool-versions": "nodejs 24.19.0\n"})
-	if ws := CheckWarnings(c, root); len(ws) != 0 {
+	if ws := CheckWarnings(c, root, nil); len(ws) != 0 {
 		t.Fatalf("with .tool-versions: %v", ws)
 	}
 }
@@ -224,7 +224,7 @@ func TestCheckWarningsNoRuntime(t *testing.T) {
 func TestCheckWarningsRedactsTheWorkflowName(t *testing.T) {
 	cred := "ghp_" + strings.Repeat("a", 20)
 	c := &Config{Workflows: map[string]Workflow{cred: {}}}
-	ws := CheckWarnings(c, t.TempDir())
+	ws := CheckWarnings(c, t.TempDir(), nil)
 	if len(ws) != 1 || !strings.Contains(ws[0].Path, "<credential>") || strings.Contains(ws[0].Path, cred) {
 		t.Fatalf("CheckWarnings = %v, want the workflow name redacted", ws)
 	}
@@ -247,7 +247,7 @@ func TestCheckWarningsSkipConditions(t *testing.T) {
 			if len(problems) > 0 {
 				t.Fatal(problems)
 			}
-			if ws := CheckWarnings(c, t.TempDir()); len(ws) != 0 {
+			if ws := CheckWarnings(c, t.TempDir(), nil); len(ws) != 0 {
 				t.Fatalf("CheckWarnings = %v, want none", ws)
 			}
 		})
@@ -265,7 +265,7 @@ func TestCheckWarningsSkipConditions(t *testing.T) {
 		if _, err := MiseConfigFiles(root); err == nil {
 			t.Fatal("MiseConfigFiles: want an error from the non-directory mise")
 		}
-		if ws := CheckWarnings(c, root); len(ws) != 0 {
+		if ws := CheckWarnings(c, root, nil); len(ws) != 0 {
 			t.Fatalf("CheckWarnings = %v, want none (the error is swallowed, not surfaced as a false warning)", ws)
 		}
 	})
@@ -282,7 +282,7 @@ func TestCheckWarningsSkipsACatalogEntry(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
-	if ws := CheckWarnings(c, t.TempDir()); len(ws) != 0 {
+	if ws := CheckWarnings(c, t.TempDir(), nil); len(ws) != 0 {
 		t.Fatalf("CheckWarnings = %v, want none: the workflow runs a catalog entry", ws)
 	}
 }
