@@ -2732,7 +2732,9 @@ func listProjectWide(cmd *cobra.Command, env *cloudEnv, o secretsOptions) error 
 // A container the grammar does not parse is skipped: the marker says the
 // intake wrote it, and a name this release cannot read back is not one a
 // listing may print as a logical name.
-func workflowSecretContainers(ctx context.Context, sm *gcp.Secrets) (map[string]gcp.SecretInfo, error) {
+func workflowSecretContainers(ctx context.Context, sm interface {
+	List(context.Context, map[string]string) ([]gcp.SecretInfo, error)
+}) (map[string]gcp.SecretInfo, error) {
 	list, err := sm.List(ctx, map[string]string{
 		intake.LabelScope:          string(intake.ScopeShared),
 		intake.LabelWorkflowSecret: intake.WorkflowSecretMarker,

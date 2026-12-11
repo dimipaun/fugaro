@@ -9,7 +9,9 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/secretname"
 )
 
 // U3a's tests: the secrets stage over the update door's every repository (R18,
@@ -176,5 +178,49 @@ func TestSecretsStageSetupKeepsItsCheckout(t *testing.T) {
 	}
 	if r.stage.tg == nil || r.stage.tg.repo != "acme/app" {
 		t.Fatalf("the setup door's target is %+v, want the checkout's own acme/app", r.stage.tg)
+	}
+}
+
+// TestSecretsStageCountsAStoredProjectWorkflowSecret: a workflow secret the
+// project stores as fugaro_p_<name> and workflow_secrets admits for the
+// repository is stored: one `update` leaves nothing for the person, and the
+// workflow containers are listed once for every repository and name. A name
+// stored nowhere is still missing, with the bare store command (#5216).
+func TestSecretsStageCountsAStoredProjectWorkflowSecret(t *testing.T) {
+	declared := checkoutYAML("github", "oauth", "aurora", ", secrets: [{ name: nexus-user, env: NEXUS_USER }, { name: nexus-pass, env: NEXUS_PASS }]")
+	r := listRig(t,
+		repoViewOf(t, "acme/app", "github", declared),
+		repoViewOf(t, "acme/lib", "github", declared),
+	)
+	r.e.lc.WorkflowSecrets = map[string]config.ProjectSecret{
+		"nexus-user": {AllowDataTo: []string{"acme/app", "acme/lib"}},
+		"nexus-pass": {AllowDataTo: []string{"acme/app", "acme/lib"}},
+	}
+	for _, repo := range []string{"acme/app", "acme/lib"} {
+		for _, name := range []string{"github-app-key", "claude-oauth-token"} {
+			r.store.seed(mustSlug("github", repo), name, "stored")
+		}
+	}
+	id, _ := secretname.Project("nexus-user")
+	r.store.secrets[id] = &memSecret{
+		labels:   map[string]string{intake.LabelScope: string(intake.ScopeShared), intake.LabelWorkflowSecret: intake.WorkflowSecretMarker},
+		versions: [][]byte{[]byte("stored")},
+	}
+	if _, err := r.run(t); err != nil {
+		t.Fatal(err)
+	}
+	for _, tg := range r.stage.list {
+		if len(tg.missing) != 1 || tg.missing[0] != "nexus-pass" {
+			t.Errorf("%s misses %v, want only nexus-pass", tg.repo, tg.missing)
+		}
+	}
+	var cmds []string
+	for _, c := range leftCommandsOf(&initflow.Result{Left: []initflow.Left{r.stage.Left()}}) {
+		if strings.Contains(c, "nexus") {
+			cmds = append(cmds, c)
+		}
+	}
+	if len(cmds) != 1 || !strings.HasSuffix(cmds[0], "secrets set nexus-pass") {
+		t.Errorf("fix lines %q, want the one bare store of nexus-pass", cmds)
 	}
 }

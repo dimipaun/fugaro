@@ -843,6 +843,21 @@ type secretLister struct {
 	project    string
 	projectOut []gcp.SecretInfo
 	projectRun bool
+	// workflowOut is the project's workflow secrets (fugaro_p_<name>), read
+	// once for the run like projectOut.
+	workflowOut map[string]gcp.SecretInfo
+	workflowRun bool
+}
+
+func (l *secretLister) workflowList(ctx context.Context) (map[string]gcp.SecretInfo, error) {
+	if !l.workflowRun {
+		var err error
+		if l.workflowOut, err = workflowSecretContainers(ctx, l.st); err != nil {
+			return nil, err
+		}
+		l.workflowRun = true
+	}
+	return l.workflowOut, nil
 }
 
 // projectList is the installation's own containers, read once.
@@ -876,12 +891,26 @@ func (s *secretsStage) findIn(ctx context.Context, l *secretLister, tg *secretTa
 		return slices.ContainsFunc(list, func(i gcp.SecretInfo) bool { return i.ID == id && i.Latest != "" })
 	}
 	var out []string
+	var workflow map[string]gcp.SecretInfo
 	for _, name := range tg.wanted {
 		if has(list, gcp.SecretID(tg.slug, name)) {
 			continue
 		}
-		if id, ok := s.candidateIn(tg, name); ok && has(project, id) {
-			continue
+		if id, ok := s.candidateIn(tg, name); ok {
+			if has(project, id) {
+				continue
+			}
+			// A workflow secret is stored as the intake's fugaro_p_<name>.
+			if _, wf := s.e.lc.WorkflowSecrets[name]; wf {
+				if workflow == nil {
+					if workflow, err = l.workflowList(ctx); err != nil {
+						return nil, err
+					}
+				}
+				if w, ok := workflow[name]; ok && w.Latest != "" {
+					continue
+				}
+			}
 		}
 		out = append(out, name)
 	}
