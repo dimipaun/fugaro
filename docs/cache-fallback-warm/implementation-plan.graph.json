@@ -1,0 +1,244 @@
+{
+  "schema_version": 3,
+  "plan": "docs/cache-fallback-warm/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "the warm and rollover keys",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/config.go",
+          "internal/config/validate.go",
+          "internal/config/layer.go",
+          "internal/config/cache_entry_test.go",
+          "internal/settings/registry.go",
+          "internal/settings/meta_layer.go",
+          "schemas/settings.schema.json",
+          "internal/cli/settings_set.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "the schemas",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "schemas/fugaro.schema.json",
+          "schemas/project-layer.schema.json",
+          "schemas/schemas_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "entry names, periods and the latest archive",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cache/key.go",
+          "internal/cache/key_test.go",
+          "internal/cache/cache.go",
+          "internal/cache/cache_test.go",
+          "internal/cache/export_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "the runner falls back on a miss",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/lockcache.go",
+          "internal/runner/lockcache_test.go",
+          "internal/runner/cachelink_test.go",
+          "internal/runner/export_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "warm seeds a miss",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/cachewarm.go",
+          "internal/runner/cachewarm_test.go",
+          "internal/runner/runner.go",
+          "internal/runner/lockcache.go",
+          "internal/runner/export_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "docs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/design/v1.md",
+          "docs/project-layer.md"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "Check 1130's script",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/live-checks/check-1130-cache-fallback-warm.sh",
+          "scripts/live-checks/check-1130-cache-fallback-warm_test.sh",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "T8",
+      "title": "config publish sees warm",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/scope.go",
+          "internal/config/scope_test.go",
+          "docs/project-layer.md",
+          "internal/cli/config_publish.go",
+          "internal/cli/config_publish_executable_test.go",
+          "internal/cli/run_layer.go",
+          "internal/cli/run_layer_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "the other gates see warm",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/workflow.go",
+          "internal/cli/writers_table.go",
+          "internal/settings/meta_workflows.go",
+          "internal/cli/cache_warm_gates_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T11",
+      "title": "SECURITY.md",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "SECURITY.md",
+          "website/content/security.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T4",
+      "needs": "T3",
+      "reason": "kept: behaviour; it calls RestoreNewest and sets Entry"
+    },
+    {
+      "task": "T4",
+      "needs": "T1",
+      "reason": "kept: interface only, but no gain; T3 already holds T4 at level 1"
+    },
+    {
+      "task": "T5",
+      "needs": "T4",
+      "reason": "kept: shared files (lockcache.go, export_test.go) and T4's cacheSlot"
+    },
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "kept: interface only, but no gain; T4 already holds T5 later"
+    },
+    {
+      "task": "T8",
+      "needs": "T1",
+      "reason": "kept: interface only (Profile.Cache[i].Warm), but a contract would be most of T1"
+    },
+    {
+      "task": "T9",
+      "needs": "T8",
+      "reason": "kept: behaviour; the gate walks ExecutableKeys"
+    },
+    {
+      "task": "T6",
+      "needs": "T5",
+      "reason": "kept: behaviour; it documents what T4 and T5 ship"
+    },
+    {
+      "task": "T6",
+      "needs": "T8",
+      "reason": "kept: one file, docs/project-layer.md"
+    },
+    {
+      "task": "T7",
+      "needs": "T5",
+      "reason": "kept: behaviour; the script asserts T4's and T5's log lines"
+    },
+    {
+      "task": "T11",
+      "needs": "T5",
+      "reason": "kept: behaviour; it describes what T4 and T5 ship"
+    },
+    {
+      "task": "T5",
+      "needs": "T8",
+      "reason": "kept: order; no warm runs on main before the publish gate sees it (F21)"
+    },
+    {
+      "task": "T5",
+      "needs": "T9",
+      "reason": "kept: order; no warm runs on main before the workflow and settings gates see it (F21)"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
