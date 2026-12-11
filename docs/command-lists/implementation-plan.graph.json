@@ -1,0 +1,224 @@
+{
+  "schema_version": 3,
+  "plan": "docs/command-lists/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "fugaro.yaml version 2",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/versions.go",
+          "internal/config/commands.go",
+          "internal/config/config.go",
+          "internal/config/validate.go",
+          "internal/config/commands_test.go",
+          "internal/config/versions_test.go",
+          "internal/config/config_test.go",
+          "internal/config/retired_refuse_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "the project layer's version 2",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/layer.go",
+          "internal/config/layer_commands_test.go",
+          "internal/config/layer_test.go",
+          "internal/cli/settings_layer_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "the schemas",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "schemas/fugaro.schema.json",
+          "schemas/project-layer.schema.json",
+          "schemas/schemas_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "an ordered sequence write",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/yamledit/yamledit.go",
+          "internal/yamledit/sequence_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "settings and workflow write lists",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/settings_set.go",
+          "internal/cli/settings_write.go",
+          "internal/cli/settings_read.go",
+          "internal/cli/workflow.go",
+          "internal/cli/command_lists_writers_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "new files are version 2",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/example.yaml",
+          "internal/cli/config_init.go",
+          "internal/cli/config_init_v2_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "the window opens, and the notice names what to change",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/versions.go",
+          "internal/cli/doctor_config_version.go",
+          "internal/cli/doctor_config_version_test.go",
+          "internal/cli/validate*.go",
+          "docs/release.md",
+          "docs/releases/*"
+        ]
+      }
+    },
+    {
+      "id": "T8",
+      "title": "docs and skills",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "README.md",
+          "docs/project-layer.md",
+          "docs/base-image.md",
+          "plugin/skills/setup/SKILL.md",
+          "plugin/skills/setup/reference/*.md",
+          "plugin/skills/working/reference/launch.md",
+          "plugin/skills/landing/SKILL.md",
+          "docs/layered-config/*",
+          "docs/secrets-brokering/*",
+          "website/src/**",
+          "website/test/*.mjs"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "Check 1120's script",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/live-checks/check-1120-command-lists.sh",
+          "scripts/live-checks/check-1120-command-lists_test.sh",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T2",
+      "needs": "T1",
+      "reason": "kept: behaviour; reuses T1's decoder and per-file rule, a contract would be most of T1"
+    },
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "kept: behaviour; what it writes is validated by T1's loader"
+    },
+    {
+      "task": "T5",
+      "needs": "T4",
+      "reason": "kept: behaviour; it calls SetSequence, an ordered write that keeps comments"
+    },
+    {
+      "task": "T6",
+      "needs": "T3",
+      "reason": "kept: behaviour; the schema corpus test validates the version-2 example against T3's schema"
+    },
+    {
+      "task": "T6",
+      "needs": "T1",
+      "reason": "kept: behaviour; the new files must load at version 2"
+    },
+    {
+      "task": "T7",
+      "needs": "T1",
+      "reason": "kept: one file; it edits T1's version table"
+    },
+    {
+      "task": "T8",
+      "needs": "T1",
+      "reason": "kept: behaviour; docs tests parse the examples through the loader"
+    },
+    {
+      "task": "T9",
+      "needs": "T1",
+      "reason": "kept: behaviour; the script asserts T1's loader live"
+    },
+    {
+      "task": "T9",
+      "needs": "T2",
+      "reason": "kept: behaviour; the script asserts T2's layer live"
+    },
+    {
+      "task": "T9",
+      "needs": "T7",
+      "reason": "kept: behaviour; the script asserts T7's notice text"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
