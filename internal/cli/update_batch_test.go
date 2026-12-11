@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
@@ -301,7 +302,7 @@ func TestTheUpdateSaysABatchRunKeepsRunning(t *testing.T) {
 	}
 	const runID = "20261124-201827-570b"
 	db := buildBudgetForRig(t, r)
-	db.Set("agents/"+slug+"/"+runID, map[string]any{"repo": "acme/app", "stage": "implement"})
+	db.Set("agents/"+slug+"/"+runID, map[string]any{"repo": "acme/app", "stage": "implement", "startedAt": time.Now().UnixMilli()})
 	useLaunchRecords(t, slug, runID, backend.CloudBatch)
 	fakeTerminal(t)
 

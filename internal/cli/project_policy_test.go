@@ -1239,7 +1239,7 @@ func TestProjectPolicyDeleteRefusesWhileARunIsInFlight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.db.Set(budget.PathAgent(slug, "20261015-120000-aaaa"), map[string]any{"run_id": "20261015-120000-aaaa"})
+	f.db.Set(budget.PathAgent(slug, "20261015-120000-aaaa"), map[string]any{"run_id": "20261015-120000-aaaa", "startedAt": time.Now().UnixMilli()})
 
 	_, _, err = execute(t, "project", "policy", "publish", "--delete")
 	if err == nil {
@@ -1273,7 +1273,7 @@ func TestProjectPolicyDeleteRefusesTheTypedNameWhileARunIsInFlight(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.db.Set(budget.PathAgent(slug, "20261015-120000-aaaa"), map[string]any{"run_id": "20261015-120000-aaaa"})
+	f.db.Set(budget.PathAgent(slug, "20261015-120000-aaaa"), map[string]any{"run_id": "20261015-120000-aaaa", "startedAt": time.Now().UnixMilli()})
 
 	out, _, err := executeStdin(t, "aurora\n", "project", "policy", "publish", "--delete")
 	if err == nil {
@@ -1322,9 +1322,9 @@ func TestProjectShowPrintsEnrolledAndRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.db.Set(budget.PathAgent(appSlug, "20261015-120000-aaaa"), map[string]any{"run_id": "20261015-120000-aaaa"})
+	f.db.Set(budget.PathAgent(appSlug, "20261015-120000-aaaa"), map[string]any{"run_id": "20261015-120000-aaaa", "startedAt": time.Now().UnixMilli()})
 	const stranger = "stranger-0123456789abcdef"
-	f.db.Set(budget.PathAgent(stranger, "20261015-120000-bbbb"), map[string]any{"run_id": "20261015-120000-bbbb"})
+	f.db.Set(budget.PathAgent(stranger, "20261015-120000-bbbb"), map[string]any{"run_id": "20261015-120000-bbbb", "startedAt": time.Now().UnixMilli()})
 
 	out, _, err := execute(t, "project", "show")
 	if err != nil {
@@ -1421,7 +1421,7 @@ func TestProjectShowDoesNotCallAPatternEntryIdleWhileItsRepositoriesRun(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.db.Set(budget.PathAgent(appSlug, "20261015-120000-aaaa"), map[string]any{"run_id": "20261015-120000-aaaa"})
+	f.db.Set(budget.PathAgent(appSlug, "20261015-120000-aaaa"), map[string]any{"run_id": "20261015-120000-aaaa", "startedAt": time.Now().UnixMilli()})
 
 	out, _, err := execute(t, "project", "show")
 	if err != nil {
@@ -1810,7 +1810,7 @@ func TestProjectReposEditOnlyTheAllowList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.db.Set(budget.PathAgent(slug, "20261015-120000-aaaa"), map[string]any{"run_id": "20261015-120000-aaaa"})
+	f.db.Set(budget.PathAgent(slug, "20261015-120000-aaaa"), map[string]any{"run_id": "20261015-120000-aaaa", "startedAt": time.Now().UnixMilli()})
 	_, _, err = execute(t, "project", "repos", "rm", "github/acme/new")
 	if err == nil {
 		t.Fatal("--yes removed an allowed repository while a run of it is in flight")
