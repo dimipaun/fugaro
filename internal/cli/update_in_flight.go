@@ -428,11 +428,12 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 		steps = append(steps, inFlightStep{
 			line: "resident orchestrator: the credentials service's new revision names its account; a call is served by either revision"})
 	}
-	if e.gitCopyOwed(ctx) {
+	copyOwed, copyRecord := e.gitCopyOwed(ctx)
+	if copyOwed {
 		steps = append(steps, inFlightStep{
-			line: "git copy: the bundle gains entries; none a run is served changes"})
+			line: "git copy: held entries stay; a key a call lacked is served once copied"})
 	}
-	if e.tokensPublishReachesRuns(ctx, db) {
+	if copyRecord || e.tokensPublishReachesRuns(ctx, db) {
 		steps = append(steps, inFlightStep{
 			line: "bitbucket tokens: a proxied call after the publish may use a different token"})
 	}
@@ -660,19 +661,23 @@ func (e *initEngine) credentialsWindowOpens(ctx context.Context, db *rtdb.Client
 
 // gitCopyOwed is whether the policy stage's git copy (G14, D3904) will write the
 // bundle. It adds entries to a new version and never replaces one the bundle
-// holds (the bundle wins), so what the service serves a run is unchanged; the
-// records it writes reach a run only through the publish tokensPublishReachesRuns
-// names. It errs towards naming: a skip or an unreadable bundle is "no".
-func (e *initEngine) gitCopyOwed(ctx context.Context) bool {
+// holds (the bundle wins), but a key a call was refused for is served once copied,
+// and a record it creates (newRecord) is published by the same stage, which
+// tokensPublishReachesRuns cannot see yet: the local config has no record now.
+// It errs towards naming: a skip or an unreadable bundle is "no".
+func (e *initEngine) gitCopyOwed(ctx context.Context) (owed, newRecord bool) {
 	if e.lc == nil {
-		return false
+		return false, false
 	}
 	p, err := gitCopyRead(ctx, e)
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer p.release()
-	return p.owed()
+	for _, c := range p.copies {
+		newRecord = newRecord || c.newRec
+	}
+	return p.owed(), newRecord
 }
 
 // tokensPublishReachesRuns is whether this update's policy stage can publish a
