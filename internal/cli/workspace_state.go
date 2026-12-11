@@ -38,6 +38,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path"
@@ -48,6 +49,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/firestore"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -56,6 +58,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/procgroup"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -791,10 +794,15 @@ func statePRURL(out string) string {
 type stateBitbucketHost struct {
 	token   string
 	baseURL string // the API root, empty for Bitbucket's own
+	// open replaces the token's adapter for the reads of a host that holds none.
+	open func(repo string) (*bitbucket.Provider, error)
 }
 
 // provider opens the adapter for one repository.
 func (h stateBitbucketHost) provider(repo string) (*bitbucket.Provider, error) {
+	if h.open != nil {
+		return h.open(repo)
+	}
 	owner, name, ok := gitprov.SplitRepo(repo)
 	if !ok {
 		return nil, userErr("%s is not owner/name, so there is no Bitbucket repository to open", pluginwire.Printable(repo))
@@ -1053,12 +1061,142 @@ func stateHostsFor(token string) stateHostFor {
 			return stateGitHubHost{}, nil
 		case gitprov.KindBitbucket:
 			if token == "" {
-				return nil, userErr("a save into a Bitbucket repository pushes with the project's own Bitbucket token, and this machine holds none: store it with `%s secrets set bitbucket-token --repo <owner/name>`, or run the save where that token is", selfCommand())
+				return nil, userErr("a Bitbucket push goes through the credentials service, and none is asked here: run `%s doctor`", selfCommand())
 			}
 			return stateBitbucketHost{token: token}, nil
 		}
 		return nil, userErr("%q is not a git host this save knows (%s)", pluginwire.Printable(kind), strings.Join(gitprov.Kinds, " or "))
 	}
+}
+
+// stateHostsThrough is stateHostsFor with the Bitbucket host the credentials
+// service gives: no token is read, on this machine or by this command.
+func stateHostsThrough(bitbucketHost stateHost) stateHostFor {
+	github := stateHostsFor("")
+	return func(kind string) (stateHost, error) {
+		if kind == gitprov.KindBitbucket {
+			return bitbucketHost, nil
+		}
+		return github(kind)
+	}
+}
+
+// stateServiceBitbucketHost is a Bitbucket repository as a person reaches it
+// through the credentials service (D3900): reads over the person proxy, the
+// push as the service's act. The service holds the token; this holds none.
+type stateServiceBitbucketHost struct {
+	url      string
+	identity func(context.Context) (string, error)
+	// published answers the node's reports_commit, which is where the service
+	// writes a state save; nil for a host that only pushes a starter.
+	published func(context.Context) (*projectpolicy.Policy, error)
+	what      string
+}
+
+func (h stateServiceBitbucketHost) provider(repo string) (*bitbucket.Provider, error) {
+	owner, name, ok := gitprov.SplitRepo(repo)
+	if !ok {
+		return nil, userErr("%s is not owner/name, so there is no Bitbucket repository to open", pluginwire.Printable(repo))
+	}
+	return personProxyProvider(h.url, owner, name, h.identity)
+}
+
+func (h stateServiceBitbucketHost) Visibility(ctx context.Context, repo string) (stateVisibility, error) {
+	v, err := stateBitbucketHost{open: h.provider}.Visibility(ctx, repo)
+	return v, serviceDown(err)
+}
+
+func (h stateServiceBitbucketHost) OpenPR(ctx context.Context, repo, branch string) (string, error) {
+	u, err := stateBitbucketHost{open: h.provider}.OpenPR(ctx, repo, branch)
+	return u, serviceDown(err)
+}
+
+// Publish asks the service to push. A state save whose destination is not the
+// node's reports_commit is refused here, in one line: the service writes under
+// the node's folder and would put the file somewhere the save did not print.
+func (h stateServiceBitbucketHost) Publish(ctx context.Context, p statePublish) (string, error) {
+	act := &creds.ServicePersonAct{URL: h.url, IDToken: h.identity, HTTP: personActClient()}
+	var ans creds.PersonActAnswer
+	var err error
+	if p.Branch == enrolStarterBranch {
+		ans, err = act.Starter(ctx, p.Repo, p.Bytes, p.Subject, p.Body)
+	} else {
+		if h.published == nil {
+			return "", userErr("a state save needs the project's published policy, and this host has none")
+		}
+		pol, perr := h.published(ctx)
+		if perr != nil {
+			return "", perr
+		}
+		if pol == nil || pol.ReportsCommit == nil || pol.ReportsCommit.Repo == "" {
+			return "", userErr("the project publishes no reports_commit repository: run `%s project policy publish`", selfCommand())
+		}
+		repo, rerr := task.CanonicalRepo(pol.ReportsCommit.Repo)
+		if rerr != nil || repo != p.Repo || pol.ReportsCommitDir() != p.Dir {
+			return "", userErr("this save's repository and folder are not the published reports_commit (%s, folder %s): change it with `%s project policy publish`",
+				pluginwire.Printable(pol.ReportsCommit.Repo), pluginwire.Printable(pol.ReportsCommitDir()), selfCommand())
+		}
+		ans, err = act.StateSave(ctx, p.Repo, strings.TrimPrefix(p.Branch, "fugaro/state-"), p.File, p.Bytes, p.Subject, p.Body)
+	}
+	if err != nil {
+		if err = serviceDown(err); err == errServiceUnreachable {
+			return "", err
+		}
+		return "", userErr("%s", oneLineCLI(strings.TrimPrefix(err.Error(), creds.ErrPersonAct.Error()+": ")))
+	}
+	return ans.URL, nil
+}
+
+// serviceDown is errServiceUnreachable for an error that says the service could
+// not be reached, so the one line is not buried in a URL; any other error is
+// returned as it is.
+func serviceDown(err error) error {
+	if err != nil && strings.Contains(err.Error(), "could not be reached") {
+		return errServiceUnreachable
+	}
+	return err
+}
+
+// personActClient is the client the act is made with: a service that cannot be
+// reached is one line naming doctor.
+func personActClient() *http.Client {
+	hc := personProxyHTTP
+	if hc == nil {
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.DisableCompression = true
+		hc = &http.Client{Transport: t, Timeout: 60 * time.Second}
+	}
+	c := *hc
+	c.Transport = serviceReachTransport{hc.Transport}
+	return &c
+}
+
+// stateServiceHostFor is the Bitbucket host of a project's own credentials
+// service. what names the push, for the identity's refusal.
+func stateServiceHostFor(lc *localcfg.Config, what string, published func(context.Context) (*projectpolicy.Policy, error)) stateHost {
+	url := configuredCredentialsServiceURL(lc)
+	if url == "" {
+		return stateNoServiceHost{}
+	}
+	identity, _ := personMintTokens(func(ctx context.Context) (personMint, error) { return serviceReadIdentity(ctx, url, what) })
+	return stateServiceBitbucketHost{url: url, identity: identity, published: published, what: what}
+}
+
+// stateNoServiceHost refuses every call: a Bitbucket push has no other way.
+type stateNoServiceHost struct{}
+
+func errStateNoService() error {
+	return userErr("a Bitbucket push goes through the credentials service, and this project has none: run `%s doctor`", selfCommand())
+}
+
+func (stateNoServiceHost) Visibility(context.Context, string) (stateVisibility, error) {
+	return stateVisibilityUnknown, errStateNoService()
+}
+func (stateNoServiceHost) OpenPR(context.Context, string, string) (string, error) {
+	return "", errStateNoService()
+}
+func (stateNoServiceHost) Publish(context.Context, statePublish) (string, error) {
+	return "", errStateNoService()
 }
 
 // stateProjectContent is the body a save of one project's own documents holds:
