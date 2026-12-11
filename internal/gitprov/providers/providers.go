@@ -107,10 +107,10 @@ func FromEnv(env []string, hc *http.Client, warn func(string)) gitprov.Opener {
 			// The App's key is the service's on every run (R1, G11): none is
 			// read, whatever the environment holds, and an absent address
 			// fails the run instead of falling back to a key.
-			if vars[EnvCredentialsServiceURL] == "" {
-				return nil, nil, fmt.Errorf("%s is not set: the github provider reads its tokens from the credentials service (see docs/git-providers.md)", EnvCredentialsServiceURL)
+			if vars[EnvCredentialsServiceURL] != "" {
+				return keylessGitHub(vars, hc, warn, owner, name, appID)
 			}
-			return keylessGitHub(vars, hc, warn, owner, name, appID)
+			return nil, nil, fmt.Errorf("%s is not set: the github provider reads its tokens from the credentials service (see docs/git-providers.md)", EnvCredentialsServiceURL)
 		default:
 			return nil, nil, fmt.Errorf("unknown git provider %q (want %s)", kind, strings.Join(gitprov.Kinds, " or "))
 		}
