@@ -234,10 +234,10 @@ func TestStageOrderMatchesDependencies(t *testing.T) {
 	// leaving the node once that service is this release's
 	// (repo_images_retire.go, U1c), the required-CLI stamp raised
 	// once the installation has converged (update_version_stamp.go, D3260/R1)
-	// and the compute backend's provisioning, which the design puts last
-	// (compute-backend §8.1 task 6).
-	if len(names) != 25 {
-		t.Fatalf("the design has twenty-five stages, got %v", names)
+	// the compute backend's provisioning, and the catalog rebuild after it,
+	// which a failed rebuild leaves as the only step not done.
+	if len(names) != 26 {
+		t.Fatalf("the design has twenty-six stages, got %v", names)
 	}
 	pos := map[string]int{}
 	for i, n := range names {
@@ -252,7 +252,7 @@ func TestStageOrderMatchesDependencies(t *testing.T) {
 		}
 	}
 	// The order the dogfooding run found by hand.
-	want := []string{Preflight, Project, Services, Installation, Firebase, Images, Installation2, Secrets, Plugin, Repository, Rules, ModelPrices, Policy, CredentialsService, CredentialsCopy, ImageMapRetire, VersionStamp, WorkspaceProject, Workspace, CredentialsRoute, Lift, Layer, Checkout, Unit, Compute}
+	want := []string{Preflight, Project, Services, Installation, Firebase, Images, Installation2, Secrets, Plugin, Repository, Rules, ModelPrices, Policy, CredentialsService, CredentialsCopy, ImageMapRetire, VersionStamp, WorkspaceProject, Workspace, CredentialsRoute, Lift, Layer, Checkout, Unit, Compute, CatalogImages}
 	if !slices.Equal(names, want) {
 		t.Errorf("order = %v, want %v", names, want)
 	}
