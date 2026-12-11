@@ -63,8 +63,8 @@ func TestPolicyPublishWritesTheBitbucketTokenBlock(t *testing.T) {
 	if want := []string{"bitbucket/workspace-a/repo-a"}; !slices.Equal(bt.AllowRepos, want) {
 		t.Errorf("bitbucket_token.allow_repos = %v, want %v", bt.AllowRepos, want)
 	}
-	if bt.Proxy {
-		t.Error("bitbucket_token.proxy = true, and this config does not set the operator's switch")
+	if !bt.Proxy {
+		t.Error("bitbucket_token.proxy = false: every Bitbucket repository goes through the proxy (D3911)")
 	}
 
 	// No profile mounts the token, and the block is derived all the same.
@@ -80,18 +80,13 @@ func TestPolicyPublishWritesTheBitbucketTokenBlock(t *testing.T) {
 		t.Errorf("bitbucket_token.allow_repos = %v, want %v (provider-qualified, sorted)", bt.AllowRepos, want)
 	}
 
-	// Nothing in the config derives a block, so the node's document carries no
-	// key at all: an empty list would read as a written block, which the node's
-	// own decoder refuses.
+	// No entry at all: every enrolled Bitbucket repository is admitted (D3911).
 	f = newProjectFixture(t, "")
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatal(err)
 	}
-	if bt := publishedPolicy(t, f).BitbucketToken; bt != nil {
-		t.Errorf("bitbucket_token = %+v, want none: this config holds no project_secrets.bitbucket-token entry", bt)
-	}
-	if b := publishNodeBytes(t, f); strings.Contains(string(b), "bitbucket_token") {
-		t.Errorf("the published node carries a bitbucket_token key:\n%s", b)
+	if bt := publishedPolicy(t, f).BitbucketToken; bt == nil || !bt.Proxy || !slices.Equal(bt.AllowRepos, []string{"bitbucket/acme/other"}) {
+		t.Errorf("bitbucket_token = %+v, want proxy and the enrolled repository", bt)
 	}
 }
 
@@ -240,7 +235,7 @@ func TestPolicyPublishNeverDropsTheBitbucketBlockSilently(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"- bitbucket_token.allow_repos: bitbucket/workspace-a/repo-a",
+		"bitbucket_token.allow_repos: bitbucket/workspace-a/repo-a",
 		"- bitbucket_api_roots: https://api.bitbucket.example/2.0",
 	} {
 		if !strings.Contains(out, want) {
@@ -248,8 +243,8 @@ func TestPolicyPublishNeverDropsTheBitbucketBlockSilently(t *testing.T) {
 		}
 	}
 	p := publishedPolicy(t, f)
-	if p.BitbucketToken != nil || len(p.BitbucketAPIRoots) != 0 {
-		t.Errorf("bitbucket_token = %+v, bitbucket_api_roots = %v, want none: this config derives none", p.BitbucketToken, p.BitbucketAPIRoots)
+	if p.BitbucketToken == nil || !slices.Equal(p.BitbucketToken.AllowRepos, []string{"bitbucket/acme/other"}) || len(p.BitbucketAPIRoots) != 0 {
+		t.Errorf("bitbucket_token = %+v, bitbucket_api_roots = %v, want the enrolled repository and no roots", p.BitbucketToken, p.BitbucketAPIRoots)
 	}
 
 	// And a config that derives a different list says so, rather than letting
@@ -275,17 +270,17 @@ func TestPolicyPublishNeverDropsTheBitbucketBlockSilently(t *testing.T) {
 	// proxyText that returned one sentence for both readings, or a block that
 	// stopped carrying the member, would have to fail here.
 	f = newProjectFixture(t, "project_secrets:\n  bitbucket-token: { allow_data_to: [workspace-a/repo-a] }\n")
-	put(t, f, otherOperatorNode(true))
+	put(t, f, otherOperatorNode(false))
 	out, _, err = execute(t, "project", "policy", "publish")
 	if err != nil {
 		t.Fatal(err)
 	}
-	const flipped = "~ bitbucket_token.proxy: on (the credentials service forwards this token) → off (the jobs that mount this token hold it)"
+	const flipped = "~ bitbucket_token.proxy: off (the jobs that mount this token hold it) → on (the credentials service forwards this token)"
 	if !strings.Contains(out, flipped) {
-		t.Errorf("the publish turned the forwarder off without a line:\nwant %q in\n%s", flipped, out)
+		t.Errorf("the publish turned the forwarder on without a line:\nwant %q in\n%s", flipped, out)
 	}
-	if got := publishedPolicy(t, f).BitbucketToken; got == nil || got.Proxy {
-		t.Errorf("bitbucket_token = %+v, want this config's switch: off", got)
+	if got := publishedPolicy(t, f).BitbucketToken; got == nil || !got.Proxy {
+		t.Errorf("bitbucket_token = %+v, want proxy on whatever the config says", got)
 	}
 }
 
@@ -326,7 +321,7 @@ func TestPolicyShowPrintsTheBitbucketBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"bitbucket_token", "bitbucket_api_roots"} {
+	for _, key := range []string{"bitbucket_api_roots"} {
 		if strings.Contains(out, key) {
 			t.Errorf("policy show prints %s for a policy that carries none:\n%s", key, out)
 		}

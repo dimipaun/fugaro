@@ -200,6 +200,16 @@ func TestValidateProjectSecretsAcceptsSegmentWildcards(t *testing.T) {
 	}
 }
 
+// TestBitbucketTokenAcceptsEveryRepository: D3911, the bare "*" and "*/*" are
+// the every-repository default for bitbucket-token.
+func TestBitbucketTokenAcceptsEveryRepository(t *testing.T) {
+	for _, e := range []string{"*", "*/*"} {
+		if ps := ValidateProjectSecrets(map[string]ProjectSecret{"bitbucket-token": {AllowDataTo: []string{e}}}); len(ps) != 0 {
+			t.Errorf("entry %q was refused: %+v", e, ps)
+		}
+	}
+}
+
 // TestValidateProjectSecretsRefusesWideningWildcards: the three shapes the
 // ruling keeps out, each narrower than a published policy's allow_repos: a
 // wildcard owner segment (which refuses the bare "*" and "*/*" with it), a
@@ -210,8 +220,6 @@ func TestValidateProjectSecretsRefusesWideningWildcards(t *testing.T) {
 		entry string
 		want  string
 	}{
-		{"*", `"*" is not accepted`},
-		{"*/*", "owner segment must be literal"},
 		{"*/api", "owner segment must be literal"},
 		{"my*space/api", "owner segment must be literal"},
 		{"myworkspace/a*b*c*d", "at most 2"},

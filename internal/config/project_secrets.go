@@ -15,14 +15,16 @@ import (
 // ClaudeAccount, and like it, operator-only local config: never
 // fugaro.yaml, never the project layer, never published.
 //
-// Unlike a provider's allow_data_to (§3a, the owner's final ruling), an
-// empty or absent list here means "shared with nobody", unchanged: only
-// providers: gets the no-list/["*"]-means-any-repository rule. An entry may
-// carry "*" inside a segment (myworkspace/*, myworkspace/api-*) but never a
-// bare "*" and never a wildcard owner: see invalidAllowDataToEntry.
+// Unlike a provider's allow_data_to (§3a, the owner's final ruling), a
+// written empty list here means "shared with nobody", unchanged. For
+// bitbucket-token alone an absent list, "*" and "*/*" mean every repository
+// (D3911). Other entries may carry "*" inside a segment (myworkspace/*,
+// myworkspace/api-*) but never a bare "*" and never a wildcard owner: see
+// invalidAllowDataToEntry.
 type ProjectSecret struct {
 	// AllowDataTo are the repositories (owner/name) whose runs may mount
-	// this project secret; empty means none. An entry may use "*" inside a
+	// this project secret; a written empty list means none, and for
+	// bitbucket-token an absent one means every repository. An entry may use "*" inside a
 	// segment, never across "/".
 	AllowDataTo []string `yaml:"allow_data_to,omitempty" json:"allow_data_to,omitempty"`
 	// Proxy is the Bitbucket token's per-installation switch (D493): true when
@@ -235,6 +237,11 @@ func ValidateProjectSecrets(secrets map[string]ProjectSecret) []Problem {
 			ps = append(ps, Problem{Path: at, Message: fmt.Sprintf("%q is not a secret Fugaro stores project-wide: only %s", pluginwire.Printable(name), reservedSecretList())})
 		}
 		for _, r := range secrets[name].AllowDataTo {
+			// D3911: the service serves the token within its coverage, so the
+			// every-repository spellings are the default, not a widening.
+			if name == BitbucketSecret && (r == "*" || r == "*/*") {
+				continue
+			}
 			if msg := invalidAllowDataToEntry(r); msg != "" {
 				ps = append(ps, Problem{Path: at + ".allow_data_to", Message: msg})
 			}

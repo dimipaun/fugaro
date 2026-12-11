@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitproxy"
 )
 
@@ -229,3 +230,30 @@ func TestRunProxyAdmitsNoNewCall(t *testing.T) {
 		t.Errorf("the upstream saw %d calls, and a run reaches none of the person-only reads", n)
 	}
 }
+
+// TestPersonProxyClientReadsThroughTheRealHandler holds the client's hand-copied
+// prefix and headers to the handler's: a drift on either side fails here and not
+// in a live read.
+func TestPersonProxyClientReadsThroughTheRealHandler(t *testing.T) {
+	s, up, _ := personProxySvc(t)
+	up.answerWith(http.StatusOK, "contents")
+	owner, name, _ := strings.Cut(testBitbucketRepo, "/")
+	tok := s.personToken(testPersonAccount)
+	// A front end replaces Authorization; only the identity header then carries the token.
+	hc := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		r.Header.Set("Authorization", "Bearer replaced")
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	p, err := bitbucket.PersonProxy(s.http.URL, owner, name, func(context.Context) (string, error) { return tok, nil }, hc)
+	if err != nil {
+		t.Fatalf("PersonProxy: %v", err)
+	}
+	got, err := p.Contents(context.Background(), "fugaro.yaml", strings.Repeat("a", 40))
+	if err != nil || string(got) != "contents" {
+		t.Fatalf("the read answered %q, %v, want the upstream's contents", got, err)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
