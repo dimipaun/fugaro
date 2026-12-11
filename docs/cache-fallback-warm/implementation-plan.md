@@ -5,7 +5,8 @@ This plan builds `spec.md` as amended by `reconciliation.md`. Nothing is impleme
 The answers it builds on (owner, 2026-12-11):
 - The dead cache root (F1) is a hotfix outside this plan, H0 below (D3970).
 - `warm` runs only on a miss, at the end of bootstrap, and a 0 exit saves the archive at once (D3971 as amended, R5). An entry with `warm` is never written at the end of the run (D3975, default).
-- A fallback restores the entry's latest created archive, written by any run (D3972).
+- A fallback restores the entry's latest created archive, written by any run (D3972), on the token route only (D3977).
+- Tracked files `warm` changes go back to `HEAD` (D3976).
 - The period is part of the entry; an absent `rollover` means `month`, and `none` turns it off (D3973).
 - `warm` takes the commands' shape in the file's version (D3974): a string here, a list in version 2 through T10.
 
@@ -14,7 +15,7 @@ The answers it builds on (owner, 2026-12-11):
 H0 is D3970's hotfix, not a task here.
 - On the token route, the cache root is `identitywire.StorageCacheRoot`.
 - On the no-route path, where the bucket opens on the job's own account, it stays `cache/` (F16).
-- `cache.Store` carries the chosen root, and a test pins each route to its root.
+- `cache.Store.Root` carries the chosen root, and a test pins each route to its root.
 
 H0 merges before T3 starts, since both edit `internal/cache`. The graph cannot hold it, so whoever launches T3 checks it.
 
@@ -67,7 +68,7 @@ Each constraint names the test that pins it.
 - Interfaces: produces `CacheEntry.Rollover`, `CacheEntry.Warm` and `RolloverOrDefault`.
 - Tests: `TestCacheEntryRollover`, `TestCacheEntryWarm`, `TestProfileCacheWarmIsExecutable`.
 - Command: `go test ./internal/config/ -run 'TestCacheEntry|TestProfileCacheWarm' -count=1`
-- Red step: `TestCacheEntryRollover` fails because `rollover: fortnight` is accepted.
+- Red step: `TestCacheEntryRollover` fails because `rollover: week` is refused as an unknown key.
 - Depends on: none.
 - Commit: `config: a cache entry's warm and rollover keys`
 - Reviewer tier: opus with an independent review (an executable key).
@@ -91,12 +92,12 @@ Each constraint names the test that pins it.
     - `month` answers `2026-12`.
     - `none` answers `""`.
     - All in UTC.
-  - `cache.EntryOf(e, base, toolchain, period)` hashes a `fugaro-cache-entry-v1` header, the base, the toolchain, the paths and the period, never the key files.
+  - `cache.EntryOf(e, base, toolchain, period)` hashes a `fugaro-cache-entry-v1` header, the key patterns, the base, the toolchain, the paths and the period, never the key files' contents (F20).
   - `cache.KeyOfPeriod` is `KeyOf` with a period. It adds a `rollover` line only when the period is set, and `KeyOf` calls it with `""`.
   - With `Store.Entry` set, `Restore` and `Save` use `<root><slug>/<workflow>/<entry>/<key>.tar.zst`.
   - `Store.RestoreNewest(ctx, roots) (key string, hit bool, err error)`:
     - It lists the entry's prefix and restores the object with the latest `Created`, read through `ListObject.As`, once (R1, F3).
-    - A seam orders the candidates in tests, because `Touch` does nothing off GCS.
+    - A seam in `export_test.go` orders the candidates in this package's tests, because `Touch` does nothing off GCS. The runner's tests use one candidate.
     - An empty listing is a miss, and a corrupt archive is discarded as `Restore` does today.
 - Files: `internal/cache/key.go`, `internal/cache/key_test.go`, `internal/cache/cache.go`, `internal/cache/cache_test.go`, `internal/cache/export_test.go`.
 - Interfaces: produces `Period`, `EntryOf`, `KeyOfPeriod`, `Store.Entry` and `RestoreNewest`.
@@ -113,15 +114,16 @@ Each constraint names the test that pins it.
   - `restoreCaches` reads each entry's period once and keeps it, with the entry ID and the start key, in its `cacheSlot`. It uses `RolloverOrDefault` and `cache.Period`.
   - Each slot uses a store with its `Entry` set, so archives take the entry names (R8).
   - `writeback` uses the slot's period, never the clock (R3).
-  - On a miss, it calls `RestoreNewest` within the same restore bound and logs `cache restored from fallback` with the source key (R4). A fallback failure warns, and the run carries on.
+  - On a miss on the token route, it calls `RestoreNewest` within the same restore bound and logs `cache restored from fallback` with the source key (R4). A fallback failure warns, and the run carries on.
+  - On the no-route path it never lists: a miss is a miss, with one info line per run (D3977).
   - The timeout warning names the entry's object.
   - The Node default entry (`config.DefaultCache`) takes the same path, with a monthly period.
-- Files: `internal/runner/lockcache.go`, `internal/runner/lockcache_test.go`.
+- Files: `internal/runner/lockcache.go`, `internal/runner/lockcache_test.go`, `internal/runner/cachelink_test.go` (it plants its archive under today's name), `internal/runner/export_test.go` (the fallback and route seams).
 - Interfaces: consumes T1's `RolloverOrDefault` and T3's API. Produces `cacheSlot`'s period, entry and start key, and whether the exact key hit.
 - Tests:
-  - New: `TestRestoreCachesFallsBack`, `TestRestoreCachesWithoutNewKeys`, `TestWritebackKeepsTheRestorePeriod`, `TestReviewRunNeverFallsBack`.
+  - New: `TestRestoreCachesFallsBack`, `TestRestoreCachesWithoutNewKeys`, `TestWritebackKeepsTheRestorePeriod`, `TestReviewRunNeverFallsBack`, `TestNoRouteNeverLists`.
   - Existing, which the change reaches: `TestCachesRestoredAndWrittenBack`, `TestWritebackRekeysFromFinalTree`, `TestCorruptCacheDoesNotFailTheRun`, `TestDefaultCacheOnTheImplicitBaseKind`, `TestRestoreTimeoutLoggedOnce`, the `cachelink_test.go` tests, and the review-mode restore counter in `reviewmode_test.go`.
-- Command: `go test ./internal/runner/ -run 'TestRestoreCaches|TestWriteback|TestReviewRunNeverFallsBack|TestCachesRestoredAndWrittenBack|TestCorruptCache|TestDefaultCache|TestRestoreTimeout|TestCacheLink|TestReview.*Cache' -count=1`
+- Command: `go test ./internal/runner/ -run 'TestRestoreCaches|TestWriteback|TestReviewRunNeverFallsBack|TestNoRouteNeverLists|TestCachesRestoredAndWrittenBack|TestCorruptCache|TestDefaultCache|TestRestoreTimeout|TestCacheLink|TestReview.*Cache' -count=1`
 - Red step: `TestWritebackKeepsTheRestorePeriod` fails when the clock crosses a month between restore and write-back.
 - Depends on: T3 (behaviour: it calls `RestoreNewest` and sets `Entry`); T1 (it reads `RolloverOrDefault`).
 - Commit: `runner: restore the entry's latest archive on a miss`
@@ -131,17 +133,19 @@ Each constraint names the test that pins it.
 
 - Acceptance, as R5:
   - **When.** At the end of bootstrap, after the agent's environment and budget exist and before the first stage. Each entry with a `warm`, a start key and an exact-key miss runs it once. A fallback hit and a failed fallback count as misses. Never in a review run.
+  - **Not a miss.** A hit, an exact restore that failed on anything but not-found, and an entry the restore bound skipped all run nothing and write nothing.
   - **How.** In the checkout, through `procgroup.Run` with `childFence`, `r.env`, the redactor and a log tail. It writes no `r.rec.Stage` and no `StageTiming` (R4).
-  - **Bounds.** Each command gets `timeouts.verify`. All of them together get `restoreBound` and the run's budget.
-  - **On a 0 exit.** The archive is saved at once under the start key, and the runner logs `cache written after warm`.
+  - **The tree.** Afterwards, tracked files it changed go back to `HEAD`, with one warning giving the count; untracked files stay (D3976).
+  - **Bounds.** Each command gets `timeouts.verify`. All the warms and their saves together get `restoreBound` and the run's budget. A save the bound cuts writes nothing.
+  - **On a 0 exit.** The archive is saved at once under the start key, unless the run was cancelled first, and the runner logs `cache written after warm`.
   - **Otherwise.** One warning with the exit code and the redacted tail; nothing is written, and the run carries on.
   - **End of the run.** `writeback` skips every entry that has a `warm`. Entries without `warm` are written as today.
-- Files: `internal/runner/cachewarm.go` (new), `internal/runner/cachewarm_test.go` (new), `internal/runner/runner.go` (the call), `internal/runner/lockcache.go` (the end-of-run skip).
+- Files: `internal/runner/cachewarm.go` (new), `internal/runner/cachewarm_test.go` (new), `internal/runner/runner.go` (the call), `internal/runner/lockcache.go` (the end-of-run skip), `internal/runner/export_test.go` (the bound seam).
 - Interfaces: consumes T1's `CacheEntry.Warm` and T4's `cacheSlot`.
-- Tests: `TestWarmSeedsAMiss`, `TestWarmSkippedOnAHit`, `TestWarmRunsAfterAFallback`, `TestWarmFailureWritesNothing`, `TestWarmEntryNotWrittenAtEnd`, `TestWarmsShareOneBound`, `TestWarmOutputIsRedacted`, `TestReviewRunNeverWarms`.
+- Tests: `TestWarmSeedsAMiss`, `TestWarmSkippedOnAHit`, `TestWarmSkippedOnARestoreError`, `TestWarmRunsAfterAFallback`, `TestWarmFailureWritesNothing`, `TestWarmRevertsTrackedChanges`, `TestWarmSaveSkippedOnCancel`, `TestWarmEntryNotWrittenAtEnd`, `TestWarmsShareOneBound`, `TestWarmOutputIsRedacted`, `TestReviewRunNeverWarms`.
 - Command: `go test ./internal/runner/ -run 'TestWarm|TestReviewRunNeverWarms' -count=1`
 - Red step: `TestWarmSeedsAMiss` fails because no archive exists before the first stage.
-- Depends on: T4 (one file, `lockcache.go`, and it extends T4's `cacheSlot`); T1 (it reads `CacheEntry.Warm`).
+- Depends on: T4 (one file, `lockcache.go`, and it extends T4's `cacheSlot`); T1 (it reads `CacheEntry.Warm`); T8 and T9 (order: no `warm` runs on `main` before every gate sees it, F21).
 - Commit: `runner: a cache entry's warm command seeds a miss`
 - Reviewer tier: opus with an independent review: it runs repository shell with the workflow's secrets.
 
@@ -150,7 +154,7 @@ Each constraint names the test that pins it.
 - Acceptance:
   - `docs/design/v1.md`: line 1034 names the new object layout, and the caches paragraph describes the fallback, the period and `warm`.
   - `docs/project-layer.md`: the prose names the two keys for a profile's cache entries.
-  - Each key's docs say, in one line, to run `fugaro update` before using it (R7).
+  - Each key's docs say, in one line, to run `fugaro update` before using it (R7). `rollover: none` says, in one line, that the entry then grows until it is too large to write (R2).
   - The Docs tests pass.
 - Files: `docs/design/v1.md`, `docs/project-layer.md`.
 - Command: `go test ./internal/cli/ -run Docs -count=1 && go test ./internal/config/ -run TestExecutableKeysMatchDocs -count=1`
@@ -178,12 +182,13 @@ Each constraint names the test that pins it.
 - Acceptance:
   - `workflows.*.cache.warm` is in `ExecutableKeys`.
   - `executableKeyValues` renders each profile cache entry's `warm`, so a publish that changes one shows in the `--executable-changes` gate.
+  - `layerAnnounceKeys` names `cache.warm`, announced only when a profile entry really sets `warm` (`SourceOf` falls back to the `cache` ancestor, `resolve.go:91-103`).
   - The `executable-keys` list in `docs/project-layer.md` matches.
-- Files: `internal/config/scope.go`, `internal/config/scope_test.go`, `docs/project-layer.md` (the list only), `internal/cli/config_publish.go`, `internal/cli/config_publish_executable_test.go`.
-- Tests: `TestExecutableKeys`, `TestExecutableKeysMatchDocs`, `TestExecutableKeyValuesCoversEveryExecutableKey`, `TestPublishGateSeesCacheWarm` (new).
-- Command: `go test ./internal/config/ -run 'TestExecutableKeys' -count=1 && go test ./internal/cli/ -run 'TestExecutableKeyValues|TestPublishGateSeesCacheWarm' -count=1`
+- Files: `internal/config/scope.go`, `internal/config/scope_test.go`, `docs/project-layer.md` (the list only), `internal/cli/config_publish.go`, `internal/cli/config_publish_executable_test.go`, `internal/cli/run_layer.go`. Six, because three tests pin these lists together: `TestExecutableKeysMatchDocs`, `TestExecutableKeyValuesCoversEveryExecutableKey` and `TestLayerAnnounceKeysCoversEveryExecutableKey`.
+- Tests: `TestExecutableKeys`, `TestExecutableKeysMatchDocs`, `TestExecutableKeyValuesCoversEveryExecutableKey`, `TestLayerAnnounceKeysCoversEveryExecutableKey`, `TestPublishGateSeesCacheWarm` (new), `TestLayerAnnouncesCacheWarmOnlyWhenSet` (new).
+- Command: `go test ./internal/config/ -run 'TestExecutableKeys' -count=1 && go test ./internal/cli/ -run 'TestExecutableKeyValues|TestLayerAnnounce|TestPublishGateSeesCacheWarm' -count=1`
 - Red step: `TestPublishGateSeesCacheWarm` fails because a changed `warm` publishes with no gate line.
-- Depends on: T1 (behaviour: it renders `Profile.Cache[i].Warm`).
+- Depends on: T1 (interface: it reads `Profile.Cache[i].Warm`; no gain from a contract, since T1 is small and alone at level 0 on this path).
 - Commit: `config publish: a cache entry's warm is an executable change`
 - Reviewer tier: opus with an independent review (a write guard).
 
@@ -192,11 +197,10 @@ Each constraint names the test that pins it.
 - Acceptance:
   - `workflowExecutableChanges` compares the `warm` values in the `cache` list, so a `fugaro workflow` change to one counts as executable.
   - `writersExecutableKey` treats `workflows.*.cache` and `layer.profiles.*.cache` as executable.
-  - `layerAnnounceKeys` names a profile's `warm`.
   - The `workflows.*.cache` settings help mentions `warm` and `rollover` in one line.
-- Files: `internal/cli/workflow.go`, `internal/cli/writers_table.go`, `internal/cli/run_layer.go`, `internal/settings/meta_workflows.go`, `internal/cli/cache_warm_gates_test.go` (new).
-- Tests: `TestWorkflowGateSeesCacheWarm`, `TestWritersCacheIsExecutable`, `TestLayerAnnouncesCacheWarm`.
-- Command: `go test ./internal/cli/ -run 'TestWorkflowGateSeesCacheWarm|TestWritersCacheIsExecutable|TestLayerAnnouncesCacheWarm' -count=1`
+- Files: `internal/cli/workflow.go`, `internal/cli/writers_table.go`, `internal/settings/meta_workflows.go`, `internal/cli/cache_warm_gates_test.go` (new).
+- Tests: `TestWorkflowGateSeesCacheWarm`, `TestWritersCacheIsExecutable`.
+- Command: `go test ./internal/cli/ -run 'TestWorkflowGateSeesCacheWarm|TestWritersCacheIsExecutable' -count=1`
 - Red step: `TestWorkflowGateSeesCacheWarm` fails because both sides read `warm` as empty.
 - Depends on: T8 (behaviour: `workflowExecutableChanges` walks `ExecutableKeys`).
 - Commit: `cli: every executable gate sees a cache entry's warm`
@@ -224,6 +228,7 @@ Each constraint names the test that pins it.
 - Files: `internal/config/config.go`, `internal/config/layer.go`, `internal/config/cache_entry_test.go`, `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json`.
 - Command: `go test ./internal/config/ -run 'TestCacheEntry' -count=1 && go test ./schemas/ -count=1`
 - Depends on: T1, T2, and command-lists T1, T2 and T3. That is a cross-plan edge the graph cannot hold.
+- Release: if command-lists' version 2 is already released when T1 merges, T10 rides the same release as T1, so no released version 2 ever takes `warm` as a string.
 - Commit: `config: a cache entry's warm is a list in version 2`
 - Reviewer tier: standard.
 
@@ -233,17 +238,19 @@ Each constraint names the test that pins it.
 | --- | --- |
 | 0 | T1, T2, T3 |
 | 1 | T4, T8 |
-| 2 | T5, T9 |
-| 3 | T6, T7, T11 |
+| 2 | T9 |
+| 3 | T5 |
+| 4 | T6, T7, T11 |
 
-Critical path: four levels (T3 → T4 → T5 → T6).
+Critical path: five levels, through T1 → T8 → T9 → T5. The F21 order costs the fifth.
 
 Edges kept, each with its reason:
 - T4 → T3: behaviour; it calls `RestoreNewest` and sets `Entry`.
 - T4 → T1: an interface edge, but breaking it gains nothing, since T3 already holds T4 at level 1.
-- T5 → T4: one file (`lockcache.go`) and T4's `cacheSlot`.
+- T5 → T4: one file (`lockcache.go`, `export_test.go`) and T4's `cacheSlot`.
 - T5 → T1: an interface edge, but T4 already holds T5 later.
-- T8 → T1: behaviour; it renders the field T1 decodes.
+- T5 → T8 and T5 → T9: order, not code. No `warm` runs on `main` before every gate sees it (F21). A contract cannot replace an order.
+- T8 → T1: an interface edge (it reads `Profile.Cache[i].Warm`), but a contract would be most of T1.
 - T9 → T8: behaviour; the gate walks `ExecutableKeys`.
 - T6 → T5, T7 → T5 and T11 → T5: behaviour; they describe and assert what ships.
 - T6 → T8: one file (`docs/project-layer.md`).
@@ -255,16 +262,18 @@ Edges broken: none. The decoupling pass is on (`planning.decoupling` is `true`, 
 | File | Writers | Levels |
 | --- | --- | --- |
 | `internal/cache/*` | H0, T3 | H0 before the plan, T3 at 0 |
-| `internal/runner/lockcache.go` | T4, T5 | 1, 2 |
-| `docs/project-layer.md` | T8, T6 | 1, 3 |
+| `internal/runner/lockcache.go`, `export_test.go` | T4, T5 | 1, 3 |
+| `docs/project-layer.md` | T8, T6 | 1, 4 |
 | `internal/config/config.go`, `layer.go` | T1, T10; command-lists T1, T2 | T10 after both plans' level 0; whichever plan merges second rebases |
+| `internal/config/validate.go` | T1; command-lists T1 | whichever merges second rebases |
+| `internal/cli/workflow.go` | T9; command-lists T5 | whichever merges second rebases |
 | `schemas/*.schema.json` | T2, T10; command-lists T3 | as above |
 
 No level holds two writers of one file.
 
 ## Estimate
 
-The installed `fugaro plan graph` (0.38.3) printed no estimate line for this plan. It reported only the levels (4), the critical path and the bottleneck, and no refusal. Any estimate is informational and reserves no budget.
+The installed `fugaro plan graph` (0.38.3) printed no estimate line for this plan. It reported only the levels (5), the critical path and the bottleneck, and no refusal. Any estimate is informational and reserves no budget.
 
 ## Checks
 

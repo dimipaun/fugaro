@@ -65,7 +65,9 @@
         "prediction": true,
         "paths": [
           "internal/runner/lockcache.go",
-          "internal/runner/lockcache_test.go"
+          "internal/runner/lockcache_test.go",
+          "internal/runner/cachelink_test.go",
+          "internal/runner/export_test.go"
         ]
       }
     },
@@ -82,7 +84,8 @@
           "internal/runner/cachewarm.go",
           "internal/runner/cachewarm_test.go",
           "internal/runner/runner.go",
-          "internal/runner/lockcache.go"
+          "internal/runner/lockcache.go",
+          "internal/runner/export_test.go"
         ]
       }
     },
@@ -131,7 +134,8 @@
           "internal/config/scope_test.go",
           "docs/project-layer.md",
           "internal/cli/config_publish.go",
-          "internal/cli/config_publish_executable_test.go"
+          "internal/cli/config_publish_executable_test.go",
+          "internal/cli/run_layer.go"
         ]
       }
     },
@@ -147,7 +151,6 @@
         "paths": [
           "internal/cli/workflow.go",
           "internal/cli/writers_table.go",
-          "internal/cli/run_layer.go",
           "internal/settings/meta_workflows.go",
           "internal/cli/cache_warm_gates_test.go"
         ]
@@ -183,7 +186,7 @@
     {
       "task": "T5",
       "needs": "T4",
-      "reason": "kept: one file, lockcache.go, and T4's cacheSlot"
+      "reason": "kept: shared files (lockcache.go, export_test.go) and T4's cacheSlot"
     },
     {
       "task": "T5",
@@ -193,7 +196,7 @@
     {
       "task": "T8",
       "needs": "T1",
-      "reason": "kept: behaviour; it renders the field T1 decodes"
+      "reason": "kept: interface only (Profile.Cache[i].Warm), but a contract would be most of T1"
     },
     {
       "task": "T9",
@@ -219,6 +222,16 @@
       "task": "T11",
       "needs": "T5",
       "reason": "kept: behaviour; it describes what T4 and T5 ship"
+    },
+    {
+      "task": "T5",
+      "needs": "T8",
+      "reason": "kept: order; no warm runs on main before the publish gate sees it (F21)"
+    },
+    {
+      "task": "T5",
+      "needs": "T9",
+      "reason": "kept: order; no warm runs on main before the workflow and settings gates see it (F21)"
     }
   ],
   "decoupling": [],
