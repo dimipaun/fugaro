@@ -99,7 +99,7 @@ None. D3971 as amended and D3975 agree: an entry with `warm` is written once, ea
 
 ## Open items
 
-- H0, the cache-root hotfix (D3970), is not written yet. Its brief carries F16 and F25, and names the field `cache.Store.Root`. Every fallback task builds on it.
+- H0, the cache-root hotfix (D3970), is written in [h0-cache-root.md](h0-cache-root.md). It carries F16 and F25, and names the field `cache.Store.Root`. Every fallback task builds on it.
 - A follow-up to file, not in this plan: the strict project-layer decode (`ParseProjectLayer`, `layer.go:799-801`) refuses a whole published layer over one key an older launcher does not know. CLAUDE.md's "Independent components ignore what they do not know" argues for ignoring an unknown profile key there. R7 relies on the required-CLI stamp meanwhile.
 
 ## UNVERIFIED
