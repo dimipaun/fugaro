@@ -4,7 +4,6 @@ package cli
 
 import (
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
@@ -14,8 +13,7 @@ import (
 )
 
 // secretsPolicyFixture is a project whose local config holds the Bitbucket
-// token's project entry: the entry the family's policy flags write, and the
-// only name that may carry `proxy` at all (D493).
+// token's project entry: the entry the family's policy flags write.
 func secretsPolicyFixture(t *testing.T) string {
 	t.Helper()
 	secretsFixture(t)
@@ -32,66 +30,6 @@ func secretsPolicyEntry(t *testing.T, path, name string) config.ProjectSecret {
 		t.Fatalf("the config does not read back: %v", err)
 	}
 	return lc.ProjectSecrets[name]
-}
-
-// TestSecretsSetProxyIsATypedWidening: `secrets set NAME --proxy` writes
-// project_secrets.NAME.proxy through the settings write path, and turning the
-// switch on is a widening — the credentials service is handed the token
-// instead of the job — so it is the owner's own step: it asks nothing at the
-// owner's session, with a terminal or without one, and the coding agent's
-// session is what refuses it (D1165, D1171, D1540, D1552). The narrowing half,
-// --proxy=false, is neither: it prints no widening sentence, and it takes the
-// key away rather than writing a second spelling of "off".
-func TestSecretsSetProxyIsATypedWidening(t *testing.T) {
-	secretsRmFugaro(t)
-	path := secretsPolicyFixture(t)
-	noTerminal(t)
-	before := readFileString(t, path)
-
-	// The coding agent's session is the fence this widening has instead of a
-	// question, and --yes does not lift it.
-	t.Setenv(accountsAddAgent, "1")
-	if _, _, err := execute(t, "secrets", "set", "bitbucket-token", "--proxy"); err == nil {
-		t.Fatal("a coding agent's session turned the proxy switch on")
-	} else if !strings.Contains(err.Error(), accountsAddAgent) {
-		t.Fatalf("err = %v, want the refusal to name the marker it saw", err)
-	}
-	if after := readFileString(t, path); after != before {
-		t.Fatalf("the refusal wrote the config:\n%s", after)
-	}
-	t.Setenv(accountsAddAgent, "")
-
-	out, errOut, err := execute(t, "secrets", "set", "bitbucket-token", "--proxy")
-	if err != nil {
-		t.Fatalf("the widening asked for an answer at the owner's session: %v\nstdout %s\nstderr %s", err, out, errOut)
-	}
-	if !strings.Contains(out, "widens what the secret reaches") {
-		t.Errorf("the write does not say it is a widening:\n%s", out)
-	}
-	if strings.Contains(out, "to confirm: ") {
-		t.Errorf("the widening still asks a question:\n%s", out)
-	}
-	if got := secretsPolicyEntry(t, path, "bitbucket-token"); !got.Proxying() {
-		t.Errorf("proxy was not written: %+v", got)
-	}
-	if !strings.Contains(out+errOut, "project_secrets.bitbucket-token.proxy") {
-		t.Errorf("the diff does not name the key it wrote:\n%s%s", out, errOut)
-	}
-
-	out, errOut, err = execute(t, "secrets", "set", "bitbucket-token", "--proxy=false")
-	if err != nil {
-		t.Fatalf("secrets set --proxy=false --yes: %v\nstdout %s\nstderr %s", err, out, errOut)
-	}
-	if strings.Contains(out, "widens what the secret reaches") {
-		t.Errorf("turning the switch off was confirmed as a widening:\n%s", out)
-	}
-	off := secretsPolicyEntry(t, path, "bitbucket-token")
-	if off.ProxyStated() {
-		t.Errorf("the switch is still on: %+v", off)
-	}
-	if !slices.Contains(off.AllowDataTo, "acme/app") {
-		t.Errorf("turning the switch off took the entry's own allow-list with it: %v", off.AllowDataTo)
-	}
 }
 
 // TestSecretsSetAllowDataToIsATypedWidening: adding a repository to
@@ -178,7 +116,6 @@ func TestSecretsSetPolicyRefusesAnAgentSession(t *testing.T) {
 	t.Setenv(accountsAddAgent, "1") // a coding agent's session
 
 	for _, args := range [][]string{
-		{"secrets", "set", "bitbucket-token", "--proxy"},
 		// The same write the file already holds: a no-op for applySettingsEdit,
 		// and still the family's refusal here.
 		{"secrets", "set", "bitbucket-token", "--allow-data-to", "acme/app"},
@@ -200,8 +137,7 @@ func TestSecretsSetPolicyRefusesAnAgentSession(t *testing.T) {
 
 // TestSecretsSetPolicyRefusesWhatItCannotWrite: the block's own rules decide,
 // on the bytes this would write — a name project_secrets cannot hold, a
-// repository that is not owner/name, a proxy on a name that is not the Bitbucket
-// token (D493), and --repo, which names a container no policy entry belongs to.
+// repository that is not owner/name, and --repo, which names a container no policy entry belongs to.
 // Each leaves the file exactly as it was.
 func TestSecretsSetPolicyRefusesWhatItCannotWrite(t *testing.T) {
 	secretsRmFugaro(t)
@@ -214,7 +150,7 @@ func TestSecretsSetPolicyRefusesWhatItCannotWrite(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"a name project_secrets cannot hold", []string{"secrets", "set", "web-token", "--proxy"}, "project_secrets holds the secrets Fugaro stores project-wide"},
+		{"a name project_secrets cannot hold", []string{"secrets", "set", "web-token", "--allow-data-to", "acme/web"}, "project_secrets holds the secrets Fugaro stores project-wide"},
 		// The other block's names land here too, and the sentence has to say
 		// which block they belong to: workflow_secrets holds exactly the names
 		// project_secrets cannot, so a person who wrote one there would read a
@@ -222,8 +158,7 @@ func TestSecretsSetPolicyRefusesWhatItCannotWrite(t *testing.T) {
 		{"a workflow secret's name", []string{"secrets", "set", "deploy-token", "--allow-data-to", "acme/web"}, "workflow_secrets"},
 		{"a repository that is not owner/name", []string{"secrets", "set", "bitbucket-token", "--allow-data-to", "acme"}, "must be a repository as owner/name"},
 		{"an owner wildcard", []string{"secrets", "set", "bitbucket-token", "--allow-data-to", "*/app"}, "the owner segment must be literal"},
-		{"--repo", []string{"secrets", "set", "bitbucket-token", "--proxy", "--repo", "acme/app"}, "--repo and the policy flags name different things"},
-		{"both edits at once", []string{"secrets", "set", "bitbucket-token", "--proxy", "--allow-data-to", "acme/web"}, "two different edits"},
+		{"--repo", []string{"secrets", "set", "bitbucket-token", "--allow-data-to", "acme/web", "--repo", "acme/app"}, "--repo and the policy flags name different things"},
 	}
 	for _, tc := range cases {
 		_, _, err := execute(t, tc.args...)
@@ -253,7 +188,6 @@ func TestSecretsNoValueEverAppearsInADiff(t *testing.T) {
 	runs := [][]string{
 		{"secrets", "rm", "bitbucket-token", "--dry-run", "--json"},
 		{"secrets", "rm", "bitbucket-token", "--dry-run"},
-		{"secrets", "set", "bitbucket-token", "--proxy", "--dry-run", "--json"},
 		{"secrets", "set", "bitbucket-token", "--allow-data-to", "acme/web", "--dry-run", "--json"},
 		{"secrets", "set", "bitbucket-token", "--allow-data-to", "acme/web", "--dry-run"},
 	}

@@ -129,31 +129,3 @@ func TestSecretsSetAllowDataToOnAWorkflowSecretRefusesAnAgentSession(t *testing.
 		t.Fatalf("the session wrote the config:\n%s", after)
 	}
 }
-
-// TestSecretsSetProxyStaysRefusedForAWorkflowSecret: proxy is the Bitbucket
-// token's switch, and the credentials service reads it from
-// project_secrets.bitbucket-token alone — which is why D1275 refuses the field
-// in the new block outright. A flag that wrote one there would be a setting
-// nothing reads, and the operator who wrote it would believe their installation
-// is proxied. Refused whichever way the flag is spelled, with nothing written.
-func TestSecretsSetProxyStaysRefusedForAWorkflowSecret(t *testing.T) {
-	secretsRmFugaro(t)
-	path := secretsPolicyWorkflowFixture(t)
-	noTerminal(t)
-	before := readFileString(t, path)
-
-	for _, arg := range []string{"--proxy", "--proxy=false"} {
-		_, _, err := execute(t, "secrets", "set", "deploy-token", arg)
-		if err == nil {
-			t.Fatalf("%s wrote a workflow secret's entry", arg)
-		}
-		for _, want := range []string{"workflow_secrets.deploy-token", "proxy"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("%s: the refusal does not carry %q:\n%v", arg, want, err)
-			}
-		}
-		if after := readFileString(t, path); after != before {
-			t.Fatalf("%s wrote the config:\n%s", arg, after)
-		}
-	}
-}
