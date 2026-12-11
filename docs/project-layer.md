@@ -205,7 +205,7 @@ the node from the operator's own config.
 
 Version 4 (0.14.0) is the node that came before that, and this release keeps it. Version 4 added
 `bitbucket_token.allow_repos` (the repositories the project's Bitbucket credential may reach),
-`bitbucket_token.proxy` (always `true` now: every Bitbucket repository goes through the credentials service, and nothing reads the key) and
+`bitbucket_token.proxy` (published as `true` wherever the block is; the local `project_secrets.bitbucket-token.proxy` setting is gone) and
 the owner-allow-listed `bitbucket_api_roots`, together with the rules that hold a profile mounting
 `bitbucket-token` to that block: its own exact `allow_repos`, a subset of the block's, and no such
 mount on a GitHub profile. The block is policy-wide and derived whether or not a profile mounts the

@@ -82,12 +82,12 @@ func TestDocsGitProvidersStateWhatReachesTheAgentExactly(t *testing.T) {
 	// The exact one, and the four properties of the mint a reader of this
 	// document has to be able to rely on.
 	for _, want := range []string{
-		// Every git operation goes through the service: the App's key is the
-		// service's, and a Bitbucket run holds no token.
-		"**Every git operation goes through the credentials service, and none of these variables holds a git credential.**",
-		"**On Bitbucket the run holds no token.**",
-		"remain, unread, until release 2",
-		"`bitbucket_token.proxy` is not a setting",
+		// Git goes through the service, and release 1 removes no mount.
+		"**Git operations go through the credentials service, but release 1 removes no mount.**",
+		"**On a Bitbucket repository the published block admits, the run holds no token.**",
+		"remain until release 2, and nothing reads them",
+		"the published node's `bitbucket_token.proxy` field remains",
+		"`project_secrets.bitbucket-token.proxy` is gone",
 		"never the App's private key and never another repository's token",
 		"### The App key when an installation has a credentials service",
 		"`github.ServiceTokens`",
