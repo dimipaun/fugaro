@@ -5,7 +5,6 @@ package cli
 
 import (
 	"context"
-	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1098,10 +1097,9 @@ func coordinatorReaderWith(mint coordinatorReadMint, warn io.Writer) (coordinato
 		return nil, nil, fcli.UserErr("%v", err)
 	}
 	// The mint this read falls back to is the class's own. The coordinator job
-	// holds the App's key and mints its own read-only token, recorded so the
-	// command takes it back when it is done; a person's machine holds no key at
-	// all, and a GitHub read that reached its own mint would be reaching for a
-	// credential it was never given (coordinatorNoAppKey).
+	// asks the service for its own read-only token (coordinatorMint), recorded
+	// so the command takes it back when it is done; a person's class has the
+	// service's source and no mint of its own (coordinatorNoAppKey).
 	tokens := &coordinatorTokens{}
 	var own coordinator.TokenMinter = tokens.mint
 	if !mint.holdsAppKey() {
@@ -1210,12 +1208,11 @@ func (t *coordinatorTokens) revoke(ctx context.Context) {
 }
 
 // coordinatorGitHubAPIURL is the one GitHub API root every call this command
-// makes with the App's credential goes to: the JWT the mint signs, the
-// installation tokens minted with it, the read those authenticate and the
-// revoke that takes them back. It is pinned, not read from the environment
-// (D474): FUGARO_GITHUB_API_URL is the run's own redirect, and a variable
-// anything that launches this job can set must not decide where the App's key
-// is spent — a root of a launcher's choosing would receive the App credential
+// makes with an installation token goes to: the read, the settle's writes and
+// the revoke that takes the tokens back. It is pinned, not read from the
+// environment (D474): FUGARO_GITHUB_API_URL is the run's own redirect, and a
+// variable anything that launches this job can set must not decide where a
+// token is spent — a root of a launcher's choosing would receive the token
 // itself. Tests point it at a hermetic host; production code has no way to
 // change it.
 var coordinatorGitHubAPIURL = github.DefaultBaseURL
@@ -1258,8 +1255,7 @@ var coordinatorServiceClient = func() *http.Client { return nil }
 
 // coordinatorReadMint is ONE caller class's way into the credentials service's
 // read mints (BB4, BB5, G4): where the service is, who presents itself there,
-// and — for the class that holds no GitHub App key of its own — which App its
-// GitHub read is minted as. There are two classes and a command uses exactly
+// and — for the person class — which App its GitHub read is minted as. There are two classes and a command uses exactly
 // one of them: a person's commands are the person class, the aggregation job is
 // the coordinator class. Which one a command is, is a fact of the command
 // rather than of whatever the environment happens to carry.
@@ -1283,13 +1279,12 @@ type coordinatorReadMint struct {
 	// service mints their GitHub read and the App ID — which is not a secret —
 	// travels with the request. It is the project's own recorded value
 	// (localcfg.Repo.GitHubAppID) and never an environment variable. The
-	// coordinator job holds the App's key itself, mints its own read-only token
-	// and leaves this nil.
+	// coordinator job leaves this nil and mints through coordinatorMint.
 	appID func(repo string) string
 }
 
-// holdsAppKey reports whether this class holds the GitHub App's key itself: the
-// coordinator job does, and a person's machine does not (appID's own reason).
+// holdsAppKey reports whether this class has a read mint of its own (the job's
+// coordinatorMint) and not the person's source.
 func (m coordinatorReadMint) holdsAppKey() bool { return m.appID == nil }
 
 // bitbucketSource is this class's read mint as the source a Bitbucket
@@ -1306,8 +1301,8 @@ func (m coordinatorReadMint) bitbucketSource() func(string) gitprov.TokenSource 
 	if m.url == "" {
 		return nil
 	}
-	tokens := &bitbucket.ServiceReadTokens{URL: m.url, IDToken: m.identity, AlternateIDToken: m.alternate, HTTP: coordinatorServiceClient()}
-	return func(repo string) gitprov.TokenSource { return tokens.Repo(repo) }
+	px := coordinatorProxy{url: m.url, identity: m.identity}
+	return func(string) gitprov.TokenSource { return px }
 }
 
 // githubSource is this class's read mint as the source a GitHub repository is
@@ -1316,8 +1311,8 @@ func (m coordinatorReadMint) bitbucketSource() func(string) gitprov.TokenSource 
 // answer names that repository back for the client to check before the token is
 // used.
 //
-// Nil is a class that holds the App's key and mints its own token — the
-// coordinator job, whose appID is nil — or a class with no service to call.
+// Nil is a class that mints its own token — the coordinator job, whose appID is
+// nil — or a class with no service to call.
 // Both are the reader's own mint (Project.Mint), and neither is this one.
 func (m coordinatorReadMint) githubSource() func(string) gitprov.TokenSource {
 	if m.url == "" || m.appID == nil {
@@ -1358,8 +1353,8 @@ func coordinatorPersonMint(lc *localcfg.Config) coordinatorReadMint {
 // No local config is a source here, and that is the job's shape rather than a
 // restriction: `sweep` has no project config file at all, and the variable
 // Terraform sets on it is the only thing that may turn its Bitbucket read on.
-// Its GitHub read is its own (appID is nil): the job holds the App's key, and
-// nothing about it changed when the person's read moved to the service.
+// Its GitHub read is the job's own mint (appID is nil, coordinatorMint), asked
+// of the same service.
 func coordinatorSweepMint(getenv func(string) string) coordinatorReadMint {
 	url := ""
 	if getenv != nil {
@@ -1516,146 +1511,49 @@ func coordinatorPrintableToken(tok string) bool {
 	return true
 }
 
-// coordinatorBitbucketProvider opens the Bitbucket provider the read goes
-// through, on the API root this code pins. It is a seam so that a test can
-// hold the root to DefaultBaseURL with FUGARO_BITBUCKET_API_URL set, without a
-// network: the root is an argument to New and never a value read out of the
-// environment, which is what makes G10 a property of the call rather than of a
-// check.
-var coordinatorBitbucketProvider = func(o bitbucket.Options) (gitprov.Provider, error) {
-	return bitbucket.New(o)
-}
-
-// coordinatorProviderEnv is the environment a provider is opened with: the one
-// this command was handed, with the GitHub API root replaced by the pinned one,
-// so the redirect the process may carry for the run's own sake cannot decide
-// where the App credential's calls go (coordinatorGitHubAPIURL).
-func coordinatorProviderEnv(env []string) []string {
-	out := make([]string, 0, len(env)+2)
-	for _, kv := range env {
-		if strings.HasPrefix(kv, providers.EnvGitHubAPIURL+"=") || strings.HasPrefix(kv, providers.EnvBitbucketAPIURL+"=") {
-			continue
-		}
-		out = append(out, kv)
-	}
-	// Both roots are pinned, and the Bitbucket one is pinned HERE as well as
-	// being pinned structurally in the opener (coordinatorBitbucketProvider
-	// passes DefaultBaseURL to New, which reads no environment): no path this
-	// process opens a provider on may carry a launcher's root, and a variable
-	// left in the environment is one a later caller could read.
-	return append(out,
-		providers.EnvGitHubAPIURL+"="+coordinatorGitHubAPIURL,
-		providers.EnvBitbucketAPIURL+"="+bitbucket.DefaultBaseURL)
-}
-
 // coordinatorRevoke revokes one installation token this command minted. It is a
 // package variable so that a test can watch it — or refuse it — without a
-// network, and its own call reads the same pinned API root the mint does, so
-// the two cannot be pointed at different hosts.
+// network, and its call reads the same pinned API root every other call does.
 var coordinatorRevoke = func(ctx context.Context, token string) error {
 	return github.RevokeInstallationToken(ctx, coordinatorGitHubAPIURL, token, nil)
 }
 
-// coordinatorAppCredential is the App credential the coordinator's mint needs:
-// the App's ID, and its private key read the way the opener reads it
-// (providers.AppKey, so the mint and the opener cannot disagree about where the
-// key is) and parsed into the key the mint signs with. Each failure names what
-// is missing or malformed, and every one of them is the user's own rather than
-// the host's.
+// openCoordinatorProvider opens the git providers the view is read through, and
+// both classes open them keyless: GitHub on the token the credentials service
+// mints (openCoordinatorGitHubRead) and Bitbucket through the service's proxy
+// (openCoordinatorBitbucket). The source it is handed is installed on the
+// provider before its first call, so every token the read uses is the
+// service's read-only one and never the run's set, which holds two writes.
 //
-// The parse is here, and not left to the caller that mints, because this
-// function is what BOTH halves of the command ask for the credential: a key
-// that is there and is not a key has to be the caller's failure from either,
-// and a parse left to providers.FromEnv would answer the same environment
-// twice — exit 1 through the mint, which parses the key itself, and exit 2
-// through the opener, whose plain error travels as a failure through the host.
-// A person holding a key that is not a key would be told GitHub failed and
-// would retry it.
-func coordinatorAppCredential() (appID string, key *rsa.PrivateKey, pemData string, err error) {
-	// With the installation's credentials service on, the App's key is the
-	// service's (C2.2, D145) and this process holds none: reading one here would
-	// be reaching for a key the platform meant to withhold, which is the rule
-	// providers.FromEnv keeps for the run path and the one the coordinator's own
-	// mint has to keep too. The service mints a RUN's token and this read is not
-	// a run, so there is nothing to ask it for either: the command is refused
-	// rather than served the wrong credential. A key that is somehow in the
-	// environment anyway changes nothing, exactly as it changes nothing there.
-	if os.Getenv(providers.EnvCredentialsServiceURL) != "" {
-		return "", nil, "", fcli.UserErr("%s is set, so the installation's credentials service holds the GitHub App's key and this command holds none: the project-wide read mints its own read-only token from the App's key, and the service mints a run's. Run the read where the key is", providers.EnvCredentialsServiceURL)
-	}
-	appID = os.Getenv(providers.EnvGitHubAppID)
-	if appID == "" {
-		return "", nil, "", fcli.UserErr("%s is not set: the project-wide read mints the coordinator's own token and needs the GitHub App's ID (see docs/git-providers.md)", providers.EnvGitHubAppID)
-	}
-	pemData, err = providers.AppKey(os.Environ())
-	if err != nil {
-		return "", nil, "", fcli.UserErr("%v", err)
-	}
-	key, err = github.ParsePrivateKey([]byte(pemData))
-	if err != nil {
-		return "", nil, "", fcli.UserErr("%v", err)
-	}
-	return appID, key, pemData, nil
-}
-
-// openCoordinatorProvider opens the git providers the view is read through. It
-// is exec.go's own providerOptions, called with no --provider override, so the
-// coordinator opens a provider exactly the way a run does: providers.FromEnv,
-// on the App credential the environment carries. Tests replace it.
-//
-// What it returns is the coordinator's own ProviderOpener, and the difference
-// from gitprov.Opener is the whole of P2's credential decision: the source it
-// is handed is installed on the provider before its first call, so every
-// installation token the read then uses is the coordinator's read-only one and
-// never the run's set, which holds two writes.
-//
-// The App credential is asked for before the provider is opened, and that is
-// the second half of the decision. providers.FromEnv reports a variable it does
-// not find as a plain error, and a failure through the host is a remote one
-// (exit 2) — so without this check a caller who simply has not exported the
-// App's ID, or whose key is not a key, would be told the host failed and would
-// retry it, when the refusal is theirs to fix and the same condition is already
-// a user error where the mint asks for the credential
-// (coordinatorAppCredential, exit 1). Asking here is also what makes that
-// wording reachable: the opener refuses before the mint is reached, so the
-// mint's own message could never be the one a caller saw.
-// It costs a repository whose runs name a pull request the same credential read
-// a second time, and nothing at all for one without: Project.PullRequests
-// returns before opening when the runs name no pull request, so a project with
-// nothing in it is still read with no App credential anywhere.
-//
-// All of that is the class that holds the App's key — the coordinator job. A
-// class with an App ID holds none, and is opened a different way entirely
-// (openCoordinatorPersonProvider): no variable is read, no key is looked for,
-// no provider is built out of the environment at all, and the App ID travels
-// with the request. That is why the two are separate functions and not one
-// closure with a branch: building the environment's opener is itself a read of
-// FUGARO_GITHUB_APP_ID and of the key beside it, and a person's machine must
-// not have one made.
+// appID is the person class's: the project's recorded App ID per repository.
+// The coordinator job passes none and its App ID is the one Terraform set on
+// it (env); a job without one is the caller's to fix (exit 1) and not a host
+// failure, so it is refused here, where the tick meets it. Tests replace it.
 var openCoordinatorProvider = func(env []string, appID func(repo string) string, warn func(string)) (coordinator.ProviderOpener, error) {
 	if appID != nil {
 		return openCoordinatorPersonProvider(appID, warn), nil
 	}
-	_, open, err := fcli.OpenProvider(coordinatorProviderEnv(env), warn)
-	if err != nil {
-		return nil, err
-	}
+	id := envValue(env, providers.EnvGitHubAppID)
 	return func(ctx context.Context, kind, repo string, src gitprov.TokenSource) (gitprov.Provider, []string, error) {
 		if kind == gitprov.KindBitbucket {
 			return openCoordinatorBitbucket(repo, src, warn)
 		}
-		if _, _, _, err := coordinatorAppCredential(); err != nil {
-			return nil, nil, err
+		if id == "" {
+			return nil, nil, fcli.UserErr("%s is not set: the project-wide read needs the GitHub App's ID (see docs/git-providers.md)", providers.EnvGitHubAppID)
 		}
-		p, secrets, err := open(ctx, gitprov.KindGitHub, repo)
-		if err != nil {
-			return nil, secrets, err
-		}
-		if err := installCoordinatorSource(p, src); err != nil {
-			return nil, secrets, err
-		}
-		return p, secrets, nil
+		return openCoordinatorGitHubRead(repo, id, src, warn)
 	}, nil
+}
+
+// envValue is the last value env (KEY=value entries) gives key, "" when none.
+func envValue(env []string, key string) string {
+	v := ""
+	for _, kv := range env {
+		if k, val, ok := strings.Cut(kv, "="); ok && k == key {
+			v = val
+		}
+	}
+	return v
 }
 
 // openCoordinatorPersonProvider is the PERSON class's opener (the owner's
@@ -1667,9 +1565,8 @@ var openCoordinatorProvider = func(env []string, appID func(repo string) string,
 // third branch, because a class that holds no key cannot mint one.
 //
 // The environment is not a parameter here, and that is the whole point of the
-// function: providers.FromEnv is where FUGARO_GITHUB_APP_ID and the App's key
-// are read, and a person's command must not build that opener even to leave it
-// unused.
+// function: the App ID is the project's recorded value, and a person's command
+// reads no variable for it.
 func openCoordinatorPersonProvider(appID func(repo string) string, warn func(string)) coordinator.ProviderOpener {
 	return func(ctx context.Context, kind, repo string, src gitprov.TokenSource) (gitprov.Provider, []string, error) {
 		if kind == gitprov.KindBitbucket {
@@ -1730,31 +1627,40 @@ var coordinatorGitHubReadProvider = func(o github.Options) (gitprov.Provider, er
 	return github.New(o)
 }
 
-// openCoordinatorBitbucket opens one Bitbucket repository's provider around
-// the token source the read mint gave it (BB4).
+// coordinatorProxy is the Bitbucket read class's source: the service's URL and
+// the caller's own identity, which openCoordinatorBitbucket reads the proxy's
+// provider out of. It travels where a token source does (coordinator.Project's
+// ReadTokens), and its Token is the identity and never an upstream credential:
+// this command holds no Bitbucket credential, and the service chooses the
+// token the proxy forwards (D3903).
+type coordinatorProxy struct {
+	url      string
+	identity func(context.Context) (string, error)
+}
+
+func (p coordinatorProxy) Token(ctx context.Context, _ time.Duration) (string, time.Time, error) {
+	id, err := p.identity(ctx)
+	return id, time.Time{}, err
+}
+
+// openCoordinatorBitbucket opens one Bitbucket repository's provider on the
+// credentials service's proxy (bitbucket.PersonProxy), which sends every call
+// to the one API root the service pins: FUGARO_BITBUCKET_API_URL cannot move
+// it, and the provider reads the environment for nothing. A source that is not
+// the proxy's is refused and never read as a token.
 //
-// The API root is DefaultBaseURL, passed to New as an argument: this provider
-// reads the environment for nothing, so FUGARO_BITBUCKET_API_URL cannot move
-// it (G10, T2.5). The source is the service's read token and never one of this
-// command's own mints, because this command holds no Bitbucket credential to
-// mint from — that is the whole of the Q12/(A)/D362 answer as BB4 builds it.
-//
-// It returns no credential values to redact: the consumer's key and secret
-// never leave the service, and the token is not this process's to print. The
-// provider's own Warn is the caller's, for the same reason the GitHub path
-// uses it.
-func openCoordinatorBitbucket(repo string, src gitprov.TokenSource, warn func(string)) (gitprov.Provider, []string, error) {
+// It returns no credential values to redact: no Bitbucket token reaches this
+// process.
+func openCoordinatorBitbucket(repo string, src gitprov.TokenSource, _ func(string)) (gitprov.Provider, []string, error) {
 	workspace, name, ok := gitprov.SplitRepo(repo)
 	if !ok {
 		return nil, nil, fcli.UserErr("repository %q must look like workspace/name", repo)
 	}
-	p, err := coordinatorBitbucketProvider(bitbucket.Options{
-		Workspace:   workspace,
-		Slug:        name,
-		TokenSource: src,
-		BaseURL:     bitbucket.DefaultBaseURL,
-		Warn:        warn,
-	})
+	px, ok := src.(coordinatorProxy)
+	if !ok {
+		return nil, nil, fcli.UserErr("%s is read through the credentials service's Bitbucket proxy, and this read has none", safetext.OneLine(repo))
+	}
+	p, err := bitbucket.PersonProxy(px.url, workspace, name, px.identity, coordinatorServiceClient())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1781,37 +1687,25 @@ func installCoordinatorSource(p gitprov.Provider, src gitprov.TokenSource) error
 	return nil
 }
 
-// coordinatorMint mints the coordinator's installation token for one
-// repository: github.CoordinatorTokenPermissions — pull requests and metadata,
-// the two reads the project-wide reader makes — through
-// github.MintInstallationToken, with the App credential the environment
-// carries. One repository at a time (D193(A)): the token is scoped to the
-// repository it was minted for, and a second repository mints its own.
-//
-// The credential — the App's ID and its key — is read through
-// coordinatorAppCredential, which reads and parses it the same way the opener
-// does, so where the key comes from and what counts as a key are one rule. A
-// failure this returns carries no key: what it reports is redacted with the PEM
-// it read (agent.Redact), because the mint's own error text can quote what it
-// was handed. Tests replace it, so a read never reaches GitHub.
+// coordinatorMint is the coordinator job's read-only installation token for one
+// repository, asked of the credentials service (github.ServiceReadTokens, the
+// route a person's read uses) with the job's own identity: the App's key is the
+// service's and this process holds none. One repository at a time (D193(A)): the
+// token is scoped to the repository it was minted for, and a second repository
+// mints its own. Tests replace it, so a read never reaches the service.
 var coordinatorMint = func(ctx context.Context, repo string) (string, time.Time, error) {
-	owner, name, ok := gitprov.SplitRepo(repo)
-	if !ok {
-		return "", time.Time{}, fcli.UserErr("repository %q must look like owner/name", repo)
+	url := os.Getenv(envCoordinatorCredentialsServiceURL)
+	if url == "" {
+		return "", time.Time{}, fcli.UserErr("%s is not set: the project-wide read mints its GitHub token at the installation's credentials service", envCoordinatorCredentialsServiceURL)
 	}
-	appID, key, pemData, err := coordinatorAppCredential()
+	src := (&github.ServiceReadTokens{
+		URL:     url,
+		IDToken: func(ctx context.Context) (string, error) { return coordinatorIdentityToken(ctx, url) },
+		HTTP:    coordinatorServiceClient(),
+	}).Repo(repo, os.Getenv(providers.EnvGitHubAppID))
+	token, expires, err := src.Token(ctx, time.Minute)
 	if err != nil {
-		return "", time.Time{}, err
-	}
-	token, expires, err := github.MintInstallationToken(ctx, github.Options{
-		Owner:      owner,
-		Repo:       name,
-		AppID:      appID,
-		PrivateKey: key,
-		BaseURL:    coordinatorGitHubAPIURL,
-	}, github.CoordinatorTokenPermissions())
-	if err != nil {
-		return "", time.Time{}, fcli.RemoteErr(errors.New(agent.Redact(err.Error(), []string{pemData})))
+		return "", time.Time{}, fcli.RemoteErr(err)
 	}
 	return token, expires, nil
 }
