@@ -2978,3 +2978,22 @@ func TestBitbucketProxyRechecksThePublishedAdmission(t *testing.T) {
 		}
 	})
 }
+
+func TestUpstreamKeepsListingSlash(t *testing.T) {
+	s, up, _ := personProxySvc(t)
+	up.answerWith(http.StatusOK, "{}")
+	tok := s.personToken(testPersonAccount)
+	for i, tc := range []string{"/src/abcdef1/", "/src/abcdef1/docs/backlog/", "/src/abcdef1/docs/a.md"} {
+		resp, ans := s.personProxyCall(t, http.MethodGet, proxyRESTPath(tc), tok)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s answered %d (%s)", tc, resp.StatusCode, ans)
+		}
+		if got, want := up.calls()[i].path, "/2.0/repositories/"+testBitbucketRepo+tc; got != want {
+			t.Errorf("upstream path = %q, want %q", got, want)
+		}
+	}
+	resp, _ := s.personProxyCall(t, http.MethodGet, proxyRESTPath("/src/abcdef1//"), tok)
+	if resp.StatusCode == http.StatusOK || len(up.calls()) != 3 {
+		t.Errorf("an empty segment reached upstream (status %d)", resp.StatusCode)
+	}
+}

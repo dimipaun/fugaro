@@ -2,6 +2,7 @@ package gitproxy
 
 import (
 	"errors"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -1201,4 +1202,47 @@ func TestRulesRefusalsNeverEchoTheRequest(t *testing.T) {
 			t.Errorf("the refusal %q echoes the caller's bytes", v.Reason)
 		}
 	}
+}
+
+func TestClassifySrcListingTrailingSlash(t *testing.T) {
+	for _, tc := range []struct{ url, path string }{
+		{"https://x/2.0/repositories/ws/repo/src/abc123/", ""},
+		{"https://x/2.0/repositories/ws/repo/src/abc123/docs/backlog/", "docs/backlog"},
+	} {
+		req := classify(t, http.MethodGet, tc.url)
+		if req.Call != CallSrcRead || req.Path != tc.path || req.Rev != "abc123" || !req.Listing {
+			t.Errorf("%s = %+v, want a src listing of %q", tc.url, req, tc.path)
+		}
+	}
+	if req := classify(t, http.MethodGet, "https://x/2.0/repositories/ws/repo/src/abc123/a"); req.Listing {
+		t.Error("a file read without a trailing slash is not a listing")
+	}
+}
+
+func TestClassifyRefusesEmptyInnerSegment(t *testing.T) {
+	for _, u := range []string{
+		"https://x/2.0/repositories/ws/repo/src//",
+		"https://x/2.0/repositories/ws/repo/src/abc123//",
+		"https://x/2.0/repositories/ws/repo/src/abc123/a//",
+		"https://x/2.0/repositories/ws/repo/src/abc123//a",
+		"https://x/2.0/repositories/ws/repo/src/",
+	} {
+		if got := refusedClass(t, http.MethodGet, u); got != ReasonPathMalformed && got != ReasonCallNotAllowed {
+			t.Errorf("%s refused as %q", u, got)
+		}
+	}
+}
+
+func TestClassifyRefusesTrailingSlashElsewhere(t *testing.T) {
+	r := "https://x/2.0/repositories/ws/repo"
+	for _, u := range []string{
+		r + "/", r + "/commit/abcdef1/", r + "/pullrequests/", r + "/pullrequests/1/",
+		r + "/pullrequests/1/comments/", r + "/refs/", r + "/refs/branches/",
+		"https://x/ws/repo/info/refs/?service=git-upload-pack", "https://x/ws/repo/git-upload-pack/",
+		"https://x/2.0/user/",
+	} {
+		refusedClass(t, http.MethodGet, u)
+	}
+	refusedClass(t, http.MethodPost, "https://x/ws/repo/git-upload-pack/")
+	refusedClass(t, http.MethodPost, r+"/src/abc123/")
 }
