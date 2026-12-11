@@ -14,9 +14,13 @@ package cli
 // it in a pointer line.
 
 import (
+	"context"
 	"testing"
 	"time"
 
+	"gocloud.dev/blob"
+
+	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -58,6 +62,24 @@ func TestDoctorNamesAPauseNothingHasResumed(t *testing.T) {
 		}
 		if n := len(c.Problem) + 1 + len(c.Fix); n > 140 {
 			t.Errorf("the line is %d characters, want under 140: %s %s", n, c.Problem, c.Fix)
+		}
+	})
+
+	t.Run("resumed", func(t *testing.T) {
+		f := newCloudFixture(t)
+		run := seedPausedRun(t, f, "170300", "a4a4", pauseOverdue+time.Minute)
+		ctx := context.Background()
+		b, _ := blob.OpenBucket(ctx, f.bucket)
+		defer b.Close()
+		next := wallRunID(t, 0, "a6a6")
+		spec := firstRunSpec(next)
+		spec.Branch, spec.PR = "fugaro/"+run, 7
+		spec.PreviousRun, spec.Resumes = run, run
+		if err := runstore.Open(b, appSlug, next).CreateTask(ctx, spec); err != nil {
+			t.Fatal(err)
+		}
+		if c, ok := doctorCheckByID(doctorJSON(t).Checks, pauseOverdueCheckID); ok {
+			t.Errorf("doctor reported %s for a pause a later run resumed\n%+v", pauseOverdueCheckID, c)
 		}
 	})
 
