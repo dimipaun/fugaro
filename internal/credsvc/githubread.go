@@ -362,6 +362,17 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		case !errors.As(cerr, &noClass):
 			// In a class and failing its checks: say that, not "not a person".
 			err = cerr
+		default:
+			// The orchestrator daemon reads what its triage reads (G6a): the
+			// coordinator's pull_requests and metadata read set, never the
+			// person's contents read.
+			o, oerr := s.cfg.Auth.VerifyOrchestrator(ctx, tok)
+			switch {
+			case oerr == nil:
+				caller, err, perms = o, nil, github.CoordinatorTokenPermissions()
+			case !errors.Is(oerr, ErrUnverifiedJob):
+				err = oerr
+			}
 		}
 	}
 	if err != nil {

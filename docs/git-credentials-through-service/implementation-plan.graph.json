@@ -138,6 +138,22 @@
    }
   },
   {
+   "id": "G6a",
+   "title": "the orchestrator reads git through the service",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/githubread.go",
+     "internal/credsvc/bitbucketproxy_person.go",
+     "internal/credsvc/orchestratorread_test.go"
+    ]
+   }
+  },
+  {
    "id": "G6",
    "title": "environment-only readers",
    "run": null,
@@ -762,9 +778,24 @@
    "reason": "calls the person proxy client"
   },
   {
+   "task": "G6a",
+   "needs": "G1",
+   "reason": "one file: both write internal/credsvc/bitbucketproxy_person.go"
+  },
+  {
+   "task": "G6a",
+   "needs": "G1b",
+   "reason": "one file: both write internal/credsvc/githubread.go"
+  },
+  {
    "task": "G6",
    "needs": "G4",
    "reason": "uses the Bitbucket arm of openRepoProvider"
+  },
+  {
+   "task": "G6",
+   "needs": "G6a",
+   "reason": "the orchestrator is admitted on the reads triage makes"
   },
   {
    "task": "G7",
@@ -889,6 +920,11 @@
   {
    "task": "G16a",
    "needs": "G6",
+   "reason": "documents what it changes"
+  },
+  {
+   "task": "G16a",
+   "needs": "G6a",
    "reason": "documents what it changes"
   },
   {
