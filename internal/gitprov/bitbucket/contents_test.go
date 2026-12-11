@@ -483,7 +483,7 @@ func TestContentsMissingFileIsTheAbsentFileRow(t *testing.T) {
 func TestContentsARefThatDoesNotResolveIsTheAbsentRefRow(t *testing.T) {
 	f := newContentsServer(t)
 	f.status = http.StatusNotFound
-	f.commitStatus = http.StatusNotFound
+	f.branchStatus = http.StatusNotFound
 	p := f.provider(t)
 	_, err := p.Contents(ctx, "fugaro.yaml", "gone")
 	if !errors.Is(err, ErrRefNotFound) {
@@ -510,5 +510,22 @@ func TestContentsA404TheForgesRepositoryDoesNotAnswerIsARefusal(t *testing.T) {
 	}
 	if errors.Is(err, ErrFileNotFound) || errors.Is(err, ErrRefNotFound) {
 		t.Fatalf("err = %v, and an unconfirmed 404 is neither of the read's own answers", err)
+	}
+}
+
+// TestContentsNotFoundTypedThroughRefs: the 404 is typed without a request the
+// person proxy refuses: a branch ref is confirmed through the listing, never
+// commit/<name>.
+func TestContentsNotFoundTypedThroughRefs(t *testing.T) {
+	f := newContentsServer(t)
+	f.status = http.StatusNotFound
+	_, err := f.provider(t).Contents(ctx, "fugaro.yaml", "main")
+	if !errors.Is(err, ErrFileNotFound) {
+		t.Fatalf("err = %v, want ErrFileNotFound", err)
+	}
+	for _, c := range f.seen {
+		if strings.Contains(c.path, "/commit/main") {
+			t.Errorf("asked %s", c.path)
+		}
 	}
 }

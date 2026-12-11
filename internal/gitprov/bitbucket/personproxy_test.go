@@ -86,3 +86,21 @@ func TestPersonProxyClientRefusals(t *testing.T) {
 		t.Errorf("a malformed identity reached the service: %v", err)
 	}
 }
+
+// TestCommentsSkipsUserUnderPersonProxy: the proxy refuses GET /user for a
+// person, so Comments must not ask for it.
+func TestCommentsSkipsUserUnderPersonProxy(t *testing.T) {
+	srv, calls := personProxyServer(t)
+	p, err := PersonProxy(srv.URL, "ws", "repo", func(context.Context) (string, error) { return "tok", nil }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Comments(context.Background(), 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range calls() {
+		if strings.HasSuffix(c.path, "/user") {
+			t.Errorf("Comments called %s", c.path)
+		}
+	}
+}

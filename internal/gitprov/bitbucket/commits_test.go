@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -102,8 +103,8 @@ const srcBase = "/2.0/repositories/acme/web/src/" + commitSHA + "/"
 // because this API reads a revision and has no HEAD.
 func TestCommitResolvesABranchAndTheDefaultBranch(t *testing.T) {
 	f := newCommitsServer(t)
-	f.routes["/2.0/repositories/acme/web/commit/release-1.0"] = commitsReply{status: 200, ctype: "application/json", body: `{"hash": "` + commitSHA + `"}`}
-	f.routes["/2.0/repositories/acme/web/commit/main"] = commitsReply{status: 200, ctype: "application/json", body: `{"hash": "` + commitSHA + `"}`}
+	f.routes[branchRoute("release-1.0")] = branchReply("release-1.0")
+	f.routes[branchRoute("main")] = branchReply("main")
 	f.routes["/2.0/repositories/acme/web"] = commitsReply{status: 200, ctype: "application/json", body: `{"mainbranch": {"name": "main"}}`}
 	p := f.provider(t)
 	got, err := p.Commit(ctx, "release-1.0")
@@ -455,5 +456,42 @@ func TestTreeRefusesAPathOutsideTheRepository(t *testing.T) {
 	}
 	if len(f.seen) != 0 {
 		t.Errorf("the server was asked for %v, want no request", f.seen)
+	}
+}
+
+func branchRoute(name string) string {
+	return "/2.0/repositories/acme/web/refs/branches?q=name%3D%22" + url.QueryEscape(name) + "%22"
+}
+
+func branchReply(name string) commitsReply {
+	return commitsReply{status: 200, ctype: "application/json",
+		body: `{"values": [{"name": "` + name + `", "target": {"hash": "` + commitSHA + `"}}]}`}
+}
+
+// TestCommitResolvesBranchThroughRefs: a branch with no slash is read through
+// the listing too, because the person proxy admits commit/ only for a hash.
+func TestCommitResolvesBranchThroughRefs(t *testing.T) {
+	f := newCommitsServer(t)
+	f.routes[branchRoute("master")] = branchReply("master")
+	got, err := f.provider(t).Commit(ctx, "master")
+	if err != nil || got != commitSHA {
+		t.Fatalf("Commit = %q, %v", got, err)
+	}
+	if f.asked("/2.0/repositories/acme/web/commit/master") {
+		t.Error("the commit endpoint was asked for a branch name")
+	}
+}
+
+// TestCommitUppercaseHexThroughRefs: the proxy's hash is lowercase hex, so an
+// uppercase one is a ref name and is not sent to commit/.
+func TestCommitUppercaseHexThroughRefs(t *testing.T) {
+	f := newCommitsServer(t)
+	f.routes[branchRoute("ABCDEF1234")] = branchReply("ABCDEF1234")
+	got, err := f.provider(t).Commit(ctx, "ABCDEF1234")
+	if err != nil || got != commitSHA {
+		t.Fatalf("Commit = %q, %v", got, err)
+	}
+	if f.asked("/2.0/repositories/acme/web/commit/ABCDEF1234") {
+		t.Error("the commit endpoint was asked for an uppercase ref")
 	}
 }
