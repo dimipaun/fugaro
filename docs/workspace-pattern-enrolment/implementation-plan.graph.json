@@ -1,0 +1,276 @@
+{
+  "schema_version": 3,
+  "plan": "docs/workspace-pattern-enrolment/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "launch-default-fallback: an unmapped workflow runs on base's job",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_job.go",
+          "internal/cli/project_job_default_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "update-drops-base-mappings: an absent key means base, both publish doors",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_job_model_migrate.go",
+          "internal/cli/update_job_model.go",
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/update_base_mapping_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3a",
+      "title": "served-facts-unwritten: no per-repository served fact is recorded",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/init_credentials.go",
+          "internal/cli/init.go",
+          "internal/infra/spec.go",
+          "internal/cli/served_facts_gone_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3b",
+      "title": "served-keys-retired: the two keys leave localcfg, the registry and the schema",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/localcfg/localcfg.go",
+          "internal/localcfg/shared.go",
+          "internal/localcfg/retired_repo_switch.go",
+          "internal/settings/registry.go",
+          "schemas/settings.schema.json",
+          "internal/localcfg/retired_served_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "allow-data-to-patterns-local: claude_accounts allow_data_to takes ws/*",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/claude_accounts.go",
+          "internal/config/claude_accounts_pattern_test.go",
+          "internal/routing/migrate.go",
+          "internal/routing/allows_pattern_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5a",
+      "title": "policy-version-14: the migration step, its rows and the pinned docs",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/version.go",
+          "internal/projectpolicy/version_since_test.go",
+          "internal/projectpolicy/migrate.go",
+          "internal/projectpolicy/migrate_test.go",
+          "internal/cli/update_converge_test.go",
+          "docs/**",
+          "internal/projectpolicy/*_test.go",
+          "internal/credsvc/retired_members_test.go",
+          "internal/cli/update_release13_test.go",
+          "internal/cli/run_verify_scope_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5b",
+      "title": "account-reach-pattern-decode: validAccounts takes a literal-owner pattern at 14",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/accounts.go",
+          "internal/projectpolicy/accounts_test.go",
+          "internal/projectpolicy/policy.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "reach-derives-patterns: DeriveOwnAccountsAdmitting, literal allow_repos qualifiers",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/accounts_own.go",
+          "internal/projectpolicy/accounts_own_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T8",
+      "title": "publish-passes-allow-repos: callers, warnings, repoAdmissions skips patterns",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/accounts_add_converge.go",
+          "internal/cli/init_policy_migrate.go",
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/publish_pattern_reach_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "gate-accounts-pattern: the deploy gate leaves a workspace pattern out",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/localcfg/gate_pattern_test.go",
+          "internal/infra/projectjobs_pattern_test.go"
+        ]
+      }
+    },
+    {
+      "id": "I1",
+      "title": "pattern-only-repository-end-to-end: publish, admit, launch",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/workspace_pattern_e2e_test.go",
+          "internal/credsvc/workspace_pattern_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "docs-and-skill: a workspace pattern is a whole enrolment",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/project-claude-accounts.md",
+          "docs/project-layer.md",
+          "plugin/skills/setup/SKILL.md",
+          "docs/releases/**"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T2",
+      "needs": "T1",
+      "reason": "kept: behaviour; without T1 a dropped key is a refused launch"
+    },
+    {
+      "task": "T3b",
+      "needs": "T3a",
+      "reason": "kept: the fields have readers until T3a"
+    },
+    {
+      "task": "T5b",
+      "needs": "T5a",
+      "reason": "kept: behaviour; the rule is keyed on version 14"
+    },
+    {
+      "task": "T8",
+      "needs": "T6",
+      "reason": "kept: interface only, but T8 waits on T2 for two files, so a contract gains nothing"
+    },
+    {
+      "task": "T8",
+      "needs": "T2",
+      "reason": "kept: two files, init_policy_publish.go and project_cmd.go"
+    },
+    {
+      "task": "I1",
+      "needs": "T1",
+      "reason": "kept: behaviour; the end-to-end launch"
+    },
+    {
+      "task": "I1",
+      "needs": "T4",
+      "reason": "kept: behaviour; the local pattern grammar"
+    },
+    {
+      "task": "I1",
+      "needs": "T5b",
+      "reason": "kept: behaviour; the node decodes a pattern"
+    },
+    {
+      "task": "I1",
+      "needs": "T8",
+      "reason": "kept: behaviour; publish carries the pattern"
+    },
+    {
+      "task": "I1",
+      "needs": "T9",
+      "reason": "kept: behaviour; the deploy gate passes"
+    },
+    {
+      "task": "T7",
+      "needs": "I1",
+      "reason": "kept: the docs describe merged behaviour"
+    },
+    {
+      "task": "T9",
+      "needs": "T4",
+      "reason": "kept: behaviour; the pattern grammar and matcher"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}

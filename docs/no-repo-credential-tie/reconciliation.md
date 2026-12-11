@@ -65,6 +65,8 @@ Each answer cell is empty; the owner answers by `AskUserQuestion` and the answer
 | D3808 | Wildcards in `allow_data_to`: keep exact entries only (today's rule), or admit `owner/*`. | **Keep exact.** No new behaviour in this plan (CLAUDE.md "a fix adds nothing beyond the brief") | Admit patterns: `AdmitRepo` already matches them, but the local `AllowsData` does not | |
 | D3809 | The database rules' read grant for `config/policy/repos/$slug`: leave it inert, or remove it with a rules version bump. | **Leave it.** It reads nothing once the children go; removing it is a rules republish for no safety gain | Remove: cleaner rules, one more thing `update` must carry | |
 
+D3808 is amended by [workspace-pattern-enrolment D3937](../workspace-pattern-enrolment/reconciliation.md) (owner, 2026-12-10): `allow_data_to` takes a workspace pattern.
+
 ## Open tensions and items
 
 - **O1.** job-model J5d-b (live, #5027 for J5d-a) edits some of the same files (`internal/infra/projectjobs.go`, profile validation). Tasks that touch a file J5d-b also touches name it; whichever merges second rebases. No decision needed unless the owner wants the order fixed.
