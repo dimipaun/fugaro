@@ -1014,16 +1014,11 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 		"the run's life",
 		"There is no agent sandbox, and none is planned",
 		// The switch a repository is proxied by, and the one source of that
-		// fact (G15): the published node's block with `proxy: true`. The switch
-		// follows the published routing table now (CS11): `proxy: true` was
-		// inert for every repository the release-1 switch did not reach,
-		// because the launcher writes the address on a job's execution only
-		// where the switch holds — and a repository no chain of the table
-		// serves is not admitted at all.
+		// fact (G15): the published node's block admits it, and the launcher
+		// then writes the service's address on its job's execution.
 		"bitbucket_token",
-		"proxy: true",
-		"`proxy: true` was inert for every repository the release-1 switch did not reach",
-		"a repository no chain of the table serves is not admitted by the switch and so cannot be proxied",
+		"Every Bitbucket repository the published `bitbucket_token` block admits is proxied",
+		"the launcher writes the service's address on its job's execution",
 		// The forwarder's shape (G5): loopback, the job's ID token, no
 		// credential of its own.
 		"loopback forwarder",

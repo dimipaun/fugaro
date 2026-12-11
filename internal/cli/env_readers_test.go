@@ -1,6 +1,6 @@
 package cli
 
-//fugaro:labels orchestrator image
+//fugaro:labels orchestrator,image
 
 import (
 	"context"
