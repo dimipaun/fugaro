@@ -256,7 +256,7 @@ func TestDocsMobileOrchestratorClaimsNoCheckNumber(t *testing.T) {
 	}
 
 	register := readDoc(t, "docs/gcp-live-checklist.md")
-	if strings.Contains(register, "## Check 110") {
+	if strings.Contains(register, "## Check 110:") {
 		t.Errorf("docs/gcp-live-checklist.md carries a `## Check 110` section, which is P5.1h's to write and not this change's")
 	}
 	if strings.Contains(register, "| 110 |") {

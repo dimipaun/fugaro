@@ -217,13 +217,13 @@ func TestDocsSayTheInitPromptHasNoRepoFlagAndBitbucketIsPerRepository(t *testing
 	}{
 		{"../../plugin/skills/setup/SKILL.md", []string{
 			"Setup's prompts (step 9) have no `--repo` to pass",
-			"except a per-repository one (`bitbucket-token`, project-wide only through an explicit `project_secrets` allow-list entry)",
-			"per-repository by default; project-wide only through that same entry",
+			"a git credential (`github-app-key`, `bitbucket-token`) is not stored per repository at all",
+			"the git credentials (`github-app-key`, `bitbucket-token`) go to the credentials service's bundle, never to a secrets container",
 			"press Ctrl-C at the prompt and run the command it printed in your own terminal, then start setup again",
 			"a covered name is not asked for",
 		}},
 		{"../../plugin/skills/setup/reference/decisions.md", []string{
-			"`bitbucket-token` reaches project scope only through an explicit `project_secrets` entry",
+			"a git credential does not: the credentials service's bundle holds it (one",
 		}},
 		{"../../docs/multi-model.md", []string{
 			"the prompt has no `--repo` to pass",

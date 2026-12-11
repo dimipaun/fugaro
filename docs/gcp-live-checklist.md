@@ -1253,6 +1253,8 @@ probe account carries predefined grants only).
 | 1023 | **Whether narrowing by name flakes `internal/cli`'s update tests** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1023** and task **O2c**; **U1**, **D3833**): twenty rounds each of `go test -run '^TestU' ./internal/cli` (the control) and a by-name selection that names those `^TestU` tests beside others, and whether the by-name one fails where the control does — the measurement stage 2's **T4** waits for | See "Check 1023" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository>` (refused in a coding agent's session), before **T4** relies on narrowing by name | It **runs this repository's own tests** — 2 x 20 build-and-test invocations, hours of wall clock at the default; no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1024 | **Do the seeded labels skip a test a change reaches** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1024** and task **O4c**; **U3**): the labelled selection replayed over the last thirty commits of `main` against the failures their full runs recorded — every test that failed in a full run and was outside the selection for its commit, a wrong map entry — the measurement stage 2's **T4** waits for | See "Check 1024" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1024.sh --repo-dir <a checkout of this repository> --failed-dir <a gh run download root>` (refused in a coding agent's session; the failures are the shards' `test-failed-*` artifacts, staged in `docs/pending-workflows/ci-test-miss-report.yml.snippet`), before **T4** relies on the labels | It **reads and replays** — one selector answer per commit and one run of `scripts/test-miss-report`; no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1040 | **What Anthropic answers for a subscription account past its included usage with extra usage on** ([`docs/credsrv-on-exhausted/`](credsrv-on-exhausted/implementation-plan.md), its **Check 1040** and task **T5**; the reconciliation's **D3852**): one `POST /v1/messages` on the account's own subscription token, made **past its included usage with extra usage on**, and the check prints the **HTTP status**, every **`anthropic-ratelimit-unified-*` header** the answer carries and the **billed class** — whether the account is **served** rather than refused with a 429, and what the answer reads as. It reads the fact `continue:<token>` (that plan's task **T6**) rests on | See "Check 1040" below; **you** run it, at your own terminal, with `CLAUDE_CODE_OAUTH_TOKEN` exported (refused in a coding agent's session): `bash scripts/live-checks/check1040.sh [--model <id>]`; **no agent runs any step of it**, and the token is never printed | **ONE** model call, made past the included usage, so it spends the account's **extra usage** (the cheapest model is the default for that reason); the output is figures and instants, never the token. **OWNER-RUN, NOT RUN.** |
+| 1100 | **Git through the service on a Bitbucket repository that had `proxy: false`** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1100**, release 1): after `fugaro update`, a run on it is admitted and pushes through the proxy, and `fugaro image build` and `fugaro doctor --check-github-app` succeed with your own access to the git secrets denied | See "Check 1100" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | One small run, one image build, one IAM deny policy (removed in the Restore). **OWNER-RUN, NOT RUN.** |
+| 1101 | **The starter pull request through the act route** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1101**, release 1): `fugaro project repos add` on a Bitbucket checkout with no `fugaro.yaml` opens the starter pull request through the service, and no token appears in any output | See "Check 1101" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | One pull request and one branch (closed in the Restore). **OWNER-RUN, NOT RUN.** |
 
 For check 13, `TestLiveSandboxRun` checks the following:
 
@@ -29407,5 +29409,87 @@ bash scripts/live-checks/check1040.sh            # add --model <id> to change th
 **Costs.** ONE model call, made past the included usage, so it spends the account's **extra usage**; the cheapest model is the default for that reason. No secret value is printed: the token never appears in the output, and no header value here is a credential — they are figures and instants.
 
 **Restore.** Nothing to remove: the scratch directory is removed on exit and the call leaves only its spend.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.**
+
+## Check 1100: git through the service on a Bitbucket repository that had `proxy: false` (a Bitbucket repository you name, never `belong`; run by you; NOT RUN)
+
+**Check 1100** is release 1 of [`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md): after release 1 and `fugaro update`, every Bitbucket repository is admitted to the proxy and nothing outside the service needs a git value. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.**
+
+```bash
+# === Check 1100: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+REPO=${REPO:-}; GCP=${GCP:-}; ME=${ME:-}
+set -u
+[ -n "$REPO" ] && [ -n "$GCP" ] && [ -n "$ME" ] || { echo "Check 1100 stopped: set REPO=<workspace>/<slug>, GCP=<gcp project> and ME=<your gcloud account email>" >&2; exit 1; }
+case "$REPO $GCP" in *belong*) echo "Check 1100 stopped: never belong" >&2; exit 1;; esac
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1100 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1100 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1100 ready: repository=$REPO project=$GCP"
+```
+
+**Setup.** A sandbox Bitbucket repository whose local config carried `project_secrets.bitbucket-token.proxy: false` before release 1, and `fugaro update` run on release 1. Step 2 needs a GitHub App recorded on the installation (`doctor --check-github-app` has nothing to check without one).
+
+**One FACT line per step, and what makes each pass.**
+
+1. **Admitted and pushed through the proxy.** `fugaro run` a small task on `$REPO` (`fugaro run --help` for the brief's flags). **FACT:** the run is admitted, pushes and opens its pull request. **The failure is a run halted because the proxy is off.**
+2. **No Secret Manager access to the git containers.** A project Owner's access is not revocable per secret by an allow policy, so deny it. The deny policy names the git secrets by container name; list them first.
+
+   ```bash
+   gcloud secrets list --project="$GCP" --filter='name~bitbucket-token OR name~github-app-key' --format='value(name)'   # FACT: the containers the deny covers
+   printf '%s' "{\"displayName\":\"check1100\",\"rules\":[{\"denyRule\":{\"deniedPrincipals\":[\"principal://goog/subject/$ME\"],\"deniedPermissions\":[\"secretmanager.googleapis.com/versions.access\"],\"denialCondition\":{\"expression\":\"resource.name.contains('bitbucket-token') || resource.name.contains('github-app-key')\"}}}]}" > /tmp/check1100-deny.json
+   gcloud iam policies create check1100 --attachment-point="cloudresourcemanager.googleapis.com/projects/$GCP" --kind=denypolicies --policy-file=/tmp/check1100-deny.json
+   fugaro image ls                       # pick an entry the repository builds on: <entry>
+   fugaro image build <entry>            # <entry> is a name from the list above
+   fugaro doctor --check-github-app      # in your own terminal; needs the recorded App
+   ```
+   **FACT:** both commands succeed. **The failure is either one reading a git container (a permission-denied line naming one).** Deny policies take a few minutes to apply; wait before the build.
+3. **The audit shows each request.** Read the service's own lines for the check route and the act route:
+
+   ```bash
+   gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_name="fugaro-credentials" (jsonPayload.purpose="person_check" OR jsonPayload.purpose="person_act")' \
+     --project="$GCP" --freshness=1h --limit=20 --format=json
+   ```
+   **FACT:** one line per request, naming the caller and the repository, and no token in any line. **The failure is a request with no line, or a line holding a value.** (The service name is `fugaro-credentials` unless the installation names it otherwise.)
+
+**Passes when:** all three steps pass.
+
+**Fails when:** any step fails.
+
+**Restore.** `gcloud iam policies delete check1100 --attachment-point="cloudresourcemanager.googleapis.com/projects/$GCP" --kind=denypolicies` and `rm /tmp/check1100-deny.json`.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.**
+
+## Check 1101: `fugaro project repos add` on a Bitbucket repository with no `fugaro.yaml` opens the starter pull request through the act route (a Bitbucket checkout you name, never `belong`; run by you; NOT RUN)
+
+**Check 1101** is release 1 of [`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md): the starter pull request is opened by the service's act route, so the CLI holds no Bitbucket token. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.**
+
+```bash
+# === Check 1101: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+REPO=${REPO:-}
+set -u
+[ -n "$REPO" ] || { echo "Check 1101 stopped: name the Bitbucket repository (REPO=<workspace>/<slug>)" >&2; exit 1; }
+case "$REPO" in *belong*) echo "Check 1101 stopped: never belong" >&2; exit 1;; esac
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1101 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1101 stopped: no fugaro on PATH" >&2; exit 1; }
+[ ! -e fugaro.yaml ] || { echo "Check 1101 stopped: run this from a checkout of $REPO with no fugaro.yaml" >&2; exit 1; }
+echo "Check 1101 ready: repository=$REPO"
+```
+
+**Setup.** A checkout of `$REPO`, which has no `fugaro.yaml`, after release 1 and `fugaro update`. Run every step from that checkout.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **The starter pull request opens.** `fugaro project repos add bitbucket/$REPO`. **FACT:** a pull request from `fugaro/starter-fugaro-yaml` adding `fugaro.yaml` is open on `$REPO`. **The failure is no pull request, or a branch outside that name.**
+2. **No token appears.** **FACT:** nothing in the command's output, human or `--json`, holds a token. **The failure is any token-shaped value in the output.**
+
+**Passes when:** the pull request opens and no output holds a token.
+
+**Fails when:** either step fails.
+
+**Restore.** Close the pull request and delete its branch.
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.**
