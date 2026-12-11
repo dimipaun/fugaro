@@ -2,6 +2,8 @@ package firestore_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -196,5 +198,54 @@ func TestRunQueryOrdersAndPages(t *testing.T) {
 	}
 	if n := queryCount(f) - before; n != 0 {
 		t.Fatalf("a refused query made %d requests", n)
+	}
+}
+
+func seedBig(f *gcpfake.Firestore, n int) {
+	for i := 0; i < n; i++ {
+		f.Set("big", fmt.Sprintf("d%02d", i), map[string]any{"n": int64(i), "blob": strings.Repeat("x", 100)})
+	}
+}
+
+func TestQuerySelectSendsProjection(t *testing.T) {
+	f := gcpfake.NewFirestore(t)
+	seedBig(f, 3)
+	docs, err := newClient(t, f).RunQuery(context.Background(), firestore.Query{Collection: "big", Select: []string{"n"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(lastQueryBody(f), `"select":{"fields":[{"fieldPath":"n"}]}`) {
+		t.Fatalf("no projection sent: %s", lastQueryBody(f))
+	}
+	if len(docs) != 3 || len(docs[0].Fields) != 1 {
+		t.Fatalf("got %d docs, fields %v", len(docs), docs[0].Fields)
+	}
+}
+
+func TestQueryHalvesPageOnTooLarge(t *testing.T) {
+	f := gcpfake.NewFirestore(t)
+	seedBig(f, 8)
+	f.CapQueryResponse(1500)
+	docs, err := newClient(t, f).RunQuery(context.Background(), firestore.Query{Collection: "big", Limit: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(docs) != 8 {
+		t.Fatalf("got %d docs, want 8", len(docs))
+	}
+	for i, d := range docs {
+		if d.ID != fmt.Sprintf("d%02d", i) {
+			t.Fatalf("doc %d is %s", i, d.ID)
+		}
+	}
+}
+
+func TestQueryTooLargeAtOneDocFails(t *testing.T) {
+	f := gcpfake.NewFirestore(t)
+	seedBig(f, 2)
+	f.CapQueryResponse(10)
+	_, err := newClient(t, f).RunQuery(context.Background(), firestore.Query{Collection: "big", Limit: 2})
+	if !errors.Is(err, firestore.ErrTooLarge) {
+		t.Fatalf("got %v, want ErrTooLarge", err)
 	}
 }

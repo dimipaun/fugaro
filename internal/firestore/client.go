@@ -38,6 +38,7 @@ import (
 
 var (
 	ErrNotFound     = errors.New("firestore: not found")
+	ErrTooLarge     = errors.New("firestore: response too large")
 	ErrNoDatabase   = fmt.Errorf("the database does not exist: %w", ErrNotFound)
 	ErrPermission   = errors.New("firestore: permission denied")
 	ErrPrecondition = errors.New("firestore: precondition failed")
@@ -561,7 +562,7 @@ func (c *Client) do(parent context.Context, op, what, method, path string, q url
 		return c.transportErr(parent, op, what, secret, err)
 	}
 	if len(b) > maxBody {
-		return &Error{Op: op, Path: what, Status: resp.StatusCode, Msg: "response too large"}
+		return &Error{Op: op, Path: what, Status: resp.StatusCode, Msg: "response too large", kind: ErrTooLarge}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return statusErr(op, what, resp.StatusCode, b, secret)
