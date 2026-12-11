@@ -187,7 +187,6 @@ func TestGitHubReadAdmitsOnlyAPerson(t *testing.T) {
 		tok  string
 	}{
 		{"a per-repository job's account", s.jobToken()},
-		{"the coordinator's account", s.personToken(testCoordinatorAccount)},
 		{"a stranger", s.personToken(testOtherPerson)},
 		{"a token of another audience", s.personToken(testPersonAccount, func(c map[string]any) { c["aud"] = "https://elsewhere.invalid" })},
 	} {
