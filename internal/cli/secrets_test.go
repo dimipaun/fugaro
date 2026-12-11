@@ -414,11 +414,13 @@ func TestSecretsSetRefusesForeignSecret(t *testing.T) {
 
 func TestSecretsLs(t *testing.T) {
 	sm := secretsFixture(t)
-	for _, name := range []string{"claude-oauth-token", "bitbucket-token", "claude-oauth-token"} {
+	for _, name := range []string{"claude-oauth-token", "claude-oauth-token"} {
 		if _, _, err := executeStdin(t, tokenValue, "secrets", "set", name, "--repo", "acme/app"); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// A git credential is the service's to store (G15), so a repository's old copy is seeded.
+	seedRepoCopy(t, sm, appSlug, "bitbucket-token", tokenValue)
 	sm.Seed("fugaro-other", map[string]string{"fugaro": "managed", "fugaro_repo": "other"}, []byte("other-value"))
 	out, _, err := execute(t, "secrets", "ls", "--repo", "acme/app")
 	if err != nil || !strings.Contains(out, claudeSecret) || !strings.Contains(out, bitbucketSecret) ||
@@ -1275,9 +1277,7 @@ func TestSecretsLsAddsScopeColumn(t *testing.T) {
 	// about — a project copy and a repository's own copy of one name — is the
 	// fixture's to write. A copy stored before KS2 is exactly this state, and
 	// `secrets ls` still has to describe it.
-	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "bitbucket-token", "--project-wide"); err != nil {
-		t.Fatal(err)
-	}
+	seedProjectCopy(t, sm, "bitbucket-token", tokenValue)
 	seedProjectCopy(t, sm, "openrouter-api-key", "or-not-a-real-key-1234")
 	seedRepoCopy(t, sm, appSlug, "openrouter-api-key", "or-not-a-real-key-5678")
 	out, _, err := execute(t, "secrets", "ls", "--repo", "acme/app", "--json")
@@ -1641,9 +1641,7 @@ func TestSecretsLsMissingColumnIsRepoScopeOnly(t *testing.T) {
 	sm := secretsFixture(t)
 	projectSecretFixture(t, "project_secrets:\n  github-app-key: { allow_data_to: [acme/app] }\n")
 	appCheckoutAuth(t, "oauth")
-	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "github-app-key", "--project-wide"); err != nil {
-		t.Fatal(err)
-	}
+	seedProjectCopy(t, sm, "github-app-key", tokenValue)
 	// Empty, and required of acme/app: the repo-scope listing would mark it.
 	sm.Seed(gcp.ProjectSecretID("aurora", "claude-oauth-token"), map[string]string{
 		gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProject: "aurora", gcp.LabelSecret: "claude-oauth-token"}, nil)

@@ -1,5 +1,6 @@
-//fugaro:labels run
 package cli
+
+//fugaro:labels run
 
 import (
 	"slices"
