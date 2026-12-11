@@ -1,0 +1,344 @@
+{
+  "schema_version": 3,
+  "plan": "docs/test-shards/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "the shard shape in fugaro.yaml version 2",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/shards.go",
+          "internal/config/commands.go",
+          "internal/config/validate.go",
+          "internal/config/shards_test.go",
+          "schemas/fugaro.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "the shard shape in the project layer",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/layer.go",
+          "internal/config/layer_shards_test.go",
+          "schemas/project-layer.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "shard selection and running in verify",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/verify/shards.go",
+          "internal/verify/verify.go",
+          "internal/verify/shards_test.go",
+          "internal/verify/verify_test.go",
+          "schemas/result.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "the runner hands shards to verify, and decides readiness from its own records",
+      "run": null,
+      "version": null,
+      "tier": "large",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/runner.go",
+          "internal/runner/outcome.go",
+          "internal/runner/gate.go",
+          "internal/runner/shadow.go",
+          "internal/runner/shards_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "fugaro verify test --shard",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/verify.go",
+          "internal/cli/verify_shard_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "reporting the shards",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/report.go",
+          "internal/runner/prflow.go",
+          "internal/cli/runs_show.go",
+          "internal/cli/diagnose.go",
+          "internal/runner/report_shards_test.go",
+          "internal/cli/runs_show_shards_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "fugaro run --env",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run.go",
+          "internal/cli/followup.go",
+          "internal/cli/orchestrator_launcher.go",
+          "internal/cli/run_shard_env_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T8",
+      "title": "settings show a sharded test",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/settings_read.go",
+          "internal/cli/settings_write.go",
+          "internal/cli/settings_set.go",
+          "internal/cli/settings_shards_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "the agent's prompt names the shards",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/prompts.go",
+          "internal/runner/prompts_shards_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T10",
+      "title": "docs and skills",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "plugin/skills/setup/SKILL.md",
+          "plugin/skills/setup/reference/discovery.md",
+          "plugin/skills/working/reference/launch.md",
+          "docs/project-layer.md",
+          "docs/design/v1.md",
+          "docs/test-level-selection/verify-scope.md",
+          "website/src/**"
+        ]
+      }
+    },
+    {
+      "id": "T11",
+      "title": "Check 1130's script",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/live-checks/check-1130-test-shards.sh",
+          "scripts/live-checks/check-1130-test-shards_test.sh",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "T12",
+      "title": "the executable gate sees a shard's rerun command",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/config_publish.go",
+          "internal/config/scope.go",
+          "internal/cli/config_publish_shards_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T13",
+      "title": "changed paths the checkout's config can't hide",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/gitops/changedpaths.go",
+          "internal/gitops/changedpaths_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T14",
+      "title": "the task's shard_env",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/task/task.go",
+          "internal/task/shard_env_test.go",
+          "schemas/task.schema.json"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T2",
+      "needs": "T1",
+      "reason": "kept: behaviour; it calls T1's shard validation"
+    },
+    {
+      "task": "T3",
+      "needs": "T13",
+      "reason": "kept: interface nearly the task; ChangedPaths is one function"
+    },
+    {
+      "task": "T4",
+      "needs": "T1",
+      "reason": "kept: behaviour; it reads Commands.Shards from T1's loader"
+    },
+    {
+      "task": "T4",
+      "needs": "T3",
+      "reason": "kept: behaviour; Options.Settings and Options.Prev replacing the file, the selection its tests assert"
+    },
+    {
+      "task": "T4",
+      "needs": "T14",
+      "reason": "kept: behaviour; it hands task.Spec.ShardEnv, validated by T14, to verify"
+    },
+    {
+      "task": "T4",
+      "needs": "T13",
+      "reason": "kept: behaviour; bootstrap's merge base comes from T13's MergeBase"
+    },
+    {
+      "task": "T5",
+      "needs": "T3",
+      "reason": "kept: off the critical path; Options.Pick and its refusals"
+    },
+    {
+      "task": "T6",
+      "needs": "T3",
+      "reason": "kept: off the critical path; Record.Shards as T3's Run writes it"
+    },
+    {
+      "task": "T7",
+      "needs": "T14",
+      "reason": "kept: behaviour; the field and its validation"
+    },
+    {
+      "task": "T8",
+      "needs": "T1",
+      "reason": "kept: behaviour; it reads Commands.Shards from T1's loader"
+    },
+    {
+      "task": "T9",
+      "needs": "T1",
+      "reason": "kept: behaviour; it reads Commands.Shards from T1's loader"
+    },
+    {
+      "task": "T12",
+      "needs": "T1",
+      "reason": "kept: behaviour; it reads each config.Shard's rerun_failed"
+    },
+    {
+      "task": "T14",
+      "needs": "T1",
+      "reason": "kept: behaviour; config.ShardEnvReserved keeps D3973's set in one place"
+    },
+    {
+      "task": "T10",
+      "needs": "T4",
+      "reason": "kept: behaviour; the docs describe the runner's selection and readiness"
+    },
+    {
+      "task": "T10",
+      "needs": "T5",
+      "reason": "kept: behaviour; plugin tests check --shard exists"
+    },
+    {
+      "task": "T10",
+      "needs": "T7",
+      "reason": "kept: behaviour; plugin tests check --env exists"
+    },
+    {
+      "task": "T11",
+      "needs": "T4",
+      "reason": "kept: behaviour; the script asserts the runner's selection live"
+    },
+    {
+      "task": "T11",
+      "needs": "T6",
+      "reason": "kept: behaviour; the script asserts the report's shard lines"
+    },
+    {
+      "task": "T11",
+      "needs": "T7",
+      "reason": "kept: behaviour; the script launches with --env"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}

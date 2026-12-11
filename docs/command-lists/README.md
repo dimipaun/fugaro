@@ -14,3 +14,5 @@ Owner: Dimi Paun. `spec.md` was written by the agent in session on 2026-12-11 fr
 Numbers taken: decisions D3950–D3969 (D3950–D3954 used), Checks 1120–1129 (1120 used).
 
 No typo was fixed in `spec.md`.
+
+The release that ships this plan also ships every task of [docs/test-shards](../test-shards/README.md) (D3974, D3978): its readers decode version 2 with shards.
