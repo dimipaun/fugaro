@@ -220,12 +220,7 @@ func heartbeat(e budget.AgentEntry) time.Time {
 // bound the crash sweep reaps a dead run's node by, and the skew above is the
 // one that sweep allows.
 func alive(e budget.AgentEntry, now time.Time) bool {
-	at := heartbeat(e)
-	if at.IsZero() {
-		return false
-	}
-	age := now.Sub(at)
-	return age < budget.DefaultStaleAfter && age > -overlayFutureSkew
+	return budget.EntryFresh(e, now, budget.DefaultStaleAfter)
 }
 
 // outcomeStatus is the settled status an outcome node carries, or "" for a word

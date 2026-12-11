@@ -4092,6 +4092,19 @@ func inFlightRegistry(ctx context.Context, db *rtdb.Client, lc *localcfg.Config)
 	if _, err := db.Get(ctx, "agents", &agents); err != nil {
 		return nil, dbErr(lc, err, false)
 	}
+	// An entry whose heartbeat has gone cold is a run that ended without
+	// deleting it, not one in flight: the same test `runs ls` and the sweep use.
+	now := time.Now()
+	for slug, runs := range agents {
+		for run, e := range runs {
+			if !budget.EntryFresh(e, now, budget.DefaultStaleAfter) {
+				delete(runs, run)
+			}
+		}
+		if len(runs) == 0 {
+			delete(agents, slug)
+		}
+	}
 	return agents, nil
 }
 
