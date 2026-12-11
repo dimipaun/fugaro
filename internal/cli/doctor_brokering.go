@@ -612,9 +612,8 @@ func newestEnabledVersion(ctx context.Context, sm *secretmanager.Service, projec
 // The document is the service's own: `creds ls` reads it with the operator's
 // identity, the read is in memory, and each value is handed to one Bitbucket
 // client per repository that token serves and nowhere else. A repository counts
-// as proxied when the operator's project_secrets entry admits it with
-// proxy: true — the local half of B1.8's flip, which is what decides whether
-// the service forwards this repository's git credential — and the repositories
+// as proxied when the
+// published node admits it (bitbucketAdmits), and the repositories
 // are the ones the local config records, since a wildcard pattern admits a
 // repository nobody can enumerate.
 func doctorBundleChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
@@ -718,9 +717,9 @@ func bundleHoldsProblem(id string, tokens []credsvc.Entry) string {
 // has not put the token there.
 func bundleMissingProblem(id string, proxied int) string {
 	if proxied == 0 {
-		return fmt.Sprintf("the credentials service's bundle %s holds no %s credential, and no repository of this installation is admitted with proxy: true: nothing fetches one yet", pluginwire.Printable(id), config.BitbucketSecret)
+		return fmt.Sprintf("the credentials service's bundle %s holds no %s credential, and no repository of this installation is admitted: nothing fetches one yet", pluginwire.Printable(id), config.BitbucketSecret)
 	}
-	return fmt.Sprintf("the credentials service's bundle %s holds no %s credential, and %d repository(ies) of this installation are admitted with proxy: true: a run of each of them is refused when it asks the service for its git credential", pluginwire.Printable(id), config.BitbucketSecret, proxied)
+	return fmt.Sprintf("the credentials service's bundle %s holds no %s credential, and %d repository(ies) of this installation are admitted: a run of each of them is refused when it asks the service for its git credential", pluginwire.Printable(id), config.BitbucketSecret, proxied)
 }
 
 // bundleSeverity is what a bundle with no Bitbucket token is worth: a warning
@@ -943,7 +942,7 @@ func doctorBitbucketTokenChecks(ctx context.Context, lc *localcfg.Config, asks [
 	}
 	if len(w.uncovered) > 0 {
 		out = append(out, doctorCheck{ID: idUncovered, Severity: "warning",
-			Problem: fmt.Sprintf("the repositories %s are admitted with proxy: true and no stored Bitbucket token covers them: the credentials service refuses a run of each with token_not_covered before its first git call, and no token this installation holds can serve it",
+			Problem: fmt.Sprintf("the repositories %s are admitted and no stored Bitbucket token covers them: the credentials service refuses a run of each with token_not_covered before its first git call, and no token this installation holds can serve it",
 				strings.Join(w.uncovered, ", ")),
 			Fix: "cover them with a typed token: " + selfCommand() + " creds set " + config.BitbucketTokenPrefix + "NAME --type " + config.BitbucketTokenTypeRepo + " --coverage " + strings.Join(w.uncovered, " --coverage ")})
 	}
@@ -1253,7 +1252,7 @@ func isBitbucketNotFound(err error) bool {
 // doctorBitbucketDirect is doctor's "bitbucket-direct" check: this checkout's
 // repository is a Bitbucket one, and what its jobs hold of the token.
 //
-// The repository not admitted with proxy: true: a job mounting bitbucket-token
+// The repository not admitted: a job mounting bitbucket-token
 // is the state the installation is in, and the line is information — the run
 // holds a repository access token directly, which is D462's reach.
 //
@@ -1281,12 +1280,11 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 		// the credentials stage, which is where it is worth saying.
 		return nil
 	}
-	entry, ok := lc.ProjectSecrets[config.BitbucketSecret]
-	proxied := ok && entry.Proxying() && entry.AllowsData(repo)
+	proxied := bitbucketAdmits(lc, repo)
 	if !proxied {
 		return []doctorCheck{{ID: id, Severity: "info",
 			Problem: fmt.Sprintf("%s is a Bitbucket repository that is not proxied: its jobs mount their own %s, so a run of it holds a credential that reaches the repository itself (D462)", printable, config.BitbucketSecret),
-			Fix:     "to broker it instead, add it to the local config's project_secrets entry for " + config.BitbucketSecret + " (allow_data_to with " + printable + ", proxy: true), publish the policy, then re-apply the repository: run " + selfCommand() + " update in " + quoteWord(repo) + "'s checkout"}}
+			Fix:     "to broker it instead, add it to the local config's project_secrets entry for " + config.BitbucketSecret + " (allow_data_to with " + printable + "), publish the policy, then re-apply the repository: run " + selfCommand() + " update in " + quoteWord(repo) + "'s checkout"}}
 	}
 	if lc.Endpoints.NoAuth && lc.Endpoints.Run == "" {
 		return []doctorCheck{{ID: id, Severity: "warning",
@@ -1352,27 +1350,31 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 }
 
 // proxiedBitbucketRepos are the repositories of this installation's local
-// config that its project_secrets entry admits with proxy: true — the
+// config that its project_secrets entry admits — the
 // repositories the credentials service forwards the git credential for once
 // the flip list names it (B1.8, D500). A wildcard pattern admits repositories
 // nobody can enumerate, so the ones named here are the local config's own
 // records; a repository the pattern admits and the config does not name is not
 // among them.
 func proxiedBitbucketRepos(lc *localcfg.Config) []string {
-	entry, ok := lc.ProjectSecrets[config.BitbucketSecret]
-	if !ok || !entry.Proxying() {
-		return nil
-	}
 	var out []string
 	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
-		if lc.Repos[repo].Provider != gitprov.KindBitbucket {
-			continue
-		}
-		if entry.AllowsData(repo) {
+		if lc.Repos[repo].Provider == gitprov.KindBitbucket && bitbucketAdmits(lc, repo) {
 			out = append(out, repo)
 		}
 	}
 	return out
+}
+
+// bitbucketAdmits is the published node's answer (D3911), derived as publish
+// derives it: the local proxy key is not read.
+func bitbucketAdmits(lc *localcfg.Config, repo string) bool {
+	node, err := projectpolicy.DeriveBitbucketTokenFor(lc.PolicyRepos(), lc.ProjectSecrets)
+	if err != nil || node == nil {
+		return false
+	}
+	c, err := projectpolicy.Canonical(gitprov.KindBitbucket, repo)
+	return err == nil && projectpolicy.AdmitRepo(node.AllowRepos, c)
 }
 
 // doctorIntakeChecks is DS4.2's read of the dynamic class's own account: the
