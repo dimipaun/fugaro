@@ -1418,6 +1418,7 @@ func TestServedRoutesCensus(t *testing.T) {
 		{http.MethodPost, LabelPath},
 		{http.MethodPost, IssuePath},
 		{http.MethodPost, PersonActPath},
+		{http.MethodPost, PersonCheckPath},
 		{http.MethodPost, BuildTokenPath},
 		{http.MethodPost, SlipPath},
 		{http.MethodPost, SlipClaimPath},
