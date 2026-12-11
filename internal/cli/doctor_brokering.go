@@ -19,10 +19,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
-	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -45,12 +43,10 @@ import (
 // service is and who may call it is read from the Cloud Run admin API and the
 // IAM policies the module that deploys it writes, never by calling it (F20).
 //
-// Two of the checks read a VALUE — the bundle's Bitbucket token — and both are
-// behind --check-bitbucket-token, which is refused in a coding agent's session:
-// `creds ls` reads the same document with the operator's own identity for the
-// same reason. The value is used in memory, to build one HTTP request per
-// proxied repository, and is never printed, logged, put in an argument or
-// carried by an error.
+// The Bitbucket token checks are behind --check-bitbucket-token, which is
+// refused in a coding agent's session. They ask the credentials service's check
+// route once, with the operator's own identity; the service holds the tokens and
+// answers a verdict per token, so no value reaches this machine.
 // checkBitbucketTokenFlag is the flag that allows the bundle's read.
 const checkBitbucketTokenFlag = "--check-bitbucket-token"
 
@@ -85,13 +81,8 @@ const secretExpiryWarnWithin = 14 * 24 * time.Hour
 // since Secret Manager's own version times are the server's.
 var doctorNow = time.Now
 
-// bitbucketAPIURL is the API root the token check asks when the installation
-// lists none of its own, and bitbucketAPIClient the HTTP client it uses; tests
-// replace both. A root the installation does list is asked instead of this one
-// (bitbucketTokenRoots), and the root is never whatever an environment variable
-// names: a run's root is the published policy's to choose (bitbucket_api_roots,
-// internal/runner's checkBitbucketAPIRoot), and a check that reads a credential
-// with the operator's own identity asks the forge the token was issued for.
+// bitbucketAPIURL is the API root, and bitbucketAPIClient the HTTP client, that
+// `project sync` reads Bitbucket with (project_enroll.go); tests replace both.
 var (
 	bitbucketAPIURL    = bitbucket.DefaultBaseURL
 	bitbucketAPIClient *http.Client
@@ -601,21 +592,19 @@ func newestEnabledVersion(ctx context.Context, sm *secretmanager.Service, projec
 	return at, found, nil
 }
 
-// doctorBundleChecks are the checks that read the bundle's value, all behind
-// --check-bitbucket-token and all from ONE read of the document: what it holds
-// (bundle-bitbucket-token), which stored token serves each proxied repository
-// and whether Bitbucket still accepts it (bitbucket-token-valid, one line per
-// token the walk asked about, T10's F4), which proxied repositories no stored
-// token covers (bitbucket-tokens-uncovered), and which stored token the
+// doctorBundleChecks are the checks behind --check-bitbucket-token, all from
+// ONE question to the credentials service's check route (D3902): what the
+// bundle holds (bundle-bitbucket-token), which stored token serves each proxied
+// repository and whether Bitbucket accepts it (bitbucket-token-valid, one line
+// per token the walk asked about, T10's F4), which proxied repositories no
+// stored token covers (bitbucket-tokens-uncovered), and which stored token the
 // credential state holds as broken (bitbucket-token-broken).
 //
-// The document is the service's own: `creds ls` reads it with the operator's
-// identity, the read is in memory, and each value is handed to one Bitbucket
-// client per repository that token serves and nowhere else. A repository counts
-// as proxied when the
-// published node admits it (bitbucketAdmits), and the repositories
-// are the ones the local config records, since a wildcard pattern admits a
-// repository nobody can enumerate.
+// The service holds the tokens and probes Bitbucket itself; the answer is a
+// verdict per token and no value, so this machine opens no bundle. A repository
+// counts as proxied when the published node admits it (bitbucketAdmits), and
+// the repositories are the ones the local config records, since a wildcard
+// pattern admits a repository nobody can enumerate.
 func doctorBundleChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	const idBundle = "bundle-bitbucket-token"
 	if lc.CredentialsService == nil {
@@ -624,54 +613,24 @@ func doctorBundleChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck 
 			Fix:     "to broker the Bitbucket token the installation needs its credentials service, which an ordinary " + selfCommand() + " update deploys on every installation that can carry one (it needs the installation's Firebase backend and at least one repository job)"}}
 	}
 	proxied := proxiedBitbucketRepos(lc)
-	unreadable := func(what string) []doctorCheck {
+	verdicts, err := askBitbucketTokenCheck(ctx, lc)
+	if err != nil {
 		return []doctorCheck{{ID: idBundle, Severity: "warning",
-			Problem: "the bundle could not be read (" + what + "), so whether it holds a Bitbucket token, and whether Bitbucket accepts it, could not be checked",
-			Fix:     "rerun doctor with your credentials available, or read the bundle's names yourself: " + selfCommand() + " creds ls"}}
+			Problem: "the credentials service did not check the Bitbucket tokens (" + oneLineCLI(strings.TrimPrefix(err.Error(), creds.ErrPersonCheck.Error()+": ")) + "), so whether it holds one, and whether Bitbucket accepts it, could not be checked",
+			Fix:     "rerun doctor when the service answers"}}
 	}
-	store, err := openBundleStore(ctx, lc)
-	if err != nil {
-		return unreadable(oneLineCLI(err.Error()))
-	}
-	if err := store.check(ctx); err != nil {
-		return unreadable(oneLineCLI(err.Error()))
-	}
-	meta, err := store.newest(ctx)
-	switch {
-	case errors.Is(err, errNoBundleVersion):
+	if len(verdicts) == 0 {
 		return []doctorCheck{{ID: idBundle, Severity: bundleSeverity(len(proxied)),
-			Problem: bundleMissingProblem(store.id, len(proxied)),
-			Fix:     selfCommand() + " creds set " + config.BitbucketSecret}}
-	case err != nil:
-		return unreadable(oneLineCLI(err.Error()))
-	}
-	if meta.state == "DISABLED" {
-		return unreadable("its newest version is DISABLED")
-	}
-	doc, err := store.access(ctx, meta.number)
-	if err != nil {
-		return unreadable(oneLineCLI(err.Error()))
-	}
-	b, err := credsvc.ParseBundle(doc.raw)
-	if err != nil {
-		return unreadable("the document is not one the service accepts: " + oneLineCLI(err.Error()))
-	}
-	_, held := b.BitbucketToken()
-	tokens := bitbucketBundleTokens(b)
-	if !held && len(tokens) == 0 {
-		return []doctorCheck{{ID: idBundle, Severity: bundleSeverity(len(proxied)),
-			Problem: bundleMissingProblem(store.id, len(proxied)),
+			Problem: bundleMissingProblem(len(proxied)),
 			Fix:     selfCommand() + " creds set " + config.BitbucketSecret}}
 	}
-	// The bundle's own answer is a measurement and not doctor's bookkeeping: the
-	// question the flag was passed for is whether the service holds a token, and
-	// the line that answers it is what makes an installation with nothing wrong
-	// readable under --all. No token's value is in it, and never is: what is
-	// said is that the bundle holds the credential, which is why a name and not
-	// a value is what every message here carries.
+	keys := make([]string, 0, len(verdicts))
+	for _, v := range verdicts {
+		keys = append(keys, v.Name)
+	}
 	out := []doctorCheck{{ID: idBundle, OK: true, Severity: "info",
-		Problem: bundleHoldsProblem(store.id, tokens)}}
-	asks, err := bitbucketTokenAsks(lc, proxied, tokens)
+		Problem: bundleHoldsProblem(keys)}}
+	asks, err := bitbucketTokenAsks(lc, proxied, keys)
 	if err != nil {
 		// The records this machine holds are the coverage half of every question
 		// below, and the node's own rule is what refuses them here: which token
@@ -681,7 +640,17 @@ func doctorBundleChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck 
 			Problem: "the repositories the stored Bitbucket tokens cover could not be read from this machine's records (" + oneLineCLI(err.Error()) + "), so which token serves which proxied repository, and whether any of them no token covers, could not be checked",
 			Fix:     "fix the bitbucket_tokens block of this machine's project config"})
 	}
-	return append(out, doctorBitbucketTokenChecks(ctx, lc, asks, tokens)...)
+	return append(out, doctorBitbucketTokenChecks(lc, asks, verdicts)...)
+}
+
+// askBitbucketTokenCheck is the one call to the service's check route, made
+// with the person's own identity. A refusal keeps the service's own sentence.
+func askBitbucketTokenCheck(ctx context.Context, lc *localcfg.Config) ([]creds.PersonCheckToken, error) {
+	url := configuredCredentialsServiceURL(lc)
+	identity, _ := personMintTokens(func(ctx context.Context) (personMint, error) {
+		return serviceReadIdentity(ctx, url, "doctor --check-bitbucket-token")
+	})
+	return (&creds.ServicePersonCheck{URL: url, IDToken: identity, HTTP: personActClient()}).BitbucketTokens(ctx)
 }
 
 // bundleHoldsProblem is the bundle's own line when it holds at least one
@@ -690,36 +659,36 @@ func doctorBundleChecks(ctx context.Context, lc *localcfg.Config) []doctorCheck 
 // repository is served by the narrowest of them that covers it (R9), so a
 // reader who meets a per-token line further down knows which token it was
 // about.
-func bundleHoldsProblem(id string, tokens []credsvc.Entry) string {
+func bundleHoldsProblem(keys []string) string {
 	var family []string
 	legacy := false
-	for _, e := range tokens {
-		if e.Key == config.BitbucketSecret {
+	for _, key := range keys {
+		if key == config.BitbucketSecret {
 			legacy = true
 			continue
 		}
-		family = append(family, pluginwire.Printable(e.Key))
+		family = append(family, pluginwire.Printable(key))
 	}
 	switch {
 	case !legacy:
-		return fmt.Sprintf("the credentials service's bundle %s holds no %s credential and holds %d typed Bitbucket token(s), %s: a call is served by the narrowest of them that covers its repository, and a repository none of them covers is refused",
-			pluginwire.Printable(id), config.BitbucketSecret, len(family), strings.Join(family, ", "))
+		return fmt.Sprintf("the credentials service's bundle holds no %s credential and holds %d typed Bitbucket token(s), %s: a call is served by the narrowest of them that covers its repository, and a repository none of them covers is refused",
+			config.BitbucketSecret, len(family), strings.Join(family, ", "))
 	case len(family) == 0:
-		return fmt.Sprintf("the credentials service's bundle %s holds a %s credential", pluginwire.Printable(id), config.BitbucketSecret)
+		return fmt.Sprintf("the credentials service's bundle holds a %s credential", config.BitbucketSecret)
 	}
-	return fmt.Sprintf("the credentials service's bundle %s holds a %s credential and %d typed Bitbucket token(s), %s: a call is served by the narrowest of them that covers its repository, and the legacy credential is the widest",
-		pluginwire.Printable(id), config.BitbucketSecret, len(family), strings.Join(family, ", "))
+	return fmt.Sprintf("the credentials service's bundle holds a %s credential and %d typed Bitbucket token(s), %s: a call is served by the narrowest of them that covers its repository, and the legacy credential is the widest",
+		config.BitbucketSecret, len(family), strings.Join(family, ", "))
 }
 
 // bundleMissingProblem says the bundle holds no Bitbucket token, in the words
 // of whether that matters: a repository the owner proxied has nowhere to fetch
 // a credential from, and an installation that proxies none is simply one that
 // has not put the token there.
-func bundleMissingProblem(id string, proxied int) string {
+func bundleMissingProblem(proxied int) string {
 	if proxied == 0 {
-		return fmt.Sprintf("the credentials service's bundle %s holds no %s credential, and no repository of this installation is admitted: nothing fetches one yet", pluginwire.Printable(id), config.BitbucketSecret)
+		return fmt.Sprintf("the credentials service's bundle holds no %s credential, and no repository of this installation is admitted: nothing fetches one yet", config.BitbucketSecret)
 	}
-	return fmt.Sprintf("the credentials service's bundle %s holds no %s credential, and %d repository(ies) of this installation are admitted: a run of each of them is refused when it asks the service for its git credential", pluginwire.Printable(id), config.BitbucketSecret, proxied)
+	return fmt.Sprintf("the credentials service's bundle holds no %s credential, and %d repository(ies) of this installation are admitted: a run of each of them is refused when it asks the service for its git credential", config.BitbucketSecret, proxied)
 }
 
 // bundleSeverity is what a bundle with no Bitbucket token is worth: a warning
@@ -763,7 +732,7 @@ type bitbucketAsk struct {
 // not a record's: R3 makes it the project_secrets entry's allow_data_to list,
 // which is also what decides which repositories are proxied at all, so the
 // legacy credential covers every one of them by construction.
-func bitbucketTokenAsks(lc *localcfg.Config, proxied []string, tokens []credsvc.Entry) ([]bitbucketAsk, error) {
+func bitbucketTokenAsks(lc *localcfg.Config, proxied []string, keys []string) ([]bitbucketAsk, error) {
 	patterns := map[string][]string{}
 	types := map[string]string{}
 	for _, rec := range lc.BitbucketTokens {
@@ -784,14 +753,14 @@ func bitbucketTokenAsks(lc *localcfg.Config, proxied []string, tokens []credsvc.
 	for _, repo := range proxied {
 		canonical := "bitbucket/" + strings.ToLower(repo)
 		ask := bitbucketAsk{repo: repo}
-		for _, e := range tokens {
-			if e.Key == config.BitbucketSecret {
-				ask.tokens = append(ask.tokens, e.Key)
+		for _, key := range keys {
+			if key == config.BitbucketSecret {
+				ask.tokens = append(ask.tokens, key)
 				continue
 			}
-			for _, pattern := range patterns[e.Key] {
+			for _, pattern := range patterns[key] {
 				if projectpolicy.MatchRepo(pattern, canonical) {
-					ask.tokens = append(ask.tokens, e.Key)
+					ask.tokens = append(ask.tokens, key)
 					break
 				}
 			}
@@ -829,44 +798,33 @@ func bitbucketTokenRank(typ string) int {
 // proxied repositories no stored token covers at all.
 type bitbucketWalk struct {
 	refused   map[string][]string
+	why       map[string]string
 	unasked   map[string][]string
 	accepted  map[string]bool
 	uncovered []string
 	records   map[string]config.BitbucketToken
 }
 
-// walkBitbucketTokens asks Bitbucket about every proxied repository with the
-// token that repository's runs would be served by, and never with more than
-// one: the narrowest covering token is asked first and the walk stops at its
-// answer, because that is the token the credentials service selects, and a
-// wider token that also happens to work says nothing about the call that would
-// have been made.
-//
-// The one answer the walk steps over is a project token's 404. Bitbucket
-// answers it for a repository of another project, which is the token working
-// exactly as it should, so the walk falls through to the next covering token —
-// the rule the service's own lookup keeps (bbtokens.ProjectLookup) — and a
-// repository every covering project token misses is uncovered rather than
-// refused. A repository or workspace token's 404 is a refusal: Bitbucket
-// answers it for a repository the token may not see, and the run served by it
-// fails at its first git call.
-//
-// A token covering no proxied repository is not asked about at all. There is
-// nothing to ask — the question is one GET /repositories/<repo> — and spending
-// a credential on a repository this installation records no job for is not what
-// the flag is for.
-func walkBitbucketTokens(ctx context.Context, lc *localcfg.Config, asks []bitbucketAsk, tokens []credsvc.Entry) bitbucketWalk {
+// walkBitbucketTokens reads the service's verdicts for the token each proxied
+// repository's runs would be served by, and never for more than one: the
+// narrowest covering token, because that is the token the credentials service
+// selects, and a wider token that also happens to work says nothing about the
+// call that would have been made.
+func walkBitbucketTokens(lc *localcfg.Config, asks []bitbucketAsk, verdicts []creds.PersonCheckToken) bitbucketWalk {
 	w := bitbucketWalk{
 		refused:  map[string][]string{},
+		why:      map[string]string{},
 		unasked:  map[string][]string{},
 		accepted: map[string]bool{},
 		records:  bitbucketTokenRecords(lc),
 	}
-	values := make(map[string]string, len(tokens))
-	for _, e := range tokens {
-		values[e.Key] = e.Value()
+	accepts := make(map[string]bool, len(verdicts))
+	for _, v := range verdicts {
+		accepts[v.Name] = v.Accepted
+		if !v.Accepted && v.Message != "" {
+			w.why[v.Name] = oneLineCLI(pluginwire.Printable(v.Message))
+		}
 	}
-	roots := bitbucketTokenRoots(lc)
 	for _, ask := range asks {
 		repo := pluginwire.Printable(ask.repo)
 		if len(ask.tokens) == 0 {
@@ -876,56 +834,32 @@ func walkBitbucketTokens(ctx context.Context, lc *localcfg.Config, asks []bitbuc
 		workspace, slug, ok := strings.Cut(ask.repo, "/")
 		if !ok || workspace == "" || slug == "" {
 			// A repository this installation records that is not owner/name:
-			// there is nothing to ask Bitbucket about, and it is not a coverage
-			// finding either — whatever token covers the entry covers what it
-			// names.
+			// there is nothing to ask about, and it is not a coverage finding
+			// either — whatever token covers the entry covers what it names.
 			w.unasked[ask.tokens[0]] = append(w.unasked[ask.tokens[0]], repo)
 			continue
 		}
-		decided := false
-		for _, key := range ask.tokens {
-			switch askTokenAtRoots(ctx, roots, workspace, slug, values[key], bitbucketNotFoundIsMiss(key, w.records)) {
-			case tokenAccepted:
-				w.accepted[key] = true
-				decided = true
-			case tokenRefused:
-				w.refused[key] = append(w.refused[key], repo)
-				decided = true
-			case tokenNotCovered:
-				continue
-			default:
-				w.unasked[key] = append(w.unasked[key], repo)
-				decided = true
-			}
-			break
-		}
-		if !decided {
-			w.uncovered = append(w.uncovered, repo)
+		if key := ask.tokens[0]; accepts[key] {
+			w.accepted[key] = true
+		} else {
+			w.refused[key] = append(w.refused[key], repo)
 		}
 	}
 	return w
-}
-
-// bitbucketNotFoundIsMiss reports whether a 404 about this token is the token
-// not reaching the repository rather than the repository being refused it: only
-// a project token's reach is decided by a lookup, and Bitbucket answers 404 for
-// a repository of another project (R2, bbtokens.ProjectLookup).
-func bitbucketNotFoundIsMiss(key string, records map[string]config.BitbucketToken) bool {
-	return records[key].Type == config.BitbucketTokenTypeProject
 }
 
 // doctorBitbucketTokenChecks is the walk's own lines: one per stored token
 // Bitbucket was asked about (bitbucket-token-valid for the legacy credential,
 // which is the ID this check has always had, and one ID per typed token beside
 // it), and one for the proxied repositories no stored token covers.
-func doctorBitbucketTokenChecks(ctx context.Context, lc *localcfg.Config, asks []bitbucketAsk, tokens []credsvc.Entry) []doctorCheck {
-	w := walkBitbucketTokens(ctx, lc, asks, tokens)
+func doctorBitbucketTokenChecks(lc *localcfg.Config, asks []bitbucketAsk, verdicts []creds.PersonCheckToken) []doctorCheck {
+	w := walkBitbucketTokens(lc, asks, verdicts)
 	var out []doctorCheck
 	for _, key := range w.asked() {
 		switch refused, unasked := w.refused[key], w.unasked[key]; {
 		case len(refused) > 0:
 			out = append(out, doctorCheck{ID: bitbucketTokenCheckID(key), Severity: "warning",
-				Problem: bitbucketRefusedProblem(key, refused, unasked),
+				Problem: bitbucketRefusedProblem(key, refused, unasked, w.why[key]),
 				Fix:     bitbucketTokenStoreFix(key, w.records[key])})
 		case len(unasked) > 0:
 			// unread, because that is what this state is: a question Bitbucket
@@ -982,8 +916,8 @@ func bitbucketTokenCheckID(key string) string {
 // is named — for the legacy credential in the words this check has always used,
 // and for a typed token by its document key, which is the name its record, the
 // bundle entry and the state node all carry.
-func bitbucketRefusedProblem(key string, refused, unasked []string) string {
-	note := noteIfAny("; not asked about "+strings.Join(unasked, ", "), len(unasked) > 0)
+func bitbucketRefusedProblem(key string, refused, unasked []string, why string) string {
+	note := noteIfAny("; not asked about "+strings.Join(unasked, ", "), len(unasked) > 0) + noteIfAny("; the service says: "+why, why != "")
 	if key == config.BitbucketSecret {
 		return fmt.Sprintf("Bitbucket refuses the bundle's %s credential for %s: a run of each of those repositories fails at its first git call%s",
 			config.BitbucketSecret, strings.Join(refused, ", "), note)
@@ -1122,131 +1056,6 @@ func doctorBitbucketTokenExpiry(lc *localcfg.Config) []doctorCheck {
 		}
 	}
 	return out
-}
-
-// bitbucketTokenRoots are the API roots the bundle's token is asked about: the
-// installation's own allow-list when it lists one (bitbucket_api_roots), and
-// Bitbucket's own API otherwise. It is the rule a cloud run is held to — the
-// token goes only to Bitbucket or to a root the owner listed (internal/runner's
-// checkBitbucketAPIRoot) — applied to the one check that spends the credential
-// from the operator's machine.
-//
-// Never whatever an environment variable names: an installation whose runs
-// point FUGARO_BITBUCKET_API_URL somewhere lists that root here, and a
-// variable nothing lists is a host the owner never allowed, which no read of a
-// credential may be pointed at.
-//
-// A listed root is held to the node's own rule (projectpolicy.
-// ValidBitbucketAPIRoots) before it is asked, because this file is not where a
-// root is validated: the publish that builds the node is. One the rule refuses
-// — http, which would send the token in clear, or userinfo, which is a
-// credential in the file — is a host no read of the bundle's token may be
-// pointed at, so it is dropped, and a repository whose every listed root was
-// dropped is left unanswered rather than refused: nothing was asked.
-func bitbucketTokenRoots(lc *localcfg.Config) []string {
-	if lc != nil && len(lc.BitbucketAPIRoots) > 0 {
-		out := make([]string, 0, len(lc.BitbucketAPIRoots))
-		for _, root := range lc.BitbucketAPIRoots {
-			if projectpolicy.ValidBitbucketAPIRoots([]string{root}) == nil {
-				out = append(out, root)
-			}
-		}
-		return out
-	}
-	return []string{bitbucketAPIURL}
-}
-
-// tokenAnswer is what asking a repository's roots said about the token.
-type tokenAnswer int
-
-const (
-	// tokenUnanswered: no root accepted the token and none refused it — every
-	// root the check reached failed to answer (a network that is down, an
-	// outage, a rate limit). It is a fact doctor reports, never an answer
-	// about the credential.
-	tokenUnanswered tokenAnswer = iota
-	tokenAccepted
-	tokenRefused
-	// tokenNotCovered: every root answered 404 about a token whose reach a 404
-	// decides, which is a project token's alone — Bitbucket answers it for a
-	// repository of another project, and the service's own lookup reads it as
-	// "this token does not reach that repository" and goes on to the next
-	// candidate (bbtokens.ProjectLookup). For a repository or workspace token a
-	// 404 is a refusal, and never this.
-	tokenNotCovered
-)
-
-// askTokenAtRoots asks each root the token may be sent to, and answers accepted
-// as soon as one accepts it: an installation may list more than one root, and
-// the token is good for the runs that use that one. Refused is *every* root
-// refusing — a single root in the common case — so a listed root that is down
-// leaves the answer unanswered rather than refused, which is what keeps a
-// working token from being sent to be rotated. Each root is asked with the
-// client of the check, whose timeout bounds the request.
-//
-// notCoveredOn404 is the one thing the caller decides, and it is the record's
-// own rule: true for a project token, whose reach a 404 decides (tokenNotCovered
-// says why), and false for every other record, whose 404 is a refusal.
-func askTokenAtRoots(ctx context.Context, roots []string, workspace, slug, token string, notCoveredOn404 bool) tokenAnswer {
-	refused, missed, answered := 0, 0, 0
-	for _, root := range roots {
-		p, err := bitbucket.New(bitbucket.Options{Workspace: workspace, Slug: slug, Token: token,
-			BaseURL: root, HTTP: bitbucketAPIClient})
-		if err != nil {
-			continue
-		}
-		answered++
-		switch _, err = p.Repository(ctx); {
-		case err == nil:
-			return tokenAccepted
-		case isBitbucketNotFound(err) && notCoveredOn404:
-			missed++
-		case isBitbucketRefusal(err):
-			refused++
-		}
-	}
-	if answered == 0 {
-		return tokenUnanswered
-	}
-	switch {
-	case refused == answered:
-		return tokenRefused
-	case missed == answered:
-		return tokenNotCovered
-	}
-	return tokenUnanswered
-}
-
-// isBitbucketRefusal reports whether Bitbucket answered about the credential
-// rather than about itself: 401 and 403 are the token being rejected, and 404
-// is a repository the token may not see, which is what Bitbucket answers for
-// one it cannot reach — and a run that cannot see its repository fails at its
-// first git call exactly as one with a rejected token does. Every other status
-// is Bitbucket failing to answer (a 5xx, a 429, a redirect that did not land),
-// and reporting one of those as a refused token would send the operator to
-// rotate a credential that works.
-//
-// The body is never part of the message: it is Bitbucket's text about a
-// request that carried a credential.
-func isBitbucketRefusal(err error) bool {
-	var se *httpjson.StatusError
-	if !errors.As(err, &se) {
-		return false
-	}
-	switch se.Status {
-	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
-		return true
-	}
-	return false
-}
-
-// isBitbucketNotFound reports whether Bitbucket answered 404: the repository is
-// not there, or the credential asking cannot see it. For a project token the two
-// are one answer — the token does not reach that repository — which is what
-// separates it from the refusals isBitbucketRefusal names.
-func isBitbucketNotFound(err error) bool {
-	var se *httpjson.StatusError
-	return errors.As(err, &se) && se.Status == http.StatusNotFound
 }
 
 // doctorBitbucketDirect is doctor's "bitbucket-direct" check: this checkout's

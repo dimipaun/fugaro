@@ -33,7 +33,6 @@ import (
 // secretsAllowOptions is what the pair takes. Neither form has a flag that
 // carries a value: the value is `secrets set`'s, and this file never reads one.
 type secretsAllowOptions struct {
-	proxy bool
 	// allRepos is `secrets allow --all-repos`: the record's own member that
 	// admits every repository enrolled in the project, whatever its owner —
 	// the one reach the operator-local block's owner-literal rule has no
@@ -59,14 +58,7 @@ while the owner segment is literal (one project secret is one owner's
 credential). A pattern means every repository it matches, now and later, so
 adding one is a widening: it is one more repository the value is mounted in.
 
-With --proxy, and no PATTERN, this writes project_secrets.NAME.proxy on its
-own: the Bitbucket token's switch for the credentials service, which is also a
-widening, because it hands the token to the service rather than to the job.
---proxy=false takes the switch away again and is the one form here that is not
-a widening. --proxy is refused for a workflow secret, whose entry holds no such
-member (D493, D1275).
-
-Adding a repository or turning the switch on is the owner's own step: it asks
+Adding a repository is the owner's own step: it asks
 nothing at your own terminal, and a coding agent's session is refused it, with
 the command to run yourself (D1552). This whole family is refused in a session,
 and no flag lifts it. Nothing here reads or prints a value.
@@ -85,7 +77,6 @@ not before it.`,
 			return runSecretsAllowDeny(cmd, o, args[0], args[1:], true)
 		},
 	}
-	cmd.Flags().BoolVar(&o.proxy, "proxy", false, "set project_secrets.NAME.proxy, the Bitbucket token's switch for the credentials service (--proxy=false turns it off)")
 	cmd.Flags().BoolVar(&o.allRepos, "all-repos", false, "admit every repository enrolled in the project, whatever its owner, in the name's project record entry (--all-repos=false takes it away); it names no local pattern and is not written to the local block")
 	return cmd
 }
@@ -133,16 +124,10 @@ not before it.`,
 func runSecretsAllowDeny(cmd *cobra.Command, o secretsAllowOptions, name string, patterns []string, allow bool) error {
 	so := secretsOptions{denyDataTo: patterns, yes: o.yes, form: "deny"}
 	if allow {
-		// A name with no pattern, no switch and no --all-repos names nothing to
-		// write: the switch and the record's all-repos member are the two other
-		// things this form can turn, and a run that reached secretsSetPolicy
-		// with everything empty would take the switch away (--proxy=false's own
-		// edit) for a person who asked for none of them.
-		if len(patterns) == 0 && !cmd.Flags().Changed("proxy") && !cmd.Flags().Changed("all-repos") {
-			return userErr("secrets allow %s names neither a repository to add, the switch to turn on, nor --all-repos: pass one or more PATTERNs (a repository as owner/name, with * inside a segment allowed), --proxy to set %s.proxy, or --all-repos to admit every repository of the project",
-				pluginwire.Printable(name), pluginwire.Printable(secretsBlockProject+"."+name))
+		if len(patterns) == 0 && !cmd.Flags().Changed("all-repos") {
+			return userErr("secrets allow %s needs a PATTERN (owner/name, * inside a segment) or --all-repos", pluginwire.Printable(name))
 		}
-		so = secretsOptions{allowDataTo: patterns, proxy: o.proxy, allRepos: o.allRepos, allReposSet: cmd.Flags().Changed("all-repos"), yes: o.yes, form: "allow"}
+		so = secretsOptions{allowDataTo: patterns, allRepos: o.allRepos, allReposSet: cmd.Flags().Changed("all-repos"), yes: o.yes, form: "allow"}
 	}
 	return secretsSetPolicy(cmd, so, name)
 }

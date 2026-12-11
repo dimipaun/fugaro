@@ -1819,7 +1819,7 @@
           "default": "unset = nobody"
         },
         "workflow_secrets.*.proxy": {
-          "default": "unset = none: refused, D1275"
+          "default": "unset = none: read by nothing"
         },
         "workflows.*.ab.reviewer_arm": {
           "default": "unset = none: the workflow asks for no A/B reviewer arm"

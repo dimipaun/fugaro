@@ -711,7 +711,7 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 	// one line when it is passed (repoFlagNote). It keeps its meaning: PATH's
 	// repository's own records, and no project-level Terraform.
 	f.BoolVar(&o.repo, "repo", false, "with PATH: converge the repository of the checkout at PATH (default: the current directory) instead of the installation")
-	f.BoolVar(&o.checkApp, "check-github-app", false, "no effect on setup/update (refused in a coding agent's session): run `"+selfCommand()+" doctor --check-github-app`")
+	f.BoolVar(&o.checkApp, "check-github-app", false, "no effect on setup/update (refused in a coding agent's session): run `fugaro doctor --check-github-app`")
 	f.StringVar(&o.githubAppID, "github-app-id", "", "the GitHub App's ID, for a GitHub repository (not a secret; recorded in the local config; "+d.name+" asks once at a terminal)")
 	// The other door's flags are declared above and hidden here: a user
 	// reading this door's help must not be offered a flag it refuses, and
@@ -1033,9 +1033,7 @@ type initRun struct {
 	// the last reading left on it, and credsRecord is what carries that answer
 	// to this run's second door — and the warning it prints is why.
 	// credsBitbucket is the same reading's other answer, whether the bundle
-	// holds the upstream Bitbucket token, which the gate on the flip's drop
-	// reads before it applies a proxied repository's root
-	// (bundleBitbucketToken, update_proxied.go). credsBitbucketTyped is the
+	// holds the upstream Bitbucket token. credsBitbucketTyped is the
 	// same question about the named token family (D2350), which the proxy
 	// serves as readily (T15): S6's flip asks the two together
 	// (bundleHoldsBitbucketToken).
@@ -1063,16 +1061,6 @@ type initRun struct {
 	// project whose model calls ride the provider key serves its own model kind
 	// (update_route.go's modelServes).
 	credsProviderKey bool
-
-	// credsUnreadMarker is the marker of a session whose own rule kept the
-	// bundle unopened — a coding agent's session or a Fugaro run's own process
-	// (readCredentialsBundle's two refusals before the read) — and it is empty
-	// wherever a read was attempted, whether it answered or failed. The two are
-	// not the same fact to a caller: no reading may be JUDGED on, so the gate on
-	// the flip's drop goes on with a warning under a marker and refuses where the
-	// read failed, which is a state the person can be sent to fix
-	// (refuseTheProxiedDrop, update_proxied.go).
-	credsUnreadMarker string
 
 	// managed is true once this run read that the project it installs into
 	// is managed (managedProject): a guard refusal's text is then the managed

@@ -100,7 +100,7 @@ func secretsSetSettings(cmd *cobra.Command, o secretsOptions, name string) error
 	// unsaid (the value path's own "to store a value and change its policy, run
 	// the command twice" is the same rule, D1171).
 	if o.policyWrite(cmd) {
-		return userErr("--allow-data-to and --proxy write the entry that decides who may mount a secret's value, and %s write this machine's own records about secrets: this command does one write per run — pass one of the two, then repeat it with the other", secretsRecordFlags)
+		return userErr("--allow-data-to and %s are two writes: pass one, then the other", secretsRecordFlags)
 	}
 	// --layer is checked here rather than left to the resolver, which refuses an
 	// unknown layer by quoting it ("--layer %s: a write lands in one of …",

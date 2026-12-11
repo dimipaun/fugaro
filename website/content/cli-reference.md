@@ -3228,8 +3228,8 @@ failure is finished by the next one rather than undone.
 
 The credential is the settle-only one: an installation token scoped to the
 members' repositories, carrying pull requests write and nothing else, minted
-where the App's key is and taken back when the command ends. A repository whose
-provider is not GitHub is reported rather than written to.
+by the credentials service and taken back when the command ends. A repository
+whose provider is not GitHub is reported rather than written to.
 
 Exit codes: 0 whether or not the set settled — the report is the answer, and a
 set that is merely waiting is not a failure — 1 when the set named cannot be
@@ -3237,9 +3237,9 @@ read (no such run, a run in no change set), and 2 for a failure of the host.
 
 Nothing runs this on a schedule yet: the coordinator job's tick is `fugaro
 coordinator sweep`, which writes no pull request, so a change set's pull
-requests stay drafts until this command is run — by hand, in an environment
-holding the App's key (the coordinator job's own holds it where the sweep
-reads GitHub), or from a job wired to run it.
+requests stay drafts until this command is run — by hand, in the coordinator
+job's own environment (its identity is what the service admits), or from a
+job wired to run it.
 
 Usage: `fugaro coordinator settle`
 
@@ -3739,14 +3739,12 @@ each GitHub App the config records is installed on its repository with the
 permissions Fugaro's runs ask for: that is the one thing that reads a secret's
 value (the App's private key, with your own credentials, held in memory only to
 sign, never printed), and it is refused in a coding agent's session. With
---check-bitbucket-token, in your own terminal, it also reads the credentials
-service's bundle to see which Bitbucket tokens it holds and asks Bitbucket
-whether it still accepts each of them, one GET /repositories/<repo> per proxied
-repository and per token that serves it (the narrowest token covering a
-repository is the one a run of it is served by): a repository no token covers,
-and a token the credential state holds as broken, are named too. That too reads
-a secret's value (with your own credentials, in memory only, never printed) and
-is refused in a coding agent's session.
+--check-bitbucket-token, in your own terminal, it also asks the credentials
+service which Bitbucket tokens it holds and whether Bitbucket still accepts each
+of them: the service holds the tokens and answers a verdict per token, so no
+value reaches this machine (the narrowest token covering a repository is the one
+a run of it is served by); a repository no token covers, and a token the
+credential state holds as broken, are named too. It is refused in a coding agent's session.
 Otherwise it never prints a secret's value and never creates, enables or
 changes anything.
 
@@ -3811,8 +3809,8 @@ Flags:
 | Flag | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--all` | bool | `false` | no | print every check, the informational and audit lines included |
-| `--check-bitbucket-token` | bool | `false` | no | also check the credentials service's bundle holds a Bitbucket token and that Bitbucket still accepts every token it holds: reads the bundle with your own credentials, in memory only, for one GET /repositories/<repo> per proxied repository, with the token that repository's runs are served by (refused in a coding agent's session; GODEBUG=http2debug would print the token, so unset it) |
-| `--check-github-app` | bool | `false` | no | also check each recorded GitHub App is installed with the permissions runs ask for: reads the App's private key from Secret Manager with your own credentials, in memory only, for one signed token (refused in a coding agent's session; GODEBUG=http2debug would print the token, so unset it) |
+| `--check-bitbucket-token` | bool | `false` | no | also ask the credentials service which Bitbucket tokens it holds and whether Bitbucket still accepts each: one verdict per token, no value read here (refused in a coding agent's session) |
+| `--check-github-app` | bool | `false` | no | also check each recorded GitHub App is installed with the permissions runs ask for: the credentials service asks GitHub as the App and answers a verdict (refused in a coding agent's session) |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--dir` | string | `.` | no | a directory in the checkout, for the plugin wiring |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
@@ -8174,13 +8172,10 @@ removed). A repository the list already admits, a pattern included, is not
 offered: its runs are admitted already.
 
 The provider is GitHub's App by default: the repositories the App is installed
-on, read with the App's own credentials. Reading the App's private key is
---github-app-key: without it, nothing is read. Under it the key is read from
-the project's github-app-key secret with your own credentials and held in
-memory only to sign the App's 9-minute JWT (never printed, never passed as an
-argument, never in an error), and the flag is refused in a coding agent's
-session. The App ID is a number, not a secret: --github-app-id, or the one
-this machine's config already holds.
+on, listed by the credentials service, which signs as the App: this machine
+reads no key. Listing is --github-app-key: without it, nothing is asked, and
+the flag is refused in a coding agent's session. The App ID is a number, not
+a secret: --github-app-id, or the one this machine's config already holds.
 
 --bitbucket <workspace> lists that workspace's repositories instead, through
 Bitbucket's own API, and --bitbucket-project narrows the listing to one
@@ -8204,7 +8199,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `--github-app-id` | string | "" | no | the GitHub App's ID (a number, not a secret); default: the one this machine's config holds |
-| `--github-app-key` | bool | `false` | no | read the project's GitHub App private key from Secret Manager to ask GitHub (your own credentials; refused in a coding agent's session) |
+| `--github-app-key` | bool | `false` | no | list the GitHub App's repositories through the credentials service (refused in a coding agent's session) |
 | `-h`, `--help` | bool | `false` | no | help for sync |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
@@ -10073,14 +10068,7 @@ while the owner segment is literal (one project secret is one owner's
 credential). A pattern means every repository it matches, now and later, so
 adding one is a widening: it is one more repository the value is mounted in.
 
-With --proxy, and no PATTERN, this writes project_secrets.NAME.proxy on its
-own: the Bitbucket token's switch for the credentials service, which is also a
-widening, because it hands the token to the service rather than to the job.
---proxy=false takes the switch away again and is the one form here that is not
-a widening. --proxy is refused for a workflow secret, whose entry holds no such
-member (D493, D1275).
-
-Adding a repository or turning the switch on is the owner's own step: it asks
+Adding a repository is the owner's own step: it asks
 nothing at your own terminal, and a coding agent's session is refused it, with
 the command to run yourself (D1552). This whole family is refused in a session,
 and no flag lifts it. Nothing here reads or prints a value.
@@ -10103,7 +10091,6 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `--all-repos` | bool | `false` | no | admit every repository enrolled in the project, whatever its owner, in the name's project record entry (--all-repos=false takes it away); it names no local pattern and is not written to the local block |
 | `-h`, `--help` | bool | `false` | no | help for allow |
-| `--proxy` | bool | `false` | no | set project_secrets.NAME.proxy, the Bitbucket token's switch for the credentials service (--proxy=false turns it off) |
 
 Subcommands:
 
@@ -10342,15 +10329,12 @@ instead of reading one:
                                workflow_secrets.NAME.allow_data_to for a
                                name your local config holds there -- the
                                list of repositories the value is stored for
-  --proxy[=true|false]         set project_secrets.NAME.proxy, the Bitbucket
-                               token's switch for the credentials service
 
 NAME must be one of the reserved names above, or a name your local config
 already holds in workflow_secrets (that block can hold no reserved name),
-and --repo cannot be combined with either flag: the entry is the project's
-own and no repository owns it. --proxy is refused for a workflow secret,
-because no workflow_secrets entry holds the switch. Adding a repository to
-the list, or turning proxy on, is a widening: it is the owner's own step,
+and --repo cannot be combined with the flag: the entry is the project's
+own and no repository owns it. Adding a repository to
+the list is a widening: it is the owner's own step,
 asked nothing at your own terminal, and a coding agent's session is refused
 it with the command to run yourself (D1552). --dry-run
 says what the write would do and writes nothing, and --json prints that as
@@ -10392,7 +10376,7 @@ drop a root you put there:
 takes one back out, and clearing the rotation period is
 `fugaro secrets set --rotation-days 0`, which records "no period" —
 the value the row itself reads as none. --repo and --project-wide are refused
-beside these flags, and so are --allow-data-to and --proxy: a record has no
+beside these flags, and so is --allow-data-to: a record has no
 repository's copy, and the policy entry is a write of its own run — run the
 command twice to change both.
 
@@ -10420,7 +10404,6 @@ Flags:
 | `--layer` | string | "" | no | the layer a record is written in (local, project, repo); these records are the local config's, so local is the layer they take |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--project-wide` | bool | `false` | no | the default for a name that has a project-wide meaning, accepted as a synonym so existing scripts keep working (cannot be combined with --repo) |
-| `--proxy` | bool | `false` | no | set project_secrets.NAME.proxy, the Bitbucket token's switch for the credentials service (--proxy=false turns it off) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--remove-bitbucket-api-root` | stringSlice | `[]` | no | take an API root out of bitbucket_api_roots, the same value the add flag takes; the key goes with the last root, and removing a root the list does not hold changes nothing |
 | `--repo` | string | "" | no | work on one repository's own copy, given as owner/name or a path inside its checkout (no value: this checkout's origin); without it, a name that has a project-wide meaning is stored and listed project-wide |
@@ -11294,7 +11277,7 @@ Flags:
 | `--budget-admin` | stringArray | `[]` | no | with --firebase-project: an IAM member who may change caps and kill switches besides the GCP project's owners and editors (repeatable; default: the local config's terraform.budget_admins) |
 | `--budget-currency` | string | "" | no | the budget's currency, such as USD |
 | `--budget-mode` | string | "" | no | with --firebase-project: observe or enforce: the jobs' budget mode in the project config, and the project-wide mode in the database (an absent one is seeded observe) |
-| `--check-github-app` | bool | `false` | no | let the GitHub App pre-check read the App's private key from Secret Manager with your own credentials (held in memory only, for one signed token; refused in a coding agent's session; GODEBUG=http2debug would print the token, so unset it); without it setup checks only with the key you typed in this run |
+| `--check-github-app` | bool | `false` | no | no effect on setup/update (refused in a coding agent's session): run `fugaro doctor --check-github-app` |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--config-only` | bool | `false` | no | only write the local config, from the installation's outputs (else the flags) |
 | `--coordinator` | bool | `false` | no | with --firebase-project, opt the installation in to the coordinator's aggregation job (docs/coordinator, P5): the fugaro-coordinator service account, its roles/firebasedatabase.admin on the Firebase project (IAM cannot scope it to the coordinator's subtree; the job's own code does), roles/storage.objectViewer on the runs bucket, and — once the history image exists and the local config records a GitHub App ID — the Cloud Run job that holds the App key, its accessor on that one secret and a Scheduler job that runs it every 15 minutes. Nothing creates any of it by default. The opt-in is recorded in the local config (terraform.coordinator) once the apply has created the account, so later runs keep it. No flag covers it, it is confirmed at a real terminal, and a coding agent's session is refused. It excludes --repo and the flags that only read or only stop (--forget, --print-vars, --config-only, --publish-config) |
@@ -11588,7 +11571,7 @@ Flags:
 | `--budget-currency` | string | "" | no | the budget's currency, such as USD |
 | `--budget-mode` | string | "" | no | with --firebase-project: observe or enforce: the jobs' budget mode in the project config, and the project-wide mode in the database (an absent one is seeded observe) |
 | `--check` | bool | `false` | no | read-only: write nothing, run no claude command and read each repository through the credentials service, print what each step of update would do, and exit 1 when anything is stale. fugaro update --check takes no PATH, and the converge's own flags are refused rather than ignored, because this mode runs none of them. The rules and the policy steps are skipped with a note naming the command that answers them: the deployed rules generation and the published policy node live in the cloud, and reading either is the call this flag does not make |
-| `--check-github-app` | bool | `false` | no | let the GitHub App pre-check read the App's private key from Secret Manager with your own credentials (held in memory only, for one signed token; refused in a coding agent's session; GODEBUG=http2debug would print the token, so unset it); without it update checks only with the key you typed in this run |
+| `--check-github-app` | bool | `false` | no | no effect on setup/update (refused in a coding agent's session): run `fugaro doctor --check-github-app` |
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--config-only` | bool | `false` | no | only write the local config, from the installation's outputs (else the flags) |
 | `--coordinator` | bool | `false` | no | with --firebase-project, opt the installation in to the coordinator's aggregation job (docs/coordinator, P5): the fugaro-coordinator service account, its roles/firebasedatabase.admin on the Firebase project (IAM cannot scope it to the coordinator's subtree; the job's own code does), roles/storage.objectViewer on the runs bucket, and — once the history image exists and the local config records a GitHub App ID — the Cloud Run job that holds the App key, its accessor on that one secret and a Scheduler job that runs it every 15 minutes. Nothing creates any of it by default. The opt-in is recorded in the local config (terraform.coordinator) once the apply has created the account, so later runs keep it. No flag covers it, it is confirmed at a real terminal, and a coding agent's session is refused. It excludes --repo and the flags that only read or only stop (--forget, --print-vars, --config-only, --publish-config) |
