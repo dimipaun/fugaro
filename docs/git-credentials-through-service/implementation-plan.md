@@ -117,13 +117,23 @@ Two releases (D3906): **release 1** (G1–G16b, G25) moves every reader and writ
 - Commit: `cli: person Bitbucket reads go through the proxy (D3903)`.
 - Reviewer tier: opus, independent review.
 
+### G6a: the orchestrator reads git through the service (tier medium)
+- Acceptance: the orchestrator class (`VerifyOrchestrator`, the service's own audience) is admitted on the GitHub read mint, minted `CoordinatorTokenPermissions` (pull requests and metadata, read), and on the Bitbucket proxy's person half for `pr_read` alone; every other call is refused `call_not_allowed`. Repository scope, run-identity refusal, audit line before the token or the upstream call, the second line on a failure and the service's 503 refusals are the existing routes' (R3, owner ruling 2026-12-11).
+- Files: `internal/credsvc/githubread.go`, `internal/credsvc/bitbucketproxy_person.go`, `internal/credsvc/orchestratorread_test.go` (new). No client changes: triage uses `github.ServiceReadTokens` and `bitbucket.PersonProxy` with the daemon's identity token.
+- Tests: `TestOrchestratorGitHubReadIsNarrowAndAudited`, `TestOrchestratorGitHubReadRefusals`, `TestOrchestratorProxyReadsOnePullRequest`, `TestOrchestratorProxyRefusesEverythingElse`.
+- Command: `go test ./internal/credsvc/ -count=1`.
+- Red step: `TestOrchestratorGitHubReadIsNarrowAndAudited` fails with the orchestrator refused as `unverified_job_identity`.
+- Depends on: G1 (one file: `bitbucketproxy_person.go`), G1b (one file: `githubread.go`).
+- Commit: `credsvc: the orchestrator reads git through the service (G6a)`.
+- Reviewer tier: opus, independent review.
+
 ### G6: environment-only readers (tier small)
-- Acceptance: `image_survey.go` and `checkoutJobRepos` open providers through `openRepoProvider`; the orchestrator's triage reads through the orchestrator class's routes (`orchestrator_mergeread.go`); none reads an exported key (R3).
+- Acceptance: `image_survey.go` and `checkoutJobRepos` open providers through `openRepoProvider`; the orchestrator's triage reads through the orchestrator class's reads (G6a); none reads an exported key (R3).
 - Files: `internal/cli/orchestrator_triage.go`, `internal/cli/image_survey.go`, `internal/cli/update_jobimages.go`, `internal/cli/env_readers_test.go` (new).
 - Tests: `TestEnvReadersIgnoreExportedKeys`, `TestTriageReadsAsTheOrchestrator`.
 - Command: `go test ./internal/cli/ -run 'TestEnvReadersIgnore|TestTriageReadsAs' -count=1`.
 - Red step: `TestEnvReadersIgnoreExportedKeys` fails while `OpenProvider(os.Environ())` is called.
-- Depends on: G4 (uses the Bitbucket arm of `openRepoProvider`).
+- Depends on: G4 (uses the Bitbucket arm of `openRepoProvider`), G6a (the orchestrator is admitted on the reads).
 - Commit: `cli: no command reads a git key from the environment`.
 - Reviewer tier: opus, independent review.
 
@@ -273,7 +283,7 @@ Two releases (D3906): **release 1** (G1–G16b, G25) moves every reader and writ
 - Tests: the Docs filter.
 - Command: `go test ./internal/cli/ -run Docs -count=1`.
 - Red step: a pinned sentence changed in one place only fails.
-- Depends on: G4–G10, G10b, G11, G12b, G12c, G13a, G13b, G13c, G14, G15, G25 (every release-1 task lands before the cut).
+- Depends on: G4–G10, G6a, G10b, G11, G12b, G12c, G13a, G13b, G13c, G14, G15, G25 (every release-1 task lands before the cut).
 - Commit: `docs: git credentials have one holder`.
 - Reviewer tier: opus, independent review.
 
@@ -414,7 +424,7 @@ Two releases (D3906): **release 1** (G1–G16b, G25) moves every reader and writ
 | Level | Tasks |
 | --- | --- |
 | 0 | G1, G1b, G11, G12, G14, G15, G25 |
-| 1 | G1c, G2, G12b, G12c |
+| 1 | G1c, G2, G6a, G12b, G12c |
 | 2 | G3, G4, G5, G7, G13a, G13b |
 | 3 | G6, G8, G9, G10b, G13c |
 | 4 | G10 |
@@ -429,7 +439,7 @@ Critical path (from `fugaro plan graph`): G1 → G2 → G3 → G10b → G10 → 
 
 **Edges broken:** none. **Edges kept:** each with its reason in the graph. **Considered and declined:** a contract over the person routes (client stubs, dispatch in an integration task) would let G2 and G3 start beside G1; the release boundary between G16b and G20 dominates the wall clock, and `fugaro plan graph` reported no gain for that break in round 0, so none is taken. The decoupling switch (`planning.decoupling`) is on.
 
-**Shared files:** no level holds two writers of one file. Files written at more than one level: `internal/credsvc/server.go` (G1, G2, G3, G10b, G22a), `internal/credsvc/scope_installation.go` (G1, G22a), `internal/projectpolicy/bitbucket.go` (G12, G13a), `internal/cli/catalog_provider.go` (G4, G24), `internal/cli/doctor_brokering.go` (G12c, G9), `internal/cli/init.go` (G8, G24b), `internal/cli/update_repos_read.go` (G5, G22c), `internal/cli/orchestrator_mergeread.go` (G22c), `internal/cli/creds.go` (G15, G22b), `internal/cli/update_in_flight.go` (G13c, G21), `docs/design/update-in-flight.md` (G13c, G21), `internal/cli/secrets_git.go` (G15, G23), `deploy/terraform/terraform_test.go` (G20, G20b), `deploy/terraform/secret_readers_test.go` (G20e, G20b), `docs/git-providers.md` (G16a, G20d, G23), `SECURITY.md` and `website/content/security.md` (G16a, G23), `docs/gcp-live-checklist.md` (G16b, G23), `.claude/rules/credentials-service.md` (G16b, G20d).
+**Shared files:** no level holds two writers of one file. Files written at more than one level: `internal/credsvc/server.go` (G1, G2, G3, G10b, G22a), `internal/credsvc/scope_installation.go` (G1, G22a), `internal/credsvc/bitbucketproxy_person.go` (G1, G6a), `internal/credsvc/githubread.go` (G1b, G6a), `internal/projectpolicy/bitbucket.go` (G12, G13a), `internal/cli/catalog_provider.go` (G4, G24), `internal/cli/doctor_brokering.go` (G12c, G9), `internal/cli/init.go` (G8, G24b), `internal/cli/update_repos_read.go` (G5, G22c), `internal/cli/orchestrator_mergeread.go` (G22c), `internal/cli/creds.go` (G15, G22b), `internal/cli/update_in_flight.go` (G13c, G21), `docs/design/update-in-flight.md` (G13c, G21), `internal/cli/secrets_git.go` (G15, G23), `deploy/terraform/terraform_test.go` (G20, G20b), `deploy/terraform/secret_readers_test.go` (G20e, G20b), `docs/git-providers.md` (G16a, G20d, G23), `SECURITY.md` and `website/content/security.md` (G16a, G23), `docs/gcp-live-checklist.md` (G16b, G23), `.claude/rules/credentials-service.md` (G16b, G20d).
 
 **Estimate:** fugaro 0.37.0's `plan graph` printed no estimate line for this plan (its output carries levels and the critical path only), so none is quoted; any figure would be informational and reserve no budget. 37 runs, each with an independent security review.
 
