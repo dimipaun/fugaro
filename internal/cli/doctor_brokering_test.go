@@ -3,18 +3,11 @@ package cli
 //fugaro:labels doctor
 
 import (
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,8 +17,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
-	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
-	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -382,75 +373,6 @@ func policyNodeWithVerifiers(t *testing.T, verifiers string) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSuffix(string(base), "}") + `,"verifier_accounts":` + verifiers + "}"
-}
-
-// bitbucketAnswer stands in for what an API root answers the token check: one
-// call per proxied repository — GET /repositories/<workspace>/<slug> — and
-// nothing else, which the counter pins.
-func bitbucketAnswer(status int, calls *atomic.Int64) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		if status != http.StatusOK {
-			http.Error(w, `{"error":{"message":"refused"}}`, status)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"is_private":true}`)
-	}
-}
-
-// bitbucketFake stands in for Bitbucket's own API.
-func bitbucketFake(t *testing.T, status int) (*httptest.Server, *atomic.Int64) {
-	t.Helper()
-	var calls atomic.Int64
-	srv := httptest.NewServer(bitbucketAnswer(status, &calls))
-	t.Cleanup(srv.Close)
-	return srv, &calls
-}
-
-// bitbucketFakeTLS is bitbucketFake over TLS, and it is what a test lists in
-// bitbucket_api_roots: the rule a listed root is held to admits https alone
-// (projectpolicy.ValidBitbucketAPIRoots), so a root a test wants the check to
-// ask has to answer over TLS.
-func bitbucketFakeTLS(t *testing.T, status int) (*httptest.Server, *atomic.Int64) {
-	t.Helper()
-	var calls atomic.Int64
-	srv := httptest.NewTLSServer(bitbucketAnswer(status, &calls))
-	t.Cleanup(srv.Close)
-	return srv, &calls
-}
-
-// useBitbucketRoot points the token check at root for one test. The root is a
-// package variable and never whatever an environment variable names: a run's
-// root is the published policy's to choose, and a check that reads a credential
-// with the operator's own identity asks the forge the token was issued for.
-func useBitbucketRoot(t *testing.T, root string, client *http.Client) {
-	t.Helper()
-	oldURL, oldHTTP := bitbucketAPIURL, bitbucketAPIClient
-	bitbucketAPIURL, bitbucketAPIClient = root, client
-	t.Cleanup(func() { bitbucketAPIURL, bitbucketAPIClient = oldURL, oldHTTP })
-}
-
-// useBitbucketClient points only the token check's HTTP client, for the tests
-// whose installation lists its roots: those are asked instead of the default
-// one, so the client has to trust them and the default root is left alone.
-func useBitbucketClient(t *testing.T, client *http.Client) {
-	t.Helper()
-	old := bitbucketAPIClient
-	bitbucketAPIClient = client
-	t.Cleanup(func() { bitbucketAPIClient = old })
-}
-
-// bitbucketRootsClient trusts the test servers it is given, which the check's
-// own client has to: a listed root answers over TLS, with a certificate that is
-// the test server's own.
-func bitbucketRootsClient(t *testing.T, servers ...*httptest.Server) *http.Client {
-	t.Helper()
-	pool := x509.NewCertPool()
-	for _, s := range servers {
-		pool.AddCert(s.Certificate())
-	}
-	return &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
 }
 
 // pinDoctorNow makes the age checks measure against now for one test.
@@ -1184,16 +1106,13 @@ func TestDoctorNamesTheMissingHalfNotNotConfigured(t *testing.T) {
 }
 
 // TestDoctorBrokeringBundleBitbucketToken: the bundle's own check, and the
-// flag that gates it. Without --check-bitbucket-token the document is never
-// read — the flag is what `creds ls` is refused for in an agent's session — and
-// with it a bundle that holds no token is a warning exactly because a proxied
-// repository is waiting for one.
+// flag that gates it. Without --check-bitbucket-token the service is never
+// asked, and with it a service that holds no token is a warning exactly
+// because a proxied repository is waiting for one.
 func TestDoctorBrokeringBundleBitbucketToken(t *testing.T) {
 	t.Run("held", func(t *testing.T) {
 		r := newBrokeringRig(t)
-		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-		srv, calls := bitbucketFake(t, http.StatusOK)
-		useBitbucketRoot(t, srv.URL, srv.Client())
+		useTokenCheck(t, tokenAccepted(config.BitbucketSecret))
 
 		o, err := r.doctor(t, "--check-bitbucket-token")
 		if err != nil {
@@ -1207,14 +1126,11 @@ func TestDoctorBrokeringBundleBitbucketToken(t *testing.T) {
 		if len(vs) != 1 || !vs[0].OK {
 			t.Fatalf("bitbucket-token-valid = %+v, want one ok check", vs)
 		}
-		if calls.Load() != 1 {
-			t.Errorf("Bitbucket was asked %d time(s), want one GET per proxied repository", calls.Load())
-		}
 	})
 
 	t.Run("holds none", func(t *testing.T) {
 		r := newBrokeringRig(t)
-		r.putBundle(t, config.AnthropicSecret+": "+credsValue(t, "model")+"\n")
+		useTokenCheck(t)
 
 		o, err := r.doctor(t, "--check-bitbucket-token")
 		if err != nil {
@@ -1231,269 +1147,51 @@ func TestDoctorBrokeringBundleBitbucketToken(t *testing.T) {
 			t.Errorf("the fix does not name the command that stores it: %q", cs[0].Fix)
 		}
 		if vs := checksByID(o, "bitbucket-token-valid"); len(vs) != 0 {
-			t.Errorf("Bitbucket was asked with no token to ask with: %+v", vs)
+			t.Errorf("a verdict was reported with no token held: %+v", vs)
 		}
 	})
 
-	t.Run("never read without the flag", func(t *testing.T) {
+	t.Run("never asked without the flag", func(t *testing.T) {
 		r := newBrokeringRig(t)
-		bundle := r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
+		svc := useTokenCheck(t, tokenAccepted(config.BitbucketSecret))
 
 		o, err := r.doctor(t)
 		if err != nil {
 			t.Fatalf("doctor: %v", err)
 		}
 		if cs := checksByID(o, "bundle-bitbucket-token"); len(cs) != 0 {
-			t.Errorf("the bundle was read without --check-bitbucket-token: %+v", cs)
+			t.Errorf("the tokens were checked without --check-bitbucket-token: %+v", cs)
 		}
 		if vs := checksByID(o, "bitbucket-token-valid"); len(vs) != 0 {
 			t.Errorf("Bitbucket was asked without --check-bitbucket-token: %+v", vs)
 		}
-		for _, id := range r.sm.Accessed() {
-			if id == bundle {
-				t.Errorf("the bundle's value was read without --check-bitbucket-token")
-			}
+		if svc.calls() != 0 {
+			t.Errorf("the check route was asked %d time(s) without the flag", svc.calls())
 		}
 	})
 }
 
-// TestDoctorBrokeringBitbucketTokenValid: what Bitbucket's own answer is worth.
-// A token it refuses (401, 403, 404) is a warning — every run of that
-// repository fails at its first git call — while a Bitbucket that cannot be
-// reached at all is information: the check reports what it could not ask
-// rather than blaming a token nobody asked about.
+// TestDoctorBrokeringBitbucketTokenValid: what the service's verdict is worth.
+// A token Bitbucket refuses is a warning, with the repository it serves named
+// — every run of it fails at its first git call.
 func TestDoctorBrokeringBitbucketTokenValid(t *testing.T) {
-	t.Run("refused", func(t *testing.T) {
-		r := newBrokeringRig(t)
-		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-		srv, calls := bitbucketFake(t, http.StatusUnauthorized)
-		useBitbucketRoot(t, srv.URL, srv.Client())
+	r := newBrokeringRig(t)
+	useTokenCheck(t, tokenRefusedBy(config.BitbucketSecret, "Bitbucket refused the token"))
 
-		o, err := r.doctor(t, "--check-bitbucket-token")
-		if err != nil {
-			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
-		}
-		vs := checksByID(o, "bitbucket-token-valid")
-		if len(vs) != 1 || vs[0].OK || vs[0].Severity != "warning" {
-			t.Fatalf("bitbucket-token-valid = %+v, want one warning", vs)
-		}
-		if !strings.Contains(vs[0].Problem, "workspace-a/repo-a") {
-			t.Errorf("the warning does not name the repository: %q", vs[0].Problem)
-		}
-		if !strings.Contains(vs[0].Fix, "creds set "+config.BitbucketSecret) {
-			t.Errorf("the fix does not name the command that replaces it: %q", vs[0].Fix)
-		}
-		if calls.Load() != 1 {
-			t.Errorf("Bitbucket was asked %d time(s), want one GET per proxied repository", calls.Load())
-		}
-	})
-
-	t.Run("Bitbucket failing rather than refusing", func(t *testing.T) {
-		// A 5xx or a 429 is Bitbucket (or what stands in front of it) failing
-		// to answer, not the token being rejected: calling it a refusal would
-		// send the operator to rotate a credential that works.
-		for _, status := range []int{http.StatusBadGateway, http.StatusTooManyRequests} {
-			r := newBrokeringRig(t)
-			r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-			srv, _ := bitbucketFake(t, status)
-			useBitbucketRoot(t, srv.URL, srv.Client())
-
-			o, err := r.doctor(t, "--check-bitbucket-token")
-			if err != nil {
-				t.Fatalf("doctor: %v", err)
-			}
-			vs := checksByID(o, "bitbucket-token-valid")
-			if len(vs) != 1 || vs[0].OK || vs[0].Severity != "info" {
-				t.Fatalf("HTTP %d: bitbucket-token-valid = %+v, want one informational line", status, vs)
-			}
-			if !strings.Contains(vs[0].Problem, "could not be asked") {
-				t.Errorf("HTTP %d: the line does not say the question went unanswered: %q", status, vs[0].Problem)
-			}
-		}
-	})
-
-	t.Run("unreachable", func(t *testing.T) {
-		r := newBrokeringRig(t)
-		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-		// A closed port: the call is not made at all, which is not Bitbucket
-		// answering about the token.
-		useBitbucketRoot(t, "http://127.0.0.1:1", nil)
-
-		o, err := r.doctor(t, "--check-bitbucket-token")
-		if err != nil {
-			t.Fatalf("doctor: %v", err)
-		}
-		vs := checksByID(o, "bitbucket-token-valid")
-		if len(vs) != 1 || vs[0].OK || vs[0].Severity != "info" {
-			t.Fatalf("bitbucket-token-valid = %+v, want one informational line", vs)
-		}
-		if !strings.Contains(vs[0].Problem, "could not be asked") {
-			t.Errorf("the line does not say the question was not asked: %q", vs[0].Problem)
-		}
-	})
-
-	// The installation with a root of its own: its runs send the token there
-	// (bitbucket_api_roots is the owner's allow-list, and the run is held to
-	// it), so that root is where the token is asked about — and Bitbucket's own
-	// API, which never issued a token for such an installation, is not asked at
-	// all. Asking it is the false "refused, rotate": the refusal is about a
-	// forge the installation does not use.
-	t.Run("a root the installation lists", func(t *testing.T) {
-		r := newBrokeringRig(t)
-		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-		mine, mineCalls := bitbucketFakeTLS(t, http.StatusOK)
-		addLocalLines(t, r.doctorRig, "bitbucket_api_roots:\n  - "+mine.URL+"\n")
-		def, defCalls := bitbucketFake(t, http.StatusUnauthorized)
-		useBitbucketRoot(t, def.URL, bitbucketRootsClient(t, mine))
-
-		o, err := r.doctor(t, "--check-bitbucket-token")
-		if err != nil {
-			t.Fatalf("doctor: %v", err)
-		}
-		vs := checksByID(o, "bitbucket-token-valid")
-		if len(vs) != 1 || !vs[0].OK {
-			t.Fatalf("bitbucket-token-valid = %+v, want one ok check: the listed root accepts the token", vs)
-		}
-		if mineCalls.Load() != 1 {
-			t.Errorf("the root the installation lists was asked %d time(s), want one GET per proxied repository", mineCalls.Load())
-		}
-		if defCalls.Load() != 0 {
-			t.Errorf("Bitbucket's own API was asked %d time(s), want none: the installation lists a root of its own", defCalls.Load())
-		}
-	})
-
-	// And the same installation with a token the listed root refuses is the
-	// warning it should be: honouring the allow-list is not believing it.
-	t.Run("a root the installation lists refuses the token", func(t *testing.T) {
-		r := newBrokeringRig(t)
-		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-		mine, _ := bitbucketFakeTLS(t, http.StatusUnauthorized)
-		addLocalLines(t, r.doctorRig, "bitbucket_api_roots:\n  - "+mine.URL+"\n")
-		useBitbucketClient(t, bitbucketRootsClient(t, mine))
-
-		o, err := r.doctor(t, "--check-bitbucket-token")
-		if err != nil {
-			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
-		}
-		vs := checksByID(o, "bitbucket-token-valid")
-		if len(vs) != 1 || vs[0].OK || vs[0].Severity != "warning" {
-			t.Fatalf("bitbucket-token-valid = %+v, want one warning", vs)
-		}
-		if !strings.Contains(vs[0].Fix, "creds set "+config.BitbucketSecret) {
-			t.Errorf("the fix does not name the command that replaces the token: %q", vs[0].Fix)
-		}
-	})
-
-	// More than one listed root: the token is good for the runs that use the
-	// root that accepts it, so a root that refuses does not make it a refusal —
-	// and a root that does not answer leaves the question unanswered rather
-	// than refused, which is the rule the single-root states keep.
-	t.Run("two listed roots, one accepting", func(t *testing.T) {
-		r := newBrokeringRig(t)
-		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-		mine, _ := bitbucketFakeTLS(t, http.StatusOK)
-		other, _ := bitbucketFakeTLS(t, http.StatusUnauthorized)
-		addLocalLines(t, r.doctorRig, "bitbucket_api_roots:\n  - "+other.URL+"\n  - "+mine.URL+"\n")
-		useBitbucketClient(t, bitbucketRootsClient(t, mine, other))
-
-		o, err := r.doctor(t, "--check-bitbucket-token")
-		if err != nil {
-			t.Fatalf("doctor: %v", err)
-		}
-		vs := checksByID(o, "bitbucket-token-valid")
-		if len(vs) != 1 || !vs[0].OK {
-			t.Fatalf("bitbucket-token-valid = %+v, want one ok check", vs)
-		}
-	})
-
-	t.Run("two listed roots, one refusing and one that does not answer", func(t *testing.T) {
-		r := newBrokeringRig(t)
-		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-		one, _ := bitbucketFakeTLS(t, http.StatusUnauthorized)
-		two, _ := bitbucketFakeTLS(t, http.StatusBadGateway)
-		addLocalLines(t, r.doctorRig, "bitbucket_api_roots:\n  - "+one.URL+"\n  - "+two.URL+"\n")
-		useBitbucketClient(t, bitbucketRootsClient(t, one, two))
-
-		o, err := r.doctor(t, "--check-bitbucket-token")
-		if err != nil {
-			t.Fatalf("doctor: %v", err)
-		}
-		vs := checksByID(o, "bitbucket-token-valid")
-		if len(vs) != 1 || vs[0].OK || vs[0].Severity != "info" {
-			t.Fatalf("bitbucket-token-valid = %+v, want one informational line: a root that did not answer leaves the question unanswered", vs)
-		}
-	})
-
-	// A listed root is a copy, and the node's rule is what admits it before a
-	// credential goes to it: this file is not where a root is validated (the
-	// publish that builds the node is), so a root only this file spells and the
-	// rule refuses — http, or carrying userinfo — is a host doctor will not
-	// send the token to. Skipping it is not the token being refused: the
-	// question goes unasked, which is what the line reports.
-	t.Run("a listed root that is not https", func(t *testing.T) {
-		r := newBrokeringRig(t)
-		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-		plain, plainCalls := bitbucketFake(t, http.StatusOK)
-		addLocalLines(t, r.doctorRig, "bitbucket_api_roots:\n  - "+plain.URL+"\n")
-
-		o, err := r.doctor(t, "--check-bitbucket-token")
-		if err != nil {
-			t.Fatalf("doctor: %v", err)
-		}
-		vs := checksByID(o, "bitbucket-token-valid")
-		if len(vs) != 1 || vs[0].OK || vs[0].Severity != "info" {
-			t.Fatalf("bitbucket-token-valid = %+v, want one informational line: the root would take the token in clear, so it is not asked", vs)
-		}
-		if !strings.Contains(vs[0].Problem, "could not be asked") {
-			t.Errorf("the line does not say the question went unasked: %q", vs[0].Problem)
-		}
-		if plainCalls.Load() != 0 {
-			t.Errorf("the http root was asked %d time(s), want none: the token goes over it in clear", plainCalls.Load())
-		}
-	})
-
-	t.Run("a listed root that carries userinfo", func(t *testing.T) {
-		r := newBrokeringRig(t)
-		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-		mine, mineCalls := bitbucketFakeTLS(t, http.StatusOK)
-		addLocalLines(t, r.doctorRig, "bitbucket_api_roots:\n  - https://person-1@"+strings.TrimPrefix(mine.URL, "https://")+"\n")
-		useBitbucketClient(t, bitbucketRootsClient(t, mine))
-
-		o, err := r.doctor(t, "--check-bitbucket-token")
-		if err != nil {
-			t.Fatalf("doctor: %v", err)
-		}
-		vs := checksByID(o, "bitbucket-token-valid")
-		if len(vs) != 1 || vs[0].OK || vs[0].Severity != "info" {
-			t.Fatalf("bitbucket-token-valid = %+v, want one informational line: a root with userinfo in it is not asked", vs)
-		}
-		if mineCalls.Load() != 0 {
-			t.Errorf("the root carrying userinfo was asked %d time(s), want none: userinfo is a credential written into the root", mineCalls.Load())
-		}
-	})
-
-	// Each root is bounded by the client's timeout, and a root that runs into
-	// it is a question not answered: rotating a credential because a mirror is
-	// slow is exactly the false warning this check must not write.
-	t.Run("a listed root that does not answer in time", func(t *testing.T) {
-		r := newBrokeringRig(t)
-		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-		slow := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			time.Sleep(300 * time.Millisecond)
-		}))
-		t.Cleanup(slow.Close)
-		addLocalLines(t, r.doctorRig, "bitbucket_api_roots:\n  - "+slow.URL+"\n")
-		useBitbucketRoot(t, slow.URL, &http.Client{Timeout: 50 * time.Millisecond, Transport: slow.Client().Transport})
-
-		o, err := r.doctor(t, "--check-bitbucket-token")
-		if err != nil {
-			t.Fatalf("doctor: %v", err)
-		}
-		vs := checksByID(o, "bitbucket-token-valid")
-		if len(vs) != 1 || vs[0].OK || vs[0].Severity != "info" {
-			t.Fatalf("bitbucket-token-valid = %+v, want one informational line", vs)
-		}
-	})
+	o, err := r.doctor(t, "--check-bitbucket-token")
+	if err != nil {
+		t.Fatalf("a warning must not fail doctor without --strict: %v", err)
+	}
+	vs := checksByID(o, "bitbucket-token-valid")
+	if len(vs) != 1 || vs[0].OK || vs[0].Severity != "warning" {
+		t.Fatalf("bitbucket-token-valid = %+v, want one warning", vs)
+	}
+	if !strings.Contains(vs[0].Problem, "workspace-a/repo-a") {
+		t.Errorf("the warning does not name the repository: %q", vs[0].Problem)
+	}
+	if !strings.Contains(vs[0].Fix, "creds set "+config.BitbucketSecret) {
+		t.Errorf("the fix does not name the command that replaces it: %q", vs[0].Fix)
+	}
 }
 
 // bitbucketTokensConfig is the owner's side of an installation holding TYPED
@@ -1541,45 +1239,6 @@ func bitbucketBundleWithLegacy(t *testing.T, names ...string) string {
 	return config.BitbucketSecret + ": " + credsValue(t, "legacy") + "\n" + bitbucketTypedBundleDoc(t, names...)
 }
 
-// bitbucketTokenFake answers per repository AND records the credential each
-// question carried. Both halves are what T10's F4 check is about — which token
-// is asked about which repository — and the value is the only thing that tells
-// the tokens apart, so the fake keeps it and the assertion reads it back.
-func bitbucketTokenFake(t *testing.T, byPath map[string]int) (*httptest.Server, func(string) []string) {
-	t.Helper()
-	var mu sync.Mutex
-	seen := map[string][]string{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		status := http.StatusOK
-		for path, s := range byPath {
-			if strings.Contains(r.URL.Path, path) {
-				status = s
-			}
-		}
-		mu.Lock()
-		seen[r.URL.Path] = append(seen[r.URL.Path], strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-		mu.Unlock()
-		if status != http.StatusOK {
-			http.Error(w, `{"error":{"message":"refused"}}`, status)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"is_private":true}`)
-	}))
-	t.Cleanup(srv.Close)
-	return srv, func(repo string) []string {
-		mu.Lock()
-		defer mu.Unlock()
-		var out []string
-		for path, tokens := range seen {
-			if strings.HasSuffix(path, "/repositories/"+repo) {
-				out = append(out, tokens...)
-			}
-		}
-		return out
-	}
-}
-
 // TestDoctorChecksEveryStoredBitbucketToken is T10's F4: --check-bitbucket-token
 // re-checks every stored token and not only the legacy one, and it asks each
 // token about the repository its own coverage reaches — the repository a run of
@@ -1593,11 +1252,7 @@ func TestDoctorChecksEveryStoredBitbucketToken(t *testing.T) {
 		"workspace-a/repo-a, workspace-a/repo-b",
 		"bitbucket_tokens:\n  - {name: ci, type: repo, coverage: [workspace-a/repo-b]}\n",
 		bitbucketBundleWithLegacy(t, "ci"))
-	srv, seen := bitbucketTokenFake(t, map[string]int{
-		"workspace-a/repo-a": http.StatusOK,
-		"workspace-a/repo-b": http.StatusUnauthorized,
-	})
-	useBitbucketRoot(t, srv.URL, srv.Client())
+	useTokenCheck(t, tokenAccepted(config.BitbucketSecret), tokenRefusedBy(config.BitbucketTokenKey("ci"), "Bitbucket refused the token"))
 
 	o, err := r.doctor(t, "--check-bitbucket-token")
 	if err != nil {
@@ -1622,16 +1277,6 @@ func TestDoctorChecksEveryStoredBitbucketToken(t *testing.T) {
 	if !strings.Contains(typed[0].Fix, "--coverage workspace-a/repo-b") {
 		t.Errorf("the fix does not carry the record's own coverage: %q", typed[0].Fix)
 	}
-	for _, want := range []struct{ repo, token string }{
-		{"workspace-a/repo-a", credsValue(t, "legacy")},
-		{"workspace-a/repo-b", credsValue(t, "ci")},
-	} {
-		got := seen(want.repo)
-		if len(got) != 1 || got[0] != want.token {
-			t.Errorf("Bitbucket was asked about %s with %d credential(s), want exactly the one that serves it", want.repo, len(got))
-		}
-	}
-
 	// The one-screen view: the typed token's line is its own ID's sentence, so
 	// a reader who passed the flag sees which token is dead rather than a
 	// sentence about "the token".
@@ -1713,8 +1358,7 @@ func TestDoctorNamesUncoveredAllowedRepository(t *testing.T) {
 		"workspace-a/repo-a",
 		"bitbucket_tokens:\n  - {name: ci, type: repo, coverage: [workspace-a/repo-b]}\n",
 		bitbucketTypedBundleDoc(t, "ci"))
-	srv, calls := bitbucketFake(t, http.StatusOK)
-	useBitbucketRoot(t, srv.URL, srv.Client())
+	useTokenCheck(t, tokenAccepted(config.BitbucketTokenKey("ci")))
 
 	o, err := r.doctor(t, "--check-bitbucket-token")
 	if err != nil {
@@ -1733,8 +1377,8 @@ func TestDoctorNamesUncoveredAllowedRepository(t *testing.T) {
 	if !strings.Contains(cs[0].Fix, "creds set "+config.BitbucketTokenPrefix) || !strings.Contains(cs[0].Fix, "--coverage workspace-a/repo-a") {
 		t.Errorf("the fix is not the command that covers the repository: %q", cs[0].Fix)
 	}
-	if calls.Load() != 0 {
-		t.Errorf("Bitbucket was asked %d time(s) about a repository no token covers: there is no credential to ask with", calls.Load())
+	if vs := checksByID(o, "bitbucket-token-valid--ci"); len(vs) != 0 {
+		t.Errorf("a token that serves no proxied repository got a verdict line: %+v", vs)
 	}
 	// The bundle's own line still answers what it holds, and it says the
 	// legacy credential is not one of them.
@@ -1809,28 +1453,6 @@ func TestDoctorWarnsTokenNearExpiry(t *testing.T) {
 			t.Errorf("a date %s away is reported as near: %+v", "eleven months", cs)
 		}
 	})
-}
-
-// TestDoctorBitbucketTokenRoots pins the rule itself: the roots the check asks
-// are the installation's own allow-list when it lists one, and Bitbucket's own
-// API otherwise — never both, and never a host from anywhere else. An
-// environment variable is not in this function at all, which is the point: a
-// run's FUGARO_BITBUCKET_API_URL is the policy's to allow (the runner refuses a
-// root nobody listed), and a check that reads a credential with the operator's
-// own identity must not be pointed at a host by something a launcher can set.
-func TestDoctorBitbucketTokenRoots(t *testing.T) {
-	// The variable a launcher can set names a host here, and it changes
-	// nothing: a root that is in the answer is one the owner listed.
-	t.Setenv(providers.EnvBitbucketAPIURL, "https://unlisted.example")
-
-	lc := &localcfg.Config{}
-	if got := bitbucketTokenRoots(lc); len(got) != 1 || got[0] != bitbucket.DefaultBaseURL {
-		t.Errorf("bitbucketTokenRoots(no list) = %v, want Bitbucket's own API alone", got)
-	}
-	lc.BitbucketAPIRoots = []string{"https://bitbucket.example.com/2.0", "https://mirror.example.com/2.0"}
-	if got := bitbucketTokenRoots(lc); !slices.Equal(got, lc.BitbucketAPIRoots) {
-		t.Errorf("bitbucketTokenRoots(listed) = %v, want exactly the listed roots", got)
-	}
 }
 
 // TestDoctorBrokeringBitbucketDirect: the repository's own side of the flip.
@@ -2253,9 +1875,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 	// --all, and that is where it is.
 	t.Run("the bundle holds a token Bitbucket accepts", func(t *testing.T) {
 		r := newBrokeringRig(t)
-		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-		srv, _ := bitbucketFake(t, http.StatusOK)
-		useBitbucketRoot(t, srv.URL, srv.Client())
+		useTokenCheck(t, tokenAccepted(config.BitbucketSecret))
 
 		o, err := r.doctor(t, "--check-bitbucket-token")
 		if err != nil {
@@ -2271,7 +1891,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 
 	t.Run("the bundle holds no token and a repository is proxied", func(t *testing.T) {
 		r := newBrokeringRig(t)
-		r.putBundle(t, config.AnthropicSecret+": "+credsValue(t, "model")+"\n")
+		useTokenCheck(t)
 		o, err := r.doctor(t, "--check-bitbucket-token")
 		if err != nil {
 			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
@@ -2284,9 +1904,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 
 	t.Run("Bitbucket refuses the token", func(t *testing.T) {
 		r := newBrokeringRig(t)
-		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-		srv, _ := bitbucketFake(t, http.StatusUnauthorized)
-		useBitbucketRoot(t, srv.URL, srv.Client())
+		useTokenCheck(t, tokenRefusedBy(config.BitbucketSecret, "Bitbucket refused the token"))
 
 		o, err := r.doctor(t, "--check-bitbucket-token")
 		if err != nil {
@@ -2298,29 +1916,20 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 			"creds set "+config.BitbucketSecret)
 	})
 
-	// The unanswered question: Bitbucket failing rather than refusing is
-	// information doctor must not lose — the token may be fine — and the marker
-	// is what keeps it out of the measurements, where it would read as a fact
-	// doctor read and found nothing in.
-	t.Run("Bitbucket does not answer", func(t *testing.T) {
+	// The service not answering is information doctor must not lose, and the
+	// service's own sentence is what it says.
+	t.Run("the service does not answer", func(t *testing.T) {
 		r := newBrokeringRig(t)
-		r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-		srv, _ := bitbucketFake(t, http.StatusBadGateway)
-		useBitbucketRoot(t, srv.URL, srv.Client())
+		useTokenCheckRefusal(t, http.StatusServiceUnavailable, "the credentials service is stopped by the operator's kill switch")
 
 		o, err := r.doctor(t, "--check-bitbucket-token")
 		if err != nil {
 			t.Fatalf("doctor: %v", err)
 		}
-		cs := checksByID(o, "bitbucket-token-valid")
-		if len(cs) != 1 || cs[0].Class != doctorClassAudit {
-			t.Fatalf("bitbucket-token-valid = %+v, want the counted state", cs)
+		cs := checksByID(o, "bundle-bitbucket-token")
+		if len(cs) != 1 || !strings.Contains(cs[0].Problem, "kill switch") {
+			t.Fatalf("bundle-bitbucket-token = %+v, want the service's own sentence", cs)
 		}
-		def := doctorDefaultOutput(t, o.Checks)
-		if strings.Contains(def, "bitbucket-token-valid") {
-			t.Errorf("an unanswered question is printed instead of counted:\n%s", def)
-		}
-		counted(t, def, "`fugaro doctor --all`")
 	})
 
 	// A repository nobody proxied is holding its token by design — before the
@@ -2378,8 +1987,7 @@ func TestDoctorBrokeringCleanInstallationIsOneLine(t *testing.T) {
 	r.svcs.SetServicePolicy(infra.CredentialsServiceName,
 		gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
 	r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-	srv, _ := bitbucketFake(t, http.StatusOK)
-	useBitbucketRoot(t, srv.URL, srv.Client())
+	useTokenCheck(t, tokenAccepted(config.BitbucketSecret))
 	addLocalLines(t, r.doctorRig, "secret_rotation_days: 30\n")
 	job := gcp.JobName(mustSlug("bitbucket", "workspace-a/repo-a"), "app")
 	r.run.SetJobJSON(job, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+job+`",
@@ -2452,25 +2060,19 @@ func TestDoctorBrokeringStrictFailsTheWarnings(t *testing.T) {
 			}},
 		{name: "the bundle holds no token and a repository is proxied", id: "bundle-bitbucket-token", red: true, flag: true,
 			setup: func(t *testing.T, r *brokeringRig) {
-				r.putBundle(t, config.AnthropicSecret+": "+credsValue(t, "model")+"\n")
+				useTokenCheck(t)
 			}},
 		{name: "the bundle holds a token Bitbucket accepts", id: "bundle-bitbucket-token", flag: true,
 			setup: func(t *testing.T, r *brokeringRig) {
-				r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-				srv, _ := bitbucketFake(t, http.StatusOK)
-				useBitbucketRoot(t, srv.URL, srv.Client())
+				useTokenCheck(t, tokenAccepted(config.BitbucketSecret))
 			}},
 		{name: "Bitbucket refuses the token", id: "bitbucket-token-valid", red: true, flag: true,
 			setup: func(t *testing.T, r *brokeringRig) {
-				r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-				srv, _ := bitbucketFake(t, http.StatusUnauthorized)
-				useBitbucketRoot(t, srv.URL, srv.Client())
+				useTokenCheck(t, tokenRefusedBy(config.BitbucketSecret, "Bitbucket refused the token"))
 			}},
-		{name: "Bitbucket does not answer", id: "bitbucket-token-valid", flag: true,
+		{name: "the service does not answer", id: "bundle-bitbucket-token", red: true, flag: true,
 			setup: func(t *testing.T, r *brokeringRig) {
-				r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
-				srv, _ := bitbucketFake(t, http.StatusBadGateway)
-				useBitbucketRoot(t, srv.URL, srv.Client())
+				useTokenCheckRefusal(t, http.StatusServiceUnavailable, "the credentials service is stopped")
 			}},
 		{name: "the repository holds its own token", id: "bitbucket-direct", direct: true,
 			setup: func(*testing.T, *brokeringRig) {}},
@@ -2536,48 +2138,31 @@ func TestDoctorBrokeringStrictFailsTheWarnings(t *testing.T) {
 }
 
 // TestDoctorBitbucketTokenNeverPrinted is the rule the whole flag is built
-// around: the bundle's value is used in memory and appears nowhere — not in
-// the printed output, not in --json, not in an error string. Both of the
-// document's values are looked for, and the check is run in the state that
-// prints most: the token accepted, refused, and the run refused before it read.
+// around: the service answers a verdict and never a value, and no output of
+// the check carries the bundle's token. The check is run in the states that
+// print most: the token accepted, refused, the route refusing, and the flag
+// not passed.
 func TestDoctorBitbucketTokenNeverPrinted(t *testing.T) {
 	token := credsValue(t, "token")
 	model := credsValue(t, "model")
 	for _, tc := range []struct {
-		name   string
-		status int
-		flag   bool
-		// doc is what the bundle holds, when it is not the document both values
-		// are read out of. The unparseable case seeds bytes that carry the token
-		// and are not a document at all: ParseBundle refuses to wrap the YAML
-		// error precisely because it quotes the document, so this is the state
-		// where a message that echoed what it could not read would print a
-		// credential.
-		doc string
-		// disable marks every version of the bundle DISABLED: the document is
-		// not reached at all, and the state's own sentence must carry nothing of
-		// it.
-		disable bool
+		name  string
+		setup func(t *testing.T)
+		flag  bool
 	}{
-		{name: "accepted", status: http.StatusOK, flag: true},
-		{name: "refused", status: http.StatusUnauthorized, flag: true},
-		{name: "without the flag", status: http.StatusOK},
-		{name: "a document that does not parse", status: http.StatusOK, flag: true,
-			doc: config.BitbucketSecret + ": " + token + "\n  broken: [\n"},
-		{name: "the newest version DISABLED", status: http.StatusOK, flag: true, disable: true},
+		{name: "accepted", flag: true, setup: func(t *testing.T) { useTokenCheck(t, tokenAccepted(config.BitbucketSecret)) }},
+		{name: "refused", flag: true, setup: func(t *testing.T) {
+			useTokenCheck(t, tokenRefusedBy(config.BitbucketSecret, "Bitbucket refused the token"))
+		}},
+		{name: "the route refuses", flag: true, setup: func(t *testing.T) {
+			useTokenCheckRefusal(t, http.StatusServiceUnavailable, "the credentials service is stopped")
+		}},
+		{name: "without the flag", setup: func(t *testing.T) { useTokenCheck(t, tokenAccepted(config.BitbucketSecret)) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newBrokeringRig(t)
-			doc := brokeringBundleDoc(t, token)
-			if tc.doc != "" {
-				doc = tc.doc
-			}
-			id := r.putBundle(t, doc)
-			if tc.disable {
-				r.sm.DisableVersions(id)
-			}
-			srv, _ := bitbucketFake(t, tc.status)
-			useBitbucketRoot(t, srv.URL, srv.Client())
+			r.putBundle(t, brokeringBundleDoc(t, token))
+			tc.setup(t)
 
 			args := []string{"doctor", "--json"}
 			plainArgs := []string{"doctor"}
@@ -2587,15 +2172,6 @@ func TestDoctorBitbucketTokenNeverPrinted(t *testing.T) {
 			}
 			out, errOut, _ := execute(t, args...)
 			plain, plainErr, _ := execute(t, plainArgs...)
-			if tc.doc != "" || tc.disable {
-				// The state is the one this case is named for, and not a
-				// document that parsed after all: --json carries the check's
-				// own sentence (the default screen prints the short line of the
-				// ID), and that sentence is where a value would appear.
-				if !strings.Contains(out, "the bundle could not be read") {
-					t.Fatalf("doctor did not reach the bundle's refusal:\n%s", out)
-				}
-			}
 			for what, got := range map[string]string{
 				"the json output":    out,
 				"the json error":     errOut,
@@ -2619,18 +2195,16 @@ func TestDoctorBitbucketTokenNeverPrinted(t *testing.T) {
 func TestDoctorCheckBitbucketTokenRefusedInAgentSession(t *testing.T) {
 	for _, marker := range agentMarkers {
 		t.Run(marker, func(t *testing.T) {
-			r := newBrokeringRig(t)
-			bundle := r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
+			newBrokeringRig(t)
+			svc := useTokenCheck(t, tokenAccepted(config.BitbucketSecret))
 			t.Setenv(marker, "1")
 
 			_, _, err := execute(t, "doctor", "--check-bitbucket-token", "--json")
 			if err == nil || !strings.Contains(err.Error(), "refused in a coding agent's session") || ExitCode(err) != ExitUserError {
 				t.Fatalf("doctor --check-bitbucket-token under %s: %v", marker, err)
 			}
-			for _, id := range r.sm.Accessed() {
-				if id == bundle {
-					t.Error("the bundle was read before the refusal")
-				}
+			if svc.calls() != 0 {
+				t.Error("the service was asked before the refusal")
 			}
 		})
 	}
