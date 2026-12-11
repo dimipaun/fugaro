@@ -39,6 +39,16 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 	caller, err := s.cfg.Auth.VerifyReadCaller(ctx, tok)
+	orchestrator := false
+	var noClass readNoClassError
+	if errors.As(err, &noClass) {
+		// The orchestrator daemon reads one pull request and nothing else (G6a).
+		if o, oerr := s.cfg.Auth.VerifyOrchestrator(ctx, tok); oerr == nil {
+			caller, err, orchestrator = o, nil, true
+		} else if !errors.Is(oerr, ErrUnverifiedJob) {
+			err = oerr
+		}
+	}
 	if err != nil {
 		s.refuseVerifier(w, err)
 		return
@@ -72,6 +82,10 @@ func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http
 			reason = refusal.Reason
 		}
 		s.refuseProxy(ctx, w, id, purpose, credential, reason)
+		return
+	}
+	if orchestrator && req.Call != gitproxy.CallPRRead {
+		s.refuseProxy(ctx, w, id, purpose, credential, gitproxy.ReasonCallNotAllowed)
 		return
 	}
 	canonical := req.Repo

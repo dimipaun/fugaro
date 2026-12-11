@@ -4778,7 +4778,7 @@ catalog, the repository-to-image map (`repo_images`) and the bake setting
 the project has today.
 
 Nothing is cloned, built or written: each repository is read through the
-code host's own file API with the token this shell holds, at a fixed list of
+code host's file API through the credentials service, at a fixed list of
 paths, and a path that is not there is a signal the repository does not have.
 A repository whose provider cannot be opened — no credential, an unknown
 provider, a host whose adapter cannot read a file — is reported as unread

@@ -21,6 +21,8 @@ import (
 // the tests hand it a provider that answers without a network.
 var openRepoJobFiles = OpenProvider
 
+const jobFilesRead = "reading a repository's job files"
+
 // update_jobimages.go is the missing half of the owner's rule of 2026-11-24:
 // `fugaro image map set acme/app entry` and `fugaro update` published the map,
 // and the repository's own job kept the entry it had been deployed on, because
@@ -44,9 +46,9 @@ var openRepoJobFiles = OpenProvider
 // and each read is the installation's credentials service's own mint
 // (enrolledProvider), so no App key and no token of the operator's is used.
 // There is one exception, and it is the session: in a coding agent's session
-// under the managed gate that mint is refused (D3352) and the enrolled read
-// answers nothing, so the step keeps this machine's own config and its own
-// provider rather than stopping (F38).
+// under the managed gate the enrolled read answers nothing, so the step keeps
+// this machine's own config list and reads it through the service all the same
+// (F38).
 //
 // It is a best-effort step of the converge's tail, beside backfillRunSummary and
 // reindexRunIndex, and it never fails an update (the HARD RULE): a repository
@@ -127,10 +129,9 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 // repository is opened with the installation's credentials service's read mint
 // rather than a credential of this machine's (enrolledProvider, D3343).
 //
-// Under the managed gate in a coding agent's session the mint is refused
-// (D3352), so the step keeps this machine's own config and the provider its
-// environment holds, which is what it moved jobs with before the enrolled list
-// existed: a gated update still moves them (F38).
+// Under the managed gate in a coding agent's session the step keeps this
+// machine's own config list and still reads through the service: the owner's
+// ruling that F38 wins over D3352, because `fugaro update` runs whole there.
 func (e *initEngine) jobRepos(ctx context.Context, gated bool) []repoView {
 	if gated {
 		return e.checkoutJobRepos(ctx)
@@ -139,23 +140,16 @@ func (e *initEngine) jobRepos(ctx context.Context, gated bool) []repoView {
 	return views
 }
 
-// checkoutJobRepos is this machine's own repositories, opened the way this step
-// always opened them (openRepoJobFiles): it is the gated session's list alone
-// (jobRepos), and it answers a view per repository so the two paths share the
-// loop below.
+// checkoutJobRepos is this machine's own repositories, read through the
+// credentials service (serviceRepoOpener, no key): it is the gated session's
+// list alone (jobRepos), and it answers a view per repository so the two paths
+// share the loop below. No agent guard here: F38, the owner's ruling.
 func (e *initEngine) checkoutJobRepos(ctx context.Context) []repoView {
 	lc := e.lc
 	if len(lc.Repos) == 0 {
 		return nil
 	}
-	_, open, err := openRepoJobFiles(os.Environ(), func(msg string) { e.r.warn(msg) })
-	switch {
-	case err != nil:
-		e.r.warn("no repository job was checked: " + oneLineCLI(err.Error()))
-		return nil
-	case open == nil:
-		return nil
-	}
+	open := serviceRepoOpener(lc, openRepoJobFiles, jobFilesRead, func(msg string) { e.r.warn(msg) })
 	listed := make([]repofiles.Listed, 0, len(lc.Repos))
 	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
 		listed = append(listed, repofiles.Listed{Repo: name, Provider: lc.Repos[name].Provider})
