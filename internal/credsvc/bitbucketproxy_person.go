@@ -1,0 +1,118 @@
+package credsvc
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/dimipaun/fugaro/internal/bbtokens"
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitproxy"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
+	"github.com/dimipaun/fugaro/internal/task"
+)
+
+// HeaderPersonProxy marks a call of the Bitbucket proxy as a person's or the
+// coordinator's read (D3903, R5). Like HeaderBuild it is the caller's own word
+// and buys nothing by itself: the marked call is admitted by its ID token alone
+// (VerifyReadCaller) and decided read-only against one repository of the
+// published inventory.
+const HeaderPersonProxy = "X-Fugaro-Person-Proxy"
+
+// refusalPersonIdentity is a call that presented a run or a build identity:
+// this half takes neither.
+const refusalPersonIdentity = "run_identity"
+
+// personProxy serves one read of a person or the coordinator through the
+// Bitbucket proxy (G1, R5): the REST reads the rules name for that class and
+// nothing else, bound to one repository of the inventory, with the bundle's own
+// token chosen as for a run. It is answered ahead of the shared parse because
+// its caller holds no run identity; every refusal after the caller is verified
+// writes one line (PurposeBitbucketRead, the caller and, once classified, the
+// repository), and the run-identity and build headers are refused by name.
+func (s *Server) personProxy(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+	tok, err := PersonBearerFromHTTP(r)
+	if err != nil {
+		s.refuse(w, StatusUnverified, ErrorUnverifiedJobIdentity, err.Error())
+		return
+	}
+	caller, err := s.cfg.Auth.VerifyReadCaller(ctx, tok)
+	if err != nil {
+		s.refuseVerifier(w, err)
+		return
+	}
+	id := Identity{JobAccount: caller}
+	const purpose, credential = PurposeBitbucketRead, config.BitbucketSecret
+	for _, h := range []string{HeaderRunIdentity, HeaderRunJob, HeaderBuild} {
+		if r.Header.Get(h) != "" {
+			s.logProxyRefusal(id, purpose, refusalPersonIdentity, nil)
+			s.refuseCall(ctx, w, id, purpose, credential, "", StatusUnverified, ErrorUnverifiedRunIdentity,
+				"this route takes no run or build identity: it serves a person's reads, and a call presenting one is a call of a shape it does not have")
+			return
+		}
+	}
+	on, which, err := s.cfg.Kills.Stop(ctx, "")
+	if err != nil {
+		s.logProxyRefusal(id, purpose, refusalBuildStopped, err)
+		s.refuseUnavailable(ctx, w, id, purpose, credential, "the operator's stop switches could not be read")
+		return
+	}
+	if on {
+		s.logProxyRefusal(id, purpose, refusalBuildStopped, nil)
+		s.refuseUnavailable(ctx, w, id, purpose, credential, "the credentials service is stopped by the "+which+" kill switch")
+		return
+	}
+	req, err := classifyProxy(r)
+	if err != nil {
+		reason := gitproxy.ReasonCallNotAllowed
+		var refusal *gitproxy.Refusal
+		if errors.As(err, &refusal) {
+			reason = refusal.Reason
+		}
+		s.refuseProxy(ctx, w, id, purpose, credential, reason)
+		return
+	}
+	canonical := req.Repo
+	if name, ok := strings.CutPrefix(canonical, "bitbucket/"); ok {
+		if slug, err := task.Slug(gitprov.KindBitbucket, name); err == nil {
+			id.Slug = slug
+		}
+	}
+	sc := scopeOfCall(ctx, s)
+	shared, found, err := sc.Policy().Shared(ctx)
+	if err != nil || !found {
+		s.refuseUnavailable(ctx, w, id, purpose, credential, "the project's policy could not be read")
+		return
+	}
+	// The inventory: the published node's allow_repos is every Bitbucket
+	// repository of the project (R7), so a repository outside it is refused
+	// before any token is read.
+	if canonical == "" || !projectpolicy.AdmitRepo(shared.AllowRepos, canonical) {
+		s.refuseProxyRepository(ctx, w, id, purpose, credential, gitproxy.ReasonNotAdmitted, req.Repo, canonical)
+		return
+	}
+	person := gitproxy.Identity{ReadOnly: true, Person: true}
+	if verdict := gitproxy.Decide(req, person, canonical, shared.BitbucketToken); !verdict.Allow {
+		s.refuseProxyRepository(ctx, w, id, purpose, credential, verdict.Reason, req.Repo, canonical)
+		return
+	}
+	b, err := s.cfg.Bundles.Load(ctx)
+	if err != nil {
+		s.refuseUnavailable(ctx, w, id, purpose, credential, BundleRefusal(err))
+		return
+	}
+	snap := bbtokens.Snapshot{Policy: shared, Bundle: bundleTokensOf(b)}
+	name, token, err := s.chooseBitbucketToken(ctx, sc.Forge().Bitbucket(), snap, canonical, false)
+	if err != nil {
+		var refusal *bbtokens.Refusal
+		if errors.As(err, &refusal) {
+			s.refuseProxyReason(ctx, w, id, purpose, credential, string(refusal.Class), refusal)
+			return
+		}
+		s.refuseUnavailable(ctx, w, id, purpose, credential, "the Bitbucket token could not be chosen")
+		return
+	}
+	s.forwardBitbucket(ctx, w, r, req, id, purpose, snap, name, token, canonical, nil, -1)
+}

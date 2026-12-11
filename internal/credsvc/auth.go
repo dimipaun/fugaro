@@ -1475,16 +1475,9 @@ func (a *Authenticator) readCallerClass(folded string) (account string, auds []s
 // ADCAudience admit them to the launcher class too, which is another route's
 // caller: D1938).
 //
-// The coordinator class is NOT admitted here on purpose. It is admitted on the
-// Bitbucket read mint because it holds no Bitbucket credential of its own: BB4's
-// whole answer is that the service's read consumer is the only Bitbucket
-// credential in the installation, so the job that reads Bitbucket must ask for a
-// token. A GitHub read is the other way round — the coordinator job is handed
-// the App's ID and key by the deployment (coordinatorAppCredential) and mints its
-// own read-only token with them — so admitting it here would be a second way for
-// it to reach the same credential, widening this route for a caller that has no
-// use for it. The person is the one caller this route exists for: their machine
-// holds no App key, and this is where they get a token instead.
+// The coordinator class is NOT admitted here: the GitHub read mint asks this
+// first and falls back to VerifyReadCaller, so the coordinator is a class of its
+// own there and mints its own narrow set, never the person's (R2).
 //
 // It takes the caller's token directly for VerifyReadCaller's reason: the route
 // is answered ahead of RequestFromHTTP (server.go), because a person holds no run

@@ -778,9 +778,8 @@ type Verifier interface {
 	VerifyReadCaller(ctx context.Context, tok string) (string, error)
 	// VerifyPersonCaller admits the caller of the GitHub read mint
 	// (githubread.go). It is VerifyReadCaller's mechanism against ONE list —
-	// the installation's people — and that is the whole of the difference: the
-	// GitHub read is the person's alone, because the coordinator job holds the
-	// App credential itself and mints its own read-only token with it.
+	// the installation's people. The GitHub read mint falls back to
+	// VerifyReadCaller for the coordinator, which mints its own narrow set.
 	VerifyPersonCaller(ctx context.Context, tok string) (string, error)
 	// VerifyOrchestrator admits the caller of the merge mint (mergemint.go,
 	// E16): the installation's orchestrator daemon, and nothing else. It is a
@@ -1359,6 +1358,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// is this route's own read of the call, and the run-identity headers are
 		// refused by name inside the handler.
 		s.issueRoute(ctx, w, r)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, BitbucketProxyPrefix) && r.Header.Get(HeaderPersonProxy) != "" {
+		// The proxy's PERSON half (D3903): a person's or the coordinator's
+		// reads, answered ahead of the shared parse for the build half's
+		// reason. It is checked first so a call carrying both markers is this
+		// half's to refuse by name.
+		s.personProxy(ctx, w, r)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, BitbucketProxyPrefix) && r.Header.Get(HeaderBuild) != "" {
