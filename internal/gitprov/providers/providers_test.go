@@ -47,26 +47,6 @@ func TestBitbucketFromEnv(t *testing.T) {
 	}
 }
 
-func TestGitHubFromEnvKeyOrFile(t *testing.T) {
-	pemData := keyPEM(t)
-	file := filepath.Join(t.TempDir(), "key.pem")
-	if err := os.WriteFile(file, []byte(pemData), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for name, env := range map[string][]string{
-		"inline": {EnvGitHubAppID + "=1234", EnvGitHubAppKey + "=" + pemData},
-		"file":   {EnvGitHubAppID + "=1234", EnvGitHubAppKeyFile + "=" + file},
-	} {
-		p, secrets, err := FromEnv(env, nil, nil)(ctx, gitprov.KindGitHub, "acme/web")
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if _, ok := p.(*github.Provider); !ok || !slices.Equal(secrets, []string{pemData}) {
-			t.Fatalf("%s: provider %T, %d secrets", name, p, len(secrets))
-		}
-	}
-}
-
 // AppKey is the App's key as the opener reads it, for the caller that mints a
 // token of its own (the coordinator's read-only one): the environment's own
 // value, the file it names, and a refusal naming both when neither is there.
@@ -106,8 +86,7 @@ func TestFromEnvErrors(t *testing.T) {
 		{"no bitbucket token", gitprov.KindBitbucket, "acme/web", nil, EnvBitbucketToken},
 		{"short bitbucket token", gitprov.KindBitbucket, "acme/web", []string{EnvBitbucketToken + "=abc"}, "shorter"},
 		{"no app id", gitprov.KindGitHub, "acme/web", []string{EnvGitHubAppKey + "=x"}, EnvGitHubAppID},
-		{"no app key", gitprov.KindGitHub, "acme/web", []string{EnvGitHubAppID + "=1"}, EnvGitHubAppKeyFile},
-		{"bad app key", gitprov.KindGitHub, "acme/web", []string{EnvGitHubAppID + "=1", EnvGitHubAppKey + "=junk"}, "not PEM"},
+		{"no service address", gitprov.KindGitHub, "acme/web", []string{EnvGitHubAppID + "=1"}, EnvCredentialsServiceURL},
 		{"bad repo", gitprov.KindBitbucket, "web", []string{EnvBitbucketToken + "=bb-token-1234"}, "owner/name"},
 		{"unknown kind", "gitlab", "acme/web", nil, "unknown git provider"},
 	} {
@@ -278,17 +257,19 @@ func TestServiceHeldGitHubRefusals(t *testing.T) {
 	}
 }
 
-// TestGitHubReadsTheKeyWhenServiceOff: with the service off the App's key is
-// the job's own, exactly as before: no service URL means the in-job mint, and
-// the key is the static secret the caller must redact.
-func TestGitHubReadsTheKeyWhenServiceOff(t *testing.T) {
-	pemData := keyPEM(t)
-	p, secrets, err := FromEnv([]string{EnvGitHubAppID + "=1234", EnvGitHubAppKey + "=" + pemData}, nil, nil)(ctx, gitprov.KindGitHub, "acme/web")
-	if err != nil {
-		t.Fatal(err)
+// TestFromEnvNeverReadsAppKey: the App's key is the service's on every run, so
+// the opener reads none -- inline or from a file -- and an absent address fails
+// naming it (R1, G11).
+func TestFromEnvNeverReadsAppKey(t *testing.T) {
+	keys := []string{EnvGitHubAppKey + "=" + keyPEM(t), EnvGitHubAppKeyFile + "=/nonexistent/app-key.pem"}
+	env := append([]string{EnvGitHubAppID + "=1234"}, keys...)
+	_, _, err := FromEnv(env, nil, nil)(ctx, gitprov.KindGitHub, "acme/web")
+	if err == nil || !strings.Contains(err.Error(), EnvCredentialsServiceURL) {
+		t.Fatalf("no address: err = %v, want it to name %s", err, EnvCredentialsServiceURL)
 	}
-	if !slices.Equal(secrets, []string{pemData}) {
-		t.Errorf("secrets = %d values, want the App key", len(secrets))
+	p, secrets, err := FromEnv(append(env, EnvCredentialsServiceURL+"=https://creds.example"), nil, nil)(ctx, gitprov.KindGitHub, "acme/web")
+	if err != nil || len(secrets) != 0 {
+		t.Fatalf("with the address: err = %v, %d secrets, want a keyless provider", err, len(secrets))
 	}
 	if _, ok := p.(gitprov.ServiceTokenSetter); !ok {
 		t.Fatalf("provider %T is not a settable one", p)

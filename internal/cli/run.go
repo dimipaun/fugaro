@@ -6157,9 +6157,14 @@ func credentialsServiceLaunchEnv(lc *localcfg.Config, sharedProfile, repo, mode 
 		// profile is the same held-off answer the deployer reads (declared,
 		// internal/infra's RefreshProjectJobCredentialsService): no job of a
 		// profile this config does not define was composed from it either.
-		pr, declared := lc.Profiles[sharedProfile]
-		if !installed || !declared || !infra.CredentialsServiceServesProfile(lc, pr) {
+		if !installed {
 			return nil
+		}
+		pr, declared := lc.Profiles[sharedProfile]
+		// Every job reaches the address (R1, G11): a profile the service does
+		// not serve is told where it is and keeps its own mounts.
+		if !declared || !infra.CredentialsServiceServesProfile(lc, pr) {
+			return []string{envCredentialsServiceURL + "=" + lc.CredentialsService.URL}
 		}
 		// The job's model mounts are gone, so the run must read its provider
 		// keys from the service: the per-repository job carries this fact in
