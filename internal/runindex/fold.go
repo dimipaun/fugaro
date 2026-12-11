@@ -1199,13 +1199,26 @@ func entryFrom(doc *firestore.Doc) (Entry, error) {
 // bucket because the index is the bounded read this table exists for, and it
 // is the same table `plan status` used to build from the bucket.
 func (f *Fold) estimate(ctx context.Context, now time.Time) (*estimate.Table, error) {
-	docs, err := f.FS.RunQuery(ctx, firestore.Query{
-		Collection: EntriesCollection,
-		OrderBy:    []firestore.Order{{Field: "updated_at", Direction: "DESCENDING"}},
-		Limit:      estimateRuns,
-	})
-	if err != nil {
-		return nil, err
+	var docs []firestore.Doc
+	for len(docs) < estimateRuns {
+		var after *firestore.Doc
+		if n := len(docs); n > 0 {
+			after = &docs[n-1]
+		}
+		page, err := f.FS.RunQuery(ctx, firestore.Query{
+			Collection: EntriesCollection,
+			OrderBy:    []firestore.Order{{Field: sortField, Direction: "DESCENDING"}},
+			Limit:      min(pageSize, estimateRuns-len(docs)),
+			StartAfter: after,
+			Select:     []string{sortField, "record"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		docs = append(docs, page...)
+		if len(page) < pageSize {
+			break
+		}
 	}
 	records := make([]runstore.Record, 0, len(docs))
 	var skipped int
