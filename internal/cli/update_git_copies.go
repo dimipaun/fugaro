@@ -83,7 +83,7 @@ func (p *gitCopyPlan) detail() string {
 const gitCopyNoServiceReason = "the config has no credentials_service block, so there is no bundle to copy git values into"
 
 func gitCopySessionReason() string {
-	return "git values were not copied: that is a person's own update at their own terminal, not a coding agent's session or a run's: run " + selfCommand() + " update yourself"
+	return "git values were not copied: that needs a person at their own terminal: run " + selfCommand() + " update yourself"
 }
 
 func gitCopyNotOwnerReason(lc *localcfg.Config) string {

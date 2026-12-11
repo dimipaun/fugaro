@@ -1,5 +1,6 @@
-//fugaro:labels followups
 package cli
+
+//fugaro:labels followups
 
 import (
 	"net/http"
