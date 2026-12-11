@@ -4,8 +4,11 @@ package cli
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
@@ -43,28 +46,75 @@ func TestEnvReadersIgnoreExportedKeys(t *testing.T) {
 	}
 }
 
+// orchestratorServiceStandIn answers as the service does for the orchestrator
+// class (G6a): the GitHub read mint on the daemon's own identity, GitHub's API
+// with the minted token and no checks, and the Bitbucket proxy for one pull
+// request only.
+func orchestratorServiceStandIn(t *testing.T) *httptest.Server {
+	t.Helper()
+	const minted = "minted-read-token"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		switch {
+		case r.URL.Path == "/v1/github/read-token":
+			if auth != "Bearer "+labelIdentity {
+				http.Error(w, `{"error":"unverified"}`, http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"token":"` + minted + `","expires_at":"` + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `","repository":"acme/app"}`))
+		case r.URL.Path == "/api/repos/acme/app/pulls/3":
+			if auth != "Bearer "+minted {
+				http.Error(w, "{}", http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"number":3,"state":"open","title":"t","head":{"ref":"b","sha":"` + strings.Repeat("a", 40) + `"},"base":{"ref":"main"}}`))
+		case strings.HasPrefix(r.URL.Path, "/api/"):
+			http.Error(w, `{"message":"Resource not accessible by integration"}`, http.StatusForbidden)
+		case r.URL.Path == "/v1/bitbucket/proxy/2.0/repositories/acme/app/pullrequests/3" && r.Method == http.MethodGet:
+			if auth != "Bearer "+labelIdentity {
+				http.Error(w, "{}", http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":3,"state":"OPEN","title":"t","source":{"branch":{"name":"b"},"commit":{"hash":"` + strings.Repeat("a", 40) + `"}},"destination":{"branch":{"name":"main"}}}`))
+		default:
+			http.Error(w, `{"error":"request_refused","class":"call_not_allowed"}`, http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
 func TestTriageReadsAsTheOrchestrator(t *testing.T) {
 	exportedGitKeys(t)
 	withLabelIdentity(t)
+	srv := orchestratorServiceStandIn(t)
+	t.Setenv(providers.EnvGitHubAPIURL, srv.URL+"/api")
 	f := newLabelFixture(t)
 	d, _ := f.daemon(t)
-
-	var got string
-	prev := openBitbucketRead
-	openBitbucketRead = func(url, owner, name string, identity func(context.Context) (string, error)) (gitprov.Provider, error) {
-		if _, err := identity(context.Background()); err != nil {
-			t.Errorf("the orchestrator identity did not mint: %v", err)
-		}
-		got = url + " " + owner + "/" + name
-		return nil, nil
-	}
-	t.Cleanup(func() { openBitbucketRead = prev })
-
+	d.lc.CredentialsService = &localcfg.CredentialsService{URL: srv.URL}
 	open := orchestratorTriageOpener(d)
-	if _, _, err := open(context.Background(), gitprov.KindBitbucket, "acme/app"); err != nil {
-		t.Fatal(err)
-	}
-	if id := orchestratorIdentityOf(d.lc); got != id.url+" acme/app" {
-		t.Errorf("read through %q, want the orchestrator's service %q", got, id.url)
+	ctx := context.Background()
+
+	for _, kind := range []string{gitprov.KindGitHub, gitprov.KindBitbucket} {
+		p, _, err := open(ctx, kind, labelRepo)
+		if err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		pr, err := p.PullRequest(ctx, 3)
+		if err != nil || pr.Number != 3 || pr.State != gitprov.PROpen {
+			t.Fatalf("%s: pull request = %+v, %v", kind, pr, err)
+		}
+		// The read set has no checks: triage reads CI as unknown, not as a failed read.
+		if _, err := p.Checks(ctx, 3, pr.HeadSHA); err == nil {
+			t.Errorf("%s: checks were read, want them unavailable to the orchestrator", kind)
+		}
+		// Outside pr_read the service refuses, and the read says so.
+		if bp, ok := p.(interface {
+			Contents(context.Context, string, string) ([]byte, error)
+		}); ok && kind == gitprov.KindBitbucket {
+			if _, err := bp.Contents(ctx, "fugaro.yaml", pr.HeadSHA); err == nil {
+				t.Error("a file read outside pr_read succeeded")
+			}
+		}
 	}
 }
