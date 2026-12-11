@@ -1779,7 +1779,7 @@ func TestUpdateMigrationCarriesBitbucketAPIRoots(t *testing.T) {
 	if got := publishedPolicy(t, f).BitbucketAPIRoots; !slices.Equal(got, want) {
 		t.Errorf("bitbucket_api_roots = %v, want %v: the run sends the project's Bitbucket token to these roots, and the node is where it reads them", got, want)
 	}
-	if !strings.Contains(out, "derived from the project's local config, as a publish derives them: "+bitbucketAPIRootsKey) {
+	if !strings.Contains(out, "derived from the project's local config, as a publish derives them: ") || !strings.Contains(out, bitbucketAPIRootsKey) {
 		t.Errorf("the diff does not say the local config supplied the allow-list:\n%s", out)
 	}
 
@@ -1870,7 +1870,7 @@ func TestUpdateMigrationDerivesTheBlockWhenNoProfileMountsTheToken(t *testing.T)
 // policy's own reader does not: config's allow_data_to rules cap neither the
 // length of an entry nor a segment of it, while a policy's allow_repos entry is
 // held to projectpolicy.MaxPatternLen — and the derivation is where the second
-// rule is applied (DeriveBitbucketToken), which is the sentence a publish
+// rule is applied (DeriveBitbucketTokenFor), which is the sentence a publish
 // refuses this config with. The migration reads its config through the same
 // function, so it is the fixture for "the two doors refuse one config the same
 // way".
@@ -1923,7 +1923,9 @@ func TestUpdateMigrationRefusesWhenBitbucketDerivationFails(t *testing.T) {
 
 // TestUpdateMigrationWithoutABitbucketCredentialDerivesNothing: a config that
 // states no Bitbucket credential has nothing to derive from, so the migrated
-// node carries no block and the diff claims none.
+// node carries no API-root list and the diff claims none. The block itself is
+// derived from the inventory's Bitbucket repositories whatever the config says
+// about a credential (D3911).
 func TestUpdateMigrationWithoutABitbucketCredentialDerivesNothing(t *testing.T) {
 	f := newProjectFixture(t, "")
 	f.db.Set(projectpolicy.PathShared(), v3Node(nil))
@@ -1933,14 +1935,14 @@ func TestUpdateMigrationWithoutABitbucketCredentialDerivesNothing(t *testing.T) 
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if strings.Contains(out, "derived from the project's local config") {
+	if strings.Contains(out, bitbucketAPIRootsKey) {
 		t.Errorf("the diff claims a derivation this config has nothing to derive from:\n%s", out)
 	}
 	raw, err := json.Marshal(f.db.Value(projectpolicy.PathShared()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{bitbucketTokenKey, bitbucketAPIRootsKey} {
+	for _, key := range []string{bitbucketAPIRootsKey} {
 		if _, found, _ := jsonMember(raw, key); found {
 			t.Errorf("the migrated node carries %s, and this project's local config states none", key)
 		}
@@ -2056,7 +2058,9 @@ func TestUpdateMigrationRefusedOnOldRulesMarker(t *testing.T) {
 // policy-rules-skew are about, and neither is this stage's to fix).
 func TestUpdateLeavesACurrentNodeAloneWhateverTheRulesAre(t *testing.T) {
 	f := newProjectFixture(t, "")
-	f.db.Set(projectpolicy.PathShared(), currentPolicyNode())
+	node := currentPolicyNode()
+	node[bitbucketTokenKey] = map[string]any{"allow_repos": []string{"bitbucket/acme/other"}, "proxy": true}
+	f.db.Set(projectpolicy.PathShared(), node)
 	f.db.Set(projectpolicy.PathRulesMarker(), nil)
 	h := newMigrationRig(t, f, &initOptions{})
 

@@ -362,7 +362,7 @@ type Policy struct {
 	// BitbucketToken is the project's Bitbucket credential block (D473, D474,
 	// docs/secrets-brokering D493): the repositories that token may reach, and
 	// whether the credentials service forwards it for them. It is derived from
-	// the project's local config (DeriveBitbucketToken) and is derived whether
+	// the project's local config (DeriveBitbucketTokenFor) and is derived whether
 	// or not a profile mounts the token, because a proxied run's whole
 	// admission is this block — the job it runs in does not hold the
 	// credential. A profile that mounts the token is held to it:

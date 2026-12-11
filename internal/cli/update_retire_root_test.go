@@ -219,7 +219,7 @@ func newEnrolledRootsRig(t *testing.T, o enrolledRootsOpts) *enrolledRootsRig {
 // projectSecretsBlock is the local config's project_secrets entry for the
 // Bitbucket token: the switch `fugaro secrets set bitbucket-token --proxy`
 // writes, naming every repository this config enrols — the pair
-// projectpolicy.DeriveBitbucketToken publishes the node's block from.
+// projectpolicy.DeriveBitbucketTokenFor publishes the node's block from.
 func projectSecretsBlock(repos []string) string {
 	var b strings.Builder
 	b.WriteString("project_secrets:\n  " + config.BitbucketSecret + ":\n    proxy: true\n    allow_data_to: [")

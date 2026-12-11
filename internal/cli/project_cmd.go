@@ -1245,7 +1245,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// profile mounts the token — a proxied run's job holds no credential at
 	// all and this block is its whole admission — so the derivation reads the
 	// profiles for nothing, and the two states that mean "this token reaches no
-	// repository" publish no block at all (DeriveBitbucketToken). The profiles
+	// repository" publish no block at all (DeriveBitbucketTokenFor). The profiles
 	// are then judged against it by the node's own rule, in the same
 	// checkPolicyBytes call that judges them against the accounts block.
 	//

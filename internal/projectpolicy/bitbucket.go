@@ -58,7 +58,7 @@ func SharedBitbucketProfile(p config.JobProfile) bool {
 	return p.Provider == "bitbucket" && slices.Contains(p.Secrets, config.BitbucketSecret)
 }
 
-// DeriveBitbucketToken is the policy's bitbucket_token block, derived from the
+// DeriveBitbucketTokenFor is the policy's bitbucket_token block, derived from the
 // operator's local config: the one anchor, one edit rule, as DeriveAccounts is
 // for the accounts block.
 //
@@ -83,28 +83,11 @@ func SharedBitbucketProfile(p config.JobProfile) bool {
 // project halted by a registry entry `fugaro validate` accepted — so it is
 // refused here instead, where the message can name the operator's entry.
 //
-// The block is derived whether or not a profile mounts the token, and nil only
-// when there is nothing to derive it from: no project_secrets.bitbucket-token
-// entry at all, or one whose list is empty ("shared with nobody", §3). Every
-// run reads the node and a proxied run's whole admission is this block, so the
-// two states that mean "this project's token reaches no repository" are the
-// two that publish no block (D493).
-//
 // It returns Canonical's and ValidPattern's errors for one entry and
 // ValidateProjectSecrets' for the list as a whole, so a config that would
 // publish a node this binary cannot read back is refused here instead.
 //
-// profiles is taken and not read, and that is the amendment rather than an
-// oversight: the block is derived whether or not a profile mounts the token,
-// and a caller derives every block from the same pair of inputs (publish hands
-// the same profiles to DeriveAccounts). Reading them here is what the
-// pre-amendment derivation did, and it is the reason a proxied repository with
-// no mounting profile had no admission.
-func DeriveBitbucketToken(profiles map[string]Profile, secrets map[string]config.ProjectSecret) (*BitbucketToken, error) {
-	return deriveBitbucketTokenFromList(secrets)
-}
-
-// DeriveBitbucketTokenFor is the block under D3911: the credentials service
+// Under D3911: the credentials service
 // holds the token, so admission is not a switch. The block always carries
 // proxy: true, whatever the local proxy key says, and allow_repos is every
 // Bitbucket repository of the inventory, or only the patterns of a written
@@ -219,7 +202,7 @@ const maxBitbucketTokenStars = 2
 // "bitbucket/*/*" in an allow_repos list — a project's enrollment may be that
 // wide — but this block is one credential's reach, and a wildcard owner is
 // every workspace: the widening D464 refuses for project_secrets
-// (invalidAllowDataToEntry, whose validation DeriveBitbucketToken applies to
+// (invalidAllowDataToEntry, whose validation DeriveBitbucketTokenFor applies to
 // the operator's own list) is refused here too, because a node is
 // hand-writable and the block is what the credentials service will later
 // forward the token for (G3).
@@ -308,7 +291,7 @@ var bitbucketTokenNodeMembers = carrierMembers(reflect.TypeOf(BitbucketTokenNode
 // DeriveBitbucketTokens is the node's bitbucket_tokens key (R5), derived from
 // the operator's typed token records and the identities the creds state store
 // recorded for them: the one anchor for the key, one edit rule, as
-// DeriveBitbucketToken is for the block beside it.
+// DeriveBitbucketTokenFor is for the block beside it.
 //
 // identities maps a token's DOCUMENT KEY — config.BitbucketTokenKey's answer,
 // which is also the key the state store writes a token's status under (T6), so
@@ -319,7 +302,7 @@ var bitbucketTokenNodeMembers = carrierMembers(reflect.TypeOf(BitbucketTokenNode
 // repository token has and all it has (R14), never a value to be guessed.
 //
 // The coverage is translated and not copied, which is the whole of the work,
-// and it is DeriveBitbucketToken's one edit rule for the same reason: the
+// and it is DeriveBitbucketTokenFor's one edit rule for the same reason: the
 // operator's local config spells what a token reaches its own way — a
 // two-segment slug, or a workspace slug alone for a project token — and the
 // node spells it provider-qualified, because the credentials service reads only

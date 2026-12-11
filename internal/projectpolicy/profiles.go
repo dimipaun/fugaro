@@ -559,7 +559,7 @@ func validBitbucketProfile(at string, pr Profile) error {
 // token is refused: the token's reach is the block's, never the project's
 // allow_repos, which is what makes this a refusal rather than a fallback. The
 // block comes from project_secrets.bitbucket-token.allow_data_to in the
-// project's local config (DeriveBitbucketToken), and the publisher that derives
+// project's local config (DeriveBitbucketTokenFor), and the publisher that derives
 // it is BW-T2.3's; a profile that mounts the token before that lands cannot
 // state its reach, and is refused rather than read as the project's width.
 //
@@ -709,11 +709,11 @@ func CheckProfiles(profiles map[string]Profile, accounts map[string]Account) err
 // admits — and therefore the half CheckProfiles cannot apply, because the
 // token is not one of its arguments. Decode applies both to every published
 // node; a caller that builds the node from a local config derives the two
-// blocks the same way publish does (DeriveAccounts, DeriveBitbucketToken) and
+// blocks the same way publish does (DeriveAccounts, DeriveBitbucketTokenFor) and
 // asks both halves here, so what it refuses and what a publish refuses are one
 // rule rather than two that can drift.
 //
-// token is the block as DeriveBitbucketToken answers it, nil when the project's
+// token is the block as DeriveBitbucketTokenFor answers it, nil when the project's
 // config derives none: a profile mounting the token with no block at all is
 // refused, which is the state that rule is written for.
 func CheckBitbucketProfileRepos(profiles map[string]Profile, token *BitbucketToken) error {

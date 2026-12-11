@@ -54,11 +54,7 @@ import (
 // (`internal/credsvc`), so a run in flight is held to the node this update
 // publishes from its next call; the Bitbucket tokens that node's write carries,
 // which a proxied call re-reads per request, so the call after the publish may
-// be served by a different token than the call before it; the Bitbucket proxy
-// switch the same stage turns on in the local config (S6), which no run in
-// flight reads — its runner decided proxiedness once, at bootstrap — and which
-// makes every LATER launch of the repository fetch its git credential from the
-// service (bitbucketProxySwitchTurns); the window between that write and the
+// be served by a different token than the call before it; the window between that write and the
 // credentials service's own replacement, which is the release before this one's
 // service meeting a node it cannot read for the length of one apply; the
 // workspace's own credentials service, replaced by this update where the
@@ -440,10 +436,6 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 		steps = append(steps, inFlightStep{
 			line: "workspace service: a new revision drains the one a run started on"})
 	}
-	if e.bitbucketProxySwitchTurns() {
-		steps = append(steps, inFlightStep{
-			line: "bitbucket proxy switch: the address is set; the job's mount drops next update"})
-	}
 	if e.workspaceDropsReach(ctx, db) {
 		steps = append(steps, inFlightStep{
 			line: "workspace: a removed member or an unshared entry stops being served by the service"})
@@ -703,41 +695,6 @@ func (e *initEngine) tokensPublishReachesRuns(ctx context.Context, db *rtdb.Clie
 		return false
 	}
 	return p.BitbucketToken.Proxy
-}
-
-// bitbucketProxySwitchTurns is whether this update turns the credentials
-// service's Bitbucket proxy on for the project's local config and publishes the
-// block it implies (S6, D2306, R7): the cheap half of the flip
-// (bitbucketProxyFlip), which the policy stage's plan asks again as the whole of
-// its decision.
-//
-// A run in flight is not proxied by this write. Its job's execution carries the
-// address the flip needs — and a repository whose job does not carry one is not
-// proxied however the node reads — and its runner computed proxiedness ONCE, at
-// bootstrap, from the node it memoized (proxiedBitbucket, internal/runner), so
-// the run going on now keeps the credential it started with, mounted token and
-// all. What the flip sets is the ADDRESS the repository's jobs are admitted by
-// (the node's bitbucket_token block, derived from the entry the same run writes)
-// and not the job's own shape: the mount comes off at the NEXT update's
-// repository stage (the drop, update_proxied.go), so the launch that fetches its
-// credential from the service is the one after that update and not this step's
-// neighbour. The line says what this run leaves behind — the address, and the
-// mount still on the job — because that is the state a person watching a project
-// converge has to read correctly: nothing of the run in flight changes, and a
-// launch under the mount it still holds is a run that goes on mounting its own
-// token.
-//
-// It asks the cheap half rather than the whole flip, as every clause here asks
-// the question its step is gated on and not the whole of its decision: whether
-// the credentials service's bundle holds a token to forward (R7) and whether
-// the config's entry can be published as it stands are the stage's own reads,
-// and both leave the switch off with a line of their own. Naming the step over
-// an update whose flip is then held back is the direction this note errs in —
-// and the other direction is the one it must never take, since a project that
-// does turn the switch on has every launch after it proxied.
-func (e *initEngine) bitbucketProxySwitchTurns() bool {
-	_, turn := e.bitbucketProxyFlip()
-	return turn
 }
 
 // workspaceServiceRevisionStale is whether this update replaces the workspace's

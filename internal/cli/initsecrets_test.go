@@ -1056,7 +1056,7 @@ func TestInitSecretsStageThroughTheCommand(t *testing.T) {
 // token, seeded into a fake Realtime Database with the rules generation that
 // makes a node visible to projectpolicy.Read. allow is the token block's
 // allow_repos, which is what the owner's project_secrets.bitbucket-token
-// entry is derived into (projectpolicy.DeriveBitbucketToken) -- so a machine
+// entry is derived into (projectpolicy.DeriveBitbucketTokenFor) -- so a machine
 // reading it reads the allow-list, never a value. Hermetic: the local config
 // names the fake's own URL and the fake holds the rules.
 func bitbucketTokenNode(t *testing.T, allow ...string) *gcpfake.RTDB {
