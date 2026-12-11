@@ -101,6 +101,47 @@ func SharedBitbucketProfile(p config.JobProfile) bool {
 // pre-amendment derivation did, and it is the reason a proxied repository with
 // no mounting profile had no admission.
 func DeriveBitbucketToken(profiles map[string]Profile, secrets map[string]config.ProjectSecret) (*BitbucketToken, error) {
+	return deriveBitbucketTokenFromList(secrets)
+}
+
+// DeriveBitbucketTokenFor is the block under D3911: the credentials service
+// holds the token, so admission is not a switch. The block always carries
+// proxy: true, whatever the local proxy key says, and allow_repos is every
+// Bitbucket repository of the inventory, or only the patterns of a written
+// allow_data_to that is not a bare "*" or "*/*". An absent or empty list is no
+// longer refused. Nil only when the inventory holds no Bitbucket repository.
+func DeriveBitbucketTokenFor(repos map[string]RepoAccount, secrets map[string]config.ProjectSecret) (*BitbucketToken, error) {
+	if entry := secrets[config.BitbucketSecret]; len(entry.AllowDataTo) > 0 && !slices.ContainsFunc(entry.AllowDataTo, bareAll) {
+		b, err := deriveBitbucketTokenFromList(secrets)
+		if err != nil {
+			return nil, err
+		}
+		b.Proxy = true
+		return b, nil
+	}
+	var list []string
+	for slug, r := range repos {
+		if r.Provider != "bitbucket" {
+			continue
+		}
+		c, err := Canonical("bitbucket", slug)
+		if err != nil {
+			return nil, fmt.Errorf("projectpolicy: repos entry %q is not a repository: %v", slug, err)
+		}
+		if !slices.Contains(list, c) {
+			list = append(list, c)
+		}
+	}
+	if len(list) == 0 {
+		return nil, nil
+	}
+	slices.Sort(list)
+	return &BitbucketToken{AllowRepos: list, Proxy: true}, nil
+}
+
+func bareAll(r string) bool { return r == "*" || r == "*/*" }
+
+func deriveBitbucketTokenFromList(secrets map[string]config.ProjectSecret) (*BitbucketToken, error) {
 	entry, ok := secrets[config.BitbucketSecret]
 	if !ok || len(entry.AllowDataTo) == 0 {
 		return nil, nil

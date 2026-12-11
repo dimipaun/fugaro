@@ -235,6 +235,11 @@ func ValidateProjectSecrets(secrets map[string]ProjectSecret) []Problem {
 			ps = append(ps, Problem{Path: at, Message: fmt.Sprintf("%q is not a secret Fugaro stores project-wide: only %s", pluginwire.Printable(name), reservedSecretList())})
 		}
 		for _, r := range secrets[name].AllowDataTo {
+			// D3911: the service serves the token within its coverage, so the
+			// every-repository spellings are the default, not a widening.
+			if name == BitbucketSecret && (r == "*" || r == "*/*") {
+				continue
+			}
 			if msg := invalidAllowDataToEntry(r); msg != "" {
 				ps = append(ps, Problem{Path: at + ".allow_data_to", Message: msg})
 			}
