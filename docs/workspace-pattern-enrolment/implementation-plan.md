@@ -30,9 +30,9 @@ One release. Its `### For operators` is "run `fugaro update`". The update strips
 ## Slice 1: the launch falls back to the default job (item 1)
 
 ### T1: launch-default-fallback (tier small)
-- Acceptance: in `launchProjectJobFor`, a workflow with no `workflow_images` key runs on `gcp.ProfileJobName(profile, config.DefaultCatalogEntry)`. That holds when the workflow states no `dockerfile:` or `image:` block and `catalog.JobImage` answers the entry whose image the `base` job runs under `infra.profileJobImages`' rule (R1). A workflow that resolves to a marked default the `base` job does not run is refused, naming the mapping. Anything else is refused in one line: for a repository the allow-list admits only by a pattern, the line names the repository to add to `allow_repos` and `fugaro update`; for a named repository, `fugaro update`.
+- Acceptance: in `launchProjectJobFor`, a workflow with no `workflow_images` key runs on `gcp.ProfileJobName(profile, config.DefaultCatalogEntry)`. That holds when the workflow states no `dockerfile:` or `image:` block and `catalog.JobImage` answers the entry whose image the `base` job runs under `infra.profileJobImages`' rule, compared by image reference (R1). Any other image is refused, naming the mapping. Anything else is refused in one line: for a repository the allow-list admits only by a pattern, the line names the repository to add to `allow_repos` and `fugaro update`; for a named repository, `fugaro update`.
 - Files: `internal/cli/project_job.go`, `internal/cli/project_job_default_test.go` (new).
-- Tests: `TestUnmappedPlainWorkflowRunsOnBaseJob`, `TestUnmappedOwnImageWorkflowIsRefused`, `TestUnmappedNonDefaultEntryIsRefused`, `TestUnmappedMarkedDefaultBesideBaseImageIsRefused`, and the existing `TestLaunchProjectJob*`.
+- Tests: `TestUnmappedPlainWorkflowRunsOnBaseJob`, `TestUnmappedOwnImageWorkflowIsRefused`, `TestUnmappedNonDefaultEntryIsRefused`, `TestUnmappedMarkedDefaultBesideBaseImageIsRefused`, `TestUnmappedPinnedBaseSourceEntryBesideOtherDefaultIsRefused`, `TestRefusalNamesAllowReposOnlyForPatternRepo`, and the existing `TestLaunchProjectJob*`.
 - Command: `go test ./internal/cli/ -run 'TestUnmapped|TestLaunchProjectJob' -count=1`.
 - Red step: `TestUnmappedPlainWorkflowRunsOnBaseJob` fails on today's `noProfileJobRefusal`.
 - Depends on: none (no-repo-credential-tie T4 shares the file, O2).
@@ -40,10 +40,10 @@ One release. Its `### For operators` is "run `fugaro update`". The update strips
 - Reviewer tier: opus, independent review (the launch picks the job a run executes in).
 
 ### T2: update-drops-base-mappings (tier small)
-- Acceptance: `jobModelPlans` records no mapping whose entry is `base`. `update` deletes every `workflow_images` key whose value is `base` from the local config, and neither publish door merges a deleted key back from the published node (`workflowImagesForPublish`, and `project policy publish` in `project_cmd.go`, F17). A key naming another entry, the marked default included, stays (D3931 as amended). `jobModelSwitch` prints nothing misleading for an empty map.
+- Acceptance: `jobModelPlans` records no mapping whose entry is `base`. `update` deletes every `workflow_images` key whose value is `base` from the local config where R1 would place that workflow on `base`'s job, and neither publish door merges a deleted key back from the published node (`workflowImagesForPublish`, and `project policy publish` in `project_cmd.go`, F17). A key naming another entry, the marked default included, stays (D3931 as amended). `jobModelSwitch` prints nothing misleading for an empty map.
 - Files: `internal/cli/update_job_model_migrate.go`, `internal/cli/update_job_model.go`, `internal/cli/init_policy_publish.go`, `internal/cli/project_cmd.go`, `internal/cli/update_base_mapping_test.go` (new).
-- Tests: `TestUpdateMapsNoBaseEntry`, `TestUpdateDeletesBaseMappings`, `TestUpdateKeepsMarkedDefaultMapping`, `TestBothPublishDoorsDropDeletedMapping`, `TestUpdateLeavesARunInFlightRunning`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateMapsNoBase|TestUpdateDeletesBase|TestUpdateKeepsMarkedDefault|TestBothPublishDoors|TestUpdateLeavesARunInFlightRunning|TestUpdateSwitches|TestUpdateKeepsTheMapping|TestMigration' -count=1`.
+- Tests: `TestUpdateMapsNoBaseEntry`, `TestUpdateDeletesBaseMappings`, `TestUpdateKeepsMarkedDefaultMapping`, `TestUpdateKeepsBaseKeyBesideOtherDefault`, `TestBothPublishDoorsDropDeletedMapping`, `TestUpdateLeavesARunInFlightRunning`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateMapsNoBase|TestUpdateDeletesBase|TestUpdateKeepsMarkedDefault|TestUpdateKeepsBaseKey|TestBothPublishDoors|TestUpdateLeavesARunInFlightRunning|TestUpdateSwitches|TestUpdateKeepsTheMapping|TestMigration' -count=1`.
 - Red step: `TestUpdateDeletesBaseMappings` fails while the key stays.
 - Depends on: T1 (kept: behaviour; without T1 a dropped key is a refused launch).
 - Commit: `update: an absent workflow_images key means the base entry (D3931)`.
@@ -74,10 +74,10 @@ One release. Its `### For operators` is "run `fugaro update`". The update strips
 ## Slice 3: an account reaches a workspace (item 3, D3934, D3935, D3937)
 
 ### T4: allow-data-to-patterns-local (tier small)
-- Acceptance: `ValidateClaudeAccounts` holds `allow_data_to` to `invalidAllowDataToEntry` (literal owner, `*` inside a segment, no bare `*`), and `ClaudeAccount.AllowsData` matches with `matchRepoPattern`. `fugaro accounts allow <a> 'ws/*'` is accepted.
-- Files: `internal/config/claude_accounts.go`, `internal/config/claude_accounts_pattern_test.go` (new).
-- Tests: `TestAccountAllowDataToTakesWorkspacePattern`, `TestAccountAllowDataToRefusesWildcardOwner`, `TestAccountAllowsDataMatchesPattern`, `TestValidateClaudeAccounts*`.
-- Command: `go test ./internal/config/ -run 'TestAccountAllow|TestValidateClaudeAccounts' -count=1`.
+- Acceptance: `ValidateClaudeAccounts` holds `allow_data_to` to `invalidAllowDataToEntry` (literal owner, `*` inside a segment, no bare `*`), and `ClaudeAccount.AllowsData` and `routing.Account.allowsData` match with `matchRepoPattern` (R4). `fugaro accounts allow <a> 'ws/*'` is accepted.
+- Files: `internal/config/claude_accounts.go`, `internal/config/claude_accounts_pattern_test.go` (new), `internal/routing/migrate.go`, `internal/routing/allows_pattern_test.go` (new).
+- Tests: `TestAccountAllowDataToTakesWorkspacePattern`, `TestAccountAllowDataToRefusesWildcardOwner`, `TestAccountAllowsDataMatchesPattern`, `TestValidateClaudeAccounts*`, `TestRoutingPoolMemberReachesPattern`.
+- Command: `go test ./internal/config/ -run 'TestAccountAllow|TestValidateClaudeAccounts' -count=1 && go test ./internal/routing/ -run TestRoutingPoolMemberReachesPattern -count=1`.
 - Red step: `TestAccountAllowDataToTakesWorkspacePattern` fails on "must be a repository as owner/name".
 - Depends on: none. Inert alone: `canonicalReach` then publishes the concrete entries a pattern matches, never the pattern.
 - Commit: `config: claude_accounts allow_data_to takes a workspace pattern (D3937)`.
@@ -104,10 +104,10 @@ One release. Its `### For operators` is "run `fugaro update`". The update strips
 - Reviewer tier: opus, independent review (policy decode).
 
 ### T6: reach-derives-patterns (tier medium)
-- Acceptance: a new `DeriveOwnAccountsAdmitting(accounts, projectSecrets, repos, allowRepos)`. It publishes an account's pattern entry `ws/*` once per provider whose literal `allow_repos` pattern names owner `ws`, compared case-folded (R3, D3934 as amended). An owner nothing qualifies, or one qualified by two providers (O4), is left out and returned in a warning list, never an error. The default account, the Anthropic key and the provider key take patterns only from their own `project_secrets.<s>.allow_data_to`, qualified the same way, so a key's reach never exceeds its own list (R3, F4, F20). A bare `*` or wildcard owner in `allow_repos` qualifies nothing (F19). `DeriveOwnAccounts` delegates with no `allowRepos`, so its callers build and behave as before.
+- Acceptance: a new `DeriveOwnAccountsAdmitting(accounts, projectSecrets, repos, allowRepos)`. It publishes an account's pattern entry `ws/*` once per provider whose literal `allow_repos` pattern names owner `ws`, compared case-folded (R3, D3934 as amended). An owner nothing qualifies, or one qualified by two providers (O4), is left out and returned in a warning list, never an error. A concrete entry that only a pattern matches takes the same qualification. The default account and a listed Anthropic key take patterns only from their own `project_secrets.<s>.allow_data_to`; the provider key and an unlisted Anthropic key, which reach every enrolled repository, take the qualifying literal-owner `allow_repos` patterns (R3, F4, F20). A bare `*` or wildcard owner in `allow_repos` qualifies nothing (F19). `DeriveOwnAccounts` delegates with no `allowRepos`, so its callers build and behave as before.
 - Files: `internal/projectpolicy/accounts_own.go`, `internal/projectpolicy/accounts_own_test.go`.
-- Tests: `TestReachQualifiesPatternFromLiteralAllowRepos`, `TestReachIgnoresWildcardAllowRepos`, `TestReachWarnsOnUnqualifiedOwner`, `TestReachLeavesOutOwnerOnTwoProviders` (O4), `TestKeyReachNeverExceedsItsOwnAllowDataTo`, `TestProviderKeyReachTakesItsOwnPattern`, `TestAnthropicKeyReachTakesItsOwnPattern`, `TestDeriveOwn*`.
-- Command: `go test ./internal/projectpolicy/ -run 'TestReach|TestKeyReach|TestProviderKeyReach|TestAnthropicKeyReach|TestDeriveOwn' -count=1`.
+- Tests: `TestReachQualifiesPatternFromLiteralAllowRepos`, `TestReachIgnoresWildcardAllowRepos`, `TestReachWarnsOnUnqualifiedOwner`, `TestReachLeavesOutOwnerOnTwoProviders` (O4), `TestPatternMatchedEntryTakesTheQualification`, `TestListedKeyReachNeverExceedsItsOwnAllowDataTo`, `TestProviderKeyReachTakesAllowReposPatterns`, `TestUnlistedAnthropicKeyReachTakesAllowReposPatterns`, `TestDeriveOwn*`.
+- Command: `go test ./internal/projectpolicy/ -run 'TestReach|TestPatternMatchedEntry|TestListedKeyReach|TestProviderKeyReach|TestUnlistedAnthropicKeyReach|TestDeriveOwn' -count=1`.
 - Red step: `TestReachQualifiesPatternFromLiteralAllowRepos` fails while a pattern reaches only entries.
 - Depends on: none (its tests call the function directly).
 - Commit: `projectpolicy: an account's reach derives workspace patterns (D3934, R3)`.
@@ -125,9 +125,9 @@ One release. Its `### For operators` is "run `fugaro update`". The update strips
 
 ### T9: gate-accounts-pattern (tier small)
 - Acceptance: `localcfg.GateAccounts` keeps calling `DeriveOwnAccounts` with no `allow_repos` (R7). An account whose `allow_data_to` holds `ws/*` stalls neither `update`'s deploy gate nor `project profile`'s write guard. Its gate reach is the concrete entries the pattern matches, and no pattern.
-- Files: `internal/localcfg/gate_pattern_test.go` (new).
-- Tests: `TestGateAccountsLeavesPatternOut`, `TestGateDoesNotStallOnPatternAccount`.
-- Command: `go test ./internal/localcfg/ -run 'TestGate' -count=1 && go test ./internal/infra/ -run TestProjectJobs -count=1`.
+- Files: `internal/localcfg/gate_pattern_test.go` (new), `internal/infra/projectjobs_pattern_test.go` (new).
+- Tests: `TestGateAccountsLeavesPatternOut`, `TestGateDoesNotStallOnPatternAccount`, `TestProjectJobsAcceptsPatternAccount`.
+- Command: `go test ./internal/localcfg/ -run 'TestGate' -count=1 && go test ./internal/infra/ -run TestProjectJobsAcceptsPatternAccount -count=1`.
 - Red step: none expected after T4; the test pins the behaviour against a later change. Run it first on `main`, where `ws/*` is refused by the local validation.
 - Depends on: T4 (behaviour: the pattern grammar and matcher).
 - Commit: `localcfg: the deploy gate leaves an account's workspace pattern out`.
@@ -191,7 +191,7 @@ Critical path: T1 → T2 → T8 → I1 → T7 (five levels).
 | `internal/projectpolicy/version.go`, `migrate.go` | T5a (1) |
 | `internal/projectpolicy/accounts.go`, `policy.go` | T5b (2) |
 | `internal/projectpolicy/accounts_own.go` | T6 (1) |
-| `internal/config/claude_accounts.go` | T4 (1) |
+| `internal/config/claude_accounts.go`, `internal/routing/migrate.go` | T4 (1) |
 
 No level holds two writers of one file.
 
@@ -210,4 +210,4 @@ No level holds two writers of one file.
 - Giving the deploy gate the node's `allow_repos` (R7): a profile that names accounts is exact, so the gate has no use for a pattern.
 - Expanding a pattern in `update` by listing the workspace: outside the spec; a non-default entry names its repository instead (R2).
 - Exempting the provider key from T5b's wildcard rule: R3 takes keys' patterns from their own lists, literal owners only, which fails closed without an exemption.
-- Publishing `allow_repos` patterns as a key's reach: it would exceed the key's own `allow_data_to` (round 2).
+- Publishing `allow_repos` patterns as a listed key's reach: it would exceed the key's own `allow_data_to` (round 2). The provider key and an unlisted Anthropic key have no such list (round 3).

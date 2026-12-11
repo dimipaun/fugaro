@@ -83,7 +83,9 @@
         "prediction": true,
         "paths": [
           "internal/config/claude_accounts.go",
-          "internal/config/claude_accounts_pattern_test.go"
+          "internal/config/claude_accounts_pattern_test.go",
+          "internal/routing/migrate.go",
+          "internal/routing/allows_pattern_test.go"
         ]
       }
     },
@@ -102,7 +104,11 @@
           "internal/projectpolicy/migrate.go",
           "internal/projectpolicy/migrate_test.go",
           "internal/cli/update_converge_test.go",
-          "docs/**"
+          "docs/**",
+          "internal/projectpolicy/*_test.go",
+          "internal/credsvc/retired_members_test.go",
+          "internal/cli/update_release13_test.go",
+          "internal/cli/run_verify_scope_test.go"
         ]
       }
     },
@@ -117,7 +123,8 @@
         "prediction": true,
         "paths": [
           "internal/projectpolicy/accounts.go",
-          "internal/projectpolicy/accounts_test.go"
+          "internal/projectpolicy/accounts_test.go",
+          "internal/projectpolicy/policy.go"
         ]
       }
     },
@@ -164,7 +171,8 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/localcfg/gate_pattern_test.go"
+          "internal/localcfg/gate_pattern_test.go",
+          "internal/infra/projectjobs_pattern_test.go"
         ]
       }
     },
