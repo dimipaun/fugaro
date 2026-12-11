@@ -1784,6 +1784,20 @@ func upstreamURL(req gitproxy.Request) (string, error) {
 		return base + "/pullrequests/" + itoa(req.PR) + "/comments", nil
 	case gitproxy.CallCommentList:
 		return queryURL(base+"/pullrequests/"+itoa(req.PR)+"/comments", req.Query), nil
+	case gitproxy.CallSrcRead:
+		path := base + "/src/" + escapeSeg(req.Rev)
+		if req.Path != "" {
+			segs := strings.Split(req.Path, "/")
+			for i, seg := range segs {
+				segs[i] = escapeSeg(seg)
+			}
+			path += "/" + strings.Join(segs, "/")
+		}
+		return queryURL(path, req.Query), nil
+	case gitproxy.CallBranchList:
+		return queryURL(base+"/refs/branches", req.Query), nil
+	case gitproxy.CallRefList:
+		return queryURL(base+"/refs", req.Query), nil
 	}
 	return "", errors.New("credsvc: the REST call is not one this route forwards")
 }

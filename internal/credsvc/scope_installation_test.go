@@ -131,6 +131,15 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	if !aheadOfTheSharedParse(build) {
 		t.Error("a build's proxy call is not named by aheadOfTheSharedParse, and its caller holds no run identity")
 	}
+	person := httptest.NewRequest(http.MethodGet, BitbucketProxyPrefix+"2.0/repositories/acme/aurora/src/main/fugaro.yaml", nil)
+	person.Header.Set(HeaderPersonProxy, "1")
+	if !aheadOfTheSharedParse(person) {
+		t.Error("a person's proxy call is not named by aheadOfTheSharedParse, and its caller holds no run identity")
+	}
+	got, err := s.server.resolver.Resolve(ctx, person)
+	if err != nil || callerNamed(got.Caller()) || !got.Serves(person.URL.Path) {
+		t.Errorf("a person's proxy call resolved to (%v, %v), want the uncalled scope the installation serves", got, err)
+	}
 
 	// The readers: the deployment's own, and the ones this scope answers
 	// differently because they are not its deployment's to answer.
