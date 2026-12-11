@@ -235,6 +235,9 @@ type Request struct {
 	// Path is the file or directory a source read names (CallSrcRead only),
 	// slash-joined from segments Classify already held to be plain names.
 	Path string
+	// Listing is set when a source read's path ended in "/", which the upstream
+	// URL keeps: bitbucket answers a listing only with it.
+	Listing bool
 	// LFS names the git-lfs call this request is (LFSBatch or LFSObject), and
 	// is empty for every other request. A fetch of a ref and a fetch of an
 	// object are both KindFetch, and the route that forwards one has to know
@@ -363,6 +366,21 @@ type Verdict struct {
 // a git path spelled in a way whose segments depend on who decodes them - and
 // every refusal is a *Refusal naming its class.
 func Classify(method, path string, query url.Values) (Request, error) {
+	if !strings.HasSuffix(path, "/") {
+		return classifyPath(method, path, query)
+	}
+	// A source listing is the one route the adapter spells with a trailing "/"
+	// (bitbucket srcListingURL). One is stripped and anything but a GET src read
+	// is refused, so "//" and every other route keep their refusal.
+	req, err := classifyPath(method, strings.TrimSuffix(path, "/"), query)
+	if err != nil || req.Call != CallSrcRead {
+		return Request{}, &Refusal{Reason: ReasonPathMalformed}
+	}
+	req.Listing = true
+	return req, nil
+}
+
+func classifyPath(method, path string, query url.Values) (Request, error) {
 	segs, err := pathSegments(path)
 	if err != nil {
 		return Request{}, err

@@ -1793,6 +1793,9 @@ func upstreamURL(req gitproxy.Request) (string, error) {
 			}
 			path += "/" + strings.Join(segs, "/")
 		}
+		if req.Listing {
+			path += "/"
+		}
 		return queryURL(path, req.Query), nil
 	case gitproxy.CallBranchList:
 		return queryURL(base+"/refs/branches", req.Query), nil
