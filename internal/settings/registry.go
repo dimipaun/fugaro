@@ -1350,7 +1350,7 @@ var localRows = []Row{
 	loc("project_secrets.*.proxy", "none: an entry that says nothing about the switch is the state `fugaro update` turns on, and a written false is a hold it never lifts", "secrets", docSetup),
 
 	loc("workflow_secrets.*.allow_data_to", "nobody", "secrets", docSetup),
-	loc("workflow_secrets.*.proxy", "none: refused, D1275", "secrets", docSetup),
+	loc("workflow_secrets.*.proxy", "none: read by nothing", "secrets", docSetup),
 
 	loc("job_profiles.*.provider", "none", "project", docSetup),
 	loc("job_profiles.*.cpu", "the workflow's own", "project", docSetup),
