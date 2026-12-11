@@ -579,7 +579,7 @@ func projectConfigEditLocal(cmd *cobra.Command, lc *localcfg.Config, sel localcf
 // profile that mounts the Bitbucket token must admit only what that token's
 // block admits, which is the half of the rule that is a property of the two
 // blocks together (CheckBitbucketProfileRepos, over the token
-// DeriveBitbucketToken answers, exactly as buildProjectPolicy derives the pair
+// DeriveBitbucketTokenFor answers, exactly as buildProjectPolicy derives the pair
 // and checkPolicyBytes judges the node). Both halves are the publisher's own
 // functions rather than a second copy of the rule, and both are asked in the
 // order the node's decoder asks them. A config that sets no profiles block sets

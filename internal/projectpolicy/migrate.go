@@ -696,7 +696,7 @@ func DecodeCarriedForward(raw []byte) (*Policy, bool, error) {
 // nothing else, because version 4 changed what a reader must ENFORCE and not
 // the node's shape. What the node it produces is missing is what no step can
 // write, and it is the reason that bump was a republish: bitbucket_token is
-// DERIVED at publish from the project's local config (DeriveBitbucketToken), so
+// DERIVED at publish from the project's local config (DeriveBitbucketTokenFor), so
 // a version-3 node carried forward in memory becomes a version-4 document
 // claiming an enforcement the operator never published, with the list its
 // Bitbucket credential is bounded by absent. The move for such a node is the
@@ -1152,7 +1152,7 @@ func withObjectMember(el []byte, name, member string) ([]byte, bool) {
 //
 // Version 4 is the version that reads bitbucket_token, and that block is
 // derived at publish from project_secrets.bitbucket-token.allow_data_to in the
-// project's local config (DeriveBitbucketToken). A step whose only input is the
+// project's local config (DeriveBitbucketTokenFor). A step whose only input is the
 // node cannot derive it, and a profile mounting the token without the block is
 // a node the current reader refuses — so the step leaves the block absent and
 // says so, rather than writing a node nothing reads or taking the mount off a

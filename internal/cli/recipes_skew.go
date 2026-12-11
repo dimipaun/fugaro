@@ -1250,9 +1250,7 @@ func launchCatalogEntry(ctx context.Context, env *cloudEnv, slug string, spec *t
 // so its git environment is rewritten to the forwarder and the credential it
 // pushes with is the service's. A runner older than this release knows none of
 // that, so it would start on a job that has no token and no forwarder and die
-// at bootstrap over a repository it cannot even clone. `fugaro update` reads
-// it before it flips the proxy on (bitbucketProxyFlip), so a binary older than
-// the release that carries the forwarder turns nothing on.
+// at bootstrap over a repository it cannot even clone.
 //
 // It names 0.22.0, the CLI minor after the 0.21.0 tag. docs/release.md's
 // Before-you-tag list verifies it against the release actually cut, as it does

@@ -927,8 +927,6 @@
 "creation fact: gs://%s/%s converged to version %d, which records the budget amount and no image build count: nothing bounds how many image builds run, and each one leases its estimated cost from the budget the runs spend from. The amount this project chose is what the fact records, unchanged.\n"
 "renamed %s in %s: every price is the one the owner set, and a comment written on one of the renamed keys went with it (the file this run replaced is at %s)\n"
 "adds the resident orchestrator: %s will run the service %s, woken every minute by %s, holding the launcher's grants and iam.serviceAccounts.signJwt on the budget signer (docs/mobile/design/always-on-orchestrator.md, section 4.3)\n"
-"the Bitbucket proxy switch cannot be written: this installation has no local config file (a shared config has none), and the published node's %s block is derived from it"
-"turned the credentials service's Bitbucket proxy on for %s: project_secrets.%s.proxy is true and its allow_data_to now names %s, in %s (backup at %s)\n"
 "this update does not retire the %d project %s its configuration no longer declares: nothing was removed from Terraform's state and nothing was deleted.\n"
 "the credential route at %s changed while this publish was being confirmed (another machine wrote it meanwhile), so nothing more was written: run %s again to read what it now holds"
 "nothing was applied: %s is a managed project whose creation fact records the budget %d %s, and the --budget %d %s this run was given would rewrite what the project's runs are judged by. That write is the owner's own decision, made at their own terminal: %s. Run `fugaro update --budget %d --budget-currency %s` yourself at your own terminal"

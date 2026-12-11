@@ -681,6 +681,8 @@ func (e *initEngine) converge(ctx context.Context) error {
 	// on_exhausted list the credentials service reads, so no file of a release
 	// ahead keeps a setting this one retired.
 	e.rewriteLocalPauseMode()
+	// And the Bitbucket proxy key, which admits nothing any more (D3905).
+	e.removeProxyKey()
 	// The routing migration's own report, and it is here for the reason the
 	// lines above are: what each repository's runs go out on, and every change
 	// the migration makes, are read before the update makes any of them. It is
