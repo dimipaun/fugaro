@@ -186,11 +186,6 @@ func gitCopyRead(ctx context.Context, e *initEngine) (*gitCopyPlan, error) {
 	if err != nil {
 		return nil, gitCopyUnreadable(err)
 	}
-	if req := bundleReaderRequirement(bundleEntryReader{entry: config.BitbucketTokenPrefix + "<name>", since: bitbucketTokenSince, held: true}); req != nil {
-		if err := refuseAnEntryTheServiceCannotRead(ctx, lc, req.entry, req.since); err != nil {
-			return nil, &copySkip{reason: "git values were not copied: the credentials service is older than the typed Bitbucket token entry; " + selfCommand() + " update moves it on", undone: true}
-		}
-	}
 	_, root, err := bundleNodes(before.raw)
 	if err != nil {
 		return nil, err
@@ -235,14 +230,16 @@ func gitCopyRead(ctx context.Context, e *initEngine) (*gitCopyPlan, error) {
 		}
 		held, has := bundleNodeValue(root, c.key)
 		if has {
-			if held != string(value) {
-				p.lines = append(p.lines, fmt.Sprintf("the bundle already holds %s: its value wins over the copy in Secret Manager", safetext.Field(c.key)))
-			}
+			same := held == string(value)
 			clear(value)
+			if !same {
+				p.lines = append(p.lines, fmt.Sprintf("the bundle already holds %s: its value wins over the copy in Secret Manager", safetext.Field(c.key)))
+				return nil
+			}
 			if !c.newRec {
 				return nil
 			}
-			// The entry is the bundle's own and its record is missing: the
+			// The entry holds this very value and its record is missing: the
 			// record is all that is owed.
 			c.value = nil
 			p.copies = append(p.copies, c)
@@ -299,6 +296,13 @@ func gitCopyRead(ctx context.Context, e *initEngine) (*gitCopyPlan, error) {
 		if err := consider(c); err != nil {
 			p.release()
 			return nil, gitCopyUnreadable(err)
+		}
+	}
+	if slices.ContainsFunc(p.copies, func(c *gitCopy) bool { return c.value != nil && strings.HasPrefix(c.key, config.BitbucketTokenPrefix) }) {
+		req := bundleReaderRequirement(bundleEntryReader{entry: config.BitbucketTokenPrefix + "<name>", since: bitbucketTokenSince, held: true})
+		if err := refuseAnEntryTheServiceCannotRead(ctx, lc, req.entry, req.since); err != nil {
+			p.release()
+			return nil, &copySkip{reason: "typed Bitbucket tokens were not copied: " + oneLineCLI(err.Error()), undone: true}
 		}
 	}
 	return p, nil

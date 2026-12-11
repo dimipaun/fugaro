@@ -265,3 +265,54 @@ func TestUpdateCopySkipsNonOwner(t *testing.T) {
 		t.Errorf("a non-owner read %v", got)
 	}
 }
+
+func TestUpdateCopyDifferentBundleValueGetsNoRecord(t *testing.T) {
+	key := config.BitbucketTokenKey(gitCopyName(t))
+	held := credsValue(t, "held")
+	doc := string(copyBundleSeed(t)) + key + ": " + held + "\n"
+	h := newGitCopyRig(t, []byte(doc), "")
+	h.sm.Seed(h.repoContainer(t), nil, []byte(credsValue(t, "own")))
+	h.sm.AllowAccess()
+
+	h.copyNow(t)
+	if len(h.eng.lc.BitbucketTokens) != 0 || h.adds() != 0 {
+		t.Errorf("a different value in the bundle got a record (%d) or a write (%d)", len(h.eng.lc.BitbucketTokens), h.adds())
+	}
+	if !strings.Contains(h.out.String(), "wins over the copy") {
+		t.Errorf("no bundle-wins line: %q", h.out.String())
+	}
+}
+
+// An installation at the previous release holds only the containers: one
+// update converges it, a second changes nothing.
+func TestUpdateCopyPreviousVersionConverges(t *testing.T) {
+	h := newGitCopyRig(t, copyBundleSeed(t), "")
+	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatal(err)
+	}
+	h.sm.Seed(gcp.ProjectSecretID(initProjectName, config.BitbucketSecret), nil, []byte(credsValue(t, "project")))
+	h.sm.Seed(h.repoContainer(t), nil, []byte(credsValue(t, "own")))
+	h.sm.AllowAccess()
+
+	if _, err := h.stage.Apply(context.Background(), initflow.Env{Yes: true}); err != nil {
+		t.Fatal(err)
+	}
+	adds, node := h.adds(), publishedPolicy(t, h.f)
+	if adds != 1 || node.BitbucketTokens == nil || len(node.BitbucketTokens.Entries) != 1 {
+		t.Fatalf("first update: %d bundle writes, tokens %+v", adds, node.BitbucketTokens)
+	}
+	// A second update is a new process: the config is read from the file again.
+	lc, err := localcfg.Load(h.f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.eng = &initEngine{r: h.eng.r, lc: lc, path: h.f.path}
+	h.stage = newGitCopyPolicyStage(h.eng, newPolicyMigrateStage(h.eng))
+	oc, err := h.stage.Apply(context.Background(), initflow.Env{Yes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.adds() != adds || strings.Contains(oc.Detail, "copied") || len(h.eng.lc.BitbucketTokens) != 1 {
+		t.Errorf("second update changed something: writes %d, %q", h.adds(), oc.Detail)
+	}
+}
