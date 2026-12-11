@@ -1316,11 +1316,15 @@ func (w workspaceSaveWriter) writerFor(ctx context.Context, s workspace.Snapshot
 		Out:         w.out,
 		Designation: workspaceDesignation(side),
 		Content:     content,
-		// A Bitbucket designation pushes with the project's own token, which is
-		// read from the credentials service and never from the config: handing
-		// "" here is what makes that host refuse by name rather than push with
-		// a credential nothing read.
-		Hosts: stateHostsFor(""),
+		// A Bitbucket designation is pushed by the credentials service, which
+		// writes under the published reports_commit and holds the token.
+		Hosts: stateHostsThrough(stateServiceHostFor(lc, "saving a state snapshot", func(ctx context.Context) (*projectpolicy.Policy, error) {
+			_, found, raw, err := readPolicyNode(ctx, db, lc)
+			if err != nil {
+				return nil, err
+			}
+			return publishedPolicyOf(raw, found)
+		})),
 	}), nil
 }
 
