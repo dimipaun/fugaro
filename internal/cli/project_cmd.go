@@ -1254,7 +1254,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// held to the node's rule (projectpolicy.ValidBitbucketAPIRoots, applied by
 	// that same decode) rather than to a copy of it here: one rule, at the one
 	// point a root can be written.
-	token, err := projectpolicy.DeriveBitbucketToken(profiles, lc.ProjectSecrets)
+	token, err := projectpolicy.DeriveBitbucketTokenFor(lc.PolicyRepos(), lc.ProjectSecrets)
 	if err != nil {
 		return nil, false, userErr("%v", err)
 	}
