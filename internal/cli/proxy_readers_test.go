@@ -1,6 +1,6 @@
 package cli
 
-//fugaro:labels doctor secrets
+//fugaro:labels doctor,secrets
 
 import (
 	"os"

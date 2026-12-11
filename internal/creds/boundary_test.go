@@ -98,6 +98,10 @@ var credsImporters = []string{
 	// are creds-typed. No job image is built from a test package, and it names
 	// the two stores the service is handed -- no value, and no write.
 	"internal/e2e",
+	// The coordinator's settle command is operator-side and reaches the service
+	// over HTTP for a settle token (creds.ServiceSettleMint): the client and the
+	// request shape, no state, no write.
+	"ee/coordinator/cli",
 }
 
 // TestCredsIsNotReachableFromARun fails if any file outside the allow-list
@@ -133,7 +137,7 @@ func TestCredsIsNotReachableFromARun(t *testing.T) {
 	// deliberate edit here and not a quiet import somewhere (review finding m8),
 	// and a name that is no longer a caller should leave the list rather than
 	// widen it.
-	want := []string{"internal/creds", "internal/credsvc", "internal/cli", "internal/runner", "internal/gateway", "internal/e2e"}
+	want := []string{"internal/creds", "internal/credsvc", "internal/cli", "internal/runner", "internal/gateway", "internal/e2e", "ee/coordinator/cli"}
 	if len(credsImporters) != len(want) {
 		t.Fatalf("the allow-list holds %d entries %v; want exactly %v", len(credsImporters), credsImporters, want)
 	}
