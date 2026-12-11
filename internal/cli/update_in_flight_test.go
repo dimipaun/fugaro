@@ -550,8 +550,8 @@ func TestUpdateSaysNothingWhenNothingRuns(t *testing.T) {
 // raise to enforce, which a session re-reads on every lease while the policy
 // node is read once; the policy node itself, which a project routed through the
 // credentials cascade re-reads on every model call; the credentials service's
-// own replacement; the Bitbucket tokens that same publish carries; the Bitbucket
-// proxy switch the same stage turns on in the local config; the workspace
+// own replacement; the Bitbucket tokens that same publish carries; the git
+// copy the same stage makes into the bundle; the workspace
 // credentials node, which the workspace's own service re-reads as it serves, so
 // a member this run takes out of the table or an entry it unshares stops being
 // served; the creation fact; and a retirement, which deletes an orphaned job and
@@ -1695,5 +1695,59 @@ func TestGuardSkipsRootWithJobInFlight(t *testing.T) {
 	}
 	if !r.run.HasJob(job) || len(r.run.JobDeletes()) != 0 {
 		t.Errorf("the job with the run on it is gone: has %v, deleted %v", r.run.HasJob(job), r.run.JobDeletes())
+	}
+}
+
+// TestUpdateLeavesARunInFlightRunningThroughTheGitCopy: the git copy names
+// itself in the note and replaces no entry the bundle holds. A repository's own
+// token also creates a record the same stage publishes, so the note then carries
+// the bitbucket-tokens line too.
+func TestUpdateLeavesARunInFlightRunningThroughTheGitCopy(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		ownToken   bool
+		wantTokens bool
+	}{
+		{"a copied project token", false, false},
+		{"a repository's own token creates a record", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			held := credsValue(t, "held")
+			seed := string(copyBundleSeed(t)) + config.GitHubAppKeySecret + ": " + held + "\n"
+			h := newGitCopyRig(t, []byte(seed), "")
+			h.sm.Seed(gcp.ProjectSecretID(initProjectName, config.BitbucketSecret), nil, []byte(credsValue(t, "project")))
+			h.sm.Seed(gcp.ProjectSecretID(initProjectName, config.GitHubAppKeySecret), nil, []byte(credsValue(t, "other")))
+			if tc.ownToken {
+				h.sm.Seed(h.repoContainer(t), nil, []byte(credsValue(t, "own")))
+			}
+			h.sm.AllowAccess()
+			db, err := newBudgetClient(context.Background(), h.f.db.URL, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			note := func() (copyLine, tokensLine bool) {
+				for _, s := range h.eng.inFlightSteps(context.Background(), db, 0) {
+					copyLine = copyLine || strings.HasPrefix(s.line, "git copy:")
+					tokensLine = tokensLine || strings.HasPrefix(s.line, "bitbucket tokens:")
+				}
+				return
+			}
+			if c, tk := note(); !c || tk != tc.wantTokens {
+				t.Fatalf("the note names the copy %v and the tokens %v, want true and %v", c, tk, tc.wantTokens)
+			}
+			h.copyNow(t)
+			latest := string(h.sm.Latest(h.bundle))
+			for _, want := range strings.Split(strings.TrimSpace(seed), "\n") {
+				if !strings.Contains(latest, want) {
+					t.Errorf("the new bundle version lost or changed the entry %q", strings.Split(want, ":")[0])
+				}
+			}
+			if strings.Contains(latest, config.GitHubAppKeySecret+": "+credsValue(t, "other")) {
+				t.Error("the copy overwrote a held entry")
+			}
+			if c, _ := note(); c {
+				t.Error("the note names the git copy after it was made")
+			}
+		})
 	}
 }
