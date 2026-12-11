@@ -72,10 +72,10 @@ One capability, not decomposed: the three items are one enrolment path, and F4 s
 
 ## Open tensions and items
 
-- **O1.** Confirm the D3931 and D3934 amendments above (owner).
+- **O1.** Closed 2026-12-10: the owner confirmed the D3931 and D3934 amendments.
 - **O2.** Order with no-repo-credential-tie (F12). These are separate plans, so there are no graph edges: whichever task merges second rebases. Its T4 and this T1 share `project_job.go`, its T9 shares `localcfg.go` with T3b and T9 here, and its R1 shares T5a's and T5b's files.
 - **O3.** no-repo-credential-tie R1 also bumps the version, but it is that plan's release N+1. If it ships in the same release as T5a, the two share 14; if it ships later, R1 takes 15.
-- **O4.** An owner named by literal `allow_repos` patterns on two providers (`bitbucket/ws/*` and `github/ws/*`) may be two different principals. The plan leaves such a local `ws/*` out with a warning (R3). Owner: keep that, or publish it once per provider, which lets the reach grow silently when `allow_repos` gains a provider.
+- **O4.** Closed 2026-12-10, owner: leave it out. A local `ws/*` whose owner literal `allow_repos` patterns name on two providers is left out with one warning line, as R3 and T6 already say.
 
 ## UNVERIFIED
 
