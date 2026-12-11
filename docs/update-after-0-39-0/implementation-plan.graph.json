@@ -1,0 +1,252 @@
+{
+ "schema_version": 3,
+ "plan": "docs/update-after-0-39-0/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "K1",
+   "title": "copy a per-repository GitHub App key into the bundle",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_git_copies.go",
+     "internal/cli/update_git_copies_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O1",
+   "title": "read the repositories again once the credentials service moves",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_repos.go",
+     "internal/cli/update_lift.go",
+     "internal/cli/init_credentials.go",
+     "internal/cli/initsecrets.go",
+     "internal/cli/update_reread_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P1",
+   "title": "the Bitbucket client sends only shapes the person proxy admits",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitprov/bitbucket/bitbucket.go",
+     "internal/gitprov/bitbucket/contents.go",
+     "internal/gitprov/bitbucket/comments.go",
+     "internal/gitprov/bitbucket/bitbucket_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P2",
+   "title": "the person proxy admits a listing's trailing slash and the PR list's sort",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitproxy/rules.go",
+     "internal/gitproxy/rules_test.go",
+     "internal/credsvc/bitbucketproxy.go",
+     "internal/credsvc/bitbucketproxy_test.go"
+    ]
+   }
+  },
+  {
+   "id": "P3",
+   "title": "every person Bitbucket read is tested through the real proxy rules",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/bitbucketproxy_person_contract_test.go",
+     "internal/e2e/update_test.go"
+    ]
+   }
+  },
+  {
+   "id": "I1",
+   "title": "Firestore queries take a projection and shrink a page that is too large",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/firestore/query.go",
+     "internal/firestore/client.go",
+     "internal/firestore/query_test.go"
+    ]
+   }
+  },
+  {
+   "id": "I2",
+   "title": "the run index completes whatever its size",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runindex/reindex.go",
+     "internal/runindex/fold.go",
+     "internal/runindex/reindex_test.go"
+    ]
+   }
+  },
+  {
+   "id": "I3",
+   "title": "runs ls reads the bucket while the index is incomplete",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/runs.go",
+     "internal/cli/runs_incomplete_index_test.go"
+    ]
+   }
+  },
+  {
+   "id": "U1",
+   "title": "a step that warned shows and is counted",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/report/report.go",
+     "internal/report/report_test.go",
+     "internal/cli/init_stages.go",
+     "internal/cli/update_warned_step_test.go"
+    ]
+   }
+  },
+  {
+   "id": "U2",
+   "title": "a repository the update could not read names its cause",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_repos_read.go",
+     "internal/cli/update_jobimages.go",
+     "internal/cli/update_repos_read_cause_test.go"
+    ]
+   }
+  },
+  {
+   "id": "U3",
+   "title": "the catalog guard words a refusal as a refusal, and says when a copy is behind",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_catalog_guard.go",
+     "internal/cli/update_catalog_guard_test.go"
+    ]
+   }
+  },
+  {
+   "id": "X1",
+   "title": "an installation at 0.38.3 converges with one update",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/e2e/update_converge_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "P3",
+   "needs": "P1",
+   "reason": "the contract test asserts the client's fixed shapes"
+  },
+  {
+   "task": "P3",
+   "needs": "P2",
+   "reason": "the contract test asserts the proxy's fixed rules"
+  },
+  {
+   "task": "I2",
+   "needs": "I1",
+   "reason": "the large-index test needs I1's page shrinking, not only its interface"
+  },
+  {
+   "task": "X1",
+   "needs": "K1",
+   "reason": "the end-to-end convergence test proves its behaviour"
+  },
+  {
+   "task": "X1",
+   "needs": "O1",
+   "reason": "the end-to-end convergence test proves its behaviour"
+  },
+  {
+   "task": "X1",
+   "needs": "P1",
+   "reason": "the end-to-end convergence test proves its behaviour"
+  },
+  {
+   "task": "X1",
+   "needs": "P2",
+   "reason": "the end-to-end convergence test proves its behaviour"
+  },
+  {
+   "task": "X1",
+   "needs": "P3",
+   "reason": "the end-to-end convergence test proves its behaviour"
+  },
+  {
+   "task": "X1",
+   "needs": "U1",
+   "reason": "the end-to-end convergence test proves its behaviour"
+  },
+  {
+   "task": "X1",
+   "needs": "U2",
+   "reason": "the end-to-end convergence test proves its behaviour"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
