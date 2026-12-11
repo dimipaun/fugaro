@@ -27,6 +27,19 @@ func ownBitbucketCopyID(t *testing.T, r *enrolledRootsRig, repo string) string {
 	return gcp.SecretID(r.slug[repo], config.BitbucketSecret)
 }
 
+// disabledOtherThanTheBundle is what the update disabled apart from the
+// credentials bundle's previous version, which the git copy (D3904) replaces
+// whenever it writes one.
+func disabledOtherThanTheBundle(r *enrolledRootsRig) []string {
+	var out []string
+	for _, name := range r.sm.Disabled() {
+		if !strings.Contains(name, "-creds-bundle-") {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // enrolProjectsDir makes doctor's own selection answer in this rig: the shared
 // config's projects/ directory holds the rig's local config as aurora's, which
 // is the state `fugaro setup` leaves and the one doctor's `installation` check
@@ -141,7 +154,7 @@ func TestUpdateLeavesAPerRepositoryJobCopy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the update failed over a repository on its per-repository job: %v\n%s", err, out)
 	}
-	if d := r.sm.Disabled(); len(d) != 0 {
+	if d := disabledOtherThanTheBundle(r); len(d) != 0 {
 		t.Errorf("the update disabled %v for a repository whose own job mounts the copy", d)
 	}
 	if versions := r.sm.EnabledVersions(id); len(versions) == 0 {
@@ -183,7 +196,7 @@ func TestUpdateNamesACopyItCouldNotRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a read that did not answer must not fail the update: %v\n%s", err, out)
 	}
-	if d := r.sm.Disabled(); len(d) != 0 {
+	if d := disabledOtherThanTheBundle(r); len(d) != 0 {
 		t.Errorf("the update disabled %v while its read of the copy did not answer", d)
 	}
 	if !strings.Contains(out, repo+"'s own "+config.BitbucketSecret+" copy was not retired") {

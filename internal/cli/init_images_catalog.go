@@ -996,19 +996,17 @@ func (s *catalogImagesStage) Left() initflow.Left {
 func (s *catalogImagesStage) Check(ctx context.Context) (initflow.Status, error) {
 	set := s.e.images.staleCatalog(ctx, false)
 	switch {
-	case set.any():
+	case set.any() || set.uncertain():
+		// An unreadable record is a Todo whose apply only reports it, so the
+		// entry names reach the person rather than a cut skip line.
 		return initflow.Status{State: initflow.Todo, Detail: s.e.images.catalogPlanDetail(ctx, set)}, nil
-	case set.uncertain():
-		// A record this run could not read is a skip with the reason, never a
-		// failed update and never a clean "No changes".
-		return initflow.Status{State: initflow.Skipped, Detail: "No changes: " + s.e.images.catalogPlanDetail(ctx, set)}, nil
 	}
 	return initflow.Status{State: initflow.Skipped, Detail: "no catalog image to rebuild"}, nil
 }
 
 func (s *catalogImagesStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
 	set := s.e.images.staleCatalog(ctx, false)
-	if !set.any() {
+	if !set.any() && !set.uncertain() {
 		return initflow.Plan{NothingToDo: true, Detail: "No changes"}, nil
 	}
 	return initflow.Plan{Detail: s.e.images.catalogPlanDetail(ctx, set)}, nil

@@ -18,6 +18,7 @@ import (
 	"gocloud.dev/blob"
 
 	fcli "github.com/dimipaun/fugaro/internal/cli"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
@@ -116,8 +117,7 @@ func TestCoordinatorSettleSettlesASetFromTheRunsBucket(t *testing.T) {
 
 	mint := newSettleMintServer(t, "app", "other")
 	setCoordinatorGitHubRoot(t, mint.srv.URL)
-	t.Setenv(providers.EnvGitHubAppID, appIDFixture)
-	t.Setenv(providers.EnvGitHubAppKey, appKeyPEM(t))
+	svc := newSettleService(t)
 	hosts := map[string]*settleHostProvider{
 		"acme/app":   settleHost(mint.log, "acme/app", settleAppHead),
 		"acme/other": settleHost(mint.log, "acme/other", settleOtherHead),
@@ -166,26 +166,21 @@ func TestCoordinatorSettleSettlesASetFromTheRunsBucket(t *testing.T) {
 		}
 	}
 
-	// The credential is the settle's own: one token for the set's members, in
-	// the one owner they are in, and the permission set is D641's — pull
-	// requests write and nothing else (the mint itself is held to that in
-	// internal/gitprov/github's TestSettleTokenIsPullRequestsWriteOnly; this is
-	// the command asking for it).
-	got := mint.bodies()
+	// The credential is the settle's own: one mint for the set's members, in
+	// the one owner they are in, each named with its pull request and the head
+	// its verdict was recorded on, asked as the coordinator job. The permission
+	// set is the service's and fixed (github.MintSettleToken: pull requests
+	// write and nothing else); this is the command asking for it.
+	got := svc.calls()
 	if len(got) != 1 {
-		t.Fatalf("the settle minted %d tokens, want 1 for the set's one owner: %+v", len(got), got)
+		t.Fatalf("the settle asked for %d tokens, want 1 for the set's one owner: %+v", len(got), got)
 	}
-	if repos := got[0]["repositories"]; !equalStrings(repos, []string{"app", "other"}) {
-		t.Errorf("the token is scoped to %v, want the set's members [app other]", repos)
+	want := []creds.SettleMember{
+		{Repository: "acme/app", Number: 1, HeadSHA: settleAppHead},
+		{Repository: "acme/other", Number: 1, HeadSHA: settleOtherHead},
 	}
-	perms, _ := got[0]["permissions"].(map[string]any)
-	for name, value := range perms {
-		if value != "read" && name != "pull_requests" {
-			t.Errorf("the settle token asks for %s: %v, and its reach is pull requests write alone (D641)", name, value)
-		}
-	}
-	if perms["pull_requests"] != "write" {
-		t.Errorf("the settle token's pull requests permission = %v, want write", perms["pull_requests"])
+	if !slices.Equal(got[0].Members, want) || got[0].ChangeSet != settleSetID || got[0].ident != "Bearer "+jobIdentity {
+		t.Errorf("the settle mint = %+v, want the set's members %+v as the job", got[0], want)
 	}
 
 	// The credential's life is the command's (D641): the token it minted is
@@ -230,8 +225,7 @@ func TestCoordinatorSettleReportsASetThatHasNotShipped(t *testing.T) {
 
 	mint := newSettleMintServer(t, "app", "other")
 	setCoordinatorGitHubRoot(t, mint.srv.URL)
-	t.Setenv(providers.EnvGitHubAppID, appIDFixture)
-	t.Setenv(providers.EnvGitHubAppKey, appKeyPEM(t))
+	svc := newSettleService(t)
 	hosts := map[string]*settleHostProvider{"acme/app": settleHost(mint.log, "acme/app", settleAppHead)}
 	setSettleHosts(t, hosts)
 
@@ -245,7 +239,7 @@ func TestCoordinatorSettleReportsASetThatHasNotShipped(t *testing.T) {
 	if prs := hosts["acme/app"].Snapshot().PRs; len(prs) != 1 || !prs[0].Draft {
 		t.Errorf("the member that HAS shipped was written to while the set was held back: %+v", prs)
 	}
-	if n := len(mint.bodies()); n != 0 {
+	if n := len(svc.calls()); n != 0 {
 		t.Errorf("a set held back minted %d tokens, want none: no credential is asked for until every member has shipped", n)
 	}
 	if len(hosts["acme/app"].Snapshot().Calls) != 0 {
@@ -275,8 +269,7 @@ func TestCoordinatorSettleReportsAMemberOfAnotherKind(t *testing.T) {
 
 	mint := newSettleMintServer(t, "app")
 	setCoordinatorGitHubRoot(t, mint.srv.URL)
-	t.Setenv(providers.EnvGitHubAppID, appIDFixture)
-	t.Setenv(providers.EnvGitHubAppKey, appKeyPEM(t))
+	svc := newSettleService(t)
 	// Only the GitHub member has a host: the settle must refuse the other kind
 	// before it opens anything, so the opener failing for it is what says none
 	// was opened for it.
@@ -296,12 +289,12 @@ func TestCoordinatorSettleReportsAMemberOfAnotherKind(t *testing.T) {
 	if calls := hosts["acme/app"].Snapshot().Calls; len(calls) != 0 {
 		t.Errorf("the GitHub member's host was written to while the set was held back: %+v", calls)
 	}
-	got := mint.bodies()
+	got := svc.calls()
 	if len(got) != 1 {
-		t.Fatalf("the settle minted %d tokens, want 1 for the one owner it can write to: %+v", len(got), got)
+		t.Fatalf("the settle asked for %d tokens, want 1 for the one owner it can write to: %+v", len(got), got)
 	}
-	if repos := got[0]["repositories"]; !equalStrings(repos, []string{"app"}) {
-		t.Errorf("the token is scoped to %v, want the one member of the set the settle can write to", repos)
+	if want := []creds.SettleMember{{Repository: "acme/app", Number: 1, HeadSHA: settleAppHead}}; !slices.Equal(got[0].Members, want) {
+		t.Errorf("the token is asked for %+v, want the one member of the set the settle can write to", got[0].Members)
 	}
 }
 
@@ -499,7 +492,6 @@ type settleMintServer struct {
 	srv  *httptest.Server
 	log  *settleLog
 	mu   sync.Mutex
-	got  []map[string]any
 	back []string
 }
 
@@ -511,16 +503,6 @@ func newSettleMintServer(t *testing.T, repos ...string) *settleMintServer {
 		switch {
 		case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/installation"):
 			_, _ = w.Write([]byte(`{"id": 777}`))
-		case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/access_tokens"):
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Errorf("the settle minted with a body that is not JSON: %v", err)
-			}
-			m.mu.Lock()
-			m.got = append(m.got, body)
-			m.mu.Unlock()
-			_, _ = w.Write([]byte(`{"token": "` + settleFixtureToken + `", "expires_at": "` +
-				time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `"}`))
 		case r.Method == "DELETE" && strings.HasSuffix(r.URL.Path, "/installation/token"):
 			// The revoke carries the token it is about as its bearer
 			// (github.RevokeInstallationToken), which is what lets a test say
@@ -538,19 +520,71 @@ func newSettleMintServer(t *testing.T, repos ...string) *settleMintServer {
 	return m
 }
 
-// bodies is every access-token request body the settle made, in order.
-func (m *settleMintServer) bodies() []map[string]any {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return append([]map[string]any(nil), m.got...)
-}
-
 // revokes is every token the settle took back, in order: the credential's
 // lifetime is the command's (D641), so this is what it minted or nothing.
 func (m *settleMintServer) revokes() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return append([]string(nil), m.back...)
+}
+
+// settleService is the credentials service's settle mint as the command sees
+// it: one route, the coordinator job's identity as the bearer, and an answer
+// naming the repositories of the members it was asked for. It records every
+// call, which is what says which members the token was asked for.
+type settleService struct {
+	srv *httptest.Server
+	mu  sync.Mutex
+	got []settleCall
+}
+
+type settleCall struct {
+	ChangeSet string               `json:"change_set"`
+	Members   []creds.SettleMember `json:"members"`
+	AppID     string               `json:"app_id"`
+	ident     string
+}
+
+// newSettleService starts the fake and makes it the job's service: its URL is
+// the job's variable, its identity is jobIdentity and the client trusts it.
+func newSettleService(t *testing.T) *settleService {
+	t.Helper()
+	m := &settleService{}
+	m.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != creds.SettleMintPath {
+			t.Errorf("the settle service was asked for %s, want %s", r.URL.Path, creds.SettleMintPath)
+		}
+		var c settleCall
+		if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
+			t.Errorf("the settle mint's body is not JSON: %v", err)
+		}
+		c.ident = r.Header.Get("Authorization")
+		m.mu.Lock()
+		m.got = append(m.got, c)
+		m.mu.Unlock()
+		repos := make([]string, len(c.Members))
+		for i, mem := range c.Members {
+			repos[i] = mem.Repository
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"token": settleFixtureToken, "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339), "repositories": repos})
+	}))
+	t.Cleanup(m.srv.Close)
+	prevClient, prevID := coordinatorServiceClient, coordinatorIdentityToken
+	coordinatorServiceClient = func() *http.Client { return m.srv.Client() }
+	coordinatorIdentityToken = func(context.Context, string) (string, error) { return jobIdentity, nil }
+	t.Cleanup(func() { coordinatorServiceClient, coordinatorIdentityToken = prevClient, prevID })
+	t.Setenv(envCoordinatorCredentialsServiceURL, m.srv.URL)
+	t.Setenv(providers.EnvGitHubAppID, appIDFixture)
+	return m
+}
+
+// calls is every settle mint the service was asked for, in order.
+func (m *settleService) calls() []settleCall {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]settleCall(nil), m.got...)
 }
 
 // equalStrings reports whether v is exactly want: the repositories the mint
