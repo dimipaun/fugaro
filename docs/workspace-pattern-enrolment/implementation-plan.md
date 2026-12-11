@@ -30,9 +30,9 @@ One release. Its `### For operators` is "run `fugaro update`". The update strips
 ## Slice 1: the launch falls back to the default job (item 1)
 
 ### T1: launch-default-fallback (tier small)
-- Acceptance: in `launchProjectJobFor`, a workflow with no `workflow_images` key runs on `gcp.ProfileJobName(profile, config.DefaultCatalogEntry)`. That holds when the workflow states no `dockerfile:` or `image:` block and `catalog.JobImage` answers the catalog's marked default, `SourceRepo` or `SourceBase` (R1). Anything else is refused in one line: for a repository the allow-list admits only by a pattern, the line names the repository to add to `allow_repos` and `fugaro update`; for a named repository, `fugaro update`.
+- Acceptance: in `launchProjectJobFor`, a workflow with no `workflow_images` key runs on `gcp.ProfileJobName(profile, config.DefaultCatalogEntry)`. That holds when the workflow states no `dockerfile:` or `image:` block and `catalog.JobImage` answers the entry whose image the `base` job runs under `infra.profileJobImages`' rule (R1). A workflow that resolves to a marked default the `base` job does not run is refused, naming the mapping. Anything else is refused in one line: for a repository the allow-list admits only by a pattern, the line names the repository to add to `allow_repos` and `fugaro update`; for a named repository, `fugaro update`.
 - Files: `internal/cli/project_job.go`, `internal/cli/project_job_default_test.go` (new).
-- Tests: `TestUnmappedPlainWorkflowRunsOnBaseJob`, `TestUnmappedOwnImageWorkflowIsRefused`, `TestUnmappedNonDefaultEntryIsRefused`, and the existing `TestLaunchProjectJob*`.
+- Tests: `TestUnmappedPlainWorkflowRunsOnBaseJob`, `TestUnmappedOwnImageWorkflowIsRefused`, `TestUnmappedNonDefaultEntryIsRefused`, `TestUnmappedMarkedDefaultBesideBaseImageIsRefused`, and the existing `TestLaunchProjectJob*`.
 - Command: `go test ./internal/cli/ -run 'TestUnmapped|TestLaunchProjectJob' -count=1`.
 - Red step: `TestUnmappedPlainWorkflowRunsOnBaseJob` fails on today's `noProfileJobRefusal`.
 - Depends on: none (no-repo-credential-tie T4 shares the file, O2).
@@ -85,7 +85,7 @@ One release. Its `### For operators` is "run `fugaro update`". The update strips
 
 ### T5a: policy-version-14 (tier medium)
 - Acceptance: `Version` is 14. `migrateV13ToV14` is a shape-free step with its `shapeFreeSteps` row and its `VersionSince` row. `update` carries a version-13 node to 14 with runs in flight, with the service moved before the node is raised (R6), and the docs that pin the version say 14. The version-13 bump (`f514e97471`) is the model.
-- Files: `internal/projectpolicy/version.go`, `internal/projectpolicy/version_since_test.go`, `internal/projectpolicy/migrate.go`, `internal/projectpolicy/migrate_test.go`, `internal/cli/update_converge_test.go`, and the docs the version pins (named by `go test ./internal/cli/ -run Docs`).
+- Files: `internal/projectpolicy/version.go`, `internal/projectpolicy/version_since_test.go`, `internal/projectpolicy/migrate.go`, `internal/projectpolicy/migrate_test.go`, `internal/cli/update_converge_test.go`, and every test and doc that pins the version, which is the stated exception to the five-file rule: today `internal/projectpolicy/` `pause_test.go`, `orchestrator_test.go`, `credentials_test.go`, `mobile_test.go`, `crafts_test.go`, `migrate_off_test.go`, `version_test.go`, `writer_conformance_test.go`; `internal/credsvc/retired_members_test.go`; `internal/cli/update_release13_test.go`, `run_verify_scope_test.go`; and the docs `go test ./internal/cli/ -run Docs` names.
 - Tests: `TestVersionSinceCoversEveryVersion`, `TestMigrate*`, `TestUpdateConverges*`, `TestUpdateLeavesARunInFlightRunning`, the Docs tests.
 - Command: `go test ./internal/projectpolicy/ -run 'TestVersionSince|TestMigrate' -count=1 && go test ./internal/cli/ -run 'TestUpdateConverges|TestUpdateLeavesARunInFlightRunning|Docs' -count=1`.
 - Red step: `TestVersionSinceCoversEveryVersion` fails until the row exists.
@@ -95,7 +95,7 @@ One release. Its `### For operators` is "run `fugaro update`". The update strips
 
 ### T5b: account-reach-pattern-decode (tier small)
 - Acceptance: at version 14, `validAccounts` accepts a reach entry that is a pattern with a literal provider and owner (`bitbucket/ws/*`). It refuses one below 14, and it refuses a bare `*`, a wildcard provider or a wildcard owner at every version.
-- Files: `internal/projectpolicy/accounts.go`, `internal/projectpolicy/accounts_test.go`.
+- Files: `internal/projectpolicy/accounts.go`, `internal/projectpolicy/accounts_test.go`, `internal/projectpolicy/policy.go` (`validAccounts` takes the node's version from its caller).
 - Tests: `TestAccountPatternAtVersion14`, `TestAccountPatternRefusedBelow14`, `TestAccountWildcardOwnerRefused`.
 - Command: `go test ./internal/projectpolicy/ -run 'TestAccountPattern|TestAccountWildcard|TestAccount' -count=1`.
 - Red step: `TestAccountPatternAtVersion14` fails on "carries a wildcard".
@@ -104,10 +104,10 @@ One release. Its `### For operators` is "run `fugaro update`". The update strips
 - Reviewer tier: opus, independent review (policy decode).
 
 ### T6: reach-derives-patterns (tier medium)
-- Acceptance: a new `DeriveOwnAccountsAdmitting(accounts, projectSecrets, repos, allowRepos)`. It publishes an account's pattern entry `ws/*` once per provider whose literal `allow_repos` pattern names owner `ws`, compared case-folded (R3, D3934 as amended). An owner nothing qualifies is left out and returned in a warning list, never an error. The provider key's, the Anthropic key's and the default account's reach take literal `allow_repos` patterns the same way (R3, F20), and a bare `*` or wildcard owner adds nothing (F19). `DeriveOwnAccounts` delegates with no `allowRepos`, so its callers build and behave as before.
+- Acceptance: a new `DeriveOwnAccountsAdmitting(accounts, projectSecrets, repos, allowRepos)`. It publishes an account's pattern entry `ws/*` once per provider whose literal `allow_repos` pattern names owner `ws`, compared case-folded (R3, D3934 as amended). An owner nothing qualifies, or one qualified by two providers (O4), is left out and returned in a warning list, never an error. The default account, the Anthropic key and the provider key take patterns only from their own `project_secrets.<s>.allow_data_to`, qualified the same way, so a key's reach never exceeds its own list (R3, F4, F20). A bare `*` or wildcard owner in `allow_repos` qualifies nothing (F19). `DeriveOwnAccounts` delegates with no `allowRepos`, so its callers build and behave as before.
 - Files: `internal/projectpolicy/accounts_own.go`, `internal/projectpolicy/accounts_own_test.go`.
-- Tests: `TestReachQualifiesPatternFromLiteralAllowRepos`, `TestReachIgnoresWildcardAllowRepos`, `TestReachWarnsOnUnqualifiedOwner`, `TestReachOwnerOnTwoProviders` (O4), `TestProviderKeyReachTakesAllowRepos`, `TestAnthropicKeyReachTakesAllowRepos`, `TestDeriveOwn*`.
-- Command: `go test ./internal/projectpolicy/ -run 'TestReach|TestProviderKeyReach|TestAnthropicKeyReach|TestDeriveOwn' -count=1`.
+- Tests: `TestReachQualifiesPatternFromLiteralAllowRepos`, `TestReachIgnoresWildcardAllowRepos`, `TestReachWarnsOnUnqualifiedOwner`, `TestReachLeavesOutOwnerOnTwoProviders` (O4), `TestKeyReachNeverExceedsItsOwnAllowDataTo`, `TestProviderKeyReachTakesItsOwnPattern`, `TestAnthropicKeyReachTakesItsOwnPattern`, `TestDeriveOwn*`.
+- Command: `go test ./internal/projectpolicy/ -run 'TestReach|TestKeyReach|TestProviderKeyReach|TestAnthropicKeyReach|TestDeriveOwn' -count=1`.
 - Red step: `TestReachQualifiesPatternFromLiteralAllowRepos` fails while a pattern reaches only entries.
 - Depends on: none (its tests call the function directly).
 - Commit: `projectpolicy: an account's reach derives workspace patterns (D3934, R3)`.
@@ -124,13 +124,13 @@ One release. Its `### For operators` is "run `fugaro update`". The update strips
 - Reviewer tier: opus, independent review.
 
 ### T9: gate-accounts-pattern (tier small)
-- Acceptance: `localcfg.GateAccounts` calls `DeriveOwnAccountsAdmitting` with the union of the profiles' `allow_repos` (F15). A pattern-only account neither stalls `update`'s deploy gate nor `project profile`'s write guard, and the test checks the gate's reach against a published node's (U4).
-- Files: `internal/localcfg/localcfg.go`, `internal/localcfg/gate_pattern_test.go` (new).
-- Tests: `TestGateAccountsTakesPattern`, `TestGateMatchesPublishedReach`.
+- Acceptance: `localcfg.GateAccounts` keeps calling `DeriveOwnAccounts` with no `allow_repos` (R7). An account whose `allow_data_to` holds `ws/*` stalls neither `update`'s deploy gate nor `project profile`'s write guard. Its gate reach is the concrete entries the pattern matches, and no pattern.
+- Files: `internal/localcfg/gate_pattern_test.go` (new).
+- Tests: `TestGateAccountsLeavesPatternOut`, `TestGateDoesNotStallOnPatternAccount`.
 - Command: `go test ./internal/localcfg/ -run 'TestGate' -count=1 && go test ./internal/infra/ -run TestProjectJobs -count=1`.
-- Red step: `TestGateAccountsTakesPattern` fails while the gate passes no `allow_repos`.
-- Depends on: T6 (its function), T3b (one file: `localcfg.go`).
-- Commit: `localcfg: the deploy gate reads an account's workspace pattern`.
+- Red step: none expected after T4; the test pins the behaviour against a later change. Run it first on `main`, where `ws/*` is refused by the local validation.
+- Depends on: T4 (behaviour: the pattern grammar and matcher).
+- Commit: `localcfg: the deploy gate leaves an account's workspace pattern out`.
 - Reviewer tier: opus, independent review.
 
 ## Slice 4: end to end
@@ -141,7 +141,7 @@ One release. Its `### For operators` is "run `fugaro update`". The update strips
 - Tests: `TestPatternOnlyRepoPublishesAndLaunches`, `TestServiceAdmitsPatternOnlyRepo`.
 - Command: `go test ./internal/cli/ -run TestPatternOnlyRepo -count=1 && go test ./internal/credsvc/ -run TestServiceAdmitsPatternOnlyRepo -count=1`.
 - Red step: none left once its dependencies merge; it is the end-to-end proof, run first on `main` to see it fail.
-- Depends on: T1, T4, T5b, T8, T9 (behaviour: the pieces it joins).
+- Depends on: T1, T4, T5b, T8, T9 (behaviour: the pieces it joins). I1's own pull request cannot show red, so its red is its run on `main` (round 2, accepted).
 - Commit: `workspace patterns: a pattern-only repository launches with an account`.
 - Reviewer tier: opus, independent review.
 
@@ -160,8 +160,8 @@ One release. Its `### For operators` is "run `fugaro update`". The update strips
 | Level | Tasks |
 | --- | --- |
 | 1 | T1, T3a, T4, T5a, T6 |
-| 2 | T2, T3b, T5b |
-| 3 | T8, T9 |
+| 2 | T2, T3b, T5b, T9 |
+| 3 | T8 |
 | 4 | I1 |
 | 5 | T7 |
 
@@ -171,11 +171,12 @@ Critical path: T1 → T2 → T8 → I1 → T7 (five levels).
 - T2 needs T1's behaviour.
 - T3b needs T3a, because the fields have readers until then.
 - T5b needs T5a's version.
-- T8 needs T2 for two shared files, and T9 needs T3b for one.
+- T8 needs T2 for two shared files.
+- T9 needs T4's matcher.
 - I1 needs the behaviour it joins.
 - T7 documents merged behaviour.
 
-**Edges broken:** none. Decoupling is on for this repository (`planning.decoupling: true`, rigor `pro`). Two edges carry only an interface: T8 → T6 and T9 → T6 need only the new function's signature. Breaking them gains nothing, because T8 also waits on T2 for files and T9 waits on T3b, so both stay at level 3. T6 adds a function rather than changing `DeriveOwnAccounts`, so no level breaks the build.
+**Edges broken:** none. Decoupling is on for this repository (`planning.decoupling: true`, rigor `pro`). One edge carries only an interface: T8 → T6 needs only the new function's signature. Breaking it gains nothing, because T8 also waits on T2 for files and stays at level 3. T6 adds a function rather than changing `DeriveOwnAccounts`, so no level breaks the build.
 
 **External order (no-repo-credential-tie, O2):** no graph edges. Whichever task merges second rebases.
 
@@ -186,9 +187,9 @@ Critical path: T1 → T2 → T8 → I1 → T7 (five levels).
 | `internal/cli/project_job.go` | T1 (1) |
 | `internal/cli/init_policy_publish.go`, `internal/cli/project_cmd.go` | T2 (2), T8 (3) |
 | `internal/cli/init.go`, `init_credentials.go`, `internal/infra/spec.go` | T3a (1) |
-| `internal/localcfg/localcfg.go` | T3b (2), T9 (3) |
+| `internal/localcfg/localcfg.go` | T3b (2) |
 | `internal/projectpolicy/version.go`, `migrate.go` | T5a (1) |
-| `internal/projectpolicy/accounts.go` | T5b (2) |
+| `internal/projectpolicy/accounts.go`, `policy.go` | T5b (2) |
 | `internal/projectpolicy/accounts_own.go` | T6 (1) |
 | `internal/config/claude_accounts.go` | T4 (1) |
 
@@ -201,10 +202,12 @@ No level holds two writers of one file.
   2. Make no config change.
   3. In its checkout, write a brief file whose first line is `# Task: Check 1110`, then run `fugaro run --task-file <brief>`.
   
-  It passes when the run starts on `base`'s profile job, its model calls are served by the account whose `allow_data_to` is `<ws>/*`, and it ends with a pull request.
+  The account must be named by no profile's `claude_accounts` (F22, U4). It passes when the run starts on `base`'s profile job, its model calls are served by the account whose `allow_data_to` is `<ws>/*`, and it ends with a pull request.
 
 ## Considered and declined
 
-- A contract task between T6 and its callers: shared files hold T8 and T9 at level 3 either way.
+- A contract task between T6 and T8: shared files hold T8 at level 3 either way.
+- Giving the deploy gate the node's `allow_repos` (R7): a profile that names accounts is exact, so the gate has no use for a pattern.
 - Expanding a pattern in `update` by listing the workspace: outside the spec; a non-default entry names its repository instead (R2).
-- Exempting the provider key from T5b's wildcard rule: R3 takes only literal patterns, which fails closed without an exemption.
+- Exempting the provider key from T5b's wildcard rule: R3 takes keys' patterns from their own lists, literal owners only, which fails closed without an exemption.
+- Publishing `allow_repos` patterns as a key's reach: it would exceed the key's own `allow_data_to` (round 2).

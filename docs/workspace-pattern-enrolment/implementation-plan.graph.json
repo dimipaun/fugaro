@@ -156,7 +156,7 @@
     },
     {
       "id": "T9",
-      "title": "gate-accounts-pattern: the deploy gate reads a workspace pattern",
+      "title": "gate-accounts-pattern: the deploy gate leaves a workspace pattern out",
       "run": null,
       "version": null,
       "tier": "small",
@@ -164,7 +164,6 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/localcfg/localcfg.go",
           "internal/localcfg/gate_pattern_test.go"
         ]
       }
@@ -229,16 +228,6 @@
       "reason": "kept: two files, init_policy_publish.go and project_cmd.go"
     },
     {
-      "task": "T9",
-      "needs": "T6",
-      "reason": "kept: interface only, but T9 waits on T3b for localcfg.go, so a contract gains nothing"
-    },
-    {
-      "task": "T9",
-      "needs": "T3b",
-      "reason": "kept: one file, localcfg.go"
-    },
-    {
       "task": "I1",
       "needs": "T1",
       "reason": "kept: behaviour; the end-to-end launch"
@@ -267,6 +256,11 @@
       "task": "T7",
       "needs": "I1",
       "reason": "kept: the docs describe merged behaviour"
+    },
+    {
+      "task": "T9",
+      "needs": "T4",
+      "reason": "kept: behaviour; the pattern grammar and matcher"
     }
   ],
   "decoupling": [],
