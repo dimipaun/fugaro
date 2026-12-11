@@ -105,11 +105,10 @@ resource "google_cloud_run_v2_job" "this" {
       error_message = "the job must not set FUGARO_RUN: it is the launch override that says which run an execution is, so a job that carried one would run every execution as that run"
     }
     # The GitHub App's ID, which is not a secret (owner ruling of
-    # 2026-10-17): the profile mounts the App's private key through the
-    # github-app-key secret, and the runner's github provider is built from
-    # this variable, refusing to start without it — so a job that mounts the
-    # key and carries no ID halts every run it starts, at run time, in the
-    # credential. The value is computed by internal/infra from the App ID the
+    # 2026-10-17): the service mints the run's token from the App key, and the
+    # runner's github provider is built from this variable, refusing to start
+    # without it — so a job that carries no ID halts every run it starts, at
+    # run time, in the credential. The value is computed by internal/infra from the App ID the
     # installation's own configuration records (one App per project: a local
     # config that records two is refused before this plan exists).
     precondition {

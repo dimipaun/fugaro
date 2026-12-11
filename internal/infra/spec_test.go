@@ -4603,7 +4603,7 @@ func TestRepoKeepsAGitHubTokenPath(t *testing.T) {
 	}{
 		// The service is off: the repository's own path, unchanged (D147).
 		{fixture: "repo_root"},
-		// The service serves: the grant is there and the key is not		// replace — the flip is what moves one to the other.
+		// The service serves: the invoker grant is there and the key's is not.
 		{fixture: "repo_root_credentials", served: true},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
