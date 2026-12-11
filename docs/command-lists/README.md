@@ -7,10 +7,10 @@ Owner: Dimi Paun. `spec.md` was written by the agent in session on 2026-12-11 fr
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as first written, unchanged since |
-| [reconciliation.md](reconciliation.md) | Findings F1–F13, resolutions R1–R8, decisions D3950–D3952 (D3950 amended after review) with the owner's answers; wins over the spec |
+| [reconciliation.md](reconciliation.md) | Findings F1–F13, resolutions R1–R8, decisions D3950–D3954 (D3950 amended after review) with the owner's answers; wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | 9 tasks in one release, plus T10 after it outside the graph; `fugaro.yaml` version 2; nothing approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
-Numbers taken: decisions D3950–D3969 (D3950–D3952 used), Checks 1120–1129 (1120 used).
+Numbers taken: decisions D3950–D3969 (D3950–D3954 used), Checks 1120–1129 (1120 used).
 
 No typo was fixed in `spec.md`.
