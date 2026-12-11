@@ -58,6 +58,9 @@ import (
 // Deps is everything a run touches.
 type Deps struct {
 	Store *runstore.Store
+	// CacheRoot is the object root of the runtime cache (OpenRunBucket's
+	// RunBucketConfig.CacheRoot); empty means cache/.
+	CacheRoot string
 	// OpenProvider opens the git provider. It is called once, as soon as
 	// the provider's kind is known: before the checkout when ProviderKind
 	// or the origin URL's host names it, otherwise right after fugaro.yaml
@@ -942,6 +945,10 @@ type RunBucketConfig struct {
 	// Nonce, when set, receives the nonce the claim was made with, for the
 	// process to hand to the one it re-execs into (ClaimNonceEnv).
 	Nonce *string
+	// CacheRoot, when set, receives the object root the runtime cache uses:
+	// identitywire.StorageCacheRoot on the run's storage token, which reaches
+	// no other, and empty where the job's own account opens the bucket.
+	CacheRoot *string
 	// UpgradedDir is the read-only install a self-upgrade re-exec'd this
 	// process from (Deps.UpgradedDir), read off the job's environment when
 	// this process is the one the upgrade left. It is what tells a claim
@@ -1036,6 +1043,9 @@ func OpenRunBucket(ctx context.Context, cfg RunBucketConfig) (*blobx.Bucket, str
 			return b, custom, oerr
 		}
 		return nil, "", err
+	}
+	if cfg.CacheRoot != nil {
+		*cfg.CacheRoot = identitywire.StorageCacheRoot
 	}
 	b, err := blobx.OpenOnToken(ctx, cfg.URL, src)
 	return b, custom, err
