@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -286,6 +287,18 @@ func setCoordinatorMint(t *testing.T, tokens map[string]string) *[]string {
 	}
 	t.Cleanup(func() { coordinatorMint, coordinatorRevoke = prevMint, prevRevoke })
 	return revoked
+}
+
+// setJobService makes the coordinator job's read mint the fake service: the
+// job's own variable names it, its identity is jobIdentity, and the client
+// trusts its certificate. It serves the GitHub read route.
+func setJobService(t *testing.T) *readMintServer {
+	t.Helper()
+	mint := newReadMintServer(t, github.ServiceReadPath)
+	setServiceClientSeam(t, mint)
+	setBitbucketReadSeams(t)
+	t.Setenv(envCoordinatorCredentialsServiceURL, mint.srv.URL)
+	return mint
 }
 
 // coordinatorPR is one pull request in the fake host's state.
@@ -634,17 +647,17 @@ func TestCoordinatorStatusAllReadsEveryRepository(t *testing.T) {
 	}
 }
 
-// The App's credential is the strongest one the coordinator JOB holds — the JWT
-// the mint signs and the installation tokens minted with it — and where it goes
-// is pinned (D474): FUGARO_GITHUB_API_URL is the run's redirect and this command
-// does not read it, so nothing that can set a variable in this process can have
-// the App's key spent at a host of its choosing.
+// The installation token the coordinator JOB reads with is the strongest
+// credential it holds, and where it goes is pinned (D474): FUGARO_GITHUB_API_URL
+// is the run's redirect and this command does not read it, so nothing that can
+// set a variable in this process can have the token spent at a host of its
+// choosing.
 //
 // The environment here names a server that holds no exchange at all, so a
 // single request to it fails this test; the seam names the fixture the read is
 // meant to reach. The command's own wiring is used — the real opener, mint and
-// revoke — so all three calls that carry the App credential are covered: the
-// mint, the read those tokens authenticate, and the revoke. A person's read
+// revoke — so both calls that carry the token are covered: the read it
+// authenticates, and the revoke. A person's read
 // holds no App key at all (coordinatorPersonMint), and its own root pinning is
 // held by the show tests beside this one.
 func TestCoordinatorIgnoresGitHubAPIURLEnv(t *testing.T) {
@@ -654,6 +667,7 @@ func TestCoordinatorIgnoresGitHubAPIURLEnv(t *testing.T) {
 	t.Setenv(providers.EnvGitHubAPIURL, envSrv.URL)
 	t.Setenv(providers.EnvCredentialsServiceURL, "")
 	setCoordinatorGitHubRoot(t, srv.URL)
+	setJobService(t)
 
 	newCoordinatorSweepFixture(t, []coordinatorRunSeed{{
 		id: "20261013-100000-aaaa", pr: 12, prev: "20261012-090000-1111",
@@ -665,8 +679,8 @@ func TestCoordinatorIgnoresGitHubAPIURLEnv(t *testing.T) {
 	coordinatorMint, coordinatorRevoke = realMint, realRevoke
 
 	// The fixture is the assertion: every one of its exchanges must be used, so
-	// the tick reached the pinned root for the mint, the pull-request read and
-	// the revoke, and the server the variable names was never asked anything.
+	// the tick reached the pinned root for the pull-request read and the
+	// revoke (the token itself is the service's), and the server the variable names was never asked anything.
 	if _, _, err := execute(t, "coordinator", "sweep"); err != nil {
 		t.Fatalf("the tick with a GitHub API root in the environment: %v", err)
 	}
@@ -685,37 +699,13 @@ func TestCoordinatorGitHubRootIsPinned(t *testing.T) {
 	if coordinatorGitHubAPIURL != "https://api.github.com" {
 		t.Fatalf("the coordinator's GitHub API root = %q, want %q", coordinatorGitHubAPIURL, "https://api.github.com")
 	}
-
-	env := coordinatorProviderEnv([]string{
-		"PATH=/usr/bin",
-		providers.EnvGitHubAPIURL + "=https://github.example",
-	})
-	roots := 0
-	for _, kv := range env {
-		k, v, ok := strings.Cut(kv, "=")
-		if !ok || k != providers.EnvGitHubAPIURL {
-			continue
-		}
-		roots++
-		if v != coordinatorGitHubAPIURL {
-			t.Errorf("the provider environment's %s = %q, want the pinned %q", k, v, coordinatorGitHubAPIURL)
-		}
-	}
-	if roots != 1 {
-		t.Errorf("the provider environment carries %s %d times, want exactly one: the pinned root", providers.EnvGitHubAPIURL, roots)
-	}
-	if !slices.Contains(env, "PATH=/usr/bin") {
-		t.Errorf("the provider environment is %v, want the rest of it left alone", env)
-	}
 }
 
-// The coordinator JOB's credential is a named read-only set, minted per
-// repository from the App the environment holds (Q3 answered (A), D193(A)): the
-// fixture is a real mint's own exchanges, so what is asserted here is the
-// request the tick sends — one repository per token, and no permission above
-// read. It is the job's, which is the class that holds the App's key; a
-// person's read mints at the installation's credentials service and holds no
-// key at all (TestCoordinatorShowPrintsTheHostsBody).
+// The coordinator JOB's credential is a read-only token the credentials
+// service mints per repository (D193(A)): the fixture is the revoke's own
+// exchanges, and what is asserted is one token per repository, each minted for
+// its own repository by the job's identity. The permission set is the
+// service's (github.PersonReadTokenPermissions), held where it is minted.
 func TestCoordinatorSweepMintsAReadOnlyTokenPerRepository(t *testing.T) {
 	srv := httpfixture.Serve(t, filepath.Join("testdata", "coordinator_token.json"))
 	realMint, realRevoke := coordinatorMint, coordinatorRevoke
@@ -730,27 +720,32 @@ func TestCoordinatorSweepMintsAReadOnlyTokenPerRepository(t *testing.T) {
 	setCoordinatorProject(t, map[string]*fake.Provider{"acme/app": f.host, "acme/other": other}, tokens)
 	coordinatorMint, coordinatorRevoke = realMint, realRevoke
 	setCoordinatorGitHubRoot(t, srv.URL)
+	mint := setJobService(t)
 	t.Setenv(providers.EnvCredentialsServiceURL, "")
 	t.Setenv("FUGARO_COORDINATOR_REPOS", `[{"provider":"github","repo":"acme/app"},{"provider":"github","repo":"acme/other"}]`)
 
 	if _, _, err := execute(t, "coordinator", "sweep"); err != nil {
 		t.Fatal(err)
 	}
-	if tokens["acme/app"] != "ghs_fixture/app" || tokens["acme/other"] != "ghs_fixture/other" {
+	if tokens["acme/app"] != mint.tokenFor("acme/app") || tokens["acme/other"] != mint.tokenFor("acme/other") {
 		t.Errorf("the reads were authenticated with %v, want one installation token per repository, scoped to it", tokens)
 	}
+	_, bodies, idents := mint.asked()
+	if want := []string{`{"repository":"acme/app","app_id":"12345"}`, `{"repository":"acme/other","app_id":"12345"}`}; !slices.Equal(bodies, want) {
+		t.Errorf("the service was asked for %v, want %v", bodies, want)
+	}
+	for _, id := range idents {
+		if id != "Bearer "+jobIdentity {
+			t.Errorf("the service was presented %q, want the coordinator job's own identity", id)
+		}
+	}
 
-	// The App's ID and key are the mint's whole input, and a missing one is a
-	// refusal naming the variable rather than a read that reaches GitHub. The
-	// assertion is on the mint itself, because on the tick's real wiring the
-	// provider opener refuses a missing App ID first and this read's mint is
-	// never reached (TestCoordinatorSweepReadsWithTheReadOnlyToken pins that
-	// failure); only this fixture's replaced opener makes the mint the one that
-	// reports.
-	t.Setenv(providers.EnvGitHubAppID, "")
+	// With no service named the mint is a refusal naming the variable, and it
+	// is the caller's own (exit 1): there is no key to fall back to.
+	t.Setenv(envCoordinatorCredentialsServiceURL, "")
 	if _, _, err := coordinatorMint(context.Background(), "acme/app"); fcli.ExitCode(err) != fcli.ExitUserError ||
-		!strings.Contains(err.Error(), providers.EnvGitHubAppID) {
-		t.Errorf("no App ID: exit %d, %v", fcli.ExitCode(err), err)
+		!strings.Contains(err.Error(), envCoordinatorCredentialsServiceURL) {
+		t.Errorf("no service: exit %d, %v", fcli.ExitCode(err), err)
 	}
 }
 
@@ -769,9 +764,7 @@ func TestCoordinatorSweepReadsWithTheReadOnlyToken(t *testing.T) {
 	srv := httpfixture.Serve(t, filepath.Join("testdata", "coordinator_read_token.json"))
 	realOpen, realMint, realRevoke := openCoordinatorProvider, coordinatorMint, coordinatorRevoke
 	setCoordinatorGitHubRoot(t, srv.URL)
-	// Opened on the App's own credential rather than keyless through the
-	// credentials service: what is under test here is what the coordinator
-	// mints.
+	mint := setJobService(t)
 	t.Setenv(providers.EnvCredentialsServiceURL, "")
 
 	f := newCoordinatorSweepFixture(t, []coordinatorRunSeed{{
@@ -800,133 +793,48 @@ func TestCoordinatorSweepReadsWithTheReadOnlyToken(t *testing.T) {
 		t.Errorf("the view does not carry the pull request the host answered with:\n%s", raw)
 	}
 
-	// With no App credential the opener refuses before this read's own mint is
+	// The service minted once, for the one repository, as the job.
+	if _, bodies, idents := mint.asked(); len(bodies) != 1 || bodies[0] != `{"repository":"acme/app","app_id":"12345"}` ||
+		idents[0] != "Bearer "+jobIdentity {
+		t.Errorf("the service was asked %v as %v, want one mint for acme/app as the job", bodies, idents)
+	}
+
+	// With no App ID the opener refuses before this read's own mint is
 	// reached, and that refusal is the CALLER'S: an environment that does not
-	// carry the App credential is the operator's to fix, and it is exit 1 here
-	// exactly as it is where the mint asks for the same credential
-	// (coordinatorAppCredential, asserted in
-	// TestCoordinatorSweepMintsAReadOnlyTokenPerRepository). The opener asks
-	// for it itself (openCoordinatorProvider) rather than letting
-	// providers.FromEnv's plain error travel as a failure through the host.
+	// carry the App's ID is the operator's to fix, and it is exit 1.
 	//
 	// The tick records a repository it cannot open as stale rather than
 	// failing, so the refusal is asserted where the tick meets it: the
 	// command's own opener, called the way the tick calls it.
-	open, err := openCoordinatorProvider(coordinatorProviderEnv(os.Environ()), nil, func(string) {})
+	t.Setenv(providers.EnvGitHubAppID, "")
+	open, err := openCoordinatorProvider(os.Environ(), nil, func(string) {})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(providers.EnvGitHubAppID, "")
 	if _, _, err := open(context.Background(), gitprov.KindGitHub, "acme/app", nil); err == nil ||
 		!strings.Contains(err.Error(), providers.EnvGitHubAppID) {
 		t.Errorf("no App ID: %v, want a failure naming %s", err, providers.EnvGitHubAppID)
 	} else if fcli.ExitCode(err) != fcli.ExitUserError {
-		t.Errorf("no App ID: exit %d, want %d: the environment the caller holds the credential in is the caller's to fix",
+		t.Errorf("no App ID: exit %d, want %d: the environment the caller holds the ID in is the caller's to fix",
 			fcli.ExitCode(err), fcli.ExitUserError)
-	}
-	// The App's key is the same refusal, from the other side: the ID is there
-	// and the key is not, and that too is the caller's own (exit 1).
-	t.Setenv(providers.EnvGitHubAppID, "12345")
-	t.Setenv(providers.EnvGitHubAppKey, "")
-	t.Setenv(providers.EnvGitHubAppKeyFile, filepath.Join(t.TempDir(), "no-such-key.pem"))
-	if _, _, err := open(context.Background(), gitprov.KindGitHub, "acme/app", nil); err == nil ||
-		!strings.Contains(err.Error(), providers.EnvGitHubAppKeyFile) {
-		t.Errorf("no App key: %v, want a failure naming %s", err, providers.EnvGitHubAppKeyFile)
-	} else if fcli.ExitCode(err) != fcli.ExitUserError {
-		t.Errorf("no App key: exit %d, want %d", fcli.ExitCode(err), fcli.ExitUserError)
 	}
 }
 
-// A key that is there and is not a key is the caller's own failure, wherever
-// the JOB reads it. The credential is asked for in two places -- the provider
-// opener asks for it before it opens anything (so that an operator who has not
-// exported it is not told the host failed), and the mint reads it for the token
-// -- and the same environment has to answer the same way from both: a parse
-// left to providers.FromEnv made a malformed key exit 2 through the opener and 1
-// through the mint, so an operator whose key is not a key would be told the host
-// failed and would retry it.
-//
-// The fixture holds no exchange at all, which is the other half of the claim:
-// neither path may reach GitHub to find this out, and a request that arrived
-// would fail the test rather than the network being asked.
-func TestCoordinatorRefusesAMalformedAppKeyAsTheCallers(t *testing.T) {
-	srv := httpfixture.Serve(t, filepath.Join("testdata", "coordinator_no_requests.json"))
-	t.Setenv(providers.EnvGitHubAppID, "12345")
-	t.Setenv(providers.EnvGitHubAppKey, "this is not a PEM block")
-	setCoordinatorGitHubRoot(t, srv.URL)
+// A mint the service refuses is the host's failure and carries neither the
+// job's identity nor the service's own text: the code is what is named.
+func TestCoordinatorMintNeverPrintsTheJobIdentity(t *testing.T) {
+	mint := setJobService(t)
+	mint.refuse(t, "request_refused", http.StatusForbidden)
 
-	open, err := openCoordinatorProvider(coordinatorProviderEnv(os.Environ()), nil, func(string) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, err = open(context.Background(), gitprov.KindGitHub, "acme/app", nil)
+	_, _, err := coordinatorMint(context.Background(), "acme/app")
 	if err == nil {
-		t.Fatalf("the App's key is not a key and the provider was opened")
+		t.Fatal("the mint was refused and it returned a token")
 	}
-	if fcli.ExitCode(err) != fcli.ExitUserError {
-		t.Errorf("a malformed App key: exit %d, want %d: the environment the caller holds the key in is the caller's to fix, exactly as it is when the key is missing",
-			fcli.ExitCode(err), fcli.ExitUserError)
+	if fcli.ExitCode(err) != fcli.ExitRemoteError {
+		t.Errorf("exit %d, want %d", fcli.ExitCode(err), fcli.ExitRemoteError)
 	}
-	if !strings.Contains(err.Error(), "private key") {
-		t.Errorf("a malformed App key: %v, want a failure naming the key", err)
-	}
-
-	// The mint is the second place the same credential is read, and it answers
-	// the same way. The opener's refusal above is what an operator meets; this
-	// is the assertion that the two halves of the job cannot disagree, because
-	// it is the one the tick's own wiring does not reach first.
-	if _, _, err := coordinatorMint(context.Background(), "acme/app"); fcli.ExitCode(err) != fcli.ExitUserError ||
-		!strings.Contains(err.Error(), "private key") {
-		t.Errorf("the mint with a malformed App key: exit %d, %v, want exit %d naming the key", fcli.ExitCode(err), err, fcli.ExitUserError)
-	}
-}
-
-// With the installation's credentials service on, the App's key is the
-// service's (C2.2, D145) and this process holds none. The coordinator JOB mints
-// its own read-only token from that key, so there is no credential here to work
-// with -- and a key read anyway would be one the environment says is not this
-// process's to hold, which is the rule providers.FromEnv keeps for the run path
-// and the one the coordinator's own mint has to keep too. The service mints a
-// RUN's token and the job's read is not a run, so there is nothing to ask it for
-// either: the job is refused rather than served the wrong credential. A
-// PERSON's read is the other way round and holds no key at all — it mints at
-// the service, which is the whole of the person's class
-// (coordinatorPersonMint).
-//
-// The refusal is the caller's (exit 1), because the environment they are
-// running in is theirs, and it happens before anything is opened or minted --
-// the empty fixture is here to prove that: a key present in the environment
-// beside the service URL changes nothing.
-func TestCoordinatorRefusesToMintWhenTheServiceHoldsTheKey(t *testing.T) {
-	srv := httpfixture.Serve(t, filepath.Join("testdata", "coordinator_no_requests.json"))
-	t.Setenv(providers.EnvGitHubAppID, "12345")
-	t.Setenv(providers.EnvGitHubAppKey, appKeyPEM(t))
-	setCoordinatorGitHubRoot(t, srv.URL)
-	t.Setenv(providers.EnvCredentialsServiceURL, "https://credentials.example")
-
-	open, err := openCoordinatorProvider(coordinatorProviderEnv(os.Environ()), nil, func(string) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, err = open(context.Background(), gitprov.KindGitHub, "acme/app", nil)
-	if err == nil {
-		t.Fatalf("the credentials service holds the App's key and the provider was opened anyway")
-	}
-	if fcli.ExitCode(err) != fcli.ExitUserError {
-		t.Errorf("the service holds the key: exit %d, want %d: the environment the caller is running in is the caller's to fix",
-			fcli.ExitCode(err), fcli.ExitUserError)
-	}
-	if !strings.Contains(err.Error(), providers.EnvCredentialsServiceURL) {
-		t.Errorf("the service holds the key: %v, want a failure naming %s", err, providers.EnvCredentialsServiceURL)
-	}
-
-	// The mint is the second place the credential is read, and it answers the
-	// same way: the opener's refusal above is what an operator meets, and this
-	// is the assertion that the two halves of the job cannot disagree.
-	if _, _, err := coordinatorMint(context.Background(), "acme/app"); fcli.ExitCode(err) != fcli.ExitUserError ||
-		!strings.Contains(err.Error(), providers.EnvCredentialsServiceURL) {
-		t.Errorf("the mint with the service holding the key: exit %d, %v, want exit %d naming %s",
-			fcli.ExitCode(err), err, fcli.ExitUserError, providers.EnvCredentialsServiceURL)
+	if !strings.Contains(err.Error(), "request_refused") || strings.Contains(err.Error(), jobIdentity) {
+		t.Errorf("the failure is %q, want the refusal's code and no identity", err)
 	}
 }
 
@@ -1152,42 +1060,6 @@ func TestCoordinatorStatusNeverPrintsACredential(t *testing.T) {
 				t.Errorf("the failure is %q, want the credential redacted in it", err)
 			}
 		})
-	}
-}
-
-// The coordinator's own mint is the one half of this command that holds the
-// App's private key, and a failure it reports must not carry one: the key is
-// redacted out of whatever the mint says (agent.Redact). The host here answers
-// the installation lookup with an error, so the mint fails the way an
-// unreachable or refusing API makes it and the key is read from the environment
-// on the way.
-//
-// It is the JOB's mint (coordinatorMint, reached by `sweep`) and not a person's
-// read: since the owner's ruling of 2026-11-03 a person's machine holds no App
-// key at all — coordinatorNoAppKey refuses before any key could be read — so
-// this is the only path left that has one to leak.
-func TestCoordinatorMintNeverPrintsTheAppKey(t *testing.T) {
-	pem := appKeyPEM(t)
-	srv := httpfixture.Serve(t, filepath.Join("testdata", "coordinator_mint_refused.json"))
-	t.Setenv(providers.EnvGitHubAppID, "12345")
-	t.Setenv(providers.EnvGitHubAppKey, pem)
-	t.Setenv(providers.EnvCredentialsServiceURL, "")
-	setCoordinatorGitHubRoot(t, srv.URL)
-
-	_, _, err := coordinatorMint(context.Background(), "acme/app")
-	if err == nil {
-		t.Fatal("the mint was refused and it returned a token")
-	}
-	if strings.Contains(err.Error(), pem) {
-		t.Errorf("the App's key reached the failure: %q", err)
-	}
-	if !strings.Contains(err.Error(), "github") {
-		t.Errorf("the failure is %q, want the mint's own failure reported", err)
-	}
-	// The key is what the failure would have carried, and the PEM's own first
-	// line is the part a redaction that missed would leave behind.
-	if head, _, _ := strings.Cut(pem, "\n"); head != "" && strings.Contains(err.Error(), head) {
-		t.Errorf("the App's key header reached the failure: %q", err)
 	}
 }
 
@@ -1881,7 +1753,6 @@ func newCoordinatorSweepFixture(t *testing.T, seeds []coordinatorRunSeed, prs ..
 	t.Cleanup(func() { coordinatorSweepTest = old })
 	setCoordinatorMint(t, nil)
 	t.Setenv(providers.EnvGitHubAppID, "12345")
-	t.Setenv(providers.EnvGitHubAppKey, appKeyPEM(t))
 	for k, v := range map[string]string{
 		"FUGARO_PROJECT": "aurora", "FUGARO_FIREBASE_PROJECT": "aurora-fp",
 		"FUGARO_RTDB_URL": f.db.URL, "FUGARO_RUNS_BUCKET": "unused-bucket",
@@ -2108,6 +1979,7 @@ func TestCoordinatorSweepNeverPrintsACredentialOrTheHostsText(t *testing.T) {
 func TestCoordinatorSweepRevokesEveryTokenItMinted(t *testing.T) {
 	srv := httpfixture.Serve(t, filepath.Join("testdata", "coordinator_read_token.json"))
 	realOpen, realMint, realRevoke := openCoordinatorProvider, coordinatorMint, coordinatorRevoke
+	setJobService(t)
 	newCoordinatorSweepFixture(t, []coordinatorRunSeed{{
 		id: "20261013-100000-aaaa", pr: 12, prev: "20261012-090000-1111",
 		branch: "fugaro/20261013-100000-aaaa", who: "someone@example.com",

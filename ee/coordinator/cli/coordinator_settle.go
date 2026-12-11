@@ -5,10 +5,10 @@ package cli
 
 import (
 	"context"
-	"crypto/rsa"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -17,10 +17,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/ee/coordinator"
-	"github.com/dimipaun/fugaro/internal/agent"
 	fcli "github.com/dimipaun/fugaro/internal/cli"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
+	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -45,11 +46,11 @@ const coordinatorSettleTimeout = 2 * time.Minute
 var coordinatorSettleTest *coordinator.Settler
 
 // coordinatorSettleProvider opens the GitHub adapter the settle writes through:
-// the App credential this process holds, on the API root this code pins. It is
-// a seam for the same reason coordinatorGitHubReadProvider is — a test holds
-// the root without a network — and it is separate from that one because the two
-// are two credentials: the read is keyless and minted at the service, and this
-// one mints its own token from the App's key.
+// keyless, on the API root this code pins, with the settle token the service
+// minted installed on it. It is a seam for the same reason
+// coordinatorGitHubReadProvider is — a test holds the root without a network —
+// and it is separate from that one because the two are two credentials: the
+// read's token is a read mint's, and this one's is the settle mint's.
 var coordinatorSettleProvider = func(o github.Options) (gitprov.Provider, error) {
 	return github.New(o)
 }
@@ -81,16 +82,16 @@ func newCoordinatorSettleCmd() *cobra.Command {
 			"failure is finished by the next one rather than undone.\n\n" +
 			"The credential is the settle-only one: an installation token scoped to the\n" +
 			"members' repositories, carrying pull requests write and nothing else, minted\n" +
-			"where the App's key is and taken back when the command ends. A repository whose\n" +
-			"provider is not GitHub is reported rather than written to.\n\n" +
+			"by the credentials service and taken back when the command ends. A repository\n" +
+			"whose provider is not GitHub is reported rather than written to.\n\n" +
 			"Exit codes: 0 whether or not the set settled — the report is the answer, and a\n" +
 			"set that is merely waiting is not a failure — 1 when the set named cannot be\n" +
 			"read (no such run, a run in no change set), and 2 for a failure of the host.\n\n" +
 			"Nothing runs this on a schedule yet: the coordinator job's tick is `fugaro\n" +
 			"coordinator sweep`, which writes no pull request, so a change set's pull\n" +
-			"requests stay drafts until this command is run — by hand, in an environment\n" +
-			"holding the App's key (the coordinator job's own holds it where the sweep\n" +
-			"reads GitHub), or from a job wired to run it.",
+			"requests stay drafts until this command is run — by hand, in the coordinator\n" +
+			"job's own environment (its identity is what the service admits), or from a\n" +
+			"job wired to run it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, cancel := context.WithTimeout(cmd.Context(), coordinatorSettleTimeout)
@@ -196,16 +197,14 @@ func coordinatorSettleSet(ctx context.Context, env *fcli.Cloud, repo, set string
 }
 
 // coordinatorSettlerFor builds the step the command runs: the member reader over
-// the runs bucket, and the opener that mints the settle-only token per owner and
-// installs it on the member's provider.
+// the runs bucket, and the opener that asks the credentials service for the
+// settle-only token per owner and installs it on the member's provider.
 //
-// The App credential is asked for here, before anything is read, the way the
-// reader's own opener asks for it: a settle that cannot mint is the
-// environment's failure and never a member's, so it is the caller's own refusal
-// (exit 1) and it comes before the report rather than as a row of it. A settle
-// of a set that turns out not to need the credential pays one environment read
-// for that, and no credential is minted until a member reaches the host
-// (coordinator.Settler.Open).
+// The service's URL and the App's ID are asked for here, before anything is
+// read, the way the reader's own opener asks for them: a settle that cannot
+// mint is the environment's failure and never a member's, so it is the caller's
+// own refusal (exit 1) and it comes before the report rather than as a row of
+// it. No token is minted until a member reaches the host (coordinator.Settler.Open).
 func coordinatorSettlerFor(ctx context.Context, env *fcli.Cloud, set *task.ChangeSet, warn io.Writer) (*coordinator.Settler, *coordinatorSettleTokens, error) {
 	if coordinatorSettleTest != nil {
 		return coordinatorSettleTest, &coordinatorSettleTokens{}, nil
@@ -214,14 +213,28 @@ func coordinatorSettlerFor(ctx context.Context, env *fcli.Cloud, set *task.Chang
 	if err != nil {
 		return nil, nil, err
 	}
-	appID, key, pemData, err := coordinatorAppCredential()
-	if err != nil {
-		return nil, nil, err
+	url := os.Getenv(envCoordinatorCredentialsServiceURL)
+	if url == "" {
+		return nil, nil, fcli.UserErr("%s is not set: the settle token is minted at the installation's credentials service", envCoordinatorCredentialsServiceURL)
 	}
-	tokens := &coordinatorSettleTokens{appID: appID, key: key, pem: pemData, members: members, byOwner: map[string]string{}}
+	appID := os.Getenv(providers.EnvGitHubAppID)
+	if appID == "" {
+		return nil, nil, fcli.UserErr("%s is not set: the settle needs the GitHub App's ID (see docs/git-providers.md)", providers.EnvGitHubAppID)
+	}
+	tokens := &coordinatorSettleTokens{
+		appID: appID, set: set, members: members, byOwner: map[string]string{}, reads: map[string]coordinator.MemberReads{},
+		mint: &creds.ServiceSettleMint{
+			URL: url, AppID: appID, HTTP: coordinatorServiceClient(),
+			IDToken: func(ctx context.Context) (string, error) { return coordinatorIdentityToken(ctx, url) },
+		},
+	}
 	return &coordinator.Settler{
 		Member: func(ctx context.Context, repo, runID string) (coordinator.MemberReads, error) {
-			return coordinatorSettleMember(ctx, env, repo, runID)
+			r, err := coordinatorSettleMember(ctx, env, repo, runID)
+			if err == nil {
+				tokens.noteReads(repo, r)
+			}
+			return r, err
 		},
 		Open: func(ctx context.Context, repo string) (coordinator.SettleProvider, error) {
 			return tokens.open(ctx, env, repo, warn)
@@ -278,8 +291,8 @@ func coordinatorSettleMembers(set *task.ChangeSet) (map[string][]string, error) 
 }
 
 // coordinatorSettleTokens is the settle's own credential: one settle-only token
-// per OWNER of the set's members (D641), minted from the App key this process
-// holds, scoped to the members that owner holds and to nothing else.
+// per OWNER of the set's members (D641), minted by the credentials service
+// (D3910) and scoped to the members that owner holds and to nothing else.
 //
 // Per owner and not per member, because that is the granularity GitHub's
 // endpoint has: a token is minted at one installation and covers the
@@ -289,19 +302,47 @@ func coordinatorSettleMembers(set *task.ChangeSet) (map[string][]string, error) 
 // member is ever written with a credential covering a repository the set does
 // not name.
 //
-// It is deliberately not the coordinator's read mint (coordinatorMint): that one
-// asks for the read-only set, one repository at a time, and a settle needs the
-// write D641 grants it and nothing else.
+// The service binds the token to the set: each member is named with its pull
+// request and the head its verdict was recorded on, taken from the records the
+// settle has already read (noteReads). It is deliberately not the read mint
+// (coordinatorMint): the service mints the write D641 grants and nothing else.
 type coordinatorSettleTokens struct {
 	appID   string
-	key     *rsa.PrivateKey
-	pem     string
+	set     *task.ChangeSet
+	mint    *creds.ServiceSettleMint
 	members map[string][]string // owner -> the set's member names within it
 	mu      sync.Mutex
 	byOwner map[string]string
+	reads   map[string]coordinator.MemberReads // repo -> the member's records
 	// minted is every token this command minted, in mint order, for the revoke
 	// at the end (coordinatorTokens' own rule).
 	minted []string
+}
+
+// noteReads keeps one member's records, which are what the mint names the
+// member's pull request and head from.
+func (t *coordinatorSettleTokens) noteReads(repo string, r coordinator.MemberReads) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.reads[repo] = r
+}
+
+// settleMembers is the owner's members as the mint names them, in set order.
+func (t *coordinatorSettleTokens) settleMembers(owner string) ([]creds.SettleMember, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var out []creds.SettleMember
+	for _, m := range t.set.Members {
+		if o, _, _ := gitprov.SplitRepo(m.Repo); o != owner {
+			continue
+		}
+		r := t.reads[m.Repo]
+		if r.Run == nil || r.Run.PR == nil || r.Member == nil || r.Member.HeadSHA == "" {
+			return nil, fcli.UserErr("%s records no pull request or head, so the settle cannot name it to the service", safetext.OneLine(m.Repo))
+		}
+		out = append(out, creds.SettleMember{Repository: m.Repo, Number: r.Run.PR.Number, HeadSHA: r.Member.HeadSHA})
+	}
+	return out, nil
 }
 
 // source is the TokenSource one member's provider is opened with: the token
@@ -313,15 +354,15 @@ func (t *coordinatorSettleTokens) source(ctx context.Context, owner string) (str
 	if ok {
 		return tok, nil
 	}
-	token, _, err := github.MintSettleToken(ctx, github.Options{
-		Owner:      owner,
-		AppID:      t.appID,
-		PrivateKey: t.key,
-		BaseURL:    coordinatorGitHubAPIURL,
-	}, t.members[owner])
+	members, err := t.settleMembers(owner)
 	if err != nil {
-		return "", fcli.RemoteErr(errors.New(agent.Redact(err.Error(), []string{t.pem})))
+		return "", err
 	}
+	got, err := t.mint.MintSettle(ctx, t.set.ID, members)
+	if err != nil {
+		return "", fcli.RemoteErr(err)
+	}
+	token := got.Token
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if tok, ok := t.byOwner[owner]; ok {
@@ -359,7 +400,7 @@ func (t *coordinatorSettleTokens) open(ctx context.Context, env *fcli.Cloud, rep
 		return nil, err
 	}
 	p, err := coordinatorSettleProvider(github.Options{
-		Owner: owner, Repo: name, AppID: t.appID, PrivateKey: t.key,
+		Owner: owner, Repo: name, AppID: t.appID, ServiceHeldKey: true,
 		BaseURL: coordinatorGitHubAPIURL, Warn: func(s string) { fmt.Fprintln(warn, safetext.MultiLine(s)) },
 	})
 	if err != nil {
