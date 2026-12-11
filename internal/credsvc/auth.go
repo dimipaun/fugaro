@@ -1492,7 +1492,7 @@ func (a *Authenticator) VerifyPersonCaller(ctx context.Context, tok string) (str
 	if !ok {
 		// The reason names the class and never the address, for the reason
 		// VerifyVerifier's does.
-		return "", fmt.Errorf("%w: the caller is not one of this installation's people, so it may not mint a GitHub read token", ErrUnverifiedJob)
+		return "", fmt.Errorf("%w: the caller is not one of this installation's people, so it may not use a person's route", ErrUnverifiedJob)
 	}
 	if err := checkCallerAudience(claims, a.cfg.Audience, GcloudAudience, ADCAudience); err != nil {
 		return "", err
