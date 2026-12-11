@@ -87,3 +87,15 @@ func TestStateSaveAgentRefused(t *testing.T) {
 		t.Errorf("a refused session reached the service: %v", svc.paths)
 	}
 }
+
+// The act's own 503 refusals say their cause, not that the service is down.
+func TestStateSaveActRefusalKeepsItsCause(t *testing.T) {
+	svc := newStarterService(t)
+	svc.refuse = "the branch was pushed and bitbucket.org refused the pull request: open it on Bitbucket"
+	s := serviceSave(t, svc, serviceDesignation, &projectpolicy.ReportsCommit{Repo: "acme/state", Dir: "docs/state"})
+
+	_, err := s.w.Save(context.Background(), wu15Member())
+	if err == nil || !strings.Contains(err.Error(), "open it on Bitbucket") || strings.Contains(err.Error(), "doctor") {
+		t.Errorf("the refusal = %v, want the service's own message", err)
+	}
+}

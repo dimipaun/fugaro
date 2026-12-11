@@ -184,6 +184,8 @@ type starterService struct {
 	paths []string
 	auth  []string
 	acts  []creds.PersonActRequest
+	// refuse, when set, is the 503 message the act answers with.
+	refuse string
 }
 
 func newStarterService(t *testing.T) *starterService {
@@ -201,6 +203,11 @@ func newStarterService(t *testing.T) *starterService {
 				return
 			}
 			s.acts = append(s.acts, req)
+			if s.refuse != "" {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				json.NewEncoder(w).Encode(map[string]string{"message": s.refuse})
+				return
+			}
 			io.WriteString(w, `{"url":"https://bitbucket.example/owner/repo-b/pull-requests/3","number":3,"branch":"fugaro/starter-fugaro-yaml","pushed":true}`)
 			return
 		}

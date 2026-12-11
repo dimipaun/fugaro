@@ -1051,19 +1051,13 @@ func stateHostName(kind string) string {
 	return kind
 }
 
-// stateHostsFor is the opener a command hands the writer: GitHub through gh,
-// Bitbucket through the token the project keeps. token is "" on a machine that
-// holds none, which only a Bitbucket designation minds.
-func stateHostsFor(token string) stateHostFor {
+// stateHostsFor is the opener a command hands the writer: GitHub through gh. A
+// Bitbucket host is stateHostsThrough's.
+func stateHostsFor(string) stateHostFor {
 	return func(kind string) (stateHost, error) {
 		switch kind {
 		case gitprov.KindGitHub, "":
 			return stateGitHubHost{}, nil
-		case gitprov.KindBitbucket:
-			if token == "" {
-				return nil, userErr("a Bitbucket push goes through the credentials service, and none is asked here: run `%s doctor`", selfCommand())
-			}
-			return stateBitbucketHost{token: token}, nil
 		}
 		return nil, userErr("%q is not a git host this save knows (%s)", pluginwire.Printable(kind), strings.Join(gitprov.Kinds, " or "))
 	}
@@ -1090,7 +1084,6 @@ type stateServiceBitbucketHost struct {
 	// published answers the node's reports_commit, which is where the service
 	// writes a state save; nil for a host that only pushes a starter.
 	published func(context.Context) (*projectpolicy.Policy, error)
-	what      string
 }
 
 func (h stateServiceBitbucketHost) provider(repo string) (*bitbucket.Provider, error) {
@@ -1157,8 +1150,9 @@ func serviceDown(err error) error {
 	return err
 }
 
-// personActClient is the client the act is made with: a service that cannot be
-// reached is one line naming doctor.
+// personActClient is the client the act is made with. It adds no reach
+// transport: the route answers its own refusals as 503, and those say their own
+// cause.
 func personActClient() *http.Client {
 	hc := personProxyHTTP
 	if hc == nil {
@@ -1166,9 +1160,7 @@ func personActClient() *http.Client {
 		t.DisableCompression = true
 		hc = &http.Client{Transport: t, Timeout: 60 * time.Second}
 	}
-	c := *hc
-	c.Transport = serviceReachTransport{hc.Transport}
-	return &c
+	return hc
 }
 
 // stateServiceHostFor is the Bitbucket host of a project's own credentials
@@ -1179,7 +1171,7 @@ func stateServiceHostFor(lc *localcfg.Config, what string, published func(contex
 		return stateNoServiceHost{}
 	}
 	identity, _ := personMintTokens(func(ctx context.Context) (personMint, error) { return serviceReadIdentity(ctx, url, what) })
-	return stateServiceBitbucketHost{url: url, identity: identity, published: published, what: what}
+	return stateServiceBitbucketHost{url: url, identity: identity, published: published}
 }
 
 // stateNoServiceHost refuses every call: a Bitbucket push has no other way.
