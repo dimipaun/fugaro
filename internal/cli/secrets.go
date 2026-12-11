@@ -852,6 +852,10 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 		// prints, and it has printed it since before the policy write existed.
 		return userErr("--dry-run is the policy write's flag: a value is not a setting, so storing one has no diff to answer (D1171); pass --allow-data-to or --proxy to write project_secrets.%s, or run this command without it to store a value", pluginwire.Printable(name))
 	}
+	// A git credential is the service's, whatever scope flags came with it.
+	if hasName && secretsGitName(name) {
+		return secretsSetGit(cmd, o, name)
+	}
 	// The value path's own account (CL7a): one line per step, and --json's
 	// stdout stays the store's own document (G2) because the reporter puts its
 	// human lines on stderr under that flag. The run opens where the run's work
