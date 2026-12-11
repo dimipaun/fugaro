@@ -185,10 +185,10 @@ func refuseCaller(message string, answer func(ctx context.Context, w http.Respon
 // holds the two to each other by walking the list.
 func aheadOfTheSharedParse(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, BitbucketProxyPrefix) {
-		// The proxy's BUILD half alone: a run's proxy traffic carries no
-		// HeaderBuild and goes through the shared parse like every other run
-		// call (B1.6).
-		return r.Header.Get(HeaderBuild) != ""
+		// The proxy's BUILD and PERSON halves alone: a run's proxy traffic
+		// carries neither header and goes through the shared parse like every
+		// other run call (B1.6).
+		return r.Header.Get(HeaderBuild) != "" || r.Header.Get(HeaderPersonProxy) != ""
 	}
 	switch r.URL.Path {
 	case VerifyPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, BuildTokenPath, IssuePath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PauseCancelPath, PauseResumePath, PauseRequestPath:

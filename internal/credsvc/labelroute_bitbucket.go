@@ -21,38 +21,32 @@ package credsvc
 //     refused as ambiguous rather than guessed at, and a name neither resolves
 //     is refused as unknown — the daemon sends "owner/name" and the service, not
 //     the daemon, is what knows which host that is.
-//   - The token is minted from the installation's READ consumer and from nothing
-//     else, with the read mint's own guards spelled out again below because this
-//     is a second caller of it and not a second route: no consumer is a refusal
-//     and never a fallback (ErrReadNoConsumer), the consumer's workspace must be
-//     the repository's (G11, ErrReadOtherWorkspace), and only the read scope
-//     allowlist is accepted (U11, readScopeAllowed). It is cached per WORKSPACE,
-//     because that is what such a token reaches (U3), and it never leaves this
-//     process: no answer, log line or error of this file carries it.
+//   - The token is the bundle's own, chosen by the Bitbucket proxy's selection
+//     (chooseBitbucketToken: the narrowest token that covers the repository,
+//     read-only) on the snapshot of the policy and the bundle this call read
+//     (D3903, G25). No token is minted, and no read consumer is asked for. No
+//     token, or none that covers the repository, is a refusal and never a
+//     fallback (D143). The token never leaves this process: no answer, log line
+//     or error of this file carries it.
 //   - The read goes through the host's own adapter (bitbucket.Provider), which
 //     is the same code the daemon's own provider is (T1): the state it reports
 //     is gitprov.PRState's spelling and the mapping from Bitbucket's words is
 //     the adapter's, so the two ends of R8 cannot disagree about what "merged"
 //     means. The answer carries no label field with anything in it, because the
 //     host has none.
-//   - Every refusal here names the READ CONSUMER as its credential and not the
-//     App key the route's GitHub acts name (labelCredential): an operator
-//     reading the line has to see which credential the act was performed with,
-//     and a Bitbucket repository's acts are performed with this one — which is
-//     also the only credential of the two an installation with Bitbucket alone
-//     holds.
+//   - Every refusal here names the Bitbucket token as its credential and not the
+//     App key the route's GitHub acts name (labelCredential): the chosen
+//     token's name once one was chosen, the legacy name before.
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
-	"time"
 
+	"github.com/dimipaun/fugaro/internal/bbtokens"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
-	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 )
 
 // The two refusals this half adds to the route's own.
@@ -71,17 +65,6 @@ var (
 	// failed carried an access token.
 	ErrLabelBitbucket = errors.New("credsvc: bitbucket.org did not answer the label call")
 )
-
-// labelBitbucketMinValid is how long a cached Bitbucket read token must still
-// be valid to be reused.
-//
-// It is internal/gitprov/bitbucket's own apiMinValid, spelled here because this
-// service holds the token itself and hands the provider a static one: the
-// provider's own "at least two minutes left" is asked of a TokenSource, and the
-// source this file replaces that with is its cache below. A token with less than
-// this left is re-minted rather than used, so no call of this route goes out on
-// a token that expires while it is in flight.
-const labelBitbucketMinValid = 2 * time.Minute
 
 // labelHost is one repository's host as this route resolved it: the slug the
 // line is keyed by, which host it is, and the two path segments that host's API
@@ -176,47 +159,24 @@ func (h labelHost) checkAppID(appID string) error {
 // hosts: the act a line records is this route's and the two hosts are where it
 // was performed. The credential is the one that differs, and it differs because
 // the two acts really are performed with two credentials (D2736): a GitHub act
-// with the App key's installation token, and a Bitbucket `get` with the token
-// the installation's read consumer mints. A line that named the App key for a
+// with the App key's installation token, and a Bitbucket `get` with the bundle's
+// Bitbucket token. A line that named the App key for a
 // Bitbucket read would be claiming a credential this route never read.
 func labelCredential(bitbucket bool) string {
 	if bitbucket {
-		return BitbucketReadConsumerSecret
+		return string(bbtokens.LegacyName)
 	}
 	_, credential := routeAct(LabelPath)
 	return credential
 }
 
-// labelScopeRefusal is the read mint's scope guard (refusedScope, readScopeAllowed)
-// as a refusal this file can carry out of the mint and answer with: it keeps the
-// scope word the endpoint named, when it named one of the shape a scope word has,
-// and the one sentence that says what to do about it.
-//
-// It is a type rather than a fmt.Errorf because the guard's sentence is built in
-// two places already (bitbucketRead answers it with the same words) and the
-// operator's way out is the same whatever was refused; a value keeps the two
-// answers one sentence and lets this half name the scope in its own log line.
-type labelScopeRefusal struct{ scope string }
-
-func (e *labelScopeRefusal) Error() string {
-	if e.scope == "" {
-		return ErrReadUnexpectedScopes.Error() + ": " + readScopeFix
-	}
-	return fmt.Sprintf("%s (%s): %s", ErrReadUnexpectedScopes.Error(), e.scope, readScopeFix)
-}
-
 // labelBitbucketGet performs the one act a Bitbucket repository answers: the
-// state of one pull request, read with a token the installation's read consumer
-// mints.
+// state of one pull request, read with the bundle's narrowest covering token.
 //
-// The order is bitbucketRead's order and its reasons, with the repository
-// already resolved by the caller (labelHostOf): the bundle and the read
-// consumer first, failing closed and never falling back to another entry
-// (D143); the consumer's workspace against the repository's, which is the one
-// refusal here about the consumer's reach rather than about the call (G11); the
-// mint, whose scope guard is the read mint's own (U11); and the read, through
-// the host's adapter. Nothing below the bundle is reached by a call this
-// contract already refused.
+// The repository is already resolved (labelHostOf). The bundle and the policy
+// are read once and the token is chosen from that snapshot by the proxy's own
+// selection, as a read (D3903, G25); a refusal of the selection is the route's
+// answer and never a fallback to another token (D143).
 func (s *Server) labelBitbucketGet(ctx context.Context, w http.ResponseWriter, caller, purpose string, host labelHost, call labelCall) {
 	credential := labelCredential(true)
 	b, err := s.cfg.Bundles.Load(ctx)
@@ -224,48 +184,24 @@ func (s *Server) labelBitbucketGet(ctx context.Context, w http.ResponseWriter, c
 		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, BundleRefusal(err))
 		return
 	}
-	key, secret, consumerWorkspace, ok := b.BitbucketReadConsumer()
-	if !ok {
-		// The one failure of this read a caller acts on rather than retries, so
-		// the one that carries a code of its own: the daemon's merge read
-		// records it once per repository as a fact naming the fix, where an
-		// outage — the status every other refusal of this read shares — is left
-		// to the next cadence (G3, D2736). The sentence is still the operator's.
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorNoReadConsumer, ErrReadNoConsumer.Error())
+	shared, found, err := s.cfg.Policy.Shared(ctx)
+	if err != nil || !found {
+		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, "the project's published policy could not be read")
 		return
 	}
-	if host.owner != consumerWorkspace {
-		// G11's refusal, BY NAME, exactly as the read mint answers it: the
-		// repository is named and the consumer's workspace is not.
-		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusRequestRefused, ErrorRequestRefused,
-			readRefusalMessage(ErrReadOtherWorkspace, call.req.Repository))
-		return
-	}
-	token, err := s.labelBitbucketToken(ctx, host.owner, key, secret)
+	repo, _ := bodyRepoOf(gitprov.KindBitbucket, call.req.Repository)
+	name, token, err := s.chooseBitbucketToken(ctx, scopeOfCall(ctx, s).Forge().Bitbucket(),
+		bbtokens.Snapshot{Policy: shared, Bundle: bundleTokensOf(b)}, repo.canonical, false)
 	if err != nil {
-		var scoped *labelScopeRefusal
-		switch {
-		case errors.As(err, &scoped):
-			attrs := []any{"purpose", purpose, "credential", credential, "repository", host.slug}
-			if scoped.scope != "" {
-				attrs = append(attrs, "scope", scoped.scope)
-			}
-			s.log.Warn("credsvc: the Bitbucket token minted for a label read carries a scope this route does not hand on", attrs...)
-			s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, scoped.Error())
-		default:
-			// The operator gets the class of the failure and, when the endpoint
-			// answered, its status -- and never a byte of its text, for the read
-			// mint's reason: the exchange carried the consumer's secret.
-			attrs := []any{"purpose", purpose, "credential", credential, "repository", host.slug}
-			var se *httpjson.StatusError
-			if errors.As(err, &se) {
-				attrs = append(attrs, "status", se.Status)
-			}
-			s.log.Warn("credsvc: the Bitbucket read token for a label read could not be minted", attrs...)
-			s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, ErrReadBitbucket.Error())
+		var refusal *bbtokens.Refusal
+		if errors.As(err, &refusal) {
+			s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, refusal.Error())
+			return
 		}
+		s.refuseLabel(ctx, w, caller, host.slug, credential, StatusUnavailable, ErrorStateUnavailable, "the Bitbucket token could not be chosen")
 		return
 	}
+	credential = string(name)
 	provider, err := bitbucket.New(bitbucket.Options{
 		Workspace: host.owner, Slug: host.name, Token: token, HTTP: s.cfg.Client,
 	})
@@ -288,38 +224,4 @@ func (s *Server) labelBitbucketGet(ctx context.Context, w http.ResponseWriter, c
 			Number: call.req.Number, State: string(info.State), Labels: []string{},
 		}},
 	})
-}
-
-// labelBitbucketToken returns the read token this route performs a Bitbucket
-// read with, minting one when the cached token is near its expiry.
-//
-// The check-then-mint runs under the cache's lock, exactly as the GitHub half's
-// token source does: the reads of one tick reach this at once, and a mint is an
-// act at bitbucket.org that must not happen once per call.
-//
-// The cache is keyed by WORKSPACE, which is what such a token is scoped to
-// (U3): two repositories of one workspace read through the same token, and a
-// token minted for one workspace is never used for a repository of another.
-// That key is also why this file's workspace guard above is not merely a check
-// on the mint: it is what makes the key the repository's own workspace rather
-// than one the caller's text could suggest.
-func (s *Server) labelBitbucketToken(ctx context.Context, workspace, key, secret string) (string, error) {
-	st := s.labels
-	st.bitbucket.mu.Lock()
-	defer st.bitbucket.mu.Unlock()
-	if held, ok := st.bitbucket.held[workspace]; ok && held.expires.Sub(s.now()) >= labelBitbucketMinValid {
-		return held.token, nil
-	}
-	minted, err := bitbucket.MintAccessToken(ctx, bitbucket.Consumer{Key: key, Secret: secret}, bitbucket.DefaultOAuthRoot, s.cfg.Client)
-	if err != nil {
-		return "", err
-	}
-	if refused, scope := refusedScope(minted.Scopes); refused {
-		return "", &labelScopeRefusal{scope: scope}
-	}
-	if st.bitbucket.held == nil {
-		st.bitbucket.held = map[string]labelToken{}
-	}
-	st.bitbucket.held[workspace] = labelToken{token: minted.Token, expires: minted.ExpiresAt}
-	return minted.Token, nil
 }

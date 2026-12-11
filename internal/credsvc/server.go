@@ -1361,6 +1361,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.issueRoute(ctx, w, r)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, BitbucketProxyPrefix) && r.Header.Get(HeaderPersonProxy) != "" {
+		// The proxy's PERSON half (D3903): a person's or the coordinator's
+		// reads, answered ahead of the shared parse for the build half's
+		// reason. It is checked first so a call carrying both markers is this
+		// half's to refuse by name.
+		s.personProxy(ctx, w, r)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, BitbucketProxyPrefix) && r.Header.Get(HeaderBuild) != "" {
 		// The Bitbucket proxy's BUILD half (B1, rule 9): the data plane of the
 		// identity the build route paired, and the one route of the build class
