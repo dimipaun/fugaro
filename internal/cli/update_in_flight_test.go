@@ -483,6 +483,11 @@ func TestUpdateCountsPausedRuns(t *testing.T) {
 		if strings.Contains(got, "fugaro resume") {
 			t.Errorf("the note tells a person to resume a pause a run has already picked up, and the service refuses that ask once the mark stands:\n%q", got)
 		}
+		// Its record stays paused for good, so the count must skip it: 111
+		// resumed pauses once read as 85 runs in flight with none running.
+		if !strings.Contains(got, "1 run in flight") || strings.Contains(withoutJobSwitchStep(got), "paused") {
+			t.Errorf("the note counts a pause a run already resumed as in flight:\n%q", got)
+		}
 	})
 }
 

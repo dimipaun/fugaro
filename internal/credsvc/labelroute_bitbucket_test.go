@@ -14,20 +14,14 @@ package credsvc
 //     unsupported rather than answered with an empty success
 //     (TestLabelGetServesBitbucketState,
 //     TestLabelListAddRemoveRefuseBitbucketAsUnsupported);
-//   - the mint: the token comes from the installation's read consumer with the
-//     read mint's own guards — none is a refusal and never a fallback, the
-//     consumer's workspace must be the repository's, and only the read scope
-//     allowlist is handed on (TestBitbucketGetRefusesWithoutReadConsumer,
-//     TestBitbucketGetRefusesForeignWorkspace,
-//     TestBitbucketGetRefusesScopeOutsideAllowlist, G11, U11);
-//   - the token: cached per workspace until shortly before it expires, and
-//     nowhere a caller or an operator can read it
-//     (TestBitbucketGetCachesTheMintedToken,
-//     TestBitbucketLabelGetNeverReturnsAToken, D2439);
+//   - the token: the bundle's own, chosen by the proxy's selection, and never
+//     minted; none is a refusal and never a fallback
+//     (TestBitbucketLabelUsesBundleToken, TestBitbucketGetRefusesWithoutToken,
+//     D3903, G25), and it is nowhere a caller or an operator can read it
+//     (TestBitbucketLabelGetNeverReturnsAToken, D2439);
 //   - the line: every verified call writes exactly one, and a Bitbucket `get`'s
-//     names the READ CONSUMER and not the App key
-//     (TestBitbucketGetAuditNamesReadConsumer,
-//     TestBitbucketLabelGetAuditsEveryCall);
+//     names the Bitbucket token and not the App key
+//     (TestBitbucketGetAuditNamesToken, TestBitbucketLabelGetAuditsEveryCall);
 //   - the class: the orchestrator daemon and nobody else
 //     (TestBitbucketLabelGetRefusesOtherClasses);
 //   - the route's own answer: routeAct(LabelPath) is unchanged, so a GitHub
@@ -35,12 +29,12 @@ package credsvc
 //     (TestRouteActLabelPathUnchanged).
 //
 // The fake below stands in for the two hosts this act reaches — bitbucket.org
-// for the consumer exchange and api.bitbucket.org for the pull request read —
+// for the (never reached) consumer exchange and api.bitbucket.org for the pull request read —
 // through a transport that refuses every other destination, and it records the
 // host the service BUILT, so "the read never happened" and "the mint was asked
 // once" are claims a test reads rather than assumes. Everything here is
 // hermetic (Convention 9), and no literal is, or looks like, a credential
-// (Convention 2): the token and the consumer come from fakeCred.
+// (Convention 2): the token comes from fakeCred.
 
 import (
 	"bytes"
@@ -55,12 +49,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 )
+
+// bbtokenName is the bundle's legacy Bitbucket token, the credential a line names.
+const bbtokenName = "bitbucket-token"
 
 // labelBitbucketTokenPath is the consumer exchange's path, spelled as the
 // endpoint spells it. It is a literal on purpose: the adapter's DefaultOAuthRoot
@@ -108,10 +104,6 @@ type bitbucketLabelFake struct {
 	// prStatus, when it is not zero, is what the read refuses with instead.
 	state    string
 	prStatus int
-	// key and secret are the read consumer the fixture's bundle holds, so a
-	// test can hold what the exchange presented to it without either being
-	// written down.
-	key, secret string
 }
 
 func newBitbucketLabelFake(t *testing.T) *bitbucketLabelFake {
@@ -300,8 +292,7 @@ func bitbucketLabelSvcWithFake(t *testing.T, mutate func(*svc, *Config, *bitbuck
 	t.Helper()
 	f := newBitbucketLabelFake(t)
 	s, _ := labelRouteSvcWith(t, func(s *svc, cfg *Config) {
-		doc, key, secret := labelBundleDoc(t, testWorkspace)
-		f.key, f.secret = key, secret
+		doc := labelBundleDoc(t, f.token)
 		// The published policy is what resolves the host (D3741): both spellings
 		// of each name are admitted, so the fixture's GitHub repository resolves
 		// to GitHub and its Bitbucket one to Bitbucket.
@@ -316,23 +307,13 @@ func bitbucketLabelSvcWithFake(t *testing.T, mutate func(*svc, *Config, *bitbuck
 	return s, f
 }
 
-// labelBundleDoc is the fixture's bundle: the installation's read consumer of
-// one workspace beside the GitHub App key, which is what an installation
-// serving both hosts holds. The consumer's key and secret come from fakeCred and
-// are answered back, so a test can hold the exchange to what the bundle carries
-// without either being written down (Convention 2).
-//
-// Both entries are here rather than the consumer alone because the same route
-// serves both hosts (D2736): a fixture holding one of the two would make every
-// GitHub act of this file a refusal about the bundle, which is a different test's
-// subject (TestLabelRouteFailsClosedWithoutTheAppKey).
-func labelBundleDoc(t *testing.T, workspace string) (doc []byte, key, secret string) {
+// labelBundleDoc is the fixture's bundle: the legacy Bitbucket token beside the
+// GitHub App key, which is what an installation serving both hosts holds. The
+// token's value is answered back by the fake as the bearer it expects, so a
+// test can hold the read to it without writing it down (Convention 2).
+func labelBundleDoc(t *testing.T, token string) []byte {
 	t.Helper()
-	key, secret = fakeCred(t, "consumer-key"), fakeCred(t, "consumer-secret")
-	return append(mintBundleDoc(t), []byte(BitbucketReadConsumerSecret+":\n"+
-		"  key: "+key+"\n"+
-		"  secret: "+secret+"\n"+
-		"  workspace: "+workspace+"\n")...), key, secret
+	return append(mintBundleDoc(t), []byte(config.BitbucketSecret+": "+token+"\n")...)
 }
 
 // bitbucketLabelBody is one label call's body as a BITBUCKET client sends it:
@@ -490,8 +471,8 @@ func TestBitbucketGetRefusesAnAppID(t *testing.T) {
 	// so the act this line records is a Bitbucket one, performed with the read
 	// consumer — which is also the only credential of the two an installation
 	// with Bitbucket alone holds.
-	if got := auditField(lines[0], "credential"); got != BitbucketReadConsumerSecret {
-		t.Errorf("the line for an App ID refused on a Bitbucket call names %q as its credential, want %q", got, BitbucketReadConsumerSecret)
+	if got := auditField(lines[0], "credential"); got != bbtokenName {
+		t.Errorf("the line for an App ID refused on a Bitbucket call names %q as its credential, want %q", got, bbtokenName)
 	}
 
 	// The GitHub repository of the same fixture takes an App ID and is refused
@@ -563,8 +544,8 @@ func TestLabelGetServesBitbucketState(t *testing.T) {
 			if want := labelBitbucketPRPrefix + testWorkspace + "/repo-a/pullrequests/7"; reads[0].path != want {
 				t.Errorf("the read's path = %q, want %q", reads[0].path, want)
 			}
-			if mints := f.mints(); len(mints) != 1 || mints[0].host != "bitbucket.org" {
-				t.Errorf("the exchange = %+v, want exactly one, addressed to bitbucket.org", mints)
+			if mints := f.mints(); len(mints) != 0 {
+				t.Errorf("the exchange = %+v, want none", mints)
 			}
 		})
 	}
@@ -623,129 +604,40 @@ func TestLabelListAddRemoveRefuseBitbucketAsUnsupported(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// The mint
+// The token
 // ---------------------------------------------------------------------------
 
-// TestBitbucketGetRefusesWithoutReadConsumer: a bundle that holds no Bitbucket
-// read consumer is a refusal and never a fallback to another entry (D143).
-//
-// It is the fail-closed case BB2's release note describes: an installation that
-// has not run `fugaro creds set bitbucket-read-consumer` has no read mint here,
-// and a fallback — to the run consumer, to a token another route holds — would
-// be a read performed with a credential the operator never chose for it. Nothing
-// is minted and nothing is read.
-func TestBitbucketGetRefusesWithoutReadConsumer(t *testing.T) {
+// TestBitbucketGetRefusesWithoutToken: a bundle that holds no Bitbucket token
+// is a refusal and never a fallback to another entry (D143). Nothing is read.
+func TestBitbucketGetRefusesWithoutToken(t *testing.T) {
 	s, f := bitbucketLabelSvcWith(t, func(s *svc, cfg *Config) {
 		s.src.docs = [][]byte{mintBundleDoc(t)}
 	})
 	resp, body := s.bitbucketGet(t, 7)
 	if resp.StatusCode != StatusUnavailable {
-		t.Fatalf("a read with no read consumer was answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
+		t.Fatalf("a read with no Bitbucket token was answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
 	}
-	e := refusal(t, resp.StatusCode, body)
-	if e.Error != ErrorNoReadConsumer {
-		t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorNoReadConsumer, e.Message)
-	}
-	if !strings.Contains(e.Message, ErrReadNoConsumer.Error()) {
-		t.Errorf("the refusal is %q, want it to name the missing consumer (%q)", e.Message, ErrReadNoConsumer.Error())
+	if e := refusal(t, resp.StatusCode, body); e.Error != ErrorStateUnavailable {
+		t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorStateUnavailable, e.Message)
 	}
 	if n := f.count(); n != 0 {
-		t.Errorf("a read with no read consumer reached Bitbucket %d times, want none: %+v", n, f.calls())
+		t.Errorf("a read with no Bitbucket token reached Bitbucket %d times, want none: %+v", n, f.calls())
 	}
 	// The line names the credential the act would have been performed with:
 	// this is a Bitbucket act, and its credential is the read consumer whether
 	// or not the bundle turned out to hold one.
-	if line := s.onlyAuditLine(t); auditField(line, "credential") != BitbucketReadConsumerSecret {
-		t.Errorf("the audit line = %v, want the read consumer as the credential", line)
+	if line := s.onlyAuditLine(t); auditField(line, "credential") != bbtokenName {
+		t.Errorf("the audit line = %v, want the Bitbucket token as the credential", line)
 	}
 }
 
-// TestBitbucketGetRefusesForeignWorkspace: the read consumer's workspace must be
-// the repository's (G11).
+// TestBitbucketLabelUsesBundleToken: the read is made with the bundle's own
+// Bitbucket token, and nothing is minted (D3903, G25).
 //
-// An access token minted from the read consumer reaches the WHOLE workspace
-// (U3), so a consumer of another workspace is a credential that cannot read this
-// repository at all — and the refusal is by name, exactly as the read mint
-// answers it: the repository is named and the consumer's workspace is not, which
-// is one fact less about the installation than the caller already had.
-func TestBitbucketGetRefusesForeignWorkspace(t *testing.T) {
-	s, f := bitbucketLabelSvcWith(t, func(s *svc, cfg *Config) {
-		doc, _, _ := labelBundleDoc(t, testOtherWorkspace)
-		s.src.docs = [][]byte{doc}
-	})
-	resp, body := s.bitbucketGet(t, 7)
-	if resp.StatusCode != StatusRequestRefused {
-		t.Fatalf("a repository outside the consumer's workspace was answered %d, want %d: %s", resp.StatusCode, StatusRequestRefused, body)
-	}
-	e := refusal(t, resp.StatusCode, body)
-	if e.Error != ErrorRequestRefused {
-		t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorRequestRefused, e.Message)
-	}
-	if !strings.Contains(e.Message, ErrReadOtherWorkspace.Error()) {
-		t.Errorf("the refusal is %q, want it to name the workspace rule (%q)", e.Message, ErrReadOtherWorkspace.Error())
-	}
-	if strings.Contains(e.Message, testOtherWorkspace) {
-		t.Errorf("the refusal names the consumer's workspace: %q", e.Message)
-	}
-	if n := f.count(); n != 0 {
-		t.Errorf("a repository outside the consumer's workspace reached Bitbucket %d times, want none: %+v", n, f.calls())
-	}
-}
-
-// TestBitbucketGetRefusesScopeOutsideAllowlist: only the read scope allowlist is
-// handed on (U11, readScopeAllowed).
-//
-// The guard is an allowlist and not a list of forbidden writes: Bitbucket
-// documents scope words no list here could enumerate, and the token this route
-// uses exists to read the installation's repositories and pull requests. A token
-// the endpoint says carries anything else is refused rather than used — the
-// scope word is named when it has the shape a scope word has, the way out is the
-// same sentence the read mint gives, and no pull request is read.
-func TestBitbucketGetRefusesScopeOutsideAllowlist(t *testing.T) {
-	s, f := bitbucketLabelSvc(t)
-	f.scopes = "repository:read pullrequest:read account"
-	resp, body := s.bitbucketGet(t, 7)
-	if resp.StatusCode != StatusUnavailable {
-		t.Fatalf("a read on a token with an unexpected scope was answered %d, want %d: %s", resp.StatusCode, StatusUnavailable, body)
-	}
-	e := refusal(t, resp.StatusCode, body)
-	if e.Error != ErrorStateUnavailable {
-		t.Errorf("the refusal is %q, want %q: %s", e.Error, ErrorStateUnavailable, e.Message)
-	}
-	if !strings.Contains(e.Message, ErrReadUnexpectedScopes.Error()) {
-		t.Errorf("the refusal is %q, want it to name the scope rule (%q)", e.Message, ErrReadUnexpectedScopes.Error())
-	}
-	if !strings.Contains(e.Message, "account") || !strings.Contains(e.Message, readScopeFix) {
-		t.Errorf("the refusal is %q, want the scope word and the way out (%q)", e.Message, readScopeFix)
-	}
-	if reads := f.reads(); len(reads) != 0 {
-		t.Errorf("a token with an unexpected scope read the pull request %d times, want none: %+v", len(reads), f.calls())
-	}
-	if strings.Contains(s.logs.String(), f.token) {
-		t.Error("the service's log carries the token it refused to use")
-	}
-
-	// The allowlist itself: the endpoint's own bare spelling of the two read
-	// nouns is accepted, which is what an installation created before the
-	// ":read" suffix existed answers with.
-	f.scopes = "repository pullrequest"
-	resp, body = s.bitbucketGet(t, 7)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the endpoint's bare read scopes were refused: HTTP %d %s", resp.StatusCode, body)
-	}
-}
-
-// TestBitbucketGetCachesTheMintedToken: the token this route mints is cached
-// until shortly before it expires, and every read of one workspace uses it.
-//
-// A mint is an act at bitbucket.org with the consumer's own credentials
-// presented, so a read per call would be one exchange per tick; the cache is
-// keyed by WORKSPACE, because that is what such a token reaches (U3). The last
-// step moves the service's clock to inside the route's validity margin and makes
-// a third call: the token is held until NEAR expiry, so that call mints again —
-// a mutant that cached forever would fail here and a mutant that cached nothing
-// would fail on the second call.
-func TestBitbucketGetCachesTheMintedToken(t *testing.T) {
+// The bundle holds no read consumer at all, so a route that still minted would
+// refuse; the exchange host is asserted untouched too, which is the red step: a
+// call to bitbucket.org's token endpoint fails this.
+func TestBitbucketLabelUsesBundleToken(t *testing.T) {
 	s, f := bitbucketLabelSvc(t)
 	for i := 0; i < 2; i++ {
 		resp, body := s.bitbucketGet(t, 7)
@@ -753,32 +645,20 @@ func TestBitbucketGetCachesTheMintedToken(t *testing.T) {
 			t.Fatalf("Bitbucket read %d was refused: HTTP %d %s", i+1, resp.StatusCode, body)
 		}
 	}
-	if got := len(f.mints()); got != 1 {
-		t.Fatalf("two reads exchanged the consumer %d times, want one: the token is cached until near expiry", got)
+	if got := len(f.mints()); got != 0 {
+		t.Fatalf("the route exchanged a consumer %d times, want none: %+v", got, f.calls())
 	}
-	for i, read := range f.reads() {
-		if read.auth != "Bearer "+f.token {
-			t.Errorf("read %d was made with %q, want the minted token as its bearer", i+1, read.auth)
+	reads := f.reads()
+	if len(reads) != 2 {
+		t.Fatalf("the route read the pull request %d times, want two", len(reads))
+	}
+	for i, read := range reads {
+		if read.host != "api.bitbucket.org" || read.auth != "Bearer "+f.token {
+			t.Errorf("read %d = %+v, want api.bitbucket.org with the bundle's token as its bearer", i+1, read)
 		}
 	}
-
-	// The mint's expiry is the ENDPOINT's answer measured from the process
-	// clock (bitbucket.MintAccessToken takes no clock), so the fixture's own
-	// clock is placed one minute before that instant: the cached token is then
-	// inside this route's two-minute margin and the next call mints again.
-	// The daemon's token is minted AFTER the clock moves, because the identity
-	// is verified against the same clock.
-	s.fixture.now = time.Now().Add(time.Duration(f.expires)*time.Second - time.Minute)
-	tok := s.orchestratorToken()
-	resp, body := s.callPerson(t, LabelPath, bitbucketLabelBody(testBitbucketRepo, creds.LabelActionGet, 7, "", ""), tok)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("the read after the clock moved was refused: HTTP %d %s", resp.StatusCode, body)
-	}
-	if got := len(f.mints()); got != 2 {
-		t.Errorf("the route exchanged the consumer %d times, want a second one once the cached token is near its expiry", got)
-	}
-	if got := len(f.reads()); got != 3 {
-		t.Errorf("the route read the pull request %d times, want three", got)
+	if got := auditField(s.auditLines(t)[0], "credential"); got != "bitbucket-token" {
+		t.Errorf("the line's credential = %q, want the bundle's token name", got)
 	}
 }
 
@@ -786,7 +666,7 @@ func TestBitbucketGetCachesTheMintedToken(t *testing.T) {
 // The line
 // ---------------------------------------------------------------------------
 
-// TestBitbucketGetAuditNamesReadConsumer: a Bitbucket `get`'s line names the
+// TestBitbucketGetAuditNamesToken: a Bitbucket `get`'s line names the
 // READ CONSUMER as its credential and not the App key.
 //
 // The line is what an operator greps to see which credential an act was
@@ -795,15 +675,15 @@ func TestBitbucketGetCachesTheMintedToken(t *testing.T) {
 // naming one would claim a credential this route never read. The purpose is the
 // route's own and is unchanged — the act is this route's, and the host is not
 // part of it.
-func TestBitbucketGetAuditNamesReadConsumer(t *testing.T) {
+func TestBitbucketGetAuditNamesToken(t *testing.T) {
 	s, _ := bitbucketLabelSvc(t)
 	resp, body := s.bitbucketGet(t, 7)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("the Bitbucket read was refused: HTTP %d %s", resp.StatusCode, body)
 	}
 	line := s.onlyAuditLine(t)
-	if got := auditField(line, "credential"); got != BitbucketReadConsumerSecret {
-		t.Errorf("the line's credential = %q, want %q (the App key is the GitHub acts' and was never read)", got, BitbucketReadConsumerSecret)
+	if got := auditField(line, "credential"); got != bbtokenName {
+		t.Errorf("the line's credential = %q, want %q (the App key is the GitHub acts' and was never read)", got, bbtokenName)
 	}
 	if got := auditField(line, "purpose"); got != PurposeLabel {
 		t.Errorf("the line's purpose = %q, want %q", got, PurposeLabel)
@@ -840,7 +720,7 @@ func TestBitbucketLabelGetAuditsEveryCall(t *testing.T) {
 		credential string
 		mutate     func(*svc, *Config, *bitbucketLabelFake)
 	}{
-		{name: "performed", body: get, want: http.StatusOK, credential: BitbucketReadConsumerSecret},
+		{name: "performed", body: get, want: http.StatusOK, credential: bbtokenName},
 		{
 			name: "a shape this route does not read", want: StatusRequestRefused,
 			body:       bitbucketLabelBody(testBitbucketRepo, creds.LabelActionGet, 0, "", ""),
@@ -849,21 +729,16 @@ func TestBitbucketLabelGetAuditsEveryCall(t *testing.T) {
 		{
 			name: "an act this host has no answer for", want: StatusUnavailable,
 			body:       bitbucketLabelBody(testBitbucketRepo, creds.LabelActionList, 0, "", ""),
-			credential: BitbucketReadConsumerSecret,
+			credential: bbtokenName,
 		},
 		{
-			name: "a bundle holding no read consumer", body: get, want: StatusUnavailable,
-			credential: BitbucketReadConsumerSecret,
+			name: "a bundle holding no Bitbucket token", body: get, want: StatusUnavailable,
+			credential: bbtokenName,
 			mutate:     func(s *svc, cfg *Config, f *bitbucketLabelFake) { s.src.docs = [][]byte{mintBundleDoc(t)} },
 		},
 		{
-			name: "a mint bitbucket.org refused", body: get, want: StatusUnavailable,
-			credential: BitbucketReadConsumerSecret,
-			mutate:     func(s *svc, cfg *Config, f *bitbucketLabelFake) { f.mintStatus = http.StatusUnauthorized },
-		},
-		{
 			name: "a read the host refused", body: get, want: StatusUnavailable,
-			credential: BitbucketReadConsumerSecret,
+			credential: bbtokenName,
 			mutate:     func(s *svc, cfg *Config, f *bitbucketLabelFake) { f.prStatus = http.StatusInternalServerError },
 		},
 	} {
@@ -901,9 +776,9 @@ func TestBitbucketLabelGetNeverReturnsAToken(t *testing.T) {
 		t.Fatalf("the read reached the API %d times, want one: %+v", len(reads), f.calls())
 	}
 	if reads[0].auth != "Bearer "+f.token {
-		t.Errorf("the read presented %q, want the minted token as its bearer", reads[0].auth)
+		t.Errorf("the read presented %q, want the bundle's token as its bearer", reads[0].auth)
 	}
-	for _, value := range []string{f.token, f.key, f.secret} {
+	for _, value := range []string{f.token} {
 		if strings.Contains(string(body), value) {
 			t.Error("the answer carries a credential's value")
 		}
@@ -913,16 +788,6 @@ func TestBitbucketLabelGetNeverReturnsAToken(t *testing.T) {
 		if strings.Contains(s.logs.String(), value) {
 			t.Error("the service's log carries a credential's value")
 		}
-	}
-	// The consumer's own values did reach the endpoint that mints: the exchange
-	// presented them in its basic authorization, which is the one place of this
-	// route they are allowed to be.
-	mints := f.mints()
-	if len(mints) != 1 || !strings.Contains(mints[0].auth, "Basic ") {
-		t.Errorf("the exchange = %+v, want one call presenting the consumer's basic authorization", mints)
-	}
-	if strings.Contains(mints[0].body, f.secret) {
-		t.Error("the exchange carried the consumer's secret in its body, where the endpoint does not read it from")
 	}
 }
 
@@ -994,8 +859,8 @@ func TestRouteActLabelPathUnchanged(t *testing.T) {
 	if got := labelCredential(false); got != credential {
 		t.Errorf("labelCredential(GitHub) = %q, want the route's own answer %q", got, credential)
 	}
-	if got := labelCredential(true); got != BitbucketReadConsumerSecret {
-		t.Errorf("labelCredential(Bitbucket) = %q, want %q", got, BitbucketReadConsumerSecret)
+	if got := labelCredential(true); got != bbtokenName {
+		t.Errorf("labelCredential(Bitbucket) = %q, want %q", got, bbtokenName)
 	}
 	if rp, rc := routeAct(BitbucketReadPath); rp != PurposeBitbucketRead || rc != BitbucketReadConsumerSecret {
 		t.Errorf("routeAct(%s) = (%q, %q), want (%q, %q)", BitbucketReadPath, rp, rc, PurposeBitbucketRead, BitbucketReadConsumerSecret)
