@@ -49,23 +49,25 @@
         "paths": [
           "internal/verify/shards.go",
           "internal/verify/verify.go",
-          "internal/verify/shards_test.go"
+          "internal/verify/shards_test.go",
+          "schemas/result.schema.json"
         ]
       }
     },
     {
       "id": "T4",
-      "title": "the runner hands shards to verify",
+      "title": "the runner hands shards to verify, and decides readiness from its own records",
       "run": null,
       "version": null,
-      "tier": "medium",
-      "size": 2,
+      "tier": "large",
+      "size": 3,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/runner/runner.go",
           "internal/runner/outcome.go",
           "internal/runner/gate.go",
+          "internal/runner/prflow.go",
           "internal/runner/shards_test.go"
         ]
       }
@@ -97,6 +99,7 @@
         "prediction": true,
         "paths": [
           "internal/runner/report.go",
+          "internal/runner/prflow.go",
           "internal/cli/runs_show.go",
           "internal/cli/diagnose.go",
           "internal/runner/report_shards_test.go",
@@ -116,7 +119,6 @@
         "paths": [
           "internal/cli/run.go",
           "internal/cli/followup.go",
-          "internal/task/task.go",
           "internal/cli/orchestrator_launcher.go",
           "internal/cli/run_shard_env_test.go",
           "website/content/cli-reference.md"
@@ -135,6 +137,7 @@
         "paths": [
           "internal/cli/settings_read.go",
           "internal/cli/settings_write.go",
+          "internal/cli/settings_set.go",
           "internal/cli/settings_shards_test.go"
         ]
       }
@@ -168,6 +171,8 @@
           "plugin/skills/setup/reference/discovery.md",
           "plugin/skills/working/reference/launch.md",
           "docs/project-layer.md",
+          "docs/design/v1.md",
+          "docs/test-level-selection/verify-scope.md",
           "website/src/**"
         ]
       }
@@ -203,6 +208,37 @@
           "internal/cli/config_publish_shards_test.go"
         ]
       }
+    },
+    {
+      "id": "T13",
+      "title": "changed paths the checkout's config can't hide",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/gitops/changedpaths.go",
+          "internal/gitops/changedpaths_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T14",
+      "title": "the task's shard_env",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/task/task.go",
+          "internal/task/shard_env_test.go",
+          "schemas/task.schema.json"
+        ]
+      }
     }
   ],
   "edges": [
@@ -212,6 +248,11 @@
       "reason": "kept: behaviour; it calls T1's shard validation"
     },
     {
+      "task": "T3",
+      "needs": "T13",
+      "reason": "kept: interface nearly the task; ChangedPaths is one function"
+    },
+    {
       "task": "T4",
       "needs": "T1",
       "reason": "kept: behaviour; it reads Commands.Shards from T1's loader"
@@ -219,12 +260,12 @@
     {
       "task": "T4",
       "needs": "T3",
-      "reason": "kept: behaviour; Options.Settings replacing the file and the selection its tests assert"
+      "reason": "kept: behaviour; Options.Settings and Options.Prev replacing the file, the selection its tests assert"
     },
     {
       "task": "T4",
-      "needs": "T7",
-      "reason": "kept: behaviour; it hands task.Spec.ShardEnv, validated by T7, to verify"
+      "needs": "T14",
+      "reason": "kept: behaviour; it hands task.Spec.ShardEnv, validated by T14, to verify"
     },
     {
       "task": "T5",
@@ -238,8 +279,8 @@
     },
     {
       "task": "T7",
-      "needs": "T1",
-      "reason": "kept: behaviour; config.ShardEnvReserved keeps D3973's set in one place"
+      "needs": "T14",
+      "reason": "kept: behaviour; the field and its validation"
     },
     {
       "task": "T8",
@@ -257,9 +298,14 @@
       "reason": "kept: behaviour; it reads each config.Shard's rerun_failed"
     },
     {
+      "task": "T14",
+      "needs": "T1",
+      "reason": "kept: behaviour; config.ShardEnvReserved keeps D3973's set in one place"
+    },
+    {
       "task": "T10",
       "needs": "T4",
-      "reason": "kept: behaviour; the docs describe the runner's selection"
+      "reason": "kept: behaviour; the docs describe the runner's selection and readiness"
     },
     {
       "task": "T10",

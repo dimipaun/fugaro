@@ -72,7 +72,6 @@ A repository whose CI runs each check only when its paths changed (Bitbucket's `
 ## Out of scope
 
 - Running shards in parallel in the container.
-- Tying a cache entry's `warm` (#5264) to a shard.
 - Shards for `build`, `lint` or other commands.
 - The agent setting variables (it picks shards by name instead).
 - Conditions beyond `changed` and `env` (branch, author, file contents).
