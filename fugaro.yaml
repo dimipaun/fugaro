@@ -317,12 +317,46 @@ workflows:
           w --junitfile reports/tree.xml go test $json -timeout 15m -p 2 -skip '^TestLiveCheckScripts$' $pkgs &
           pids="$pids $!"
         fi
+        # The three cli invocations' -run expressions. FUGARO_VERIFY_LABELS=1 narrows the two
+        # rest halves to the tests the labels reach (docs/test-level-selection, T4): the
+        # selector's names, cut by first letter into the halves' own ranges, and a half with
+        # none is not run. It stays opt-in until Checks 1023 and 1024 are read. The update
+        # half stays the whole ^TestU whenever it selects any test: narrowing those by name is
+        # what Check 1023 measures (D3833). Any doubt -- no line for the package, an
+        # unreadable one -- keeps all three whole.
+        cu='^TestU'
+        ca='^Test[A-M]'
+        cb='^Test[^A-MU]'
+        if [ "${FUGARO_VERIFY_LABELS:-}" = 1 ] && [ -n "$cli" ] && [ -n "$sel" ]; then
+          names=$(go run ./scripts/ci-affected --base "$base" --tests 2>/dev/null | sed -n "s/^\.\/internal\/cli -run '^(\(.*\))\$'\$/\1/p" | tr '|' ' ')
+          if [ -n "$names" ]; then
+            hasu=
+            ra=
+            rb=
+            for n in $names; do
+              case $n in
+                TestU*) hasu=1 ;;
+                Test[ABCDEFGHIJKLM]*) ra="$ra|$n" ;;
+                *) rb="$rb|$n" ;;
+              esac
+            done
+            [ -n "$hasu" ] || cu=
+            if [ -n "$ra" ]; then ca="^(${ra#|})\$"; else ca=; fi
+            if [ -n "$rb" ]; then cb="^(${rb#|})\$"; else cb=; fi
+          fi
+        fi
         if [ -n "$cli" ]; then
-          w --junitfile reports/cli-update.xml go test $json -timeout 15m -p 2 -run '^TestU' ./internal/cli/ || rc=$?
+          if [ -n "$cu" ]; then
+            w --junitfile reports/cli-update.xml go test $json -timeout 15m -p 2 -run "$cu" ./internal/cli/ || rc=$?
+          fi
           # The rest is two shards by first letter (A-M, then N-Z but U), each about half the
           # tests: one 30m shard could hit its cap with no failure and read as red.
-          w --junitfile reports/cli-rest-a.xml go test $json -timeout 20m -p 2 -run '^Test[A-M]' ./internal/cli/ || rc=$?
-          w --junitfile reports/cli-rest-b.xml go test $json -timeout 20m -p 2 -run '^Test[^A-MU]' ./internal/cli/ || rc=$?
+          if [ -n "$ca" ]; then
+            w --junitfile reports/cli-rest-a.xml go test $json -timeout 20m -p 2 -run "$ca" ./internal/cli/ || rc=$?
+          fi
+          if [ -n "$cb" ]; then
+            w --junitfile reports/cli-rest-b.xml go test $json -timeout 20m -p 2 -run "$cb" ./internal/cli/ || rc=$?
+          fi
         fi
         for pid in $pids; do wait "$pid" || rc=$?; done
         peak

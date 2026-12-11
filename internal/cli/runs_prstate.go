@@ -585,7 +585,7 @@ type overduePause struct {
 // this project's pauses: how many suspended chains are in flight at all, how
 // many of those a pause still holds (the pausedRuns reading, contract-pause C3
 // and R26), and which of them stand past pauseOverdue with nothing resuming
-// them.
+// them. A pause already resumed is in none of them.
 //
 // It is one function because the two readers print one line each off it and the
 // two lines must not disagree: the update's count under its note, and doctor's
@@ -598,12 +598,11 @@ type overduePause struct {
 // cancelled one). A cancelled node is a chain that is over (D3197) and is in no
 // figure here.
 //
-// Overdue adds the third question, which the node cannot answer: whether
-// anything resumed the pause. The contract puts no resumed mark on the node
-// (C3), so the answer is the chain's own — a run whose task names the paused run
-// under `resumes` (resumersOf, task.Spec.Resumes) — and it is asked only of a
-// pause already past its grace, so a healthy installation pays none of its
-// reads.
+// Whether anything resumed the pause is the question the node cannot answer. The
+// contract puts no resumed mark on the node (C3), so the answer is the chain's
+// own — a run whose task names the paused run under `resumes` (resumersOf,
+// task.Spec.Resumes) — and it is asked only of a pause already past its time, so
+// a healthy installation pays none of its reads.
 //
 // Every failure is silence: a node this release cannot read, a run record that
 // could not be read and a resumer scan that could not be made each leave their
@@ -639,19 +638,22 @@ func pauseFigures(ctx context.Context, b *blobx.Bucket, db *rtdb.Client, warn fu
 			if err != nil || rec == nil || rec.Status != runstore.StatusPaused {
 				continue
 			}
-			paused++
 			at := time.UnixMilli(node.ResumeAt).UTC()
 			if at.After(now) {
 				// Its time has not come, so the pause still stands: only this
 				// figure is what the paused line under the update's count may
 				// claim.
+				paused++
 				standing++
 				continue
 			}
-			if now.Sub(at) <= pauseOverdue {
+			// A resume leaves the paused record paused for good, so a pause
+			// past its time is in flight only while no later run names it.
+			if r := resumersOf(ctx, b, task.Ref{Slug: slug, RunID: run}, pauses, warn); r[pauseRowKey(slug, run)] != "" {
 				continue
 			}
-			if r := resumersOf(ctx, b, task.Ref{Slug: slug, RunID: run}, pauses, warn); r[pauseRowKey(slug, run)] != "" {
+			paused++
+			if now.Sub(at) <= pauseOverdue {
 				continue
 			}
 			overdue = append(overdue, overduePause{slug: slug, run: run, at: at})
