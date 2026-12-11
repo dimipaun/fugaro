@@ -5,13 +5,16 @@ package cli
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
+	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/repofiles"
 )
 
@@ -147,6 +150,15 @@ func useRepoFilesProvider(t *testing.T, repo, yaml string) {
 		return "", gitprov.Static(p), nil
 	}
 	t.Cleanup(func() { openRepoJobFiles = old })
+	t.Setenv(providers.EnvGitHubAppID, "12345")
+	wasURL := repoServiceURL
+	repoServiceURL = func(*localcfg.Config, string) string { return credentialsServiceURL }
+	t.Cleanup(func() { repoServiceURL = wasURL })
+	wasBB := openBitbucketRead
+	openBitbucketRead = func(string, string, string, func(context.Context) (string, error)) (gitprov.Provider, error) {
+		return p, nil
+	}
+	t.Cleanup(func() { openBitbucketRead = wasBB })
 }
 
 // useEnrolledJobRepos stands the project's enrolled list in for the reader the
@@ -318,10 +330,10 @@ func TestJobMovesAgentGuardUnchanged(t *testing.T) {
 }
 
 // And the exception, which is why the guard alone is not the whole rule: in a
-// coding agent's session UNDER the managed gate the service's read mint is
-// refused (D3352) and the enrolled read answers nothing, so the step keeps this
-// machine's own config and the provider its environment holds, and the job
-// moves (F38).
+// coding agent's session UNDER the managed gate the enrolled read answers
+// nothing, so the step reads this machine's own list through the credentials
+// service (F38, the owner's ruling over D3352) and the job still moves, with
+// the read opened once through the service and no key read.
 //
 // Mutation (take the enrolled path in a gated session too): every repository
 // reads as unread, and a gated update moves no job at all.
@@ -334,9 +346,19 @@ func TestGatedJobMovesStillRun(t *testing.T) {
 	e.r.gate = &initGate{managed: true}
 	useEnrolledJobRepos(t, []string{"acme/sandbox"}, repoFilesYAML)
 	useRepoFilesProvider(t, "acme/sandbox", repoFilesYAML)
+	var urls []string
+	wasBB := openBitbucketRead
+	openBitbucketRead = func(url, owner, name string, id func(context.Context) (string, error)) (gitprov.Provider, error) {
+		urls = append(urls, url)
+		return wasBB(url, owner, name, id)
+	}
+	t.Cleanup(func() { openBitbucketRead = wasBB })
 
 	e.reconcileRepoJobs(t.Context())
 
+	if !slices.Equal(urls, []string{credentialsServiceURL}) {
+		t.Errorf("the read went through %v, want once through the credentials service", urls)
+	}
 	if n := len(r.run.Patches()); n != 1 {
 		t.Fatalf("%d patches, want the job moved: a gated job move does not stop\n%s", n, e.r.w.(*syncBuf).String())
 	}

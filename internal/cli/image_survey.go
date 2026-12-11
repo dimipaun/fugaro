@@ -14,7 +14,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/imagesurvey"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
@@ -87,12 +89,36 @@ type imageSurveySetup struct {
 	Unread         string            `json:"unread,omitempty"`
 }
 
-// openSurveyProvider is OpenProvider, a seam for the survey's reads: the
-// command reads each repository with the PROCESS ENVIRONMENT's own credential
-// and never with the project's credential service (F22), so a machine whose
-// shell holds no token for a repository reads nothing there and says so — the
-// same opener, and the same answer, a census of 50+ repositories has to have.
+// openSurveyProvider is OpenProvider, a seam for the survey's reads: each
+// repository is opened through the credentials service (openRepoProvider) and
+// no exported key is read, so an installation the service does not serve reads
+// nothing there and says so.
 var openSurveyProvider = OpenProvider
+
+// serviceRepoOpener opens each repository through the installation's
+// credentials service, as this machine's person: the shared opener of the
+// reads that have no run, no checkout and no secret of their own.
+func serviceRepoOpener(lc *localcfg.Config, seam func([]string, func(string)) (string, gitprov.Opener, error), what string, warn func(string)) gitprov.Opener {
+	return func(ctx context.Context, kind, repo string) (gitprov.Provider, []string, error) {
+		rs, err := followUpsRepoSpec(lc, repo, kind, os.Getenv)
+		if err != nil {
+			return nil, nil, err
+		}
+		provEnv, _, err := repoProviderEnv(ctx, io.Discard, lc, rs, os.Environ(), what, os.Getenv, false, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		// Last, so the environment's forge root never takes the minted token elsewhere.
+		provEnv = append(provEnv, providers.EnvGitHubAPIURL+"="+serviceReadGitHubAPIURL)
+		open, err := openRepoProvider(seam, provEnv, repoServiceURL(lc, rs.Name), what, warn)
+		if err != nil {
+			return nil, nil, err
+		}
+		return open(ctx, kind, repo)
+	}
+}
+
+const surveyRead = "surveying a repository's image signals"
 
 func newImageSurveyCmd() *cobra.Command {
 	var (
@@ -109,7 +135,7 @@ func newImageSurveyCmd() *cobra.Command {
 			"catalog, the repository-to-image map (`repo_images`) and the bake setting\n" +
 			"the project has today.\n\n" +
 			"Nothing is cloned, built or written: each repository is read through the\n" +
-			"code host's own file API with the token this shell holds, at a fixed list of\n" +
+			"code host's file API through the credentials service, at a fixed list of\n" +
 			"paths, and a path that is not there is a signal the repository does not have.\n" +
 			"A repository whose provider cannot be opened — no credential, an unknown\n" +
 			"provider, a host whose adapter cannot read a file — is reported as unread\n" +
@@ -133,12 +159,9 @@ func runImageSurvey(cmd *cobra.Command, o cloudOptions, asJSON bool) error {
 		return err
 	}
 	defer env.Close()
-	_, open, err := openSurveyProvider(os.Environ(), func(w string) {
+	open := serviceRepoOpener(env.lc, openSurveyProvider, surveyRead, func(w string) {
 		fmt.Fprintf(cmd.ErrOrStderr(), "fugaro: warning: %s\n", w)
 	})
-	if err != nil {
-		return userErr("%v", err)
-	}
 	out := imageSurveyOut{Version: imageSurveyDocVersion, Project: env.lc.Name, Repos: []imageSurveyRepo{}}
 	for _, repo := range slices.Sorted(maps.Keys(env.lc.Repos)) {
 		// A survey the caller stopped stops here: a cancelled context is not a

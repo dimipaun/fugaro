@@ -24,11 +24,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 
 	"gocloud.dev/blob"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/github"
+	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/rtdb"
 	"github.com/dimipaun/fugaro/internal/runstore"
@@ -121,18 +122,7 @@ type orchestratorTriage struct {
 // without a host (which is the rule's recommend-only) rather than a daemon that
 // refuses to start.
 func orchestratorTriageSeams(d *orchestratorDaemon) orchestrator.TriageSeams {
-	_, open, err := OpenProvider(os.Environ(), func(w string) {
-		fmt.Fprintf(d.warn, "orchestrator %s: %s\n", safetext.Field(d.id), safetext.OneLine(w))
-	})
-	if err != nil {
-		// A daemon passes no --provider, so the one error this can return — a
-		// provider kind the flag named and the flag does not accept — cannot
-		// happen here. A tick with no seams triages nothing at all, which is
-		// the direction a host that cannot be built has to fail in.
-		fmt.Fprintf(d.warn, "orchestrator %s: the triage has no host, so no run is triaged: %s\n",
-			safetext.Field(d.id), safetext.OneLine(err.Error()))
-		return orchestrator.TriageSeams{}
-	}
+	open := orchestratorTriageOpener(d)
 	return (&orchestratorTriage{
 		bucket: d.env.bucket.Bucket, db: d.db, id: d.id, env: d.env, open: open, warn: d.warn,
 		identity: orchestratorIdentityOf(d.lc),
@@ -412,4 +402,50 @@ func runOf(rec *runstore.Record) string {
 		return ""
 	}
 	return rec.RunID
+}
+
+// orchestratorTriageOpener opens each repository as the orchestrator class
+// does (orchestrator_mergeread.go): the daemon's own identity at the
+// credentials service, and no key from the environment.
+func orchestratorTriageOpener(d *orchestratorDaemon) gitprov.Opener {
+	id := orchestratorIdentityOf(d.lc)
+	token := orchestratorIdentityToken(id)
+	warn := func(w string) {
+		fmt.Fprintf(d.warn, "orchestrator %s: %s\n", safetext.Field(d.id), safetext.OneLine(w))
+	}
+	return func(ctx context.Context, kind, repo string) (gitprov.Provider, []string, error) {
+		if id.url == "" || token == nil {
+			return nil, nil, errNoServiceFor(repo)
+		}
+		if kind == gitprov.KindBitbucket {
+			owner, name, ok := gitprov.SplitRepo(repo)
+			if !ok {
+				return nil, nil, fmt.Errorf("repository %q must look like owner/name", repo)
+			}
+			p, err := openBitbucketRead(id.url, owner, name, token)
+			return p, nil, err
+		}
+		appID := ""
+		if r, ok := d.env.localRepo(repo); ok {
+			appID = r.GitHubAppID
+		}
+		env := []string{
+			providers.EnvGitHubAppID + "=" + appID,
+			providers.EnvCredentialsServiceURL + "=" + id.url,
+		}
+		// Last, so the environment's forge root never takes the minted token elsewhere.
+		env = append(env, providers.EnvGitHubAPIURL+"="+serviceReadGitHubAPIURL)
+		_, o, err := OpenProvider(env, warn)
+		if err != nil {
+			return nil, nil, err
+		}
+		p, secrets, err := o(ctx, kind, repo)
+		if err != nil {
+			return nil, nil, err
+		}
+		if setter, ok := p.(gitprov.ServiceTokenSetter); ok {
+			setter.UseServiceTokens((&github.ServiceReadTokens{URL: id.url, IDToken: token}).Repo(repo, appID))
+		}
+		return p, secrets, nil
+	}
 }
