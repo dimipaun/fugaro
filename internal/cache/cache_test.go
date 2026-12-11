@@ -172,3 +172,25 @@ func TestSaveExcludesBuildToolCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreRootNamesTheObject(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct{ root, want string }{
+		{"", "cache/acme-app/web/k1.tar.zst"},
+		{"cache2/", "cache2/acme-app/web/k1.tar.zst"},
+	} {
+		b := blobx.Wrap(memblob.OpenBucket(nil))
+		s := &Store{Bucket: b, Slug: "acme-app", Workflow: "web", Root: c.root, MaxBytes: 1 << 20}
+		src := t.TempDir()
+		write(t, src, map[string]string{"a": "A"})
+		if saved, err := s.Save(ctx, "k1", []string{src}); err != nil || !saved {
+			t.Fatalf("root %q: Save = %v, %v", c.root, saved, err)
+		}
+		if ok, _ := b.Exists(ctx, c.want); !ok {
+			t.Errorf("root %q: archive not at %s", c.root, c.want)
+		}
+		if hit, err := s.Restore(ctx, "k1", []string{filepath.Join(t.TempDir(), "d")}); err != nil || !hit {
+			t.Errorf("root %q: Restore = %v, %v", c.root, hit, err)
+		}
+	}
+}

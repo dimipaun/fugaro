@@ -180,7 +180,7 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 	// claimed is the identity the bucket was opened on, when this launch left
 	// one to claim: the run claims its ticket once, here, and the runner takes
 	// the same identity rather than claiming it again (LM2).
-	var claimed, claimNonce string
+	var claimed, claimNonce, cacheRoot string
 	if o.taskFile != "" {
 		// A local run: no launch asked an issuer for this process's
 		// identity, so there is nothing to claim and the bucket opens on
@@ -189,7 +189,7 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 	} else {
 		bucket, claimed, err = runner.OpenRunBucket(ctx, runner.RunBucketConfig{
 			URL: o.bucket, Slug: slug, RunID: runID,
-			Backend: be, Env: env, Execution: execName, Log: log, Claimed: &claimed, Nonce: &claimNonce,
+			Backend: be, Env: env, Execution: execName, Log: log, Claimed: &claimed, Nonce: &claimNonce, CacheRoot: &cacheRoot,
 			// When this process is the one an upgrade re-exec'd, the claim
 			// it makes is the second of the run: the marker is what tells a
 			// refusal of it (its own pre-exec claim) from a lost race.
@@ -256,7 +256,7 @@ func runExec(cmd *cobra.Command, o execOptions) error {
 		Store: store, OpenProvider: openProvider, ProviderKind: providerKind, Agent: agent.Claude{Bin: o.claudeBin},
 		WorkDir: workDir, Remote: o.remote, StateDir: stateDir, Env: env,
 		PathPrepend: pathPrepend(claude.Dir, filepath.Dir(exe)), Log: log, CancelPoll: o.cancelPoll,
-		Bucket: bucket, Execution: execName, BaseImage: os.Getenv("FUGARO_BASE_IMAGE"), ClaimedToken: claimed,
+		Bucket: bucket, Execution: execName, BaseImage: os.Getenv("FUGARO_BASE_IMAGE"), ClaimedToken: claimed, CacheRoot: cacheRoot,
 		Prices: prices, Spend: spend, SpendErr: spendErr, Providers: providers, Backend: be, BackendErr: beErr,
 		GatewayUpstream: o.gatewayUpstream, ManagedSettingsPath: o.managedSettings,
 		// What a self-upgrade left, when this process is the one that

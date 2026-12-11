@@ -197,7 +197,7 @@ func cacheBase(baseImage string) (base string, pinned bool) {
 }
 
 func (r *run) cacheStore() *cache.Store {
-	return &cache.Store{Bucket: r.d.Bucket, Slug: r.d.Store.Slug(), Workflow: r.rec.Workflow,
+	return &cache.Store{Bucket: r.d.Bucket, Slug: r.d.Store.Slug(), Workflow: r.rec.Workflow, Root: r.d.CacheRoot,
 		MaxBytes: r.d.CacheMaxBytes, Warn: r.d.Log.Warn}
 }
 
@@ -302,7 +302,7 @@ func (r *run) restoreCaches(ctx context.Context) {
 			// is always too slow to restore. Later entries would all fail
 			// at once and are only counted.
 			timedOut = true
-			r.d.Log.Warn("cache restore timed out", "key", key, "object", cache.ObjectKey(store.Slug, store.Workflow, key))
+			r.d.Log.Warn("cache restore timed out", "key", key, "object", store.ObjectKey(key))
 		case err != nil:
 			r.d.Log.Warn("cache restore failed", "key", key, "err", r.redact(err.Error()))
 		case hit:

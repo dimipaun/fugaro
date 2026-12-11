@@ -19,12 +19,23 @@ import (
 type Store struct {
 	Bucket         *blobx.Bucket
 	Slug, Workflow string
-	MaxBytes       int64 // zero means DefaultMaxBytes
+	// Root is the object root the archives live under; empty means "cache/".
+	// A run on its own storage token reaches only another root.
+	Root     string
+	MaxBytes int64 // zero means DefaultMaxBytes
 	// Warn, when set, receives warnings that are not errors, such as the
 	// number of symlinks Save left out of an archive. Its signature is
 	// slog.Logger.Warn's. The arguments hold counts and keys, never paths
 	// or content from the cached directories.
 	Warn func(msg string, args ...any)
+}
+
+// ObjectKey is where key's archive lives in this store.
+func (s *Store) ObjectKey(key string) string {
+	if s.Root == "" {
+		return ObjectKey(s.Slug, s.Workflow, key)
+	}
+	return s.Root + s.Slug + "/" + s.Workflow + "/" + key + ".tar.zst"
 }
 
 func (s *Store) max() int64 {
@@ -54,7 +65,7 @@ func (s *Store) Restore(ctx context.Context, key string, roots []string) (bool, 
 			return false, err
 		}
 	}
-	obj := ObjectKey(s.Slug, s.Workflow, key)
+	obj := s.ObjectKey(key)
 	r, err := s.Bucket.NewReader(ctx, obj, nil)
 	if gcerrors.Code(err) == gcerrors.NotFound {
 		return false, nil
@@ -118,7 +129,7 @@ func (s *Store) Save(ctx context.Context, key string, roots []string) (bool, err
 			return false, err
 		}
 	}
-	obj := ObjectKey(s.Slug, s.Workflow, key)
+	obj := s.ObjectKey(key)
 	if ok, err := s.Bucket.Exists(ctx, obj); err != nil || ok {
 		return false, err
 	}
