@@ -37,7 +37,7 @@ The command-lists release waits for this plan's tasks (D3978); `docs/command-lis
 - A sharded workflow's `Test` string runs every shard in order, each in its own subshell, and fails when any shard fails (R1). Pinned by T1's `TestShardedTestJoinsEveryShard`.
 - The agent can't narrow or forge the final verify (F5, F14, F15, F21, F22):
   - a pick is refused with `--final` and never moves the next base (T3's `TestPickRefusedWithFinal`, `TestLastPassingHeadSkipsPicked`);
-  - a forged record, a moved `origin/<base>`, a rewritten `workflow.json` and a rewritten diff config change nothing (T4's `TestForgedRecordNotReady`, `TestFinalVerifyIgnoresMovedOriginRef`, `TestFinalVerifyIgnoresRewrittenSettings`, `TestFinalRerunUsesMemorySettings`; T13's `TestChangedPathsIgnoresCheckoutDiffConfig`);
+  - a forged record or runner mark, a moved `origin/<base>`, a rewritten `workflow.json`, a rewritten diff config and a forged graft change nothing (T4's `TestForgedRecordNotReady`, `TestForgedRunnerMarkIgnored`, `TestFinalVerifyIgnoresMovedOriginRef`, `TestFinalVerifyIgnoresRewrittenSettings`, `TestFinalRerunUsesMemorySettings`, `TestForgedGraftStillSelects`; T13's `TestChangedPathsIgnoresCheckoutDiffConfig`);
   - an unreadable change runs every shard (T3's `TestUnreadableChangeRunsEveryShard`).
 - `when.env` ignores the job's own environment (F9). Pinned by T3's `TestEnvConditionIgnoresJobEnv`.
 - `Record.Failed` keeps its meaning, and an unselected shard's old failure doesn't stick (F7, F16). Pinned by T3's `TestFailedStaysFlat` and `TestFinalDropsUnselectedShardFailures`.
@@ -73,10 +73,10 @@ The command-lists release waits for this plan's tasks (D3978); `docs/command-lis
 - Reviewer tier: standard.
 
 ### T13: changed paths the checkout's config can't hide
-- Acceptance: `gitops.Repo.ChangedPaths(ctx, base)` lists the paths changed between the merge base of `base` and `HEAD`, with the checkout's diff settings overridden (`--ignore-submodules=none`, `--no-renames`, no external diff), and returns an error when the change can't be read. `ChangedFiles` and its callers are unchanged.
+- Acceptance: `gitops.Repo.ChangedPaths(ctx, from)` lists the paths changed between the commit `from` (a full SHA) and `HEAD` as a two-tree diff, never `...`, with `ChangedFiles`' flags (`--no-replace-objects`, `-z`, `--no-renames`, `--no-ext-diff`, `--no-textconv`) plus `--ignore-submodules=none`, and returns an error when the change can't be read. `gitops.Repo.MergeBase(ctx, a, b)` returns the merge base as a full SHA. `ChangedFiles` and its callers are unchanged.
 - Files: `internal/gitops/changedpaths.go` (new), `internal/gitops/changedpaths_test.go` (new).
 - Interfaces: produces `ChangedPaths`.
-- Tests: `TestChangedPathsIgnoresCheckoutDiffConfig` (with `diff.ignoreSubmodules=all` and rename detection set), `TestChangedPathsNoMergeBase`.
+- Tests: `TestChangedPathsIgnoresCheckoutDiffConfig` (with `diff.ignoreSubmodules=all` set), `TestChangedPathsTwoTree` (a graft added after the base was taken changes nothing), `TestChangedPathsUnreadable`.
 - Command: `go test ./internal/gitops/ -run 'TestChangedPaths' -count=1`
 - Red step: `TestChangedPathsIgnoresCheckoutDiffConfig` fails: no such function (compile failure).
 - Depends on: none.
@@ -86,7 +86,7 @@ The command-lists release waits for this plan's tasks (D3978); `docs/command-lis
 ### T3: shard selection and running in verify
 - Acceptance:
   - With shards in its settings, `verify.Run` selects them as R3 says for every scope, using T13's `ChangedPaths`. It runs each in sequence without stopping on a failure (D3971), and reads each shard's reports fresh since its start.
-  - It records `shards`, `picked` and `shard_env`, keeps `Failed` flat, and passes with "no shard selected" when nothing ran.
+  - It records `shards`, `picked` and `shard_env`, never writes `runner` true (the runner's mark, R8), keeps `Failed` flat, and passes with "no shard selected" when nothing ran.
   - An unresolved base or a `ChangedPaths` error selects every shard, and the record says why.
   - `when.env` reads the settings' variables only.
   - A pick is refused with `Final` or `Rerun`, and for an unknown name (listing the shards).
@@ -96,8 +96,8 @@ The command-lists release waits for this plan's tasks (D3978); `docs/command-lis
   - A final verify hands `FUGARO_VERIFY_BASE` the settings' base SHA, sharded or not (D3981).
   - `timeouts.verify` bounds the whole verify.
   - `schemas/result.schema.json`'s verify item gains the record's new fields.
-- Files: `internal/verify/shards.go` (new), `internal/verify/verify.go`, `internal/verify/shards_test.go` (new), `schemas/result.schema.json`.
-- Interfaces: produces `verify.Shard`, `Settings.Shards`, `Settings.BaseSHA`, `Settings.ShardEnv`, `Options.Pick`, `Options.Settings`, `Options.Prev`, `Record.Shards`, `Record.Picked`, `Record.ShardEnv`. `verify.Shard` is the settings file's own type, so this task needs nothing from T1.
+- Files: `internal/verify/shards.go` (new), `internal/verify/verify.go`, `internal/verify/shards_test.go` (new), `internal/verify/verify_test.go` (its "want no base" message on the final verify), `schemas/result.schema.json`.
+- Interfaces: produces `verify.Shard`, `Settings.Shards`, `Settings.BaseSHA`, `Settings.ShardEnv`, `Options.Pick`, `Options.Settings`, `Options.Prev`, `Record.Shards`, `Record.Picked`, `Record.ShardEnv`, `Record.Runner`. `verify.Shard` is the settings file's own type, so this task needs nothing from T1.
 - Tests: `TestSelectFinal`, `TestSelectSinceLastPass`, `TestSelectFailedPerShard`, `TestRetryShardRerunWithoutWorkflowRerun`, `TestUnreadableChangeRunsEveryShard`, `TestPickRefusedWithFinal`, `TestLastPassingHeadSkipsPicked`, `TestEnvConditionIgnoresJobEnv`, `TestFailedStaysFlat`, `TestFinalDropsUnselectedShardFailures`, `TestNoShardSelected`, `TestShardsKeepGoing`, `TestOptionsSettingsOverrideFile`, `TestFinalVerifyHandsBaseSHA`.
 - Command: `go test ./internal/verify/ -run 'TestSelect|TestRetryShard|TestUnreadableChange|TestPick|TestLastPassingHeadSkipsPicked|TestEnvCondition|TestFailedStaysFlat|TestFinalDrops|TestNoShardSelected|TestShardsKeepGoing|TestOptionsSettings|TestFinalVerifyHandsBaseSHA' -count=1 && go test ./schemas/ -count=1`
 - Red step: `TestSelectFinal` fails first, as a compile failure: `Settings.Shards` does not exist yet.
@@ -118,18 +118,18 @@ The command-lists release waits for this plan's tasks (D3978); `docs/command-lis
 
 ### T4: the runner hands shards to verify, and decides readiness from its own records
 - Acceptance:
-  - Bootstrap resolves the base branch's commit before the agent starts (as it does for a follow-up's `baseSHA`) and writes it, the workflow's shards and the task's `shard_env` into the verify settings.
+  - Bootstrap resolves the base branch's commit and its merge base with the starting head before the agent starts (T13's `MergeBase`), and writes that SHA, the workflow's shards and the task's `shard_env` into the verify settings. It refuses a run whose `shard_env` names a variable a workflow secret uses (F28).
   - `finalVerify` and its rerun and timeout attempts pass those settings, `test` and `rerun_failed` included, through `Options.Settings`, and the previous record through `Options.Prev`, from memory. Its rerun uses a shard's `rerun_failed` when the workflow has none.
-  - Readiness (`Decide`'s records and `verifiedHead`) counts only the test records the runner's own verifies returned in this process (D3980). A run with no runner final verify (budget exhausted) is not ready, and its reason says so.
+  - Readiness (`Decide`'s records, in `runner.go` and `shadow.go`) counts only the test records the runner's own verifies returned in this process (D3980). The upload marks them `runner: true`, overriding the files. A run with no runner final verify (budget exhausted) is not ready, and its reason says so. `verifiedHead` is unchanged (F27).
   - `latestVerifiedTest` skips a picked record.
   - `redactRecords` covers shard names, per-shard failed IDs and `shard_env`.
   - A sharded run whose change touches no shard's paths ends ready with "no shard selected".
-- Files: `internal/runner/runner.go`, `internal/runner/outcome.go`, `internal/runner/gate.go`, `internal/runner/prflow.go`, `internal/runner/shards_test.go` (new).
+- Files: `internal/runner/runner.go`, `internal/runner/outcome.go`, `internal/runner/gate.go`, `internal/runner/shadow.go`, `internal/runner/shards_test.go` (new).
 - Interfaces: consumes T1's `Commands.Shards`, T3's settings, options and record fields, T14's `task.Spec.ShardEnv`.
-- Tests: `TestBootstrapWritesShards`, `TestPickedRecordNeverReady`, `TestForgedRecordNotReady`, `TestBudgetExhaustedNoRunnerVerifyNotReady`, `TestShardedRunNothingSelectedReady`, `TestShardedRunChangedPathRunsShard`, `TestFinalVerifyIgnoresMovedOriginRef`, `TestFinalVerifyIgnoresRewrittenSettings`, `TestFinalRerunUsesMemorySettings`, `TestRedactsShardFields`.
-- Command: `go test ./internal/runner/ -run 'TestBootstrapWritesShards|TestPickedRecordNeverReady|TestForgedRecordNotReady|TestBudgetExhaustedNoRunnerVerify|TestShardedRun|TestFinalVerifyIgnores|TestFinalRerunUsesMemory|TestRedactsShardFields' -count=1 -timeout 40m`
+- Tests: `TestBootstrapWritesShards`, `TestBootstrapRefusesSecretShardEnv`, `TestForgedGraftStillSelects`, `TestPickedRecordNeverReady`, `TestForgedRecordNotReady`, `TestForgedRunnerMarkIgnored`, `TestBudgetExhaustedNoRunnerVerifyNotReady`, `TestShardedRunNothingSelectedReady`, `TestShardedRunChangedPathRunsShard`, `TestFinalVerifyIgnoresMovedOriginRef`, `TestFinalVerifyIgnoresRewrittenSettings`, `TestFinalRerunUsesMemorySettings`, `TestRedactsShardFields`.
+- Command: `go test ./internal/runner/ -run 'TestBootstrap|TestForgedGraftStillSelects|TestPickedRecordNeverReady|TestForgedRecordNotReady|TestForgedRunnerMarkIgnored|TestBudgetExhaustedNoRunnerVerify|TestShardedRun|TestFinalVerifyIgnores|TestFinalRerunUsesMemory|TestRedactsShardFields' -count=1 -timeout 40m`
 - Red step: `TestForgedRecordNotReady` fails first: today a forged record file makes the run ready.
-- Depends on: T1 (`Commands.Shards`), T3 (its fields and `Options` behaviour), T14 (`task.Spec.ShardEnv`).
+- Depends on: T1 (`Commands.Shards`), T3 (its fields and `Options` behaviour), T13 (`MergeBase`), T14 (`task.Spec.ShardEnv`).
 - Commit: `runner: shards to verify, final inputs and readiness from memory (test-shards T4)`
 - Reviewer tier: opus with independent review: the outcome rule and agent-writable inputs (F14).
 
@@ -145,11 +145,11 @@ The command-lists release waits for this plan's tasks (D3978); `docs/command-lis
 - Reviewer tier: standard.
 
 ### T6: reporting the shards
-- Acceptance: the run's report, the pull request's status section (`verifyPart`), `runs show` and `diagnose` list each verify's shards with why they ran (`changed`, `env`, `always`, `picked`), the skipped ones and the launch's variables, through `inlineText`; they say "no shard selected" when none ran; a record with no `shards` renders as today.
-- Files: `internal/runner/report.go`, `internal/runner/prflow.go`, `internal/cli/runs_show.go`, `internal/cli/diagnose.go`, `internal/runner/report_shards_test.go` (new), `internal/cli/runs_show_shards_test.go` (new). Six files: the two renderers per package and their tests.
+- Acceptance: `testsLine` and `pushedPart` count only records marked `runner` (F26). The run's report, the pull request's status section (`verifyPart`), `runs show` and `diagnose` list each verify's shards with why they ran (`changed`, `env`, `always`, `picked`), the skipped ones and the launch's variables, through `inlineText`; they say "no shard selected" when none ran; a record with no `shards` renders as today.
+- Files: `internal/runner/report.go`, `internal/runner/prflow.go`, `internal/cli/runs_show.go`, `internal/cli/diagnose.go`, `internal/runner/report_shards_test.go` (new), `internal/cli/runs_show_shards_test.go` (new; `TestDiagnoseShards` lives here too). Six files: the two renderers per package and their tests.
 - Interfaces: consumes T3's `Record.Shards`, `Record.ShardEnv`.
-- Tests: `TestReportShardLines`, `TestReportShardHostileText`, `TestStatusSectionShards`, `TestRunsShowShards`, `TestRunsShowNoShardsUnchanged`.
-- Command: `go test ./internal/runner/ -run 'TestReportShard|TestStatusSectionShards' -count=1 -timeout 40m && go test ./internal/cli/ -run 'TestRunsShow.*Shards' -count=1 -timeout 40m`
+- Tests: `TestReportShardLines`, `TestReportShardHostileText`, `TestStatusSectionShards`, `TestTestsLineCountsRunnerRecordsOnly`, `TestRunsShowShards`, `TestRunsShowNoShardsUnchanged`, `TestDiagnoseShards`.
+- Command: `go test ./internal/runner/ -run 'TestReportShard|TestStatusSectionShards|TestTestsLineCountsRunnerRecordsOnly' -count=1 -timeout 40m && go test ./internal/cli/ -run 'TestRunsShow.*Shards|TestDiagnoseShards' -count=1 -timeout 40m`
 - Red step: `TestReportShardLines` fails: no shard line.
 - Depends on: T3 (the record fields it renders, written by T3's `Run`).
 - Commit: `report: name the shards each verify ran (test-shards T6)`
@@ -248,7 +248,7 @@ Critical path: T1 → T14 → T4 → T10, as the graph read reports it (T13 → 
 Edges kept:
 - T2, T8, T9, T12, T14 → T1: they call T1's validation, `ShardEnvReserved` or read `Commands.Shards`.
 - T3 → T13: `ChangedPaths`.
-- T4 → T1, T3, T14: it wires their behaviour together.
+- T4 → T1, T3, T13, T14: it wires their behaviour together.
 - T5, T6 → T3: `Options.Pick`, `Record.Shards`.
 - T7 → T14: the field and its validation.
 - T10 → T4, T5, T7; T11 → T4, T6, T7: behaviour.
@@ -260,23 +260,20 @@ Edges kept:
 | `internal/config/{shards,commands,validate}.go`, `shards_test.go`, `schemas/fugaro.schema.json` | T1 | 1 |
 | `internal/gitops/changedpaths{,_test}.go` | T13 | 1 |
 | `internal/config/layer.go`, `layer_shards_test.go`, `schemas/project-layer.schema.json` | T2 | 2 |
-| `internal/verify/{shards,verify}.go`, `shards_test.go`, `schemas/result.schema.json` | T3 | 2 |
+| `internal/verify/{shards,verify}.go`, `shards_test.go`, `verify_test.go`, `schemas/result.schema.json` | T3 | 2 |
 | `internal/cli/settings_{read,write,set}.go`, `settings_shards_test.go` | T8 | 2 |
 | `internal/runner/prompts.go`, `prompts_shards_test.go` | T9 | 2 |
 | `internal/cli/config_publish.go`, `internal/config/scope.go`, `config_publish_shards_test.go` | T12 | 2 |
 | `internal/task/task.go`, `shard_env_test.go`, `schemas/task.schema.json` | T14 | 2 |
-| `internal/runner/{runner,outcome,gate}.go`, `shards_test.go` | T4 | 3 |
-| `internal/runner/prflow.go` | T4, T6 | 3 |
+| `internal/runner/{runner,outcome,gate,shadow}.go`, `shards_test.go` | T4 | 3 |
 | `internal/cli/verify.go`, `verify_shard_test.go` | T5 | 3 |
-| `internal/runner/report.go`, `report_shards_test.go`, `internal/cli/{runs_show,diagnose}.go`, `runs_show_shards_test.go` | T6 | 3 |
+| `internal/runner/{report,prflow}.go`, `report_shards_test.go`, `internal/cli/{runs_show,diagnose}.go`, `runs_show_shards_test.go` | T6 | 3 |
 | `internal/cli/{run,followup,orchestrator_launcher}.go`, `run_shard_env_test.go` | T7 | 3 |
 | `website/content/cli-reference.md` | T5, T7 | 3 |
 | `plugin/skills/**`, `docs/project-layer.md`, `docs/design/v1.md`, `docs/test-level-selection/verify-scope.md`, `website/src/**` | T10 | 4 |
 | `scripts/live-checks/check-1130-*`, `docs/gcp-live-checklist.md` | T11 | 4 |
 
-Two files have two writers in level 3:
-- `website/content/cli-reference.md`: T5 and T7 each regenerate it from the help, in different sections; the second to merge regenerates it again.
-- `internal/runner/prflow.go`: T4 changes `verifiedHead` and T6 changes `verifyPart`, different functions. Land T4 first; T6 rebases on it.
+One file has two writers in level 3: `website/content/cli-reference.md`, which T5 and T7 each regenerate from the help, in different sections; the second to merge regenerates it again.
 
 ## Estimate
 
@@ -296,6 +293,7 @@ None: shards are opt-in, and a file without them changes nothing. Version 2's ow
 
 - Shards in parallel in the container.
 - The `landing` skill reads `verify[].head_sha` as "tests pass" without a record's scope or pick: an existing gap for its own follow-up.
+- This repository's own `fugaro.yaml` says a final verify is handed "no base" and diffs against `origin/main` on the `run` scope. After T3 its comment is stale and it could read the base SHA instead: a line for command-lists T10, which edits that file after the release.
 
 ## Considered and declined
 

@@ -7,7 +7,7 @@ Owner: Dimi Paun. `spec.md` was written by the agent in session on 2026-12-11 fr
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as first written, less one out-of-scope line (below) |
-| [reconciliation.md](reconciliation.md) | Findings F1–F24, resolutions R1–R11, decisions D3970–D3981 (D3973 amended after review) with the owner's answers; wins over the spec |
+| [reconciliation.md](reconciliation.md) | Findings F1–F28, resolutions R1–R11, decisions D3970–D3981 (D3973 amended after review) with the owner's answers; wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | 14 tasks in four levels, in command-lists' release; nothing approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 

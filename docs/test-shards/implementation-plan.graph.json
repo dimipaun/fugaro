@@ -50,6 +50,7 @@
           "internal/verify/shards.go",
           "internal/verify/verify.go",
           "internal/verify/shards_test.go",
+          "internal/verify/verify_test.go",
           "schemas/result.schema.json"
         ]
       }
@@ -67,7 +68,7 @@
           "internal/runner/runner.go",
           "internal/runner/outcome.go",
           "internal/runner/gate.go",
-          "internal/runner/prflow.go",
+          "internal/runner/shadow.go",
           "internal/runner/shards_test.go"
         ]
       }
@@ -266,6 +267,11 @@
       "task": "T4",
       "needs": "T14",
       "reason": "kept: behaviour; it hands task.Spec.ShardEnv, validated by T14, to verify"
+    },
+    {
+      "task": "T4",
+      "needs": "T13",
+      "reason": "kept: behaviour; bootstrap's merge base comes from T13's MergeBase"
     },
     {
       "task": "T5",
