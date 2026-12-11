@@ -108,8 +108,8 @@ var cliStages = []cliStage{
 	// in a session with no terminal at all (update_model_prices.go, SA4.2).
 	{stage: initflow.ModelPrices, ctor: "newModelPricesStage(", self: true,
 		build: func(e *initEngine) initflow.Stage { return newModelPricesStage(e) }},
-	{stage: initflow.Policy, ctor: "newPolicyMigrateStage(", self: true,
-		build: func(e *initEngine) initflow.Stage { return newPolicyMigrateStage(e) }},
+	{stage: initflow.Policy, ctor: "newGitCopyPolicyStage(", self: true,
+		build: func(e *initEngine) initflow.Stage { return newGitCopyPolicyStage(e, newPolicyMigrateStage(e)) }},
 	{stage: initflow.CredentialsService, ctor: "newCredentialsStage(", covered: true, self: true,
 		build: func(e *initEngine) initflow.Stage { return newCredentialsStage(e) }},
 	// The copy of this installation's model keys into that service's bundle
