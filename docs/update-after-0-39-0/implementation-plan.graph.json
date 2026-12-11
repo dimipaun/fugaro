@@ -37,6 +37,21 @@
    }
   },
   {
+   "id": "O2",
+   "title": "the images stage pins the base kinds a re-read repository adds",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_images.go",
+     "internal/cli/init_images_reread_test.go"
+    ]
+   }
+  },
+  {
    "id": "P1",
    "title": "the Bitbucket client sends only shapes the person proxy admits",
    "run": null,
@@ -55,7 +70,7 @@
   },
   {
    "id": "P2",
-   "title": "the person proxy admits a listing's trailing slash and the PR list's sort",
+   "title": "the person proxy admits a listing's trailing slash",
    "run": null,
    "version": null,
    "tier": "small",
@@ -97,7 +112,8 @@
     "paths": [
      "internal/firestore/query.go",
      "internal/firestore/client.go",
-     "internal/firestore/query_test.go"
+     "internal/firestore/query_test.go",
+     "internal/gcpfake/firestore.go"
     ]
    }
   },
@@ -212,6 +228,11 @@
    "reason": "the large-index test needs I1's page shrinking, not only its interface"
   },
   {
+   "task": "O2",
+   "needs": "O1",
+   "reason": "it needs O1's reset behaviour, not an interface"
+  },
+  {
    "task": "X1",
    "needs": "K1",
    "reason": "the end-to-end convergence test proves its behaviour"
@@ -244,6 +265,11 @@
   {
    "task": "X1",
    "needs": "U2",
+   "reason": "the end-to-end convergence test proves its behaviour"
+  },
+  {
+   "task": "X1",
+   "needs": "O2",
    "reason": "the end-to-end convergence test proves its behaviour"
   }
  ],

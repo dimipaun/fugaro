@@ -10,10 +10,11 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 - D4005: a ⚠ state, and the update still exits 0.
 - D4006: `runs ls` reads the bucket while the index is incomplete.
 - D4007: the interim owner step is documented.
+- D4008: the client drops the PR list's `sort`; the proxy's allow-list is not widened for it.
 
 ## Conventions
 
-- `CLAUDE.md`, `.claude/rules/credentials-service.md` (K1, P2, P3) and `.claude/rules/tests.md`. A new or changed test file in `internal/cli` carries its `//fugaro:labels` (`docs/test-labels/map.json` opts the package in).
+- `CLAUDE.md`, `.claude/rules/credentials-service.md` (it applies to K1, P2 and P3) and `.claude/rules/tests.md`. A new or changed test file in `internal/cli` carries its `//fugaro:labels` (`docs/test-labels/map.json` opts the package in).
 - Hermetic tests only: `internal/gcpfake`, `internal/testutil`, `t.TempDir()`. No secret-shaped literal; an App key in a test is generated at test time.
 - Messages are one short line, under about 140 characters, with no decision number or internal name. A changed pinned doc sentence changes its test in the same task.
 - **Always:** run the named tests plus `go build ./... && gofmt -l . && go vet ./...`. **Ask first:** any change to stage order beyond D4000, or to a wire field. **Never:** a token on the person's machine (D3903), a `.github/workflows` edit, a live cloud call by an agent.
@@ -23,7 +24,8 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 
 - Every fix must converge both a 0.38.x installation and one already at 0.39.0. X1 pins both.
 - The update stays safe with runs in flight. No task touches the run record, the ledger or the counters (`TestUpdateLeavesARunInFlightRunning` runs in X1's command).
-- The proxy keeps refusing everything it refused before, except the three shapes R1 and R2 admit. P2 tests a `//` and a second sort value as still refused.
+- The proxy keeps refusing everything it refused before, except the trailing `/` that R1 admits on a src listing. P2 tests that `//`, and a trailing `/` on every other route, are still refused.
+- The git copy writes a secret's value, so it runs only in the owner's own `fugaro update`, never in an agent session (F27). An agent-run update converges everything else and says which step waits for the owner.
 
 ## Slices and tasks
 
@@ -33,11 +35,15 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 - Acceptance:
   - With no project-wide `github-app-key` container and per-repository containers that hold values, the policy stage's git copy writes the first value, in canonical repository order, into the bundle's App key (D4004).
   - When another repository's value differs, it prints one line naming the repository whose key it copied.
+  - It also names the repositories that still cannot mint, because their App differs (F29).
   - A key already in the bundle is never replaced.
+  - A repository with an empty provider and a recorded GitHub App ID counts as GitHub (R8).
+  - When no container holds a key and the bundle holds none, one line names `fugaro creds set github-app-key` (R9).
+  - In an agent session the skip line says the owner's own `fugaro update` makes the copy (F27).
   - A 0.39.0 installation whose bundle lacks the key converges on its next update.
 - Files: `internal/cli/update_git_copies.go`, `internal/cli/update_git_copies_test.go`.
 - Interfaces: `gcp.SecretID(slug, config.GitHubAppKeySecret)`, as the Bitbucket loop already uses it.
-- Tests: `TestGitCopyGitHubAppKeyFromRepoContainers`, `TestGitCopyGitHubAppKeyDiffersNamesTheCopied`, `TestGitCopyGitHubAppKeyBundleWins`.
+- Tests: `TestGitCopyGitHubAppKeyFromRepoContainers`, `TestGitCopyGitHubAppKeyDiffersNamesTheCopied`, `TestGitCopyGitHubAppKeyBundleWins`, `TestGitCopyGitHubAppKeyEmptyProvider`, `TestGitCopyNoAppKeyAnywhere`, `TestGitCopyAgentSessionNamesOwner`.
 - Command: `go test ./internal/cli/ -run 'TestGitCopy' -count=1`
 - Red step: `TestGitCopyGitHubAppKeyFromRepoContainers` fails on main, because the bundle holds no key after the stage.
 - Depends on: none.
@@ -48,47 +54,59 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 
 #### O1: read the repositories again once the credentials service moves
 - Acceptance:
-  - When the credentials-service stage changes anything, the update forgets the repository list memo and lift's plan.
+  - When the credentials-service stage changes anything, or the git copy wrote a value, the update forgets the repository list memo and lift's plan.
+  - The catalog guard runs again after that reset (F25).
   - Every later stage (lift, checkout, backlog fold, job-image check) reads through the new service.
   - The secrets stage checks again, after that stage, each repository it could not read before.
   - When the stage changes nothing, nothing is read twice.
 - Files: `internal/cli/update_repos.go`, `internal/cli/update_lift.go`, `internal/cli/init_credentials.go`, `internal/cli/initsecrets.go`, `internal/cli/update_reread_test.go` (new).
 - Interfaces: none new; `reposState.listed` and `liftStage.planned` are reset.
-- Tests: `TestUpdateReReadsReposAfterServiceMoves`, `TestUpdateReadsReposOnceWhenServiceUnchanged`, `TestSecretsRecheckedAfterServiceMoves`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateReReadsRepos|TestUpdateReadsReposOnce|TestSecretsRechecked' -count=1`
+- Tests: `TestUpdateReReadsReposAfterServiceMoves`, `TestUpdateReReadsReposAfterGitCopy`, `TestUpdateReadsReposOnceWhenServiceUnchanged`, `TestSecretsRecheckedAfterServiceMoves`, `TestCatalogGuardRerunAfterServiceMoves`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateReReadsRepos|TestUpdateReadsReposOnce|TestSecretsRechecked|TestCatalogGuardRerun' -count=1`
 - Red step: `TestUpdateReReadsReposAfterServiceMoves` fails on main, because the checkout stage reports the first, refused read.
 - Depends on: none.
 - Commit: `fix(update): read the repositories again after the credentials service moves`
+- Reviewer tier: standard.
+
+#### O2: the images stage pins the base kinds a re-read repository adds
+- Acceptance: after O1's reset, a base kind used only by a repository first read after the deploy is pinned in the same update (F24, R7).
+- Files: `internal/cli/init_images.go`, `internal/cli/init_images_reread_test.go` (new).
+- Interfaces: none new.
+- Tests: `TestImagesPinsKindsOfReReadRepos`.
+- Command: `go test ./internal/cli/ -run TestImagesPinsKindsOfReReadRepos -count=1`
+- Red step: fails on main, because the kind stays unpinned.
+- Depends on: O1. It needs O1's reset behaviour, not an interface.
+- Commit: `fix(update): pin the base kinds of repositories read after the service moves`
 - Reviewer tier: standard.
 
 ### Slice C: `proxy-shapes`
 
 #### P1: the Bitbucket client sends only shapes the person proxy admits
 - Acceptance:
-  - `Commit` resolves a non-hex ref through `refs/branches?q=name="…"`, and a hex ref through `commit/<sha>` as before (D4001).
+  - `Commit` resolves a ref through `commit/<sha>` only when the proxy's `validHash` admits it (7–64 lowercase hex, `internal/gitproxy/rules.go:786`), and every other ref through `refs/branches?q=name="…"` (D4001).
+  - `PullRequestByBranch` sends `q` only and picks the newest pull request itself (D4008).
   - `Contents` types a 404 as `ErrFileNotFound` or `ErrRefNotFound` through that path (F14).
   - Under a person proxy, `Comments` does not call `/user` (R3).
 - Files: `internal/gitprov/bitbucket/bitbucket.go`, `internal/gitprov/bitbucket/contents.go`, `internal/gitprov/bitbucket/comments.go`, `internal/gitprov/bitbucket/bitbucket_test.go`.
 - Interfaces: none new.
-- Tests: `TestCommitResolvesBranchThroughRefs`, `TestContentsNotFoundTypedThroughRefs`, `TestCommentsSkipsUserUnderPersonProxy`.
-- Command: `go test ./internal/gitprov/bitbucket/ -run 'TestCommitResolvesBranch|TestContentsNotFoundTyped|TestCommentsSkipsUser' -count=1`
+- Tests: `TestCommitResolvesBranchThroughRefs`, `TestCommitUppercaseHexThroughRefs`, `TestContentsNotFoundTypedThroughRefs`, `TestCommentsSkipsUserUnderPersonProxy`, `TestPullRequestByBranchNoSort`.
+- Command: `go test ./internal/gitprov/bitbucket/ -run 'TestCommitResolvesBranch|TestCommitUppercaseHex|TestContentsNotFoundTyped|TestCommentsSkipsUser|TestPullRequestByBranchNoSort' -count=1`
 - Red step: `TestCommitResolvesBranchThroughRefs` fails on main, because the client requests `commit/master`.
 - Depends on: none.
 - Commit: `fix(bitbucket): resolve a branch through refs/branches`
 - Reviewer tier: standard.
 
-#### P2: the person proxy admits a listing's trailing slash and the PR list's sort
+#### P2: the person proxy admits a listing's trailing slash
 - Acceptance:
   - `GET …/src/<rev>/` and `…/src/<rev>/<dir>/` classify as `CallSrcRead`, and the upstream URL keeps the trailing `/` (R1).
-  - `//` anywhere is still refused.
-  - The PR list admits `sort=-created_on`, and any other sort value is refused (R2).
+  - `//` anywhere is still refused, and so is a trailing `/` on every other route (`commit/<sha>/`, `pullrequests/1/`, `refs/branches/`, the git routes).
 - Files: `internal/gitproxy/rules.go`, `internal/gitproxy/rules_test.go`, `internal/credsvc/bitbucketproxy.go`, `internal/credsvc/bitbucketproxy_test.go`.
 - Interfaces: none new.
-- Tests: `TestClassifySrcListingTrailingSlash`, `TestClassifyRefusesEmptyInnerSegment`, `TestPRListSortAllowedValue`, `TestUpstreamKeepsListingSlash`.
-- Command: `go test ./internal/gitproxy/ ./internal/credsvc/ -run 'TestClassifySrcListing|TestClassifyRefusesEmpty|TestPRListSort|TestUpstreamKeepsListing' -count=1`
+- Tests: `TestClassifySrcListingTrailingSlash`, `TestClassifyRefusesEmptyInnerSegment`, `TestClassifyRefusesTrailingSlashElsewhere`, `TestUpstreamKeepsListingSlash`.
+- Command: `go test ./internal/gitproxy/ ./internal/credsvc/ -run 'TestClassifySrcListing|TestClassifyRefusesEmpty|TestClassifyRefusesTrailingSlash|TestUpstreamKeepsListing' -count=1`
 - Red step: `TestClassifySrcListingTrailingSlash` fails on main with `path_malformed`.
 - Depends on: none.
-- Commit: `fix(credsvc): admit a src listing's trailing slash and the PR list's sort`
+- Commit: `fix(credsvc): admit a src listing's trailing slash`
 - Reviewer tier: opus with an independent review (credentials service, an allow-list).
 
 #### P3: every person Bitbucket read is tested through the real proxy rules
@@ -102,7 +120,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 - Red step: on main it fails at `Commit("")` (`call_not_allowed`) and at `Tree` (`path_malformed`).
 - Depends on: P1 and P2. The test asserts their behaviour; it is not an interface a contract could stand in for.
 - Commit: `test(credsvc): every person Bitbucket read goes through the real proxy rules`
-- Reviewer tier: opus (credentials service tests).
+- Reviewer tier: opus with an independent review (credentials service tests).
 
 ### Slice D: `run-index`
 
@@ -111,7 +129,8 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
   - `firestore.Query` has `Select []string`, sent as `structuredQuery.select.fields`.
   - "response too large" is a typed `ErrTooLarge`.
   - A paged query that gets it halves its limit and retries the same cursor, down to one document, and fails only then.
-- Files: `internal/firestore/query.go`, `internal/firestore/client.go`, `internal/firestore/query_test.go`.
+  - The Firestore fake honours `select` and can be given a response cap, so a test can produce "too large" (F28).
+- Files: `internal/firestore/query.go`, `internal/firestore/client.go`, `internal/firestore/query_test.go`, `internal/gcpfake/firestore.go`.
 - Interfaces: produces `Query.Select` and `ErrTooLarge`.
 - Tests: `TestQuerySelectSendsProjection`, `TestQueryHalvesPageOnTooLarge`, `TestQueryTooLargeAtOneDocFails`.
 - Command: `go test ./internal/firestore/ -run 'TestQuerySelect|TestQueryHalvesPage|TestQueryTooLargeAtOne' -count=1`
@@ -136,7 +155,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 
 #### I3: `runs ls` reads the bucket while the index is incomplete
 - Acceptance:
-  - While the index is incomplete, `runs ls` with a window reads the window from the runs bucket (D4006), and `--json` keeps `index_complete: false`.
+  - While the index is incomplete, every `runs ls` reads from the runs bucket, with or without a window (D4006), and `--json` keeps `index_complete: false`.
   - A complete index still answers alone.
 - Files: `internal/cli/runs.go`, `internal/cli/runs_incomplete_index_test.go` (new).
 - Interfaces: none new.
@@ -175,7 +194,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 - Tests: `TestEnrolledReadNamesServiceBehind`, `TestEnrolledReadNamesMintClass`, `TestJobImagesUnreadNamesCause`.
 - Command: `go test ./internal/cli/ -run 'TestEnrolledReadNames|TestJobImagesUnreadNamesCause' -count=1`
 - Red step: `TestEnrolledReadNamesMintClass` fails on main, because every class reads "could not mint this read".
-- Depends on: none.
+- Depends on: none. Its "read again after it moves" is true only once O1 lands; both ship in 0.39.1.
 - Commit: `fix(update): an unread repository names its cause in one line`
 - Reviewer tier: standard.
 
@@ -199,15 +218,16 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 - Acceptance: in `internal/e2e`, one `fugaro update` converges an installation with:
   - per-repository GitHub App key containers only,
   - one Bitbucket repository,
-  - a credentials service that answers the person route as 0.38.3 did until the credentials-service stage.
+  - a credentials service that answers the person route as 0.38.3 did until the credentials-service stage,
+  - a Bitbucket catalog entry with `source.kind: dockerfile` and a root context.
 
-  After it: no unread repository, no ⚠ step, a GitHub read mint succeeds, and the Bitbucket default branch `master` resolves. The same holds starting from 0.39.0 with an empty bundle key.
+  After it: no unread repository, no ⚠ step, the catalog guard reads the entry, a GitHub read mint succeeds, and the Bitbucket default branch `master` resolves. The same holds starting from 0.39.0 with an empty bundle key.
 - Files: `internal/e2e/update_converge_test.go` (new).
 - Interfaces: consumes K1, O1, P1, P2, P3's classifying rig, U1, U2.
 - Tests: `TestUpdateConvergesFrom0383`, `TestUpdateConvergesFrom0390EmptyAppKey`, `TestUpdateLeavesARunInFlightRunning`.
 - Command: `go test ./internal/e2e/ -run 'TestUpdateConverges|TestUpdateLeavesARunInFlightRunning' -count=1`
 - Red step: fails on main at the GitHub mint (no App key).
-- Depends on: K1, O1, P1, P2, P3, U1, U2. It is the end-to-end proof of their behaviour.
+- Depends on: K1, O1, O2, P1, P2, P3, U1, U2. It is the end-to-end proof of their behaviour.
 - Commit: `test(e2e): an installation at 0.38.3 converges with one update`
 - Reviewer tier: opus (credentials path end to end).
 
@@ -216,17 +236,18 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 Edges kept (each needs the other task's behaviour):
 - P3 → P1, P2: the contract test asserts their fixes.
 - I2 → I1: the large-index test needs I1's paging.
-- X1 → K1, O1, P1, P2, P3, U1, U2: the end-to-end proof.
+- O2 → O1: it needs O1's reset.
+- X1 → K1, O1, O2, P1, P2, P3, U1, U2: the end-to-end proof.
 
 Edges broken: none. The one candidate, I2 → I1, carries behaviour, not just I1's two-field interface. A contract would stub away exactly what I2's test needs.
 
 | Level | Tasks |
 | --- | --- |
 | 1 | K1, O1, P1, P2, I1, I3, U1, U2, U3 |
-| 2 | P3, I2 |
+| 2 | O2, P3, I2 |
 | 3 | X1 |
 
-Critical path: P1 (or P2) → P3 → X1, three tasks.
+Critical path: three tasks, along any of O1 → O2 → X1, P1 → P3 → X1 or P2 → P3 → X1.
 
 Shared files (no level holds two writers of one file):
 
@@ -236,10 +257,12 @@ Shared files (no level holds two writers of one file):
 | `internal/cli/init_stages.go` | U1 only (O1 resets from `init_credentials.go`) |
 | `internal/cli/update_repos_read.go` | U2 only |
 | `internal/cli/initsecrets.go` | O1 only |
+| `internal/cli/init_images.go` | O2 only |
+| `internal/gcpfake/firestore.go` | I1 only |
 
 ## Estimate
 
-`fugaro plan graph` (CLI 0.39.0) reads the graph with no refusal and reports 3 levels and the critical path P1 → P3 → X1 (bottleneck P1). This release's read prints no estimate line, so none is quoted. Any estimate is informational and reserves no budget.
+`fugaro plan graph` (CLI 0.39.0) reads the graph with no refusal and reports 3 levels and a critical path of three tasks (it names O1 → O2 → X1). This release's read prints no estimate line, so none is quoted. Any estimate is informational and reserves no budget.
 
 ## Checks
 
@@ -254,4 +277,10 @@ From the reserved block (Checks 1140–1149):
 
 None beyond `fugaro update`. The 0.39.1 notes' `### For operators` is "run `fugaro update`".
 
-Until then, for D4007: a 0.39.0 installation whose GitHub App key lives in per-repository containers can mint again once the owner runs `fugaro creds set github-app-key < KEY.pem` from their own terminal.
+Until then, for D4007: a 0.39.0 installation whose GitHub App key lives in per-repository containers can mint again once the owner runs this from their own terminal. On project fugaro:
+
+```sh
+gcloud secrets versions access latest --project fugaro-dev --secret fugaro-dimipaun-fugaro-github-app-key-1eaa6863b6492e95 | fugaro creds set github-app-key
+```
+
+If dimipaun/fugarosandbox uses a different App, its mints stay refused until 0.39.1 (F29).
