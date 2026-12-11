@@ -138,3 +138,23 @@ func TestBitbucketProbeKeepsTheServicesRefusal(t *testing.T) {
 		t.Errorf("a refused probe produced a verdict: %+v", vs)
 	}
 }
+
+// The service's own reason reaches the line: an expired token and one that does
+// not cover a repository are not both "Bitbucket refuses".
+func TestBitbucketProbeShowsTheServicesReason(t *testing.T) {
+	for _, why := range []string{"the token has expired", "the token does not cover repository workspace-a/repo-a"} {
+		t.Run(why, func(t *testing.T) {
+			r := newBrokeringRig(t)
+			useTokenCheck(t, tokenRefusedBy(config.BitbucketSecret, why))
+
+			o, err := r.doctor(t, "--check-bitbucket-token")
+			if err != nil {
+				t.Fatalf("doctor: %v", err)
+			}
+			vs := checksByID(o, "bitbucket-token-valid")
+			if len(vs) != 1 || vs[0].OK || !strings.Contains(vs[0].Problem, why) {
+				t.Fatalf("bitbucket-token-valid = %+v, want the service's reason %q", vs, why)
+			}
+		})
+	}
+}

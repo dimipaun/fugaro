@@ -43,12 +43,10 @@ import (
 // service is and who may call it is read from the Cloud Run admin API and the
 // IAM policies the module that deploys it writes, never by calling it (F20).
 //
-// Two of the checks read a VALUE — the bundle's Bitbucket token — and both are
-// behind --check-bitbucket-token, which is refused in a coding agent's session:
-// `creds ls` reads the same document with the operator's own identity for the
-// same reason. The value is used in memory, to build one HTTP request per
-// proxied repository, and is never printed, logged, put in an argument or
-// carried by an error.
+// The Bitbucket token checks are behind --check-bitbucket-token, which is
+// refused in a coding agent's session. They ask the credentials service's check
+// route once, with the operator's own identity; the service holds the tokens and
+// answers a verdict per token, so no value reaches this machine.
 // checkBitbucketTokenFlag is the flag that allows the bundle's read.
 const checkBitbucketTokenFlag = "--check-bitbucket-token"
 
@@ -800,6 +798,7 @@ func bitbucketTokenRank(typ string) int {
 // proxied repositories no stored token covers at all.
 type bitbucketWalk struct {
 	refused   map[string][]string
+	why       map[string]string
 	unasked   map[string][]string
 	accepted  map[string]bool
 	uncovered []string
@@ -814,6 +813,7 @@ type bitbucketWalk struct {
 func walkBitbucketTokens(lc *localcfg.Config, asks []bitbucketAsk, verdicts []creds.PersonCheckToken) bitbucketWalk {
 	w := bitbucketWalk{
 		refused:  map[string][]string{},
+		why:      map[string]string{},
 		unasked:  map[string][]string{},
 		accepted: map[string]bool{},
 		records:  bitbucketTokenRecords(lc),
@@ -821,6 +821,9 @@ func walkBitbucketTokens(lc *localcfg.Config, asks []bitbucketAsk, verdicts []cr
 	accepts := make(map[string]bool, len(verdicts))
 	for _, v := range verdicts {
 		accepts[v.Name] = v.Accepted
+		if !v.Accepted && v.Message != "" {
+			w.why[v.Name] = oneLineCLI(pluginwire.Printable(v.Message))
+		}
 	}
 	for _, ask := range asks {
 		repo := pluginwire.Printable(ask.repo)
@@ -856,7 +859,7 @@ func doctorBitbucketTokenChecks(lc *localcfg.Config, asks []bitbucketAsk, verdic
 		switch refused, unasked := w.refused[key], w.unasked[key]; {
 		case len(refused) > 0:
 			out = append(out, doctorCheck{ID: bitbucketTokenCheckID(key), Severity: "warning",
-				Problem: bitbucketRefusedProblem(key, refused, unasked),
+				Problem: bitbucketRefusedProblem(key, refused, unasked, w.why[key]),
 				Fix:     bitbucketTokenStoreFix(key, w.records[key])})
 		case len(unasked) > 0:
 			// unread, because that is what this state is: a question Bitbucket
@@ -913,8 +916,8 @@ func bitbucketTokenCheckID(key string) string {
 // is named — for the legacy credential in the words this check has always used,
 // and for a typed token by its document key, which is the name its record, the
 // bundle entry and the state node all carry.
-func bitbucketRefusedProblem(key string, refused, unasked []string) string {
-	note := noteIfAny("; not asked about "+strings.Join(unasked, ", "), len(unasked) > 0)
+func bitbucketRefusedProblem(key string, refused, unasked []string, why string) string {
+	note := noteIfAny("; not asked about "+strings.Join(unasked, ", "), len(unasked) > 0) + noteIfAny("; the service says: "+why, why != "")
 	if key == config.BitbucketSecret {
 		return fmt.Sprintf("Bitbucket refuses the bundle's %s credential for %s: a run of each of those repositories fails at its first git call%s",
 			config.BitbucketSecret, strings.Join(refused, ", "), note)
