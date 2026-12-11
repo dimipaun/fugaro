@@ -16,8 +16,6 @@
           "internal/config/config.go",
           "internal/config/validate.go",
           "internal/config/layer.go",
-          "internal/config/scope.go",
-          "internal/config/scope_test.go",
           "internal/config/cache_entry_test.go"
         ]
       }
@@ -40,7 +38,7 @@
     },
     {
       "id": "T3",
-      "title": "entry names, periods and the newest archive",
+      "title": "entry names, periods and the latest archive",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -73,7 +71,7 @@
     },
     {
       "id": "T5",
-      "title": "warm gates the write-back",
+      "title": "warm seeds a miss",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -118,13 +116,64 @@
           "docs/gcp-live-checklist.md"
         ]
       }
+    },
+    {
+      "id": "T8",
+      "title": "config publish sees warm",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/scope.go",
+          "internal/config/scope_test.go",
+          "docs/project-layer.md",
+          "internal/cli/config_publish.go",
+          "internal/cli/config_publish_executable_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "the other gates see warm",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/workflow.go",
+          "internal/cli/writers_table.go",
+          "internal/cli/run_layer.go",
+          "internal/settings/meta_workflows.go",
+          "internal/cli/cache_warm_gates_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T11",
+      "title": "SECURITY.md",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "SECURITY.md",
+          "website/content/security.md"
+        ]
+      }
     }
   ],
   "edges": [
     {
       "task": "T4",
       "needs": "T3",
-      "reason": "kept: behaviour; it calls RestoreNewest and the new names"
+      "reason": "kept: behaviour; it calls RestoreNewest and sets Entry"
     },
     {
       "task": "T4",
@@ -142,14 +191,34 @@
       "reason": "kept: interface only, but no gain; T4 already holds T5 later"
     },
     {
+      "task": "T8",
+      "needs": "T1",
+      "reason": "kept: behaviour; it renders the field T1 decodes"
+    },
+    {
+      "task": "T9",
+      "needs": "T8",
+      "reason": "kept: behaviour; the gate walks ExecutableKeys"
+    },
+    {
       "task": "T6",
       "needs": "T5",
       "reason": "kept: behaviour; it documents what T4 and T5 ship"
     },
     {
+      "task": "T6",
+      "needs": "T8",
+      "reason": "kept: one file, docs/project-layer.md"
+    },
+    {
       "task": "T7",
       "needs": "T5",
       "reason": "kept: behaviour; the script asserts T4's and T5's log lines"
+    },
+    {
+      "task": "T11",
+      "needs": "T5",
+      "reason": "kept: behaviour; it describes what T4 and T5 ship"
     }
   ],
   "decoupling": [],

@@ -1,14 +1,14 @@
 # Cache: fallback on a miss, a rollover period, and a warm gate
 
-Status: plan only; nothing is implemented; no task approved.
+Status: plan only; nothing is implemented; no task approved. Progress is in [docs/status.md](../status.md).
 
 Owner: Dimi Paun. `spec.md` is issues #5263 and #5264 as written; reconciled and planned 2026-12-11.
 
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The two issues, verbatim |
-| [reconciliation.md](reconciliation.md) | Findings F1–F13, resolutions R1–R8, decisions D3970–D3975 with the owner's answers; wins over the spec |
-| [implementation-plan.md](implementation-plan.md) | 7 tasks in 4 levels, after the hotfix H0 (D3970); nothing approved |
+| [reconciliation.md](reconciliation.md) | Findings F1–F17 (F14–F17 from review), resolutions R1–R8, decisions D3970–D3975 with the owner's answers (D3971 amended by the owner); wins over the spec |
+| [implementation-plan.md](implementation-plan.md) | 10 tasks in 4 levels after the hotfix H0 (D3970), plus T10 after command-lists T1, outside the graph; nothing approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
 Numbers taken: decisions D3970–D3989 (D3970–D3975 used), Checks 1130–1139 (1130 used).
