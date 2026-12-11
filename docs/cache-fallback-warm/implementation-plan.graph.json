@@ -8,15 +8,19 @@
       "title": "the warm and rollover keys",
       "run": null,
       "version": null,
-      "tier": "small",
-      "size": 1,
+      "tier": "medium",
+      "size": 2,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/config/config.go",
           "internal/config/validate.go",
           "internal/config/layer.go",
-          "internal/config/cache_entry_test.go"
+          "internal/config/cache_entry_test.go",
+          "internal/settings/registry.go",
+          "internal/settings/meta_layer.go",
+          "schemas/settings.schema.json",
+          "internal/cli/settings_set.go"
         ]
       }
     },
@@ -135,7 +139,8 @@
           "docs/project-layer.md",
           "internal/cli/config_publish.go",
           "internal/cli/config_publish_executable_test.go",
-          "internal/cli/run_layer.go"
+          "internal/cli/run_layer.go",
+          "internal/cli/run_layer_test.go"
         ]
       }
     },

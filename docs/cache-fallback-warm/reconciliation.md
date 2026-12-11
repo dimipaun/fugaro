@@ -13,7 +13,7 @@ One capability (a workflow's cache entry, `internal/cache` and the runner's rest
 
 ## Findings
 
-- **F1 (Wrong, a live bug).** The runner names archives `cache/<slug>/<workflow>/<key>.tar.zst` (`cache.ObjectKey`, `internal/cache/key.go:318`). A run's storage token is cut to `runs/`, `locks/`, `tokens/` and `cache2/` of its repository (`identitywire.StorageCacheRoot`, `runscope.go:248`; `credsvc/storagetoken.go:132-147`). Nothing rewrites the prefix. On an installation that serves the token route (`runner.go:1040`), GCS refuses every restore and every write-back: they are logged as "cache restore failed" and "cache write-back failed", and no run has a cache. It is fixed outside this plan (D3970, F16).
+- **F1 (Wrong, a live bug).** The runner names archives `cache/<slug>/<workflow>/<key>.tar.zst` (`cache.ObjectKey`, `internal/cache/key.go:317`). A run's storage token is cut to `runs/`, `locks/`, `tokens/` and `cache2/` of its repository (`identitywire.StorageCacheRoot`, `runscope.go:248`; `credsvc/storagetoken.go:132-147`). Nothing rewrites the prefix. On an installation that serves the token route (`runner.go:1040`), GCS refuses every restore and every write-back: they are logged as "cache restore failed" and "cache write-back failed", and no run has a cache. It is fixed outside this plan (D3970, F16).
 - **F2 (Gap).** The object name is the bare key hash, so "the same entry" cannot be found. The spec's own note proposes an entry ID. Resolution R1.
 - **F3 (Gap).** `cache.Store` has no listing. `blobx.Bucket` embeds gocloud's `*blob.Bucket`, whose `List` returns `ModTime`. On GCS that is the object's `Updated` (`gocloud.dev/blob/gcsblob/gcsblob.go:493`), and `Touch`, which `Restore` and `Save` call (`cache.go:75`, `:151`), bumps it. Ordering by `ModTime` would therefore keep the archive last restored first for ever. The creation time is `storage.ObjectAttrs.Created`, read through `ListObject.As`. Off GCS, `Touch` is a no-op, so a hermetic test needs an injected order. The boundary token can list: its condition carries `objectListPrefix` (`storagetoken.go:139`), and spike U3 listed under `cache2/` (`docs/job-model/spike-rs0.md:14`).
 - **F4 (Conflict with the spec's own rejected alternative).** A fallback restores the old archive and adds to it, so the cache only grows, which is the spec's objection to overwriting. A bad file inside a valid archive (a truncated jar) also rides every fallback forward. So `rollover` bounds a bad archive's life (as #5264 says) only if a fallback never crosses a period. Unbounded, an entry grows to `DefaultMaxBytes` (8 GiB); `Save` then returns `ErrTooLarge` and no archive is written again. Settled by D3973.
@@ -38,6 +38,10 @@ One capability (a workflow's cache entry, `internal/cache` and the runner's rest
 - **F19 (Gap, round 2).** `warm` runs in the checkout before the agent starts. `npm install` can rewrite a lockfile, and `mvn` creates `target/`. A tracked change would enter the agent's tree and diff, and would leave the start key false. Settled by D3976.
 - **F20 (Gap, round 2).** An entry ID over paths, base, toolchain and period alone gives two entries of one workflow, with the same `paths` and different `key` patterns, one prefix, so a fallback would cross between them. R1 hashes the key patterns too (not the key files' contents).
 - **F21 (Gap, round 2).** T1 lets a profile carry `warm` at level 0. If T5, which runs it, reached `main` before the gates of F14, a `warm` could change with no `--executable-changes` line. The plan orders T5 after T8 and T9.
+- **F22 (Gap, round 3).** The settings registry must hold a row for every yaml leaf of the layer (`TestRegistryCoversEveryConfigField`, `internal/settings/registry_test.go:138`). It holds `profiles.*.cache.*.key` and `.paths` only (`registry.go:933-934`), beside their meta (`meta_layer.go`), their schema defaults (`schemas/settings.schema.json`) and the write allow-list (`internal/cli/settings_set.go:259-260`). The new fields and their rows change together (T1).
+- **F23 (Gap, round 3).** Every run except a review restores caches (`lockcache.go:222`). A diagnose run promises that no repository command runs at all (`runner.go:259-265`); evaluate, commit-reports and rebase runs run no build. Settled by D3978.
+- **F24 (Gap, round 3).** The runner commits with `git add -A` (`gitops.go:802`), so an untracked, un-ignored file `warm` creates enters the pull request. Settled by D3980.
+- **F25 (Gap, round 3).** The bucket opens on the job's own account on two paths: a run with no ticket (`OpenRunBucket`, `runner.go:981-983`) and a service with no storage route (`:1033-1036`). F16 and D3977 apply to both.
 
 ## Resolutions
 
@@ -45,17 +49,18 @@ One capability (a workflow's cache entry, `internal/cache` and the runner's rest
   - `<entry>` is a SHA-256 over a `fugaro-cache-entry-v1` header, the key patterns, the base image, the toolchain, the paths and the period (F20).
   - `<key>` is today's key with the period added.
   - A fallback lists `…/<entry>/` and restores the object with the latest `Created` (F3), once. On any failure it carries on cold; a corrupt archive is discarded as `Restore` does today.
-  - Only on the token route (D3977). On the no-route path a miss is a miss, with one info line.
-- **R2. Rollover values.** `week` (ISO week, UTC, so 2027-01-01 is `2026-W53`), `month` (calendar month, UTC) and `none`. Absent means `month` (D3973). The period goes into both hashes as `rollover month 2026-12`; `none` writes nothing. The docs say in one line that `none` lets an entry grow until it is too large to write (F4).
+  - Only on the token route (D3977). Where the bucket opened on the job's own account (F25), a miss is a miss, with one info line.
+- **R2. Rollover values.** `week` (ISO week, UTC, so 2027-01-01 is `2026-W53`), `month` (calendar month, UTC) and `none`. Absent means `month` (D3973). The period goes into both hashes as `rollover month 2026-12`; `none` writes nothing. The docs say in one line that `none` lets an entry grow until it is too large to write, and keeps a bad archive until the 180-day rule (F4, F13).
 - **R3. One period per run.** The period is read once, at restore, and reused at write-back.
 - **R4. Logs only.** A fallback logs `cache restored from fallback` with the source key, and a `warm` or a skipped write logs its outcome. There is no new run-record field, no `r.rec.Stage` value and no `StageTiming` entry.
 - **R5. `warm` seeds a miss (D3971, amended by the owner).**
+  - Only in a coding run: one whose stages run the repository's build and test (implement, hotfix, follow-up). Never in a review, diagnose, evaluate, commit-reports or rebase run (D3978).
   - At the end of bootstrap, once the secrets are fetched and the agent's environment and budget exist, and before the first stage, the runner warms each entry that has a `warm`, whose start key was read, and whose exact key missed. A plain miss, a fallback hit and a failed fallback all count as a miss.
   - It runs the command once, in the checkout, as `runRender` runs its command.
-  - Afterwards, tracked files `warm` changed go back to `HEAD`, with one warning giving the count; untracked files stay (D3976).
+  - Afterwards, tracked files `warm` changed go back to `HEAD` (D3976), and untracked, un-ignored paths it created are removed (D3980), with one warning giving the counts. Ignored files stay, so cache paths inside the checkout keep working.
   - If it exits 0, the runner saves the archive under the start key at once, before the agent starts, so the run leaves a cache whether it then succeeds or fails. A run cancelled before the save skips it, as `writeback` skips caches on a cancel today.
   - A failure, timeout or start error logs one warning; nothing is written and the run carries on.
-  - Each command is bounded by `timeouts.verify`. All the warms and their saves together get the restore's own bound (`restoreBound`) a second time, and the run's budget. A save the bound cuts writes nothing.
+  - Each command is bounded by `timeouts.verify`, and all the commands together by the restore's own bound (`restoreBound`) a second time. Each eager save is bounded only by the run's budget (D3979), so a slow cold start costs once and the cache then exists.
   - A hit runs nothing, and neither does an exact restore that failed on anything but not-found: the archive may exist. An entry the restore bound skipped, before or after its key was read, is neither warmed nor written.
 - **R6. Executable.**
   - `workflows.*.cache.warm` joins `ExecutableKeys`, and a profile entry with `warm` makes `HasExecutable` true.
@@ -77,7 +82,10 @@ One capability (a workflow's cache entry, `internal/cache` and the runner's rest
 | D3974 | What shape is `warm`? | The commands' shape in the file's version: a string in version 1, a list in version 2 | **As recommended.** Owner, 2026-12-11. The version-2 form is T10, after command-lists T1. |
 | D3975 | After D3971: may write-back save under a key `warm` never checked (the agent changed a key file)? | No | **Skip the write (default).** The owner had no preference, 2026-12-11. Under D3971 as amended, an entry with `warm` is written only by its eager save. It is never written at the end of the run: the next run on a changed tree misses, warms and writes. An entry without `warm` is written at the end as today. |
 | D3976 | What happens to work-tree changes `warm` makes (F19)? | Revert tracked changes to `HEAD`, warn with the count, keep untracked files | **As recommended.** Owner, 2026-12-11 (round-2 review). |
-| D3977 | A fallback on the no-route path, whose account cannot LIST (F18)? | No fallback there: exact keys and `warm` only, one info line; no Terraform change | **As recommended.** Owner, 2026-12-11 (round-2 review). |
+| D3977 | A fallback on the no-route path, whose account cannot LIST (F18)? | No fallback there: exact keys and `warm` only, one info line; no Terraform change | **As recommended.** Owner, 2026-12-11 (round-2 review). F25 extends it to the no-ticket path. |
+| D3978 | Which runs may run `warm` (F23)? | Coding runs only | **As recommended.** Owner, 2026-12-11 (round-3 review). |
+| D3979 | Does the eager save share the warms' bound? | No: the warms share `restoreBound`; each save is bounded by the run's budget only | **As recommended.** Owner, 2026-12-11 (round-3 review). |
+| D3980 | Untracked, un-ignored files `warm` creates (F24)? | Remove those that were not there before it, and warn with the count; ignored files stay | **As recommended.** Owner, 2026-12-11 (round-3 review). |
 
 Considered and declined:
 - Overwriting an archive when its checksum changes (the spec's own rejected alternative).
@@ -91,7 +99,8 @@ None. D3971 as amended and D3975 agree: an entry with `warm` is written once, ea
 
 ## Open items
 
-- H0, the cache-root hotfix (D3970), is not written yet. Its brief carries F16 and names the field `cache.Store.Root`. Every fallback task builds on it.
+- H0, the cache-root hotfix (D3970), is not written yet. Its brief carries F16 and F25, and names the field `cache.Store.Root`. Every fallback task builds on it.
+- A follow-up to file, not in this plan: the strict project-layer decode (`ParseProjectLayer`, `layer.go:799-801`) refuses a whole published layer over one key an older launcher does not know. CLAUDE.md's "Independent components ignore what they do not know" argues for ignoring an unknown profile key there. R7 relies on the required-CLI stamp meanwhile.
 
 ## UNVERIFIED
 
