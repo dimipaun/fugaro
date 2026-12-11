@@ -2564,10 +2564,8 @@ func TestReviewJobVariantIsHandedNoToken(t *testing.T) {
 }
 
 // TestSharedJobIsGatedOnTheAddressAlone is D3768: a shared project job is told
-// on its profile's answer and on nothing else — the installation carries the
-// service, the profile is one this config declares, and
-// infra.CredentialsServiceServesProfile says it serves a repository of the
-// profile's provider. The repository's own auth is no part of the question, so
+// on the installation's service and on nothing else (G11: a profile this config
+// does not declare or serve is told the address too). The repository's own auth is no part of the question, so
 // a `vertex` repository's launch on a served profile's shared job carries the
 // address exactly as a repository's own job's run does (F5, F21), and a
 // --context launch there passes — the run can read the repositories it was
@@ -2575,8 +2573,8 @@ func TestReviewJobVariantIsHandedNoToken(t *testing.T) {
 //
 // The other direction is the one that has to fail closed: the address is also
 // what opens the git provider keyless
-// (internal/gitprov/providers/providers.go), so a profile this config does not
-// serve is handed none, and a --context launch there is refused with the
+// (internal/gitprov/providers/providers.go), so an installation with no service
+// is handed none, and a --context launch there is refused with the
 // address it would need named rather than recorded a list the run could never
 // read (contextReposRefusal).
 func TestSharedJobIsGatedOnTheAddressAlone(t *testing.T) {
@@ -2594,12 +2592,24 @@ func TestSharedJobIsGatedOnTheAddressAlone(t *testing.T) {
 		t.Errorf("the execution carries %s = %q, want %q: a shared job is told on its profile's answer alone (D3768), so a vertex repository's run is handed the address — the drop took the job's mounts and the address is what the run fetches its workflow secrets through", providers.EnvCredentialsServiceURL, got, credentialsServiceURL)
 	}
 
-	// A profile this config does not declare: the shared job's answer is nil,
-	// so the launch is refused where it needs the address — on --context, with
-	// the fix named and no auth in the text (R1, D3762).
-	_ = newProjectJobFixture(t)
+	// A profile this config does not declare is told the address too (G11,
+	// D3900): every job reaches the service, so --context passes there.
+	f = newProjectJobFixture(t)
 	projectJobCheckoutYAML(t, projectJobRepoYAML)
 	dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "profiles:")
+	if _, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261116-090003-bbbb", "--context", "acme/other", "Add a feature"); err != nil {
+		t.Fatalf("a --context launch on an undeclared profile's shared job: %v", err)
+	}
+	if calls := f.run.RunRequests(); len(calls) != 1 || calls[0].Env[providers.EnvCredentialsServiceURL] != credentialsServiceURL {
+		t.Fatalf("an undeclared profile's launch = %+v, want one execution carrying %s", calls, providers.EnvCredentialsServiceURL)
+	}
+
+	// An installation that carries no service is the refusal left: it is
+	// told no address, and --context names the fix with no auth in the text
+	// (R1, D3762).
+	_ = newProjectJobFixture(t)
+	projectJobCheckoutYAML(t, projectJobRepoYAML)
+	dropConfigBlock(t, os.Getenv("FUGARO_CONFIG"), "credentials_service:")
 	_, _, err := execute(t, "run", "--repo", "acme/app", "--run-id", "20261116-090002-bbbb", "--context", "acme/other", "Add a feature")
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("a --context launch on an undeclared profile's shared job = %v, want a user refusal", err)

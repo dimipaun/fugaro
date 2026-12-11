@@ -29,6 +29,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
+	"github.com/dimipaun/fugaro/internal/gitprov/httpjson"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/runner"
@@ -267,17 +268,13 @@ func reviewPrintableToken(tok string) bool {
 	return true
 }
 
-// serviceReadGitHubAPIURL and serviceReadBitbucketAPIURL are the forge API roots
-// a person's read goes to, and the one place they are named: the installation's
+// serviceReadGitHubAPIURL is the forge API root a person's read goes to, and the one place it is named: the installation's
 // service mints a token for the repository, and a root taken from the launcher's
 // environment would send that token (and the head the replay check compares
 // against) to whatever host a shell variable names. The coordinator's
 // person-class read holds its root the same way (coordinatorGitHubAPIURL, D474).
 // They are variables only so a test can stand a server in for the forge.
-var (
-	serviceReadGitHubAPIURL    = github.DefaultBaseURL
-	serviceReadBitbucketAPIURL = bitbucket.DefaultBaseURL
-)
+var serviceReadGitHubAPIURL = github.DefaultBaseURL
 
 // configuredCredentialsServiceURL is the credentials service the installation
 // publishes,
@@ -432,6 +429,7 @@ func reviewHead(ctx context.Context, env *cloudEnv, repo string, pr int) (string
 	}
 	head, err := p.FetchPRHead(ctx, pr)
 	if err != nil {
+		err = serviceReadShort(err)
 		// The mint is the forge call's first step, so a mint refused comes
 		// back here: it is worded as what it is rather than as a failure of
 		// the forge's.
@@ -467,6 +465,22 @@ var personProxyHTTP *http.Client
 // errServiceUnreachable is the one line a read says when the credentials
 // service cannot be reached or cannot answer.
 var errServiceUnreachable = errors.New("the credentials service could not be reached: run `fugaro doctor`")
+
+var errServiceRefusedRead = errors.New(enrolledMintRefusal)
+
+// serviceReadShort is a failed proxy read as one short line: Go's url.Error
+// adds the whole proxy URL to an unreachable service, and a proxy 403 prints as
+// the raw request. Every other error is returned as it came.
+func serviceReadShort(err error) error {
+	var se *httpjson.StatusError
+	switch {
+	case errors.Is(err, errServiceUnreachable):
+		return errServiceUnreachable
+	case errors.As(err, &se) && se.Status == http.StatusForbidden && strings.Contains(se.URL, "/bitbucket/proxy/"):
+		return errServiceRefusedRead
+	}
+	return err
+}
 
 type serviceReachTransport struct{ http.RoundTripper }
 

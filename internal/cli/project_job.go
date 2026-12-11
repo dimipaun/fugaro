@@ -945,13 +945,11 @@ func serviceReadAtTheForge(ctx context.Context, e *cloudEnv, repo, ref string) (
 	// one when the service answers its identity refusal (personMintTokens,
 	// internal/gitprov/github's ServiceReadTokens.mint).
 	present, alternate := personMintTokens(func(ctx context.Context) (personMint, error) { return personIDToken(ctx, url) })
-	// The provider is the repository entry's own (localRepoProvider), and it is
-	// what decides the read's route and the forge it is made at: a Bitbucket
-	// repository is read through the credentials service's Bitbucket read path
-	// and its own API, never through a GitHub App it has no entry for. The two
-	// API roots and clients are the package's own seams (githubAPIURL,
-	// bitbucketAPIURL and their clients): nothing here reads a host or a proxy
-	// out of the environment, and a test points them at its own server.
+	// The provider is the repository entry's own (localRepoProvider) and decides
+	// the route: GitHub is read with the token the service's read mint gives,
+	// Bitbucket through the service's person proxy, which holds the token. The
+	// API root and client are the package's own seams (githubAPIURL,
+	// personProxyHTTP): nothing here reads a host from the environment.
 	if e.localRepoProvider(repo) == gitprov.KindBitbucket {
 		owner, name, ok := gitprov.SplitRepo(repo)
 		if !ok {
@@ -961,7 +959,8 @@ func serviceReadAtTheForge(ctx context.Context, e *cloudEnv, repo, ref string) (
 		if err != nil {
 			return nil, err
 		}
-		return p.Contents(ctx, "fugaro.yaml", ref)
+		data, err := p.Contents(ctx, "fugaro.yaml", ref)
+		return data, serviceReadShort(err)
 	}
 	ts := (&github.ServiceReadTokens{
 		URL:              url,
