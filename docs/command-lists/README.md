@@ -1,0 +1,16 @@
+# A workflow command is a list of lines
+
+Status: plan only; nothing is implemented; no task approved. Progress is in [docs/status.md](../status.md).
+
+Owner: Dimi Paun. `spec.md` was written by the agent in session on 2026-12-11 from issue #5262 and the owner's answers (the list form only, lines joined at load, the six keys in `fugaro.yaml` and the project layer); reconciled and planned the same day.
+
+| File | Role |
+| --- | --- |
+| [spec.md](spec.md) | The spec as first written, unchanged since |
+| [reconciliation.md](reconciliation.md) | Findings F1–F10, resolutions R1–R5, decisions D3950–D3951 with the owner's answers; wins over the spec |
+| [implementation-plan.md](implementation-plan.md) | 9 tasks in one release (T8 after it); nothing approved |
+| [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
+
+Numbers taken: decisions D3950–D3969 (D3950, D3951 used), Checks 1120–1129 (1120 used).
+
+No typo was fixed in `spec.md`.

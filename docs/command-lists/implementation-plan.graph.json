@@ -1,0 +1,221 @@
+{
+  "schema_version": 3,
+  "plan": "docs/command-lists/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "lists load",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/commands.go",
+          "internal/config/config.go",
+          "internal/config/validate.go",
+          "internal/config/commands_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "the schemas take a list",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "schemas/fugaro.schema.json",
+          "schemas/project-layer.schema.json",
+          "schemas/schemas_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "settings reads and sets a list",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/settings/meta_workflows.go",
+          "internal/settings/meta_layer.go",
+          "internal/cli/settings_set.go",
+          "internal/cli/settings_commands_list_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "update rewrites the project layer",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/update_layer_commands.go",
+          "internal/cli/update_layer_commands_test.go",
+          "internal/cli/update.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "fixtures to lists",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "testdata/config/**",
+          "testdata/project-layer/**",
+          "testdata/fixture-repo/**",
+          "plugin/testdata/**",
+          "internal/*/**/*_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "docs to lists",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "README.md",
+          "plugin/skills/setup/reference/services-and-images.md",
+          "docs/layered-config/*",
+          "docs/secrets-brokering/*",
+          "website/src/**"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "strings are refused",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/commands.go",
+          "internal/config/commands_test.go",
+          "schemas/fugaro.schema.json",
+          "schemas/project-layer.schema.json",
+          "internal/cli/command_string_refused_test.go",
+          "docs/releases/*"
+        ]
+      }
+    },
+    {
+      "id": "T8",
+      "title": "this repository's own file (after the release)",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "fugaro.yaml"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "Check 1120's script",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/check-1120.sh",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T3",
+      "needs": "T1",
+      "reason": "kept: behaviour; the write is validated by the loader, which must accept a list"
+    },
+    {
+      "task": "T4",
+      "needs": "T1",
+      "reason": "kept: behaviour; the rewritten layer must load"
+    },
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "kept: behaviour; a list fixture must load"
+    },
+    {
+      "task": "T6",
+      "needs": "T1",
+      "reason": "kept: behaviour; docs tests parse the examples through the loader"
+    },
+    {
+      "task": "T7",
+      "needs": "T1",
+      "reason": "kept: one file; it edits T1's decoder"
+    },
+    {
+      "task": "T7",
+      "needs": "T2",
+      "reason": "kept: one file; it edits T2's schemas"
+    },
+    {
+      "task": "T7",
+      "needs": "T3",
+      "reason": "kept: behaviour; no string may be left"
+    },
+    {
+      "task": "T7",
+      "needs": "T4",
+      "reason": "kept: behaviour; no string may be left in the layer"
+    },
+    {
+      "task": "T7",
+      "needs": "T5",
+      "reason": "kept: behaviour; no string may be left in a fixture"
+    },
+    {
+      "task": "T7",
+      "needs": "T6",
+      "reason": "kept: behaviour; no string may be left in a doc example"
+    },
+    {
+      "task": "T8",
+      "needs": "T7",
+      "reason": "kept: behaviour; lands after the release's update rebuilt the runner"
+    },
+    {
+      "task": "T9",
+      "needs": "T7",
+      "reason": "kept: behaviour; the script asserts T7's refusal text"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
