@@ -197,6 +197,8 @@ func TestUpdateCopyLongSlugFits(t *testing.T) {
 
 func TestUpdateCopyIsIdempotent(t *testing.T) {
 	h := newGitCopyRig(t, copyBundleSeed(t), "")
+	// A GitHub repository with no App key draws the one-line notice on every run.
+	delete(h.eng.lc.Repos, "acme/app")
 	h.sm.Seed(gcp.ProjectSecretID(initProjectName, config.BitbucketSecret), nil, []byte(credsValue(t, "project")))
 	h.sm.Seed(h.repoContainer(t), nil, []byte(credsValue(t, "own")))
 	h.sm.AllowAccess()
@@ -314,5 +316,123 @@ func TestUpdateCopyPreviousVersionConverges(t *testing.T) {
 	}
 	if h.adds() != adds || strings.Contains(oc.Detail, "copied") || len(h.eng.lc.BitbucketTokens) != 1 {
 		t.Errorf("second update changed something: writes %d, %q", h.adds(), oc.Detail)
+	}
+}
+
+func gitCopyAppRepos(t *testing.T, h *gitCopyRig, repos map[string]localcfg.Repo) map[string]string {
+	t.Helper()
+	h.eng.lc.Repos = repos
+	ids := map[string]string{}
+	for repo := range repos {
+		slug, err := task.Slug("github", repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[repo] = gcp.SecretID(slug, config.GitHubAppKeySecret)
+	}
+	return ids
+}
+
+func TestGitCopyGitHubAppKeyFromRepoContainers(t *testing.T) {
+	h := newGitCopyRig(t, copyBundleSeed(t), "")
+	ids := gitCopyAppRepos(t, h, map[string]localcfg.Repo{"acme/a": {Provider: "github"}, "acme/b": {Provider: "github"}})
+	key := appKeyPEM(t)
+	h.sm.Seed(ids["acme/a"], nil, []byte(key))
+	h.sm.Seed(ids["acme/b"], nil, []byte(key))
+	h.sm.AllowAccess()
+
+	h.copyNow(t)
+	if got := string(h.sm.Latest(h.bundle)); !strings.Contains(got, config.GitHubAppKeySecret+":") {
+		t.Error("the bundle holds no App key after the copy")
+	}
+	if out := h.out.String(); strings.Contains(out, "different one") {
+		t.Errorf("equal keys drew the differs line: %q", out)
+	}
+	assertNoValue(t, h.out.String(), key)
+}
+
+func TestGitCopyGitHubAppKeyDiffersNamesTheCopied(t *testing.T) {
+	h := newGitCopyRig(t, copyBundleSeed(t), "")
+	ids := gitCopyAppRepos(t, h, map[string]localcfg.Repo{
+		"acme/a": {Provider: "github", GitHubAppID: "1"},
+		"acme/b": {Provider: "github", GitHubAppID: "2"},
+		"acme/c": {Provider: "github", GitHubAppID: "1"},
+	})
+	first, second := appKeyPEM(t), appKeyPEM(t)
+	h.sm.Seed(ids["acme/a"], nil, []byte(first))
+	h.sm.Seed(ids["acme/b"], nil, []byte(second))
+	h.sm.AllowAccess()
+
+	h.copyNow(t)
+	out := h.out.String()
+	if !strings.Contains(out, "acme/a") || !strings.Contains(out, "acme/b cannot mint") || strings.Contains(out, "acme/c") {
+		t.Errorf("line = %q, want acme/a copied and only acme/b unable to mint", out)
+	}
+	if !strings.Contains(string(h.sm.Latest(h.bundle)), strings.Split(first, "\n")[1]) {
+		t.Error("the bundle does not hold the first repository's key")
+	}
+	assertNoValue(t, out, first, second)
+}
+
+func TestGitCopyGitHubAppKeyBundleWins(t *testing.T) {
+	held := appKeyPEM(t)
+	doc := string(copyBundleSeed(t)) + config.GitHubAppKeySecret + ": |\n  " + strings.ReplaceAll(strings.TrimSpace(held), "\n", "\n  ") + "\n"
+	h := newGitCopyRig(t, []byte(doc), "")
+	ids := gitCopyAppRepos(t, h, map[string]localcfg.Repo{"acme/a": {Provider: "github"}})
+	h.sm.Seed(ids["acme/a"], nil, []byte(appKeyPEM(t)))
+	h.sm.AllowAccess()
+
+	h.copyNow(t)
+	if n := h.adds(); n != 0 {
+		t.Errorf("the copy replaced a key the bundle held (%d writes)", n)
+	}
+}
+
+func TestGitCopyGitHubAppKeyProjectWideWins(t *testing.T) {
+	h := newGitCopyRig(t, copyBundleSeed(t), "")
+	ids := gitCopyAppRepos(t, h, map[string]localcfg.Repo{"acme/a": {Provider: "github"}})
+	project, own := appKeyPEM(t), appKeyPEM(t)
+	h.sm.Seed(gcp.ProjectSecretID(initProjectName, config.GitHubAppKeySecret), nil, []byte(project))
+	h.sm.Seed(ids["acme/a"], nil, []byte(own))
+	h.sm.AllowAccess()
+
+	h.copyNow(t)
+	got := string(h.sm.Latest(h.bundle))
+	if !strings.Contains(got, strings.Split(project, "\n")[1]) || strings.Contains(got, strings.Split(own, "\n")[1]) {
+		t.Error("the project-wide key did not win")
+	}
+}
+
+func TestGitCopyGitHubAppKeyEmptyProvider(t *testing.T) {
+	h := newGitCopyRig(t, copyBundleSeed(t), "")
+	ids := gitCopyAppRepos(t, h, map[string]localcfg.Repo{"acme/a": {GitHubAppID: "7"}})
+	h.sm.Seed(ids["acme/a"], nil, []byte(appKeyPEM(t)))
+	h.sm.AllowAccess()
+
+	h.copyNow(t)
+	if !strings.Contains(string(h.sm.Latest(h.bundle)), config.GitHubAppKeySecret+":") {
+		t.Error("a repository with no provider and an App ID was not treated as GitHub")
+	}
+}
+
+func TestGitCopyNoAppKeyAnywhere(t *testing.T) {
+	h := newGitCopyRig(t, copyBundleSeed(t), "")
+	gitCopyAppRepos(t, h, map[string]localcfg.Repo{"acme/a": {Provider: "github"}})
+	h.sm.AllowAccess()
+
+	h.copyNow(t)
+	if out := h.out.String(); !strings.Contains(out, "creds set "+config.GitHubAppKeySecret) {
+		t.Errorf("out = %q, want the line naming creds set", out)
+	}
+}
+
+func TestGitCopyAgentSessionNamesOwner(t *testing.T) {
+	h := newGitCopyRig(t, copyBundleSeed(t), "")
+	noTerminal(t)
+	t.Setenv(agentMarkers[0], "1")
+	_, err := gitCopyRead(context.Background(), h.eng)
+	skip, ok := copySkipOf(err)
+	if !ok || !strings.Contains(skip.reason, "run fugaro update yourself") {
+		t.Fatalf("got %v, want a skip naming the owner's own update", err)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/task"
+	"gopkg.in/yaml.v3"
 )
 
 // The copy of this installation's git values into the credentials service's
@@ -268,6 +269,10 @@ func gitCopyRead(ctx context.Context, e *initEngine) (*gitCopyPlan, error) {
 			return nil, gitCopyUnreadable(err)
 		}
 	}
+	if err := gitCopyRepoAppKey(ctx, p, root, consider); err != nil {
+		p.release()
+		return nil, gitCopyUnreadable(err)
+	}
 	for _, repo := range bbRepos {
 		c := &gitCopy{logical: config.BitbucketSecret, container: gcp.SecretID(slugs[repo], config.BitbucketSecret), kind: credsvc.KindGit, repo: repo}
 		covered := false
@@ -308,6 +313,91 @@ func gitCopyRead(ctx context.Context, e *initEngine) (*gitCopyPlan, error) {
 		}
 	}
 	return p, nil
+}
+
+// gitCopyIsGitHub counts a repository with no provider and a recorded App ID
+// as GitHub: only a GitHub repository has one.
+func gitCopyIsGitHub(r localcfg.Repo) bool {
+	return r.Provider == "github" || r.Provider == "" && r.GitHubAppID != ""
+}
+
+// gitCopyRepoAppKey copies the first per-repository App key, in repository
+// order, when neither the project-wide container nor the bundle holds one (the
+// bundle carries a single key). The project-wide copy, if any, is already in
+// p.copies.
+func gitCopyRepoAppKey(ctx context.Context, p *gitCopyPlan, root *yaml.Node, consider func(*gitCopy) error) error {
+	if _, has := bundleNodeValue(root, config.GitHubAppKeySecret); has || slices.ContainsFunc(p.copies, func(c *gitCopy) bool { return c.key == config.GitHubAppKeySecret }) {
+		return nil
+	}
+	var repos []string
+	for _, repo := range slices.Sorted(maps.Keys(p.lc.Repos)) {
+		if gitCopyIsGitHub(p.lc.Repos[repo]) {
+			repos = append(repos, repo)
+		}
+	}
+	if len(repos) == 0 {
+		return nil
+	}
+	container := func(repo string) (string, error) {
+		slug, err := task.Slug("github", repo)
+		if err != nil {
+			return "", userErr("%s: %v; nothing was copied", safetext.Field(repo), err)
+		}
+		return gcp.SecretID(slug, config.GitHubAppKeySecret), nil
+	}
+	var first *gitCopy
+	var from string
+	for _, repo := range repos {
+		id, err := container(repo)
+		if err != nil {
+			return err
+		}
+		c := &gitCopy{key: config.GitHubAppKeySecret, logical: config.GitHubAppKeySecret, container: id, kind: credsvc.KindGitHubApp}
+		if err := consider(c); err != nil {
+			return err
+		}
+		if len(p.copies) > 0 && p.copies[len(p.copies)-1] == c {
+			first, from = c, repo
+			break
+		}
+	}
+	if first == nil {
+		p.lines = append(p.lines, "no GitHub App key was found: run "+selfCommand()+" creds set "+config.GitHubAppKeySecret)
+		return nil
+	}
+	if first.value == nil {
+		return nil
+	}
+	differ := false
+	var stuck []string
+	for _, repo := range repos {
+		if repo == from {
+			continue
+		}
+		id, err := container(repo)
+		if err != nil {
+			return err
+		}
+		v, _, found, err := copyContainerNewest(ctx, p.store, keyCopy{container: config.GitHubAppKeySecret}, id)
+		if err != nil {
+			return err
+		}
+		if found && !bytes.Equal(v, first.value) {
+			differ = true
+		}
+		clear(v)
+		if a := p.lc.Repos[repo].GitHubAppID; a != "" && a != p.lc.Repos[from].GitHubAppID {
+			stuck = append(stuck, repo)
+		}
+	}
+	if differ {
+		line := "copied the GitHub App key of " + safetext.Field(from) + "; other repositories hold a different one"
+		if len(stuck) > 0 {
+			line += ", and " + safetext.Field(strings.Join(stuck, ", ")) + " cannot mint: run " + selfCommand() + " creds set " + config.GitHubAppKeySecret
+		}
+		p.lines = append(p.lines, line)
+	}
+	return nil
 }
 
 // copyContainerHolds says whether a container holds a readable version; the
