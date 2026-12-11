@@ -367,7 +367,7 @@ Exit 1 when a check fails, with the one-line fix to run.`,
 	cmd.Flags().StringVar(&dir, "dir", ".", "a directory in the checkout, for the plugin wiring")
 	cmd.Flags().BoolVar(&plugin, "plugin", false, "check only the plugin's wiring (offline, no credentials)")
 	cmd.Flags().BoolVar(&offline, "offline", false, "check the update class's local checks and record a skip for each check that needs a credential or the network: no cloud call, no network call, no secret read (the session-start check the skills run)")
-	cmd.Flags().BoolVar(&checkApp, "check-github-app", false, "also check each recorded GitHub App is installed with the permissions runs ask for: reads the App's private key from Secret Manager with your own credentials, in memory only, for one signed token (refused in a coding agent's session; GODEBUG=http2debug would print the token, so unset it)")
+	cmd.Flags().BoolVar(&checkApp, "check-github-app", false, "also check each recorded GitHub App is installed with the permissions runs ask for: the credentials service asks GitHub as the App and answers a verdict (refused in a coding agent's session)")
 	cmd.Flags().BoolVar(&checkBitbucketToken, "check-bitbucket-token", false, "also check the credentials service's bundle holds a Bitbucket token and that Bitbucket still accepts every token it holds: reads the bundle with your own credentials, in memory only, for one GET /repositories/<repo> per proxied repository, with the token that repository's runs are served by (refused in a coding agent's session; GODEBUG=http2debug would print the token, so unset it)")
 	cmd.Flags().BoolVar(&strict, "strict", false, "fail the command on a warning, not only an error: the plugin this machine does not have, a run that launched without the project layer (CI mode)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable output")
@@ -670,7 +670,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	}
 
 	if checkApp {
-		o.Checks = append(o.Checks, doctorGitHubApps(ctx, lc, cmd.ErrOrStderr())...)
+		o.Checks = append(o.Checks, doctorGitHubApps(ctx, lc)...)
 	}
 
 	o.Checks = append(o.Checks, doctorBaseImage(lc), doctorCosign(lc))
@@ -1335,11 +1335,10 @@ func doctorCosign(lc *localcfg.Config) doctorCheck {
 }
 
 // doctorGitHubApps is the GitHub App pre-check (githubapp.go), only behind
-// --check-github-app, for the GitHub
-// repositories the local config records with an App: the checkout's own when
+// --check-github-app, for the GitHub repositories the local config records with an App: the checkout's own when
 // doctor runs in one, else each of them. A check that could not be made is a
 // warning that does not claim the App is fine.
-func doctorGitHubApps(ctx context.Context, lc *localcfg.Config, notice io.Writer) []doctorCheck {
+func doctorGitHubApps(ctx context.Context, lc *localcfg.Config) []doctorCheck {
 	var repos []string
 	for name, r := range lc.Repos {
 		if r.Provider == gitprov.KindGitHub && r.GitHubAppID != "" {
@@ -1358,15 +1357,7 @@ func doctorGitHubApps(ctx context.Context, lc *localcfg.Config, notice io.Writer
 			continue
 		}
 		id := "github-app:" + repo
-		// The key this check signs with is the project's own github-app-key
-		// secret and nothing else (D3815): a catalog build belongs to the
-		// project, so no repository has a build account whose grant could
-		// disagree with the resolution, and the name is project-scoped by
-		// default. A key the project has stored nowhere is appUnknown, from
-		// checkGitHubApp below.
-		logical := config.GitHubAppKeySecret
-		keyID, _ := infra.ProjectSecretCandidate(lc, logical, repo)
-		c := checkGitHubApp(ctx, lc, repo, lc.Repos[repo].GitHubAppID, appKeySource{Read: true, SecretID: keyID, Notice: notice})
+		c := checkGitHubApp(ctx, lc, repo, lc.Repos[repo].GitHubAppID)
 		switch c.Verdict {
 		case appFine:
 			out = append(out, doctorCheck{ID: id, OK: true})
