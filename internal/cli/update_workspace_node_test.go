@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
@@ -321,7 +322,7 @@ func TestUpdateNamesAnUnshareWhenRunsAreInFlight(t *testing.T) {
 		t.Helper()
 		f := newProjectFixture(t, wsOwnerTable+wsOwnerCap+wsOwnerShared)
 		f.db.Set(projectpolicy.PathWorkspaceCredentials("aurora"), node)
-		f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}})
+		f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app", "updatedAt": time.Now().UnixMilli()}}})
 		h := newMigrationRig(t, f, &initOptions{})
 		h.s.e.announceRunsInFlight(context.Background())
 		return wsInFlightNote(t, h.out.String())

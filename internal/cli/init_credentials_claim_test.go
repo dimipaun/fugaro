@@ -193,13 +193,16 @@ func TestCredentialsPhaseTwoGateCountsTheRunsFromBeforeTheClaimDeploy(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	beat := time.Now().UnixMilli()
 	seedRunsInFlight(t, r, map[string]budget.AgentEntry{
 		// Before the record, and dateless: both count.
-		"20260101-040000-1111": {Repo: "acme/sandbox", Stage: "implement", StartedAt: at.Add(-time.Hour).UnixMilli()},
-		"20260101-050000-2222": {Repo: "acme/sandbox", Stage: "implement"},
+		"20260101-040000-1111": {Repo: "acme/sandbox", Stage: "implement", StartedAt: at.Add(-time.Hour).UnixMilli(), UpdatedAt: beat},
+		"20260101-050000-2222": {Repo: "acme/sandbox", Stage: "implement", UpdatedAt: beat},
+		// A heartbeat gone cold is a run that ended without deleting its entry.
+		"20260101-060000-4444": {Repo: "acme/sandbox", Stage: "implement", StartedAt: at.Add(-time.Hour).UnixMilli(), UpdatedAt: beat - int64(time.Hour/time.Millisecond)},
 		// After it: a run minted by the claim-signing service itself, which the
 		// phase-2 service serves.
-		"20260103-040000-3333": {Repo: "acme/sandbox", Stage: "implement", StartedAt: at.Add(time.Hour).UnixMilli()},
+		"20260103-040000-3333": {Repo: "acme/sandbox", Stage: "implement", StartedAt: at.Add(time.Hour).UnixMilli(), UpdatedAt: beat},
 	})
 
 	out, errOut, err := executeStdin(t, "", "update")
@@ -276,10 +279,12 @@ func TestCredentialsPhaseTwoGateCountsARunStillLaunching(t *testing.T) {
 	fakeRunsBucket(t)
 	seedCredentialsService(t, r, oldCredentialsRef("1.2.3"))
 	seedRepoClaimDeploy(t, r)
-	at, err := time.Parse(time.RFC3339, repoClaimDeployAt)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The deploy is ahead of the launches so that a recent one is "before" it
+	// and still inside the launch grace.
+	at := time.Now().UTC().Add(10 * time.Minute)
+	rewriteRigConfig(t, r, func(lc *localcfg.Config) {
+		lc.CredentialsService.RepoClaimDeployedAt = at.Format(time.RFC3339)
+	})
 	slug, err := task.Slug("bitbucket", "acme/sandbox")
 	if err != nil {
 		t.Fatal(err)
@@ -287,12 +292,17 @@ func TestCredentialsPhaseTwoGateCountsARunStillLaunching(t *testing.T) {
 	// The runs were minted just now, so the walk's own window (backend.MaxRunTime
 	// plus its slack) lists them.
 	mint := time.Now().UTC().Format("20060102-150405")
-	seedLaunchedRun(t, slug, mint+"-aa01", at.Add(-time.Hour), "")
-	seedLaunchedRun(t, slug, mint+"-aa02", at.Add(-time.Hour), "")
+	seedLaunchedRun(t, slug, mint+"-aa01", at.Add(-11*time.Minute), "")
+	seedLaunchedRun(t, slug, mint+"-aa02", at.Add(-11*time.Minute), "")
 	seedLaunchedRun(t, slug, mint+"-aa03", at.Add(time.Hour), "")
-	seedLaunchedRun(t, slug, mint+"-aa04", at.Add(-time.Hour), runstore.StatusSucceeded)
+	seedLaunchedRun(t, slug, mint+"-aa04", at.Add(-11*time.Minute), runstore.StatusSucceeded)
+	// Runs that died long ago: a record stuck at running or never written, and
+	// a registry entry whose heartbeat went cold. None is in flight.
+	seedLaunchedRun(t, slug, mint+"-aa05", at.Add(-3*time.Hour), "")
+	seedLaunchedRun(t, slug, mint+"-aa06", at.Add(-3*time.Hour), runstore.StatusRunning)
 	seedRunsInFlight(t, r, map[string]budget.AgentEntry{
-		mint + "-aa02": {Repo: "acme/sandbox", Stage: "implement", StartedAt: at.Add(time.Hour).UnixMilli()},
+		mint + "-aa02": {Repo: "acme/sandbox", Stage: "implement", StartedAt: at.Add(time.Hour).UnixMilli(), UpdatedAt: time.Now().UnixMilli()},
+		mint + "-aa05": {Repo: "acme/sandbox", Stage: "implement", StartedAt: at.Add(-3 * time.Hour).UnixMilli(), UpdatedAt: at.Add(-3 * time.Hour).UnixMilli()},
 	})
 
 	out, errOut, err := executeStdin(t, "", "update")

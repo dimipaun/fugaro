@@ -821,7 +821,7 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 			if tc.creds != nil {
 				f.db.Set(projectpolicy.PathWorkspaceCredentials("aurora"), tc.creds)
 			}
-			f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}})
+			f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app", "updatedAt": time.Now().UnixMilli()}}})
 			h := newMigrationRig(t, f, &initOptions{})
 			if tc.managed {
 				h.managedGate()
@@ -1647,7 +1647,7 @@ func TestUpdateNamesTheStepsThatReachAPersonalRun(t *testing.T) {
 		}
 		rewriteProjectConfig(t, f, wsPin+"personal_workspace_tokens: false\n")
 		f.db.Set(budget.PathMode, budget.ModeEnforce)
-		f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}})
+		f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app", "updatedAt": time.Now().UnixMilli()}}})
 		h := newMigrationRig(t, f, &initOptions{})
 		h.s.e.announceRunsInFlight(context.Background())
 
@@ -1675,7 +1675,7 @@ func TestUpdateNamesTheStepsThatReachAPersonalRun(t *testing.T) {
 		f.db.Set(projectpolicy.PathShared(), json.RawMessage(fmt.Sprintf(
 			`{"version":%d,"budget":{"mode":"enforce"},"personal_workspace_tokens":true}`, v)))
 		f.db.Set(budget.PathMode, budget.ModeEnforce)
-		f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}})
+		f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app", "updatedAt": time.Now().UnixMilli()}}})
 		h := newMigrationRig(t, f, &initOptions{})
 		h.s.e.announceRunsInFlight(context.Background())
 
@@ -1706,7 +1706,7 @@ func TestUpdateNamesTheStepsThatReachAPersonalRun(t *testing.T) {
 		}
 		f.db.Set(path, json.RawMessage(roster))
 		f.db.Set(budget.PathMode, budget.ModeEnforce)
-		f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}})
+		f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app", "updatedAt": time.Now().UnixMilli()}}})
 		h := newMigrationRig(t, f, &initOptions{})
 		h.s.e.announceRunsInFlight(context.Background())
 
@@ -1757,7 +1757,7 @@ func TestUpdateNamesTheStepsThatReachAPersonalRun(t *testing.T) {
 		}
 		f.db.Set(path, json.RawMessage(roster))
 		f.db.Set(budget.PathMode, budget.ModeEnforce)
-		f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}})
+		f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app", "updatedAt": time.Now().UnixMilli()}}})
 		h := newMigrationRig(t, f, &initOptions{})
 		h.s.e.announceRunsInFlight(context.Background())
 

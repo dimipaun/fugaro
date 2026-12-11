@@ -324,6 +324,10 @@ func (e *initEngine) runsLaunchedInFlight(ctx context.Context) ([]launchedRun, e
 	return e.launchedRuns, e.launchedErr
 }
 
+// launchGrace is how long a launched run may go with no heartbeat in the
+// registry and still be a run between its launch and its bootstrap.
+const launchGrace = 30 * time.Minute
+
 // launchedRuns is every run the runs bucket still holds a launch record for
 // inside the window a run can be in flight for, with the launch record's own
 // time: the half of the runs in flight the registry is short of. A run's
@@ -372,7 +376,14 @@ func launchedRuns(ctx context.Context, lc *localcfg.Config) ([]launchedRun, erro
 			if err != nil {
 				return nil, err
 			}
-			if rec, err := runstore.Open(b.Bucket, slug, runID).ReadRecord(ctx); err == nil && rec.Status.Terminal() {
+			rec, err := runstore.Open(b.Bucket, slug, runID).ReadRecord(ctx)
+			if err == nil && rec.Status.Terminal() {
+				continue
+			}
+			// Past the grace a run is in flight only through a fresh registry
+			// entry (inFlightRegistry): a record stuck at running or never
+			// written is a run that died, which `runs ls` does not list either.
+			if (err == nil || errors.Is(err, runstore.ErrNotFound)) && !launch.LaunchedAt.IsZero() && time.Since(launch.LaunchedAt) > launchGrace {
 				continue
 			}
 			out = append(out, launchedRun{slug: slug, runID: runID, at: launch.LaunchedAt})

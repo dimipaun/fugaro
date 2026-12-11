@@ -275,6 +275,14 @@ func (s *Sweeper) isLive(ix executionIndex, slug, run string, e AgentEntry, now 
 			return true
 		}
 	}
+	return EntryFresh(e, now, stale)
+}
+
+// EntryFresh is the one test of whether a registry entry's own heartbeat (its
+// start, before the first) is recent enough for it to be a run in flight; the
+// sweep, the run index and the update's count all ask it, so no view has its
+// own idea of "running".
+func EntryFresh(e AgentEntry, now time.Time, stale time.Duration) bool {
 	hb := e.UpdatedAt
 	if hb == 0 {
 		hb = e.StartedAt
