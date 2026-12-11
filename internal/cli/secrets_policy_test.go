@@ -222,7 +222,6 @@ func TestSecretsSetPolicyRefusesWhatItCannotWrite(t *testing.T) {
 		{"a workflow secret's name", []string{"secrets", "set", "deploy-token", "--allow-data-to", "acme/web"}, "workflow_secrets"},
 		{"a repository that is not owner/name", []string{"secrets", "set", "bitbucket-token", "--allow-data-to", "acme"}, "must be a repository as owner/name"},
 		{"an owner wildcard", []string{"secrets", "set", "bitbucket-token", "--allow-data-to", "*/app"}, "the owner segment must be literal"},
-		{"proxy on a name that is not the Bitbucket token", []string{"secrets", "set", "claude-oauth-token", "--proxy"}, "the Bitbucket token's switch"},
 		{"--repo", []string{"secrets", "set", "bitbucket-token", "--proxy", "--repo", "acme/app"}, "--repo and the policy flags name different things"},
 		{"both edits at once", []string{"secrets", "set", "bitbucket-token", "--proxy", "--allow-data-to", "acme/web"}, "two different edits"},
 	}

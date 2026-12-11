@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -421,8 +420,7 @@ func secretsRmDryRun(o secretsRmOptions, block, name string, old []byte) *settin
 // secretsEntryFields renders NAME's own members in the block the run removes,
 // the one way the dry run's old and new carry an entry: one field=value pair
 // each, sorted by field and comma-separated. A value has no member here and
-// never has — the entry holds an allow-list and, in the reserved names' block
-// alone, a switch, and this is the whole of it.
+// never has — the entry holds an allow-list, and this is the whole of it.
 func secretsEntryFields(data []byte, block, name string) string {
 	lc, err := localcfg.Parse(data)
 	if err != nil {
@@ -438,9 +436,6 @@ func secretsEntryFields(data []byte, block, name string) string {
 	var pairs []string
 	if len(entry.AllowDataTo) > 0 {
 		pairs = append(pairs, "allow_data_to="+strings.Join(entry.AllowDataTo, ", "))
-	}
-	if entry.ProxyStated() {
-		pairs = append(pairs, "proxy="+strconv.FormatBool(*entry.Proxy))
 	}
 	return strings.Join(pairs, ", ")
 }

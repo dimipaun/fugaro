@@ -126,7 +126,7 @@ func newBrokeringRig(t *testing.T) *brokeringRig {
 func newBrokeringDirectRig(t *testing.T) *brokeringRig {
 	t.Helper()
 	r := newBrokeringCheckout(t, true)
-	addLocalLines(t, r.doctorRig, "repos:\n  workspace-a/repo-a: { provider: bitbucket, workflows: [app] }\n")
+	addLocalLines(t, r.doctorRig, "repos:\n  workspace-a/repo-a: { provider: bitbucket, workflows: [app] }\nproject_secrets:\n  bitbucket-token: { allow_data_to: [workspace-a/other] }\n")
 	putProjectSecret(t, r.sm, "aurora", config.BitbucketSecret, []byte("bundle-token-value"))
 	return r
 }
@@ -1224,7 +1224,7 @@ func TestDoctorBrokeringBundleBitbucketToken(t *testing.T) {
 		if len(cs) != 1 || cs[0].OK || cs[0].Severity != "warning" {
 			t.Fatalf("bundle-bitbucket-token = %+v, want one warning", cs)
 		}
-		if !strings.Contains(cs[0].Problem, config.BitbucketSecret) || !strings.Contains(cs[0].Problem, "proxy: true") {
+		if !strings.Contains(cs[0].Problem, config.BitbucketSecret) || !strings.Contains(cs[0].Problem, "admitted") {
 			t.Errorf("the warning does not name the credential and the proxy: %q", cs[0].Problem)
 		}
 		if !strings.Contains(cs[0].Fix, "creds set "+config.BitbucketSecret) {
@@ -1853,7 +1853,7 @@ func TestDoctorBrokeringBitbucketDirect(t *testing.T) {
 		if !strings.Contains(cs[0].Problem, "not proxied") || !strings.Contains(cs[0].Problem, config.BitbucketSecret) {
 			t.Errorf("the line does not say what the repository holds: %q", cs[0].Problem)
 		}
-		if !strings.Contains(cs[0].Fix, "proxy: true") || !strings.Contains(cs[0].Fix, "update in") {
+		if !strings.Contains(cs[0].Fix, "allow_data_to") || !strings.Contains(cs[0].Fix, "update in") {
 			t.Errorf("the fix does not name the opt-in and the re-apply: %q", cs[0].Fix)
 		}
 	})

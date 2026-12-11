@@ -1008,18 +1008,7 @@ func resolve(in Inputs) (*repoCtx, error) {
 // no block", which proxies nothing either but does judge an entry that says
 // otherwise.
 //
-// The refusal is the flip's one place where the two documents can disagree,
-// and it is worth a refusal rather than a precedence rule: the entry is what
-// `fugaro project policy publish` derives the node's block from, so a local
-// entry that proxies a repository the node does not (or stopped proxying one
-// it does) means the next publish from this config would move the fact under a
-// running installation — the runs would read one answer and the next update
-// another. Both fixes are named, because both are legitimate: publish the
-// config the entry is in, or correct the entry to say what the node says.
-//
-// An entry that is not there is not a disagreement: the node is then the only
-// answer, and it is the answer this fact takes. Neither is an entry judged
-// while the opt-in is off, or when no node was read.
+// The local project_secrets entry is not consulted: the node is the one source.
 //
 // Nor is a GitHub repository's, and the provider check below is what says so.
 // The node's allow_repos is bitbucket-qualified by construction
@@ -1048,21 +1037,7 @@ func (c *repoCtx) resolveBitbucketProxied() error {
 	}
 	c.bitbucketProxied = nodeProxies
 
-	entry, hasEntry := c.lc.ProjectSecrets[config.BitbucketSecret]
-	if !hasEntry {
-		return nil
-	}
-	localProxies := entry.Proxying() && entry.AllowsData(c.in.Repo)
-	if localProxies == nodeProxies {
-		return nil
-	}
-	says := func(proxied bool) string {
-		if proxied {
-			return "admits it with proxy: true"
-		}
-		return "does not admit it with proxy: true"
-	}
-	return userErr("the local config's project_secrets.%s entry and the project's published policy disagree about %s: the entry %s, and the published node %s. Whether a repository's git credential is brokered has one source, the published node, because that node is what the credentials service reads when the repository's job asks it for the token — so make the two agree: publish this config with 'fugaro project policy publish', which derives the node's bitbucket_token block from this entry, or correct the entry to say what the node says", config.BitbucketSecret, c.in.Repo, says(localProxies), says(nodeProxies))
+	return nil
 }
 
 // buildServes is whether the credentials service serves the secrets of class
