@@ -5,27 +5,44 @@
   "nodes": [
     {
       "id": "T1",
-      "title": "lists load",
+      "title": "fugaro.yaml version 2",
       "run": null,
       "version": null,
-      "tier": "small",
+      "tier": "medium",
       "size": 2,
       "footprint": {
         "prediction": true,
         "paths": [
+          "internal/config/versions.go",
           "internal/config/commands.go",
           "internal/config/config.go",
           "internal/config/validate.go",
-          "internal/config/commands_test.go"
+          "internal/config/commands_test.go",
+          "internal/config/versions_test.go"
         ]
       }
     },
     {
       "id": "T2",
-      "title": "the schemas take a list",
+      "title": "the project layer's version 2",
       "run": null,
       "version": null,
-      "tier": "trivial",
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/layer.go",
+          "internal/config/layer_commands_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "the schemas",
+      "run": null,
+      "version": null,
+      "tier": "small",
       "size": 1,
       "footprint": {
         "prediction": true,
@@ -37,25 +54,8 @@
       }
     },
     {
-      "id": "T3",
-      "title": "settings reads and sets a list",
-      "run": null,
-      "version": null,
-      "tier": "small",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/settings/meta_workflows.go",
-          "internal/settings/meta_layer.go",
-          "internal/cli/settings_set.go",
-          "internal/cli/settings_commands_list_test.go"
-        ]
-      }
-    },
-    {
       "id": "T4",
-      "title": "update rewrites the project layer",
+      "title": "writers write lists",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -63,33 +63,18 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/cli/update_layer_commands.go",
-          "internal/cli/update_layer_commands_test.go",
-          "internal/cli/update.go"
+          "internal/cli/settings_set.go",
+          "internal/cli/settings_read.go",
+          "internal/cli/workflow.go",
+          "internal/config/example.yaml",
+          "internal/cli/command_lists_writers_test.go",
+          "website/content/cli-reference.md"
         ]
       }
     },
     {
       "id": "T5",
-      "title": "fixtures to lists",
-      "run": null,
-      "version": null,
-      "tier": "medium",
-      "size": 3,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "testdata/config/**",
-          "testdata/project-layer/**",
-          "testdata/fixture-repo/**",
-          "plugin/testdata/**",
-          "internal/*/**/*_test.go"
-        ]
-      }
-    },
-    {
-      "id": "T6",
-      "title": "docs to lists",
+      "title": "docs and skills",
       "run": null,
       "version": null,
       "tier": "small",
@@ -98,29 +83,46 @@
         "prediction": true,
         "paths": [
           "README.md",
-          "plugin/skills/setup/reference/services-and-images.md",
+          "plugin/skills/setup/SKILL.md",
+          "plugin/skills/setup/reference/*.md",
+          "plugin/skills/working/reference/launch.md",
+          "plugin/skills/landing/SKILL.md",
           "docs/layered-config/*",
           "docs/secrets-brokering/*",
-          "website/src/**"
+          "website/src/**",
+          "website/test/*.mjs"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "the notice names what to change",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor_config_version.go",
+          "internal/cli/doctor_config_version_commands_test.go",
+          "docs/releases/*"
         ]
       }
     },
     {
       "id": "T7",
-      "title": "strings are refused",
+      "title": "Check 1120's script",
       "run": null,
       "version": null,
-      "tier": "medium",
-      "size": 2,
+      "tier": "small",
+      "size": 1,
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/config/commands.go",
-          "internal/config/commands_test.go",
-          "schemas/fugaro.schema.json",
-          "schemas/project-layer.schema.json",
-          "internal/cli/command_string_refused_test.go",
-          "docs/releases/*"
+          "scripts/live-checks/check-1120-command-lists.sh",
+          "scripts/live-checks/check-1120-command-lists_test.sh",
+          "docs/gcp-live-checklist.md"
         ]
       }
     },
@@ -137,83 +139,48 @@
           "fugaro.yaml"
         ]
       }
-    },
-    {
-      "id": "T9",
-      "title": "Check 1120's script",
-      "run": null,
-      "version": null,
-      "tier": "small",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "scripts/check-1120.sh",
-          "docs/gcp-live-checklist.md"
-        ]
-      }
     }
   ],
   "edges": [
     {
-      "task": "T3",
+      "task": "T2",
       "needs": "T1",
-      "reason": "kept: behaviour; the write is validated by the loader, which must accept a list"
+      "reason": "kept: behaviour; reuses T1's decoder and upgrader, a contract would be most of T1"
     },
     {
       "task": "T4",
       "needs": "T1",
-      "reason": "kept: behaviour; the rewritten layer must load"
+      "reason": "kept: behaviour; what it writes is validated by T1's loader"
     },
     {
       "task": "T5",
       "needs": "T1",
-      "reason": "kept: behaviour; a list fixture must load"
+      "reason": "kept: behaviour; docs tests parse the examples through the loader"
     },
     {
       "task": "T6",
       "needs": "T1",
-      "reason": "kept: behaviour; docs tests parse the examples through the loader"
+      "reason": "kept: behaviour; the notice reads T1's SupportedVersions row"
     },
     {
       "task": "T7",
       "needs": "T1",
-      "reason": "kept: one file; it edits T1's decoder"
+      "reason": "kept: behaviour; the script asserts T1's loader live"
     },
     {
       "task": "T7",
       "needs": "T2",
-      "reason": "kept: one file; it edits T2's schemas"
-    },
-    {
-      "task": "T7",
-      "needs": "T3",
-      "reason": "kept: behaviour; no string may be left"
-    },
-    {
-      "task": "T7",
-      "needs": "T4",
-      "reason": "kept: behaviour; no string may be left in the layer"
-    },
-    {
-      "task": "T7",
-      "needs": "T5",
-      "reason": "kept: behaviour; no string may be left in a fixture"
+      "reason": "kept: behaviour; the script asserts T2's layer live"
     },
     {
       "task": "T7",
       "needs": "T6",
-      "reason": "kept: behaviour; no string may be left in a doc example"
+      "reason": "kept: behaviour; the script asserts T6's notice text"
     },
     {
       "task": "T8",
-      "needs": "T7",
-      "reason": "kept: behaviour; lands after the release's update rebuilt the runner"
-    },
-    {
-      "task": "T9",
-      "needs": "T7",
-      "reason": "kept: behaviour; the script asserts T7's refusal text"
+      "needs": "T1",
+      "reason": "kept: behaviour; lands after the release is installed on every launcher"
     }
   ],
   "decoupling": [],
