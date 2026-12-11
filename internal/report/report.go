@@ -107,6 +107,9 @@ type Outcome struct {
 	// anything, which is every other end a step can have. The two always add up
 	// to Steps.
 	Changed, Unchanged int
+	// Warned counts the steps that ended in Warned. They are unchanged steps
+	// too, so Changed and Unchanged still add up to Steps.
+	Warned int
 	// Elapsed is the run's wall time, read from the injected clock.
 	Elapsed time.Duration
 }
@@ -130,6 +133,7 @@ type Reporter struct {
 	steps      int
 	changed    int
 	unchanged  int
+	warned     int
 	state      State
 	summarised bool
 	// rerunProgram, rerunStep and rerunShown are what a stopped run's closing
@@ -258,7 +262,7 @@ func (r *Reporter) Summary() Outcome {
 	defer r.mu.Unlock()
 	r.stopSpinner()
 	r.spinPaused = false
-	o := Outcome{State: r.state, Steps: r.steps, Changed: r.changed, Unchanged: r.unchanged, Elapsed: r.o.Now().Sub(r.start)}
+	o := Outcome{State: r.state, Steps: r.steps, Changed: r.changed, Unchanged: r.unchanged, Warned: r.warned, Elapsed: r.o.Now().Sub(r.start)}
 	if !r.summarised && o.Steps > 0 {
 		logged, shown := r.closingLine(o)
 		r.logLine(logged + "\n")
@@ -341,8 +345,9 @@ type Step struct {
 	shown string
 	// since is when the step went up: the line in flight carries how long the
 	// step has been running, read from it.
-	since time.Time
-	ended bool // guarded by r.mu
+	since  time.Time
+	ended  bool // guarded by r.mu
+	warned bool // set by Warned before end; guarded by r.mu
 }
 
 // label is the name the step's own line carries on the screen.
@@ -410,6 +415,16 @@ func (s *Step) Wrote(lines []string) {
 // is why. A skipped step is neither a failure nor a step the user owes.
 func (s *Step) Skipped(reason string) {
 	s.end(glyphSkipped, colourSkipped, Done, " ", reason, nil, cutReason, false)
+}
+
+// Warned ends the step with a warning mark: it ran and said something the
+// person should read, which is not a failure and not a change. The exit code
+// stays 0; the closing line counts it.
+func (s *Step) Warned(reason string) {
+	s.r.mu.Lock()
+	s.warned = true
+	s.r.mu.Unlock()
+	s.end(glyphWarned, colourWarning, Done, " ", reason, nil, cutReason, false)
 }
 
 // reasonView is what end puts on the screen for a step's reason under the
@@ -611,6 +626,9 @@ func (s *Step) begin(state State, changed bool) bool {
 	} else {
 		r.unchanged++
 	}
+	if s.warned {
+		r.warned++
+	}
 	if state > r.state {
 		r.state = state
 	}
@@ -802,6 +820,9 @@ func summaryLine(o Outcome) string {
 		return fmt.Sprintf("Failed in %s, %s", elapsedOf(o), steps)
 	default:
 		counts := fmt.Sprintf(" (%d changed, %d unchanged)", o.Changed, o.Unchanged)
+		if o.Warned > 0 {
+			counts = fmt.Sprintf(" (%d changed, %d unchanged, %d warned)", o.Changed, o.Unchanged, o.Warned)
+		}
 		if o.State == Left {
 			return fmt.Sprintf("Left for you in %s, %s%s", elapsedOf(o), steps, counts)
 		}

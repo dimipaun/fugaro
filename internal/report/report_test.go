@@ -747,3 +747,19 @@ func TestSummaryCountsUnchanged(t *testing.T) {
 		t.Errorf("a failed run's closing line carries the split:\n%q", stopped.String())
 	}
 }
+
+func TestReportWarnedStep(t *testing.T) {
+	var out bytes.Buffer
+	r := New(Options{Out: &out, Getenv: noEnv, NoColor: true})
+	r.Step("Copying").Warned("")
+	r.Step("Images").Unchanged("")
+	o := r.Summary()
+	if o.Warned != 1 || o.Unchanged != 2 || o.State != Done {
+		t.Fatalf("Summary is %+v, want 1 warned, 2 unchanged, Done", o)
+	}
+	for _, want := range []string{"⚠ Copying", "(0 changed, 2 unchanged, 1 warned)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+}

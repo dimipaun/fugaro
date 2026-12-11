@@ -772,10 +772,8 @@ func convergeSection(o *initOptions) string {
 // The step runs with the run's own writer diverted, so the lines it printed
 // stand under its own line, whole as the step wrote them (report.Step.Wrote),
 // and a step that printed none ends unchanged. A warning is not a change: these
-// steps warn when a write
-// they meant to make did not land, and the object they could not write is
-// exactly what the run found, so a step that recorded one ends unchanged with
-// its warning printed where it always was.
+// steps warn when a write they meant to make did not land, so a step that
+// recorded one ends warned, with its warning printed where it always was.
 //
 // Outside the update door there is no line to draw: every one of these steps
 // is `update`'s own (each guards on the door itself), so a `setup` run would
@@ -797,9 +795,12 @@ func (e *initEngine) tailStep(name string, run func()) {
 	lines := printedLines(out.String())
 	if len(lines) == 0 || len(r.res.Warnings) > warned {
 		// The warning, or whatever else the step said before it stopped, goes
-		// where it was printed before: the step line above it says the step
-		// ran and changed nothing.
+		// where it was printed before, under the step line.
 		fmt.Fprint(r.w, out.String())
+		if len(r.res.Warnings) > warned {
+			step.Warned("")
+			return
+		}
 		step.Unchanged("")
 		return
 	}

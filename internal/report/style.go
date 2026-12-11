@@ -39,6 +39,7 @@ var (
 	// tick is the step that did change something, and a run a person reads to
 	// see what a repeat update did is read for the difference.
 	glyphUnchanged = glyph{"=", "="}
+	glyphWarned    = glyph{"⚠", "!"}
 )
 
 // The colours are the ANSI sixteen, which every terminal draws and the legacy
