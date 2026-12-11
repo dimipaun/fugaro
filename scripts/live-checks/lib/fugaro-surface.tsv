@@ -1370,7 +1370,6 @@ flag	secret	bool	-h	--help
 flag	secrets	bool	-h	--help
 flag	secrets	bool	-v	--verbose
 flag	secrets allow	bool		--all-repos
-flag	secrets allow	bool		--proxy
 flag	secrets allow	bool	-h	--help
 flag	secrets deny	bool	-h	--help
 flag	secrets ls	bool		--json
@@ -1391,7 +1390,6 @@ flag	secrets rm	value		--region
 flag	secrets set	bool		--dry-run
 flag	secrets set	bool		--json
 flag	secrets set	bool		--project-wide
-flag	secrets set	bool		--proxy
 flag	secrets set	bool	-h	--help
 flag	secrets set	value		--allow-data-to
 flag	secrets set	value		--bitbucket-api-root

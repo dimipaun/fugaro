@@ -53,16 +53,15 @@ func bitbucketProfile() config.JobProfile {
 // written. The mutation is a derivation that writes the raw slug, or one that
 // passes a pattern through Canonical and so refuses the operator's own entry.
 func TestDeriveBitbucketTokenQualifiesTheSlugs(t *testing.T) {
-	profiles := map[string]Profile{DefaultProfileName: {bitbucketProfile()}}
 	secrets := map[string]config.ProjectSecret{
 		config.BitbucketSecret: {AllowDataTo: []string{"Workspace-A/Repo-A", "workspace-a/api-*", "Workspace-A/API-*", "Workspace-A/Repo-A"}},
 	}
-	bn, err := DeriveBitbucketToken(profiles, secrets)
+	bn, err := DeriveBitbucketTokenFor(nil, secrets)
 	if err != nil {
-		t.Fatalf("DeriveBitbucketToken = %v", err)
+		t.Fatalf("DeriveBitbucketTokenFor = %v", err)
 	}
 	if bn == nil {
-		t.Fatal("DeriveBitbucketToken returned no block for an entry that names repositories")
+		t.Fatal("DeriveBitbucketTokenFor returned no block for an entry that names repositories")
 	}
 	// A pattern's name segment is lower-cased the way its owner's is (the
 	// matcher compares segment against segment case-sensitively), so the two
@@ -88,7 +87,7 @@ func TestDeriveBitbucketTokenQualifiesTheSlugs(t *testing.T) {
 	}
 	// A list the CLI's own validation refuses is refused here too, rather than
 	// published (a wildcard owner is every workspace).
-	if _, err := DeriveBitbucketToken(profiles, map[string]config.ProjectSecret{
+	if _, err := DeriveBitbucketTokenFor(nil, map[string]config.ProjectSecret{
 		config.BitbucketSecret: {AllowDataTo: []string{"*/repo-a"}},
 	}); err == nil {
 		t.Error("a wildcard owner in the operator's entry produced a block")
@@ -101,7 +100,7 @@ func TestDeriveBitbucketTokenQualifiesTheSlugs(t *testing.T) {
 		"workspace-a/api-*.git",
 		"workspace-a/" + strings.Repeat("x", MaxPatternLen) + "*",
 	} {
-		_, err := DeriveBitbucketToken(profiles, map[string]config.ProjectSecret{
+		_, err := DeriveBitbucketTokenFor(nil, map[string]config.ProjectSecret{
 			config.BitbucketSecret: {AllowDataTo: []string{slug}},
 		})
 		if err == nil {
@@ -125,12 +124,12 @@ func TestDeriveBitbucketTokenWithoutAProfile(t *testing.T) {
 	secrets := map[string]config.ProjectSecret{
 		config.BitbucketSecret: {AllowDataTo: []string{"workspace-a/repo-a"}, Proxy: config.ProxyFlag(true)},
 	}
-	bn, err := DeriveBitbucketToken(map[string]Profile{}, secrets)
+	bn, err := DeriveBitbucketTokenFor(nil, secrets)
 	if err != nil {
-		t.Fatalf("DeriveBitbucketToken = %v", err)
+		t.Fatalf("DeriveBitbucketTokenFor = %v", err)
 	}
 	if bn == nil {
-		t.Fatal("DeriveBitbucketToken returned no block although project_secrets names a repository")
+		t.Fatal("DeriveBitbucketTokenFor returned no block although project_secrets names a repository")
 	}
 	if !slices.Equal(bn.AllowRepos, []string{"bitbucket/workspace-a/repo-a"}) {
 		t.Errorf("allow_repos = %v, want the qualified slug", bn.AllowRepos)
@@ -148,36 +147,31 @@ func TestDeriveBitbucketTokenWithoutAProfile(t *testing.T) {
 		{"empty list", map[string]config.ProjectSecret{config.BitbucketSecret: {}}},
 		{"another name", map[string]config.ProjectSecret{"anthropic-api-key": {AllowDataTo: []string{"workspace-a/repo-a"}}}},
 	} {
-		bn, err := DeriveBitbucketToken(map[string]Profile{}, tc.secrets)
+		bn, err := DeriveBitbucketTokenFor(nil, tc.secrets)
 		if err != nil {
-			t.Errorf("%s: DeriveBitbucketToken = %v", tc.name, err)
+			t.Errorf("%s: DeriveBitbucketTokenFor = %v", tc.name, err)
 		}
 		if bn != nil {
-			t.Errorf("%s: DeriveBitbucketToken = %+v, want none", tc.name, bn)
+			t.Errorf("%s: DeriveBitbucketTokenFor = %+v, want none", tc.name, bn)
 		}
 	}
 }
 
-// TestBitbucketTokenBlockCarriesProxy: the block carries the operator's
-// per-installation switch, and nothing else writes it: proxy lives on
-// project_secrets.bitbucket-token (config.ProjectSecret), never on a profile,
-// because it is one decision for the whole installation (G3, G9). The
-// mutation is a derivation that drops the switch, which would leave the
-// credentials service reading proxy false on a node the operator turned on.
+// TestBitbucketTokenBlockCarriesProxy: the derived block always says proxy true,
+// whatever the local key says (D3905, D3911).
 func TestBitbucketTokenBlockCarriesProxy(t *testing.T) {
-	profiles := map[string]Profile{DefaultProfileName: {bitbucketProfile()}}
 	for _, proxy := range []bool{false, true} {
-		bn, err := DeriveBitbucketToken(profiles, map[string]config.ProjectSecret{
+		bn, err := DeriveBitbucketTokenFor(nil, map[string]config.ProjectSecret{
 			config.BitbucketSecret: {AllowDataTo: []string{"workspace-a/repo-a"}, Proxy: config.ProxyFlag(proxy)},
 		})
 		if err != nil {
-			t.Fatalf("proxy %v: DeriveBitbucketToken = %v", proxy, err)
+			t.Fatalf("proxy %v: DeriveBitbucketTokenFor = %v", proxy, err)
 		}
 		if bn == nil {
-			t.Fatalf("proxy %v: DeriveBitbucketToken returned no block", proxy)
+			t.Fatalf("proxy %v: DeriveBitbucketTokenFor returned no block", proxy)
 		}
-		if bn.Proxy != proxy {
-			t.Errorf("proxy %v: the block carries %v", proxy, bn.Proxy)
+		if !bn.Proxy {
+			t.Errorf("proxy %v: the block carries false", proxy)
 		}
 	}
 	// The node reads the member back, and an absent one means off: an

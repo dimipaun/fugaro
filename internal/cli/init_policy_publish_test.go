@@ -42,6 +42,7 @@ func staleBudgetNode() map[string]any {
 		"budget":                            map[string]any{"mode": "enforce", "per_run_usd": 9},
 		"allow_repos":                       []string{"bitbucket/acme/other", "github/acme/app"},
 		"accounts":                          fixtureSentinelAccounts(),
+		"bitbucket_token":                   map[string]any{"allow_repos": []string{"bitbucket/acme/other"}, "proxy": true},
 	}
 }
 

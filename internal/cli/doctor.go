@@ -294,14 +294,12 @@ each GitHub App the config records is installed on its repository with the
 permissions Fugaro's runs ask for: that is the one thing that reads a secret's
 value (the App's private key, with your own credentials, held in memory only to
 sign, never printed), and it is refused in a coding agent's session. With
---check-bitbucket-token, in your own terminal, it also reads the credentials
-service's bundle to see which Bitbucket tokens it holds and asks Bitbucket
-whether it still accepts each of them, one GET /repositories/<repo> per proxied
-repository and per token that serves it (the narrowest token covering a
-repository is the one a run of it is served by): a repository no token covers,
-and a token the credential state holds as broken, are named too. That too reads
-a secret's value (with your own credentials, in memory only, never printed) and
-is refused in a coding agent's session.
+--check-bitbucket-token, in your own terminal, it also asks the credentials
+service which Bitbucket tokens it holds and whether Bitbucket still accepts each
+of them: the service holds the tokens and answers a verdict per token, so no
+value reaches this machine (the narrowest token covering a repository is the one
+a run of it is served by); a repository no token covers, and a token the
+credential state holds as broken, are named too. It is refused in a coding agent's session.
 Otherwise it never prints a secret's value and never creates, enables or
 changes anything.
 
@@ -368,7 +366,7 @@ Exit 1 when a check fails, with the one-line fix to run.`,
 	cmd.Flags().BoolVar(&plugin, "plugin", false, "check only the plugin's wiring (offline, no credentials)")
 	cmd.Flags().BoolVar(&offline, "offline", false, "check the update class's local checks and record a skip for each check that needs a credential or the network: no cloud call, no network call, no secret read (the session-start check the skills run)")
 	cmd.Flags().BoolVar(&checkApp, "check-github-app", false, "also check each recorded GitHub App is installed with the permissions runs ask for: the credentials service asks GitHub as the App and answers a verdict (refused in a coding agent's session)")
-	cmd.Flags().BoolVar(&checkBitbucketToken, "check-bitbucket-token", false, "also check the credentials service's bundle holds a Bitbucket token and that Bitbucket still accepts every token it holds: reads the bundle with your own credentials, in memory only, for one GET /repositories/<repo> per proxied repository, with the token that repository's runs are served by (refused in a coding agent's session; GODEBUG=http2debug would print the token, so unset it)")
+	cmd.Flags().BoolVar(&checkBitbucketToken, "check-bitbucket-token", false, "also ask the credentials service which Bitbucket tokens it holds and whether Bitbucket still accepts each: one verdict per token, no value read here (refused in a coding agent's session)")
 	cmd.Flags().BoolVar(&strict, "strict", false, "fail the command on a warning, not only an error: the plugin this machine does not have, a run that launched without the project layer (CI mode)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print machine-readable output")
 	cmd.Flags().BoolVar(&showAll, "all", false, "print every check, the informational and audit lines included")

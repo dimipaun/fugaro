@@ -2001,7 +2001,7 @@ func ProjectSecretCandidate(lc *localcfg.Config, logical, repo string) (id strin
 // of its own:
 //
 //   - bitbucket_token is the only block of the node that is derived from
-//     project_secrets (projectpolicy.DeriveBitbucketToken), so it is the only
+//     project_secrets (projectpolicy.DeriveBitbucketTokenFor), so it is the only
 //     name the node can answer for at all. Every other name's allow-list lives
 //     in a local file and nowhere else, and a name the node does not carry
 //     must not be read as one that admits nobody -- the local sources above

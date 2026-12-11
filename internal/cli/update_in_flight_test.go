@@ -531,94 +531,6 @@ func TestRunInFlightSurvivesPolicyBump(t *testing.T) {
 	run.laterWrites(t, r)
 }
 
-// TestUpdateLeavesARunInFlightRunningThroughTheProxySwitch is S6's converge
-// case (the review of 2026-11-18 found the family had none): an installation one
-// release behind, a run of the project's repository in flight, the credentials
-// service deployed with a workspace token in its bundle, and the S6 flip really
-// turning — the bundle is R7's gate, so a fixture without a token in it would
-// name a step that then held itself back.
-//
-// The claim is the owner's requirement of 2026-11-09 read over the step that
-// moves the credential: the update converges, the switch and the block it
-// implies land in the same run, and every write the run in flight makes
-// afterwards still lands — its lease, the ledger and counters, and its record in
-// the runs bucket. The run computed proxiedness once, at bootstrap, so nothing
-// of it moves; what this step changes is where the repository's jobs are
-// admitted by (the address), and the mount comes off on a later update.
-func TestUpdateLeavesARunInFlightRunningThroughTheProxySwitch(t *testing.T) {
-	r := newConvergeRig(t, v7Node())
-	// The credentials service, as the release behind deployed it — the flip
-	// needs a service to forward from, and turns nothing on without one — and
-	// the workspace token its bundle holds, which R7's gate reads. The block goes
-	// in before the copy the doors read is taken: the rig cleared FUGARO_CONFIG,
-	// so the config they read and write is the installation's own file in the XDG
-	// projects directory, and registerInstallation is what puts this one there.
-	r.appendConfig(t, "credentials_service: { url: "+credentialsServiceURL+" }\n")
-	registerInstallation(t, r.initRig)
-	// The Cloud Run reads of the run: this fake speaks jobs and no service, so
-	// the credentials service's own paths are answered by this file's services
-	// skew and every other path by the jobs fake. Nothing is deployed in it —
-	// Cloud Run's 404 — which is the state the copy stage's guard reads the
-	// installation's own pin over, and that pin is a release newer than the
-	// family's (seedCredentialsService below).
-	providerKeyEndpoint(t, r.run, newRunServiceSkew(t))
-	// The service itself, as the release behind deployed it: the tfvars entry it
-	// holds, this release's image in the fake source so the credentials-service
-	// stage has a move to make, and the installation's own outputs, which is what
-	// the installation stage writes the config's block from and what the
-	// repository stage reads the installation's facts from. A service the release
-	// cannot resolve an image for is one the update takes off the config, and with
-	// it the flip's own precondition — the state this fixture is not about
-	// (TestUpdateMigratesTheNodeBeforeItReplacesTheCredentialsService is its own).
-	publishCredentialsImage(t, r.imagesRig, convergeRelease)
-	seedCredentialsService(t, r.imagesRig, oldCredentialsRef(convergePrev))
-	r.script["show -json"] = r.script["show"]
-	r.script["plan@installation"] = map[string]any{"exit": 2}
-	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRefAt(convergeRelease))...)
-	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
-		"credentials_service": credentialsServiceOutput(),
-		"intake":              intakeServiceOutput(),
-	})}
-	r.save(t)
-	putSwitchBundle(t, r.initRig, []byte(config.BitbucketSecret+": "+credsValue(t, "bb")+"\n"))
-	run := startRunInFlight(t, r)
-
-	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
-
-	// The switch turned, in this run and in this file, and the node carries the
-	// block derived from the same entry: the pair resolveBitbucketProxied reads.
-	entry, ok := updatedConfig(t).ProjectSecrets[config.BitbucketSecret]
-	if !ok || !entry.Proxying() {
-		t.Fatalf("the local config's %s entry is %+v (present %v) after the update, want the switch the flip turns on (S6, D2306)\n%s", config.BitbucketSecret, entry, ok, out)
-	}
-	if !slices.Contains(entry.AllowDataTo, "acme/sandbox") {
-		t.Errorf("the entry reaches %v, want the project's Bitbucket repository acme/sandbox among them\n%s", entry.AllowDataTo, out)
-	}
-	bt := convergeNode(t, r).BitbucketToken
-	if bt == nil || !bt.Proxy {
-		t.Fatalf("the published node carries bitbucket_token = %+v, want the block the entry the same run wrote implies\n%s", bt, out)
-	}
-	// The door named the step, and said what it leaves: the address, and the
-	// mount still on the job (update_in_flight.go's line).
-	line := inFlightLine(t, out)
-	if !strings.Contains(line, "bitbucket proxy switch") || !strings.Contains(line, "the address is set") {
-		t.Errorf("the note does not name the switch's own line:\n%s", line)
-	}
-
-	// And the run in flight goes on: every write it makes after this update
-	// still lands.
-	ctx := context.Background()
-	rec, err := run.store.ReadRecord(ctx)
-	if err != nil {
-		t.Fatalf("the run's record could not be read after the update: %v", err)
-	}
-	if rec.Status != runstore.StatusRunning || rec.Stage != "implement" {
-		t.Errorf("the run's record reads status %q stage %q after the update, want the running/implement it bootstrapped with: the proxy switch rewrote a record a run holds", rec.Status, rec.Stage)
-	}
-
-	run.laterWrites(t, r)
-}
-
 // TestUpdateSaysNothingWhenNothingRuns: the line is about runs in flight, so an
 // installation with none gets the update's ordinary transcript and nothing
 // about runs. The converse of the test above, and the reason the line is not
@@ -638,8 +550,8 @@ func TestUpdateSaysNothingWhenNothingRuns(t *testing.T) {
 // raise to enforce, which a session re-reads on every lease while the policy
 // node is read once; the policy node itself, which a project routed through the
 // credentials cascade re-reads on every model call; the credentials service's
-// own replacement; the Bitbucket tokens that same publish carries; the Bitbucket
-// proxy switch the same stage turns on in the local config; the workspace
+// own replacement; the Bitbucket tokens that same publish carries; the git
+// copy the same stage makes into the bundle; the workspace
 // credentials node, which the workspace's own service re-reads as it serves, so
 // a member this run takes out of the table or an entry it unshares stops being
 // served; the creation fact; and a retirement, which deletes an orphaned job and
@@ -682,10 +594,7 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 		mode    string
 		managed bool
 		// extra is what a row adds to the fixture's local config and release
-		// what it makes this binary read as: only the Bitbucket proxy switch's
-		// row needs either of them, the flip being gated on the credentials
-		// service's block and on the release that carries the runner half
-		// (bitbucketProxyFlip).
+		// what it makes this binary read as.
 		extra   string
 		release string
 		// live is the shared project jobs the installation RUNS, as the Cloud
@@ -748,23 +657,6 @@ func TestUpdateInFlightLineNamesEveryStepThatCanReachARun(t *testing.T) {
 			name: "the workspace credentials node a member is served by", mode: budget.ModeEnforce,
 			creds:   wsNodeWith(t, "aurora", []string{"member-gone"}),
 			want:    []string{"1 run in flight", "workspace:", "removed member", "service"},
-			notWant: []string{"budget mode", "policy:", "retirement"},
-		},
-		{
-			// The Bitbucket proxy switch (S6, D2306), and the step whose reach
-			// is the one this row is the mutation check of: the policy stage
-			// writes it at the operator's own machine and publishes the block
-			// it implies, and this row's project has a Bitbucket repository and
-			// a deployed service, so the flip turns. What the line says is the
-			// state this run leaves: the address the repository's jobs are
-			// admitted by, and the mount still on the job until the next
-			// update's repository stage takes it off (S6's fix, 2026-11-18 —
-			// the line used to say the next launch fetches its credential from
-			// the service, which is the launch after that update).
-			name: "the Bitbucket proxy switch this update turns on", mode: budget.ModeEnforce,
-			extra:   "credentials_service: { url: " + credentialsServiceURL + " }\n",
-			release: proxySince,
-			want:    []string{"1 run in flight", "bitbucket proxy switch", "the address is set", "mount drops next update"},
 			notWant: []string{"budget mode", "policy:", "retirement"},
 		},
 		{
@@ -1803,5 +1695,59 @@ func TestGuardSkipsRootWithJobInFlight(t *testing.T) {
 	}
 	if !r.run.HasJob(job) || len(r.run.JobDeletes()) != 0 {
 		t.Errorf("the job with the run on it is gone: has %v, deleted %v", r.run.HasJob(job), r.run.JobDeletes())
+	}
+}
+
+// TestUpdateLeavesARunInFlightRunningThroughTheGitCopy: the git copy names
+// itself in the note and replaces no entry the bundle holds. A repository's own
+// token also creates a record the same stage publishes, so the note then carries
+// the bitbucket-tokens line too.
+func TestUpdateLeavesARunInFlightRunningThroughTheGitCopy(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		ownToken   bool
+		wantTokens bool
+	}{
+		{"a copied project token", false, false},
+		{"a repository's own token creates a record", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			held := credsValue(t, "held")
+			seed := string(copyBundleSeed(t)) + config.GitHubAppKeySecret + ": " + held + "\n"
+			h := newGitCopyRig(t, []byte(seed), "")
+			h.sm.Seed(gcp.ProjectSecretID(initProjectName, config.BitbucketSecret), nil, []byte(credsValue(t, "project")))
+			h.sm.Seed(gcp.ProjectSecretID(initProjectName, config.GitHubAppKeySecret), nil, []byte(credsValue(t, "other")))
+			if tc.ownToken {
+				h.sm.Seed(h.repoContainer(t), nil, []byte(credsValue(t, "own")))
+			}
+			h.sm.AllowAccess()
+			db, err := newBudgetClient(context.Background(), h.f.db.URL, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			note := func() (copyLine, tokensLine bool) {
+				for _, s := range h.eng.inFlightSteps(context.Background(), db, 0) {
+					copyLine = copyLine || strings.HasPrefix(s.line, "git copy:")
+					tokensLine = tokensLine || strings.HasPrefix(s.line, "bitbucket tokens:")
+				}
+				return
+			}
+			if c, tk := note(); !c || tk != tc.wantTokens {
+				t.Fatalf("the note names the copy %v and the tokens %v, want true and %v", c, tk, tc.wantTokens)
+			}
+			h.copyNow(t)
+			latest := string(h.sm.Latest(h.bundle))
+			for _, want := range strings.Split(strings.TrimSpace(seed), "\n") {
+				if !strings.Contains(latest, want) {
+					t.Errorf("the new bundle version lost or changed the entry %q", strings.Split(want, ":")[0])
+				}
+			}
+			if strings.Contains(latest, config.GitHubAppKeySecret+": "+credsValue(t, "other")) {
+				t.Error("the copy overwrote a held entry")
+			}
+			if c, _ := note(); c {
+				t.Error("the note names the git copy after it was made")
+			}
+		})
 	}
 }

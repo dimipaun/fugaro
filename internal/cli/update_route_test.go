@@ -69,7 +69,7 @@ func newRouteRig(t *testing.T, extra string) *routeRig {
 	t.Helper()
 	sm := gcpfake.NewSecrets(t)
 	f := newProjectFixture(t, routeMemberPin+routeCredsService+extra)
-	// The fixture's endpoint, as proxySwitchFixture sets it: the bundle read
+	// The fixture's endpoint, as a project fixture's secret_manager sets it: the bundle read
 	// goes through this fake and nowhere else.
 	rewriteConfigLine(t, "no_auth: true", "no_auth: true, secret_manager: "+sm.URL+"/")
 	return newRouteRigOn(t, f, sm)
