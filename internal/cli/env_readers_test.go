@@ -50,14 +50,14 @@ func TestEnvReadersIgnoreExportedKeys(t *testing.T) {
 // class (G6a): the GitHub read mint on the daemon's own identity, GitHub's API
 // with the minted token and no checks, and the Bitbucket proxy for one pull
 // request only.
-func orchestratorServiceStandIn(t *testing.T) *httptest.Server {
+func orchestratorServiceStandIn(t *testing.T, identity string) *httptest.Server {
 	t.Helper()
 	const minted = "minted-read-token"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Get("Authorization")
 		switch {
 		case r.URL.Path == "/v1/github/read-token":
-			if auth != "Bearer "+labelIdentity {
+			if auth != "Bearer "+identity {
 				http.Error(w, `{"error":"unverified"}`, http.StatusUnauthorized)
 				return
 			}
@@ -71,7 +71,7 @@ func orchestratorServiceStandIn(t *testing.T) *httptest.Server {
 		case strings.HasPrefix(r.URL.Path, "/api/"):
 			http.Error(w, `{"message":"Resource not accessible by integration"}`, http.StatusForbidden)
 		case r.URL.Path == "/v1/bitbucket/proxy/2.0/repositories/acme/app/pullrequests/3" && r.Method == http.MethodGet:
-			if auth != "Bearer "+labelIdentity {
+			if auth != "Bearer "+identity {
 				http.Error(w, "{}", http.StatusUnauthorized)
 				return
 			}
@@ -87,12 +87,20 @@ func orchestratorServiceStandIn(t *testing.T) *httptest.Server {
 func TestTriageReadsAsTheOrchestrator(t *testing.T) {
 	exportedGitKeys(t)
 	withLabelIdentity(t)
-	srv := orchestratorServiceStandIn(t)
-	t.Setenv(providers.EnvGitHubAPIURL, srv.URL+"/api")
+	srv := orchestratorServiceStandIn(t, labelIdentity)
+	prev := serviceReadGitHubAPIURL
+	serviceReadGitHubAPIURL = srv.URL + "/api"
+	t.Cleanup(func() { serviceReadGitHubAPIURL = prev })
+	elsewhere := forgeElsewhere(t)
 	f := newLabelFixture(t)
 	d, _ := f.daemon(t)
 	d.lc.CredentialsService = &localcfg.CredentialsService{URL: srv.URL}
 	open := orchestratorTriageOpener(d)
+	t.Cleanup(func() {
+		if *elsewhere != 0 {
+			t.Errorf("the environment's forge root received %d calls", *elsewhere)
+		}
+	})
 	ctx := context.Background()
 
 	for _, kind := range []string{gitprov.KindGitHub, gitprov.KindBitbucket} {
@@ -116,5 +124,41 @@ func TestTriageReadsAsTheOrchestrator(t *testing.T) {
 				t.Error("a file read outside pr_read succeeded")
 			}
 		}
+	}
+}
+
+// forgeElsewhere sets the environment's forge root to a host that must never
+// be called, and counts the calls it gets.
+func forgeElsewhere(t *testing.T) *int {
+	t.Helper()
+	n := new(int)
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { *n++ }))
+	t.Cleanup(other.Close)
+	t.Setenv(providers.EnvGitHubAPIURL, other.URL)
+	return n
+}
+
+func TestSurveyOpenerIgnoresTheEnvironmentsForgeRoot(t *testing.T) {
+	setReviewReadIdentity(t)
+	srv := orchestratorServiceStandIn(t, reviewHeadPersonToken)
+	prev := serviceReadGitHubAPIURL
+	serviceReadGitHubAPIURL = srv.URL + "/api"
+	t.Cleanup(func() { serviceReadGitHubAPIURL = prev })
+	prevURL := repoServiceURL
+	repoServiceURL = func(*localcfg.Config, string) string { return srv.URL }
+	t.Cleanup(func() { repoServiceURL = prevURL })
+	t.Setenv(providers.EnvGitHubAppID, "12345")
+	elsewhere := forgeElsewhere(t)
+
+	lc := &localcfg.Config{Name: "aurora", Repos: map[string]localcfg.Repo{}}
+	p, _, err := serviceRepoOpener(lc, OpenProvider, surveyRead, func(string) {})(context.Background(), gitprov.KindGitHub, "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.PullRequest(context.Background(), 3); err != nil {
+		t.Fatalf("the read did not reach the service's forge root: %v", err)
+	}
+	if *elsewhere != 0 {
+		t.Errorf("the environment's forge root received %d calls, want none", *elsewhere)
 	}
 }

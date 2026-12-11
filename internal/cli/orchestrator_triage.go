@@ -24,7 +24,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 
 	"gocloud.dev/blob"
 
@@ -434,10 +433,8 @@ func orchestratorTriageOpener(d *orchestratorDaemon) gitprov.Opener {
 			providers.EnvGitHubAppID + "=" + appID,
 			providers.EnvCredentialsServiceURL + "=" + id.url,
 		}
-		// The API root override is the one non-credential setting read from the environment.
-		if api := os.Getenv(providers.EnvGitHubAPIURL); api != "" {
-			env = append(env, providers.EnvGitHubAPIURL+"="+api)
-		}
+		// Last, so the environment's forge root never takes the minted token elsewhere.
+		env = append(env, providers.EnvGitHubAPIURL+"="+serviceReadGitHubAPIURL)
 		_, o, err := OpenProvider(env, warn)
 		if err != nil {
 			return nil, nil, err
