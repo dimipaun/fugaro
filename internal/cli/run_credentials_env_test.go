@@ -296,11 +296,13 @@ func TestCredentialsServiceLaunchEnv(t *testing.T) {
 	}
 	appOn := map[string]localcfg.Repo{"acme/app": {Provider: "github"}}
 	for name, tc := range map[string]struct {
-		lc   *localcfg.Config
-		want bool
+		lc      *localcfg.Config
+		want    bool
+		urlOnly bool
 	}{
 		"a served profile":                       {lc: sharedJob(appOn), want: true},
-		"a profile this config does not declare": {lc: optedIn},
+		"a profile this config does not declare": {lc: optedIn, urlOnly: true},
+		"a profile the service does not serve":   {lc: sharedJob(nil), urlOnly: true},
 		"no service to hand":                     {lc: &localcfg.Config{}},
 	} {
 		got := credentialsServiceLaunchEnv(tc.lc, "standard", "acme/app", "", false)
@@ -310,8 +312,14 @@ func TestCredentialsServiceLaunchEnv(t *testing.T) {
 			}
 			continue
 		}
+		if tc.urlOnly {
+			if len(got) != 1 || got[0] != envCredentialsServiceURL+"="+launchCredsURL {
+				t.Errorf("%s: a launch on a shared project job put %v, want the address alone: every job reaches the service (R1) and an unserved profile keeps its mounts", name, got)
+			}
+			continue
+		}
 		if got != nil {
-			t.Errorf("%s: a launch on a shared project job put %v in the execution's plain Env, want none: the profile's answer is the drop's own (infra.CredentialsServiceServesProfile), and telling a job where the service is opens its git provider keyless (internal/gitprov/providers/providers.go) for a credential the service cannot hand back", name, got)
+			t.Errorf("%s: put %v, want none: no service to hand", name, got)
 		}
 	}
 	// A review launch is told nothing, whatever the job: the address is part of

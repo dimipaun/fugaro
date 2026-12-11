@@ -212,6 +212,8 @@ func TestCatalogGitHubAppIDFromTheConfigOrTheEnvironment(t *testing.T) {
 func TestCatalogTargetOpensTheGitHubProvider(t *testing.T) {
 	catalogClearProviderEnv(t)
 	lc, _ := catalogProviderEnvRig(t)
+	// The key is the service's on every run (G11): the keyed route's own case is G4's.
+	lc.CredentialsService = &localcfg.CredentialsService{URL: "https://creds.example"}
 	tgt := catalogTarget{spec: infra.CatalogCheckRepoSpec{
 		Repo: "acme/app", Slug: mustSlug(gitprov.KindGitHub, "acme/app"),
 		Provider:    gitprov.KindGitHub,

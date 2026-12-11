@@ -77,16 +77,13 @@ func (e *notSetError) Is(target error) bool { return target == ErrNoCredential }
 // it, as the runner does.
 //
 // The []string the Opener returns holds only the static secret read from
-// env: the Bitbucket token, or the GitHub App's private key PEM. It cannot
-// hold GitHub installation tokens (ghs_…), which are minted later, on each
-// Provider.GitAuth call that finds the cached one too close to expiry. A
-// caller must redact every GitAuth.Token (and GitAuth.Env value) it is
-// ever handed, not just the first.
+// env: the Bitbucket token. It cannot hold GitHub installation tokens
+// (ghs_…), which the service mints. A caller must redact every
+// GitAuth.Token (and GitAuth.Env value) it is ever handed, not just the first.
 //
-// With the credentials service on (EnvCredentialsServiceURL set) the github
-// provider is opened without an App key and no static secret is returned for
-// it: the key is the service's, and the installation tokens it mints are
-// still the caller's to redact (C2.2, D145).
+// The github provider is opened without an App key, and no static secret is
+// returned for it: the key is the service's (C2.2, D145), so
+// EnvCredentialsServiceURL must be set.
 func FromEnv(env []string, hc *http.Client, warn func(string)) gitprov.Opener {
 	vars := envVars(env)
 	return func(_ context.Context, kind, repo string) (gitprov.Provider, []string, error) {
@@ -107,27 +104,13 @@ func FromEnv(env []string, hc *http.Client, warn func(string)) gitprov.Opener {
 			if appID == "" {
 				return nil, nil, fmt.Errorf("%s is not set: the github provider needs the GitHub App's ID (see docs/git-providers.md)", EnvGitHubAppID)
 			}
-			// With the installation's credentials service on, the App's key
-			// is the service's (C2.2, D145): this job holds none, and none
-			// is read -- not even when one is somehow present in the
-			// environment, because a run that reached for a key it was not
-			// given would be a credential the platform meant to withhold.
-			// The provider is opened keyless and refuses every token until
-			// the runner installs the service's (Provider.UseServiceTokens),
-			// so there is no in-job path to mint one.
+			// The App's key is the service's on every run (R1, G11): none is
+			// read, whatever the environment holds, and an absent address
+			// fails the run instead of falling back to a key.
 			if vars[EnvCredentialsServiceURL] != "" {
 				return keylessGitHub(vars, hc, warn, owner, name, appID)
 			}
-			pemData, err := appKey(vars)
-			if err != nil {
-				return nil, nil, err
-			}
-			key, err := github.ParsePrivateKey([]byte(pemData))
-			if err != nil {
-				return nil, nil, err
-			}
-			p, err := github.New(github.Options{Owner: owner, Repo: name, AppID: appID, PrivateKey: key, BaseURL: vars[EnvGitHubAPIURL], HTTP: hc, Warn: warn})
-			return p, []string{pemData}, err
+			return nil, nil, fmt.Errorf("%s is not set: the github provider reads its tokens from the credentials service (see docs/git-providers.md)", EnvCredentialsServiceURL)
 		default:
 			return nil, nil, fmt.Errorf("unknown git provider %q (want %s)", kind, strings.Join(gitprov.Kinds, " or "))
 		}
