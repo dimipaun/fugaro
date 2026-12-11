@@ -854,6 +854,9 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 	}
 	// A git credential is the service's, whatever scope flags came with it.
 	if hasName && secretsGitName(name) {
+		if cmd.Flags().Changed("repo") || o.projectWide {
+			return userErr("%s is the project's credential: drop --repo and --project-wide", pluginwire.Printable(name))
+		}
 		return secretsSetGit(cmd, o, name)
 	}
 	// The value path's own account (CL7a): one line per step, and --json's

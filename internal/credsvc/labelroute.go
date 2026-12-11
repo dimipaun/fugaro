@@ -66,15 +66,14 @@ import (
 // labels, and the four acts around it are refused as unsupported, because
 // Bitbucket Cloud pull requests carry no labels at all. A Bitbucket call carries
 // no App ID — there is no GitHub App on that host — and one that does is
-// refused. Its credential is the installation's Bitbucket read consumer, its
-// token is cached per workspace here and never leaves this process, and its
+// refused. Its credential is the bundle's Bitbucket token, which
+// never leaves this process, and its
 // guards are the read mint's own, spelled out in labelroute_bitbucket.go.
 //
 // The credential is this service's own, and WHICH credential it is depends on
 // the host: a GitHub act's token is an installation token scoped to the one
 // repository and to `{pull_requests: write, metadata: read}`, and a Bitbucket
-// `get`'s is a read-only token minted from the read consumer. Both are cached
-// until near expiry, neither is put in an answer, a log line or an audit line,
+// `get`'s is the bundle's own Bitbucket token. Neither is put in an answer, a log line or an audit line,
 // and the audit line names the one that was used (D2439, U2, D2736). The acts
 // are rate-limited per repository, with the reads counted apart from the writes
 // (F22), and every call that reaches a verified caller writes exactly one audit
@@ -245,12 +244,10 @@ type labelToken struct {
 // would be a second writer of a fact that has no reader.
 type labelState struct {
 	// tokens are the GitHub installation tokens this route minted, keyed by the
-	// repository and the App; bitbucket are the Bitbucket read tokens it minted,
-	// keyed by the workspace they were minted for.
-	tokens    labelTokenCache
-	bitbucket labelTokenCache
-	writes    *labelWindow
-	reads     *labelWindow
+	// repository and the App.
+	tokens labelTokenCache
+	writes *labelWindow
+	reads  *labelWindow
 }
 
 func newLabelState(now func() time.Time) *labelState {
@@ -538,7 +535,7 @@ func labelCallNamed(req creds.LabelRequest) (labelCall, error) {
 //   - the rate limit, checked before the bundle so that a repository that has
 //     been labelled as often as this service allows reads no credential at all.
 //   - the bundle and the host's own credential, failing closed: the App key for
-//     a GitHub act, the read consumer for a Bitbucket `get` (labelBitbucketGet).
+//     a GitHub act, the bundle's Bitbucket token for a Bitbucket `get` (labelBitbucketGet).
 //   - the provider, built with the bundle's key so that the one read that makes
 //     Fugaro's own identity decidable is possible, and with this service's own
 //     mint installed over its in-job one.
@@ -602,7 +599,7 @@ func (s *Server) labelRoute(ctx context.Context, w http.ResponseWriter, r *http.
 	// performed with: every line below — the App ID's own refusal included,
 	// which is a refusal of this host's rule and not of the route's — names the
 	// one this host's acts use. A line written for a refused Bitbucket call
-	// therefore names the read consumer, which is the credential a Bitbucket
+	// therefore names the bundle's Bitbucket token, which is the credential a Bitbucket
 	// act is performed with; the App key it names above is the route's own
 	// answer, and it is the right one only while the host is still unknown.
 	credential = labelCredential(host.bitbucket)
@@ -620,7 +617,7 @@ func (s *Server) labelRoute(ctx context.Context, w http.ResponseWriter, r *http.
 	}
 	if host.bitbucket {
 		// The one act a Bitbucket repository answers, and the whole of its path:
-		// the bundle's read consumer, the mint, the read and the answer.
+		// the bundle's token, the read and the answer.
 		s.labelBitbucketGet(ctx, w, caller, purpose, host, call)
 		return
 	}
@@ -883,7 +880,7 @@ func (s *Server) refuseLabel(ctx context.Context, w http.ResponseWriter, caller,
 // caller typed, so the line is keyed the way every other line of this log is.
 // purpose comes from routeAct, the ONE rule; credential does too for every act a
 // GitHub repository answers, and a Bitbucket `get` is the one line that names
-// the read consumer instead (labelCredential), because that is the credential
+// the bundle's Bitbucket token instead (labelCredential), because that is the credential
 // the act really used.
 func (s *Server) auditLabel(ctx context.Context, caller, repository, credential, status string) error {
 	purpose, _ := routeAct(LabelPath)

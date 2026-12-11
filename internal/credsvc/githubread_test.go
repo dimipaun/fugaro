@@ -773,3 +773,33 @@ func TestGitHubReadAdmitsByThePublishedPolicy(t *testing.T) {
 		}
 	})
 }
+
+// TestGitHubReadNamesTheCoordinatorsRealCause: a coordinator that is refused for
+// its token is told so, and not that it is not one of the installation's people.
+func TestGitHubReadNamesTheCoordinatorsRealCause(t *testing.T) {
+	s, _ := githubReadSvcWith(t, func(s *svc, cfg *Config) {
+		ac := s.auth.cfg
+		ac.PersonAccounts = []string{testPersonAccount}
+		ac.CoordinatorAccount = testCoordinatorAccount
+		a, err := NewAuthenticator(ac)
+		if err != nil {
+			t.Fatalf("NewAuthenticator: %v", err)
+		}
+		cfg.Auth = a
+	})
+	for _, tc := range []struct {
+		name, want string
+		mutate     func(map[string]any)
+	}{
+		{"another audience", "another audience", func(c map[string]any) { c["aud"] = "https://elsewhere.invalid" }},
+		{"an expired token", "has expired", func(c map[string]any) { c["exp"] = 1 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, body := s.callPerson(t, githubReadPath, githubReadBody(testRepoPath, testAppID), s.personToken(testCoordinatorAccount, tc.mutate))
+			e := refusal(t, resp.StatusCode, body)
+			if !strings.Contains(e.Message, tc.want) || strings.Contains(e.Message, "installation's people") {
+				t.Errorf("the refusal says %q, want the cause %q", e.Message, tc.want)
+			}
+		})
+	}
+}

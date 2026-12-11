@@ -24,7 +24,7 @@ package credsvc
 //   - The token is the bundle's own, chosen by the Bitbucket proxy's selection
 //     (chooseBitbucketToken: the narrowest token that covers the repository,
 //     read-only) on the snapshot of the policy and the bundle this call read
-//     (D3903, G25). No token is minted, and no read consumer is asked for. No
+//     (D3903, G25). No token is minted. No
 //     token, or none that covers the repository, is a refusal and never a
 //     fallback (D143). The token never leaves this process: no answer, log line
 //     or error of this file carries it.
@@ -145,7 +145,7 @@ func (h labelHost) checkAppID(appID string) error {
 		// The field is named and its value is not, which is this package's rule
 		// for a caller's own claim — and the shape rule before this point is
 		// what makes the value a number if anything below ever wants it.
-		return errors.New("the call names an App ID, and a Bitbucket call names none: that host has no GitHub App, and this route reads its pull requests with the installation's Bitbucket read consumer")
+		return errors.New("the call names an App ID, and a Bitbucket call names none: that host has no GitHub App, and this route reads its pull requests with the bundle's Bitbucket token")
 	case !h.bitbucket && appID == "":
 		return errors.New("the call names no GitHub App ID, which every act on a GitHub repository takes")
 	}

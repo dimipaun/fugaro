@@ -30,8 +30,9 @@ import (
 const tokenValue = "fake-oauth-token-EXAMPLEEXAMPLE"
 
 var (
-	claudeSecret    = gcp.SecretID(appSlug, "claude-oauth-token")
-	bitbucketSecret = gcp.SecretID(appSlug, "bitbucket-token")
+	claudeSecret        = gcp.SecretID(appSlug, "claude-oauth-token")
+	bitbucketSecret     = gcp.SecretID(appSlug, "bitbucket-token")
+	anthropicRepoSecret = gcp.SecretID(appSlug, config.AnthropicSecret)
 )
 
 func secretsFixture(t *testing.T) *gcpfake.Secrets {
@@ -147,18 +148,11 @@ func TestSecretsSetNeverEchoes(t *testing.T) {
 
 func TestSecretsSetRejectsMultiline(t *testing.T) {
 	sm := secretsFixture(t)
-	if _, _, err := executeStdin(t, "line1\nline2\n", "secrets", "set", "bitbucket-token", "--repo", "acme/app"); ExitCode(err) != ExitUserError || strings.Contains(err.Error(), "line1") {
+	if _, _, err := executeStdin(t, "line1\nline2\n", "secrets", "set", config.AnthropicSecret, "--repo", "acme/app"); ExitCode(err) != ExitUserError || strings.Contains(err.Error(), "line1") {
 		t.Fatalf("multi-line token: %v", err)
 	}
-	pem := "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n"
-	if _, _, err := executeStdin(t, pem, "secrets", "set", "github-app-key", "--repo", "acme/app"); err != nil {
-		t.Fatalf("PEM: %v", err)
-	}
-	if got := string(sm.Latest(gcp.SecretID(appSlug, "github-app-key"))); got != strings.TrimSuffix(pem, "\n") {
-		t.Fatalf("PEM stored as %q", got)
-	}
 	for _, v := range []string{"", "abc", "\n", "abc\n", "\r\n", "tok\rrest"} {
-		if _, _, err := executeStdin(t, v, "secrets", "set", "bitbucket-token", "--repo", "acme/app"); ExitCode(err) != ExitUserError {
+		if _, _, err := executeStdin(t, v, "secrets", "set", config.AnthropicSecret, "--repo", "acme/app"); ExitCode(err) != ExitUserError {
 			t.Errorf("value %q accepted", v)
 		}
 	}
@@ -167,7 +161,7 @@ func TestSecretsSetRejectsMultiline(t *testing.T) {
 			t.Errorf("bad name %q accepted", name)
 		}
 	}
-	if sm.Latest(bitbucketSecret) != nil {
+	if sm.Latest(anthropicRepoSecret) != nil {
 		t.Fatal("a refused value was stored")
 	}
 }
@@ -208,9 +202,9 @@ func TestSecretsSetRefusesACheckoutWhoseOriginItCannotRead(t *testing.T) {
 	// that does not list this checkout's repository: with a repository in hand
 	// the bare command stores acme/app's own copy (the test above), and with
 	// none it stored the shared one.
-	shared := gcp.ProjectSecretID("aurora", config.BitbucketSecret)
-	sm.Seed(shared, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProject: "aurora", gcp.LabelSecret: config.BitbucketSecret}, []byte("shared-token-EXAMPLE"))
-	projectSecretFixture(t, "project_secrets:\n  "+config.BitbucketSecret+": { allow_data_to: [acme/other] }\n")
+	shared := gcp.ProjectSecretID("aurora", config.AnthropicSecret)
+	sm.Seed(shared, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProject: "aurora", gcp.LabelSecret: config.AnthropicSecret}, []byte("shared-token-EXAMPLE"))
+	projectSecretFixture(t, "project_secrets:\n  "+config.AnthropicSecret+": { allow_data_to: [acme/other] }\n")
 	// A nested path is not owner/name (repoFromOrigin's own rule): a real
 	// checkout, whose repository the bare command cannot name.
 	dir := t.TempDir()
@@ -218,7 +212,7 @@ func TestSecretsSetRefusesACheckoutWhoseOriginItCannotRead(t *testing.T) {
 	testutil.Git(t, dir, "init", "-q")
 	testutil.Git(t, dir, "remote", "add", "origin", "https://bitbucket.org/group/sub/app.git")
 	t.Chdir(dir)
-	_, _, err := executeStdin(t, tokenValue, "secrets", "set", config.BitbucketSecret)
+	_, _, err := executeStdin(t, tokenValue, "secrets", "set", config.AnthropicSecret)
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("a bare set from a checkout whose origin names no owner/name = %v, want a refusal", err)
 	}
@@ -230,11 +224,11 @@ func TestSecretsSetRefusesACheckoutWhoseOriginItCannotRead(t *testing.T) {
 	if got := string(sm.Latest(shared)); got != "shared-token-EXAMPLE" {
 		t.Errorf("the shared copy = %q: a checkout whose repository is unknown overwrote it", got)
 	}
-	if sm.Latest(bitbucketSecret) != nil {
+	if sm.Latest(anthropicRepoSecret) != nil {
 		t.Error("a repository copy was written too")
 	}
 	// The explicit spelling still works: --repo needs no origin.
-	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", config.BitbucketSecret, "--repo", "acme/app"); err != nil {
+	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", config.AnthropicSecret, "--repo", "acme/app"); err != nil {
 		t.Errorf("--repo from the same checkout: %v", err)
 	}
 	// And outside a checkout there is still no repository in hand, so the
@@ -267,16 +261,16 @@ func TestSecretsSetProjectWideNeedsNoRepository(t *testing.T) {
 	sm := secretsFixture(t)
 	// The shared copy a bare command from a nameless checkout would have
 	// overwritten, and an entry whose list excludes the checkout's repository.
-	shared := gcp.ProjectSecretID("aurora", config.BitbucketSecret)
-	sm.Seed(shared, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProject: "aurora", gcp.LabelSecret: config.BitbucketSecret}, []byte("shared-token-EXAMPLE"))
-	projectSecretFixture(t, "project_secrets:\n  "+config.BitbucketSecret+": { allow_data_to: [acme/other] }\n")
+	shared := gcp.ProjectSecretID("aurora", config.AnthropicSecret)
+	sm.Seed(shared, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProject: "aurora", gcp.LabelSecret: config.AnthropicSecret}, []byte("shared-token-EXAMPLE"))
+	projectSecretFixture(t, "project_secrets:\n  "+config.AnthropicSecret+": { allow_data_to: [acme/other] }\n")
 	// A real checkout with no origin at all: a repository in hand that nothing
 	// here can name.
 	dir := t.TempDir()
 	testutil.IsolateGit(t)
 	testutil.Git(t, dir, "init", "-q")
 	t.Chdir(dir)
-	_, _, err := executeStdin(t, tokenValue, "secrets", "set", config.BitbucketSecret)
+	_, _, err := executeStdin(t, tokenValue, "secrets", "set", config.AnthropicSecret)
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("a bare set from a checkout with no origin = %v, want a refusal", err)
 	}
@@ -330,7 +324,7 @@ func TestSecretsSetWorkflowSecretMustBeDeclared(t *testing.T) {
 	if got := string(sm.Latest(gcp.SecretID(appSlug, "npm-token"))); got != tokenValue {
 		t.Fatalf("stored %q", got)
 	}
-	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", "bitbucket-token"); err != nil {
+	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", config.AnthropicSecret); err != nil {
 		t.Fatalf("reserved name in a checkout: %v", err)
 	}
 }
@@ -393,13 +387,13 @@ func TestSecretsUnknownSubcommand(t *testing.T) {
 func TestSecretsSetSizeCap(t *testing.T) {
 	sm := secretsFixture(t)
 	limit := strings.Repeat("x", 64*1024)
-	if _, _, err := executeStdin(t, limit+"\n", "secrets", "set", "bitbucket-token", "--repo", "acme/app"); err != nil {
+	if _, _, err := executeStdin(t, limit+"\n", "secrets", "set", config.AnthropicSecret, "--repo", "acme/app"); err != nil {
 		t.Fatalf("64 KiB value: %v", err)
 	}
-	if got := len(sm.Latest(bitbucketSecret)); got != 64*1024 {
+	if got := len(sm.Latest(anthropicRepoSecret)); got != 64*1024 {
 		t.Fatalf("stored %d bytes", got)
 	}
-	if _, _, err := executeStdin(t, limit+"x", "secrets", "set", "bitbucket-token", "--repo", "acme/app"); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "64 KiB") {
+	if _, _, err := executeStdin(t, limit+"x", "secrets", "set", config.AnthropicSecret, "--repo", "acme/app"); ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "64 KiB") {
 		t.Fatalf("oversized value: %v", err)
 	}
 }
@@ -1036,14 +1030,14 @@ const listedProvider = `providers:
 // next test pins as accepted in the identical state (§3a).
 func TestSecretsSetProjectWideRefusesEmptyAllowList(t *testing.T) {
 	sm := secretsFixture(t)
-	projectSecretFixture(t, "project_secrets:\n  bitbucket-token: { allow_data_to: [] }\n")
+	projectSecretFixture(t, "project_secrets:\n  "+config.AnthropicSecret+": { allow_data_to: [] }\n")
 	spy := &readerSpy{Reader: strings.NewReader(tokenValue)}
 	cmd := NewRootCmd()
 	var out, errOut bytes.Buffer
 	cmd.SetIn(spy)
 	cmd.SetOut(&out)
 	cmd.SetErr(&errOut)
-	cmd.SetArgs([]string{"secrets", "set", "bitbucket-token", "--project-wide"})
+	cmd.SetArgs([]string{"secrets", "set", config.AnthropicSecret, "--project-wide"})
 	err := cmd.Execute()
 	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "project_secrets") || !strings.Contains(err.Error(), "--repo") {
 		t.Fatalf("err = %v, want the refusal to name the field and the --repo way out", err)
@@ -1054,7 +1048,7 @@ func TestSecretsSetProjectWideRefusesEmptyAllowList(t *testing.T) {
 	if strings.Contains(out.String()+errOut.String()+err.Error(), tokenValue) {
 		t.Fatal("the value leaked")
 	}
-	if sm.Latest(gcp.ProjectSecretID("aurora", "bitbucket-token")) != nil {
+	if sm.Latest(gcp.ProjectSecretID("aurora", config.AnthropicSecret)) != nil {
 		t.Fatal("a refused value was stored")
 	}
 
@@ -1849,15 +1843,15 @@ func TestSecretsSetRepoFlagStoresTheRepoCopy(t *testing.T) {
 func TestSecretsSetFromACheckoutTheEntryExcludesStoresTheRepoCopy(t *testing.T) {
 	sm := secretsFixture(t)
 	// The shared copy the repositories the entry lists mount.
-	shared := gcp.ProjectSecretID("aurora", "bitbucket-token")
-	sm.Seed(shared, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProject: "aurora", gcp.LabelSecret: "bitbucket-token"}, []byte("shared-token-EXAMPLE"))
-	projectSecretFixture(t, "project_secrets:\n  bitbucket-token: { allow_data_to: [acme/other] }\n")
+	shared := gcp.ProjectSecretID("aurora", config.AnthropicSecret)
+	sm.Seed(shared, map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProject: "aurora", gcp.LabelSecret: config.AnthropicSecret}, []byte("shared-token-EXAMPLE"))
+	projectSecretFixture(t, "project_secrets:\n  "+config.AnthropicSecret+": { allow_data_to: [acme/other] }\n")
 	appCheckout(t)
-	out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", "bitbucket-token")
+	out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", config.AnthropicSecret)
 	if err != nil {
 		t.Fatalf("%v (%s)", err, errOut)
 	}
-	if got := string(sm.Latest(gcp.SecretID(appSlug, "bitbucket-token"))); got != tokenValue {
+	if got := string(sm.Latest(gcp.SecretID(appSlug, config.AnthropicSecret))); got != tokenValue {
 		t.Errorf("acme/app's own copy = %q, want the value just stored", got)
 	}
 	if got := string(sm.Latest(shared)); got != "shared-token-EXAMPLE" {
@@ -1980,64 +1974,50 @@ func TestSecretsSetRefusedProviderKeyPrintsNoRepoCopyNote(t *testing.T) {
 	}
 }
 
-// TestSecretsSetBitbucketTokenStaysRepoScope: bitbucket-token is the one
-// reserved name with no project-wide default (config.PerRepositorySecret, the
-// owner's ruling of 2026-10-15): a repository access token is issued for one
-// repository and authenticates no other, so a project-wide copy would hand
-// every repository the first one's token. The bare command -- which for the
-// other reserved names stores the project copy -- therefore stores this
-// repository's own, from a checkout and with no flag, exactly as `--repo`
-// would; and --project-wide, with no project_secrets entry, is refused before
-// the value is read.
-func TestSecretsSetBitbucketTokenStaysRepoScope(t *testing.T) {
-	sm := secretsFixture(t)
+// TestSecretsSetBitbucketTokenWritesTheBundle: the token is the project's, so the
+// bare command writes the credentials bundle and never a repository or project
+// copy, and --repo and --project-wide are refused before the value is read.
+func TestSecretsSetBitbucketTokenWritesTheBundle(t *testing.T) {
+	f := credsFixtureFor(t)
+	f.seed(t, []byte(config.ClaudeOAuthToken+": "+credsValue(t, "existing")+"\n"))
 	appCheckout(t)
 	out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", config.BitbucketSecret)
 	if err != nil {
 		t.Fatalf("the bare command from a checkout: %v (%s)", err, errOut)
 	}
-	if got := string(sm.Latest(bitbucketSecret)); got != tokenValue {
-		t.Fatalf("stored %q, want acme/app's own copy %s", got, bitbucketSecret)
+	b, err := credsvc.ParseBundle(f.Latest(f.id))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if sm.Latest(gcp.ProjectSecretID("aurora", config.BitbucketSecret)) != nil {
-		t.Error("the bare command stored the project copy of a per-repository credential")
+	if e, ok := b.BitbucketToken(); !ok || e.Value() != tokenValue {
+		t.Error("the bundle does not hold the token piped in")
 	}
-	if !strings.Contains(out, bitbucketSecret) || strings.Contains(out+errOut, tokenValue) {
+	if f.Latest(bitbucketSecret) != nil || f.Latest(gcp.ProjectSecretID("aurora", config.BitbucketSecret)) != nil {
+		t.Error("the bare command stored a repository or project copy of the credential")
+	}
+	if strings.Contains(out+errOut, tokenValue) {
 		t.Fatalf("out %q errOut %q", out, errOut)
 	}
-	// The store never announces a project reach for it, because it has none.
-	if strings.Contains(errOut, "is stored project-wide") {
-		t.Errorf("stderr claims a project-wide reach for a per-repository credential: %q", errOut)
-	}
 
-	// --project-wide without an allow-list is refused, before the value is read.
-	spy := &readerSpy{Reader: strings.NewReader(tokenValue)}
-	cmd := NewRootCmd()
-	var wideOut, wideErr bytes.Buffer
-	cmd.SetIn(spy)
-	cmd.SetOut(&wideOut)
-	cmd.SetErr(&wideErr)
-	cmd.SetArgs([]string{"secrets", "set", config.BitbucketSecret, "--project-wide"})
-	err = cmd.Execute()
-	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "project_secrets."+config.BitbucketSecret) ||
-		!strings.Contains(err.Error(), "--repo") {
-		t.Fatalf("err = %v, want the refusal to name the entry and the --repo way out", err)
+	// --repo and --project-wide are refused before the value is read.
+	for _, flag := range []string{"--project-wide", "--repo=acme/app"} {
+		spy := &readerSpy{Reader: strings.NewReader(tokenValue)}
+		cmd := NewRootCmd()
+		var o, e bytes.Buffer
+		cmd.SetIn(spy)
+		cmd.SetOut(&o)
+		cmd.SetErr(&e)
+		cmd.SetArgs([]string{"secrets", "set", config.BitbucketSecret, flag})
+		err = cmd.Execute()
+		if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "project's credential") {
+			t.Fatalf("%s: err = %v, want the project's-credential refusal", flag, err)
+		}
+		if spy.read {
+			t.Fatalf("%s: the value was read before the refusal", flag)
+		}
 	}
-	if spy.read {
-		t.Fatal("the value was read before the refusal")
-	}
-	if sm.Latest(gcp.ProjectSecretID("aurora", config.BitbucketSecret)) != nil {
-		t.Fatal("a refused value was stored")
-	}
-
-	// The owner's explicit opt-in is still the owner's: an entry that lists a
-	// repository is accepted, as it was before D2 (#343's own path).
-	projectSecretFixture(t, "project_secrets:\n  "+config.BitbucketSecret+": { allow_data_to: [acme/app] }\n")
-	if _, _, err := executeStdin(t, tokenValue, "secrets", "set", config.BitbucketSecret, "--project-wide"); err != nil {
-		t.Fatalf("an allow-listed project-wide store: %v", err)
-	}
-	if got := string(sm.Latest(gcp.ProjectSecretID("aurora", config.BitbucketSecret))); got != tokenValue {
-		t.Fatalf("the allow-listed project copy = %q", got)
+	if f.writes() != 1 {
+		t.Fatalf("%d bundle writes, want 1", f.writes())
 	}
 }
 

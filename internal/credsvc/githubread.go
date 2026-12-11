@@ -18,8 +18,9 @@ package credsvc
 //     answered ahead of RequestFromHTTP for the reason the verify route is:
 //     a person holds no run identity, and the shared parse refuses a call that
 //     has none. A caller that presents one anyway is refused by name.
-//   - The permissions are the PERSON read set and this service adds none
-//     (github.PersonReadTokenPermissions): contents, pull requests and metadata,
+//   - The permissions are the caller's class set and this service adds none:
+//     a person's is github.PersonReadTokenPermissions, the coordinator's its own
+//     (github.CoordinatorTokenPermissions). The person's is contents, pull requests and metadata,
 //     read. It carries the coordinator's two because this one route is also what
 //     a person's `coordinator show` reads a pull request with, and contents: read
 //     because the route serves the launcher's read of a repository's own
@@ -353,8 +354,14 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		// Not a person. The coordinator is the one other caller VerifyReadCaller
 		// admits, so an admission there is the coordinator's, and it mints its
 		// own narrow set and never the person's (R2).
-		if c, cerr := s.cfg.Auth.VerifyReadCaller(ctx, tok); cerr == nil {
+		c, cerr := s.cfg.Auth.VerifyReadCaller(ctx, tok)
+		var noClass readNoClassError
+		switch {
+		case cerr == nil:
 			caller, err, perms = c, nil, github.CoordinatorTokenPermissions()
+		case !errors.As(cerr, &noClass):
+			// In a class and failing its checks: say that, not "not a person".
+			err = cerr
 		}
 	}
 	if err != nil {
@@ -365,18 +372,18 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 	}
 	if id := r.Header.Get(HeaderRunIdentity); id != "" {
 		s.refuseGitHubRead(ctx, w, caller, "", "", StatusUnverified, ErrorUnverifiedRunIdentity,
-			"this route takes no run identity: it mints for a person, and a caller presenting a run is a call of a shape it does not have")
+			"this route takes no run identity: it mints for a person or the coordinator, and a caller presenting a run is a call of a shape it does not have")
 		return
 	}
 	if job := r.Header.Get(HeaderRunJob); job != "" {
 		s.refuseGitHubRead(ctx, w, caller, "", "", StatusUnverified, ErrorUnverifiedRunIdentity,
-			"this route takes no run identity: it mints for a person, and a caller naming a job is a call of a shape it does not have")
+			"this route takes no run identity: it mints for a person or the coordinator, and a caller naming a job is a call of a shape it does not have")
 		return
 	}
 	cl, err := readCall(r, []string{tok})
 	if err != nil {
 		// A body this service will not hold is a refused REQUEST and not an
-		// unavailable service. The read is also what registers the person's own
+		// unavailable service. The read is also what registers the caller's own
 		// token with the call's scrub, so nothing below this line can echo it.
 		s.refuseGitHubRead(ctx, w, caller, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
@@ -512,10 +519,11 @@ func (s *Server) answerGitHubRead(ctx context.Context, w http.ResponseWriter, ca
 	writeReadAnswer(w, body)
 }
 
-// auditGitHubRead writes one GitHub read mint's line: the person as its caller,
+// auditGitHubRead writes one GitHub read mint's line: the person or the
+// coordinator as its caller,
 // the repository the token was for, the App key as its credential, and NEITHER
-// a run nor a job — the caller is a person, who holds no run identity and is
-// not a job of this installation.
+// a run nor a job — neither caller holds a run identity or is a job of this
+// installation.
 //
 // It does not go through Identity.Audit because there is no Identity: the read
 // path is answered ahead of Verify, which is the only thing that builds one. The
