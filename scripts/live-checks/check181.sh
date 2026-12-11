@@ -850,7 +850,7 @@ step_config() {
   fact config PASS "the config this check edits is ${cfgpath} — the installation '${INSTALLATION}'s own, selected with FUGARO_PROJECT=${INSTALLATION} (fugaro project profile and fugaro secrets allow edit the selected config and take no --project). Every write below is a write to this file, and the profile it carries stays on it after this check (the register's Restore)"
 }
 
-# step_token: the token's allow-list, the switch that hands it to the service,
+# step_token: the token's allow-list,
 # and the store. The value never leaves the file the owner named: it is handed
 # to the one command that stores it, on stdin.
 step_token() {
@@ -871,11 +871,11 @@ step_token() {
 
   local rc=0
   aimed "$CLI_SECONDS" "$SCRATCH/allow.out" "$SCRATCH/allow.err" \
-    fugaro secrets allow bitbucket-token "$REPO_A" "$REPO_B" --proxy || rc=$?
+    fugaro secrets allow bitbucket-token "$REPO_A" "$REPO_B" || rc=$?
   if [ "$rc" -eq 0 ]; then
-    fact allow-list PASS "fugaro secrets allow bitbucket-token ${REPO_A} ${REPO_B} --proxy accepted (exit 0), so the local config's project_secrets.bitbucket-token.allow_data_to names exactly these two repositories and the token's proxy switch is on — which is what makes the block this check's allow-list, and the job's git traffic the credentials service's rather than the job's own (D2302). No value is read or printed by this command"
+    fact allow-list PASS "fugaro secrets allow bitbucket-token ${REPO_A} ${REPO_B} accepted (exit 0), so the local config's project_secrets.bitbucket-token.allow_data_to names exactly these two repositories — which is what makes the block this check's allow-list, and the job's git traffic the credentials service's rather than the job's own (D2302). No value is read or printed by this command"
   else
-    stop "fugaro secrets allow bitbucket-token ${REPO_A} ${REPO_B} --proxy was REFUSED (exit ${rc}): $(first_error "$SCRATCH/allow.err"). The allow-list and the proxy switch are the state this whole check reads, and a session without them measures a job that holds no credential AND no service to reach git through. Run it yourself at your own terminal, then run this check again. Nothing was written and no value is printed"
+    stop "fugaro secrets allow bitbucket-token ${REPO_A} ${REPO_B} was REFUSED (exit ${rc}): $(first_error "$SCRATCH/allow.err"). The allow-list is the state this whole check reads, and a session without them measures a job that holds no credential AND no service to reach git through. Run it yourself at your own terminal, then run this check again. Nothing was written and no value is printed"
   fi
 
   rc=0
@@ -1341,8 +1341,7 @@ What the run will do, in this order:
      installation with FUGARO_PROJECT=${INSTALLATION} — the commands that edit a project's own config
      ('fugaro project profile', 'fugaro secrets allow') take no --project, and this proves the aim
      landed on ${INSTALLATION}.yaml before anything is written;
-  3. 'fugaro secrets allow bitbucket-token ${REPO_A} ${REPO_B} --proxy' (the allow-list and the
-     service switch), then 'fugaro secrets set bitbucket-token --project-wide' with the token file
+  3. 'fugaro secrets allow bitbucket-token ${REPO_A} ${REPO_B}' (the allow-list), then 'fugaro secrets set bitbucket-token --project-wide' with the token file
      on stdin — the only command that ever sees the value;
   4. read the profile '${PROFILE}'; define it as a bitbucket profile if it is absent, give it the two
      allow-listed repositories as 'bitbucket/${REPO_A}' and 'bitbucket/${REPO_B}' (an allow_repos

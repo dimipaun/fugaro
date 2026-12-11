@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/budget"
@@ -196,42 +195,4 @@ func flipStateDoc(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return string(b)
-}
-
-// TestUpdateRepoPlanOnlyRefusesProxyDisagreement: the local entry and the
-// published node disagreeing about whether acme/sandbox is proxied is refused
-// under --plan-only exactly as it is under an applying run. The refusal exists
-// because the next `fugaro project policy publish` from this config would move
-// the fact under a running installation, and a plan that cannot be applied is
-// not a plan: --plan-only exempts the refusals that stop a *change* (Readiness's
-// D11 gate, refuseClonesNotShipped), never one that says the configuration
-// itself is contradictory.
-func TestUpdateRepoPlanOnlyRefusesProxyDisagreement(t *testing.T) {
-	for _, args := range [][]string{
-		{"update", "--repo", "--plan-only"},
-		{"update", "--repo", "--plan-only", "--json"},
-	} {
-		r, db := proxiedRepoRig(t)
-		r.appendConfig(t, "project_secrets:\n  bitbucket-token:\n    allow_data_to: [\"acme/sandbox\"]\n    proxy: true\n")
-		r.save(t)
-		// The node proxies the installation's token but admits another
-		// repository, so acme/sandbox is not proxied by it.
-		publishProxiedNode(t, db, true, "bitbucket/workspace-b/other")
-		dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "oauth", "aurora", ""))
-		t.Chdir(dir)
-		out, errOut, err := executeStdin(t, "", args...)
-		if err == nil {
-			t.Fatalf("%v: the run exited 0 with a contradictory config\nstdout:\n%s\nstderr:\n%s", args, out, errOut)
-		}
-		if got := ExitCode(err); got != ExitUserError {
-			t.Errorf("%v: exit %d, want %d", args, got, ExitUserError)
-		}
-		got := out + errOut + ErrorText(err)
-		if !strings.Contains(got, "disagree about acme/sandbox") {
-			t.Errorf("%v: the refusal does not name the disagreement: %q", args, got)
-		}
-		if len(r.ran(t, "apply")) != 0 {
-			t.Errorf("%v: a --plan-only run applied: %q", args, r.calls(t))
-		}
-	}
 }

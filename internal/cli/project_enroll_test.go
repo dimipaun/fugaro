@@ -5,9 +5,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,8 +16,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
@@ -228,43 +228,28 @@ func TestProjectReposListsEnrolledAndSeen(t *testing.T) {
 	}
 }
 
-// syncRig is a GitHub App that answers the two listings sync makes, and the
-// secret read behind them.
+// syncRig is a credentials service that answers the App's installation
+// listing, and the secret read it must never be asked for.
 type syncRig struct {
-	srv   *httptest.Server
 	names []string
-	// reads are the secret IDs the App's key was read from, in order.
+	// asked counts the service's listings; reads are secret IDs read: none.
+	asked int
 	reads []string
 }
 
 func newSyncRig(t *testing.T, names ...string) *syncRig {
 	t.Helper()
 	g := &syncRig{names: names}
-	g.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/app/installations":
-			_ = json.NewEncoder(w).Encode([]map[string]any{{"id": 7}})
-		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/7/access_tokens":
-			_ = json.NewEncoder(w).Encode(map[string]any{"token": "ghs_x", "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
-		case r.Method == http.MethodGet && r.URL.Path == "/installation/repositories":
-			out := []map[string]any{}
-			for _, n := range g.names {
-				out = append(out, map[string]any{"full_name": n})
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"total_count": len(out), "repositories": out})
-		default:
-			t.Errorf("unexpected GitHub request %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	t.Cleanup(g.srv.Close)
-	oldURL, oldClient, oldRead := githubAPIURL, githubAPIClient, readSecretValue
-	githubAPIURL, githubAPIClient = g.srv.URL, g.srv.Client()
+	standPersonCheck(t, func(w http.ResponseWriter, r *http.Request) {
+		g.asked++
+		_ = json.NewEncoder(w).Encode(creds.PersonCheckAnswer{Repositories: g.names})
+	})
+	oldRead := readSecretValue
 	readSecretValue = func(_ context.Context, _ *localcfg.Config, secretID string) ([]byte, error) {
 		g.reads = append(g.reads, secretID)
-		return append([]byte(nil), appKey(t)...), nil
+		return nil, errors.New("no secret may be read")
 	}
-	t.Cleanup(func() { githubAPIURL, githubAPIClient, readSecretValue = oldURL, oldClient, oldRead })
+	t.Cleanup(func() { readSecretValue = oldRead })
 	return g
 }
 
@@ -316,9 +301,9 @@ func TestProjectSyncAddsOnlyTheMissingOnes(t *testing.T) {
 	if got := allowReposOf(t, f.db); !slices.Equal(got, want) {
 		t.Errorf("allow_repos = %v, want %v", got, want)
 	}
-	// The App's key is the project's own copy, read once.
-	if wantID := gcp.ProjectSecretID("aurora", "github-app-key"); len(g.reads) != 1 || g.reads[0] != wantID {
-		t.Errorf("the App's key was read from %v, want [%s]", g.reads, wantID)
+	// The service lists, once; no key is read.
+	if g.asked != 1 || len(g.reads) != 0 {
+		t.Errorf("the service was asked %d times and %v was read, want 1 and nothing", g.asked, g.reads)
 	}
 	// A second sync has nothing to add and writes nothing at all.
 	before := nodeOf(t, f.db)
