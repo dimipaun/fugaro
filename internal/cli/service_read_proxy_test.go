@@ -79,3 +79,29 @@ func TestServiceReadsServiceDownOneLine(t *testing.T) {
 		})
 	}
 }
+
+func TestServiceReadsShortLines(t *testing.T) {
+	setReviewReadIdentity(t)
+	for name, status := range map[string]int{"unreachable": 0, "refused": http.StatusForbidden} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+			}))
+			url := srv.URL
+			if status == 0 {
+				srv.Close()
+			} else {
+				t.Cleanup(srv.Close)
+			}
+			p, err := serviceReadProvider(t.Context(), reviewHeadEnv(t, url), gitprov.KindBitbucket, "acme/sandbox", reviewHeadRead)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = p.(*bitbucket.Provider).Contents(t.Context(), "fugaro.yaml", strings.Repeat("a", 40))
+			err = serviceReadShort(err)
+			if err == nil || len(err.Error()) >= 140 || strings.Contains(err.Error(), "/v1/") {
+				t.Errorf("read error %v is not one short line", err)
+			}
+		})
+	}
+}
