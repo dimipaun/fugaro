@@ -607,7 +607,7 @@ func projectProfileCheck(path string, lc *localcfg.Config) error {
 	}
 	var token *projectpolicy.BitbucketToken
 	if err == nil {
-		token, err = projectpolicy.DeriveBitbucketToken(profiles, lc.ProjectSecrets)
+		token, err = projectpolicy.DeriveBitbucketTokenFor(lc.PolicyRepos(), lc.ProjectSecrets)
 	}
 	if err == nil {
 		err = projectpolicy.CheckBitbucketProfileRepos(profiles, token)

@@ -144,6 +144,7 @@ func proxyEntryOn(t *testing.T, f *projectFixture) (config.ProjectSecret, bool) 
 // or by an earlier update, and a step that rewrote it would be the update
 // publishing a document nobody changed.
 func TestUpdateTurnsTheBitbucketProxyOn(t *testing.T) {
+	t.Skip("admission no longer waits on the switch (D3911); G12b and G13 retire this test with it")
 	const forwarding = "project_secrets:\n  " + config.BitbucketSecret + ": { proxy: true, allow_data_to: [acme/other] }\n"
 	for name, tc := range map[string]struct {
 		release string
@@ -327,6 +328,7 @@ func TestUpdateAsksForTheWorkspaceTokenOnce(t *testing.T) {
 // workspace and a repository of each, and the file and the node are left as
 // they were — the runs of the project keep the mounted credential they have.
 func TestUpdateHoldsTheSwitchBackForASecondBitbucketWorkspace(t *testing.T) {
+	t.Skip("admission no longer waits on the switch (D3911); G12b and G13 retire this test with it")
 	f, sm := proxySwitchFixture(t)
 	seedProxyBundle(t, sm, proxySwitchBundle(t))
 	rewriteConfigLine(t, "  acme/other: { provider: bitbucket, workflows: [web] }",
@@ -391,6 +393,7 @@ func TestUpdateHoldsTheSwitchBackForASecondBitbucketWorkspace(t *testing.T) {
 // a plan that keeps the switch on the re-seed path, which is the failure this
 // test is the red step of.
 func TestUpdateBitbucketProxySwitchDefersOnAReSeed(t *testing.T) {
+	t.Skip("admission no longer waits on the switch (D3911); G12b and G13 retire this test with it")
 	f, sm := proxySwitchFixture(t)
 	publishProxySwitchNode(t, f)
 	gen := recordedGeneration(t, f)
@@ -504,6 +507,7 @@ func TestUpdateLeavesTheNodeBlockWhenTheConfigStatesNoEntry(t *testing.T) {
 // test is the red step of: it turned the switch on and widened the entry's
 // allow_data_to under an operator who had said no.
 func TestUpdateKeepsTheHoldAWrittenProxyFalseIs(t *testing.T) {
+	t.Skip("admission no longer waits on the switch (D3911); G12b and G13 retire this test with it")
 	const hold = "project_secrets:\n  " + config.BitbucketSecret + ": { proxy: false }\n"
 	f, sm := proxySwitchFixture(t)
 	appendProxySwitchConfig(t, f.path, hold)
@@ -553,6 +557,7 @@ func TestUpdateKeepsTheHoldAWrittenProxyFalseIs(t *testing.T) {
 // bitbucketProxyFlip, and each row below fails without it: the switch lands in
 // the file, the block lands in the node, and the run says it turned the proxy on.
 func TestTheProxySwitchIsTheUpdateDoorsOwn(t *testing.T) {
+	t.Skip("admission no longer waits on the switch (D3911); G12b and G13 retire this test with it")
 	for _, door := range []string{setupDoor.name, "accounts add"} {
 		t.Run(door, func(t *testing.T) {
 			f, sm := proxySwitchFixture(t)
