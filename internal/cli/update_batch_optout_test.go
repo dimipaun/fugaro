@@ -297,7 +297,7 @@ func queueBatchRun(t *testing.T, r *initRig) {
 		t.Fatal(err)
 	}
 	const runID = "20261201-101112-abcd"
-	buildBudgetForRig(t, r).Set("agents/"+slug+"/"+runID, map[string]any{"repo": "acme/app", "stage": "implement"})
+	buildBudgetForRig(t, r).Set("agents/"+slug+"/"+runID, map[string]any{"repo": "acme/app", "stage": "implement", "startedAt": time.Now().UnixMilli()})
 	useLaunchRecords(t, slug, runID, backend.CloudBatch)
 }
 
