@@ -409,8 +409,6 @@ func TestSecretsSetRefusesAnEmptyName(t *testing.T) {
 		{"secrets", "set", "", "--project-wide"},
 		{"secrets", "set", "", "--repo", "acme/app"},
 		{"secrets", "set", "", "--allow-data-to", "acme/app"},
-		{"secrets", "set", "", "--proxy"},
-		{"secrets", "set", "", "--proxy=false"},
 		{"secrets", "set", "", "--expires", "2026-12-01"},
 		{"secrets", "set", "", "--rotation-days", "30"},
 		{"secrets", "set", "", "--dry-run", "--json"},
@@ -897,15 +895,15 @@ func TestSecretsSetRefusesARecordBesideAPolicyFlag(t *testing.T) {
 
 	for _, args := range [][]string{
 		{"secrets", "set", "bitbucket-token", "--rotation-days", "30", "--allow-data-to", "acme/other"},
-		{"secrets", "set", "bitbucket-token", "--expires", "2026-12-01", "--proxy"},
+		{"secrets", "set", "bitbucket-token", "--expires", "2026-12-01", "--allow-data-to", "acme/other"},
 		{"secrets", "set", "--bitbucket-api-root", "https://api.bitbucket.org", "--allow-data-to", "acme/other"},
-		{"secrets", "set", "--remove-bitbucket-api-root", "https://api.bitbucket.org", "--proxy"},
+		{"secrets", "set", "--remove-bitbucket-api-root", "https://api.bitbucket.org", "--allow-data-to", "acme/other"},
 	} {
 		out, errOut, err := execute(t, args...)
 		if err == nil {
 			t.Fatalf("%v was accepted: stdout %q, stderr %q", args, out, errOut)
 		}
-		for _, want := range []string{"--allow-data-to and --proxy", "one write per run", "--expires, --rotation-days, --bitbucket-api-root, --remove-bitbucket-api-root"} {
+		for _, want := range []string{"are two writes", "--expires, --rotation-days, --bitbucket-api-root, --remove-bitbucket-api-root"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Fatalf("%v: the refusal does not say %q:\n%v", args, want, err)
 			}

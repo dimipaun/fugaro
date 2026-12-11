@@ -361,7 +361,6 @@ func TestSecretsAllowAllReposRefusesAPatternBesideIt(t *testing.T) {
 
 	for _, args := range [][]string{
 		{"secrets", "allow", "deploy-token", "acme/web", "--all-repos"},
-		{"secrets", "allow", "deploy-token", "--all-repos", "--proxy"},
 	} {
 		_, _, err := execute(t, args...)
 		if err == nil {
@@ -474,62 +473,18 @@ func TestSecretsDenyRemovesThePattern(t *testing.T) {
 	}
 }
 
-// TestSecretsAllowProxySetsTheFlag: the switch is the second thing this form
-// writes, and it is one key per run — a run that named a pattern and --proxy
-// together is refused rather than writing two keys the one document cannot
-// describe. Turning the switch on is the widening the credentials service's
-// hand-over is; --proxy=false is the narrowing and takes the key away rather
-// than writing a second spelling of off (D493, D1275).
-func TestSecretsAllowProxySetsTheFlag(t *testing.T) {
+// TestSecretsAllowNeedsAPatternOrAllRepos: a name with neither is nothing to
+// write, and it is refused rather than read as an edit.
+func TestSecretsAllowNeedsAPatternOrAllRepos(t *testing.T) {
 	secretsRmFugaro(t)
-	path := secretsPolicyFixture(t)
+	secretsPolicyFixture(t)
 	noTerminal(t)
 
-	out, _, err := execute(t, "secrets", "allow", "bitbucket-token", "--proxy")
-	if err != nil {
-		t.Fatalf("secrets allow bitbucket-token --proxy: %v", err)
-	}
-	if !secretsPolicyEntry(t, path, "bitbucket-token").Proxying() {
-		t.Errorf("the switch was not written:\n%s", out)
-	}
-	if !strings.Contains(out, "widens what the secret reaches") {
-		t.Errorf("turning the switch on is not announced as a widening:\n%s", out)
-	}
-	if !strings.Contains(out, "next: fugaro update") {
-		t.Errorf("the run does not end on the line that says what is left:\n%s", out)
-	}
-
-	out, _, err = execute(t, "secrets", "allow", "bitbucket-token", "--proxy=false")
-	if err != nil {
-		t.Fatalf("secrets allow bitbucket-token --proxy=false: %v", err)
-	}
-	if secretsPolicyEntry(t, path, "bitbucket-token").ProxyStated() {
-		t.Errorf("the switch is still on:\n%s", out)
-	}
-	if strings.Contains(out, "widens what the secret reaches") {
-		t.Errorf("turning the switch off was announced as a widening:\n%s", out)
-	}
-
-	// The two edits are two keys: naming both is refused, with nothing written.
-	before := readFileString(t, path)
-	_, _, err = execute(t, "secrets", "allow", "bitbucket-token", "acme/web", "--proxy")
-	if err == nil {
-		t.Fatal("a pattern and the switch were written in one run")
-	}
-	if !strings.Contains(err.Error(), "two different edits") {
-		t.Errorf("the refusal does not say why: %v", err)
-	}
-	if after := readFileString(t, path); after != before {
-		t.Errorf("the refusal wrote the config:\n%s", after)
-	}
-
-	// A name with neither is nothing to write, and it is refused rather than
-	// read as --proxy=false's edit (which would take the switch away).
-	_, _, err = execute(t, "secrets", "allow", "bitbucket-token")
+	_, _, err := execute(t, "secrets", "allow", "bitbucket-token")
 	if err == nil {
 		t.Fatal("a run that named neither a pattern nor the switch was accepted")
 	}
-	if !strings.Contains(err.Error(), "neither a repository to add") {
+	if !strings.Contains(err.Error(), "needs a PATTERN") {
 		t.Errorf("the refusal does not say what is missing: %v", err)
 	}
 }
@@ -591,7 +546,6 @@ func TestSecretsAllowRefusesInAnAgentSession(t *testing.T) {
 		want string
 	}{
 		{verb: "allow", args: []string{"bitbucket-token", "acme/web"}, want: "secrets allow bitbucket-token acme/web"},
-		{verb: "allow", args: []string{"bitbucket-token", "--proxy"}, want: "secrets allow bitbucket-token --proxy=true"},
 		{verb: "deny", args: []string{"bitbucket-token", "acme/app"}, want: "secrets deny bitbucket-token acme/app"},
 	}
 	for _, tc := range cases {
