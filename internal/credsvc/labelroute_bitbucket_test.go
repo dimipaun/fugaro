@@ -38,6 +38,7 @@ package credsvc
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -934,4 +935,34 @@ func TestBitbucketLabelAdmitsByThePublishedPolicy(t *testing.T) {
 			t.Errorf("the service reached Bitbucket %d times with no published policy, want none", n)
 		}
 	})
+}
+
+// noTokenStatuses is a token status store with nothing recorded: no token is held.
+type noTokenStatuses struct{ creds.TokenStatusStore }
+
+func (noTokenStatuses) TokenStatuses(context.Context) (map[string]creds.TokenStatus, error) {
+	return nil, nil
+}
+
+// TestLabelGetRefusesARepositoryNoTokenCovers wires the production selector, which
+// the other tests here do not: a repository outside every token's coverage is
+// refused with the not-covered refusal and no token is served for it.
+func TestLabelGetRefusesARepositoryNoTokenCovers(t *testing.T) {
+	s, f := bitbucketLabelSvcWithFake(t, func(s *svc, cfg *Config, f *bitbucketLabelFake) {
+		cfg.Selector = NewBitbucketTokenStore(noTokenStatuses{}, f.client())
+		s.policy.shared = decodeTestPolicy(t, proxyTokenNodeDoc(t, false,
+			proxyTokenEntry(config.BitbucketTokenKey("repo"), "repo", []string{testCanonical(t, proxySiblingRepo)}, "", "")))
+		doc, _ := proxyTokenBundle(t, false, "repo")
+		s.src.docs = [][]byte{doc}
+	})
+	resp, body := s.bitbucketGet(t, 7)
+	if resp.StatusCode == http.StatusOK {
+		t.Fatalf("a repository no token covers was served: %s", body)
+	}
+	if !strings.Contains(string(body), "no Bitbucket token covers") {
+		t.Errorf("the refusal is not the not-covered one: %s", body)
+	}
+	if n := len(f.reads()); n != 0 {
+		t.Errorf("the API was read %d times for a repository no token covers", n)
+	}
 }
