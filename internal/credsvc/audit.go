@@ -300,6 +300,12 @@ const (
 	// holds no run identity and is not a job of this installation
 	// (callerWithoutJobPurpose, repositoryOnlyPurpose).
 	PurposeIssue = "issue"
+	// PurposePersonAct is one push a person asked the service to make to a
+	// Bitbucket repository (the person act route, G2, D3900): a starter
+	// fugaro.yaml or a state save, with the bundle's own token, which no
+	// caller sees. Its line names the person, the repository's slug and the
+	// token's name, and no run or job: the caller holds no run identity.
+	PurposePersonAct = "person_act"
 	// PurposeBuildToken is the read-only installation token a catalog build is
 	// answered with (B1, D2301): ONE token covering the repositories of the
 	// entry its request named, which the service read from the published image
@@ -472,7 +478,7 @@ const (
 func ValidPurpose(purpose string) bool {
 	switch purpose {
 	case PurposeForward, PurposeProbe, PurposeMint, PurposeReviewSign, PurposeReviewVerify, PurposeBitbucketRead, PurposeGitHubRead,
-		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeIssue, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
+		PurposeGit, PurposeBitbucketAPI, PurposeSlipGrant, PurposeSlipClaim, PurposePoolDesignate, PurposeMergeMint, PurposeWorkflowSecret, PurposeLabel, PurposeIssue, PurposePersonAct, PurposePause, PurposePauseCancel, PurposePauseResume, PurposePauseRequest,
 		PurposeBuildToken, PurposeBuildGrant, PurposeBuildGit,
 		PurposeBuildBitbucket, PurposeBuildProxy, PurposeContextToken,
 		PurposeStorageToken,
@@ -510,7 +516,7 @@ func credentialWithoutTier(purpose string) bool {
 		purpose == PurposeGitHubRead || purpose == PurposeGit ||
 		purpose == PurposeBitbucketAPI || purpose == PurposeMergeMint ||
 		purpose == PurposeWorkflowSecret || purpose == PurposeLabel ||
-		purpose == PurposeIssue ||
+		purpose == PurposeIssue || purpose == PurposePersonAct ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGit ||
 		purpose == PurposeBuildBitbucket || purpose == PurposeBuildProxy ||
 		purpose == PurposeContextToken ||
@@ -548,7 +554,7 @@ func callerWithoutJobPurpose(purpose string) bool {
 		purpose == PurposePauseRequest ||
 		purpose == PurposePauseResume ||
 		purpose == PurposeMergeMint || purpose == PurposeLabel ||
-		purpose == PurposeIssue ||
+		purpose == PurposeIssue || purpose == PurposePersonAct ||
 		purpose == PurposeBuildToken || purpose == PurposeBuildGrant ||
 		purpose == PurposeBuildGit || purpose == PurposeBuildBitbucket ||
 		purpose == PurposeBuildProxy ||
@@ -608,7 +614,7 @@ func credentiallessPurpose(purpose string) bool {
 func repositoryOnlyPurpose(purpose string) bool {
 	return purpose == PurposeBitbucketRead || purpose == PurposeGitHubRead ||
 		purpose == PurposeMergeMint || purpose == PurposeLabel ||
-		purpose == PurposeIssue ||
+		purpose == PurposeIssue || purpose == PurposePersonAct ||
 		purpose == PurposeBuildGit || purpose == PurposeBuildBitbucket ||
 		purpose == PurposeBuildProxy
 }
