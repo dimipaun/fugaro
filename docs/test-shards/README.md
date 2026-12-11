@@ -1,11 +1,18 @@
 # A workflow's test is a list of shards
 
-Status: spec only; not reconciled, not planned; no task approved. Progress is in [docs/status.md](../status.md).
+Status: plan only; nothing is implemented; no task approved. Progress is in [docs/status.md](../status.md).
 
-Owner: Dimi Paun. `spec.md` was written by the agent in session on 2026-12-11 from issue #5265 and the owner's answers: shards in `fugaro.yaml` version 2 beside command-lists' list form, `env` conditions set by `fugaro run --env`, the agent's pick through `fugaro verify test --shard`, and the issue's final-verify rule.
+Owner: Dimi Paun. `spec.md` was written by the agent in session on 2026-12-11 from issue #5265 and the owner's answers: shards in `fugaro.yaml` version 2 beside command-lists' list form, `env` conditions set by `fugaro run --env`, the agent's pick through `fugaro verify test --shard`, and the issue's final-verify rule. Reconciled and planned the same day.
 
 | File | Role |
 | --- | --- |
-| [spec.md](spec.md) | The spec as first written |
+| [spec.md](spec.md) | The spec as first written, unchanged since |
+| [reconciliation.md](reconciliation.md) | Findings F1–F13, resolutions R1–R10, decisions D3970–D3974 with the owner's answers; wins over the spec |
+| [implementation-plan.md](implementation-plan.md) | 11 tasks in three levels, after command-lists; nothing approved |
+| [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
 Depends on [docs/command-lists](../command-lists/README.md) (version 2, the list form of `run`).
+
+Numbers taken: decisions D3970–D3989 (D3970–D3974 used), Checks 1130–1139 (1130 used).
+
+No typo was fixed in `spec.md`.
