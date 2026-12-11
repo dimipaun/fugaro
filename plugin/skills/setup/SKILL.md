@@ -119,13 +119,15 @@ Pin every download by version and checksum. Don't pipe a download into a shell, 
 
 From the checkout, run `fugaro secrets ls --repo --json` (not doctor, which lists only stored names): each entry with `missing` set is a name this repository's jobs need that has no value, so store each of those. A row whose `scope` is `workflow` is a workflow secret stored once for the project, and a shared job mounts that copy, not a repository's own (D2313). Doctor's `secret-scope` line says which copy it resolves for every name. Compare with what the config needs: the git credential for the provider (`github-app-key` for GitHub, `bitbucket-token` for Bitbucket), the model credential the project's routing table calls on (the Anthropic key, `anthropic-api-key`, where a chain names it; else the tokens in the pool a run draws on, which the owner stores), and each name under `workflows.<w>.secrets` that a workflow_secrets entry covers (D2313). For every missing one, give a one-line command with the reason (below). Never ask for a value, never put one on a command line, and tell the user not to paste one into this conversation. A multi-line value (the App's PEM key) must be redirected from a file with `<`. A credential's name authors every pull request and comment, and can't change later. A Bitbucket repository access token: a name such as `Fugaro <org>`. A GitHub App's name is unique across GitHub, so `<yourname>-fugaro` (`acme-fugaro`). The App's four repository permissions are Contents Read & write, Pull requests Read & write, Issues Read & write and Metadata Read, and never Workflows. Install it on this repository, and when its permissions change later, accept the change on the installation (or the old permissions stay). Details: [docs/git-providers.md](https://github.com/dimipaun/fugaro/blob/main/docs/git-providers.md).
 
-Setup's prompts (step 9) have no `--repo` to pass: they store a name project-wide, except a per-repository one (`bitbucket-token`, project-wide only through an explicit `project_secrets` allow-list entry); a covered name is not asked for, nor is a covered workflow secret; for its own copy, press Ctrl-C at the prompt and run the command it printed in your own terminal, then start setup again.
+Setup's prompts (step 9) have no `--repo` to pass: they store a name project-wide; a git credential (`github-app-key`, `bitbucket-token`) is not stored per repository at all: the credentials service's bundle holds it; a covered name is not asked for, nor is a covered workflow secret; for its own copy, press Ctrl-C at the prompt and run the command it printed in your own terminal, then start setup again.
 
-The user runs these in their own terminal, not through the agent. One line per missing secret: no `--repo` for the GitHub App key (project-wide), `--repo <owner/name>` for `bitbucket-token` (per-repository by default; project-wide only through that same entry). Run:
+The user runs these in their own terminal, not through the agent. One line per missing secret: the git credentials (`github-app-key`, `bitbucket-token`) go to the credentials service's bundle, never to a secrets container. Run:
 
 ```bash user-runs
 # the GitHub App private key (a PEM file: redirected, not typed)
-fugaro secrets set github-app-key < <path-to-pem-file>
+fugaro creds set github-app-key < <path-to-pem-file>
+# a Bitbucket access token (a file, redirected)
+fugaro creds set bitbucket-token < <path-to-token-file>
 # a one-line token, typed at a hidden prompt
 fugaro secrets set claude-oauth-token
 ```

@@ -29409,3 +29409,68 @@ bash scripts/live-checks/check1040.sh            # add --model <id> to change th
 **Restore.** Nothing to remove: the scratch directory is removed on exit and the call leaves only its spend.
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.**
+
+## Check 1100: git through the service on a Bitbucket repository that had `proxy: false` (a Bitbucket repository you name, never `belong`; run by you; NOT RUN)
+
+**Check 1100** is release 1 of [`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md): after release 1 and `fugaro update`, every Bitbucket repository is admitted to the proxy and nothing outside the service needs a git value. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.**
+
+```bash
+# === Check 1100: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+REPO=${REPO:-}
+set -u
+[ -n "$REPO" ] || { echo "Check 1100 stopped: name the Bitbucket repository (REPO=<workspace>/<slug>)" >&2; exit 1; }
+case "$REPO" in *belong*) echo "Check 1100 stopped: never belong" >&2; exit 1;; esac
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1100 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1100 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1100 ready: repository=$REPO"
+```
+
+**Setup.** A Bitbucket repository whose local config carried `project_secrets.bitbucket-token.proxy: false` before release 1, and `fugaro update` run on release 1.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **Admitted and pushed through the proxy.** `fugaro run` a small task on `$REPO`. **FACT:** the run is admitted, pushes and opens its pull request. **The failure is a run halted because the proxy is off.**
+2. **Builds and diagnostics need no Secret Manager access.** Revoke your own Secret Manager access to the git containers (`bitbucket-token`, `github-app-key`), then run `fugaro image build <entry>` on a Bitbucket repository and `fugaro doctor --check-github-app`. **FACT:** both succeed. **The failure is either one reading a git container.**
+3. **The audit shows each request.** Read the credentials service's audit for the above. **FACT:** one line per request, naming the caller and the repository, and no token in any line. **The failure is a request with no line, or a line holding a value.**
+
+**Passes when:** all three steps pass.
+
+**Fails when:** any step fails.
+
+**Restore.** Give back the Secret Manager access revoked in step 2.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.**
+
+## Check 1101: `fugaro project enroll` on a Bitbucket repository with no `fugaro.yaml` opens the starter pull request through the act route (a Bitbucket repository you name, never `belong`; run by you; NOT RUN)
+
+**Check 1101** is release 1 of [`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md): the starter pull request is opened by the service's act route, so the CLI holds no Bitbucket token. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.**
+
+```bash
+# === Check 1101: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+REPO=${REPO:-}
+set -u
+[ -n "$REPO" ] || { echo "Check 1101 stopped: name the Bitbucket repository (REPO=<workspace>/<slug>)" >&2; exit 1; }
+case "$REPO" in *belong*) echo "Check 1101 stopped: never belong" >&2; exit 1;; esac
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1101 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1101 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1101 ready: repository=$REPO"
+```
+
+**Setup.** A Bitbucket repository with no `fugaro.yaml`, after release 1 and `fugaro update`.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **The starter pull request opens.** `fugaro project enroll $REPO`. **FACT:** a pull request from `fugaro/starter-fugaro-yaml` adding `fugaro.yaml` is open on `$REPO`. **The failure is no pull request, or a branch outside that name.**
+2. **No token appears.** **FACT:** nothing in the command's output, human or `--json`, holds a token. **The failure is any token-shaped value in the output.**
+
+**Passes when:** the pull request opens and no output holds a token.
+
+**Fails when:** either step fails.
+
+**Restore.** Close the pull request and delete its branch.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.**

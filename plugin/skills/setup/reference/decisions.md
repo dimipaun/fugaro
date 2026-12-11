@@ -83,7 +83,7 @@ With several workflows, confirm the names (`fugaro run --workflow` selects one).
 
 ## What scope a secret's value goes to
 
-Init's prompts (skill step 9) have no `--repo` to pass: a project-wide name goes to the project's Secret Manager, a per-repository one does not (`bitbucket-token` reaches project scope only through an explicit `project_secrets` entry; one workspace or project token may serve many repositories). A project-scope name's reach is its entry's `allow_data_to` — `*` inside a segment (`myworkspace/*`, never across `/`) reaches what it matches, now and later — or the provider's for a provider key: say which repositories it reaches. A covered name is not asked for.
+Init's prompts (skill step 9) have no `--repo` to pass: a project-wide name goes to the project's Secret Manager; a git credential does not: the credentials service's bundle holds it (one workspace or project token may serve many repositories). A project-scope name's reach is its entry's `allow_data_to` — `*` inside a segment (`myworkspace/*`, never across `/`) reaches what it matches, now and later — or the provider's for a provider key: say which repositories it reaches. A covered name is not asked for.
 
 For this repository's own copy of a platform credential, the user runs it in their own terminal window, not through the agent, and starts setup again:
 
