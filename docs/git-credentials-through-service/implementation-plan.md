@@ -446,7 +446,7 @@ Critical path (from `fugaro plan graph`): G1 → G2 → G3 → G10b → G10 → 
 ## Checks the plan takes
 
 - **Check 1100** (owner, after release 1 and `fugaro update`): a run on a Bitbucket repository that had `proxy: false` is admitted and pushes through the proxy; `fugaro image build <entry>` on a Bitbucket repository and `fugaro doctor --check-github-app` succeed with the owner's Secret Manager access to the git containers revoked; the service's audit shows each request.
-- **Check 1101** (owner, after release 1): `fugaro project enroll` on a Bitbucket repository with no `fugaro.yaml` opens the starter pull request through the act route; no token appears in any output.
+- **Check 1101** (owner, after release 1): `fugaro project repos add bitbucket/<repo>` from a checkout with no `fugaro.yaml` opens the starter pull request through the act route; no token appears in any output.
 - **Check 1102** (owner, after release 2): `fugaro update` with a run in flight: the run finishes and no job mounts `github-app-key`; a second `fugaro update` retires the git copies (the first keeps any a job still named before its apply); they are gone from Secret Manager (U1).
 
 Checks 1103–1109 stay reserved.
