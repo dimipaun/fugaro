@@ -251,14 +251,14 @@ func TestRepoScopeSecretsCommandsAnswerTheNotice(t *testing.T) {
 		}
 	})
 	t.Run("a reserved name is still stored", func(t *testing.T) {
-		out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", "bitbucket-token", "--repo", "acme/app")
+		out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", "claude-oauth-token", "--repo", "acme/app")
 		if err != nil {
 			t.Fatalf("a reserved name at repo scope: %v\n%s%s", err, out, errOut)
 		}
 		if strings.Contains(out, config.RepoSecretsDisabledNotice) {
 			t.Fatalf("a reserved name answered the ruling's notice; a repository copy of one is doctor's secret-scope-shadowed to speak about:\n%s", out)
 		}
-		if got := string(sm.Latest(bitbucketSecret)); got != tokenValue {
+		if got := string(sm.Latest(claudeSecret)); got != tokenValue {
 			t.Fatalf("stored %q, want the repository's copy of the reserved name", got)
 		}
 	})

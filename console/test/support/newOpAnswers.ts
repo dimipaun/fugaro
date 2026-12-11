@@ -92,6 +92,7 @@ const SETUP_PLAN_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"stage","name":"layer","state":"skipped","detail":"the project layer's bucket (gs://fugaro-runs-proj-1234) could not be read, so this run leaves the project layer and its local layer file as they are: fugaro: test tried to open the real gs:// bucket gs://fugaro-runs-proj-1234; use a bucket_url: file:// fixture or override openRecordBucket","after":"","undone":true,"repos":[]},
   {"type":"stage","name":"checkout","state":"skipped","detail":"a development build has no release to refresh to","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"unit","state":"skipped","detail":"the login unit is written by a run you are watching at your own terminal: this one has nobody at it, so nothing is written (fugaro orchestrator install writes one by hand)","after":"","undone":false,"repos":[]},
+  {"type":"stage","name":"catalog-images","state":"skipped","detail":"no catalog image to rebuild","after":"","undone":false,"repos":[]},
   {"type":"done","exit_code":0},
 ])
 
@@ -129,6 +130,7 @@ const SETUP_APPLY_LINES: readonly JSONObject[] = Object.freeze([
   {"type":"stage","name":"layer","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"checkout","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"stage","name":"unit","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
+  {"type":"stage","name":"catalog-images","state":"blocked","detail":"waits for installation","after":"","undone":false,"repos":[]},
   {"type":"done","exit_code":1},
 ])
 

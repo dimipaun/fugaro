@@ -91,6 +91,19 @@ type readMintServer struct {
 	// token: the service's own wire shape (credsvc's WireError), an error word
 	// and the status beside it.
 	refusal *readMintRefusal
+	// proxy, when set, is the Bitbucket API the service's proxy forwards a
+	// read to, with the token the service chose for the repository.
+	proxy *bitbucketAPI
+}
+
+// bitbucketProxyPrefix is where the service proxies Bitbucket reads.
+const bitbucketProxyPrefix = "/v1/bitbucket/proxy/2.0"
+
+// proxyTo makes this service's Bitbucket proxy forward to api.
+func (m *readMintServer) proxyTo(api *bitbucketAPI) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.proxy = api
 }
 
 // readMintRefusal is a fake service's refusal: the code the client is meant to
@@ -119,6 +132,10 @@ func newReadMintServer(t *testing.T, paths ...string) *readMintServer {
 	t.Helper()
 	m := &readMintServer{expires: time.Now().Add(2 * time.Hour)}
 	m.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, bitbucketProxyPrefix+"/") {
+			m.serveProxy(t, w, r)
+			return
+		}
 		if !slices.Contains(paths, r.URL.Path) {
 			t.Errorf("the read mint was asked for %s, want one of %v", r.URL.Path, paths)
 		}
@@ -150,6 +167,40 @@ func newReadMintServer(t *testing.T, paths ...string) *readMintServer {
 	}))
 	t.Cleanup(m.srv.Close)
 	return m
+}
+
+// serveProxy answers one proxied Bitbucket read the way the service does: the
+// caller's identity is the bearer, the person-proxy mark is there, and the
+// upstream call carries the token the service chose for the repository.
+func (m *readMintServer) serveProxy(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	m.mu.Lock()
+	m.paths = append(m.paths, r.URL.Path)
+	m.bodies = append(m.bodies, "")
+	m.idents = append(m.idents, r.Header.Get("Authorization"))
+	refusal, api := m.refusal, m.proxy
+	m.mu.Unlock()
+	if r.Header.Get("X-Fugaro-Person-Proxy") == "" {
+		t.Errorf("the proxy was called without the person-proxy mark")
+	}
+	if refusal != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(refusal.status)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": refusal.code, "message": "refused"})
+		return
+	}
+	if api == nil {
+		t.Errorf("the proxy was called and no Bitbucket API stands behind it")
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	rest := strings.TrimPrefix(r.URL.Path, bitbucketProxyPrefix)
+	r2 := r.Clone(r.Context())
+	r2.URL.Path = "/2.0" + rest
+	parts := strings.Split(strings.TrimPrefix(rest, "/repositories/"), "/")
+	if len(parts) >= 2 {
+		r2.Header.Set("Authorization", "Bearer "+m.tokenFor(parts[0]+"/"+parts[1]))
+	}
+	api.handle(w, r2)
 }
 
 // asked is the routes, bodies and identities the service was asked with, in
@@ -507,11 +558,11 @@ func TestCoordinatorShowReadsBothHostsWithNoVariablesSet(t *testing.T) {
 		t.Setenv(v, "")
 	}
 
-	mint := newReadMintServer(t, github.ServiceReadPath, bitbucket.ServiceReadPath)
+	mint := newReadMintServer(t, github.ServiceReadPath)
 	ghAPI := newGitHubAPI(t, "acme", "app", 1458)
 	bbAPI := newBitbucketAPI(t, "acme", "legacy", 12)
 	setPersonSeams(t, ghAPI, mint.client())
-	setBitbucketSeams(t, bbAPI)
+	mint.proxyTo(bbAPI)
 
 	personShowFixture(t, mint, "  acme/legacy: { provider: bitbucket, base_branch: main, workflows: [web] }\n")
 
@@ -535,12 +586,12 @@ func TestCoordinatorShowReadsBothHostsWithNoVariablesSet(t *testing.T) {
 	// its own host's route: the service is the installation's, and which mint a
 	// repository is read through is the host's fact and not a second URL.
 	paths, bodies, idents := mint.asked()
-	if !slices.Equal(paths, []string{github.ServiceReadPath, bitbucket.ServiceReadPath}) {
-		t.Errorf("the read mint was asked on %v, want the github route then the bitbucket one", paths)
+	if want := []string{github.ServiceReadPath, bitbucketProxyPrefix + "/repositories/acme/legacy/pullrequests/12"}; !slices.Equal(paths, want) {
+		t.Errorf("the service was asked on %v, want the github mint then the bitbucket proxy: %v", paths, want)
 	}
 	if want := []string{
 		`{"repository":"acme/app","app_id":"` + appIDFixture + `"}`,
-		`{"repository":"acme/legacy"}`,
+		"",
 	}; !slices.Equal(bodies, want) {
 		t.Errorf("the read mint was asked for %v, want %v", bodies, want)
 	}
@@ -732,7 +783,7 @@ func TestCoordinatorShowRefusesAMalformedArgumentBeforeAnyRead(t *testing.T) {
 // bitbucketAPI is Bitbucket's own end, as far as one pull request read reaches
 // it: the path, the bearer token, and the document.
 type bitbucketAPI struct {
-	srv *httptest.Server
+	handle http.HandlerFunc
 
 	mu     sync.Mutex
 	paths  []string
@@ -747,7 +798,7 @@ func newBitbucketAPI(t *testing.T, workspace, slug string, number int) *bitbucke
 	t.Helper()
 	a := &bitbucketAPI{}
 	want := "/2.0/repositories/" + workspace + "/" + slug + "/pullrequests/" + strconv.Itoa(number)
-	a.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	a.handle = func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Get("Authorization")
 		a.mu.Lock()
 		a.paths = append(a.paths, r.URL.Path)
@@ -768,34 +819,8 @@ func newBitbucketAPI(t *testing.T, workspace, slug string, number int) *bitbucke
 			"source":      map[string]any{"branch": map[string]any{"name": "topic/search"}},
 			"destination": map[string]any{"branch": map[string]any{"name": "main"}},
 		})
-	}))
-	t.Cleanup(a.srv.Close)
-	return a
-}
-
-// setBitbucketSeams replaces the adapter the Bitbucket path is opened as. The
-// adapter is the REAL one — the fake API stands in for bitbucket.org by
-// rewriting the ONE field a test may rewrite, and the Options as the command
-// built them are handed back for the test to read.
-//
-// There is no identity seam here any more: a Bitbucket read's identity is the
-// person's, minted once for the class (coordinatorPersonIdentity), and it is
-// the same value the GitHub read presents — which is the point of the class
-// rather than a coincidence.
-func setBitbucketSeams(t *testing.T, api *bitbucketAPI) *bitbucket.Options {
-	t.Helper()
-	seen := &bitbucket.Options{}
-	prevProvider := coordinatorBitbucketProvider
-	coordinatorBitbucketProvider = func(o bitbucket.Options) (gitprov.Provider, error) {
-		*seen = o
-		o.Warn = nil
-		if api != nil {
-			o.BaseURL = api.srv.URL + "/2.0"
-		}
-		return bitbucket.New(o)
 	}
-	t.Cleanup(func() { coordinatorBitbucketProvider = prevProvider })
-	return seen
+	return a
 }
 
 // TestCoordinatorShowBitbucketThroughService: a person's `coordinator show` on
@@ -805,10 +830,10 @@ func setBitbucketSeams(t *testing.T, api *bitbucketAPI) *bitbucket.Options {
 // presents is the person's own and not a run identity, the token the service
 // mints is the token the API sees, and none of it reaches the output.
 func TestCoordinatorShowBitbucketThroughService(t *testing.T) {
-	mint := newReadMintServer(t, bitbucket.ServiceReadPath)
+	mint := newReadMintServer(t)
 	api := newBitbucketAPI(t, "acme", "legacy", 12)
 	setPersonSeams(t, newGitHubAPI(t, "acme", "app", 1458), mint.client())
-	seen := setBitbucketSeams(t, api)
+	mint.proxyTo(api)
 
 	personShowFixture(t, mint, "  acme/legacy: { provider: bitbucket, base_branch: main, workflows: [web] }\n")
 
@@ -843,22 +868,15 @@ func TestCoordinatorShowBitbucketThroughService(t *testing.T) {
 		t.Errorf("the document calls a ready pull request a draft: %#v", d)
 	}
 
-	// The mint: one call, on the Bitbucket read mint's own route, for the one
-	// repository the command was asked about, in the spelling the installation
-	// uses.
-	paths, bodies, idents := mint.asked()
-	if len(paths) != 1 || paths[0] != bitbucket.ServiceReadPath {
-		t.Fatalf("the read mint was asked on %v, want one call on %s", paths, bitbucket.ServiceReadPath)
+	// The proxy: one call, for the one pull request the command was asked
+	// about, presenting the person and no run identity: the proxy admits a
+	// person by that token and refuses a caller that arrives as a job (G4).
+	paths, _, idents := mint.asked()
+	if want := []string{bitbucketProxyPrefix + "/repositories/acme/legacy/pullrequests/12"}; !slices.Equal(paths, want) {
+		t.Fatalf("the service was asked on %v, want %v", paths, want)
 	}
-	if want := `{"repository":"acme/legacy"}`; bodies[0] != want {
-		t.Errorf("the read mint was asked for %s, want %s", bodies[0], want)
-	}
-	// The person, presenting their own identity and no run identity: the mint
-	// admits a person by that token and refuses a caller that arrives as a job
-	// (G4), so a header here that is not this caller's own is the whole failure
-	// the class exists to prevent.
 	if idents[0] != "Bearer "+personIdentity {
-		t.Errorf("the read mint was presented %q, want the caller's own identity", idents[0])
+		t.Errorf("the proxy was presented %q, want the caller's own identity", idents[0])
 	}
 	// And the read itself: the API saw the token the service minted, as a
 	// bearer, on the one call a pull-request read makes.
@@ -871,18 +889,6 @@ func TestCoordinatorShowBitbucketThroughService(t *testing.T) {
 	}
 	if len(api.stray) != 0 {
 		t.Errorf("the read reached %v beyond the pull request it asked for", api.stray)
-	}
-	// The provider is opened on the root this code pins, whatever the
-	// environment carries (G10): the test rewrites the field afterwards, so
-	// what it reads here is what the command passed.
-	if seen.BaseURL != bitbucket.DefaultBaseURL {
-		t.Errorf("the provider was opened on %q, want %s", seen.BaseURL, bitbucket.DefaultBaseURL)
-	}
-	if seen.Workspace != "acme" || seen.Slug != "legacy" {
-		t.Errorf("the provider was opened on %s/%s, want the repository the command named", seen.Workspace, seen.Slug)
-	}
-	if seen.Token != "" {
-		t.Errorf("the provider was opened with a token of its own: the read is minted, not held")
 	}
 	// Neither credential — the minted token or the identity that asked for it
 	// — reaches the output.
@@ -1015,8 +1021,9 @@ func TestCoordinatorShowNeverPrintsTheTokenTheHostEchoed(t *testing.T) {
 // whole test and a server is listening on it, so the assertion is about where
 // the call went and not about what the code says.
 func TestServicePathRefusesAPIRootOverride(t *testing.T) {
-	mint := newReadMintServer(t, bitbucket.ServiceReadPath)
+	mint := newReadMintServer(t)
 	api := newBitbucketAPI(t, "acme", "legacy", 12)
+	mint.proxyTo(api)
 
 	var overridden int
 	override := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1027,7 +1034,6 @@ func TestServicePathRefusesAPIRootOverride(t *testing.T) {
 	t.Setenv(providers.EnvBitbucketAPIURL, override.URL)
 
 	setPersonSeams(t, newGitHubAPI(t, "acme", "app", 1458), mint.client())
-	seen := setBitbucketSeams(t, api)
 
 	personShowFixture(t, mint, "  acme/legacy: { provider: bitbucket, base_branch: main, workflows: [web] }\n")
 
@@ -1037,9 +1043,6 @@ func TestServicePathRefusesAPIRootOverride(t *testing.T) {
 	}
 	if !strings.Contains(out, "Add search") {
 		t.Errorf("the read did not answer:\n%s", out)
-	}
-	if seen.BaseURL != bitbucket.DefaultBaseURL {
-		t.Errorf("the provider was opened on %q, want the root this code pins (%s)", seen.BaseURL, bitbucket.DefaultBaseURL)
 	}
 	if overridden != 0 {
 		t.Errorf("the read reached the overridden API root %d times", overridden)

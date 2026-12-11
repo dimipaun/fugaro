@@ -31,6 +31,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/followup"
 	"github.com/dimipaun/fugaro/internal/gateway"
 	"github.com/dimipaun/fugaro/internal/gateway/anthropicfake"
@@ -1282,12 +1283,23 @@ func sameRunIDs(rows []map[string]any, ids ...string) bool {
 	return slices.Equal(got, want)
 }
 
+// modelCalls is what the fake upstream saw apart from the launcher's slip ask.
+func modelCalls(f *anthropicfake.Fake) []*http.Request {
+	return slices.DeleteFunc(f.Seen(), func(r *http.Request) bool { return r.URL.Path == credsvc.SlipPath })
+}
+
 // idleUpstream is a loopback upstream for a run whose fake agent makes no
 // model call: the managed settings need a loopback upstream, and a call that
 // does reach it fails the test.
 func idleUpstream(t *testing.T) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == credsvc.SlipPath {
+			// The launcher asks the service it was told of for the run's slip
+			// (G11: an unserved profile is handed the address too).
+			http.Error(w, "no slips here", http.StatusServiceUnavailable)
+			return
+		}
 		t.Errorf("the idle upstream got %s %s: the run was not meant to call a model", r.Method, r.URL.Path)
 		http.Error(w, "no model here", http.StatusServiceUnavailable)
 	}))
@@ -1430,7 +1442,7 @@ func TestCloudGatewayRunSecretScan(t *testing.T) {
 	// credential it holds — and what the gateway puts there instead is its
 	// service call's two identities (serviceUpstream), which is what the
 	// stand-in in front of the fake proxies through.
-	if seen := upstream.Seen(); len(seen) != 1 || seen[0].Header.Get("x-api-key") == cloudSecret ||
+	if seen := modelCalls(upstream); len(seen) != 1 || seen[0].Header.Get("x-api-key") == cloudSecret ||
 		seen[0].Header.Get(gateway.HeaderRunIdentity) == "" || seen[0].Header.Get(gateway.HeaderRunJob) == "" ||
 		!strings.HasPrefix(seen[0].Header.Get("Authorization"), "Bearer ") {
 		t.Fatalf("the upstream saw %d calls: %+v; want one carrying the run's own identity and no key of the job's", len(seen), seen)
@@ -1470,7 +1482,7 @@ func TestCloudGatewayRunSecretScan(t *testing.T) {
 	if rec.Halt == nil || rec.Halt.Reason != runstore.HaltRunCap || rec.Outcome != runstore.OutcomeDraft {
 		t.Fatalf("second run record = %+v", rec)
 	}
-	if got := len(upstream.Seen()); got != 1 {
+	if got := len(modelCalls(upstream)); got != 1 {
 		t.Fatalf("the upstream saw %d calls: the refused call must never be forwarded", got)
 	}
 	st, err := fake.Load(r.provider)
@@ -1534,7 +1546,7 @@ func TestCloudBranchRaisesCapIsClamped(t *testing.T) {
 	if len(calls) != 1 || len(calls[0].API) != 2 || calls[0].API[0] != 200 || calls[0].API[1] != 403 {
 		t.Fatalf("fakeclaude calls = %+v: want the second call refused at $5, not served at $500", calls)
 	}
-	if got := len(upstream.Seen()); got != 1 {
+	if got := len(modelCalls(upstream)); got != 1 {
 		t.Fatalf("the upstream saw %d calls: the refused call must never be forwarded", got)
 	}
 	if data := r.readObject(id, "report.md"); !strings.Contains(string(data), "budget.per_run_usd 500 -> 5") {

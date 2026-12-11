@@ -2,17 +2,15 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/task"
 )
@@ -20,23 +18,10 @@ import (
 // The GitHub App pre-check (live Check 27): a run or an image build fails
 // only when it first asks GitHub for a token, long after init, if the App is
 // not installed on the repository or the installation lacks a permission
-// Fugaro's tokens ask for (a Cloud Build billed, then refused). Before the
-// first billable build, and in fugaro doctor, the App's own JWT asks GitHub
-// what the installation grants (github.CheckInstallation) and compares it
-// with what the tokens request, derived from the code that requests them.
-//
-// The CLI holds no provider credential (docs/git-providers.md), so the check
-// needs the App's private key only in two ways, both in memory, both used only
-// to sign the JWT (only the PEM byte copy is cleared afterwards: the encoded
-// payload and the parsed key live until garbage collection), never printed,
-// logged, put in an argument or an error:
-//   - in init, the key the user typed at THIS run's secrets stage (appKeyMem),
-//     with no Secret Manager read;
-//   - behind the explicit flag --check-github-app (init and doctor), which
-//     reads it from Secret Manager with the person's own credentials
-//     (gcp.Secrets.Access) after a one-line notice, and is refused under a
-//     coding agent's marker, so the value never reaches an agent's process.
-// Without either, the check is "not made", never "fine".
+// Fugaro's tokens ask for. The credentials service signs as the App and
+// answers a verdict (internal/credsvc/personcheck.go, D3902): this machine
+// reads and holds no key, and what comes back holds no value.
+// Without the flag, the check is "not made", never "fine".
 
 // githubAPIURL is the GitHub REST root the pre-check asks; tests replace it.
 // The launch's own read of a ref's fugaro.yaml asks it too, for the same
@@ -51,8 +36,7 @@ var githubAPIURL = github.DefaultBaseURL
 var githubAPIClient *http.Client
 
 // readSecretValue reads one secret's value with the person's own credentials:
-// the GitHub App's private key behind --check-github-app, and the Bitbucket
-// access token a catalog build opens its provider with
+// the Bitbucket access token a catalog build opens its provider with
 // (catalogProviderEnv). One read, so the two cannot come to differ about which
 // project's Secret Manager they reach or how they fail; each caller decides
 // what it may do with the bytes. Tests replace it.
@@ -67,24 +51,13 @@ var readSecretValue = func(ctx context.Context, lc *localcfg.Config, secretID st
 // checkGitHubAppFlag is the flag that allows the key's Secret Manager read.
 const checkGitHubAppFlag = "--check-github-app"
 
-// appKeyReadNotice is the one line every path that reads the App's private key
-// from Secret Manager with the person's own credentials prints before the read:
-// the --check-github-app pre-check, and the catalog build's own read of it
-// (catalogProviderEnv, whose key is the same secret and whose JWT mints the
-// same installation token). Stated once, so the two cannot describe one read
-// two ways.
-const appKeyReadNotice = "reads the App's private key with your own credentials and holds it in memory only to sign a 9-minute token; only the PEM byte copy is cleared afterwards (the encoded payload and the parsed key live until garbage collection); GODEBUG=http2debug in your own environment would print the token's Authorization header, so unset it first"
-
-// refuseAppKeyReadInAgent is the refusal of the GitHub App's own key read
-// under a coding agent's environment, before anything is read. Every path that
-// reads that key goes through it -- the --check-github-app pre-check,
-// `project sync`, and the catalog build's own read -- so a second condition on
-// what an agent's session may read is one change here rather than one call
-// site at a time. who is what the operator would have to pass to allow the
-// read: the flag where there is one, and the command itself where the read
-// happens as part of it (`fugaro image build` takes no such flag).
+// refuseAppKeyReadInAgent refuses an App check under a coding agent's
+// environment before anything is asked; who is the flag that allows it.
 func refuseAppKeyReadInAgent(getenv func(string) string, who string) error {
-	return refuseKeyReadInAgent(getenv, who, "the GitHub App's private key")
+	if agentMarker(getenv, processTerminal()) != "" {
+		return userErr("%s asks the credentials service as you, so it is refused in a coding agent's session: run it in your own terminal window", who)
+	}
+	return nil
 }
 
 // refuseKeyReadInAgent is that refusal for any value a command may read behind
@@ -111,34 +84,6 @@ func refuseKeyReadAt(getenv func(string) string, terminal bool, flag, what strin
 	return nil
 }
 
-// appKeySource says where the check may get the App's key.
-type appKeySource struct {
-	// Mem is the key the user typed in this run, if still held; the check
-	// copies it and does not clear it (its holder does).
-	Mem []byte
-	// Read allows reading it from Secret Manager (--check-github-app);
-	// SecretID names the secret; Notice receives the one-line notice first.
-	Read     bool
-	SecretID string
-	Notice   io.Writer
-}
-
-// projectCoveredNote is what checkGitHubApp appends to its two "store the
-// App's .pem again" fixes when this repository may use the project-wide
-// github-app-key (small item 5, second half). Both fixes name the
-// repository-scoped command, which stores a copy a run no longer reads: the
-// project's copy is the one it mounts (infra.SecretCandidates, D2313), so the
-// person following the fix would re-store a value nothing resolves. "" when
-// no project-wide copy covers this repository, where the suggested command
-// is the only one that makes sense.
-func projectCoveredNote(lc *localcfg.Config, repo string) string {
-	if _, ok := infra.ProjectSecretCandidate(lc, config.GitHubAppKeySecret, repo); !ok {
-		return ""
-	}
-	return "; note: this repository may use the project-wide " + config.GitHubAppKeySecret + ", which is the copy a run reads, so re-store that one: " +
-		selfCommand() + " secrets set " + config.GitHubAppKeySecret + " --project-wide (every repository the project allows reads it)"
-}
-
 // appVerdict is how the check ended.
 type appVerdict int
 
@@ -159,77 +104,60 @@ type appCheck struct {
 	Warnings []string
 }
 
-// checkGitHubApp asks GitHub whether the App appID is installed on repo
-// (owner/name) with the permissions Fugaro's tokens ask for, with the key from
-// src.
-func checkGitHubApp(ctx context.Context, lc *localcfg.Config, repo, appID string, src appKeySource) appCheck {
-	owner, name, ok := gitprov.SplitRepo(repo)
+// appPersonCheck is the check route's client for lc's credentials service, a
+// seam so a test stands a service in for it.
+var appPersonCheck = func(lc *localcfg.Config) (*creds.ServicePersonCheck, error) {
+	url := configuredCredentialsServiceURL(lc)
+	if url == "" {
+		return nil, userErr("this project has no credentials service: run `%s update`", selfCommand())
+	}
+	identity, _ := personMintTokens(func(ctx context.Context) (personMint, error) {
+		return serviceReadIdentity(ctx, url, "checking the GitHub App")
+	})
+	return &creds.ServicePersonCheck{URL: url, HTTP: doctorClient(), IDToken: identity}, nil
+}
+
+// personCheckLine is err as one line without the client's package prefix.
+func personCheckLine(err error) string {
+	return oneLineCLI(strings.TrimPrefix(err.Error(), creds.ErrPersonCheck.Error()+": "))
+}
+
+// checkGitHubApp asks the credentials service whether the App appID is
+// installed on repo (owner/name) with the permissions Fugaro's tokens ask for.
+func checkGitHubApp(ctx context.Context, lc *localcfg.Config, repo, appID string) appCheck {
+	_, _, ok := gitprov.SplitRepo(repo)
 	if _, cerr := task.CanonicalRepo(repo); !ok || cerr != nil || appID == "" {
 		return appCheck{Verdict: appUnknown, Problem: "the GitHub App's installation was not checked: no App ID or repository to check it for"}
 	}
-	var pem []byte
-	switch {
-	case len(src.Mem) > 0:
-		pem = append([]byte(nil), src.Mem...)
-	case src.Read:
-		if src.Notice != nil {
-			fmt.Fprintln(src.Notice, appKeyReadNotice)
-		}
-		var err error
-		pem, err = readSecretValue(ctx, lc, src.SecretID)
-		switch {
-		case errors.Is(err, gcp.ErrNoVersion):
-			return appCheck{Verdict: appUnknown, Problem: "the GitHub App's installation on " + repo + " was not checked: its private key is not stored yet (the github-app-key secret has no version)"}
-		case errors.Is(err, gcp.ErrNoAccess):
-			return appCheck{Verdict: appUnknown, Problem: "the GitHub App's installation on " + repo + " was not checked: you may not read secret values (a project owner can), and the check signs with the App's key"}
-		case err != nil:
-			return appCheck{Verdict: appUnknown, Problem: "the GitHub App's installation on " + repo + " was not checked: the App's key could not be read: " + oneLineCLI(err.Error())}
-		}
-	default:
-		return appCheck{Verdict: appUnknown, Problem: "the GitHub App's installation on " + repo + " was not checked: rerun with " + checkGitHubAppFlag + " (reads the key with your own credentials) or run " + selfCommand() + " doctor " + checkGitHubAppFlag + " in your own terminal"}
+	notChecked := func(why string) appCheck {
+		return appCheck{Verdict: appUnknown, Problem: "the GitHub App's installation on " + repo + " was not checked: " + why + "; run `" + selfCommand() + " doctor`"}
 	}
-	key, err := github.ParsePrivateKey(pem)
-	clear(pem)
-	// Both "store it again" fixes below suggest the repository-scoped
-	// command, which is the right one only when this repository is not
-	// covered by a project-wide copy: the project's copy is the one a run
-	// reads (infra.SecretCandidates, D2313), so a --repo copy stored beside
-	// it is never mounted — the same fact N2 settles for the secrets
-	// stage's own prompt. note says so, and names --project-wide, when it
-	// applies.
-	note := projectCoveredNote(lc, repo)
+	pc, err := appPersonCheck(lc)
 	if err != nil {
-		// The message of a parse error never holds key material.
-		return appCheck{Verdict: appFailed, Problem: "the private key stored for the GitHub App is not a PEM RSA private key (" + oneLineCLI(err.Error()) + ")",
-			Fix: "store the App's .pem again: " + selfCommand() + " secrets set github-app-key --repo " + quoteWord(repo) + " < PATH-TO-THE-PEM-FILE" + note}
+		return notChecked(oneLineCLI(err.Error()))
 	}
-	rep, err := github.CheckInstallation(ctx, github.Options{Owner: owner, Repo: name, AppID: appID, PrivateKey: key, BaseURL: githubAPIURL, HTTP: githubAPIClient})
-	var ni *github.NotInstalledError
-	var bad *github.BadCredentialsError
-	switch {
-	case errors.As(err, &ni):
-		return appCheck{Verdict: appFailed, Problem: ni.Problem(), Fix: ni.Fix()}
-	case errors.As(err, &bad):
-		return appCheck{Verdict: appFailed, Problem: bad.Error(), Fix: "store the right App's .pem: " + selfCommand() + " secrets set github-app-key --repo " + quoteWord(repo) + " < PATH-TO-THE-PEM-FILE" + note}
-	case err != nil:
-		return appCheck{Verdict: appUnknown, Problem: "the GitHub App's installation on " + repo + " was not checked (GitHub could not be asked: " + oneLineCLI(err.Error()) + "); this does not say the App is fine"}
+	in, err := pc.Installation(ctx, appID, repo)
+	if err != nil {
+		return notChecked(personCheckLine(err))
+	}
+	if !in.Installed {
+		fix := in.Fix
+		if fix == "" {
+			fix = "store the right App's .pem: " + selfCommand() + " creds set " + config.GitHubAppKeySecret + " < PATH-TO-THE-PEM-FILE"
+		}
+		return appCheck{Verdict: appFailed, Problem: in.Problem, Fix: fix}
 	}
 	res := appCheck{Verdict: appFine}
-	for _, f := range rep.Forbidden {
+	for _, f := range in.Forbidden {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("the GitHub App %s holds %s on %s: Fugaro must never have it (a run could rewrite the repository's workflows, which run with its secrets); remove it in the App's permissions", appID, f, repo))
 	}
-	if len(rep.Extra) > 0 {
-		res.Warnings = append(res.Warnings, fmt.Sprintf("the GitHub App %s also holds %s on %s, which Fugaro's tokens never ask for; remove them for least privilege", appID, strings.Join(rep.Extra, ", "), repo))
+	if len(in.Extra) > 0 {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("the GitHub App %s also holds %s on %s, which Fugaro's tokens never ask for; remove them for least privilege", appID, strings.Join(in.Extra, ", "), repo))
 	}
-	if len(rep.Missing) > 0 {
-		var have, fixes []string
-		for _, g := range rep.Missing {
-			have = append(have, g.Display())
-			fixes = append(fixes, g.Fix())
-		}
+	if len(in.Missing) > 0 {
 		res.Verdict = appFailed
-		res.Problem = fmt.Sprintf("the installation of the GitHub App %s on %s lacks %s", appID, repo, strings.Join(have, ", "))
-		res.Fix = strings.Join(fixes, "; ")
+		res.Problem = fmt.Sprintf("the installation of the GitHub App %s on %s lacks %s", appID, repo, strings.Join(in.Missing, ", "))
+		res.Fix = in.Fix
 	}
 	return res
 }

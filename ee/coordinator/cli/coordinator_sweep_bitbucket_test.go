@@ -18,7 +18,6 @@ import (
 	"github.com/dimipaun/fugaro/ee/coordinator"
 	fcli "github.com/dimipaun/fugaro/internal/cli"
 	"github.com/dimipaun/fugaro/internal/gitprov"
-	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -121,32 +120,15 @@ func viewOf(t *testing.T, f *coordinatorSweepFixture, provider, repo string) (ma
 	return v, s
 }
 
-// setBitbucketReadSeams replaces the two seams the JOB's Bitbucket read reaches
-// the outside world through — the job's identity token and the provider adapter
-// — and returns the Options the command built for the adapter, so a test can
-// read back what the command passed rather than what the fake API then
-// received.
-//
-// The adapter is the REAL one, pointed at the fake API by rewriting the one
-// field a test may rewrite (BB4's own arrangement in coordinator_show_test.go).
-// The identity seam is the job's: the sweep presents the account the service's
-// coordinator class verifies, and a person's identity here would be admitted
-// under the wrong class.
-func setBitbucketReadSeams(t *testing.T, api *bitbucketAPI) *bitbucket.Options {
+// setBitbucketReadSeams replaces the seam the JOB's Bitbucket read reaches the
+// outside world through: the job's identity token. The sweep presents the
+// account the service's coordinator class verifies, and a person's identity
+// here would be admitted under the wrong class.
+func setBitbucketReadSeams(t *testing.T) {
 	t.Helper()
-	seen := &bitbucket.Options{}
-	prevID, prevProvider := coordinatorIdentityToken, coordinatorBitbucketProvider
+	prevID := coordinatorIdentityToken
 	coordinatorIdentityToken = func(context.Context, string) (string, error) { return jobIdentity, nil }
-	coordinatorBitbucketProvider = func(o bitbucket.Options) (gitprov.Provider, error) {
-		*seen = o
-		o.Warn = nil
-		if api != nil {
-			o.BaseURL = api.srv.URL + "/2.0"
-		}
-		return bitbucket.New(o)
-	}
-	t.Cleanup(func() { coordinatorIdentityToken, coordinatorBitbucketProvider = prevID, prevProvider })
-	return seen
+	t.Cleanup(func() { coordinatorIdentityToken = prevID })
 }
 
 // setServiceClientSeam points every read mint's calls at mint's own client.
@@ -170,7 +152,6 @@ type bitbucketSweepFixture struct {
 	*coordinatorSweepFixture
 	mint    *readMintServer
 	api     *bitbucketAPI
-	opened  *bitbucket.Options
 	revoked *[]string
 }
 
@@ -191,27 +172,28 @@ func newBitbucketSweepFixture(t *testing.T, serviceOn bool) *bitbucketSweepFixtu
 	t.Setenv(envCoordinatorRepos, `[{"provider":"bitbucket","repo":"acme/legacy"}]`)
 	seedBitbucketRun(t, f.cloudFixture, "acme/legacy", "20261013-150000-bb50", bitbucketSweepPR)
 
-	mint := newReadMintServer(t, bitbucket.ServiceReadPath)
+	mint := newReadMintServer(t)
 	setServiceClientSeam(t, mint)
 	t.Setenv(envCoordinatorCredentialsServiceURL, "")
 	if serviceOn {
 		t.Setenv(envCoordinatorCredentialsServiceURL, mint.srv.URL)
 	}
 	api := newBitbucketAPI(t, "acme", "legacy", bitbucketSweepPR)
+	mint.proxyTo(api)
+	setBitbucketReadSeams(t)
 	return &bitbucketSweepFixture{
 		coordinatorSweepFixture: f,
 		mint:                    mint,
 		api:                     api,
-		opened:                  setBitbucketReadSeams(t, api),
 		revoked:                 setCoordinatorMint(t, nil),
 	}
 }
 
 // TestSweepReadsBitbucketThroughService: a tick over a Bitbucket repository
-// reads it through the installation's credentials service rather than marking
-// it unsupported, and every link of that chain is held here — the repository
-// the mint was asked for, the identity it was presented with, the token the API
-// saw and the URL that was called.
+// reads it through the installation's credentials service's proxy rather than
+// marking it unsupported, and every link of that chain is held here — the
+// pull request the proxy was asked for, the identity it was presented with and
+// the token the API saw.
 func TestSweepReadsBitbucketThroughService(t *testing.T) {
 	f := newBitbucketSweepFixture(t, true)
 
@@ -230,17 +212,14 @@ func TestSweepReadsBitbucketThroughService(t *testing.T) {
 		t.Errorf("the tick's report = %q, want the repository reconciled with its one pull request read", out)
 	}
 
-	// The mint: one call, for the one repository the tick asked about, in the
-	// spelling the installation uses.
-	paths, bodies, idents := f.mint.asked()
-	if len(paths) != 1 || paths[0] != bitbucket.ServiceReadPath {
-		t.Fatalf("the read mint was asked on %v, want one call on %s", paths, bitbucket.ServiceReadPath)
-	}
-	if want := `{"repository":"acme/legacy"}`; bodies[0] != want {
-		t.Errorf("the read mint was asked for %s, want %s", bodies[0], want)
+	// The proxy: one call, for the one pull request the tick asked about,
+	// presenting the coordinator job's own identity.
+	paths, _, idents := f.mint.asked()
+	if want := bitbucketProxyPrefix + "/repositories/acme/legacy/pullrequests/12"; len(paths) != 1 || paths[0] != want {
+		t.Fatalf("the service was asked on %v, want one call on %s", paths, want)
 	}
 	if idents[0] != "Bearer "+jobIdentity {
-		t.Errorf("the read mint was presented %q, want the coordinator job's own identity", idents[0])
+		t.Errorf("the proxy was presented %q, want the coordinator job's own identity", idents[0])
 	}
 
 	// The read itself: the API was asked for the one pull request, with the
@@ -252,19 +231,6 @@ func TestSweepReadsBitbucketThroughService(t *testing.T) {
 	}
 	if len(f.api.stray) != 0 {
 		t.Errorf("the read reached %v beyond the pull request it asked for", f.api.stray)
-	}
-
-	// The adapter saw the repository the tick asked about, no token of its own,
-	// and the pinned API root (G10): the test rewrites that field afterwards,
-	// so what is read here is what the command passed.
-	if f.opened.BaseURL != bitbucket.DefaultBaseURL {
-		t.Errorf("the provider was opened on %q, want %s", f.opened.BaseURL, bitbucket.DefaultBaseURL)
-	}
-	if f.opened.Workspace != "acme" || f.opened.Slug != "legacy" {
-		t.Errorf("the provider was opened on %s/%s, want the repository the tick swept", f.opened.Workspace, f.opened.Slug)
-	}
-	if f.opened.Token != "" {
-		t.Errorf("the provider was opened with a Bitbucket token of its own: the read is minted, not held")
 	}
 
 	// Neither credential — the minted token or the identity that asked for it —
@@ -282,7 +248,7 @@ func TestSweepReadsBitbucketThroughService(t *testing.T) {
 // GitHub is read with the App's credential, and the read consumer has nothing
 // to do with it.
 func TestSweepGitHubUnchangedWithService(t *testing.T) {
-	mint := newReadMintServer(t, bitbucket.ServiceReadPath)
+	mint := newReadMintServer(t)
 	t.Setenv(envCoordinatorCredentialsServiceURL, mint.srv.URL)
 	f := newCoordinatorSweepFixture(t, coordinatorSeeds(), coordinatorPRs()...)
 
@@ -341,9 +307,6 @@ func TestSweepRefusesAPIRootOverride(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v (stderr: %s)", err, errOut)
 	}
-	if f.opened.BaseURL != bitbucket.DefaultBaseURL {
-		t.Errorf("the provider was opened on %q with %s set, want %s", f.opened.BaseURL, providers.EnvBitbucketAPIURL, bitbucket.DefaultBaseURL)
-	}
 	// And the read really went to the pinned root's own client: the fake API
 	// stands in for it, so a tick that had reached the override would have
 	// asked for nothing at all and stayed stale.
@@ -397,10 +360,9 @@ func TestSweepNeverRevokesBitbucketTokenAtGitHub(t *testing.T) {
 // publishes one — is the project's own credentials_service block, which is the
 // only source a person's read has.
 type bitbucketStatusFixture struct {
-	f      *cloudFixture
-	mint   *readMintServer
-	api    *bitbucketAPI
-	opened *bitbucket.Options
+	f    *cloudFixture
+	mint *readMintServer
+	api  *bitbucketAPI
 }
 
 // newBitbucketStatusFixture builds the fixture with mint published as the
@@ -421,7 +383,10 @@ func newBitbucketStatusFixture(t *testing.T, mint *readMintServer) *bitbucketSta
 	}
 
 	api := newBitbucketAPI(t, "acme", "legacy", bitbucketSweepPR)
-	prevID, prevPerson, prevProvider := coordinatorIdentityToken, coordinatorPersonIdentity, coordinatorBitbucketProvider
+	if mint != nil {
+		mint.proxyTo(api)
+	}
+	prevID, prevPerson := coordinatorIdentityToken, coordinatorPersonIdentity
 	coordinatorPersonIdentity = func(context.Context, string) (fcli.PersonMint, error) {
 		return fcli.PersonMint{Token: personIdentity}, nil
 	}
@@ -431,17 +396,8 @@ func newBitbucketStatusFixture(t *testing.T, mint *readMintServer) *bitbucketSta
 	coordinatorIdentityToken = func(context.Context, string) (string, error) {
 		return "", errors.New("a person's command asked the metadata server for the job's identity")
 	}
-	seen := &bitbucket.Options{}
-	coordinatorBitbucketProvider = func(o bitbucket.Options) (gitprov.Provider, error) {
-		*seen = o
-		o.Warn = nil
-		o.BaseURL = api.srv.URL + "/2.0"
-		return bitbucket.New(o)
-	}
-	t.Cleanup(func() {
-		coordinatorIdentityToken, coordinatorPersonIdentity, coordinatorBitbucketProvider = prevID, prevPerson, prevProvider
-	})
-	return &bitbucketStatusFixture{f: f, mint: mint, api: api, opened: seen}
+	t.Cleanup(func() { coordinatorIdentityToken, coordinatorPersonIdentity = prevID, prevPerson })
+	return &bitbucketStatusFixture{f: f, mint: mint, api: api}
 }
 
 // TestLocalStatusBitbucketThroughService: a person's `coordinator status` on a
@@ -452,9 +408,9 @@ func TestLocalStatusBitbucketThroughService(t *testing.T) {
 	// The job's variable names a second service that must not be called: a
 	// person's command is the person class, and the job's URL on a machine that
 	// is not the job is a variable nothing here may read (F23).
-	jobMint := newReadMintServer(t, bitbucket.ServiceReadPath)
+	jobMint := newReadMintServer(t)
 	t.Setenv(envCoordinatorCredentialsServiceURL, jobMint.srv.URL)
-	mint := newReadMintServer(t, bitbucket.ServiceReadPath)
+	mint := newReadMintServer(t)
 	f := newBitbucketStatusFixture(t, mint)
 
 	out, errOut, err := execute(t, "coordinator", "status", "--repo", "acme/legacy", "--since", "0", "--json")
@@ -477,21 +433,18 @@ func TestLocalStatusBitbucketThroughService(t *testing.T) {
 		t.Errorf("the view's pull request = %v, want the host's own answer", rec["pr"])
 	}
 
-	paths, bodies, idents := f.mint.asked()
-	if len(paths) != 1 || paths[0] != bitbucket.ServiceReadPath || bodies[0] != `{"repository":"acme/legacy"}` {
-		t.Fatalf("the read mint was asked %v / %v, want one call for acme/legacy", paths, bodies)
+	paths, _, idents := f.mint.asked()
+	if want := bitbucketProxyPrefix + "/repositories/acme/legacy/pullrequests/12"; len(paths) != 1 || paths[0] != want {
+		t.Fatalf("the service was asked on %v, want one call on %s", paths, want)
 	}
 	if idents[0] != "Bearer "+personIdentity {
-		t.Errorf("the read mint was presented %q, want the person's own identity", idents[0])
+		t.Errorf("the proxy was presented %q, want the person's own identity", idents[0])
 	}
 	if paths, _, _ := jobMint.asked(); len(paths) != 0 {
 		t.Errorf("a person's read minted at the URL %s names, which is the job's variable: %v", envCoordinatorCredentialsServiceURL, paths)
 	}
 	if tokens := f.api.tokens; len(tokens) != 1 || tokens[0] != "Bearer "+f.mint.tokenFor("acme/legacy") {
 		t.Errorf("the API was authenticated with %v, want the token the service minted", tokens)
-	}
-	if f.opened.BaseURL != bitbucket.DefaultBaseURL {
-		t.Errorf("the provider was opened on %q, want %s", f.opened.BaseURL, bitbucket.DefaultBaseURL)
 	}
 	if !strings.Contains(out, "acme/legacy") {
 		t.Errorf("the view does not name the repository: %s", out)
@@ -509,7 +462,7 @@ func TestLocalStatusBitbucketThroughService(t *testing.T) {
 // operator reads.
 func newRefusedReadMint(t *testing.T, code string, status int) *readMintServer {
 	t.Helper()
-	m := newReadMintServer(t, bitbucket.ServiceReadPath)
+	m := newReadMintServer(t)
 	m.refuse(t, code, status)
 	return m
 }
