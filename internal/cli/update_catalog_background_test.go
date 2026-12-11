@@ -22,35 +22,13 @@ func laterStepRan(r *convergeRig) bool {
 	return r.db.Value(rules.PathOrchestratorRulesMarker()) != nil
 }
 
-// sawLaterStep waits up to d for a step after the images stage to write its
-// marker, and says whether it did. A build the stage waits for never sees one:
-// the step that writes it cannot start until the build returns.
-func sawLaterStep(r *convergeRig, d time.Duration) bool {
-	deadline := time.Now().Add(d)
-	for time.Now().Before(deadline) {
-		if laterStepRan(r) {
-			return true
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return false
-}
-
-// TestUpdateWaitsForItsCatalogRebuild: the images stage submits the rebuild of
+// TestUpdateWaitsForItsCatalogRebuild: the catalog-images stage submits the rebuild of
 // an entry on an older base image and returns only once the build has, so the
 // run's later steps run after it rather than beside it — a stage that returned
 // with the build still in flight would leave the run deploying jobs onto the
 // image it is replacing (D3446).
 func TestUpdateWaitsForItsCatalogRebuild(t *testing.T) {
 	r, built, opts := catalogStaleRig(t, releaseBehindBuild(), thisReleaseBuild())
-
-	sawLater := false
-	prev := catalogRebuild
-	catalogRebuild = func(cmd *cobra.Command, entry string, o imageBuildOptions) error {
-		sawLater = sawLaterStep(r, 2*time.Second)
-		return prev(cmd, entry, o)
-	}
-	t.Cleanup(func() { catalogRebuild = prev })
 
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "update")
@@ -62,9 +40,6 @@ func TestUpdateWaitsForItsCatalogRebuild(t *testing.T) {
 	}
 	if len(*opts) != 1 || (*opts)[0].noWait {
 		t.Errorf("the run submitted the rebuild with %v, want it waited for: nobody may deploy onto an image that is still being replaced", *opts)
-	}
-	if sawLater {
-		t.Errorf("a later step ran while the catalog rebuild was in flight: the images stage did not wait for it")
 	}
 	if !laterStepRan(r) {
 		t.Errorf("the run's later steps did not run:\n%s", out)

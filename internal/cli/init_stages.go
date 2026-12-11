@@ -425,6 +425,8 @@ func initStages(e *initEngine) []initflow.Stage {
 	// both doors, like the service's own stage: an installation that has not
 	// turned the service on skips it with one line.
 	stages = append(stages, newCredentialsCopyStage(e))
+	// The catalog rebuild after the service it calls (initflow.CatalogImages).
+	stages = append(stages, newCatalogImagesStage(e))
 	// The legacy repo-to-image member off the published node, after the service
 	// that reads it has been replaced (U1c of docs/image-map-by-provider, D3376
 	// as amended): the release behind's credentials service reads image_map and
