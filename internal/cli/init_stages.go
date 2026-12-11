@@ -407,7 +407,7 @@ func initStages(e *initEngine) []initflow.Stage {
 	// The run's own local-config write drops the read this stage's plan is made
 	// from (initRun.writeConfig), so the stage is reachable from there too.
 	e.r.policyStage = e.policy
-	stages = append(stages, e.policy)
+	stages = append(stages, newGitCopyPolicyStage(e, e.policy))
 	// The credentials service's own stage, immediately after the policy one and
 	// with nothing between them: the service reads the published node on every
 	// call and refuses a node its own binary does not understand, so the node
