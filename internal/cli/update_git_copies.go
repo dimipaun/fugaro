@@ -228,7 +228,7 @@ func gitCopyRead(ctx context.Context, e *initEngine) (*gitCopyPlan, error) {
 		}
 		if err := validateBundleValue(value, c.kind); err != nil {
 			clear(value)
-			p.lines = append(p.lines, fmt.Sprintf("%s holds a value the bundle cannot carry, so it was not copied", safetext.Field(c.logical)))
+			p.lines = append(p.lines, fmt.Sprintf("%s holds a value the bundle cannot carry, so it was not copied", safetext.Field(c.container)))
 			return nil
 		}
 		held, has := bundleNodeValue(root, c.key)
@@ -365,9 +365,6 @@ func gitCopyRepoAppKey(ctx context.Context, p *gitCopyPlan, root *yaml.Node, con
 		p.lines = append(p.lines, "no GitHub App key was found: run "+selfCommand()+" creds set "+config.GitHubAppKeySecret)
 		return nil
 	}
-	if first.value == nil {
-		return nil
-	}
 	differ := false
 	var stuck []string
 	for _, repo := range repos {
@@ -480,6 +477,10 @@ func (s *gitCopyPolicyStage) Check(ctx context.Context) (initflow.Status, error)
 	}
 	defer p.release()
 	if !p.owed() {
+		// A Done stage is never applied, so its notes are only seen here.
+		if st.State == initflow.Done && len(p.lines) > 0 {
+			st.Detail = strings.Join(p.lines, "; ")
+		}
 		return st, nil
 	}
 	if st.State == initflow.Done {

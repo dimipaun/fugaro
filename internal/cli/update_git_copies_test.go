@@ -436,3 +436,16 @@ func TestGitCopyAgentSessionNamesOwner(t *testing.T) {
 		t.Fatalf("got %v, want a skip naming the owner's own update", err)
 	}
 }
+
+func TestGitCopyNoAppKeyShownByCheck(t *testing.T) {
+	h := newGitCopyRig(t, copyBundleSeed(t), "")
+	h.eng.lc.Repos = map[string]localcfg.Repo{"acme/a": {Provider: "github"}}
+	h.sm.AllowAccess()
+	got, err := h.stage.Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != initflow.Done || !strings.Contains(got.Detail, "creds set "+config.GitHubAppKeySecret) {
+		t.Errorf("Check = %v %q, want Done carrying the creds set line", got.State, got.Detail)
+	}
+}
