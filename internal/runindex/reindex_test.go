@@ -2,6 +2,7 @@ package runindex
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -653,5 +654,63 @@ func TestReindexReleasesAWedgedLease(t *testing.T) {
 	}
 	if e.db.Value(PathLease) != nil {
 		t.Fatalf("the wedged lease was left behind: %v", e.db.Value(PathLease))
+	}
+}
+
+func (e *foldEnv) seedEntries(n int, pad string) {
+	e.t.Helper()
+	for i := 0; i < n; i++ {
+		e.fs.Set(EntriesCollection, fmt.Sprintf("run-%05d", i), map[string]any{
+			"slug": foldSlug, "status": "succeeded", "launch": pad,
+			"updated_at": foldNow.Add(-time.Duration(i) * time.Minute),
+		})
+	}
+}
+
+// TestRecomputeLargeIndex: full documents of 6500 entries cross the response
+// cap a page at a time, and the projection keeps every page under it.
+func TestRecomputeLargeIndex(t *testing.T) {
+	e := newFoldEnv(t)
+	e.seedEntries(6500, strings.Repeat("x", 2000))
+	e.fs.CapQueryResponse(200 << 10)
+	sum, _, err := e.index().recompute(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Runs != 6500 || sum.States["succeeded"] != 6500 {
+		t.Fatalf("summary = %+v", sum)
+	}
+}
+
+// TestEstimatePaged: the estimate reads its 5000 entries in pages.
+func TestEstimatePaged(t *testing.T) {
+	e := newFoldEnv(t)
+	e.seedEntries(5200, strings.Repeat("x", 2000))
+	e.fs.CapQueryResponse(200 << 10)
+	if _, err := e.index().estimate(context.Background(), foldNow); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCompleteFailureKeepsCursor: a walk whose completion fails leaves the end
+// position, and the next pass retries only the completion.
+func TestCompleteFailureKeepsCursor(t *testing.T) {
+	e := newFoldEnv(t)
+	e.reindexTwoRuns()
+	e.fs.CapQueryResponse(1) // every page of the recompute is too large
+	if _, err := e.walk(time.Time{}); err == nil {
+		t.Fatal("a failed completion did not fail the pass")
+	}
+	l := e.lease()
+	if l == nil || l["cursor"] != (&Cursor{Slug: foldSlug, RunID: runOne}).Encode() {
+		t.Fatalf("lease = %v, want the end of the walk", l)
+	}
+	e.fs.CapQueryResponse(0)
+	rep, err := e.walk(time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Done || rep.Walked != 0 || e.summary()["complete"] != true {
+		t.Fatalf("report = %+v, summary = %v", rep, e.summary())
 	}
 }

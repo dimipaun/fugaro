@@ -239,6 +239,19 @@ func (f *Fold) Walk(ctx context.Context) (WalkReport, error) {
 	}
 	rep.Done = true
 	if err := f.complete(ctx, start, sum, &rep); err != nil {
+		// Every run is in the index: what is owed is the completion alone, so
+		// the position of the end of the walk stays for the next pass (F19).
+		pos := last
+		if pos == nil {
+			pos = cursor
+		}
+		if pos != nil {
+			stopped = true
+			rep.Cursor = pos
+			if serr := lease.Stop(ctx, claim.At, pos.Encode()); serr != nil {
+				f.warnf("the walk's position could not be left with the lease, so the next pass begins at the top of history: %v", serr)
+			}
+		}
 		return rep, err
 	}
 	return rep, nil
@@ -395,6 +408,9 @@ func (f *Fold) recompute(ctx context.Context) (Summary, map[string]*PlanSummary,
 			Collection: EntriesCollection,
 			Limit:      pageSize,
 			StartAfter: last,
+			// The launch is most of a document and nothing below reads it; the
+			// default order is __name__, which a projection always carries.
+			Select: []string{"updated_at", "status", "plan_task", "pr", "record"},
 		})
 		if err != nil {
 			return Summary{}, nil, err
