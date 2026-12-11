@@ -118,7 +118,17 @@ const (
 	CallPRUpdate    Call = "pr_update"    // PUT .../pullrequests/{id}
 	CallPRComment   Call = "pr_comment"   // POST .../pullrequests/{id}/comments
 	CallCommentList Call = "comment_list" // GET .../pullrequests/{id}/comments
+
+	// The three reads below are a person's alone (Identity.Person): Decide
+	// refuses them for every run and build, so a run's admission is what it was.
+	CallSrcRead    Call = "src_read"    // GET .../src/{rev}/{path}
+	CallBranchList Call = "branch_list" // GET .../refs/branches?q=
+	CallRefList    Call = "ref_list"    // GET .../refs
 )
+
+func (c Call) personOnly() bool {
+	return c == CallSrcRead || c == CallBranchList || c == CallRefList
+}
 
 // writes reports whether a REST call writes anything at Bitbucket: the three
 // calls a write's rule exists for (CheckPRWrite). Every other call this file
@@ -222,6 +232,9 @@ type Request struct {
 	// classification has already held it to a hex hash (validHash) before it is
 	// put here.
 	Rev string
+	// Path is the file or directory a source read names (CallSrcRead only),
+	// slash-joined from segments Classify already held to be plain names.
+	Path string
 	// LFS names the git-lfs call this request is (LFSBatch or LFSObject), and
 	// is empty for every other request. A fetch of a ref and a fetch of an
 	// object are both KindFetch, and the route that forwards one has to know
@@ -289,6 +302,10 @@ type Identity struct {
 	// every write of such an identity and lets every read of it through, so
 	// the claim of it that would otherwise allow a comment is never read.
 	ReadOnly bool
+	// Person reports that the caller is a person or the coordinator reading
+	// through the proxy (credsvc's person proxy). It is the only identity the
+	// person-only calls are decided for, and it is always read-only and REST-only.
+	Person bool
 }
 
 // PRFacts are what the service read for itself about the pull request a write
@@ -619,6 +636,18 @@ func classifyREST(method string, segs []string, query url.Values) (Request, erro
 		return req, nil
 	case len(tail) >= 1 && tail[0] == "pullrequests":
 		return classifyPullRequest(method, repo, tail[1:], query)
+	case len(tail) >= 2 && tail[0] == "src" && method == http.MethodGet:
+		req, err := restCall(CallSrcRead, repo, 0, query)
+		if err != nil {
+			return Request{}, err
+		}
+		req.Rev = tail[1]
+		req.Path = strings.Join(tail[2:], "/")
+		return req, nil
+	case len(tail) == 2 && tail[0] == "refs" && tail[1] == "branches" && method == http.MethodGet:
+		return restCall(CallBranchList, repo, 0, query)
+	case len(tail) == 1 && tail[0] == "refs" && method == http.MethodGet:
+		return restCall(CallRefList, repo, 0, query)
 	}
 	return Request{}, &Refusal{Reason: ReasonCallNotAllowed}
 }
@@ -682,6 +711,10 @@ func allowedParams(call Call) []string {
 		return []string{"q"}
 	case CallCommentList:
 		return []string{"pagelen", "page"}
+	case CallSrcRead:
+		return []string{"pagelen", "page", "max_depth"}
+	case CallBranchList, CallRefList:
+		return []string{"q", "pagelen", "page"}
 	}
 	return nil
 }
@@ -726,7 +759,7 @@ func only(query url.Values, allowed ...string) (url.Values, error) {
 // number is digits, a BBQL filter is bounded text with no control character.
 func validParam(name, value string) error {
 	switch name {
-	case "page", "pagelen":
+	case "page", "pagelen", "max_depth":
 		if value == "" || len(value) > 9 || strings.Trim(value, "0123456789") != "" {
 			return &Refusal{Reason: ReasonCallNotAllowed}
 		}
@@ -808,10 +841,11 @@ func Decide(req Request, id Identity, repo string, block *projectpolicy.Bitbucke
 	if !block.Proxy {
 		return Verdict{Reason: ReasonProxyOff}
 	}
-	if req.Kind != KindREST || req.Call != CallUser {
+	if id.Person || req.Kind != KindREST || req.Call != CallUser {
 		// GET /user is the one call that names no repository: it asks the
 		// API who the token is, and every other call is about a repository
-		// that must be this job account's.
+		// that must be this job account's. A person is bound to one
+		// repository like everything else and may not ask who the token is.
 		if req.Repo == "" || req.Repo != repo {
 			return Verdict{Reason: ReasonOtherRepository}
 		}
@@ -831,6 +865,9 @@ func Decide(req Request, id Identity, repo string, block *projectpolicy.Bitbucke
 	}
 	switch req.Kind {
 	case KindFetch, KindAdvertisement:
+		if id.Person {
+			return Verdict{Reason: ReasonCallNotAllowed}
+		}
 		// Both are reads of the run's own repository, and the push that may
 		// follow the advertisement is decided at its POST (G2). A review run
 		// is allowed both: it may fetch, and the advertisement returns what a
@@ -842,6 +879,9 @@ func Decide(req Request, id Identity, repo string, block *projectpolicy.Bitbucke
 		}
 		return decidePush(req, id)
 	case KindREST:
+		if req.Call.personOnly() && !id.Person {
+			return Verdict{Reason: ReasonCallNotAllowed}
+		}
 		if id.ReadOnly && req.Call.writes() {
 			// The review-only job is served a read-only credential on every
 			// other route, and its fpr names the pull requests it REVIEWS -

@@ -1,0 +1,231 @@
+package credsvc
+
+// The proxy's person half (G1, D3903, R5): a person's or the coordinator's reads
+// through the Bitbucket proxy, read-only and bound to one repository of the
+// inventory. Credentials are built at run time (fakeCred); no literal here is one.
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/gitproxy"
+)
+
+const personOtherRepo = "acme/not-in-the-inventory"
+
+// personProxySvc is proxySvc with the person and the coordinator admitted.
+func personProxySvc(t *testing.T) (*svc, *proxyUpstream, string) {
+	t.Helper()
+	return proxySvc(t, func(s *svc, cfg *Config) {
+		ac := s.auth.cfg
+		ac.PersonAccounts = []string{testPersonAccount}
+		ac.CoordinatorAccount = testCoordinatorAccount
+		a, err := NewAuthenticator(ac)
+		if err != nil {
+			t.Fatalf("NewAuthenticator: %v", err)
+		}
+		cfg.Auth = a
+	})
+}
+
+// personProxyCall sends one marked call of the proxy as tok's caller.
+func (s *svc) personProxyCall(t *testing.T, method, rest, tok string, mutate ...func(*http.Request)) (*http.Response, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(method, s.http.URL+proxyPath(rest), bytes.NewReader(nil))
+	if err != nil {
+		t.Fatalf("building the call: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set(HeaderPersonProxy, "1")
+	for _, m := range mutate {
+		m(req)
+	}
+	resp, err := s.http.Client().Do(req)
+	if err != nil {
+		t.Fatalf("the call failed: %v", err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("reading the answer: %v", err)
+	}
+	return resp, b
+}
+
+func TestPersonProxyReadsContents(t *testing.T) {
+	for _, tc := range []struct {
+		name, caller, rest, wantPath, wantQuery string
+	}{
+		{"a file", testPersonAccount, proxyRESTPath("/src/main/dir/fugaro.yaml"),
+			"/2.0/repositories/" + testBitbucketRepo + "/src/main/dir/fugaro.yaml", ""},
+		{"the branch list", testPersonAccount, proxyRESTPath("/refs/branches?q=name%3D%22x%22&pagelen=5"),
+			"/2.0/repositories/" + testBitbucketRepo + "/refs/branches", "pagelen=5&q=name%3D%22x%22"},
+		{"the refs", testCoordinatorAccount, proxyRESTPath("/refs"),
+			"/2.0/repositories/" + testBitbucketRepo + "/refs", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, up, token := personProxySvc(t)
+			up.answerWith(http.StatusOK, "contents")
+			resp, body := s.personProxyCall(t, http.MethodGet, tc.rest, s.personToken(tc.caller))
+			if resp.StatusCode != http.StatusOK || string(body) != "contents" {
+				t.Fatalf("the call answered %d %q, want the upstream's answer", resp.StatusCode, body)
+			}
+			seen := up.only(t)
+			if seen.path != tc.wantPath || seen.query != tc.wantQuery {
+				t.Errorf("the upstream saw %s?%s, want %s?%s", seen.path, seen.query, tc.wantPath, tc.wantQuery)
+			}
+			if seen.auth != "Bearer "+token {
+				t.Error("the upstream was not shown the bundle's token")
+			}
+			for k := range seen.header {
+				if strings.HasPrefix(k, "X-Fugaro-") {
+					t.Errorf("the upstream saw the contract's own header %s", k)
+				}
+			}
+			line := s.onlyAuditLine(t)
+			for k, want := range map[string]string{
+				"caller": tc.caller, "purpose": PurposeBitbucketRead, "status": StatusOK,
+				"repository": s.slug, "credential": config.BitbucketSecret, "run": "", "job": "",
+			} {
+				if got := auditField(line, k); got != want {
+					t.Errorf("the audit line's %s = %q, want %q", k, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestPersonProxyRefusesWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, rest, class string
+	}{
+		{"a pull request create", http.MethodPost, proxyRESTPath("/pullrequests"), gitproxy.ReasonReadOnly},
+		{"a pull request update", http.MethodPut, proxyRESTPath("/pullrequests/3"), gitproxy.ReasonReadOnly},
+		{"a comment", http.MethodPost, proxyRESTPath("/pullrequests/3/comments"), gitproxy.ReasonReadOnly},
+		{"a push", http.MethodPost, proxyGitPath("git-receive-pack"), gitproxy.ReasonReadOnly},
+		{"a fetch", http.MethodGet, proxyGitPath("info/refs") + "?service=git-upload-pack", gitproxy.ReasonCallNotAllowed},
+		{"who the token is", http.MethodGet, "2.0/user", gitproxy.ReasonNotAdmitted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, up, _ := personProxySvc(t)
+			resp, body := s.personProxyCall(t, tc.method, tc.rest, s.personToken(testPersonAccount))
+			proxyRefused(t, resp, body, http.StatusBadRequest, ErrorRequestRefused, tc.class)
+			if n := up.count(); n != 0 {
+				t.Errorf("the upstream saw %d calls, and a person's refused call reaches nobody", n)
+			}
+			if got := auditField(s.onlyAuditLine(t), "caller"); got != testPersonAccount {
+				t.Errorf("the line's caller = %q, want the person", got)
+			}
+		})
+	}
+}
+
+func TestPersonProxyRefusesRepoOutsideInventory(t *testing.T) {
+	s, up, _ := personProxySvc(t)
+	resp, body := s.personProxyCall(t, http.MethodGet, "2.0/repositories/"+personOtherRepo+"/src/main/fugaro.yaml", s.personToken(testPersonAccount))
+	proxyRefused(t, resp, body, http.StatusBadRequest, ErrorRequestRefused, gitproxy.ReasonNotAdmitted)
+	if n := up.count(); n != 0 {
+		t.Errorf("the upstream saw %d calls, want none", n)
+	}
+	line := s.onlyAuditLine(t)
+	if got := auditField(line, "caller"); got != testPersonAccount {
+		t.Errorf("the line's caller = %q, want the person", got)
+	}
+	if got := auditField(line, "status"); got != ErrorRequestRefused {
+		t.Errorf("the line's status = %q, want %q", got, ErrorRequestRefused)
+	}
+}
+
+func TestPersonProxyRefusesRunHeaders(t *testing.T) {
+	for _, h := range []string{HeaderRunIdentity, HeaderRunJob, HeaderBuild} {
+		t.Run(h, func(t *testing.T) {
+			s, up, _ := personProxySvc(t)
+			resp, body := s.personProxyCall(t, http.MethodGet, proxyRESTPath("/src/main/fugaro.yaml"), s.personToken(testPersonAccount),
+				func(r *http.Request) { r.Header.Set(h, "x") })
+			proxyRefused(t, resp, body, StatusUnverified, ErrorUnverifiedRunIdentity, "run or build identity")
+			if n := up.count(); n != 0 {
+				t.Errorf("the upstream saw %d calls, want none", n)
+			}
+			if got := auditField(s.onlyAuditLine(t), "caller"); got != testPersonAccount {
+				t.Errorf("the line's caller = %q, want the person", got)
+			}
+		})
+	}
+}
+
+func TestPersonProxyCrossClass(t *testing.T) {
+	s, up, _ := personProxySvc(t)
+	src := proxyRESTPath("/src/main/fugaro.yaml")
+	for name, tok := range map[string]string{
+		"a run's job":     s.jobToken(),
+		"a stranger":      s.personToken("stranger@example.invalid"),
+		"an orchestrator": s.personToken(testOrchestratorAccount),
+	} {
+		resp, body := s.personProxyCall(t, http.MethodGet, src, tok)
+		if resp.StatusCode != StatusUnverified {
+			t.Errorf("%s answered %d, want %d: %s", name, resp.StatusCode, StatusUnverified, body)
+		}
+	}
+	// A person's token without the marker is the run half's call, which needs a
+	// run identity the person does not hold.
+	req, _ := http.NewRequest(http.MethodGet, s.http.URL+proxyPath(src), nil)
+	req.Header.Set("Authorization", "Bearer "+s.personToken(testPersonAccount))
+	resp, err := s.http.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		t.Error("a person without the marker was served by the run half")
+	}
+	if n := up.count(); n != 0 {
+		t.Errorf("the upstream saw %d calls, want none", n)
+	}
+	if n := len(s.auditLines(t)); n != 0 {
+		t.Errorf("refusals before a caller was verified wrote %d audit lines, want none", n)
+	}
+}
+
+func TestWorkspaceServiceRefusesPerson(t *testing.T) {
+	s := newWS2Scope(t, nil)
+	path := proxyPath(proxyRESTPath("/src/main/fugaro.yaml"))
+	sc, err := s.res.Resolve(context.Background(), func() *http.Request {
+		r := s.request(t, path, wsAccountA)
+		r.Header.Set(HeaderPersonProxy, "1")
+		return r
+	}())
+	if err != nil {
+		t.Fatalf("Resolve = %v, want the unserved scope", err)
+	}
+	if sc.Serves(path) {
+		t.Fatal("a workspace's scope serves the person half of the proxy (R10)")
+	}
+	svc := wsService(t, s)
+	resp, body := svc.postRaw(t, http.MethodGet, path, func(r *http.Request) {
+		r.Header.Set(HeaderPersonProxy, "1")
+		r.Header.Set("Authorization", "Bearer "+svc.personToken(testPersonAccount))
+	})
+	if resp.StatusCode != StatusUnverified {
+		t.Errorf("a person's call to a workspace service answered %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+	}
+}
+
+func TestRunProxyAdmitsNoNewCall(t *testing.T) {
+	s, up, _ := personProxySvc(t)
+	for _, rest := range []string{
+		proxyRESTPath("/src/main/fugaro.yaml"),
+		proxyRESTPath("/refs/branches"),
+		proxyRESTPath("/refs"),
+	} {
+		resp, body := s.proxyCall(t, http.MethodGet, proxyPath(rest), nil)
+		proxyRefused(t, resp, body, http.StatusBadRequest, ErrorRequestRefused, gitproxy.ReasonCallNotAllowed)
+	}
+	if n := up.count(); n != 0 {
+		t.Errorf("the upstream saw %d calls, and a run reaches none of the person-only reads", n)
+	}
+}
