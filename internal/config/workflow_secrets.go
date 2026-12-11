@@ -27,8 +27,8 @@ import (
 //
 // The type is ProjectSecret, reused rather than copied: AllowsData,
 // matchRepoPattern and invalidAllowDataToEntry are one implementation for both
-// blocks. The entry rules are that block's, unchanged (D1276), and proxy is
-// refused outright (D1275).
+// blocks. The entry rules are that block's, unchanged (D1276); a proxy key is
+// read by nothing.
 func ValidateWorkflowSecrets(secrets map[string]ProjectSecret) []Problem {
 	var ps []Problem
 	for _, name := range sortedKeys(secrets) {
@@ -41,16 +41,7 @@ func ValidateWorkflowSecrets(secrets map[string]ProjectSecret) []Problem {
 				ps = append(ps, Problem{Path: at + ".allow_data_to", Message: msg})
 			}
 		}
-		// proxy is the Bitbucket token's switch, and D493 is why it exists at
-		// all: the credentials service reads it to decide whether to forward
-		// that one token, and it reads it from project_secrets.bitbucket-token
-		// alone. That name is already refused as a key here, so a proxy on any
-		// entry of this block is a setting nothing reads — the failure mode
-		// this block's checks exist to prevent, an operator who wrote it
-		// believing their installation is proxied (D1275).
-		if secrets[name].Proxying() {
-			ps = append(ps, Problem{Path: at + ".proxy", Message: fmt.Sprintf("%s is the Bitbucket token's switch: no workflow_secrets entry may set it, because the credentials service forwards that token alone and reads its switch from project_secrets.%s (D493, D1275)", pluginwire.Printable("proxy"), BitbucketSecret)})
-		}
+
 	}
 	return ps
 }
