@@ -83,7 +83,7 @@ func (p *gitCopyPlan) detail() string {
 const gitCopyNoServiceReason = "the config has no credentials_service block, so there is no bundle to copy git values into"
 
 func gitCopySessionReason() string {
-	return "git values were not copied: that needs a person at their own terminal: run " + selfCommand() + " update yourself"
+	return "git values were not copied: that is a person's own update at their own terminal, not a coding agent's session or a run's: run " + selfCommand() + " update yourself"
 }
 
 func gitCopyNotOwnerReason(lc *localcfg.Config) string {
@@ -166,7 +166,9 @@ func gitCoverageReaches(rec config.BitbucketToken, repo string) bool {
 
 func gitCopyRead(ctx context.Context, e *initEngine) (*gitCopyPlan, error) {
 	lc := e.lc
-	if err := providerKeyOwnerOnly(os.Getenv, "copied"); err != nil {
+	// The agent marker is judged by the command's own input, as the update's
+	// other steps do (stdinTerminal), so a person's IDE terminal is not refused.
+	if agentMarker(os.Getenv, e.r.stdinTerminal()) != "" || managedFlagRunMarker(os.Getenv) != "" || refuseHTTP2Debug(os.Getenv) != nil {
 		return nil, &copySkip{reason: gitCopySessionReason(), undone: true}
 	}
 	if lc.CredentialsService == nil {
