@@ -82,17 +82,15 @@ func TestDocsGitProvidersStateWhatReachesTheAgentExactly(t *testing.T) {
 	// The exact one, and the four properties of the mint a reader of this
 	// document has to be able to rely on.
 	for _, want := range []string{
-		// The credential the agent gets, per provider: the App's key is not in the
-		// agent's environment on GitHub, and on Bitbucket the long-lived
-		// credential's own value is, by design. The Bitbucket half used to read
-		// "this repository's access token", which stopped being the whole story
-		// when the owner ruled (2026-10-27, D461) that one workspace or project
-		// access token may serve many repositories: the fact the sentence carries
-		// is the mounted token's own value, whichever token that is.
-		"**None of these variables is in the agent's environment — but what stands behind each one is two different stories, and on Bitbucket the agent does get the long-lived credential's own value.**",
-		"**On Bitbucket it IS the mounted token's own value**",
-		"handed to the agent as `FUGARO_GIT_TOKEN` by the credential helper below",
+		// Git goes through the service, and release 1 removes no mount.
+		"**Git operations go through the credentials service, but release 1 removes no mount.**",
+		"**On a Bitbucket repository the published block admits, the run holds no token.**",
+		"remain until release 2. No service-path reader uses them",
+		"a Bitbucket job outside `allow_repos` still mounts and uses its token",
 		"This is a **known limit** of the Bitbucket path",
+		"as `FUGARO_GIT_TOKEN` by the credential helper below",
+		"the published node's `bitbucket_token.proxy` field remains",
+		"`project_secrets.bitbucket-token.proxy` is gone",
 		"never the App's private key and never another repository's token",
 		"### The App key when an installation has a credentials service",
 		"`github.ServiceTokens`",
@@ -211,10 +209,13 @@ func TestSecurityMdStatesTheAppKeyIsTheServicesWhenTheServiceIsOn(t *testing.T) 
 		// review of this round, which is a reader's map to the wrong place.
 		"the residual in \"What one run's agent can reach\" below",
 		"no code path in the job mints a token or reads the App key **when the job's environment names the service**",
-		// What is true of an installation that has NOT opted in, which is the
-		// half the retired sentence was reaching for: no variable is set
-		// there, and its jobs mint in-job exactly as before.
-		"On a repository whose root has not been re-applied with the switch on, no variable is set and the job reads the App key and mints in-job exactly as it did before the service existed.",
+		// A job whose environment names no service reads no key.
+		"A job whose environment names no service fails at bootstrap naming `FUGARO_CREDENTIALS_SERVICE_URL`; it reads no key.",
+		// The mounts stay until release 2, and the Bitbucket limit with them.
+		"No service-path reader uses them",
+		"a Bitbucket job outside `allow_repos` still mounts and uses its token",
+		"the agent gets the long-lived token's own value as `FUGARO_GIT_TOKEN`",
+		"a **known limit** until that repository is admitted",
 	} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("SECURITY.md does not say %q: with the credentials service on the App's key is the service's and the run's token is minted by it (D145), and this document is where a reader is told what that reaches", want)

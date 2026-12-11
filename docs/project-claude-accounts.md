@@ -291,7 +291,7 @@ they are about to deploy against the same block. The rules, and what a refusal s
   serves would stop being answerable from the profile.
 - **An account may not be named `bitbucket-token`.** It is the one name a credential of the platform
   goes by that an account may not take. `bitbucket-token` is the upstream git token's
-  (`ReservedSecrets`: the credential the proxy forwards with, and one a repository's job mounts); an
+  (`ReservedSecrets`: the credential the proxy forwards with; git operations go through the service, and a job's mount of it stays until release 2); an
   account's key in the credentials bundle resolves back to the bare account name; and that bare name
   is what the policy's blocks and every audit line speak a credential by — so an account taking it
   would leave one name meaning two credentials. The bundle refuses that account's key outright
