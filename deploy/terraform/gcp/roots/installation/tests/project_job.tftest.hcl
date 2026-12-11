@@ -16,9 +16,8 @@
 #   4. the credentials service's invoker grant for a profile it serves, the
 #      mounts such a job KEEPS (B5.2, G17: the grant is the whole of what the
 #      switch adds here) and the model mount its container gives up with the
-#      accessor beside it while the App key stays (B5.7, the S5 flip: the
-#      class list and the switch together, and config.ServiceHeldSecretNames
-#      still empty, so nothing here moves the App key).
+#      accessor beside it (B5.7, the S5 flip: the class list and the switch
+#      together); the App key is mounted nowhere, switch or not (G20).
 # Nothing here derives a name: the job name, the account id and the two
 # condition titles are what internal/infra wrote into the tfvars, and the
 # assertions read the module's own resources. The two names below are the
@@ -356,32 +355,14 @@ run "account_job_reads_only_own_secret" {
   }
 }
 
-# A SHARED profile job's account keeps its secretAccessor on the App key, and
-# this run pins that it does. Since B5.2 the module HAS a credentials-service
-# variable — a profile the service serves makes this job's account an invoker
-# on it — and the mounts are still untouched by it: the drop is B5.7's flip,
-# behind the owner's check (G17). So the job account here is granted whatever
-# the profile mounts, the App key among them (internal/infra's projectJobSecrets
-# admits every project-wide container a profile names, and the App key's copy is
-# one), and what this run pins is that neither the variable's presence nor its
-# absence moves that grant or that mount.
+# A SHARED profile job mounts the App key nowhere and its account holds no
+# accessor on it (G20): the credentials service mints the run's git tokens from
+# it. The profile still names the secret, so this run is the module's own drop
+# (local.service_held_secret_names), whatever internal/infra's tfvars carry.
 #
-# The retention is deliberate and the plan records it as open, not as an
-# oversight: C2.3's own section closes with "The shared (profile) job account
-# is NOT closed here, and the plan says why" — D131 and C3.9 own the
-# shared-job case, Global Constraint 6 keeps per-repository jobs only until the
-# phase-3 shared-job rules are on main, and C2.3's file list is
-# modules/workflow/sa.tf. The 2026-10-21 code review flagged it again ([low])
-# on the grounds that the credentials-service runs sit in roots/repo's tftest
-# and none of them reaches modules/project — which is the gap this run closes:
-# the retention is now a pinned fact rather than a paragraph, so B5.7's flip
-# cannot take the grant away without a test saying so.
-#
-# Mutation (run, restore): drop the App key from this job's grants — the flip's
-# change, one task early — and the member assertion below fails, and the mount
-# assertion with it: the run asserts the retention, so it cannot be satisfied by
-# a module that has stopped granting it.
-run "shared_job_mounting_the_app_key_keeps_the_accessor" {
+# Mutation (run, restore): remove the held-name clause from job_secret_names or
+# job_mounts and the matching assertion below fails.
+run "shared_job_mounts_no_app_key_and_grants_none" {
   command = plan
 
   module {
@@ -435,37 +416,13 @@ run "shared_job_mounting_the_app_key_keeps_the_accessor" {
     }
   }
 
-  # One member, secretAccessor, on the App key's project-wide copy, to this
-  # job's own account — the retention C3.9 will revisit.
   assert {
-    condition = toset([for m in google_secret_manager_secret_iam_member.job :
-      "${m.role} ${m.secret_id} ${m.member}"]) == toset([
-      "roles/secretmanager.secretAccessor fugaro-project-aurora-github-app-key-440b21d6e639db12 serviceAccount:fugaro-p-standard-git-0ca96e64@proj-1234.iam.gserviceaccount.com",
-    ])
-    error_message = "a shared job's account must still hold secretAccessor on the App key: modules/project has no credentials-service awareness, and the plan records this retention as open (D131/C3.9, Global Constraint 6)"
-  }
-  # And the account is granted nothing else: the App key alone, on the copy the
-  # installation's own secrets map holds, never the project's other secrets.
-  assert {
-    condition = !anytrue([for m in google_secret_manager_secret_iam_member.job :
-    m.secret_id != var.secrets["github-app-key"]])
-    error_message = "a shared job's account must reach the secret its profile mounts and no other"
-  }
-
-  # The mount the accessor belongs to is in the same plan: the grant is on a
-  # key this container declares, at version latest, and it travels as a mount
-  # and never as a plain value.
-  assert {
-    condition = length([for e in google_cloud_run_v2_job.this.template[0].template[0].containers[0].env :
-      e if e.name == "FUGARO_GITHUB_APP_PRIVATE_KEY" &&
-      e.value_source[0].secret_key_ref[0].secret == var.secrets["github-app-key"] &&
-    e.value_source[0].secret_key_ref[0].version == "latest"]) == 1
-    error_message = "a shared job mounting the App key must mount it from the installation's project-wide copy at version latest"
+    condition     = length(google_secret_manager_secret_iam_member.job) == 0
+    error_message = "a shared job's account must hold no secretAccessor on the App key: the credentials service holds it (G20)"
   }
   assert {
-    condition = !anytrue([for e in google_cloud_run_v2_job.this.template[0].template[0].containers[0].env :
-    e.name == "FUGARO_GITHUB_APP_PRIVATE_KEY" && length(e.value_source) == 0])
-    error_message = "the App key must never travel in the job's plain environment"
+    condition     = !anytrue([for e in google_cloud_run_v2_job.this.template[0].template[0].containers[0].env : e.name == "FUGARO_GITHUB_APP_PRIVATE_KEY"])
+    error_message = "a shared job must not declare the App key, mounted or plain (G20)"
   }
 }
 
@@ -477,9 +434,7 @@ run "shared_job_mounting_the_app_key_keeps_the_accessor" {
 # attribute, and this one's secret_env carries a model credential beside the
 # App key so that the difference is visible where it matters.
 #
-# The job MOUNTS the App key and keeps the accessor that belongs to it (G17,
-# G22: the App key is config.ServiceHeldSecretNames' own name and that list is
-# still empty, so nothing here moves it), and it gives up the model credential
+# The job mounts no App key (G20) and it gives up the model credential
 # entirely — no secretAccessor on the container and no env in the container —
 # because its profile is one the service serves and the class list carries
 # "model" (B5.7). The two clauses are one local
@@ -590,22 +545,14 @@ run "switched_job_gets_the_invoker_grant_and_drops_a_model_mount" {
     error_message = "the invoker grant must carry no IAM condition: the service's own name is what it reaches, and a condition is a second thing to get wrong"
   }
 
-  # The App key stays, whole: its accessor on the installation's own
-  # project-wide copy, and the mount it belongs to (G22 — config.
-  # ServiceHeldSecretNames is that name's own flip and it is still empty).
+  # The App key is neither mounted nor granted, switch or not (G20).
   assert {
-    condition = toset([for m in google_secret_manager_secret_iam_member.job :
-      "${m.role} ${m.secret_id} ${m.member}"]) == toset([
-      "roles/secretmanager.secretAccessor fugaro-project-aurora-github-app-key-440b21d6e639db12 serviceAccount:fugaro-p-standard-git-0ca96e64@proj-1234.iam.gserviceaccount.com",
-    ])
-    error_message = "a switched shared job's account must still hold secretAccessor on the App key: B5.7's flip takes the model class away and leaves the App key to config.ServiceHeldSecretNames' own flip (G17, G22)"
+    condition     = length(google_secret_manager_secret_iam_member.job) == 0
+    error_message = "a switched shared job's account must hold no secretAccessor: the App key is the service's (G20) and the model class is served (B5.7)"
   }
   assert {
-    condition = length([for e in google_cloud_run_v2_job.this.template[0].template[0].containers[0].env :
-      e if e.name == "FUGARO_GITHUB_APP_PRIVATE_KEY" &&
-      e.value_source[0].secret_key_ref[0].secret == var.secrets["github-app-key"] &&
-    e.value_source[0].secret_key_ref[0].version == "latest"]) == 1
-    error_message = "a switched shared job must still mount the App key: B5.7's flip takes the model class away and leaves the App key to config.ServiceHeldSecretNames' own flip (G17, G22)"
+    condition     = !anytrue([for e in google_cloud_run_v2_job.this.template[0].template[0].containers[0].env : e.name == "FUGARO_GITHUB_APP_PRIVATE_KEY"])
+    error_message = "a switched shared job must not mount the App key (G20)"
   }
 
   # And the model credential is gone from both sides at once: no accessor on
@@ -819,7 +766,7 @@ run "review_variant_mounts_no_secret_and_is_told_the_service" {
   # The App key's container is in var.secrets and this account reaches no
   # secret at all: the accessor list is the job's own secret_env (sa.tf), and
   # the variant's is empty. This is the assertion
-  # shared_job_mounting_the_app_key_keeps_the_accessor makes the other way
+  # shared_job_mounts_no_app_key_and_grants_none says the same
   # round, and it is the one that has to fail if the variant is ever given a
   # mount again.
   assert {

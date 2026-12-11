@@ -2384,7 +2384,7 @@ var runAccountGrants = setOf(
 	// deploy/terraform's TestSharedJobServedClassesMatchTheModule) — and its
 	// bucket grant is the workflow job's key above, under the widened
 	// condition.
-	`google_secret_manager_secret_iam_member | "roles/secretmanager.secretAccessor" | secret_id=var.secrets[each.value] | google_service_account.job.member | for_each=local.job_secret_names [local.job_secret_names=toset([ for env, logical in var.job.secret_env : logical if !local.is_shared_job_served_model[env] ])] | perms=`,
+	`google_secret_manager_secret_iam_member | "roles/secretmanager.secretAccessor" | secret_id=var.secrets[each.value] | google_service_account.job.member | for_each=local.job_secret_names [local.job_secret_names=toset([ for env, logical in var.job.secret_env : logical if !local.is_shared_job_served_model[env] && !contains(local.service_held_secret_names, logical) ])] | perms=`,
 
 	// The project's catalog check job and its own account (D1148, task (ii);
 	// PIC4). Reviewed whole, because it is the one account in the installation

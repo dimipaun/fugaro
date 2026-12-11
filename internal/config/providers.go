@@ -549,30 +549,17 @@ func IsModelSecretEnv(name string) bool {
 // key ReservedSecrets maps to the mount variable, and the one git credential
 // D145 moves into the credentials service (C2.1 mints the run's installation
 // tokens from it, C2.2 stops the job reading it, and C2.3 takes the job's
-// accessor and its mount). It is the name ServiceHeldSecretNames gains in
-// C2.2's release, which is what turns C2.3's drop on (review finding F1).
+// accessor and its mount). It is the name ServiceHeldSecretNames holds.
 const GitHubAppKeySecret = "github-app-key"
 
 // ServiceHeldSecretNames are the logical secret names whose credential the
-// credentials service holds once an installation opts in AND the job's own
-// account has given its own copy up (D145): today, none of them.
-//
-// The GitHub App's private key is the one name that belongs here, and C2.3's
-// drop is written for it — the job's secretAccessor on it
-// (modules/workflow/sa.tf), the mount (internal/infra's Readiness, the module's
-// job.tf) and the mirror of both (RepoSpec.Addresses) — and is inert while this
-// list is empty. It stays empty until the job stops READING the key: C2.1 gives
-// the service the key (it mints the run's installation tokens) and C2.2 is what
-// makes the runner fetch one instead of reading
-// FUGARO_GITHUB_APP_PRIVATE_KEY. A job that lost its accessor on a key its
-// container still mounted is a job Cloud Run refuses to create, so every GitHub
-// run of an installation that opted in would fail — review finding F1 of
-// 2026-10-21, and the reason C2.2 and C2.3 ship in one release.
-//
-// **C2.2's release adds GitHubAppKeySecret here, and that one name is the whole
-// switch**: the accessor goes in Terraform and in the mirror held to it
-// (deploy/terraform's TestServiceHeldSecretsMatchTheCredentialsService fails if
-// only one side moves), and the mount goes with it. Nothing else changes.
+// credentials service holds and no job mounts (D145): the GitHub App's private
+// key. The service mints the run's installation tokens from it, so a job
+// mounts it nowhere and its account holds no accessor on it (modules/project's
+// service_held_secret_names, which deploy/terraform's
+// TestServiceHeldSecretsMatchTheCredentialsService holds to this list; and
+// internal/infra's projectJobMounts and Readiness). The container itself stays:
+// the build account and the service read it.
 //
 // The model credentials are not here because a provider's key has no fixed
 // logical name — it is whatever the owner's local config calls it — so they are
@@ -587,7 +574,7 @@ const GitHubAppKeySecret = "github-app-key"
 // and usable for no other -- and the one workspace or project access token an
 // operator may store project-wide reaches many, so neither shape can be minted
 // per job (F7, D461).
-var ServiceHeldSecretNames = []string{}
+var ServiceHeldSecretNames = []string{GitHubAppKeySecret}
 
 // IsServiceHeldModelSecret is the model half of the drop asked of a LOGICAL
 // secret name rather than of the variable a job mounts it as: whether the
@@ -642,9 +629,7 @@ func IsServiceHeldModelSecret(served bool, logical string, dropped []string) boo
 // whenever the opt-in is on. It is the name clause of the module's
 // is_service_held, and internal/infra's mountsServiceHeldSecret mirrors it.
 //
-// The list is empty until C2.2's release fills it (review finding F1), so this
-// answers false for the App key today and the job keeps the accessor and the
-// mount it needs to read the key. Bitbucket's token and a workflow's own
+// The App key is in the list, so this answers true for it. Bitbucket's token and a workflow's own
 // secret are false whatever they are mounted as (D145) — the proxied
 // repository's token is a different list, read per repository
 // (ProxiedGitSecretNames).

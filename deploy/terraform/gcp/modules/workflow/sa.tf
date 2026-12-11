@@ -95,7 +95,7 @@ locals {
   # opted in would fail. Until then the job keeps the accessor and the mount,
   # and a GitHub run works exactly as it did before this file knew about the
   # service.
-  service_held_secret_names = []
+  service_held_secret_names = ["github-app-key"]
 
   # The Bitbucket token's own flip list (B1.8, D500): the logical names of the
   # git credentials the credentials service brokers for a repository the

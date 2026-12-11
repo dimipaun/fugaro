@@ -509,12 +509,10 @@ func TestProjectJobCarriesTheGitHubAppID(t *testing.T) {
 		if got := plain["FUGARO_GITHUB_APP_ID"]; got != id {
 			t.Errorf("%s deploys FUGARO_GITHUB_APP_ID=%q, want the fixture's %q", mod, got, id)
 		}
-		// The key is mounted from the project-wide container the installation
-		// module names (fugaro-project-<fugaro project>-github-app-key-<hash>),
-		// by reference — the ID is resolved at plan time and is not this
-		// test's to spell.
-		if got := secret["FUGARO_GITHUB_APP_PRIVATE_KEY"]; !strings.Contains(got, "github-app-key") {
-			t.Errorf("%s mounts the App key from %q, want a github-app-key secret container", mod, got)
+		// The service holds the key (G20): no job mounts it, by reference or
+		// otherwise.
+		if got, ok := secret["FUGARO_GITHUB_APP_PRIVATE_KEY"]; ok {
+			t.Errorf("%s mounts the App key from %q: no job does", mod, got)
 		}
 		// No value anywhere in the job is key material: the key is a secret
 		// reference and nothing else (design §12a item 7 — a key in a job's

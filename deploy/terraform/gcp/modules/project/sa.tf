@@ -127,6 +127,12 @@ locals {
   # name, which is why this is a startswith and not a third entry above.
   provider_key_env_prefix = "FUGARO_PROVIDER_KEY_"
 
+  # The logical names no job mounts and no job account may read: the
+  # credentials service holds them (config.ServiceHeldSecretNames, held to this
+  # literal by deploy/terraform's TestProjectModuleHeldNamesMatchConfig). Not
+  # gated on the service's opt-in: the App key's mount goes in every plan.
+  service_held_secret_names = ["github-app-key"]
+
   # One entry per mount: this mount is a model credential the credentials
   # service serves, exactly when the class list carries "model" AND the
   # profile's own switch is on. Both halves are needed — the list alone would
@@ -150,7 +156,7 @@ locals {
   # binding.
   job_secret_names = toset([
     for env, logical in var.job.secret_env :
-    logical if !local.is_shared_job_served_model[env]
+    logical if !local.is_shared_job_served_model[env] && !contains(local.service_held_secret_names, logical)
   ])
 
   # The secrets the job's CONTAINER still declares, by the variable each is
@@ -162,7 +168,7 @@ locals {
   # applied into a job with no way to read it.
   job_mounts = {
     for env, logical in var.job.secret_env :
-    env => logical if !local.is_shared_job_served_model[env]
+    env => logical if !local.is_shared_job_served_model[env] && !contains(local.service_held_secret_names, logical)
   }
 }
 
