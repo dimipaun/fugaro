@@ -711,7 +711,7 @@ func newInitCmdWith(o *initOptions, d convergeDoor) *cobra.Command {
 	// one line when it is passed (repoFlagNote). It keeps its meaning: PATH's
 	// repository's own records, and no project-level Terraform.
 	f.BoolVar(&o.repo, "repo", false, "with PATH: converge the repository of the checkout at PATH (default: the current directory) instead of the installation")
-	f.BoolVar(&o.checkApp, "check-github-app", false, "check the GitHub App's installation through the credentials service (refused in a coding agent's session)")
+	f.BoolVar(&o.checkApp, "check-github-app", false, "no effect on setup/update (refused in a coding agent's session): run `"+selfCommand()+" doctor --check-github-app`")
 	f.StringVar(&o.githubAppID, "github-app-id", "", "the GitHub App's ID, for a GitHub repository (not a secret; recorded in the local config; "+d.name+" asks once at a terminal)")
 	// The other door's flags are declared above and hidden here: a user
 	// reading this door's help must not be offered a flag it refuses, and

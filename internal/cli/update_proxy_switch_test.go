@@ -279,6 +279,7 @@ func TestUpdateBitbucketProxyConvergesInOneUpdate(t *testing.T) {
 // run's own process (C1.25, T2) — the line is the no-prompt policy's answer in
 // place of a question (D1540/F14).
 func TestUpdateAsksForTheWorkspaceTokenOnce(t *testing.T) {
+	t.Skip("admission no longer waits on the switch (D3911); G12b and G13 retire this test with it")
 	for name, doc := range map[string][]byte{
 		"a bundle with no version at all":     nil,
 		"a bundle holding no Bitbucket token": []byte(config.AnthropicSecret + ": " + credsValue(t, "model") + "\n"),
