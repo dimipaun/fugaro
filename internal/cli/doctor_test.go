@@ -8,10 +8,8 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/basepin"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
@@ -1092,10 +1091,9 @@ func TestDoctorIsDeterministic(t *testing.T) {
 }
 
 // doctorApp is a doctor rig whose config records the GitHub repository
-// acme/app with App 12345, its key stored project-wide in the fake Secret
-// Manager (the App-key check resolves the project's copy only, D3815), and a
-// GitHub that answers the installation lookup.
-func doctorApp(t *testing.T, status int, perms map[string]string) (*doctorRig, *[]string) {
+// acme/app with App 12345, and a credentials service that answers the check
+// route with ans (a 503 when down), and counts its answers.
+func doctorApp(t *testing.T, ans creds.PersonCheckAnswer, down bool) (*doctorRig, *int) {
 	t.Helper()
 	r := newDoctorRig(t)
 	r.sm.AllowAccess()
@@ -1107,9 +1105,16 @@ func doctorApp(t *testing.T, status int, perms map[string]string) (*doctorRig, *
 	if err := os.WriteFile(path, append(data, "repos:\n  acme/app: { provider: github, github_app_id: \"12345\", workflows: [app] }\n"...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte(appKeyPEM(t)))
-	auth := gitHubAppServer(t, status, perms)
-	return r, auth
+	asked := new(int)
+	standPersonCheck(t, func(w http.ResponseWriter, _ *http.Request) {
+		*asked++
+		if down {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(ans)
+	})
+	return r, asked
 }
 
 // doctorAppChecks is doctorJSON with the App check's own flag: doctor's
@@ -1117,48 +1122,6 @@ func doctorApp(t *testing.T, status int, perms map[string]string) (*doctorRig, *
 func doctorAppChecks(t *testing.T) []doctorCheck {
 	t.Helper()
 	return doctorJSON(t, "--check-github-app").Checks
-}
-
-// grantBuildAccount grants secretID's accessor role to repo's build service
-// account, the member an installation at the release behind still holds. It is
-// how a test shows the App-key check no longer consults a repository's build
-// account: the check resolves the project's secret whatever this grant names.
-func grantBuildAccount(t *testing.T, r *doctorRig, secretID, repo string) {
-	t.Helper()
-	member := buildAccountMember("fugaro-b-legacy@" + initProject + ".iam.gserviceaccount.com")
-	r.sm.SetPolicy(secretID, []gcpfake.Binding{{Role: gcp.SecretAccessorRole, Members: []string{member}}})
-}
-
-// The doctor GitHub App check resolves the project's own github-app-key secret
-// and nothing else (D3815): a catalog build belongs to the project, so no
-// repository has a build account and the resolution is not compared against a
-// build-account grant, and a repository copy with an enabled version does not
-// win. With the project copy holding the key and the repository copy holding
-// something that is not one, the check signs with the project copy and reports
-// the App fine -- where resolving live would have read the repository's
-// unusable copy and warned.
-func TestDoctorGitHubAppCheckResolvesTheProjectSecretOnly(t *testing.T) {
-	r := projectSecretsRig(t)
-	r.sm.AllowAccess()
-	slug := mustSlug("github", "acme/app")
-	// A repository override that is not a key, and an old build-account grant
-	// naming it: the check must ignore both.
-	repoID := putSecretID(t, r.sm, slug, "github-app-key", []byte("not-a-key"))
-	projectID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte(appKeyPEM(t)))
-	grantBuildAccount(t, r, repoID, "acme/app")
-	gitHubAppServer(t, 200, fullPerms)
-
-	checks := doctorAppChecks(t)
-	c, ok := doctorCheckByID(checks, "github-app:acme/app")
-	if !ok || !c.OK {
-		t.Fatalf("github-app:acme/app = %+v (%v)", c, ok)
-	}
-	if slices.Contains(r.sm.Accessed(), repoID) {
-		t.Fatalf("doctor read the repository's own copy %s: the App-key check resolves the project's secret only", repoID)
-	}
-	if !slices.Contains(r.sm.Accessed(), projectID) {
-		t.Fatalf("doctor read %v, want the project-wide copy %s", r.sm.Accessed(), projectID)
-	}
 }
 
 // putSecretID stores a version of name for repo's slug directly in the
@@ -1170,50 +1133,31 @@ func putSecretID(t *testing.T, sm *gcpfake.Secrets, slug, name string, value []b
 	return gcp.SecretID(slug, name)
 }
 
-// gitHubAppServer points githubAPIURL at a GitHub answering the App's
-// installation lookup with status and perms, and returns the Authorization
-// headers it saw.
-func gitHubAppServer(t *testing.T, status int, perms map[string]string) *[]string {
-	t.Helper()
-	var auth []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		auth = append(auth, req.Header.Get("Authorization"))
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]any{"id": 9, "permissions": perms, "message": "Not Found"})
-	}))
-	t.Cleanup(srv.Close)
-	old := githubAPIURL
-	githubAPIURL = srv.URL
-	t.Cleanup(func() { githubAPIURL = old })
-	return &auth
-}
-
 // doctor says whether each recorded GitHub App is installed with what runs
 // ask for: failing with the fix, a warning for what it must not hold, and
 // never a secret in its output.
 func TestDoctorGitHubApp(t *testing.T) {
-	doctorChecks := func(t *testing.T) (out string, checks []doctorCheck) {
-		t.Helper()
-		return "", doctorAppChecks(t)
-	}
+	granted := creds.PersonCheckAnswer{Installation: &creds.PersonCheckInstallation{Installed: true}}
 	t.Run("fine", func(t *testing.T) {
-		_, auth := doctorApp(t, 200, fullPerms)
-		out, checks := doctorChecks(t)
-		if c, ok := doctorCheckByID(checks, "github-app:acme/app"); !ok || !c.OK || len(*auth) != 1 {
-			t.Fatalf("%+v %v asked %d\n%s", c, ok, len(*auth), out)
+		_, asked := doctorApp(t, granted, false)
+		checks := doctorAppChecks(t)
+		if c, ok := doctorCheckByID(checks, "github-app:acme/app"); !ok || !c.OK || *asked != 1 {
+			t.Fatalf("%+v %v asked %d", c, ok, *asked)
 		}
 	})
 	t.Run("not installed", func(t *testing.T) {
-		doctorApp(t, 404, nil)
-		_, checks := doctorChecks(t)
-		c, _ := doctorCheckByID(checks, "github-app:acme/app")
+		doctorApp(t, creds.PersonCheckAnswer{Installation: &creds.PersonCheckInstallation{
+			Problem: "the GitHub App 12345 is not installed on acme/app", Fix: "install it on this repository only (Settings, GitHub Apps, Install App)"}}, false)
+		c, _ := doctorCheckByID(doctorAppChecks(t), "github-app:acme/app")
 		if c.OK || c.Severity != "" || !strings.Contains(c.Problem, "the GitHub App 12345 is not installed on acme/app") || !strings.Contains(c.Fix, "install it on this repository only") {
 			t.Fatalf("%+v", c)
 		}
 	})
 	t.Run("missing permission and workflows write", func(t *testing.T) {
-		doctorApp(t, 200, map[string]string{"contents": "write", "pull_requests": "write", "metadata": "read", "workflows": "write"})
-		out, checks := doctorChecks(t)
+		doctorApp(t, creds.PersonCheckAnswer{Installation: &creds.PersonCheckInstallation{
+			Installed: true, Missing: []string{"Issues: Write"}, Fix: "add Issues: Write, then accept the new permission on the installation",
+			Forbidden: []string{"Workflows: Write"}}}, false)
+		checks := doctorAppChecks(t)
 		c, _ := doctorCheckByID(checks, "github-app:acme/app")
 		if c.OK || !strings.Contains(c.Problem, "Issues: Write") || !strings.Contains(c.Fix, "add Issues: Write, then accept the new permission on the installation") {
 			t.Fatalf("%+v", c)
@@ -1222,17 +1166,11 @@ func TestDoctorGitHubApp(t *testing.T) {
 		if !ok || w.OK || w.Severity != "warning" || !strings.Contains(w.Problem, "Workflows: Write") {
 			t.Fatalf("%+v %v", w, ok)
 		}
-		if strings.Contains(out, "BEGIN RSA PRIVATE KEY") || strings.Contains(out, "eyJhbGciOi") {
-			t.Fatalf("doctor printed key material:\n%s", out)
-		}
 	})
-	t.Run("GitHub unreachable", func(t *testing.T) {
-		r, _ := doctorApp(t, 200, fullPerms)
-		githubAPIURL = "http://127.0.0.1:1"
-		_ = r
-		_, checks := doctorChecks(t)
-		c, _ := doctorCheckByID(checks, "github-app:acme/app")
-		if c.OK || c.Severity != "warning" || !strings.Contains(c.Problem, "does not say the App is fine") {
+	t.Run("the service down", func(t *testing.T) {
+		doctorApp(t, creds.PersonCheckAnswer{}, true)
+		c, _ := doctorCheckByID(doctorAppChecks(t), "github-app:acme/app")
+		if c.OK || c.Severity != "warning" || !strings.Contains(c.Problem, "was not checked") || strings.Contains(c.Problem, "\n") {
 			t.Fatalf("%+v", c)
 		}
 	})
@@ -1663,10 +1601,10 @@ func TestDoctorOAuthTokenAllowedSilentWhenUnset(t *testing.T) {
 }
 
 // doctor without --check-github-app (what the setup skill runs, in an agent's
-// session) never reads the App's key and never asks GitHub: the fake refuses
-// any access call.
+// session) never reads the App's key and never asks the service: the fake
+// refuses any access call.
 func TestDoctorWithoutFlagNeverReadsTheKey(t *testing.T) {
-	r, auth := doctorApp(t, 200, fullPerms)
+	r, asked := doctorApp(t, creds.PersonCheckAnswer{}, false)
 	// doctorApp allows access for the flagged tests; here the fake must see none.
 	t.Setenv("CLAUDECODE", "1")
 	out, _, _ := execute(t, "doctor", "--json", "--dir", t.TempDir())
@@ -1679,8 +1617,8 @@ func TestDoctorWithoutFlagNeverReadsTheKey(t *testing.T) {
 			t.Errorf("a GitHub App check without the flag: %+v", c)
 		}
 	}
-	if a := r.sm.Accessed(); len(a) != 0 || len(*auth) != 0 {
-		t.Errorf("accessed %v, GitHub asked %d times", a, len(*auth))
+	if a := r.sm.Accessed(); len(a) != 0 || *asked != 0 {
+		t.Errorf("accessed %v, the service asked %d times", a, *asked)
 	}
 }
 

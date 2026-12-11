@@ -19,7 +19,6 @@ package cli
 
 import (
 	"context"
-	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,14 +32,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/agent"
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/budget"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/firestore"
+	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
-	"github.com/dimipaun/fugaro/internal/gitprov/github"
-	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
@@ -825,12 +821,10 @@ func canonicalRepoArg(lc *localcfg.Config, arg string) (string, error) {
 
 // ---------------------------------------------------------------- sync
 
-// syncAppKeyFlag is the flag that allows `project sync` to read the project's
-// GitHub App private key from Secret Manager. Same rule as
-// --check-github-app (githubapp.go): the read is behind a flag the command
-// name does not imply, so a plain `fugaro project sync` never reaches a key,
-// and the flag is refused under a coding agent's marker before anything is
-// read.
+// syncAppKeyFlag is the flag that allows `project sync` to ask the credentials
+// service for the App's installed repositories. Same rule as
+// --check-github-app (githubapp.go): refused under a coding agent's marker
+// before anything is asked.
 const syncAppKeyFlag = "--github-app-key"
 
 // syncAppIDFlag is the flag carrying the App's ID, which is a number and not a
@@ -900,13 +894,10 @@ func newProjectSyncCmd() *cobra.Command {
 			"removed). A repository the list already admits, a pattern included, is not\n" +
 			"offered: its runs are admitted already.\n\n" +
 			"The provider is GitHub's App by default: the repositories the App is installed\n" +
-			"on, read with the App's own credentials. Reading the App's private key is\n" +
-			"--github-app-key: without it, nothing is read. Under it the key is read from\n" +
-			"the project's github-app-key secret with your own credentials and held in\n" +
-			"memory only to sign the App's 9-minute JWT (never printed, never passed as an\n" +
-			"argument, never in an error), and the flag is refused in a coding agent's\n" +
-			"session. The App ID is a number, not a secret: --github-app-id, or the one\n" +
-			"this machine's config already holds.\n\n" +
+			"on, listed by the credentials service, which signs as the App: this machine\n" +
+			"reads no key. Listing is --github-app-key: without it, nothing is asked, and\n" +
+			"the flag is refused in a coding agent's session. The App ID is a number, not\n" +
+			"a secret: --github-app-id, or the one this machine's config already holds.\n\n" +
 			"--bitbucket <workspace> lists that workspace's repositories instead, through\n" +
 			"Bitbucket's own API, and --bitbucket-project narrows the listing to one\n" +
 			"project of it. The token is a workspace or project access token, read from\n" +
@@ -923,7 +914,7 @@ func newProjectSyncCmd() *cobra.Command {
 	f.StringVar(&o.bitbucketProject, "bitbucket-project", "", "narrow --bitbucket to one project of that workspace (its project key)")
 	f.BoolVar(&o.check, "check", false, "print what would be added and write nothing")
 	f.StringVar(&o.githubAppID, "github-app-id", "", "the GitHub App's ID (a number, not a secret); default: the one this machine's config holds")
-	f.BoolVar(&o.githubAppKey, "github-app-key", false, "read the project's GitHub App private key from Secret Manager to ask GitHub (your own credentials; refused in a coding agent's session)")
+	f.BoolVar(&o.githubAppKey, "github-app-key", false, "list the GitHub App's repositories through the credentials service (refused in a coding agent's session)")
 	addCloudFlags(cmd, &o.cloud)
 	return cmd
 }
@@ -1057,17 +1048,9 @@ func syncSourceRepos(ctx context.Context, cmd *cobra.Command, o *projectSyncOpti
 	if appID == "" {
 		return syncSource{}, userErr("no GitHub App ID: this machine's config holds none for its repositories; pass %s (the number on the App's settings page, not a secret)", syncAppIDFlag)
 	}
-	key, err := syncAppKey(ctx, cmd, lc, o.githubAppKey)
+	installed, err := syncAppRepos(ctx, lc, appID, o.githubAppKey)
 	if err != nil {
 		return syncSource{}, err
-	}
-	installed, err := infra.InstalledRepos(ctx, infra.GitHubApp{AppID: appID, PrivateKey: key, BaseURL: githubAPIURL, HTTP: githubAPIClient})
-	var bad *github.BadCredentialsError
-	switch {
-	case errors.As(err, &bad):
-		return syncSource{}, userErr("%v; the key read is the project's github-app-key secret: store the right App's .pem again with 'fugaro secrets set github-app-key --project-wide < PATH-TO-THE-PEM-FILE'", bad)
-	case err != nil:
-		return syncSource{}, remote(fmt.Errorf("listing the repositories the GitHub App %s is installed on: %w", appID, err))
 	}
 	return syncSource{repos: installed, what: fmt.Sprintf("the GitHub App %s is installed on", appID)}, nil
 }
@@ -1131,36 +1114,33 @@ func syncBitbucketSource(ctx context.Context, cmd *cobra.Command, o *projectSync
 	return syncSource{repos: slices.Compact(repos), what: what}, nil
 }
 
-// syncAppKey is the App's private key, parsed, behind --github-app-key.
-//
-// It is the one secret this command needs and it is treated like
-// `--check-github-app` treats the same key: the flag is refused under a
-// coding agent's marker before the read, the read is announced in one line,
-// and only the PEM copy is cleared — the encoded payload and the parsed key
-// live until garbage collection, which is what signing needs them for.
-func syncAppKey(ctx context.Context, cmd *cobra.Command, lc *localcfg.Config, allowed bool) (*rsa.PrivateKey, error) {
+// syncAppRepos lists the repositories the App is installed on, through the
+// credentials service behind --github-app-key: the service signs as the App,
+// and this machine reads no key. Names come back as allow-list entries, and one
+// that is not a repository name is refused rather than offered.
+func syncAppRepos(ctx context.Context, lc *localcfg.Config, appID string, allowed bool) ([]string, error) {
 	if !allowed {
-		return nil, userErr("%s lists the repositories the GitHub App is installed on, which needs the project's github-app-key secret: rerun with %s, which reads it with your own credentials", "fugaro project sync", syncAppKeyFlag)
+		return nil, userErr("%s lists the repositories the GitHub App is installed on through the credentials service: rerun with %s", "fugaro project sync", syncAppKeyFlag)
 	}
 	if err := refuseAppKeyReadInAgent(os.Getenv, syncAppKeyFlag); err != nil {
 		return nil, err
 	}
-	secretID := gcp.ProjectSecretID(lc.Name, config.GitHubAppKeySecret)
-	fmt.Fprintf(cmd.ErrOrStderr(), "%s: reads the GitHub App's private key from %s with your own credentials and holds it in memory only to sign a 9-minute token; only the PEM byte copy is cleared afterwards (the encoded payload and the parsed key live until garbage collection); GODEBUG=http2debug in your own environment would print the token's Authorization header, so unset it first\n", syncAppKeyFlag, secretID)
-	pem, err := readSecretValue(ctx, lc, secretID)
-	switch {
-	case errors.Is(err, gcp.ErrNoVersion):
-		return nil, userErr("the project has no github-app-key secret with a version, so the App's repositories cannot be listed: store it with 'fugaro secrets set github-app-key --project-wide < PATH-TO-THE-PEM-FILE'")
-	case errors.Is(err, gcp.ErrNoAccess):
-		return nil, userErr("you may not read the project's github-app-key secret (a project owner can), and this command signs with the App's key to ask GitHub")
-	case err != nil:
-		return nil, userErr("the GitHub App's private key could not be read: %s", oneLineCLI(err.Error()))
-	}
-	key, err := github.ParsePrivateKey(pem)
-	clear(pem)
+	pc, err := appPersonCheck(lc)
 	if err != nil {
-		// A parse error's message never holds key material.
-		return nil, userErr("the private key stored for the GitHub App is not a PEM RSA private key (%s); store the App's .pem again with 'fugaro secrets set github-app-key --project-wide < PATH-TO-THE-PEM-FILE'", oneLineCLI(err.Error()))
+		return nil, err
 	}
-	return key, nil
+	names, err := pc.Repositories(ctx, appID)
+	if err != nil {
+		return nil, userErr("the GitHub App's repositories were not listed: %s; run `%s doctor`", personCheckLine(err), selfCommand())
+	}
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		c, err := projectpolicy.Canonical(gitprov.KindGitHub, name)
+		if err != nil {
+			return nil, remote(fmt.Errorf("GitHub returned %q, which is not a repository name: %w", safetext.Field(name), err))
+		}
+		out = append(out, c)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
 }
