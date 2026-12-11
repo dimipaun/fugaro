@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -744,6 +745,9 @@ type liftRepoAPI struct {
 }
 
 func (a *liftRepoAPI) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	// The update reads through the credentials service's person proxy, which
+	// forwards the REST root unchanged.
+	req.URL.Path = strings.TrimPrefix(req.URL.Path, "/v1/bitbucket/proxy")
 	const base = "/2.0/repositories/acme/sandbox"
 	writeJSON := func(v any) {
 		w.Header().Set("Content-Type", "application/json")
@@ -758,6 +762,8 @@ func (a *liftRepoAPI) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		writeJSON(map[string]any{"is_private": true, "mainbranch": map[string]any{"name": "master"}})
 	case req.URL.Path == base+"/commit/master" || req.URL.Path == base+"/commit/"+a.head:
 		writeJSON(map[string]any{"hash": a.head})
+	case strings.HasSuffix(req.URL.Path, "/.claude/settings.json") || strings.HasSuffix(req.URL.Path, "/docs/backlog/"):
+		http.Error(w, "absent", http.StatusNotFound)
 	case strings.HasSuffix(req.URL.Path, "/fugaro.yaml") && strings.Contains(req.URL.Path, "/src/"):
 		raw(a.yaml)
 	case strings.HasSuffix(req.URL.Path, "/.fugaro/recipes/") && strings.Contains(req.URL.Path, "/src/"):
@@ -797,7 +803,8 @@ func TestUpdateNamesARepositorysLiftedKeys(t *testing.T) {
 		return y + "ab: { rate: 0 }\nrigor: { default: " + liftRepoRigor + " }\n"
 	})
 	r.managedInstallation(t)
-	t.Setenv("FUGARO_BITBUCKET_TOKEN", "bb-lift-e2e-token-1234")
+	// The read goes through the service, so the repository's token is the stored one.
+	r.storedSecrets()
 
 	// The repository's default branch: the rig's checkout at its head commit,
 	// with the folder recipe release B refuses beside its file.
@@ -810,9 +817,16 @@ func TestUpdateNamesARepositorysLiftedKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	api.yaml = yaml
-	srv := httptest.NewServer(api)
+	// TLS, because credentials_service.url is held to an https URL, and the
+	// child trusts the stand-in through SSL_CERT_FILE.
+	srv := httptest.NewTLSServer(api)
 	defer srv.Close()
-	t.Setenv("FUGARO_BITBUCKET_API_URL", srv.URL+"/2.0")
+	certPath := filepath.Join(r.dir, "credentials-service-cert.pem")
+	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SSL_CERT_FILE", certPath)
+	fakeGcloud(t)
 
 	runs := filepath.Join(r.dir, "runs")
 	if err := os.MkdirAll(runs, 0o755); err != nil {
@@ -829,6 +843,7 @@ func TestUpdateNamesARepositorysLiftedKeys(t *testing.T) {
 	// The installation's own config at the release behind: the repository it
 	// holds, and the bucket its runs record in.
 	behind := r.cfgText + "bucket_url: file://" + runs + "\n" +
+		"credentials_service:\n  url: " + srv.URL + "\n" +
 		"repos:\n  acme/sandbox:\n    provider: bitbucket\n    base_branch: master\n    workflows: [web]\n"
 	if err := os.WriteFile(r.cfg, []byte(behind), 0o600); err != nil {
 		t.Fatal(err)
@@ -894,6 +909,15 @@ func TestUpdateNamesARepositorysLiftedKeys(t *testing.T) {
 
 	// The second run: the same lines, and the project byte for byte where the
 	// first run left it.
+	// The first run rewrites the config without the service block, which only
+	// its deploy records.
+	cfgNow, err := os.ReadFile(r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.cfg, append(cfgNow, "credentials_service:\n  url: "+srv.URL+"\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	second := r.fugaroInit(t)
 	if second.code != 0 {
 		t.Fatalf("the second run: want exit 0:\n%s\n%s", second.stdout, second.stderr)
