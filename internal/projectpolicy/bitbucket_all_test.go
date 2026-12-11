@@ -42,6 +42,13 @@ func TestEveryBitbucketRepoAdmitted(t *testing.T) {
 	}
 }
 
+func TestBitbucketWrittenEmptyListAdmitsNobody(t *testing.T) {
+	b, err := DeriveBitbucketTokenFor(bbInventory(), bbSecrets([]string{}, nil))
+	if err != nil || b != nil {
+		t.Errorf("got %+v, %v, want no block for a written empty list", b, err)
+	}
+}
+
 func TestProxyFalseStillPublishesTrue(t *testing.T) {
 	off := false
 	for _, proxy := range []*bool{nil, &off} {

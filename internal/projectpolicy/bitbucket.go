@@ -108,10 +108,15 @@ func DeriveBitbucketToken(profiles map[string]Profile, secrets map[string]config
 // holds the token, so admission is not a switch. The block always carries
 // proxy: true, whatever the local proxy key says, and allow_repos is every
 // Bitbucket repository of the inventory, or only the patterns of a written
-// allow_data_to that is not a bare "*" or "*/*". An absent or empty list is no
-// longer refused. Nil only when the inventory holds no Bitbucket repository.
+// allow_data_to that is not a bare "*" or "*/*". An absent list is no longer
+// refused; a written empty one is "shared with nobody" and publishes no block.
+// Nil also when the inventory holds no Bitbucket repository.
 func DeriveBitbucketTokenFor(repos map[string]RepoAccount, secrets map[string]config.ProjectSecret) (*BitbucketToken, error) {
-	if entry := secrets[config.BitbucketSecret]; len(entry.AllowDataTo) > 0 && !slices.ContainsFunc(entry.AllowDataTo, bareAll) {
+	entry := secrets[config.BitbucketSecret]
+	if entry.AllowDataTo != nil && len(entry.AllowDataTo) == 0 {
+		return nil, nil // a written empty list is "shared with nobody"
+	}
+	if len(entry.AllowDataTo) > 0 && !slices.ContainsFunc(entry.AllowDataTo, bareAll) {
 		b, err := deriveBitbucketTokenFromList(secrets)
 		if err != nil {
 			return nil, err
