@@ -82,17 +82,12 @@ func TestDocsGitProvidersStateWhatReachesTheAgentExactly(t *testing.T) {
 	// The exact one, and the four properties of the mint a reader of this
 	// document has to be able to rely on.
 	for _, want := range []string{
-		// The credential the agent gets, per provider: the App's key is not in the
-		// agent's environment on GitHub, and on Bitbucket the long-lived
-		// credential's own value is, by design. The Bitbucket half used to read
-		// "this repository's access token", which stopped being the whole story
-		// when the owner ruled (2026-10-27, D461) that one workspace or project
-		// access token may serve many repositories: the fact the sentence carries
-		// is the mounted token's own value, whichever token that is.
-		"**None of these variables is in the agent's environment — but what stands behind each one is two different stories, and on Bitbucket the agent does get the long-lived credential's own value.**",
-		"**On Bitbucket it IS the mounted token's own value**",
-		"handed to the agent as `FUGARO_GIT_TOKEN` by the credential helper below",
-		"This is a **known limit** of the Bitbucket path",
+		// Every git operation goes through the service: the App's key is the
+		// service's, and a Bitbucket run holds no token.
+		"**Every git operation goes through the credentials service, and none of these variables holds a git credential.**",
+		"**On Bitbucket the run holds no token.**",
+		"remain, unread, until release 2",
+		"`bitbucket_token.proxy` is not a setting",
 		"never the App's private key and never another repository's token",
 		"### The App key when an installation has a credentials service",
 		"`github.ServiceTokens`",

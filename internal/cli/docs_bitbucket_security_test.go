@@ -65,10 +65,8 @@ func TestDocsBitbucketSecurityCoordinator(t *testing.T) {
 		// missing gate.
 		"empty by default",
 		"a statement rather than a missing gate",
-		// D365's second holder, with the fact that makes it a holder rather
-		// than a second instance of the proxy's problem.
-		"second holder",
-		"runs no agent",
+		// The coordinator holds no App key: its reads go through the service.
+		"holds no App key",
 	} {
 		if !strings.Contains(section, want) {
 			t.Errorf("%s's %q section does not say %q: the read mint's two classes are the whole of its admission, and the plan's T2.11 is that this document names them", bitbucketSecurityDoc, bitbucketSecurityHeading, want)
