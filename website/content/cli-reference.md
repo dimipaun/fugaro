@@ -10073,14 +10073,7 @@ while the owner segment is literal (one project secret is one owner's
 credential). A pattern means every repository it matches, now and later, so
 adding one is a widening: it is one more repository the value is mounted in.
 
-With --proxy, and no PATTERN, this writes project_secrets.NAME.proxy on its
-own: the Bitbucket token's switch for the credentials service, which is also a
-widening, because it hands the token to the service rather than to the job.
---proxy=false takes the switch away again and is the one form here that is not
-a widening. --proxy is refused for a workflow secret, whose entry holds no such
-member (D493, D1275).
-
-Adding a repository or turning the switch on is the owner's own step: it asks
+Adding a repository is the owner's own step: it asks
 nothing at your own terminal, and a coding agent's session is refused it, with
 the command to run yourself (D1552). This whole family is refused in a session,
 and no flag lifts it. Nothing here reads or prints a value.
@@ -10103,7 +10096,6 @@ Flags:
 | --- | --- | --- | --- | --- |
 | `--all-repos` | bool | `false` | no | admit every repository enrolled in the project, whatever its owner, in the name's project record entry (--all-repos=false takes it away); it names no local pattern and is not written to the local block |
 | `-h`, `--help` | bool | `false` | no | help for allow |
-| `--proxy` | bool | `false` | no | set project_secrets.NAME.proxy, the Bitbucket token's switch for the credentials service (--proxy=false turns it off) |
 
 Subcommands:
 
@@ -10342,15 +10334,12 @@ instead of reading one:
                                workflow_secrets.NAME.allow_data_to for a
                                name your local config holds there -- the
                                list of repositories the value is stored for
-  --proxy[=true|false]         set project_secrets.NAME.proxy, the Bitbucket
-                               token's switch for the credentials service
 
 NAME must be one of the reserved names above, or a name your local config
 already holds in workflow_secrets (that block can hold no reserved name),
-and --repo cannot be combined with either flag: the entry is the project's
-own and no repository owns it. --proxy is refused for a workflow secret,
-because no workflow_secrets entry holds the switch. Adding a repository to
-the list, or turning proxy on, is a widening: it is the owner's own step,
+and --repo cannot be combined with the flag: the entry is the project's
+own and no repository owns it. Adding a repository to
+the list is a widening: it is the owner's own step,
 asked nothing at your own terminal, and a coding agent's session is refused
 it with the command to run yourself (D1552). --dry-run
 says what the write would do and writes nothing, and --json prints that as
@@ -10392,7 +10381,7 @@ drop a root you put there:
 takes one back out, and clearing the rotation period is
 `fugaro secrets set --rotation-days 0`, which records "no period" —
 the value the row itself reads as none. --repo and --project-wide are refused
-beside these flags, and so are --allow-data-to and --proxy: a record has no
+beside these flags, and so is --allow-data-to: a record has no
 repository's copy, and the policy entry is a write of its own run — run the
 command twice to change both.
 
@@ -10420,7 +10409,6 @@ Flags:
 | `--layer` | string | "" | no | the layer a record is written in (local, project, repo); these records are the local config's, so local is the layer they take |
 | `--project` | string | "" | no | the Fugaro project to act on (default: the checkout's fugaro.yaml project:, else $FUGARO_PROJECT, else the only project config) |
 | `--project-wide` | bool | `false` | no | the default for a name that has a project-wide meaning, accepted as a synonym so existing scripts keep working (cannot be combined with --repo) |
-| `--proxy` | bool | `false` | no | set project_secrets.NAME.proxy, the Bitbucket token's switch for the credentials service (--proxy=false turns it off) |
 | `--region` | string | "" | no | GCP region (overrides the project config's) |
 | `--remove-bitbucket-api-root` | stringSlice | `[]` | no | take an API root out of bitbucket_api_roots, the same value the add flag takes; the key goes with the last root, and removing a root the list does not hold changes nothing |
 | `--repo` | string | "" | no | work on one repository's own copy, given as owner/name or a path inside its checkout (no value: this checkout's origin); without it, a name that has a project-wide meaning is stored and listed project-wide |

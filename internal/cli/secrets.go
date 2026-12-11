@@ -62,7 +62,7 @@ func newSecretsCmd() *cobra.Command {
 	// pflag quotes an unknown flag, and a value pasted in the wrong place
 	// could be one (`-sk-ant-…`); every secrets command gets a fixed message.
 	cmd.SetFlagErrorFunc(func(*cobra.Command, error) error {
-		return userErr("unknown or malformed flag; secrets commands take --repo, --project-wide, --json, --config, --project, --gcp-project, --region, --allow-data-to, --proxy, --dry-run, --expires, --rotation-days, --bitbucket-api-root, --remove-bitbucket-api-root and --layer, and never the value")
+		return userErr("unknown or malformed flag; see fugaro secrets --help (the value is never a flag)")
 	})
 	// Two families, and they write different things: set, allow, deny, ls and rm
 	// are the repository's and the project's Secret Manager containers, written
@@ -82,12 +82,9 @@ type secretsOptions struct {
 	// than per repository (design docs/project-secrets/spec.md §4).
 	projectWide bool
 	asJSON      bool
-	// allowDataTo and proxy are the policy write (D1171): the two members of
-	// project_secrets.NAME the registry names this family the owner of. Naming
-	// either one turns the run into a policy write, which writes the entry and
-	// reads no value.
+	// allowDataTo is the policy write (D1171): naming it turns the run into a
+	// write of the entry, which reads no value.
 	allowDataTo []string
-	proxy       bool
 	// denyDataTo is the same list's other direction, and it is not a member of
 	// its own: `secrets deny` takes repositories out of allow_data_to, which is
 	// the one edit of this family that narrows (secrets_allow.go). It is a
@@ -132,7 +129,7 @@ type secretsOptions struct {
 // policy write with no flag of `secrets set` at all: it sets denyDataTo, which
 // this never reads, and it reaches secretsSetPolicy directly.
 func (o *secretsOptions) policyWrite(cmd *cobra.Command) bool {
-	return len(o.allowDataTo) > 0 || cmd.Flags().Changed("proxy")
+	return len(o.allowDataTo) > 0
 }
 
 // settingsWrite reports whether the run is the family's settings half (S1):
@@ -270,7 +267,7 @@ var optionalRepoVerbs = map[string]map[string]bool{
 // change to the command's surface, not to this scan, and is not made here.
 // What this map does is keep the scan's model of pflag true, which is the
 // invariant the doc above claims and the one a future flag addition breaks.
-var secretsBoolFlags = map[string]bool{"--json": true, "--project-wide": true, "--proxy": true, "--all-repos": true, "--dry-run": true, "--help": true}
+var secretsBoolFlags = map[string]bool{"--json": true, "--project-wide": true, "--all-repos": true, "--dry-run": true, "--help": true}
 
 // budgetBoolFlags is the same list for the budget commands whose --repo takes
 // an optional value (optionalRepoVerbs), and it exists for the same reason:
@@ -450,15 +447,12 @@ instead of reading one:
                                workflow_secrets.NAME.allow_data_to for a
                                name your local config holds there -- the
                                list of repositories the value is stored for
-  --proxy[=true|false]         set project_secrets.NAME.proxy, the Bitbucket
-                               token's switch for the credentials service
 
 NAME must be one of the reserved names above, or a name your local config
 already holds in workflow_secrets (that block can hold no reserved name),
-and --repo cannot be combined with either flag: the entry is the project's
-own and no repository owns it. --proxy is refused for a workflow secret,
-because no workflow_secrets entry holds the switch. Adding a repository to
-the list, or turning proxy on, is a widening: it is the owner's own step,
+and --repo cannot be combined with the flag: the entry is the project's
+own and no repository owns it. Adding a repository to
+the list is a widening: it is the owner's own step,
 asked nothing at your own terminal, and a coding agent's session is refused
 it with the command to run yourself (D1552). --dry-run
 says what the write would do and writes nothing, and --json prints that as
@@ -500,7 +494,7 @@ drop a root you put there:
 takes one back out, and clearing the rotation period is
 ` + "`fugaro secrets set --rotation-days 0`" + `, which records "no period" —
 the value the row itself reads as none. --repo and --project-wide are refused
-beside these flags, and so are --allow-data-to and --proxy: a record has no
+beside these flags, and so is --allow-data-to: a record has no
 repository's copy, and the policy entry is a write of its own run — run the
 command twice to change both.
 
@@ -541,7 +535,6 @@ a value no plan shows.`,
 	o.addFlags(cmd)
 	f := cmd.Flags()
 	f.StringSliceVar(&o.allowDataTo, "allow-data-to", nil, "add a repository (owner/name) to NAME's allow_data_to — project_secrets.NAME.allow_data_to, or workflow_secrets.NAME.allow_data_to for a workflow secret — the list of repositories the value is stored for; comma-separated or repeated")
-	f.BoolVar(&o.proxy, "proxy", false, "set project_secrets.NAME.proxy, the Bitbucket token's switch for the credentials service (--proxy=false turns it off)")
 	f.BoolVar(&o.dryRun, "dry-run", false, "print what the write would do — the policy entry, or one of the records the settings flags write — and write nothing")
 	f.StringVar(&o.expires, "expires", "", "record secret_expires.NAME, the day this secret lapses, as YYYY-MM-DD (today or later); writes the local config and reads no value")
 	f.IntVar(&o.rotationDays, "rotation-days", 0, "record secret_rotation_days, the period this installation means to go between rotations, in days; writes the local config and reads no value")
@@ -850,7 +843,7 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 		// read as "the value is not stored" when the write below stores it.
 		// --json is not among them: the store's own result document is what it
 		// prints, and it has printed it since before the policy write existed.
-		return userErr("--dry-run is the policy write's flag: a value is not a setting, so storing one has no diff to answer (D1171); pass --allow-data-to or --proxy to write project_secrets.%s, or run this command without it to store a value", pluginwire.Printable(name))
+		return userErr("--dry-run is for the policy write: a value is not a setting; pass --allow-data-to, or drop --dry-run to store a value")
 	}
 	// A git credential is the service's, whatever scope flags came with it.
 	if hasName && secretsGitName(name) {
@@ -1168,17 +1161,13 @@ func secretsSetPolicy(cmd *cobra.Command, o secretsOptions, name string) error {
 	if err := settingsDryRunFlags(settingsWriteOptions{dryRun: o.dryRun, jsonOut: o.asJSON, yes: o.yes}); err != nil {
 		return err
 	}
-	proxy := cmd.Flags().Changed("proxy")
 	if len(o.allowDataTo) > 0 && len(o.denyDataTo) > 0 {
 		return userErr("--allow-data-to adds repositories and `secrets deny` takes them out: name one direction")
-	}
-	if (len(o.allowDataTo) > 0 || len(o.denyDataTo) > 0) && proxy {
-		return userErr("--allow-data-to and --proxy are two different edits: name one, and repeat the command for the other")
 	}
 	// --all-repos is a third edit of its own: it admits every repository of the
 	// project through the record's own member, which is neither a pattern the
 	// local block can hold nor the Bitbucket token's switch.
-	if o.allReposSet && (len(o.allowDataTo) > 0 || len(o.denyDataTo) > 0 || proxy) {
+	if o.allReposSet && (len(o.allowDataTo) > 0 || len(o.denyDataTo) > 0) {
 		return userErr("--all-repos admits every repository of the project, and PATTERNs name the repositories one at a time: name one, and repeat the command for the other")
 	}
 	sel, lc, err := o.aimedSelection()
@@ -1199,16 +1188,6 @@ func secretsSetPolicy(cmd *cobra.Command, o secretsOptions, name string) error {
 		return userErr("--repo and the policy flags name different things: %s.%s is the project's own entry, which no repository owns, and a repository's own copy has no policy entry — drop --repo",
 			block, pluginwire.Printable(name))
 	}
-	if proxy && block == secretsBlockWorkflow {
-		// D1275: proxy is the Bitbucket token's switch and is read from
-		// project_secrets.bitbucket-token alone, so an entry in the new block
-		// has no member for it. A flag that wrote one would be a setting nothing
-		// reads, and the operator who wrote it would believe their installation
-		// is proxied — refused before the entry is read, for either spelling of
-		// the switch.
-		return userErr("%s is the Bitbucket token's switch, and %s.%s holds no such member (D493, D1275): the credentials service forwards that token alone and reads its switch from %s.%s, so there is nothing here for --proxy to write — the member this flag writes in that block is allow_data_to",
-			pluginwire.Printable("proxy"), block, pluginwire.Printable(name), secretsBlockProject, config.BitbucketSecret)
-	}
 	if o.allReposSet && block != secretsBlockWorkflow {
 		// all_repos is a member of the workflow secret's project record: the
 		// record's names are workflow secrets (IS1), and a reserved name's reach
@@ -1228,15 +1207,12 @@ func secretsSetPolicy(cmd *cobra.Command, o secretsOptions, name string) error {
 		// both halves untouched.
 		if marker := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); marker != "" {
 			return userErr("refusing to write %s in a coding agent's session (%s is set): it admits every repository enrolled in the project to the value, which no plan shows; run this yourself at your own terminal: %s; nothing was written",
-				pluginwire.Printable(secretsPolicyAllReposKey(name)), marker, secretsSetPolicyCommand(o, name, false))
+				pluginwire.Printable(secretsPolicyAllReposKey(name)), marker, secretsSetPolicyCommand(o, name))
 		}
 		return secretsPolicyWriteAllRepos(cmd, lc, name, o.allRepos)
 	}
-	key := block + "." + name + ".proxy"
-	if len(o.allowDataTo) > 0 || len(o.denyDataTo) > 0 {
-		key = block + "." + name + ".allow_data_to"
-	}
-	command := secretsSetPolicyCommand(o, name, proxy)
+	key := block + "." + name + ".allow_data_to"
+	command := secretsSetPolicyCommand(o, name)
 	if marker := agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin())); marker != "" {
 		return userErr("refusing to write %s in a coding agent's session (%s is set): it decides which repositories may mount the value and whether the credentials service forwards it, which no plan shows and no dry run brings back; run this yourself at your own terminal: %s; nothing was written",
 			pluginwire.Printable(key), marker, command)
@@ -1256,23 +1232,6 @@ func secretsSetPolicy(cmd *cobra.Command, o secretsOptions, name string) error {
 		if next, err = secretsPolicyRemoveRepos(old, block, name, o.denyDataTo); err != nil {
 			return userErr("%s: %v", pluginwire.Printable(key), err)
 		}
-	case o.proxy:
-		if next, err = yamledit.SetScalar(next, []string{block, name, "proxy"}, "true"); err != nil {
-			return userErr("%s: %v", pluginwire.Printable(key), err)
-		}
-	default:
-		// --proxy=false turns this flag's switch off by taking the key away
-		// rather than by writing `false`: not set is the off state the flag
-		// itself reads and writes. It is not the only state a file can hold —
-		// the field is tri-state (S6's fix, owner ruling 2026-11-18), and the
-		// three are told apart by every later read (ProjectSecret.ProxyStated):
-		// a written `false` is the hold `fugaro update`'s Bitbucket proxy flip
-		// never lifts, while the key's absence is the state that flip turns ON.
-		// DropEmptyParents, so an entry whose only member was the switch goes
-		// with it.
-		if next, err = yamledit.RemoveKeyWithOptions(next, []string{block, name, "proxy"}, yamledit.RemoveOptions{DropEmptyParents: true}); err != nil {
-			return userErr("%s: %v", pluginwire.Printable(key), err)
-		}
 	}
 	after, err := localcfg.Parse(next)
 	if err != nil {
@@ -1289,8 +1248,8 @@ func secretsSetPolicy(cmd *cobra.Command, o secretsOptions, name string) error {
 		return userErr("%s", problems[0].Message)
 	}
 
-	typed, why := secretsPolicyTyped(o, block, name, proxy)
-	what := secretsPolicyWhat(o, block, name, secretsPolicyEntryOf(after, block, name), proxy)
+	typed, why := secretsPolicyTyped(o, block, name)
+	what := secretsPolicyWhat(o, block, name, secretsPolicyEntryOf(after, block, name))
 	if err := applySettingsEdit(cmd, lc, settingsEdit{
 		Path:     sel.Path,
 		Old:      old,
@@ -1301,7 +1260,7 @@ func secretsSetPolicy(cmd *cobra.Command, o secretsOptions, name string) error {
 		Kind:     settingsDocLocal,
 		Command:  command,
 		Yes:      o.yes,
-		DryRun:   secretsPolicyDryRun(o, block, name, old, next, proxy),
+		DryRun:   secretsPolicyDryRun(o, block, name, old, next),
 	}); err != nil {
 		return err
 	}
@@ -1486,23 +1445,18 @@ func secretsPolicyBlock(lc *localcfg.Config, name string) (string, error) {
 
 // secretsPolicyTyped classifies the policy write (D1165, D1171): naming one
 // more repository in allow_data_to is a widening — it is one more repository
-// the value is mounted in — and so is turning proxy on, which is the
-// credentials service being handed the token instead of the job.
+// the value is mounted in.
 //
-// The narrowing directions are neither, and both are here: --proxy=false takes
-// the switch off, and `secrets deny` takes a repository out of the list. A
-// narrowing is not the owner's own step in the sense this classification
+// The narrowing direction is not, and is here: `secrets deny` takes a
+// repository out of the list. A narrowing is not the owner's own step in the sense this classification
 // means — it loosens nothing — so it prints no widening sentence; it is still
 // refused in a coding agent's session, which is the family's rule and not this
 // one's (secretsSetPolicy's fence).
-func secretsPolicyTyped(o secretsOptions, block, name string, proxy bool) (bool, string) {
+func secretsPolicyTyped(o secretsOptions, block, name string) (bool, string) {
 	key := block + "." + pluginwire.Printable(name)
 	var parts []string
 	if len(o.allowDataTo) > 0 {
 		parts = append(parts, key+".allow_data_to is the list of repositories the value is stored for, and naming one more widens where it is mounted")
-	}
-	if proxy && o.proxy {
-		parts = append(parts, key+".proxy hands the token to the credentials service instead of the job")
 	}
 	if len(parts) == 0 {
 		return false, ""
@@ -1520,7 +1474,7 @@ func secretsPolicyTyped(o secretsOptions, block, name string, proxy bool) (bool,
 // sentence may print: `secrets deny acme/app` names a repository that is
 // deliberately NOT in the list it ends with, so the sentence says what is
 // removed and then, like every other form, the list that is left.
-func secretsPolicyWhat(o secretsOptions, block, name string, entry config.ProjectSecret, proxy bool) string {
+func secretsPolicyWhat(o secretsOptions, block, name string, entry config.ProjectSecret) string {
 	key := block + "." + pluginwire.Printable(name)
 	var parts []string
 	switch {
@@ -1532,10 +1486,6 @@ func secretsPolicyWhat(o secretsOptions, block, name string, entry config.Projec
 		parts = append(parts, fmt.Sprintf("remove %s from %s.allow_data_to, so the repositories it names are [%s]",
 			pluginwire.Printable(strings.Join(o.denyDataTo, ", ")), key,
 			pluginwire.Printable(strings.Join(entry.AllowDataTo, ", "))))
-	case proxy:
-		parts = append(parts, "set "+key+".proxy, the credentials service's switch for this token")
-	default:
-		parts = append(parts, "remove "+key+".proxy, turning the credentials service's switch for this token off")
 	}
 	return "write the policy of " + pluginwire.Printable(name) + ": " + strings.Join(parts, "; ")
 }
@@ -1545,41 +1495,28 @@ func secretsPolicyWhat(o secretsOptions, block, name string, entry config.Projec
 // entry member — the key is a list or a scalar and not an entry of a block, and
 // the value the run would store is not in the document because it is not in the
 // run at all.
-func secretsPolicyDryRun(o secretsOptions, block, name string, old, next []byte, proxy bool) *settingsDryRun {
+func secretsPolicyDryRun(o secretsOptions, block, name string, old, next []byte) *settingsDryRun {
 	if !o.dryRun {
 		return nil
 	}
-	key := block + "." + name + ".proxy"
-	if len(o.allowDataTo) > 0 || len(o.denyDataTo) > 0 {
-		key = block + "." + name + ".allow_data_to"
-	}
 	return &settingsDryRun{
-		key:      key,
+		key:      block + "." + name + ".allow_data_to",
 		layer:    settingsLayerLocal,
-		oldValue: secretsPolicyValue(old, block, name, proxy),
-		newValue: secretsPolicyValue(next, block, name, proxy),
+		oldValue: secretsPolicyValue(old, block, name),
+		newValue: secretsPolicyValue(next, block, name),
 		jsonOut:  o.asJSON,
 	}
 }
 
 // secretsPolicyValue is one key's own value in a document, rendered the way
 // version 1 renders every value: a list as its members comma-separated, a
-// scalar as itself, and "" when the document holds none. proxy is the one key
-// whose absence and whose false differ (S6's fix): the command's off state is
-// the key's absence — the state --proxy=false writes — but a document that
-// spells it "false" says so, and the dry run shows the file as it is.
-func secretsPolicyValue(data []byte, block, name string, proxy bool) string {
+// scalar as itself, and "" when the document holds none.
+func secretsPolicyValue(data []byte, block, name string) string {
 	lc, err := localcfg.Parse(data)
 	if err != nil {
 		return ""
 	}
 	entry := secretsPolicyEntryOf(lc, block, name)
-	if proxy {
-		if !entry.ProxyStated() {
-			return ""
-		}
-		return strconv.FormatBool(*entry.Proxy)
-	}
 	return strings.Join(entry.AllowDataTo, ", ")
 }
 
@@ -1594,15 +1531,12 @@ func secretsPolicyValue(data []byte, block, name string, proxy bool) string {
 // exist. A run that came in through `secrets allow` is spelled in that form
 // too, so the person pastes the command they reached for rather than its
 // `secrets set` equivalent.
-func secretsSetPolicyCommand(o secretsOptions, name string, proxy bool) string {
+func secretsSetPolicyCommand(o secretsOptions, name string) string {
 	switch o.form {
 	case "allow":
 		parts := []string{selfCommand(), "secrets", "allow", quoteWord(name)}
 		for _, repo := range o.allowDataTo {
 			parts = append(parts, quoteWord(repo))
-		}
-		if proxy {
-			parts = append(parts, "--proxy="+strconv.FormatBool(o.proxy))
 		}
 		if o.allReposSet {
 			parts = append(parts, "--all-repos="+strconv.FormatBool(o.allRepos))
@@ -1618,8 +1552,6 @@ func secretsSetPolicyCommand(o secretsOptions, name string, proxy bool) string {
 	parts := []string{selfCommand(), "secrets", "set", quoteWord(name)}
 	if len(o.allowDataTo) > 0 {
 		parts = append(parts, "--allow-data-to", quoteWord(strings.Join(o.allowDataTo, ",")))
-	} else if proxy {
-		parts = append(parts, "--proxy="+strconv.FormatBool(o.proxy))
 	}
 	return strings.Join(parts, " ")
 }

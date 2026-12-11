@@ -198,28 +198,6 @@ func flipStateDoc(t *testing.T) string {
 	return string(b)
 }
 
-// TestUpdateRepoPlanOnlyDoesNotRefuseTheDrop: --plan-only applies nothing, so
-// nothing is dropped and the gate has nothing to refuse — the same exemption
-// the other refusals that stop a CHANGE carry (refuseClonesNotShipped,
-// Readiness's D11 gate), unlike the disagreement above, which is a
-// contradiction in the configuration itself. The row is the plan-only run of
-// the refusal's own world: cascade checkout, node proxying the repository, and
-// a bundle with no token.
-func TestUpdateRepoPlanOnlyDoesNotRefuseTheDrop(t *testing.T) {
-	r, db := proxiedDropRig(t)
-	publishProxiedNode(t, db, true, proxiedRepoCanonical(t))
-	putSwitchBundle(t, r, proxiedRepoBundle(t))
-	dir := repoCheckout(t, "https://bitbucket.org/acme/sandbox.git", checkoutYAML("bitbucket", "cascade", "aurora", ""))
-	t.Chdir(dir)
-	out, errOut, err := executeStdin(t, "", "update", "--repo", "--plan-only")
-	if err != nil {
-		t.Fatalf("a --plan-only run was refused over a drop it does not make: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
-	}
-	if n := len(r.ran(t, "apply")); n != 0 {
-		t.Errorf("a --plan-only run applied %d time(s): %q", n, r.calls(t))
-	}
-}
-
 // TestUpdateRepoPlanOnlyRefusesProxyDisagreement: the local entry and the
 // published node disagreeing about whether acme/sandbox is proxied is refused
 // under --plan-only exactly as it is under an applying run. The refusal exists
