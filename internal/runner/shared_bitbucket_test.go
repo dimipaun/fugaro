@@ -344,7 +344,7 @@ func TestSharedBitbucketJobHaltsWhenTheProxyRefusesARepository(t *testing.T) {
 		{
 			name:  "the block carries proxy: false",
 			p:     profile(&projectpolicy.Policy{Version: projectpolicy.Version, BitbucketToken: &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/acme/app"}}}),
-			wants: []string{"acme/app", sharedBitbucketJob(), "proxy: false", "--proxy=true"},
+			wants: []string{"acme/app", sharedBitbucketJob(), "proxy: false", "fugaro update"},
 		},
 		{
 			name: "the job names no credentials service",

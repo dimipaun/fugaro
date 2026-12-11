@@ -45,21 +45,6 @@ func TestWorkflowSecretRefusesANameNoSecretMayCarry(t *testing.T) {
 	}
 }
 
-// TestWorkflowSecretRefusesTheProxySwitch: D1275 — proxy is the Bitbucket
-// token's switch and nothing else's, so no workflow_secrets entry sets it.
-// D1261 already refuses bitbucket-token as a key, which makes this belt and
-// braces, and it is what keeps the forwarding feature from acquiring a second
-// spelling: a proxy written here would be a setting nothing reads.
-func TestWorkflowSecretRefusesTheProxySwitch(t *testing.T) {
-	ps := ValidateWorkflowSecrets(map[string]ProjectSecret{"deploy-token": {AllowDataTo: []string{"workspace-a/repo-a"}, Proxy: ProxyFlag(true)}})
-	if len(ps) != 1 || ps[0].Path != "workflow_secrets.deploy-token.proxy" {
-		t.Fatalf("ValidateWorkflowSecrets = %+v, want one problem at workflow_secrets.deploy-token.proxy", ps)
-	}
-	if !strings.Contains(ps[0].Message, "Bitbucket token's switch") {
-		t.Errorf("message %q does not say what proxy is", ps[0].Message)
-	}
-}
-
 // TestWorkflowSecretRefusesABareStar: D1276 — the entry rules are
 // project_secrets' own, held here again so an edit to one block's rule cannot
 // change the other's silently. A bare "*" is every workspace, the widening

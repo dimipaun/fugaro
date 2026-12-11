@@ -3453,58 +3453,30 @@ func TestProxiedFactFalseWhenProxyFalse(t *testing.T) {
 	}
 }
 
-// TestLocalEntryDisagreeingWithNodeRefused: the node is the one source of
-// whether a repository is proxied (G15), so a local project_secrets entry that
-// answers differently for this repository — it proxies one the node does not
-// admit, or it stopped proxying one the node admits — is refused, with both
-// fixes named: publish the entry, or correct it. An entry that agrees, and no
-// entry at all, are not refusals: the first is the state the node was
-// published from, and the second says nothing for the node to disagree with.
-func TestLocalEntryDisagreeingWithNodeRefused(t *testing.T) {
+// TestNoProxyDisagreementRefusal: a local project_secrets entry never
+// disagrees with the node (G12b): the node is the one source, and the entry's
+// proxy key is read by nothing.
+func TestNoProxyDisagreementRefusal(t *testing.T) {
+	notProxied := "project_secrets:\n  bitbucket-token:\n    allow_data_to: [\"acme/sandbox\"]\n"
 	for name, tc := range map[string]struct {
-		node *projectpolicy.Policy
+		entry string
+		node  *projectpolicy.Policy
+		want  bool
 	}{
-		"the entry proxies a repository the node does not admit": {publishedNode(t, true, "workspace-b/other")},
-		"the entry proxies a repository the node's block does not carry": {
-			&projectpolicy.Policy{},
-		},
-		"the entry proxies a repository the node's proxy is off for": {publishedNode(t, false, "acme/sandbox")},
+		"entry proxies, node admits another repository": {proxiedLocalEntry, publishedNode(t, true, "workspace-b/other"), false},
+		"entry proxies, node has no block":              {proxiedLocalEntry, &projectpolicy.Policy{}, false},
+		"entry proxies, node proxy is off":              {proxiedLocalEntry, publishedNode(t, false, "acme/sandbox"), false},
+		"entry does not proxy, node admits":             {notProxied, publishedNode(t, true, "acme/sandbox"), true},
+		"no entry, node admits":                         {"", publishedNode(t, true, "acme/sandbox"), true},
 	} {
-		_, err := Repo(proxiedSandboxInputs(t, proxiedLocalEntry, tc.node))
-		if err == nil {
-			t.Errorf("%s: Repo = no error, want a refusal: the node is the one source of whether a repository is proxied (G15)", name)
+		spec, err := Repo(proxiedSandboxInputs(t, tc.entry, tc.node))
+		if err != nil {
+			t.Errorf("%s: Repo = %v, want no refusal: the node is the one source", name, err)
 			continue
 		}
-		var ue *UserError
-		if !errors.As(err, &ue) {
-			t.Errorf("%s: Repo = %v (%T), want a user error the operator can act on", name, err, err)
+		if spec.BitbucketProxied != tc.want {
+			t.Errorf("%s: BitbucketProxied = %v, want %v", name, spec.BitbucketProxied, tc.want)
 		}
-		for _, want := range []string{"project_secrets.bitbucket-token", "fugaro project policy publish", "acme/sandbox"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("%s: the refusal %q does not name %q: it has to say which entry, which repository and the command that publishes the entry", name, err, want)
-			}
-		}
-	}
-
-	// The other direction: the node admits this repository and the entry does
-	// not, so the next publish from this config would take the repository's
-	// proxy away from a node the installation's runs already read.
-	notProxied := "project_secrets:\n  bitbucket-token:\n    allow_data_to: [\"acme/sandbox\"]\n"
-	_, err := Repo(proxiedSandboxInputs(t, notProxied, publishedNode(t, true, "acme/sandbox")))
-	if err == nil {
-		t.Error("Repo = no error for a node that admits this repository with proxy: true and a local entry that does not proxy it, want a refusal")
-	} else if !strings.Contains(err.Error(), "fugaro project policy publish") {
-		t.Errorf("the refusal %q names no fix: it has to say to publish the config the entry is in, or to correct the entry", err)
-	}
-
-	// No entry is not a disagreeing entry: the node decides, and the fact is
-	// true — a machine that never wrote the entry reads the node's answer.
-	spec, err := Repo(proxiedSandboxInputs(t, "", publishedNode(t, true, "acme/sandbox")))
-	if err != nil {
-		t.Fatalf("Repo with no project_secrets entry = %v, want the node's answer", err)
-	}
-	if !spec.BitbucketProxied {
-		t.Error("BitbucketProxied = false with no local entry and a node admitting this repository with proxy: true, want true: the node is the one source, and an absent entry disagrees with nothing (G15)")
 	}
 }
 
@@ -4057,10 +4029,12 @@ func TestNilPolicyJudgesNoEntry(t *testing.T) {
 		t.Errorf("BitbucketProxied = true with no node read, want false: nothing was read to make it true")
 	}
 
-	// The same inputs with a node that was read and carries no block: the
-	// entry's proxy: true has nothing to agree with, and is refused.
-	if _, err := Repo(proxiedSandboxInputs(t, proxiedLocalEntry, &projectpolicy.Policy{})); err == nil {
-		t.Error("Repo with an empty node that was read = no error, want a refusal: \"read, and the project published no block\" is a different answer from \"not read\", and it is what judges this entry")
+	// A node that was read and carries no block judges nothing either.
+	spec, err = Repo(proxiedSandboxInputs(t, proxiedLocalEntry, &projectpolicy.Policy{}))
+	if err != nil {
+		t.Errorf("Repo with an empty node that was read = %v, want no error: the entry is not judged", err)
+	} else if spec.BitbucketProxied {
+		t.Error("BitbucketProxied = true with an empty node, want false")
 	}
 }
 
