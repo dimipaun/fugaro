@@ -31,7 +31,6 @@
      "internal/cli/update_repos.go",
      "internal/cli/update_lift.go",
      "internal/cli/init_credentials.go",
-     "internal/cli/initsecrets.go",
      "internal/cli/update_reread_test.go"
     ]
    }
@@ -48,6 +47,38 @@
     "paths": [
      "internal/cli/init_images.go",
      "internal/cli/init_images_reread_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O3",
+   "title": "the secrets check and the catalog guard read again after the move",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/initsecrets.go",
+     "internal/cli/update_catalog_guard.go",
+     "internal/cli/update_reread_secrets_guard_test.go"
+    ]
+   }
+  },
+  {
+   "id": "O4",
+   "title": "roots and the default catalog entry are settled for re-read repositories",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_retire.go",
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/update_reread_roots_test.go"
     ]
    }
   },
@@ -230,7 +261,22 @@
   {
    "task": "O2",
    "needs": "O1",
-   "reason": "it needs O1's reset behaviour, not an interface"
+   "reason": "it needs O1's reset, not only its registration"
+  },
+  {
+   "task": "O3",
+   "needs": "O1",
+   "reason": "it needs O1's reset, not only its registration"
+  },
+  {
+   "task": "O3",
+   "needs": "U3",
+   "reason": "one file: internal/cli/update_catalog_guard.go"
+  },
+  {
+   "task": "O4",
+   "needs": "O1",
+   "reason": "it needs O1's reset, not only its registration"
   },
   {
    "task": "X1",
@@ -270,6 +316,16 @@
   {
    "task": "X1",
    "needs": "O2",
+   "reason": "the end-to-end convergence test proves its behaviour"
+  },
+  {
+   "task": "X1",
+   "needs": "O3",
+   "reason": "the end-to-end convergence test proves its behaviour"
+  },
+  {
+   "task": "X1",
+   "needs": "O4",
    "reason": "the end-to-end convergence test proves its behaviour"
   }
  ],

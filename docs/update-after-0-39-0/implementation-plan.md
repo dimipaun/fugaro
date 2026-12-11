@@ -35,7 +35,8 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 - Acceptance:
   - With no project-wide `github-app-key` container and per-repository containers that hold values, the policy stage's git copy writes the first value, in canonical repository order, into the bundle's App key (D4004).
   - When another repository's value differs, it prints one line naming the repository whose key it copied.
-  - It also names the repositories that still cannot mint, because their App differs (F29).
+  - A project-wide container still wins over the per-repository ones.
+  - It also names the repositories that still cannot mint, judged by a recorded `github_app_id` that differs from the copied repository's (F29). Two keys of one App both mint.
   - A key already in the bundle is never replaced.
   - A repository with an empty provider and a recorded GitHub App ID counts as GitHub (R8).
   - When no container holds a key and the bundle holds none, one line names `fugaro creds set github-app-key` (R9).
@@ -55,21 +56,20 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 #### O1: read the repositories again once the credentials service moves
 - Acceptance:
   - When the credentials-service stage changes anything, or the git copy wrote a value, the update forgets the repository list memo and lift's plan.
-  - The catalog guard runs again after that reset (F25).
   - Every later stage (lift, checkout, backlog fold, job-image check) reads through the new service.
-  - The secrets stage checks again, after that stage, each repository it could not read before.
-  - When the stage changes nothing, nothing is read twice.
-- Files: `internal/cli/update_repos.go`, `internal/cli/update_lift.go`, `internal/cli/init_credentials.go`, `internal/cli/initsecrets.go`, `internal/cli/update_reread_test.go` (new).
-- Interfaces: none new; `reposState.listed` and `liftStage.planned` are reset.
-- Tests: `TestUpdateReReadsReposAfterServiceMoves`, `TestUpdateReReadsReposAfterGitCopy`, `TestUpdateReadsReposOnceWhenServiceUnchanged`, `TestSecretsRecheckedAfterServiceMoves`, `TestCatalogGuardRerunAfterServiceMoves`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateReReadsRepos|TestUpdateReadsReposOnce|TestSecretsRechecked|TestCatalogGuardRerun' -count=1`
+  - An earlier stage can register a re-check. The re-checks run once, in registration order, right after the credentials-service stage, and only for the repositories first read after the move. The stage order is unchanged (F31).
+  - When nothing moved, nothing is read twice and no re-check runs.
+- Files: `internal/cli/update_repos.go`, `internal/cli/update_lift.go`, `internal/cli/init_credentials.go`, `internal/cli/update_reread_test.go` (new).
+- Interfaces: produces the re-check registration (`e.afterServiceMoves`) that O2–O4 call.
+- Tests: `TestUpdateReReadsReposAfterServiceMoves`, `TestUpdateReReadsReposAfterGitCopy`, `TestUpdateReadsReposOnceWhenServiceUnchanged`, `TestReChecksRunOnceInOrder`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateReReadsRepos|TestUpdateReadsReposOnce|TestReChecksRunOnce' -count=1`
 - Red step: `TestUpdateReReadsReposAfterServiceMoves` fails on main, because the checkout stage reports the first, refused read.
 - Depends on: none.
 - Commit: `fix(update): read the repositories again after the credentials service moves`
 - Reviewer tier: standard.
 
 #### O2: the images stage pins the base kinds a re-read repository adds
-- Acceptance: after O1's reset, a base kind used only by a repository first read after the deploy is pinned in the same update (F24, R7).
+- Acceptance: the images stage registers a re-check (O1), so a base kind used only by a repository first read after the deploy is pinned in the same update (F24, R7).
 - Files: `internal/cli/init_images.go`, `internal/cli/init_images_reread_test.go` (new).
 - Interfaces: none new.
 - Tests: `TestImagesPinsKindsOfReReadRepos`.
@@ -77,6 +77,30 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 - Red step: fails on main, because the kind stays unpinned.
 - Depends on: O1. It needs O1's reset behaviour, not an interface.
 - Commit: `fix(update): pin the base kinds of repositories read after the service moves`
+- Reviewer tier: standard.
+
+#### O3: the secrets check and the catalog guard read again after the move
+- Acceptance:
+  - The secrets stage registers a re-check of each repository it could not read.
+  - The catalog guard registers a second pass that only reads, and only for the entries its first pass could not read. It writes no config and repeats no line (F25, F31).
+- Files: `internal/cli/initsecrets.go`, `internal/cli/update_catalog_guard.go`, `internal/cli/update_reread_secrets_guard_test.go` (new).
+- Interfaces: consumes O1's registration.
+- Tests: `TestSecretsRecheckedAfterServiceMoves`, `TestCatalogGuardSecondPassReadsOnly`.
+- Command: `go test ./internal/cli/ -run 'TestSecretsRechecked|TestCatalogGuardSecondPass' -count=1`
+- Red step: `TestSecretsRecheckedAfterServiceMoves` fails on main, because the repositories stay unread.
+- Depends on: O1 (its reset behaviour), and U3 (one file: `update_catalog_guard.go`).
+- Commit: `fix(update): check secrets and the catalog again after the service moves`
+- Reviewer tier: standard.
+
+#### O4: roots and the default catalog entry are settled for re-read repositories
+- Acceptance: the repository stage's root retirement and the policy stage's default catalog entry each register a re-check (O1). A repository first read after the deploy has its root retired and its default entry written in the same update (F30).
+- Files: `internal/cli/init_retire.go`, `internal/cli/init_policy_migrate.go`, `internal/cli/update_reread_roots_test.go` (new).
+- Interfaces: consumes O1's registration.
+- Tests: `TestRetireRootsOfReReadRepos`, `TestDefaultCatalogEntryForReReadRepos`.
+- Command: `go test ./internal/cli/ -run 'TestRetireRootsOfReReadRepos|TestDefaultCatalogEntryForReReadRepos' -count=1`
+- Red step: `TestDefaultCatalogEntryForReReadRepos` fails on main with "no default catalog entry written".
+- Depends on: O1 (its reset behaviour).
+- Commit: `fix(update): settle roots and the default catalog entry for re-read repositories`
 - Reviewer tier: standard.
 
 ### Slice C: `proxy-shapes`
@@ -99,7 +123,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 #### P2: the person proxy admits a listing's trailing slash
 - Acceptance:
   - `GET …/src/<rev>/` and `…/src/<rev>/<dir>/` classify as `CallSrcRead`, and the upstream URL keeps the trailing `/` (R1).
-  - `//` anywhere is still refused, and so is a trailing `/` on every other route (`commit/<sha>/`, `pullrequests/1/`, `refs/branches/`, the git routes).
+  - `//` anywhere, and an empty rev (`src//`), are still refused, and so is a trailing `/` on every other route (`commit/<sha>/`, `pullrequests/1/`, `refs/branches/`, the git routes).
 - Files: `internal/gitproxy/rules.go`, `internal/gitproxy/rules_test.go`, `internal/credsvc/bitbucketproxy.go`, `internal/credsvc/bitbucketproxy_test.go`.
 - Interfaces: none new.
 - Tests: `TestClassifySrcListingTrailingSlash`, `TestClassifyRefusesEmptyInnerSegment`, `TestClassifyRefusesTrailingSlashElsewhere`, `TestUpstreamKeepsListingSlash`.
@@ -221,13 +245,13 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
   - a credentials service that answers the person route as 0.38.3 did until the credentials-service stage,
   - a Bitbucket catalog entry with `source.kind: dockerfile` and a root context.
 
-  After it: no unread repository, no ⚠ step, the catalog guard reads the entry, a GitHub read mint succeeds, and the Bitbucket default branch `master` resolves. The same holds starting from 0.39.0 with an empty bundle key.
+  After it: no unread repository, no ⚠ step, no withheld default catalog entry, the repository's own root retired, the catalog guard reads the entry, a GitHub read mint succeeds, and the Bitbucket default branch `master` resolves. The same holds starting from 0.39.0 with an empty bundle key.
 - Files: `internal/e2e/update_converge_test.go` (new).
 - Interfaces: consumes K1, O1, P1, P2, P3's classifying rig, U1, U2.
 - Tests: `TestUpdateConvergesFrom0383`, `TestUpdateConvergesFrom0390EmptyAppKey`, `TestUpdateLeavesARunInFlightRunning`.
 - Command: `go test ./internal/e2e/ -run 'TestUpdateConverges|TestUpdateLeavesARunInFlightRunning' -count=1`
 - Red step: fails on main at the GitHub mint (no App key).
-- Depends on: K1, O1, O2, P1, P2, P3, U1, U2. It is the end-to-end proof of their behaviour.
+- Depends on: K1, O1, O2, O3, O4, P1, P2, P3, U1, U2. It is the end-to-end proof of their behaviour.
 - Commit: `test(e2e): an installation at 0.38.3 converges with one update`
 - Reviewer tier: opus (credentials path end to end).
 
@@ -236,18 +260,19 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 Edges kept (each needs the other task's behaviour):
 - P3 → P1, P2: the contract test asserts their fixes.
 - I2 → I1: the large-index test needs I1's paging.
-- O2 → O1: it needs O1's reset.
-- X1 → K1, O1, O2, P1, P2, P3, U1, U2: the end-to-end proof.
+- O2, O3, O4 → O1: they need O1's reset, not only its registration.
+- O3 → U3: one file, `update_catalog_guard.go`.
+- X1 → K1, O1, O2, O3, O4, P1, P2, P3, U1, U2: the end-to-end proof.
 
-Edges broken: none. The one candidate, I2 → I1, carries behaviour, not just I1's two-field interface. A contract would stub away exactly what I2's test needs.
+Edges broken: none. O2–O4 → O1 could take a contract for the registration alone, but each test needs the reset itself, and O1 is small. The other candidate, I2 → I1, carries behaviour, not just I1's two-field interface. A contract would stub away exactly what I2's test needs.
 
 | Level | Tasks |
 | --- | --- |
 | 1 | K1, O1, P1, P2, I1, I3, U1, U2, U3 |
-| 2 | O2, P3, I2 |
+| 2 | O2, O3, O4, P3, I2 |
 | 3 | X1 |
 
-Critical path: three tasks, along any of O1 → O2 → X1, P1 → P3 → X1 or P2 → P3 → X1.
+Critical path: three tasks, for example O1 → O2 → X1, U3 → O3 → X1 or P1 → P3 → X1.
 
 Shared files (no level holds two writers of one file):
 
@@ -256,7 +281,9 @@ Shared files (no level holds two writers of one file):
 | `internal/e2e/update_test.go` | P3 only (X1 writes a new file) |
 | `internal/cli/init_stages.go` | U1 only (O1 resets from `init_credentials.go`) |
 | `internal/cli/update_repos_read.go` | U2 only |
-| `internal/cli/initsecrets.go` | O1 only |
+| `internal/cli/initsecrets.go` | O3 only |
+| `internal/cli/update_catalog_guard.go` | U3 (level 1), O3 (level 2) |
+| `internal/cli/init_retire.go`, `internal/cli/init_policy_migrate.go` | O4 only |
 | `internal/cli/init_images.go` | O2 only |
 | `internal/gcpfake/firestore.go` | I1 only |
 
@@ -271,7 +298,7 @@ From the reserved block (Checks 1140–1149):
   - no step shows ⚠ and no repository is unread;
   - `fugaro runs ls --since 1d` lists runs;
   - a run on dimipaun/fugarosandbox opens its pull request.
-- **Check 1141** (owner-run, O1 in the reconciliation): `fugaro image build <entry>` for a Bitbucket catalog entry whose context directory holds more than 100 entries. It passes if the build reads the whole context through the person proxy.
+- **Check 1141** (owner-run, open item OI1 in the reconciliation): `fugaro image build <entry>` for a Bitbucket catalog entry whose context directory holds more than 100 entries. It passes if the build reads the whole context through the person proxy.
 
 ## After-deploy steps
 
