@@ -110,7 +110,6 @@
 "the catalog entry %s: its Dockerfile is %d bytes and the generated checkout stage takes it to %d, more than the %d a definition may be; shorten the definition"
 "the copy of the catalog entry %s was composed by an earlier release, whose clone ran inside the entry's build: run fugaro image build %s to compose it again"
 "nothing was submitted: the copy of %s in the runs bucket is not the one this command staged — another publisher staged a different revision of it while this ran (the %s read back is not the one this command copied); run the command again"
-"the GitHub App's private key is not stored yet: no secret this project resolves for %s has a version, and reading %s's Dockerfile is what the App's own key is for. Store it with %s secrets set %s --repo %s < PATH-TO-THE-PEM-FILE"
 "%s has no GitHub App ID: record it in the project's local config as repos.%s.github_app_id with %s update --github-app-id <id> in a checkout of it, or export %s (the App's numeric ID, not a secret)"
 "this command changed %s %q and the step table declares nothing for it: the change would be saved with nothing to make it live, which is a bug in fugaro rather than something to repair here"
 "--continues %s: the chain cannot be read (%v), so what it has already spent cannot be established, and a link the records cannot confirm is refused rather than continued from the run named alone. Name a run whose chain is whole, or launch a run that is not part of it"

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -18,8 +17,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
@@ -152,6 +149,7 @@ func followUpsStub(t *testing.T, prs ...fake.PRState) *fake.Provider {
 			return p, nil, nil
 		}, nil
 	}
+	bitbucketReadsThrough(t, openFollowUpsProvider)
 	t.Cleanup(func() { openFollowUpsProvider = was })
 	return p
 }
@@ -1049,6 +1047,7 @@ func followUpsTripwire(t *testing.T, p *fake.Provider) *[]string {
 			return p, nil, nil
 		}, nil
 	}
+	bitbucketReadsThrough(t, openFollowUpsProvider)
 	t.Cleanup(func() { openFollowUpsProvider = was })
 	return asked
 }
@@ -1164,6 +1163,7 @@ func followUpsOpenerEnv(t *testing.T, p *fake.Provider) *[]string {
 			return p, nil, nil
 		}, nil
 	}
+	bitbucketReadsThrough(t, openFollowUpsProvider)
 	t.Cleanup(func() { openFollowUpsProvider = was })
 	return env
 }
@@ -1184,36 +1184,6 @@ func followUpsOpenerEnv(t *testing.T, p *fake.Provider) *[]string {
 // fail -- the first at "has no GitHub App ID", the second at the assertion that
 // the key is in the environment.
 func TestFollowUpsReadsTheGitHubAppFromTheConfigOrTheEnvironment(t *testing.T) {
-	t.Run("the config's App ID and the repository's secret hold the credential", func(t *testing.T) {
-		f := newCloudFixture(t)
-		// The read of the repository's own secret is the world this test is
-		// about: an installation whose service does not serve the repository
-		// (repoProviderEnv reads the App key only when repoServiceURL is "").
-		// The fixture's own installation publishes a service (LM18), which
-		// would hand the provider the service's address instead.
-		f.noCredentialsService(t)
-		parent := followUpsDeferredParent(t, f, allDeferred(t))
-		catalogClearProviderEnv(t)
-		followUpsConfigRepo(t, `provider: github, github_app_id: "`+catalogBuildAppID+`"`)
-		key := appKey(t)
-		resolves, reads := catalogStubKeyRead(t, key, nil)
-		env := followUpsOpenerEnv(t, &fake.Provider{Repo: "acme/app", State: fake.State{PRs: []fake.PRState{followUpPR(7, "fugaro/"+parent, gitprov.PRMerged)}}})
-
-		doc := followUpsDoc(t, parent)
-		if doc.PR != 7 || doc.Deferred != 4 || len(doc.Tasks) != 3 {
-			t.Fatalf("the plan = %+v, want the merged parent's four findings in three groups", doc)
-		}
-		if got := envValue(*env, providers.EnvGitHubAppID); got != catalogBuildAppID {
-			t.Errorf("%s = %q, want the App ID the local config records", providers.EnvGitHubAppID, got)
-		}
-		if got := envValue(*env, providers.EnvGitHubAppKey); got != string(key) {
-			t.Errorf("%s is not the key the repository's %s secret holds", providers.EnvGitHubAppKey, config.GitHubAppKeySecret)
-		}
-		if *resolves != 1 || *reads != 1 {
-			t.Errorf("the key's secret was resolved %d times and read %d times, want one of each", *resolves, *reads)
-		}
-	})
-
 	t.Run("the environment's App ID answers when the config holds none", func(t *testing.T) {
 		f := newCloudFixture(t)
 		parent := followUpsDeferredParent(t, f, allDeferred(t))
@@ -1263,32 +1233,6 @@ func TestFollowUpsWithoutAnAppIDNamesBothPlaces(t *testing.T) {
 	}
 	if after := followUpsRuns(t, f); !slices.Equal(before, after) {
 		t.Errorf("a refused call wrote %v, want %v", after, before)
-	}
-}
-
-// TestFollowUpsBitbucketWithoutATokenSaysWhereItIs: the same defect on a
-// Bitbucket repository, which has no App and no key and whose credential is the
-// project's bitbucket-token secret. A read that produces no token leaves the
-// provider's own "is not set" failure standing -- the operator still reads the
-// sentence that names the variable -- and one sentence beside it says where the
-// token is and what reading it needs (tokenReadHint). The provider here is the
-// real one (OpenProvider), so what fails is the opener a real call fails at.
-func TestFollowUpsBitbucketWithoutATokenSaysWhereItIs(t *testing.T) {
-	catalogClearProviderEnv(t)
-	catalogStubTokenRead(t, nil, fmt.Errorf("secret versions.access: %w", gcp.ErrNoVersion))
-	env := followUpsEnv(t, gitprov.KindBitbucket)
-
-	_, err := followUpsProvider(t.Context(), env, "acme/app", gitprov.KindBitbucket, io.Discard, true)
-	if err == nil {
-		t.Fatal("a Bitbucket repository with no token answered a provider")
-	}
-	if want := providers.EnvBitbucketToken + " is not set: the provider needs a Bitbucket access token"; !strings.Contains(err.Error(), want) {
-		t.Errorf("the failure no longer carries the provider's own sentence %q: %v", want, err)
-	}
-	for _, want := range []string{"opening acme/app", config.BitbucketSecret, gcp.SecretAccessorRole} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the failure does not name %q: %v", want, err)
-		}
 	}
 }
 
@@ -1369,12 +1313,10 @@ func TestFollowUpsInACodingAgentsSessionReadsThroughTheCredentialsService(t *tes
 	}
 }
 
-// TestFollowUpsInAnAgentSessionWithoutAServiceIsRefusedWithItsOwnName: an
+// TestFollowUpsInAnAgentSessionWithoutAServiceNamesDoctor: an
 // installation that publishes no credentials service leaves a coding agent's
-// session no path that needs no key, and the refusal it gets names THIS command
-// rather than the one the seam is shared with (repoProviderEnv's who) -- the
-// sentence a session reads has to be about the command it ran.
-func TestFollowUpsInAnAgentSessionWithoutAServiceIsRefusedWithItsOwnName(t *testing.T) {
+// session no path, and it fails in one line naming doctor.
+func TestFollowUpsInAnAgentSessionWithoutAServiceNamesDoctor(t *testing.T) {
 	f := newCloudFixture(t)
 	// The subject is the installation that publishes NO service: the fixture's
 	// own carries one (LM18), and with it a session takes the service read
@@ -1388,7 +1330,7 @@ func TestFollowUpsInAnAgentSessionWithoutAServiceIsRefusedWithItsOwnName(t *test
 	t.Setenv("CLAUDECODE", "1")
 
 	err := followUpsErr(t, parent)
-	for _, want := range []string{"fugaro followups", "refused in a coding agent's session", "your own terminal window"} {
+	for _, want := range []string{"does not serve acme/app", " doctor"} {
 		if !strings.Contains(err, want) {
 			t.Errorf("the refusal does not say %q: %s", want, err)
 		}

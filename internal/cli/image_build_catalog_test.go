@@ -222,6 +222,7 @@ func stubCatalogProviderState(t *testing.T, state fake.State) {
 	p := &fake.Provider{Repo: "acme/app", State: state}
 	was := openCatalogProvider
 	openCatalogProvider = func([]string, func(string)) (string, gitprov.Opener, error) { return "", catalogOpen(p), nil }
+	bitbucketReadsThrough(t, openCatalogProvider)
 	t.Cleanup(func() { openCatalogProvider = was })
 }
 

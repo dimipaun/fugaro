@@ -332,6 +332,7 @@ func stubCatalogProviderHook(t *testing.T, files map[string]string, hook func())
 			return p, nil, nil
 		}, nil
 	}
+	bitbucketReadsThrough(t, openCatalogProvider)
 	t.Cleanup(func() { openCatalogProvider = was })
 }
 
