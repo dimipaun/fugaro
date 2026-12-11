@@ -1,0 +1,90 @@
+package cli
+
+//fugaro:labels update
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/github"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+)
+
+func unreadCause(t *testing.T, status int, body string) string {
+	t.Helper()
+	url := startEnrolledMintBody(t, status, body)
+	setReviewReadIdentity(t)
+	lc := enrolledLC(map[string]localcfg.Repo{
+		"acme/app": {Provider: gitprov.KindGitHub, GitHubAppID: reviewHeadAppID},
+	})
+	lc.CredentialsService = &localcfg.CredentialsService{URL: url}
+	stubEnrolledRead(t, nil, enrolledProvider)
+	views, _ := readEnrolledRepos(context.Background(), enrolledIn{LC: lc})
+	return onlyView(t, views).Unread
+}
+
+func startEnrolledMintBody(t *testing.T, status int, body string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func TestEnrolledReadNamesServiceBehind(t *testing.T) {
+	body := `{"error":"unverified_run_identity","message":"refused"}`
+	t.Setenv("CLAUDECODE", "")
+	got := unreadCause(t, http.StatusForbidden, body)
+	if !strings.Contains(got, "behind this release") || !strings.Contains(got, "read again after it moves") {
+		t.Errorf("the reason %q does not name the service being behind", got)
+	}
+	t.Setenv("CLAUDECODE", "1")
+	// An agent's session reads nothing itself, so the line is checked where the
+	// refusal is translated.
+	err := enrolledReadRefusal(fmt.Errorf("%w: the service answered 403, refused: unverified_run_identity", github.ErrServiceRead))
+	if !strings.Contains(err.Error(), "owner's own `fugaro update`") {
+		t.Errorf("the agent's line %q does not name the owner's update", err)
+	}
+}
+
+func TestEnrolledReadNamesMintClass(t *testing.T) {
+	for class, want := range map[string]string{
+		"app_key": "holds no usable GitHub App key",
+		"stopped": "kill switch",
+		"policy":  "project policy",
+	} {
+		got := unreadCause(t, http.StatusServiceUnavailable, `{"error":"state_unavailable","class":"`+class+`"}`)
+		if !strings.Contains(got, want) {
+			t.Errorf("class %s: the reason %q does not name %q", class, got, want)
+		}
+		if len(got) > 140 {
+			t.Errorf("class %s: the reason is %d characters", class, len(got))
+		}
+	}
+	got := unreadCause(t, http.StatusServiceUnavailable, `{"error":"state_unavailable","class":"upstream","upstream_status":401}`)
+	if !strings.Contains(got, "(401)") {
+		t.Errorf("the reason %q does not carry the upstream status", got)
+	}
+	got = unreadCause(t, http.StatusBadRequest, `{"error":"bad_shape"}`)
+	if !strings.Contains(got, "request shape") {
+		t.Errorf("the reason %q does not name a refused request shape", got)
+	}
+}
+
+func TestJobImagesUnreadNamesCause(t *testing.T) {
+	one := jobImagesUnreadLine(3, 3, map[string]bool{"the credentials service holds no usable GitHub App key": true})
+	if !strings.Contains(one, "3 of 3 repositories were not checked: the credentials service holds") {
+		t.Errorf("a shared cause is not named: %q", one)
+	}
+	many := jobImagesUnreadLine(2, 3, map[string]bool{"a": true, "b": true})
+	if !strings.Contains(many, "may still run an image") {
+		t.Errorf("mixed causes keep the general line: %q", many)
+	}
+}
