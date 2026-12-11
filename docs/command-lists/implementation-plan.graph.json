@@ -18,7 +18,9 @@
           "internal/config/config.go",
           "internal/config/validate.go",
           "internal/config/commands_test.go",
-          "internal/config/versions_test.go"
+          "internal/config/versions_test.go",
+          "internal/config/config_test.go",
+          "internal/config/retired_refuse_test.go"
         ]
       }
     },
@@ -33,7 +35,8 @@
         "prediction": true,
         "paths": [
           "internal/config/layer.go",
-          "internal/config/layer_commands_test.go"
+          "internal/config/layer_commands_test.go",
+          "internal/config/layer_test.go"
         ]
       }
     },
@@ -55,7 +58,22 @@
     },
     {
       "id": "T4",
-      "title": "writers write lists",
+      "title": "an ordered sequence write",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/yamledit/yamledit.go",
+          "internal/yamledit/sequence_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "settings and workflow write lists",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -63,17 +81,50 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/cli/settings_set.go",
+          "internal/cli/settings_write.go",
           "internal/cli/settings_read.go",
           "internal/cli/workflow.go",
-          "internal/config/example.yaml",
           "internal/cli/command_lists_writers_test.go",
           "website/content/cli-reference.md"
         ]
       }
     },
     {
-      "id": "T5",
+      "id": "T6",
+      "title": "new files are version 2",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/example.yaml",
+          "internal/cli/config_init.go",
+          "internal/cli/config_init_v2_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "the window opens, and the notice names what to change",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/versions.go",
+          "internal/cli/doctor_config_version.go",
+          "internal/cli/doctor_config_version_test.go",
+          "internal/cli/validate*.go",
+          "docs/releases/*"
+        ]
+      }
+    },
+    {
+      "id": "T8",
       "title": "docs and skills",
       "run": null,
       "version": null,
@@ -95,23 +146,7 @@
       }
     },
     {
-      "id": "T6",
-      "title": "the notice names what to change",
-      "run": null,
-      "version": null,
-      "tier": "small",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/cli/doctor_config_version.go",
-          "internal/cli/doctor_config_version_commands_test.go",
-          "docs/releases/*"
-        ]
-      }
-    },
-    {
-      "id": "T7",
+      "id": "T9",
       "title": "Check 1120's script",
       "run": null,
       "version": null,
@@ -125,62 +160,53 @@
           "docs/gcp-live-checklist.md"
         ]
       }
-    },
-    {
-      "id": "T8",
-      "title": "this repository's own file (after the release)",
-      "run": null,
-      "version": null,
-      "tier": "trivial",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "fugaro.yaml"
-        ]
-      }
     }
   ],
   "edges": [
     {
       "task": "T2",
       "needs": "T1",
-      "reason": "kept: behaviour; reuses T1's decoder and upgrader, a contract would be most of T1"
+      "reason": "kept: behaviour; reuses T1's decoder and per-file rule, a contract would be most of T1"
     },
     {
-      "task": "T4",
+      "task": "T5",
       "needs": "T1",
       "reason": "kept: behaviour; what it writes is validated by T1's loader"
     },
     {
       "task": "T5",
-      "needs": "T1",
-      "reason": "kept: behaviour; docs tests parse the examples through the loader"
+      "needs": "T4",
+      "reason": "kept: behaviour; it calls SetSequence, an ordered write that keeps comments"
     },
     {
       "task": "T6",
       "needs": "T1",
-      "reason": "kept: behaviour; the notice reads T1's SupportedVersions row"
+      "reason": "kept: behaviour; the new files must load at version 2"
     },
     {
       "task": "T7",
       "needs": "T1",
-      "reason": "kept: behaviour; the script asserts T1's loader live"
-    },
-    {
-      "task": "T7",
-      "needs": "T2",
-      "reason": "kept: behaviour; the script asserts T2's layer live"
-    },
-    {
-      "task": "T7",
-      "needs": "T6",
-      "reason": "kept: behaviour; the script asserts T6's notice text"
+      "reason": "kept: one file; it edits T1's version table"
     },
     {
       "task": "T8",
       "needs": "T1",
-      "reason": "kept: behaviour; lands after the release is installed on every launcher"
+      "reason": "kept: behaviour; docs tests parse the examples through the loader"
+    },
+    {
+      "task": "T9",
+      "needs": "T1",
+      "reason": "kept: behaviour; the script asserts T1's loader live"
+    },
+    {
+      "task": "T9",
+      "needs": "T2",
+      "reason": "kept: behaviour; the script asserts T2's layer live"
+    },
+    {
+      "task": "T9",
+      "needs": "T7",
+      "reason": "kept: behaviour; the script asserts T7's notice text"
     }
   ],
   "decoupling": [],
