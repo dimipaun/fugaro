@@ -45,6 +45,9 @@ func (e *initEngine) removeProxyKey() {
 		r.warn(fmt.Sprintf("%s: not removed from %s (%s), delete the line by hand", key, e.path, oneLineCLI(err.Error())))
 		return
 	}
+	// The run's later write builds on e.old: left stale, it would take the
+	// file as changed behind its back and drop what only e.lc holds.
+	e.old = out
 	if entry, ok := e.lc.ProjectSecrets[config.BitbucketSecret]; ok {
 		entry.Proxy = nil
 		e.lc.ProjectSecrets[config.BitbucketSecret] = entry

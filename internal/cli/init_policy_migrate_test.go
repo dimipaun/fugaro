@@ -694,6 +694,24 @@ func TestUpdatePublishesTheFirstPolicyNodeForAnImageMap(t *testing.T) {
 // policyMapBlockOn is a node's map member as the database holds it: the escaped
 // shape, built from the block's own type, so no fixture spells a key the node
 // would hold another way (RTDB refuses a key carrying "/").
+// withDerivedBitbucketBlock gives a current node the bitbucket_token block a
+// publish of the fixture's config derives (D3911), so a row about another
+// member does not also owe that publish.
+func withDerivedBitbucketBlock(t *testing.T, f *projectFixture, node map[string]any) {
+	t.Helper()
+	lc, err := localcfg.Load(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := projectpolicy.DeriveBitbucketTokenFor(lc.PolicyRepos(), lc.ProjectSecrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if block != nil {
+		node[bitbucketTokenKey] = policyMapBlockOn(t, block)
+	}
+}
+
 func policyMapBlockOn(t *testing.T, m any) map[string]any {
 	t.Helper()
 	raw, err := json.Marshal(m)
@@ -723,6 +741,7 @@ func policyMapBlockOn(t *testing.T, m any) map[string]any {
 func TestPolicyStageImageMapIsDrift(t *testing.T) {
 	f := newProjectFixture(t, "")
 	node := currentPolicyNode()
+	withDerivedBitbucketBlock(t, f, node)
 	node["image_map"] = policyMapBlockOn(t, projectpolicy.ImageMap{"acme/app": "universal"})
 	f.db.Set(projectpolicy.PathShared(), node)
 	gen := nodeETag(t, f)
@@ -749,6 +768,7 @@ func TestPolicyStageImageMapIsDrift(t *testing.T) {
 func TestPolicyStageMigratesImageMap(t *testing.T) {
 	f := newProjectFixture(t, imageMapConfigYAML)
 	node := currentPolicyNode()
+	withDerivedBitbucketBlock(t, f, node)
 	node["image_map"] = policyMapBlockOn(t, projectpolicy.ImageMap{"acme/app": "universal"})
 	f.db.Set(projectpolicy.PathShared(), node)
 	h := newMigrationRig(t, f, &initOptions{})
@@ -788,6 +808,7 @@ func TestPolicyStageMigratesImageMap(t *testing.T) {
 func TestUpdateConvergesAStaleGenerationWithAnImageMap(t *testing.T) {
 	f := newProjectFixture(t, imageMapConfigYAML)
 	node := currentPolicyNode()
+	withDerivedBitbucketBlock(t, f, node)
 	node["image_map"] = policyMapBlockOn(t, projectpolicy.ImageMap{"acme/app": "universal"})
 	f.db.Set(projectpolicy.PathShared(), node)
 	setConfig(t, f, func(s string) string { return s + "policy_generation: etag-from-an-earlier-publish\n" })
