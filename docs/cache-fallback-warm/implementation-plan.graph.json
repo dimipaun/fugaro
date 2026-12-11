@@ -1,0 +1,157 @@
+{
+  "schema_version": 3,
+  "plan": "docs/cache-fallback-warm/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "the warm and rollover keys",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/config.go",
+          "internal/config/validate.go",
+          "internal/config/layer.go",
+          "internal/config/scope.go",
+          "internal/config/scope_test.go",
+          "internal/config/cache_entry_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "the schemas",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "schemas/fugaro.schema.json",
+          "schemas/project-layer.schema.json",
+          "schemas/schemas_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "entry names, periods and the newest archive",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cache/key.go",
+          "internal/cache/key_test.go",
+          "internal/cache/cache.go",
+          "internal/cache/cache_test.go",
+          "internal/cache/export_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "the runner falls back on a miss",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/lockcache.go",
+          "internal/runner/lockcache_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "warm gates the write-back",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/cachewarm.go",
+          "internal/runner/cachewarm_test.go",
+          "internal/runner/runner.go",
+          "internal/runner/lockcache.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "docs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/design/v1.md",
+          "docs/project-layer.md"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "Check 1130's script",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/live-checks/check-1130-cache-fallback-warm.sh",
+          "scripts/live-checks/check-1130-cache-fallback-warm_test.sh",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T4",
+      "needs": "T3",
+      "reason": "kept: behaviour; it calls RestoreNewest and the new names"
+    },
+    {
+      "task": "T4",
+      "needs": "T1",
+      "reason": "kept: interface only, but no gain; T3 already holds T4 at level 1"
+    },
+    {
+      "task": "T5",
+      "needs": "T4",
+      "reason": "kept: one file, lockcache.go, and T4's cacheSlot"
+    },
+    {
+      "task": "T5",
+      "needs": "T1",
+      "reason": "kept: interface only, but no gain; T4 already holds T5 later"
+    },
+    {
+      "task": "T6",
+      "needs": "T5",
+      "reason": "kept: behaviour; it documents what T4 and T5 ship"
+    },
+    {
+      "task": "T7",
+      "needs": "T5",
+      "reason": "kept: behaviour; the script asserts T4's and T5's log lines"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
