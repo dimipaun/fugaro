@@ -3228,8 +3228,8 @@ failure is finished by the next one rather than undone.
 
 The credential is the settle-only one: an installation token scoped to the
 members' repositories, carrying pull requests write and nothing else, minted
-where the App's key is and taken back when the command ends. A repository whose
-provider is not GitHub is reported rather than written to.
+by the credentials service and taken back when the command ends. A repository
+whose provider is not GitHub is reported rather than written to.
 
 Exit codes: 0 whether or not the set settled — the report is the answer, and a
 set that is merely waiting is not a failure — 1 when the set named cannot be
@@ -3237,9 +3237,9 @@ read (no such run, a run in no change set), and 2 for a failure of the host.
 
 Nothing runs this on a schedule yet: the coordinator job's tick is `fugaro
 coordinator sweep`, which writes no pull request, so a change set's pull
-requests stay drafts until this command is run — by hand, in an environment
-holding the App's key (the coordinator job's own holds it where the sweep
-reads GitHub), or from a job wired to run it.
+requests stay drafts until this command is run — by hand, in the coordinator
+job's own environment (its identity is what the service admits), or from a
+job wired to run it.
 
 Usage: `fugaro coordinator settle`
 
@@ -4780,7 +4780,7 @@ catalog, the repository-to-image map (`repo_images`) and the bake setting
 the project has today.
 
 Nothing is cloned, built or written: each repository is read through the
-code host's own file API with the token this shell holds, at a fixed list of
+code host's file API through the credentials service, at a fixed list of
 paths, and a path that is not there is a signal the repository does not have.
 A repository whose provider cannot be opened — no credential, an unknown
 provider, a host whose adapter cannot read a file — is reported as unread

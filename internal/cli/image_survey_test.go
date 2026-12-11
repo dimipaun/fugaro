@@ -21,6 +21,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
+	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/imagesurvey"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -87,6 +88,19 @@ func surveyStub(t *testing.T, files map[string]map[string]string) (map[string]*s
 		}, nil
 	}
 	t.Cleanup(func() { openSurveyProvider = was })
+	// A Bitbucket repository is read through the service's proxy, not the
+	// seam above; the App ID is the id an installation records for GitHub.
+	t.Setenv(providers.EnvGitHubAppID, "12345")
+	wasBB := openBitbucketRead
+	openBitbucketRead = func(_, owner, name string, _ func(context.Context) (string, error)) (gitprov.Provider, error) {
+		p, ok := ps[owner+"/"+name]
+		if !ok {
+			return nil, fmt.Errorf("no credential on this machine for %s/%s", owner, name)
+		}
+		p.kind = gitprov.KindBitbucket
+		return p, nil
+	}
+	t.Cleanup(func() { openBitbucketRead = wasBB })
 	return ps, env
 }
 
@@ -188,7 +202,6 @@ const surveyPathCount = 30
 // read; the fixed-list assertion fails on the first path a walk reads.
 func TestSurveyReadsOnlySignals(t *testing.T) {
 	const marker = "MARKERONLY"
-	t.Setenv("FUGARO_SURVEY_SENTINEL", "1")
 	newCloudFixture(t)
 	ps, env := surveyStub(t, map[string]map[string]string{
 		"acme/app": {
@@ -220,11 +233,10 @@ func TestSurveyReadsOnlySignals(t *testing.T) {
 	if got := ps["acme/app"].read(); !slices.Equal(got, want) {
 		t.Errorf("the provider was asked for\n  %s\nwant the fixed list\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
 	}
-	// The credential is the process environment's own, not the project's
-	// credential service (F22): the opener is handed the environment this
-	// command runs in, with the sentinel the test set in it.
-	if !slices.Contains(*env, "FUGARO_SURVEY_SENTINEL=1") {
-		t.Errorf("the opener was handed %d variables, and not the process environment", len(*env))
+	// The read goes through the credentials service: the opener is handed the
+	// service's address and no key.
+	if !slices.Contains(*env, providers.EnvCredentialsServiceURL+"="+credentialsServiceURL) {
+		t.Errorf("the opener was handed %d variables, none naming the credentials service", len(*env))
 	}
 	if got := len(ps["acme/app"].State.Calls); got != 0 {
 		t.Errorf("the survey made %d writing calls to the provider, want none", got)

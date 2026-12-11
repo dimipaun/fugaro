@@ -21,6 +21,8 @@ import (
 // the tests hand it a provider that answers without a network.
 var openRepoJobFiles = OpenProvider
 
+const jobFilesRead = "reading a repository's job files"
+
 // update_jobimages.go is the missing half of the owner's rule of 2026-11-24:
 // `fugaro image map set acme/app entry` and `fugaro update` published the map,
 // and the repository's own job kept the entry it had been deployed on, because
@@ -148,14 +150,7 @@ func (e *initEngine) checkoutJobRepos(ctx context.Context) []repoView {
 	if len(lc.Repos) == 0 {
 		return nil
 	}
-	_, open, err := openRepoJobFiles(os.Environ(), func(msg string) { e.r.warn(msg) })
-	switch {
-	case err != nil:
-		e.r.warn("no repository job was checked: " + oneLineCLI(err.Error()))
-		return nil
-	case open == nil:
-		return nil
-	}
+	open := serviceRepoOpener(lc, openRepoJobFiles, jobFilesRead, func(msg string) { e.r.warn(msg) })
 	listed := make([]repofiles.Listed, 0, len(lc.Repos))
 	for _, name := range slices.Sorted(maps.Keys(lc.Repos)) {
 		listed = append(listed, repofiles.Listed{Repo: name, Provider: lc.Repos[name].Provider})

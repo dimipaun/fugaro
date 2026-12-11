@@ -11,7 +11,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
+	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/repofiles"
 )
 
@@ -147,6 +149,15 @@ func useRepoFilesProvider(t *testing.T, repo, yaml string) {
 		return "", gitprov.Static(p), nil
 	}
 	t.Cleanup(func() { openRepoJobFiles = old })
+	t.Setenv(providers.EnvGitHubAppID, "12345")
+	wasURL := repoServiceURL
+	repoServiceURL = func(*localcfg.Config, string) string { return credentialsServiceURL }
+	t.Cleanup(func() { repoServiceURL = wasURL })
+	wasBB := openBitbucketRead
+	openBitbucketRead = func(string, string, string, func(context.Context) (string, error)) (gitprov.Provider, error) {
+		return p, nil
+	}
+	t.Cleanup(func() { openBitbucketRead = wasBB })
 }
 
 // useEnrolledJobRepos stands the project's enrolled list in for the reader the
