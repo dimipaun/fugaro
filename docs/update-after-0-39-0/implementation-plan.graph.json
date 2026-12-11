@@ -30,7 +30,8 @@
     "paths": [
      "internal/cli/update_repos.go",
      "internal/cli/update_lift.go",
-     "internal/cli/init_credentials.go",
+     "internal/cli/init_stages.go",
+     "internal/cli/update_git_copies.go",
      "internal/cli/update_reread_test.go"
     ]
    }
@@ -92,6 +93,7 @@
    "footprint": {
     "prediction": true,
     "paths": [
+     "internal/gitprov/bitbucket/commits.go",
      "internal/gitprov/bitbucket/bitbucket.go",
      "internal/gitprov/bitbucket/contents.go",
      "internal/gitprov/bitbucket/comments.go",
@@ -257,6 +259,16 @@
    "task": "I2",
    "needs": "I1",
    "reason": "the large-index test needs I1's page shrinking, not only its interface"
+  },
+  {
+   "task": "O1",
+   "needs": "K1",
+   "reason": "one file: internal/cli/update_git_copies.go (the copy's wrote signal)"
+  },
+  {
+   "task": "O1",
+   "needs": "U1",
+   "reason": "one file: internal/cli/init_stages.go"
   },
   {
    "task": "O2",

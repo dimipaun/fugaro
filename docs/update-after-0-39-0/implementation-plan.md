@@ -25,7 +25,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 - Every fix must converge both a 0.38.x installation and one already at 0.39.0. X1 pins both.
 - The update stays safe with runs in flight. No task touches the run record, the ledger or the counters (`TestUpdateLeavesARunInFlightRunning` runs in X1's command).
 - The proxy keeps refusing everything it refused before, except the trailing `/` that R1 admits on a src listing. P2 tests that `//`, and a trailing `/` on every other route, are still refused.
-- The git copy writes a secret's value, so it runs only in the owner's own `fugaro update`, never in an agent session (F27). An agent-run update converges everything else and says which step waits for the owner.
+- The git copy writes a secret's value, so it runs only in the owner's own `fugaro update`, never in an agent session (F27). An agent-run update skips the credentials-service stage too (F32), so only the owner's own `fugaro update` converges the reads. An agent-run update says so in one line.
 
 ## Slices and tasks
 
@@ -40,7 +40,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
   - A key already in the bundle is never replaced.
   - A repository with an empty provider and a recorded GitHub App ID counts as GitHub (R8).
   - When no container holds a key and the bundle holds none, one line names `fugaro creds set github-app-key` (R9).
-  - In an agent session the skip line says the owner's own `fugaro update` makes the copy (F27).
+  - In an agent session the skip line says the owner's own `fugaro update` makes the copy (F27). That is already true on main; the test pins it.
   - A 0.39.0 installation whose bundle lacks the key converges on its next update.
 - Files: `internal/cli/update_git_copies.go`, `internal/cli/update_git_copies_test.go`.
 - Interfaces: `gcp.SecretID(slug, config.GitHubAppKeySecret)`, as the Bitbucket loop already uses it.
@@ -57,19 +57,19 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 - Acceptance:
   - When the credentials-service stage changes anything, or the git copy wrote a value, the update forgets the repository list memo and lift's plan.
   - Every later stage (lift, checkout, backlog fold, job-image check) reads through the new service.
-  - An earlier stage can register a re-check. The re-checks run once, in registration order, right after the credentials-service stage, and only for the repositories first read after the move. The stage order is unchanged (F31).
+  - An earlier stage can register a re-check. The re-checks run once, in registration order, in their own slot: a stage right after `credentials-copy` and before `catalog-images` (F33). They run only when the service moved or the git copy wrote, and only for the repositories first read after that. No existing stage moves (F31).
   - When nothing moved, nothing is read twice and no re-check runs.
-- Files: `internal/cli/update_repos.go`, `internal/cli/update_lift.go`, `internal/cli/init_credentials.go`, `internal/cli/update_reread_test.go` (new).
+- Files: `internal/cli/update_repos.go`, `internal/cli/update_lift.go`, `internal/cli/init_stages.go`, `internal/cli/update_git_copies.go` (the copy's "wrote" signal), `internal/cli/update_reread_test.go` (new).
 - Interfaces: produces the re-check registration (`e.afterServiceMoves`) that O2–O4 call.
 - Tests: `TestUpdateReReadsReposAfterServiceMoves`, `TestUpdateReReadsReposAfterGitCopy`, `TestUpdateReadsReposOnceWhenServiceUnchanged`, `TestReChecksRunOnceInOrder`.
 - Command: `go test ./internal/cli/ -run 'TestUpdateReReadsRepos|TestUpdateReadsReposOnce|TestReChecksRunOnce' -count=1`
 - Red step: `TestUpdateReReadsReposAfterServiceMoves` fails on main, because the checkout stage reports the first, refused read.
-- Depends on: none.
+- Depends on: K1 and U1 (one file each: `update_git_copies.go` and `init_stages.go`).
 - Commit: `fix(update): read the repositories again after the credentials service moves`
 - Reviewer tier: standard.
 
 #### O2: the images stage pins the base kinds a re-read repository adds
-- Acceptance: the images stage registers a re-check (O1), so a base kind used only by a repository first read after the deploy is pinned in the same update (F24, R7).
+- Acceptance: the images stage registers a re-check (O1), so a base kind used only by a repository first read after the deploy is pinned and deployed in the same update (F24, R7). When it added a pin, the re-check slot applies the installation root once more (OI3).
 - Files: `internal/cli/init_images.go`, `internal/cli/init_images_reread_test.go` (new).
 - Interfaces: none new.
 - Tests: `TestImagesPinsKindsOfReReadRepos`.
@@ -93,7 +93,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 - Reviewer tier: standard.
 
 #### O4: roots and the default catalog entry are settled for re-read repositories
-- Acceptance: the repository stage's root retirement and the policy stage's default catalog entry each register a re-check (O1). A repository first read after the deploy has its root retired and its default entry written in the same update (F30).
+- Acceptance: the repository stage's root retirement and the policy stage's default catalog entry each register a re-check (O1). A repository first read after the deploy has its root retired and its default entry written in the same update (F30). The entry's policy write goes through the same rules-generation gate as the policy stage's, and runs before `catalog-images`.
 - Files: `internal/cli/init_retire.go`, `internal/cli/init_policy_migrate.go`, `internal/cli/update_reread_roots_test.go` (new).
 - Interfaces: consumes O1's registration.
 - Tests: `TestRetireRootsOfReReadRepos`, `TestDefaultCatalogEntryForReReadRepos`.
@@ -111,7 +111,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
   - `PullRequestByBranch` sends `q` only and picks the newest pull request itself (D4008).
   - `Contents` types a 404 as `ErrFileNotFound` or `ErrRefNotFound` through that path (F14).
   - Under a person proxy, `Comments` does not call `/user` (R3).
-- Files: `internal/gitprov/bitbucket/bitbucket.go`, `internal/gitprov/bitbucket/contents.go`, `internal/gitprov/bitbucket/comments.go`, `internal/gitprov/bitbucket/bitbucket_test.go`.
+- Files: `internal/gitprov/bitbucket/commits.go`, `internal/gitprov/bitbucket/bitbucket.go`, `internal/gitprov/bitbucket/contents.go`, `internal/gitprov/bitbucket/comments.go`, `internal/gitprov/bitbucket/bitbucket_test.go`.
 - Interfaces: none new.
 - Tests: `TestCommitResolvesBranchThroughRefs`, `TestCommitUppercaseHexThroughRefs`, `TestContentsNotFoundTypedThroughRefs`, `TestCommentsSkipsUserUnderPersonProxy`, `TestPullRequestByBranchNoSort`.
 - Command: `go test ./internal/gitprov/bitbucket/ -run 'TestCommitResolvesBranch|TestCommitUppercaseHex|TestContentsNotFoundTyped|TestCommentsSkipsUser|TestPullRequestByBranchNoSort' -count=1`
@@ -209,7 +209,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for 0.39.1 (D4002).
 #### U2: a repository the update could not read names its cause
 - Acceptance:
   - An unread line names its cause in one line under about 140 characters, with no raw body (R6). The causes:
-    - "the credentials service is behind this release; read again after it moves": a person-route 403 `unverified_run_identity` before the deploy;
+    - "the credentials service is behind this release; read again after it moves": a person-route 403 `unverified_run_identity` before the deploy. In an agent session, which deploys nothing (F32), the line names the owner's own `fugaro update` instead;
     - the mint's class and status, e.g. "the credentials service holds no GitHub App key";
     - a refused request shape.
   - The job-image line names the cause when every unread repository shares one.
@@ -262,24 +262,27 @@ Edges kept (each needs the other task's behaviour):
 - I2 → I1: the large-index test needs I1's paging.
 - O2, O3, O4 → O1: they need O1's reset, not only its registration.
 - O3 → U3: one file, `update_catalog_guard.go`.
+- O1 → K1, U1: one file each, `update_git_copies.go` and `init_stages.go`.
 - X1 → K1, O1, O2, O3, O4, P1, P2, P3, U1, U2: the end-to-end proof.
 
 Edges broken: none. O2–O4 → O1 could take a contract for the registration alone, but each test needs the reset itself, and O1 is small. The other candidate, I2 → I1, carries behaviour, not just I1's two-field interface. A contract would stub away exactly what I2's test needs.
 
 | Level | Tasks |
 | --- | --- |
-| 1 | K1, O1, P1, P2, I1, I3, U1, U2, U3 |
-| 2 | O2, O3, O4, P3, I2 |
-| 3 | X1 |
+| 1 | K1, P1, P2, I1, I3, U1, U2, U3 |
+| 2 | O1, P3, I2 |
+| 3 | O2, O3, O4 |
+| 4 | X1 |
 
-Critical path: three tasks, for example O1 → O2 → X1, U3 → O3 → X1 or P1 → P3 → X1.
+Critical path: four tasks, K1 (or U1) → O1 → O2 → X1.
 
 Shared files (no level holds two writers of one file):
 
 | File | Tasks |
 | --- | --- |
 | `internal/e2e/update_test.go` | P3 only (X1 writes a new file) |
-| `internal/cli/init_stages.go` | U1 only (O1 resets from `init_credentials.go`) |
+| `internal/cli/init_stages.go` | U1 (level 1), O1 (level 2) |
+| `internal/cli/update_git_copies.go` | K1 (level 1), O1 (level 2) |
 | `internal/cli/update_repos_read.go` | U2 only |
 | `internal/cli/initsecrets.go` | O3 only |
 | `internal/cli/update_catalog_guard.go` | U3 (level 1), O3 (level 2) |
@@ -289,7 +292,7 @@ Shared files (no level holds two writers of one file):
 
 ## Estimate
 
-`fugaro plan graph` (CLI 0.39.0) reads the graph with no refusal and reports 3 levels and a critical path of three tasks (it names O1 → O2 → X1). This release's read prints no estimate line, so none is quoted. Any estimate is informational and reserves no budget.
+`fugaro plan graph` (CLI 0.39.0) reads the graph with no refusal and reports 4 levels and a critical path of four tasks (K1 → O1 → O2 → X1). This release's read prints no estimate line, so none is quoted. Any estimate is informational and reserves no budget.
 
 ## Checks
 
@@ -299,6 +302,13 @@ From the reserved block (Checks 1140–1149):
   - `fugaro runs ls --since 1d` lists runs;
   - a run on dimipaun/fugarosandbox opens its pull request.
 - **Check 1141** (owner-run, open item OI1 in the reconciliation): `fugaro image build <entry>` for a Bitbucket catalog entry whose context directory holds more than 100 entries. It passes if the build reads the whole context through the person proxy.
+
+## Follow-ups, not tasks
+
+From review round 2 (OI2 in the reconciliation), each to file as an issue once the plan lands:
+- The PR list admits no `pagelen`, so D4008 picks the newest pull request from the first page only.
+- A branch named with 7–64 lowercase hex characters still goes through `commit/`.
+- A test that `fugaro runs reindex` itself completes.
 
 ## After-deploy steps
 

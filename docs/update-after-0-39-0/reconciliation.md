@@ -57,6 +57,8 @@ The spec bundles five fixes that can each be tested on their own. The map is one
 - **F28.** The Firestore fake does not model a `select` projection or a response cap (`internal/gcpfake/firestore.go:20-33`), so I2's large-index test needs the fake extended.
 - **F30 (round 2).** Two more stages read through the memo before the deploy and never run again. The repository stage's `retireEnrolledRoots` skips each unread repository silently (`internal/cli/init_retire.go:2142,2157-2161`). The policy stage's default catalog entry is withheld for an unread repository (`internal/cli/init_policy_migrate.go:2792-2798`).
 - **F31 (round 2).** Updates run their stages once, in order (`SharedState: true`, `init_stages.go:318`). A re-read therefore needs a hook that runs after the credentials-service stage, not a second pass of the stages. The catalog guard also writes the owner's local config before the first stage plans (`init_stages.go:615-623`), so a second run must only read.
+- **F32 (round 3).** An agent session skips the credentials-service stage (`init_stages.go:3325-3327`, `credentialsSessionHeld`) and the git copy (F27). So only the owner's own `fugaro update` converges the reads; an agent-run update from 0.38.3 leaves the old service in place.
+- **F33 (round 3).** The credentials-service stage's run closure (`newCredentialsStage`, `init_stages.go:3318`) is skipped when the recorded image is already this release's. A hook inside it would miss a git copy that wrote a value while the service did not move. The re-checks therefore get their own slot: a stage right after `credentials-copy` and before `catalog-images`, which runs when either one changed anything.
 - **F29.** App IDs are per repository (`internal/credsvc/githubread.go:500-509`), but the bundle holds one App key (`internal/credsvc/github.go:294`). Under D4004, when per-repository keys differ, the repositories of the other Apps still cannot mint, and the bundle-wins rule keeps that state.
 
 **Brief 3: run index (`run-index`)**
@@ -90,7 +92,7 @@ Numbers D4000–D4029 are reserved for this spec. Each answer is the owner's, gi
 
 ### Resolutions (one defensible answer, no question)
 
-- **R1 (F11).** The proxy admits exactly one trailing `/` after `src/<rev>` or `src/<rev>/<path>` on a GET and keeps it upstream. Every other empty segment stays refused.
+- **R1 (F11; the owner's go is P2's approval, per `.claude/rules/credentials-service.md`: a person route is never widened without it).** The proxy admits exactly one trailing `/` after `src/<rev>` or `src/<rev>/<path>` on a GET and keeps it upstream. Every other empty segment stays refused.
 - **R2 (F12).** Replaced by D4008: the proxy's allow-list is not widened for `sort`.
 - **R3 (F13).** Under a person proxy the client does not call `/user`. Its own comments are recognised by the person's identity, or not recognised at all, which is what happens today.
 - **R4 (F15).** A contract test runs every Bitbucket provider method a person uses through `gitproxy.Classify` and `Decide`, and `liftRepoAPI` classifies before it answers. The class of bug in F10–F14 then fails a test, not an update.
@@ -108,6 +110,7 @@ None.
 
 - **OI1.** Bitbucket's paged listings through the proxy. Its `next` links are absolute `api.bitbucket.org` URLs, the client's `PagePath` refuses another host (`internal/gitprov/httpjson/httpjson.go:85`), and the proxy's `page` must be digits while a src listing's page may be opaque. Whether a listing over one page breaks is Check 1141. If it breaks, it becomes a task under `proxy-shapes`.
 
+- **OI3 (round 3).** A base kind pinned by O2's re-check comes after the stages that deploy from the pins (`init_stages.go:3553`). O2 must deploy it in the same update. The plan's answer is one more apply of the installation root in the re-check slot, only when a pin was added; confirm it, or accept that the kind waits for the next update.
 - **OI2 (follow-ups from review round 2, not blocking).** With D4008, the newest pull request is chosen from the first page only, since the PR list admits no `pagelen`. A branch named with 7–64 lowercase hex characters still goes through `commit/`, which Bitbucket also resolves as a branch. F18 wants a test that `fugaro runs reindex` itself completes; I2's tests cover the shared walk.
 
 ## UNVERIFIED
