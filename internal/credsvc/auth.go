@@ -1426,7 +1426,7 @@ func (a *Authenticator) VerifyReadCaller(ctx context.Context, tok string) (strin
 	if !ok {
 		// The reason names both classes and never the address, for the reason
 		// VerifyVerifier's does.
-		return "", fmt.Errorf("%w: the caller is neither one of this installation's people nor its coordinator, so it may not mint a Bitbucket read token", ErrUnverifiedJob)
+		return "", readNoClassError{fmt.Errorf("%w: the caller is neither one of this installation's people nor its coordinator, so it may not mint a Bitbucket read token", ErrUnverifiedJob)}
 	}
 	if err := checkCallerAudience(claims, auds...); err != nil {
 		return "", err
@@ -2490,3 +2490,9 @@ func rsaKeyFromCertificate(cert []byte) (*rsa.PublicKey, error) {
 	}
 	return key, nil
 }
+
+// readNoClassError is VerifyReadCaller's refusal of a caller in neither class,
+// marked so a caller that is in one and fails its checks can be told apart.
+type readNoClassError struct{ error }
+
+func (e readNoClassError) Unwrap() error { return e.error }

@@ -25,7 +25,8 @@ const (
 // credentials service's Bitbucket proxy, carrying the caller's own ID token and
 // no upstream token: the service chooses the Bitbucket token (G1c). The service
 // URL is checked as the read mint's is; redirects are never followed, as the
-// token would travel with them. idToken is asked on every request.
+// token would travel with them (Contents follows only same-host ones on the
+// service's own API root). idToken is asked on every request.
 func PersonProxy(serviceURL, workspace, slug string, idToken func(context.Context) (string, error), hc *http.Client) (*Provider, error) {
 	if idToken == nil {
 		return nil, ErrServiceReadIdentity
