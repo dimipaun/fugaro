@@ -2581,7 +2581,7 @@ func (r *run) sharedJobNeedsTheProxy(ctx context.Context) error {
 		why = fmt.Sprintf("This project has published no policy, or one whose bitbucket_token block is absent: the block is derived at publish time from project_secrets.%s.allow_data_to, which holds no repository today. Add it with 'fugaro secrets allow %s %s', then run 'fugaro update', which publishes the block and hands this job the service's URL",
 			config.BitbucketSecret, config.BitbucketSecret, r.spec.Repo)
 	case !p.BitbucketToken.Proxy:
-		why = fmt.Sprintf("The published policy's bitbucket_token block carries proxy: false, so the credentials service forwards nothing for it. Run 'fugaro update' with the current Fugaro, which publishes it on")
+		why = "The published policy's bitbucket_token block carries proxy: false, so the credentials service forwards nothing for it. Run 'fugaro update' with the current Fugaro, which republishes the block"
 	case envLookup(r.d.Env, providers.EnvCredentialsServiceURL) == "":
 		why = fmt.Sprintf("This job names no credentials service (%s is not set), so it has nothing to forward through. Run 'fugaro update' with the current Fugaro: it turns the proxy on for this project and hands its jobs the service's URL",
 			providers.EnvCredentialsServiceURL)

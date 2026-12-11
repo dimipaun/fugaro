@@ -4029,10 +4029,12 @@ func TestNilPolicyJudgesNoEntry(t *testing.T) {
 		t.Errorf("BitbucketProxied = true with no node read, want false: nothing was read to make it true")
 	}
 
-	// The same inputs with a node that was read and carries no block: the
-	// entry's proxy: true has nothing to agree with, and is refused.
-	if _, err := Repo(proxiedSandboxInputs(t, proxiedLocalEntry, &projectpolicy.Policy{})); err == nil {
-		t.Error("Repo with an empty node that was read = no error, want a refusal: \"read, and the project published no block\" is a different answer from \"not read\", and it is what judges this entry")
+	// A node that was read and carries no block judges nothing either.
+	spec, err = Repo(proxiedSandboxInputs(t, proxiedLocalEntry, &projectpolicy.Policy{}))
+	if err != nil {
+		t.Errorf("Repo with an empty node that was read = %v, want no error: the entry is not judged", err)
+	} else if spec.BitbucketProxied {
+		t.Error("BitbucketProxied = true with an empty node, want false")
 	}
 }
 
