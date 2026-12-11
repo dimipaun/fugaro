@@ -13,6 +13,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
 // update_catalog_guard_test.go is the config guard of `fugaro update`
@@ -115,20 +116,20 @@ func stubGuardRepository(t *testing.T, state fake.State) {
 	openCatalogProvider = func([]string, func(string)) (string, gitprov.Opener, error) {
 		return "", func(context.Context, string, string) (gitprov.Provider, []string, error) { return p, nil, nil }, nil
 	}
+	bitbucketReadsThrough(t, openCatalogProvider)
 	t.Cleanup(func() { openCatalogProvider = was })
 }
 
-// stubCatalogCredential puts the credential the catalog build's seam resolves
-// in the environment, which is where it reads it from before it reaches for a
-// secret (githubProviderEnv, bitbucketProviderEnv): a door that reads a catalog
-// entry's repository — the guard does, before its first stage plans — then
-// reads no secret value, which gcpfake's Secrets refuses an access call for
-// unless a test allowed it (internal/gcpfake).
+// stubCatalogCredential gives a door that reads a catalog entry's repository
+// what it reads through: the App's ID and a service address.
+// No secret value is read (gcpfake's Secrets refuses an access call unless a
+// test allowed it).
 func stubCatalogCredential(t *testing.T) {
 	t.Helper()
 	t.Setenv(providers.EnvGitHubAppID, "12345")
-	t.Setenv(providers.EnvGitHubAppKey, catalogAppKeyPlaceholder)
-	t.Setenv(providers.EnvBitbucketToken, catalogTokenPlaceholder)
+	was := repoServiceURL
+	repoServiceURL = func(*localcfg.Config, string) string { return catalogServiceURLPlaceholder }
+	t.Cleanup(func() { repoServiceURL = was })
 }
 
 // newGuardRig is the fixture the guard is called on, and the bytes of the file
