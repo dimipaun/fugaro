@@ -11,15 +11,13 @@ package credsvc
 // It is bitbucket.go's route with the credential changed, and the four things
 // that make that route what it are this one's too:
 //
-//   - The caller is a PERSON, and only a person. VerifyPersonCaller is C3.9f's
+//   - The caller is a PERSON or the coordinator, and nobody else. The
+//     coordinator is admitted as a class of its own (VerifyReadCaller) and
+//     minted CoordinatorTokenPermissions, never the person set. VerifyPersonCaller is C3.9f's
 //     mechanism against the installation's people list, and the route is
 //     answered ahead of RequestFromHTTP for the reason the verify route is:
 //     a person holds no run identity, and the shared parse refuses a call that
-//     has none. A caller that presents one anyway is refused by name. The
-//     coordinator job is deliberately NOT admitted here, unlike on the Bitbucket
-//     read mint: it holds the App credential itself (coordinatorAppCredential)
-//     and mints its own read-only token, so this route would be a second way to
-//     the same credential for a caller that has no need of it.
+//     has none. A caller that presents one anyway is refused by name.
 //   - The permissions are the PERSON read set and this service adds none
 //     (github.PersonReadTokenPermissions): contents, pull requests and metadata,
 //     read. It carries the coordinator's two because this one route is also what
@@ -349,7 +347,16 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 		s.refuse(w, StatusUnverified, ErrorUnverifiedJobIdentity, err.Error())
 		return
 	}
+	perms := github.PersonReadTokenPermissions()
 	caller, err := s.cfg.Auth.VerifyPersonCaller(ctx, tok)
+	if errors.Is(err, ErrUnverifiedJob) {
+		// Not a person. The coordinator is the one other caller VerifyReadCaller
+		// admits, so an admission there is the coordinator's, and it mints its
+		// own narrow set and never the person's (R2).
+		if c, cerr := s.cfg.Auth.VerifyReadCaller(ctx, tok); cerr == nil {
+			caller, err, perms = c, nil, github.CoordinatorTokenPermissions()
+		}
+	}
 	if err != nil {
 		// The class's own refusal, answered the way the read route answers the
 		// person class's: a typed refusal and no line.
@@ -442,7 +449,7 @@ func (s *Server) githubRead(ctx context.Context, w http.ResponseWriter, r *http.
 	token, expires, err := github.MintInstallationToken(ctx, github.Options{
 		Owner: br.owner, Repo: br.name, AppID: appID, PrivateKey: key,
 		HTTP: s.cfg.Client, Now: s.now,
-	}, github.PersonReadTokenPermissions())
+	}, perms)
 	if err != nil {
 		// The refusal carries the class and, when GitHub answered, the status
 		// it answered with — both as FIELDS of the body and not in its

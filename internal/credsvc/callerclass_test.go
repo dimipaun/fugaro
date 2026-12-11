@@ -236,16 +236,10 @@ var classVerdicts = map[string]classVerdict{
 	"person/messages":    {StatusUnverified, ErrorUnverifiedRunIdentity},
 	"person/labels":      {StatusUnverified, ErrorUnverifiedJobIdentity},
 
-	// The coordinator's verdicts are the person's on the Bitbucket read mint —
-	// the same admission answers both — and they are NOT on the GitHub read
-	// mint, which is the one cell where the two classes part company. The
-	// coordinator job holds the App credential itself and mints its own
-	// read-only token with it (coordinatorAppCredential), so the GitHub read
-	// route is the person's alone and the coordinator is refused there like any
-	// other caller of another class. The rest of its row is the person's: the
-	// same four refusals.
+	// The coordinator is admitted on both read mints, as a class of its own:
+	// on the GitHub read it mints its narrow set and never the person's (R2).
 	"coordinator/read-token":  admitted,
-	"coordinator/github-read": {StatusUnverified, ErrorUnverifiedJobIdentity},
+	"coordinator/github-read": admitted,
 	"coordinator/verify":      {StatusUnverified, ErrorUnverifiedJobIdentity},
 	"coordinator/mint":        {StatusUnverified, ErrorUnverifiedRunIdentity},
 	"coordinator/sign":        {StatusUnverified, ErrorUnverifiedRunIdentity},
