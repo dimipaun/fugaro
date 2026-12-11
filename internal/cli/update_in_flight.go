@@ -428,6 +428,10 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 		steps = append(steps, inFlightStep{
 			line: "resident orchestrator: the credentials service's new revision names its account; a call is served by either revision"})
 	}
+	if e.gitCopyOwed(ctx) {
+		steps = append(steps, inFlightStep{
+			line: "git copy: the bundle gains entries; none a run is served changes"})
+	}
 	if e.tokensPublishReachesRuns(ctx, db) {
 		steps = append(steps, inFlightStep{
 			line: "bitbucket tokens: a proxied call after the publish may use a different token"})
@@ -652,6 +656,23 @@ func (e *initEngine) credentialsWindowOpens(ctx context.Context, db *rtdb.Client
 		return false
 	}
 	return credentialsImageStale(releaseVersion(), image)
+}
+
+// gitCopyOwed is whether the policy stage's git copy (G14, D3904) will write the
+// bundle. It adds entries to a new version and never replaces one the bundle
+// holds (the bundle wins), so what the service serves a run is unchanged; the
+// records it writes reach a run only through the publish tokensPublishReachesRuns
+// names. It errs towards naming: a skip or an unreadable bundle is "no".
+func (e *initEngine) gitCopyOwed(ctx context.Context) bool {
+	if e.lc == nil {
+		return false
+	}
+	p, err := gitCopyRead(ctx, e)
+	if err != nil {
+		return false
+	}
+	defer p.release()
+	return p.owed()
 }
 
 // tokensPublishReachesRuns is whether this update's policy stage can publish a

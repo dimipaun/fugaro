@@ -550,8 +550,8 @@ func TestUpdateSaysNothingWhenNothingRuns(t *testing.T) {
 // raise to enforce, which a session re-reads on every lease while the policy
 // node is read once; the policy node itself, which a project routed through the
 // credentials cascade re-reads on every model call; the credentials service's
-// own replacement; the Bitbucket tokens that same publish carries; the Bitbucket
-// proxy switch the same stage turns on in the local config; the workspace
+// own replacement; the Bitbucket tokens that same publish carries; the git
+// copy the same stage makes into the bundle; the workspace
 // credentials node, which the workspace's own service re-reads as it serves, so
 // a member this run takes out of the table or an entry it unshares stops being
 // served; the creation fact; and a retirement, which deletes an orphaned job and
@@ -1695,5 +1695,43 @@ func TestGuardSkipsRootWithJobInFlight(t *testing.T) {
 	}
 	if !r.run.HasJob(job) || len(r.run.JobDeletes()) != 0 {
 		t.Errorf("the job with the run on it is gone: has %v, deleted %v", r.run.HasJob(job), r.run.JobDeletes())
+	}
+}
+
+// TestUpdateLeavesARunInFlightRunningThroughTheGitCopy: the git copy writes the
+// bundle a run's model calls are served from. It names itself in the note, and
+// it takes nothing from a run: the registry entry is untouched and every entry
+// the bundle held is in the new version byte for byte.
+func TestUpdateLeavesARunInFlightRunningThroughTheGitCopy(t *testing.T) {
+	seed := copyBundleSeed(t)
+	h := newGitCopyRig(t, seed, "")
+	h.sm.Seed(gcp.ProjectSecretID(initProjectName, config.BitbucketSecret), nil, []byte(credsValue(t, "project")))
+	h.sm.AllowAccess()
+	agents := map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}}
+	h.f.db.Set("agents", agents)
+	db, err := newBudgetClient(context.Background(), h.f.db.URL, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := func() bool {
+		for _, s := range h.eng.inFlightSteps(context.Background(), db, 0) {
+			if strings.HasPrefix(s.line, "git copy:") {
+				return true
+			}
+		}
+		return false
+	}
+	if !named() {
+		t.Fatal("the note does not name the git copy while a value is owed")
+	}
+	h.copyNow(t)
+	if got := h.f.db.Value("agents"); !sameNode(liftJSON(t, got), liftJSON(t, agents)) {
+		t.Errorf("the run's registry changed: %s", got)
+	}
+	if latest := string(h.sm.Latest(h.bundle)); !strings.Contains(latest, strings.TrimSpace(string(seed))) {
+		t.Errorf("the new bundle version lost an entry a run is served:\n%d bytes", len(latest))
+	}
+	if named() {
+		t.Error("the note names the git copy after it was made")
 	}
 }
