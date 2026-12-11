@@ -35,6 +35,9 @@ type Query struct {
 	OrderBy    []Order        // one or two fields, in order
 	Limit      int            // documents to return; 0 is the client's page size
 	StartAfter *Doc           // read on from this document; nil starts at the first
+	// Select names the top-level fields to return; nil returns whole documents.
+	// A page read on with StartAfter must select the fields it orders by.
+	Select []string
 }
 
 // Range is one inequality on a field: a query naming one reads the documents
@@ -61,7 +64,37 @@ type Range struct {
 // passes the last document it read back as StartAfter, which is sent the way
 // the service takes an exclusive cursor — startAt with before false, the shape
 // the SDKs' StartAfter maps to.
+//
+// A page whose answer exceeds the client's body cap (ErrTooLarge) is read in
+// halves instead, from the same cursor, down to one document, and the pieces
+// are joined: the caller still gets the page it asked for, and fails only when
+// a single document is too large.
 func (c *Client) RunQuery(ctx context.Context, q Query) ([]Doc, error) {
+	limit := q.Limit
+	if limit == 0 {
+		limit = c.pageSize
+	}
+	var out []Doc
+	step := limit
+	for {
+		q.Limit = min(step, limit-len(out))
+		docs, err := c.runQueryOnce(ctx, q)
+		if errors.Is(err, ErrTooLarge) && q.Limit > 1 {
+			step = q.Limit / 2
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, docs...)
+		if len(docs) < q.Limit || len(out) >= limit {
+			return out, nil
+		}
+		q.StartAfter = &out[len(out)-1]
+	}
+}
+
+func (c *Client) runQueryOnce(ctx context.Context, q Query) ([]Doc, error) {
 	if !validName(q.Collection) {
 		return nil, fmt.Errorf("firestore: %q is not a collection", q.Collection)
 	}
@@ -72,9 +105,6 @@ func (c *Client) RunQuery(ctx context.Context, q Query) ([]Doc, error) {
 		return nil, fmt.Errorf("firestore: a query orders by at most two fields, not %d", len(q.OrderBy))
 	}
 	limit := q.Limit
-	if limit == 0 {
-		limit = c.pageSize
-	}
 	order := make([]any, 0, len(q.OrderBy)+1)
 	fields := make([]string, 0, len(q.OrderBy)+1)
 	for _, o := range q.OrderBy {
@@ -105,6 +135,13 @@ func (c *Client) RunQuery(ctx context.Context, q Query) ([]Doc, error) {
 		"from":    []any{map[string]any{"collectionId": q.Collection}},
 		"orderBy": order,
 		"limit":   limit,
+	}
+	if len(q.Select) > 0 {
+		sel := make([]any, 0, len(q.Select))
+		for _, f := range q.Select {
+			sel = append(sel, map[string]any{"fieldPath": FieldPath(f)})
+		}
+		sq["select"] = map[string]any{"fields": sel}
 	}
 	filters, err := equalityFilters(q.Where)
 	if err != nil {

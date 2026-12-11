@@ -1,6 +1,7 @@
 package gcpfake
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -47,6 +48,7 @@ type Firestore struct {
 	ops                 map[string]bool // operation name -> polled once already
 	raceLoc             string          // see RaceCreate
 	indexes             bool            // see BuildIndexes
+	maxQueryBytes       int             // see CapQueryResponse
 }
 
 type fsDatabase struct{ location, typ, protection string }
@@ -139,6 +141,15 @@ func (f *Firestore) BuildIndexes() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.indexes = true
+}
+
+// CapQueryResponse makes a runQuery whose rows hold more than n bytes answer
+// with a body over the client's own 16 MiB cap, as a page the client refuses
+// as too large; 0 lifts the cap.
+func (f *Firestore) CapQueryResponse(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.maxQueryBytes = n
 }
 
 // DenyNext makes the next n write requests (PATCH, DELETE, database create)
@@ -717,7 +728,12 @@ type fsQuery struct {
 		} `json:"field"`
 		Direction string `json:"direction"`
 	} `json:"orderBy"`
-	Limit int `json:"limit"`
+	Limit  int `json:"limit"`
+	Select *struct {
+		Fields []struct {
+			FieldPath string `json:"fieldPath"`
+		} `json:"fields"`
+	} `json:"select"`
 	// A query continues from one cursor: a startAt, exclusive unless it sets
 	// before. The service has no startAfter field — a client's exclusive
 	// cursor is a startAt with before false.
@@ -933,7 +949,26 @@ func (f *Firestore) runQuery(w http.ResponseWriter, project string, body []byte)
 		if q.Limit > 0 && len(out) >= q.Limit {
 			break
 		}
-		out = append(out, map[string]any{"document": docJSON(r.name, r.d), "readTime": fsTime(f.now())})
+		doc := docJSON(r.name, r.d)
+		if q.Select != nil && len(q.Select.Fields) > 0 {
+			kept := map[string]any{}
+			for _, sf := range q.Select.Fields {
+				if p, _ := parseFieldPath(sf.FieldPath); len(p) > 0 {
+					if v, ok := r.d.fields[p[0]]; ok {
+						kept[p[0]] = v
+					}
+				}
+			}
+			doc["fields"] = kept
+		}
+		out = append(out, map[string]any{"document": doc, "readTime": fsTime(f.now())})
+	}
+	if f.maxQueryBytes > 0 {
+		if b, _ := json.Marshal(out); len(b) > f.maxQueryBytes {
+			w.WriteHeader(200)
+			_, _ = w.Write(bytes.Repeat([]byte(" "), 16<<20+1))
+			return
+		}
 	}
 	if len(out) == 0 {
 		out = []any{map[string]any{"readTime": fsTime(f.now())}}
