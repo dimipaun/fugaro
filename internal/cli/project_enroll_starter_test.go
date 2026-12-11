@@ -4,17 +4,21 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 func publishedLayerAt(t *testing.T, r *addRig, text string) {
@@ -28,12 +32,11 @@ func publishedLayerAt(t *testing.T, r *addRig, text string) {
 	}
 }
 
-// starterHost records the one publish a starter makes, the branch it was asked
-// about, and the token the command opened it with.
+// starterHost records the one publish a starter makes and the branch it was
+// asked about.
 type starterHost struct {
 	got    []statePublish
 	open   string // the pull request the branch already has, "" for none
-	token  string // what the command handed enrolStarterHosts
 	kind   string // the provider the command opened the host for
 	asked  []string
 	seeErr error
@@ -56,9 +59,9 @@ func (h *starterHost) Publish(_ context.Context, p statePublish) (string, error)
 func useStarterHost(t *testing.T, h *starterHost) *starterHost {
 	t.Helper()
 	old := enrolStarterHosts
-	enrolStarterHosts = func(token string) stateHostFor {
+	enrolStarterHosts = func(*localcfg.Config) stateHostFor {
 		return func(kind string) (stateHost, error) {
-			h.token, h.kind = token, kind
+			h.kind = kind
 			return h, nil
 		}
 	}
@@ -173,67 +176,150 @@ var enrolRigLocalBitbucket = strings.Replace(
 	"      - github/owner/repo-a\n",
 	"      - github/owner/repo-a\n      - bitbucket/owner/repo-b\n", 1)
 
-// bitbucketStarterToken is the token these tests let the machine hold. It is
-// invented here and is a credential of nothing.
-const bitbucketStarterToken = "a-token-this-test-invented"
+// starterService is the credentials service as the starter meets it: the proxy
+// read of the open pull request and the act. It records what it was asked.
+type starterService struct {
+	srv   *httptest.Server
+	mu    sync.Mutex
+	paths []string
+	auth  []string
+	acts  []creds.PersonActRequest
+	// refuse, when set, is the 503 message the act answers with.
+	refuse string
+}
 
-// A Bitbucket repository with no fugaro.yaml gets its starter too: the token is
-// read from the installation (never from the operator's shell), it reaches the
-// host that pushes — Bitbucket has no CLI — and it is printed nowhere.
-func TestReposAddPushesABitbucketStarterWithTheInstallationsToken(t *testing.T) {
-	r := enrolRigOver(t, enrolRigLocalBitbucket)
-	publishedLayerAt(t, r, testProjectLayer)
-	host := useStarterHost(t, &starterHost{})
-	old := enrolStarterToken
-	enrolStarterToken = func(context.Context, *localcfg.Config, string) (string, error) {
-		return bitbucketStarterToken, nil
+func newStarterService(t *testing.T) *starterService {
+	t.Helper()
+	s := &starterService{}
+	s.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.paths = append(s.paths, r.Method+" "+r.URL.Path)
+		s.auth = append(s.auth, r.Header.Get("Authorization"))
+		if r.URL.Path == creds.PersonActPath {
+			var req creds.PersonActRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			s.acts = append(s.acts, req)
+			if s.refuse != "" {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				json.NewEncoder(w).Encode(map[string]string{"message": s.refuse})
+				return
+			}
+			io.WriteString(w, `{"url":"https://bitbucket.example/owner/repo-b/pull-requests/3","number":3,"branch":"fugaro/starter-fugaro-yaml","pushed":true}`)
+			return
+		}
+		io.WriteString(w, `{"values":[],"is_private":true}`)
+	}))
+	t.Cleanup(s.srv.Close)
+	oldID, oldHTTP := serviceReadIdentity, personProxyHTTP
+	serviceReadIdentity = func(context.Context, string, string) (personMint, error) {
+		return personMint{Token: identityTokenFixture}, nil
 	}
-	t.Cleanup(func() { enrolStarterToken = old })
-	file := enrolCheckoutFile(t)
-	if err := os.Remove(file); err != nil {
+	personProxyHTTP = s.srv.Client()
+	t.Cleanup(func() { serviceReadIdentity, personProxyHTTP = oldID, oldHTTP })
+	return s
+}
+
+func (s *starterService) rigLocal() string {
+	return enrolRigLocalBitbucket + "credentials_service: { url: " + s.srv.URL + " }\n"
+}
+
+func removeStarterFile(t *testing.T) {
+	t.Helper()
+	if err := os.Remove(enrolCheckoutFile(t)); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A Bitbucket repository with no fugaro.yaml gets its starter through the
+// credentials service's act: the person's ID token is all this machine sends,
+// and no secret is read.
+func TestEnrolStarterBitbucketThroughService(t *testing.T) {
+	svc := newStarterService(t)
+	r := enrolRigOver(t, svc.rigLocal())
+	publishedLayerAt(t, r, testProjectLayer)
+	asked := stubStarterSecrets(t, nil)
+	removeStarterFile(t)
+
 	out, errOut, err := r.enrol(t, enrolRepo)
 	if err != nil {
 		t.Fatalf("project repos add %s: %v\nstdout:\n%s\nstderr:\n%s", enrolRepo, err, out, errOut)
 	}
-	if host.token != bitbucketStarterToken {
-		t.Errorf("the host was opened with %q, want the installation's own token", host.token)
+	if len(*asked) != 0 {
+		t.Errorf("the starter read the secrets %v", *asked)
 	}
-	if host.kind != gitprov.KindBitbucket {
-		t.Errorf("the host was opened for %q, want %q", host.kind, gitprov.KindBitbucket)
+	if len(svc.acts) != 1 {
+		t.Fatalf("acts = %d, want 1", len(svc.acts))
 	}
-	if len(host.got) != 1 {
-		t.Fatalf("publishes = %d, want 1", len(host.got))
+	a := svc.acts[0]
+	if a.Act != creds.PersonActStarter || a.Repository != enrolRepo || !strings.Contains(string(a.Content), "provider: bitbucket") {
+		t.Errorf("act = %+v, want the starter with the bitbucket provider", a)
 	}
-	p := host.got[0]
-	if p.Branch != enrolStarterBranch || !strings.Contains(string(p.Bytes), "provider: bitbucket") {
-		t.Errorf("publish = %+v, want the minimal file with the bitbucket provider on %s", p, enrolStarterBranch)
+	for _, h := range svc.auth {
+		if h != "Bearer "+identityTokenFixture {
+			t.Errorf("a call carried %q, want the person's ID token alone", h)
+		}
 	}
-	if strings.Contains(out+errOut, bitbucketStarterToken) {
-		t.Errorf("the token reached the output:\nstdout:\n%s\nstderr:\n%s", out, errOut)
+	if !strings.Contains(out, "pull-requests/3") {
+		t.Errorf("the output names no pull request:\n%s", out)
 	}
 }
 
-// The real opener takes the token and the provider apart: a Bitbucket
-// repository gets a Bitbucket host holding the token, and no refusal it can
-// print carries the token.
-func TestEnrolStarterHostsOpensBitbucketWithTheToken(t *testing.T) {
-	const token = "test-token-value"
-	host, err := enrolStarterHosts(token)(gitprov.KindBitbucket)
-	if err != nil {
-		t.Fatalf("opening a Bitbucket host: %v", err)
+// The service down is one line naming doctor.
+func TestEnrolStarterBitbucketServiceDown(t *testing.T) {
+	svc := newStarterService(t)
+	r := enrolRigOver(t, svc.rigLocal())
+	publishedLayerAt(t, r, testProjectLayer)
+	removeStarterFile(t)
+	svc.srv.Close()
+
+	out, errOut, err := r.enrol(t, enrolRepo)
+	if err == nil {
+		t.Fatalf("a starter with the service down succeeded:\n%s%s", out, errOut)
 	}
-	bb, ok := host.(stateBitbucketHost)
-	if !ok || bb.token != token {
-		t.Errorf("host = %#v, want a Bitbucket host holding the token", host)
+	if strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), "doctor") || strings.Contains(err.Error(), "secrets set") {
+		t.Errorf("the refusal is not one line naming doctor: %q", err)
 	}
-	if _, err := enrolStarterHosts(token)("gitlab"); err == nil || strings.Contains(err.Error(), token) {
-		t.Errorf("an unknown provider's refusal = %v, want one that never names the token", err)
+}
+
+// An agent's session is refused before the service is asked, on Bitbucket.
+func TestEnrolStarterAgentRefusedBeforeService(t *testing.T) {
+	svc := newStarterService(t)
+	r := enrolRigOver(t, svc.rigLocal())
+	publishedLayerAt(t, r, testProjectLayer)
+	removeStarterFile(t)
+	t.Setenv(agentMarkers[0], "1")
+
+	out, errOut, err := r.enrolOwnerAt(t, enrolRepo)
+	if err == nil {
+		t.Fatalf("a coding agent's session opened the starter:\n%s%s", out, errOut)
 	}
-	if _, err := enrolStarterHosts("")(gitprov.KindBitbucket); err == nil {
-		t.Error("a Bitbucket host with no token was opened")
+	if !strings.Contains(err.Error(), initflow.AgentRefusal(agentMarkers[0])) {
+		t.Errorf("the refusal is not the session's own: %v", err)
 	}
+	if len(svc.paths) != 0 {
+		t.Errorf("a refused session reached the service: %v", svc.paths)
+	}
+}
+
+// stubStarterSecrets replaces the secret read and records the IDs it is asked
+// for: a Bitbucket push reads none.
+func stubStarterSecrets(t *testing.T, answers map[string][]byte) *[]string {
+	t.Helper()
+	var asked []string
+	old := readSecretValue
+	readSecretValue = func(_ context.Context, _ *localcfg.Config, id string) ([]byte, error) {
+		asked = append(asked, id)
+		if v, ok := answers[id]; ok {
+			return v, nil
+		}
+		return nil, gcp.ErrNoVersion
+	}
+	t.Cleanup(func() { readSecretValue = old })
+	return &asked
 }
 
 // The starter is a person's step and not a coding agent's, on either provider:
@@ -241,8 +327,8 @@ func TestEnrolStarterHostsOpensBitbucketWithTheToken(t *testing.T) {
 // credentials, and the one confirmation every other write of `project repos
 // add` takes is never reached on this path — the enrolment stops until that
 // pull request is merged, so the confirmation is not what a session meets here.
-// The refusal comes before the token is read and before a host is opened, which
-// is what the two subtests pin.
+// The refusal comes before a host is opened, which the GitHub subtest pins
+// and TestEnrolStarterAgentRefusedBeforeService pins for Bitbucket.
 func TestReposAddStarterRefusedInAnAgentSession(t *testing.T) {
 	t.Run("github", func(t *testing.T) {
 		r := enrolRig(t)
@@ -266,121 +352,6 @@ func TestReposAddStarterRefusedInAnAgentSession(t *testing.T) {
 		}
 		if got := readFileString(t, r.cfg); got != before {
 			t.Errorf("the refused run wrote the local config:\n%s", got)
-		}
-	})
-
-	t.Run("bitbucket", func(t *testing.T) {
-		r := enrolRigOver(t, enrolRigLocalBitbucket)
-		publishedLayerAt(t, r, testProjectLayer)
-		host := useStarterHost(t, &starterHost{})
-		asked := stubStarterSecrets(t, nil)
-		if err := os.Remove(enrolCheckoutFile(t)); err != nil {
-			t.Fatal(err)
-		}
-		t.Setenv(agentMarkers[0], "1")
-
-		out, errOut, err := r.enrolOwnerAt(t, enrolRepo)
-		if err == nil {
-			t.Fatalf("a coding agent's session read the token and opened the starter:\n%s%s", out, errOut)
-		}
-		if !strings.Contains(err.Error(), initflow.AgentRefusal(agentMarkers[0])) {
-			t.Errorf("the refusal is not the session's own: %v", err)
-		}
-		if len(*asked) != 0 {
-			t.Errorf("a refused session read the secrets %v", *asked)
-		}
-		if len(host.got) != 0 || len(host.asked) != 0 {
-			t.Errorf("a refused session reached the host: publishes %+v, asked %v", host.got, host.asked)
-		}
-	})
-}
-
-// stubStarterSecrets replaces the secret read and answers by ID, recording the
-// IDs it was asked for in the order it was asked.
-func stubStarterSecrets(t *testing.T, answers map[string][]byte) *[]string {
-	t.Helper()
-	var asked []string
-	old := readSecretValue
-	readSecretValue = func(_ context.Context, _ *localcfg.Config, id string) ([]byte, error) {
-		asked = append(asked, id)
-		if v, ok := answers[id]; ok {
-			return v, nil
-		}
-		return nil, gcp.ErrNoVersion
-	}
-	t.Cleanup(func() { readSecretValue = old })
-	return &asked
-}
-
-// starterTokenWorld is the two names enrolStarterToken resolves for enrolRepo.
-func starterTokenWorld(t *testing.T) (own, project string) {
-	t.Helper()
-	slug, err := task.Slug(gitprov.KindBitbucket, enrolRepo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return gcp.SecretID(slug, config.BitbucketSecret), gcp.ProjectSecretID("aurora", config.BitbucketSecret)
-}
-
-// starterTokenConfig is this machine's project config, with the project-wide
-// copy of the token allow-listed for the repository when projectWide is set.
-func starterTokenConfig(projectWide bool) *localcfg.Config {
-	lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234"}
-	if projectWide {
-		lc.ProjectSecrets = map[string]config.ProjectSecret{
-			config.BitbucketSecret: {AllowDataTo: []string{enrolRepo}},
-		}
-	}
-	return lc
-}
-
-// The token a Bitbucket starter pushes with is the installation's own, in the
-// precedence an apply gives a job's mount: the repository's own container when
-// it has a version, and the project-wide copy the owner stored and allow-listed
-// otherwise.
-func TestReposAddReadsTheBitbucketTokenTheInstallationHolds(t *testing.T) {
-	own, project := starterTokenWorld(t)
-
-	t.Run("the repository's own copy", func(t *testing.T) {
-		asked := stubStarterSecrets(t, map[string][]byte{own: []byte(bitbucketStarterToken)})
-		got, err := enrolStarterToken(context.Background(), starterTokenConfig(true), enrolRepo)
-		if err != nil {
-			t.Fatalf("reading the token: %v", err)
-		}
-		if got != bitbucketStarterToken {
-			t.Errorf("the token read is %q, want the repository's own copy", got)
-		}
-		if len(*asked) != 1 || (*asked)[0] != own {
-			t.Errorf("the read asked for %v, want the repository's own container alone", *asked)
-		}
-	})
-
-	t.Run("the project-wide copy", func(t *testing.T) {
-		asked := stubStarterSecrets(t, map[string][]byte{project: []byte(bitbucketStarterToken)})
-		got, err := enrolStarterToken(context.Background(), starterTokenConfig(true), enrolRepo)
-		if err != nil {
-			t.Fatalf("reading the token: %v", err)
-		}
-		if got != bitbucketStarterToken {
-			t.Errorf("the token read is %q, want the project-wide copy", got)
-		}
-		if len(*asked) != 2 || (*asked)[0] != own || (*asked)[1] != project {
-			t.Errorf("the read asked for %v, want the repository's own container and then the project-wide one", *asked)
-		}
-	})
-
-	// A machine that holds neither is refused with the one command that stores
-	// one, and not with a push that failed: the enrolment has nothing to send.
-	t.Run("neither", func(t *testing.T) {
-		stubStarterSecrets(t, nil)
-		_, err := enrolStarterToken(context.Background(), starterTokenConfig(false), enrolRepo)
-		if err == nil {
-			t.Fatal("a machine holding no Bitbucket token was not refused")
-		}
-		for _, want := range []string{config.BitbucketSecret, enrolRepo, "--project-wide"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the refusal does not name %q: %v", want, err)
-			}
 		}
 	})
 }
