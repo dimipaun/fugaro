@@ -91,12 +91,17 @@ func MachineLocal(name string) bool { return name == Plugin }
 // Names of the stages, in the order the design runs them (§3.1). A stage
 // is registered under exactly one of them.
 const (
-	Preflight     = "preflight"
-	Project       = "project"
-	Services      = "services"
-	Installation  = "installation"
-	Firebase      = "firebase"
-	Images        = "images"
+	Preflight    = "preflight"
+	Project      = "project"
+	Services     = "services"
+	Installation = "installation"
+	Firebase     = "firebase"
+	Images       = "images"
+	// CatalogImages is the rebuild of the catalog's stale images
+	// (internal/cli/init_images_catalog.go), after the credentials service's
+	// stage: the build calls that service, and one a release behind cannot
+	// read the node this release published.
+	CatalogImages = "catalog-images"
 	Installation2 = "installation-2"
 	Secrets       = "secrets"
 	Plugin        = "plugin"
@@ -494,6 +499,11 @@ var order = []slot{
 	// policy node the jobs it launches are admitted by, and the repository
 	// whose images they run.
 	{name: Compute, needs: []string{Repository, Policy}, noYes: true},
+	// The catalog rebuild is last: its credential step calls the credentials
+	// service, so it needs that service on this release (CatalogImages), and a
+	// serial run stops at a failed stage, so being last leaves every other step
+	// done when a rebuild fails.
+	{name: CatalogImages, needs: []string{Images, CredentialsService}},
 }
 
 // runCovered are the stages whose ordinary steps the run's one confirmation
@@ -533,6 +543,7 @@ var displayNames = map[string]string{
 	Installation:       "Applying infrastructure changes",
 	Firebase:           "Setting up the Firebase project",
 	Images:             "Pinning the release images",
+	CatalogImages:      "Rebuilding the catalog images",
 	Installation2:      "Deploying the scheduled jobs",
 	Secrets:            "Collecting the secrets",
 	Plugin:             "Installing the plugin",

@@ -976,3 +976,47 @@ func reportCatalogBuilds(w io.Writer, built, byOther []string) []string {
 	}
 	return parts
 }
+
+// catalogImagesStage rebuilds the stale catalog images. It is its own stage,
+// after the credentials service's, because the build's credential step calls
+// that service: a service a release behind cannot read the policy node this
+// release published, so a rebuild before it is deployed fails every update.
+// Nothing needs it, so a rebuild that fails stops no other step.
+type catalogImagesStage struct{ e *initEngine }
+
+func newCatalogImagesStage(e *initEngine) *catalogImagesStage { return &catalogImagesStage{e: e} }
+
+func (s *catalogImagesStage) Name() string                 { return initflow.CatalogImages }
+func (s *catalogImagesStage) SelfConfirming()              {}
+func (s *catalogImagesStage) Verify(context.Context) error { return nil }
+func (s *catalogImagesStage) Left() initflow.Left {
+	return promptLeft(initflow.CatalogImages, "run the command below: it asks you nothing and rebuilds the catalog images from this release's base image", s.e.r.o.doorName())
+}
+
+func (s *catalogImagesStage) Check(ctx context.Context) (initflow.Status, error) {
+	set := s.e.images.staleCatalog(ctx, false)
+	switch {
+	case set.any():
+		return initflow.Status{State: initflow.Todo, Detail: s.e.images.catalogPlanDetail(ctx, set)}, nil
+	case set.uncertain():
+		// A record this run could not read is a skip with the reason, never a
+		// failed update and never a clean "No changes".
+		return initflow.Status{State: initflow.Skipped, Detail: "No changes: " + s.e.images.catalogPlanDetail(ctx, set)}, nil
+	}
+	return initflow.Status{State: initflow.Skipped, Detail: "no catalog image to rebuild"}, nil
+}
+
+func (s *catalogImagesStage) Plan(ctx context.Context, _ initflow.Env) (initflow.Plan, error) {
+	set := s.e.images.staleCatalog(ctx, false)
+	if !set.any() {
+		return initflow.Plan{NothingToDo: true, Detail: "No changes"}, nil
+	}
+	return initflow.Plan{Detail: s.e.images.catalogPlanDetail(ctx, set)}, nil
+}
+
+func (s *catalogImagesStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outcome, error) {
+	if err := s.e.newMachineGuard(initflow.CatalogImages); err != nil {
+		return initflow.Outcome{}, err
+	}
+	return s.e.images.catalogOutcome(ctx, s.e.images.staleCatalog(ctx, true), initflow.Outcome{Detail: "No changes"})
+}

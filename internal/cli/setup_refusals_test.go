@@ -93,6 +93,8 @@ var cliStages = []cliStage{
 		build: func(e *initEngine) initflow.Stage { return newFirebaseStage(e) }},
 	{stage: initflow.Images, ctor: "newImagesStage(", covered: true, self: true,
 		build: func(e *initEngine) initflow.Stage { return newImagesStage(e) }},
+	{stage: initflow.CatalogImages, ctor: "newCatalogImagesStage(", self: true,
+		build: func(e *initEngine) initflow.Stage { return newCatalogImagesStage(e) }},
 	{stage: initflow.Installation2, ctor: "newInstallation2Stage(", covered: true, self: true,
 		build: func(e *initEngine) initflow.Stage { return newInstallation2Stage(e) }},
 	{stage: initflow.Secrets, ctor: "newSecretsStage(", noYes: true,
