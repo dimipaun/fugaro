@@ -15,7 +15,7 @@ consumer is still the one credential the coordinator's reads spend.
 
 **Amended 2026-11-10 (owner ruling): S3 is superseded by the secrets-brokering proxy chain.** The run-token
 slice S3 was parked "until a push and pull-request proxy exists"; that proxy is the B1 chain of
-[docs/secrets-brokering](../secrets-brokering/), under which no run holds a Bitbucket token at all, so a
+[docs/secrets-brokering](../secrets-brokering/), under which no run on a repository the published block admits holds a Bitbucket token, so a
 service-minted run token is no longer wanted. S3 (T3.0 to T3.8, Checks 147 and 148, the run consumer) stays in
 the plan as history and is not built. **Kept:** S0 to S2, the coordinator's read path through the service's
 read consumer, with T2.6 (the runbook), T2.11 (the SECURITY.md text) and owner Checks 145 and 149.
@@ -37,10 +37,9 @@ unwritten, and D1962 says it is written next, with U14 and U15 marked UNVERIFIED
 held until Check 145 runs.
 
 **One precision on the ruling above.** "No run holds a Bitbucket token" is true of the run's *git
-traffic*, and the proxy that gives it that is live in the released 0.22.0 — a node that publishes
-`proxy: true` proxies its runs today. The **job** still holds the token until the flip: the empty
-`config.ProxiedGitSecretNames` is the mount and accessor drop, so a proxied job keeps its
-`bitbucket-token` secret, one read of the runner's `/proc` away.
+traffic*, and the proxy that gives it that is live in the released 0.22.0 — a repository the published
+block admits is proxied. The flip (`config.ProxiedGitSecretNames`) has since taken the mount and accessor off a
+proxied job; a Bitbucket job outside `allow_repos` still mounts the token, one read of the runner's `/proc` away.
 
 **Amended 2026-10-26, after #1104:**
 

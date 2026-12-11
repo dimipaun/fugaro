@@ -409,14 +409,10 @@ func followUpsRepoSpec(lc *localcfg.Config, repo, kind string, getenv func(strin
 // followUpsParentRead): the service mints a read-only token for the one
 // repository, this machine holds no App key at all, and no Secret Manager value
 // is read for a read as ordinary as this one (C2.2, D145; SECURITY.md). A
-// session whose installation publishes no service has no such path and gets the
-// shared seam's own refusal, which names this command (followUpsKeyRead). A
-// person's own terminal takes neither: it resolves the credential
-// repoProviderEnv supplies -- the repository's config App ID with the
-// environment as the fallback and the override, and the App key or the
-// project's Bitbucket token read through the seam the catalog build reads it
-// through -- and opens the provider with it. Either way the value reaches the
-// provider opened below and nothing else.
+// session whose installation publishes no service has no such path and, like a
+// person's own terminal, goes through repoProviderEnv and openRepoProvider,
+// which reach the service for the read and read no key: where the service does
+// not serve the repository they fail with errNoServiceFor.
 func followUpsProvider(ctx context.Context, env *cloudEnv, repo, kind string, warn io.Writer, stdinTerminal bool) (gitprov.Provider, error) {
 	if agentMarker(os.Getenv, stdinTerminal) != "" && configuredCredentialsServiceURL(env.lc) != "" {
 		return openFollowUpsServiceProvider(ctx, env, kind, repo)

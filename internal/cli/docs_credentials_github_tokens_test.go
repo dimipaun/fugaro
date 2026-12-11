@@ -85,7 +85,10 @@ func TestDocsGitProvidersStateWhatReachesTheAgentExactly(t *testing.T) {
 		// Git goes through the service, and release 1 removes no mount.
 		"**Git operations go through the credentials service, but release 1 removes no mount.**",
 		"**On a Bitbucket repository the published block admits, the run holds no token.**",
-		"remain until release 2, and nothing reads them",
+		"remain until release 2. No service-path reader uses them",
+		"a Bitbucket job outside `allow_repos` still mounts and uses its token",
+		"This is a **known limit** of the Bitbucket path",
+		"as `FUGARO_GIT_TOKEN` by the credential helper below",
 		"the published node's `bitbucket_token.proxy` field remains",
 		"`project_secrets.bitbucket-token.proxy` is gone",
 		"never the App's private key and never another repository's token",
@@ -206,10 +209,13 @@ func TestSecurityMdStatesTheAppKeyIsTheServicesWhenTheServiceIsOn(t *testing.T) 
 		// review of this round, which is a reader's map to the wrong place.
 		"the residual in \"What one run's agent can reach\" below",
 		"no code path in the job mints a token or reads the App key **when the job's environment names the service**",
-		// What is true of an installation that has NOT opted in, which is the
-		// half the retired sentence was reaching for: no variable is set
-		// there, and its jobs mint in-job exactly as before.
-		"On a repository whose root has not been re-applied with the switch on, no variable is set and the job reads the App key and mints in-job exactly as it did before the service existed.",
+		// A job whose environment names no service reads no key.
+		"A job whose environment names no service fails at bootstrap naming `FUGARO_CREDENTIALS_SERVICE_URL`; it reads no key.",
+		// The mounts stay until release 2, and the Bitbucket limit with them.
+		"No service-path reader uses them",
+		"a Bitbucket job outside `allow_repos` still mounts and uses its token",
+		"the agent gets the long-lived token's own value as `FUGARO_GIT_TOKEN`",
+		"a **known limit** until that repository is admitted",
 	} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("SECURITY.md does not say %q: with the credentials service on the App's key is the service's and the run's token is minted by it (D145), and this document is where a reader is told what that reaches", want)
