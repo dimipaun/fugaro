@@ -926,8 +926,8 @@ func (e *cloudEnv) serviceReadTarget(repo string) (url, appID string, err error)
 //
 // The forge the read is made at is the repository entry's provider and nothing
 // else: a Bitbucket repository has no App and no GitHub file at all, so it is
-// read through the service's Bitbucket read path and the Bitbucket API
-// (bitbucket.ServiceReadTokens and bitbucket.Provider.Contents), and a
+// read through the service's Bitbucket person proxy
+// (bitbucket.PersonProxy), and a
 // repository whose entry names github — or names no provider — is read exactly
 // as it was before there was more than one.
 func serviceReadAtTheForge(ctx context.Context, e *cloudEnv, repo, ref string) ([]byte, error) {
@@ -957,11 +957,7 @@ func serviceReadAtTheForge(ctx context.Context, e *cloudEnv, repo, ref string) (
 		if !ok {
 			return nil, fmt.Errorf("cannot read %s's fugaro.yaml at %s: %s is not a repository in owner/name form", repo, oneLineCLI(ref), oneLineCLI(repo))
 		}
-		p, err := bitbucket.New(bitbucket.Options{
-			Workspace: owner, Slug: name,
-			BaseURL: bitbucketAPIURL, HTTP: bitbucketAPIClient,
-			TokenSource: (&bitbucket.ServiceReadTokens{URL: url, IDToken: present, AlternateIDToken: alternate, HTTP: bitbucketAPIClient}).Repo(repo),
-		})
+		p, err := personProxyProvider(url, owner, name, present)
 		if err != nil {
 			return nil, err
 		}

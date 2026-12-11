@@ -336,7 +336,7 @@ func TestEnrolledReposNameTheFix(t *testing.T) {
 		}
 	})
 
-	t.Run("no Bitbucket read consumer", func(t *testing.T) {
+	t.Run("Bitbucket service cannot answer", func(t *testing.T) {
 		url := startEnrolledMintRefusal(t, http.StatusServiceUnavailable, "state_unavailable")
 		setReviewReadIdentity(t)
 		lc := enrolledLC(map[string]localcfg.Repo{
@@ -346,8 +346,9 @@ func TestEnrolledReposNameTheFix(t *testing.T) {
 		stubEnrolledRead(t, nil, enrolledProvider)
 		views, _ := readEnrolledRepos(context.Background(), enrolledIn{LC: lc})
 		reason := onlyView(t, views).Unread
-		// The one unavailable state a reader fixes itself (BB2, F21).
-		for _, want := range []string{"Bitbucket read consumer", "fugaro creds set bitbucket-read-consumer"} {
+		// A person's Bitbucket read goes through the proxy (D3903): there is no
+		// read consumer to set, so the service's state is the fix.
+		for _, want := range []string{"could not mint this read", "fugaro doctor"} {
 			if !strings.Contains(reason, want) {
 				t.Errorf("the reason %q does not name %q", reason, want)
 			}
