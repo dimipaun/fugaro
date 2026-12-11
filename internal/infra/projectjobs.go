@@ -1491,6 +1491,11 @@ func projectJobSecrets(lc *localcfg.Config, profile string, env map[string]strin
 // derived as it was derived before the flip (D147).
 func projectJobMounts(lc *localcfg.Config, profile string, pr config.JobProfile, account string, secretEnv, env map[string]string, served bool) (map[string]string, error) {
 	mounts := maps.Clone(secretEnv)
+	for v, logical := range mounts {
+		if config.IsServiceHeldSecretName(logical) {
+			delete(mounts, v)
+		}
+	}
 	if served {
 		for v := range mounts {
 			if config.IsSharedJobServedModelEnv(v) {

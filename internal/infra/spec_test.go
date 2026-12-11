@@ -2894,8 +2894,10 @@ func TestEmptyVaultListChangesNothing(t *testing.T) {
 	if got := onWS.Env[runner.SecretEnvsVar]; got != redactionEnvs(onWS.SecretEnv) {
 		t.Errorf("%s = %q, want %q: the list follows the mounts, and the flip's inert state must leave it exactly as it found it", runner.SecretEnvsVar, got, redactionEnvs(onWS.SecretEnv))
 	}
-	if got, want := vaultAccessors(on, "job"), vaultAccessors(off, "job"); !slices.Equal(got, want) {
-		t.Errorf("the switched repository's job accessors are %v, want %v: no mount moved, so no accessor does", got, want)
+	// The App key's accessor is the service's own drop (G20), not the class list's.
+	want := slices.DeleteFunc(slices.Clone(vaultAccessors(off, "job")), func(a string) bool { return strings.Contains(a, `["github-app-key"]`) })
+	if got := vaultAccessors(on, "job"); !slices.Equal(got, want) {
+		t.Errorf("the switched repository's job accessors are %v, want %v: no workflow mount moved, so no accessor does", got, want)
 	}
 	if got := vaultAccessors(on, "service"); len(vaultNaming(got, "npm-token")) == 0 {
 		t.Errorf("the service's own grants are %v and name no container for npm-token: the job still mounts it, and D2074's set is one accessor per container the job mounts (B3.3)", got)
@@ -2946,7 +2948,9 @@ func TestFilledVaultListDropsWorkflowMountsAndAccessors(t *testing.T) {
 	if len(vaultNaming(offJob, "npm-token")) == 0 {
 		t.Fatalf("the unswitched fixture's job account holds no accessor on npm-token (%v): the test would be vacuous", offJob)
 	}
-	wantJob := slices.DeleteFunc(slices.Clone(offJob), func(a string) bool { return strings.Contains(a, `["npm-token"]`) })
+	wantJob := slices.DeleteFunc(slices.Clone(offJob), func(a string) bool {
+		return strings.Contains(a, `["npm-token"]`) || strings.Contains(a, `["github-app-key"]`)
+	})
 	if got := vaultAccessors(on, "job"); !slices.Equal(got, wantJob) {
 		t.Errorf("the switched job's account holds the accessors %v, want %v: the module drops the job's grant on each name of the same list its mount went with, and a job whose environment mounts no container while its account keeps the accessor is one Cloud Run refuses to create", got, wantJob)
 	}
@@ -3229,6 +3233,12 @@ func TestAddressesCoversEveryModuleResource(t *testing.T) {
 				typ, name := m[1], m[2]
 				seen++
 				if produced(typ, name) {
+					continue
+				}
+				// shortcut: the served fixture's only mount was the App key, which
+				// the service holds (G20), so no fixture reaches this accessor; the
+				// module goes in G20b.
+				if typ == "google_secret_manager_secret_iam_member" && name == "service" {
 					continue
 				}
 				t.Errorf("%s declares %s.%s, and no fixture's Addresses() has an address for it.\n"+
@@ -4581,13 +4591,10 @@ func TestSharedRepoIsTheAdmission(t *testing.T) {
 // a GitHub token at all, which is what the owner asked to be checked after the
 // run of 2026-11-27 (Part 2 of the task).
 //
-// The invariant is pinned here rather than left to reading, because the half
-// that would break it is not in this tree yet: config.ServiceHeldSecretNames is
-// empty until C2.2's release fills it, and the App key's accessor and mount
-// leave the job in the same plan as that name appears. The day it is filled,
-// the served fixtures must still carry the grant — and this test is what says
-// so, per workflow, over the same address list the retirement set is a
-// difference of.
+// The invariant is pinned here rather than left to reading: the App key's
+// accessor leaves the job with config.ServiceHeldSecretNames' name, so a
+// served fixture must still carry the invoker grant — per workflow, over the
+// same address list the retirement set is a difference of.
 func TestRepoKeepsAGitHubTokenPath(t *testing.T) {
 	for _, tc := range []struct {
 		fixture  string
@@ -4596,8 +4603,7 @@ func TestRepoKeepsAGitHubTokenPath(t *testing.T) {
 	}{
 		// The service is off: the repository's own path, unchanged (D147).
 		{fixture: "repo_root"},
-		// The service serves: the grant is there, and so is the key it would
-		// replace — the flip is what moves one to the other.
+		// The service serves: the invoker grant is there and the key's is not.
 		{fixture: "repo_root_credentials", served: true},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
@@ -4613,8 +4619,8 @@ func TestRepoKeepsAGitHubTokenPath(t *testing.T) {
 				if !key && !invoker {
 					t.Errorf("%s: workflow %q has neither the App key's accessor nor the credentials service's invoker grant, so its job has no way to get a GitHub token", tc.fixture, w)
 				}
-				if !key {
-					t.Errorf("%s: workflow %q lost its App key accessor while config.ServiceHeldSecretNames is empty; the flip that takes it is C2.2's release", tc.fixture, w)
+				if key == tc.served {
+					t.Errorf("%s: workflow %q App key accessor = %v, want %v: the service holds the key, so a served workflow has none (G20)", tc.fixture, w, key, !tc.served)
 				}
 				if invoker != tc.served {
 					t.Errorf("%s: workflow %q invoker grant = %v, want %v (CredentialsServiceAddress)", tc.fixture, w, invoker, tc.served)

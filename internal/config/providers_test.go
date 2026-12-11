@@ -459,33 +459,14 @@ func TestIsModelSecretEnv(t *testing.T) {
 	}
 }
 
-// TestServiceHeldSecretNamesAreEmptyUntilTheJobGivesTheAppKeyUp pins the value
-// of the switch C2.3 turns (review finding F1, 2026-10-21): the list is empty
-// on this branch, and the GitHub App's private key is the one name that belongs
-// in it.
-//
-// Empty, because the job still reads the key: C2.1 gives the service the key
-// and C2.2 is what makes the runner fetch the run's installation tokens instead
-// of reading FUGARO_GITHUB_APP_PRIVATE_KEY. With the name in the list before
-// that, the job loses its accessor (modules/workflow/sa.tf) while its container
-// still mounts the key (job.tf) — a job Cloud Run refuses to create, which
-// fails every GitHub run of an installation that opted in.
-//
-// The mutation is the list, in either direction: filled early it is that break,
-// and emptied after C2.2 lands it leaves the job's accessor on a key the
-// service holds. When C2.2 lands this test becomes what it was: exactly one
-// entry, the reserved name of the App key and not a second spelling of it — a
-// rename of the reserved key that left this list behind would drop the accessor
-// of a name no job mounts while the renamed one kept it.
-func TestServiceHeldSecretNamesAreEmptyUntilTheJobGivesTheAppKeyUp(t *testing.T) {
-	if len(ServiceHeldSecretNames) != 0 {
-		t.Fatalf("ServiceHeldSecretNames = %v, want none: the job gives the GitHub App's private key up in C2.2's release, with the runner's fetch, never before (review finding F1)", ServiceHeldSecretNames)
+// TestServiceHeldSecretNamesHoldTheAppKey pins the switch G20 turned: the list
+// is exactly the App key's reserved name, so no job mounts it and a rename of
+// the reserved key cannot leave the list behind.
+func TestServiceHeldSecretNamesHoldTheAppKey(t *testing.T) {
+	if len(ServiceHeldSecretNames) != 1 || ServiceHeldSecretNames[0] != GitHubAppKeySecret {
+		t.Fatalf("ServiceHeldSecretNames = %v, want [%s]", ServiceHeldSecretNames, GitHubAppKeySecret)
 	}
-	env, ok := ReservedSecrets[GitHubAppKeySecret]
-	if !ok {
-		t.Fatalf("ReservedSecrets has no %q: the name this list will drop the job's accessor for is not a reserved name at all", GitHubAppKeySecret)
-	}
-	if env != "FUGARO_GITHUB_APP_PRIVATE_KEY" {
+	if env := ReservedSecrets[GitHubAppKeySecret]; env != "FUGARO_GITHUB_APP_PRIVATE_KEY" {
 		t.Errorf("ReservedSecrets[%s] = %q, want the App key's mount variable", GitHubAppKeySecret, env)
 	}
 }
@@ -494,13 +475,6 @@ func TestServiceHeldSecretNamesAreEmptyUntilTheJobGivesTheAppKeyUp(t *testing.T)
 // name the service holds for every job of an installation that opted in,
 // whatever variable the job mounts it as — the GitHub App's private key.
 //
-// The list is empty on this branch (review finding F1), so its rows are false
-// here and true in the subtest that fills it — the state C2.2's release puts
-// the tree in. Both are asserted: the shipped value is what an opted-in
-// installation lives with today, and the filled one is what the flip must
-// produce. The mutation is dropping the clause: a filled list's names would
-// keep the accessor C2.3 exists to take away.
-//
 // D145's exceptions must stay false either way: Bitbucket's token and a
 // workflow's own secret are not the service's to hold.
 func TestIsServiceHeldSecretName(t *testing.T) {
@@ -508,9 +482,7 @@ func TestIsServiceHeldSecretName(t *testing.T) {
 		name string
 		want bool
 	}{
-		// Not until C2.2's release fills the list — the job keeps the accessor
-		// it needs to read the key.
-		{GitHubAppKeySecret, false},
+		{GitHubAppKeySecret, true},
 		{BitbucketSecret, false},
 		{"npm-token", false},
 		{"some-provider-key", false},
@@ -519,25 +491,6 @@ func TestIsServiceHeldSecretName(t *testing.T) {
 	} {
 		if got := IsServiceHeldSecretName(tc.name); got != tc.want {
 			t.Errorf("IsServiceHeldSecretName(%q) = %v, want %v", tc.name, got, tc.want)
-		}
-	}
-
-	// C2.2's release, simulated: the App key joins the list and the name clause
-	// decides on its own, whatever variable the entry carries.
-	ServiceHeldSecretNames = []string{GitHubAppKeySecret}
-	t.Cleanup(func() { ServiceHeldSecretNames = []string{} })
-	for _, tc := range []struct {
-		name string
-		want bool
-	}{
-		{GitHubAppKeySecret, true},
-		// A filled list still says nothing about the other credentials.
-		{BitbucketSecret, false},
-		{"npm-token", false},
-		{ClaudeOAuthToken, false},
-	} {
-		if got := IsServiceHeldSecretName(tc.name); got != tc.want {
-			t.Errorf("with the App key in ServiceHeldSecretNames: IsServiceHeldSecretName(%q) = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

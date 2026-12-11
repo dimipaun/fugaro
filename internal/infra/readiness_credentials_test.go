@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -37,8 +38,9 @@ const credentialsServiceAccount = "fugaro-credentials@proj-1234.iam.gserviceacco
 // put it back.
 func serviceHoldsTheAppKey(t *testing.T) {
 	t.Helper()
+	prev := config.ServiceHeldSecretNames
 	config.ServiceHeldSecretNames = []string{config.GitHubAppKeySecret}
-	t.Cleanup(func() { config.ServiceHeldSecretNames = []string{} })
+	t.Cleanup(func() { config.ServiceHeldSecretNames = prev })
 }
 
 // seedRepoReady stores the fixture's secrets and image, so that nothing but
@@ -57,4 +59,32 @@ func seedRepoReady(t *testing.T, f *cloud, spec RepoSpec, skip ...string) {
 	f.ar.AddRepository("proj-1234", "us-east5", spec.Registry.RepositoryID, with(managed, gcp.LabelRepo, spec.Label))
 	f.ar.SetTag("proj-1234", "us-east5", spec.Registry.RepositoryID,
 		strings.TrimSuffix(strings.TrimPrefix(web.Image, spec.RegistryPath+"/"), ":latest"), "latest")
+}
+
+// TestReadinessPlansAServedJobWithNoAppKeyVersion: the App key is the
+// service's (G20), so a job it serves is planned when the container holds no
+// version, as `fugaro secrets set github-app-key` writes the bundle only.
+func TestReadinessPlansAServedJobWithNoAppKeyVersion(t *testing.T) {
+	f := newCloud(t)
+	spec := repoRootFixtureSpec(t, "repo_root_credentials")
+	if _, ok := spec.Secrets[config.GitHubAppKeySecret]; !ok {
+		t.Fatalf("the spec holds no %s container (%v): the test would be vacuous", config.GitHubAppKeySecret, spec.Secrets)
+	}
+	seedRepoReady(t, f, spec, config.GitHubAppKeySecret)
+	_, ex, err := DiscoverRepo(context.Background(), f.c, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, missing, err := Readiness(context.Background(), f.c, spec, ex, false, "update")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range missing {
+		if m.Kind != MissingImage {
+			t.Errorf("missing %v: a served job waits on no App key version", m)
+		}
+	}
+	if _, mounted := got.Workflows["web"].SecretEnv["FUGARO_GITHUB_APP_PRIVATE_KEY"]; mounted {
+		t.Errorf("the served job still mounts the App key: %v", got.Workflows["web"].SecretEnv)
+	}
 }

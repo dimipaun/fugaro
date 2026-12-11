@@ -852,8 +852,8 @@ func TestSecurityMdNamesTheCredentialsServicesKnownLimits(t *testing.T) {
 		// writes no audit line yet" was a limit that had closed and a sentence that
 		// was false. What the audit log records is stated where it belongs, in the
 		// service's own section above, and Check 96's test holds it to the code.
-		// ServiceHeldSecretNames is empty, so the App key does not move.
-		"the GitHub App key does not move off the job in this release",
+		// ServiceHeldSecretNames holds the App key (G20).
+		"the GitHub App key is not in a run's job",
 		"config.ServiceHeldSecretNames",
 		// The launch-side allow-list check is the service's, not the
 		// launcher's.
@@ -918,10 +918,6 @@ func TestSecurityMdNamesTheCredentialsServicesKnownLimits(t *testing.T) {
 		"a repository's build still reads its mounts on this tree",
 		"nothing hands a repository's build request the URL",
 		"the build's own copy of the git credential and of the workflow build secrets is still there",
-		// And the App key's own limit stays: the mount and the grant are
-		// still there, the runner just no longer reads the key.
-		"the release after the owner's live Check 96 proves the deployed service mints",
-		"no longer reads the key and mints at the service instead",
 		// KS4's own limit (D3003, R11): the service checks the route for
 		// every caller, and the cap is still the gateway's, so a call an
 		// agent builds itself and posts to the provider route directly is

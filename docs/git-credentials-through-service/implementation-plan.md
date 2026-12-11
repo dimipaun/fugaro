@@ -4,7 +4,7 @@
 
 This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md), which wins where they differ. D3900–D3908 were answered by the owner on 2026-12-09 and D3909–D3910 on 2026-12-10; D3903 and D3908 are not the recommendation (person Bitbucket reads go through the proxy and the read consumer goes; the act route carries state saves too); D3900 (Bitbucket only) and D3907 (the operators) were amended after review and confirmed.
 
-Two releases (D3906): **release 1** (G1–G16b, G25) moves every reader and writer onto the service and copies stored values into its bundle, leaving the App key's mounts and the Secret Manager copies in place, unread; **release 2** (G20–G24) removes them, the read consumer and the git names of `secrets set`.
+Two releases (D3906): **release 1** (G1–G16b, G20, G20d, G25) moves every reader and writer onto the service, copies stored values into its bundle and takes the App key's mount and accessor off every job (the owner's ruling of 2026-12-12: older installations rebuild their job images eagerly, which `fugaro update` does on the release's base image); the Secret Manager copies stay in place, unread; **release 2** (G20b, G20c, G20e, G21–G24) removes them, the read consumer and the git names of `secrets set`.
 
 ## Conventions every task follows
 
@@ -297,19 +297,19 @@ Two releases (D3906): **release 1** (G1–G16b, G25) moves every reader and writ
 - Commit: `docs: release 1 notes, skills, rules and checks`.
 - Reviewer tier: opus, independent review.
 
-## Slice 3 (release 2): the old copies go
+## Slice 3 (release 2, except G20 and G20d): the old copies go
 
-### G20: no job mounts the App key (tier large)
+### G20: no job mounts the App key, release 1 (tier large)
 - Acceptance: `ServiceHeldSecretNames` holds `github-app-key`; `modules/project` mounts and grants it nowhere; the project-job root test and its guard agree (F18, R1).
 - Files: `internal/config/providers.go`, `internal/config/providers_test.go`, `deploy/terraform/gcp/modules/project/sa.tf`, `deploy/terraform/gcp/roots/installation/tests/project_job.tftest.hcl`, `deploy/terraform/terraform_test.go`.
 - Tests: `TestServiceHeldSecretNamesHoldTheAppKey` (replacing `TestServiceHeldSecretNamesAreEmptyUntilTheJobGivesTheAppKeyUp`), `TestProjectJobTftestAppKeyNameIsTheOneInternalInfraWrites` (rewritten), the installation root's `terraform test`.
 - Command: `go test ./internal/config/ ./deploy/terraform/ -run 'TestServiceHeldSecretNames|TestProjectJobTftest' -count=1 && (cd deploy/terraform/gcp/roots/installation && terraform test) && terraform fmt -check -recursive deploy/terraform`.
 - Red step: `TestServiceHeldSecretNamesHoldTheAppKey` fails while the list is empty.
-- Depends on: G10, G11, G16b (release 1 shipped).
-- Commit: `infra: no job mounts the App key`.
+- Depends on: G10, G11, G16b (merged; the ruling of 2026-12-12 pulls G20 into release 1).
+- Commit: `infra: no job mounts the App key (release 1)`.
 - Reviewer tier: opus, independent review.
 
-### G20d: the App key's docs and rules, release 2 (tier small)
+### G20d: the App key's docs and rules, release 1 (tier small)
 - Acceptance: `projectjobs_test.go`'s mount cases, `.claude/rules/credentials-service.md` and `docs/git-providers.md`'s pinned sentences (`heldSecretsListNamesTheAppKey`) say no job holds the key.
 - Files: `internal/infra/projectjobs_test.go`, `.claude/rules/credentials-service.md`, `docs/git-providers.md`.
 - Tests: `projectjobs_test.go`'s mount cases, the Docs filter.
@@ -429,9 +429,9 @@ Two releases (D3906): **release 1** (G1–G16b, G25) moves every reader and writ
 | 3 | G6, G8, G9, G10b, G13c |
 | 4 | G10 |
 | 5 | G16a |
-| 6 | G16b (release 1 cut after it) |
-| 7 | G20, G20c, G22c, G24 |
-| 8 | G20d, G20e, G22a, G24b |
+| 6 | G16b, G20 |
+| 7 | G20c, G20d (release 1 cut after it), G22c, G24 |
+| 8 | G20e, G22a, G24b |
 | 9 | G20b, G21, G22b |
 | 10 | G23 |
 

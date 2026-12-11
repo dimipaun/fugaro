@@ -2,6 +2,7 @@ package infra
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -290,35 +291,24 @@ func sortedJobNames(jobs map[string]ProjectJob) []string { return slices.Sorted(
 // service serves".
 const projectJobRepoReadyLC = "  acme/webapp: { provider: github, base_branch: main, workflows: [web], github_app_id: \"123456789\" }\n"
 
-// TestFilledSharedJobListKeepsTheAppKey is the other half of B5.7's flip, and
-// it is G22 read as a test: the GitHub App's private key is
-// config.ServiceHeldSecretNames' name and not this list's, so filling the
-// shared-job class list leaves the App key's mount and the accessor that goes
-// with it exactly where they were. A shared job that gave the key up before the
-// runner stopped reading FUGARO_GITHUB_APP_PRIVATE_KEY is a job whose every
-// GitHub run dies in the credential — the reason that list is still empty
-// (#907, C2.3).
-func TestFilledSharedJobListKeepsTheAppKey(t *testing.T) {
-	if !config.SharedJobServesClass(config.SharedJobClassModel) {
-		t.Fatalf("config.SharedJobServedClasses = %v and does not carry %q: this is B5.7's filled state, and the empty list keeps everything by definition", config.SharedJobServedClasses, config.SharedJobClassModel)
-	}
-	if config.IsServiceHeldSecretName(config.GitHubAppKeySecret) {
-		t.Fatalf("config.ServiceHeldSecretNames = %v names the App key: its drop is that list's own flip (#907), and this test is about the App key staying while only the model class leaves (G22)", config.ServiceHeldSecretNames)
+// TestSharedJobMountsNoAppKey is G20: the App key is config.ServiceHeldSecretNames'
+// name, so no shared job mounts it however the profile lists it, and the
+// redaction list names nothing the job does not mount.
+func TestSharedJobMountsNoAppKey(t *testing.T) {
+	if !config.IsServiceHeldSecretName(config.GitHubAppKeySecret) {
+		t.Fatalf("config.ServiceHeldSecretNames = %v does not name the App key", config.ServiceHeldSecretNames)
 	}
 	tail := m5Additions + projectProfilesLCBlock
-	on := projectJobsFor(t, m4LocalConfig+projectJobRepoReadyLC+tail+credentialsServiceLCBlock)
-	key := config.ReservedSecrets[config.GitHubAppKeySecret]
-	for jobName, job := range on {
-		logical, mounted := job.SecretEnv[key]
-		if !mounted {
-			t.Errorf("the served job %s mounts no %s (%v): the App key is served by no list this release fills, so its accessor and its mount stay together (G22, #907)", jobName, key, job.SecretEnv)
-			continue
-		}
-		if logical != config.GitHubAppKeySecret {
-			t.Errorf("the served job %s mounts %s from %s, want %s", jobName, key, logical, config.GitHubAppKeySecret)
-		}
-		if got := job.Env[runner.SecretEnvsVar]; !strings.Contains(got, key) {
-			t.Errorf("the served job %s = %q does not name %s: the mount is still there, and a mounted secret left off the redaction list is one the run would print", jobName, runner.SecretEnvsVar, key)
+	for _, lc := range []string{"", credentialsServiceLCBlock} {
+		jobs := projectJobsFor(t, m4LocalConfig+projectJobRepoReadyLC+tail+lc)
+		key := config.ReservedSecrets[config.GitHubAppKeySecret]
+		for jobName, job := range jobs {
+			if _, mounted := job.SecretEnv[key]; mounted {
+				t.Errorf("the job %s mounts %s (%v): the service holds the App key", jobName, key, job.SecretEnv)
+			}
+			if got := job.Env[runner.SecretEnvsVar]; strings.Contains(got, key) {
+				t.Errorf("the job %s = %q names %s, which it does not mount", jobName, runner.SecretEnvsVar, key)
+			}
 		}
 	}
 }
@@ -362,9 +352,7 @@ func TestProjectJobEnvIsTheInstallationsAlone(t *testing.T) {
 		wantSecrets := map[string]string{}
 		switch j.Profile {
 		case "standard":
-			wantSecrets = map[string]string{"FUGARO_GITHUB_APP_PRIVATE_KEY": "github-app-key", "ANTHROPIC_API_KEY": "anthropic-api-key"}
-		case "heavy":
-			wantSecrets = map[string]string{"FUGARO_GITHUB_APP_PRIVATE_KEY": "github-app-key"}
+			wantSecrets = map[string]string{"ANTHROPIC_API_KEY": "anthropic-api-key"}
 		}
 		if !maps.Equal(j.SecretEnv, wantSecrets) {
 			t.Errorf("job %s mounts %v, want %v", name, j.SecretEnv, wantSecrets)
@@ -1399,8 +1387,8 @@ func TestAccountJobMountsOnlyItsOwnToken(t *testing.T) {
 		if got := j.SecretEnv[v]; got != wantSecret {
 			t.Errorf("job %s mounts %s = %q, want %q", name, v, got, wantSecret)
 		}
-		if got := j.SecretEnv[config.ReservedSecrets["github-app-key"]]; got != "github-app-key" {
-			t.Errorf("job %s mounts github-app-key = %q, want the profile's own mount beside its account's token", name, got)
+		if got, ok := j.SecretEnv[config.ReservedSecrets["github-app-key"]]; ok {
+			t.Errorf("job %s mounts the App key (%q): no job does (G20)", name, got)
 		}
 	}
 }
@@ -1459,11 +1447,10 @@ project_secrets:
 profiles:
   standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, allow_repos: [github/acme/webapp], claude_accounts: [acme-personal], secrets: [github-app-key] }
 `
-	appKey := config.ReservedSecrets["github-app-key"]
 	one := projectJobsFor(t, m4LocalConfig+projectJobRepoLC+m5Additions+namedOnly)
 	want := map[string]string{
-		gcp.ProjectJobName("standard", "github", ""):              appKey,
-		gcp.ProjectJobName("standard", "github", "acme-personal"): v + "," + appKey,
+		gcp.ProjectJobName("standard", "github", ""):              "",
+		gcp.ProjectJobName("standard", "github", "acme-personal"): v,
 	}
 	if len(one) != len(want) {
 		t.Fatalf("the profile listed acme-personal alone and deployed %v, want its two jobs", sortedJobNames(one))
@@ -1848,31 +1835,26 @@ func reviewWantNames() []string {
 // Mutation (run, restore): fold a secret name into projectStem, which moves
 // every job the moment a profile's mounts change.
 func TestJobNameIndependentOfSecretEnv(t *testing.T) {
-	// The same profile and the same accounts, mounted differently: the second
-	// config mounts no github-app-key at all, so the two deploy jobs whose
-	// secret_env differs and whose names must not.
-	const bare = `claude_accounts:
-  acme-personal: { allow_data_to: [acme/webapp] }
-project_secrets:
-  claude-oauth-token: { allow_data_to: [acme/webapp] }
-profiles:
-  standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, allow_repos: [github/acme/webapp], claude_accounts: [acme-personal, default] }
+	// The App key is mounted by no job (G20), so the mount that differs is the
+	// Anthropic key's, on a profile with no accounts.
+	const profile = `profiles:
+  standard: { provider: github, cpu: 2, memory: 8Gi, timeout_class: 6h, allow_repos: [github/acme/webapp]%s }
 `
-	one := projectJobsFor(t, m4LocalConfig+projectJobRepoLC+m5Additions+projectAccountAxisLC)
-	two := projectJobsFor(t, m4LocalConfig+projectJobRepoLC+m5Additions+bare)
+	one := projectJobsFor(t, m4LocalConfig+projectJobRepoLC+m5Additions+"project_secrets:\n  anthropic-api-key: { allow_data_to: [acme/webapp] }\n"+fmt.Sprintf(profile, ", secrets: [anthropic-api-key]"))
+	two := projectJobsFor(t, m4LocalConfig+projectJobRepoLC+m5Additions+fmt.Sprintf(profile, ""))
 	if !slices.Equal(sortedJobNames(one), sortedJobNames(two)) {
-		t.Fatalf("the jobs moved with the mounts: %v with github-app-key mounted, %v without", sortedJobNames(one), sortedJobNames(two))
+		t.Fatalf("the jobs moved with the mounts: %v with the Anthropic key mounted, %v without", sortedJobNames(one), sortedJobNames(two))
 	}
 	for name, a := range one {
 		b := two[name]
 		if a.ServiceAccount != b.ServiceAccount {
-			t.Errorf("the job %s runs as %s with github-app-key mounted and as %s without", name, a.ServiceAccount.AccountID, b.ServiceAccount.AccountID)
+			t.Errorf("the job %s runs as %s with the Anthropic key mounted and as %s without", name, a.ServiceAccount.AccountID, b.ServiceAccount.AccountID)
 		}
-		if _, mounted := a.SecretEnv[config.ReservedSecrets["github-app-key"]]; !mounted {
-			t.Errorf("the fixture no longer mounts github-app-key, so the two jobs' secret_env no longer differ")
+		if _, mounted := a.SecretEnv["ANTHROPIC_API_KEY"]; !mounted {
+			t.Errorf("the fixture no longer mounts the Anthropic key, so the two jobs' secret_env no longer differ")
 		}
-		if _, mounted := b.SecretEnv[config.ReservedSecrets["github-app-key"]]; mounted {
-			t.Errorf("the second fixture mounts github-app-key too, so this test compares nothing")
+		if _, mounted := b.SecretEnv["ANTHROPIC_API_KEY"]; mounted {
+			t.Errorf("the second fixture mounts the Anthropic key too, so this test compares nothing")
 		}
 		// No secret's name is part of the job's name or its service account:
 		// removing the token entry later cannot move either.
@@ -2317,8 +2299,7 @@ func reviewAccount(account string) string {
 
 // TestReviewJobVariantMountsNoAppKey is CSR7's red step: the review-only
 // variant of a project job mounts no github-app-key, while the coding job of
-// the same (profile, provider, account) triple keeps the key it has always
-// mounted. The variant is the container that runs a test from the head under
+// the same (profile, provider, account) triple mounts it nowhere either (G20). The variant is the container that runs a test from the head under
 // review (design docs/cloud-senior-review D885), so an App key in its
 // environment is a credential the code under review can read.
 //
@@ -2330,14 +2311,12 @@ func TestReviewJobVariantMountsNoAppKey(t *testing.T) {
 	if len(review) == 0 {
 		t.Fatalf("no review variant was built for an installation whose profiles serve accounts: there is no variant, and the only job the axis knows mounts the key")
 	}
-	var mounted int
-	for _, j := range coding {
-		if j.SecretEnv[config.ReservedSecrets[config.GitHubAppKeySecret]] == config.GitHubAppKeySecret {
-			mounted++
+	for name, j := range coding {
+		for env, secret := range j.SecretEnv {
+			if secret == config.GitHubAppKeySecret {
+				t.Errorf("the coding job %s mounts the App key as %s: no job does (G20)", name, env)
+			}
 		}
-	}
-	if mounted != len(coding) {
-		t.Fatalf("%d of %d coding jobs mount the App key: this test's contrast is gone (the golden and the Terraform test hold that mount)", mounted, len(coding))
 	}
 	for name, j := range review {
 		for env, secret := range j.SecretEnv {
@@ -2469,16 +2448,16 @@ func TestReviewJobVariantCarriesNoVertexGrant(t *testing.T) {
 	}
 }
 
-// TestSharedProjectJobKeepsItsAppKey is this task's other half: adding the
-// variant does not narrow an existing job. Every coding job of the axis still
-// mounts the App key exactly as it did, under the same service account and with
-// the same conditions, so an installation that converges deploys a second job
+// TestSharedProjectJobsKeepNarrowedMountsAndIdentity is this task's other half:
+// adding the variant does not move an existing job. Every coding job of the
+// axis mounts no App key (G20), under the same service account and with the
+// same conditions, so an installation that converges deploys a second job
 // beside its jobs and moves none of them.
 //
 // Mutation (run, restore): drop the App key from the shared job (or build the
 // variant in place of it instead of beside it) — this test and the Terraform
 // test used by CSR7 both fail.
-func TestSharedProjectJobKeepsItsAppKey(t *testing.T) {
+func TestSharedProjectJobsKeepNarrowedMountsAndIdentity(t *testing.T) {
 	coding := projectJobsFor(t, m4LocalConfig+projectJobRepoLC+m5Additions+projectAccountAxisLC)
 	axis := []string{"", "acme-personal"}
 	if len(coding) != len(axis) {
@@ -2491,8 +2470,8 @@ func TestSharedProjectJobKeepsItsAppKey(t *testing.T) {
 		if !ok {
 			t.Fatalf("the fixture deployed %v, want %s among them", sortedJobNames(coding), name)
 		}
-		if got := j.SecretEnv[config.ReservedSecrets[config.GitHubAppKeySecret]]; got != config.GitHubAppKeySecret {
-			t.Errorf("the shared job %s mounts github-app-key = %q, want %q: this task adds a variant, it does not narrow an existing job", name, got, config.GitHubAppKeySecret)
+		if got, ok := j.SecretEnv[config.ReservedSecrets[config.GitHubAppKeySecret]]; ok {
+			t.Errorf("the shared job %s mounts the App key (%q): no job does (G20)", name, got)
 		}
 		if j.ServiceAccount.AccountID != saID {
 			t.Errorf("the shared job %s runs as %s, want %s", name, j.ServiceAccount.AccountID, saID)

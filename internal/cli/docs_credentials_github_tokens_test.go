@@ -83,9 +83,9 @@ func TestDocsGitProvidersStateWhatReachesTheAgentExactly(t *testing.T) {
 	// document has to be able to rely on.
 	for _, want := range []string{
 		// Git goes through the service, and release 1 removes no mount.
-		"**Git operations go through the credentials service, but release 1 removes no mount.**",
+		"**Git operations go through the credentials service, and no run's job mounts the App key.**",
 		"**On a Bitbucket repository the published block admits, the run holds no token.**",
-		"remain until release 2. No service-path reader uses them",
+		"copy remains until release 2",
 		"a Bitbucket job outside `allow_repos` still mounts and uses its token",
 		"This is a **known limit** of the Bitbucket path",
 		"as `FUGARO_GIT_TOKEN` by the credential helper below",
@@ -207,7 +207,6 @@ func TestSecurityMdStatesTheAppKeyIsTheServicesWhenTheServiceIsOn(t *testing.T) 
 		// "### Known limits" bullet it hands the residual to, so that bullet is
 		// below it and the sentence has to say so — it said "above" until the
 		// review of this round, which is a reader's map to the wrong place.
-		"the residual in \"What one run's agent can reach\" below",
 		"no code path in the job mints a token or reads the App key **when the job's environment names the service**",
 		// A job whose environment names no service reads no key.
 		"A job whose environment names no service fails at bootstrap naming `FUGARO_CREDENTIALS_SERVICE_URL`; it reads no key.",

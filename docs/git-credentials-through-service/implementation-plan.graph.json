@@ -464,7 +464,7 @@
   },
   {
    "id": "G20d",
-   "title": "the App key's docs and rules, release 2",
+   "title": "the App key's docs and rules, release 1",
    "run": null,
    "version": null,
    "tier": "small",
@@ -850,7 +850,7 @@
   {
    "task": "G20",
    "needs": "G16b",
-   "reason": "release 2 follows a shipped release 1"
+   "reason": "the owner's ruling of 2026-12-12 pulls G20 into release 1, after G16b's notes"
   },
   {
    "task": "G21",

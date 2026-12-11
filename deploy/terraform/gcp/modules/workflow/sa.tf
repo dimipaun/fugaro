@@ -85,17 +85,11 @@ locals {
   # TestProxiedGitSecretNamesMatchTheModule pins the proxied list, the local it
   # feeds and the second clause both expressions carry.
   #
-  # The App key's name, and it is EMPTY until the release that also stops the
-  # job reading the key (C2.2, review finding F1): config.ServiceHeldSecretNames
-  # is the switch, this literal is held to it by the guard test, and Go's
-  # internal/infra mirrors the same list. With the name in it and the runner
-  # still reading FUGARO_GITHUB_APP_PRIVATE_KEY, this module would take the
-  # job's accessor away from a container that still mounts the key — a job
-  # Cloud Run refuses to create, so every GitHub run of an installation that
-  # opted in would fail. Until then the job keeps the accessor and the mount,
-  # and a GitHub run works exactly as it did before this file knew about the
-  # service.
-  service_held_secret_names = []
+  # The App key's name: config.ServiceHeldSecretNames is the switch, this
+  # literal is held to it by the guard test, and Go's internal/infra mirrors
+  # the same list. The runner mints at the service, so the job keeps neither
+  # the accessor nor the mount.
+  service_held_secret_names = ["github-app-key"]
 
   # The Bitbucket token's own flip list (B1.8, D500): the logical names of the
   # git credentials the credentials service brokers for a repository the

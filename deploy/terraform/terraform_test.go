@@ -79,28 +79,20 @@ func TestProjectJobTftestTitlesAreTheOnesInternalInfraWrites(t *testing.T) {
 	}
 }
 
-// TestProjectJobTftestAppKeyNameIsTheOneInternalInfraWrites: the tftest run
-// shared_job_mounting_the_app_key_keeps_the_accessor asserts the module's
-// secretAccessor member by the App key's project-wide container name, exactly
-// like the job names and condition titles above — and a name spelled here that
-// internal/infra never writes would make that assertion consistent with itself
-// and with nothing else. The installation's secrets map is where that name
-// comes from (internal/infra/testdata/installation-accounts.tfvars.json's
-// "github-app-key" entry), and internal/infra builds it with
-// gcp.ProjectSecretID from the Fugaro project name.
+// TestProjectJobTftestAppKeyNameIsTheOneInternalInfraWrites: the tftest's
+// secrets map names the App key's project-wide container (the job mounts and is
+// granted nothing of it, G20, so a wrong name would make the "no grant" run
+// pass for the wrong reason: the module would have nothing to drop). The name
+// internal/infra writes is gcp.ProjectSecretID from the Fugaro project name.
 //
 // Mutation (run, restore): change one hex digit of the name in the tftest and
-// this fails; change internal/infra's naming and the tftest's run fails at
-// terraform test time, since the module would grant the name the map holds
-// while the run asserts the literal.
+// this fails.
 func TestProjectJobTftestAppKeyNameIsTheOneInternalInfraWrites(t *testing.T) {
 	const path = "gcp/roots/installation/tests/project_job.tftest.hcl"
 	data, err := fs.ReadFile(FS, path)
 	if err != nil {
 		t.Fatalf("reading %s: %v", path, err)
 	}
-	// The run's own secrets map, so this pairs the literal with the run that
-	// asserts it rather than with any other name in the file.
 	re := regexp.MustCompile(`github-app-key\s*=\s*"([^"]+)"`)
 	matches := re.FindAllStringSubmatch(string(data), -1)
 	if len(matches) == 0 {
@@ -8080,7 +8072,7 @@ func TestSharedJobServedClassesMatchTheModule(t *testing.T) {
 		t.Errorf("%s: is_shared_job_served_model = %s: a mount is served exactly when the class list carries \"model\", the profile's own switch is on (B5.2) and the mount's variable is a model credential — one of the two named ones, or a provider's key under the namespace (KS16)", path, got)
 	}
 	for _, name := range []string{"job_secret_names", "job_mounts"} {
-		if got := local(name); got != "logical if !local.is_shared_job_served_model[env]" {
+		if got := local(name); got != "logical if !local.is_shared_job_served_model[env] && !contains(local.service_held_secret_names, logical)" {
 			t.Errorf("%s: %s = %s, want the served model mounts read off the one local: the accessor and the mount go together (C2.3), and one expression is what keeps them from drifting apart", path, name, got)
 		}
 	}
@@ -9232,5 +9224,31 @@ func TestSecretContainersAreReplicatedInTheRegion(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("the tree's secret containers are\n%s\nwant\n%s\nevery one of them declares the same replication and the same ignore_changes, so a seventh is a decision about where its versions live rather than an extra resource block",
 			strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestProjectModuleHeldNamesMatchConfig holds modules/project's literal to
+// config.ServiceHeldSecretNames and requires both accessor and mount locals to
+// read it, since Terraform cannot ask Go.
+func TestProjectModuleHeldNamesMatchConfig(t *testing.T) {
+	const path = "gcp/modules/project/sa.tf"
+	data, err := fs.ReadFile(FS, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	m := regexp.MustCompile(`service_held_secret_names\s*=\s*\[([^\]]*)\]`).FindStringSubmatch(src)
+	if m == nil {
+		t.Fatalf("%s has no service_held_secret_names literal", path)
+	}
+	var got []string
+	for _, n := range regexp.MustCompile(`"([^"]+)"`).FindAllStringSubmatch(m[1], -1) {
+		got = append(got, n[1])
+	}
+	if !slices.Equal(got, config.ServiceHeldSecretNames) {
+		t.Errorf("%s: service_held_secret_names = %v, want config.ServiceHeldSecretNames %v", path, got, config.ServiceHeldSecretNames)
+	}
+	if n := strings.Count(src, "!contains(local.service_held_secret_names, logical)"); n != 2 {
+		t.Errorf("%s: %d clauses read the held names, want 2 (job_secret_names and job_mounts): a drop on one side is a job Cloud Run refuses or a grant nobody uses", path, n)
 	}
 }
