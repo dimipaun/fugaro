@@ -2,7 +2,7 @@
 
 Checked against `main` at `47b6cf8379`, 2026-12-10, and re-checked after three independent review rounds. Where this disagrees with [spec.md](spec.md), this wins.
 
-**Numbers taken:** decisions D3930 to D3949 (D3930, D3931, D3932, D3934, D3935 and D3937 used; highest on `main` before: D3911), findings F1 onward, Checks 1110 to 1119 (1110 used; highest before: 1103).
+**Numbers taken:** decisions D3930 to D3949 (D3930, D3931, D3932, D3934, D3935 and D3937 used; highest on `main` before: D3911), findings F1 onward, Checks 1110 to 1119 (1110 and 1111 used; highest before: 1103).
 
 One capability, not decomposed: the three items are one enrolment path, and F4 shows two of them are one change.
 
@@ -73,12 +73,12 @@ One capability, not decomposed: the three items are one enrolment path, and F4 s
 ## Open tensions and items
 
 - **O1.** Closed 2026-12-10: the owner confirmed the D3931 and D3934 amendments.
-- **O2.** Order with no-repo-credential-tie (F12). These are separate plans, so there are no graph edges: whichever task merges second rebases. Its T4 and this T1 share `project_job.go`, its T9 shares `localcfg.go` with T3b and T9 here, and its R1 shares T5a's and T5b's files.
-- **O3.** no-repo-credential-tie R1 also bumps the version, but it is that plan's release N+1. If it ships in the same release as T5a, the two share 14; if it ships later, R1 takes 15.
+- **O2.** Closed 2026-12-10, owner: the two plans launch in parallel by their own edges; whichever task merges second rebases. Shared files: its T4 and this T1 (`project_job.go`), its T9 and this T3b (`localcfg.go`), its R1 and this T5a/T5b.
+- **O3.** Closed 2026-12-10, owner: separate bumps. T5a takes 14 in this release; no-repo-credential-tie R1 takes 15 in its own later release.
 - **O4.** Closed 2026-12-10, owner: leave it out. A local `ws/*` whose owner literal `allow_repos` patterns name on two providers is left out with one warning line, as R3 and T6 already say.
 
 ## UNVERIFIED
 
 - **U2.** Which of the 66 non-test files that read `lc.Repos` misbehave for a repository with no entry (watch, doctor, budget display). Settled by I1's end-to-end test; each one found is named in its pull request and becomes its own task, not a fix inside I1.
-- **U3.** Whether a GitHub pattern (`github/acme/*`) behaves the same end to end. Check 1110 covers Bitbucket only.
-- **U4.** Whether the issue's own installation (project belong) names its shared account in a profile's `claude_accounts` (F22). If it does, a pattern-only repository is refused there until no-repo-credential-tie retires that list. Settled by the owner's config or Check 1110.
+- **U3.** Whether a GitHub pattern (`github/acme/*`) behaves the same end to end. The owner added Check 1111 (2026-12-10) for it.
+- **U4.** Answered 2026-12-10 from the owner's belong config: no profile names an account, and account `bmb` has an exact list, so F22 does not block a pattern-only repository there.

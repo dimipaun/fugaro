@@ -178,7 +178,7 @@ Critical path: T1 → T2 → T8 → I1 → T7 (five levels).
 
 **Edges broken:** none. Decoupling is on for this repository (`planning.decoupling: true`, rigor `pro`). One edge carries only an interface: T8 → T6 needs only the new function's signature. Breaking it gains nothing, because T8 also waits on T2 for files and stays at level 3. T6 adds a function rather than changing `DeriveOwnAccounts`, so no level breaks the build.
 
-**External order (no-repo-credential-tie, O2):** no graph edges. Whichever task merges second rebases.
+**External order (no-repo-credential-tie, O2, owner 2026-12-10):** parallel, no graph edges. Whichever task merges second rebases; its R1 takes version 15 later (O3).
 
 ### Shared files
 
@@ -203,6 +203,13 @@ No level holds two writers of one file.
   3. In its checkout, write a brief file whose first line is `# Task: Check 1110`, then run `fugaro run --task-file <brief>`.
   
   The account must be named by no profile's `claude_accounts` (F22, U4). It passes when the run starts on `base`'s profile job, its model calls are served by the account whose `allow_data_to` is `<ws>/*`, and it ends with a pull request.
+
+- **Check 1111** (owner-run, after the release and `fugaro update`, on a project whose `allow_repos` admits `github/<org>/*` and whose GitHub App is installed on `<org>`):
+  1. Create a repository in `<org>` holding only a `fugaro.yaml` with one plain workflow.
+  2. Make no config change.
+  3. In its checkout, write a brief file whose first line is `# Task: Check 1111`, then run `fugaro run --task-file <brief>`.
+
+  It passes on the same terms as Check 1110 (U3).
 
 ## Considered and declined
 

@@ -11,6 +11,6 @@ Owner: Dimi Paun. `spec.md` was written by the agent in session on 2026-12-10 fr
 | [implementation-plan.md](implementation-plan.md) | 12 tasks in one release, five levels; nothing approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
-Numbers taken: decisions D3930–D3949 (D3930, D3931, D3932, D3934, D3935, D3937 used), Checks 1110–1119 (1110 used).
+Numbers taken: decisions D3930–D3949 (D3930, D3931, D3932, D3934, D3935, D3937 used), Checks 1110–1119 (1110, 1111 used).
 
 No typo was fixed in `spec.md`.
