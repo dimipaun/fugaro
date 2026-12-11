@@ -332,6 +332,10 @@ features:
     specs:
       - model-ab-testing
 excluded:
+  - spec: command-lists
+    reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
+  - spec: workspace-pattern-enrolment
+    reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
   - spec: c39-review-identity
     reason: "Internal plumbing: the review's own identity and read-only token set, which a user never sees or configures."
   - spec: central-orchestrator
