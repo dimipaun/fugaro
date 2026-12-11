@@ -35,7 +35,13 @@ func TestNoColorRule(t *testing.T) {
 }
 
 func TestASCIIFallbackMarkers(t *testing.T) {
-	for _, g := range []glyph{glyphDone, glyphTodo, glyphSkipped, glyphWaiting, glyphFailed, glyphLeft} {
+	all := []glyph{glyphDone, glyphTodo, glyphSkipped, glyphWaiting, glyphFailed, glyphLeft, glyphUnchanged, glyphWarned}
+	seen := map[string]string{}
+	for _, g := range all {
+		if other, dup := seen[g.ascii]; dup {
+			t.Errorf("%q and %q share the ASCII fallback %q", g.sym, other, g.ascii)
+		}
+		seen[g.ascii] = g.sym
 		if g.ascii == "" {
 			t.Errorf("%q has no ASCII fallback: --ascii exists for a console that cannot draw the symbol", g.sym)
 		}

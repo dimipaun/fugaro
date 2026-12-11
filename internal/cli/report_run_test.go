@@ -39,7 +39,7 @@ func isolateState(t *testing.T) {
 // steps it took and, for the two ends that have a count to give, how many of
 // them changed something (D3474). The elapsed time is the run's own, so only
 // the shape is pinned, and a failed run says where it stopped and no more.
-var closingLineShape = regexp.MustCompile(`^(Done|Failed|Left for you) in [0-9.]+s, [0-9]+ steps?( \([0-9]+ changed, [0-9]+ unchanged\))?$`)
+var closingLineShape = regexp.MustCompile(`^(Done|Failed|Left for you) in [0-9.]+s, [0-9]+ steps?( \([0-9]+ changed, [0-9]+ unchanged(, [0-9]+ warned)?\))?$`)
 
 func isClosingLine(l string) bool { return closingLineShape.MatchString(l) }
 
