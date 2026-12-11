@@ -92,6 +92,7 @@ type Provider struct {
 	identityMu   sync.Mutex
 	identityDone bool   // GET /user has given its answer
 	selfUUID     string // the token's user's uuid; "" when GET /user was refused
+	person       bool   // calls go through the person proxy, which refuses GET /user
 }
 
 // staticToken is a gitprov.TokenSource over one token that does not expire: a
@@ -140,9 +141,10 @@ func New(o Options) (*Provider, error) {
 }
 
 type pullRequest struct {
-	ID    int    `json:"id"`
-	Title string `json:"title"`
-	Draft bool   `json:"draft"`
+	ID        int    `json:"id"`
+	Title     string `json:"title"`
+	Draft     bool   `json:"draft"`
+	CreatedOn string `json:"created_on"`
 	// Description is the PR's body, as Bitbucket spells it.
 	Description string `json:"description"`
 	Reviewers   []struct {
@@ -637,8 +639,7 @@ func (p *Provider) PullRequest(ctx context.Context, number int) (gitprov.PRInfo,
 // that decides PRMerged from PRClosed and refuses a state it does not know.
 func (p *Provider) PullRequestByBranch(ctx context.Context, branch string) (gitprov.PRInfo, bool, error) {
 	q := url.Values{"q": {fmt.Sprintf(`source.branch.name="%s" AND source.repository.full_name="%s/%s"`,
-		escapeBBQL(branch), escapeBBQL(strings.ToLower(p.o.Workspace)), escapeBBQL(strings.ToLower(p.o.Slug)))},
-		"sort": {"-created_on"}}
+		escapeBBQL(branch), escapeBBQL(strings.ToLower(p.o.Workspace)), escapeBBQL(strings.ToLower(p.o.Slug)))}}
 	var page struct {
 		Values []pullRequest `json:"values"`
 	}
@@ -648,7 +649,14 @@ func (p *Provider) PullRequestByBranch(ctx context.Context, branch string) (gitp
 	if len(page.Values) == 0 {
 		return gitprov.PRInfo{}, false, nil
 	}
-	_, info, err := p.getPull(ctx, page.Values[0].ID)
+	// The newest is picked here: the person proxy refuses a sort parameter.
+	newest, newestAt := page.Values[0], time.Time{}
+	for _, v := range page.Values {
+		if at, err := time.Parse(time.RFC3339Nano, v.CreatedOn); err == nil && at.After(newestAt) {
+			newest, newestAt = v, at
+		}
+	}
+	_, info, err := p.getPull(ctx, newest.ID)
 	if err != nil {
 		return gitprov.PRInfo{}, false, err
 	}

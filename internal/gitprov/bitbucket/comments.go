@@ -175,9 +175,13 @@ func (p *Provider) Comments(ctx context.Context, number int) ([]gitprov.Comment,
 	if number <= 0 {
 		return nil, fmt.Errorf("listing the comments of pull request #%d: not a pull request number", number)
 	}
-	selfUUID, known, err := p.selfUser(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("listing the comments of pull request #%d: %w", number, err)
+	var selfUUID string
+	var known bool
+	if !p.person {
+		var err error
+		if selfUUID, known, err = p.selfUser(ctx); err != nil {
+			return nil, fmt.Errorf("listing the comments of pull request #%d: %w", number, err)
+		}
 	}
 	// The set names the project's identities (T13, F20), so a comment by any
 	// member is the run's own even where the one token's GET /user cannot say

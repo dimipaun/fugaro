@@ -36,10 +36,15 @@ func PersonProxy(serviceURL, workspace, slug string, idToken func(context.Contex
 	}
 	c := serviceReadClient(hc)
 	c.Transport = personTransport{base: c.Transport}
-	return New(Options{
+	p, err := New(Options{
 		Workspace: workspace, Slug: slug, TokenSource: idTokenSource(idToken), HTTP: c,
 		BaseURL: strings.TrimSuffix(serviceURL, "/") + personProxyPrefix,
 	})
+	if err != nil {
+		return nil, err
+	}
+	p.person = true
+	return p, nil
 }
 
 // idTokenSource serves the caller's ID token as the provider's bearer: asked on

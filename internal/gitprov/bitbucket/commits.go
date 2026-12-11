@@ -80,14 +80,28 @@ func (p *Provider) Commit(ctx context.Context, ref string) (string, error) {
 	} else if !validContentsRef(rev) {
 		return "", fmt.Errorf("resolving %s: the ref is not a commit or a branch name", at)
 	}
-	if strings.Contains(rev, "/") {
-		hash, err := p.branchHash(ctx, rev)
-		if err != nil {
-			return "", fmt.Errorf("resolving %s: %w", at, err)
-		}
-		return hash, nil
+	if proxyHash(rev) {
+		return p.commitHash(ctx, rev)
 	}
-	return p.commitHash(ctx, rev)
+	hash, err := p.branchHash(ctx, rev)
+	if err != nil {
+		return "", fmt.Errorf("resolving %s: %w", at, err)
+	}
+	return hash, nil
+}
+
+// proxyHash is the shape the person proxy admits after commit/ (7-64
+// lowercase hex); any other ref goes through the branch listing instead.
+func proxyHash(rev string) bool {
+	if len(rev) < 7 || len(rev) > 64 {
+		return false
+	}
+	for _, c := range rev {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // resolveRef is the revision a read is made at, given a ref a caller named: a

@@ -354,11 +354,11 @@ func TestFindEscapesBranchName(t *testing.T) {
 
 // byBranchListPath pins PullRequestByBranch's listing request: find's query with
 // the state clause left out, which is what makes a MERGED or DECLINED parent
-// visible to F30's parent lookup (`fugaro followups`), and sort=-created_on so
-// the newest pull request of the branch answers first. The fixture server
+// visible to F30's parent lookup (`fugaro followups`), and no sort, which the
+// person proxy refuses (the client picks the newest). The fixture server
 // compares the query after parsing, so every parameter the adapter asks with —
 // and every clause it leaves out — is pinned right here.
-const byBranchListPath = `/2.0/repositories/acme/web/pullrequests?q=source.branch.name=\"fugaro/20260927-101500-abcd\" AND source.repository.full_name=\"acme/web\"&sort=-created_on`
+const byBranchListPath = `/2.0/repositories/acme/web/pullrequests?q=source.branch.name=\"fugaro/20260927-101500-abcd\" AND source.repository.full_name=\"acme/web\"`
 
 // listByBranch is the listing exchange PullRequestByBranch sends, with body as
 // its response.
@@ -392,14 +392,13 @@ func TestPullRequestByBranchNone(t *testing.T) {
 	}
 }
 
-// TestPullRequestByBranchNewest: sort=-created_on asks the host for the newest
-// pull request of the branch first, and that is the one read back — a reply
-// carrying an older entry as well must not be read out of the host's order.
-// The fixture holds a read-back for #12 alone, so an adapter that reached for
-// the older entry fails here.
+// TestPullRequestByBranchNewest: the newest pull request of the branch is the
+// one read back, by created_on and not by the order of the reply. The fixture
+// holds a read-back for #12 alone, so an adapter that reached for another
+// entry fails here.
 func TestPullRequestByBranchNewest(t *testing.T) {
 	p := openInline(t, nil,
-		listByBranch(`{"values": [{"type": "pullrequest", "id": 12}, {"type": "pullrequest", "id": 9}]}`),
+		listByBranch(`{"values": [{"type": "pullrequest", "id": 9, "created_on": "2026-09-01T10:00:00.000000+00:00"}, {"type": "pullrequest", "id": 12, "created_on": "2026-09-02T10:00:00.000000+00:00"}]}`),
 		`{"method": "GET", "path": "/2.0/repositories/acme/web/pullrequests/12", "status": 200, "response": `+prJSON("MERGED", false, "Add search", "", "[]")+`}`,
 	)
 	got, found, err := p.PullRequestByBranch(ctx, branchName)
@@ -412,9 +411,10 @@ func TestPullRequestByBranchNewest(t *testing.T) {
 // same way it reaches find's, so a name carrying a double quote or a backslash
 // cannot break out of the BBQL string literal or splice another clause in.
 func TestPullRequestByBranchEscapesBranchName(t *testing.T) {
-	var gotQuery, gotSort string
+	var gotQuery string
+	var gotParams url.Values
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotQuery, gotSort = r.URL.Query().Get("q"), r.URL.Query().Get("sort")
+		gotQuery, gotParams = r.URL.Query().Get("q"), r.URL.Query()
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"values":[]}`))
 	}))
@@ -431,8 +431,30 @@ func TestPullRequestByBranchEscapesBranchName(t *testing.T) {
 	if gotQuery != want {
 		t.Fatalf("query = %q, want %q", gotQuery, want)
 	}
-	if gotSort != "-created_on" {
-		t.Fatalf("sort = %q, want %q", gotSort, "-created_on")
+	if len(gotParams) != 1 {
+		t.Fatalf("params = %v, want q alone", gotParams)
+	}
+}
+
+// TestPullRequestByBranchNoSort: the person proxy admits q alone, so the
+// request carries nothing else.
+func TestPullRequestByBranchNoSort(t *testing.T) {
+	var got url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"values":[]}`))
+	}))
+	defer srv.Close()
+	p, err := New(Options{Workspace: "acme", Slug: "web", Token: "t", BaseURL: srv.URL + "/2.0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.PullRequestByBranch(ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("q") == "" || len(got) != 1 {
+		t.Fatalf("params = %v, want q alone", got)
 	}
 }
 
