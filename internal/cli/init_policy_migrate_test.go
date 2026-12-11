@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -85,7 +86,7 @@ func (h *migrationRig) managedGate() *migrationRig {
 
 // inFlight puts one run of the project in the registry runsInFlight counts.
 func (h *migrationRig) inFlight() *migrationRig {
-	h.f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}})
+	h.f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app", "updatedAt": time.Now().UnixMilli()}}})
 	return h
 }
 
@@ -1213,7 +1214,7 @@ func TestUpdatePolicyMigrationLeavesAMalformedNodeUntouched(t *testing.T) {
 func TestTheRefusingInflightAnswerStopsTheWrite(t *testing.T) {
 	f := newProjectFixture(t, "")
 	f.db.Set(projectpolicy.PathShared(), v3Node(nil))
-	f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}})
+	f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app", "updatedAt": time.Now().UnixMilli()}}})
 	h := newMigrationRig(t, f, &initOptions{})
 	m, _, err := h.s.plan(context.Background())
 	if err != nil {
@@ -1253,7 +1254,7 @@ func TestTheRefusingInflightAnswerStopsTheWrite(t *testing.T) {
 func TestUpdatePolicyMigrationWritesUnderRunsInFlight(t *testing.T) {
 	f := newProjectFixture(t, "")
 	f.db.Set(projectpolicy.PathShared(), v3Node(nil))
-	f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}})
+	f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app", "updatedAt": time.Now().UnixMilli()}}})
 	h := newMigrationRig(t, f, &initOptions{})
 	fakeTerminal(t)
 	h.cmd.SetIn(strings.NewReader("aurora\n"))
@@ -1279,7 +1280,7 @@ func TestUpdatePolicyMigrationWritesUnderRunsInFlight(t *testing.T) {
 func TestUpdatePolicyMigrationTakesYesWhileARunIsInFlight(t *testing.T) {
 	f := newProjectFixture(t, "")
 	f.db.Set(projectpolicy.PathShared(), v3Node(nil))
-	f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}})
+	f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app", "updatedAt": time.Now().UnixMilli()}}})
 	h := newMigrationRig(t, f, &initOptions{})
 
 	out, err := h.apply(t, true)
@@ -1444,7 +1445,7 @@ func TestUpgradePolicyReseedAsksAboutRunsInFlightBeforeItWritesTheFile(t *testin
 	f.db.Set(projectpolicy.PathShared(), v3Node(map[string]any{
 		"budget": map[string]any{"mode": "enforce", "per_run_usd": 9},
 	}))
-	f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app"}}})
+	f.db.Set("agents", map[string]any{"proj-1234": map[string]any{"run-1": map[string]any{"repo": "github/acme/app", "updatedAt": time.Now().UnixMilli()}}})
 	h := newMigrationRig(t, f, &initOptions{})
 	// The fixture's budget block is the flow style projectConfigText writes, and
 	// a member inside a flow collection is one yamledit refuses to splice: the

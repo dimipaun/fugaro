@@ -119,7 +119,7 @@ func TestRegistryRecreationDeferredInFlight(t *testing.T) {
 	// The registry entry a running run writes, and the repository its own field
 	// names: the catalog image IS the image a catalog project's jobs run
 	// (D1900), so this run uses `server`'s image.
-	r.db.Set("agents", map[string]any{"acme/app": map[string]any{inFlightRunID: map[string]any{"repo": "acme/app"}}})
+	r.db.Set("agents", map[string]any{"acme/app": map[string]any{inFlightRunID: map[string]any{"repo": "acme/app", "updatedAt": time.Now().UnixMilli()}}})
 
 	fakeTerminal(t)
 	out, errOut, err := executeStdin(t, "", "update")

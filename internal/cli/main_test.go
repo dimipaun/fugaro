@@ -175,12 +175,14 @@ func TestMain(m *testing.M) {
 	// The update's per-repository job step (update_jobimages.go) reads every
 	// repository the local config lists through a git provider — a host no
 	// test means to reach, and one no test can: the fake endpoints a rig
-	// writes give it no credential. A nil opener is the answer that makes the
-	// step leave before it lists anything, so every other test's converge is
+	// writes give it no credential. An opener that refuses every repository
+	// leaves the step with nothing to move, so every other test's converge is
 	// what it was; a test that means to exercise the step hands it a provider
 	// of its own (useRepoFilesProvider).
 	openRepoJobFiles = func([]string, func(string)) (string, gitprov.Opener, error) {
-		return "", nil, nil
+		return "", func(context.Context, string, string) (gitprov.Provider, []string, error) {
+			return nil, nil, errors.New("no git host in a test")
+		}, nil
 	}
 	// The two bucket openers a converge reaches on its own — the record
 	// bucket's (readPublishedLayer, updateResolvedWindow) and the update

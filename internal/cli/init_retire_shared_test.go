@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
@@ -854,7 +855,7 @@ func TestUpdatePreviousVersionConvergesToSharedJobs(t *testing.T) {
 func (r *sharedRetireRig) inFlightNote(t *testing.T) string {
 	t.Helper()
 	r.db.Set("agents", map[string]any{
-		initProject: map[string]any{"20260101-000000-0000": map[string]any{"repo": "bitbucket/acme/sandbox"}},
+		initProject: map[string]any{"20260101-000000-0000": map[string]any{"repo": "bitbucket/acme/sandbox", "updatedAt": time.Now().UnixMilli()}},
 	})
 	lc, err := localcfg.Load(r.cfg)
 	if err != nil {
