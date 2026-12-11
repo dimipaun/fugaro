@@ -2698,15 +2698,15 @@ func (s *serviceReadFixture) useBitbucket(t *testing.T, f *cloudFixture) {
 	t.Helper()
 	f.appendConfig(t, "credentials_service: { url: "+s.srv.URL+" }\n")
 	readRepoConfigAtRef = serviceReadRepoConfigAtRef // the read this fixture serves, not the harness's answer
-	oldIdentity, oldURL, oldClient := personIDToken, bitbucketAPIURL, bitbucketAPIClient
+	oldIdentity, oldClient := personIDToken, personProxyHTTP
 	personIDToken = func(ctx context.Context, url string) (personMint, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.serviceURL = url
 		return personMint{Token: identityTokenFixture}, nil
 	}
-	bitbucketAPIURL, bitbucketAPIClient = s.srv.URL, s.srv.Client()
-	t.Cleanup(func() { personIDToken, bitbucketAPIURL, bitbucketAPIClient = oldIdentity, oldURL, oldClient })
+	personProxyHTTP = s.srv.Client()
+	t.Cleanup(func() { personIDToken, personProxyHTTP = oldIdentity, oldClient })
 }
 
 // bitbucketCounts is what the launch asked of the Bitbucket routes, read under
@@ -2743,6 +2743,16 @@ func (s *serviceReadFixture) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
+	if rest, ok := strings.CutPrefix(r.URL.Path, "/v1/bitbucket/proxy/2.0"); ok {
+		// The person proxy: the caller's own token and the person mark, and no
+		// upstream token of the caller's.
+		if r.Header.Get("X-Fugaro-Person-Proxy") != "1" || r.Header.Get("Authorization") != "Bearer "+identityTokenFixture {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		s.bitbucketRepo = "acme/sandbox"
+		r.URL.Path = rest
+	}
 	switch {
 	case r.URL.Path == github.ServiceReadPath:
 		s.mints++
@@ -2767,10 +2777,8 @@ func (s *serviceReadFixture) serve(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"token":%q,"expires_at":%q,"repository":%q}`,
 			readTokenFixture, time.Now().Add(time.Hour).UTC().Format(time.RFC3339), body.Repository)
 	case r.URL.Path == bitbucket.ServiceReadPath:
-		// The Bitbucket read mint (bitbucket.ServiceReadTokens): the same
-		// service, the same person class, a different route and a different
-		// forge. A GitHub mint asked for a Bitbucket repository is the defect
-		// this fixture's two counts exist to catch.
+		// The retired Bitbucket read mint: a person's read goes through the
+		// proxy now, so a call here is the defect.
 		s.bitbucketMints++
 		s.identity = r.Header.Get("Authorization")
 		var body struct {
@@ -2918,8 +2926,8 @@ func TestLaunchWithoutCheckoutReadsABitbucketRefThroughBitbucket(t *testing.T) {
 	if _, _, err := execute(t, "run", "--repo", "acme/sandbox", "--run-id", "20261110-130009-abcd", "Add a feature"); err == nil {
 		t.Fatal("a Bitbucket launch went through with no profile job to place it on")
 	}
-	if mints, reads, repo := s.bitbucketCounts(); mints != 1 || reads != 1 || repo != "acme/sandbox" {
-		t.Errorf("the read made %d Bitbucket mint(s) and %d Bitbucket read(s) for %q, want one of each for acme/sandbox", mints, reads, repo)
+	if mints, reads, repo := s.bitbucketCounts(); mints != 0 || reads != 1 || repo != "acme/sandbox" {
+		t.Errorf("the read made %d Bitbucket mint(s) and %d proxied read(s) for %q, want none and one for acme/sandbox", mints, reads, repo)
 	}
 	if mints, reads := s.counts(); mints != 0 || reads != 0 {
 		t.Errorf("the launch made %d GitHub mint(s) and %d GitHub read(s), and a Bitbucket repository has no App for one to be signed as", mints, reads)
@@ -2966,8 +2974,8 @@ func TestLaunchWithoutCheckoutOnABitbucketRefWithNoDocumentIsRefused(t *testing.
 	if calls := f.run.RunRequests(); len(calls) != 0 {
 		t.Fatalf("the refused launch made %d jobs.run calls (%+v)", len(calls), calls)
 	}
-	if mints, reads, repo := s.bitbucketCounts(); mints != 1 || reads != 1 || repo != "acme/sandbox" {
-		t.Errorf("the read made %d Bitbucket mint(s) and %d Bitbucket read(s) for %q, want one of each for acme/sandbox", mints, reads, repo)
+	if mints, reads, repo := s.bitbucketCounts(); mints != 0 || reads != 1 || repo != "acme/sandbox" {
+		t.Errorf("the read made %d Bitbucket mint(s) and %d proxied read(s) for %q, want none and one for acme/sandbox", mints, reads, repo)
 	}
 	if got := s.confirmations(); got != 2 {
 		t.Errorf("the absent file was confirmed against %d of the two things it takes (the repository and the ref), want both: an unconfirmed 404 is a refusal", got)

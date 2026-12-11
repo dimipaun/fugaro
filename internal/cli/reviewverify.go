@@ -356,13 +356,7 @@ func serviceReadProvider(ctx context.Context, env *cloudEnv, kind, repo, what st
 		p.UseServiceTokens((&github.ServiceReadTokens{URL: serviceURL, IDToken: identity, AlternateIDToken: alternate}).Repo(repo, appID))
 		return p, nil
 	case gitprov.KindBitbucket:
-		// The source goes into the provider's own options rather than through
-		// UseServiceTokens: a Bitbucket provider takes its tokens as an
-		// argument to New (Options.TokenSource) and offers no install.
-		return bitbucket.New(bitbucket.Options{
-			Workspace: owner, Slug: name, BaseURL: serviceReadBitbucketAPIURL,
-			TokenSource: (&bitbucket.ServiceReadTokens{URL: serviceURL, IDToken: identity, AlternateIDToken: alternate}).Repo(repo),
-		})
+		return personProxyProvider(serviceURL, owner, name, identity)
 	default:
 		return nil, userErr("%s with a token the installation's credentials service mints, and there is no read mint for the %s provider: only %s and %s have one, so no read is made", what, pluginwire.Printable(kind), gitprov.KindGitHub, gitprov.KindBitbucket)
 	}
@@ -450,4 +444,43 @@ func reviewHead(ctx context.Context, env *cloudEnv, repo string, pr int) (string
 		return "", remote(fmt.Errorf("%s reported no head for pull request #%d", kind, pr))
 	}
 	return head.SHA, nil
+}
+
+// personProxyProvider opens a Bitbucket provider that reads through the
+// credentials service's person proxy: the service chooses the Bitbucket token,
+// and this machine holds none (D3903).
+func personProxyProvider(serviceURL, owner, name string, identity func(context.Context) (string, error)) (*bitbucket.Provider, error) {
+	hc := personProxyHTTP
+	if hc == nil {
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.DisableCompression = true
+		hc = &http.Client{Transport: t, Timeout: 30 * time.Second}
+	}
+	c := *hc
+	c.Transport = serviceReachTransport{hc.Transport}
+	return bitbucket.PersonProxy(serviceURL, owner, name, identity, &c)
+}
+
+// personProxyHTTP is the client a test points the person proxy at.
+var personProxyHTTP *http.Client
+
+// errServiceUnreachable is the one line a read says when the credentials
+// service cannot be reached or cannot answer.
+var errServiceUnreachable = errors.New("the credentials service could not be reached: run `fugaro doctor`")
+
+type serviceReachTransport struct{ http.RoundTripper }
+
+func (t serviceReachTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := t.RoundTripper.RoundTrip(r)
+	if err != nil {
+		if r.Context().Err() != nil {
+			return nil, err
+		}
+		return nil, errServiceUnreachable
+	}
+	if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout {
+		resp.Body.Close()
+		return nil, errServiceUnreachable
+	}
+	return resp, nil
 }

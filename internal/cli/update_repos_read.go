@@ -460,6 +460,9 @@ func enrolledReadRefusal(err error) error {
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, errServiceUnreachable) {
+		return &enrolledReadError{line: enrolledUnavailable, err: err}
+	}
 	if reviewReadMintRefusal(err, enrolledReadWhat) == nil {
 		return err
 	}
