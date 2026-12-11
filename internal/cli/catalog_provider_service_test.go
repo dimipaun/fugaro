@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
@@ -123,5 +124,34 @@ func TestCatalogReadServiceDownOneLine(t *testing.T) {
 	_, err = p.(gitprov.ContentsReader).Contents(t.Context(), "fugaro.yaml", strings.Repeat("a", 40))
 	if err == nil || !strings.Contains(err.Error(), " doctor") || strings.Contains(err.Error(), "\n") {
 		t.Errorf("want one line naming doctor: %v", err)
+	}
+}
+
+func TestCatalogReadGitHubServiceDownOneLine(t *testing.T) {
+	catalogClearProviderEnv(t)
+	setReviewReadIdentity(t)
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+	lc, rs := catalogProviderEnvServedRig(t)
+	lc.CredentialsService = &localcfg.CredentialsService{URL: url}
+	env, _, err := catalogProviderEnv(t.Context(), &bytes.Buffer{}, lc, rs, true, os.Getenv, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &catalogServiceRecordingProvider{Provider: &fake.Provider{Repo: "acme/app"}}
+	seam := func([]string, func(string)) (string, gitprov.Opener, error) {
+		return gitprov.KindGitHub, func(context.Context, string, string) (gitprov.Provider, []string, error) { return rec, nil, nil }, nil
+	}
+	open, err := openRepoProvider(seam, env, repoServiceURL(lc, rs.Name), catalogDockerfileRead, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := open(t.Context(), gitprov.KindGitHub, "acme/app"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = rec.src.Token(t.Context(), 0)
+	if err == nil || !strings.Contains(err.Error(), "fugaro doctor") || strings.Contains(err.Error(), "\n") {
+		t.Errorf("want one line naming fugaro doctor: %v", err)
 	}
 }

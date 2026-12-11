@@ -358,7 +358,7 @@ func (s *ServiceReadTokens) ask(ctx context.Context, body []byte, id string) (in
 	req.Header.Set("X-Fugaro-Person-Identity", id)
 	resp, err := serviceMintClient(s.HTTP).Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("%w: the credentials service could not be reached", ErrServiceRead)
+		return 0, nil, fmt.Errorf("%w: the credentials service could not be reached: run fugaro doctor", ErrServiceRead)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxServiceAnswerBytes+1))
