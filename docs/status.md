@@ -78,6 +78,7 @@ As of 2026-12-11 (US Eastern), read from `main` at `fd1b7686c7`, the pull reques
 | subscriptions | about 41/50 | owner-run S0.7 (the app's first release), S1.10 (Check 178, deferred), S3.7 and S3.8 (now the portal's P0.4 to P0.6 and licence-key-v2's K0.2), S6.4, S7.4, S8.1, S8.2, S8.5 and S8.6 |
 | task-governance | not counted | owner Checks 137 and 138 |
 | troubleshoot-cloud | not counted | owner Check 680 (run line given 2026-12-08; part (a) retired, #4799; run 2026-12-03, blocked; part (c) FAIL 2026-12-08: the cloud diagnosis job (run 1b47) produced no diagnosis.json) |
+| update-after-0-39-0 | 15/15 | owner: `brew upgrade` and `fugaro update` on 0.39.1 ends clean, owner Checks 1140 and 1141; 0.39.1 released 2026-12-12 with P4 and R1 added; D4000 to D4008 answered; issues #5282 to #5284 closed |
 | update-overhaul | 20/20 | owner Check 960 (NU4 waits on it; no script exists; the 2026-12-08 reading did not reproduce the service redeploy, one machine only); UP3 merged (#4686) after its revert (#4589) and PU2 merged (#4601); docs/update-overhaul |
 | vision-model | not counted | owner Checks 520 and 521 (521's refusal reason merged, #4702; 521 run 2026-12-03, blocked; they wait on a release that carries `agent.auth`'s removal), the reserved Check 522; issue #1865 (milestone 0.26.0) |
 | workspace-credentials | 18/18 | owner-run Checks 850 and 851 |
@@ -93,7 +94,6 @@ As of 2026-12-11 (US Eastern), read from `main` at `fd1b7686c7`, the pull reques
 | git-credentials-through-service | 28/38 | release 1 (G1 to G16b, G20, G20d, G25) merged; release 2 waits on it and on a release: G20c, G20e, G20b, G21, G22a to G22c, G23, G24 and G24b; D3900 to D3910 answered, all tasks approved by the owner 2026-12-10, none of release 2 launched; owner Checks 1100, 1101 (after release 1) and 1102 (after release 2); every task is a security path |
 | mobile-identity-pairing | about 43/45 | M2, I1 and D1 merged (#4835, #4858, #4966); X3 merged (#4677); UP1 is held until P8 (owner 2026-12-09); Z0 answered 2026-12-08 (#5045); Z3 (the usage meter) merged (#5053); P8 (pin the production keys) is held for the production root-key ceremony and Checks 730 and 737 (owner 2026-12-01); the count is about: M2, I1, D1, J1, J3, J5r, Z1, Z2 and Z3 are on `main`; owner-run M0 and Checks 730 to 737 (scripts on main) |
 | release-safety-audit | 15/19 | not started: SB0 (owner-run), CN2, CN3 and SP1; slice F superseded by #4645 (#4660); docs/release-safety-audit |
-| update-after-0-39-0 | 15/15 | R1 merged (#5310); the 0.39.1 cut is the owner's, wanted after a green main; D4000 to D4008 answered; issues #5282 to #5284 |
 
 ## Work in progress (WIP)
 
