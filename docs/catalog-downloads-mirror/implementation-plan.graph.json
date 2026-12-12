@@ -269,6 +269,11 @@
       "task": "T8",
       "needs": "T3",
       "reason": "kept: behaviour; publishedCatalog reads image_downloads"
+    },
+    {
+      "task": "T6",
+      "needs": "T8",
+      "reason": "kept: behaviour; update and resubmit read the catalog through publishedCatalog"
     }
   ],
   "decoupling": [],

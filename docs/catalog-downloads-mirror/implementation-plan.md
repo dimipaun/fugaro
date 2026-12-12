@@ -67,6 +67,7 @@ The answers it builds on (owner, 2026-12-12):
 
 - Acceptance:
   - `modules/installation/build_identity.tf` binds `roles/storage.objectViewer` and `roles/storage.objectCreator` on T2's condition, and nothing else (R3).
+  - The header comment of `build_identity.tf`, which lists every grant the identity holds, names the new one.
   - `bucket.tf`'s noncurrent-version rule names `mirror/` (R5), its comment on that prefix list says why, and the tftest that pins that list moves with it.
   - The golden plans are regenerated (`scripts/gen-golden-plans.sh`).
   - The next release's notes, `### For operators`: run `fugaro update` (it applies the grant).
@@ -80,11 +81,11 @@ The answers it builds on (owner, 2026-12-12):
 
 ### T3: publish `image_downloads`
 
-- Acceptance: the publisher writes a top-level `image_downloads` (entry name → downloads) derived from the catalog, as `ImageServicesFromCatalog` does for services, and omits it when no entry has downloads; update's policy diff counts it; `image_downloads` is a known top-level key; the decoder validates it against R8 as it does `image_services` and refuses a bad value the same way; the reader answers an entry's downloads from it, and a node without it reads as none.
+- Acceptance: the publisher writes a top-level `image_downloads` (entry name → downloads) derived from the catalog, as `ImageServicesFromCatalog` does for services, and omits it when no entry has downloads; a config that writes no catalog keeps the node's `image_downloads`; update's policy diff counts it; `image_downloads` is a known top-level key; the decoder reads it for its shape only, drops a wrong shape with a warning and never refuses the node over it (R1); the reader answers an entry's downloads from it, and a node without it reads as none.
 - Files: `internal/projectpolicy/policy.go`, `internal/projectpolicy/policy_downloads_test.go` (new), `internal/cli/init_policy_publish.go`, `internal/cli/project_cmd.go`, `internal/cli/publish_downloads_test.go` (new, labelled).
 - Interfaces: consumes T1's types; produces `Policy.ImageDownloads` and `ImageDownloadsFromCatalog`.
-- Tests: `TestPolicyImageDownloadsIsTopLevel`, `TestImageDownloadsFromCatalog`, `TestPolicyImageDownloadsBadValue`, `TestPublishOmitsEmptyImageDownloads`, `TestUpdateDiffSeesImageDownloads`.
-- Command: `go test ./internal/projectpolicy/ -run 'TestPolicyImageDownloads|TestImageDownloadsFromCatalog' -count=1 && go test ./internal/cli/ -run 'TestPublishOmitsEmptyImageDownloads|TestUpdateDiffSeesImageDownloads' -count=1`
+- Tests: `TestPolicyImageDownloadsIsTopLevel`, `TestImageDownloadsFromCatalog`, `TestPolicyImageDownloadsShapeOnly` (an item R8 would refuse still decodes; a wrong shape is dropped and the node still reads), `TestPublishOmitsEmptyImageDownloads`, `TestPublishKeepsNodeImageDownloads`, `TestUpdateDiffSeesImageDownloads`.
+- Command: `go test ./internal/projectpolicy/ -run 'TestPolicyImageDownloads|TestImageDownloadsFromCatalog' -count=1 && go test ./internal/cli/ -run 'TestPublishOmitsEmptyImageDownloads|TestPublishKeepsNodeImageDownloads|TestUpdateDiffSeesImageDownloads' -count=1`
 - Red step: `TestImageDownloadsFromCatalog` fails to compile.
 - Depends on: T1 (types).
 - Commit: `projectpolicy: publish catalog downloads as image_downloads`
@@ -94,12 +95,13 @@ The answers it builds on (owner, 2026-12-12):
 
 - Acceptance:
   - `CatalogBuildSpec.Downloads []config.Download`; when non-empty, the request carries its own step `downloads` after the clone and before `build` (R2); when empty, the request is what it is today, and the template is untouched.
-  - The step does what R2 and R4 say: env-only inputs, its own staging directory, the hash of the packed file, `ifGenerationMatch=0` with `412` as success, a mismatching copy replaced by a checked upstream fetch and one warning, a `403` naming `fugaro update`.
+  - `CatalogBuildSpec`'s check refuses a download R8 refuses.
+  - The step does what R2 and R4 say: the bearer token only to `storage.googleapis.com`, an upstream fetch with no credential and `--proto =https --proto-redir =https`, env-only inputs, its own staging directory, the hash of the packed file, `ifGenerationMatch=0` with `412` as success, a mismatching copy replaced by a checked upstream fetch and one warning, a `403` naming `fugaro update`.
   - It packs the checked files into a local image `fugaro-downloads` (`FROM scratch`, each at `/<file name>`).
   - The live test beside the `fugaro-checkout` one builds a Dockerfile that mounts `fugaro-downloads` (U1, Check 1170).
 - Files: `internal/backend/gcp/catalog.go`, `internal/backend/gcp/catalog_downloads.go` (new), `internal/backend/gcp/catalog_downloads_test.go` (new), `internal/backend/gcp/live_test.go`.
 - Interfaces: consumes T1; produces `CatalogBuildSpec.Downloads` and the step id.
-- Tests: `TestCatalogRequestWithoutDownloadsUnchanged`, `TestDownloadsStepOrder`, `TestDownloadsStepRefusesBadCopy`, `TestDownloadsStepScript` (its checks, `ifGenerationMatch`, the `412` and `403` branches, env-only inputs); live: `TestLiveCatalogDownloadsMount`.
+- Tests: `TestCatalogRequestWithoutDownloadsUnchanged`, `TestDownloadsStepOrder`, `TestDownloadsStepRefusesBadCopy`, `TestDownloadsStepScript` (its checks, `ifGenerationMatch`, the `412` and `403` branches, env-only inputs, no `Authorization` or credential config on the upstream fetch, the `--proto` flags), `TestCatalogRequestRefusesBadDownload`; live: `TestLiveCatalogDownloadsMount`.
 - Command: `go test ./internal/backend/gcp/ -run 'TestCatalogRequest|TestDownloadsStep|TestTemplateSalt' -count=1`
 - Red step: `TestDownloadsStepOrder` fails: no step `downloads`.
 - Depends on: T1 (types).
@@ -125,7 +127,7 @@ The answers it builds on (owner, 2026-12-12):
 - Tests: `TestCatalogSubmitCarriesDownloads`, `TestCatalogCheckCarriesDownloads`, `TestCatalogResubmitCarriesDownloads`, and the existing `TestCatalogCheckSpecRoundTripsThroughItsReader` with downloads in its fixture.
 - Command: `go test ./internal/cli/ -run 'TestCatalogSubmitCarriesDownloads|TestCatalogCheckCarriesDownloads|TestCatalogResubmitCarriesDownloads|TestCatalogCheckSpec' -count=1 && go test ./internal/infra/ -run TestCatalogCheck -count=1`
 - Red step: `TestCatalogSubmitCarriesDownloads` fails: the request has no `downloads` step.
-- Depends on: T3 (behaviour: the published key), T5 (behaviour: record and inputs), T11 (behaviour: without the grant every step gets a `403`), T2 (one file, `catalogcheck.go`).
+- Depends on: T3 (behaviour: the published key), T5 (behaviour: record and inputs), T11 (behaviour: without the grant every step gets a `403`), T8 (behaviour: update and resubmit read the catalog through `publishedCatalog`), T2 (one file, `catalogcheck.go`).
 - Commit: `catalog: builds carry the entry's downloads`
 - Reviewer tier: standard.
 
@@ -133,7 +135,7 @@ The answers it builds on (owner, 2026-12-12):
 
 - Acceptance:
   - `fugaro image add` takes a repeatable `--download <url>=<alg>:<hex>`; its `--dry-run --json` plan lists them.
-  - `fugaro image set <name> --download ... | --no-downloads` replaces an existing entry's list in this machine's project config and makes it live (build, publish) as `image add` does; `--no-apply` and `--dry-run` as on `add`; an agent's session may run it (R9). An unknown entry is refused naming `fugaro image ls`.
+  - `fugaro image set <name> --download ... | --no-downloads` replaces an existing entry's list in this machine's project config and makes it live (build, publish) as `image add` does; `--no-apply` and `--dry-run` as on `add`; an agent's session may run it, and on a machine with no local catalog it seeds one from the node through `scanAllowCatalog`, as `image allow` does (R9). An unknown entry is refused naming `fugaro image ls`.
   - Bad values are refused with T1's messages, before anything is written.
 - Files: `internal/cli/image_catalog.go`, `internal/cli/image.go` (registers the command), `internal/cli/image_set.go` (new), `internal/cli/image_set_test.go` (new, labelled), `schemas/image-add-plan.schema.json`, `website/content/cli-reference.md` (generated by `go run ./ee/clidoc`). Six: the registration is one line.
 - Tests: `TestImageAddDownload`, `TestImageSetReplacesDownloads`, `TestImageSetUnknownEntry`, the clidoc test, and `-run Docs`.
@@ -167,7 +169,7 @@ The answers it builds on (owner, 2026-12-12):
 
 ### T10: docs
 
-- Acceptance: the image catalog doc (`docs/project-image-catalog/`, the registry's `docImages`) and `plugin/skills/images/SKILL.md` say how to declare downloads, the Dockerfile's `RUN --mount=from=fugaro-downloads,target=/downloads`, a local build with `docker buildx build --build-context fugaro-downloads=<dir>` (F14), `image set`, and that copies stay until `image prune` removes them.
+- Acceptance: the image catalog folder's index (`docs/project-image-catalog/README.md`; the registry's `docImages` row points at its `spec.md`, which stays as written) and `plugin/skills/images/SKILL.md` say how to declare downloads, the Dockerfile's `RUN --mount=from=fugaro-downloads,target=/downloads`, a local build with `docker buildx build --build-context fugaro-downloads=<dir>` (F14), `image set`, and that copies stay until `image prune` removes them.
 - Files: `docs/project-image-catalog/README.md`, `plugin/skills/images/SKILL.md`. No website page names catalog keys beyond the generated `cli-reference.md` (T7).
 - Tests: `go test ./internal/cli/ -run Docs -count=1`, `go test ./plugin/... -count=1`.
 - Command: as above.
@@ -186,14 +188,14 @@ The answers it builds on (owner, 2026-12-12):
 | 3 | T6 |
 | 4 | T10 |
 
-Critical path: T1 → T4 → T5 → T6 → T10, five levels.
+Critical path: five levels, T1 → T3 → T8 → T6 → T10 as the graph read reports it; T1 → T4 → T5 → T6 → T10 is as long.
 
 Edges kept:
 - T3, T4 → T1: interface (the types), but T1 is little more than that interface plus its validation, so a contract would be T1 again.
 - T7 → T1: behaviour; the command calls T1's validation.
 - T11 → T2: the Terraform variable's value is what T2 renders; a contract would be T2's one helper.
 - T5 → T4: one file, `catalog.go`, and the spec field.
-- T6 → T3, T5, T11: behaviour (the published key, the record and inputs, the grant); T6 → T2: one file, `catalogcheck.go`.
+- T6 → T3, T5, T8, T11: behaviour (the published key, the record and inputs, `publishedCatalog`, the grant); T6 → T2: one file, `catalogcheck.go`.
 - T8 → T7: one file, `image_catalog.go`; T8 → T3: behaviour.
 - T9 → T3: behaviour; prune reads `image_downloads`.
 - T10 → T6, T7: behaviour it describes.
@@ -215,7 +217,7 @@ No level holds two writers of one file.
 
 ## Estimate
 
-The installed `fugaro plan graph` (0.39.0) printed no estimate line for this plan: it reported the levels (5), the critical path T1 → T4 → T5 → T6 → T10, the bottleneck T1, and no refusal. Any estimate is informational and reserves no budget.
+The installed `fugaro plan graph` (0.39.0) printed no estimate line for this plan: it reported the levels (5), the critical path T1 → T3 → T8 → T6 → T10, the bottleneck T1, and no refusal. Any estimate is informational and reserves no budget.
 
 ## Checks
 
