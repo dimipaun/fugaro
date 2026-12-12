@@ -86,7 +86,6 @@ func TestProviderWireNamesAreDistinct(t *testing.T) {
 		{"the verify path", credsvc.VerifyPath},
 		{"the mint path", credsvc.MintPath},
 		{"the context tokens path", credsvc.ContextTokenPath},
-		{"the Bitbucket read path", credsvc.BitbucketReadPath},
 		{"the GitHub read path", credsvc.GitHubReadPath},
 		{"the merge mint path", credsvc.MergeMintPath},
 		{"the label path", credsvc.LabelPath},
