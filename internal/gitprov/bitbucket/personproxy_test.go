@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -102,5 +103,26 @@ func TestCommentsSkipsUserUnderPersonProxy(t *testing.T) {
 		if strings.HasSuffix(c.path, "/user") {
 			t.Errorf("Comments called %s", c.path)
 		}
+	}
+}
+
+func TestPersonProxyRefusesNextOnAnotherHost(t *testing.T) {
+	var foreign atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { foreign.Add(1) }))
+	t.Cleanup(other.Close)
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"values":[],"next":"` + other.URL + `/2.0/repositories/ws/repo/pullrequests/3/comments?page=2"}`))
+	}))
+	t.Cleanup(svc.Close)
+	p, err := PersonProxy(svc.URL, "ws", "repo", func(context.Context) (string, error) { return "id-token", nil }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.Comments(context.Background(), 3)
+	if err == nil || !strings.Contains(err.Error(), "paging left the API host") {
+		t.Fatalf("Comments = %v, want a refusal to leave the API host", err)
+	}
+	if n := foreign.Load(); n != 0 {
+		t.Fatalf("%d requests reached the other host", n)
 	}
 }
