@@ -108,7 +108,8 @@
           "internal/cli/image_check_catalog.go",
           "internal/cli/catalog_resubmit.go",
           "internal/cli/image_build_catalog.go",
-          "internal/cli/image_downloads_e2e_test.go"
+          "internal/cli/image_downloads_e2e_test.go",
+          "internal/cli/catalog_check_spec_test.go"
         ]
       }
     },
@@ -123,6 +124,7 @@
         "prediction": true,
         "paths": [
           "internal/cli/image_catalog.go",
+          "internal/cli/image.go",
           "internal/cli/image_set.go",
           "internal/cli/image_set_test.go",
           "schemas/image-add-plan.schema.json",
@@ -141,7 +143,9 @@
         "prediction": true,
         "paths": [
           "internal/cli/image_catalog.go",
-          "internal/cli/image_catalog_test.go"
+          "internal/cli/image_catalog_test.go",
+          "internal/cli/image_allow.go",
+          "internal/cli/image_allow_downloads_test.go"
         ]
       }
     },
@@ -170,9 +174,8 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "docs/project-image-catalog/*.md",
-          "plugin/skills/images/SKILL.md",
-          "website/content/*.md"
+          "docs/project-image-catalog/README.md",
+          "plugin/skills/images/SKILL.md"
         ]
       }
     },
