@@ -28,10 +28,8 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
-	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/orchestrator"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -103,13 +101,6 @@ func (r *orchestratorMergeReader) ListOpen(ctx context.Context, repo string) (ma
 
 // State implements MergeWaitReader: one pull request's lifecycle state.
 //
-// A refusal for want of a Bitbucket read consumer is the read's own sentinel
-// (ErrMergeNoReadConsumer) and not an outage: the service answers both with the
-// same status, so the client is where the two are told apart (creds'
-// ErrLabelNoReadConsumer, the route's one wire code for it), and the daemon's
-// merge read records the first once per repository as a fact naming the fix
-// where the second is one line and the next cadence.
-//
 // A state that is not one of the three cannot reach the switch below — the
 // label host refuses it before this (serviceLabelHost.PRLabels) — and it is
 // refused here all the same rather than read as "not open": the caller acts on
@@ -122,9 +113,6 @@ func (r *orchestratorMergeReader) State(ctx context.Context, repo string, number
 	}
 	state, _, err := host.PRLabels(ctx, number)
 	if err != nil {
-		if errors.Is(err, creds.ErrLabelNoReadConsumer) {
-			return "", fmt.Errorf("%w: %s", orchestrator.ErrMergeNoReadConsumer, safetext.Field(repo))
-		}
 		return "", err
 	}
 	switch state {

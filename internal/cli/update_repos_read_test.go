@@ -405,7 +405,6 @@ func TestEnrolledReposReasonsAreShort(t *testing.T) {
 		{"the mint refuses", unreadAt, enrolledMintRefusal},
 		{"no identity", unreadAt, enrolledIdentityRefusal},
 		{"the service cannot mint", unreadAt, enrolledUnavailable},
-		{"no Bitbucket read consumer", unreadAt, enrolledNoReadConsumer},
 		{"no job serves it", unreadAt, enrolledNoJobReason},
 		{"a coding agent's session", "", enrolledAgentReason},
 		{"no fugaro.yaml", "", enrolledNoYAMLReason},

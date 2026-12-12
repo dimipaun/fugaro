@@ -143,10 +143,6 @@ const (
 	// GitHub refused. Nothing of this read's is wrong, and the service's own
 	// state is what `doctor` reports.
 	enrolledUnavailable = "the credentials service could not mint this read: run `fugaro doctor`"
-	// enrolledNoReadConsumer is the one unavailable state a reader can fix
-	// without the owner: a Bitbucket installation holds no read consumer at
-	// all, which is its own command (BB2, F21).
-	enrolledNoReadConsumer = "the credentials service holds no Bitbucket read consumer: run `fugaro creds set bitbucket-read-consumer`"
 	// enrolledNoJobReason is R1's second refusal: the service read the call and
 	// refused the REPOSITORY, because its own inventory holds no job for it.
 	// The mint resolves the repository through the repositories the
@@ -482,8 +478,6 @@ func enrolledReadRefusal(err error) error {
 		return &enrolledReadError{line: enrolledMintRefusal, err: err}
 	case status == "503" && enrolledMintClassLine(err) != "":
 		return &enrolledReadError{line: enrolledMintClassLine(err), err: err}
-	case status == "503" && errors.Is(err, bitbucket.ErrServiceRead):
-		return &enrolledReadError{line: enrolledNoReadConsumer, err: err}
 	case errors.Is(err, github.ErrServiceReadIdentity), errors.Is(err, bitbucket.ErrServiceReadIdentity):
 		return &enrolledReadError{line: enrolledIdentityRefusal, err: err}
 	}

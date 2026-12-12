@@ -102,10 +102,8 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 	causes := map[string]bool{}
 	for _, repo := range repos {
 		if !repo.Read() {
-			if !e.warnNoReadConsumer(repo) {
-				unread++
-				causes[repo.Unread] = true
-			}
+			unread++
+			causes[repo.Unread] = true
 			continue
 		}
 		if _, err := e.moveRepoJobImages(ctx, c, policy, repo); err != nil {

@@ -256,20 +256,6 @@ func (e *initEngine) repos(ctx context.Context) ([]repoView, []string) {
 	return enrolledRepos(ctx, enrolledIn{LC: e.lc, Memo: &e.reposState, ExtraPaths: updateExtraPaths, InRun: true})
 }
 
-// warnNoReadConsumer says the missing Bitbucket read consumer once per run and
-// reports whether v is unread for that cause, so a step skips its own
-// per-repository warning for it.
-func (e *initEngine) warnNoReadConsumer(v repoView) bool {
-	if v.Unread != enrolledNoReadConsumer {
-		return false
-	}
-	if !e.noReadConsumerSaid {
-		e.noReadConsumerSaid = true
-		e.r.warn("Bitbucket repositories were not read, so their docs/backlog and job images were not checked: " + enrolledNoReadConsumer)
-	}
-	return true
-}
-
 // reportRepos records the lines a stage or a step after the loop reports under
 // its own name (C1). A stage reports while the stage loop runs, and the loop
 // reads the same lines back off the stage and prints them under its header
