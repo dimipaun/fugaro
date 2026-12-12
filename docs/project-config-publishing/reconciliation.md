@@ -313,21 +313,28 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   `MergeSharedOptIn`'s rule for the batch opt-in (`internal/localcfg/shared.go`): the published
   copy's value wins on an ordinary publish, so a teammate on the release behind who withdrew Batch is
   never turned back to `in` by a newer CLI's publish.
-- **R27. An update's own publishes.** The converge's mid-run publishes (`writeConfig`,
-  `imagesStage.record`, `recordBatchBlock`, through `publishSharedConfig`) become merges: a merge
+- **R27. An update's own publishes.** The converge's mid-run publishes (the five callers of
+  `publishSharedConfig`: `writeConfig`, `imagesStage.record`, `recordBatchBlock`, `writeRepoConfig`,
+  `forgetSharedRepo`) become merges: a merge
   equal to theirs writes nothing, and inside an update each write is conditional on the pinned
   generation and moves the pin forward, so a plain update leaves nothing owed and adds a generation to
   `config history` only when it changed a key. When that conditional write fails because the bucket
   moved, the update does not re-merge and writes nothing back; it leaves `policy` owed in one line, as
   R25 does, so later stages still apply the pinned generation.
-- **R28. An agent session's view and its file.** In an agent session the converge's engine holds the
-  last pulled document's project keys (D4105) while `<project>.yaml` keeps the agent's unpublished
-  ones (D4104). The stages that write the file (`writeConfig`, `imagesStage.record`,
-  `recordBatchBlock`) change only the members their stage sets (personal keys and stage outputs) and
-  never replace the engine's view with the file.
-
-## 7. Open tensions and open items
-
+- **R28. An agent session's view and its file (amended in round 9).** In an agent session the
+  converge's engine holds the last pulled document's project keys (D4105) while `<project>.yaml`
+  keeps the agent's unpublished ones (D4104). Every write of the file already goes through
+  `initRun.writeLocalConfig` (`internal/cli/init.go`; eleven callers: `writeConfig`, the repository
+  door's `writeRepoConfig` and `forgetSharedRepo`, `recordBatchBlock`, `imagesStage.record`, the
+  credentials, policy-migrate, project-pause, stages and routing-migrate writers). In an agent session
+  it writes only the members the stage changed against the pulled view, each whole, onto the file's
+  current bytes, and leaves every other member as the file has it; a source test refuses any write of
+  `<project>.yaml` in `internal/cli` outside it. The two places that reload the engine from the file
+  (`writeConfig`'s `*lc = *fresh` and `recordBatchBlock`'s `s.e.lc = &next`) keep the pulled view and
+  take only their stage's members. With no document published yet (the first update of this release,
+  before the owner's own run) or on a backend with no generations (R17), an agent session's converge
+  reads the file as today, builds the node from it, and says in one line that the owner's own
+  `fugaro update` creates the document.
 - **Tensions.** None open. T1 (D4098 against the 2026-12-09 ruling) was asked and settled by D4099.
 - **O1.** Version skew after R13: a teammate on the release behind keeps reading and writing the
   legacy `fugaro/config.yaml`, which the new CLI no longer merges from, so an older CLI's publish
@@ -340,7 +347,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **O3.** M0's table of personal keys is the owner's to read in M0's pull request: a key wrongly
   marked project is published to every operator.
 - **O4–O7** (left by round 3) were settled after it, at the owner's word to go on reviewing: R20,
-  R21, R22, and the task splits M5/M5b and UL2/UL4. GM1, GM2, UL1, GM5, K1, M3 (seven), M5 (seven) and M5b (seven) stay
+  R21, R22, and the task splits M5/M5b and UL2/UL4. GM1, GM2, UL1, GM5, K1, M3 (seven), M5 (six) and M5b (seven) stay
   over five files, each with one-line rows or a doc beside its code.
 
 ## 8. Checks taken
