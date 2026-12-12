@@ -339,13 +339,21 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   view is the bucket's current generation of the document, judged by the bucket and never by the
   agent's own `project_config_generation` record, which the agent can edit (deleting it, or naming an
   older generation, must not put its file live); "no document yet" likewise means the bucket holds
-  none. This keeps D4104 and D4105's intent (an agent's project keys wait for the owner) where "the
+  none. *Round 13:* which bucket is fixed too: in an agent session the view is read from
+  `gs://fugaro-runs-<gcp_project>`, the anchor `publishSharedValue` already uses, never from the
+  agent's own `bucket_url` or `runs_bucket` (both personal or local). When either is not that
+  default, or the backend has no generations (R17), the agent session refuses in one line naming the
+  owner's terminal rather than falling back to the file; only "the default bucket holds no document"
+  keeps the read-the-file fallback. Limit: `endpoints.storage` stays honoured for the fake, so an
+  agent running its own storage fake already controls all of the converge's storage I/O; that case
+  is not covered. This keeps D4104 and D4105's intent (an agent's project keys wait for the owner) where "the
   last pulled document" would let the agent choose the view. A source test matches every call of
   `localcfg.Load`, `localcfg.LoadProject`, `localcfg.Select` and `localcfg.Parse` in `internal/cli`
   outside the loader, against an allowlist keyed by enclosing function, each entry with its reason:
   validates bytes it is about to write; re-reads the file to edit it key by key (`optProjectIn` and the
   generation records among them; read through the overlay they would write pulled keys over the
-  agent's); reads only personal keys (`optInMissing`); read-only report (`doctor`); door selection
+  agent's); reads only personal keys (`optInMissing`); read-only report (`doctor`); feeds no converge (the
+  orchestrator's cycle, workspace reads, `config list`); door selection
   that reaches `setProject` before any stage (`selectProject`'s callers; `refreshPreflight`, which uses
   the config before `setProject`, moves to the loader); path lookup (`policyConfigPath`). The overlay
   is one function: M5 builds it inside `initRun.setProject`, which keeps its signature and reads the
@@ -375,7 +383,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **O3.** M0's table of personal keys is the owner's to read in M0's pull request: a key wrongly
   marked project is published to every operator.
 - **O4–O7** (left by round 3) were settled after it, at the owner's word to go on reviewing: R20,
-  R21, R22, and the task splits M5/M5b and UL2/UL4. GM1, GM2, UL1, GM5, K1, M3 (seven), M5 (six) and M5b (seven) stay
+  R21, R22, and the task splits M5/M5b and UL2/UL4. GM1, GM2, UL1, GM5, K1, M3 (seven), M5 (eight) and M5b (seven) stay
   over five files, each with one-line rows or a doc beside its code.
 
 ## 8. Checks taken

@@ -136,6 +136,7 @@
      "internal/cli/init.go",
      "internal/cli/update_summary.go",
      "internal/cli/init_compute.go",
+     "internal/cli/init_images.go",
      "internal/cli/managed_test.go",
      "internal/cli/update_pin_test.go",
      "docs/design/update-in-flight.md"
