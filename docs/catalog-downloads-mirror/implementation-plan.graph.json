@@ -1,0 +1,225 @@
+{
+  "schema_version": 3,
+  "plan": "docs/catalog-downloads-mirror/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "T1",
+      "title": "the downloads member and its validation",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/catalog.go",
+          "internal/config/catalog_downloads_test.go",
+          "internal/settings/registry.go",
+          "schemas/fugaro.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "the mirror grant and its lifecycle",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/backend/gcp/names.go",
+          "deploy/terraform/gcp/modules/installation/build_identity.tf",
+          "deploy/terraform/gcp/modules/installation/bucket.tf",
+          "deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl",
+          "docs/releases/*.md"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "publish image_downloads",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/policy.go",
+          "internal/projectpolicy/policy_downloads_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "the downloads build step",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/backend/gcp/catalog.go",
+          "internal/backend/gcp/catalog_downloads.go",
+          "internal/backend/gcp/catalog_downloads_test.go",
+          "internal/backend/gcp/live_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "downloads in the record and the inputs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/backend/gcp/catalog.go",
+          "internal/backend/gcp/catalog_record_test.go",
+          "internal/imagecheck/check.go",
+          "internal/imagecheck/check_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "every submitter passes the downloads",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/image_build_catalog.go",
+          "internal/cli/image_check_catalog.go",
+          "internal/cli/image_downloads_e2e_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "image add --download and image set",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/image_catalog.go",
+          "internal/cli/image_set.go",
+          "internal/cli/image_set_test.go",
+          "schemas/image-add-plan.schema.json",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T8",
+      "title": "image ls --json lists downloads",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/image_catalog.go",
+          "internal/cli/image_catalog_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "image prune removes stale copies",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/image_prune.go",
+          "internal/cli/image_prune_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T10",
+      "title": "docs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/project-image-catalog/*.md",
+          "plugin/skills/images/SKILL.md",
+          "website/content/*.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T3",
+      "needs": "T1",
+      "reason": "kept: interface only, but T1 is that interface; a contract would be T1 again"
+    },
+    {
+      "task": "T4",
+      "needs": "T1",
+      "reason": "kept: interface only, but T1 is that interface; a contract would be T1 again"
+    },
+    {
+      "task": "T7",
+      "needs": "T1",
+      "reason": "kept: behaviour; the command calls T1's validation"
+    },
+    {
+      "task": "T5",
+      "needs": "T4",
+      "reason": "kept: one file, catalog.go, and CatalogBuildSpec.Downloads"
+    },
+    {
+      "task": "T6",
+      "needs": "T3",
+      "reason": "kept: behaviour; the check job reads image_downloads"
+    },
+    {
+      "task": "T6",
+      "needs": "T5",
+      "reason": "kept: behaviour; the record and the inputs hash"
+    },
+    {
+      "task": "T8",
+      "needs": "T7",
+      "reason": "kept: one file, image_catalog.go"
+    },
+    {
+      "task": "T9",
+      "needs": "T3",
+      "reason": "kept: behaviour; prune reads image_downloads"
+    },
+    {
+      "task": "T10",
+      "needs": "T6",
+      "reason": "kept: behaviour it describes"
+    },
+    {
+      "task": "T10",
+      "needs": "T7",
+      "reason": "kept: behaviour it describes (image set)"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
