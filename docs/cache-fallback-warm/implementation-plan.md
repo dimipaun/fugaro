@@ -145,7 +145,7 @@ Each constraint names the test that pins it.
   - **End of the run.** `writeback` skips every entry that has a `warm`. Entries without `warm` are written as today.
 - Files: `internal/runner/cachewarm.go` (new), `internal/runner/cachewarm_test.go` (new), `internal/runner/runner.go` (the call), `internal/runner/lockcache.go` (the end-of-run skip), `internal/runner/export_test.go` (the bound seam).
 - Interfaces: consumes T1's `CacheEntry.Warm` and T4's `cacheSlot`.
-- Tests: `TestWarmSeedsAMiss`, `TestWarmRunsWithTheJobNetwork` (the mise fence's argv, and no `FUGARO_` name or `GITHUB_TOKEN` in its environment), `TestWarmSkippedOnAHit`, `TestWarmSkippedOnARestoreError`, `TestWarmRunsAfterAFallback`, `TestWarmFailureWritesNothing`, `TestWarmRevertsTrackedChanges`, `TestWarmRemovesNewUnignoredFiles`, `TestWarmSaveSkippedOnCancel`, `TestWarmSaveOutsideTheBound`, `TestWarmEntryNotWrittenAtEnd`, `TestWarmsShareOneBound`, `TestWarmOutputIsRedacted`, `TestWarmOnlyInCodingRuns`, `TestReviewRunNeverWarms`, and the existing write-back tests its skip reaches.
+- Tests: `TestWarmSeedsAMiss`, `TestWarmRunsWithTheJobNetwork` (with `IsolationOff` false and a recording seam like `miseRun`: the mise fence's argv, and no `FUGARO_` name or `GITHUB_TOKEN` in its environment), `TestWarmSkippedOnAHit`, `TestWarmSkippedOnARestoreError`, `TestWarmRunsAfterAFallback`, `TestWarmFailureWritesNothing`, `TestWarmRevertsTrackedChanges`, `TestWarmRemovesNewUnignoredFiles`, `TestWarmSaveSkippedOnCancel`, `TestWarmSaveOutsideTheBound`, `TestWarmEntryNotWrittenAtEnd`, `TestWarmsShareOneBound`, `TestWarmOutputIsRedacted`, `TestWarmOnlyInCodingRuns`, `TestReviewRunNeverWarms`, and the existing write-back tests its skip reaches.
 - Command: `go test ./internal/runner/ -run 'TestWarm|TestReviewRunNeverWarms|TestCachesRestoredAndWrittenBack|TestWriteback' -count=1`
 - Red step: `TestWarmSeedsAMiss` fails because no archive exists before the first stage.
 - Depends on: T4 (one file, `lockcache.go`, and it extends T4's `cacheSlot`); T1 (it reads `CacheEntry.Warm`); T8 and T9 (order: no `warm` runs on `main` before every gate sees it, F21).
@@ -214,7 +214,7 @@ Each constraint names the test that pins it.
 
 - Acceptance:
   - `SECURITY.md:67` names the cache root as it now is.
-  - Beside `:513`, `SECURITY.md` states F6: a fallback lets one run's archive seed every miss of its workflow's entry for the period, other branches included, and `warm` runs with the workflow's secrets and, as `mise install` does, the job's network: the metadata server is reachable from it (docs/fence-egress D4054). The `mise install` item names `warm` beside it.
+  - Beside `:513`, `SECURITY.md` states F6: a fallback lets one run's archive seed every miss of its workflow's entry for the period, other branches included, and `warm` runs with the workflow's secrets and the job's network: the metadata server is reachable from it, so a hostile branch's build files can send those secrets out of the job (docs/fence-egress D4054, D4061). It also states that a fenced agent can plant code in a cache entry without `warm` that a later networked `warm` runs (D4062). The `mise install` item names `warm` beside it.
   - `website/content/security.md` is regenerated with `go run ./internal/clidoc`.
 - Files: `SECURITY.md`, `website/content/security.md`.
 - Command: `go test ./internal/cli/ -run Docs -count=1`, then `npm run check` in `website/`.

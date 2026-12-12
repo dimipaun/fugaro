@@ -17,7 +17,8 @@
           "internal/fence/passwd.go",
           "internal/fence/passwd_linux.go",
           "internal/fence/passwd_other.go",
-          "internal/fence/passwd_test.go"
+          "internal/fence/passwd_test.go",
+          "docs/checkout.md"
         ]
       }
     },
@@ -32,8 +33,25 @@
         "prediction": true,
         "paths": [
           "internal/config/catalog.go",
-          "internal/config/catalog_egress_test.go",
-          "internal/backend/launchenv.go"
+          "internal/config/catalog_egress_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E8",
+      "title": "the settings registry knows egress",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/settings/registry.go",
+          "schemas/settings.schema.json",
+          "internal/cli/docs_config_management_test.go",
+          "docs/config-management/README.md",
+          "docs/config-management/reconciliation.md"
         ]
       }
     },
@@ -51,23 +69,8 @@
           "internal/projectpolicy/egress_test.go",
           "internal/cli/init_policy_publish.go",
           "internal/cli/project_cmd.go",
-          "internal/cli/image_allow.go"
-        ]
-      }
-    },
-    {
-      "id": "E3",
-      "title": "the launch stamps FUGARO_EGRESS",
-      "run": null,
-      "version": null,
-      "tier": "small",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/cli/run.go",
-          "internal/cli/run_egress_test.go",
-          "internal/backend/batch/env.go"
+          "internal/cli/image_allow.go",
+          "internal/cli/publish_egress_test.go"
         ]
       }
     },
@@ -116,7 +119,6 @@
         "paths": [
           "internal/runner/isolation.go",
           "internal/runner/runner.go",
-          "internal/runner/provision.go",
           "internal/runner/egress_wiring_test.go"
         ]
       }
@@ -191,12 +193,12 @@
     {
       "task": "E2",
       "needs": "E1",
-      "reason": "kept: interface only (CatalogEntry.Egress), but a contract would be most of E1"
+      "reason": "kept: interface only (the field), but a contract would be most of E1"
     },
     {
-      "task": "E3",
-      "needs": "E2",
-      "reason": "kept: interface only (EgressFor), no gain; P1-E5-E6-E7 holds the same length"
+      "task": "E8",
+      "needs": "E1",
+      "reason": "kept: behaviour; the registry test walks the real field"
     },
     {
       "task": "E5",
@@ -215,18 +217,23 @@
     },
     {
       "task": "E6",
-      "needs": "E1",
-      "reason": "kept: interface (EgressEnv); E1 is at level 0, no cost"
+      "needs": "E2",
+      "reason": "kept: interface (EgressFor), no gain; E5 holds E6 at level 2"
     },
     {
       "task": "E7",
-      "needs": "E3",
+      "needs": "E2",
       "reason": "kept: behaviour; it documents what ships"
     },
     {
       "task": "E7",
       "needs": "E6",
       "reason": "kept: behaviour; it documents what ships"
+    },
+    {
+      "task": "H1",
+      "needs": "E6",
+      "reason": "kept: order; the hint names a key that must work"
     },
     {
       "task": "K1",
