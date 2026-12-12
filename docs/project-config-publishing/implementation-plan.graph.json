@@ -4,6 +4,21 @@
  "stream": "cli",
  "nodes": [
   {
+   "id": "M0",
+   "title": "which keys are personal",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/projectkeys.go",
+     "internal/localcfg/projectkeys_test.go"
+    ]
+   }
+  },
+  {
    "id": "B1",
    "title": "reads by generation, in blobx and the fake",
    "run": null,
@@ -57,7 +72,7 @@
   },
   {
    "id": "M3",
-   "title": "the shared config publish merges",
+   "title": "the project document publishes by merge",
    "run": null,
    "version": null,
    "tier": "large",
@@ -65,11 +80,27 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/cli/sharedcfg.go",
+     "internal/cli/projectcfg_publish.go",
      "internal/localcfg/localcfg.go",
-     "internal/localcfg/shared.go",
+     "internal/settings/steps.go",
      "internal/apply/steps.go",
-     "internal/cli/shared_merge_test.go"
+     "internal/cli/projectcfg_merge_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M7",
+   "title": "the legacy shared copy follows the document",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/sharedcfg.go",
+     "internal/cli/project.go",
+     "internal/cli/sharedcfg_legacy_test.go"
     ]
    }
   },
@@ -158,6 +189,7 @@
      "internal/cli/init.go",
      "internal/cli/apply.go",
      "internal/cli/write_publish.go",
+     "internal/cli/image_refresh.go",
      "internal/cli/converge_lease_test.go",
      "docs/design/update-in-flight.md"
     ]
@@ -192,7 +224,7 @@
     "paths": [
      "internal/blobx/blobx.go",
      "internal/cli/config_publish.go",
-     "internal/cli/sharedcfg.go",
+     "internal/cli/projectcfg_publish.go",
      "internal/cli/publish_flags.go",
      "internal/cli/publish_metadata_test.go"
     ]
@@ -295,7 +327,7 @@
     "paths": [
      "internal/cli/config_mirror.go",
      "internal/cli/config_publish.go",
-     "internal/cli/sharedcfg.go",
+     "internal/cli/projectcfg_publish.go",
      "internal/apply/steps.go",
      "internal/cli/config_mirror_test.go"
     ]
@@ -315,7 +347,8 @@
      "website/content/security.md",
      "docs/credentials-service/*.md",
      "docs/gcp-live-checklist.md",
-     "scripts/live-checks/check-1182.sh"
+     "scripts/live-checks/check-1182.sh",
+     "scripts/live-checks/check-1182_test.sh"
     ]
    }
   },
@@ -332,7 +365,8 @@
      "docs/gcp-live-checklist.md",
      "scripts/live-checks/check-1180.sh",
      "scripts/live-checks/check-1181.sh",
-     "scripts/live-checks/check-1170_test.sh"
+     "scripts/live-checks/check-1180_test.sh",
+     "scripts/live-checks/check-1181_test.sh"
     ]
    }
   }
@@ -366,7 +400,27 @@
   {
    "task": "M4",
    "needs": "M3",
-   "reason": "behaviour: pull and the end-to-end test run the shared config's merge path"
+   "reason": "behaviour: pull and the end-to-end test run the project document's merge path"
+  },
+  {
+   "task": "M3",
+   "needs": "M0",
+   "reason": "behaviour: publishes only the project keys"
+  },
+  {
+   "task": "M7",
+   "needs": "M3",
+   "reason": "behaviour: the legacy copy follows the published document"
+  },
+  {
+   "task": "M7",
+   "needs": "M0",
+   "reason": "behaviour: bootstrap writes only the project keys"
+  },
+  {
+   "task": "M5",
+   "needs": "M4",
+   "reason": "its refusal names config pull"
   },
   {
    "task": "M5",
@@ -376,7 +430,7 @@
   {
    "task": "M5",
    "needs": "M3",
-   "reason": "behaviour: the update's plan runs the shared config's merge path"
+   "reason": "behaviour: the update's plan runs the project document's merge path"
   },
   {
    "task": "M5",
@@ -411,7 +465,7 @@
   {
    "task": "CH1",
    "needs": "M3",
-   "reason": "one file: sharedcfg.go"
+   "reason": "one file: projectcfg_publish.go"
   },
   {
    "task": "CH1",
@@ -451,7 +505,7 @@
   {
    "task": "GM4",
    "needs": "CH1",
-   "reason": "one file each: config_publish.go and sharedcfg.go"
+   "reason": "one file each: config_publish.go and projectcfg_publish.go"
   },
   {
    "task": "GM5",
@@ -472,6 +526,11 @@
    "task": "M6",
    "needs": "M4",
    "reason": "documents the commands"
+  },
+  {
+   "task": "M6",
+   "needs": "M7",
+   "reason": "documents the legacy copy's one release"
   },
   {
    "task": "M6",

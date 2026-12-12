@@ -12,7 +12,9 @@ merging publish (D4093); the new commands live under `config` (D4094); `fugaro u
 `--wait` waits (D4095, not the recommendation, amends D3465); every converging door takes the lease
 (D4096); `fugaro project lease` and `break` (D4097); the Git mirror is built (D4098, not the
 recommendation) and pushes through the credentials service (D4099); publish metadata with `--message`
-(D4100).
+(D4100). After the first review: the project document holds every key but the personal ones,
+under a new object name (D4101, R13), and a sensitive key changed in the bucket meets no new gate
+(D4102, not the recommendation).
 
 ## 1. Conventions every task follows
 
@@ -25,7 +27,11 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
   carries its `//fugaro:labels` (`docs/test-labels/map.json` opts the package in). A doc change runs
   `go test ./internal/cli/ -run Docs -count=1`. A command or flag a plugin skill names changes that
   skill in the same pull request (F20). A new field in a published or `--json` shape is added, never
-  retyped. Messages a person reads stay under about 140 characters.
+  retyped. Messages a person reads stay under about 140 characters. A task that adds a command or a
+  flag regenerates `scripts/live-checks/lib/fugaro-surface.tsv`
+  (`go test ./scripts -run TestLiveCheckCLISurface -update-live-check-surface`) and runs
+  `go test ./scripts -run TestLiveCheckCLISurface -count=1`; that file is generated, so two tasks of one
+  level may both change it and a conflict in it is resolved by regenerating it, never by hand (F24).
 - **Ask first.** A new dependency (none is planned: the merge uses `gopkg.in/yaml.v3`, already
   required); a Terraform change beyond U2's one grant.
 - **Never.** A confirmation step or a wait for input (`lease break` included, R5); a secret-shaped
@@ -38,9 +44,10 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 | --- | --- |
 | A publish never overwrites a generation it has not merged | M2 `TestLayerPublishMergesAMovedBucket`; M3 `TestSharedPublishIsConditional` |
 | A conflict writes nothing, to the bucket or the working copy | M2 `TestLayerConflictWritesNothing`; M3 `TestSharedConflictWritesNothing` |
-| Local-only keys (`terraform:`, `user:`, `providers:`, base branches, ...) are never published and never overwritten by a pull | M3 `TestLocalOnlyKeysNeverLeaveTheMachine`; M4 `TestPullLeavesLocalOnlyKeys` |
+| Every key of `<project>.yaml` is classified, and personal keys are never published nor overwritten by a pull | M0 `TestEveryConfigKeyIsClassified`; M3 `TestPersonalKeysNeverLeaveTheMachine`; M4 `TestPullLeavesPersonalKeys` |
+| A CLI of the release behind keeps reading what it read, and cannot delete the project document | M7 `TestLegacyCopyIsTheSharedProjection`; M3 `TestLegacyCopyIsNeverMergeInput` |
 | A deletion and a cleared scalar reach the bucket | M3 `TestSharedDeletionPublishes` |
-| An installation at the previous release converges with `fugaro update` alone | M3 `TestFirstPublishAdoptsWithTheUnionMerge`; M5 `TestUpdateConvergesTheReleaseBehind` |
+| An installation at the previous release converges with `fugaro update` alone | M3 `TestFirstPublishAdoptsWithTheUnionMerge`, `TestSecondPublishAfterAdoptionDeletesNothing`; M5 `TestUpdateConvergesTheReleaseBehind` |
 | The update applies the generations it pinned, whatever is published mid-run | M5 `TestPublishDuringUpdateChangesNothingItApplies` |
 | A dead holder's lease expires for a caller that does not wait, by the server's clock | UL1 `TestDeadLeaseExpiresWithoutWaiting`, `TestClientClockSkewDoesNotExpireALiveLease` |
 | No converging door runs beside an update on another machine | UL2 `TestEveryConvergingDoorRefusesAHeldLease` |
@@ -51,7 +58,7 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 
 ## 3. Slices
 
-1. **publish-merge** (B1, M1, M2, M3, M4, M5, M6): ships the merging publish of both
+1. **publish-merge** (M0, B1, M1, M2, M3, M7, M4, M5, M6): ships the merging publish of both
    documents, `config status|diff|pull`, and the update's pin. Useful alone.
 2. **update-lease** (UL1, UL2, UL3): ships fail-fast, the lease on every converging door, and the lease
    commands. Useful alone, in parallel with slice 1.
@@ -61,11 +68,22 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 
 ## 4. Tasks
 
+### M0: which keys are personal (tier small)
+- Acceptance: `localcfg` holds one table naming every top-level key of `<project>.yaml` as `project` or `personal` (D4101): personal are `user`, `commit_name`, `commit_email`, `endpoints`, `bucket_url`, `registry`, `orchestrator_daemon`, `update_check`, `rigor_pending`, `layer_generation`, `policy_generation`, `project_config_generation` and any other key M0 finds to be one machine's; `ProjectPart()` returns the config without the personal keys. A test fails for a field the table does not name, so a later key must be classified, and for a project key whose type or comment says it holds a secret value (U4).
+- Files: `internal/localcfg/projectkeys.go` (new), `internal/localcfg/projectkeys_test.go` (new).
+- Interfaces: produces the table and `ProjectPart`; consumed by M3, M7.
+- Tests: `TestEveryConfigKeyIsClassified`, `TestProjectPartDropsPersonalKeys`, `TestNoProjectKeyHoldsASecret`.
+- Command: `go test ./internal/localcfg/ -run 'Classified|ProjectPart|HoldsASecret' -count=1`.
+- Red step: `TestEveryConfigKeyIsClassified` fails to compile.
+- Depends on: none.
+- Commit: `localcfg: every config key is the project's or one person's (D4101)`.
+- Reviewer tier: opus, independent review (a key wrongly marked project is published to every operator; O3: the owner reads the table).
+
 ### B1: reads by generation (tier small)
-- Acceptance: `blobx.Bucket.ReadGeneration(ctx, key, gen)` reads a noncurrent version and reports a missing one as `ErrNotExist`; `ListVersions(ctx, key)` lists generations newest first with their time and metadata. `gcpfake`'s GCS keeps noncurrent versions, moves an object's `updated` on a metadata patch, and sends a `Date` header from its own clock.
+- Acceptance: `blobx.Bucket.ReadGeneration(ctx, key, gen)` reads a noncurrent version, reports a missing one as `ErrNotExist` and a backend with no generations (`file://`, `mem://`) as `ErrNoGenerations` (R17); `ListVersions(ctx, key)` lists generations newest first with their time and metadata. `gcpfake`'s GCS keeps noncurrent versions, moves an object's `updated` on a metadata patch, and sends a `Date` header from its own clock.
 - Files: `internal/blobx/blobx.go`, `internal/blobx/generation_test.go` (new), `internal/gcpfake/gcs.go`, `internal/gcpfake/gcs_test.go`.
 - Interfaces: produces `ReadGeneration`, `ListVersions` and the fake's behaviour; consumed by M2, M3, UL1, CH1, CH2.
-- Tests: `TestReadGenerationReadsANoncurrentVersion`, `TestReadGenerationMissing`, `TestListVersionsNewestFirst`, `TestFakePatchMovesUpdated`, `TestFakeSendsDate`.
+- Tests: `TestReadGenerationReadsANoncurrentVersion`, `TestReadGenerationMissing`, `TestReadGenerationNoGenerations`, `TestListVersionsNewestFirst`, `TestFakePatchMovesUpdated`, `TestFakeSendsDate`.
 - Command: `go test ./internal/blobx/ ./internal/gcpfake/ -run 'ReadGeneration|ListVersions|FakePatchMovesUpdated|FakeSendsDate' -count=1`.
 - Red step: `TestReadGenerationReadsANoncurrentVersion` fails to compile.
 - Depends on: none.
@@ -84,8 +102,8 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Reviewer tier: standard.
 
 ### M2: the layer publish merges (tier large)
-- Acceptance: `publishLayer` and the update's layer stage read the base at `layer_generation` (B1), merge when the bucket moved (`configmerge.Merge3`), write with `ReplaceIf` on the theirs generation, retry three times (R3), and on a conflict write nothing and print each key with base, ours and theirs, naming `--ours`/`--theirs`. A base the bucket no longer holds refuses naming `fugaro config pull` (D4091). `internal/cli/publish_flags.go` registers `--ours` and `--theirs` (bare: every conflict; with `KEY`: one key, repeatable) on `fugaro apply` and `fugaro config publish`. D854's refuse-and-re-seed goes for the layer; the executable-key gate runs on the merged result.
-- Files: `internal/cli/config_publish.go`, `internal/cli/init_layer_stage.go`, `internal/cli/apply.go`, `internal/cli/publish_flags.go` (new), `internal/cli/layer_merge_test.go` (new, labelled).
+- Acceptance: `publishLayer` and the update's layer stage read the base at `layer_generation` (B1), merge when the bucket moved (`configmerge.Merge3`), write with `ReplaceIf` on the theirs generation, retry three times (R3), and on a conflict write nothing and print each key with base, ours and theirs, naming `--ours`/`--theirs`. A base the bucket no longer holds refuses naming `fugaro config pull` (D4091). `internal/cli/publish_flags.go` registers `--ours` and `--theirs` (bare: every conflict; `--ours=KEY`: one key, repeatable) on `fugaro apply` and `fugaro config publish`. D854's refuse-and-re-seed goes for the layer; the executable-key gate runs on the merged result.
+- Files: `internal/cli/config_publish.go`, `internal/cli/init_layer_stage.go`, `internal/cli/apply.go`, `internal/cli/publish_flags.go` (new), `internal/cli/layer_merge_test.go` (new, labelled), `scripts/live-checks/lib/fugaro-surface.tsv` (regenerated).
 - Interfaces: consumes M1, B1; produces the merge flags.
 - Tests: `TestLayerPublishMergesAMovedBucket`, `TestLayerConflictWritesNothing`, `TestLayerOursResolves`, `TestLayerRetriesThenRefuses`, `TestLayerBaseGoneRefuses`, `TestMergedExecutableChangeStillGated`.
 - Command: `go test ./internal/cli/ -run 'TestLayer(PublishMerges|Conflict|Ours|Retries|BaseGone)|TestMergedExecutable' -count=1`.
@@ -94,23 +112,34 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Commit: `config publish: the layer merges a moved bucket (D4091, D4092)`.
 - Reviewer tier: opus, independent review (the layer carries executable keys).
 
-### M3: the shared config publish merges (tier large)
-- Acceptance: `<project>.yaml` records `shared_generation` (R1). `publishSharedValue` merges ours = `Shared()` against the base at that generation and theirs, writes with `ReplaceIf`, retries (R3), writes the merged shared keys back into `<project>.yaml` through `yamledit` and never touches a local-only key (R2). A deletion and a cleared scalar publish. With no record it does today's union merge once, conditionally, and records the generation (R7). A settings write to a shared key owes a `shared-config` step that `fugaro apply` runs (`internal/apply/steps.go`). `publishSharedWarn`'s signature is unchanged, so the converge's call sites in `init.go` are not edited. `ParseShared` still runs on the exact bytes.
-- Files: `internal/cli/sharedcfg.go`, `internal/localcfg/localcfg.go`, `internal/localcfg/shared.go`, `internal/apply/steps.go`, `internal/cli/shared_merge_test.go` (new, labelled).
-- Interfaces: consumes M1, B1; produces `localcfg.Config.SharedGeneration` and the `shared-config` step.
-- Tests: `TestSharedPublishIsConditional`, `TestSharedConflictWritesNothing`, `TestSharedDeletionPublishes`, `TestLocalOnlyKeysNeverLeaveTheMachine`, `TestFirstPublishAdoptsWithTheUnionMerge`, `TestSharedKeyOwesAPublish`.
-- Command: `go test ./internal/cli/ -run 'TestShared(PublishIs|Conflict|Deletion|KeyOwes)|TestLocalOnlyKeys|TestFirstPublishAdopts' -count=1 && go test ./internal/localcfg/ ./internal/apply/ -count=1`.
-- Red step: `TestSharedPublishIsConditional` fails: today's write is an unconditional `Put`.
-- Depends on: M1, B1 (as M2).
-- Commit: `shared config: a conditional, merging publish (D4090, D4092)`.
-- Reviewer tier: opus, independent review (the shared config carries the budget block).
-- After deploy: `### For operators` in the release notes: run `fugaro update`; every operator upgrades before publishing (O1).
+### M3: the project document publishes by merge (tier large)
+- Acceptance: `fugaro/project-config.yaml` (R13) holds `ProjectPart()` of `<project>.yaml`, recorded by `project_config_generation` (R1). A publish reads the base at that generation, merges ours against theirs, writes with `ReplaceIf`, retries three times (R3), writes the merged project keys back into `<project>.yaml` through `yamledit` and never a personal key (R2). A deletion and a cleared scalar publish. The first publish adopts as R7 says, writing the result back. Its read is `localcfg.Parse` strict, `checkSharedNode`'s shape checks and `ParseShared`'s anchor checks, without `sharedForbidden`; a document that fails it, or one over the size cap the task sets and tests, is never replaced: the publish refuses naming `fugaro config rollback`. A settings write to a project key owes a `project-config` step (`internal/settings/steps.go`, `internal/apply/steps.go`) that `fugaro apply` runs; the converge's own publish (`publishSharedConfig`) runs the same path.
+- Files: `internal/cli/projectcfg_publish.go` (new), `internal/localcfg/localcfg.go`, `internal/settings/steps.go`, `internal/apply/steps.go`, `internal/cli/projectcfg_merge_test.go` (new, labelled).
+- Interfaces: consumes M0, M1, B1; produces `localcfg.Config.ProjectConfigGeneration`, the `project-config` step and `publishProjectConfig`.
+- Tests: `TestProjectConfigPublishIsConditional`, `TestProjectConfigConflictWritesNothing`, `TestProjectConfigDeletionPublishes`, `TestPersonalKeysNeverLeaveTheMachine`, `TestFirstPublishAdoptsWithTheUnionMerge`, `TestSecondPublishAfterAdoptionDeletesNothing`, `TestAdoptionRaceTheirsWinsAndKeepsABackup`, `TestARefusedDocumentIsNeverReplaced`, `TestLegacyCopyIsNeverMergeInput`, `TestBatchOptInMergesAsAKey`, `TestProjectKeyOwesAPublish`.
+- Command: `go test ./internal/cli/ -run 'TestProjectConfig|TestPersonalKeys|TestFirstPublishAdopts|TestSecondPublishAfterAdoption|TestAdoptionRace|TestARefusedDocument|TestLegacyCopyIsNever|TestBatchOptIn|TestProjectKeyOwes' -count=1 && go test ./internal/localcfg/ ./internal/settings/ ./internal/apply/ -count=1`.
+- Red step: `TestProjectConfigPublishIsConditional` fails: there is no such object.
+- Depends on: M0 (the personal keys), M1 (the merge), B1 (reads the base by generation).
+- Commit: `project config: one bucket-authoritative document, published by merge (D4101, D4092)`.
+- Reviewer tier: opus, independent review (the document carries the budget block, routes and credential names).
+- After deploy: `### For operators` in the release notes: run `fugaro update`.
+
+### M7: the legacy shared copy follows the document (tier medium)
+- Acceptance: every publish of the project document also writes `fugaro/config.yaml` as `Shared()` of the merged document, unconditionally as today, so a CLI of the release behind reads what it read (R13, O1). A teammate with no local config bootstraps from `fugaro/project-config.yaml` when it exists, and from the legacy copy when it does not (`fetchSharedConfig`, `selectProject`'s shared path). `publishSharedValue`'s union merge is no longer called by the new CLI after adoption.
+- Files: `internal/cli/sharedcfg.go`, `internal/cli/project.go`, `internal/cli/sharedcfg_legacy_test.go` (new, labelled).
+- Interfaces: consumes M0, M3.
+- Tests: `TestLegacyCopyIsTheSharedProjection`, `TestBootstrapReadsTheProjectDocument`, `TestBootstrapFallsBackToTheLegacyCopy`, `TestOlderReaderAcceptsTheLegacyCopy`.
+- Command: `go test ./internal/cli/ -run 'TestLegacyCopy|TestBootstrap|TestOlderReader|Shared' -count=1`.
+- Red step: `TestBootstrapReadsTheProjectDocument` fails: bootstrap reads only the legacy copy.
+- Depends on: M3 (the document it follows).
+- Commit: `shared config: the legacy copy follows the project document for one release (R13)`.
+- Reviewer tier: opus, independent review.
 
 ### M4: `config status`, `config diff` and `config pull` (tier medium)
-- Acceptance: `fugaro config status [--json]` prints, per document, whether the working copy has unpublished changes (against the base), whether the bucket moved (one metadata read), and the owed steps (`apply --status`'s list). `config diff [--shared]` prints the key-level changes against the base. `config pull [--ours|--theirs]` merges the published document into the working copy, writes nothing on a conflict, and records the new base. Reads run in an agent session; `pull` writes only this machine's files (R10). One end-to-end test drives two machines (two config homes, one fake bucket): different keys in both documents both land in either order; the same key changed both ways leaves the second refused and nothing written; three `settings set --no-apply` and one `fugaro apply` make one new generation of each document.
-- Files: `internal/cli/config_status.go` (new), `internal/cli/configcmd.go`, `internal/cli/config_status_test.go` (new, labelled), `internal/cli/config_merge_end_to_end_test.go` (new, labelled).
-- Interfaces: consumes M1, M2, M3, B1.
-- Tests: `TestStatusShowsUnpublishedAndMoved`, `TestDiffIsKeyLevel`, `TestPullMergesIntoTheWorkingCopy`, `TestPullConflictLeavesTheWorkingCopy`, `TestPullLeavesLocalOnlyKeys`, `TestStatusWritesNothing`, `TestTwoMachinesDifferentKeysBothLand`, `TestTwoMachinesSameKeySecondRefused`, `TestThreeSetsOneGeneration`.
+- Acceptance: `fugaro config status [--json]` prints, per document, whether the working copy has unpublished changes (against the base), whether the bucket moved (one metadata read), and the owed steps (`apply --status`'s list). `config diff [--project]` prints the key-level changes against the base. `config pull [--ours|--theirs]` merges the published document into the working copy, writes nothing on a conflict, and records the new base. Reads run in an agent session; `pull` writes only this machine's files (R10). One end-to-end test drives two machines (two config homes, one fake bucket): different keys in both documents both land in either order; the same key changed both ways leaves the second refused and nothing written; three `settings set --no-apply` and one `fugaro apply` make one new generation of each document.
+- Files: `internal/cli/config_status.go` (new), `internal/cli/configcmd.go`, `internal/cli/config_status_test.go` (new, labelled), `internal/cli/config_merge_end_to_end_test.go` (new, labelled), `scripts/live-checks/lib/fugaro-surface.tsv` (regenerated).
+- Interfaces: consumes M1, M2, M3, B1; its pull uses M0's personal keys.
+- Tests: `TestStatusShowsUnpublishedAndMoved`, `TestDiffIsKeyLevel`, `TestPullMergesIntoTheWorkingCopy`, `TestPullConflictLeavesTheWorkingCopy`, `TestPullLeavesPersonalKeys`, `TestStatusWritesNothing`, `TestTwoMachinesDifferentKeysBothLand`, `TestTwoMachinesSameKeySecondRefused`, `TestThreeSetsOneGeneration`.
 - Command: `go test ./internal/cli/ -run 'TestStatus|TestDiffIsKeyLevel|TestPull|TestTwoMachines|TestThreeSetsOneGeneration' -count=1`.
 - Red step: `TestStatusShowsUnpublishedAndMoved` fails: no command.
 - Depends on: M2, M3 (pull and the end-to-end test run both merge paths).
@@ -121,15 +150,15 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Acceptance: at its plan, `fugaro update` reads both documents once, merges this machine's changes through the publish path, records both generations with `UpdateLease.Pin`, applies those bytes for the whole run, and names them in its summary (R6). A conflict refuses at the plan, before any stage, naming `fugaro config pull`. A policy node that moves mid-run leaves the policy step owed with one line naming `fugaro apply`, and the update otherwise completes (R8). The update-in-flight page gains a row for the pin.
 - Files: `internal/cli/init.go`, `internal/cli/init_layer_stage.go`, `internal/cli/init_policy_migrate.go`, `internal/cli/update_summary.go`, `internal/cli/update_pin_test.go` (new, labelled), `docs/design/update-in-flight.md`.
 - Interfaces: consumes M2, M3, UL1's `Pin`.
-- Tests: `TestUpdatePinsBothGenerations`, `TestPublishDuringUpdateChangesNothingItApplies`, `TestUpdateConflictRefusesBeforeAnyStage`, `TestPolicyMovedMidRunIsOwed`, `TestUpdateConvergesTheReleaseBehind`.
-- Command: `go test ./internal/cli/ -run 'TestUpdatePins|TestPublishDuringUpdate|TestUpdateConflictRefuses|TestPolicyMovedMidRun|TestUpdateConvergesTheReleaseBehind|InFlight' -count=1`.
+- Tests: `TestUpdatePinsBothGenerations`, `TestPublishDuringUpdateChangesNothingItApplies`, `TestUpdateConflictRefusesBeforeAnyStage`, `TestPolicyMovedMidRunIsOwed`, `TestUpdateConvergesTheReleaseBehind`, `TestPulledCeilingRaiseMeetsTheLooseningCheck` (F22).
+- Command: `go test ./internal/cli/ -run 'TestUpdatePins|TestPublishDuringUpdate|TestUpdateConflictRefuses|TestPolicyMovedMidRun|TestUpdateConvergesTheReleaseBehind|TestPulledCeilingRaise|InFlight' -count=1`.
 - Red step: `TestPublishDuringUpdateChangesNothingItApplies` fails: the layer stage reads the bucket again.
-- Depends on: M2, M3 (the merge paths), UL1 (`Pin`), UL2 (one file, `init.go`).
+- Depends on: M2, M3 (the merge paths), M4 (its refusal names `config pull`), UL1 (`Pin`), UL2 (one file, `init.go`).
 - Commit: `update: pin the generations it applies (R6, R8)`.
 - Reviewer tier: standard.
 
 ### M6: publish-merge and history docs (tier small)
-- Acceptance: `docs/project-layer.md` §7 and §8 describe the merging publish, the new `config` commands and the metadata; `docs/shared-config/spec.md` §13 marks its first two limits as superseded by this folder; the `working` skill names `config status` and `config pull`; a test pins that `config list --json` lists the same installations before and after a publish and a pull.
+- Acceptance: `docs/project-layer.md` §7 and §8 describe the merging publish, the new `config` commands and the metadata; `docs/shared-config/spec.md` §1 and §13 say the project document (R13) supersedes the local-wins rule and the first two limits; the `working` skill names `config status` and `config pull`; a test pins that `config list --json` lists the same installations before and after a publish and a pull.
 - Files: `docs/project-layer.md`, `docs/shared-config/spec.md`, `plugin/skills/working/SKILL.md`, `internal/cli/docs_project_config_publishing_test.go` (new, labelled).
 - Tests: `TestDocsProjectConfigPublishing`, `TestConfigListUnchangedByPublishing`, and the plugin's skill tests.
 - Command: `go test ./internal/cli/ -run 'Docs|TestConfigListUnchanged' -count=1 && go test ./plugin/... -count=1`.
@@ -139,11 +168,11 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Reviewer tier: opus (a plugin skill).
 
 ### UL1: the update fails fast, `--wait` waits (tier medium)
-- Acceptance: `fugaro update` with the lease held refuses at once in one line naming the holder and `--wait`; `--wait` keeps today's wait (D4095, amends D3465). A caller that does not wait treats a lease as expired when its `updated` is more than five minutes behind the response's `Date` and takes it over by generation (R4). The lease body gains `pinned` (document to generation) and `UpdateLease.Pin` rewrites it under the holder's generation. The `update` skill and the update-in-flight row say so.
-- Files: `internal/infra/updatelease.go`, `internal/infra/updatelease_test.go`, `internal/cli/init.go`, `internal/cli/update_lock_test.go`, `docs/design/update-in-flight.md`, `plugin/skills/update/SKILL.md`.
+- Acceptance: `fugaro update` with the lease held refuses at once in one line naming the holder and `--wait`; `--wait` keeps today's wait (D4095, amends D3465). A caller that does not wait treats a lease as expired when its `updated` is more than five minutes behind the response's `Date` and takes it over by generation (R4). `UpdateLease.Pin` records the pinned generations (document to generation) as object metadata by a patch, like a renewal, so the generation never moves (R16). `--wait` is registered on `update` alone. The `update` skill and the update-in-flight row say so.
+- Files: `internal/infra/updatelease.go`, `internal/infra/updatelease_test.go` (new), `internal/cli/init.go`, `internal/cli/update_lock_test.go`, `docs/design/update-in-flight.md`, `plugin/skills/update/SKILL.md`, `scripts/live-checks/lib/fugaro-surface.tsv` (regenerated).
 - Interfaces: consumes B1's fake; produces the refusal, `--wait`, `Pin`.
-- Tests: `TestSecondUpdateFailsFast`, `TestWaitFlagWaits`, `TestDeadLeaseExpiresWithoutWaiting`, `TestClientClockSkewDoesNotExpireALiveLease`, `TestPinKeepsTheHoldersGeneration`, and the existing `TestSecondUpdateWaitsThenSkips` moved under `--wait`.
-- Command: `go test ./internal/infra/ -run 'Lease|Pin' -count=1 && go test ./internal/cli/ -run 'TestSecondUpdate|TestWaitFlagWaits|TestOtherMachineWaitsOnLease|TestLostLeaseStops|TestSkewedClock|InFlight' -count=1 && go test ./plugin/... -count=1`.
+- Tests: `TestSecondUpdateFailsFast`, `TestWaitFlagWaits`, `TestDeadLeaseExpiresWithoutWaiting`, `TestClientClockSkewDoesNotExpireALiveLease`, `TestPinIsAMetadataPatch`, `TestWaitIsOnlyOnUpdate`, and the existing `TestSecondUpdateWaitsThenSkips` moved under `--wait`.
+- Command: `go test ./internal/infra/ -run 'Lease|Pin' -count=1 && go test ./internal/cli/ -run 'TestSecondUpdate|TestWaitFlagWaits|TestOtherMachineWaitsOnLease|TestLostLeaseStops|TestSkewedClock|TestWaitIsOnlyOnUpdate|InFlight' -count=1 && go test ./plugin/... -count=1`.
 - Red step: `TestSecondUpdateFailsFast` fails: the update waits.
 - Depends on: B1 (the fake's `updated` and `Date`).
 - Commit: `update: fail fast on a held lease, --wait to wait (D4095)`.
@@ -151,11 +180,11 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - After deploy: `### For operators`: a script that runs `fugaro update` while another may run passes `--wait`.
 
 ### UL2: every converging door takes the lease (tier medium)
-- Acceptance: `setup` on an existing installation, `apply` with an owed step that is not a publish, the accounts converges, the repository door and `image refresh` take the lease and refuse at once when it is held; `apply` of publish steps only, and every read, take none. A `settings set` whose steps meet a held lease saves the change and leaves the steps owed, in one line naming `fugaro apply` (R11). Agent sessions follow `holdUpdateLease`'s existing gate.
-- Files: `internal/cli/init.go`, `internal/cli/apply.go`, `internal/cli/write_publish.go`, `internal/cli/converge_lease_test.go` (new, labelled), `docs/design/update-in-flight.md`.
+- Acceptance: `setup` on an existing installation, `apply` with an owed step that is not a publish, the accounts converges, the repository door and `image refresh` take the lease and refuse at once when it is held; `apply` whose steps are all on R14's allowlist (the layer, the project document, the policy publish), and every read, take none; a step not on it takes the lease. A `settings set` whose steps meet a held lease saves the change and leaves the steps owed, in one line naming `fugaro apply` (R11). Agent sessions follow `holdUpdateLease`'s existing gate.
+- Files: `internal/cli/init.go`, `internal/cli/apply.go`, `internal/cli/write_publish.go`, `internal/cli/image_refresh.go` (its own `lockWorkdirs` call, F25), `internal/cli/converge_lease_test.go` (new, labelled), `docs/design/update-in-flight.md`.
 - Interfaces: consumes UL1.
-- Tests: `TestEveryConvergingDoorRefusesAHeldLease`, `TestPublishOnlyApplyTakesNoLease`, `TestSettingsSetDuringUpdateOwesTheSteps`, `TestUpdateLeaseUnderTheManagedGate`.
-- Command: `go test ./internal/cli/ -run 'TestEveryConvergingDoor|TestPublishOnlyApply|TestSettingsSetDuringUpdate|TestUpdateLeaseUnderTheManagedGate|InFlight' -count=1`.
+- Tests: `TestEveryConvergingDoorRefusesAHeldLease`, `TestPublishOnlyApplyTakesNoLease`, `TestSettingsSetDuringUpdateOwesTheSteps`, `TestUnknownStepTakesTheLease`, `TestConvergingDoorsUnderTheManagedGate`.
+- Command: `go test ./internal/cli/ -run 'TestEveryConvergingDoor|TestPublishOnlyApply|TestSettingsSetDuringUpdate|TestUnknownStepTakesTheLease|TestConvergingDoorsUnderTheManagedGate|TestUpdateLeaseUnderTheManagedGate|TestOtherCommandsStillRefuse|TestTheWorkdirLockIsOnlyTheConverges|TestTheAccountsConvergeTakesTheWorkdirLock|TestTheRepoDoorTakesTheWorkdirLock|InFlight' -count=1`.
 - Red step: `TestEveryConvergingDoorRefusesAHeldLease` fails for `apply`.
 - Depends on: UL1 (one file, `init.go`, and its refusal).
 - Commit: `converge: every door that changes the installation takes the lease (D4096)`.
@@ -163,7 +192,7 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 
 ### UL3: `fugaro project lease` and `break` (tier medium)
 - Acceptance: `fugaro project lease [--json]` prints the holder's host, pid, command, age (by R4's clock) and pinned generations, or that none is held. `fugaro project lease break` deletes the lease by the generation it read, prints whom it removed, writes a `cmdlog` line, asks nothing, and is refused in a coding agent's session, managed or not (R5). The holder whose lease was broken stops at its next stage (D3478, unchanged).
-- Files: `internal/infra/updatelease.go`, `internal/cli/project_lease.go` (new), `internal/cli/project_cmd.go`, `internal/cli/project_lease_test.go` (new, labelled).
+- Files: `internal/infra/updatelease.go`, `internal/cli/project_lease.go` (new), `internal/cli/project_cmd.go`, `internal/cli/project_lease_test.go` (new, labelled), `scripts/live-checks/lib/fugaro-surface.tsv` (regenerated).
 - Interfaces: consumes UL1's body.
 - Tests: `TestLeaseShowsHolderAndPin`, `TestLeaseShowsNone`, `TestLeaseBreakAsksNothing`, `TestLeaseBreakRefusedInAgentSession`, `TestLeaseBreakByGeneration`, `TestBrokenHolderStops`.
 - Command: `go test ./internal/cli/ -run 'TestLease|TestBrokenHolderStops' -count=1 && go test ./internal/infra/ -run Lease -count=1`.
@@ -173,18 +202,18 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Reviewer tier: standard.
 
 ### CH1: publish metadata and `--message` (tier small)
-- Acceptance: every layer and shared-config write carries object metadata `fugaro-user`, `fugaro-host`, `fugaro-version` and, when given, `fugaro-message` (one line, at most 200 characters); `fugaro apply` and `fugaro config publish` take `--message`/`-m`, registered in `publish_flags.go`.
-- Files: `internal/blobx/blobx.go`, `internal/cli/config_publish.go`, `internal/cli/sharedcfg.go`, `internal/cli/publish_flags.go`, `internal/cli/publish_metadata_test.go` (new, labelled).
+- Acceptance: every layer and project-document write carries object metadata `fugaro-user`, `fugaro-host`, `fugaro-version` and, when given, `fugaro-message` (one line, at most 200 characters); `fugaro apply` and `fugaro config publish` take `--message`/`-m`, registered in `publish_flags.go`.
+- Files: `internal/blobx/blobx.go`, `internal/cli/config_publish.go`, `internal/cli/projectcfg_publish.go`, `internal/cli/publish_flags.go`, `internal/cli/publish_metadata_test.go` (new, labelled), `scripts/live-checks/lib/fugaro-surface.tsv` (regenerated).
 - Tests: `TestPublishWritesMetadata`, `TestMessageFlagIsOneBoundedLine`.
 - Command: `go test ./internal/cli/ -run 'TestPublishWritesMetadata|TestMessageFlag' -count=1 && go test ./internal/blobx/ -count=1`.
 - Red step: `TestPublishWritesMetadata` finds no metadata.
-- Depends on: M2, M3 (one file each: `config_publish.go`, `publish_flags.go`, `sharedcfg.go`), B1 (one file).
+- Depends on: M2, M3 (one file each: `config_publish.go`, `publish_flags.go`, `projectcfg_publish.go`), B1 (one file).
 - Commit: `publish: record who published each generation (D4100)`.
 - Reviewer tier: standard.
 
 ### CH2: `config history` (tier medium)
-- Acceptance: `fugaro config history [--shared] [--limit N] [--json]` lists generations newest first with time, the metadata CH1 writes (blank for older generations) and a one-line summary of the keys changed from the generation before.
-- Files: `internal/cli/config_history.go` (new), `internal/cli/configcmd.go`, `internal/cli/config_history_test.go` (new, labelled).
+- Acceptance: `fugaro config history [--project] [--limit N] [--json]` lists generations newest first with time, the metadata CH1 writes (blank for older generations) and a one-line summary of the keys changed from the generation before.
+- Files: `internal/cli/config_history.go` (new), `internal/cli/configcmd.go`, `internal/cli/config_history_test.go` (new, labelled), `scripts/live-checks/lib/fugaro-surface.tsv` (regenerated).
 - Tests: `TestHistoryNewestFirst`, `TestHistorySummarisesChangedKeys`, `TestHistoryOlderGenerationHasNoAuthor`, `TestHistoryWritesNothing`.
 - Command: `go test ./internal/cli/ -run TestHistory -count=1`.
 - Red step: `TestHistoryNewestFirst` fails: no command.
@@ -193,8 +222,8 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Reviewer tier: standard.
 
 ### CH3: `config rollback` (tier small)
-- Acceptance: `fugaro config rollback GEN [--shared] [-m MSG]` reads that generation, writes it into the working copy, and publishes it through the merging path, validated and conditional; a generation the bucket does not hold is refused. Gated as a publish (R10).
-- Files: `internal/cli/config_rollback.go` (new), `internal/cli/configcmd.go`, `internal/cli/config_rollback_test.go` (new, labelled).
+- Acceptance: `fugaro config rollback GEN [--project] [-m MSG]` reads that generation, writes it into the working copy, and publishes it through the merging path, validated and conditional; a generation the bucket does not hold is refused. Gated as a publish (R10).
+- Files: `internal/cli/config_rollback.go` (new), `internal/cli/configcmd.go`, `internal/cli/config_rollback_test.go` (new, labelled), `scripts/live-checks/lib/fugaro-surface.tsv` (regenerated).
 - Tests: `TestRollbackPublishesTheOldContent`, `TestRollbackIsValidated`, `TestRollbackUnknownGenerationRefused`, `TestRollbackRefusedInAgentSession`.
 - Command: `go test ./internal/cli/ -run TestRollback -count=1`.
 - Red step: `TestRollbackPublishesTheOldContent` fails: no command.
@@ -213,9 +242,9 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Reviewer tier: opus, independent review (the policy node).
 
 ### GM2: the `config-mirror` act, Bitbucket (tier large)
-- Acceptance: the person act route serves a third act: operators only, the published node's `config_mirror` as the only destination, the object read by the service at the named generation from the runs bucket (refused when it is not a published generation of that document), one commit of those bytes under `dir` on `fugaro/config-mirror` (created when absent, then appended to; never another branch), rate-limited and audited fail-closed as the other acts. `internal/creds` carries the act's request (`document`: `layer` or `shared`; `generation`; `message`), its answer (`commit`, `branch`) and the client, beside `personact.go`'s. Checks U2 and adds the bucket read grant in Terraform if the service lacks it.
+- Acceptance: the person act route serves a third act: operators only, the published node's `config_mirror` as the only destination, the object read by the service at the named generation from the runs bucket (refused when it is not a published generation of that document), one commit of those bytes, as `layer.yaml` or `project-config.yaml` under `dir`, on `fugaro/config-mirror` (created when absent, then appended to; never another branch), rate-limited and audited fail-closed as the other acts; `dir` is held to `personActFileOK` and refused under `.github/` and `.bitbucket` (R15). `internal/creds` carries the act's request (`document`: `layer` or `project`; `generation`; `message`), its answer (`commit`, `branch`) and the client, beside `personact.go`'s. Checks U2 and adds the bucket read grant in Terraform if the service lacks it.
 - Files: `internal/credsvc/personact.go`, `internal/credsvc/configmirror.go` (new), `internal/credsvc/configmirror_test.go` (new), `internal/creds/configmirror.go` (new), `internal/creds/configmirror_test.go` (new), `deploy/terraform/gcp/modules/**/*.tf` (only if U2 needs it).
-- Tests: `TestMirrorCommitsThePublishedBytes`, `TestMirrorRefusesAnUnpublishedGeneration`, `TestMirrorRefusesNonOperator`, `TestMirrorOnlyToTheNodesRepo`, `TestMirrorAppendsToItsBranch`, `TestMirrorRateLimited`, `TestMirrorAuditFailsClosed`, `TestConfigMirrorClientRoundTrip`.
+- Tests: `TestMirrorCommitsThePublishedBytes`, `TestMirrorRefusesAnUnpublishedGeneration`, `TestMirrorRefusesNonOperator`, `TestMirrorOnlyToTheNodesRepo`, `TestMirrorAppendsToItsBranch`, `TestMirrorRefusesAWorkflowDir`, `TestMirrorRateLimited`, `TestMirrorAuditFailsClosed`, `TestConfigMirrorClientRoundTrip`.
 - Command: `go test ./internal/credsvc/ -run TestMirror -count=1 && go test ./internal/creds/ -run ConfigMirror -count=1` (and `terraform fmt -check -recursive deploy/terraform` plus `go test -tags terraform ./internal/infra/...` if a `.tf` changed).
 - Red step: `TestMirrorCommitsThePublishedBytes` fails: unknown act.
 - Depends on: GM1 (reads the node's key).
@@ -233,8 +262,8 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Reviewer tier: opus, independent review.
 
 ### GM4: the CLI mirrors each publish (tier medium)
-- Acceptance: after a layer or shared-config write lands, with `config_mirror` set, the CLI calls the act with the document and the new generation; any failure warns in one line and records a `config-mirror` owed step that `fugaro apply` runs; the publish itself never fails for it. Refused in an agent session as the other acts are. One end-to-end test publishes the layer through a fake bucket and a `credsvc` test server with a fake Bitbucket host and finds one commit of the published bytes on `fugaro/config-mirror`.
-- Files: `internal/cli/config_mirror.go` (new), `internal/cli/config_publish.go`, `internal/cli/sharedcfg.go`, `internal/apply/steps.go`, `internal/cli/config_mirror_test.go` (new, labelled).
+- Acceptance: after a layer or project-document write lands, with `config_mirror` set, the CLI calls the act with the document and the new generation; any failure warns in one line and records a `config-mirror` owed step that `fugaro apply` runs; the publish itself never fails for it. Refused in an agent session as the other acts are. One end-to-end test publishes the layer through a fake bucket and a `credsvc` test server with a fake Bitbucket host and finds one commit of the published bytes on `fugaro/config-mirror`.
+- Files: `internal/cli/config_mirror.go` (new), `internal/cli/config_publish.go`, `internal/cli/projectcfg_publish.go`, `internal/apply/steps.go`, `internal/cli/config_mirror_test.go` (new, labelled).
 - Tests: `TestPublishCallsTheMirror`, `TestMirrorFailureLeavesThePublishAndOwesTheStep`, `TestApplyRetriesTheMirror`, `TestNoMirrorConfiguredCallsNothing`, `TestPublishMirrorsEndToEnd`.
 - Command: `go test ./internal/cli/ -run 'TestPublishCallsTheMirror|TestMirrorFailure|TestApplyRetriesTheMirror|TestNoMirrorConfigured|TestPublishMirrorsEndToEnd' -count=1 && go test ./internal/apply/ -count=1`.
 - Red step: `TestPublishCallsTheMirror` fails: no call.
@@ -243,10 +272,10 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Reviewer tier: opus, independent review.
 
 ### GM5: mirror docs and Check 1182 (tier small)
-- Acceptance: `SECURITY.md` and `website/content/security.md` name the third act and what bounds it; the credentials-service docs list it; Check 1182 is in `docs/gcp-live-checklist.md` with a script that only reads.
-- Files: `SECURITY.md`, `website/content/security.md`, `docs/credentials-service/*.md`, `docs/gcp-live-checklist.md`, `scripts/live-checks/check-1182.sh` (new).
-- Tests: the Docs tests and `website/`'s `npm run check`.
-- Command: `go test ./internal/cli/ -run Docs -count=1 && (cd website && npm run check)`.
+- Acceptance: `SECURITY.md` and `website/content/security.md` name the third act, what bounds it, and that it appends to its branch where the other acts are create-only (R15); the credentials-service docs list it; Check 1182 is in `docs/gcp-live-checklist.md` with a script that only reads.
+- Files: `SECURITY.md`, `website/content/security.md`, `docs/credentials-service/*.md`, `docs/gcp-live-checklist.md`, `scripts/live-checks/check-1182.sh` (new), `scripts/live-checks/check-1182_test.sh` (new).
+- Tests: the Docs tests, `go test ./scripts`, and `website/`'s `npm run check`.
+- Command: `go test ./internal/cli/ -run Docs -count=1 && go test ./scripts -count=1 && (cd website && npm run check)`.
 - Red step: the security docs test fails until the act is named.
 - Depends on: GM4, GM3 (both hosts built), K1 (one file, `gcp-live-checklist.md`).
 - Commit: `docs: the config-mirror act and Check 1182`.
@@ -254,8 +283,8 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Owner-run: Check 1182, `bash scripts/live-checks/check-1182.sh`, on a sandbox installation, never `belong`.
 
 ### K1: Checks 1180 and 1181 (tier small)
-- Acceptance: both checks are in `docs/gcp-live-checklist.md`, each with a script that runs `--dry-run` first and reports PASS, FAIL or a guard stop, and a hermetic test of the 1180 script against fake `gcloud` and `fugaro`.
-- Files: `docs/gcp-live-checklist.md`, `scripts/live-checks/check-1180.sh` (new), `scripts/live-checks/check-1181.sh` (new), `scripts/live-checks/check-1170_test.sh` (new).
+- Acceptance: both checks are in `docs/gcp-live-checklist.md`, each with a script that runs `--dry-run` first and reports PASS, FAIL or a guard stop, and a hermetic test of each script against fake `gcloud` and `fugaro`.
+- Files: `docs/gcp-live-checklist.md`, `scripts/live-checks/check-1180.sh` (new), `scripts/live-checks/check-1181.sh` (new), `scripts/live-checks/check-1180_test.sh` (new), `scripts/live-checks/check-1181_test.sh` (new).
 - Tests: `go test ./scripts -count=1`, the Docs tests.
 - Command: `go test ./scripts -count=1 && go test ./internal/cli/ -run Docs -count=1`.
 - Red step: the script test fails with no script.
@@ -270,9 +299,9 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 
 | Level | Tasks |
 | --- | --- |
-| 0 | B1, M1, GM1 |
+| 0 | M0, B1, M1, GM1 |
 | 1 | M2, M3, UL1, GM2 |
-| 2 | M4, UL2, UL3, CH1, GM3 |
+| 2 | M4, M7, UL2, UL3, CH1, GM3 |
 | 3 | M5, CH2, GM4 |
 | 4 | CH3, K1 |
 | 5 | M6, GM5 |
@@ -300,11 +329,12 @@ writes the same publishers M2 and M3 write, and M4, CH2 and CH3 all register com
 | `internal/cli/init.go` | UL1 (1), UL2 (2), M5 (3) |
 | `internal/cli/apply.go` | M2 (1), UL2 (2) |
 | `internal/cli/config_publish.go` | M2 (1), CH1 (2), GM4 (3) |
-| `internal/cli/sharedcfg.go` | M3 (1), CH1 (2), GM4 (3) |
+| `internal/cli/projectcfg_publish.go` | M3 (1), CH1 (2), GM4 (3) |
 | `internal/cli/publish_flags.go` | M2 (1), CH1 (2) |
 | `internal/cli/init_layer_stage.go` | M2 (1), M5 (3) |
 | `internal/cli/configcmd.go` | M4 (2), CH2 (3), CH3 (4) |
 | `internal/apply/steps.go` | M3 (1), GM4 (3) |
+| `scripts/live-checks/lib/fugaro-surface.tsv` | generated: M2, M4, UL1, UL3, CH1, CH2, CH3 regenerate it; a conflict is resolved by regenerating, and it is left out of the graph's footprints (§1) |
 | `internal/localcfg/localcfg.go` | GM1 (0), M3 (1) |
 | `internal/blobx/blobx.go` | B1 (0), CH1 (2) |
 | `internal/infra/updatelease.go` | UL1 (1), UL3 (2) |
@@ -315,10 +345,10 @@ writes the same publishers M2 and M3 write, and M4, CH2 and CH3 all register com
 
 ### What the graph read reports
 
-`fugaro plan graph --plan docs/project-config-publishing/implementation-plan.md` reads 19 tasks in six
+`fugaro plan graph --plan docs/project-config-publishing/implementation-plan.md` reads 21 tasks in six
 levels with no refusal, and prints:
 
-`ready in 366–1557 min, no history yet for 12 tasks (19 tasks; tiers for 7, seeds for 12; from the cached history of 2026-11-22 07:25 UTC)`
+`ready in 411–1737 min, no history yet for 13 tasks (21 tasks; tiers for 8, seeds for 13; from the cached history of 2026-11-22 07:25 UTC)`
 
 That line is informational and reserves no budget: it is what the tiers and this machine's cached
 history predict, and it moves as runs finish.
@@ -334,7 +364,11 @@ installation, never `belong`; no agent runs any step of them. K1 writes 1180 and
 - A top-level `fugaro publish`, `pull` and `lock` family (D4094): `apply`, `config` and `project lease`
   already hold the subject.
 - A pristine local base file (D4091): the versioned bucket already holds every base.
-- Merging the policy node (D4090): it is derived from `<project>.yaml`, whose shared part now merges.
+- Merging the policy node (D4090): it is derived from `<project>.yaml`, whose project keys now merge.
+- A gate on sensitive keys arriving from the bucket (D4102, the owner's answer): operators are trusted
+  equally; the policy publish's loosening checks stay as they are (M5 pins it).
+- Retiring `fugaro/config.yaml` in this plan (R13): a CLI of the release behind still reads it; a
+  later release retires it.
 - A confirmation on `lease break` (R5): the no-prompt policy.
 - The merge contract and the mirror-act contract: drafted, measured by the graph read, no gain (§5).
 - A `--force` publish without a base (R7): the first publish adopts instead, so `fugaro update` needs
@@ -342,6 +376,6 @@ installation, never `belong`; no agent runs any step of them. K1 writes 1180 and
 
 ## 8. Number of runs and worst case
 
-19 tasks, so 19 runs if each lands in one, plus the independent reviews the plan names (M2, M3, GM1
+21 tasks, so 21 runs if each lands in one, plus the independent reviews the plan names (M0, M2, M3, M7, GM1
 and every git-mirror task). The worst case is the estimate's upper bound in §5; it is a prediction,
 not a budget, and the gateway's cap per run still governs each one.
