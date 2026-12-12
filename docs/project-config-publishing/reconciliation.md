@@ -53,7 +53,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 
 - **F1. Wrong.** There is no single "project YAML" in the bucket. The layer and the shared config are
   two objects with two writers and two concurrency models, and a third document (the policy node) is
-  derived from `<project>.yaml`. D4070 scopes the protocol.
+  derived from `<project>.yaml`. D4090 scopes the protocol.
 - **F2. Gap.** The shared config is the spec's lost update. `publishSharedValue`
   (`internal/cli/sharedcfg.go`) reads the published copy, unions it with the local view
   (`localcfg.MergeSharedOptIn`: maps unioned, local wins on a clash, a scalar is taken only when
@@ -61,7 +61,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   lost, and a deletion or a cleared scalar never reaches the bucket (`docs/shared-config/spec.md` §13).
 - **F3. Rule.** Goal 1 ("the bucket is the single source of truth") reverses the shared-config design,
   whose non-goal is "Replacing the local config (it stays, and always wins)"
-  (`docs/shared-config/spec.md` §1). The owner chose the reversal for the shared keys (D4070).
+  (`docs/shared-config/spec.md` §1). The owner chose the reversal for the shared keys (D4090).
 - **F4. Gap.** Not every key of `<project>.yaml` can be bucket-authoritative. `localcfg.Config.Shared`
   strips `terraform:`, `user:`, `commit_name`, `commit_email`, `endpoints:`, `bucket_url` and
   `registry`, and `ParseShared` refuses `providers:`, the base branches and `build.service_account`
@@ -72,23 +72,23 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   The merge replaces the refusal; the record stays.
 - **F6. Exists.** The layer publish is already conditional: `publishLayer`
   (`internal/cli/config_publish.go`) writes with a generation precondition, so a concurrent publisher
-  is refused, never overwritten (`docs/project-layer.md` §8). What is missing is the merge (D4072).
+  is refused, never overwritten (`docs/project-layer.md` §8). What is missing is the merge (D4092).
 - **F7. Exists.** Batching. `settings set --no-apply` followed by one `fugaro apply` runs the layer
   stage once, which is one new layer generation. The acceptance criterion "several `set` and one
-  `publish` make one generation" holds today through `apply`, and D4073 keeps it that way.
+  `publish` make one generation" holds today through `apply`, and D4093 keeps it that way.
 - **F8. Exists, differently.** The update lease (D3465, D3478) is the spec's Part 2 with two
   differences: it lives in the state bucket, which only operators may write (`UpdateLeaseObject`'s
   comment, F31 of `docs/update-overhaul/reconciliation.md`), not in the runs bucket the spec names; and
-  a second update waits up to thirty minutes instead of failing fast. D4075 reverses the second.
+  a second update waits up to thirty minutes instead of failing fast. D4095 reverses the second.
 - **F9. Exists.** History. The runs bucket is versioned, and its noncurrent-version purge rule names
   `runs/`, `cache/`, `cache2/`, `locks/`, `tokens/`, `issues/` and `reports/` only, so every
   noncurrent version of `fugaro/project-layer.yaml` and `fugaro/config.yaml` is kept. Part 3's "enable
-  object versioning" needs no change; D4071 builds the merge base on it.
+  object versioning" needs no change; D4091 builds the merge base on it.
 - **F10. Gap.** Only `fugaro update` takes the lease (`holdUpdateLease` returns early for every other
   door). `setup`, `apply`, the accounts converges, the repository door and `image refresh` take only
   `infra.LockWorkdirs`, a lock on this machine's disk (`lockRoots`), so from a second machine they run
-  beside an update. D4076.
-- **F11. Gap (from D4075).** Fail-fast breaks the lease's expiry rule. Today a lease is expired only
+  beside an update. D4096.
+- **F11. Gap (from D4095).** Fail-fast breaks the lease's expiry rule. Today a lease is expired only
   after the waiter has watched its generation stand still for five minutes; a caller that does not
   wait can never see a dead holder's lease expire, so a crashed update would block every non-waiting
   command until someone passes `--wait`. R4 judges expiry for a non-waiting read by the server's own
@@ -110,17 +110,17 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   meets a moved ETag and D854 refuses its write. R8.
 - **F17. Rule.** The Git mirror pushes to a repository. The owner's ruling of 2026-12-09 routes every
   git credential through the credentials service, with no bypass
-  (`docs/git-credentials-through-service/`). D4079 routes the mirror through the service's person act
+  (`docs/git-credentials-through-service/`). D4099 routes the mirror through the service's person act
   route (`internal/credsvc/personact.go`, G2 of that plan, merged).
 - **F18. Gap.** The person act route serves Bitbucket only: two acts (a starter and a state save), both
   create-only and ending in a pull request. A mirror appends commits to one branch and must serve
-  GitHub too. The mirror adds a third act and a GitHub host (D4079, plan tasks GM2, GM3).
+  GitHub too. The mirror adds a third act and a GitHub host (D4099, plan tasks GM2, GM3).
 - **F19. Gap.** Console discovery. `fugaro config list --json` lists `localcfg.Projects`: every
   `projects/<name>.yaml` whose `<name>` matches `config.ProjectNameRE`. A base file named
-  `<project>.yaml`-like would show as a phantom project; D4071 adds no local file at all, so discovery
+  `<project>.yaml`-like would show as a phantom project; D4091 adds no local file at all, so discovery
   is untouched.
 - **F20. Rule.** The plugin skills name commands and flags, and `plugin/` tests check them against
-  the CLI. D4075's `--wait` and the new `config` subcommands change the skills in the same pull
+  the CLI. D4095's `--wait` and the new `config` subcommands change the skills in the same pull
   requests (CLAUDE.md, "Plugin").
 - **F21. Gap.** Version skew. A teammate on an older CLI still publishes the shared config with the
   union merge and an unconditional write. It keeps other machines' keys (union) but can overwrite a
@@ -131,17 +131,17 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 
 | # | Module | Question | Answer (2026-12-12) |
 | --- | --- | --- | --- |
-| D4070 | publish-merge | Which documents get the publish protocol | **The project layer and the shared config**, as recommended. The bucket is authoritative for the shared keys of `<project>.yaml`; the keys `Shared()` strips and `ParseShared` refuses stay local-only (F4). The policy node stays derived from `<project>.yaml`, behind its ETag and D854 guard |
-| D4071 | publish-merge | Where the merge base comes from | **Read by the recorded generation from the versioned bucket**, as recommended. No pristine local copy, no new file under `projects/` (F9, F19). A base generation the bucket no longer holds means no base: the publish refuses and names `fugaro config pull` |
-| D4072 | publish-merge | A bucket that moved since the base | **Key-level three-way merge**, as recommended. Different keys merge and publish; a key changed on both sides to different values writes nothing and lists the key with base, ours and theirs. `--ours` or `--theirs` resolves every conflict one way; `--ours KEY` and `--theirs KEY` resolve one key. Replaces D854's refuse-and-re-seed for these two documents |
-| D4073 | publish-merge | `settings set` default | **Keep apply-at-once**, as recommended. `--no-apply` plus `fugaro apply` is the batch, and `apply` becomes the merging publish |
-| D4074 | publish-merge | Command names | **Under `config` and `apply`**, as recommended. Publish is `fugaro apply` (and `fugaro config publish FILE` for the layer). New: `fugaro config status`, `config diff`, `config pull`, `config history`, `config rollback GEN`. No top-level `publish`, `pull`, `set` or `lock` |
-| D4075 | update-lease | A held lease | **Fail fast; `--wait` opts in.** **Not the recommendation.** Amends D3465: `fugaro update` refuses at once, naming the holder and `--wait`; `--wait` keeps today's wait (liveness line a minute, thirty-minute cap) |
-| D4076 | update-lease | Which commands take the lease | **Every converging door**, as recommended: `setup` on an existing installation, `apply` when an owed step is not a publish, the accounts converges, the repository door, `image refresh`. Each refuses at once when the lease is held. Read-only commands and a publish take none |
-| D4077 | update-lease | Lease admin | **`fugaro project lease`** (holder, host, pid, age, pinned generations) **and `fugaro project lease break`**, as recommended. No confirmation (R5); refused in a coding agent's session; logged |
-| D4078 | git-mirror | Build the Git mirror | **Build it, optional.** **Not the recommendation** (which was to decline it). Off unless the project names a mirror repository |
-| D4079 | git-mirror | How the mirror pushes (open tension between D4078 and the 2026-12-09 ruling) | **Through the credentials service**, as recommended: a `config-mirror` act on the person act route. The service reads the published object at the named generation itself and commits those bytes, so the caller cannot push arbitrary content. A failed push is an owed step `fugaro apply` retries |
-| D4080 | config-history | Publish metadata | **User, host, Fugaro version and an optional message**, as recommended: object metadata on every layer and shared-config write; `--message` on `fugaro apply` and `fugaro config publish` |
+| D4090 | publish-merge | Which documents get the publish protocol | **The project layer and the shared config**, as recommended. The bucket is authoritative for the shared keys of `<project>.yaml`; the keys `Shared()` strips and `ParseShared` refuses stay local-only (F4). The policy node stays derived from `<project>.yaml`, behind its ETag and D854 guard |
+| D4091 | publish-merge | Where the merge base comes from | **Read by the recorded generation from the versioned bucket**, as recommended. No pristine local copy, no new file under `projects/` (F9, F19). A base generation the bucket no longer holds means no base: the publish refuses and names `fugaro config pull` |
+| D4092 | publish-merge | A bucket that moved since the base | **Key-level three-way merge**, as recommended. Different keys merge and publish; a key changed on both sides to different values writes nothing and lists the key with base, ours and theirs. `--ours` or `--theirs` resolves every conflict one way; `--ours KEY` and `--theirs KEY` resolve one key. Replaces D854's refuse-and-re-seed for these two documents |
+| D4093 | publish-merge | `settings set` default | **Keep apply-at-once**, as recommended. `--no-apply` plus `fugaro apply` is the batch, and `apply` becomes the merging publish |
+| D4094 | publish-merge | Command names | **Under `config` and `apply`**, as recommended. Publish is `fugaro apply` (and `fugaro config publish FILE` for the layer). New: `fugaro config status`, `config diff`, `config pull`, `config history`, `config rollback GEN`. No top-level `publish`, `pull`, `set` or `lock` |
+| D4095 | update-lease | A held lease | **Fail fast; `--wait` opts in.** **Not the recommendation.** Amends D3465: `fugaro update` refuses at once, naming the holder and `--wait`; `--wait` keeps today's wait (liveness line a minute, thirty-minute cap) |
+| D4096 | update-lease | Which commands take the lease | **Every converging door**, as recommended: `setup` on an existing installation, `apply` when an owed step is not a publish, the accounts converges, the repository door, `image refresh`. Each refuses at once when the lease is held. Read-only commands and a publish take none |
+| D4097 | update-lease | Lease admin | **`fugaro project lease`** (holder, host, pid, age, pinned generations) **and `fugaro project lease break`**, as recommended. No confirmation (R5); refused in a coding agent's session; logged |
+| D4098 | git-mirror | Build the Git mirror | **Build it, optional.** **Not the recommendation** (which was to decline it). Off unless the project names a mirror repository |
+| D4099 | git-mirror | How the mirror pushes (open tension between D4098 and the 2026-12-09 ruling) | **Through the credentials service**, as recommended: a `config-mirror` act on the person act route. The service reads the published object at the named generation itself and commits those bytes, so the caller cannot push arbitrary content. A failed push is an owed step `fugaro apply` retries |
+| D4100 | config-history | Publish metadata | **User, host, Fugaro version and an optional message**, as recommended: object metadata on every layer and shared-config write; `--message` on `fugaro apply` and `fugaro config publish` |
 
 ## 6. Resolutions (one defensible answer each)
 
@@ -182,7 +182,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   `config pull` writes only this machine's files and is allowed. `config rollback` is a publish.
 - **R11. Settings set during an update.** When the lease is held, a `settings set` whose owed steps
   include a converging step saves the change and leaves the steps owed, in one line naming
-  `fugaro apply`, instead of failing the write (D4076, D4073).
+  `fugaro apply`, instead of failing the write (D4096, D4093).
 - **R12. The mirror's destination** is a new `config_mirror: {repo, dir}` in `<project>.yaml`,
   published into the policy node like `reports_commit`, because the service reads its destinations
   from the published node and never from the request. A reader that does not know the member ignores
@@ -190,7 +190,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 
 ## 7. Open tensions and open items
 
-- **Tensions.** None open. T1 (D4078 against the 2026-12-09 ruling) was asked and settled by D4079.
+- **Tensions.** None open. T1 (D4098 against the 2026-12-09 ruling) was asked and settled by D4099.
 - **O1.** F21's version-skew residual is accepted for the release that ships M3; a teammate who has
   not upgraded can still overwrite a same-key change. The release notes' `### For operators` says
   every operator upgrades before publishing.
@@ -200,16 +200,16 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 
 ## 8. Checks taken
 
-Block Checks 1170–1179; 1170–1172 used, owner-run.
+Block Checks 1180–1189; 1180–1182 used, owner-run.
 
-- **Check 1170.** Two machines publish the layer and the shared config against a real bucket: different
+- **Check 1180.** Two machines publish the layer and the shared config against a real bucket: different
   keys both land; the same key is refused on the second with nothing written; three `--no-apply` sets
   and one `apply` make one generation. Proves GCS preconditions and noncurrent reads behave as
   `gcpfake` does.
-- **Check 1171.** A second update from another machine fails fast naming the holder; `kill -9` the
+- **Check 1181.** A second update from another machine fails fast naming the holder; `kill -9` the
   first; after five minutes a third update takes over without `--wait`; `fugaro project lease break`
   clears a live lease. Proves R4 on the real server clock (U1).
-- **Check 1172.** A publish with `config_mirror` set lands one commit through the service on a
+- **Check 1182.** A publish with `config_mirror` set lands one commit through the service on a
   Bitbucket and a GitHub mirror repository, and a mirror failure leaves an owed step that `apply`
   clears.
 
@@ -217,10 +217,10 @@ Block Checks 1170–1179; 1170–1172 used, owner-run.
 
 - **U1.** That a metadata patch (the lease's renewal) moves the object's `updated` time on GCS. The GCS
   JSON API documents `updated` as the metadata's modification time; `gcpfake` must model it. Settled
-  by Check 1171.
+  by Check 1181.
 - **U2.** That the credentials service's runtime account can read `fugaro/project-layer.yaml` and
   `fugaro/config.yaml` at a noncurrent generation. Not checked in the Terraform; GM2 checks it and adds
   the grant in `deploy/terraform` if missing (a Terraform change, so `fugaro update` applies it).
 - **U3.** That `objectViewer` on the runs bucket (a launcher's grant) can list noncurrent versions for
   `config history`. Believed yes (`storage.objects.list` with `versions=true`); CH2's fake test cannot
-  prove it, Check 1170 reads history from a launcher's account.
+  prove it, Check 1180 reads history from a launcher's account.

@@ -303,7 +303,7 @@
   },
   {
    "id": "GM5",
-   "title": "mirror docs and Check 1172",
+   "title": "mirror docs and Check 1182",
    "run": null,
    "version": null,
    "tier": "small",
@@ -315,13 +315,13 @@
      "website/content/security.md",
      "docs/credentials-service/*.md",
      "docs/gcp-live-checklist.md",
-     "scripts/live-checks/check-1172.sh"
+     "scripts/live-checks/check-1182.sh"
     ]
    }
   },
   {
    "id": "K1",
-   "title": "Checks 1170 and 1171",
+   "title": "Checks 1180 and 1181",
    "run": null,
    "version": null,
    "tier": "small",
@@ -330,8 +330,8 @@
     "prediction": true,
     "paths": [
      "docs/gcp-live-checklist.md",
-     "scripts/live-checks/check-1170.sh",
-     "scripts/live-checks/check-1171.sh",
+     "scripts/live-checks/check-1180.sh",
+     "scripts/live-checks/check-1181.sh",
      "scripts/live-checks/check-1170_test.sh"
     ]
    }
