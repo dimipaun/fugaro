@@ -84,24 +84,26 @@ These have one defensible answer each.
 
 - **R1 (F2).** The runner reads `followup` from the node. No task field, and the launcher never carries it.
 - **R2 (F3).** The local config's validator takes an entry that is a valid ID for any provider and names both formats in its refusal. The runner uses the entries in its repository's provider's format.
-- **R3 (F4).** One settings row per key: `followup.trusted` and `followup.allow_public` gain the `local` and `policy` layers. The WINS column uses the spec's precedence (repo if the file writes it, then local, then policy, then the default). `followup` never joins `shared`.
+- **R3 (F4; amended in review round 3).** One settings row per key: `followup.trusted` and `followup.allow_public` gain the `local` and `policy` layers. The WINS column shows what a run gets: repo if the file writes it, then the published node, then the default. A local value that differs from the node is shown as unpublished. `followup` never joins `shared`.
 - **R4 (F8, F9).** Shared, update and reseed follow `review_floor`: `sharedForbidden` and `sharedNeverPublished`, a `policyConfigDrift` entry, and a `reseedPolicyKeys` case (`setList` for `trusted`).
 - **R5 (F10).** The docs state that an explicit `trusted: []` in a repository's file trusts nobody, whatever the project says.
 - **R6 (F11).** `run --help` says "on the base branch". It is fixed in T-A4's help line.
 - **R7 (F15).** For v2, `workflowSecretByName` no longer reads the repository's file, or any workflow. The repository comes from the run token's verified identity, and the record's rule decides. A refusal still fails the run with the `fugaro secrets allow NAME owner/repo` line (`refusedWorkflowSecret`). v1 (by variable) is unchanged. D3459's file read and its per-workflow bound are superseded (F19). The rest stands: the repository comes from the signed token, and the record is never read on a parse error.
 - **R8 (F18, F21).** `projectLayerProblems` refuses a profile secret whose name has no `workflow_secrets` entry, or that fails the repo file's name or variable checks. The schema gains `secrets` on `$defs/profile`.
-- **R9 (F19, F22, F23).** `SECURITY.md` states that the record is the bound, and that a layer writer chooses which admitted secrets reach a run's environment. It also rewrites the stale "per-repository coding job alone" sentence. `docs/project-layer.md` qualifies the job shape's `profiles.<p>.secrets`.
+- **R9 (F19, F22, F23).** `SECURITY.md` states that the record is the bound: a run of X can get every secret the record admits for X, and the layer only chooses which the runner exports. It also rewrites the stale "per-repository coding job alone" sentence. `docs/project-layer.md` qualifies the job shape's `profiles.<p>.secrets`.
 - **R10 (F20).** `layer.profiles.*.secrets` gets a settings row, an entry list keyed by `name` with `widens: true`. An agent session is already refused every `layer.profiles.*` write (`settingsProfilesRefusal`), and only managed projects take writes, so the row needs no new fence.
 - **R11 (F24).** The layer tests' repo-only probe moves to another repo-only key.
 
 - **R12 (review round 1).** `update` is a path around D4031. An agent session may run `fugaro update` on a managed project, and its policy stage refuses only what `loosening()` collects (`policyLoosening`, `policyAccountWidening`, `policyCraftWidening` in `init_policy_publish.go`). A widened `followup` is added there: the member created, a `trusted` entry added, or `allow_public` turned on. `project policy publish` already fails closed on a changed member it does not judge.
 - **R13 (review round 1).** A local config silent about `followup` publishes the node's value unchanged, as `review_floor` does (`keepReviewFloor`), so a teammate's machine never erases the project list. The owner removes the list by writing an explicit empty block, `followup: {}`.
-- **R14 (review round 1).** "Wider" in D4031 means the write adds any ID the current value lacks, set mode included (replacing `[a]` with `[b]` adds `b`), or turns `allow_public` on. When the fall-through value cannot be read (the node is unreadable in the session), the write is refused: a guard fails closed.
+- **R14 (review round 1; amended in round 3).** "Wider" in D4031 means the write adds any ID the current value lacks, or turns `allow_public` on. A string-list key has no set mode in `settings` (U1). When the fall-through value cannot be read (the node is unreadable in the session), the write is refused: a guard fails closed.
 - **R15 (review round 1).** GitHub's collaborator check admits an organisation `MEMBER`, who may only read a repository. D4032's documentation therefore covers both providers: the project list holds only people with write access to every repository.
 - **R16 (review round 1).** Profile secrets are for run time only. The catalog image build's `_SECRET_ENVS` (`images/derived/cloudbuild.yaml`) is not fed from a profile; that would be its own spec.
 - **R17 (review round 1).** `checkPullRequest`'s refusal names `fugaro.yaml` only. With a project value it names either place.
 
 - **R18 (review round 2).** On an unmanaged project, `project policy publish` runs no gate, so an agent session that edits the local file could publish a wider `followup`. `runProjectPolicyPublish` refuses it there too, by R14's rule. That makes D4031's "every layer" hold on every path that writes the node.
+
+- **Accepted, review round 3.** An agent session can hand-edit the owner's local `followup`, and the owner's own next `update` publishes it without asking, as it does a grant (`init_policy_publish.go`). The fence is on the agent's own `settings`, `update` and `publish`, not on the file.
 
 ## Open tensions
 
@@ -113,4 +115,4 @@ None. The two modules share no interface, and inside `profile-secrets` the wire 
 
 ## UNVERIFIED
 
-- **U1.** Whether `settings set followup.trusted <list>` (set mode, not `--add`) is accepted for a list key today. The `followup-trust` settings task settles it.
+- **U1 (settled in review round 3: no; a string-list key takes only `--add`/`--remove`).** Whether `settings set followup.trusted <list>` (set mode, not `--add`) is accepted for a list key today. The `followup-trust` settings task settles it.

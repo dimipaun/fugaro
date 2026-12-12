@@ -7,7 +7,7 @@ Owner: Dimi Paun. The agent wrote `spec.md` in session on 2026-12-11 from issues
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as first written, unchanged since |
-| [reconciliation.md](reconciliation.md) | Two modules (`followup-trust`, `profile-secrets`); findings F1–F24, resolutions R1–R11, decisions D4030–D4034 with the owner's answers (D4031 not the recommendation, D4034 withdrawn); wins over the spec |
+| [reconciliation.md](reconciliation.md) | Two modules (`followup-trust`, `profile-secrets`); findings F1–F24, resolutions R1–R18, decisions D4030–D4034 with the owner's answers (D4031 not the recommendation, D4034 withdrawn); wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | 14 tasks in one release, 4 levels; nothing approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 
