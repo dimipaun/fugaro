@@ -176,6 +176,9 @@ type initEngine struct {
 	// serves from (serviceMoves); rechecks are what the reread stage runs then.
 	moved    bool
 	rechecks []recheck
+	// rereadEnv is the env the reread stage was applied with, for a re-check
+	// that runs a stage's own write.
+	rereadEnv initflow.Env
 	// noReadConsumerSaid keeps the missing Bitbucket read consumer to one warning per run.
 	noReadConsumerSaid bool
 

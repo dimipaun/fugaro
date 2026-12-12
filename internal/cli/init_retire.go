@@ -2138,8 +2138,20 @@ type servedRepo struct {
 // a failure of the project's own read (its policy, its installation, its
 // clients) stops the walk, because there is nothing left for it to converge.
 func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine, l *initflow.Ledger) error {
+	return r.retireRootsOf(ctx, e, l, nil)
+}
+
+// retireRootsOf is the walk, for every repository (only nil) or for the ones a
+// re-check first read after the credentials service moved: it reads the others
+// as the first pass did, and leaves their lines and the run's note alone.
+func (r *initRun) retireRootsOf(ctx context.Context, e *initEngine, l *initflow.Ledger, only []repoView) error {
 	lc := e.lc
 	views, _ := e.repos(ctx)
+	if only == nil && slices.ContainsFunc(views, func(v repoView) bool { return !v.Read() }) {
+		e.afterServiceMoves("retire-roots", func(ctx context.Context, fresh []repoView) error {
+			return r.retireRootsAfterMove(ctx, e, fresh)
+		})
+	}
 	if len(views) == 0 {
 		// A project that enrols no repository is the skip the stage's own Check
 		// keeps (init_repo_stage.go): this covers nothing and claims nothing.
@@ -2160,6 +2172,9 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine, l *ini
 			// the reader's other stages print.
 			continue
 		}
+		if only != nil && !slices.ContainsFunc(only, func(o repoView) bool { return repoSortKey(o.Repo) == repoSortKey(v.Repo) }) {
+			continue
+		}
 		provider := v.Provider
 		if provider == "" {
 			provider = repoProviderOf(lc, v.Repo)
@@ -2171,6 +2186,9 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine, l *ini
 		served = append(served, servedRepo{view: v, provider: provider})
 	}
 	if len(served) == 0 {
+		if only != nil {
+			return nil
+		}
 		r.enrolmentNote = fmt.Sprintf("none of the project's %d enrolled %s keeps a root of its own: every one of them is on the project's shared jobs", len(views), plural(len(views), "repository", "repositories"))
 		return nil
 	}
@@ -2240,11 +2258,32 @@ func (r *initRun) retireEnrolledRoots(ctx context.Context, e *initEngine, l *ini
 		holds++
 	}
 	if len(rets) > 0 {
+		if only != nil {
+			rets = append(slices.Clone(r.res.Retire), rets...)
+		}
 		r.res.Retire = rets
+	}
+	if only != nil {
+		return nil
 	}
 	r.enrolmentNote = fmt.Sprintf("retired the own roots of %d of the project's %d enrolled %s", retired, len(views), plural(len(views), "repository", "repositories"))
 	if holds > 0 {
 		r.enrolmentNote = fmt.Sprintf("%s; %d left for a later update", r.enrolmentNote, holds)
+	}
+	return nil
+}
+
+// retireRootsAfterMove walks the repositories first read after the service
+// moved, in a ledger of its own: the stage has reported, so the new lines are
+// said once here, and a hold is the owner's as it is in the stage.
+func (r *initRun) retireRootsAfterMove(ctx context.Context, e *initEngine, fresh []repoView) error {
+	l := &initflow.Ledger{}
+	if err := r.retireRootsOf(ctx, e, l, fresh); err != nil {
+		return err
+	}
+	e.printRepoLines(l.RepoLines())
+	if held := l.Holds(); len(held) > 0 {
+		return &initflow.NeedsYouError{Left: heldLeft(r.o, held)}
 	}
 	return nil
 }

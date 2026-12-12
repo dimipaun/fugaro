@@ -414,8 +414,9 @@ func (s *rereadStage) Plan(context.Context, initflow.Env) (initflow.Plan, error)
 	return initflow.Plan{Detail: "reads the repositories again"}, nil
 }
 
-func (s *rereadStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outcome, error) {
+func (s *rereadStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outcome, error) {
 	e := s.e
+	e.rereadEnv = env
 	views, _ := e.repos(ctx)
 	fresh := e.reposState.unseen(views)
 	checks := e.rechecks
