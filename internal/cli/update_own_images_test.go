@@ -50,7 +50,7 @@ func ownEarlierRig(t *testing.T) *convergeRig {
 
 // putInRegistry makes the registry hold dst's tag as the amd64 image of the
 // source tag, which is what an earlier `fugaro update` copy left there.
-func (r *convergeRig) holdAsCopied(t *testing.T, srcTag string) string {
+func (r *imagesRig) holdAsCopied(t *testing.T, srcTag string) string {
 	t.Helper()
 	return r.holdCopied(t, srcTag, nil)
 }
@@ -78,7 +78,7 @@ func (r *convergeRig) holdAsRewritten(t *testing.T, srcTag string) string {
 // holdCopied makes the registry hold history:latest as the amd64 image of the
 // source tag, with its manifest optionally rewritten (rewrite returns the new
 // bytes and media type).
-func (r *convergeRig) holdCopied(t *testing.T, srcTag string, rewrite func([]byte) ([]byte, string)) string {
+func (r *imagesRig) holdCopied(t *testing.T, srcTag string, rewrite func([]byte) ([]byte, string)) string {
 	t.Helper()
 	ix := r.src.mans[r.src.tags["dimipaun/fugaro-history:"+srcTag]]
 	var idx struct {

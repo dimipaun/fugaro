@@ -339,7 +339,7 @@ func enrolledRepoName(repo string) string {
 // Every failure is the opener's own, which internal/repofiles records as that
 // repository's unread reason: a repository nobody could open is one repository,
 // never the run's failure (R1's fixes: the service's own refusal sentence for
-// the operators list, the gcloud login or the Bitbucket read consumer, and the
+// the operators list, the gcloud login, and the
 // service URL an installation has not published yet, R22).
 func enrolledProvider(env *cloudEnv) gitprov.Opener {
 	return func(ctx context.Context, kind, repo string) (gitprov.Provider, []string, error) {

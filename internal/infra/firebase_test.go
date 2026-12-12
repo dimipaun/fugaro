@@ -346,8 +346,20 @@ func TestCoordinatorNeedsNoAppWithoutAGitHubRepository(t *testing.T) {
 	if want := (CoordinatorRepo{Provider: gitprov.KindBitbucket, Repo: "acme/sandbox"}); !slices.Equal(cs.Repos, []CoordinatorRepo{want}) {
 		t.Errorf("the sweep reconciles %+v, want the config's one bitbucket repository %+v", cs.Repos, want)
 	}
-	if cs.AppKeySecret == "" || cs.AccountID != CoordinatorAccountID || cs.Job != CoordinatorJob {
-		t.Errorf("coordinator = %+v, want the account, the job and the key's container named", cs)
+	if cs.AccountID != CoordinatorAccountID || cs.Job != CoordinatorJob {
+		t.Errorf("coordinator = %+v, want the account and the job named", cs)
+	}
+}
+
+// The coordinator holds no App key (G20c), so its tfvars name no container for
+// one: a field left behind would read as a grant the module no longer makes.
+func TestCoordinatorSpecNamesNoAppKey(t *testing.T) {
+	b, err := json.Marshal(CoordinatorSpec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "app_key") {
+		t.Errorf("CoordinatorSpec marshals %s, want no App key field", b)
 	}
 }
 

@@ -114,8 +114,7 @@ const discoveredTransition = "graph-refused"
 // own shape (task.ValidRunID) and a key built from one is a key this document
 // carries, while an item id may already be as long as a name is allowed to be,
 // so a prefix and an id whole would be a fact key validate.go refuses — and a
-// fact nothing can write is a fact nobody reads (mergeFactKey makes the same
-// answer for a repository).
+// fact nothing can write is a fact nobody reads.
 const (
 	graphSuspectPrefix = "graph_suspect_"
 	graphEdgePrefix    = "graph_edge_"

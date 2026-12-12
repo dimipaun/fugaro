@@ -28,7 +28,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
-	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -2786,7 +2785,7 @@ func (s *serviceReadFixture) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		fmt.Fprintf(w, `{"token":%q,"expires_at":%q,"repository":%q}`,
 			readTokenFixture, time.Now().Add(time.Hour).UTC().Format(time.RFC3339), body.Repository)
-	case r.URL.Path == bitbucket.ServiceReadPath:
+	case r.URL.Path == retiredBitbucketReadPath:
 		// The retired Bitbucket read mint: a person's read goes through the
 		// proxy now, so a call here is the defect.
 		s.bitbucketMints++
@@ -3666,3 +3665,7 @@ func TestRecordedJobIsNotTrustedForItsProfile(t *testing.T) {
 		t.Fatalf("the launch ran on %s/%s, want the standard/github job run %s records", profile, provider, root)
 	}
 }
+
+// retiredBitbucketReadPath is the Bitbucket read mint the service no longer
+// serves: a call to it is the defect this fixture watches for.
+const retiredBitbucketReadPath = "/v1/bitbucket/read-token"

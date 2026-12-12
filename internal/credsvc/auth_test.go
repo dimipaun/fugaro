@@ -2412,11 +2412,6 @@ func TestVerifierIsNotGatedByTheJobTables(t *testing.T) {
 // credential.
 const testCoordinatorAccount = "fugaro-coordinator@aurora-dev.iam.gserviceaccount.com"
 
-// testOtherCoordinator is an account of the same shape that is NOT this
-// installation's coordinator: what a second deployment's coordinator, or the
-// coordinator's planned resident service (coordinator P7), would present.
-const testOtherCoordinator = "fugaro-coordinator-resident@aurora-dev.iam.gserviceaccount.com"
-
 // coordinatorSvc is the read mint's own fixture with the coordinator class
 // wired (BB5): the same repository, the same read consumer and the same fake
 // endpoint, plus the one account the second class admits. people is the person

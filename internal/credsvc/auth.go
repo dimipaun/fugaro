@@ -605,11 +605,11 @@ type AuthConfig struct {
 	// this one has, and the state the route starts in.
 	OrchestratorAccounts []string
 	// CoordinatorAccount is the installation's coordinator service account: the
-	// SECOND class the Bitbucket read mint admits (BB5, B5), because the sweep
+	// SECOND class a Bitbucket proxy read admits (BB5, B5), because the sweep
 	// is not a run of this installation and holds no run identity either.
 	//
 	// It is one bare `email` claim — the coordinator Cloud Run job's own service
-	// account, which the installation module gives the read mint's invoker role
+	// account, which the installation module gives the invoker role
 	// and this variable — and it is matched against the caller's Google ID token
 	// by the same fold every other account is. It is empty by default, and an
 	// empty one is a statement rather than a missing gate: an installation that
@@ -1370,7 +1370,7 @@ func (a *Authenticator) VerifyVerifier(ctx context.Context, tok string) (string,
 	return account, nil
 }
 
-// VerifyReadCaller admits the caller of the Bitbucket read mint, or refuses it
+// VerifyReadCaller admits the caller of a Bitbucket proxy read, or refuses it
 // with ErrUnverifiedJob (the caller is neither one of the installation's people
 // nor its coordinator) or ErrUnavailable (the key set could not be read). It
 // answers the configured spelling of the address that matched, which is what
@@ -1426,7 +1426,7 @@ func (a *Authenticator) VerifyReadCaller(ctx context.Context, tok string) (strin
 	if !ok {
 		// The reason names both classes and never the address, for the reason
 		// VerifyVerifier's does.
-		return "", readNoClassError{fmt.Errorf("%w: the caller is neither one of this installation's people nor its coordinator, so it may not mint a Bitbucket read token", ErrUnverifiedJob)}
+		return "", readNoClassError{fmt.Errorf("%w: the caller is neither one of this installation's people nor its coordinator, so it may not read through the Bitbucket proxy", ErrUnverifiedJob)}
 	}
 	if err := checkCallerAudience(claims, auds...); err != nil {
 		return "", err

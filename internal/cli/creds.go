@@ -663,8 +663,8 @@ func secretForms(value []byte) []string {
 // or its own answer to the re-read — hands back every other credential in the
 // bundle, each of them as readable as the one being written. The forms are the
 // document as it was sent (agent.Redact registers its lines and its JSON escape
-// too), every secret the loader finds in it (credsvc.Bundle.Secrets: each
-// entry's value and the read consumer's key), raw and base64, and the new value
+// too), every secret the loader finds in it (credsvc.Bundle.Secrets), raw and
+// base64, and the new value
 // itself.
 //
 // The document is parsed rather than assumed: a document the loader refuses
@@ -675,10 +675,9 @@ func writeForms(doc, value []byte) []string {
 	forms := secretForms(doc)
 	forms = append(forms, secretForms(value)...)
 	if b, err := credsvc.ParseBundle(doc); err == nil {
-		// The bundle's secrets, not its entries' values: the read consumer's
-		// OAuth client key is a credential the entry's value does not carry
-		// (credsvc.Bundle.Secrets), and a server that names the one field it
-		// refused hands that key back where a value would have been redacted.
+		// The bundle's secrets, not its entries' values: a credential the
+		// entry's value does not carry (the provider key's, credsvc.Bundle.Secrets)
+		// would be handed back by a server that names the one field it refused.
 		for _, v := range b.Secrets() {
 			forms = append(forms, secretForms([]byte(v))...)
 		}
@@ -701,7 +700,7 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 	// The kind is kept, not just checked: it is what says what shape this
 	// name's value has to be — one line (every model credential and the
 	// upstream Bitbucket token), a PEM (the App key), or a mapping of three
-	// named fields (the Bitbucket read consumer's, the provider credential's).
+	// named fields (the provider credential's).
 	_, kind, _, ok := credsvc.CredentialKey(name)
 	if !ok {
 		return credsNameRefusal()
@@ -1250,9 +1249,9 @@ func credsDisabledRefusal(id, did string) error {
 // pasted value can land in (the rule `fugaro secrets set`'s own name check
 // follows), and nothing this command prints may carry a value.
 func credsNameRefusal() error {
-	return userErr("the NAME must be a credential the credentials service holds: %s (the project's Anthropic API key, tier B), %s (the default Claude account's OAuth token, tier A), %s<account> for a named account, where <account> is a Claude account name (lower case, at most %d characters), %s (the upstream Bitbucket token), %s (the project's provider credential), or the review-signing names %s and %s<account>%s, which --generate writes. The provider credential's value is %s. Nothing was read and nothing was written",
+	return userErr("the NAME must be a credential the service holds: %s, %s, %s<account> (up to %d characters), %s, %s, %s or %s<account>%s",
 		config.AnthropicSecret, config.ClaudeOAuthToken, config.ClaudeOAuthTokenPrefix, config.MaxClaudeAccountNameLen, config.BitbucketSecret, config.ProviderKeySecret,
-		config.ReviewSigningKeySecret(config.DefaultClaudeAccount), config.ClaudeOAuthTokenPrefix, config.ReviewSigningKeySuffix, providerShape)
+		config.ReviewSigningKeySecret(config.DefaultClaudeAccount), config.ClaudeOAuthTokenPrefix, config.ReviewSigningKeySuffix)
 }
 
 // keyCredentialDeclarationRefusal is the refusal a name of the key credential
@@ -1634,9 +1633,8 @@ func credsDocRefusal(id string, err error) error {
 // readSecret's shape (secrets.go) — a terminal gets a hidden prompt, anything
 // else is read to EOF — with this command's own rules: a model credential and
 // the upstream Bitbucket token are one line each; the GitHub App's key is a PEM
-// and the Bitbucket read consumer and the provider credential are mappings of
-// three fields, and the hidden prompt cannot take any of those (it reads one
-// line), so those names come in on stdin and a terminal is refused before
+// and the provider credential is a mapping of three fields, and the hidden
+// prompt cannot take either (it reads one line), so those names come in on stdin and a terminal is refused before
 // anything is read. The bound is the loader's per-credential one rather than
 // Secret Manager's.
 //
@@ -1693,9 +1691,9 @@ func readBundleValue(ctx context.Context, in io.Reader, prompt io.Writer, name s
 // here rather than by the service later. What shape the value has to be is
 // KIND's: a model credential and the upstream Bitbucket token are one line
 // with no whitespace at either end (`fugaro secrets set`'s rule), the App key
-// is one PEM block that the service's own mint can parse, and the Bitbucket
-// read consumer's shape is readConsumerNode's — run once, at the write, so the
-// node it answers is the node the document gets. Errors never quote the value.
+// is one PEM block that the service's own mint can parse, and the provider
+// key's shape is readProviderNode's — run once, at the write, so the node it
+// answers is the node the document gets. Errors never quote the value.
 func validateBundleValue(raw []byte, kind credsvc.Kind) error {
 	switch {
 	case len(raw) == 0:
@@ -1711,11 +1709,10 @@ func validateBundleValue(raw []byte, kind credsvc.Kind) error {
 	case credsvc.KindGitHubApp:
 		return validateAppKeyPEM(raw)
 	case credsvc.KindProvider:
-		// The two values that are not a line of text, so the one-line rules
-		// below are not theirs. Their SHAPE is not checked here either: it is
-		// readConsumerNode's and readProviderNode's, and each runs once, in
-		// credsSet, where the node it answers is the node the write stores.
-		// Checking them here as well would parse the same bytes a second time
+		// Not a line of text, so the one-line rules below are not its. Its
+		// SHAPE is not checked here either: it is readProviderNode's, which
+		// runs once, in credsSet, where the node it answers is the node the
+		// write stores. Checking it here as well would parse the same bytes a second time
 		// for one write — the first tree, with every field's tag and style
 		// rewritten in it, thrown away, and the bytes parsed again for the
 		// tree that is stored.
@@ -1727,7 +1724,7 @@ func validateBundleValue(raw []byte, kind credsvc.Kind) error {
 	}
 	switch {
 	case bytes.ContainsAny(raw, "\r\n"):
-		return userErr("the value spans several lines: every credential the bundle holds is one line, except the GitHub App's key, which is a PEM and is set with fugaro creds set %s < PATH-TO-THE-KEY-FILE", config.GitHubAppKeySecret)
+		return userErr("the value spans several lines: only the GitHub App's key does, set with fugaro creds set %s < KEY-FILE", config.GitHubAppKeySecret)
 	case len(bytes.TrimSpace(raw)) != len(raw):
 		return userErr("the value starts or ends with whitespace, most likely a copy-and-paste slip")
 	}
@@ -1770,83 +1767,10 @@ func validateAppKeyPEM(raw []byte) error {
 	return nil
 }
 
-// readConsumerShape is what the Bitbucket read consumer's value has to be, in
-// the words the refusals below use. It is said once because three of them say
-// it, and an operator who reads one of them and then another should not have to
-// work out whether the two are the same rule.
-const readConsumerShape = "a YAML mapping of exactly key, secret and workspace, one field per line"
-
-// readConsumerNode reads the read consumer's value (F21, BB2), which is the one
-// entry of the bundle that is not a single string: a mapping of exactly key,
-// secret and workspace. It is read on stdin, from a file the operator wrote in
-// that shape, and it is read as YAML so the three fields are named rather than
-// positional — the operator has the consumer's page in front of them and copies
-// three labelled values out of it.
-//
-// Each field's value is forced to a string, as every other entry's value is
-// (setBundleNode): a workspace or a secret that looks like a number is the text
-// the operator pasted, not a number, and the loader would refuse the unquoted
-// form of it. A field that is a list or a nested mapping is refused here rather
-// than stored, because it is not a string under any reading.
-//
-// No refusal repeats a byte of a field's value: the fields are named (three
-// words this command's own message supplies) and nothing the operator pasted
-// is. The node it answers is the node the document gets, so these bytes are
-// parsed once per write (credsSet) and not once to be checked and once to be
-// stored.
-//
-// The whole mapping is stored under this command's per-credential bound, not
-// under the loader's per-FIELD one: the loader holds each field to
-// MaxBundleValueBytes and the document to MaxBundleBytes, so a mapping of three
-// maximal fields is a document it would accept, while readBundleValue reads at
-// most MaxBundleValueBytes from stdin and validateBundleValue refuses one over
-// it. One limit for every value is what the help text says and what an operator
-// can hold in mind; a consumer's key, a secret and a workspace are a few hundred
-// bytes, so nothing an operator has is near it.
-func readConsumerNode(raw []byte) (*yaml.Node, error) {
-	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		// The parse error is not wrapped: a YAML error quotes the document it
-		// failed on, and that document is a credential.
-		return nil, userErr("the value must be %s; nothing was written", readConsumerShape)
-	}
-	root := &doc
-	if root.Kind == yaml.DocumentNode {
-		if len(root.Content) != 1 {
-			return nil, userErr("the value must be %s; nothing was written", readConsumerShape)
-		}
-		root = root.Content[0]
-	}
-	if root.Kind != yaml.MappingNode {
-		return nil, userErr("the value must be %s; nothing was written", readConsumerShape)
-	}
-	seen := make(map[string]bool, 3)
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		f, fv := root.Content[i], root.Content[i+1]
-		switch f.Value {
-		case "key", "secret", "workspace":
-		default:
-			return nil, userErr("the value must be %s, and it holds a field that is not one of the three; nothing was written", readConsumerShape)
-		}
-		if seen[f.Value] {
-			return nil, userErr("the value holds %s twice; nothing was written", f.Value)
-		}
-		seen[f.Value] = true
-		if fv.Kind != yaml.ScalarNode {
-			return nil, userErr("%s must be one line of text; nothing was written", f.Value)
-		}
-		fv.Tag, fv.Style = "!!str", yaml.DoubleQuotedStyle
-	}
-	if !seen["key"] || !seen["secret"] || !seen["workspace"] {
-		return nil, userErr("the value must be %s; nothing was written", readConsumerShape)
-	}
-	return root, nil
-}
-
 // providerShape is what the provider key's value has to be, in the words the
-// refusals below and the help text use, for readConsumerShape's reason: three
-// of them say it, and an operator who reads one and then another should not
-// have to work out whether the two are the same rule.
+// refusals below and the help text use: three of them say it, and an operator
+// who reads one and then another should not have to work out whether the two
+// are the same rule.
 const providerShape = "a YAML mapping of exactly key, base_url and auth, one field per line"
 
 // readProviderNode reads the provider key's value (config.ProviderKeySecret,
@@ -1856,8 +1780,7 @@ const providerShape = "a YAML mapping of exactly key, base_url and auth, one fie
 // read on stdin, from a file the operator wrote in that shape, and it is read
 // as YAML so the three fields are named rather than positional.
 //
-// It is readConsumerNode's reading, and deliberately not its own second one:
-// the fields are forced to strings (a base URL or an auth word that looks like
+// The fields are forced to strings (a base URL or an auth word that looks like
 // a number is the text the operator pasted, and the loader would refuse the
 // unquoted form), a field that is a list or a nested mapping is refused rather
 // than stored, no refusal repeats a byte of a field's value, and the node it
@@ -1869,8 +1792,8 @@ const providerShape = "a YAML mapping of exactly key, base_url and auth, one fie
 // of them here is the drift providerValue's comment exists to prevent.
 //
 // The whole mapping is stored under this command's per-credential bound rather
-// than the loader's per-FIELD one, exactly as the read consumer's is: one
-// limit for every value is what the help text says.
+// than the loader's per-FIELD one: one limit for every value is what the help
+// text says.
 func readProviderNode(raw []byte) (*yaml.Node, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
@@ -1923,9 +1846,8 @@ func setBundleEntry(raw []byte, key, value string) ([]byte, error) {
 }
 
 // setBundleEntryValue is setBundleEntry for a value that is already the node
-// the entry holds: the read consumer's mapping and the provider key's
-// (readConsumerNode, readProviderNode), the two entries of the bundle that are
-// not one line of text.
+// the entry holds: the provider key's mapping (readProviderNode),
+// the one entry of the bundle that is not one line of text.
 func setBundleEntryValue(raw []byte, key string, value *yaml.Node) ([]byte, error) {
 	doc, root, err := bundleNodes(raw)
 	if err != nil {

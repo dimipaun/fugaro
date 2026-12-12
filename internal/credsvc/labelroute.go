@@ -68,7 +68,7 @@ import (
 // no App ID — there is no GitHub App on that host — and one that does is
 // refused. Its credential is the bundle's Bitbucket token, which
 // never leaves this process, and its
-// guards are the read mint's own, spelled out in labelroute_bitbucket.go.
+// guards are spelled out in labelroute_bitbucket.go.
 //
 // The credential is this service's own, and WHICH credential it is depends on
 // the host: a GitHub act's token is an installation token scoped to the one
@@ -271,8 +271,7 @@ func (st *labelState) allow(slug string, write bool) bool {
 // installation token, because such a token is scoped to one repository by GitHub
 // and signed as one App by this service and a token minted for another
 // repository or another App is one this route must not write with; the workspace
-// for a Bitbucket read token, because an access token minted from the read
-// consumer reaches the whole workspace (U3, D2736).
+// for a Bitbucket token, because the token reaches the whole workspace (U3, D2736).
 type labelTokenCache struct {
 	mu   sync.Mutex
 	held map[string]labelToken

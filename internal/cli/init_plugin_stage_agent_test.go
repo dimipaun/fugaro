@@ -48,6 +48,8 @@ import (
 // names the cloud half it may not build and leaves it for the user (U4).
 func TestInitPluginStageMovesInAgentSessionAheadOfARepositoryStop(t *testing.T) {
 	r := newConvergeRigYAML(t, v7Node(), convergeLegacyYAML)
+	// The history image is already this release's, so the images stage owes no copy an agent session would leave for the user.
+	r.holdAsCopied(t, convergeRelease)
 	currentRelease(t)
 	// The staleness line is once per process; an earlier test's run may have
 	// spent it.

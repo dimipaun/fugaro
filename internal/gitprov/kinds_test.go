@@ -149,11 +149,6 @@ var forgeKindNonGoSites = []struct {
 	},
 	{
 		path:   "deploy/terraform/gcp/modules/installation/variables.tf",
-		needle: `app_key_secret   = optional(string, "github-app-key")`,
-		what:   "the coordinator's forge credential secret name",
-	},
-	{
-		path:   "deploy/terraform/gcp/modules/installation/variables.tf",
 		needle: `alltrue([for r in var.coordinator.repos : r.provider != "github"])`,
 		what:   "the coordinator's App ID, required exactly when one of the repositories it reconciles is GitHub (a coordinator whose repositories are all Bitbucket names no App)",
 	},

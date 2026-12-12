@@ -138,7 +138,6 @@ type CoordinatorSpec struct {
 	Image           string            `json:"image"`
 	SchedulerJob    string            `json:"scheduler_job"`
 	SchedulerRegion string            `json:"scheduler_region"`
-	AppKeySecret    string            `json:"app_key_secret"`
 	GitHubAppID     string            `json:"github_app_id"`
 	Repos           []CoordinatorRepo `json:"repos"`
 	// DeployJob is set once the Firebase root's outputs are known, the image
@@ -190,7 +189,6 @@ func Coordinator(lc *localcfg.Config) (CoordinatorSpec, error) {
 		Image:           HistoryImage(host),
 		SchedulerJob:    CoordinatorSchedulerJob,
 		SchedulerRegion: region,
-		AppKeySecret:    config.GitHubAppKeySecret,
 		GitHubAppID:     appID,
 		Repos:           CoordinatorRepos(lc),
 	}

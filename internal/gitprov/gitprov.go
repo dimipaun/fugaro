@@ -209,8 +209,8 @@ type TokenSource interface {
 // TokenHolder is implemented by a TokenSource that can name the token it is
 // holding, and it exists for one reason: a host that echoes the credential back
 // in a failure. A reader that mints through a source it does not own -- the
-// credentials service's read mints are the ones (github.ServiceReadTokens,
-// bitbucket.ServiceReadTokens) -- cannot otherwise learn the value to redact,
+// credentials service's GitHub read mint is the one (github.ServiceReadTokens)
+// -- cannot otherwise learn the value to redact,
 // because the token is minted on the provider's first call and never passes
 // through the reader's hands.
 //

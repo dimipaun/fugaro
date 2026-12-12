@@ -6206,7 +6206,7 @@ func (o *initOptions) checkCoordinator() error {
 		return userErr("--coordinator opts the installation in to the coordinator's aggregation job, whose account the Firebase root grants the database's admin: it needs --firebase-project (fugaro update --firebase-project <id> --coordinator)")
 	}
 	if o.yes {
-		return userErr("--coordinator is not covered by any flag this run takes: the opt-in creates an account that holds the Firebase project's database admin and a job that holds the GitHub App's key, so it is confirmed at a real terminal")
+		return userErr("--coordinator is not covered by any flag this run takes: the opt-in creates an account that holds the Firebase project's database admin, so it is confirmed at a real terminal")
 	}
 	var set []string
 	for _, f := range []struct {

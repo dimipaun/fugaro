@@ -1243,8 +1243,8 @@ const envCoordinatorCredentialsServiceURL = "FUGARO_COORDINATOR_CREDENTIALS_SERV
 
 // coordinatorServiceClient builds the client a read mint's calls are made with,
 // and it is the tests' seam and nothing else's: it answers nil on every real
-// path, where each mint builds its own hardened client (github.ServiceReadTokens,
-// bitbucket.ServiceReadTokens — no redirects, no jar, a bounded timeout).
+// path, where the GitHub mint builds its own hardened client
+// (github.ServiceReadTokens — no redirects, no jar, a bounded timeout).
 //
 // The tests need it because a project's published URL is https by validation
 // (localcfg.validCredentialsServiceURL) while a test's fake service is a
