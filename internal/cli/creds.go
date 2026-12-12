@@ -703,6 +703,9 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 	// named fields (the provider credential's).
 	_, kind, _, ok := credsvc.CredentialKey(name)
 	if !ok {
+		if generate {
+			return credsGenerateNameRefusal()
+		}
 		return credsNameRefusal()
 	}
 	// A member of the Bitbucket token family (D2350) is a credential of this
@@ -1249,8 +1252,8 @@ func credsDisabledRefusal(id, did string) error {
 // pasted value can land in (the rule `fugaro secrets set`'s own name check
 // follows), and nothing this command prints may carry a value.
 func credsNameRefusal() error {
-	return userErr("the NAME must be a credential the service holds: %s, %s, %s<account> (up to %d characters), %s, %s, %s or %s<account>%s",
-		config.AnthropicSecret, config.ClaudeOAuthToken, config.ClaudeOAuthTokenPrefix, config.MaxClaudeAccountNameLen, config.BitbucketSecret, config.ProviderKeySecret,
+	return userErr("the NAME must be a credential the service holds: %s, %s, %s<account>, %s, %s, %s or %s<account>%s. Nothing was read and nothing was written",
+		config.AnthropicSecret, config.ClaudeOAuthToken, config.ClaudeOAuthTokenPrefix, config.BitbucketSecret, config.ProviderKeySecret,
 		config.ReviewSigningKeySecret(config.DefaultClaudeAccount), config.ClaudeOAuthTokenPrefix, config.ReviewSigningKeySuffix)
 }
 
