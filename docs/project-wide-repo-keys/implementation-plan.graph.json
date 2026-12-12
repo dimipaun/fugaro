@@ -1,0 +1,326 @@
+{
+  "schema_version": 3,
+  "plan": "docs/project-wide-repo-keys/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "A0",
+      "title": "the follow-up fields and their checks",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/localcfg/localcfg.go",
+          "internal/projectpolicy/policy.go",
+          "internal/config/validate.go",
+          "internal/projectpolicy/policy_test.go",
+          "internal/localcfg/localcfg_test.go",
+          "internal/config/config_test.go"
+        ]
+      }
+    },
+    {
+      "id": "A1",
+      "title": "the followup block is never shared",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/localcfg/shared.go",
+          "internal/cli/sharedcfg.go",
+          "internal/localcfg/shared_test.go",
+          "internal/cli/sharedcfg_test.go"
+        ]
+      }
+    },
+    {
+      "id": "A2",
+      "title": "publish, update drift and the skew line",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/project_cmd.go",
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/project_cmd_test.go",
+          "internal/cli/init_policy_publish_test.go"
+        ]
+      }
+    },
+    {
+      "id": "A3",
+      "title": "the runner's precedence",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/followup.go",
+          "internal/followup/trust.go",
+          "internal/runner/followup_test.go",
+          "internal/followup/select_test.go"
+        ]
+      }
+    },
+    {
+      "id": "A4a",
+      "title": "settings, read and write",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/settings/registry.go",
+          "internal/cli/settings_read.go",
+          "internal/cli/settings_cloud.go",
+          "internal/cli/settings_set.go",
+          "internal/cli/settings_set_test.go"
+        ]
+      }
+    },
+    {
+      "id": "A4b",
+      "title": "the agent-session fence, every layer",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/settings_set.go",
+          "internal/cli/settings_set_test.go",
+          "internal/cli/run.go"
+        ]
+      }
+    },
+    {
+      "id": "A5",
+      "title": "follow-up trust end to end",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/followup_project_test.go",
+          "internal/cli/settings_followup_project_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B0",
+      "title": "a profile may declare secrets",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/layer.go",
+          "internal/config/scope.go",
+          "internal/config/resolve.go",
+          "internal/config/layer_test.go",
+          "internal/config/scope_test.go",
+          "schemas/project-layer.schema.json",
+          "docs/project-layer.md"
+        ]
+      }
+    },
+    {
+      "id": "B2",
+      "title": "the publish gate and the older-CLI wording",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/config_publish.go",
+          "internal/cli/layer_resolve.go",
+          "internal/cli/config_publish_test.go",
+          "internal/cli/layer_resolve_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B3",
+      "title": "the launch refusal",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/launch_workflow_secrets.go",
+          "internal/cli/launch_workflow_secrets_test.go",
+          "internal/cli/run_layer.go"
+        ]
+      }
+    },
+    {
+      "id": "B4",
+      "title": "the credentials service gates v2 on the record alone",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/credsvc/workflowsecrets.go",
+          "internal/credsvc/workflowsecrets_test.go",
+          "docs/ground-rules/reconciliation.md",
+          "docs/project-workflow-secrets/README.md"
+        ]
+      }
+    },
+    {
+      "id": "B5",
+      "title": "the layer profile's secrets setting",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/settings/meta_layer.go",
+          "internal/settings/registry.go",
+          "internal/cli/settings_set.go",
+          "internal/settings/registry_test.go",
+          "internal/cli/settings_set_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B6",
+      "title": "a profile secret end to end",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/profile_secrets_e2e_test.go",
+          "internal/runner/workflowsecrets_test.go"
+        ]
+      }
+    },
+    {
+      "id": "D1",
+      "title": "SECURITY.md, the website and the plugin",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "SECURITY.md",
+          "website/content/security.md",
+          "plugin/skills/setup/reference/decisions.md",
+          "plugin/skills/working/reference/followup.md",
+          "internal/cli/docs_security_test.go"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "A1",
+      "needs": "A0",
+      "reason": "kept: behaviour; reads the field A0 adds, and a contract would be all of A0"
+    },
+    {
+      "task": "A2",
+      "needs": "A0",
+      "reason": "kept: behaviour; reads the fields A0 adds"
+    },
+    {
+      "task": "A3",
+      "needs": "A0",
+      "reason": "kept: behaviour; reads the node field A0 adds"
+    },
+    {
+      "task": "A4a",
+      "needs": "A0",
+      "reason": "kept: behaviour; reads the fields A0 adds"
+    },
+    {
+      "task": "A4b",
+      "needs": "A4a",
+      "reason": "kept: behaviour; fences the local-layer write A4a creates, and shares settings_set.go"
+    },
+    {
+      "task": "A5",
+      "needs": "A1",
+      "reason": "end to end"
+    },
+    {
+      "task": "A5",
+      "needs": "A2",
+      "reason": "end to end"
+    },
+    {
+      "task": "A5",
+      "needs": "A3",
+      "reason": "end to end"
+    },
+    {
+      "task": "A5",
+      "needs": "A4a",
+      "reason": "end to end"
+    },
+    {
+      "task": "B2",
+      "needs": "B0",
+      "reason": "kept: behaviour; the layer must accept a profile's secrets before the gate judges one"
+    },
+    {
+      "task": "B5",
+      "needs": "B0",
+      "reason": "kept: behaviour; the layer must accept the key the setting writes"
+    },
+    {
+      "task": "B5",
+      "needs": "A4b",
+      "reason": "kept: one file; registry.go, settings_set.go and settings_set_test.go"
+    },
+    {
+      "task": "B6",
+      "needs": "B2",
+      "reason": "end to end"
+    },
+    {
+      "task": "B6",
+      "needs": "B3",
+      "reason": "end to end"
+    },
+    {
+      "task": "B6",
+      "needs": "B4",
+      "reason": "end to end"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
