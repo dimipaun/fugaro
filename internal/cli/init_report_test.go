@@ -102,6 +102,10 @@ func waitsFor(got, target string) bool {
 // of another family — a step of `accounts add`, an image refresh's build —
 // carries the one word it was given.
 func stepName(line string) string {
+	// A confirmation and the plan's review header open with the warned mark too, and are no step.
+	if strings.HasPrefix(line, markWarned+" CONFIRM") || strings.HasPrefix(line, markWarned+" Review these first") {
+		return ""
+	}
 	for _, m := range stepMarks {
 		rest, ok := strings.CutPrefix(line, m+" ")
 		if !ok {
