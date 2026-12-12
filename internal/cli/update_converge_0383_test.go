@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,7 +21,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/lift"
 	"github.com/dimipaun/fugaro/internal/localcfg"
-	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
@@ -82,7 +82,9 @@ type converging struct {
 // the0383Installation is the fixture both tests start from: the two GitHub
 // repositories of the anywhere rig, a bundle with no App key, each repository's
 // own App key container (no project-wide one), and a credentials service that
-// is the release behind's (behind) or already this release's.
+// is the release behind's (behind: the service move and the git copy both
+// trigger the reread) or already this release's, with its orchestrator block,
+// so the credentials-service stage skips and only the git copy can trigger it.
 func the0383Installation(t *testing.T, behind bool) *converging {
 	t.Helper()
 	node := staleNode(t)
@@ -100,6 +102,7 @@ func the0383Installation(t *testing.T, behind bool) *converging {
 			installationCredentialsPlan("update", r.credentialsRef())...)...)
 	} else {
 		seedConvergedInstallation(t, r, r.credentialsRef())
+		seedOrchestratorBlock(t, r.imagesRig, r.credentialsRef())
 		r.script["plan@installation"] = map[string]any{"exit": 0}
 	}
 
@@ -183,7 +186,7 @@ func (c *converging) converges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Status != runstore.StatusRunning || after.Stage != before.Stage {
+	if !reflect.DeepEqual(before, after) {
 		t.Errorf("the run in flight's record changed: %+v -> %+v", before, after)
 	}
 	run.laterWrites(t, r)
