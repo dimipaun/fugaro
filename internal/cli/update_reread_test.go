@@ -133,3 +133,18 @@ func TestReChecksRunOnceInOrder(t *testing.T) {
 		t.Errorf("re-checks ran %v, want a b c once", order)
 	}
 }
+
+func TestReChecksSeeReposReadBetweenTwoMoves(t *testing.T) {
+	rereadReads(t)
+	e := rereadEngine(t)
+	e.repos(context.Background())
+	var fresh []repoView
+	e.afterServiceMoves("t", func(_ context.Context, f []repoView) error { fresh = f; return nil })
+	e.serviceMoves()
+	e.repos(context.Background())
+	e.serviceMoves()
+	rereadApply(t, e)
+	if len(fresh) != 1 || fresh[0].Repo != rereadRepo {
+		t.Errorf("the re-check saw %v, want the repository read after the first move", fresh)
+	}
+}

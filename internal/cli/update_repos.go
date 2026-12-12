@@ -124,6 +124,7 @@ var updateExtraPaths = append(append([]string{}, repoNoticeExtra...), backlog.Di
 type reposState struct {
 	mu     sync.Mutex
 	listed bool
+	forgot bool
 	// seen are the repositories an earlier list read: a repository read only
 	// after forget is one a re-check has not judged yet.
 	seen     map[string]bool
@@ -193,13 +194,16 @@ func (s *reposState) forget() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, v := range s.views {
-		if v.Read() {
+		// Only the first forget counts: a later one would mark reads made
+		// through the moved service as already judged.
+		if !s.forgot && v.Read() {
 			if s.seen == nil {
 				s.seen = map[string]bool{}
 			}
 			s.seen[v.Repo] = true
 		}
 	}
+	s.forgot = true
 	s.listed, s.views, s.patterns = false, nil, nil
 }
 
@@ -417,7 +421,7 @@ func (s *rereadStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outco
 	checks := e.rechecks
 	e.rechecks = nil
 	if len(fresh) == 0 {
-		return initflow.Outcome{Detail: "no repository was read after the move"}, nil
+		return initflow.Outcome{Detail: "no repository was read after the move: re-checks skipped"}, nil
 	}
 	for _, c := range checks {
 		if err := c.fn(ctx, fresh); err != nil {
