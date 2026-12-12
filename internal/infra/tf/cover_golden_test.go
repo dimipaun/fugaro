@@ -118,7 +118,6 @@ func TestGoldenPlansAreCovered(t *testing.T) {
 		// plan's set of changes naming one back.
 		"installation-viewers": {"user:viewer@example.com", "group:auditors@example.com"},
 		"firebase-viewers":     {"user:viewer@example.com", "group:auditors@example.com", "user:launcher@example.com", "user:operator@example.com", "user:extra@example.com", "user:owner@example.com", "group:editors@example.com"},
-		"repo":                 {"user:launcher@example.com", "user:operator@example.com"},
 		"firebase":             {"user:launcher@example.com", "user:operator@example.com", "user:extra@example.com", "user:owner@example.com", "group:editors@example.com"},
 		"firebase-coordinator": {"user:launcher@example.com", "user:operator@example.com", "user:extra@example.com", "user:owner@example.com", "group:editors@example.com"},
 		// The Firebase root with the runtime account handed over as
@@ -231,7 +230,7 @@ func TestGoldenPlansAreCovered(t *testing.T) {
 // otherwise pass on plans that merely lack the shape.
 func TestGoldenPlansHaveTheShapesTheChecksRead(t *testing.T) {
 	var jobs, scheds, roles, members, buckets, keys, sinks, checkSpecs, bucketEnvs, runsBucketEnvs int
-	for _, name := range []string{"installation", "installation-accounts", "repo", "firebase"} {
+	for _, name := range []string{"installation", "installation-accounts", "repo-scope-move", "firebase"} {
 		for _, rc := range goldenPlan(t, name).ResourceChanges {
 			a := rc.Change.After
 			switch rc.Type {
@@ -315,12 +314,12 @@ func TestShapeDriftFailsClosed(t *testing.T) {
 	}
 	listed := []string{"user:launcher@example.com", "user:operator@example.com"}
 	for name, p := range map[string]*Plan{
-		"job template renamed":      mutate("repo", "google_cloud_run_v2_job", func(a map[string]any) { a["tmpl"] = a["template"]; delete(a, "template") }),
-		"job containers flattened":  mutate("repo", "google_cloud_run_v2_job", func(a map[string]any) { a["template"] = []any{map[string]any{"containers": []any{}}} }),
-		"scheduler target renamed":  mutate("repo", "google_cloud_scheduler_job", func(a map[string]any) { a["http"] = a["http_target"]; delete(a, "http_target") }),
-		"scheduler token renamed":   mutate("repo", "google_cloud_scheduler_job", func(a map[string]any) { a["http_target"].([]any)[0].(map[string]any)["oauth_token"] = nil }),
-		"member renamed":            mutate("repo", "google_project_iam_member", func(a map[string]any) { a["principal"] = a["member"]; delete(a, "member") }),
-		"role renamed":              mutate("repo", "google_project_iam_member", func(a map[string]any) { a["roles"] = a["role"]; delete(a, "role") }),
+		"job template renamed":      mutate("installation", "google_cloud_run_v2_job", func(a map[string]any) { a["tmpl"] = a["template"]; delete(a, "template") }),
+		"job containers flattened":  mutate("installation", "google_cloud_run_v2_job", func(a map[string]any) { a["template"] = []any{map[string]any{"containers": []any{}}} }),
+		"scheduler target renamed":  mutate("installation", "google_cloud_scheduler_job", func(a map[string]any) { a["http"] = a["http_target"]; delete(a, "http_target") }),
+		"scheduler token renamed":   mutate("installation", "google_cloud_scheduler_job", func(a map[string]any) { a["http_target"].([]any)[0].(map[string]any)["oauth_token"] = nil }),
+		"member renamed":            mutate("installation", "google_project_iam_member", func(a map[string]any) { a["principal"] = a["member"]; delete(a, "member") }),
+		"role renamed":              mutate("installation", "google_project_iam_member", func(a map[string]any) { a["roles"] = a["role"]; delete(a, "role") }),
 		"bucket attributes renamed": mutate("installation", "google_storage_bucket", func(a map[string]any) { delete(a, "public_access_prevention") }),
 		"custom role id renamed":    mutate("installation", "google_project_iam_custom_role", func(a map[string]any) { a["id"] = a["role_id"]; delete(a, "role_id") }),
 	} {
@@ -390,10 +389,6 @@ var adoptVariants = []struct {
 	{"installation-adopt", "installation", goldenCover(), []ImportKey{
 		{"module.installation.google_storage_bucket.runs", "proj-1234/fugaro-runs-proj-1234"},
 		{"module.installation.google_project_iam_custom_role.launcher", "projects/proj-1234/roles/fugaroLauncher"},
-	}},
-	{"repo-adopt", "repo", goldenCover("user:launcher@example.com", "user:operator@example.com"), []ImportKey{
-		{`module.repo.google_secret_manager_secret.this["github-app-key"]`, "projects/proj-1234/secrets/fugaro-acme-webapp-github-app-key-35b331db19bcc682"},
-		{`module.repo.module.workflow["api"].google_service_account.job`, "projects/proj-1234/serviceAccounts/fugaro-acme-webapp-ap-7daad322@proj-1234.iam.gserviceaccount.com"},
 	}},
 	{"firebase-adopt", "firebase", goldenCover("user:launcher@example.com", "user:operator@example.com", "user:extra@example.com", "user:owner@example.com", "group:editors@example.com"), []ImportKey{
 		{"module.firebase.google_firebase_database_instance.this", "projects/aurora-fp/locations/us-central1/instances/aurora-fp-default-rtdb"},

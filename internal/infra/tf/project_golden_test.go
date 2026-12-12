@@ -567,8 +567,7 @@ func keyMaterial(s string) bool {
 //     `google_storage_bucket_iam_member.job_tokens`, a read-only
 //     `roles/storage.objectViewer` binding on the run's sealed budget token,
 //     added to every job account (each workflow's job account on its own
-//     `tokens/<slug>/` — `repo.plan.json`, `repo-adopt.plan.json`,
-//     `repo-scope-move.plan.json` — and each project job account on the whole
+//     `tokens/<slug>/` — `repo-scope-move.plan.json` — and each project job account on the whole
 //     `tokens/` prefix, in the three existing installation scenarios —
 //     `installation.plan.json`, `installation-adopt.plan.json`,
 //     `installation-managed.plan.json` — as in the new one); the runs bucket's

@@ -946,7 +946,7 @@ const ReportsAccountID = "fugaro-reports"
 // no toAccounts beside it would refuse the module's own two grants to it. And
 // the push sender's signing row must be held to THIS account and to no other
 // account of the installation, which no toAccounts row can say: a row open to
-// accounts accepts a job account, a build account, the scheduler and any
+// accounts accepts a job account, the scheduler and any
 // account a plan creates beside the grant, and the design refuses exactly that
 // (a run that can sign could name any repository in a title). So the member
 // classifies as toAccounts|toHistory (checkGrant) and the sender's row carries
@@ -1260,8 +1260,8 @@ const (
 )
 
 // FugaroRoles are the custom role IDs the modules create; FugaroAccounts the
-// fixed service account IDs a toAccounts row accepts. Job and build accounts
-// are fugaro-<readable>-<8 hex>. The deployer account (DeployerAccountID) and
+// fixed service account IDs a toAccounts row accepts. Job accounts are
+// fugaro-<readable>-<8 hex>. The deployer account (DeployerAccountID) and
 // the credentials service's (CredentialsAccountID) are deliberately NOT among
 // FugaroAccounts: each holds roles of its own and nothing a job holds, so each
 // is its own kind of principal (toDeployer, toCredentials). The coordinator's
@@ -4030,9 +4030,9 @@ func (c Cover) issuerMinterGrant(ch Change) string {
 	return fmt.Sprintf("grants fugaroTokenMinter on %s to the credentials service: the issuer's one row is the budget signer account of this run (%s), and signJwt on any other account makes the credentials service that account — the devices' signer, which would leave every run's identity to the mobile route, and the job accounts holding the model credentials among them (D3121, F7, section 4.3)", id, signerID+"@<one of this run's projects>.iam.gserviceaccount.com")
 }
 
-// accountClause is one clause of a job or build account's bucket condition,
+// accountClause is one clause of a job account's bucket condition,
 // as gcp.BucketCondition writes it.
-var accountClause = regexp.MustCompile(`^resource\.name\.startsWith\("projects/_/buckets/([a-z0-9][a-z0-9._-]*)/objects/(runs|cache|locks|builds)/([a-z0-9][a-z0-9_-]*)/"\)$`)
+var accountClause = regexp.MustCompile(`^resource\.name\.startsWith\("projects/_/buckets/([a-z0-9][a-z0-9._-]*)/objects/(runs|cache|locks)/([a-z0-9][a-z0-9_-]*)/"\)$`)
 
 // tokenClause is the one clause of a job account's read-only grant on its
 // repository's budget token objects, as gcp.TokenBucketCondition writes it:
@@ -4172,11 +4172,9 @@ func IntakeAdminListCondition(bucket string) string {
 // for a Fugaro job account of this run that the grant's own module holds or
 // creates, under the condition title built from that account
 // (jobAccountGrant) — or exactly one whole-builds/catalog/ clause
-// (gcp.CatalogReadCondition, a build account's read of the copied catalog
-// definitions, PIC4), under the same account rule and that condition's own
-// title (catalogReadGrant) — which since B6 is also the project's build
-// identity's read of the same copy, under the title built from that account
-// and that account alone (buildIdentityGrantAccount) — or, in the
+// (gcp.CatalogReadCondition, the project's build identity's read of the copied
+// catalog definitions, PIC4), under the title built from that account and that
+// account alone (catalogReadGrant, buildIdentityGrantAccount) — or, in the
 // project module and for an account that module creates, exactly one
 // whole-tokens/ clause (gcp.ProjectTokenBucketCondition, the shared job's
 // read of every repository's sealed token, plan task 3.2 step 2); a person's
@@ -4184,7 +4182,7 @@ func IntakeAdminListCondition(bucket string) string {
 // buckets; an account's objectUser carries either a project job's widened
 // condition (gcp.ProjectBucketCondition, byte for byte, in the project
 // module, with the title of an account that module creates) or clauses of
-// gcp.BucketCondition's shape on runs/, cache/, locks/ or builds/ — never
+// gcp.BucketCondition's shape on runs/, cache/ or locks/ — never
 // tokens/ — each on one of this run's buckets; and the catalog check job's
 // account carries exactly ONE project-wide catalog clause
 // (CatalogCheckRecordsCondition, the job's read-write reach into the catalog's
@@ -4239,7 +4237,7 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 		m := tokenClause.FindStringSubmatch(expr)
 		if m == nil || !slices.Contains(c.Buckets, m[1]) || (bucket != "" && bucket != m[1]) {
 			// Not a per-repository job's tokens/<slug>/: it may still be a
-			// project job's, or a build account's read of the copied catalog
+			// project job's, or the build identity's read of the copied catalog
 			// definitions, each of which is a widening of its own and is
 			// accepted only for the accounts its own builder's title names.
 			if c.projectJobTokenCondition(rc, createdSAIDs, heldSAIDs, title, expr) {
@@ -4262,7 +4260,7 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 			// catalog builder's spelling, the refusal names that grant rather
 			// than the tokens/ ones the expression alone would suggest.
 			if strings.HasPrefix(title, gcp.CatalogReadConditionTitlePrefix) {
-				return "grants objectViewer on the bucket under a build account's builds/catalog/ condition to a member that is not the build account its title names, which the modules never do"
+				return "grants objectViewer on the bucket under the builds/catalog/ condition to a member that is not the project's build identity, which the modules never do"
 			}
 			// The reports job's account is admitted by this branch's row for
 			// its runs/ read and for nothing else, so its name under any other
@@ -4278,7 +4276,7 @@ func (c Cover) bucketCondition(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 			if c.isLicenceMember(str(ch.After["member"])) {
 				return "grants objectViewer on the bucket to the installation's licence renewal job under a condition that is not its three-object read of this run's bucket (gcp.LicenceReadCondition), which is the only objectViewer the module gives it (plan K4.2)"
 			}
-			return "grants objectViewer on the bucket to an account under a condition that is not one repository's tokens/ condition of this run's bucket, a project job's whole-tokens/ one, nor a build account's builds/catalog/ one"
+			return "grants objectViewer on the bucket to an account under a condition that is not one repository's tokens/ condition of this run's bucket, a project job's whole-tokens/ one, nor the build identity's builds/catalog/ one"
 		}
 		// A per-repository job's read of its own repository's tokens/
 		// (gcp.TokenBucketCondition): the expression alone is not that grant.
@@ -4480,22 +4478,15 @@ func (c Cover) projectJobTokenCondition(rc ResourceChange, createdSAIDs, heldSAI
 	return false
 }
 
-// catalogReadGrant reports whether a bucket grant is a build account reading
-// the copied catalog definitions (gcp.CatalogReadCondition, PIC4):
+// catalogReadGrant reports whether a bucket grant is the project's build identity
+// reading the copied catalog definitions (gcp.CatalogReadCondition, PIC4):
 // objectViewer, which the branch this is called from has already established,
 // on exactly builds/catalog/ of one of this run's buckets, with the condition
-// title built from the account the grant's own module holds or creates
-// (gcp.CatalogReadConditionTitle) — the account rule the tokens/ grants pass
-// (jobAccountGrant), or, since B6, the project's build identity
-// (buildIdentityGrantAccount), which reads the same copy as the account a
-// catalog build now runs as.
-//
-// The clause has no slug, so the expression is one builder's bytes for the
-// whole string: the grant the repository module writes is accepted, and any
-// other clause under objects/ — or the same clause on no run bucket — is not.
+// title built from that account (buildIdentityGrantAccount). The expression is
+// one builder's bytes for the whole string: any other clause under objects/ —
+// or the same clause on no run bucket — is not accepted.
 func (c Cover) catalogReadGrant(rc ResourceChange, createdSAIDs, heldSAIDs map[string]bool, title, expr string) bool {
-	if _, ok := c.jobAccountGrant(rc, createdSAIDs, heldSAIDs, title, gcp.CatalogReadConditionTitlePrefix); !ok &&
-		!c.buildIdentityGrantAccount(rc, createdSAIDs, heldSAIDs, title, gcp.CatalogReadConditionTitlePrefix) {
+	if !c.buildIdentityGrantAccount(rc, createdSAIDs, heldSAIDs, title, gcp.CatalogReadConditionTitlePrefix) {
 		return false
 	}
 	bucket := str(rc.Change.After["bucket"])
@@ -4805,7 +4796,7 @@ func (c Cover) jobAccountGrant(rc ResourceChange, createdSAIDs, heldSAIDs map[st
 
 // buildIdentityGrantAccount is jobAccountGrant's account rule for the
 // conditioned grants written for the project's build identity (B6, D2301)
-// instead of a job or build account: the condition's title is the prefix its
+// instead of a job account: the condition's title is the prefix its
 // own builder writes plus that account's ID, and the member is that account,
 // held or created by the grant's own module. Its ID is a literal rather than
 // derived, so unlike a job account's there is nothing to read out of the
