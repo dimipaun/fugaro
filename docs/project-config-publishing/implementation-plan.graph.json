@@ -66,7 +66,8 @@
      "internal/cli/init_layer_stage.go",
      "internal/cli/apply.go",
      "internal/cli/publish_flags.go",
-     "internal/cli/layer_merge_test.go"
+     "internal/cli/layer_merge_test.go",
+     "internal/cli/init_layer_stage_test.go"
     ]
    }
   },
@@ -162,7 +163,8 @@
      "internal/cli/project_cmd.go",
      "internal/cli/managed_test.go",
      "internal/cli/update_pin_stages_test.go",
-     "internal/cli/project_enroll_test.go"
+     "internal/cli/project_enroll_test.go",
+     "internal/cli/project_policy_managed_test.go"
     ]
    }
   },
