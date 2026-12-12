@@ -343,10 +343,10 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   `gs://fugaro-runs-<gcp_project>`, the anchor `publishSharedValue` already uses, never from the
   agent's own `bucket_url` or `runs_bucket` (which the agent can edit). *Round 14:* that read decides
   alone. The default bucket holds a document: it is the view, whatever the file says. It holds none
-  (a project that has not published one yet, or an installation with a custom runs bucket, which
-  publishes no document, R14): the converge reads the file as today, so a custom-bucket managed
-  installation keeps today's agent behaviour. The read fails (no network to GCS, a `file://` or
-  `mem://` installation): the agent session refuses in one line naming the owner's terminal, never
+  (a project that has not published one yet): the converge reads the file as today. (A managed
+  project always has the default runs bucket, `managed_flag.go`, so no managed installation lacks one.)
+  The read uses the storage client that honours `endpoints.storage`, as the managed read's
+  `c.Storage` does. It fails (no storage reachable at the default name): the agent session refuses in one line naming the owner's terminal, never
   falling back to the file. Limit: `endpoints.storage` stays honoured for the fake, so an
   agent running its own storage fake already controls all of the converge's storage I/O; that case
   is not covered. This keeps D4104 and D4105's intent (an agent's project keys wait for the owner) where "the

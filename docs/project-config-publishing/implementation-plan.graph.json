@@ -161,7 +161,8 @@
      "internal/cli/init_policy_publish.go",
      "internal/cli/project_cmd.go",
      "internal/cli/managed_test.go",
-     "internal/cli/update_pin_stages_test.go"
+     "internal/cli/update_pin_stages_test.go",
+     "internal/cli/project_enroll_test.go"
     ]
    }
   },
