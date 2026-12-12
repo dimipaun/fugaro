@@ -532,7 +532,7 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		// not every identity.
 		"the only Fugaro runtime identity with access to model credentials",
 		"not the only identity with access to Secret Manager",
-		"the build service account",
+		"the project's build identity holds none",
 		// Owners read every secret; an Editor does not read one of its own.
 		// roles/editor carries secretmanager.secrets.getIamPolicy and delete
 		// but not secretmanager.versions.access, so an Editor's own read is a
@@ -672,7 +672,8 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"**asks the service's build route for the git credential**",
 		"which holds no `secretAccessor`",
 		"On Bitbucket it is given a proxy grant and no token.",
-		"a Dockerfile reaches it through BuildKit's mounted secret",
+		"**Only Fugaro's own clone step reads it**",
+		"the entry's Dockerfile is handed the checkout, never the credential",
 		// The invariant, spelled as the code enforces it.
 		"an OAuth token is only ever sent to Anthropic's own endpoint",
 		// Unreachable halts rather than falls back (D143) — and the claim is
