@@ -56,7 +56,7 @@ One capability (a workflow's cache entry, `internal/cache` and the runner's rest
 - **R5. `warm` seeds a miss (D3971, amended by the owner).**
   - Only in a coding run: one whose stages run the repository's build and test (implement, hotfix, follow-up). Never in a review, diagnose, evaluate, commit-reports or rebase run (D3978).
   - At the end of bootstrap, once the secrets are fetched and the agent's environment and budget exist, and before the first stage, the runner warms each entry that has a `warm`, whose start key was read, and whose exact key missed. A plain miss, a fallback hit and a failed fallback all count as a miss.
-  - It runs the command once, in the checkout, as `runRender` runs its command.
+  - It runs the command once, in the checkout, as `runRender` runs its command, but under `miseFence` and `provisionEnv(r.env, "")` rather than `childFence` and `r.env` (docs/fence-egress D4054, D4057, 2026-12-11): the job's network, so a first run can download, with the residual `mise install` already carries.
   - Afterwards, tracked files `warm` changed go back to `HEAD` (D3976), and untracked, un-ignored paths it created are removed (D3980), with one warning giving the counts. Ignored files stay, so cache paths inside the checkout keep working.
   - If it exits 0, the runner saves the archive under the start key at once, before the agent starts, so the run leaves a cache whether it then succeeds or fails. A run cancelled before the save skips it, as `writeback` skips caches on a cancel today.
   - A failure, timeout or start error logs one warning; nothing is written and the run carries on.

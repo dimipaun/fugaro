@@ -1,0 +1,249 @@
+{
+  "schema_version": 3,
+  "plan": "docs/fence-egress/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "P1",
+      "title": "the fence's passwd agrees with $HOME",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/fence/fence.go",
+          "internal/fence/passwd.go",
+          "internal/fence/passwd_linux.go",
+          "internal/fence/passwd_other.go",
+          "internal/fence/passwd_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E1",
+      "title": "the egress key",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/catalog.go",
+          "internal/config/catalog_egress_test.go",
+          "internal/backend/launchenv.go"
+        ]
+      }
+    },
+    {
+      "id": "E2",
+      "title": "image_egress in the published node",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/policy.go",
+          "internal/projectpolicy/egress_test.go",
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/image_allow.go"
+        ]
+      }
+    },
+    {
+      "id": "E3",
+      "title": "the launch stamps FUGARO_EGRESS",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run.go",
+          "internal/cli/run_egress_test.go",
+          "internal/backend/batch/env.go"
+        ]
+      }
+    },
+    {
+      "id": "E4",
+      "title": "the runner's egress listener",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/egress.go",
+          "internal/runner/egress_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E5",
+      "title": "the fence's hosts file and relay",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/fence/fence.go",
+          "internal/fence/egress.go",
+          "internal/fence/egress_linux.go",
+          "internal/fence/egress_other.go",
+          "internal/fence/egress_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E6",
+      "title": "the runner wires it",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/isolation.go",
+          "internal/runner/runner.go",
+          "internal/runner/provision.go",
+          "internal/runner/egress_wiring_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E7",
+      "title": "docs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/base-image.md",
+          "SECURITY.md",
+          "website/content/security.md",
+          "docs/checkout.md"
+        ]
+      }
+    },
+    {
+      "id": "H1",
+      "title": "the no-network hint",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/report.go",
+          "internal/runner/runner.go",
+          "internal/runner/hint_test.go"
+        ]
+      }
+    },
+    {
+      "id": "K1",
+      "title": "Check 1160's script",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/live-checks/check-1160-fence-passwd.sh",
+          "scripts/live-checks/check-1160-fence-passwd_test.sh",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "K2",
+      "title": "Check 1162's script",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/live-checks/check-1162-fence-egress.sh",
+          "scripts/live-checks/check-1162-fence-egress_test.sh",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "E2",
+      "needs": "E1",
+      "reason": "kept: interface only (CatalogEntry.Egress), but a contract would be most of E1"
+    },
+    {
+      "task": "E3",
+      "needs": "E2",
+      "reason": "kept: interface only (EgressFor), no gain; P1-E5-E6-E7 holds the same length"
+    },
+    {
+      "task": "E5",
+      "needs": "P1",
+      "reason": "kept: one file, fence.go's Entry"
+    },
+    {
+      "task": "E6",
+      "needs": "E4",
+      "reason": "kept: behaviour; the end-to-end test runs the listener"
+    },
+    {
+      "task": "E6",
+      "needs": "E5",
+      "reason": "kept: behaviour; the end-to-end test runs the relay"
+    },
+    {
+      "task": "E6",
+      "needs": "E1",
+      "reason": "kept: interface (EgressEnv); E1 is at level 0, no cost"
+    },
+    {
+      "task": "E7",
+      "needs": "E3",
+      "reason": "kept: behaviour; it documents what ships"
+    },
+    {
+      "task": "E7",
+      "needs": "E6",
+      "reason": "kept: behaviour; it documents what ships"
+    },
+    {
+      "task": "K1",
+      "needs": "P1",
+      "reason": "kept: behaviour; the script asserts what P1 ships"
+    },
+    {
+      "task": "K2",
+      "needs": "E6",
+      "reason": "kept: behaviour; the script asserts E6's log lines"
+    },
+    {
+      "task": "K2",
+      "needs": "K1",
+      "reason": "kept: one file, docs/gcp-live-checklist.md"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
