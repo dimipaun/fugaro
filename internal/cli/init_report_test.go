@@ -43,11 +43,12 @@ const (
 	markSkipped   = "–"
 	markWaiting   = "↳"
 	markUnchanged = "="
+	markWarned    = "⚠"
 )
 
-// stepMarks is every mark a step line opens with: the five ends a step can
+// stepMarks is every mark a step line opens with: the six ends a step can
 // reach (report.Step), the unchanged one among them (D3474).
-var stepMarks = []string{markDone, markFailed, markLeft, markSkipped, markUnchanged}
+var stepMarks = []string{markDone, markFailed, markLeft, markSkipped, markUnchanged, markWarned}
 
 // convergeNoise is what the fake Terraform prints on stdout and stderr: the
 // progress output a converge used to show in full, and the reason a run keeps
