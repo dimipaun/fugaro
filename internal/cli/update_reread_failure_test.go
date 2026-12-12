@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -81,7 +82,7 @@ func TestRereadCancellationStillStops(t *testing.T) {
 func TestRereadDefaultEntryWithNoPolicyWarnsOnce(t *testing.T) {
 	e, out, err := rereadFailureRun(t, t.Context(), map[string]func(context.Context, []repoView) error{
 		"a": func(context.Context, []repoView) error {
-			return errors.New("the entry is in the local config, not published: policy gate refused it")
+			return errors.New("entry not published: policy gate refused it")
 		},
 	}, "a")
 	if err != nil || !out.Warned || len(e.r.res.Warnings) != 1 {
@@ -89,5 +90,41 @@ func TestRereadDefaultEntryWithNoPolicyWarnsOnce(t *testing.T) {
 	}
 	if !strings.Contains(e.r.res.Warnings[0], "not published") {
 		t.Errorf("warning %q does not say what stayed unsaid", e.r.res.Warnings[0])
+	}
+}
+
+func TestRereadGatedAndAgentRefusalsStop(t *testing.T) {
+	for name, refusal := range map[string]error{
+		"gated": fmt.Errorf("wrapped: %w", &initflow.GatedError{Reason: "refused"}),
+		"agent": &initflow.AgentError{Marker: "CLAUDECODE"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ran := false
+			e, _, err := rereadFailureRun(t, t.Context(), map[string]func(context.Context, []repoView) error{
+				"a": func(context.Context, []repoView) error { return refusal },
+				"b": func(context.Context, []repoView) error { ran = true; return nil },
+			}, "a", "b")
+			if err == nil || ran || len(e.r.res.Warnings) != 0 {
+				t.Errorf("err=%v ran b=%v warnings=%q; want the refusal returned and no warning", err, ran, e.r.res.Warnings)
+			}
+		})
+	}
+}
+
+func TestRereadBillingPauseIsKeptAsFirstHold(t *testing.T) {
+	ran := false
+	first := &initflow.BillingPausedError{Left: initflow.Left{Text: "first"}}
+	_, _, err := rereadFailureRun(t, t.Context(), map[string]func(context.Context, []repoView) error{
+		"a": func(context.Context, []repoView) error { return fmt.Errorf("wrapped: %w", first) },
+		"b": func(context.Context, []repoView) error {
+			return &initflow.NeedsYouError{Left: initflow.Left{Text: "second"}}
+		},
+		"c": func(context.Context, []repoView) error { ran = true; return nil },
+	}, "a", "b", "c")
+	if !errors.Is(err, first) && !errors.As(err, new(*initflow.BillingPausedError)) {
+		t.Fatalf("err = %v, want the first hold", err)
+	}
+	if !ran {
+		t.Error("later re-checks should still run")
 	}
 }
