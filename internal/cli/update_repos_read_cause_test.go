@@ -73,14 +73,21 @@ func TestEnrolledReadNamesMintClass(t *testing.T) {
 		t.Errorf("the reason %q does not carry the upstream status", got)
 	}
 	got = unreadCause(t, http.StatusBadRequest, `{"error":"bad_shape"}`)
-	if !strings.Contains(got, "request shape") {
+	if !strings.Contains(got, "shape") {
 		t.Errorf("the reason %q does not name a refused request shape", got)
+	}
+	// An agent's session reads nothing itself, so the line is checked where the
+	// refusal is translated.
+	t.Setenv("CLAUDECODE", "1")
+	got = enrolledReadRefusal(fmt.Errorf("%w: the service answered 503, refused: state_unavailable (app_key)", github.ErrServiceRead)).Error()
+	if !strings.Contains(got, "the owner runs `fugaro creds set github-app-key`") || len(got) > 140 {
+		t.Errorf("the agent's reason %q does not hand the owner the command within 140 characters", got)
 	}
 }
 
 func TestJobImagesUnreadNamesCause(t *testing.T) {
 	one := jobImagesUnreadLine(3, 3, map[string]bool{"the credentials service holds no usable GitHub App key": true})
-	if !strings.Contains(one, "3 of 3 repositories were not checked: the credentials service holds") {
+	if !strings.Contains(one, "3 of 3 not checked: the credentials service holds") {
 		t.Errorf("a shared cause is not named: %q", one)
 	}
 	many := jobImagesUnreadLine(2, 3, map[string]bool{"a": true, "b": true})

@@ -260,7 +260,7 @@ func jobImagesUnreadLine(unread, total int, causes map[string]bool) string {
 	if len(causes) == 1 {
 		for c := range causes {
 			if c != "" {
-				return fmt.Sprintf("%d of %d repositories were not checked: %s", unread, total, c)
+				return fmt.Sprintf("%d of %d not checked: %s", unread, total, c)
 			}
 		}
 	}

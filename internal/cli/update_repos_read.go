@@ -536,7 +536,7 @@ var (
 const (
 	enrolledServiceBehind      = "the credentials service is behind this release; read again after it moves"
 	enrolledServiceBehindAgent = "the credentials service is behind this release: the owner's own `fugaro update` moves it"
-	enrolledShapeRefused       = "the credentials service refused the request shape: run `fugaro update`"
+	enrolledShapeRefused       = "the credentials service refused the shape of the read request"
 )
 
 // enrolledRefusedCode is the wire code of a refused mint ("" when none).
@@ -559,6 +559,9 @@ func enrolledMintClassLine(err error) string {
 			return "GitHub refused the service's read mint (" + m[3] + "): run `fugaro doctor`"
 		}
 		return "GitHub could not be reached by the service's read mint: run `fugaro doctor`"
+	}
+	if m[2] == "app_key" && agentMarker(os.Getenv, processTerminal()) != "" {
+		return "the credentials service holds no usable GitHub App key: the owner runs `fugaro creds set github-app-key` at their own terminal"
 	}
 	return enrolledClassLines[m[2]]
 }
