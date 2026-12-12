@@ -167,6 +167,10 @@ const (
 	// landing it; the stage's position is what makes the guard's answer a
 	// state the same run has already fixed.
 	CredentialsCopy = "credentials-copy"
+	// Reread runs the re-checks of what an earlier stage read before the
+	// credentials service moved (internal/cli/update_repos.go), right after the
+	// copy and before the catalog rebuild.
+	Reread = "reread"
 	// ImageMapRetire is the stage that takes the legacy repo-to-image member
 	// off the published policy node (internal/cli/repo_images_retire.go, U1c of
 	// docs/image-map-by-provider, D3376 as amended): image_map is the map a
@@ -395,6 +399,7 @@ var order = []slot{
 	// the stage before this one is the run's one move of that service's image
 	// (CredentialsCopy's own comment has the window).
 	{name: CredentialsCopy, needs: []string{CredentialsService}},
+	{name: Reread, needs: []string{CredentialsService, CredentialsCopy}},
 	// The legacy repo-to-image member leaves the node after the process that
 	// reads it has been replaced (ImageMapRetire's own comment, U1c, D3376 as
 	// amended): the release behind's credentials service reads image_map and
@@ -503,7 +508,7 @@ var order = []slot{
 	// service, so it needs that service on this release (CatalogImages), and a
 	// serial run stops at a failed stage, so being last leaves every other step
 	// done when a rebuild fails.
-	{name: CatalogImages, needs: []string{Images, CredentialsService}},
+	{name: CatalogImages, needs: []string{Images, CredentialsService, Reread}},
 }
 
 // runCovered are the stages whose ordinary steps the run's one confirmation
@@ -553,6 +558,7 @@ var displayNames = map[string]string{
 	Policy:             "Publishing the policy",
 	CredentialsService: "Updating the credentials service",
 	CredentialsCopy:    "Copying the model keys",
+	Reread:             "Reading the repositories again",
 	ImageMapRetire:     "Retiring the old image map",
 	VersionStamp:       "Raising the required CLI version",
 	Workspace:          "Publishing the workspace record",

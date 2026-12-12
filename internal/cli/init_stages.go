@@ -172,6 +172,10 @@ type initEngine struct {
 	// and the lines each stage and step reported about them
 	// (update_repos.go).
 	reposState reposState
+	// moved is whether this run changed the credentials service or a value it
+	// serves from (serviceMoves); rechecks are what the reread stage runs then.
+	moved    bool
+	rechecks []recheck
 	// noReadConsumerSaid keeps the missing Bitbucket read consumer to one warning per run.
 	noReadConsumerSaid bool
 
@@ -425,6 +429,9 @@ func initStages(e *initEngine) []initflow.Stage {
 	// both doors, like the service's own stage: an installation that has not
 	// turned the service on skips it with one line.
 	stages = append(stages, newCredentialsCopyStage(e))
+	// The re-checks of what was read before the service moved, in a slot of
+	// their own (initflow.Reread).
+	stages = append(stages, newRereadStage(e))
 	// The catalog rebuild after the service it calls (initflow.CatalogImages).
 	stages = append(stages, newCatalogImagesStage(e))
 	// The legacy repo-to-image member off the published node, after the service
@@ -3424,6 +3431,7 @@ func newCredentialsStage(e *initEngine) *engineStage {
 			if err := e.orchestratorApplied(wrote, err); err != nil {
 				return err
 			}
+			e.serviceMoves()
 			if !moved {
 				return nil
 			}

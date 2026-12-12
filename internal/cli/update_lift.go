@@ -126,6 +126,10 @@ func (s *liftStage) Held(held []string) {
 	s.held = held
 }
 
+// forget drops the plan so the next read goes through the credentials service
+// as it is now.
+func (s *liftStage) forget() { s.planned, s.said = false, false }
+
 func (liftStage) Name() string { return initflow.Lift }
 
 func (liftStage) Left() initflow.Left {
