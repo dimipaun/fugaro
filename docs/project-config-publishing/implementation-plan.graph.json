@@ -190,9 +190,7 @@
     "prediction": true,
     "paths": [
      "internal/cli/update_repo_records.go",
-     "internal/cli/chain.go",
-     "internal/cli/project_enroll_converge.go",
-     "internal/cli/init_orchestrator_stage.go",
+     "internal/cli/project_repos_rm.go",
      "internal/cli/agentview_sources_test.go"
     ]
    }
@@ -570,11 +568,6 @@
    "task": "M5d",
    "needs": "M5c",
    "reason": "the loader"
-  },
-  {
-   "task": "M5d",
-   "needs": "UL4",
-   "reason": "one file each: chain.go, project_enroll_converge.go"
   },
   {
    "task": "M6",

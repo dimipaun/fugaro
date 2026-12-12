@@ -172,8 +172,8 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 | D4101 | publish-merge | What the bucket-authoritative project document holds (asked after F4 was corrected) | **Every key of `<project>.yaml` except the personal ones**, as recommended: `user`, `commit_name`, `commit_email`, `endpoints`, this machine's daemon and pending state, the generation records, and derived keys. M0's table decides each key. Supersedes the owner's first answer to the follow-up ("add `terraform`, `providers` and `base_branch`"), which rested on the wrong list in F4's first text |
 | D4102 | publish-merge | A sensitive key changed in the bucket by any operator | **No gate.** **Not the recommendation** (which was an `--accept-sensitive` flag like `--executable-changes`). Operators are trusted equally: routes, credential names, the review floor, base branches and the Terraform lists change for every teammate at their next pull or update. The policy publish's existing loosening checks are unchanged (F22) |
 | D4103 | publish-merge | Whether an agent session may publish the project document (asked after round 5 found `update --publish-config` and `backends opt-out` publish the shared config from agent sessions today) | **Never, from any agent session**, as recommended. Both paths skip it with one line naming the command for the owner's terminal. Narrows D3425's admission of `--publish-config` for the shared document; the layer keeps D3425 |
-| D4104 | publish-merge | What an agent session's policy step builds the node from (asked after round 6: a node built from the agent's local file while the document stays unpublished is reverted by the next teammate update) | **The last pulled document; the agent's project-key changes wait for the owner's own `fugaro apply`**, as recommended. Narrows today: a managed agent's `settings set` of a project key no longer goes live by itself |
-| D4105 | publish-merge | What the other stages of an agent session's converge read (asked after round 7: installation, compute and images stages would apply the agent's unpublished keys, reverted by the next teammate update) | **The last pulled document, for every stage**, as recommended. The project keys of the config a converge loads in an agent session are those of the generation it last pulled; personal keys stay local |
+| D4104 | publish-merge | What an agent session's policy step builds the node from (asked after round 6: a node built from the agent's local file while the document stays unpublished is reverted by the next teammate update) | **The last pulled document; the agent's project-key changes wait for the owner's own `fugaro apply`**, as recommended. Narrows today: a managed agent's `settings set` of a project key no longer goes live by itself *Amended after review (round 12): "the last pulled document" is the bucket's current generation, never the agent's own record, so an agent cannot choose its view (R28).* |
+| D4105 | publish-merge | What the other stages of an agent session's converge read (asked after round 7: installation, compute and images stages would apply the agent's unpublished keys, reverted by the next teammate update) | **The last pulled document, for every stage**, as recommended. The project keys of the config a converge loads in an agent session are those of the generation it last pulled; personal keys stay local *Amended after review (round 12): "the last pulled document" is the bucket's current generation, never the agent's own record, so an agent cannot choose its view (R28).* |
 
 ## 6. Resolutions (one defensible answer each)
 
@@ -335,14 +335,25 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   refuses a `writeFileAtomic` of a marshalled `Config` outside `writeLocalConfig` and a named
   allowlist. The reads are closed the same way, by one seam rather than a list (rounds 9 to 11 each found
   another reader): in an agent session every read of `<project>.yaml` in `internal/cli` that feeds a
-  stage goes through one loader that overlays the last pulled project keys; a source test refuses
-  `localcfg.Load` of the project file elsewhere in `internal/cli`, with a named allowlist for the
-  writers that re-read the file to edit it key by key (they must see the file) and for read-only
-  reports such as `doctor`. Known readers it moves: `initRun.setProject` (every converge door, before
-  its engine; it gains a context for the bucket read), the image refresh's reload step
+  stage goes through one loader that overlays the published project keys. *Amended in round 12:* the
+  view is the bucket's current generation of the document, judged by the bucket and never by the
+  agent's own `project_config_generation` record, which the agent can edit (deleting it, or naming an
+  older generation, must not put its file live); "no document yet" likewise means the bucket holds
+  none. This keeps D4104 and D4105's intent (an agent's project keys wait for the owner) where "the
+  last pulled document" would let the agent choose the view. A source test matches every call of
+  `localcfg.Load`, `localcfg.LoadProject`, `localcfg.Select` and `localcfg.Parse` in `internal/cli`
+  outside the loader, against an allowlist keyed by enclosing function, each entry with its reason:
+  validates bytes it is about to write; re-reads the file to edit it key by key (`optProjectIn` and the
+  generation records among them; read through the overlay they would write pulled keys over the
+  agent's); reads only personal keys (`optInMissing`); read-only report (`doctor`); door selection
+  that reaches `setProject` before any stage (`selectProject`'s callers; `refreshPreflight`, which uses
+  the config before `setProject`, moves to the loader); path lookup (`policyConfigPath`). The overlay
+  is one function: M5 builds it inside `initRun.setProject`, which keeps its signature and reads the
+  bucket with `r.cmd.Context()`, holding a failed read on `r` for `lockTheDoor` and `runStages` to
+  refuse in one line; M5c's loader wraps the same function. Known readers it moves: the image refresh's reload step
   (`image_refresh_steps.go`, used as a stage inside `update`) and its door's preflight
-  (`refreshPreflight`, before `setProject`), `convergeSharedEnrolments`' reload, `chainApply` and
-  enrolment's reloads. The engine reloads from a write (`writeConfig`'s `*lc, old = *fresh, cur` and
+  (`refreshPreflight`, before `setProject`), `convergeSharedEnrolments`' reload (a `localcfg.Parse`) and the repos
+  removal's read-back (`project_repos_rm.go`). `chainApply` and enrolment already reach `setProject`. The engine reloads from a write (`writeConfig`'s `*lc, old = *fresh, cur` and
   later `*lc = next`, `recordBatchBlock`'s `s.e.lc = &next`, `imagesStage.record`'s
   `s.e.lc = &engine`) keep the pulled view and take only their stage's members. The source test on
   writes matches `writeFileAtomic` and `writeFileAtomicGuarded`. With no document published yet (the first update of this release,
