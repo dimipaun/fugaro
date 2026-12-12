@@ -23,7 +23,7 @@ func TestCredsSetRefusesReadConsumer(t *testing.T) {
 	if err == nil || ExitCode(err) != ExitUserError {
 		t.Fatalf("creds set %s = %v, want a user error", credsvc.BitbucketReadConsumerSecret, err)
 	}
-	if !strings.Contains(err.Error(), "the NAME must be a credential the credentials service holds") {
+	if !strings.Contains(err.Error(), "the NAME must be a credential the service holds") {
 		t.Errorf("the refusal is %v, want the NAME refusal", err)
 	}
 	for _, s := range []string{credsValue(t, "k"), credsValue(t, "s")} {
