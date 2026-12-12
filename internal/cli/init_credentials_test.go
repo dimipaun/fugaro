@@ -108,6 +108,8 @@ func credentialsRigAt(t *testing.T, version string) *imagesRig {
 	// with.
 	isolateGateCredentials(t)
 	publishCredentialsImage(t, r, version)
+	// A plain update mirrors history:latest too.
+	r.src.publish("dimipaun/fugaro-history", version)
 	// The database the marker is read from: a project config with a budget
 	// backend is what `fugaro update --firebase-project` writes. Its
 	// firebase_project is the one the credentials service's own environment
@@ -534,7 +536,8 @@ func TestALaterReleaseKeepsTheRepoClaimDeploy(t *testing.T) {
 // time written for a service that does not sign the claim yet is a table
 // dropped under a run that still needs it.
 func TestARunThatLeavesTheServiceBehindRecordsNoRepoClaimDeploy(t *testing.T) {
-	r := credentialsRig(t) // release 1.2.3
+	r := credentialsRig(t)     // release 1.2.3
+	r.holdAsCopied(t, "1.2.3") // no history copy is left for a person's terminal
 	r.setPlanAt(t, "installation", installationCredentialsPlan("update", r.credentialsRef())...)
 	credentialsOutputs(t, r)
 	// The installation the release behind left: its tfvars name that release's

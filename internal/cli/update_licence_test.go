@@ -241,6 +241,7 @@ func TestNoCoordinatorJobMeansNoLicenceJob(t *testing.T) {
 	r := newConvergeRig(t, v3Node(nil))
 	// The coordinator is opted in and its account is planned, and no image is
 	// tagged, so its own job is not.
+	r.dst.onTag = nil // the copy lands, and the registry API still lists no history tag
 	r.appendConfig(t, "terraform: { budget_backend: true, coordinator: true }\n")
 	registerInstallation(t, r.initRig)
 	convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
