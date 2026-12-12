@@ -173,6 +173,7 @@ update_access.go	next fugaro update
 update_access.go	now need a grant in the node (fugaro update
 update_access.go	runs migration was not written, so the next fugaro update
 update_budget_mode.go	next fugaro update
+update_catalog_guard.go	run fugaro image build
 update_check.go	run fugaro update
 update_marker_version.go	next fugaro update
 update_repos_read.go	run fugaro update
