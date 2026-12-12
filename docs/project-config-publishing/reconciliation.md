@@ -386,7 +386,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **O3.** M0's table of personal keys is the owner's to read in M0's pull request: a key wrongly
   marked project is published to every operator.
 - **O4–O7** (left by round 3) were settled after it, at the owner's word to go on reviewing: R20,
-  R21, R22, and the task splits M5/M5b and UL2/UL4. GM1, GM2, UL1, GM5, K1, M3 (seven), M5 (ten, two of them test rigs) and M5b (seven) stay
+  R21, R22, and the task splits M5/M5b and UL2/UL4. GM1, GM2, UL1, GM5, K1, M5 (eleven, two of them test rigs), M5b (nine) and M3 (eight) stay
   over five files, each with one-line rows or a doc beside its code.
 
 ## 8. Checks taken
