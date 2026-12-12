@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	terraform "github.com/dimipaun/fugaro/deploy/terraform"
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -3168,92 +3166,6 @@ func serveBuildClass(t *testing.T) {
 	saved := config.BuildServedSecretClasses
 	config.BuildServedSecretClasses = []string{config.BuildSecretClassGit, config.BuildSecretClassBuild}
 	t.Cleanup(func() { config.BuildServedSecretClasses = saved })
-}
-
-// moduleResources are the resource blocks the repository's own modules
-// declare, as "type.name", for the modules a repository root includes. The
-// repository module was the other entry until ground-rules UO6 deleted it with
-// the root it belonged to; the workflow module is still shipped, and the
-// resources the retired root's state holds from it are still the ones a
-// retirement has to cover.
-//
-// The two tests above compare Addresses() with a golden, and a golden is a
-// snapshot a manual -tags terraform -update rewrites: a resource added to a
-// module -- #362's google_artifact_registry_repository_iam_member.build_ghcr,
-// say -- leaves both sides agreeing with each other and both wrong, and
-// every fugaro update would then print a false "This change retires 1
-// address" pointing at a destructive command. This reads the modules
-// themselves, embedded in the binary, so the drift fails a test that CI runs
-// with no terraform, no network and no golden to maintain.
-var moduleResources = []string{"gcp/modules/workflow"}
-
-// moduleResourceRE matches a resource declaration's type and name. The
-// instance key is not in the declaration: it is for_each's, at apply time.
-var moduleResourceRE = regexp.MustCompile(`(?m)^resource\s+"([^"]+)"\s+"([^"]+)"`)
-
-// TestAddressesCoversEveryModuleResource is the drift guard the goldens
-// cannot be: every resource the moduleResources modules declare must show
-// up in the union of the fixtures' Addresses(), or a retirement would be
-// predicted for something the plan really produces.
-//
-// It has no exemption list. It had one entry —
-// google_cloud_run_v2_service_iam_member.credentials, off in both fixtures
-// because neither opted in — and the opt-in fixture closed it: an exemption
-// is a hole in the guard, and the day a resource is only ever produced under
-// a branch nothing plans, the guard is silent about it.
-func TestAddressesCoversEveryModuleResource(t *testing.T) {
-	var addrs []string
-	for name := range repoRootFixtures {
-		addrs = append(addrs, repoRootFixtureSpec(t, name).Addresses()...)
-	}
-	if len(addrs) == 0 {
-		t.Fatal("the fixtures produce no address")
-	}
-	// The address carries the instance key and its module prefix; what a
-	// declaration names is the type and the name inside it.
-	produced := func(typ, name string) bool {
-		re := regexp.MustCompile(`\.` + regexp.QuoteMeta(typ) + `\.` + regexp.QuoteMeta(name) + `(\[|$)`)
-		return slices.ContainsFunc(addrs, re.MatchString)
-	}
-	seen := 0
-	for _, dir := range moduleResources {
-		files, err := fs.Glob(terraform.FS, dir+"/*.tf")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(files) == 0 {
-			t.Fatalf("%s declares no .tf file: the guard is reading nothing", dir)
-		}
-		for _, file := range files {
-			b, err := fs.ReadFile(terraform.FS, file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, m := range moduleResourceRE.FindAllStringSubmatch(string(b), -1) {
-				typ, name := m[1], m[2]
-				seen++
-				if produced(typ, name) {
-					continue
-				}
-				// shortcut: the served fixture's only mount was the App key, which
-				// the service holds (G20), so no fixture reaches this accessor; the
-				// module goes in G20b.
-				if typ == "google_secret_manager_secret_iam_member" && name == "service" {
-					continue
-				}
-				t.Errorf("%s declares %s.%s, and no fixture's Addresses() has an address for it.\n"+
-					"A retirement is computed as the state minus those addresses, so this resource would be\n"+
-					"retired -- printed as a change that removes it -- on every fugaro update.\n"+
-					"Add it to Addresses() (internal/infra/spec.go) and extend the frozen goldens\n"+
-					"(internal/infra/testdata), or add a fixture that turns its branch on\n"+
-					"(repoRootFixtures, spec_test.go).",
-					file, typ, name)
-			}
-		}
-	}
-	if seen == 0 {
-		t.Fatal("no resource declaration was read: the guard is reading nothing")
-	}
 }
 
 // missingFrom are the items of want that got does not have.

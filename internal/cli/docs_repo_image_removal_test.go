@@ -704,11 +704,6 @@ func TestDocsRepoImageRemovalKeepsTheRetirementOwnerRun(t *testing.T) {
 		why  string
 	}{
 		{
-			"deploy/terraform/gcp/modules/workflow/job.tf",
-			"deletion_protection = !var.allow_job_delete",
-			"the workflow job carries the guard the check job carries today, so the flag's meaning outlives the job the removal takes out of the configuration; the check job's own line leaves with the job and is not pinned here, because pinning a line a planned task deletes is a pin that breaks on the task",
-		},
-		{
 			"deploy/terraform/gcp/modules/installation/registry.tf",
 			`resource "google_artifact_registry_repository" "shared" {`,
 			"a registry the configuration keeps (D1201) carries no prevent_destroy (DG3, D3430), and the spec states that in the same breath; the repository's own registry and the module that declared it went with ground-rules UO6 (D3451), so the registry this repository's images live in now is the installation's shared one",

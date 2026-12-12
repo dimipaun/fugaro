@@ -409,8 +409,6 @@ func TestDocsBudgetTokenChannelCitationsExist(t *testing.T) {
 		// The grants the move changes, and the modules that carry them.
 		"deploy/terraform/gcp/modules/installation/iam.tf",
 		"deploy/terraform/gcp/modules/installation/bucket.tf",
-		"deploy/terraform/gcp/modules/workflow/job.tf",
-		"deploy/terraform/gcp/modules/workflow/sa.tf",
 		// The channel itself: the object, the mint, the claims, the exchange.
 		// object.go is not here: LM18 removed it with seal.go and the launcher's
 		// half of the channel, and the document's status paragraph says so.
