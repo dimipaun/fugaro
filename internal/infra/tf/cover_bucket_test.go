@@ -117,12 +117,8 @@ func TestCoverBucketConditions(t *testing.T) {
 			cond(gcp.CatalogReadConditionTitle(cbBuildID), gcp.CatalogReadCondition(cbBucket)+" || "+gcp.BucketCondition(cbBucket, []string{"runs"}, "acme-web-0123456789abcdef")), cbBuildID, false, "condition"},
 		{"build account reads builds/catalog/ with trailing text", cbBuildSA, "roles/storage.objectViewer",
 			cond(gcp.CatalogReadConditionTitle(cbBuildID), gcp.CatalogReadCondition(cbBucket)+" && true"), cbBuildID, false, "condition"},
-		// The one builds/catalog/ case that is not a refusal, deliberately:
-		// builds/catalog/ is also the accountClause shape of a repository whose
-		// slug is "catalog", so objectUser on it is the grant that repository's
-		// own build account holds on its own prefix. Whether a repository may be
-		// called "catalog" is PIC3's key choice, not this rule's.
-		{"a repository whose slug is catalog writes builds/catalog/", cbBuildSA, "roles/storage.objectUser", catalog, cbBuildID, true, ""},
+		// No repository build account holds a builds/<slug>/ write any more.
+		{"a repository whose slug is catalog writes builds/catalog/", cbBuildSA, "roles/storage.objectUser", catalog, cbBuildID, false, "condition"},
 		{"a person reads builds/catalog/ under a condition", cbPerson, "roles/storage.objectViewer", catalog, "", false, "condition"},
 		{"build account reads builds/catalog/ with a description", cbBuildSA, "roles/storage.objectViewer",
 			map[string]any{"title": gcp.CatalogReadConditionTitle(cbBuildID), "expression": gcp.CatalogReadCondition(cbBucket), "description": "x"}, cbBuildID, false, "description"},

@@ -4030,9 +4030,9 @@ func (c Cover) issuerMinterGrant(ch Change) string {
 	return fmt.Sprintf("grants fugaroTokenMinter on %s to the credentials service: the issuer's one row is the budget signer account of this run (%s), and signJwt on any other account makes the credentials service that account — the devices' signer, which would leave every run's identity to the mobile route, and the job accounts holding the model credentials among them (D3121, F7, section 4.3)", id, signerID+"@<one of this run's projects>.iam.gserviceaccount.com")
 }
 
-// accountClause is one clause of a job or build account's bucket condition,
+// accountClause is one clause of a job account's bucket condition,
 // as gcp.BucketCondition writes it.
-var accountClause = regexp.MustCompile(`^resource\.name\.startsWith\("projects/_/buckets/([a-z0-9][a-z0-9._-]*)/objects/(runs|cache|locks|builds)/([a-z0-9][a-z0-9_-]*)/"\)$`)
+var accountClause = regexp.MustCompile(`^resource\.name\.startsWith\("projects/_/buckets/([a-z0-9][a-z0-9._-]*)/objects/(runs|cache|locks)/([a-z0-9][a-z0-9_-]*)/"\)$`)
 
 // tokenClause is the one clause of a job account's read-only grant on its
 // repository's budget token objects, as gcp.TokenBucketCondition writes it:
@@ -4182,7 +4182,7 @@ func IntakeAdminListCondition(bucket string) string {
 // buckets; an account's objectUser carries either a project job's widened
 // condition (gcp.ProjectBucketCondition, byte for byte, in the project
 // module, with the title of an account that module creates) or clauses of
-// gcp.BucketCondition's shape on runs/, cache/, locks/ or builds/ — never
+// gcp.BucketCondition's shape on runs/, cache/ or locks/ — never
 // tokens/ — each on one of this run's buckets; and the catalog check job's
 // account carries exactly ONE project-wide catalog clause
 // (CatalogCheckRecordsCondition, the job's read-write reach into the catalog's
