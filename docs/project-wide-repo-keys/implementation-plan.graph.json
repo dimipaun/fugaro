@@ -135,6 +135,7 @@
           "internal/config/layer.go",
           "internal/config/scope.go",
           "internal/config/resolve.go",
+          "internal/config/validate.go",
           "internal/config/layer_test.go",
           "internal/config/scope_test.go",
           "schemas/project-layer.schema.json",
@@ -303,7 +304,7 @@
     {
       "task": "B5",
       "needs": "A4b",
-      "reason": "kept: one file; registry.go, settings_set.go and settings_set_test.go"
+      "reason": "kept: one file; settings_set.go and settings_set_test.go, after A4a's registry.go"
     },
     {
       "task": "B6",
@@ -319,6 +320,26 @@
       "task": "B6",
       "needs": "B4",
       "reason": "end to end"
+    },
+    {
+      "task": "B0",
+      "needs": "A0",
+      "reason": "kept: one file; internal/config/validate.go"
+    },
+    {
+      "task": "D1",
+      "needs": "A3",
+      "reason": "kept: SECURITY.md describes a fence only once it exists"
+    },
+    {
+      "task": "D1",
+      "needs": "A4b",
+      "reason": "kept: SECURITY.md describes a fence only once it exists"
+    },
+    {
+      "task": "D1",
+      "needs": "B4",
+      "reason": "kept: SECURITY.md describes a fence only once it exists"
     }
   ],
   "decoupling": [],
