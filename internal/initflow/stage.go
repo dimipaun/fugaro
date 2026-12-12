@@ -785,6 +785,9 @@ type Outcome struct {
 	// stage's line, so the run reports the step and exits 1 rather than
 	// reporting a stage that skipped half of itself as done.
 	Left *Left
+	// Warned: the stage applied and said something the person should read; its
+	// line ends with the warning mark and the run still exits 0.
+	Warned bool
 }
 
 // Stage is one step of the converge. Check, Plan and Verify only read;

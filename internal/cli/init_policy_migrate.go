@@ -2673,10 +2673,13 @@ func (e *initEngine) defaultCatalogEntryAfterMove(ctx context.Context, _ []repoV
 		return err
 	}
 	if e.policy == nil {
+		e.r.warn("the default catalog entry is in the local config only: no policy stage to publish it")
 		return nil
 	}
-	_, err = e.policy.Apply(ctx, e.rereadEnv)
-	return err
+	if _, err = e.policy.Apply(ctx, e.rereadEnv); err != nil {
+		return fmt.Errorf("the entry is in the local config, not published: %w", err)
+	}
+	return nil
 }
 
 // repinDefaultCatalogEntry moves the project's default catalog entry onto the

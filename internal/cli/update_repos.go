@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -424,10 +425,38 @@ func (s *rereadStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 	if len(fresh) == 0 {
 		return initflow.Outcome{Detail: "no repository was read after the move: re-checks skipped"}, nil
 	}
+	// A re-check that fails must not stop the ones after it nor the stages that
+	// wait on this one: only a hold, a refusal for an agent session or a
+	// cancelled run is not a warning.
+	var hold error
+	warned := false
 	for _, c := range checks {
-		if err := c.fn(ctx, fresh); err != nil {
+		err := c.fn(ctx, fresh)
+		var needs *initflow.NeedsYouError
+		var agent *initflow.AgentError
+		switch {
+		case err == nil:
+		case ctx.Err() != nil || errors.As(err, &agent):
 			return initflow.Outcome{}, err
+		case errors.As(err, &needs):
+			hold = err
+		default:
+			e.r.warn(recheckWarning(c.name, err))
+			warned = true
 		}
 	}
-	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("read %d repositories after the move", len(fresh))}, nil
+	if hold != nil {
+		return initflow.Outcome{}, hold
+	}
+	return initflow.Outcome{Changed: true, Warned: warned,
+		Detail: fmt.Sprintf("read %d repositories after the move", len(fresh))}, nil
+}
+
+// recheckWarning is one line: which re-check failed and why, cut to fit a screen.
+func recheckWarning(name string, err error) string {
+	msg := fmt.Sprintf("the %s re-check after the move failed: %s", name, oneLine(err.Error()))
+	if r := []rune(msg); len(r) > 140 {
+		msg = string(r[:137]) + "..."
+	}
+	return msg
 }
