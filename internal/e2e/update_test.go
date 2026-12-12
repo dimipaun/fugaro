@@ -29,12 +29,14 @@ import (
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/gitproxy"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/lift"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/place"
+	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/recipe"
 	"github.com/dimipaun/fugaro/internal/task"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -747,7 +749,22 @@ type liftRepoAPI struct {
 func (a *liftRepoAPI) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	// The update reads through the credentials service's person proxy, which
 	// forwards the REST root unchanged.
-	req.URL.Path = strings.TrimPrefix(req.URL.Path, "/v1/bitbucket/proxy")
+	rest := strings.TrimPrefix(req.URL.EscapedPath(), "/v1/bitbucket/proxy")
+	// The service's own rules run first, so a shape the real person proxy
+	// refuses fails here and not in a live update.
+	classified, err := gitproxy.Classify(req.Method, rest, req.URL.Query())
+	if err == nil {
+		block := &projectpolicy.BitbucketToken{AllowRepos: []string{"bitbucket/acme/sandbox"}, Proxy: true}
+		if v := gitproxy.Decide(classified, gitproxy.Identity{Person: true, ReadOnly: true}, "bitbucket/acme/sandbox", block); !v.Allow {
+			err = errors.New(v.Reason)
+		}
+	}
+	if err != nil {
+		a.t.Errorf("the person proxy refuses %s %s: %v", req.Method, rest, err)
+		http.Error(w, "refused", http.StatusBadRequest)
+		return
+	}
+	req.URL.Path = rest
 	const base = "/2.0/repositories/acme/sandbox"
 	writeJSON := func(v any) {
 		w.Header().Set("Content-Type", "application/json")
@@ -760,7 +777,9 @@ func (a *liftRepoAPI) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	switch {
 	case req.URL.Path == base:
 		writeJSON(map[string]any{"is_private": true, "mainbranch": map[string]any{"name": "master"}})
-	case req.URL.Path == base+"/commit/master" || req.URL.Path == base+"/commit/"+a.head:
+	case req.URL.Path == base+"/refs/branches":
+		writeJSON(map[string]any{"values": []map[string]any{{"name": "master", "target": map[string]any{"hash": a.head}}}})
+	case req.URL.Path == base+"/commit/"+a.head:
 		writeJSON(map[string]any{"hash": a.head})
 	case strings.HasSuffix(req.URL.Path, "/.claude/settings.json") || strings.HasSuffix(req.URL.Path, "/docs/backlog/"):
 		http.Error(w, "absent", http.StatusNotFound)
