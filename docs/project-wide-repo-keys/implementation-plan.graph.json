@@ -87,7 +87,8 @@
           "internal/cli/settings_read.go",
           "internal/cli/settings_cloud.go",
           "internal/cli/settings_set.go",
-          "internal/cli/settings_set_test.go"
+          "internal/cli/settings_set_test.go",
+          "schemas/settings.schema.json"
         ]
       }
     },
@@ -155,6 +156,7 @@
         "paths": [
           "internal/cli/config_publish.go",
           "internal/cli/layer_resolve.go",
+          "internal/cli/settings_layer.go",
           "internal/cli/config_publish_test.go",
           "internal/cli/layer_resolve_test.go"
         ]
@@ -206,7 +208,7 @@
           "internal/settings/meta_layer.go",
           "internal/settings/registry.go",
           "internal/cli/settings_set.go",
-          "internal/settings/registry_test.go",
+          "schemas/settings.schema.json",
           "internal/cli/settings_set_test.go"
         ]
       }

@@ -101,6 +101,8 @@ These have one defensible answer each.
 - **R16 (review round 1).** Profile secrets are for run time only. The catalog image build's `_SECRET_ENVS` (`images/derived/cloudbuild.yaml`) is not fed from a profile; that would be its own spec.
 - **R17 (review round 1).** `checkPullRequest`'s refusal names `fugaro.yaml` only. With a project value it names either place.
 
+- **R18 (review round 2).** On an unmanaged project, `project policy publish` runs no gate, so an agent session that edits the local file could publish a wider `followup`. `runProjectPolicyPublish` refuses it there too, by R14's rule. That makes D4031's "every layer" hold on every path that writes the node.
+
 ## Open tensions
 
 None. D4031 departs from the recommendation, and nothing else pulls against it: both new local-layer writes (D4031 and R10) are fenced in an agent session the same way.

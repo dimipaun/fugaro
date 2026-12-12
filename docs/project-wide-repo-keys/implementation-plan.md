@@ -29,7 +29,7 @@ Planning reads (2026-12-11): `planning.decoupling` is `true`, and the project's 
 - A project entry of the other provider's format is never trusted (R2). Pinned by A3's `TestFollowupProjectListFiltersByProvider`.
 - An older runner ignores the node's `followup`, so it trusts fewer people, never more. Nothing tests that across releases; the reconciliation's F1 records it.
 - The credentials service serves a workflow secret only under the record's rule for the run token's repository (R7). Pinned by B4's `TestV2ServesAnAdmittedNameTheFileDoesNotDeclare` and `TestV2RefusesANameTheRuleLeavesOut`.
-- An agent session cannot widen trust or add a profile secret at any layer (D4031, R10). Pinned by A4b and B5.
+- An agent session cannot widen follow-up trust by `settings`, `update` or `project policy publish`, managed or not (D4031, R12, R18). Pinned by A2 and A4b. A profile secret is fenced from `settings` only (B5). `config publish` and a direct bucket write are not fenced, because whoever writes the layer picks among admitted secrets by the owner's accepted F19.
 
 ## Tasks
 
@@ -68,11 +68,12 @@ Module `followup-trust`: A0 to A5. Module `profile-secrets`: B0 and B2 to B6 (B1
 - Acceptance:
   - `buildProjectPolicy` writes `lc.Followup` when it is set. A local config silent about `followup` keeps the node's value, and `followup: {}` clears it (R13).
   - `loosening()` counts a widened `followup` (the member created, a `trusted` entry added, `allow_public` turned on), so `update`'s policy stage refuses it in an agent session (R12).
+  - `runProjectPolicyPublish` refuses the same widening in an agent session on an unmanaged project too, where no publish gate runs (R18).
   - `policyConfigDrift` reports `followup`, and `reseedPolicyKeys` reseeds it (`setList` for `trusted`).
   - `skewWarning` prints one line, under 140 characters, when the node carries `followup` (D4030).
 - Files: `internal/cli/project_cmd.go`, `internal/cli/init_policy_publish.go`, `internal/cli/project_cmd_test.go`, `internal/cli/init_policy_publish_test.go`.
 - Interfaces: consumes A0's fields and `ValidFollowupID`. Produces the published member.
-- Tests: `TestPublishWritesProjectFollowup`, `TestPublishKeepsFollowupWhenTheFileIsSilent`, `TestPublishClearsFollowupOnAnEmptyBlock`, `TestUpdateInAnAgentSessionRefusesAWidenedFollowup`, `TestUpdateDriftNamesFollowup`, `TestSkewWarningNamesFollowup`.
+- Tests: `TestPublishWritesProjectFollowup`, `TestPublishKeepsFollowupWhenTheFileIsSilent`, `TestPublishClearsFollowupOnAnEmptyBlock`, `TestUpdateInAnAgentSessionRefusesAWidenedFollowup`, `TestPolicyPublishInAnAgentSessionRefusesAWidenedFollowup`, `TestUpdateDriftNamesFollowup`, `TestSkewWarningNamesFollowup`.
 - Command: `go test ./internal/cli/ -run 'ProjectFollowup|FollowupWhenTheFileIsSilent|FollowupOnAnEmptyBlock|WidenedFollowup|DriftNamesFollowup|SkewWarningNamesFollowup' -count=1`.
 - Red step: `TestPublishWritesProjectFollowup` fails, because the member is absent.
 - Depends on: A0 (the fields).
@@ -103,7 +104,7 @@ Module `followup-trust`: A0 to A5. Module `profile-secrets`: B0 and B2 to B6 (B1
   - `settings set … --layer local` writes the local config and owes the policy publish.
   - `settings get` prints the WINS layer by the spec's precedence, showing the published node's value when it decides.
   - U1 is settled: whether set mode (not `--add`) takes a list.
-- Files: `internal/settings/registry.go`, `internal/cli/settings_read.go`, `internal/cli/settings_cloud.go`, `internal/cli/settings_set.go`, `internal/cli/settings_set_test.go`.
+- Files: `internal/settings/registry.go`, `internal/cli/settings_read.go`, `internal/cli/settings_cloud.go`, `internal/cli/settings_set.go`, `internal/cli/settings_set_test.go`, and `schemas/settings.schema.json` if a row's default sentence changes.
 - Interfaces: consumes A0's fields.
 - Tests: `TestSettingsGetFollowupNamesTheDecidingLayer`, `TestSettingsSetFollowupLocalOwesPublish`, `TestSettingsFollowupNeverShared`.
 - Command: `go test ./internal/cli/ ./internal/settings/ -run 'SettingsGetFollowup|SettingsSetFollowup|SettingsFollowup' -count=1`.
@@ -115,7 +116,7 @@ Module `followup-trust`: A0 to A5. Module `profile-secrets`: B0 and B2 to B6 (B1
 ### A4b: the agent-session fence, every layer
 
 - Acceptance:
-  - `settingsAgentKeepRefusal` refuses, in an agent session, a `followup.*` write that widens at the `local` or `repo` layer (D4031). Wider is R14's rule: any ID added, set mode included, or `allow_public` turned on. A repo-layer unset or removal is judged against its fall-through value (local, then the node), and when that value cannot be read the write is refused.
+  - `settingsAgentKeepRefusal` refuses, in an agent session, a `followup.*` write that widens at the `local` or `repo` layer (D4031). Wider is R14's rule: any ID added, set mode included, or `allow_public` turned on. A repo-layer unset or removal is judged against its fall-through value (local, then the node), and when that value cannot be read the write is refused. The node is read only when the agent-session marker is set, so a write at the owner's own terminal makes no new read.
   - The function's doc comment, which counts "two directions" (D3425), names the third.
   - A narrowing still lands.
   - `TestSettingsSetTheNewTypedRowsAreRefusedInAnAgentSession`'s followup case flips to refused.
@@ -170,8 +171,8 @@ Module `followup-trust`: A0 to A5. Module `profile-secrets`: B0 and B2 to B6 (B1
 - Acceptance:
   - `projectLayerProblems` refuses a profile secret whose name has no `workflow_secrets` entry, naming the entry to add (R8). Every caller (publish, managed publish, update's layer stage) inherits it.
   - `config publish` prints one skew line when a profile declares `secrets` (D4030).
-  - `findLayer`'s refusal of a key this release scopes out says "or upgrade Fugaro" beside the republish fix (D4030).
-- Files: `internal/cli/config_publish.go`, `internal/cli/layer_resolve.go`, `internal/cli/config_publish_test.go`, `internal/cli/layer_resolve_test.go`.
+  - `findLayer`'s refusal, and the same text in `settings_layer.go`, of a key this release scopes out says "or upgrade Fugaro" beside the republish fix (D4030). This helps the release after: a CLI one release behind prints its own text.
+- Files: `internal/cli/config_publish.go`, `internal/cli/layer_resolve.go`, `internal/cli/settings_layer.go`, `internal/cli/config_publish_test.go`, `internal/cli/layer_resolve_test.go`.
 - Interfaces: consumes B0's field.
 - Tests: `TestConfigPublishRefusesAProfileSecretWithNoEntry`, `TestConfigPublishSkewLineForProfileSecrets`, `TestFindLayerScopeRefusalNamesUpgrade`.
 - Command: `go test ./internal/cli/ -run 'ProfileSecretWithNoEntry|SkewLineForProfileSecrets|FindLayerScopeRefusalNamesUpgrade' -count=1`.
@@ -186,11 +187,11 @@ Module `followup-trust`: A0 to A5. Module `profile-secrets`: B0 and B2 to B6 (B1
   - At launch, for each secret the resolved workflow declares (from the profile or the repository's own file), a `creds/projectsecrets` rule for the name that leaves this repository out refuses the launch with `fugaro secrets allow NAME owner/repo` (D4033).
   - A name with no rule is left as today.
   - The record is read where the launcher can read it (an owner or operator with a database role). A launcher that cannot read it skips the check with one log line naming the failed read, and the credentials service still refuses at run time.
-  - The check sits on the one path every launch takes (`createTask`'s caller in `run_layer.go`), so `fugaro run`, a follow-up, a batch and the orchestrator all get it. A review job declares no workflow secret and is not checked.
+  - The check sits in `embedProjectLayer` (`run_layer.go`), which `finishLaunch` (run, follow-up, batch, mailbox) and the orchestrator reach with the layer in hand. A launch with no checkout resolves no profile, so its check is skipped with one log line, and the credentials service still refuses at run time. A review job declares no workflow secret and is not checked.
   - `validate` is unchanged.
 - Files: `internal/cli/launch_workflow_secrets.go` (new), `internal/cli/launch_workflow_secrets_test.go` (new), `internal/cli/run_layer.go`.
 - Interfaces: reads `creds.ProjectSecrets` and the resolved workflow's existing `Secrets`. It needs no B0 field: a repository's own declaration exercises it today.
-- Tests: `TestLaunchRefusesASecretTheRuleLeavesOut`, `TestLaunchPassesASecretWithNoRule`, `TestLaunchSkipsAnUnreadableRecord`, `TestFollowupLaunchRefusesASecretTheRuleLeavesOut`.
+- Tests: `TestLaunchRefusesASecretTheRuleLeavesOut`, `TestLaunchPassesASecretWithNoRule`, `TestLaunchSkipsAnUnreadableRecord`, `TestLaunchWithNoCheckoutSkipsTheCheck`, `TestFollowupLaunchRefusesASecretTheRuleLeavesOut`.
 - Command: `go test ./internal/cli/ -run 'TestLaunch.*Secret' -count=1`.
 - Red step: `TestLaunchRefusesASecretTheRuleLeavesOut` fails, because the launch proceeds.
 - Depends on: none.
@@ -217,10 +218,10 @@ Module `followup-trust`: A0 to A5. Module `profile-secrets`: B0 and B2 to B6 (B1
 - Acceptance:
   - `layer.profiles.*.secrets` is a settings row: an entry list keyed by `name`, with `widens: true` (R10).
   - An agent session is refused it like every `layer.profiles.*` write, by the existing `settingsProfilesRefusal`, which a test pins for this key.
-- Files: `internal/settings/meta_layer.go`, `internal/settings/registry.go`, `internal/cli/settings_set.go`, `internal/settings/registry_test.go`, `internal/cli/settings_set_test.go`.
+- Files: `internal/settings/meta_layer.go`, `internal/settings/registry.go`, `internal/cli/settings_set.go`, `schemas/settings.schema.json`, `internal/cli/settings_set_test.go`. `TestSettingsSchema` holds the schema's `keyDefaults` to every row.
 - Interfaces: consumes B0's scope.
 - Tests: `TestSettingsLayerProfileSecretsRow`, `TestAgentSessionRefusedLayerProfileSecrets`.
-- Command: `go test ./internal/settings/ ./internal/cli/ -run 'LayerProfileSecret' -count=1`.
+- Command: `go test ./internal/settings/ ./internal/cli/ ./schemas/ -run 'LayerProfileSecret|SettingsSchema' -count=1`.
 - Red step: `TestSettingsLayerProfileSecretsRow` fails, because the key is unknown.
 - Depends on: B0 (the scope). It also waits on A4b, which shares `settings_set.go` and `settings_set_test.go`, and so comes after A4a's `registry.go` too (one file, not behaviour).
 - Commit: `project-wide-repo-keys B5: settings write a layer profile's secrets, fenced as a widening`.
@@ -288,7 +289,7 @@ B3 and B4 depend on nothing: the launch check and the service's gate work on a r
 | File | Tasks (level) |
 | --- | --- |
 | `internal/cli/settings_set.go`, `internal/cli/settings_set_test.go` | A4a (1), A4b (2), B5 (3) |
-| `internal/settings/registry.go` | A4a (1), B5 (3) |
+| `internal/settings/registry.go`, `schemas/settings.schema.json` | A4a (1), B5 (3) |
 | `internal/config/validate.go` | A0 (0), B0 (1) |
 | `internal/runner/workflowsecrets_test.go` | B6 (2) only |
 
