@@ -32,7 +32,7 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 1. **Catalog** (B1, B4, T1, T2, T6, T7): engines can be defined, validated, published and listed. Inert: no run reads them yet.
 2. **Runs** (B2, B3, T3, T4, T5, E1): a run resolves its engine, runs it and records it.
 3. **Visibility** (T8, T9, T10): the PR body, `runs ls`, `diagnose`, `report --by engine` and the console show it.
-4. **Words** (T11, T13, T14, T12): the old meaning of "engine" is reworded, and the user docs land.
+4. **Words** (T11, T13, T14, T15, T12): the old meaning of "engine" is reworded, and the user docs land.
 
 ## Tasks
 
@@ -100,7 +100,7 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 - Red step: `TestPublishEnginesCarriesThem` fails because the node has no engines after `fugaro update`.
 - Depends on: B1, B4 (types and node members).
 - Commit: `feat(engines): fugaro update publishes the catalog (T2)`
-- Reviewer tier: opus (policy publish path). O1: if #5333 merged first, follow its publish path.
+- Reviewer tier: opus (policy publish path). O1: #5333 has merged, so this follows its publish path (`init_policy_publish.go` as it now stands, and `localcfg/projectkeys.go` if it lists layer keys).
 
 ### T3: the resolver
 - Acceptance: `engine.Resolve` returns the engine for a repository and its declared paths in rigor's order (D4124): no catalog gives no engine; then `default` < an area matching only by `match` < `repos.<owner/name>` < an area whose `members` name the repository < the request. A carried name (a `--pr` follow-up, D4129) ranks as a request. Within one rank the first area in file order wins (D4135). With no declared paths a `match` area matches nothing (D4137). `extends` is applied once (the child's models over the parent's, craft by craft), and `config.Crafts.Inherited` fills the rest. `Resolved.From` names the rank, and `Resolved.Area` the area.
@@ -125,11 +125,11 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 - Reviewer tier: opus (plugin skill, launch checks).
 
 ### T5: the runner runs the engine
-- Acceptance: at bootstrap the runner resolves the engine with `engine.Resolve` from the published policy node only (D4130), the repository, `Spec.Paths` and `Spec.Engine`; a name the node lacks ends the run with outcome `none` and one line naming it; after the craft write and before `applyGrade`, the runner writes the engine's models into the role and level slots, overwriting a level's model (D4125, D4136), and `applyGrade` still wins; `craft.ModelRungs` lists `engine.<craft>` just below `task.grade`, and its pins follow; the stage's pool choice (`craftLayers`, `stageCrafts`) judges the engine's model; a challenger arm with an engine whose coder names a model is refused, as `refuseArm` refuses a craft's; the record gets `engine` when one resolved and none otherwise; with no engine the slots are unchanged.
+- Acceptance: at bootstrap the runner resolves the engine with `engine.Resolve` from the published policy node only (D4130), the repository, `Spec.Paths` and `Spec.Engine`; a name the node lacks ends the run with outcome `none` and one line naming it; the runner writes the engine's role models with the craft roles, then settles which levels run (`craftLevelsRunning`, since `FirstLineOn` reads the role models), then writes the engine's level models into the running levels only, overwriting a level's model (D4125, D4136); `applyGrade` still runs last and wins; `craft.ModelRungs` lists `engine.<craft>` just below `task.grade`, and its pins follow; the stage's pool choice (`craftLayers`, `stageCrafts`) judges the engine's model; a challenger arm with an engine whose coder names a model is refused, as `refuseArm` refuses a craft's; the record gets `engine` when one resolved and none otherwise; with no engine the slots are unchanged.
 - Files: `internal/runner/craftmodel.go`, `internal/runner/policy.go`, `internal/runner/poolchoice.go`, `internal/runner/engine.go` (new), `internal/runner/engine_internal_test.go` (new), `internal/craft/model.go`, `internal/craft/model_test.go`, `docs/model-crafts/activation-contract.md` (its rung table). Eight files, because the rung list, its pins and the one write path change together.
 - Interfaces: consumes T3 (`engine.Resolve`), B2, B3 and B4; produces the recorded field.
-- Tests: `TestEngineBeatsLevelModel`, `TestGradeBeatsEngine`, `TestNoEngineLeavesTheSlotsAsToday`, `TestUnknownEngineRefusesTheRun`, `TestRunnerReadsEnginesFromTheNodeOnly`, `TestEngineOnAnArmIsRefused`, `TestRecordCarriesEngine`, `TestModelRungs`, and the Docs tests.
-- Command: `go test ./internal/runner/ ./internal/craft/ -run 'Engine|NoEngine|ModelRungs' -count=1 && go test ./internal/cli/ -run Docs -count=1`
+- Tests: `TestEngineBeatsLevelModel`, `TestGradeBeatsEngine`, `TestNoEngineLeavesTheSlotsAsToday`, `TestUnknownEngineRefusesTheRun`, `TestRunnerReadsEnginesFromTheNodeOnly`, `TestEngineOnAnArmIsRefused`, `TestRecordCarriesEngine`, `TestEngineFirstLineFollowsTheEngineModels`, `TestTheRungOrderIsTheContracts` (updated), and the Docs tests.
+- Command: `go test ./internal/runner/ ./internal/craft/ -run 'Engine|NoEngine|RungOrder' -count=1 && go test ./internal/cli/ -run Docs -count=1`
 - Red step: `TestEngineBeatsLevelModel` fails because the reviewer slot holds the level's model.
 - Depends on: T3 (the resolver: the runner's tests check what it resolves, not just its shape), B2, B3, B4 (fields).
 - Commit: `feat(engines): a run's slots carry its engine's models (T5)`
@@ -137,25 +137,25 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 
 ### T6: `fugaro engines list`
 - Acceptance: `fugaro engines list` prints the catalog (name, `extends`, each craft's model after inheritance), the default, the repository and area entries, and the effective engine for the current checkout's repository with its source; `--json` prints the same as one document; with no catalog it prints one line saying none is defined and naming `fugaro engines set`; asks nothing; the CLI reference is regenerated.
-- Files: `internal/cli/engines.go` (new: the `engines` command and `list`), `internal/cli/root.go`, `internal/cli/engines_test.go` (new, labelled), `website/content/cli-reference.md` (regenerated).
+- Files: `internal/cli/engines.go` (new: the `engines` command and `list`), `internal/cli/root.go` (registration and `managedExemptCommands`), `internal/cli/report_exempt.go` (`exemptAnswers`: list writes nothing), `internal/cli/engines_test.go` (new, labelled), `website/content/cli-reference.md` (regenerated).
 - Interfaces: consumes T3 (`engine.Resolve`).
-- Tests: `TestEnginesListPrintsTheCatalog`, `TestEnginesListJSON`, `TestEnginesListEmptySaysHow`, `TestEnginesListShowsEffective`, `ee/clidoc/cliref_test.go`.
-- Command: `go test ./internal/cli/ -run 'EnginesList' -count=1 && go test ./ee/clidoc/ -count=1`
+- Tests: `TestEnginesListPrintsTheCatalog`, `TestEnginesListJSON`, `TestEnginesListEmptySaysHow`, `TestEnginesListShowsEffective`, `TestEveryCommandIsOnTheReporterOrExempt`, `TestExemptCommandsWriteNothing`, `ee/clidoc/cliref_test.go`.
+- Command: `go test ./internal/cli/ -run 'EnginesList|EveryCommandIsOnTheReporterOrExempt|ExemptCommandsWriteNothing' -count=1 && go test ./ee/clidoc/ -count=1`
 - Red step: `TestEnginesListPrintsTheCatalog` fails with "unknown command".
 - Depends on: T3 (the effective engine it prints); T4 (both regenerate the CLI reference).
 - Commit: `feat(engines): fugaro engines list (T6)`
 - Reviewer tier: standard.
 
 ### T7: `fugaro engines set`, `rm` and `use`
-- Acceptance: `engines set NAME [--extends E] [--description TEXT] --craft CRAFT=ID...` writes or replaces one engine in the project layer; `engines rm NAME` removes it and refuses, naming them, while `default`, a repository or an area points at it; `engines use NAME` sets the default, `--repo owner/name` a repository entry, `--area GLOB --name N [--repo R]` an area, the same flags as `fugaro rigor set`; each write runs `config.ValidateEngines` and refuses without writing; asks nothing; ends with `next: fugaro update`, as `rigor set` does; the CLI reference is regenerated.
-- Files: `internal/cli/engines_set.go` (new), `internal/cli/engines_use.go` (new), `internal/cli/engines_write_test.go` (new, labelled), `internal/cli/engines.go`, `website/content/cli-reference.md` (regenerated).
+- Acceptance: `engines set NAME [--extends E] [--description TEXT] --craft CRAFT=ID...` writes or replaces one engine in the project layer; `engines rm NAME` removes it and refuses, naming them, while `default`, a repository or an area points at it; `engines use NAME` sets the default, `--repo owner/name` a repository entry, `--area GLOB --name N [--repo R]` an area, the same flags as `fugaro rigor set`; each write runs `config.ValidateEngines` and refuses without writing; it goes through `rigor set`'s managed step (`settingsManagedStep`, the agent-session fence), and its commands are in `managedFencedCommands` and on the reporter list; whether an agent session's engine write needs a keep sentence is open item O3, which the task does not decide; asks nothing; ends with `next: fugaro update`, as `rigor set` does; the CLI reference is regenerated.
+- Files: `internal/cli/engines_set.go` (new), `internal/cli/engines_use.go` (new), `internal/cli/engines_write_test.go` (new, labelled), `internal/cli/engines.go`, `internal/cli/root.go`, `internal/cli/report_exempt.go`, `website/content/cli-reference.md` (regenerated). Seven files, because a new command registers in three lists.
 - Interfaces: consumes T1 (`config.ValidateEngines`).
-- Tests: `TestEnginesSetWritesTheLayer`, `TestEnginesRmRefusesWhileUsed`, `TestEnginesUseRepoAndArea`, `TestEnginesWriteAsksNothing`, `TestEnginesWriteEndsWithUpdate`, `ee/clidoc/cliref_test.go`.
-- Command: `go test ./internal/cli/ -run 'EnginesSet|EnginesRm|EnginesUse|EnginesWrite' -count=1 && go test ./ee/clidoc/ -count=1`
+- Tests: `TestEnginesSetWritesTheLayer`, `TestEnginesRmRefusesWhileUsed`, `TestEnginesUseRepoAndArea`, `TestEnginesWriteAsksNothing`, `TestEnginesWriteEndsWithUpdate`, `TestEnginesWriteGoesThroughTheManagedStep`, `TestEveryCommandIsOnTheReporterOrExempt`, `ee/clidoc/cliref_test.go`.
+- Command: `go test ./internal/cli/ -run 'EnginesSet|EnginesRm|EnginesUse|EnginesWrite|EveryCommandIsOnTheReporterOrExempt' -count=1 && go test ./ee/clidoc/ -count=1`
 - Red step: `TestEnginesSetWritesTheLayer` fails with "unknown command".
 - Depends on: T6 (it owns `internal/cli/engines.go`, where these subcommands register, and both regenerate the CLI reference); T1 (the refusals its tests check).
 - Commit: `feat(engines): fugaro engines set, rm and use (T7)`
-- Reviewer tier: standard.
+- Reviewer tier: opus (the agent-session fence).
 
 ### T8: the PR body, `runs ls` and `diagnose`
 - Acceptance: the PR body status line reads `rigor: <level> (<from>) · engine: <name> (<from>)` when the record has an engine, and is byte for byte unchanged when it has none; `runs ls` has an `ENGINE` column (`-` when none), fed from `runview.Row`, and `--json` carries `engine`; `fugaro diagnose` prints an `Engine:` line beside `Rigor:`.
@@ -169,8 +169,8 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 - Reviewer tier: standard.
 
 ### T9: `report --by engine`, with the console's three copies
-- Acceptance: `ParseDim` takes `engine`; its rows come from run records (`Rec.Engine`, read exactly as `Rec.Mode` is, through a `reportByEngine` path beside the by-mode one), with a `none` row for runs without one; `render.go`'s header map has its key; the help line lists it, and the CLI reference is regenerated; the console's `SPEND_DIMENSIONS` (`spend.ts`), the IPC allow-list `REPORT_DIMENSIONS` (`ipc.ts`) and the redactor's table (`redact.ts`) carry it, so `report-dimensions.test.ts` passes; `internal/digest/period.go`'s own `ParseDim` gains it only if it mirrors `report`'s list. Per-craft cost stays the stages' figures.
-- Files: `ee/report/report.go`, `ee/report/render.go`, `ee/report/cli/report.go`, `ee/report/engine_test.go` (new), `console/src/renderer/screens/spend.ts`, `console/src/main/ipc.ts`, `console/src/source/redact.ts`, `website/content/cli-reference.md` (regenerated). Eight files, because the console test makes the CLI list and its three copies one change.
+- Acceptance: `ParseDim` takes `engine`; its rows come from run records (`Rec.Engine`, read exactly as `Rec.Mode` is, through a `reportByEngine` path beside the by-mode one), with a `none` row for runs without one; `render.go`'s header map has its key; the help line lists it, and the CLI reference is regenerated; the console's `SPEND_DIMENSIONS` (`spend.ts`), the IPC allow-list `REPORT_DIMENSIONS` (`ipc.ts`) and the redactor's table (`redact.ts`) carry it, so `report-dimensions.test.ts` passes; `internal/digest/period.go`'s own `ParseDim`, which mirrors `report`'s list, gains it too. Per-craft cost stays the stages' figures.
+- Files: `ee/report/report.go`, `ee/report/render.go`, `ee/report/cli/report.go`, `ee/report/engine_test.go` (new), `console/src/renderer/screens/spend.ts`, `console/src/main/ipc.ts`, `console/src/source/redact.ts`, `website/content/cli-reference.md` (regenerated), `internal/digest/period.go`. Nine files, because the console test and the digest's copy make the CLI list and its four copies one change.
 - Interfaces: consumes B3.
 - Tests: `TestReportByEngine`, `TestReportByEngineNoneRow`, `ee/clidoc/cliref_test.go`, `console/test/unit/report-dimensions.test.ts`, `spend.test.ts`.
 - Command: `go test ./ee/report/... -run 'Engine' -count=1 && go test ./ee/clidoc/ -count=1 && (cd console && npm run test:unit -- --maxWorkers=2 report-dimensions spend)`
@@ -191,26 +191,37 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 - Reviewer tier: standard.
 
 ### T11: reword the old "engine" in the CLI
-- Acceptance: no CLI string means Fugaro itself by "engine": doctor's security line says "Fugaro's floor" (`doctor_security.go`, `rigor_security.go`); `--used-usd`'s help and the chain-continues errors say "what Fugaro read"; the `voice_serve.go` message that means Fugaro is reworded, and a voice provider's "engine" is kept (a different meaning); the tests that pin these strings follow, `TestRunRefusesAUsedFigureBelowWhatTheEngineRead` renamed to `TestRunRefusesAUsedFigureBelowWhatFugaroRead`; the CLI reference is regenerated. Seven files, each a wording change.
-- Files: `internal/cli/doctor_security.go`, `internal/cli/doctor_security_test.go`, `internal/cli/rigor_security.go`, `internal/cli/chain_continues.go`, `internal/cli/run_continues_test.go`, `internal/cli/voice_serve.go`, `website/content/cli-reference.md` (regenerated).
+- Acceptance: no CLI string means Fugaro itself by "engine": doctor's security line says "Fugaro's floor" (`doctor_security.go`), `config`'s validation message "the engine's own floor" says "Fugaro's own floor" (`internal/config/validate.go`), and `--used-usd`'s help and the chain-continues errors say "what Fugaro read"; the tests that pin these strings follow, with `TestRunRefusesAUsedFigureBelowWhatTheEngineRead` renamed to `TestRunRefusesAUsedFigureBelowWhatFugaroRead`; the CLI reference is regenerated. A voice provider's "engine" (`voice_serve.go`) is a different meaning and stays.
+- Files: `internal/cli/doctor_security.go`, `internal/cli/doctor_security_test.go`, `internal/config/validate.go`, `internal/cli/chain_continues.go`, `internal/cli/run_continues_test.go`, `website/content/cli-reference.md` (regenerated).
 - Interfaces: none.
-- Tests: `TestDoctorNamesTheSecurityListInForce`, `TestRunContinuesWithAUsedFigureThatRaises`, `TestRunRefusesAUsedFigureBelowWhatFugaroRead`, the voice tests, `ee/clidoc/cliref_test.go`.
-- Command: `go test ./internal/cli/ -run 'DoctorNamesTheSecurityListInForce|UsedFigure|Voice|Docs' -count=1 && go test ./ee/clidoc/ -count=1`
+- Tests: `TestDoctorNamesTheSecurityListInForce`, `TestRunContinuesWithAUsedFigureThatRaises`, `TestRunRefusesAUsedFigureBelowWhatFugaroRead`, any `internal/config` test that pins the floor sentence, `ee/clidoc/cliref_test.go`.
+- Command: `go test ./internal/cli/ -run 'DoctorNamesTheSecurityListInForce|UsedFigure|Docs' -count=1 && go test ./internal/config/ -count=1 && go test ./ee/clidoc/ -count=1`
 - Red step: `TestDoctorNamesTheSecurityListInForce`, updated first to the new line, fails on "engine's floor".
 - Depends on: none.
 - Commit: `fix(cli): "engine" stops meaning Fugaro itself (T11)`
 - Reviewer tier: standard.
 
-### T13: reword the old "engine" in the docs and schemas
-- Acceptance: `README.md`, `SECURITY.md`, `website/content/security.md`, `docs/project-layer.md`, and the descriptions in `schemas/fugaro.schema.json` and `schemas/project-layer.schema.json`, no longer say "engine" where they mean Fugaro itself ("the engine stops it", "the engine's floor"); every pinned sentence changes with its test (`internal/cli/docs_security_test.go`, and any `website/test/*.mjs` pin). Seven files, each a wording change.
+### T13: reword the old "engine" in the docs
+- Acceptance: `README.md`, `SECURITY.md`, `website/content/security.md`, `docs/project-layer.md`, `docs/rigor-modes.md` and `docs/project-claude-accounts.md` no longer say "engine" where they mean Fugaro itself ("the engine stops it", "the engine's floor"); every pinned sentence changes with its test (`internal/cli/docs_security_test.go`, and any `website/test/*.mjs` pin). Seven files, each a wording change.
 - Files: the six above and `internal/cli/docs_security_test.go`.
 - Interfaces: none.
-- Tests: the pinned-docs tests and the schema tests.
-- Command: `go test ./internal/cli/ -run Docs -count=1 && go test ./schemas/... -count=1 && (cd website && npm run check)`
+- Tests: the pinned-docs tests (`-run Docs`) and the website checks.
+- Command: `go test ./internal/cli/ -run Docs -count=1 && (cd website && npm run check)`
 - Red step: none (wording only); the pinned-docs tests must stay green.
-- Depends on: B1 (both edit `schemas/project-layer.schema.json`).
+- Depends on: none.
 - Commit: `docs: "engine" stops meaning Fugaro itself (T13)`
 - Reviewer tier: opus (`SECURITY.md` under `.claude/rules/credentials-service.md`).
+
+### T15: reword the old "engine" in the schemas and the settings registry
+- Acceptance: the descriptions in `schemas/fugaro.schema.json`, `schemas/project-layer.schema.json` and `schemas/runs-show.schema.json`, the settings registry's "the engine's floor alone" (`internal/settings/registry.go`) with the `schemas/settings.schema.json` it generates, and `console/docs/json-contract.md` no longer use "engine" for Fugaro itself.
+- Files: the six above.
+- Interfaces: none.
+- Tests: the schema tests, the settings registry tests, the Docs tests and the console's unit suite.
+- Command: `go test ./schemas/... ./internal/settings/ -count=1 && go test ./internal/cli/ -run Docs -count=1 && (cd console && npm run test:unit -- --maxWorkers=2)`
+- Red step: none (wording only); the pinned tests must stay green.
+- Depends on: B1 (both edit `schemas/project-layer.schema.json` and `schemas/settings.schema.json`); T10 (both edit `console/docs/json-contract.md`).
+- Commit: `docs(schemas): "engine" stops meaning Fugaro itself (T15)`
+- Reviewer tier: standard.
 
 ### T14: reword the old "engine" in the skills and `CLAUDE.md`
 - Acceptance: `plugin/skills/setup/SKILL.md`, `plugin/skills/setup/reference/managed.md`, `plugin/skills/working/reference/launch.md`, `plugin/skills/update/SKILL.md`, `plugin/skills/update/reference/states.md` and `CLAUDE.md` ("the head of its engine") no longer use "engine" for Fugaro itself; `plugin/update_skill_test.go`'s pin follows. Seven files, each a wording change.
@@ -239,7 +250,7 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 - Files: `docs/multi-model.md`, `docs/project-layer.md`, the release notes file of the release that ships T5, `internal/cli/docs_engines_test.go` (new, labelled).
 - Interfaces: describes what T4, T7 and T9 add. It ships in the same release as T5 and E1.
 - Tests: `TestDocsEnginesNamesTheOrder` and the other Docs tests.
-- Command: as above.
+- Command: `go test ./internal/cli/ -run Docs -count=1`
 - Red step: `TestDocsEnginesNamesTheOrder` fails before the section exists.
 - Depends on: T4, T7, T9 (it documents their flag and commands, and the plugin and docs tests read the real ones); T13 (both edit `docs/project-layer.md`).
 - Commit: `docs(engines): define, choose and read engines (T12)`
@@ -252,11 +263,12 @@ On the owner's installation, after `brew upgrade` and `fugaro update`: `fugaro e
 
 Edges kept, each with its reason:
 
-- T1, T2, T3, B4 and T13 → B1: the catalog types (T13 because both edit `schemas/project-layer.schema.json`). The types are the dependency, so a contract would not help.
+- T1, T2, T3 and B4 → B1: the catalog types. The types are the dependency, so a contract would not help.
 - T2, T4 and T5 → B4: the node members they write or read.
 - T4 and T5 → B2; T4, T5, T8, T9 and T10 → B3: the fields they read or write. T8, T9 and T10 need only the field, so they wait on B3 and not on T5.
 - T4, T5 and T6 → T3, T7 → T1: they call the resolver and the validator, and their tests check what those answer.
-- T4 → T11, T6 → T4, T7 → T6, T9 → T7: each regenerates `website/content/cli-reference.md`. T7 → T6 also because T6 owns `internal/cli/engines.go`.
+- T4 → T11, T6 → T4, T7 → T6, T9 → T7: each regenerates `website/content/cli-reference.md`. T7 → T6 also because T6 owns `internal/cli/engines.go`, and both register in `root.go` and `report_exempt.go`.
+- T15 → B1 and T15 → T10: shared files (`schemas/project-layer.schema.json`, `schemas/settings.schema.json`, `console/docs/json-contract.md`).
 - T12 → T13: both edit `docs/project-layer.md`. T12 → T4, T7, T9: it documents what they add.
 - E1 → T2, T4, T5, T6, T7: its end-to-end test drives them.
 
@@ -266,9 +278,9 @@ Levels:
 
 | Level | Tasks |
 | --- | --- |
-| 0 | B1, B2, B3, T11, T14 |
-| 1 | B4, T1, T3, T8, T10, T13 |
-| 2 | T2, T4, T5 |
+| 0 | B1, B2, B3, T11, T13, T14 |
+| 1 | B4, T1, T3, T8, T10 |
+| 2 | T2, T4, T5, T15 |
 | 3 | T6 |
 | 4 | T7 |
 | 5 | T9, E1 |
@@ -281,11 +293,12 @@ Shared files (no level holds two writers of one file, and every pair of writers 
 | File | Writers | Levels |
 | --- | --- | --- |
 | `website/content/cli-reference.md` | T11, T4, T6, T7, T9 | 0, 2, 3, 4, 5 |
-| `internal/cli/engines.go` | T6, T7 | 3, 4 |
-| `docs/project-layer.md` | T13, T12 | 1, 6 |
-| `schemas/project-layer.schema.json` | B1, T13 | 0, 1 |
+| `internal/cli/engines.go`, `internal/cli/root.go`, `internal/cli/report_exempt.go` | T6, T7 | 3, 4 |
+| `docs/project-layer.md` | T13, T12 | 0, 6 |
+| `schemas/project-layer.schema.json`, `schemas/settings.schema.json` | B1, T15 | 0, 2 |
+| `console/docs/json-contract.md` | T10, T15 | 1, 2 |
 | `internal/config/layer.go`, `internal/localcfg/localcfg.go` | B1, T1 | 0, 1 |
-| `internal/settings/meta_layer.go`, `schemas/settings.schema.json` | B1 | 0 |
+| `internal/settings/meta_layer.go` | B1 | 0 |
 | `internal/projectpolicy/policy.go` | B4 | 1 |
 | `internal/task/task.go`, `schemas/task.schema.json` | B2 | 0 |
 | `internal/runstore/*.go`, `internal/runview/runview.go`, `schemas/result.schema.json`, `schemas/run-summary.schema.json`, `schemas/runs-stream.schema.json` | B3 | 0 |
@@ -300,7 +313,7 @@ Shared files (no level holds two writers of one file, and every pair of writers 
 
 See [the graph](implementation-plan.graph.json). What `fugaro plan graph` reported is below.
 
-`fugaro plan graph --plan docs/engines/implementation-plan.md` (fugaro 0.39.2) reads the graph without a refusal: 19 tasks in 7 levels, with critical path B1 → B4 → T4 → T6 → T7 → T9 → T12 (7 tasks) and bottleneck B1. The contract-first pass measured no gain and was undone (see "Parallel execution"), so the read reports no broken edge.
+`fugaro plan graph --plan docs/engines/implementation-plan.md` (fugaro 0.39.2) reads the graph without a refusal: 20 tasks in 7 levels, with critical path B1 → B4 → T4 → T6 → T7 → T9 → T12 (7 tasks) and bottleneck B1. The contract-first pass measured no gain and was undone (see "Parallel execution"), so the read reports no broken edge.
 
 This build prints its read as JSON with no estimate line, so this plan quotes none. Any estimate is informational and reserves no budget.
 

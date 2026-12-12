@@ -178,6 +178,7 @@
         "paths": [
           "internal/cli/engines.go",
           "internal/cli/root.go",
+          "internal/cli/report_exempt.go",
           "internal/cli/engines_test.go",
           "website/content/cli-reference.md"
         ]
@@ -197,6 +198,8 @@
           "internal/cli/engines_use.go",
           "internal/cli/engines_write_test.go",
           "internal/cli/engines.go",
+          "internal/cli/root.go",
+          "internal/cli/report_exempt.go",
           "website/content/cli-reference.md"
         ]
       }
@@ -236,7 +239,8 @@
           "console/src/renderer/screens/spend.ts",
           "console/src/main/ipc.ts",
           "console/src/source/redact.ts",
-          "website/content/cli-reference.md"
+          "website/content/cli-reference.md",
+          "internal/digest/period.go"
         ]
       }
     },
@@ -269,17 +273,16 @@
         "paths": [
           "internal/cli/doctor_security.go",
           "internal/cli/doctor_security_test.go",
-          "internal/cli/rigor_security.go",
+          "internal/config/validate.go",
           "internal/cli/chain_continues.go",
           "internal/cli/run_continues_test.go",
-          "internal/cli/voice_serve.go",
           "website/content/cli-reference.md"
         ]
       }
     },
     {
       "id": "T13",
-      "title": "reword the old engine in the docs and schemas",
+      "title": "reword the old engine in the docs",
       "run": null,
       "version": null,
       "tier": "small",
@@ -291,8 +294,8 @@
           "SECURITY.md",
           "website/content/security.md",
           "docs/project-layer.md",
-          "schemas/fugaro.schema.json",
-          "schemas/project-layer.schema.json",
+          "docs/rigor-modes.md",
+          "docs/project-claude-accounts.md",
           "internal/cli/docs_security_test.go"
         ]
       }
@@ -345,6 +348,25 @@
           "plugin/skills/update/reference/states.md",
           "CLAUDE.md",
           "plugin/update_skill_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T15",
+      "title": "reword the old engine in the schemas and the settings registry",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "schemas/fugaro.schema.json",
+          "schemas/project-layer.schema.json",
+          "schemas/runs-show.schema.json",
+          "internal/settings/registry.go",
+          "schemas/settings.schema.json",
+          "console/docs/json-contract.md"
         ]
       }
     }
@@ -506,9 +528,14 @@
       "reason": "it reads the node's catalog"
     },
     {
-      "task": "T13",
+      "task": "T15",
       "needs": "B1",
-      "reason": "both edit schemas/project-layer.schema.json"
+      "reason": "both edit schemas/project-layer.schema.json and schemas/settings.schema.json"
+    },
+    {
+      "task": "T15",
+      "needs": "T10",
+      "reason": "both edit console/docs/json-contract.md"
     }
   ]
 }
