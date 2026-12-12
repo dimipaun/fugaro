@@ -179,8 +179,6 @@ type initEngine struct {
 	// rereadEnv is the env the reread stage was applied with, for a re-check
 	// that runs a stage's own write.
 	rereadEnv initflow.Env
-	// noReadConsumerSaid keeps the missing Bitbucket read consumer to one warning per run.
-	noReadConsumerSaid bool
 
 	// The runs in flight as this run read them (readRunsInFlight): the
 	// registry's document and the project's paused chains, read once for the

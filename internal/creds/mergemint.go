@@ -319,9 +319,7 @@ func refusalCode(data []byte) string {
 	return ""
 }
 
-// refusalError is that same code on its own, for the one caller that acts on
-// which refusal it is rather than only reporting it (the label client's
-// missing read consumer). An answer that is not JSON, or one whose body carries
+// refusalError is that same code on its own. An answer that is not JSON, or one whose body carries
 // no code, is the empty string and no refusal this code reads.
 func refusalError(data []byte) string {
 	var e struct {
