@@ -221,10 +221,14 @@ func newImagesStage(e *initEngine) *imagesStage {
 // from the pins the images stage records; tests replace it.
 var reapplyInstallation = func(ctx context.Context, e *initEngine) error {
 	st := newInstallation2Stage(e)
-	if s, err := st.Check(ctx); err != nil || s.State != initflow.Todo {
+	s, err := st.Check(ctx)
+	if err != nil || s.State != initflow.Todo {
+		if err == nil && s.State == initflow.Skipped && s.Detail != "" {
+			fmt.Fprintln(e.r.w, "installation not re-applied: "+oneLine(s.Detail))
+		}
 		return err
 	}
-	_, err := st.Apply(ctx, initflow.Env{Yes: e.r.o.yes})
+	_, err = st.Apply(ctx, initflow.Env{Yes: e.r.o.yes})
 	return err
 }
 

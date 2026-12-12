@@ -201,6 +201,8 @@ type StageResult struct {
 	// reader of the document. Written only when it is true, so a run with no
 	// such stage reports what it always did.
 	Undone bool `json:"undone,omitempty"`
+	// Warned is the stage's Outcome.Warned: drawn with the warning mark.
+	Warned bool `json:"warned,omitempty"`
 	// Repos are the lines the stage reported about the repositories it read,
 	// in canonical order (a stage that implements RepoReporter: C1, U13), and
 	// Detail above is the summary built from them rather than the stage's own
@@ -1359,7 +1361,7 @@ func stageLeft(s Stage, lf *Left) Left {
 // the stage is done with what this session may do, and the run still has
 // something only the user can do, which is what the exit code has to say.
 func (l *loop) applied(stage string, out Outcome) {
-	r := StageResult{Name: stage, State: Changed, Detail: l.redact(oneLine(out.Detail))}
+	r := StageResult{Name: stage, State: Changed, Detail: l.redact(oneLine(out.Detail)), Warned: out.Warned}
 	if !out.Changed {
 		r.State = Done
 	}
@@ -1742,7 +1744,9 @@ func (l *loop) endStep(r StageResult, shown string) {
 	}
 	switch r.State {
 	case Changed:
-		if l.leftFor(r.Name) != nil {
+		if r.Warned && l.leftFor(r.Name) == nil {
+			s.Warned(shown)
+		} else if l.leftFor(r.Name) != nil {
 			// The stage applied what this session may do and left the rest
 			// for the user (Outcome.Left): the result carries the entry and
 			// the run exits 1, so a tick here would say the run is done when

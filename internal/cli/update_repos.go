@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -424,10 +425,45 @@ func (s *rereadStage) Apply(ctx context.Context, env initflow.Env) (initflow.Out
 	if len(fresh) == 0 {
 		return initflow.Outcome{Detail: "no repository was read after the move: re-checks skipped"}, nil
 	}
+	// A re-check that fails must not stop the ones after it nor the stages that
+	// wait on this one: only a hold, a billing pause, a gate or agent refusal
+	// or a cancelled run is not a warning; the loop gives those the owner's
+	// remedy and a non-zero exit.
+	var hold error
+	warned := false
 	for _, c := range checks {
-		if err := c.fn(ctx, fresh); err != nil {
+		err := c.fn(ctx, fresh)
+		var needs *initflow.NeedsYouError
+		var agent *initflow.AgentError
+		var gated *initflow.GatedError
+		var billing *initflow.BillingPausedError
+		switch {
+		case err == nil:
+		case ctx.Err() != nil || errors.As(err, &agent) || errors.As(err, &gated):
 			return initflow.Outcome{}, err
+		case errors.As(err, &needs) || errors.As(err, &billing):
+			if hold == nil {
+				hold = err
+			}
+		default:
+			cause := redactHeld(e.redact, oneLine(err.Error()))
+			e.r.withheld(recheckWarning(c.name, cause), fmt.Sprintf("the %s re-check failed: %s", c.name, cause))
+			warned = true
 		}
 	}
-	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("read %d repositories after the move", len(fresh))}, nil
+	if hold != nil {
+		return initflow.Outcome{}, hold
+	}
+	return initflow.Outcome{Changed: true, Warned: warned,
+		Detail: fmt.Sprintf("read %d repositories after the move", len(fresh))}, nil
+}
+
+// recheckWarning is the screen line: the re-check's name and as much of the
+// cause as fits; the log line beside it carries the whole.
+func recheckWarning(name, cause string) string {
+	msg := fmt.Sprintf("%s re-check failed: %s", name, cause)
+	if r := []rune(msg); len(r) > 140 {
+		msg = string(r[:137]) + "..."
+	}
+	return msg
 }
