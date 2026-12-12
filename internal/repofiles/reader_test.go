@@ -549,7 +549,7 @@ func TestReadWithoutExtraPathsIsUnchanged(t *testing.T) {
 		t.Errorf("extra paths = %v / %v, want none answered", appRepo.Extra, webRepo.Extra)
 	}
 	// Every exchange the Bitbucket host was asked for is one L8's read makes.
-	l8 := []string{web.at(""), web.yaml(), web.at("/commit/main"), web.listing(), web.at("/src/" + bitSHA + "/" + recipe.RepoDir + "/poc.yaml")}
+	l8 := []string{web.at(""), web.yaml(), web.at("/refs/branches?q=name%3D%22main%22"), web.listing(), web.at("/src/" + bitSHA + "/" + recipe.RepoDir + "/poc.yaml")}
 	for _, asked := range web.asked() {
 		if !slices.Contains(l8, asked) {
 			t.Errorf("acme/web asked for %q, which is not an exchange L8's read makes", asked)
@@ -866,7 +866,7 @@ func (f *bitServer) repo(yaml []byte, files []ghEntry) {
 	if yaml != nil {
 		f.routes[f.yaml()] = bitReply{status: 200, ctype: "application/octet-stream", body: string(yaml)}
 	}
-	f.routes[f.at("/commit/main")] = bitReply{status: 200, ctype: "application/json", body: `{"hash": "` + bitSHA + `"}`}
+	f.routes[f.at("/refs/branches?q=name%3D%22main%22")] = bitReply{status: 200, ctype: "application/json", body: `{"values": [{"name": "main", "target": {"hash": "` + bitSHA + `"}}]}`}
 	var values []string
 	for _, file := range files {
 		values = append(values, fmt.Sprintf(`{"path": "%s/%s", "type": "commit_file", "size": %d}`, recipe.RepoDir, file.Path, len(file.Data)))

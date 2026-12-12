@@ -132,6 +132,9 @@ var planTaskReaders = map[string]string{
 	// path is built from it, nothing is matched on it, and it admits no run,
 	// budgets nothing and grants nothing.
 	"internal/runindex/fold.go": "writes the entry's plan_task from the run's own task record, for the join a screen draws",
+	// The reindex (#5299) reads the entries it rebuilds the plan summaries from:
+	// the id only groups a run under its plan node for a screen, and decides nothing.
+	"internal/runindex/reindex.go": "projects the entry's plan_task to rebuild the per-plan summaries a screen draws, display-only",
 	// The reader of that entry (RI3): it names the field as the equality one
 	// page of the index is queried by, and the value is compared and nothing
 	// else -- no path is built from it, no record is opened by it, and what the
