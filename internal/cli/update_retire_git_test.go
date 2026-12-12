@@ -3,14 +3,18 @@ package cli
 //fugaro:labels update
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
+	"github.com/dimipaun/fugaro/internal/infra"
 )
 
 // gitRetireRig is an installation at the release that copied its git values
@@ -134,5 +138,88 @@ func TestUpdateRemovesReadConsumer(t *testing.T) {
 	}
 	if _, err := credsvc.ParseBundle([]byte(got)); err != nil {
 		t.Errorf("the service's loader refuses the new version: %v", err)
+	}
+}
+
+func gitRetireProjectLabels(logical string) map[string]string {
+	return map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProject: initProjectName, gcp.LabelSecret: logical}
+}
+
+// TestUpdateKeepsDisabledGitCopy: a container whose versions are all disabled
+// is an earlier step's reversible retirement of a value the bundle may never
+// have held, so it stays; a container with no version at all holds nothing and
+// may go.
+func TestUpdateKeepsDisabledGitCopy(t *testing.T) {
+	h := newGitCopyRig(t, []byte(config.GitHubAppKeySecret+": "+credsValue(t, "app")+"\n"), "")
+	disabled := gcp.ProjectSecretID(initProjectName, config.BitbucketSecret)
+	empty := gcp.ProjectSecretID(initProjectName, config.GitHubAppKeySecret)
+	h.sm.Seed(disabled, gitRetireProjectLabels(config.BitbucketSecret), []byte(credsValue(t, "token")))
+	h.sm.DisableVersions(disabled)
+	h.sm.Seed(empty, gitRetireProjectLabels(config.GitHubAppKeySecret), nil)
+	svc, err := gcp.NewSecrets(context.Background(), gcpOptions(h.eng.lc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, root, err := bundleNodes([]byte(config.GitHubAppKeySecret + ": " + credsValue(t, "app") + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	why := h.eng.r.gitCopyKeepCause(context.Background(), svc, root, gitCandidate{id: disabled, logical: config.BitbucketSecret, project: true}, infra.InstallationSpec{})
+	if !strings.Contains(why, "disabled") {
+		t.Errorf("a disabled-only container has keep cause %q, want one naming the disabled versions", why)
+	}
+	if why := h.eng.r.gitCopyKeepCause(context.Background(), svc, root, gitCandidate{id: empty, logical: config.GitHubAppKeySecret, project: true}, infra.InstallationSpec{}); why != "" {
+		t.Errorf("an empty container has keep cause %q, want none", why)
+	}
+}
+
+// TestUpdateGitRetireFence: a coding agent's session and a Fugaro run each
+// delete nothing and read no value, and are told the owner's command only when
+// a candidate exists.
+func TestUpdateGitRetireFence(t *testing.T) {
+	markers := map[string]string{"agent session": agentenv.Markers[0], "run": managedFlagRunMarkers[0]}
+	for name, marker := range markers {
+		for _, candidate := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s candidate=%v", name, candidate), func(t *testing.T) {
+				held := credsValue(t, "held")
+				doc := config.BitbucketSecret + ": " + held + "\n" + credsvc.BitbucketReadConsumerSecret + ": " + credsValue(t, "consumer") + "\n"
+				h := newGitCopyRig(t, []byte(doc), "")
+				id := gcp.ProjectSecretID(initProjectName, config.BitbucketSecret)
+				if candidate {
+					h.sm.Seed(id, gitRetireProjectLabels(config.BitbucketSecret), []byte(held))
+				}
+				h.sm.AllowAccess()
+				t.Setenv(marker, "1")
+				h.eng.r.retireGitCopies(context.Background(), &infra.Clients{}, h.eng.lc, infra.InstallationSpec{})
+				if d := h.sm.Deleted(); len(d) != 0 {
+					t.Errorf("deleted = %v, want nothing", d)
+				}
+				if a := h.sm.Accessed(); len(a) != 0 {
+					t.Errorf("values read = %v, want none", a)
+				}
+				if got := strings.Count(h.out.String(), "Your own terminal's"); (got == 1) != candidate || got > 1 {
+					t.Errorf("the owner's command is named %d times with candidate=%v:\n%s", got, candidate, h.out.String())
+				}
+				if strings.Contains(string(h.sm.Latest(h.bundle)), "consumer") == false {
+					t.Error("the bundle was rewritten")
+				}
+			})
+		}
+	}
+}
+
+// TestUpdateGitRetireOwedRow: the in-flight note names the git retirement
+// while a candidate container exists, and not after it is gone.
+func TestUpdateGitRetireOwedRow(t *testing.T) {
+	h := newGitCopyRig(t, []byte(config.BitbucketSecret+": "+credsValue(t, "held")+"\n"), "")
+	id := gcp.ProjectSecretID(initProjectName, config.BitbucketSecret)
+	h.sm.Seed(id, gitRetireProjectLabels(config.BitbucketSecret), []byte(credsValue(t, "held")))
+	h.sm.AllowAccess()
+	if !h.eng.gitRetireOwed(context.Background()) {
+		t.Error("the note does not name the retirement with a candidate container")
+	}
+	h.sm.Remove(id)
+	if h.eng.gitRetireOwed(context.Background()) {
+		t.Error("the note names the retirement with nothing to retire")
 	}
 }

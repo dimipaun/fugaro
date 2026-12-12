@@ -510,7 +510,7 @@ func (r *initRun) retireGitCopies(ctx context.Context, c *infra.Clients, lc *loc
 	cands := gitCandidates(ctx, svc, lc, r.warn)
 	if agentMarker(os.Getenv, r.stdinTerminal()) != "" || managedFlagRunMarker(os.Getenv) != "" {
 		if len(cands) > 0 {
-			r.warn(fmt.Sprintf("git credential copies were not retired: a coding agent's session reads no bundle value. Run `%s update` in your own terminal", selfCommand()))
+			r.warn(fmt.Sprintf("git credential copies stay: a session reads no bundle value. Your own terminal's `%s update` retires them", selfCommand()))
 		}
 		return nil
 	}
@@ -565,11 +565,13 @@ func (r *initRun) retireGitCopies(ctx context.Context, c *infra.Clients, lc *loc
 			switch {
 			case !answered || mounted[cand.id]:
 				kept++
-			case svc.Delete(ctx, cand.id) != nil:
-				r.warn(fmt.Sprintf("%s could not be deleted; a later update retries", safetext.Field(cand.id)))
-				later++
 			default:
-				deleted++
+				if err := svc.Delete(ctx, cand.id); err != nil {
+					r.warn(fmt.Sprintf("%s could not be deleted (%s); a later update retries", safetext.Field(cand.id), safetext.FieldErr(err)))
+					later++
+				} else {
+					deleted++
+				}
 			}
 		}
 		if deleted+kept > 0 {
@@ -638,18 +640,31 @@ func (r *initRun) gitCopyKeepCause(ctx context.Context, svc *gcp.Secrets, root *
 	if _, planned := spec.ProjectSecrets[cand.logical]; cand.project && planned {
 		return "project_secrets still plans it"
 	}
-	if !cand.project {
-		info, _, err := svc.Container(ctx, cand.id)
-		if err != nil || info.Labels[gcp.LabelManaged] != gcp.ManagedValue || info.Labels[gcp.LabelSecret] != cand.logical || info.Labels[gcp.LabelRepo] != cand.repoLabel {
-			return "it is not this installation's repository copy"
-		}
+	info, _, err := svc.Container(ctx, cand.id)
+	if err != nil {
+		return fmt.Sprintf("its container could not be read (%s)", safetext.FieldErr(err))
+	}
+	if !cand.project && (info.Labels[gcp.LabelManaged] != gcp.ManagedValue || info.Labels[gcp.LabelSecret] != cand.logical || info.Labels[gcp.LabelRepo] != cand.repoLabel) {
+		return "it is not this installation's repository copy"
 	}
 	version, err := svc.LatestEnabled(ctx, cand.id)
 	if err != nil {
 		return fmt.Sprintf("its version could not be read (%s)", safetext.FieldErr(err))
 	}
 	if version == "" {
-		return ""
+		// Disabled versions are an earlier step's reversible retirement of a
+		// value the bundle may never have held: only a container with no
+		// version at all is nothing to lose.
+		held, err := svc.List(ctx, info.Labels)
+		if err != nil {
+			return fmt.Sprintf("its versions could not be listed (%s)", safetext.FieldErr(err))
+		}
+		for _, h := range held {
+			if h.ID == cand.id && h.Versions == 0 {
+				return ""
+			}
+		}
+		return "its versions are disabled, so its value is not compared"
 	}
 	value, err := svc.Access(ctx, cand.id)
 	if err != nil {
