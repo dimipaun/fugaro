@@ -6,7 +6,7 @@ The answers it builds on (owner, 2026-12-12):
 - The files reach the Dockerfile as the local image `fugaro-downloads`, mounted with `RUN --mount=from=fugaro-downloads,target=/downloads` (D4070).
 - `fugaro image add --download` sets them, and a new `fugaro image set <name>` changes them in place (D4071).
 - A download is pinned by `sha256` or `sha512`; its copy is `mirror/<alg>/<hex>` (D4072).
-- `fugaro image prune` removes copies no published entry names, and copies whose bytes do not match (D4073).
+- `fugaro image prune` removes copies no published entry names, and with `--verify` also copies whose bytes do not match (D4073, D4074). No size cap (D4075); a copy pruned under a running build is accepted (D4076); create-without-delete is trusted not to overwrite (D4077).
 
 ## Conventions
 
@@ -158,9 +158,9 @@ The answers it builds on (owner, 2026-12-12):
 
 ### T9: `image prune` removes stale copies
 
-- Acceptance: D4073 and R9. `fugaro image prune` also deletes each `mirror/` object no entry of the published node names, and each whose bytes do not match its name; it deletes nothing under `mirror/` when the node cannot be read; `--dry-run` and `--json` list them; it asks nothing.
+- Acceptance: D4073, D4074 and R9. `fugaro image prune` also deletes each `mirror/` object no entry of the published node names, from a listing alone; with `--verify` it also reads each copy and deletes each whose bytes do not match its name; it deletes nothing under `mirror/` when the node cannot be read; `--dry-run` and `--json` list them; it asks nothing.
 - Files: `internal/cli/image_prune.go`, `internal/cli/image_prune_test.go`.
-- Tests: `TestImagePruneMirrorUnreferenced`, `TestImagePruneMirrorMismatch`, `TestImagePruneMirrorKeepsReferenced`, `TestImagePruneMirrorFailsClosed`.
+- Tests: `TestImagePruneMirrorUnreferenced`, `TestImagePruneMirrorReadsNothingWithoutVerify`, `TestImagePruneMirrorMismatch` (with `--verify`), `TestImagePruneMirrorKeepsReferenced`, `TestImagePruneMirrorFailsClosed`.
 - Command: `go test ./internal/cli/ -run TestImagePruneMirror -count=1`
 - Red step: `TestImagePruneMirrorUnreferenced` fails: the object stays.
 - Depends on: T3 (behaviour: reads `image_downloads`).
@@ -169,7 +169,7 @@ The answers it builds on (owner, 2026-12-12):
 
 ### T10: docs
 
-- Acceptance: the image catalog folder's index (`docs/project-image-catalog/README.md`; the registry's `docImages` row points at its `spec.md`, which stays as written) and `plugin/skills/images/SKILL.md` say how to declare downloads, the Dockerfile's `RUN --mount=from=fugaro-downloads,target=/downloads`, a local build with `docker buildx build --build-context fugaro-downloads=<dir>` (F14), `image set`, and that copies stay until `image prune` removes them.
+- Acceptance: the image catalog folder's index (`docs/project-image-catalog/README.md`; the registry's `docImages` row points at its `spec.md`, which stays as written) and `plugin/skills/images/SKILL.md` say how to declare downloads, the Dockerfile's `RUN --mount=from=fugaro-downloads,target=/downloads`, a local build with `docker buildx build --build-context fugaro-downloads=<dir>` (F14), `image set`, that copies stay until `image prune` removes them (`--verify` for mismatching ones), and that a build of an entry removed while it runs can lose its copy to a prune (D4076).
 - Files: `docs/project-image-catalog/README.md`, `plugin/skills/images/SKILL.md`. No website page names catalog keys beyond the generated `cli-reference.md` (T7).
 - Tests: `go test ./internal/cli/ -run Docs -count=1`, `go test ./plugin/... -count=1`.
 - Command: as above.

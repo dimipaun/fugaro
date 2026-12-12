@@ -66,6 +66,10 @@ Checked against `main` at `9149a64649`, 2026-12-12. Where this file and [spec.md
 | D4071 | How does an operator set an entry's downloads? | A repeatable `--download <url>=<alg>:<hex>` on `fugaro image add`; change a list by `image rm` and `image add`. | 2026-12-12: not the recommendation: the flag on `image add` **and** a new `fugaro image set <name>` that changes an existing entry's downloads in place (`--download` replaces the list, `--no-downloads` clears it), publishing and rebuilding as `image add` does. |
 | D4072 | Which checksums may pin a download? | `sha256` or `sha512`; the copy is `mirror/<alg>/<hex>`. | 2026-12-12: the recommendation. |
 | D4073 | What removes a copy no entry names? | `fugaro image prune` also deletes `mirror/` copies no published catalog entry names, and any copy whose bytes do not match its name; `--dry-run` lists them. Asks nothing. | 2026-12-12: the recommendation. |
+| D4074 | (O1) Prune finds a mismatching copy only by reading it, over the operator's link. | Plain `image prune` deletes copies no entry names (a listing, no reads); `--verify` also reads every copy and deletes mismatching ones. | 2026-12-12: the recommendation. |
+| D4075 | (O2) A size cap per download? | None: the worker's disk and the 3600 s build timeout bound a build, and the entries are the owner's own. | 2026-12-12: the recommendation. |
+| D4076 | (O3) Prune can delete a copy a build is reading. | Accept and document: prune removes only copies no entry names, so such a build is of a removed entry; the next build refetches. | 2026-12-12: the recommendation. |
+| D4077 | (O4) Confirm live that create-without-delete cannot overwrite a copy on the versioned bucket? | Add it to Check 1171. | 2026-12-12: not the recommendation: trust GCS's documented semantics; the `412` branch is unit-tested only (T4). |
 
 ## Open tensions
 
@@ -73,10 +77,7 @@ None.
 
 ## Open items
 
-- **O2 (round 3).** A download has no size cap, and a copy lasts until prune: worker disk and bucket cost are bounded only by the 32-file limit.
-- **O3 (round 3).** `image prune` can delete a copy while a build is reading it; that build fails and the next one fetches again.
-- **O4 (round 3).** R3's "no delete, so no overwrite" on a versioned bucket is from GCS's documented semantics, not observed; Check 1171 can confirm it.
-- **O1 (from review).** D4073's prune checks each copy's bytes to find mismatches, which reads every copy over the operator's link: the cost F4 avoided for fetching. The owner may want the mismatch half only on a flag; as planned, T9 reads them all.
+None: O1–O4, raised by the review rounds, are D4074–D4077.
 
 ## UNVERIFIED
 
