@@ -16,13 +16,17 @@
           "internal/config/catalog.go",
           "internal/config/catalog_downloads_test.go",
           "internal/settings/registry.go",
-          "schemas/fugaro.schema.json"
+          "schemas/settings.schema.json",
+          "internal/cli/docs_config_management_test.go",
+          "docs/config-management/README.md",
+          "docs/config-management/reconciliation.md",
+          "docs/config-ownership/audit.md"
         ]
       }
     },
     {
       "id": "T2",
-      "title": "the mirror grant and its lifecycle",
+      "title": "the mirror condition, its cover and its carrier",
       "run": null,
       "version": null,
       "tier": "small",
@@ -31,10 +35,10 @@
         "prediction": true,
         "paths": [
           "internal/backend/gcp/names.go",
-          "deploy/terraform/gcp/modules/installation/build_identity.tf",
-          "deploy/terraform/gcp/modules/installation/bucket.tf",
-          "deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl",
-          "docs/releases/*.md"
+          "internal/infra/tf/cover.go",
+          "internal/infra/tf/cover_grants_test.go",
+          "internal/infra/catalogcheck.go",
+          "internal/infra/catalogcheck_test.go"
         ]
       }
     },
@@ -49,7 +53,10 @@
         "prediction": true,
         "paths": [
           "internal/projectpolicy/policy.go",
-          "internal/projectpolicy/policy_downloads_test.go"
+          "internal/projectpolicy/policy_downloads_test.go",
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/publish_downloads_test.go"
         ]
       }
     },
@@ -72,7 +79,7 @@
     },
     {
       "id": "T5",
-      "title": "downloads in the record and the inputs",
+      "title": "downloads in the record and the staleness check",
       "run": null,
       "version": null,
       "tier": "small",
@@ -97,8 +104,10 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/cli/image_build_catalog.go",
+          "internal/infra/catalogcheck.go",
           "internal/cli/image_check_catalog.go",
+          "internal/cli/catalog_resubmit.go",
+          "internal/cli/image_build_catalog.go",
           "internal/cli/image_downloads_e2e_test.go"
         ]
       }
@@ -123,7 +132,7 @@
     },
     {
       "id": "T8",
-      "title": "image ls --json lists downloads",
+      "title": "the published catalog and image ls --json",
       "run": null,
       "version": null,
       "tier": "small",
@@ -164,6 +173,25 @@
           "docs/project-image-catalog/*.md",
           "plugin/skills/images/SKILL.md",
           "website/content/*.md"
+        ]
+      }
+    },
+    {
+      "id": "T11",
+      "title": "the mirror grant and its lifecycle",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "deploy/terraform/gcp/modules/installation/build_identity.tf",
+          "deploy/terraform/gcp/modules/installation/bucket.tf",
+          "deploy/terraform/gcp/modules/installation/variables.tf",
+          "deploy/terraform/gcp/roots/installation/variables.tf",
+          "deploy/terraform/gcp/roots/installation/tests/installation.tftest.hcl",
+          "docs/releases/*.md"
         ]
       }
     }
@@ -218,6 +246,26 @@
       "task": "T10",
       "needs": "T7",
       "reason": "kept: behaviour it describes (image set)"
+    },
+    {
+      "task": "T11",
+      "needs": "T2",
+      "reason": "kept: the variable's value is what T2 renders; a contract would be T2's one helper"
+    },
+    {
+      "task": "T6",
+      "needs": "T11",
+      "reason": "kept: behaviour; without the grant every downloads step gets a 403"
+    },
+    {
+      "task": "T6",
+      "needs": "T2",
+      "reason": "kept: one file, catalogcheck.go"
+    },
+    {
+      "task": "T8",
+      "needs": "T3",
+      "reason": "kept: behaviour; publishedCatalog reads image_downloads"
     }
   ],
   "decoupling": [],
