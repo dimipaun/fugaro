@@ -422,7 +422,7 @@ func TestCatalogResubmitterSubmitsAsTheIdentity(t *testing.T) {
 		Entry: entry.Name, Slug: slug,
 		GitProvider: "bitbucket", RepoURL: "https://bitbucket.org/acme/app.git", BaseBranch: "main",
 		GitUser: bitbucket.GitUsername,
-		Base: lc.BaseImage(config.BaseKind), Image: catalogBuildImage(t, entry.Name),
+		Base:    lc.BaseImage(config.BaseKind), Image: catalogBuildImage(t, entry.Name),
 		Definition:            gcp.CatalogDefinition{SourceCommit: catalogCheckCommit, Generation: gen, SHA256: hex.EncodeToString(sum[:])},
 		ServiceAccount:        gcp.BuildIdentityEmail("proj-1234"),
 		MachineType:           lc.Build.MachineType,
