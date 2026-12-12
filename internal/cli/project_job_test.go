@@ -2827,6 +2827,12 @@ func (s *serviceReadFixture) serve(w http.ResponseWriter, r *http.Request) {
 		// document-less ref (spec.md §3).
 		s.confirm++
 		fmt.Fprintf(w, `{"hash":%q}`, "0123456789abcdef0123456789abcdef01234567")
+	case r.URL.Path == "/repositories/acme/sandbox/refs/branches":
+		// The same confirmation for a branch ref: the person proxy admits only
+		// the branch listing for one, and the value named is the ref's commit.
+		s.confirm++
+		name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Query().Get("q"), `name="`), `"`)
+		fmt.Fprintf(w, `{"values":[{"name":%q,"target":{"hash":%q}}]}`, name, "0123456789abcdef0123456789abcdef01234567")
 	case strings.HasSuffix(r.URL.Path, "/contents/fugaro.yaml"):
 		s.reads++
 		if s.status != 0 {

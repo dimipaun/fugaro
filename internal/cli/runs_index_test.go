@@ -453,7 +453,7 @@ func TestStaleActiveEntryKeepsTheListingFloor(t *testing.T) {
 	at := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 	lsNow = func() time.Time { return at }
 	f := newCloudFixture(t)
-	idx := &indexFake{}
+	idx := &indexFake{summary: runindex.Summary{Complete: true}}
 	lsIndex(t, idx)
 
 	// A month of terminal executions no row of the page is joined with, started
@@ -520,7 +520,7 @@ func TestStaleActiveEntryIsNotAnInfraError(t *testing.T) {
 	at := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 	lsNow = func() time.Time { return at }
 	f := newCloudFixture(t)
-	idx := &indexFake{}
+	idx := &indexFake{summary: runindex.Summary{Complete: true}}
 	lsIndex(t, idx)
 
 	// A run the index still carries as active a month after it started, whose
