@@ -105,3 +105,4 @@ summaries:
   v0.38.2: Launches run again after fugaro update on 0.38.x, workflow secrets are found and recorded correctly, and project repos add names an unbuilt catalog image before writing.
   v0.38.3: fugaro update finishes on an installation whose credentials service is a release behind, and a failed catalog rebuild no longer stops the steps after it.
   v0.39.0: Every Bitbucket repository is served by the credentials service, and fugaro update copies the git credentials into it and drops the proxy key.
+  v0.39.1: Caches work again on every installation, fugaro update copies a repository GitHub App key into the credentials service and reads repositories again after it moves, and Bitbucket reads and the run index finish on large projects.

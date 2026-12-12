@@ -332,6 +332,12 @@ features:
     specs:
       - model-ab-testing
 excluded:
+  - spec: update-after-0-39-0
+    reason: "Fixes to fugaro update, the Bitbucket person proxy and the run index after 0.39.0, not a capability of their own."
+  - spec: cache-fallback-warm
+    reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
+  - spec: test-shards
+    reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
   - spec: command-lists
     reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
   - spec: workspace-pattern-enrolment
