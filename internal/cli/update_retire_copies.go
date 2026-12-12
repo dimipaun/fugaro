@@ -6,16 +6,21 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/intake"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/report"
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/secretname"
+	"github.com/dimipaun/fugaro/internal/task"
+	"gopkg.in/yaml.v3"
 )
 
 // The retireProjectCopies / removeRetiredCopiesFromState pair is D3325's second
@@ -124,8 +129,11 @@ func (r *initRun) retireProjectCopies(ctx context.Context, c *infra.Clients, lc 
 	// API call — which is the whole of "the project-wide model containers
 	// follow KS15's rule".
 	models := infra.UnplannedCopies(r.retiredModelCopies(ctx, lc), spec.ProjectSecrets)
+	// The git class does its own reads and its own agent fence: it needs the
+	// bundle's values, which no coding agent's session may read.
+	git := r.retireGitCopies(ctx, c, lc, spec)
 	if len(copies) == 0 && len(models) == 0 {
-		return nil
+		return git
 	}
 	if agentMarker(os.Getenv, r.stdinTerminal()) != "" && !r.gateUnderway() {
 		r.warn(fmt.Sprintf("workflow-secret copies were not retired: a coding agent's session makes no cloud writes. Run `%s update` in your own terminal", selfCommand()))
@@ -157,7 +165,7 @@ func (r *initRun) retireProjectCopies(ctx context.Context, c *infra.Clients, lc 
 	// and this run writes no fingerprint over one: the next run would skip the
 	// installation root before reaching this step (D3456).
 	r.rootDeferred = r.rootDeferred || workflowLater > 0 || modeledLater > 0
-	return append(workflow, modeled...)
+	return append(append(workflow, modeled...), git...)
 }
 
 // copyClass is how one class of retired copies is named in the step's own
@@ -464,4 +472,223 @@ func inGrammar(ctx context.Context, svc *gcp.Secrets, name string) (bool, error)
 // else's is left exactly as it is.
 func projectCopyMarks(fugaroProject, logical string) map[string]string {
 	return map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProject: fugaroProject, gcp.LabelSecret: logical}
+}
+
+var gitProjectCopies = copyClass{kind: "git credential", copies: "project-wide git credential copies"}
+
+// gitCandidate is one Secret Manager container that held a git credential
+// before the credentials service did (D3904): the project-wide `bitbucket-token`
+// and `github-app-key`, and a repository's own copy of either.
+type gitCandidate struct {
+	id, logical, repoLabel string
+	project                bool
+}
+
+// retireGitCopies is G21: the git credential containers the bundle now
+// supersedes leave Secret Manager, and the bundle's `bitbucket-read-consumer`
+// entry (D3903) leaves the bundle.
+//
+// A container goes only when the bundle holds the very value it holds, so the
+// delete never takes the last copy of a credential: one whose value differs (the
+// bundle won at G14) or that the bundle lacks is kept, with the line that says
+// so. A deployed job naming a container keeps it for that run (G4), as for
+// every other class. A project-wide container leaves through retireCopiesOfClass
+// (mark, delete, state row); a repository's own has no Terraform state, so it is
+// only deleted. A coding agent's session reads no bundle value and deletes
+// nothing: it is handed the one command for the owner's terminal. The bundle
+// write drops an entry the service's loader already skips, so no call is
+// served differently.
+func (r *initRun) retireGitCopies(ctx context.Context, c *infra.Clients, lc *localcfg.Config, spec infra.InstallationSpec) []infra.ProjectCopy {
+	if lc.CredentialsService == nil || lc.Endpoints.NoAuth && lc.Endpoints.SecretManager == "" {
+		return nil
+	}
+	svc, err := gcp.NewSecrets(ctx, gcpOptions(lc))
+	if err != nil {
+		r.warn(fmt.Sprintf("git credential copies were not retired: %s", safetext.FieldErr(err)))
+		return nil
+	}
+	cands := gitCandidates(ctx, svc, lc, r.warn)
+	if agentMarker(os.Getenv, r.stdinTerminal()) != "" || managedFlagRunMarker(os.Getenv) != "" {
+		if len(cands) > 0 {
+			r.warn(fmt.Sprintf("git credential copies stay: a session reads no bundle value. Your own terminal's `%s update` retires them", selfCommand()))
+		}
+		return nil
+	}
+	store, err := openBundleStore(ctx, lc)
+	if err == nil {
+		err = store.check(ctx)
+	}
+	if err == nil {
+		err = bundleOwnerProbe(ctx, store, lc, "retired")
+	}
+	var before bundleDoc
+	if err == nil {
+		before, err = providerKeyBundleBefore(ctx, store)
+	}
+	if err != nil {
+		r.warn("git credential copies were not retired: " + oneLineCLI(remoteErr(err, nil).Error()))
+		return nil
+	}
+	doc, root, err := bundleNodes(before.raw)
+	if err != nil {
+		r.warn("git credential copies were not retired: " + oneLineCLI(err.Error()))
+		return nil
+	}
+
+	var project []infra.ProjectCopy
+	var repoOwn []gitCandidate
+	for _, cand := range cands {
+		if why := r.gitCopyKeepCause(ctx, svc, root, cand, spec); why != "" {
+			r.warn(fmt.Sprintf("%s was kept: %s", safetext.Field(cand.id), why))
+			continue
+		}
+		if cand.project {
+			project = append(project, infra.ProjectCopy{Name: cand.logical, ID: cand.id})
+		} else {
+			repoOwn = append(repoOwn, cand)
+		}
+	}
+	var retired []infra.ProjectCopy
+	if len(project)+len(repoOwn) > 0 {
+		mounted, answered, why := infra.DeployedSecretIDs(ctx, c, spec)
+		if why != "" {
+			r.warn(why)
+		}
+		deletable := map[string]bool{}
+		for _, cp := range infra.ProjectCopiesToDelete(project, mounted, answered) {
+			deletable[cp.ID] = true
+		}
+		var later int
+		retired, later = r.retireCopiesOfClass(ctx, svc, lc, project, deletable, gitProjectCopies)
+		deleted, kept := 0, 0
+		for _, cand := range repoOwn {
+			switch {
+			case !answered || mounted[cand.id]:
+				kept++
+			default:
+				if err := svc.Delete(ctx, cand.id); err != nil {
+					r.warn(fmt.Sprintf("%s could not be deleted (%s); a later update retries", safetext.Field(cand.id), safetext.FieldErr(err)))
+					later++
+				} else {
+					deleted++
+				}
+			}
+		}
+		if deleted+kept > 0 {
+			fmt.Fprintf(r.w, "retired repository git credential copies: %d deleted (%d left alive)\n", deleted, kept)
+		}
+		r.rootDeferred = r.rootDeferred || later+kept > 0
+	}
+
+	if bundleHasKey(root, credsvc.BitbucketReadConsumerSecret) {
+		deleteBundleNode(root, credsvc.BitbucketReadConsumerSecret)
+		raw, err := marshalBundle(doc)
+		if err == nil {
+			_, err = credsvc.ParseBundle(raw)
+		}
+		if err == nil {
+			_, err = bundleAddVerified(ctx, r.cmd, report.New(report.Options{}).Step("credentials-read-consumer"), store, before, raw, nil)
+		}
+		if err != nil {
+			r.warn("the bundle's " + credsvc.BitbucketReadConsumerSecret + " entry was not removed: " + oneLineCLI(err.Error()))
+		} else {
+			fmt.Fprintf(r.w, "removed %s from the credentials service's bundle; revoke it in Bitbucket\n", credsvc.BitbucketReadConsumerSecret)
+		}
+	}
+	return retired
+}
+
+// gitCandidates is every container of the two git names that exists: the
+// project-wide pair and each repository's own. A container that is not there is
+// nothing to retire and says nothing.
+func gitCandidates(ctx context.Context, svc *gcp.Secrets, lc *localcfg.Config, warn func(string)) []gitCandidate {
+	var all []gitCandidate
+	for _, logical := range []string{config.BitbucketSecret, config.GitHubAppKeySecret} {
+		all = append(all, gitCandidate{id: gcp.ProjectSecretID(lc.Name, logical), logical: logical, project: true})
+	}
+	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
+		provider, logical := "github", config.GitHubAppKeySecret
+		if lc.Repos[repo].Provider == "bitbucket" {
+			provider, logical = "bitbucket", config.BitbucketSecret
+		} else if !gitCopyIsGitHub(lc.Repos[repo]) {
+			continue
+		}
+		slug, err := task.Slug(provider, repo)
+		if err != nil {
+			continue
+		}
+		label, err := gcp.RepoLabel(slug)
+		if err != nil {
+			continue
+		}
+		all = append(all, gitCandidate{id: gcp.SecretID(slug, logical), logical: logical, repoLabel: label})
+	}
+	var out []gitCandidate
+	for _, cand := range all {
+		if _, found, err := svc.Container(ctx, cand.id); err != nil {
+			warn(fmt.Sprintf("%s was kept: its container could not be read (%s)", safetext.Field(cand.id), safetext.FieldErr(err)))
+		} else if found {
+			out = append(out, cand)
+		}
+	}
+	return out
+}
+
+// gitCopyKeepCause is why a candidate stays, or "" when the bundle holds its
+// value and it may be retired. An empty container holds nothing to lose.
+func (r *initRun) gitCopyKeepCause(ctx context.Context, svc *gcp.Secrets, root *yaml.Node, cand gitCandidate, spec infra.InstallationSpec) string {
+	if _, planned := spec.ProjectSecrets[cand.logical]; cand.project && planned {
+		return "project_secrets still plans it"
+	}
+	info, _, err := svc.Container(ctx, cand.id)
+	if err != nil {
+		return fmt.Sprintf("its container could not be read (%s)", safetext.FieldErr(err))
+	}
+	if !cand.project && (info.Labels[gcp.LabelManaged] != gcp.ManagedValue || info.Labels[gcp.LabelSecret] != cand.logical || info.Labels[gcp.LabelRepo] != cand.repoLabel) {
+		return "it is not this installation's repository copy"
+	}
+	version, err := svc.LatestEnabled(ctx, cand.id)
+	if err != nil {
+		return fmt.Sprintf("its version could not be read (%s)", safetext.FieldErr(err))
+	}
+	if version == "" {
+		// Disabled versions are an earlier step's reversible retirement of a
+		// value the bundle may never have held: only a container with no
+		// version at all is nothing to lose.
+		held, err := svc.List(ctx, info.Labels)
+		if err != nil {
+			return fmt.Sprintf("its versions could not be listed (%s)", safetext.FieldErr(err))
+		}
+		for _, h := range held {
+			if h.ID == cand.id && h.Versions == 0 {
+				return ""
+			}
+		}
+		return "its versions are disabled, so its value is not compared"
+	}
+	value, err := svc.Access(ctx, cand.id)
+	if err != nil {
+		return fmt.Sprintf("its value could not be read (%s)", safetext.FieldErr(err))
+	}
+	defer clear(value)
+	want := strings.TrimSpace(string(value))
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		key := root.Content[i].Value
+		if cand.logical == config.BitbucketSecret && key != config.BitbucketSecret && !strings.HasPrefix(key, config.BitbucketTokenPrefix) || cand.logical == config.GitHubAppKeySecret && key != cand.logical {
+			continue
+		}
+		if held, ok := bundleNodeValue(root, key); ok && strings.TrimSpace(held) == want {
+			return ""
+		}
+	}
+	return "the bundle does not hold its value"
+}
+
+func bundleHasKey(root *yaml.Node, key string) bool {
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == key {
+			return true
+		}
+	}
+	return false
 }

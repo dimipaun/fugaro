@@ -903,7 +903,7 @@ func (s *secretsStage) findIn(ctx context.Context, l *secretLister, tg *secretTa
 	var out []string
 	var workflow map[string]gcp.SecretInfo
 	for _, name := range tg.wanted {
-		if has(list, gcp.SecretID(tg.slug, name)) {
+		if has(list, gcp.SecretID(tg.slug, name)) || s.bundleHoldsGit(ctx, name) {
 			continue
 		}
 		if id, ok := s.candidateIn(tg, name); ok {
@@ -925,6 +925,22 @@ func (s *secretsStage) findIn(ctx context.Context, l *secretLister, tg *secretTa
 		out = append(out, name)
 	}
 	return out, nil
+}
+
+// bundleHoldsGit is whether a git credential is stored in the credentials
+// service's bundle, which is where the update copies it to and then retires its
+// container (G21): a name the bundle holds is stored whatever Secret Manager
+// holds. A coding agent's session reads no bundle, so it answers false.
+func (s *secretsStage) bundleHoldsGit(ctx context.Context, name string) bool {
+	r, lc := s.e.r, s.e.lc
+	if !secretsGitName(name) || lc.CredentialsService == nil || agentMarker(os.Getenv, r.stdinTerminal()) != "" {
+		return false
+	}
+	r.readCredentialsBundle(ctx, lc)
+	if name == config.GitHubAppKeySecret {
+		return r.credsAppKey
+	}
+	return r.credsBitbucket || r.credsBitbucketTyped
 }
 
 func describeNeeds(names []string) string {

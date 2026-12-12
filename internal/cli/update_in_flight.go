@@ -10,8 +10,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -448,6 +450,10 @@ func (e *initEngine) inFlightSteps(ctx context.Context, db *rtdb.Client, paused 
 		steps = append(steps, inFlightStep{
 			line: "bitbucket tokens: a proxied call after the publish may use a different token"})
 	}
+	if e.gitRetireOwed(ctx) {
+		steps = append(steps, inFlightStep{
+			line: "git retirement: deletes a git credential copy the bundle holds; a job's copy is kept"})
+	}
 	if e.workspaceServiceRevisionStale() {
 		steps = append(steps, inFlightStep{
 			line: "workspace service: a new revision drains the one a run started on"})
@@ -689,6 +695,29 @@ func (e *initEngine) gitCopyOwed(ctx context.Context) (owed, newRecord bool) {
 		newRecord = newRecord || c.newRec
 	}
 	return p.owed(), newRecord
+}
+
+// gitRetireOwed is whether this update has a git credential container to
+// retire (G21) or the bundle's read-consumer entry to drop. Neither is read by
+// a run in flight: a container a deployed job names is kept, and the loader
+// skips the entry. The line says the delete anyway. It asks the questions the
+// step asks, never a value, and is false for a session that cannot read the
+// bundle.
+func (e *initEngine) gitRetireOwed(ctx context.Context) bool {
+	lc := e.lc
+	if lc == nil || lc.CredentialsService == nil || lc.Endpoints.NoAuth && lc.Endpoints.SecretManager == "" {
+		return false
+	}
+	if svc, err := gcp.NewSecrets(ctx, gcpOptions(lc)); err == nil && len(gitCandidates(ctx, svc, lc, func(string) {})) > 0 {
+		return true
+	}
+	p, err := gitCopyRead(ctx, e)
+	if err != nil {
+		return false
+	}
+	defer p.release()
+	_, root, err := bundleNodes(p.before.raw)
+	return err == nil && bundleHasKey(root, credsvc.BitbucketReadConsumerSecret)
 }
 
 // tokensPublishReachesRuns is whether this update's policy stage can publish a
