@@ -154,6 +154,7 @@
      "internal/cli/update_layer_routing.go",
      "internal/cli/init_policy_migrate.go",
      "internal/cli/init_policy_publish.go",
+     "internal/cli/project_cmd.go",
      "internal/cli/update_pin_stages_test.go"
     ]
    }
@@ -515,6 +516,11 @@
    "task": "M5b",
    "needs": "M5",
    "reason": "reads the pinned bytes"
+  },
+  {
+   "task": "M5b",
+   "needs": "UL3",
+   "reason": "one file: project_cmd.go"
   },
   {
    "task": "M5b",

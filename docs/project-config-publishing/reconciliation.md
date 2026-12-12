@@ -173,6 +173,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 | D4102 | publish-merge | A sensitive key changed in the bucket by any operator | **No gate.** **Not the recommendation** (which was an `--accept-sensitive` flag like `--executable-changes`). Operators are trusted equally: routes, credential names, the review floor, base branches and the Terraform lists change for every teammate at their next pull or update. The policy publish's existing loosening checks are unchanged (F22) |
 | D4103 | publish-merge | Whether an agent session may publish the project document (asked after round 5 found `update --publish-config` and `backends opt-out` publish the shared config from agent sessions today) | **Never, from any agent session**, as recommended. Both paths skip it with one line naming the command for the owner's terminal. Narrows D3425's admission of `--publish-config` for the shared document; the layer keeps D3425 |
 | D4104 | publish-merge | What an agent session's policy step builds the node from (asked after round 6: a node built from the agent's local file while the document stays unpublished is reverted by the next teammate update) | **The last pulled document; the agent's project-key changes wait for the owner's own `fugaro apply`**, as recommended. Narrows today: a managed agent's `settings set` of a project key no longer goes live by itself |
+| D4105 | publish-merge | What the other stages of an agent session's converge read (asked after round 7: installation, compute and images stages would apply the agent's unpublished keys, reverted by the next teammate update) | **The last pulled document, for every stage**, as recommended. The project keys of the config a converge loads in an agent session are those of the generation it last pulled; personal keys stay local |
 
 ## 6. Resolutions (one defensible answer each)
 
@@ -220,13 +221,15 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   by D3425, a row in `managed_test.go` and in `docs/ground-rules/agent-flags.md`) and
   `backends opt-out` (no agent fence, `publishSharedOptIn` in `internal/cli/backends.go`). The marker
   check lives in `publishProjectConfig` itself, the one function every path ends in (the two
-  wrappers, the `policy` step of `apply` and of a managed `update`, `config rollback`), with the
-  caller passing its `stdinTerminal` so the owner's own IDE terminal is not taken for an agent.
+  wrappers, the `policy` step of `apply` and of a managed `update`, `config rollback`), computed
+  there as other commands do (`agentMarker(os.Getenv, stdinIsTerminal(os.Stdin))`), so the owner's
+  own IDE terminal is not taken for an agent and no caller's signature changes.
   `backends opt-out` saves the opt-out locally and says in one line that it was not published;
   `update --publish-config`, an explicit request to publish, refuses with that one line and a
   non-zero exit, as it does today when nothing is written. In an agent session the policy node is
   built from the last pulled document, so an agent's project-key change waits, named in one line,
-  for the owner's own `fugaro apply` (D4104). *Round 2's text said the skip
+  for the owner's own `fugaro apply` (D4104), and so does `fugaro project policy publish`. Every
+  other stage an agent session runs reads the same last pulled document (D4105). *Round 2's text said the skip
   was already total; round 5 found the two paths.*
   `config status`, `diff`, `history` and `project lease` are reads and run anywhere.
   `config pull` writes only this machine's files and is allowed. `config rollback` is a publish.
@@ -309,6 +312,11 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   `MergeSharedOptIn`'s rule for the batch opt-in (`internal/localcfg/shared.go`): the published
   copy's value wins on an ordinary publish, so a teammate on the release behind who withdrew Batch is
   never turned back to `in` by a newer CLI's publish.
+- **R27. An update's own publishes.** The converge's mid-run publishes (`writeConfig`,
+  `imagesStage.record`, `recordBatchBlock`, through `publishSharedConfig`) become merges: a merge
+  equal to theirs writes nothing, and inside an update each write is conditional on the pinned
+  generation and moves the pin forward, so a plain update leaves nothing owed and adds a generation to
+  `config history` only when it changed a key.
 
 ## 7. Open tensions and open items
 
