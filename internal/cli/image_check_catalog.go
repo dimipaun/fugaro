@@ -122,13 +122,8 @@ type catalogCheckRepo struct {
 	Slug string `json:"slug"`
 	// Provider, RepoURL and BaseBranch are the repository as a build clones
 	// it, and GitSecretID, GitUser and GitHubAppID the credential it clones
-	// with — the repository's own, never the job's. GitSecretID no longer
-	// reaches the build of an entry as a secret since IS8 (D3330): the build
-	// fetches the credential from the installation's credentials service and
-	// names no secret of its own, so the field is read only because
-	// gcp.CatalogBuildSpec.check still asks for it, and it is no longer
-	// required here (D3815): a spec an older job's update wrote without it is
-	// read rather than refused.
+	// with — the repository's own, never the job's. GitSecretID reaches no
+	// build: it is kept so a spec an older update wrote still reads (D3815).
 	Provider    string `json:"provider"`
 	RepoURL     string `json:"repo_url"`
 	BaseBranch  string `json:"base_branch"`
@@ -586,7 +581,7 @@ func (t *catalogCheckTarget) submit(ctx context.Context, e config.Entry, r catal
 	spec := gcp.CatalogBuildSpec{
 		Entry: e.Name, Slug: slug,
 		GitProvider: r.Provider, RepoURL: r.RepoURL, BaseBranch: r.BaseBranch,
-		GitSecretID: r.GitSecretID, GitUser: r.GitUser, GitHubAppID: r.GitHubAppID,
+		GitUser: r.GitUser, GitHubAppID: r.GitHubAppID,
 		Base: t.base, Image: imageRef,
 		Definition: gcp.CatalogDefinition{SourceCommit: commit, Generation: ev.definitionGeneration, SHA256: ev.definitionSHA256},
 		// The repositories the definition bakes, which this rebuild's clone step

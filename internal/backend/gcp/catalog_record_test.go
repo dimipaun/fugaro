@@ -55,9 +55,9 @@ func recordSpec(t *testing.T) gcp.CatalogBuildSpec {
 	return gcp.CatalogBuildSpec{
 		Entry: "agent", Slug: slug,
 		GitProvider: "bitbucket", RepoURL: "https://bitbucket.org/acme/app.git", BaseBranch: "main",
-		GitSecretID: gcp.SecretID(slug, "bitbucket-token"), GitUser: "x-token-auth",
-		Base:  "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc",
-		Image: image,
+		GitUser: "x-token-auth",
+		Base:    "us-east5-docker.pkg.dev/proj-1234/fugaro-base/fugaro-base:dev-abc",
+		Image:   image,
 		Definition: gcp.CatalogDefinition{
 			SourceCommit: strings.Repeat("a", 40),
 			Generation:   1712345678901234,

@@ -53,7 +53,7 @@ func catalogBuildSpec(t *testing.T) CatalogBuildSpec {
 	return CatalogBuildSpec{
 		Entry: "agent", Slug: slug,
 		GitProvider: "bitbucket", RepoURL: "https://bitbucket.org/acme/app.git", BaseBranch: "main",
-		GitSecretID: SecretID(slug, "bitbucket-token"), GitUser: "x-token-auth",
+		GitUser: "x-token-auth",
 		// The installation's credentials service, which the credential step
 		// asks for the entry's git credential (IS8): a catalog build's
 		// source repository is the one the build itself was submitted from,
