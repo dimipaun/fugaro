@@ -135,7 +135,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   then merge that narrow copy as a mass deletion. R13 puts the project's document under a new name.
 - **F22. Gap (found in review).** Budget values and prices travel from the bucket into the policy node:
   the node's ceilings and prices are built from the local `lc.Budget` and `policyPrices(lc)`
-  (`internal/cli/init_policy_publish.go`), and after a pull those are whatever an operator published.
+  (defined in `internal/cli/project_cmd.go`, called from `internal/cli/init_policy_publish.go`), and after a pull those are whatever an operator published.
   `model_prices` is not one of `policyCeilingMembers`, so a lowered price is not flagged as a
   loosening. D4102 accepts this: no new gate; the policy publish's existing loosening checks stay as
   they are, and M5 pins that a pulled ceiling raise still meets them.
@@ -193,8 +193,8 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   removed, writes a `cmdlog` line, and is refused in a coding agent's session, including a managed
   one: breaking another person's update is the owner's call.
 - **R6. Pinning.** At its plan, `fugaro update` reads the layer and the project document once, merges
-  this machine's changes (the same path as `apply`), records the two generations in the lease body
-  (`pinned`) and uses those bytes for the whole run. Its summary names both generations. The policy
+  this machine's changes (the same path as `apply`), records the two generations on the lease by a
+  metadata patch (R16) and uses those bytes for the whole run. Its summary names both generations. The policy
   node stays built from `<project>.yaml` after that merge.
 - **R7. Migration (amended after review).** The first publish with no `project_config_generation`
   creates `fugaro/project-config.yaml` with `ifGenerationMatch=0` from this machine's working copy,
@@ -228,10 +228,12 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **R13. A new object for the new meaning.** The project document is
   `fugaro/project-config.yaml`, carrying `<project>.yaml`'s own `version` (today 3), never a version of its own (`localcfg.Parse`
   folds a version-1 or -2 document's legacy lists (`foldLegacyLists`, `foldLegacyMemberAccounts`), so a
-  smaller number would turn operators into admins), read by its own parse: `localcfg.Parse`, the shape checks of `checkSharedNode`, and the anchor checks `ParseShared` runs (name, GCP
-  project, bucket, Firebase project), without the forbidden-section list. The document is written by
-  teammates' CLIs of other releases, so its reader skips a top-level key it does not know and the
-  merge carries it through untouched (CLAUDE.md, "Independent components ignore what they do not
+  smaller number would turn operators into admins), read by its own parse: unknown top-level keys are split off first (`localcfg.Parse`
+  decodes with `KnownFields(true)`), then `localcfg.Parse`, the shape checks of `checkSharedNode`,
+  and all six anchor checks `ParseShared` runs (name, GCP project, runs bucket, registry host, log
+  view and `image_source`, the fork-ownership binding), without the forbidden-section list. The
+  document is written by teammates' CLIs of other releases, so the split-off keys are carried through
+  the merge untouched (CLAUDE.md, "Independent components ignore what they do not
   know"); only a known key with a bad value refuses. `fugaro/config.yaml` keeps its
   meaning for one release: each publish also writes it, unconditionally as today, as `Shared()` of
   `<project>.yaml` after the merge is written back (so derived and shared-only keys such as
@@ -241,8 +243,12 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   `fugaro config rollback`; a rollback carries the unknown keys of the generation it restores. The
   batch opt-in fact (R15 of `docs/batch-run-identity/reconciliation.md`) becomes an ordinary key: its explicit writers
   change it as ours, and the merge carries it.
-- **R14. Which `apply` steps take no lease** is an allowlist: the layer, the project document and the
-  policy publish. Every other step, including one this list does not know, takes the lease.
+- **R14. Which `apply` steps take no lease** is an allowlist: the layer and the `policy` step. The
+  project document publishes inside the `policy` step, before the node (local and shared writes already
+  owe `policy`, `settings.layerSteps`), so no new step or initflow stage is added; the converge's own
+  publish reaches it through `publishSharedWarn` (`internal/cli/sharedcfg.go`). An installation whose
+  runs bucket is not the default name publishes no project document, as today's shared config does not
+  (`publishSharedValue`). Every other step, including one this list does not know, takes the lease.
 - **R15. The mirror's file names** are fixed (`layer.yaml`, `project-config.yaml` under `dir`); `dir`
   is held to `personActFileOK` and refused under `.github/` and `.bitbucket`. The act appends to an
   existing branch, unlike the route's create-only acts, and SECURITY.md says so.
@@ -269,6 +275,17 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   with the fix when it is missing.
 - **O3.** M0's table of personal keys is the owner's to read in M0's pull request: a key wrongly
   marked project is published to every operator.
+- **O4. Left by round 3.** A batch whose project document publishes and whose policy publish is then
+  refused (a ceiling raise needs the owner's typed name) leaves the raise in the bucket; each
+  teammate's next update pulls it and meets the loosening check. The plan should say that update
+  leaves only the policy step owed, in one line, as R8 does. Not yet in a task.
+- **O5. Left by round 3.** The document carries `ConfigVersion`; a later bump makes an older CLI's
+  `Parse` refuse the whole document, and R13's never-replace rule stops that teammate publishing
+  until they upgrade. A version-bump rule (fold or refuse per key) is not yet written.
+- **O6. Left by round 3.** UL2 does not yet say how the lease call inside `lockWorkdirs` gets its
+  context and config (it takes only a project name), nor whether three callers' files join UL2.
+- **O7. Left by round 3.** Five tasks exceed about five files (M5 7, UL1 6, GM1 6, GM2 6, GM5 6);
+  split when each is briefed.
 
 ## 8. Checks taken
 

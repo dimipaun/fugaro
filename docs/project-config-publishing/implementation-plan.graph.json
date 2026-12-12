@@ -82,8 +82,8 @@
     "paths": [
      "internal/cli/projectcfg_publish.go",
      "internal/localcfg/localcfg.go",
-     "internal/settings/steps.go",
-     "internal/apply/steps.go",
+     "internal/cli/sharedcfg.go",
+     "internal/cli/init_policy_publish.go",
      "internal/cli/projectcfg_merge_test.go"
     ]
    }
@@ -418,6 +418,11 @@
    "task": "M7",
    "needs": "M0",
    "reason": "behaviour: bootstrap writes only the project keys"
+  },
+  {
+   "task": "M5",
+   "needs": "M7",
+   "reason": "the release-behind test reads the legacy copy"
   },
   {
    "task": "M5",
