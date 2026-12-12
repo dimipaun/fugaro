@@ -339,25 +339,23 @@ func catalogCopyProvider(t *testing.T, files map[string]string) *[]string {
 
 // TestImageBuildCatalogGitHubWithoutAnAppID: a GitHub repository the project
 // records no App ID for is ASSIGNED like any other — its entry is not dropped
-// — and the read stops only where the App ID is really needed: the provider
-// open the build's own credential step makes (D3813). The assignment and the
-// spec require no App ID of the caller, so no sentence sends the operator to
-// the config key as the fix.
+// — and the caller owes no App ID: the credentials service resolves it from
+// the repository, so the read stops only at the identity it needs, and no
+// sentence sends the operator to the ID or to the config key.
 func TestImageBuildCatalogGitHubWithoutAnAppID(t *testing.T) {
 	_, _, _ = catalogBuildCheckoutFor(t, cliMinimalYAML, catalogBuildYAML, gitprov.KindGitHub, "")
 	catalogClearProviderEnv(t)
 	_, _, err := executeBuild(t, "image", "build", "base", "--base", "b:1")
 	if ExitCode(err) != ExitUserError {
-		t.Fatalf("exit %d, err %v: a missing App ID is a user error", ExitCode(err), err)
+		t.Fatalf("exit %d, err %v: a read that cannot be minted is a user error", ExitCode(err), err)
 	}
-	// The entry was assigned and reached the credential step: it is the
-	// provider, constructed with the App ID, that names the missing value, and
-	// that is the whole of what is left to fix here.
-	if !strings.Contains(err.Error(), providers.EnvGitHubAppID) {
-		t.Errorf("the refusal does not name %s, the value the provider is built from: %v", providers.EnvGitHubAppID, err)
+	if !strings.Contains(err.Error(), "the catalog entry base") {
+		t.Errorf("the entry was not assigned and read: %v", err)
 	}
-	if strings.Contains(err.Error(), "repos.acme/app.github_app_id") {
-		t.Errorf("the refusal names the config key, which is the assignment's answer no longer (D3813): %v", err)
+	for _, not := range []string{providers.EnvGitHubAppID, "repos.acme/app.github_app_id"} {
+		if strings.Contains(err.Error(), not) {
+			t.Errorf("the refusal names %s, which the caller no longer owes: %v", not, err)
+		}
 	}
 }
 
