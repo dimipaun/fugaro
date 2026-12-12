@@ -749,3 +749,25 @@ func TestDocsNoCatalogBuildRunsAsARepositoryAccount(t *testing.T) {
 	}
 	t.Errorf("these still say a build runs as a repository's build account: %s", strings.ReplaceAll(strings.TrimSpace(string(out)), "\n", ", "))
 }
+
+// TestDocsNamedFilesNameNoRepositoryBuildAccount: the files the sweep named
+// (and the cover) say no catalog build runs as, or is granted to, a
+// repository's own build account. The checklist keeps its recorded results;
+// only its live expectations say the project's build identity.
+func TestDocsNamedFilesNameNoRepositoryBuildAccount(t *testing.T) {
+	root := testutil.ModuleRoot()
+	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-i", "-E",
+		"(the|that|a|each|per-) ?repositor(y|ies)['’]?s?( own)? build (service )?account|per-repository build",
+		"--", "SECURITY.md", "plugin", "website/content/cli-reference.md", "internal/infra/tf/cover.go").Output()
+	if len(out) > 0 {
+		t.Errorf("a repository's build account is still named:\n%s", out)
+	}
+	body, err := os.ReadFile(root + "/docs/gcp-live-checklist.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "build as the repository's own build account") ||
+		strings.Contains(string(body), "is expected to build as the repository's build account") {
+		t.Error("docs/gcp-live-checklist.md still expects a build as a repository's build account")
+	}
+}
