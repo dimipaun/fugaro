@@ -104,7 +104,8 @@
         "prediction": true,
         "paths": [
           "docs/design/v1.md",
-          "docs/project-layer.md"
+          "docs/project-layer.md",
+          "docs/checkout.md"
         ]
       }
     },

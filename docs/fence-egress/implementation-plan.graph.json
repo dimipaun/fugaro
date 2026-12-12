@@ -1,0 +1,290 @@
+{
+  "schema_version": 3,
+  "plan": "docs/fence-egress/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "P1",
+      "title": "the fence's passwd agrees with $HOME",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/fence/fence.go",
+          "internal/fence/passwd.go",
+          "internal/fence/passwd_linux.go",
+          "internal/fence/passwd_other.go",
+          "internal/fence/passwd_test.go",
+          "docs/checkout.md"
+        ]
+      }
+    },
+    {
+      "id": "E1",
+      "title": "the egress key",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/catalog.go",
+          "internal/config/catalog_egress_test.go",
+          "internal/settings/registry.go",
+          "schemas/settings.schema.json",
+          "internal/cli/docs_config_management_test.go",
+          "docs/config-management/README.md",
+          "docs/config-management/reconciliation.md",
+          "docs/config-ownership/audit.md"
+        ]
+      }
+    },
+    {
+      "id": "E2",
+      "title": "image_egress in the published node",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/policy.go",
+          "internal/projectpolicy/egress_test.go",
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/image_allow.go",
+          "internal/cli/publish_egress_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E4",
+      "title": "the runner's egress listener",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/egress.go",
+          "internal/runner/egress_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E5",
+      "title": "the fence's hosts file and relay",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/fence/fence.go",
+          "internal/fence/egress.go",
+          "internal/fence/egress_linux.go",
+          "internal/fence/egress_other.go",
+          "internal/fence/egress_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E6",
+      "title": "the runner wires it",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/isolation.go",
+          "internal/runner/runner.go",
+          "internal/runner/egress_wiring_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E7",
+      "title": "docs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/base-image.md",
+          "SECURITY.md",
+          "website/content/security.md",
+          "docs/checkout.md"
+        ]
+      }
+    },
+    {
+      "id": "H1",
+      "title": "the no-network hint",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/report.go",
+          "internal/runner/runner.go",
+          "internal/runner/hint_test.go"
+        ]
+      }
+    },
+    {
+      "id": "K1",
+      "title": "Check 1160's script",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/live-checks/check-1160-fence-passwd.sh",
+          "scripts/live-checks/check-1160-fence-passwd_test.sh",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "K2",
+      "title": "Check 1162's script",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/live-checks/check-1162-fence-egress.sh",
+          "scripts/live-checks/check-1162-fence-egress_test.sh",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    },
+    {
+      "id": "N1",
+      "title": "FUGARO_IMAGE_ENTRY becomes FUGARO_IMAGE_NAME",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/backend/launchenv.go",
+          "internal/backend/gcp/run.go",
+          "internal/backend/gcp/run_test.go",
+          "internal/backend/batch/env.go",
+          "internal/backend/batch/batch_test.go",
+          "internal/infra/spec.go",
+          "internal/infra/spec_test.go",
+          "internal/infra/testdata/repo-root-bitbucket-oauth.tfvars.json",
+          "internal/infra/testdata/repo-root-github-vertex.tfvars.json",
+          "internal/infra/tf/testdata/golden/repo-adopt.plan.json",
+          "internal/infra/tf/testdata/golden/repo-scope-move.plan.json",
+          "internal/infra/tf/testdata/golden/repo.plan.json",
+          "internal/runner/agentenv.go",
+          "internal/runner/agentenv_test.go",
+          "internal/runner/agentenv_internal_test.go",
+          "internal/runner/imageenv_names.go",
+          "internal/runner/imageenv_names_test.go",
+          "internal/runner/provision.go",
+          "internal/runner/workflowsecrets_test.go",
+          "internal/cli/doctor_imageenv.go",
+          "internal/cli/doctor_imageenv_test.go",
+          "internal/cli/doctor_job_mounts_test.go",
+          "internal/cli/services_test.go",
+          "internal/cli/upgrade_cloud.go",
+          "internal/cli/upgrade_cloud_step_test.go",
+          "internal/cli/docs_base_test.go",
+          "docs/base-image.md",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "E2",
+      "needs": "E1",
+      "reason": "kept: interface only (the field), but a contract would be most of E1"
+    },
+    {
+      "task": "E5",
+      "needs": "P1",
+      "reason": "kept: one file, fence.go's Entry"
+    },
+    {
+      "task": "E6",
+      "needs": "E4",
+      "reason": "kept: behaviour; the end-to-end test runs the listener"
+    },
+    {
+      "task": "E6",
+      "needs": "E5",
+      "reason": "kept: behaviour; the end-to-end test runs the relay"
+    },
+    {
+      "task": "E6",
+      "needs": "E2",
+      "reason": "kept: interface (EgressFor), no gain; E5 holds E6 at level 2"
+    },
+    {
+      "task": "E7",
+      "needs": "E2",
+      "reason": "kept: behaviour; it documents what ships"
+    },
+    {
+      "task": "E7",
+      "needs": "E6",
+      "reason": "kept: behaviour; it documents what ships"
+    },
+    {
+      "task": "H1",
+      "needs": "E6",
+      "reason": "kept: order; the hint names a key that must work"
+    },
+    {
+      "task": "K1",
+      "needs": "P1",
+      "reason": "kept: behaviour; the script asserts what P1 ships"
+    },
+    {
+      "task": "K2",
+      "needs": "E6",
+      "reason": "kept: behaviour; the script asserts E6's log lines"
+    },
+    {
+      "task": "K2",
+      "needs": "K1",
+      "reason": "kept: one file, docs/gcp-live-checklist.md"
+    },
+    {
+      "task": "N1",
+      "needs": "E6",
+      "reason": "kept: order; a rename runs after every task that names the variable"
+    },
+    {
+      "task": "N1",
+      "needs": "H1",
+      "reason": "kept: order; as above"
+    }
+  ],
+  "decoupling": [],
+  "contract_changes": []
+}
