@@ -717,7 +717,7 @@ func TestGoldenInstallationPlanCarriesTheDeployer(t *testing.T) {
 // email, rendered from the account itself, so that fixture names the opt-in to
 // put the entry and its value on a real plan (TestGoldenCredentialsServiceCarriesItsNames).
 // The account arrives with the entry, which is the whole of what the two
-// resources there are; the job, its schedule and its App key need the Firebase
+// resources there are; the job and its schedule need the Firebase
 // root's outputs and a deploy_job no fixture of the service's state sets.
 func TestTheCoordinatorIsInTheOptInGoldensOnly(t *testing.T) {
 	want := map[string][]string{
@@ -725,7 +725,6 @@ func TestTheCoordinatorIsInTheOptInGoldensOnly(t *testing.T) {
 			"module.installation.google_cloud_run_v2_job.coordinator[0]",
 			"module.installation.google_cloud_run_v2_job_iam_member.coordinator_runner[0]",
 			"module.installation.google_cloud_scheduler_job.coordinator_sweep[0]",
-			"module.installation.google_secret_manager_secret_iam_member.coordinator_app_key[0]",
 			"module.installation.google_service_account.coordinator[0]",
 			"module.installation.google_storage_bucket_iam_member.coordinator_runs_reader[0]",
 		},

@@ -1205,7 +1205,6 @@ run "coordinator_off_by_default" {
   assert {
     condition = (length(google_service_account.coordinator) == 0 &&
       length(google_storage_bucket_iam_member.coordinator_runs_reader) == 0 &&
-      length(google_secret_manager_secret_iam_member.coordinator_app_key) == 0 &&
       length(google_cloud_run_v2_job.coordinator) == 0 &&
       length(google_cloud_run_v2_job_iam_member.coordinator_runner) == 0 &&
     length(google_cloud_scheduler_job.coordinator_sweep) == 0)
@@ -1272,8 +1271,8 @@ run "coordinator_account_first" {
     error_message = "the account reads the runs bucket, read-only: the view is computed from the runs, and the coordinator writes no object"
   }
   assert {
-    condition     = length(google_cloud_run_v2_job.coordinator) == 0 && length(google_cloud_scheduler_job.coordinator_sweep) == 0 && length(google_secret_manager_secret_iam_member.coordinator_app_key) == 0
-    error_message = "the first apply deploys only the account: the job, the App key's grant and the Scheduler job wait for deploy_job"
+    condition     = length(google_cloud_run_v2_job.coordinator) == 0 && length(google_cloud_scheduler_job.coordinator_sweep) == 0
+    error_message = "the first apply deploys only the account: the job and the Scheduler job wait for deploy_job"
   }
   assert {
     condition     = length(google_service_account_iam_member.scheduler_user) == 1 && !contains(keys(google_service_account_iam_member.scheduler_user), "user:launcher@example.com")
@@ -1387,15 +1386,8 @@ run "coordinator_job" {
     error_message = "the six plain entries carry the project, the FP, the database, the runs bucket, the App's ID and the repositories one tick reconciles"
   }
   assert {
-    condition = (length([for e in one(one(one(google_cloud_run_v2_job.coordinator[0].template).template).containers).env : e if length(coalesce(e.value_source, [])) == 1]) == 1 &&
-    one([for e in one(one(one(google_cloud_run_v2_job.coordinator[0].template).template).containers).env : e if length(coalesce(e.value_source, [])) == 1]).name == "FUGARO_GITHUB_APP_PRIVATE_KEY")
-    error_message = "the App's private key is the one entry taken from a source, so no plan and no job describe carries it"
-  }
-  assert {
-    condition = (google_secret_manager_secret_iam_member.coordinator_app_key[0].secret_id == var.project_secrets["github-app-key"] &&
-      google_secret_manager_secret_iam_member.coordinator_app_key[0].role == "roles/secretmanager.secretAccessor" &&
-    google_secret_manager_secret_iam_member.coordinator_app_key[0].member == "serviceAccount:fugaro-coordinator@proj-1234.iam.gserviceaccount.com")
-    error_message = "the App key's grant is the accessor on that one container, to the coordinator account and nobody else"
+    condition     = length([for e in one(one(one(google_cloud_run_v2_job.coordinator[0].template).template).containers).env : e if length(coalesce(e.value_source, [])) > 0]) == 0
+    error_message = "the coordinator holds no App key: no entry is taken from a secret, the sweep reads GitHub through the credentials service"
   }
   assert {
     condition = (google_cloud_run_v2_job_iam_member.coordinator_runner[0].role == "projects/proj-1234/roles/fugaroJobRunner" &&
@@ -1526,9 +1518,8 @@ run "coordinator_sweep_reads_bitbucket_through_the_service" {
     error_message = "the sweep is handed the service's URL under the coordinator's own name (F23): FUGARO_CREDENTIALS_SERVICE_URL is the run path's variable, and a sweep that read it would let a run's environment move the root its token is minted at"
   }
   assert {
-    condition = (length(google_secret_manager_secret_iam_member.coordinator_app_key) == 0 &&
-    length([for e in one(one(one(google_cloud_run_v2_job.coordinator[0].template).template).containers).env : e if e.name == "FUGARO_GITHUB_APP_ID" || length(coalesce(e.value_source, [])) > 0]) == 0)
-    error_message = "F24: with no GitHub repository the job carries no App ID, no key mount and no grant to read the key — the sweep mints its read tokens at the credentials service instead"
+    condition     = (length([for e in one(one(one(google_cloud_run_v2_job.coordinator[0].template).template).containers).env : e if e.name == "FUGARO_GITHUB_APP_ID" || length(coalesce(e.value_source, [])) > 0]) == 0)
+    error_message = "F24: with no GitHub repository the job carries no App ID and no key mount — the sweep mints its read tokens at the credentials service instead"
   }
   assert {
     condition = (length(google_cloud_run_v2_service_iam_member.credentials_coordinator) == 1 &&
@@ -1632,39 +1623,6 @@ run "coordinator_job_needs_a_repository" {
   }
 
   expect_failures = [var.coordinator]
-}
-
-run "coordinator_app_key_must_be_a_container_this_run_creates" {
-  command = plan
-
-  module {
-    source = "../../modules/installation"
-  }
-
-  variables {
-    enable_budget = true
-    history = {
-      account_id       = "fugaro-history"
-      job              = "fugarohist"
-      image            = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/history:latest"
-      scheduler_job    = "fugaro-history-sweep"
-      scheduler_region = "us-east1"
-    }
-    coordinator = {
-      account_id       = "fugaro-coordinator"
-      job              = "fugarocoord"
-      image            = "us-east5-docker.pkg.dev/proj-1234/fugaro-base/history:latest"
-      scheduler_job    = "fugaro-coordinator-sweep"
-      scheduler_region = "us-east1"
-      deploy_job       = true
-      firebase_project = "fp-1234"
-      rtdb_url         = "https://fp-1234-default-rtdb.firebaseio.com"
-      github_app_id    = "123456789"
-      repos            = [{ provider = "github", repo = "acme/webapp" }]
-    }
-  }
-
-  expect_failures = [google_secret_manager_secret_iam_member.coordinator_app_key]
 }
 
 run "TestHistoryAccountGrants" {
@@ -3081,7 +3039,6 @@ run "credentials_service_on" {
         [for g in google_secret_manager_secret_iam_member.voice_provider_keys : g.member],
         [for g in google_secret_manager_secret_iam_member.licence_renewal : g.member],
         [for g in google_secret_manager_secret_iam_member.orchestrator_pairing_key : g.member],
-        [for g in google_secret_manager_secret_iam_member.coordinator_app_key : g.member],
       ) : m if m == google_service_account.build_identity[0].member
     ]) == 0
     error_message = "the build identity must hold no secretAccessor on any container: a catalog entry's build reads its git credential from the credentials service, never from a secret the account it runs as may read (IS8, D3330), and a leftover accessor is a reach nothing uses"

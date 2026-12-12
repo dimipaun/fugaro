@@ -1694,32 +1694,18 @@ func TestHistorySchedulerHoldsJobRunnerOnTheJob(t *testing.T) {
 	}
 }
 
-// TestTheCoordinatorJobTakesItsCredentialFromASecretAndNothingElse is P5's
-// third red step ("the plan's generated diff carries no credential material in
-// the job's environment"). The aggregation job's environment is the one place
-// its credential could reach a plan, a `terraform show` and a log line, and
-// the App key is the one credential it holds: its GitHub read is P2's
-// read-only installation token, minted from this key, and its database write
-// is its own account (D194). So the key is a secret_key_ref to the
-// project-wide container and never a value, every other entry is the plain
-// environment ee/coordinator/cli/coordinator.go's sweep requires, and the job runs
-// as the account the Firebase root grants the FP's database admin to — the
-// account and no default Compute account.
+// TestTheCoordinatorJobHoldsNoSecret pins that the aggregation job's
+// environment carries no credential: its git reads go through the credentials
+// service and its database write is its own account (D194), so no entry is a
+// secret_key_ref or a key value, and every entry is the plain environment
+// ee/coordinator/cli/coordinator.go's sweep requires. The job runs as the
+// account the Firebase root grants the FP's database admin to, never a default
+// Compute account.
 //
-// Three of those entries are conditional, and the two facts behind them are
-// what the conditions below pin. The App's ID and the App's key arrive
-// together and only where the sweep reads a GitHub repository (F24): where it
-// reconciles Bitbucket only, it reads through the credentials service's read
-// mint and needs neither — an installation with no GitHub repository has no
-// App to name, and internal/cli/init_firebase.go deploys its job all the same.
-// The service's URL arrives with the service, and it is the coordinator's own
-// variable, never the run path's (F23): a run's environment must not be able
-// to move the root a sweep's token is minted at.
-//
-// Mutation (run, restore): replace the value_source with a literal value — a
-// plan, a `terraform show` and the job's own describe would then carry the
-// App's private key, and this fails on the entry that has no value_source.
-func TestTheCoordinatorJobTakesItsCredentialFromASecretAndNothingElse(t *testing.T) {
+// Two entries are conditional (F24, F23): the App's ID arrives only where the
+// sweep reads a GitHub repository, and the service's URL arrives with the
+// service as the coordinator's own variable, never the run path's.
+func TestTheCoordinatorJobHoldsNoSecret(t *testing.T) {
 	const path = "gcp/modules/installation/coordinator.tf"
 	b, err := fs.ReadFile(FS, path)
 	if err != nil {
@@ -1790,25 +1776,8 @@ func TestTheCoordinatorJobTakesItsCredentialFromASecretAndNothingElse(t *testing
 			t.Errorf("%s: %s carries the App's private key as a plain environment value:\n%s", path, job.name, env)
 		}
 	}
-	if len(mounted) != 1 {
-		t.Errorf("%s: %s mounts %d entries through a secret (%v), want the App key's one", path, job.name, len(mounted), slices.Sorted(maps.Keys(mounted)))
-	}
-	for name, env := range mounted {
-		if name != "FUGARO_GITHUB_APP_PRIVATE_KEY" {
-			t.Errorf("%s: %s mounts %s through a secret: the App key is the one credential this job holds", path, job.name, name)
-		}
-		for _, want := range []string{
-			`(?m)^\s*secret_key_ref\s*\{`,
-			// The project-wide container of the logical name the local
-			// config records (config.GitHubAppKeySecret) — the value the
-			// dynamic block iterates over, never a path.
-			`(?m)^\s*secret\s*=\s*var\.project_secrets\[env\.value\]\s*$`,
-			`(?m)^\s*version\s*=\s*"latest"\s*$`,
-		} {
-			if !regexp.MustCompile(want).MatchString(env) {
-				t.Errorf("%s: %s mounts the App key without %s:\n%s", path, job.name, want, env)
-			}
-		}
+	if len(mounted) != 0 {
+		t.Errorf("%s: %s mounts %v through a secret, want none: the sweep reads git through the credentials service and holds no key", path, job.name, slices.Sorted(maps.Keys(mounted)))
 	}
 	for _, want := range []string{
 		"FUGARO_PROJECT", "FUGARO_FIREBASE_PROJECT", "FUGARO_RTDB_URL",
@@ -1821,18 +1790,9 @@ func TestTheCoordinatorJobTakesItsCredentialFromASecretAndNothingElse(t *testing
 	if len(plain) != 5 {
 		t.Errorf("%s: %s sets %d plain environment values every installation gets (%v), want the five the command reads whatever it reconciles", path, job.name, len(plain), slices.Sorted(maps.Keys(plain)))
 	}
-	// F24: the App's ID and the App's key arrive together, and only where the
-	// sweep reads a GitHub repository. A job whose Bitbucket reads go through
-	// the credentials service and whose repositories are all Bitbucket has
-	// nothing to sign with, so an entry that arrived anyway would mount a
-	// container the installation may not have.
-	for name, want := range map[string]string{
-		"FUGARO_GITHUB_APP_ID":          `local.coordinator_github ? [var.coordinator.github_app_id] : []`,
-		"FUGARO_GITHUB_APP_PRIVATE_KEY": `local.coordinator_github ? [var.coordinator.app_key_secret] : []`,
-	} {
-		if conditional[name] != want {
-			t.Errorf("%s: %s's %s arrives on `for_each = %s`, want `%s`: the App is the sweep's GitHub read's, and an installation with no GitHub repository has no App to name (F24)", path, job.name, name, conditional[name], want)
-		}
+	// F24: the App's ID arrives only where the sweep reads a GitHub repository.
+	if want := `local.coordinator_github ? [var.coordinator.github_app_id] : []`; conditional["FUGARO_GITHUB_APP_ID"] != want {
+		t.Errorf("%s: %s's FUGARO_GITHUB_APP_ID arrives on `for_each = %s`, want `%s` (F24)", path, job.name, conditional["FUGARO_GITHUB_APP_ID"], want)
 	}
 	// And the condition behind them is asked of the repositories, not of the
 	// config: "does the sweep read GitHub" is exactly "is there a github entry

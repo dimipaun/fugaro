@@ -548,15 +548,11 @@ func (s *imagesStage) items(ctx context.Context) (items []imageItem, notes []str
 		items = append(items, imageItem{label: label, kind: kind, src: src, dst: dst})
 		return nil
 	}
-	// F29: the history image is mirrored where this run deploys the history job,
-	// and that is having the Firebase root's outputs and not the flag that used
-	// to be the only way to get them — a no-flag update that has just adopted or
-	// created the database (AB7) reaches the second installation stage with
-	// them. An installation whose config already records the database mirrors
-	// nothing here, as it always did: its history job is composed by the first
-	// apply from the recorded backend, whose image the run that made the
-	// database pushed.
-	if s.e.historyJobOfThisRun() {
+	// The history image is the coordinator's too, and it must match this
+	// release: it is mirrored where this run deploys the history job (F29) and
+	// for every installation that records its database, so a plain update
+	// moves it; only the tag moves, no job is rewritten.
+	if s.e.historyJobOfThisRun() || s.e.budgetDatabaseKnown() {
 		if err := mk("history", "", "fugaro-history", ver, infra.HistoryImagePackage, "latest"); err != nil {
 			return nil, nil, err
 		}

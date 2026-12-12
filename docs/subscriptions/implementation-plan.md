@@ -537,7 +537,7 @@ stays MIT with its own copy of the period helpers.*
     not `ee/`), `images/history_test.go`, `images/build_tags_test.go` (S1.7's scan learns the
     coordinator image's exception);
   - `deploy/terraform/terraform_test.go`
-    (`TestTheCoordinatorJobTakesItsCredentialFromASecretAndNothingElse`), `internal/infra/firebase_test.go`
+    (`TestTheCoordinatorJobHoldsNoSecret`), `internal/infra/firebase_test.go`
     (`TestCoordinatorTfvarsGolden`) and the `internal/infra/tf/cover_*` goldens;
   - a staged workflow change under `docs/pending-workflows/` if the image is split from the history
     image (`.github/workflows/images.yml` builds it; no agent edits `.github/workflows/`).
