@@ -135,6 +135,7 @@
      "internal/cli/init_layer_stage.go",
      "internal/cli/init_policy_migrate.go",
      "internal/cli/update_summary.go",
+     "internal/cli/update_layer_routing.go",
      "internal/cli/update_pin_test.go",
      "docs/design/update-in-flight.md"
     ]
@@ -273,6 +274,7 @@
     "prediction": true,
     "paths": [
      "internal/localcfg/localcfg.go",
+     "internal/localcfg/projectkeys.go",
      "internal/projectpolicy/configmirror.go",
      "internal/projectpolicy/policy.go",
      "internal/projectpolicy/configmirror_test.go",
@@ -446,6 +448,26 @@
    "task": "UL1",
    "needs": "B1",
    "reason": "behaviour: its tests need the fake's updated time and Date header"
+  },
+  {
+   "task": "GM1",
+   "needs": "M0",
+   "reason": "one file: projectkeys.go, the table its key joins"
+  },
+  {
+   "task": "GM1",
+   "needs": "M3",
+   "reason": "one file: localcfg.go"
+  },
+  {
+   "task": "UL2",
+   "needs": "M3",
+   "reason": "the project-config step R14 names"
+  },
+  {
+   "task": "K1",
+   "needs": "CH2",
+   "reason": "the script runs config history"
   },
   {
    "task": "UL2",

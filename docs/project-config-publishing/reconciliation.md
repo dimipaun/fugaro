@@ -130,7 +130,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   requests (CLAUDE.md, "Plugin").
 - **F21. Gap (amended after review).** Version skew. A CLI of the release behind refuses a
   `fugaro/config.yaml` carrying any `sharedForbidden` section, whole, and its publisher replaces a copy
-  it refuses with its own view (O18 of the shared-config design). A broadened `fugaro/config.yaml`
+  it refuses with its own view (O18 of `docs/batch-run-identity/reconciliation.md`). A broadened `fugaro/config.yaml`
   would lock every older teammate out and be overwritten by their next update, and the new CLI would
   then merge that narrow copy as a mass deletion. R13 puts the project's document under a new name.
 - **F22. Gap (found in review).** Budget values and prices travel from the bucket into the policy node:
@@ -145,8 +145,11 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **F24. Gap (found in review).** `scripts/live-checks/lib/fugaro-surface.tsv` is generated from the
   command tree (`TestLiveCheckCLISurface`), so every task that adds a command or flag changes it. A
   conflict in it is resolved by regenerating it (plan §1).
-- **F25. Gap (found in review).** `image refresh` takes its workdir lock through `r.lockWorkdirs`
-  directly (`internal/cli/image_refresh.go`), not through `lockTheDoor`, so UL2 changes that path too.
+- **F25. Gap (found in review; corrected in round 2).** Seven converging paths take the workdir lock
+  through `initRun.lockWorkdirs` (`internal/cli/init.go`): the doors, `apply`, `chainApply`
+  (`chain.go`), the accounts converge, the repository door, repos enrolment and the write publish.
+  `image refresh` takes no lock at all. UL2 takes the lease inside `lockWorkdirs`, so every caller
+  gets it, and adds it to `image refresh`.
 - **F26. Wrong (found in review).** A rewrite of the lease body makes a new generation, and the holder
   judges a takeover by generation alone, so a `Pin` that rewrites the body would read as its own lease
   lost. R16.
@@ -198,16 +201,22 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   unioned with the legacy `fugaro/config.yaml` as today's merge does, and writes the result back into
   `<project>.yaml` (F23). A machine that loses that race adopts the published document: its keys win
   (the bucket is the source of truth), this machine's differing values are listed and its file is
-  kept as a backup beside it, as every settings write already keeps one. No `--force`, nothing asked.
+  kept as a backup beside it, as every settings write already keeps one. It merges with an empty base:
+  a key only this machine has is added and published conditionally, a key both have with different
+  values takes the published value and is listed. No `--force`, nothing asked.
   The layer keeps D854's existing first-run adoption.
 - **R8. A policy node moved mid-update.** The update's policy stage keeps D854's refusal of a moved
   node but does not fail the update: it leaves the policy step owed and prints the one line naming
   `fugaro apply`. Nothing the update pinned changes.
 - **R9. Implicit pull.** Only `fugaro update` (at its plan, R6) and `fugaro config pull` pull. Read
   commands never write, as today (`fugaro settings` writes nothing anywhere).
-- **R10. Agent sessions.** The merging publish inherits each publisher's gate unchanged: refused in a
-  coding agent's session except under the managed gate (D1015(e) still forbids an executable change
-  there). `config status`, `diff`, `history` and `project lease` are reads and run anywhere.
+- **R10. Agent sessions (amended after review).** The merging publish keeps each publisher's gate as it
+  is today: the layer publishes in an agent session except an executable change (D3425); the project
+  document, like the shared config it replaces (`publishSharedConfig` in `internal/cli/init.go`), is
+  never published from any agent session, managed or not, by any path (`apply`, a converge, `update`),
+  and the skip says so in one line naming the command to run in the owner's terminal. D4102 trusts
+  operators, not agent sessions: a managed session that could publish `review_floor` or the Terraform
+  lists would reach the owner's next `update`, which publishes grants with no prompt. `config status`, `diff`, `history` and `project lease` are reads and run anywhere.
   `config pull` writes only this machine's files and is allowed. `config rollback` is a publish.
 - **R11. Settings set during an update.** When the lease is held, a `settings set` whose owed steps
   include a converging step saves the change and leaves the steps owed, in one line naming
@@ -217,14 +226,20 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   from the published node and never from the request. A reader that does not know the member ignores
   it; an older service refuses the unknown act, which fails closed, so no policy version bump.
 - **R13. A new object for the new meaning.** The project document is
-  `fugaro/project-config.yaml`, with its own `version: 1`, read by its own parse: `localcfg.Parse`
-  strict, the shape checks of `checkSharedNode`, and the anchor checks `ParseShared` runs (name, GCP
-  project, bucket, Firebase project), without the forbidden-section list. `fugaro/config.yaml` keeps its
-  meaning for one release: each publish also writes it, unconditionally as today, as `Shared()` of the
-  merged document, so a teammate on the release behind keeps reading it; the new CLI never reads it as
-  merge input after adoption. Its retirement is a later release's task. A refused or oversized
-  published document is never replaced: the publish refuses naming `fugaro config rollback`. The
-  batch opt-in fact (R15 of the shared-config design) becomes an ordinary key: its explicit writers
+  `fugaro/project-config.yaml`, carrying `<project>.yaml`'s own `version` (today 3), never a version of its own (`localcfg.Parse`
+  folds a version-1 or -2 document's legacy lists (`foldLegacyLists`, `foldLegacyMemberAccounts`), so a
+  smaller number would turn operators into admins), read by its own parse: `localcfg.Parse`, the shape checks of `checkSharedNode`, and the anchor checks `ParseShared` runs (name, GCP
+  project, bucket, Firebase project), without the forbidden-section list. The document is written by
+  teammates' CLIs of other releases, so its reader skips a top-level key it does not know and the
+  merge carries it through untouched (CLAUDE.md, "Independent components ignore what they do not
+  know"); only a known key with a bad value refuses. `fugaro/config.yaml` keeps its
+  meaning for one release: each publish also writes it, unconditionally as today, as `Shared()` of
+  `<project>.yaml` after the merge is written back (so derived and shared-only keys such as
+  `base_images`, `build` and `compute_prices` stay in it), so a teammate on the release behind keeps reading it; the new CLI never reads it as
+  merge input after adoption. Its retirement is a later release's task. A document that fails its
+  read on a known key, or is oversized, is never replaced: the publish refuses naming
+  `fugaro config rollback`; a rollback carries the unknown keys of the generation it restores. The
+  batch opt-in fact (R15 of `docs/batch-run-identity/reconciliation.md`) becomes an ordinary key: its explicit writers
   change it as ours, and the merge carries it.
 - **R14. Which `apply` steps take no lease** is an allowlist: the layer, the project document and the
   policy publish. Every other step, including one this list does not know, takes the lease.
@@ -236,6 +251,12 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **R17. A backend with no generations** (`file://`, `mem://`) answers `ReadGeneration` with
   `ErrNoGenerations`; a publish there has no base, writes as today and says so.
 
+- **R18. A publish while an update runs** (the spec's optional warning, found missing in review). When
+  the lease is held, a publish says in one line that an update is running against the generations it
+  pinned and that this change applies at the next update; it waits for nothing.
+- **R19. An update with no lease** (an unmanaged agent session's skip, no state bucket, a non-busy
+  acquire error that warns and goes on): the update still reads and applies the pinned bytes and names
+  their generations in its summary; only the record in the lease is skipped.
 ## 7. Open tensions and open items
 
 - **Tensions.** None open. T1 (D4098 against the 2026-12-09 ruling) was asked and settled by D4099.
@@ -278,3 +299,4 @@ Block Checks 1180–1189; 1180–1182 used, owner-run.
 - **U4.** That no field of `<project>.yaml` holds a secret value (the design says names only, as
   `project_secrets` and `workflow_secrets` do). M0's table test checks every field's type and
   comment; a field that does hold one is personal.
+
