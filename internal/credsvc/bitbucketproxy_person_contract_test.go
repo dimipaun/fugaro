@@ -48,7 +48,7 @@ func TestPersonProxyContractEveryClientShape(t *testing.T) {
 	s, up, _ := personProxySvc(t)
 	repoPath := "/2.0/repositories/" + testBitbucketRepo
 	commit := strings.Repeat("c", 40)
-	json := func(body string) proxyAnswer {
+	jsonAnswer := func(body string) proxyAnswer {
 		return proxyAnswer{header: http.Header{"Content-Type": {"application/json"}}, body: []byte(body)}
 	}
 	up.mu.Lock()
@@ -56,33 +56,35 @@ func TestPersonProxyContractEveryClientShape(t *testing.T) {
 		p := r.URL.Path
 		switch {
 		case p == repoPath:
-			return json(`{"is_private":true,"mainbranch":{"name":"master"}}`)
+			return jsonAnswer(`{"is_private":true,"mainbranch":{"name":"master"}}`)
 		case strings.HasSuffix(p, "/refs/branches"):
 			name := strings.Trim(strings.TrimPrefix(r.URL.Query().Get("q"), "name="), `"`)
 			if name == "gone" {
-				return json(`{"values":[]}`)
+				return jsonAnswer(`{"values":[]}`)
 			}
-			return json(`{"values":[{"name":"` + name + `","target":{"hash":"` + commit + `"}}]}`)
+			return jsonAnswer(`{"values":[{"name":"` + name + `","target":{"hash":"` + commit + `"}}]}`)
 		case strings.Contains(p, "/commit/"):
-			return json(`{"hash":"` + commit + `"}`)
+			return jsonAnswer(`{"hash":"` + commit + `"}`)
 		case strings.HasSuffix(p, "/src/master/paged/") && r.URL.Query().Get("page") == "":
-			return json(`{"values":[{"path":"paged/a","type":"commit_file","size":4}],"next":"` + s.http.URL + BitbucketProxyPrefix + "2.0/repositories/" + testBitbucketRepo + `/src/master/paged/?pagelen=100&max_depth=100&page=2"}`)
+			return jsonAnswer(`{"values":[{"path":"paged/a","type":"commit_file","size":4}],"next":"https://api.bitbucket.org/2.0/repositories/` + testBitbucketRepo + `/src/master/paged/?pagelen=100&max_depth=100&page=2"}`)
 		case strings.HasSuffix(p, "/src/master/paged/"):
-			return json(`{"values":[{"path":"paged/b","type":"commit_file","size":4}]}`)
+			return jsonAnswer(`{"values":[{"path":"paged/b","type":"commit_file","size":4}]}`)
 		case strings.Contains(p, "/src/") && strings.HasSuffix(p, "/docs/"):
-			return json(`{"values":[{"path":"docs/a.md","type":"commit_file","size":4}]}`)
+			return jsonAnswer(`{"values":[{"path":"docs/a.md","type":"commit_file","size":4}]}`)
 		case strings.Contains(p, "/src/") && strings.HasSuffix(p, "/"):
-			return json(`{"values":[{"path":"fugaro.yaml","type":"commit_file","size":4},{"path":"docs","type":"commit_directory"}]}`)
+			return jsonAnswer(`{"values":[{"path":"fugaro.yaml","type":"commit_file","size":4},{"path":"docs","type":"commit_directory"}]}`)
 		case strings.HasSuffix(p, "/missing.yaml"), strings.Contains(p, "/src/gone/"):
 			return proxyAnswer{status: http.StatusNotFound}
 		case strings.Contains(p, "/src/"):
 			return proxyAnswer{header: http.Header{"Content-Type": {"text/plain"}}, body: []byte("data")}
 		case strings.HasSuffix(p, "/pullrequests"):
-			return json(`{"values":[{"id":3,"created_on":"2026-01-02T03:04:05Z"},{"id":2,"created_on":"2026-01-01T03:04:05Z"}]}`)
+			return jsonAnswer(`{"values":[{"id":3,"created_on":"2026-01-02T03:04:05Z"},{"id":2,"created_on":"2026-01-01T03:04:05Z"}]}`)
 		case strings.HasSuffix(p, "/pullrequests/3"):
-			return json(`{"id":3,"state":"OPEN","title":"t","source":{"branch":{"name":"b"}},"destination":{"branch":{"name":"master"}}}`)
+			return jsonAnswer(`{"id":3,"state":"OPEN","title":"t","source":{"branch":{"name":"b"}},"destination":{"branch":{"name":"master"}}}`)
+		case strings.HasSuffix(p, "/pullrequests/3/comments") && r.URL.Query().Get("page") == "":
+			return jsonAnswer(`{"values":[{"id":2,"content":{"raw":"a"},"user":{"uuid":"{u}"},"created_on":"2026-01-02T03:04:05Z"}],"next":"https://api.bitbucket.org/2.0/repositories/` + testBitbucketRepo + `/pullrequests/3/comments?pagelen=100&page=2"}`)
 		case strings.HasSuffix(p, "/pullrequests/3/comments"):
-			return json(`{"values":[{"id":1,"content":{"raw":"hi"},"user":{"uuid":"{u}"},"created_on":"2026-01-02T03:04:05Z"}]}`)
+			return jsonAnswer(`{"values":[{"id":1,"content":{"raw":"hi"},"user":{"uuid":"{u}"},"created_on":"2026-01-02T03:04:05Z"}]}`)
 		}
 		return proxyAnswer{status: http.StatusNotFound}
 	}
@@ -145,8 +147,7 @@ func TestPersonProxyContractEveryClientShape(t *testing.T) {
 
 func mustRequest(t *testing.T, r personSent) *http.Request {
 	t.Helper()
-	u := &url.URL{Path: r.path, RawQuery: r.query.Encode()}
-	req, err := http.NewRequest(r.method, u.String(), nil)
+	req, err := http.NewRequest(r.method, r.path+"?"+r.query.Encode(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

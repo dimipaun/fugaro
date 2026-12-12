@@ -4,14 +4,15 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
 
 // personProxyPrefix is where the credentials service proxies Bitbucket
 // (credsvc.BitbucketProxyPrefix, spelled here because credsvc imports this
-// package), followed by the REST root the service forwards to.
-const personProxyPrefix = "/v1/bitbucket/proxy/2.0"
+// package); the request's own path, "/2.0/...", follows it.
+const personProxyPrefix = "/v1/bitbucket/proxy"
 
 // personProxyMark and personProxyIdentity are credsvc.HeaderPersonProxy and
 // credsvc.HeaderPersonIdentity: the first marks the call as a person's read,
@@ -35,10 +36,15 @@ func PersonProxy(serviceURL, workspace, slug string, idToken func(context.Contex
 		return nil, err
 	}
 	c := serviceReadClient(hc)
-	c.Transport = personTransport{base: c.Transport}
+	svc, err := url.Parse(strings.TrimSuffix(serviceURL, "/") + personProxyPrefix)
+	if err != nil {
+		return nil, err
+	}
+	c.Transport = personTransport{base: c.Transport, service: svc}
+	// BaseURL stays Bitbucket's own, so a next link on api.bitbucket.org passes
+	// PagePath while the transport sends every request to the service alone.
 	p, err := New(Options{
 		Workspace: workspace, Slug: slug, TokenSource: idTokenSource(idToken), HTTP: c,
-		BaseURL: strings.TrimSuffix(serviceURL, "/") + personProxyPrefix,
 	})
 	if err != nil {
 		return nil, err
@@ -64,10 +70,18 @@ func (f idTokenSource) Token(ctx context.Context, _ time.Duration) (string, time
 
 // personTransport adds what the provider's Authorization does not carry: the
 // copy of the token a front end cannot replace, and the mark of a person's read.
-type personTransport struct{ base http.RoundTripper }
+type personTransport struct {
+	base    http.RoundTripper
+	service *url.URL // the service's URL with the proxy prefix
+}
 
 func (t personTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
+	u := *r.URL
+	u.Scheme, u.Host = t.service.Scheme, t.service.Host
+	u.Path = t.service.Path + r.URL.Path
+	u.RawPath = t.service.EscapedPath() + r.URL.EscapedPath()
+	r.URL, r.Host = &u, ""
 	if id, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		r.Header.Set(personProxyIdentity, id)
 	}
