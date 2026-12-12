@@ -350,9 +350,7 @@ var grantRules = map[string]map[string]who{
 		// step logs need (B6): a build that names a user-specified service
 		// account is written to Cloud Logging as that account, and the role
 		// is project-wide because Cloud Logging offers the write no narrower
-		// — appending entries, and nothing else. The per-repository build
-		// account the identity replaces held the same role at the same level
-		// (modules/repo/build.tf's `build` row).
+		// — appending entries, and nothing else.
 		"roles/logging.logWriter":                 toAccounts | toBuildIdentity,
 		"roles/serviceusage.serviceUsageConsumer": toPeople | toAccounts,
 	},
@@ -383,16 +381,12 @@ var grantRules = map[string]map[string]who{
 		// holds it to this run's signer and to nothing else, the way the
 		// orchestrator's and the mobile service's bits are held to theirs.
 		customKey + "fugaroTokenMinter": toPeople | toOrchestrator | toMobile | toCredentials,
-		// The operators' actAs on the accounts a build runs as. Two module
-		// sites hold it now: the per-repository build account
-		// (modules/repo/build.tf's operator_build, on google_service_account
-		// .build) and — since B6 moved the catalog build onto the project's
-		// build identity — that identity (modules/installation/
-		// build_identity.tf's operator_build_identity, on the literal account
-		// path). Both are people acting as an account of the installation's
-		// own, which is this row's own kind; the account the role is on is
-		// what the module's literal spelling pins, since this table sees only
-		// the member.
+		// The operators' actAs on the account a build runs as: the project's
+		// build identity (modules/installation/build_identity.tf's
+		// operator_build_identity, on the literal account path). People acting
+		// as an account of the installation's own is this row's kind; the
+		// account the role is on is what the module's literal spelling pins,
+		// since this table sees only the member.
 		"roles/iam.serviceAccountUser": toPeople | toAccounts,
 		// The build identity's own OpenID token minting, on ITSELF: Cloud Build
 		// serves a build's ID token from its metadata server only to a
@@ -511,17 +505,16 @@ var grantRules = map[string]map[string]who{
 		"roles/storage.objectViewer": toPeople | toAccounts | toCoordinator | toIntake | toReports | toLicence | toOrchestrator | toBuildIdentity,
 	},
 	"google_artifact_registry_repository_iam_member": {
-		// toBuildIdentity carries the three roles the per-repository build
-		// account held for the same reasons before B6: the writer and the tag
-		// mover on the ONE shared registry, where the project's build identity
-		// pushes every catalog image and moves its tags (its write already
-		// reads what it pushes), and the reader a build's own pulls need —
+		// toBuildIdentity carries the three roles a catalog build needs:
+		// the writer and the tag mover on the ONE shared registry, where the
+		// project's build identity pushes every catalog image and moves its
+		// tags (its write already reads what it pushes), and the reader a
+		// build's own pulls need —
 		// fugaro-base and the ghcr remote, because a Cloud Build step pulls
 		// its image as the build's account: the credential step's own image is
 		// the installation's base image, the derived build's step image and
 		// its FROM come through the ghcr remote, and a D2305 entry's smoke
-		// stage pulls the base it pinned. That is modules/repo/build.tf's
-		// build_base and build_ghcr, and B6 moved them with the account. No
+		// stage pulls the base it pinned. No
 		// other registry row widens for this principal: the identity reads a
 		// repository's own registry through no grant, which is B6's "nothing
 		// wider".
@@ -563,8 +556,8 @@ var grantRules = map[string]map[string]who{
 		// Cloud Build resolves AvailableSecrets as the account the build runs
 		// as, which is the project's identity now, and the containers it reads
 		// are the repositories' own — one grant per repository whose entries
-		// this project's catalog builds, exactly the secrets the repository's
-		// own build account read (modules/repo/build.tf's build grant).
+		// this project's catalog builds, the repository's
+		// provider secrets.
 		//
 		// toOrchestrator is P5.1e's row and the only one the resident
 		// orchestrator has here: a cloud consumer verifies the phone's tag, the
@@ -640,21 +633,6 @@ var grantRules = map[string]map[string]who{
 	// pull, are in the artifact registry row below, added there deliberately
 	// by the task that granted them (B6), and they are the whole of what this
 	// principal holds outside this bit.
-	//
-	// B4.4 puts one more account on this row: a repository's build account,
-	// which B4.3's build route serves and which without the invoker bit has no
-	// way to reach the credential the service mints for a build. It is the one
-	// paragraph of this row that names no kind of its own, and it is admitted
-	// as toAccounts, because no kind could name it: a build account's ID is
-	// fugaro-b-<readable>-<8 hex>, the shape a job account's is under the same
-	// regex (fugaroAccount accepts both through jobAccountID), so a plan's
-	// member string does not say which of the two it is. A toBuildAccount kind
-	// would have to be carried by every row the build account's own grants use
-	// — the secret accessor, the registry roles, the two bucket reaches — and
-	// it would then accept exactly what toAccounts accepts: a second name for
-	// a membership and not a classification. The build account's cell here is
-	// pinned in TestGrantRulesPinnedCells; the grant itself is inert until
-	// B4.5 reads from the service.
 	"google_cloud_run_v2_service_iam_member": {
 		// toOrchestrator is Q13's cell, reversed on the owner's approval of
 		// 2026-11-17 (F19 and O2 of docs/forge-labels; E16 of
@@ -894,14 +872,9 @@ const VerifierAccountID = "fugaro-verifier"
 // else of this installation's, so a grant this table does not carry for a
 // build identity is a widening nobody announced.
 //
-// It is a build identity and not a repository's build account
-// (gcp.BuildServiceAccountID, derived per repository): the per-repository one
-// dies with the repository's root while a catalog entry may name repositories
-// whose root is gone (M2), which is the whole of why this account exists.
-// The two are different names on purpose — `fugaro-build-identity` against the
-// derived `fugaro-b-<slug>-<hash>` — so a plan can never confuse one for the
-// other, and this constant is pinned to internal/infra's by
-// TestCoverNamesAreTheCodes.
+// It is the project's build identity, which outlives every repository whose
+// root is gone while a catalog entry may still name it (M2). This constant is
+// pinned to internal/infra's by TestCoverNamesAreTheCodes.
 //
 // The ID is a LITERAL in the module (build_identity.tf's account_id) and a
 // constant here, which is the verifier's own arrangement: the address is a fact
@@ -5304,11 +5277,9 @@ type checkSpec struct {
 // builds start FROM. It decodes as the job does (internal/cli's catalogCheckSpec
 // reader; infra.CatalogCheckJobSpec is the writer, with the same tags).
 //
-// No account is read here any more (D3815, D3817): the document carries no
-// per-repository build account — every build the job submits runs as the
-// project's build identity — and a check that read "" would warn about a value
-// nothing writes. The identity's own grant is what the installation's tables
-// hold (the project account, not one of these).
+// No account is read here: the document carries none, every build the job
+// submits runs as the project's build identity, whose grants are the
+// installation's tables, not this document's.
 type catalogCheckSpec struct {
 	BaseImages map[string]string `json:"base_images"`
 }
