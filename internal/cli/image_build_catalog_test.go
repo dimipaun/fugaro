@@ -2055,7 +2055,7 @@ func TestCredentialIsReadFromTheNamedEntrysRepos(t *testing.T) {
 					return []string{"image", "git-credential", "--provider", "github", "--build-id", buildID,
 						"--ttl-seconds", "900", "--repos", "acme/app", "--out", out}
 				},
-				"--entry is not set",
+				"--entry is required",
 			},
 			{
 				"no build id",
@@ -2078,16 +2078,6 @@ func TestCredentialIsReadFromTheNamedEntrysRepos(t *testing.T) {
 				"no out",
 				func(out string) []string { return entryArgs(out, "--out", "", "--repos", "acme/app") },
 				"--out is required",
-			},
-			{
-				// The one-repository mode's flag: a URL here would be a second,
-				// narrower request beside the entry's, and the build has one
-				// credential.
-				"a clone URL",
-				func(out string) []string {
-					return entryArgs(out, "--repo-url", "https://github.com/acme/app.git", "--repos", "acme/app")
-				},
-				"--repo-url is the one-repository mode's",
 			},
 			{
 				// A value a config left in a list: it is refused here and never

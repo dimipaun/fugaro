@@ -1202,8 +1202,7 @@ func (t catalogTarget) source() config.Entry {
 // BuildServiceAccountEmail is empty, which is what a repository the catalog
 // covers has today: infra empties it for a repository with no derived image of
 // its own (infra.Repo), and a catalog build runs as the project's own build
-// identity (B6, D2301), so the account resolveGitSecretID would compare a grant
-// against is not this build's.
+// identity (B6, D2301).
 func (t catalogTarget) repoSpec() infra.RepoSpec {
 	rs := infra.RepoSpec{
 		Name:        t.spec.Repo,
