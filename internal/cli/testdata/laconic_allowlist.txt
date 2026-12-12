@@ -280,7 +280,7 @@
 "the state bucket still holds repository state (%s; only *.tfstate objects count, not locks): run fugaro update --forget for each repository first"
 "Terraform no longer manages the installation; nothing else was destroyed. Restore the backed-up local config and redeploy each job with the M4 binary."
 "--coordinator opts the installation in to the coordinator's aggregation job, whose account the Firebase root grants the database's admin: it needs --firebase-project (fugaro update --firebase-project <id> --coordinator)"
-"--coordinator is not covered by any flag this run takes: the opt-in creates an account that holds the Firebase project's database admin and a job that holds the GitHub App's key, so it is confirmed at a real terminal"
+"--coordinator is not covered by any flag this run takes: the opt-in creates an account that holds the Firebase project's database admin, so it is confirmed at a real terminal"
 "--coordinator opts the installation in to the coordinator's aggregation job, which is an apply of the installation's own root: it excludes --repo (run fugaro update --firebase-project <id> --coordinator for the installation)"
 "--provision-batch provisions the installation's Batch compute backend, which is an apply of the installation's own root: it excludes --repo (run fugaro setup --provision-batch for the installation, then fugaro update for the repository)"
 "these values are ungated: no discovery or readiness check ran, so every workflow has deploy_job = true (and so does the check), its job uses the new image path (which may not be built yet), and its account gets the new display name (an adopted bootstrap account would be renamed); adopt a repository through fugaro update, not by applying these"

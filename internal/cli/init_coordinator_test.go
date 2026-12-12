@@ -9,7 +9,7 @@ import (
 
 // The coordinator's aggregation job is the owner's opt-in (coordinator plan
 // P5; the security review's MAJOR-1): its account holds the Firebase project's
-// database admin and its job holds the GitHub App's key, so nothing creates
+// database admin, so nothing creates
 // either until the owner runs fugaro update --firebase-project <id>
 // --coordinator at a terminal, and the opt-in is then recorded so later runs
 // keep it.
