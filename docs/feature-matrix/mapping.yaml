@@ -340,6 +340,8 @@ excluded:
     reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
   - spec: command-lists
     reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
+  - spec: fence-egress
+    reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
   - spec: workspace-pattern-enrolment
     reason: "Planned and not built: nothing a user can run yet; it joins a feature when it ships."
   - spec: c39-review-identity
