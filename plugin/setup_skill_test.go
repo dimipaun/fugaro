@@ -335,7 +335,7 @@ func TestSetupSkillContent(t *testing.T) {
 			"own terminal", "## 8. `agent.recipe`", "Only the people the user names", "list only the people the user names", "recommend asking the user for a number", "fugaro routing ls", "Ask the user whether the repository is public", "never from CODEOWNERS",
 		},
 		"skills/setup/reference/validation.md": {
-			"root-scan", "managed-settings-dir", "mise-cache-dir", "runs the repository's code", "Don't have the token put into your own environment", "visible to the repository's code in the build and to every command your agent runs",
+			"root-scan", "managed-settings-dir", "mise-cache-dir", "runs the repository's code", "A catalog build mounts no secret",
 			// The entry's build is the cloud one, and its smoke checks are the
 			// contract the images skill's build keeps; the repository's own
 			// tree is never what it builds.

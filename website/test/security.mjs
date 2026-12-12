@@ -186,7 +186,7 @@ const REPORTING_ID = 'reporting-a-vulnerability'
  * Re-derived 2026-11-09: B1.10's `What a proxied Bitbucket run reaches` bullet, which states
  * what the Bitbucket git proxy narrows (one repository, the run's own branch and pull requests,
  * the run's life), that the agent can act as the run at it, and what the run still holds (the
- * job's mounted token until the flip, the build account's own copy until S4), took the section
+ * job's mounted token until the flip, a build holds no copy), took the section
  * from 244 words to 303. The ceiling is the section's own count with a few words of room, and
  * the section still renders as seven bullets, which is what the brief's "at most about 8 short
  * bullets" is about.

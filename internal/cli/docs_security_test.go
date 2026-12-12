@@ -532,7 +532,7 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		// not every identity.
 		"the only Fugaro runtime identity with access to model credentials",
 		"not the only identity with access to Secret Manager",
-		"the build service account",
+		"the project's build identity holds none",
 		// Owners read every secret; an Editor does not read one of its own.
 		// roles/editor carries secretmanager.secrets.getIamPolicy and delete
 		// but not secretmanager.versions.access, so an Editor's own read is a
@@ -664,46 +664,16 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"a shared project job's run, a review job, a launcher and a person are each refused",
 		"a shared job's run carries none at all",
 		"Version 1 of the call",
-		// S4 (B4.6). A build's credential step fetches from the service, and
-		// the claim that matters is D2076's: what moves is where the build
-		// reads the value, not what a Dockerfile can reach — the service
-		// hands the build its repository's own token, and the value lands in
-		// the volume the build step reads, exactly where BuildKit's mounted
-		// secret was. Pinned separately from S3's sentences, because a reader
-		// who takes "the build fetches from the service" as a narrowing
-		// concludes that a Dockerfile can no longer read the token, which
-		// D2076 (a) does not do.
-		"**A build's credential step fetches from the service when its environment names it, and the reach does not change (S4, D2076 (a), D2077).**",
-		"asks the service's build route for the git credential and for every workflow build secret the build mounts",
-		// The wiring the review found missing: the tree carries the fetch in
-		// the step and the request builder, and no request it submits is
-		// given an address, so a repository's build reads its mounts today, and
-		// a switched repository's check job fetches its clone credential. Pinned, because a reader who takes "the build fetches"
-		// as the tree's behaviour would conclude the mount is already unused.
-		"**No repository's build is handed that address on this tree**",
-		"a repository's build therefore still reads its mounts",
-		// The check job runs as the same account (E3), so it fetches the same
-		// way: pinned, because a reader who takes "builds" to mean the image
-		// build alone would think the daily check never fetches.
-		"the daily image-check job, which runs as that same account",
-		"asks the same route for its clone credential when it is handed the address",
-		"the value lands in the volume the build step reads",
-		"a Dockerfile reaches it exactly as it did through BuildKit's mounted secret",
-		// The copy the fetch does not remove: the build account's accessor
-		// and the request's own `availableSecrets` entries are what B4.9's
-		// flip takes.
-		"**And the build account has not given its copy up yet.**",
-		"the build account keeps its `secretAccessor`",
-		"`availableSecrets`",
-		"until the class `build` comes back",
-		// The two classes do not read alike: the git credential's fetched
-		// value is the one the clone uses, while a workflow build secret's
-		// mount is what reaches the Dockerfile until the flip drops the
-		// `availableSecrets` entry the build step prefers over the fetched
-		// file. Pinned because the blanket "the fetched value wins" the first
-		// draft carried was wrong for the second class.
-		"**The git credential's fetched value wins over the mounted one**",
-		"**a workflow build secret's mounted value wins until B4.9**",
+		// A catalog build runs as the project's build identity, holds no
+		// secret and fetches its credential from the service's build route.
+		// Pinned, because the older text had a repository's build account
+		// keep a copy a Dockerfile could read.
+		"**A build's credential step fetches from the service, and holds no secret of its own.**",
+		"**asks the service's build route for the git credential**",
+		"which holds no `secretAccessor`",
+		"On Bitbucket it is given a proxy grant and no token.",
+		"**Only Fugaro's own clone step reads the credential**",
+		"the entry's Dockerfile is handed the checkout, never the credential",
 		// The invariant, spelled as the code enforces it.
 		"an OAuth token is only ever sent to Anthropic's own endpoint",
 		// Unreachable halts rather than falls back (D143) — and the claim is
@@ -910,14 +880,8 @@ func TestSecurityMdNamesTheCredentialsServicesKnownLimits(t *testing.T) {
 		// runner fetches them" as the whole story would conclude a switched
 		// job no longer holds one.
 		"the read leaves the job only for a name `fugaro update` has copied",
-		// S4's own limit (B4.6): the build's fetch is wired and reached by no
-		// repository's build, so the build's read is still the mount's;
-		// and the copy the flip ends is still there — the build account keeps
-		// its accessor on the git secret and on the workflow build secrets,
-		// and the request keeps the `availableSecrets` entries.
-		"a repository's build still reads its mounts on this tree",
-		"nothing hands a repository's build request the URL",
-		"the build's own copy of the git credential and of the workflow build secrets is still there",
+		"**a catalog build holds no copy of the credential.**",
+		"a rotation reaches no build",
 		// KS4's own limit (D3003, R11): the service checks the route for
 		// every caller, and the cap is still the gateway's, so a call an
 		// agent builds itself and posts to the provider route directly is
@@ -1021,24 +985,14 @@ func TestSecurityMdStatesTheBitbucketGitProxy(t *testing.T) {
 		"no credential of its own",
 		// D462's reach ends for a proxied repository: the run's own traffic
 		// carries no token, and the flip has landed -- the list names the token
-		// -- so the mount and the accessor are gone too. What is left is the
-		// build account's copy, and every repository the node does not proxy.
+		// -- so the mount and the accessor are gone too. What is left is every repository the node does not proxy.
 		"config.ProxiedGitSecretNames",
 		"names `bitbucket-token`",
 		"reads no token at all",
 		"holds no `secretAccessor` on the token",
-		// The build account's copy until S4 — and B4.6's half of the same
-		// fact: the read is the service's once the step is handed the
-		// address, this tree hands one to no repository's build (a switched
-		// repository's check job is handed one for its clone),
-		// the service hands the build this repository's own token when it is
-		// asked, and what the flip ends is the accessor and the mounted copy
-		// rather than the reach (D2076 (a)).
-		"build account still holds the token",
-		"until S4",
-		"hands one to no repository's build**",
-		"the service hands the build this repository's own token",
-		"what the flip ends is the account's accessor and the mounted copy, not the reach",
+		// A build holds no Bitbucket token: it is answered a proxy grant.
+		"**A build holds no Bitbucket token.**",
+		"answers a Bitbucket build with a proxy grant and no token",
 		// The three token types (T14 of docs/bitbucket-token-types, D2350,
 		// D2355): the bundle holds any mix, the narrowest covering one serves
 		// each request, a reader of this page has to know that coverage is not
