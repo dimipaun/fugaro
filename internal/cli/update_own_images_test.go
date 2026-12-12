@@ -287,3 +287,22 @@ func TestUpdateRepoWithOwnerNameSaysTheFix(t *testing.T) {
 		}
 	}
 }
+
+// An installation that already records its database reaches no stage that
+// adopts or creates one, yet its coordinator runs the history image: a plain
+// update moves the tag to this release's image, so a coordinator never runs a
+// release behind the root that deploys it.
+func TestUpdateMovesTheHistoryImageOfAConvergedInstallation(t *testing.T) {
+	r := newConvergeRig(t, v7Node())
+	r.src.publishLayer("dimipaun/fugaro-history", convergePrev, "history of "+convergePrev)
+	prev := r.holdAsCopied(t, convergePrev)
+	run := startRunInFlight(t, r)
+
+	convergeOn(t, r, nil)
+
+	now := r.dst.tags[historyTag]
+	if now == prev || now == "" {
+		t.Fatalf("history:latest is %q, still the previous release's image %s", now, prev)
+	}
+	run.laterWrites(t, r)
+}
