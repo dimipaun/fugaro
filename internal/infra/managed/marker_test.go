@@ -2560,7 +2560,6 @@ var runAccountGrants = setOf(
 	// member is the module's own created account, which this test reads as an
 	// expression and never as a set to resolve.
 	`google_storage_bucket_iam_member | "roles/storage.objectViewer" | bucket=google_storage_bucket.runs.name | google_service_account.coordinator[0].member | for_each= | perms=`,
-	`google_secret_manager_secret_iam_member | "roles/secretmanager.secretAccessor" | secret_id=var.project_secrets[var.coordinator.app_key_secret] | google_service_account.coordinator[0].member | for_each= | perms=`,
 	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=var.credentials_service.service | google_service_account.coordinator[0].member | for_each= | perms=`,
 
 	// The workspace's read of this member's ledger (W7,

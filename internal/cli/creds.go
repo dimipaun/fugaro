@@ -1250,9 +1250,9 @@ func credsDisabledRefusal(id, did string) error {
 // pasted value can land in (the rule `fugaro secrets set`'s own name check
 // follows), and nothing this command prints may carry a value.
 func credsNameRefusal() error {
-	return userErr("the NAME must be a credential the credentials service holds: %s (the project's Anthropic API key, tier B), %s (the default Claude account's OAuth token, tier A), %s<account> for a named account, where <account> is a Claude account name (lower case, at most %d characters), %s (the upstream Bitbucket token), %s (the project's provider credential), or the review-signing names %s and %s<account>%s, which --generate writes. The provider credential's value is %s. Nothing was read and nothing was written",
+	return userErr("the NAME must be a credential the service holds: %s, %s, %s<account> (up to %d characters), %s, %s, %s or %s<account>%s",
 		config.AnthropicSecret, config.ClaudeOAuthToken, config.ClaudeOAuthTokenPrefix, config.MaxClaudeAccountNameLen, config.BitbucketSecret, config.ProviderKeySecret,
-		config.ReviewSigningKeySecret(config.DefaultClaudeAccount), config.ClaudeOAuthTokenPrefix, config.ReviewSigningKeySuffix, providerShape)
+		config.ReviewSigningKeySecret(config.DefaultClaudeAccount), config.ClaudeOAuthTokenPrefix, config.ReviewSigningKeySuffix)
 }
 
 // keyCredentialDeclarationRefusal is the refusal a name of the key credential
@@ -1727,7 +1727,7 @@ func validateBundleValue(raw []byte, kind credsvc.Kind) error {
 	}
 	switch {
 	case bytes.ContainsAny(raw, "\r\n"):
-		return userErr("the value spans several lines: every credential the bundle holds is one line, except the GitHub App's key, which is a PEM and is set with fugaro creds set %s < PATH-TO-THE-KEY-FILE", config.GitHubAppKeySecret)
+		return userErr("the value spans several lines: only the GitHub App's key does, set with fugaro creds set %s < KEY-FILE", config.GitHubAppKeySecret)
 	case len(bytes.TrimSpace(raw)) != len(raw):
 		return userErr("the value starts or ends with whitespace, most likely a copy-and-paste slip")
 	}

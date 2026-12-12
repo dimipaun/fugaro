@@ -103,9 +103,6 @@
     "githubapp": [
       "internal/cli/githubapp*.go"
     ],
-    "gitsecret": [
-      "internal/cli/gitsecret*.go"
-    ],
     "history": [
       "internal/cli/history*.go"
     ],

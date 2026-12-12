@@ -28,7 +28,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/infra/managed"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/mirror"
 	"github.com/dimipaun/fugaro/internal/testutil"
+	"golang.org/x/oauth2"
 )
 
 const (
@@ -166,6 +168,7 @@ func newInitRig(t *testing.T) *initRig {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	stubHistoryMirror(t)
 	r.setPlan(t, change("module.installation.google_storage_bucket.runs", "create"))
 	r.script["plan"] = map[string]any{"exit": 2}
 	r.script["output"] = map[string]any{"stdout": outputsJSON(t)}
@@ -2147,4 +2150,32 @@ func TestPrintCeilingDoesNotCarryGovernanceInAnUntaggedBuild(t *testing.T) {
 			}
 		})
 	}
+}
+
+// stubHistoryMirror gives a rig the registry the images stage's history copy
+// needs: a plain update mirrors history:latest for every installation that
+// records its database, and a rig's endpoints are an emulator's, which the real
+// copier refuses. The destination already holds it, so a rig owes no copy to a person's terminal. A test that rigs its own mirror replaces this one.
+func stubHistoryMirror(t *testing.T) {
+	t.Helper()
+	src, dst := newImagesRegistry(t), newImagesRegistry(t)
+	old := newMirror
+	newMirror = func(ctx context.Context, lc *localcfg.Config, allow []string) (*mirror.Mirror, error) {
+		src.publish("dimipaun/fugaro-history", Version)
+		for d, mt := range src.types {
+			if mt == "application/vnd.oci.image.manifest.v1+json" {
+				dst.mans[d], dst.types[d], dst.tags[initProject+"/fugaro-base/history:latest"] = src.mans[d], mt, d
+			}
+		}
+		return &mirror.Mirror{
+			Token: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "user-token"}), Allow: allow,
+			Endpoint: func(h string) string {
+				if h == "ghcr.io" {
+					return src.srv.URL
+				}
+				return dst.srv.URL
+			},
+		}, nil
+	}
+	t.Cleanup(func() { newMirror = old })
 }
