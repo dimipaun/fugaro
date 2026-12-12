@@ -2,10 +2,13 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"os"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
@@ -38,12 +41,13 @@ import (
 // spelling of any of them lives here.
 //
 // It touches nothing in the installation's cloud: no write, no plan, no apply,
-// no bucket, no job — which is what makes it safe while runs are in flight, and
-// why it sits before the first stage. Its two reads are the ones the catalog's
-// own validation cannot do without: the entry's repository, through the same
+// no job — which is what makes it safe while runs are in flight, and why it
+// sits before the first stage. Its reads are the ones the catalog's own
+// validation cannot do without: the entry's repository, through the same
 // read-only credential seam the catalog build reads a Dockerfile with
 // (repoProviderEnv, and the environment it hands the provider), and the
-// published policy node that seam resolves the credential's secret against. A
+// published policy node that seam resolves the credential's secret against,
+// plus a read-only lookup of the entry's build record in the runs bucket. A
 // read that cannot be made is one warning line and never the run's failure: an
 // update that stopped here would be the failure this stage exists to remove.
 //
@@ -100,6 +104,7 @@ func (e *initEngine) guardCatalogEntries(ctx context.Context) {
 		return
 	}
 	g := &catalogGuard{e: e, src: src, opens: map[string]gitprov.Opener{}}
+	defer g.closeRecords()
 	for _, ent := range e.lc.ImageCatalog.Entries {
 		g.check(ctx, ent)
 	}
@@ -113,6 +118,12 @@ type catalogGuard struct {
 	e     *initEngine
 	src   []byte
 	opens map[string]gitprov.Opener
+
+	// rb is the runs bucket the build records are read from, opened on the
+	// first entry that resolves; recTried keeps a bucket that would not open
+	// from being tried again per entry.
+	rb       *blobx.Bucket
+	recTried bool
 }
 
 // check judges one entry the way the build does, and says what it found.
@@ -150,8 +161,9 @@ func (g *catalogGuard) check(ctx context.Context, ent config.Entry) {
 	// The entry the guard resolves, with its context dropped (the file's own
 	// note above): what is judged is the ref and the definition.
 	probe := guardEntry(ent)
-	_, err := catalog.Resolve(ctx, open, r.Provider, probe)
+	res, err := catalog.Resolve(ctx, open, r.Provider, probe)
 	if err == nil {
+		g.copyBehind(ctx, ent, res.Commit)
 		return
 	}
 	// The pin is the whole problem exactly when the branch it names is not one
@@ -221,8 +233,50 @@ func (g *catalogGuard) opener(ctx context.Context, repo, kind string) (gitprov.O
 // to change. One line, and the entry named by the key field the file is written
 // with, so the line can be followed in the file.
 func (g *catalogGuard) name(ent config.Entry, err error) {
+	// A service refusal is not an error in the entry: editing it fixes nothing.
+	var refused *enrolledReadError
+	if errors.As(enrolledReadRefusal(err), &refused) {
+		g.e.r.warn(fmt.Sprintf("image catalog: %s not checked: %s", pluginwire.Printable(ent.Name), refused.line))
+		return
+	}
+	// A network failure is no more the definition's fault than a refusal is.
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) {
+		g.e.r.warn(fmt.Sprintf("image catalog: %s not checked: the repository could not be reached: %s",
+			pluginwire.Printable(ent.Name), oneLineCLI(err.Error())))
+		return
+	}
 	g.e.r.warn(fmt.Sprintf("image catalog: %s; edit image_catalog.entries[name: %q] in %s, or remove the entry",
 		oneLineCLI(err.Error()), pluginwire.Printable(ent.Name), g.e.path))
+}
+
+// copyBehind says when the branch head is past the commit the entry's last
+// build recorded: the update rebuilds from the copy, never from the branch, so
+// only a build of the entry picks the new commits up. A record that cannot be
+// read says nothing, as every read of this stage that cannot be made.
+func (g *catalogGuard) copyBehind(ctx context.Context, ent config.Entry, head string) {
+	lc := g.e.lc
+	if !g.recTried {
+		g.recTried = true
+		if u := recordReadURL(lc); u != "" && !fakeEndpointsOnGS(lc, u) {
+			g.rb, _ = openRecordBucket(ctx, u)
+		}
+	}
+	if g.rb == nil {
+		return
+	}
+	rec, err := catalogEntryRecord(ctx, g.rb, jobModelRecordSlugs(lc), ent.Name)
+	if err != nil || rec == nil || rec.SourceCommit == "" || rec.SourceCommit == head {
+		return
+	}
+	g.e.r.warn(fmt.Sprintf("image catalog: %s is at a different commit than its last build; run `fugaro image build %s`",
+		pluginwire.Printable(ent.Name), pluginwire.Printable(ent.Name)))
+}
+
+func (g *catalogGuard) closeRecords() {
+	if g.rb != nil {
+		_ = g.rb.Close()
+	}
 }
 
 // unpin removes a stale pin from the owner's file, or names the edit it could
