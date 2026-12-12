@@ -172,6 +172,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 | D4101 | publish-merge | What the bucket-authoritative project document holds (asked after F4 was corrected) | **Every key of `<project>.yaml` except the personal ones**, as recommended: `user`, `commit_name`, `commit_email`, `endpoints`, this machine's daemon and pending state, the generation records, and derived keys. M0's table decides each key. Supersedes the owner's first answer to the follow-up ("add `terraform`, `providers` and `base_branch`"), which rested on the wrong list in F4's first text |
 | D4102 | publish-merge | A sensitive key changed in the bucket by any operator | **No gate.** **Not the recommendation** (which was an `--accept-sensitive` flag like `--executable-changes`). Operators are trusted equally: routes, credential names, the review floor, base branches and the Terraform lists change for every teammate at their next pull or update. The policy publish's existing loosening checks are unchanged (F22) |
 | D4103 | publish-merge | Whether an agent session may publish the project document (asked after round 5 found `update --publish-config` and `backends opt-out` publish the shared config from agent sessions today) | **Never, from any agent session**, as recommended. Both paths skip it with one line naming the command for the owner's terminal. Narrows D3425's admission of `--publish-config` for the shared document; the layer keeps D3425 |
+| D4104 | publish-merge | What an agent session's policy step builds the node from (asked after round 6: a node built from the agent's local file while the document stays unpublished is reverted by the next teammate update) | **The last pulled document; the agent's project-key changes wait for the owner's own `fugaro apply`**, as recommended. Narrows today: a managed agent's `settings set` of a project key no longer goes live by itself |
 
 ## 6. Resolutions (one defensible answer each)
 
@@ -217,9 +218,15 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   marker by `publishSharedConfig`, but two paths publish it from an agent session:
   `update --publish-config` (calls `publishSharedWarn` directly, `internal/cli/init.go`; admitted
   by D3425, a row in `managed_test.go` and in `docs/ground-rules/agent-flags.md`) and
-  `backends opt-out` (no agent fence, `publishSharedOptIn` in `internal/cli/backends.go`). Both now
-  skip the document and the legacy copy in an agent session with one line naming the command to run
-  in the owner's terminal; the opt-out itself is still saved locally. *Round 2's text said the skip
+  `backends opt-out` (no agent fence, `publishSharedOptIn` in `internal/cli/backends.go`). The marker
+  check lives in `publishProjectConfig` itself, the one function every path ends in (the two
+  wrappers, the `policy` step of `apply` and of a managed `update`, `config rollback`), with the
+  caller passing its `stdinTerminal` so the owner's own IDE terminal is not taken for an agent.
+  `backends opt-out` saves the opt-out locally and says in one line that it was not published;
+  `update --publish-config`, an explicit request to publish, refuses with that one line and a
+  non-zero exit, as it does today when nothing is written. In an agent session the policy node is
+  built from the last pulled document, so an agent's project-key change waits, named in one line,
+  for the owner's own `fugaro apply` (D4104). *Round 2's text said the skip
   was already total; round 5 found the two paths.*
   `config status`, `diff`, `history` and `project lease` are reads and run anywhere.
   `config pull` writes only this machine's files and is allowed. `config rollback` is a publish.
@@ -282,12 +289,13 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   meets a document of a newer version neither publishes nor pulls it, says so in one line naming
   `brew upgrade`, and its update applies the last generation it pulled; an equal or older version
   reads as R13 says.
-- **R22. The lease's helper.** A new `initRun.lockConverge(ctx, lc)` takes the workdir lock and the
-  lease together (`lockWorkdirs` takes only a project name and no context). UL2 adds it and moves the
-  doors in `init.go` (the repository door's call included), `apply` and the write publish to it; UL4
-  moves `chainApply`, the accounts converge and repos enrolment, and adds it to `image refresh` at its
-  command door only (never as a stage inside a run that holds the lease), and a source test then refuses any `lockWorkdirs`
-  call outside the helper.
+- **R22. The lease's helper (amended in round 6).** No new helper: `initRun.lockTheDoor(ctx, lc)`
+  (`internal/cli/init.go`) already takes the lease and then the workdir locks, for `update` only,
+  because `holdUpdateLease` returns early for every other door. UL2 lifts that early return and moves
+  the doors in `init.go` (the repository door's call included), `apply` and the write publish to
+  `lockTheDoor`; UL4 moves `chainApply`, the accounts converge and repos enrolment, and adds it to
+  `image refresh` at its command door only (never as a stage inside a run that holds the lease). A
+  source test then refuses any `lockWorkdirs` call outside `lockRoots`.
 - **R23. The layer's executable-key gate after a merge** judges the merged result against the
   generation it replaces (theirs), so another operator's executable change never refuses an agent's
   publish of its own keys.
@@ -297,6 +305,10 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **R25. The update's policy step and the pin.** During an update the policy step publishes the
   project document only conditional on the pinned generation; when the bucket moved, it leaves the
   step owed in one line naming `fugaro apply`, as R8 does, and builds the node from the pinned bytes.
+- **R26. The legacy copy keeps a withdrawal.** M7's write of `fugaro/config.yaml` keeps
+  `MergeSharedOptIn`'s rule for the batch opt-in (`internal/localcfg/shared.go`): the published
+  copy's value wins on an ordinary publish, so a teammate on the release behind who withdrew Batch is
+  never turned back to `in` by a newer CLI's publish.
 
 ## 7. Open tensions and open items
 
@@ -312,8 +324,8 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **O3.** M0's table of personal keys is the owner's to read in M0's pull request: a key wrongly
   marked project is published to every operator.
 - **O4–O7** (left by round 3) were settled after it, at the owner's word to go on reviewing: R20,
-  R21, R22, and the task splits M5/M5b and UL2/UL4. GM1, GM2, UL1 and GM5 stay at six files, each
-  with one one-line row or a doc beside its code.
+  R21, R22, and the task splits M5/M5b and UL2/UL4. GM1, GM2, UL1, GM5, K1 and M3 (seven) stay
+  over five files, each with one-line rows or a doc beside its code.
 
 ## 8. Checks taken
 
