@@ -677,11 +677,6 @@ const VaultSecretClassWorkflow = "workflow"
 // on its own — a repository the switch holds off keeps every mount, before and
 // after (G9, G17).
 //
-// Terraform cannot ask Go, so the same class is a literal in
-// modules/workflow/sa.tf's vault_fetched_secret_classes, held to this list by
-// deploy/terraform's TestVaultFetchedClassesMatchTheModule, and the two are
-// filled in one commit.
-//
 // What keeps the fill from stranding a run is not this list but two other
 // things, both of which have to hold before a run can be launched: the
 // credentials service reads the repository's own `fugaro.yaml` at fetch (UO7,
@@ -903,11 +898,6 @@ func IsSharedJobServedModelEnv(env string) bool {
 // false for every repository until the node admits it with `proxy: true` and
 // the installation has opted in, so the drop is gated twice: this list names
 // the credential, the fact names the repository.
-//
-// Terraform cannot ask Go, so the same names are a literal in
-// modules/workflow/sa.tf's proxied_git_secret_names, held to this list by
-// deploy/terraform's TestProxiedGitSecretNamesMatchTheModule, and read beside
-// the module's own bitbucket_proxied input.
 //
 // It is FILLED, and that is B1.13 part two: the flip ships in 0.26.0 — the
 // release after the proxy chain's, which is the one `proxySince` names (0.22.0,

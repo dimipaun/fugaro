@@ -132,11 +132,6 @@ func TestEmbeddedTree(t *testing.T) {
 		"gcp/modules/profilejob/versions.tf",
 		"gcp/modules/profilejob/variables.tf",
 		"gcp/modules/profilejob/job.tf",
-		"gcp/modules/workflow/versions.tf",
-		"gcp/modules/workflow/variables.tf",
-		"gcp/modules/workflow/sa.tf",
-		"gcp/modules/workflow/job.tf",
-		"gcp/modules/workflow/outputs.tf",
 		// The shared project job's plan test (design project-centric §4.1,
 		// plan tasks 3.2 and 3.5), in the installation root's own test
 		// directory beside installation.tftest.hcl: what a task that adds a
@@ -212,6 +207,15 @@ func TestNoRepoRoot(t *testing.T) {
 		if _, err := fs.Stat(FS, gone); err == nil {
 			t.Errorf("the embedded tree still holds %s: UO6 deleted the per-repository Terraform, and a copy the binary ships would be a second tree a repository root could be applied from", gone)
 		}
+	}
+}
+
+// TestNoWorkflowModule keeps the per-repository job module out of the tree:
+// no root instantiates it, and a shipped copy would be a second job definition
+// the project module's guards never read (G20b).
+func TestNoWorkflowModule(t *testing.T) {
+	if _, err := fs.Stat(FS, "gcp/modules/workflow"); err == nil {
+		t.Error("the embedded tree still holds gcp/modules/workflow: the shared project job is the only run job definition")
 	}
 }
 
@@ -2434,8 +2438,6 @@ func TestAllUsersIsRefusedOnEveryOtherResource(t *testing.T) {
 		// audit into, where an allUsers read is every record of the front door
 		// rather than one run's artefacts.
 		"the front door account's store": {file: "gcp/modules/installation/mcpauth_store.tf", path: "gcp/modules/installation/mcpauth_store.tf", block: "google_storage_bucket_iam_member.mcpauth_store"},
-		// Another module: a run account's write grant on the runs bucket.
-		"a run account's runs-bucket grant": {file: "gcp/modules/workflow/sa.tf", path: "gcp/modules/workflow/sa.tf", block: "google_storage_bucket_iam_member.job"},
 		// The credentials bundle, which is every model credential the
 		// installation holds.
 		"the credentials bundle's reader": {file: "gcp/modules/installation/credentials.tf", path: "gcp/modules/installation/credentials.tf", block: "google_secret_manager_secret_iam_member.credentials_bundle"},
@@ -5081,10 +5083,8 @@ func TestLauncherConditionPreconditionMatchesGo(t *testing.T) {
 	}
 }
 
-// TestJobTokenGrantIsReadOnlyOnTokens pins both job modules' job_tokens
-// grants — the per-repository job's (modules/workflow, gcp.TokenBucketCondition)
-// and the shared project job's (modules/project,
-// gcp.ProjectTokenBucketCondition) — to objectViewer (no create, no delete: a
+// TestJobTokenGrantIsReadOnlyOnTokens pins the shared project job's
+// job_tokens grant (modules/project, gcp.ProjectTokenBucketCondition) to objectViewer (no create, no delete: a
 // peer run cannot remove or replace a queued run's token, D16), with a
 // precondition on tokens/ of this runs bucket in one clause, and the jobs'
 // objectUser grants never naming tokens/. The project module's grant is
@@ -5093,7 +5093,6 @@ func TestLauncherConditionPreconditionMatchesGo(t *testing.T) {
 // objectUser there passed every test.
 func TestJobTokenGrantIsReadOnlyOnTokens(t *testing.T) {
 	for _, tc := range []struct{ file, variable string }{
-		{"gcp/modules/workflow/sa.tf", "var.workflow"},
 		{"gcp/modules/project/sa.tf", "var.job"},
 	} {
 		b, err := os.ReadFile(tc.file)
@@ -5290,8 +5289,7 @@ func TestTheProfileJobHoldsNothingAndProtectsItself(t *testing.T) {
 	}
 }
 
-// TestProjectJobAccountGetsTheInvokerGrant is B5.2's Terraform half, and it is
-// the same grant modules/workflow/sa.tf makes for a repository's own job: the
+// TestProjectJobAccountGetsTheInvokerGrant is B5.2's Terraform half: the
 // job account's roles/run.invoker on the installation's credentials service,
 // one member, no condition, and the resource behind the job's own switch
 // (var.job.credentials_service, null for a profile the service does not serve).
@@ -5794,7 +5792,7 @@ func TestCredentialsServiceGrantsAreTheOneBundle(t *testing.T) {
 		{"secretmanager.googleapis.com/secretId", "a secretId condition is the per-secret filter Q6 replaced"},
 		{"allUsers", "an unauthenticated invoker on the service"},
 		{"allAuthenticatedUsers", "an invoker on the service for every Google account"},
-		{"google_cloud_run_v2_service_iam_member", "an invoker grant here: the job accounts' grants live in modules/workflow/sa.tf, one per job, and the installation root grants nobody"},
+		{"google_cloud_run_v2_service_iam_member", "an invoker grant here: the job accounts' grants live in modules/project/sa.tf, and the installation root grants nobody"},
 		{"google_service_account_iam_member", "an actAs grant on the service's account: anyone who could deploy a revision as it could read every model credential the installation holds"},
 		{"google_project_iam_binding", "an authoritative project binding: one binding owns the project's whole policy for its role and takes every other member off it"},
 		{"google_project_iam_policy", "an authoritative project policy"},
@@ -7454,478 +7452,6 @@ var numberWords = map[string]int{"one": 1, "two": 2, "three": 3, "four": 4, "fiv
 	"six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
 	"twelve": 12}
 
-// jobSecretNamesExpr and jobMountsExpr are the workflow module's two drop
-// expressions, squashed byte for byte: the places every test that pins them
-// reads them from, so a rewrite of the rule is one edit and not several that
-// can drift apart (IS6's own edit is what showed the need). The accessor set
-// and the mount are one rule in two spellings — the mount's is the wider one,
-// because it names what the accessor set reaches through local.is_service_held
-// — and both carry IS6's two gates: local.service_serves for everything the
-// service holds, local.service_addressed for the fetched class (D3326, F17).
-const (
-	jobSecretNamesExpr = "logical if !(local.service_serves && local.is_service_held[env]) && !(local.service_addressed && contains(local.vault_secret_names, logical))"
-	jobMountsExpr      = "env => logical if !(local.service_serves && (contains(local.service_held_secret_names, logical) || local.is_proxied_git[env])) && !(local.service_addressed && contains(local.vault_secret_names, logical))"
-)
-
-// The `google_secret_manager_secret_iam_member` blocks of the workflow
-// module, squashed, by Terraform name.
-func workflowSecretGrants(t *testing.T) map[string]string {
-	t.Helper()
-	const path = "gcp/modules/workflow/sa.tf"
-	b, err := fs.ReadFile(FS, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := map[string]string{}
-	for _, g := range resourceBlocks(t, path, b, "google_secret_manager_secret_iam_member") {
-		out[g.name] = squash(g.body)
-	}
-	return out
-}
-
-// TestServiceWorkflowSecretGrantsMatchTheJobsMounts is D2074's guard (B3.3):
-// the containers the credentials service's own account may read must be
-// exactly the containers this job's env mounts — one grant per mount, and
-// neither more nor fewer.
-//
-// Both directions are a real failure. A mount the service cannot read is a
-// fetch that fails for a run the release meant to serve (B3.4); a grant on a
-// container no job of this repository mounts is the service holding a reach
-// nothing asked it for, which is the shape D2074 chose per-container grants to
-// avoid (its rejected alternative, one project-level accessor, cannot tell a
-// workflow secret from the git token or the model secrets under the names
-// these containers carry).
-//
-// The two sets are one local in sa.tf — service_secret_names is built FROM
-// job_mounts — and this test pins that they are, which the tftest runs cannot:
-// a run plans the module with the variables it passes, so a second expression
-// that agreed on those and drifted on another shape would pass there. What
-// this test refuses is the drift: a grant written out afresh from
-// var.workflow.secret_env, a set that outlives a mount some later task drops
-// (C2.3's App key, B1.13's proxied token, C1.20's model mounts), or — IS6's own
-// direction, and the one this test was rewritten for — a set that outlives a
-// mount B3.8's FETCH took off the job: local.vault_secret_names was added back
-// here while a run's fetch read this job's own container, and it is not any
-// more, because the value a fetch is served now lives in the installation's
-// fugaro_p_<name> copy and the service's reach on that grammar is the
-// prefix-conditioned grant of D3323 (modules/installation/credentials.tf).
-//
-// The job's own grant is the other half of the rule and is pinned here too:
-// D2074 adds a member to a container, it never moves the job's accessor to the
-// service — the job's account and the service's are two readers of the same
-// secret, which is exactly what B3.4's fetch forwards to a run.
-func TestServiceWorkflowSecretGrantsMatchTheJobsMounts(t *testing.T) {
-	const path = "gcp/modules/workflow/sa.tf"
-	b, err := fs.ReadFile(FS, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code := squash(stripComments(string(b)))
-
-	// The set is the mounts' values — the same map job.tf iterates, read here
-	// rather than recomputed — and nothing else. B3.8's fetched class is NOT
-	// added back (IS6): a grant on the project copy a run's fetch no longer
-	// reads is one no run asks for, and that copy is what IS13 retires and
-	// deletes. The gate is a `try`, and not the obvious
-	// `var.credentials_service == null || var.credentials_service.account == ""`:
-	// Terraform's `||` does not short-circuit before 1.12 while these modules
-	// require 1.9 (versions.tf), so the `||` form reads an attribute of a null
-	// value and fails the plan of every repository root whose switch is off.
-	if !strings.Contains(code, `service_secret_names = local.service_serves && try(var.credentials_service.account, "") != "" ? toset(values(local.job_mounts)) : toset([])`) {
-		t.Errorf("%s: service_secret_names must be the mounts' own values and nothing else, behind a `try(...) == \"\"` gate — a set built any other way can drift from the containers it has to cover (D2074), a name the flip took off the job is one the service reads in the fugaro_p_ grammar rather than in a per-container grant of ours (IS6, D3323), and a gate that reads var.credentials_service.account under an `||` fails on Terraform 1.9-1.11:\n%s", path, code)
-	}
-
-	grants := workflowSecretGrants(t)
-	service, ok := grants["google_secret_manager_secret_iam_member.service"]
-	if !ok {
-		t.Fatalf("%s declares no google_secret_manager_secret_iam_member.service: the credentials service's account holds no reach on a mounted container, and a run's fetch of a secret its job does not mount fails (D2074, B3.4)", path)
-	}
-	for _, want := range []string{
-		"for_each = local.service_secret_names",
-		"project = var.project",
-		"secret_id = var.secrets[each.value]",
-		`role = "roles/secretmanager.secretAccessor"`,
-		`member = "serviceAccount:${var.credentials_service.account}"`,
-	} {
-		if !strings.Contains(service, want) {
-			t.Errorf("%s: the service's grant does not hold %q — it must be a SECRET-level secretAccessor, one per mounted container, to the account the installation's outputs carry, and never a project-level accessor:\n%s", path, want, service)
-		}
-	}
-	if strings.Contains(service, "condition") {
-		t.Errorf("%s: the service's grant carries a condition. The per-container set of D2074 needs none: it names exactly the containers this job mounts, which no name-prefix fence could do (F34):\n%s", path, service)
-	}
-
-	// The job's own grant, untouched: the same set of logical names it had
-	// before D2074, still to the job's own account.
-	job, ok := grants["google_secret_manager_secret_iam_member.job"]
-	if !ok {
-		t.Fatalf("%s declares no google_secret_manager_secret_iam_member.job: D2074 adds a reader, and never at the job's expense", path)
-	}
-	for _, want := range []string{
-		"for_each = local.job_secret_names",
-		"secret_id = var.secrets[each.value]",
-		`role = "roles/secretmanager.secretAccessor"`,
-		"member = google_service_account.job.member",
-	} {
-		if !strings.Contains(job, want) {
-			t.Errorf("%s: the job's own grant does not hold %q — the per-container grants of D2074 sit beside it and change nothing about it:\n%s", path, want, job)
-		}
-	}
-}
-
-// TestNoServiceGrantWithoutTheService is the inert half of D2074 (B3.3), and
-// the reason the account is optional rather than required.
-//
-// Two states have to plan no grant at all. The obvious one is the installation
-// that has not opted in (the variable null, D147). The other is the one this
-// release's inertness rests on: an installation whose outputs were written
-// before the account existed, where `fugaro update --repo` reads the outputs
-// from state and hands a repository root a service with no account in it. A
-// required attribute would fail that root's plan — the whole upgrade is the
-// one command (CLAUDE.md's HARD RULE), so a repository nobody can converge is
-// the failure this refuses — while an empty one plans what the root planned
-// before, and the next apply of the installation fills it in (outputs.tf
-// carries it from the service's own account resource).
-//
-// Both clauses are checked here, and in the module that decides them: the
-// grant's for_each is the local, the local is empty under either, and the
-// account attribute the member is built from is optional with an empty
-// default.
-func TestNoServiceGrantWithoutTheService(t *testing.T) {
-	const path = "gcp/modules/workflow/sa.tf"
-	b, err := fs.ReadFile(FS, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code := squash(stripComments(string(b)))
-
-	// The one grant for the service's account, and the only member string in
-	// the module that spells that account out.
-	grants := workflowSecretGrants(t)
-	service, ok := grants["google_secret_manager_secret_iam_member.service"]
-	if !ok {
-		t.Fatalf("%s declares no google_secret_manager_secret_iam_member.service (D2074)", path)
-	}
-	if !strings.Contains(service, "for_each = local.service_secret_names") {
-		t.Errorf("%s: the service's grant must be driven by service_secret_names, which is what the empty cases below empty:\n%s", path, service)
-	}
-	for name, body := range grants {
-		if name == "google_secret_manager_secret_iam_member.service" {
-			continue
-		}
-		if strings.Contains(body, "var.credentials_service.account") {
-			t.Errorf("%s: %s grants the service's account a secret too — one grant, one for_each, or an installation with no account can be given one by a path this test does not read (D2074):\n%s", path, name, body)
-		}
-	}
-
-	if !strings.Contains(code, `local.service_serves && try(var.credentials_service.account, "") != "" ? toset(values(local.job_mounts)) : toset([])`) {
-		t.Errorf("%s: service_secret_names must be empty BOTH while the installation has no service and while the service it names has no account in it yet — an empty for_each creates nothing, so both plans are the ones this root planned before D2074 (D147, and the outputs of an installation applied before the account existed). It is `try(...)`, not `var.credentials_service == null || ...`: `||` does not short-circuit before Terraform 1.12, and the `||` form reads an attribute of a null value, which fails the plan of every repository root whose switch is off on 1.9-1.11:\n%s", path, code)
-	}
-
-	// And the attribute itself, in the variable the repository root fills from
-	// the installation's outputs: optional, empty by default.
-	vb, err := fs.ReadFile(FS, "gcp/modules/workflow/variables.tf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	vcode := stripComments(string(vb))
-	i := regexp.MustCompile(`(?m)^\s*variable\s+"credentials_service"\s*\{`).FindStringIndex(vcode)
-	if i == nil {
-		t.Fatalf("gcp/modules/workflow/variables.tf declares no credentials_service variable")
-	}
-	end := matchBrace(vcode, i[1]-1)
-	if end < 0 {
-		t.Fatalf("gcp/modules/workflow/variables.tf: unbalanced braces in the credentials_service variable")
-	}
-	body := vcode[i[1]:end]
-	if !strings.Contains(squash(body), "account = optional(string, \"\")") {
-		t.Errorf("gcp/modules/workflow/variables.tf: credentials_service.account must be optional with an empty default; required would fail the plan of every repository root against an installation whose outputs predate the field, which is the whole upgrade's one command (HARD RULE):\n%s", body)
-	}
-}
-
-// TestWorkflowModuleMountsNoModelSecret pins KS14's removal (F9): the model
-// credential is no family of the module's drop any more, so no Terraform input
-// names one and no clause here reads one.
-//
-// The mutation is the drift back: a `model_secrets_served` variable, or a model
-// variable name in the module's code, is a second answer to a question Go has
-// already answered — the spec reaches the module with a served repository's
-// model mounts already gone (dropModelMounts), and a module that decided the
-// same thing again would either withhold an accessor the spec still mounts (a
-// job Cloud Run refuses to create) or drop a mount the run needs. The names
-// come from internal/config so the two spellings cannot part.
-//
-// The variable was declared at three levels and passed down. UO6 deleted two
-// of those levels with the repository module and its root, so the module's own
-// file is the one left to read.
-func TestWorkflowModuleMountsNoModelSecret(t *testing.T) {
-	const path = "gcp/modules/workflow/variables.tf"
-	b, err := fs.ReadFile(FS, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(stripComments(string(b)), "model_secrets_served") {
-		t.Errorf("%s still names model_secrets_served: KS14 removed the input from the module, from modules/repo and from the root that passed it down, and Go's spec is the one answer to which model mounts a served repository keeps", path)
-	}
-
-	// The module's code names no model container and no accessor on one.
-	var code strings.Builder
-	for _, name := range []string{"sa.tf", "job.tf", "outputs.tf"} {
-		b, err := fs.ReadFile(FS, "gcp/modules/workflow/"+name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		code.WriteString(stripComments(string(b)))
-	}
-	for _, env := range config.ModelSecretEnvs {
-		if strings.Contains(code.String(), env) {
-			t.Errorf("gcp/modules/workflow names %s: the model containers are Go's own (config.ModelSecretEnvs, internal/infra's dropModelMounts) and this module declares neither a mount nor an accessor for one", env)
-		}
-	}
-	if strings.Contains(code.String(), config.ProviderKeyEnvPrefix) {
-		t.Errorf("gcp/modules/workflow names %s: provider keys are model credentials too (config.ProviderKeyEnvPrefix), and a served repository mounts none of them (R10, KS13)", config.ProviderKeyEnvPrefix)
-	}
-
-	// And the two drop expressions are the pinned ones — no model clause left
-	// in either, which is what the pins in
-	// TestAppKeyAndProxiedGitClausesStayOnTheVariable hold for every mount.
-	for _, expr := range []string{jobSecretNamesExpr, jobMountsExpr} {
-		for _, env := range config.ModelSecretEnvs {
-			if strings.Contains(expr, env) {
-				t.Errorf("a module drop expression names %s: %s", env, expr)
-			}
-		}
-	}
-}
-
-// TestAppKeyAndProxiedGitClausesStayOnTheVariable pins the half of the drop
-// B2.3 does NOT move, because moving it would be two regressions at once.
-//
-// The App key's clause and the proxied repository's are keyed on
-// var.credentials_service, which is the INSTALLATION's opt-in (D146), and the
-// model clauses are now keyed on the per-repository input (D2072): the input
-// answers for one repository, so a clause that read it for a credential the
-// service holds for the whole installation would leave the App key's accessor
-// with a job whose runner mints through the service (#907's regression), and
-// one that read var.credentials_service for a proxied repository's token would
-// take it from every Bitbucket repository of an opted-in installation (G9,
-// B1.13).
-//
-// The MOUNT local is pinned in full, and it is where the third claim is: it
-// names no model credential and reads no per-repository model input, because
-// there is none any more (KS14). The model mounts are Go's to remove
-// (internal/infra's dropModelMounts, which answers off the same switch the
-// accessor drop reads), so the tfvars that reach this module hold no model
-// mount for a served repository and no clause here has to decide one.
-func TestAppKeyAndProxiedGitClausesStayOnTheVariable(t *testing.T) {
-	const path = "gcp/modules/workflow/sa.tf"
-	b, err := fs.ReadFile(FS, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code := stripComments(string(b))
-
-	local := func(name string) string {
-		t.Helper()
-		re := regexp.MustCompile(`(?s)\b` + name + `\s*=\s*\{\s*for env, logical in var\.workflow\.secret_env\s*:\s*(env => [^\n]+)`)
-		found := re.FindStringSubmatch(code)
-		if found == nil {
-			t.Fatalf("%s declares no %s local of the per-mount shape", path, name)
-		}
-		return squash(found[1])
-	}
-
-	if got := local("is_service_held"); !strings.Contains(got, "contains(local.service_held_secret_names, logical)") || !strings.Contains(got, "|| local.is_proxied_git[env]") {
-		t.Errorf("%s: is_service_held = %s; the App key's clause and the proxied repository's must stay keyed on the installation's opt-in, or the App key outlives the service that mints with it (#907) and a proxied repository's token goes with it (G9)", path, got)
-	}
-	if got, want := local("job_mounts"), jobMountsExpr; got != want {
-		t.Errorf("%s: job_mounts = %s, want %s: the opt-in carries the App key's name and the proxied repository's clause, the ADDRESS carries B3.8's fetched class (IS6), and nothing else is in it — the model mounts are dropped by Go's own spec from the tfvars this module plans (C1.20's pairing), and each clause is the rule written down where its accessor is decided (a tfvars that still names one of those cannot be applied into a job that reads it)", path, got, want)
-	}
-	if !strings.Contains(squash(code), "logical if !(local.service_serves && local.is_service_held[env])") {
-		t.Errorf("%s: the job's accessor set must still be gated on the installation's opt-in for the class the service HOLDS, and on the address for the class it FETCHES (D147, IS6):\n%s", path, code)
-	}
-	if !strings.Contains(squash(code), "count = var.credentials_service == null ? 0 : 1") {
-		t.Errorf("%s: the invoker grant must stay keyed on var.credentials_service: the switch's other conditions decide whether a LAUNCH hands the job the address, never whether the grant exists (D2071):\n%s", path, code)
-	}
-}
-
-// TestProxiedGitSecretNamesMatchTheModule pins the proxied git flip list to
-// the module that has to spell it out — config.ProxiedGitSecretNames and
-// modules/workflow/sa.tf's proxied_git_secret_names — and the two clauses it
-// drives to the per-repository input they are keyed on (B1.8, D500, G9).
-//
-// It is the same guard as TestAppKeyAndProxiedGitClausesStayOnTheVariable,
-// for the list that needs a second one: a git credential the service brokers
-// for a PROXIED repository is held for that repository alone (G15: the
-// published node's block is the one source of whether a repository is
-// proxied), so the job gives up the accessor and the mount only when
-// var.bitbucket_proxied is true. Every other Bitbucket repository — of an
-// installation that opted in or not — keeps both (G9).
-//
-// Both sides name the Bitbucket token since the flip (B1.13 part two; 0.26.0,
-// the release after the proxy chain's), and
-// the test holds them to each other: with the module's list filled and Go's empty
-// (or the reverse), one side plans a drop the other does not produce, which is
-// the drift this test refuses.
-func TestProxiedGitSecretNamesMatchTheModule(t *testing.T) {
-	const path = "gcp/modules/workflow/sa.tf"
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code := stripComments(string(b))
-
-	m := regexp.MustCompile(`proxied_git_secret_names\s*=\s*\[([^\]]*)\]`).FindStringSubmatch(code)
-	if m == nil {
-		t.Fatalf("%s declares no proxied_git_secret_names list", path)
-	}
-	var got []string
-	for _, q := range regexp.MustCompile(`"([^"]*)"`).FindAllStringSubmatch(m[1], -1) {
-		got = append(got, q[1])
-	}
-	want := slices.Clone(config.ProxiedGitSecretNames)
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Errorf("%s: proxied_git_secret_names = %v, config.ProxiedGitSecretNames = %v", path, got, config.ProxiedGitSecretNames)
-	}
-
-	// local returns the squashed body of a per-mount local: the expression one
-	// entry of the map is, which is where both halves of the drop are written.
-	local := func(name string) string {
-		t.Helper()
-		re := regexp.MustCompile(`(?s)\b` + name + `\s*=\s*\{\s*for env, logical in var\.workflow\.secret_env\s*:\s*(env => [^\n]+)`)
-		found := re.FindStringSubmatch(code)
-		if found == nil {
-			t.Fatalf("%s declares no %s local of the per-mount shape", path, name)
-		}
-		return squash(found[1])
-	}
-
-	// The credential is proxied exactly when this repository is (the input) AND
-	// its logical name is one the list names. Dropping either half leaves a
-	// proxied repository's token with the job — the credential the flip exists
-	// to take away — or takes it from a repository the node never admitted.
-	if got, want := local("is_proxied_git"), "env => var.bitbucket_proxied && contains(local.proxied_git_secret_names, logical)"; got != want {
-		t.Errorf("%s: is_proxied_git = %s, want %s: the drop is per mount and keyed on the repository being proxied AND on the list", path, got, want)
-	}
-
-	// The accessor: job_secret_names drops a proxied repository's credential
-	// through is_service_held, which is consulted only once the installation
-	// has opted in — so an installation without the service keeps every mount
-	// and every accessor whatever the node says (G9, D147).
-	if got := local("is_service_held"); !strings.HasSuffix(got, "|| local.is_proxied_git[env]") {
-		t.Errorf("%s: is_service_held = %s; the job's accessor set must drop a proxied repository's credential (the clause `|| local.is_proxied_git[env]`), or the token the service brokers is still the job's to read", path, got)
-	}
-
-	// And the mount goes with the accessor (C2.3, review finding F1): a job
-	// whose account may not read a mounted secret is a job Cloud Run refuses to
-	// create. The drop is the list AND the input, inside the same opt-in gate
-	// as the service-held names — a non-proxied repository of an opted-in
-	// installation still mounts its Bitbucket token (G9).
-	if got, want := local("job_mounts"), jobMountsExpr; got != want {
-		t.Errorf("%s: job_mounts = %s, want %s: the mount must go with the accessor, for a proxied repository only, with B3.8's fetched class as the one further clause — and that one gated on the ADDRESS rather than on the opt-in (IS6)", path, got, want)
-	}
-}
-
-// TestVaultFetchedClassesMatchTheModule pins the S3 flip's class list to the
-// module that has to spell it out — config.VaultFetchedSecretClasses and
-// modules/workflow/sa.tf's vault_fetched_secret_classes — and the clauses it
-// drives to the two halves they are made of (B3.8, D2072, G17).
-//
-// It is the same guard as TestProxiedGitSecretNamesMatchTheModule, for a list
-// whose member is a CLASS rather than a secret's name: the class is a property
-// of the secret (a workflow's own `secrets:`), and whether a class is fetched
-// is the flip itself. Go drops the mount (internal/infra's dropVaultMounts,
-// whose answer is WorkflowSpec.VaultSecretNames) and the module drops the
-// accessor off the same names, so the two sides have to agree on one thing
-// twice over: which class is fetched at all, and which names of it this
-// workflow contributed. The DROP goes on both sides; the service's own grant
-// does not follow it any more (IS6) — the container a fetch reads is the
-// installation's fugaro_p_<name> copy, under D3323's prefix-conditioned grant.
-//
-// The two lists are filled in one commit, and the drift this test refuses is
-// silent in both directions: a class filled in Go and not in the module leaves
-// a dropped mount whose container the service was never granted (a fetch that
-// fails for the run the flip meant to serve), and a class the module names and
-// Go does not is a claim about a job that keeps every mount.
-//
-// The empty list is a state of its own and it is asserted as one: with it empty
-// the module's local reads nothing, so the two clauses it feeds cannot drop
-// anything — that is the inertness the release before the flip plans, and the
-// reason a reader may apply this module before the flip's second commit.
-func TestVaultFetchedClassesMatchTheModule(t *testing.T) {
-	const path = "gcp/modules/workflow/sa.tf"
-	b, err := fs.ReadFile(FS, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code := stripComments(string(b))
-
-	m := regexp.MustCompile(`vault_fetched_secret_classes\s*=\s*\[([^\]]*)\]`).FindStringSubmatch(code)
-	if m == nil {
-		t.Fatalf("%s declares no vault_fetched_secret_classes list: the class the credentials service fetches for a switched repository's job is Go's config.VaultFetchedSecretClasses, and this is the module's only account of it", path)
-	}
-	var got []string
-	for _, q := range regexp.MustCompile(`"([^"]*)"`).FindAllStringSubmatch(m[1], -1) {
-		got = append(got, q[1])
-	}
-	want := slices.Clone(config.VaultFetchedSecretClasses)
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Errorf("%s: vault_fetched_secret_classes = %v, config.VaultFetchedSecretClasses = %v: the two are filled in one commit, and a list on one side an empty one on the other plans a drop the other does not produce", path, got, config.VaultFetchedSecretClasses)
-	}
-
-	// The local is the class gate: the module reads the names Go answered
-	// THROUGH the class list, so a list that lost its member (or a local that
-	// stopped asking it) leaves the variable unread and the job mounting a
-	// secret whose value the runner fetches instead.
-	local := func(name string) string {
-		t.Helper()
-		re := regexp.MustCompile(`(?s)\b` + name + `\s*=\s*(contains\([^\n]+)`)
-		found := re.FindStringSubmatch(code)
-		if found == nil {
-			t.Fatalf("%s declares no %s local of the class-gated shape", path, name)
-		}
-		return squash(found[1])
-	}
-	if got, want := local("vault_secret_names"), `contains(local.vault_fetched_secret_classes, "workflow") ? var.workflow.vault_secret_names : []`; got != want {
-		t.Errorf("%s: vault_secret_names = %s, want %s: the names Go answers for this workflow are read through the class list, so an empty list leaves every mount and every accessor exactly where B3.3 put them (D147, D2072)", path, got, want)
-	}
-
-	// Both halves of the drop, and they are one rule: the accessor goes with
-	// the mount (a job whose account may not read a mounted secret is a job
-	// Cloud Run refuses to create, C2.3), and both are read off the class-gated
-	// names rather than off var.workflow.secret_env, which Go has already
-	// emptied of them.
-	mounts := func(name string) string {
-		t.Helper()
-		re := regexp.MustCompile(`(?s)\b` + name + `\s*=\s*(?:toset\(\[)?\{?\s*for env, logical in var\.workflow\.secret_env\s*:\s*(env => [^\n]+|logical if [^\n]+)`)
-		found := re.FindStringSubmatch(code)
-		if found == nil {
-			t.Fatalf("%s declares no %s of the per-mount shape", path, name)
-		}
-		return squash(found[1])
-	}
-	if got := mounts("job_secret_names"); !strings.Contains(got, "!(local.service_addressed && contains(local.vault_secret_names, logical))") {
-		t.Errorf("%s: job_secret_names = %s: the job's accessor must drop the fetched class with its mount — and on the ADDRESS rather than on the opt-in, or a `vertex` repository's job keeps an accessor on a container its workflow no longer mounts (IS6, D3326):", path, got)
-	}
-	if got := mounts("job_mounts"); !strings.Contains(got, "!(local.service_addressed && contains(local.vault_secret_names, logical))") {
-		t.Errorf("%s: job_mounts = %s: the mount must go with the accessor (C2.3), for the fetched class exactly as for the App key and a proxied repository's token, and on the address gate", path, got)
-	}
-
-	// And the other direction, which is what makes the flip work at all, and
-	// which IS6 SHRANK: the service's own grant is the mounts' own values and
-	// nothing else. A name the fetch took off the job is read by the service in
-	// the installation's fugaro_p_<name> copy, which D3323's prefix-conditioned
-	// grant already covers, so a per-container grant on the project copy is one
-	// no run asks for — and that copy is what IS13 retires and deletes.
-	if !strings.Contains(code, "toset(values(local.job_mounts))") {
-		t.Errorf("%s: service_secret_names is not the mounts' own values alone: the service reads a fetched workflow secret in the fugaro_p_ grammar (IS6, D3323), and a set that still added local.vault_secret_names here would grant it a container no run asks it for (D2074):\n%s", path, code)
-	}
-}
-
 // TestSharedJobServedClassesMatchTheModule pins the S5 flip's class list to the
 // module that has to spell it out — config.SharedJobServedClasses and
 // modules/project/sa.tf's shared_job_served_secret_classes — and the clauses it
@@ -8146,71 +7672,6 @@ func TestASharedJobMountsNoProviderKey(t *testing.T) {
 		}
 		if module(tc.env) != got {
 			t.Errorf("%s's per-mount clause answers %v for %q and config.IsSharedJobServedModelEnv answers %v (%s): the two have to agree per variable, or a job keeps an accessor on a credential its container no longer mounts — which Cloud Run refuses — or mounts one its account may not read (C2.3, KS16)", path, module(tc.env), tc.env, got, tc.why)
-		}
-	}
-}
-
-// TestProxiedGitDropIsKeyedOnTheFactAndOffByDefault pins the wiring that
-// decides when the flip can bite, now that the list carries the token (B1.13
-// part two, D500). It is the other half of the flip's guard —
-// TestProxiedGitSecretNamesMatchTheModule holds the two lists to each other,
-// this holds the per-repository input and the opt-in they are read behind, so
-// that filling the list moved a proxied repository's job and nothing else.
-//
-// The mutations it refuses are the ones that would move a real installation's
-// job: a `bitbucket_proxied` that defaults to true (which creates a drop for a
-// repository nobody proxied), a clause that reads the list or the input
-// directly rather than the per-mount local, and the list emptied again — which
-// would leave a proxied repository's job mounting a token its run no longer
-// reads.
-func TestProxiedGitDropIsKeyedOnTheFactAndOffByDefault(t *testing.T) {
-	if !slices.Contains(config.ProxiedGitSecretNames, config.BitbucketSecret) {
-		t.Errorf("config.ProxiedGitSecretNames = %v does not name %s: the flip is B1.13 part two, and a list without it leaves a proxied repository's job mounting the token its runner no longer reads (D500)", config.ProxiedGitSecretNames, config.BitbucketSecret)
-	}
-
-	// The workflow module's own variable, defaulting to false: every repository
-	// of an installation whose tfvars says nothing about the fact plans exactly
-	// what it planned before the module knew about it.
-	wb, err := fs.ReadFile(FS, "gcp/modules/workflow/variables.tf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	wcode := stripComments(string(wb))
-	i := regexp.MustCompile(`(?m)^\s*variable\s+"bitbucket_proxied"\s*\{`).FindStringIndex(wcode)
-	if i == nil {
-		t.Fatalf("gcp/modules/workflow/variables.tf declares no bitbucket_proxied variable")
-	}
-	if body := wcode[i[1]:matchBrace(wcode, i[1]-1)]; !hasAttr(body, "default", "false") {
-		t.Errorf("gcp/modules/workflow/variables.tf: bitbucket_proxied must default to false; with a default of true, or a required variable, the module drops the Bitbucket token of a repository nobody proxied:\n%s", body)
-	}
-
-	// And the pass-down, without which the module's input is always false and a
-	// proxied repository keeps the credential the flip is for. It was the
-	// repository module's `bitbucket_proxied = var.repo.bitbucket_proxied`
-	// until UO6 deleted the module: the fact now travels from Go's own spec
-	// (infra.BitbucketProxied) into the job's tfvars, and the check above that
-	// the variable defaults to false is the whole of this module's half.
-
-	// The list and the input are read in one place, the per-mount local both
-	// clauses use: with the list filled that local is true for a proxied
-	// repository's Bitbucket mount and false for every other mount of it, and
-	// for every mount of a repository the node does not admit.
-	sb, err := fs.ReadFile(FS, "gcp/modules/workflow/sa.tf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	scode := stripComments(string(sb))
-	if m := regexp.MustCompile(`proxied_git_secret_names\s*=\s*\[([^\]]*)\]`).FindStringSubmatch(scode); m == nil {
-		t.Error("gcp/modules/workflow/sa.tf declares no proxied_git_secret_names list")
-	} else if !strings.Contains(m[1], `"`+config.BitbucketSecret+`"`) {
-		t.Errorf("gcp/modules/workflow/sa.tf: proxied_git_secret_names = [%s] does not name %s: the flip is B1.13 part two, and the literal is the module's half of it", m[1], config.BitbucketSecret)
-	}
-	for _, clause := range []struct{ name, want string }{
-		{"the job's accessor set", "|| local.is_proxied_git[env]"},
-		{"the job's mounts", jobMountsExpr},
-	} {
-		if !strings.Contains(squash(scode), clause.want) {
-			t.Errorf("gcp/modules/workflow/sa.tf: %s does not read local.is_proxied_git (%q), so the flip list would not be the one thing that moves it:\n%s", clause.name, clause.want, scode)
 		}
 	}
 }

@@ -37,13 +37,6 @@ var secretReaderExceptions = []struct {
 	keys []string
 }{
 	{
-		id: "E1",
-		keys: []string{
-			"deploy/terraform/gcp/modules/workflow/sa.tf google_secret_manager_secret_iam_member.job",
-			"deploy/terraform/gcp/modules/workflow/job.tf google_cloud_run_v2_job.this",
-		},
-	},
-	{
 		id: "E2",
 		keys: []string{
 			"deploy/terraform/gcp/modules/project/sa.tf google_secret_manager_secret_iam_member.job",
@@ -76,14 +69,6 @@ var secretReaderExceptions = []struct {
 			"internal/credsvc/dynamicsecrets.go",
 			"internal/cli/credentials_serve.go",
 			"deploy/terraform/gcp/modules/installation/credentials.tf google_secret_manager_secret_iam_member.credentials_bundle",
-			// D2074's per-container grants, in a REPOSITORY root: one
-			// secretAccessor for the service's account on each secret
-			// container that repository's job mounts, so the service can read
-			// back the container a run asks it for (B3.4). The same account
-			// and the same role as the bundle's grant above, and a different
-			// decision — the module holds the set to the job's mounts
-			// (deploy/terraform's TestServiceWorkflowSecretGrantsMatchTheJobsMounts).
-			"deploy/terraform/gcp/modules/workflow/sa.tf google_secret_manager_secret_iam_member.service",
 		},
 	},
 	// owner_probe.go is E8's second read of the bundle's own container and not
@@ -1055,19 +1040,21 @@ func scanGoFile(rel, src string) []string {
 // and unserved builds keep the git credential, per-repository provider keys
 // still mount).
 
-// runJobModules are the module directories a RUN JOB is defined in (D3321): a
-// repository's workflow job and a shared project job. An installation SERVICE —
+// runJobModules are the module directories a RUN JOB is defined in (D3321): the
+// shared project job. The repository's workflow job was the other until G20b
+// deleted modules/workflow; its path stays in the fixtures below as a scanner
+// shape. An installation SERVICE —
 // the coordinator, the licence renewal, the orchestrator, the voice hop — is not
 // a run job: it is long-lived infrastructure of the installation's own, and the
 // classes it reads are its own rows in secret-readers.md. The repository's own
 // build and check jobs were the third entry until ground-rules UO6 deleted
 // modules/repo with the repository root that defined them.
 var runJobModules = []string{
-	"deploy/terraform/gcp/modules/workflow",
 	"deploy/terraform/gcp/modules/project",
 }
 
-// runJobWorkflowModule is the module the flip emptied: its job's mounts are
+// runJobWorkflowModule is the path the scanner fixtures give the module the flip
+// emptied (the tree no longer ships it): its job's mounts were
 // enumerated from the workflow's own secret_env, so the exclusion has to be
 // read OFF that enumeration and not only off the class reference inside it —
 // deleting the clause leaves a mount that names no class at all.

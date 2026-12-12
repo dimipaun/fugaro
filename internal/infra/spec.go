@@ -2581,7 +2581,6 @@ func mountsServiceHeldSecret(ws WorkflowSpec, name string, proxied bool) bool {
 // answers false here as it drops nothing there.
 //
 // The drop is pinned where the plan makes it (spec_test.go's
-// TestFilledProxiedListDropsMountAndAccessor, its empty-list counterfactual
 // TestEmptyProxiedListKeepsTheMountAndAccessor and
 // TestFilledProxiedListKeepsNonProxiedRepositories), and
 // TestDropsBitbucketTokenIsTheDropThePlanMakes holds this answer to that drop

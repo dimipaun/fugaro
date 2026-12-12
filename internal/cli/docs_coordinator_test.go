@@ -1181,6 +1181,7 @@ var coordinatorCitationExceptions = map[string]string{
 	"docs/releases/vX.Y.Z.md":               "the naming pattern of the release notes, not one file",
 	"internal/cli/report.go":                "the report command moved to ee/report/cli/report.go in E2.2b (D444); this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
 	"internal/cli/docs_*_test.go":           "§0.4 names the pattern of the docs packages' pinning tests -- `*.go` is not a filename -- as the shape this file's tests were written from",
+	"modules/workflow/job.tf":               "G20b deleted modules/workflow, which no root instantiated; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
 	"modules/repo/check.tf":                 "ground-rules UO6 (D3451) deleted the per-repository Terraform; this reconciliation is dated and stays unedited, so the citation is recorded here rather than re-pointed",
 }
 

@@ -538,9 +538,7 @@ var grantRules = map[string]map[string]who{
 		// hand-edited plan that pointed one of these principals at another of
 		// the run's containers would be covered. The container is the module's
 		// own to get right and its own plan tests to hold (the installation
-		// root asserts the coordinator's one grant names the App key's secret,
-		// and deploy/terraform's TestServiceWorkflowSecretGrantsMatchTheJobsMounts
-		// holds D2074's set to the containers the job's own env mounts).
+		// root asserts the coordinator's one grant names the App key's secret).
 		//
 		// LicenceRenewalRole's toLicence is the renewal job's four calls on the
 		// installation's renewal container (plan K4.2), and it is the ONE grant

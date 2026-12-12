@@ -54,6 +54,11 @@ var uo6DeletedPaths = map[string]string{
 	"deploy/terraform/gcp/modules/repo/registry.tf":         uo6DeletedWhy,
 	"deploy/terraform/gcp/modules/repo/secrets.tf":          uo6DeletedWhy,
 	"deploy/terraform/gcp/modules/repo/workflows.tf":        uo6DeletedWhy,
+	"deploy/terraform/gcp/modules/workflow/job.tf":          "G20b deleted modules/workflow, which no root instantiated; the dated docs keep their citations",
+	"deploy/terraform/gcp/modules/workflow/sa.tf":           "G20b deleted modules/workflow, which no root instantiated; the dated docs keep their citations",
+	"deploy/terraform/gcp/modules/workflow/variables.tf":    "G20b deleted modules/workflow, which no root instantiated; the dated docs keep their citations",
+	"deploy/terraform/gcp/modules/workflow/outputs.tf":      "G20b deleted modules/workflow, which no root instantiated; the dated docs keep their citations",
+	"deploy/terraform/gcp/modules/workflow/versions.tf":     "G20b deleted modules/workflow, which no root instantiated; the dated docs keep their citations",
 }
 
 // uo6DeletedWhy is the one reason every row of uo6DeletedPaths carries: it is

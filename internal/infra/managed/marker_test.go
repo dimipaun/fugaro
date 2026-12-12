@@ -1042,12 +1042,12 @@ func TestRunAccountsHaveNoWritePathToTheMarker(t *testing.T) {
 			}
 		}
 	}
-	// Each of the three condition variables is the one the Go side builds
-	// (internal/infra/spec.go:652 and :809 set the first two from
+	// Each of the condition variables below is the one the Go side builds
+	// (internal/infra/projectjobs.go sets the job one from
 	// gcp.BucketCondition, installation/iam.tf's precondition pins the
 	// launcher's): one that stops being used is a diff here, not a silent
 	// narrowing of this assertion.
-	for _, v := range []string{"var.workflow.bucket_condition.expression", "var.launcher_bucket_condition.expression", "var.job.bucket_condition.expression"} {
+	for _, v := range []string{"var.launcher_bucket_condition.expression", "var.job.bucket_condition.expression"} {
 		if scan.conditions[v] == 0 {
 			t.Errorf("no write grant on the runs bucket carries %s: the scan accepted a condition variable nothing uses", v)
 		}
@@ -1172,12 +1172,12 @@ resource "google_storage_bucket_iam_member" "job_mixed" {
 		// narrows nothing, and a variable this test does not recognise is no
 		// better — the job grant's own two are the ones the Go side builds.
 		"a condition that is true": func(f map[string]string) {
-			f["modules/workflow/sa.tf"] = strings.Replace(f["modules/workflow/sa.tf"],
-				"expression = var.workflow.bucket_condition.expression", `expression = "true"`, 1)
+			f["modules/project/sa.tf"] = strings.Replace(f["modules/project/sa.tf"],
+				"expression = var.job.bucket_condition.expression", `expression = "true"`, 1)
 		},
 		"a condition this test does not recognise": func(f map[string]string) {
-			f["modules/workflow/sa.tf"] = strings.Replace(f["modules/workflow/sa.tf"],
-				"expression = var.workflow.bucket_condition.expression", "expression = var.wider_bucket_condition.expression", 1)
+			f["modules/project/sa.tf"] = strings.Replace(f["modules/project/sa.tf"],
+				"expression = var.job.bucket_condition.expression", "expression = var.wider_bucket_condition.expression", 1)
 		},
 
 		// The second review's mutations: roles that are not storage roles
@@ -1854,83 +1854,6 @@ var accessTypeRE = regexp.MustCompile(`_iam_|_iam$|^google_iam_|_acl$|_acl_|acce
 // by acting as or minting tokens for another account, or by running a build
 // as one).
 var runAccountGrants = setOf(
-	// The job account's (a run's own credential): the runs bucket under its
-	// condition and its secrets one by one. Vertex AI is not here any more:
-	// X8's release 2 plans no job's account roles/aiplatform.user in any
-	// budget mode, the credentials service holding the permission instead.
-	// Reviewed for C1.18 (the credentials service) and C2.3 (the App key's
-	// grant moves): the set is still exactly the workflow's own secret_env
-	// values, and on an installation that has opted in it is those values minus
-	// the credentials the service holds — the two named model env vars
-	// (ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN), every FUGARO_PROVIDER_KEY_*
-	// and, by logical name, the installation's GitHub App private key — which
-	// the job then reads from the service instead. Nothing else is dropped
-	// (Bitbucket's token and a workflow's own secrets stay, D145/F7), the
-	// account is the same, and the target is still the secret-level container:
-	// with the opt-in off (credentials_service unset, the default) the set is
-	// unchanged. Reviewed again for B3.8: the third clause drops the names Go
-	// answered in var.workflow.vault_secret_names — the workflow secrets whose
-	// values the run fetches from the service instead (the S3 flip, B3.4) — and
-	// it is empty for every repository whose own root was not re-applied with
-	// the switch on, so what it takes from this account is exactly what the row
-	// below gives the service, on the same container. Reviewed again for IS9
-	// (D3326 as amended by F17): the first clause reads local.service_serves —
-	// the block AND the fact beside it — instead of the block alone, so the one
-	// repository handed the ADDRESS without being served (a `vertex` one) keeps
-	// every accessor here. That narrows this account's reach and never widens
-	// it: the clause can only turn a drop off, and it does so exactly where the
-	// row below grants the service nothing. Reviewed again for IS6 (D3324,
-	// D3326): the two clauses carry two gates, because the flip is the
-	// address's and not the service's — local.service_addressed drops the
-	// workflow secrets the run fetches from the service even for the `vertex`
-	// repository the clause before it keeps everything of. The set this account
-	// holds shrinks by exactly the names var.workflow.vault_secret_names
-	// carries, which is what the row below stops granting too.
-	`google_secret_manager_secret_iam_member | "roles/secretmanager.secretAccessor" | secret_id=var.secrets[each.value] | google_service_account.job.member | for_each=local.job_secret_names [local.job_secret_names=toset([ for env, logical in var.workflow.secret_env : logical if !(local.service_serves && local.is_service_held[env]) && !(local.service_addressed && contains(local.vault_secret_names, logical)) ])] | perms=`,
-	// Reviewed for D2074 (B3.3): the SAME account the row above is about, the
-	// other way round — the credentials service's own account reads each
-	// container the workflow's job still mounts, so that the value a run asks
-	// the service for (B3.4) is one the service can read at all. The set is the
-	// job's mounts and not the job's accessors: a mount whose logical name the
-	// service holds (the App key, C2.2) or that is a proxied git credential
-	// (G9) is dropped from local.job_mounts in the same plan, so the container
-	// set is the job's declared mounts exactly
-	// (TestServiceWorkflowSecretGrantsMatchTheJobsMounts holds the two sets
-	// equal, in both directions).
-	//
-	// roles/secretmanager.secretAccessor carries no storage permission, no
-	// permission to grant a role, no actAs and no token minting: it reads the
-	// VALUE of a container that already exists. The containers are
-	// var.secrets[each.value] — the repository's own workflow secrets, resolved
-	// by the operator's own update into this root's tfvars — and none of them
-	// is the runs bucket, which is a Cloud Storage bucket and not a Secret
-	// Manager secret at all, so fugaro/managed.json is not something this
-	// reaches. What it is, deliberately, is a REACH: the account that can
-	// already read the bundle can now read the workflow secrets of every
-	// repository whose root carries the switch, which is the decision (D2074,
-	// with G19 fencing the service to each repository's own job account and
-	// workflow at fetch time). The for_each is empty on an installation whose
-	// outputs carry no account, and empty while the opt-in is off, so nothing
-	// is granted where the service is not. Reviewed again for B3.8: the concat
-	// adds local.vault_secret_names, the workflow secrets whose mounts the job
-	// gave up and whose values the run fetches from the service instead, so the
-	// set is the job's mounts plus exactly the containers this account has to go
-	// on reading — the one flip that does not narrow it (D2074). The variable is
-	// empty unless that repository's own root was re-applied with the switch on
-	// and the class is fetched, so nothing is added where the flip is off.
-	// Reviewed again for IS9 (D3326 as amended by F17): the set is empty for a
-	// repository the service does not SERVE, which a `vertex` one never is —
-	// local.service_serves reads the fact beside the block, so a vertex
-	// repository's containers are granted to no one here even though its root
-	// carries the block for its address. That narrows this account's reach.
-	// Reviewed again for IS6 (D3324, D3326): the concat's second half is gone,
-	// because the job no longer mounts the class the run fetches — the set is
-	// the job's mounts, and D2074's rule (one accessor per container the job
-	// mounts) leaves the service nothing to hold on a container the job gave
-	// up. That narrows this account's reach: it reads exactly the containers
-	// the job's own account can read, and no container of the fetched class on
-	// any repository.
-	`google_secret_manager_secret_iam_member | "roles/secretmanager.secretAccessor" | secret_id=var.secrets[each.value] | "serviceAccount:${var.credentials_service.account}" | for_each=local.service_secret_names [local.service_secret_names=local.service_serves && try(var.credentials_service.account, "") != "" ? toset(values(local.job_mounts)) : toset([])] | perms=`,
 	// Reviewed for C1.18: the credentials service's own account, on the one
 	// bundle container C1.18 creates, and on nothing else. secretAccessor on
 	// a secret the installation creates is not a write path to the marker:
@@ -2093,11 +2016,6 @@ var runAccountGrants = setOf(
 	// TestFrontDoorStateRoleHoldsNoDatabaseWrite.
 	`google_project_iam_member | "projects/${local.state_read_firebase_project}/roles/fugaroStateRead" | project=local.state_read_firebase_project | google_service_account.mcp_server[0].member | for_each= | perms=firebasedatabase.instances.get`,
 	`google_project_iam_member | "projects/${local.state_read_firebase_project}/roles/fugaroStateRead" | project=local.state_read_firebase_project | google_service_account.voice[0].member | for_each= | perms=firebasedatabase.instances.get`,
-	// Reviewed for C1.18: each job's account may invoke the credentials
-	// service. roles/run.invoker carries no storage permission at all — it is
-	// the right to send a request to a Cloud Run service — and the target is
-	// the service, not a job and not the runs bucket.
-	`google_cloud_run_v2_service_iam_member | "roles/run.invoker" | name=var.credentials_service.name | google_service_account.job.member | for_each= | perms=`,
 	// ... and the same grant in the project module's own terms (B5.2): a shared
 	// project job's account invokes the credentials service its profile is
 	// served by (modules/project/sa.tf), on the profile's own switch. It is the
@@ -2609,7 +2527,6 @@ var runAccountGrants = setOf(
 	// runs' logs and of nothing else — the view is the module's own, the role
 	// carries no storage permission and no permission to grant one, and the
 	// member is a member of one of these three sets.
-	`google_cloud_run_v2_job_iam_member | var.job_runner_role | name=google_cloud_run_v2_job.this[0].name | each.value | for_each=var.workflow.deploy_job ? toset(var.launchers) : toset([]) | perms=?`,
 	`google_logging_log_view_iam_member | "roles/logging.viewAccessor" | name=google_logging_log_view.runs[0].name | each.value | for_each=var.log_isolation ? toset(concat(var.launchers, var.operators, var.viewers)) : toset([]) | perms=`,
 	// The people's minter row stood here — every launcher's and every
 	// operator's iam.serviceAccounts.signJwt on the runs' signer, which was
@@ -4064,7 +3981,6 @@ func (s *iamScan) narrowing(expr string) bool {
 // job account's and the launchers'. A condition that differs is a different
 // binding, and one this test has not been taught to read.
 var narrowingConditions = map[string]bool{
-	"var.workflow.bucket_condition.expression": true,
 	"var.launcher_bucket_condition.expression": true,
 	// gcp.ProjectBucketCondition, set by internal/infra/projectjobs.go.
 	"var.job.bucket_condition.expression": true,
