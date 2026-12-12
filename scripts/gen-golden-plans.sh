@@ -25,7 +25,6 @@ provider_installation {
 RC
 cp "$repo/internal/infra/testdata/installation-budget-job.tfvars.json" "$tmp/gcp/roots/installation/terraform.tfvars.json"
 cp "$repo/internal/infra/testdata/firebase.tfvars.json" "$tmp/gcp/roots/firebase/terraform.tfvars.json"
-cp "$repo/deploy/terraform/gcp/roots/repo/tests/testdata/github-vertex.tfvars.json" "$tmp/gcp/roots/repo/terraform.tfvars.json"
 # Terraform runs under env -i: nothing of the caller's environment (GOOGLE_*,
 # TF_VAR_*, TF_CLI_ARGS*, impersonation, credentials) reaches it. Only PATH, a
 # throwaway HOME, the TF_* it needs, a fake token and a dead proxy.
@@ -137,7 +136,7 @@ golden=$repo/internal/infra/tf/testdata/golden
 # no `profile_jobs` — installation-credentials, -mobile, -voice and -review, and
 # every firebase one — plans none: those declarations belong to the local config
 # and the project layer, never to a repository.
-for pair in installation:installation installation-accounts:installation installation-managed:installation installation-credentials:installation installation-mobile:installation installation-voice:installation installation-review:installation installation-coordinator:installation installation-viewers:installation installation-eu:installation repo:repo firebase:firebase firebase-same-project:firebase firebase-coordinator:firebase firebase-viewers:firebase firebase-mobile:firebase firebase-eu:firebase firebase-issuer:firebase; do
+for pair in installation:installation installation-accounts:installation installation-managed:installation installation-credentials:installation installation-mobile:installation installation-voice:installation installation-review:installation installation-coordinator:installation installation-viewers:installation installation-eu:installation firebase:firebase firebase-same-project:firebase firebase-coordinator:firebase firebase-viewers:firebase firebase-mobile:firebase firebase-eu:firebase firebase-issuer:firebase; do
   r=${pair%%:*}
   root=${pair##*:}
   (
@@ -329,9 +328,6 @@ JQ
 adopt_variant "$golden/installation.plan.json" "$golden/installation-adopt.plan.json" '{
   "module.installation.google_storage_bucket.runs": "proj-1234/fugaro-runs-proj-1234",
   "module.installation.google_project_iam_custom_role.launcher": "projects/proj-1234/roles/fugaroLauncher"}'
-adopt_variant "$golden/repo.plan.json" "$golden/repo-adopt.plan.json" '{
-  "module.repo.google_secret_manager_secret.this[\"github-app-key\"]": "projects/proj-1234/secrets/fugaro-acme-webapp-github-app-key-35b331db19bcc682",
-  "module.repo.module.workflow[\"api\"].google_service_account.job": "projects/proj-1234/serviceAccounts/fugaro-acme-webapp-ap-7daad322@proj-1234.iam.gserviceaccount.com"}'
 adopt_variant "$golden/firebase.plan.json" "$golden/firebase-adopt.plan.json" '{
   "module.firebase.google_firebase_database_instance.this": "projects/aurora-fp/locations/us-central1/instances/aurora-fp-default-rtdb",
   "module.firebase.google_apikeys_key.web": "projects/aurora-fp/locations/global/keys/fugaro-web",

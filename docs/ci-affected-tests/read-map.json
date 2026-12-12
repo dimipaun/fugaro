@@ -4846,8 +4846,6 @@
         "internal/infra/managed/**",
         "internal/infra/spec_test.go",
         "internal/infra/tf/**",
-        "internal/infra/tf/testdata/golden/repo-adopt.plan.json",
-        "internal/infra/tf/testdata/golden/repo.plan.json",
         "internal/initflow/**",
         "internal/installrec/**",
         "internal/intake/**",

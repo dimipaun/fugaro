@@ -106,6 +106,28 @@ func (r *slipLaunchRig) launch(t *testing.T, answer func(credsvc.SlipGrantReques
 	return withoutServicesStamp(t, r.rec.env)
 }
 
+// TestReviewOnAProfileJobReachesTheService: a profile job carries neither the
+// service's address nor an identity, so a review placed on one is told both at
+// launch like any other run on it; a review-only job's deployment carries them.
+func TestReviewOnAProfileJobReachesTheService(t *testing.T) {
+	r := newSlipLaunchRig(t)
+	r.spec.ReviewClass = true
+	plain := r.launch(t, func(req credsvc.SlipGrantRequest) (credsvc.SlipGrantResponse, error) {
+		return credsvc.SlipGrantResponse{Slip: fakeSlipID, MaxRuntimeSeconds: req.MaxRuntimeSeconds}, nil
+	})
+	for _, want := range []string{envCredentialsServiceURL + "=" + launchCredsURL, envSlip + "=" + fakeSlipID} {
+		if !slices.Contains(plain, want) {
+			t.Errorf("a review on a profile job was handed %v, want %q among it", plain, want)
+		}
+	}
+	if r.calls != 1 {
+		t.Errorf("the launch made %d slip grants, want one", r.calls)
+	}
+	if !slices.Contains(plain, "FUGARO_REVIEW_JOB=1") {
+		t.Errorf("the review marker is missing from %v", plain)
+	}
+}
+
 // TestRunRequestsSlipWhenServiceServesIt: a switched-on launch asks the
 // installation's credentials service for the run's slip and hands the job its
 // id, under the one name the runner claims it by (DS1.5).

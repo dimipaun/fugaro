@@ -110,7 +110,7 @@ func New(o Options) (*Provider, error) {
 	if o.Owner == "" || o.Repo == "" {
 		return nil, errors.New("github: owner and repository are required")
 	}
-	if o.AppID == "" {
+	if o.AppID == "" && !o.ServiceHeldKey {
 		return nil, errors.New("github: an App ID is required")
 	}
 	if o.PrivateKey == nil && !o.ServiceHeldKey {

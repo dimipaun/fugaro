@@ -50,6 +50,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget/token"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
 // signAlgorithm is the construction the answer names and the one this service
@@ -255,6 +256,14 @@ const signUnauditedRefusal = "the service could not record the signature, so it 
 //     first and only one.
 func (s *Server) sign(ctx context.Context, w http.ResponseWriter, r *http.Request, id Identity, req Request, purpose string) {
 	ra, account := s.reviewAccount(id.JobAccount)
+	if id.JobClass == ClassProfileJob {
+		// A profile job's one account is shared by its coding runs and its
+		// reviews and has no row in the review table, so the account says nothing
+		// about this run: the launcher-signed purpose does (signsAsProfileReview).
+		// The key is the project's default account's, the one account name every
+		// profile-job review is launched under.
+		ra, account = ReviewJobAccount{Account: config.DefaultClaudeAccount}, true
+	}
 	// The credential every line below may name is derived from the VERIFIED
 	// identity and not from the request: it is the entry the account's key
 	// would be at, so a call whose body this contract refuses still records a
@@ -288,7 +297,14 @@ func (s *Server) sign(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		s.refuseCall(ctx, w, id, purpose, credential, "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
 	}
-	if id.JobClass != ClassReview {
+	switch id.JobClass {
+	case ClassReview:
+	case ClassProfileJob:
+		if err := s.signsAsProfileReview(ctx, id); err != nil {
+			s.refuseClaims(ctx, w, id, r.URL.Path, err)
+			return
+		}
+	default:
 		s.refuseCall(ctx, w, id, purpose, "", "", StatusUnverified, ErrorUnverifiedRunIdentity,
 			"the sign route is served to a review job's account only")
 		return
@@ -384,6 +400,26 @@ func (s *Server) sign(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeSignAnswer(w, body)
+}
+
+// signsAsProfileReview admits a profile-job caller to the sign route on the
+// launcher-signed claim set alone: the run's purpose must be review and its
+// job the policy's mapping (profileJobScope), never the account, which a coding
+// run of the same job shares, and never the request. A coding run carries a
+// branch and the code purpose, so it fails here and again in ReviewOf.
+func (s *Server) signsAsProfileReview(ctx context.Context, id Identity) error {
+	scope := runScopeSource.RunScope(id)
+	claimed := !scopeAbsent(scope)
+	if err := scopeError(scope, claimed); err != nil {
+		return fmt.Errorf("%w: %w", ErrUnverified, err)
+	}
+	if err := s.profileJobScope(ctx, id, scope, claimed); err != nil {
+		return err
+	}
+	if scope.Purpose != identitywire.PurposeReview {
+		return fmt.Errorf("%w: the sign route is served to a review run only", ErrUnverified)
+	}
+	return nil
 }
 
 // writeSignAnswer writes the sign route's answer, from the body sign already

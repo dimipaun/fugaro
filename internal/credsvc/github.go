@@ -159,13 +159,14 @@ var (
 	ErrContextUnaudited = errors.New("credsvc: the context mint could not be audited, so no installation token was issued")
 )
 
-// MintRequest is the body of a mint call: the GitHub App's ID, and nothing
-// else. There is no repository field on purpose — the repository is the one the
+// MintRequest is the body of a mint call: the GitHub App's ID, which may be
+// left out (the service then uses the one the project records for the
+// repository, serviceAppID), and nothing else. There is no repository field on purpose — the repository is the one the
 // run's claim set names, resolved through the deployment's own table — and a
 // body that names one is refused by the strict decoder rather than ignored
 // (Convention 6).
 type MintRequest struct {
-	AppID string `json:"app_id"`
+	AppID string `json:"app_id,omitempty"`
 }
 
 // MintResponse is the answer: the installation token, when it expires, and the
@@ -211,7 +212,7 @@ type MintResponse struct {
 // read in: what the service compares is then a name and not a spelling a caller
 // chose.
 type ContextTokenRequest struct {
-	AppID        string   `json:"app_id"`
+	AppID        string   `json:"app_id,omitempty"`
 	Repositories []string `json:"repositories"`
 }
 
@@ -250,10 +251,26 @@ func readMintRequest(r *http.Request) (MintRequest, error) {
 	if err := decodeStrict(body, &req); err != nil {
 		return MintRequest{}, fmt.Errorf("%w: the body is not one JSON object of one field", ErrMintBadRequest)
 	}
-	if !appIDRE.MatchString(req.AppID) {
-		return MintRequest{}, fmt.Errorf("%w: the call carries no GitHub App ID (1 to 20 digits)", ErrMintBadRequest)
+	if req.AppID != "" && !appIDRE.MatchString(req.AppID) {
+		return MintRequest{}, fmt.Errorf("%w: the call's GitHub App ID is not 1 to 20 digits", ErrMintBadRequest)
 	}
 	return req, nil
+}
+
+// appIDForRepo is serviceAppID for a repository named as owner and name, the
+// key space the table holds it in being the run identity's slug.
+func (s *Server) appIDForRepo(named, owner, name string) string {
+	slug, err := task.Slug(gitprov.KindGitHub, owner+"/"+name)
+	if err != nil {
+		return named
+	}
+	return s.serviceAppID(named, slug)
+}
+
+// noAppIDRecorded is the refusal for a repository the call names no App ID for
+// and the project records none for.
+func noAppIDRecorded(repo string) string {
+	return "this project records no GitHub App ID for " + repo + ": run fugaro update"
 }
 
 // mintRepository splits the canonical repository name the calling job account
@@ -643,8 +660,13 @@ func (s *Server) mint(ctx context.Context, w http.ResponseWriter, r *http.Reques
 		s.refuseMint(ctx, w, id, err.Error())
 		return
 	}
+	appID := s.appIDForRepo(req.AppID, owner, repo)
+	if appID == "" {
+		s.refuseMint(ctx, w, id, noAppIDRecorded(canonical))
+		return
+	}
 	token, expires, err := github.MintInstallationToken(ctx, github.Options{
-		Owner: owner, Repo: repo, AppID: req.AppID, PrivateKey: key,
+		Owner: owner, Repo: repo, AppID: appID, PrivateKey: key,
 		HTTP: s.cfg.Client, Now: s.now,
 	}, perms)
 	if err != nil {
@@ -924,8 +946,8 @@ func readContextTokenRequest(r *http.Request) (ContextTokenRequest, error) {
 	if err := decodeStrict(body, &req); err != nil {
 		return ContextTokenRequest{}, errors.New("the body is not one JSON object of this contract's fields")
 	}
-	if !appIDRE.MatchString(req.AppID) {
-		return ContextTokenRequest{}, errors.New("the call carries no GitHub App ID (1 to 20 digits), and a context token is signed as the App")
+	if req.AppID != "" && !appIDRE.MatchString(req.AppID) {
+		return ContextTokenRequest{}, errors.New("the call's GitHub App ID is not 1 to 20 digits")
 	}
 	if len(req.Repositories) == 0 {
 		return ContextTokenRequest{}, errors.New("the call names no repository: a context token covers exactly the repositories the call lists, and a call naming none asks for nothing")
@@ -1113,8 +1135,13 @@ func (s *Server) contextTokens(ctx context.Context, w http.ResponseWriter, r *ht
 		s.refuseContextTokens(ctx, w, id, StatusUnavailable, ErrorStateUnavailable, err.Error())
 		return
 	}
+	appID := s.serviceAppID(req.AppID, claims.Repo)
+	if appID == "" {
+		s.refuseContextTokens(ctx, w, id, StatusUnavailable, ErrorStateUnavailable, noAppIDRecorded("the run's repository"))
+		return
+	}
 	tokens, err := github.MintContextTokens(ctx, github.Options{
-		AppID: req.AppID, PrivateKey: key, HTTP: s.cfg.Client, Now: s.now,
+		AppID: appID, PrivateKey: key, HTTP: s.cfg.Client, Now: s.now,
 	}, req.Repositories, github.ContextTokenPermissions())
 	if err != nil {
 		// The write mint's rule for the same failure: the operator gets the

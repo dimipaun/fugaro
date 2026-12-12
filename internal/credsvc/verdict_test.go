@@ -32,8 +32,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 )
 
 // signSvc is the fixture behind a review caller that may sign: C3.9a's pairing,
@@ -2001,4 +2003,78 @@ func TestVerifyRouteAnswersOneBitAndNoStoreWhicheverEntryVerified(t *testing.T) 
 			}
 		})
 	}
+}
+
+// profileSignSvc is a profile job's caller of the sign route: the class's one
+// account, the policy that maps the fixture's repository to a profile job, and
+// a bundle holding the default account's review-signing key.
+func profileSignSvc(t *testing.T) *svc {
+	t.Helper()
+	return newSvcWith(t, func(s *svc, cfg *Config) {
+		rs1Policy(t)(s, cfg)
+		s.src.docs = [][]byte{[]byte(config.ReviewSigningKeySecret(config.DefaultClaudeAccount) + ": " + reviewKey(t, "current") + "\n")}
+		cfg.Signs = s.probes
+	})
+}
+
+func (s *svc) profileSign(t *testing.T, digest string, runTok string) (*http.Response, []byte) {
+	t.Helper()
+	return s.signTokens(t, signBody(digest), runTok, s.jobToken(func(c map[string]any) { c["email"] = profileAccount() }), s.job)
+}
+
+// TestProfileJobReviewSignsAndACodingRunOfTheSameAccountDoesNot: the profile
+// job's account is shared by coding runs and reviews, so the sign route
+// admits on the launcher-signed purpose and not on the account.
+func TestProfileJobReviewSignsAndACodingRunOfTheSameAccountDoesNot(t *testing.T) {
+	named := func(c map[string]any) { c["frp"] = testRepo }
+	withPurpose := func(s *svc, p identitywire.Purpose) {
+		withClaims(t, testClaimSet(s.slug, func(sc *identitywire.RunScope) {
+			sc.Job = gcp.ProfileJobName("standard", testProfileEntry)
+			sc.Purpose = p
+		}))
+	}
+
+	t.Run("a review-purpose run signs and the verdict verifies", func(t *testing.T) {
+		s := profileSignSvc(t)
+		withPurpose(s, identitywire.PurposeReview)
+		digest := testDigest(t, "profile")
+		resp, body := s.profileSign(t, digest, s.reviewRunToken(named))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("the answer is %d, want 200: %s", resp.StatusCode, body)
+		}
+		sig := signAnswer(t, body).Signature
+		v := verifySvc(t, []string{testVerifierSA}, func(vs *svc, _ *Config) { vs.src.docs = s.src.docs })
+		resp, body = v.verifyCall(t, verifyBody(config.DefaultClaudeAccount, s.run, s.slug, digest, sig))
+		verifyValid(t, resp, body, true)
+		resp, body = v.verifyCall(t, verifyBody(config.DefaultClaudeAccount, s.run, s.slug, testDigest(t, "forged"), sig))
+		verifyValid(t, resp, body, false)
+	})
+
+	for name, purpose := range map[string]identitywire.Purpose{"a coding-purpose run": identitywire.PurposeCode, "a run with no claim set": ""} {
+		t.Run(name+" is refused", func(t *testing.T) {
+			s := profileSignSvc(t)
+			if purpose != "" {
+				withPurpose(s, purpose)
+			}
+			resp, body := s.profileSign(t, testDigest(t, "coder"), s.reviewRunToken(named))
+			if resp.StatusCode != StatusUnverified {
+				t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+			}
+			if marks := s.signMarks(t); len(marks) != 0 {
+				t.Errorf("a refused caller left %v behind", marks)
+			}
+			if n := s.src.readCount(); n != 0 {
+				t.Errorf("the bundle was read %d times, want none", n)
+			}
+		})
+	}
+
+	t.Run("a review-purpose claim on a run that pushes a branch is refused", func(t *testing.T) {
+		s := profileSignSvc(t)
+		withPurpose(s, identitywire.PurposeReview)
+		resp, body := s.profileSign(t, testDigest(t, "branch"), s.runToken(named, func(c map[string]any) { c["fb"] = "fugaro/x" }))
+		if resp.StatusCode != StatusUnverified {
+			t.Fatalf("the answer is %d, want %d: %s", resp.StatusCode, StatusUnverified, body)
+		}
+	})
 }

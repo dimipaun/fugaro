@@ -119,7 +119,8 @@ func TestOneJobPerProfileEntry(t *testing.T) {
 			}
 			// The environment is the installation's own and nothing else: no
 			// GitHub App ID (a profile job carries no forge), no credentials
-			// service address, no redaction list for mounts it does not have,
+			// service address in the definition (the launch's environment adds it,
+			// with the run's identity), no redaction list for mounts it does not have,
 			// and no FUGARO_CREDENTIALS_SERVED — a run in a profile job is
 			// served by the name it is in, not by a variable (J1).
 			if !reflect.DeepEqual(job.Env, env) {

@@ -5636,6 +5636,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 			return res, err
 		}
 	}
+	deployedReview := reviewOnDeployedJob(reviewJob, job)
 	// An account-axis value that is no account, named as the run's own
 	// credential (claudeAccountAllowed's arm), is placed on the shared project
 	// job whose account segment is that value — and on the review-only variant
@@ -5702,7 +5703,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if err := env.budgetJobBackend(ctx, slug, spec, job); err != nil {
 		return res, err
 	}
-	ticket, err := env.launchTicketFor(ctx, slug, spec, account, variant, job, reviewJob, now)
+	ticket, err := env.launchTicketFor(ctx, slug, spec, account, variant, job, deployedReview, now)
 	if err != nil {
 		return res, err
 	}
@@ -5823,8 +5824,9 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// The credentials service, when its switch is on for this repository: a
 	// repository's own job and, since B5.2, the shared project job a switched
 	// profile's launch runs on — judged on the PROFILE, which is the switch
-	// B5.7's drop is taken on (see the helper). A review launch is told
-	// nothing: its variant carries the address from its own deployment. The
+	// B5.7's drop is taken on (see the helper). A review on a deployed
+	// review-only job is told nothing: that job carries the address; a review
+	// on a profile job is told like any run on one, its job carries none. The
 	// auth argument is the one the launch reads no more (R1, D3762): the empty
 	// pair is the documentless arm both the execution and the proxy gate that
 	// has to know whether this launch is a proxied one (proxiedRepo) take.
@@ -5832,7 +5834,7 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	if job != nil {
 		jobProfile = job.Profile
 	}
-	lspec.Env = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, env.policyMode(ctx), reviewJob)
+	lspec.Env = credentialsServiceLaunchEnv(env.serviceConfig(), jobProfile, spec.Repo, env.policyMode(ctx), deployedReview)
 	// A launch on a shared project job writes no model environment: the job is
 	// shared by every repository of its profile, so the routes, the prices and
 	// the allow-list a run goes by are the owner's published policy node's, and
@@ -5858,14 +5860,17 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 	// keeps the slip as a grant nobody claimed, and FUGARO_SLIP sits on an
 	// execution it cannot open.
 	//
-	// A review launch is left out whole rather than judged by the gate below.
-	// It has no address to ask with — its variant carries one from its own
+	// A review on a profile job gets its slip like any run on one: it calls as
+	// the profile job's account and its credentials are slip-bound.
+	//
+	// A review on a deployed review-only job is left out whole rather than
+	// judged by the gate below. It has no address to ask with — its variant carries one from its own
 	// deployment, and credentialsServiceLaunchEnv writes none here — and no
 	// account either arm below could name: a review-only variant's own account
 	// is credsvc.ReviewServiceAccountID's, deployed by internal/infra beside
 	// the coding job, so a slip granted for either derivation would be one
 	// that job can never claim.
-	if !reviewJob {
+	if !deployedReview {
 		// The same account the run's identity was asked for (account, above),
 		// and not a second derivation of it: the claim is checked against the
 		// account the grant named (slipIsThisRuns, D1937), so a slip naming
@@ -6005,6 +6010,13 @@ func launchRun(ctx context.Context, env *cloudEnv, slug string, spec *task.Spec,
 // own default of all three.
 func servicesLaunchEnv(entry config.Entry) string {
 	return backend.ServicesEnv + "=" + strings.Join(entry.Services, " ")
+}
+
+// reviewOnDeployedJob says a review runs on a review-only job whose own
+// deployment carries the service's address and identity. A profile job carries
+// neither, so a review on one is told them at launch like any run on it.
+func reviewOnDeployedJob(reviewJob bool, job *launchProjectJob) bool {
+	return reviewJob && (job == nil || !job.ProfileJob)
 }
 
 // credentialsServiceLaunchEnv is what this launch puts on the execution's

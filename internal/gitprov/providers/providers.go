@@ -100,10 +100,9 @@ func FromEnv(env []string, hc *http.Client, warn func(string)) gitprov.Opener {
 			p, err := bitbucket.New(bitbucket.Options{Workspace: owner, Slug: name, Token: token, BaseURL: vars[EnvBitbucketAPIURL], HTTP: hc, Warn: warn})
 			return p, []string{token}, err
 		case gitprov.KindGitHub:
+			// The App's ID is optional: a profile job carries none, and the
+			// service resolves it from the repository.
 			appID := vars[EnvGitHubAppID]
-			if appID == "" {
-				return nil, nil, fmt.Errorf("%s is not set: the github provider needs the GitHub App's ID (see docs/git-providers.md)", EnvGitHubAppID)
-			}
 			// The App's key is the service's on every run (R1, G11): none is
 			// read, whatever the environment holds, and an absent address
 			// fails the run instead of falling back to a key.
@@ -161,9 +160,6 @@ func ServiceHeldGitHub(env []string, hc *http.Client, warn func(string)) gitprov
 			return nil, nil, fmt.Errorf("repository %q must look like owner/name", repo)
 		}
 		appID := vars[EnvGitHubAppID]
-		if appID == "" {
-			return nil, nil, fmt.Errorf("%s is not set: the github provider needs the GitHub App's ID (see docs/git-providers.md)", EnvGitHubAppID)
-		}
 		return keylessGitHub(vars, hc, warn, owner, name, appID)
 	}
 }
