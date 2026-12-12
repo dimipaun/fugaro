@@ -17,7 +17,8 @@
           "internal/engine/engine.go",
           "internal/config/layer.go",
           "internal/localcfg/localcfg.go",
-          "internal/projectpolicy/policy.go",
+          "internal/settings/meta_layer.go",
+          "schemas/settings.schema.json",
           "schemas/project-layer.schema.json",
           "internal/config/engines_test.go"
         ]
@@ -61,6 +62,21 @@
       }
     },
     {
+      "id": "B4",
+      "title": "the policy node members",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/policy.go",
+          "internal/projectpolicy/engines_node_test.go"
+        ]
+      }
+    },
+    {
       "id": "T1",
       "title": "catalog validation",
       "run": null,
@@ -79,7 +95,7 @@
     },
     {
       "id": "T2",
-      "title": "publishing the catalog",
+      "title": "fugaro update publishes the catalog",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -89,9 +105,9 @@
         "paths": [
           "internal/projectpolicy/engines.go",
           "internal/projectpolicy/engines_test.go",
+          "internal/cli/init_policy_publish.go",
           "internal/cli/project_cmd.go",
-          "internal/cli/project_engines_test.go",
-          "internal/settings/meta_layer.go"
+          "internal/cli/update_engines_test.go"
         ]
       }
     },
@@ -112,7 +128,7 @@
     },
     {
       "id": "T4",
-      "title": "fugaro run --engine, the follow-up carry and the release gate",
+      "title": "fugaro run --engine and the follow-up carry",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -141,9 +157,12 @@
         "paths": [
           "internal/runner/craftmodel.go",
           "internal/runner/policy.go",
+          "internal/runner/poolchoice.go",
           "internal/runner/engine.go",
+          "internal/runner/engine_internal_test.go",
           "internal/craft/model.go",
-          "internal/runner/engine_internal_test.go"
+          "internal/craft/model_test.go",
+          "docs/model-crafts/activation-contract.md"
         ]
       }
     },
@@ -249,7 +268,10 @@
         "prediction": true,
         "paths": [
           "internal/cli/doctor_security.go",
+          "internal/cli/doctor_security_test.go",
+          "internal/cli/rigor_security.go",
           "internal/cli/chain_continues.go",
+          "internal/cli/run_continues_test.go",
           "internal/cli/voice_serve.go",
           "website/content/cli-reference.md"
         ]
@@ -257,7 +279,7 @@
     },
     {
       "id": "T13",
-      "title": "reword the old engine in the docs",
+      "title": "reword the old engine in the docs and schemas",
       "run": null,
       "version": null,
       "tier": "small",
@@ -268,9 +290,10 @@
           "README.md",
           "SECURITY.md",
           "website/content/security.md",
-          "plugin/skills/setup/SKILL.md",
-          "plugin/skills/working/reference/launch.md",
-          "docs/project-layer.md"
+          "docs/project-layer.md",
+          "schemas/fugaro.schema.json",
+          "schemas/project-layer.schema.json",
+          "internal/cli/docs_security_test.go"
         ]
       }
     },
@@ -304,6 +327,26 @@
           "internal/cli/docs_engines_test.go"
         ]
       }
+    },
+    {
+      "id": "T14",
+      "title": "reword the old engine in the skills and CLAUDE.md",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "plugin/skills/setup/SKILL.md",
+          "plugin/skills/setup/reference/managed.md",
+          "plugin/skills/working/reference/launch.md",
+          "plugin/skills/update/SKILL.md",
+          "plugin/skills/update/reference/states.md",
+          "CLAUDE.md",
+          "plugin/update_skill_test.go"
+        ]
+      }
     }
   ],
   "edges": [
@@ -319,11 +362,6 @@
     },
     {
       "task": "T3",
-      "needs": "B1",
-      "reason": "the catalog types it codes against"
-    },
-    {
-      "task": "T4",
       "needs": "B1",
       "reason": "the catalog types it codes against"
     },
@@ -441,6 +479,36 @@
       "task": "T7",
       "needs": "T1",
       "reason": "the writers refuse what the validator refuses"
+    },
+    {
+      "task": "B4",
+      "needs": "B1",
+      "reason": "the node members hold B1's types"
+    },
+    {
+      "task": "T2",
+      "needs": "B4",
+      "reason": "it writes the node members"
+    },
+    {
+      "task": "T4",
+      "needs": "B4",
+      "reason": "it reads the node's catalog"
+    },
+    {
+      "task": "T4",
+      "needs": "T3",
+      "reason": "the launcher resolves the project's engine to check its models"
+    },
+    {
+      "task": "T5",
+      "needs": "B4",
+      "reason": "it reads the node's catalog"
+    },
+    {
+      "task": "T13",
+      "needs": "B1",
+      "reason": "both edit schemas/project-layer.schema.json"
     }
   ]
 }
