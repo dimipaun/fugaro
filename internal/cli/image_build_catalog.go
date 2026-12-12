@@ -388,10 +388,9 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 		return remote(err)
 	}
 	// What this build reads out of a repository, once per repository however
-	// many entries name it: the secret the submitted build clones with, and the
-	// environment and opener the copy's definition is read through
-	// (catalogProviderEnv). It is read at the entry that needs it rather than
-	// once for the command, because a build from anywhere reads as many
+	// many entries name it: the environment and opener the copy's
+	// definition is read through (catalogProviderEnv). It is read at the
+	// entry that needs it rather than once for the command, because a build from anywhere reads as many
 	// repositories as its entries name (D3811) and each of them carries its own
 	// credential. An entry the gate or the lease refuses therefore reads none —
 	// the copy that verdict is about is what needs one — and so does an entry
@@ -399,25 +398,12 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 	// in. The terminal fact is the command's own stdin, so the helper's
 	// coding-agent refusal asks the same question openBuildManaged asked above.
 	//
-	// The secret is memoized per repository and the opener per repository as
-	// well, and separately: a definition read out of the project's own state
-	// opens no provider of its own, so one memo shared with the entries that do
-	// would let its empty opener answer for them.
+	// The opener is memoized per repository: a definition read out of the
+	// project's own state opens no provider of its own, so it must not seed the
+	// memo the entries that do open one share.
 	readings := map[string]repoReading{}
-	gitIDs := map[string]string{}
 	readRepo := func(t catalogTarget) (repoReading, error) {
 		var out repoReading
-		if builds {
-			id, ok := gitIDs[t.spec.Slug]
-			if !ok {
-				var err error
-				if id, err = gitSecretID(ctx, lc, t.repoSpec(), nodePolicy(ctx, &env.policy, lc), "the catalog build of "+t.spec.Repo); err != nil {
-					return out, err
-				}
-				gitIDs[t.spec.Slug] = id
-			}
-			out.gitID = id
-		}
 		if !t.readsRepository() {
 			return out, nil
 		}
@@ -651,7 +637,7 @@ func runImageBuildCatalog(cmd *cobra.Command, o imageBuildOptions, env *cloudEnv
 				return failStep(rep.rep, step, withLease(err, lease.release(ctx)))
 			}
 			spec.GitProvider, spec.RepoURL, spec.BaseBranch = t.spec.Provider, t.repoURL(), cmp.Or(t.spec.BaseBranch, "main")
-			spec.GitSecretID, spec.GitUser, spec.GitHubAppID = reading.gitID, t.spec.GitUser, t.appID()
+			spec.GitUser, spec.GitHubAppID = t.spec.GitUser, t.appID()
 			spec.Base, spec.Image = base, imageRef
 			spec.Definition = gcp.CatalogDefinition{SourceCommit: commit, Generation: gen, SHA256: hex.EncodeToString(sum[:])}
 			// The copy is the definition the build runs, so what it bakes is
@@ -1139,13 +1125,11 @@ func catalogOwnBakeRepo(repos []imagebake.Repo, repo string) (imagebake.Repo, bo
 
 // repoReading is what one repository's credential and provider were read as:
 // the opener the copy's definition is read through (nil for a build that reads
-// nothing there), the sentence to append to the provider's own "is not set"
-// failure (catalogProviderEnv), and the secret ID the submitted build clones
-// with (gitSecretID).
+// nothing there) and the sentence to append to the provider's own "is not set"
+// failure (catalogProviderEnv).
 type repoReading struct {
 	opener gitprov.Opener
 	hint   string
-	gitID  string
 }
 
 // catalogTarget is one entry this invocation submits, with the repository the

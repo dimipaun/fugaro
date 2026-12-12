@@ -354,7 +354,7 @@ func TestCatalogCheckJobRebuildsTheChangedEntryAsTheBuildIdentity(t *testing.T) 
 	want, err := gcp.CatalogBuildRequest("proj-1234", gcp.CatalogBuildSpec{
 		Entry: "runtime", Slug: otherSlug,
 		GitProvider: "bitbucket", RepoURL: "https://bitbucket.org/acme/other.git", BaseBranch: "main",
-		GitSecretID: gcp.SecretID(otherSlug, "bitbucket-token"), GitUser: bitbucket.GitUsername,
+		GitUser: bitbucket.GitUsername,
 		Base: checkBase, Image: catalogBuildImage(t, "runtime"),
 		Definition:            gcp.CatalogDefinition{SourceCommit: catalogCheckCommit, Generation: gen, SHA256: sum},
 		ServiceAccount:        gcp.BuildIdentityEmail("proj-1234"),
@@ -1156,7 +1156,7 @@ func TestCatalogCheckReadsTheStagedContextHash(t *testing.T) {
 	want, err := gcp.CatalogBuildRequest("proj-1234", gcp.CatalogBuildSpec{
 		Entry: "tools", Slug: slug,
 		GitProvider: "bitbucket", RepoURL: "https://bitbucket.org/acme/app.git", BaseBranch: "main",
-		GitSecretID: gcp.SecretID(slug, "bitbucket-token"), GitUser: bitbucket.GitUsername,
+		GitUser: bitbucket.GitUsername,
 		Base: checkBase, Image: catalogBuildImage(t, "tools"),
 		Definition:            gcp.CatalogDefinition{SourceCommit: stagedCommit, Generation: gens["tools"], SHA256: sums["tools"]},
 		Context:               ".",

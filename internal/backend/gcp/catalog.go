@@ -255,21 +255,14 @@ type CatalogBuildSpec struct {
 	// record) and, read-only, the copied catalog definitions
 	// (CatalogReadCondition).
 	Slug string
-	// GitProvider, RepoURL, BaseBranch, GitSecretID, GitUser and
-	// GitHubAppID are the entry's source repository: the
-	// image bakes that repository's source, which the clone step clones and
-	// the entry's own build copies out of the build context it is handed
-	// (B8, F19). GitSecretID and GitUser are READ BY NOTHING here since IS8
-	// (D3330): the request names no AvailableSecrets and the credential step
-	// fetches the credential from CredentialsServiceURL instead, so the two
-	// are carried — and checked, which is the one thing they still do — only
-	// because both submit sites resolve them for the same repository and a
-	// request's shape is the reader's contract; nothing in this file is
-	// served by their value.
+	// GitProvider, RepoURL, BaseBranch, GitUser and GitHubAppID are the
+	// entry's source repository: the image bakes that repository's source,
+	// which the clone step clones and the entry's own build copies out of the
+	// build context it is handed (B8, F19). The build names no git secret: the
+	// credential step fetches the credential from CredentialsServiceURL (D3901).
 	GitProvider string
 	RepoURL     string
 	BaseBranch  string
-	GitSecretID string
 	GitUser     string
 	GitHubAppID string
 	// CredentialsServiceURL is the installation's credentials service, which
@@ -1279,7 +1272,7 @@ func (s CatalogBuildSpec) check(project string) error {
 	for _, f := range []struct{ name, v string }{
 		{"catalog entry", s.Entry}, {"repository slug", s.Slug}, {"repository URL", s.RepoURL},
 		{"base branch", s.BaseBranch}, {"base image", s.Base}, {"image", s.Image},
-		{"git credential secret", s.GitSecretID}, {"build identity", s.ServiceAccount},
+		{"build identity", s.ServiceAccount},
 		{"runs bucket", s.Bucket}, {"credentials service", s.CredentialsServiceURL},
 	} {
 		if f.v == "" {

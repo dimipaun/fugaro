@@ -117,7 +117,7 @@ func catalogResubmitAssignment(lc *localcfg.Config, e config.Entry) (catalogChec
 			return catalogCheckRepo{
 				Repo: spec.Repo, Slug: spec.Slug, Provider: spec.Provider,
 				RepoURL: spec.RepoURL, BaseBranch: spec.BaseBranch,
-				GitSecretID: spec.GitSecretID, GitUser: spec.GitUser, GitHubAppID: spec.GitHubAppID,
+				GitUser: spec.GitUser, GitHubAppID: spec.GitHubAppID,
 				Workflow: spec.Workflow, Entries: spec.Entries,
 			}, true, nil
 		}
