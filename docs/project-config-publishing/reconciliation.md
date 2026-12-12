@@ -341,10 +341,13 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   older generation, must not put its file live); "no document yet" likewise means the bucket holds
   none. *Round 13:* which bucket is fixed too: in an agent session the view is read from
   `gs://fugaro-runs-<gcp_project>`, the anchor `publishSharedValue` already uses, never from the
-  agent's own `bucket_url` or `runs_bucket` (both personal or local). When either is not that
-  default, or the backend has no generations (R17), the agent session refuses in one line naming the
-  owner's terminal rather than falling back to the file; only "the default bucket holds no document"
-  keeps the read-the-file fallback. Limit: `endpoints.storage` stays honoured for the fake, so an
+  agent's own `bucket_url` or `runs_bucket` (which the agent can edit). *Round 14:* that read decides
+  alone. The default bucket holds a document: it is the view, whatever the file says. It holds none
+  (a project that has not published one yet, or an installation with a custom runs bucket, which
+  publishes no document, R14): the converge reads the file as today, so a custom-bucket managed
+  installation keeps today's agent behaviour. The read fails (no network to GCS, a `file://` or
+  `mem://` installation): the agent session refuses in one line naming the owner's terminal, never
+  falling back to the file. Limit: `endpoints.storage` stays honoured for the fake, so an
   agent running its own storage fake already controls all of the converge's storage I/O; that case
   is not covered. This keeps D4104 and D4105's intent (an agent's project keys wait for the owner) where "the
   last pulled document" would let the agent choose the view. A source test matches every call of
@@ -365,7 +368,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   later `*lc = next`, `recordBatchBlock`'s `s.e.lc = &next`, `imagesStage.record`'s
   `s.e.lc = &engine`) keep the pulled view and take only their stage's members. The source test on
   writes matches `writeFileAtomic` and `writeFileAtomicGuarded`. With no document published yet (the first update of this release,
-  before the owner's own run) or on a backend with no generations (R17), an agent session's converge
+  before the owner's own run), an agent session's converge
   reads the file as today, builds the node from it, and says in one line that the owner's own
   `fugaro update` creates the document.
 
@@ -383,7 +386,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **O3.** M0's table of personal keys is the owner's to read in M0's pull request: a key wrongly
   marked project is published to every operator.
 - **O4–O7** (left by round 3) were settled after it, at the owner's word to go on reviewing: R20,
-  R21, R22, and the task splits M5/M5b and UL2/UL4. GM1, GM2, UL1, GM5, K1, M3 (seven), M5 (eight) and M5b (seven) stay
+  R21, R22, and the task splits M5/M5b and UL2/UL4. GM1, GM2, UL1, GM5, K1, M3 (seven), M5 (ten, two of them test rigs) and M5b (seven) stay
   over five files, each with one-line rows or a doc beside its code.
 
 ## 8. Checks taken
