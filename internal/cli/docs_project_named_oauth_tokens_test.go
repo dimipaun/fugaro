@@ -766,11 +766,11 @@ func TestDocsProjectClaudeAccountsSharedJobLimitsAreTrue(t *testing.T) {
 			t.Errorf("docs/project-claude-accounts.md tells an operator a shared job carries the App's ID, and internal/infra/projectjobs.go no longer has %q", want)
 		}
 	}
-	// The provider is built from it and refuses without it: that refusal is why
-	// the ID's absence was a stop, and why its presence is not.
+	// The provider takes the ID when a job carries it and asks the service for
+	// it when none does, so its absence stops no run.
 	gp := readDoc(t, "internal/gitprov/providers/providers.go")
-	if !strings.Contains(gp, "EnvGitHubAppID") || !strings.Contains(gp, "the github provider needs the GitHub App's ID") {
-		t.Errorf("the pages say the github provider is built from the App's ID (providers.EnvGitHubAppID), and internal/gitprov/providers/providers.go no longer refuses without it")
+	if !strings.Contains(gp, "EnvGitHubAppID") || !strings.Contains(gp, "The App's ID is optional") {
+		t.Errorf("the pages say the github provider reads the App's ID (providers.EnvGitHubAppID) when a job carries it, and internal/gitprov/providers/providers.go no longer says it is optional")
 	}
 	// The other half of the same sentence: the pages say a shared job carries
 	// no FUGARO_CHECKOUT, and that no run reads it (D3440) — whether a run
