@@ -763,7 +763,7 @@ func TestDocsNamedFilesNameNoRepositoryBuildAccount(t *testing.T) {
 		"website/content/security.md", ".claude/rules/credentials-service.md", "docs/credentials-service/runbook.md",
 		"docs/secrets-brokering/secret-readers.md", "docs/git-providers.md").Output()
 	var ee *exec.ExitError
-	if err != nil && !(errors.As(err, &ee) && ee.ExitCode() == 1) {
+	if err != nil && (!errors.As(err, &ee) || ee.ExitCode() != 1 || len(out) != 0) {
 		t.Fatalf("git grep could not run: %v", err)
 	}
 	if len(out) > 0 {

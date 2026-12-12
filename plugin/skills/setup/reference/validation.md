@@ -12,7 +12,7 @@
 A workflow runs a **project-level catalog entry**, never a per-repository image: the check is `fugaro image ls --json` — the entry listed, its tags covering the workflow's `needs:` (step 7 of the skill). Where the project's catalog gives the workflow no entry, its job runs nothing until the catalog has one: say so and point at the `images` skill (`/fugaro:images`), whose work the entry's build is. Nothing in this repository builds an image, and no key here names one.
 
 The catalog entry's build is Cloud Build's, never anyone's machine, and it is billable: the `images` skill proposes it and the user submits it in their own terminal window, not through the agent. Its log goes to stderr as text, one line per step, and a failed smoke names each check. When a build of the entry fails:
-- **That build runs the repository's code** (install scripts, the entry's setup steps, the build command) in Cloud Build, as the project's build identity, which mounts no workflow secret, which is why the lines are shown and approved first (step 6 of the skill).
+- **That build runs the repository's code** (install scripts, the entry's setup steps, the build command) in Cloud Build, as the project's build identity, which is why the lines are shown and approved first (step 6 of the skill).
 - It builds the repository's **base branch** as it stands on the provider, not your working tree: an uncommitted `fugaro.yaml` or lockfile is not in the image, which is why the file is merged first.
 - `Dockerfile`, `package.json` and `.yarnrc.yml` must be regular files, not symlinks, of at most 1 MiB: a symlinked one fails `validate` and the entry's render.
 
@@ -21,7 +21,7 @@ When it fails, read the build log's failing step and the smoke's named check, th
 | Failure | Likely fix |
 |---|---|
 | apt: "Unable to locate package" | Fix the package name the entry's build installs. The base is Debian 13 (trixie). |
-| The dependency install fails with 401 or 403 | A registry token is missing. Declare it in the workflow's `secrets` and have the user store it (step 8 of the skill). The build mounts the workflow's `secrets:` as file secrets, so the entry's build reads the value from the mount and no layer keeps it: an `ARG`, an `ENV` or a `COPY` of a registry dotfile would put it in the image. Don't have the token put into your own environment: the value is then visible to the repository's code in the build and to every command your agent runs, and the mount is what the build reads. |
+| The dependency install fails with 401 or 403 | A dependency is behind a private registry. A catalog build mounts no secret: use an `--image` entry (an image the team's own build publishes). |
 | The install hangs, runs out of memory or ends in an internal error while many packages build at once | Have the entry's build skip install scripts and let `commands.build` build the packages. |
 | `--immutable` or `--frozen-lockfile` refuses a lockfile change | The lockfile is out of date in the repository. Tell the user. |
 | A setup step fails | Fix the step. Its own output is in the build's log, one line per step. |
