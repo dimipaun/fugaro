@@ -171,6 +171,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 | D4100 | config-history | Publish metadata | **User, host, Fugaro version and an optional message**, as recommended: object metadata on every layer and shared-config write; `--message` on `fugaro apply` and `fugaro config publish` |
 | D4101 | publish-merge | What the bucket-authoritative project document holds (asked after F4 was corrected) | **Every key of `<project>.yaml` except the personal ones**, as recommended: `user`, `commit_name`, `commit_email`, `endpoints`, this machine's daemon and pending state, the generation records, and derived keys. M0's table decides each key. Supersedes the owner's first answer to the follow-up ("add `terraform`, `providers` and `base_branch`"), which rested on the wrong list in F4's first text |
 | D4102 | publish-merge | A sensitive key changed in the bucket by any operator | **No gate.** **Not the recommendation** (which was an `--accept-sensitive` flag like `--executable-changes`). Operators are trusted equally: routes, credential names, the review floor, base branches and the Terraform lists change for every teammate at their next pull or update. The policy publish's existing loosening checks are unchanged (F22) |
+| D4103 | publish-merge | Whether an agent session may publish the project document (asked after round 5 found `update --publish-config` and `backends opt-out` publish the shared config from agent sessions today) | **Never, from any agent session**, as recommended. Both paths skip it with one line naming the command for the owner's terminal. Narrows D3425's admission of `--publish-config` for the shared document; the layer keeps D3425 |
 
 ## 6. Resolutions (one defensible answer each)
 
@@ -210,13 +211,17 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   `fugaro apply`. Nothing the update pinned changes.
 - **R9. Implicit pull.** Only `fugaro update` (at its plan, R6) and `fugaro config pull` pull. Read
   commands never write, as today (`fugaro settings` writes nothing anywhere).
-- **R10. Agent sessions (amended after review).** The merging publish keeps each publisher's gate as it
-  is today: the layer publishes in an agent session except an executable change (D3425); the project
-  document, like the shared config it replaces (`publishSharedConfig` in `internal/cli/init.go`), is
-  never published from any agent session, managed or not, by any path (`apply`, a converge, `update`),
-  and the skip says so in one line naming the command to run in the owner's terminal. D4102 trusts
-  operators, not agent sessions: a managed session that could publish `review_floor` or the Terraform
-  lists would reach the owner's next `update`, which publishes grants with no prompt. `config status`, `diff`, `history` and `project lease` are reads and run anywhere.
+- **R10. Agent sessions (amended in rounds 2 and 5).** The layer publishes in an agent session
+  except an executable change (D3425), as today. The project document is never published from any
+  agent session, managed or not, by any path (D4103). Today the shared config is skipped under a
+  marker by `publishSharedConfig`, but two paths publish it from an agent session:
+  `update --publish-config` (calls `publishSharedWarn` directly, `internal/cli/init.go`; admitted
+  by D3425, a row in `managed_test.go` and in `docs/ground-rules/agent-flags.md`) and
+  `backends opt-out` (no agent fence, `publishSharedOptIn` in `internal/cli/backends.go`). Both now
+  skip the document and the legacy copy in an agent session with one line naming the command to run
+  in the owner's terminal; the opt-out itself is still saved locally. *Round 2's text said the skip
+  was already total; round 5 found the two paths.*
+  `config status`, `diff`, `history` and `project lease` are reads and run anywhere.
   `config pull` writes only this machine's files and is allowed. `config rollback` is a publish.
 - **R11. Settings set during an update.** When the lease is held, a `settings set` whose owed steps
   include a converging step saves the change and leaves the steps owed, in one line naming
@@ -289,6 +294,9 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **R24. Every shared-config writer moves.** `publishSharedWarn` (the converge) and
   `publishSharedOptIn` (the batch opt-in written by `internal/cli/backends.go`) both reach the project
   document; neither calls the union merge after adoption.
+- **R25. The update's policy step and the pin.** During an update the policy step publishes the
+  project document only conditional on the pinned generation; when the bucket moved, it leaves the
+  step owed in one line naming `fugaro apply`, as R8 does, and builds the node from the pinned bytes.
 
 ## 7. Open tensions and open items
 
@@ -296,7 +304,8 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **O1.** Version skew after R13: a teammate on the release behind keeps reading and writing the
   legacy `fugaro/config.yaml`, which the new CLI no longer merges from, so an older CLI's publish
   cannot reach the project document. What an older teammate cannot see is any key outside the legacy
-  projection, as today. Accepted; no operator step.
+  projection, as today; and an older CLI's `setup` or `apply` takes no lease (D4096 ships with this
+  release). Accepted; no operator step.
 - **O2.** The GitHub host of the `config-mirror` act (GM3) needs the project's GitHub App installed on
   the mirror repository. Whether the setup or enrol flow should offer that is not decided; GM3 refuses
   with the fix when it is missing.
@@ -327,7 +336,7 @@ Block Checks 1180–1189; 1180–1182 used, owner-run.
   JSON API documents `updated` as the metadata's modification time; `gcpfake` must model it. Settled
   by Check 1181.
 - **U2.** That the credentials service's runtime account can read `fugaro/project-layer.yaml` and
-  `fugaro/config.yaml` at a noncurrent generation. Not checked in the Terraform; GM2 checks it and adds
+  `fugaro/project-config.yaml` (and the layer) at a noncurrent generation. Not checked in the Terraform; GM2 checks it and adds
   the grant in `deploy/terraform` if missing (a Terraform change, so `fugaro update` applies it).
 - **U3.** That `objectViewer` on the runs bucket (a launcher's grant) can list noncurrent versions for
   `config history`. Believed yes (`storage.objects.list` with `versions=true`); CH2's fake test cannot

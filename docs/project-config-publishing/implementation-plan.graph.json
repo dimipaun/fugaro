@@ -84,7 +84,9 @@
      "internal/localcfg/localcfg.go",
      "internal/cli/sharedcfg.go",
      "internal/cli/init_policy_publish.go",
-     "internal/cli/projectcfg_merge_test.go"
+     "internal/cli/projectcfg_merge_test.go",
+     "internal/cli/managed_test.go",
+     "docs/ground-rules/agent-flags.md"
     ]
    }
   },
@@ -151,6 +153,7 @@
      "internal/cli/init_layer_stage.go",
      "internal/cli/update_layer_routing.go",
      "internal/cli/init_policy_migrate.go",
+     "internal/cli/init_policy_publish.go",
      "internal/cli/update_pin_stages_test.go"
     ]
    }
@@ -512,6 +515,16 @@
    "task": "M5b",
    "needs": "M5",
    "reason": "reads the pinned bytes"
+  },
+  {
+   "task": "M5b",
+   "needs": "GM1",
+   "reason": "one file: init_policy_publish.go"
+  },
+  {
+   "task": "UL2",
+   "needs": "M2",
+   "reason": "one file: apply.go"
   },
   {
    "task": "UL4",
