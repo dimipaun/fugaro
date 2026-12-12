@@ -1,0 +1,658 @@
+{
+ "schema_version": 3,
+ "plan": "docs/project-config-publishing/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "M0",
+   "title": "which keys are personal",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/projectkeys.go",
+     "internal/localcfg/projectkeys_test.go"
+    ]
+   }
+  },
+  {
+   "id": "B1",
+   "title": "reads by generation, in blobx and the fake",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/blobx/blobx.go",
+     "internal/blobx/generation_test.go",
+     "internal/gcpfake/gcs.go",
+     "internal/gcpfake/gcs_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M1",
+   "title": "the key-level three-way merge",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/configmerge/configmerge.go",
+     "internal/configmerge/merge.go",
+     "internal/configmerge/merge_test.go",
+     "internal/configmerge/fuzz_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M2",
+   "title": "the layer publish merges",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/config_publish.go",
+     "internal/cli/init_layer_stage.go",
+     "internal/cli/apply.go",
+     "internal/cli/publish_flags.go",
+     "internal/cli/layer_merge_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M3",
+   "title": "the project document publishes by merge",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/projectcfg_publish.go",
+     "internal/localcfg/localcfg.go",
+     "internal/cli/sharedcfg.go",
+     "internal/cli/init_policy_publish.go",
+     "internal/cli/projectcfg_merge_test.go",
+     "internal/cli/managed_test.go",
+     "docs/ground-rules/agent-flags.md"
+    ]
+   }
+  },
+  {
+   "id": "M7",
+   "title": "the legacy shared copy follows the document",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/sharedcfg.go",
+     "internal/cli/project.go",
+     "internal/cli/sharedcfg_legacy_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M4",
+   "title": "config status, diff and pull",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/config_status.go",
+     "internal/cli/configcmd.go",
+     "internal/cli/config_status_test.go",
+     "internal/cli/config_merge_end_to_end_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M5",
+   "title": "update pins what it reads",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init.go",
+     "internal/cli/update_summary.go",
+     "internal/cli/update_pin_test.go",
+     "docs/design/update-in-flight.md"
+    ]
+   }
+  },
+  {
+   "id": "M5b",
+   "title": "the update's stages read the pin",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_layer_stage.go",
+     "internal/cli/update_layer_routing.go",
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/init_policy_publish.go",
+     "internal/cli/project_cmd.go",
+     "internal/cli/update_pin_stages_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M6",
+   "title": "publish-merge and history docs",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/project-layer.md",
+     "docs/shared-config/spec.md",
+     "plugin/skills/working/SKILL.md",
+     "internal/cli/docs_project_config_publishing_test.go"
+    ]
+   }
+  },
+  {
+   "id": "UL1",
+   "title": "update fails fast, --wait waits",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/updatelease.go",
+     "internal/infra/updatelease_test.go",
+     "internal/cli/init.go",
+     "internal/cli/update_lock_test.go",
+     "docs/design/update-in-flight.md",
+     "plugin/skills/update/SKILL.md"
+    ]
+   }
+  },
+  {
+   "id": "UL2",
+   "title": "every door's lock takes the lease",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init.go",
+     "internal/cli/apply.go",
+     "internal/cli/write_publish.go",
+     "internal/cli/converge_lease_test.go",
+     "docs/design/update-in-flight.md"
+    ]
+   }
+  },
+  {
+   "id": "UL4",
+   "title": "the other converges take the lease",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/chain.go",
+     "internal/cli/accounts_add_converge.go",
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/image_refresh.go",
+     "internal/cli/converge_lease_callers_test.go"
+    ]
+   }
+  },
+  {
+   "id": "UL3",
+   "title": "fugaro project lease and break",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/infra/updatelease.go",
+     "internal/cli/project_lease.go",
+     "internal/cli/project_cmd.go",
+     "internal/cli/project_lease_test.go"
+    ]
+   }
+  },
+  {
+   "id": "CH1",
+   "title": "publish metadata and --message",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/blobx/blobx.go",
+     "internal/cli/config_publish.go",
+     "internal/cli/projectcfg_publish.go",
+     "internal/cli/publish_flags.go",
+     "internal/cli/publish_metadata_test.go"
+    ]
+   }
+  },
+  {
+   "id": "CH2",
+   "title": "config history",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 1.5,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/config_history.go",
+     "internal/cli/configcmd.go",
+     "internal/cli/config_history_test.go"
+    ]
+   }
+  },
+  {
+   "id": "CH3",
+   "title": "config rollback",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/config_rollback.go",
+     "internal/cli/configcmd.go",
+     "internal/cli/config_rollback_test.go"
+    ]
+   }
+  },
+  {
+   "id": "GM1",
+   "title": "the mirror's destination in the policy node",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/localcfg/localcfg.go",
+     "internal/localcfg/projectkeys.go",
+     "internal/projectpolicy/configmirror.go",
+     "internal/projectpolicy/policy.go",
+     "internal/projectpolicy/configmirror_test.go",
+     "internal/cli/init_policy_publish.go"
+    ]
+   }
+  },
+  {
+   "id": "GM2",
+   "title": "the config-mirror act, Bitbucket",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/personact.go",
+     "internal/credsvc/configmirror.go",
+     "internal/credsvc/configmirror_test.go",
+     "internal/creds/configmirror.go",
+     "internal/creds/configmirror_test.go",
+     "deploy/terraform/gcp/modules/**/*.tf"
+    ]
+   }
+  },
+  {
+   "id": "GM3",
+   "title": "the config-mirror act, GitHub",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/credsvc/personact.go",
+     "internal/credsvc/configmirror_github.go",
+     "internal/credsvc/configmirror_github_test.go"
+    ]
+   }
+  },
+  {
+   "id": "GM4",
+   "title": "the CLI mirrors each publish, a failure is owed",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/config_mirror.go",
+     "internal/cli/config_publish.go",
+     "internal/cli/projectcfg_publish.go",
+     "internal/apply/steps.go",
+     "internal/cli/apply.go",
+     "internal/cli/config_mirror_test.go"
+    ]
+   }
+  },
+  {
+   "id": "GM5",
+   "title": "mirror docs and Check 1182",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "website/content/security.md",
+     "docs/credentials-service/*.md",
+     "docs/gcp-live-checklist.md",
+     "scripts/live-checks/check1182.sh",
+     "scripts/live-checks/check1182_test.sh",
+     "scripts/live_checks_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K1",
+   "title": "Checks 1180 and 1181",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/gcp-live-checklist.md",
+     "scripts/live-checks/check1180.sh",
+     "scripts/live-checks/check1181.sh",
+     "scripts/live-checks/check1180_test.sh",
+     "scripts/live-checks/check1181_test.sh",
+     "scripts/live_checks_test.go"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "M2",
+   "needs": "M1",
+   "reason": "behaviour: the publish merges with the real merge"
+  },
+  {
+   "task": "M2",
+   "needs": "B1",
+   "reason": "behaviour: reads the base by generation"
+  },
+  {
+   "task": "M3",
+   "needs": "M1",
+   "reason": "behaviour: the publish merges with the real merge"
+  },
+  {
+   "task": "M3",
+   "needs": "B1",
+   "reason": "behaviour: reads the base by generation"
+  },
+  {
+   "task": "M4",
+   "needs": "M2",
+   "reason": "behaviour: pull and the end-to-end test run the layer's merge path"
+  },
+  {
+   "task": "M4",
+   "needs": "M3",
+   "reason": "behaviour: pull and the end-to-end test run the project document's merge path"
+  },
+  {
+   "task": "M3",
+   "needs": "M0",
+   "reason": "behaviour: publishes only the project keys"
+  },
+  {
+   "task": "M7",
+   "needs": "M3",
+   "reason": "behaviour: the legacy copy follows the published document"
+  },
+  {
+   "task": "M7",
+   "needs": "M0",
+   "reason": "behaviour: bootstrap writes only the project keys"
+  },
+  {
+   "task": "M5",
+   "needs": "M7",
+   "reason": "the release-behind test reads the legacy copy"
+  },
+  {
+   "task": "M5",
+   "needs": "M4",
+   "reason": "its refusal names config pull"
+  },
+  {
+   "task": "M5",
+   "needs": "M2",
+   "reason": "behaviour: the update's plan runs the layer's merge path"
+  },
+  {
+   "task": "M5",
+   "needs": "M3",
+   "reason": "behaviour: the update's plan runs the project document's merge path"
+  },
+  {
+   "task": "M5",
+   "needs": "UL1",
+   "reason": "writes the pinned generations through the lease's Pin"
+  },
+  {
+   "task": "M5",
+   "needs": "UL2",
+   "reason": "one file: init.go"
+  },
+  {
+   "task": "UL1",
+   "needs": "B1",
+   "reason": "behaviour: its tests need the fake's updated time and Date header"
+  },
+  {
+   "task": "GM1",
+   "needs": "M0",
+   "reason": "one file: projectkeys.go, the table its key joins"
+  },
+  {
+   "task": "GM1",
+   "needs": "M3",
+   "reason": "one file: localcfg.go"
+  },
+  {
+   "task": "UL2",
+   "needs": "M3",
+   "reason": "the project-config step R14 names"
+  },
+  {
+   "task": "K1",
+   "needs": "CH2",
+   "reason": "the script runs config history"
+  },
+  {
+   "task": "M5b",
+   "needs": "M5",
+   "reason": "reads the pinned bytes"
+  },
+  {
+   "task": "M5b",
+   "needs": "UL3",
+   "reason": "one file: project_cmd.go"
+  },
+  {
+   "task": "M5b",
+   "needs": "GM1",
+   "reason": "one file: init_policy_publish.go"
+  },
+  {
+   "task": "UL2",
+   "needs": "M2",
+   "reason": "one file: apply.go"
+  },
+  {
+   "task": "UL4",
+   "needs": "UL2",
+   "reason": "calls lockConverge"
+  },
+  {
+   "task": "UL2",
+   "needs": "UL1",
+   "reason": "one file (init.go) and the refusal UL1 shapes"
+  },
+  {
+   "task": "UL3",
+   "needs": "UL1",
+   "reason": "reads the lease body UL1 extends; one file (updatelease.go)"
+  },
+  {
+   "task": "CH1",
+   "needs": "M2",
+   "reason": "one file each: config_publish.go and publish_flags.go"
+  },
+  {
+   "task": "CH1",
+   "needs": "M3",
+   "reason": "one file: projectcfg_publish.go"
+  },
+  {
+   "task": "CH1",
+   "needs": "B1",
+   "reason": "one file: blobx.go"
+  },
+  {
+   "task": "CH2",
+   "needs": "CH1",
+   "reason": "prints the metadata keys CH1 writes"
+  },
+  {
+   "task": "CH2",
+   "needs": "M4",
+   "reason": "one file: configcmd.go"
+  },
+  {
+   "task": "CH3",
+   "needs": "CH2",
+   "reason": "one file: configcmd.go"
+  },
+  {
+   "task": "GM2",
+   "needs": "GM1",
+   "reason": "behaviour: reads config_mirror from the policy node"
+  },
+  {
+   "task": "GM3",
+   "needs": "GM2",
+   "reason": "one file: personact.go, and the act GM2 builds"
+  },
+  {
+   "task": "GM4",
+   "needs": "GM2",
+   "reason": "calls the act's client"
+  },
+  {
+   "task": "GM4",
+   "needs": "UL2",
+   "reason": "one file: apply.go"
+  },
+  {
+   "task": "GM4",
+   "needs": "CH1",
+   "reason": "one file each: config_publish.go and projectcfg_publish.go"
+  },
+  {
+   "task": "GM5",
+   "needs": "GM4",
+   "reason": "documents the built mirror"
+  },
+  {
+   "task": "GM5",
+   "needs": "GM3",
+   "reason": "documents both hosts"
+  },
+  {
+   "task": "GM5",
+   "needs": "K1",
+   "reason": "one file: gcp-live-checklist.md"
+  },
+  {
+   "task": "M6",
+   "needs": "M4",
+   "reason": "documents the commands"
+  },
+  {
+   "task": "M6",
+   "needs": "M7",
+   "reason": "documents the legacy copy's one release"
+  },
+  {
+   "task": "M6",
+   "needs": "M5b",
+   "reason": "documents the update's pin"
+  },
+  {
+   "task": "M6",
+   "needs": "CH3",
+   "reason": "documents history and rollback"
+  },
+  {
+   "task": "K1",
+   "needs": "M4",
+   "reason": "the script runs config status"
+  },
+  {
+   "task": "K1",
+   "needs": "M5",
+   "reason": "the script reads the pinned generations"
+  },
+  {
+   "task": "K1",
+   "needs": "UL3",
+   "reason": "the script runs project lease"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}
