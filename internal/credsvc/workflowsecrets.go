@@ -568,7 +568,7 @@ const (
 	// (githubread.go). It is a refused REQUEST — the caller can fix it — and
 	// never the record fallback, which would answer a call this route could not
 	// perform out of a record this release is retiring.
-	workflowSecretNoAppID = "the call carries no GitHub App ID, which is what the repository's own fugaro.yaml is read as"
+	workflowSecretNoAppID = "this project records no GitHub App ID for the repository: run fugaro update"
 )
 
 // WorkflowSecretRecords reads the record `fugaro update` writes at
@@ -1085,6 +1085,11 @@ func (s *Server) workflowSecretsFromFile() bool {
 // this release cannot read and is a refusal.
 func (s *Server) repoWorkflowSecrets(ctx context.Context, repo, workflow, appID string) ([]config.Secret, bool, error) {
 	q := RepoFileQuery{Provider: providerOf(repo), Repo: repo, AppID: appID, Path: fugaroYAMLPath, Ref: ""}
+	if q.Provider == gitprov.KindGitHub && appID == "" {
+		if owner, name, err := mintRepository(repo); err == nil {
+			q.AppID = s.appIDForRepo("", owner, name)
+		}
+	}
 	if q.Provider == gitprov.KindBitbucket && s.cfg.Policy != nil {
 		shared, found, err := s.cfg.Policy.Shared(ctx)
 		if err != nil || !found {

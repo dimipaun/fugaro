@@ -85,7 +85,7 @@ func TestFromEnvErrors(t *testing.T) {
 	}{
 		{"no bitbucket token", gitprov.KindBitbucket, "acme/web", nil, EnvBitbucketToken},
 		{"short bitbucket token", gitprov.KindBitbucket, "acme/web", []string{EnvBitbucketToken + "=abc"}, "shorter"},
-		{"no app id", gitprov.KindGitHub, "acme/web", []string{EnvGitHubAppKey + "=x"}, EnvGitHubAppID},
+		{"no service address, no app id", gitprov.KindGitHub, "acme/web", []string{EnvGitHubAppKey + "=x"}, EnvCredentialsServiceURL},
 		{"no service address", gitprov.KindGitHub, "acme/web", []string{EnvGitHubAppID + "=1"}, EnvCredentialsServiceURL},
 		{"bad repo", gitprov.KindBitbucket, "web", []string{EnvBitbucketToken + "=bb-token-1234"}, "owner/name"},
 		{"unknown kind", "gitlab", "acme/web", nil, "unknown git provider"},
@@ -242,7 +242,6 @@ func TestServiceHeldGitHubRefusals(t *testing.T) {
 		want             string
 	}{
 		{"another kind", gitprov.KindBitbucket, "acme/web", []string{EnvGitHubAppID + "=1"}, "unknown git provider"},
-		{"no app id", gitprov.KindGitHub, "acme/web", nil, EnvGitHubAppID},
 		{"a repo that does not look like owner/name", gitprov.KindGitHub, "web", []string{EnvGitHubAppID + "=1"}, "owner/name"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -254,6 +253,18 @@ func TestServiceHeldGitHubRefusals(t *testing.T) {
 				t.Errorf("the refusal came with a provider %T and %d secrets", p, len(secrets))
 			}
 		})
+	}
+}
+
+// TestGitHubOpensWithNoAppID: a profile job's environment names the service and
+// no App ID (the service resolves it by repository), and the provider opens.
+func TestGitHubOpensWithNoAppID(t *testing.T) {
+	env := []string{EnvCredentialsServiceURL + "=https://creds.example"}
+	if p, _, err := FromEnv(env, nil, nil)(ctx, gitprov.KindGitHub, "acme/web"); err != nil || p == nil {
+		t.Errorf("FromEnv = (%v, %v), want a provider", p, err)
+	}
+	if p, _, err := ServiceHeldGitHub(nil, nil, nil)(ctx, gitprov.KindGitHub, "acme/web"); err != nil || p == nil {
+		t.Errorf("ServiceHeldGitHub = (%v, %v), want a provider", p, err)
 	}
 }
 

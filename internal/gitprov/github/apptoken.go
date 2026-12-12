@@ -720,7 +720,7 @@ const serviceMintTimeout = 30 * time.Second
 // nothing else, because the repository is the one the calling job account is
 // bound to and a body that named one is refused there.
 type serviceMintRequest struct {
-	AppID string `json:"app_id"`
+	AppID string `json:"app_id,omitempty"`
 }
 
 type serviceMintAnswer struct {
@@ -744,7 +744,7 @@ type serviceMintAnswer struct {
 // a spelling a caller chose. The answer names each token's repositories in
 // that same form.
 type serviceContextTokenRequest struct {
-	AppID        string   `json:"app_id"`
+	AppID        string   `json:"app_id,omitempty"`
 	Repositories []string `json:"repositories"`
 }
 
@@ -796,11 +796,10 @@ type ServiceTokens struct {
 	// (the installation's own Cloud Run service, C1.15/D147).
 	URL string
 	// AppID is the GitHub App's ID: a number, not a credential, and the one
-	// thing a mint's body carries. The service's own environment does not
-	// hold it (Global Constraint 12: one bundle secret and one grant), and
-	// the job's does (FUGARO_GITHUB_APP_ID), so the caller names it -- and
-	// cannot name anything else: the key that signs, the repositories and
-	// the permissions are the service's.
+	// thing a mint's body may carry. It is empty on a profile job, which
+	// holds no forge: the service then uses the one the project records for
+	// the run's repository. The key that signs, the repositories and the
+	// permissions are the service's either way.
 	AppID string
 	// HTTP is the client the call is made with; nil means this package's own
 	// hardened one (serviceMintClient: no redirects, no jar, no compression,
@@ -920,7 +919,7 @@ func (s *ServiceTokens) mint(ctx context.Context, minValid time.Duration) (strin
 // rather than read: it is a small object by contract, so a longer one is not
 // one the service wrote.
 func (s *ServiceTokens) call(ctx context.Context, path string, body []byte) ([]byte, error) {
-	if s.URL == "" || s.AppID == "" || s.IDToken == nil || s.RunIDToken == nil {
+	if s.URL == "" || s.IDToken == nil || s.RunIDToken == nil {
 		return nil, fmt.Errorf("%w: this run has no credentials service to call", ErrServiceTokensIdentity)
 	}
 	// The URL is checked before anything is sent to it. A call presents the
