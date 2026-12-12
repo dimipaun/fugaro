@@ -547,7 +547,6 @@ variable "coordinator" {
     image            = string
     scheduler_job    = string
     scheduler_region = string
-    app_key_secret   = optional(string, "github-app-key")
     github_app_id    = optional(string, "")
     repos = optional(list(object({
       provider = string
