@@ -49,8 +49,7 @@ import (
 
 // buildPath is the build route's path, spelled as B1 names it. It is a literal
 // on purpose: every call below is made to THIS path, so a rename of the
-// service's own constant cannot move the route without failing every test here
-// (bitbucket_test.go's readTokenPath is held the same way).
+// service's own constant cannot move the route without failing every test here.
 const buildPath = "/v1/build/token"
 
 // testBuildSA is the project's one build identity (B5): the service account a
@@ -1525,7 +1524,6 @@ func TestBuildIdentityRefusedOnEveryOtherRoute(t *testing.T) {
 		{"the mint", MintPath, mintBody(testAppID)},
 		{"the sign route", SignPath, signBody(digest)},
 		{"the verify route", VerifyPath, verifyBody(testReviewAccount, s.run, s.slug, digest, signature)},
-		{"the Bitbucket read mint", BitbucketReadPath, `{"repository":"` + testBitbucketRepo + `"}`},
 		{"the GitHub read mint", GitHubReadPath, githubReadBody(testRepoPath, testAppID)},
 		{"the merge mint", MergeMintPath, `{"repository":"` + testRepoPath + `","number":7,"head_sha":"` + digest + `","app_id":"` + testAppID + `"}`},
 		{"the label route", LabelPath, body},

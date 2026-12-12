@@ -89,7 +89,7 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 	// with the front door: a route answered before the shared parse is resolved
 	// with no identity read at all.
 	routes := []string{MessagesPath, CountTokensPath, MintPath, ContextTokenPath, SignPath, VerifyPath,
-		BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath,
+		GitHubReadPath, MergeMintPath, LabelPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, SlipClaimPath,
 		PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath,
 		WorkflowSecretsPath, BuildTokenPath, WorkspaceKeepWarmPath,
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath,
@@ -100,7 +100,7 @@ func TestInstallationScopeIsTodaysBehaviour(t *testing.T) {
 			t.Errorf("the installation's scope does not serve %q, and an installation serves every route of the service", path)
 		}
 	}
-	early := []string{VerifyPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, BuildTokenPath,
+	early := []string{VerifyPath, GitHubReadPath, MergeMintPath, LabelPath, BuildTokenPath,
 		IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath,
 		PauseCancelPath, PauseResumePath, PauseRequestPath,
 		identitywire.TicketPath, identitywire.ClaimPath, identitywire.PairingPath, identitywire.DevicePath,

@@ -1309,7 +1309,7 @@ func TestMergeMintRouteNamesTheClientPath(t *testing.T) {
 	if purpose != PurposeMergeMint || credential != config.GitHubAppKeySecret {
 		t.Errorf("routeAct(%s) = (%q, %q), want (%q, %q)", MergeMintPath, purpose, credential, PurposeMergeMint, config.GitHubAppKeySecret)
 	}
-	for _, other := range []string{MintPath, BitbucketReadPath, GitHubReadPath} {
+	for _, other := range []string{MintPath, GitHubReadPath} {
 		if other, _ := routeAct(other); other == purpose {
 			t.Errorf("the merge mint route shares the purpose %q with %s, so a line cannot tell the acts apart", purpose, other)
 		}

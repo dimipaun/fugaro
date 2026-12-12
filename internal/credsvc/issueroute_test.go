@@ -1335,7 +1335,7 @@ func TestIssueRoutePathMatchesClient(t *testing.T) {
 	if purpose != PurposeIssue || credential != config.GitHubAppKeySecret {
 		t.Errorf("routeAct(%s) = (%q, %q), want (%q, %q)", IssuePath, purpose, credential, PurposeIssue, config.GitHubAppKeySecret)
 	}
-	for _, other := range []string{MintPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath} {
+	for _, other := range []string{MintPath, GitHubReadPath, MergeMintPath, LabelPath} {
 		if other, _ := routeAct(other); other == purpose {
 			t.Errorf("the issue route shares the purpose %q with %s, so a line cannot tell the acts apart", purpose, other)
 		}

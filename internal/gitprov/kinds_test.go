@@ -76,7 +76,6 @@ var forgeKindGoSites = map[string]string{
 	"internal/cli/update_route.go":              "the credential route a member publishes (WS9, D2973): which of a repository's git credentials is the workspace's to serve and which is the project's own, read against the repository's own provider kind — a second forge's kind reaches no repository of an installation that is not on it",
 	"internal/config/validate.go":               "config.Providers, the config-side list, and the per-provider identity checks — held to runner.jobProviderKinds by internal/cli's TestProviderKindsAgreeWithTheConfigsList",
 	"internal/creds/route.go":                   "the kind vocabulary a run routes each credential by: the model credentials a run's calls go out on and the two forge credentials, whose spellings are this package's own KindBitbucket and KindGitHub so a route and a forge line up, held to them by TestRouteNamesArePinned (C2)",
-	"internal/credsvc/bitbucket.go":             "the credentials service's admission of a Bitbucket provider",
 	"internal/credsvc/bitbucketproxy.go":        "the proxied Bitbucket request's provider",
 	"internal/credsvc/bitbucketproxy_person.go": "the person-proxied Bitbucket request's provider",
 	"internal/credsvc/personact.go":             "the person act route's push, always a Bitbucket one: the bundle's narrowest covering token is read as that kind (D3900)",

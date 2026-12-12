@@ -136,19 +136,11 @@ const (
 	// identity and is not a job of this installation, so the act is the
 	// purpose, the credential and the status (spec §5.5).
 	PurposeReviewVerify = "review_verify"
-	// PurposeBitbucketRead is the read-scoped Bitbucket token a person asks the
-	// service for on the read mint (BB4). The credential's name is the read
-	// consumer's (BitbucketReadConsumerSecret), which — like the App key
-	// and the review-signing key — is not a model credential of the cascade and
-	// has no tier, so a read-mint line names the consumer and no tier (see
-	// credentialWithoutTier).
-	//
-	// Its line is the one line of this service that carries a repository and no
-	// run: the caller is a person or the coordinator (BB5), not a job of this
-	// installation, so there is no run identity to state and the repository is
-	// what says which repository the token was minted for. It is the second
-	// purpose whose caller holds no job (see callerWithoutJobPurpose) and the
-	// only one whose line names a repository (see repositoryOnlyPurpose).
+	// PurposeBitbucketRead is a person's or the coordinator's read of a
+	// Bitbucket repository through the proxy (bitbucketproxy_person.go). Its
+	// credential is the bundle's Bitbucket token, which has no tier, and its
+	// line carries a repository and no run: the caller holds no job (see
+	// callerWithoutJobPurpose and repositoryOnlyPurpose).
 	PurposeBitbucketRead = "bitbucket_read"
 	// PurposeGitHubRead is the read-only GitHub installation token a person
 	// asks the service for (the GitHub read mint, githubread.go). The
@@ -501,8 +493,7 @@ func ValidPurpose(purpose string) bool {
 // cascade never had: the App key a mint signs a JWT with — and the same key
 // under the three other purposes that sign with it, a read mint, a merge mint
 // and a label call — the review-signing key
-// a sign line or a verify line names, the read consumer a read mint exchanges
-// for a Bitbucket token, the bundle's Bitbucket token a git or a
+// a sign line or a verify line names, the bundle's Bitbucket token a git or a
 // Bitbucket-API line names (B1.5), and the container a workflow-secrets line
 // names (B3.2) — the Secret Manager entry a workflow secret's value stands in,
 // which the cascade never selected and which is therefore at no tier — and the
@@ -641,7 +632,7 @@ const StatusOK = "ok"
 // (exhausted, broken, not_admitted, stopped) and its error types say why the
 // call itself was refused (exhausted_until, unverified_run_identity,
 // unverified_job_identity, state_unavailable, request_refused,
-// no_candidate_credentials, issue_gone, no_read_consumer,
+// no_candidate_credentials, issue_gone,
 // provider_not_served, provider_not_allowed, workflow_secret_not_allowed,
 // workflow_secret_unmarked, workflow_secrets_off).
 func ValidStatus(status string) bool {
@@ -668,7 +659,7 @@ func ValidStatus(status string) bool {
 // about, arrived at silently.
 func validErrorType(s string) bool {
 	switch s {
-	case ErrorExhaustedUntil, ErrorUnverifiedRunIdentity, ErrorUnverifiedJobIdentity, ErrorStateUnavailable, ErrorRequestRefused, ErrorNoCandidateCredentials, ErrorIssueGone, ErrorNoReadConsumer, ErrorProviderNotServed, ErrorProviderNotAllowed:
+	case ErrorExhaustedUntil, ErrorUnverifiedRunIdentity, ErrorUnverifiedJobIdentity, ErrorStateUnavailable, ErrorRequestRefused, ErrorNoCandidateCredentials, ErrorIssueGone, ErrorProviderNotServed, ErrorProviderNotAllowed:
 		return true
 	case ErrorSlipOwnerRemoved:
 		// D3146's, answered on a call under a workspace slip whose owner the

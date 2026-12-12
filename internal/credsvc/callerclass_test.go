@@ -430,11 +430,6 @@ func TestRouteCallerClassMatrix(t *testing.T) {
 		identity bool
 	}{
 		{
-			name: "read-token",
-			path: readTokenPath,
-			body: func(*svc) string { return `{"repository":"` + testBitbucketRepo + `"}` },
-		},
-		{
 			name: "github-read",
 			path: githubReadPath,
 			body: func(*svc) string { return githubReadBody(testRepoPath, testAppID) },

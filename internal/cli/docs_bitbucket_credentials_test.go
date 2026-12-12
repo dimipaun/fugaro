@@ -395,6 +395,11 @@ func TestDocsBitbucketCredentialsEveryCitedPathExists(t *testing.T) {
 			}
 			continue
 		}
+		if p == "internal/cli/docs_bitbucket_security_test.go" {
+			// The read consumer's section went with the consumer (D3903); the
+			// plan that created its test is a record of the tree as it was.
+			continue
+		}
 		if why, gone := uo6DeletedPaths[p]; gone {
 			// A plan written while the per-repository root was there keeps its
 			// citations; the record is the point of the document.
