@@ -679,9 +679,8 @@ func TestDocsSecretReadersStatesTheBitbucketProxysState(t *testing.T) {
 		"config.ProxiedGitSecretNames",
 		"names `bitbucket-token`",
 		"given up",
-		// And the third copy that is older than both: the build account's,
-		// which S4 ends (E3).
-		"build account keeps its own copy until S4",
+		// And a build holds no copy of it.
+		"a build holds no copy of it (",
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("%s does not say %q: the Bitbucket rows have to state what the proxy changed and what the flip has taken away", secretReadersDoc, want)

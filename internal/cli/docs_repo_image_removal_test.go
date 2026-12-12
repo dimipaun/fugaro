@@ -72,6 +72,7 @@ package cli
 // docs tests asking one question of one tree should not each carry their own.
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -756,9 +757,14 @@ func TestDocsNoCatalogBuildRunsAsARepositoryAccount(t *testing.T) {
 // only its live expectations say the project's build identity.
 func TestDocsNamedFilesNameNoRepositoryBuildAccount(t *testing.T) {
 	root := testutil.ModuleRoot()
-	out, _ := exec.Command("git", "-C", root, "grep", "-n", "-i", "-E",
-		"(the|that|a|each|per-) ?repositor(y|ies)['’]?s?( own)? build (service )?account|per-repository build",
-		"--", "SECURITY.md", "plugin", "website/content/cli-reference.md", "internal/infra/tf/cover.go").Output()
+	out, err := exec.Command("git", "-C", root, "grep", "-n", "-i", "-E",
+		"(the|that|a|each|per-) ?repositor(y|ies)['’]?s?( own)? build (service )?account|per-repository build( service)? account|repository build account|(a|the|that) repositor(y|ies)['’]?s? builds?( .{0,40})? (with|as|clones? with) the build account|build account (keeps|still holds|holds)|(job|check job) .{0,30}runs as that same account",
+		"--", "SECURITY.md", "plugin", "website/content/cli-reference.md", "internal/infra/tf/cover.go",
+		"website/content/security.md", ".claude/rules/credentials-service.md", "docs/credentials-service/runbook.md").Output()
+	var ee *exec.ExitError
+	if err != nil && !(errors.As(err, &ee) && ee.ExitCode() == 1) {
+		t.Fatalf("git grep could not run: %v", err)
+	}
 	if len(out) > 0 {
 		t.Errorf("a repository's build account is still named:\n%s", out)
 	}
