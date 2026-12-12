@@ -1,0 +1,19 @@
+# Project config publishing and update locking
+
+**Status: plan only; nothing is implemented; no task approved.** Spec owner: Dimi Paun (the owner).
+Date: 2026-12-12. Checked against `origin/main` at `9149a64649`.
+
+Safe concurrent publishing of the project layer and the shared config (a key-level three-way merge
+over the versioned bucket), a fail-fast update lease taken by every converging door, history and
+rollback, and an optional Git mirror pushed by the credentials service.
+
+| File | What it is |
+| --- | --- |
+| [spec.md](spec.md) | The spec, as received; no typo was fixed |
+| [reconciliation.md](reconciliation.md) | The capability map (four modules), findings F1–F21, decisions D4070–D4080 with the owner's answers (D4075 and D4078 not the recommendation), resolutions R1–R12, open items O1–O2, UNVERIFIED U1–U3. **Where it disagrees with the spec, it wins** |
+| [implementation-plan.md](implementation-plan.md) | Tasks B1, M1–M6, UL1–UL3, CH1–CH3, GM1–GM5 and K1 over six levels (critical path B1, M2, CH1, CH2, CH3, M6); no contract task (both drafted contracts showed no gain) |
+| [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph as `fugaro plan graph` reads it |
+
+Number blocks taken: decisions D4070–D4099 (D4070–D4080 used, D4081–D4099 reserved and unused; the
+highest in use before was D4069); Checks 1170–1179 (1170–1172 used); findings are numbered within this
+folder.
