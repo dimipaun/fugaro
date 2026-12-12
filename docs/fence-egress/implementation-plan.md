@@ -14,7 +14,7 @@ The answers it builds on (owner, 2026-12-11):
 - `CLAUDE.md` and `.claude/rules/tests.md` apply:
   - Hermetic tests: `t.TempDir()`, no network. A test that needs `unshare` skips where the kernel refuses it, as `internal/fence`'s do, so it is never a task's only red step.
   - No secret-shaped literal; no message over 140 characters.
-  - A new or changed test file in `internal/cli`, which is opted in, carries its `//fugaro:labels` (E2, E8).
+  - A new or changed test file in `internal/cli`, which is opted in, carries its `//fugaro:labels` (E1, E2).
 - Run only the named tests. Before each commit: `go build ./... && gofmt -l . && go vet ./...`.
 - Always:
   - The runner enforces the list; the fence entry only relays (F9).
@@ -36,7 +36,7 @@ The answers it builds on (owner, 2026-12-11):
 - A fenced process writing straight to the socket gets only the list (F9). Pinned by E4's `TestEgressRefusesUnlisted` and E6's `TestFencedUnlistedTargetRefused`.
 - The address dialled is the address checked (R2). Pinned by E4's `TestEgressDialsCheckedAddress`.
 - The socket cannot be held open or flooded (R2's limits). Pinned by E4's `TestEgressFirstLineBounded` and `TestEgressConnectionCap`.
-- Only the published node sets the list: not the image's `ENV`, not a launcher's local catalog (R7). Pinned by E6's `TestEgressListFromThePublishedNodeOnly`.
+- Only the published node sets the list, for the job's own entry: a profile job's entry comes from its identity, never from an image `ENV` `FUGARO_IMAGE_ENTRY`, and a launcher's local catalog plays no part (R7). Pinned by E6's `TestEgressEntryFromTheProfileJob` and `TestEgressEntryFromTheWorkflowStamp`.
 - An older reader of the published node reads the rest of it (F6). Pinned by E2's `TestImageEgressIsAnUnknownKeyToAnOlderReader`.
 - A passwd that cannot be bound never fails the fence (F17). Pinned by P1's `TestRewritePasswdLeavesItAlone`.
 - A `KeepNetwork` fence gets no hosts file and no relay (R3). Pinned by E5's `TestEntryRefusesEgressWithKeepNetwork`.
@@ -45,7 +45,7 @@ The answers it builds on (owner, 2026-12-11):
 
 1. **passwd** (0.39.1): P1 and K1, then Check 1160.
 2. **warm-network**: cache-fallback-warm T5, T6 and T11 as amended here. No task in this plan.
-3. **egress**: E1, E2, E4–E8 and K2, then Check 1162. E3, the launch stamp, was dropped after review (D4063); its number is not reused.
+3. **egress**: E1, E2, E4–E7 and K2, then Check 1162. E3, the launch stamp, was dropped in round 1 (D4063), and E8, the settings row, folded into E1 in round 2; neither number is reused.
 4. **hint**: H1.
 
 ## Tasks
@@ -70,27 +70,14 @@ The answers it builds on (owner, 2026-12-11):
 - Acceptance:
   - `config.Entry.Egress []string`, `yaml:"egress,omitempty" json:"-"` (F6).
   - Validation per R1: lower-case DNS names, optional `:port` 1–65535, no wildcard, no IP literal, at most 64; each refusal names the entry and the value.
-- Files: `internal/config/catalog.go`, `internal/config/catalog_egress_test.go` (new).
-- Interfaces: produces `config.Entry.Egress` (E2, E8).
-- Tests: `TestCatalogEgressValid`, `TestCatalogEgressRefused` (table: wildcard, IP, port 0, upper case, 65 entries).
-- Command: `go test ./internal/config/ -run 'TestCatalogEgress|TestCatalog' -count=1`
+  - In the same change, so `main` never goes red between them (F21): a registry row `image_catalog.entries.*.egress` beside `image_catalog.entries.*.services`, its `schemas/settings.schema.json` entry, and `cfmRegistryRows` with the figure in `docs/config-management/` moved by one together.
+- Files: `internal/config/catalog.go`, `internal/config/catalog_egress_test.go` (new), `internal/settings/registry.go`, `schemas/settings.schema.json`, `internal/cli/docs_config_management_test.go`, `docs/config-management/README.md`, `docs/config-management/reconciliation.md`. Seven, past the five-file guide: the last five are one row and one figure, and splitting them leaves `main` red.
+- Interfaces: produces `config.Entry.Egress` (E2).
+- Tests: `TestCatalogEgressValid`, `TestCatalogEgressRefused` (table: wildcard, IP, port 0, upper case, 65 entries), `TestRegistryCoversEveryConfigField`, the config-management Docs tests.
+- Command: `go test ./internal/config/ -run 'TestCatalogEgress|TestCatalog' -count=1 && go test ./internal/settings/ -run TestRegistryCoversEveryConfigField -count=1 && go test ./internal/cli/ -run Docs -count=1 && go test ./schemas/ -count=1`
 - Red step: `TestCatalogEgressValid` fails to decode the key.
 - Depends on: none.
 - Commit: `config: a catalog entry's egress list`
-- Reviewer tier: standard.
-
-### E8: the settings registry knows `egress`
-
-- Acceptance:
-  - A registry row `image_catalog.entries.*.egress` beside `image_catalog.entries.*.name`, with the same owner and doc (F21); `schemas/settings.schema.json` carries it.
-  - `cfmRegistryRows` and the figure in `docs/config-management/` move by one, together.
-- Files: `internal/settings/registry.go`, `schemas/settings.schema.json`, `internal/cli/docs_config_management_test.go`, `docs/config-management/README.md`, `docs/config-management/reconciliation.md`.
-- Interfaces: consumes E1's field.
-- Tests: `TestRegistryCoversEveryConfigField`, the config-management Docs tests.
-- Command: `go test ./internal/settings/ -run TestRegistryCoversEveryConfigField -count=1 && go test ./internal/cli/ -run 'Docs' -count=1 && go test ./schemas/ -count=1`
-- Red step: `TestRegistryCoversEveryConfigField` fails once E1's field exists without a row.
-- Depends on: E1 (behaviour: the registry test walks the real field).
-- Commit: `settings: the catalog egress row`
 - Reviewer tier: standard.
 
 ### E2: `image_egress` in the published node
@@ -114,10 +101,10 @@ The answers it builds on (owner, 2026-12-11):
 - Acceptance, as R2:
   - `startEgress(ctx, socket, allow)` listens on the socket; each connection's first line is `host:port`, at most 300 bytes, read within 5 seconds; at most 64 connections at once.
   - Not on the list exactly: refused. Any resolved address in R2's refused ranges: refused. Otherwise the checked address is dialled (10-second connect timeout) and bytes are copied both ways.
-  - Each refusal logs one line with the reason and the host through `safetext.OneLine`, clipped, and closes the connection.
+  - Each refusal logs one line with the reason and the host through `safetext.OneLine`, clipped, and closes the connection; after 20 refusals only a count is logged, once, at the end.
 - Files: `internal/runner/egress.go` (new), `internal/runner/egress_test.go` (new).
 - Interfaces: produces `startEgress` and the socket's line format (E5 writes it, E6 starts it). The resolver and dialer are seams for the test.
-- Tests: `TestEgressRefusesUnlisted`, `TestEgressRefusedRanges` (loopback, `169.254.169.254`, `::ffff:169.254.169.254`, `0.1.2.3`, `64:ff9b::a9fe:a9fe`, `fd20:ce::254`, `fe80::1`, multicast), `TestEgressAllowsPrivate`, `TestEgressDialsCheckedAddress`, `TestEgressFirstLineBounded`, `TestEgressConnectionCap`, `TestEgressLogsSafeHost`, `TestEgressRelaysBytes`.
+- Tests: `TestEgressRefusesUnlisted`, `TestEgressRefusedRanges` (loopback, `169.254.169.254`, `::ffff:169.254.169.254`, `0.1.2.3`, `64:ff9b::a9fe:a9fe`, `fd20:ce::254`, `fe80::1`, multicast), `TestEgressAllowsPrivate`, `TestEgressDialsCheckedAddress`, `TestEgressFirstLineBounded`, `TestEgressConnectionCap`, `TestEgressLogsSafeHost`, `TestEgressRefusalLogBounded`, `TestEgressRelaysBytes`.
 - Command: `go test ./internal/runner/ -run TestEgress -count=1`
 - Red step: `TestEgressRefusesUnlisted` fails to compile until `startEgress` exists, then fails while it relays everything.
 - Depends on: none.
@@ -141,14 +128,14 @@ The answers it builds on (owner, 2026-12-11):
 ### E6: the runner wires it
 
 - Acceptance:
-  - The runner takes the list from `EgressFor(<FUGARO_IMAGE_ENTRY>)` on the published node it reads (`r.projectPolicy`), and from nowhere else (R7): no entry stamp or no node means no egress, an unreadable node is logged once with its cause.
+  - The runner takes the list from `EgressFor(<entry>)` on the published node it reads (`r.projectPolicy`), and from nowhere else (R7). The entry is `r.job.Entry` on a profile job and the deploy-written `FUGARO_IMAGE_ENTRY` on a workflow job; neither, or no node, means no egress; an unreadable node is logged once with its cause.
   - An isolated run with a non-empty list starts E4's listener on `egress.sock` under the state directory before the first `childFence` command, and stops it at the end.
   - `childFence` passes the list and the socket; `miseFence` passes neither; a local run starts nothing.
   - End to end (Linux, skips without `unshare`): a fenced command connects to an allowed name and reaches a test server; a target written straight to the socket that is not on the list is refused, and the runner logs the refusal.
 - Files: `internal/runner/isolation.go`, `internal/runner/runner.go` (the start), `internal/runner/egress_wiring_test.go` (new).
 - Interfaces: consumes E2's `EgressFor`, E4's `startEgress`, E5's options.
-- Tests: `TestEgressListFromThePublishedNodeOnly` (an image `ENV` `FUGARO_EGRESS` changes nothing), `TestChildFenceCarriesEgress`, `TestMiseFenceCarriesNoEgress`, `TestEgressListenerOnlyWithAList`, `TestLocalRunIgnoresEgress`, `TestFencedCommandReachesAllowedHost`, `TestFencedUnlistedTargetRefused`.
-- Command: `go test ./internal/runner/ -run 'TestEgressListFrom|TestChildFenceCarriesEgress|TestMiseFenceCarriesNoEgress|TestEgressListener|TestLocalRunIgnoresEgress|TestFenced' -count=1`
+- Tests: `TestEgressEntryFromTheProfileJob` (an image `ENV` `FUGARO_IMAGE_ENTRY` naming another entry changes nothing), `TestEgressEntryFromTheWorkflowStamp`, `TestChildFenceCarriesEgress`, `TestMiseFenceCarriesNoEgress`, `TestEgressListenerOnlyWithAList`, `TestLocalRunIgnoresEgress`, `TestFencedCommandReachesAllowedHost`, `TestFencedUnlistedTargetRefused`.
+- Command: `go test ./internal/runner/ -run 'TestEgressEntryFrom|TestChildFenceCarriesEgress|TestMiseFenceCarriesNoEgress|TestEgressListener|TestLocalRunIgnoresEgress|TestFenced' -count=1`
 - Red step: `TestChildFenceCarriesEgress` finds no egress in the argv.
 - Depends on: E4 and E5 (behaviour: the end-to-end test runs both); E2 (interface: `EgressFor`).
 - Commit: `runner: fenced commands reach the entry's egress hosts`
@@ -158,7 +145,7 @@ The answers it builds on (owner, 2026-12-11):
 
 - Acceptance:
   - `docs/base-image.md`, beside "System packages and services": the `egress` key, R1's shape, that names resolve to a relay, that a private registry's credentials stay in the image, that a redirect to a host off the list fails, and that only a job on a catalog image has a list.
-  - `SECURITY.md`: the `mise install` item says fenced commands now reach only the listed hosts through a runner that refuses link-local and loopback (F4), and that a listed host that accepts writes from anyone is a way out for the workflow's secrets and the code (F11). `website/content/security.md` regenerated.
+  - `SECURITY.md`: the `mise install` item says fenced commands now reach only the listed hosts through a runner that refuses link-local and loopback (F4); and, per F11, that a listed host that accepts writes from anyone is a way out for the workflow's secrets and the code, that a listed host behind a shared CDN admits its other tenants, and that private ranges are allowed; and that a workflow job not applied since D1371 can still carry an image-set entry stamp (R7). `website/content/security.md` regenerated.
   - `docs/checkout.md`: the fence's hosts file, in one line.
 - Files: `docs/base-image.md`, `SECURITY.md`, `website/content/security.md`, `docs/checkout.md`.
 - Command: `go test ./internal/cli/ -run Docs -count=1`, then `npm run check` in `website/`.
@@ -171,10 +158,10 @@ The answers it builds on (owner, 2026-12-11):
 
 - Acceptance, as R6:
   - `LogTail.Hint`, rendered as one line before the tail's code block.
-  - `logTail` sets it when the failed record's tail matches R6's list and the run is isolated; the runner logs the same line once. A job with no `FUGARO_IMAGE_ENTRY` gets the `warm` half alone.
+  - `logTail` sets it when the failed record's tail matches R6's list and the run is isolated; the runner logs the same line once. Its text is R6's three, chosen by whether the job has an entry (R7) and a list.
   - No hint for an ordinary failure, or in a local run.
 - Files: `internal/runner/report.go`, `internal/runner/runner.go` (`logTail`), `internal/runner/hint_test.go` (new).
-- Tests: `TestNoNetworkHintOnResolveFailure`, `TestNoNetworkHintWithoutAnEntry`, `TestNoHintOnOrdinaryFailure`, `TestNoHintInALocalRun`, `TestHintRenderedBeforeTheTail`.
+- Tests: `TestNoNetworkHintOnResolveFailure`, `TestNoNetworkHintWithoutAnEntry`, `TestNoNetworkHintWithAList`, `TestNoHintOnARegistry401`, `TestNoHintOnOrdinaryFailure`, `TestNoHintInALocalRun`, `TestHintRenderedBeforeTheTail`.
 - Command: `go test ./internal/runner/ -run 'TestNoNetworkHint|TestNoHint|TestHintRendered' -count=1`
 - Red step: `TestNoNetworkHintOnResolveFailure` finds no hint.
 - Depends on: E6 (order: the hint names `egress`, which must work first). It must also not merge before cache-fallback-warm T5, whose `warm` it names; that plan is outside the graph, so whoever launches H1 checks it.
@@ -210,14 +197,14 @@ The answers it builds on (owner, 2026-12-11):
 | Level | Tasks |
 | --- | --- |
 | 0 | P1, E1, E4 |
-| 1 | E2, E5, E8, K1 |
+| 1 | E2, E5, K1 |
 | 2 | E6 |
 | 3 | E7, H1, K2 |
 
-Critical path: four levels, P1 → E5 → E6 → E7 (and E1 → E2 → E6 → E7 beside it).
+Critical path: four levels, E1 → E2 → E6 → E7 as the graph read reports it, with P1 → E5 → E6 → E7 as long beside it.
 
 Edges kept, each with its reason:
-- E2 → E1, E8 → E1: E2 needs only the field, but a contract would be most of E1; E8's registry test walks the real field.
+- E2 → E1: E2 needs only the field, but a contract would be most of E1.
 - E5 → P1: one file, `fence.go`'s `Entry`. P1 ships first anyway (0.39.1).
 - E6 → E4, E6 → E5: behaviour; the end-to-end test runs both.
 - E6 → E2: interface (`EgressFor`), but E5 holds E6 at level 2 already, so a contract gains nothing.
@@ -235,7 +222,7 @@ Edges broken: none. The decoupling pass is on (`planning.decoupling` is `true`, 
 | `internal/fence/fence.go` | P1, E5 | 0, 1 |
 | `docs/checkout.md` | P1, E7; cache-fallback-warm T6 | 0, 3; across plans, whichever merges second rebases |
 | `internal/runner/runner.go` | E6, H1; cache-fallback-warm T5 | 2, 3; across plans, as above |
-| `internal/settings/registry.go`, `schemas/settings.schema.json`, `internal/cli/docs_config_management_test.go` | E8; cache-fallback-warm T1 | across plans; the registry figure moves by each plan's rows, whichever merges second rebases |
+| `internal/settings/registry.go`, `schemas/settings.schema.json`, `internal/cli/docs_config_management_test.go` | E1; cache-fallback-warm T1 | across plans; the registry figure moves by each plan's rows, whichever merges second rebases |
 | `SECURITY.md`, `website/content/security.md` | E7; cache-fallback-warm T11 | across plans, as above |
 | `docs/gcp-live-checklist.md` | K1, K2; cache-fallback-warm T7, command-lists T9 | 1, 3; across plans, as above |
 
@@ -250,18 +237,18 @@ The installed `fugaro plan graph` (0.39.0) printed no estimate line for this pla
 Owner-run, on the reporter's repository (a Maven repository on a shared profile job, whose dependencies come from a private Nexus).
 - **Check 1160** (after 0.39.1 and `fugaro update`): with no `MAVEN_OPTS` override, the run's `fugaro verify build` gets past "Could not create local repository at /root/.m2/repository". Settles P1.
 - **Check 1161** (after cache-fallback-warm ships, with `warm: mvn -q -B dependency:go-offline` on the `~/.m2/repository` entry): the first run logs `cache written after warm`, and its build and tests pass with no network. Settles U2. It is cache-fallback-warm's Check 1130 run on this repository; no script of its own.
-- **Check 1162** (after E1, E2 and E4–E8, with the Nexus host in the image's catalog `egress`, `fugaro update`, and no `warm`): the run's build resolves from Nexus; a fenced `getent hosts metadata.google.internal` prints nothing; the runner's log shows no refusal for the Nexus host. Settles U3.
+- **Check 1162** (after E1, E2 and E4–E7, with the Nexus host in the image's catalog `egress`, `fugaro update`, and no `warm`): the run's build resolves from Nexus; a fenced `getent hosts metadata.google.internal` prints nothing; a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it; the runner's log shows no refusal for the Nexus host. Settles U3.
 
 Checks 1163–1169 are reserved and unused.
 
 ## After-deploy steps
 
-None for P1. The release that carries E1–E8 adds under `### For operators`: "Run `fugaro update`. To let fenced builds reach a registry, list its host under the image's catalog `egress`, then run `fugaro update` again." E2's pull-request body names the line for the release cut.
+None for P1. The release that carries E1–E7 adds under `### For operators`: "Run `fugaro update`. To let fenced builds reach a registry, list its host under the image's catalog `egress`, then run `fugaro update` again." E2's pull-request body names the line for the release cut.
 
 ## Considered and declined
 
 - A contract for E2 → E1 or E6 → E2: no gain (above).
-- E3, a launch stamp `FUGARO_EGRESS`: dropped after review (F7, D4063).
+- E3, a launch stamp `FUGARO_EGRESS`: dropped in round 1 (F7, D4063). E8, a separate settings-row task: folded into E1 in round 2 (F21).
 - `egress` for the review job's mutation check (F13): `go test` only.
 - An HTTP proxy with `HTTPS_PROXY` (D4055), `commands.prefetch` (D4054), a `fugaro validate` note (D4053), `JAVA_TOOL_OPTIONS` and uid mapping (D4052).
 - Closing the cache-plant path now (D4062) and moving `warm` and `mise install` behind `egress` (D4060): a later spec.

@@ -28,25 +28,12 @@
       "run": null,
       "version": null,
       "tier": "small",
-      "size": 1,
+      "size": 2,
       "footprint": {
         "prediction": true,
         "paths": [
           "internal/config/catalog.go",
-          "internal/config/catalog_egress_test.go"
-        ]
-      }
-    },
-    {
-      "id": "E8",
-      "title": "the settings registry knows egress",
-      "run": null,
-      "version": null,
-      "tier": "small",
-      "size": 1,
-      "footprint": {
-        "prediction": true,
-        "paths": [
+          "internal/config/catalog_egress_test.go",
           "internal/settings/registry.go",
           "schemas/settings.schema.json",
           "internal/cli/docs_config_management_test.go",
@@ -194,11 +181,6 @@
       "task": "E2",
       "needs": "E1",
       "reason": "kept: interface only (the field), but a contract would be most of E1"
-    },
-    {
-      "task": "E8",
-      "needs": "E1",
-      "reason": "kept: behaviour; the registry test walks the real field"
     },
     {
       "task": "E5",
