@@ -148,8 +148,8 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **F25. Gap (found in review; corrected in round 2).** Seven converging paths take the workdir lock
   through `initRun.lockWorkdirs` (`internal/cli/init.go`): the doors, `apply`, `chainApply`
   (`chain.go`), the accounts converge, the repository door, repos enrolment and the write publish.
-  `image refresh` takes no lock at all. UL2 takes the lease inside `lockWorkdirs`, so every caller
-  gets it, and adds it to `image refresh`.
+  `image refresh` takes no lock at all. Every caller moves to one helper that takes both the workdir
+  lock and the lease (R22), and `image refresh` takes it too.
 - **F26. Wrong (found in review).** A rewrite of the lease body makes a new generation, and the holder
   judges a takeover by generation alone, so a `Pin` that rewrites the body would read as its own lease
   lost. R16.
@@ -263,6 +263,20 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **R19. An update with no lease** (an unmanaged agent session's skip, no state bucket, a non-busy
   acquire error that warns and goes on): the update still reads and applies the pinned bytes and names
   their generations in its summary; only the record in the lease is skipped.
+- **R20. A pulled ceiling raise whose policy publish was refused.** Each teammate's update applies the
+  pulled document, runs every stage, and leaves only the policy step owed, in one line naming the
+  owner's `fugaro apply` (as R8 does for a moved node); it never refuses the update.
+- **R21. A `ConfigVersion` bump.** It happens only for a reshape an older reader would misread
+  silently (CLAUDE.md: a version gate only where an old reader would do the wrong thing). A CLI that
+  meets a document of a newer version neither publishes nor pulls it, says so in one line naming
+  `brew upgrade`, and its update applies the last generation it pulled; an equal or older version
+  reads as R13 says.
+- **R22. The lease's helper.** A new `initRun.lockConverge(ctx, lc)` takes the workdir lock and the
+  lease together (`lockWorkdirs` takes only a project name and no context). UL2 adds it and moves the
+  doors in `init.go`, `apply` and the write publish to it; UL4 moves `chainApply`, the accounts
+  converge, repos enrolment and `image refresh`, and a source test then refuses any `lockWorkdirs`
+  call outside the helper.
+
 ## 7. Open tensions and open items
 
 - **Tensions.** None open. T1 (D4098 against the 2026-12-09 ruling) was asked and settled by D4099.
@@ -275,17 +289,9 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   with the fix when it is missing.
 - **O3.** M0's table of personal keys is the owner's to read in M0's pull request: a key wrongly
   marked project is published to every operator.
-- **O4. Left by round 3.** A batch whose project document publishes and whose policy publish is then
-  refused (a ceiling raise needs the owner's typed name) leaves the raise in the bucket; each
-  teammate's next update pulls it and meets the loosening check. The plan should say that update
-  leaves only the policy step owed, in one line, as R8 does. Not yet in a task.
-- **O5. Left by round 3.** The document carries `ConfigVersion`; a later bump makes an older CLI's
-  `Parse` refuse the whole document, and R13's never-replace rule stops that teammate publishing
-  until they upgrade. A version-bump rule (fold or refuse per key) is not yet written.
-- **O6. Left by round 3.** UL2 does not yet say how the lease call inside `lockWorkdirs` gets its
-  context and config (it takes only a project name), nor whether three callers' files join UL2.
-- **O7. Left by round 3.** Five tasks exceed about five files (M5 7, UL1 6, GM1 6, GM2 6, GM5 6);
-  split when each is briefed.
+- **O4–O7** (left by round 3) were settled after it, at the owner's word to go on reviewing: R20,
+  R21, R22, and the task splits M5/M5b and UL2/UL4. GM1, GM2, UL1 and GM5 stay at six files, each
+  with one one-line row or a doc beside its code.
 
 ## 8. Checks taken
 

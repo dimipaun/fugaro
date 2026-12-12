@@ -48,9 +48,9 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 | A CLI of the release behind keeps reading what it read, and cannot delete the project document | M7 `TestLegacyCopyIsTheSharedProjection`; M3 `TestLegacyCopyIsNeverMergeInput` |
 | A deletion and a cleared scalar reach the bucket | M3 `TestSharedDeletionPublishes` |
 | An installation at the previous release converges with `fugaro update` alone | M3 `TestFirstPublishAdoptsWithTheUnionMerge`, `TestSecondPublishAfterAdoptionDeletesNothing`; M5 `TestUpdateConvergesTheReleaseBehind` |
-| The update applies the generations it pinned, whatever is published mid-run | M5 `TestPublishDuringUpdateChangesNothingItApplies` |
+| The update applies the generations it pinned, whatever is published mid-run | M5b `TestPublishDuringUpdateChangesNothingItApplies` |
 | A dead holder's lease expires for a caller that does not wait, by the server's clock | UL1 `TestDeadLeaseExpiresWithoutWaiting`, `TestClientClockSkewDoesNotExpireALiveLease` |
-| No converging door runs beside an update on another machine | UL2 `TestEveryConvergingDoorRefusesAHeldLease` |
+| No converging door runs beside an update on another machine | UL2 `TestEveryConvergingDoorRefusesAHeldLease`; UL4 `TestEveryLockWorkdirsCallerTakesTheLease` |
 | `lease break` asks nothing and is refused in an agent session | UL3 `TestLeaseBreakAsksNothing`, `TestLeaseBreakRefusedInAgentSession` |
 | The mirror pushes only the bytes published at the named generation | GM2 `TestMirrorCommitsThePublishedBytes`, `TestMirrorRefusesAnUnpublishedGeneration` |
 | A mirror failure never fails the publish, and stays owed | GM4 `TestMirrorFailureLeavesThePublishAndOwesTheStep` |
@@ -58,9 +58,9 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 
 ## 3. Slices
 
-1. **publish-merge** (M0, B1, M1, M2, M3, M7, M4, M5, M6): ships the merging publish of both
+1. **publish-merge** (M0, B1, M1, M2, M3, M7, M4, M5, M5b, M6): ships the merging publish of both
    documents, `config status|diff|pull`, and the update's pin. Useful alone.
-2. **update-lease** (UL1, UL2, UL3): ships fail-fast, the lease on every converging door, and the lease
+2. **update-lease** (UL1, UL2, UL4, UL3): ships fail-fast, the lease on every converging door, and the lease
    commands. Useful alone, in parallel with slice 1.
 3. **config-history** (CH1, CH2, CH3): metadata, history and rollback, after slice 1's integration.
 4. **git-mirror** (GM1, GM2, GM3, GM4, GM5): the optional mirror. Every task is a security path.
@@ -146,15 +146,26 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Commit: `config: status, diff and pull (D4094)`.
 - Reviewer tier: standard.
 
-### M5: the update pins and merges what it reads (tier large)
-- Acceptance: at its plan, `fugaro update` reads both documents once, merges this machine's changes through the publish path, records both generations with `UpdateLease.Pin` (with no lease, names them in the summary only, R19; in an agent session it applies the published bytes and names any unpublished project keys as left for the owner's terminal, R10), applies those bytes for the whole run, and names them in its summary (R6). A conflict refuses at the plan, before any stage, naming `fugaro config pull`. A policy node that moves mid-run leaves the policy step owed with one line naming `fugaro apply`, and the update otherwise completes (R8). The mid-run layer read in `update_layer_routing.go` uses the pinned bytes too. The update-in-flight page gains a row for the pin.
-- Files: `internal/cli/init.go`, `internal/cli/init_layer_stage.go`, `internal/cli/init_policy_migrate.go`, `internal/cli/update_summary.go`, `internal/cli/update_layer_routing.go`, `internal/cli/update_pin_test.go` (new, labelled), `docs/design/update-in-flight.md`.
-- Interfaces: consumes M2, M3, UL1's `Pin`.
-- Tests: `TestUpdatePinsBothGenerations`, `TestPublishDuringUpdateChangesNothingItApplies`, `TestUpdateConflictRefusesBeforeAnyStage`, `TestPolicyMovedMidRunIsOwed`, `TestUpdateConvergesTheReleaseBehind`, `TestPulledCeilingRaiseMeetsTheLooseningCheck` (F22), `TestUpdateWithNoLeaseStillPins`, `TestAgentUpdateAppliesThePublishedDocument`, `TestLayerRoutingReadsThePin`.
-- Command: `go test ./internal/cli/ -run 'TestUpdatePins|TestPublishDuringUpdate|TestUpdateConflictRefuses|TestPolicyMovedMidRun|TestUpdateConvergesTheReleaseBehind|TestPulledCeilingRaise|TestUpdateWithNoLease|TestAgentUpdateApplies|TestLayerRoutingReadsThePin|InFlight' -count=1`.
-- Red step: `TestPublishDuringUpdateChangesNothingItApplies` fails: the layer stage reads the bucket again.
+### M5: the update pins what it reads (tier medium)
+- Acceptance: at its plan, `fugaro update` reads both documents once, merges this machine's changes through the publish path, records both generations with `UpdateLease.Pin` (with no lease, names them in the summary only, R19; in an agent session it applies the published bytes and names any unpublished project keys as left for the owner's terminal, R10), and names them in its summary (R6). A conflict refuses at the plan, before any stage, naming `fugaro config pull`. A document of a newer version is applied at the last pulled generation, in one line naming `brew upgrade` (R21). The update-in-flight page gains a row for the pin.
+- Files: `internal/cli/init.go`, `internal/cli/update_summary.go`, `internal/cli/update_pin_test.go` (new, labelled), `docs/design/update-in-flight.md`.
+- Interfaces: consumes M2, M3, UL1's `Pin`; produces the pinned bytes M5b's stages read.
+- Tests: `TestUpdatePinsBothGenerations`, `TestUpdateConflictRefusesBeforeAnyStage`, `TestUpdateConvergesTheReleaseBehind`, `TestUpdateWithNoLeaseStillPins`, `TestAgentUpdateAppliesThePublishedDocument`, `TestNewerDocumentVersionKeepsTheLastPull`.
+- Command: `go test ./internal/cli/ -run 'TestUpdatePins|TestUpdateConflictRefuses|TestUpdateConvergesTheReleaseBehind|TestUpdateWithNoLease|TestAgentUpdateApplies|TestNewerDocumentVersion|InFlight' -count=1`.
+- Red step: `TestUpdatePinsBothGenerations` fails: nothing is pinned.
 - Depends on: M2, M3 (the merge paths), M7 (the release-behind test reads the legacy copy), M4 (its refusal names `config pull`), UL1 (`Pin`), UL2 (one file, `init.go`).
-- Commit: `update: pin the generations it applies (R6, R8)`.
+- Commit: `update: pin the generations it applies (R6, R19, R21)`.
+- Reviewer tier: standard.
+
+### M5b: the update's stages read the pin (tier medium)
+- Acceptance: the layer stage, the mid-run layer read in `update_layer_routing.go` and the policy stage use M5's pinned bytes, never a fresh read. A policy node that moves mid-run leaves the policy step owed with one line naming `fugaro apply`, and the update otherwise completes (R8); so does a pulled ceiling raise whose policy publish is refused (R20), and a pulled raise still meets the loosening check (F22).
+- Files: `internal/cli/init_layer_stage.go`, `internal/cli/update_layer_routing.go`, `internal/cli/init_policy_migrate.go`, `internal/cli/update_pin_stages_test.go` (new, labelled).
+- Interfaces: consumes M5's pinned bytes.
+- Tests: `TestPublishDuringUpdateChangesNothingItApplies`, `TestLayerRoutingReadsThePin`, `TestPolicyMovedMidRunIsOwed`, `TestRefusedPulledRaiseLeavesOnlyPolicyOwed`, `TestPulledCeilingRaiseMeetsTheLooseningCheck`.
+- Command: `go test ./internal/cli/ -run 'TestPublishDuringUpdate|TestLayerRoutingReadsThePin|TestPolicyMovedMidRun|TestRefusedPulledRaise|TestPulledCeilingRaise|InFlight' -count=1`.
+- Red step: `TestPublishDuringUpdateChangesNothingItApplies` fails: the layer stage reads the bucket again.
+- Depends on: M5 (the pin).
+- Commit: `update: every stage applies the pinned generation (R8, R20)`.
 - Reviewer tier: standard.
 
 ### M6: publish-merge and history docs (tier small)
@@ -163,7 +174,7 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Tests: `TestDocsProjectConfigPublishing`, `TestConfigListUnchangedByPublishing`, and the plugin's skill tests.
 - Command: `go test ./internal/cli/ -run 'Docs|TestConfigListUnchanged' -count=1 && go test ./plugin/... -count=1`.
 - Red step: `TestDocsProjectConfigPublishing` fails until the sentences exist.
-- Depends on: M4, M5, M7, CH3 (documents them).
+- Depends on: M4, M5b, M7, CH3 (documents them).
 - Commit: `docs: publishing the project config`.
 - Reviewer tier: opus (a plugin skill).
 
@@ -179,15 +190,26 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Reviewer tier: opus (a plugin skill).
 - After deploy: `### For operators`: a script that runs `fugaro update` while another may run passes `--wait`.
 
-### UL2: every converging door takes the lease (tier medium)
-- Acceptance: the lease is taken inside `initRun.lockWorkdirs`, so every caller takes it (the doors, `apply` with an owed step that is not a publish, `chainApply`, the accounts converge, the repository door, repos enrolment, the write publish), and `image refresh`, which takes no lock today, takes it too (F25); each takes the lease and refuse at once when it is held; `apply` whose steps are all on R14's allowlist (the layer, the `policy` step, which publishes the project document), and every read, take none; a step not on it takes the lease. A `settings set` whose steps meet a held lease saves the change and leaves the steps owed, in one line naming `fugaro apply` (R11). A publish while the lease is held says so in one line (R18). Agent sessions follow `holdUpdateLease`'s existing gate.
-- Files: `internal/cli/init.go`, `internal/cli/apply.go`, `internal/cli/write_publish.go`, `internal/cli/image_refresh.go` (no lock today, F25), `internal/cli/converge_lease_test.go` (new, labelled), `docs/design/update-in-flight.md`.
-- Interfaces: consumes UL1.
-- Tests: `TestEveryConvergingDoorRefusesAHeldLease`, `TestPublishOnlyApplyTakesNoLease`, `TestSettingsSetDuringUpdateOwesTheSteps`, `TestUnknownStepTakesTheLease`, `TestConvergingDoorsUnderTheManagedGate`, `TestEveryLockWorkdirsCallerTakesTheLease`, `TestPublishDuringUpdateSaysSo`.
-- Command: `go test ./internal/cli/ -run 'TestEveryConvergingDoor|TestPublishOnlyApply|TestSettingsSetDuringUpdate|TestUnknownStepTakesTheLease|TestConvergingDoorsUnderTheManagedGate|TestEveryLockWorkdirsCaller|TestPublishDuringUpdateSaysSo|TestUpdateLeaseUnderTheManagedGate|TestOtherCommandsStillRefuse|TestTheWorkdirLockIsOnlyTheConverges|TestTheAccountsConvergeTakesTheWorkdirLock|TestTheRepoDoorTakesTheWorkdirLock|InFlight' -count=1`.
+### UL2: the converge helper takes the lease (tier medium)
+- Acceptance: `initRun.lockConverge(ctx, lc)` takes the workdir lock and the lease together and refuses at once when the lease is held (R22); the doors in `init.go`, `apply` with an owed step that is not on R14's allowlist (the layer, the `policy` step, which publishes the project document) and the write publish use it; `apply` of allowlisted steps only, and every read, take none; a step not on the list takes the lease. A `settings set` whose steps meet a held lease saves the change and leaves the steps owed, in one line naming `fugaro apply` (R11). A publish while the lease is held says so in one line (R18). Agent sessions follow `holdUpdateLease`'s existing gate.
+- Files: `internal/cli/init.go`, `internal/cli/apply.go`, `internal/cli/write_publish.go`, `internal/cli/converge_lease_test.go` (new, labelled), `docs/design/update-in-flight.md`.
+- Interfaces: consumes UL1; produces `lockConverge`.
+- Tests: `TestEveryConvergingDoorRefusesAHeldLease`, `TestPublishOnlyApplyTakesNoLease`, `TestSettingsSetDuringUpdateOwesTheSteps`, `TestUnknownStepTakesTheLease`, `TestConvergingDoorsUnderTheManagedGate`, `TestPublishDuringUpdateSaysSo`.
+- Command: `go test ./internal/cli/ -run 'TestEveryConvergingDoor|TestPublishOnlyApply|TestSettingsSetDuringUpdate|TestUnknownStepTakesTheLease|TestConvergingDoorsUnderTheManagedGate|TestPublishDuringUpdateSaysSo|TestUpdateLeaseUnderTheManagedGate|TestOtherCommandsStillRefuse|TestTheWorkdirLockIsOnlyTheConverges|InFlight' -count=1`.
 - Red step: `TestEveryConvergingDoorRefusesAHeldLease` fails for `apply`.
 - Depends on: UL1 (one file, `init.go`, and its refusal), M3 (the publish R14's `policy` step runs).
-- Commit: `converge: every door that changes the installation takes the lease (D4096)`.
+- Commit: `converge: the doors take the lease (D4096)`.
+- Reviewer tier: standard.
+
+### UL4: the other converges take the lease (tier small)
+- Acceptance: `chainApply`, the accounts converge, repos enrolment and the repository door move to `lockConverge`; `image refresh`, which takes no lock today, takes it (F25); a source test refuses any `lockWorkdirs` call outside `lockConverge` (R22).
+- Files: `internal/cli/chain.go`, `internal/cli/accounts_add_converge.go`, `internal/cli/project_enroll_converge.go`, `internal/cli/image_refresh.go`, `internal/cli/converge_lease_callers_test.go` (new, labelled).
+- Interfaces: consumes UL2's `lockConverge`.
+- Tests: `TestEveryLockWorkdirsCallerTakesTheLease`, `TestImageRefreshTakesTheLease`, and the existing `TestTheAccountsConvergeTakesTheWorkdirLock`, `TestTheRepoDoorTakesTheWorkdirLock`.
+- Command: `go test ./internal/cli/ -run 'TestEveryLockWorkdirsCaller|TestImageRefreshTakesTheLease|TestTheAccountsConvergeTakesTheWorkdirLock|TestTheRepoDoorTakesTheWorkdirLock' -count=1`.
+- Red step: `TestEveryLockWorkdirsCallerTakesTheLease` fails: four callers still call `lockWorkdirs`.
+- Depends on: UL2 (the helper).
+- Commit: `converge: every other door takes the lease (D4096, R22)`.
 - Reviewer tier: standard.
 
 ### UL3: `fugaro project lease` and `break` (tier medium)
@@ -302,8 +324,8 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 | 0 | M0, B1, M1 |
 | 1 | M2, M3, UL1 |
 | 2 | M4, M7, UL2, UL3, CH1, GM1 |
-| 3 | M5, CH2, GM2 |
-| 4 | CH3, GM3, GM4, K1 |
+| 3 | M5, UL4, CH2, GM2 |
+| 4 | M5b, CH3, GM3, GM4, K1 |
 | 5 | M6, GM5 |
 
 Critical path (6 tasks): B1 → M2 → CH1 → CH2 → CH3 → M6. It is sequential for two reasons: CH1
@@ -319,7 +341,7 @@ writes the same publishers M2 and M3 write, and M4, CH2 and CH3 all register com
   beside B1, which M2 and M3 need anyway; GM4 already waits on CH1, which lands after GM2.
 - **Kept**, each with its reason in the graph: behaviour the dependent's tests need (M1 and B1 before
   M2 and M3; B1 before UL1; M2 and M3 before M4 and M5; GM1 before GM2; GM2 before GM4), the lease's
-  `Pin` (UL1 before M5), one file (UL1 → UL2 → M5 on `init.go`, UL1 → UL3, M2 and M3 → CH1,
+  `Pin` (UL1 before M5), the pin (M5 before M5b), the helper (UL2 before UL4), one file (UL1 → UL2 → M5 on `init.go`, UL1 → UL3, M2 and M3 → CH1,
   M4 → CH2 → CH3, GM2 → GM3, CH1 → GM4, K1 → GM5), and docs and checks after what they describe.
 
 ### Shared files (no level holds two writers)
@@ -331,7 +353,7 @@ writes the same publishers M2 and M3 write, and M4, CH2 and CH3 all register com
 | `internal/cli/config_publish.go` | M2 (1), CH1 (2), GM4 (4) |
 | `internal/cli/projectcfg_publish.go` | M3 (1), CH1 (2), GM4 (4) |
 | `internal/cli/publish_flags.go` | M2 (1), CH1 (2) |
-| `internal/cli/init_layer_stage.go` | M2 (1), M5 (3) |
+| `internal/cli/init_layer_stage.go` | M2 (1), M5b (4) |
 | `internal/cli/configcmd.go` | M4 (2), CH2 (3), CH3 (4) |
 | `internal/cli/sharedcfg.go` | M3 (1), M7 (2) |
 | `internal/cli/init_policy_publish.go` | M3 (1), GM1 (2) |
@@ -347,10 +369,10 @@ writes the same publishers M2 and M3 write, and M4, CH2 and CH3 all register com
 
 ### What the graph read reports
 
-`fugaro plan graph --plan docs/project-config-publishing/implementation-plan.md` reads 21 tasks in six
+`fugaro plan graph --plan docs/project-config-publishing/implementation-plan.md` reads 23 tasks in six
 levels with no refusal, and prints:
 
-`ready in 486–2037 min, no history yet for 13 tasks (21 tasks; tiers for 8, seeds for 13; from the cached history of 2026-11-22 07:25 UTC)`
+`ready in 486–2037 min, no history yet for 14 tasks (23 tasks; tiers for 9, seeds for 14; from the cached history of 2026-11-22 07:25 UTC)`
 
 That line is informational and reserves no budget: it is what the tiers and this machine's cached
 history predict, and it moves as runs finish.
@@ -368,7 +390,7 @@ installation, never `belong`; no agent runs any step of them. K1 writes 1180 and
 - A pristine local base file (D4091): the versioned bucket already holds every base.
 - Merging the policy node (D4090): it is derived from `<project>.yaml`, whose project keys now merge.
 - A gate on sensitive keys arriving from the bucket (D4102, the owner's answer): operators are trusted
-  equally; the policy publish's loosening checks stay as they are (M5 pins it).
+  equally; the policy publish's loosening checks stay as they are (M5b pins it).
 - Retiring `fugaro/config.yaml` in this plan (R13): a CLI of the release behind still reads it; a
   later release retires it.
 - A confirmation on `lease break` (R5): the no-prompt policy.
@@ -378,6 +400,6 @@ installation, never `belong`; no agent runs any step of them. K1 writes 1180 and
 
 ## 8. Number of runs and worst case
 
-21 tasks, so 21 runs if each lands in one, plus the independent reviews the plan names (M0, M2, M3, M7, GM1
+23 tasks, so 23 runs if each lands in one, plus the independent reviews the plan names (M0, M2, M3, M7, GM1
 and every git-mirror task). The worst case is the estimate's upper bound in §5; it is a prediction,
 not a budget, and the gateway's cap per run still governs each one.

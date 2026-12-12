@@ -11,8 +11,8 @@ rollback, and an optional Git mirror pushed by the credentials service.
 | File | What it is |
 | --- | --- |
 | [spec.md](spec.md) | The spec, as received; no typo was fixed |
-| [reconciliation.md](reconciliation.md) | The capability map (four modules), findings F1–F26, decisions D4090–D4102 with the owner's answers (D4095, D4098 and D4102 not the recommendation), resolutions R1–R19, open items O1–O7, UNVERIFIED U1–U4. **Where it disagrees with the spec, it wins** |
-| [implementation-plan.md](implementation-plan.md) | Tasks M0, B1, M1–M7, UL1–UL3, CH1–CH3, GM1–GM5 and K1 over six levels (critical path B1, M2, CH1, CH2, CH3, M6); no contract task (both drafted contracts showed no gain) |
+| [reconciliation.md](reconciliation.md) | The capability map (four modules), findings F1–F26, decisions D4090–D4102 with the owner's answers (D4095, D4098 and D4102 not the recommendation), resolutions R1–R22, open items O1–O7 (O4–O7 settled by R20–R22), UNVERIFIED U1–U4. **Where it disagrees with the spec, it wins** |
+| [implementation-plan.md](implementation-plan.md) | Tasks M0, B1, M1–M7, M5b, UL1–UL4, CH1–CH3, GM1–GM5 and K1 over six levels (critical path B1, M2, CH1, CH2, CH3, M6); no contract task (both drafted contracts showed no gain) |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph as `fugaro plan graph` reads it |
 
 Number blocks taken: decisions D4090–D4109 (D4090–D4102 used, D4103–D4109 reserved and unused);

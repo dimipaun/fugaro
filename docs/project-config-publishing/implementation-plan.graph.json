@@ -123,21 +123,35 @@
   },
   {
    "id": "M5",
-   "title": "update pins and merges what it reads",
+   "title": "update pins what it reads",
    "run": null,
    "version": null,
-   "tier": "large",
-   "size": 3,
+   "tier": "medium",
+   "size": 2,
    "footprint": {
     "prediction": true,
     "paths": [
      "internal/cli/init.go",
-     "internal/cli/init_layer_stage.go",
-     "internal/cli/init_policy_migrate.go",
      "internal/cli/update_summary.go",
-     "internal/cli/update_layer_routing.go",
      "internal/cli/update_pin_test.go",
      "docs/design/update-in-flight.md"
+    ]
+   }
+  },
+  {
+   "id": "M5b",
+   "title": "the update's stages read the pin",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init_layer_stage.go",
+     "internal/cli/update_layer_routing.go",
+     "internal/cli/init_policy_migrate.go",
+     "internal/cli/update_pin_stages_test.go"
     ]
    }
   },
@@ -179,7 +193,7 @@
   },
   {
    "id": "UL2",
-   "title": "every converging door takes the lease",
+   "title": "the converge helper takes the lease",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -190,9 +204,26 @@
      "internal/cli/init.go",
      "internal/cli/apply.go",
      "internal/cli/write_publish.go",
-     "internal/cli/image_refresh.go",
      "internal/cli/converge_lease_test.go",
      "docs/design/update-in-flight.md"
+    ]
+   }
+  },
+  {
+   "id": "UL4",
+   "title": "the other converges take the lease",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/chain.go",
+     "internal/cli/accounts_add_converge.go",
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/image_refresh.go",
+     "internal/cli/converge_lease_callers_test.go"
     ]
    }
   },
@@ -475,6 +506,16 @@
    "reason": "the script runs config history"
   },
   {
+   "task": "M5b",
+   "needs": "M5",
+   "reason": "reads the pinned bytes"
+  },
+  {
+   "task": "UL4",
+   "needs": "UL2",
+   "reason": "calls lockConverge"
+  },
+  {
    "task": "UL2",
    "needs": "UL1",
    "reason": "one file (init.go) and the refusal UL1 shapes"
@@ -561,7 +602,7 @@
   },
   {
    "task": "M6",
-   "needs": "M5",
+   "needs": "M5b",
    "reason": "documents the update's pin"
   },
   {
