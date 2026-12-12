@@ -467,10 +467,21 @@ func enrolledReadRefusal(err error) error {
 		return err
 	}
 	switch status := enrolledServiceAnswered(err); {
+	case status == "400" && enrolledRefusedCode(err) != "" && enrolledRefusedCode(err) != "request_refused":
+		return &enrolledReadError{line: enrolledShapeRefused, err: err}
 	case status == "400":
 		return &enrolledReadError{line: enrolledNoJobReason, err: err}
+	case status == "403" && enrolledRefusedCode(err) == "unverified_run_identity":
+		// The 0.38 service answers a person's call with its run-identity
+		// refusal: it is behind this release, not the caller's fault.
+		if agentMarker(os.Getenv, processTerminal()) != "" {
+			return &enrolledReadError{line: enrolledServiceBehindAgent, err: err}
+		}
+		return &enrolledReadError{line: enrolledServiceBehind, err: err}
 	case status == "403":
 		return &enrolledReadError{line: enrolledMintRefusal, err: err}
+	case status == "503" && enrolledMintClassLine(err) != "":
+		return &enrolledReadError{line: enrolledMintClassLine(err), err: err}
 	case status == "503" && errors.Is(err, bitbucket.ErrServiceRead):
 		return &enrolledReadError{line: enrolledNoReadConsumer, err: err}
 	case errors.Is(err, github.ErrServiceReadIdentity), errors.Is(err, bitbucket.ErrServiceReadIdentity):
@@ -505,6 +516,54 @@ func enrolledServiceAnswered(err error) string {
 		return ""
 	}
 	return m[1]
+}
+
+var (
+	enrolledRefused = regexp.MustCompile(`refused: ([a-z][a-z0-9_]*)(?: \(([a-z][a-z0-9_]*)(?:, answered (\d{3}))?\))?`)
+
+	// The causes a read mint's 503 carries as its class (credsvc.Class*).
+	enrolledClassLines = map[string]string{
+		"stopped": "the credentials service is stopped by a kill switch: run `fugaro doctor`",
+		"bundle":  "the credentials service cannot read its secrets bundle: run `fugaro doctor`",
+		"app_key": "the credentials service holds no usable GitHub App key: run `fugaro creds set github-app-key`",
+		"app_id":  "the credentials service records no GitHub App ID for it: run `fugaro doctor`",
+		"policy":  "the credentials service cannot read the project policy: run `fugaro doctor`",
+		"answer":  enrolledUnavailable,
+		"audit":   enrolledUnavailable,
+	}
+)
+
+const (
+	enrolledServiceBehind      = "the credentials service is behind this release; read again after it moves"
+	enrolledServiceBehindAgent = "the credentials service is behind this release: the owner's own `fugaro update` moves it"
+	enrolledShapeRefused       = "the credentials service refused the shape of the read request"
+)
+
+// enrolledRefusedCode is the wire code of a refused mint ("" when none).
+func enrolledRefusedCode(err error) string {
+	if m := enrolledRefused.FindStringSubmatch(err.Error()); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// enrolledMintClassLine is the cause a 503 names by its class, or "" when it
+// carries none this reader knows.
+func enrolledMintClassLine(err error) string {
+	m := enrolledRefused.FindStringSubmatch(err.Error())
+	if m == nil || m[2] == "" {
+		return ""
+	}
+	if m[2] == "upstream" {
+		if m[3] != "" {
+			return "GitHub refused the service's read mint (" + m[3] + "): run `fugaro doctor`"
+		}
+		return "GitHub could not be reached by the service's read mint: run `fugaro doctor`"
+	}
+	if m[2] == "app_key" && agentMarker(os.Getenv, processTerminal()) != "" {
+		return "the credentials service holds no usable GitHub App key: the owner runs `fugaro creds set github-app-key` at their own terminal"
+	}
+	return enrolledClassLines[m[2]]
 }
 
 // enrolledReadError is a translated refusal: the short line a repository's

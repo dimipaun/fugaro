@@ -99,16 +99,19 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 		return
 	}
 	unread := 0
+	causes := map[string]bool{}
 	for _, repo := range repos {
 		if !repo.Read() {
 			if !e.warnNoReadConsumer(repo) {
 				unread++
+				causes[repo.Unread] = true
 			}
 			continue
 		}
 		if _, err := e.moveRepoJobImages(ctx, c, policy, repo); err != nil {
 			r.warn(fmt.Sprintf("%s: its jobs were not checked (%s)", pluginwire.Printable(repo.Repo), oneLineCLI(err.Error())))
 			unread++
+			causes[""] = true
 		}
 	}
 	// One line for what could not be read, never one per repository: a project
@@ -116,7 +119,7 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 	// sentence per one of them is the paragraph this release took out of the
 	// update's account.
 	if unread > 0 {
-		r.warn(fmt.Sprintf("%d of %d repositories were not checked: a job of theirs may still run an image this project no longer maps to it", unread, len(repos)))
+		r.warn(jobImagesUnreadLine(unread, len(repos), causes))
 	}
 }
 
@@ -250,3 +253,16 @@ func imageTail(ref string) string {
 // row -- so it goes through newRepoLine's own two passes here. U2's reader
 // makes the same text safe inline (enrolledView).
 func unreadReason(s string) string { return pluginwire.Printable(oneLine(s)) }
+
+// jobImagesUnreadLine is the one line for the repositories not checked: it names
+// the cause when every one of them shares one.
+func jobImagesUnreadLine(unread, total int, causes map[string]bool) string {
+	if len(causes) == 1 {
+		for c := range causes {
+			if c != "" {
+				return fmt.Sprintf("%d of %d not checked: %s", unread, total, c)
+			}
+		}
+	}
+	return fmt.Sprintf("%d of %d repositories were not checked: a job of theirs may still run an image this project no longer maps to it", unread, total)
+}
