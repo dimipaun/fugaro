@@ -128,6 +128,25 @@ func TestServiceTokensContract(t *testing.T) {
 	}
 }
 
+// TestServiceTokensWithNoAppIDSendsNone: a profile job names no App, and the
+// mint's body then carries no app_id for the service to resolve by repository.
+func TestServiceTokensWithNoAppIDSendsNone(t *testing.T) {
+	now := time.Date(2026, 10, 22, 10, 0, 0, 0, time.UTC)
+	f := newServiceFake(t, now)
+	s := &ServiceTokens{
+		URL: f.srv.URL, Job: "fugaro-run-job",
+		RunIDToken: func() string { return "run-identity-token" },
+		IDToken:    func(context.Context) (string, error) { return "job-id-token", nil },
+		Now:        func() time.Time { return now },
+	}
+	if _, _, err := s.Token(context.Background(), 2*time.Minute); err != nil {
+		t.Fatalf("minting with no App ID: %v", err)
+	}
+	if _, body := f.call(0); body != `{}` {
+		t.Errorf("the mint's body is %s, want {}", body)
+	}
+}
+
 // TestServiceTokensCachesUntilExpiry: a mint is an act the service audits
 // (C1.13), so the run asks once and keeps the answer until it is close to
 // expiring -- the in-job tokenSource's own rule.
@@ -261,7 +280,6 @@ func TestServiceTokensRequiresBothIdentities(t *testing.T) {
 		s    *ServiceTokens
 	}{
 		{"no service URL", &ServiceTokens{AppID: "1234", RunIDToken: func() string { return "r" }, IDToken: ok}},
-		{"no App ID", &ServiceTokens{URL: "https://creds.example", RunIDToken: func() string { return "r" }, IDToken: ok}},
 		{"no run identity source", &ServiceTokens{URL: "https://creds.example", AppID: "1234", IDToken: ok}},
 		{"no job identity source", &ServiceTokens{URL: "https://creds.example", AppID: "1234", RunIDToken: func() string { return "r" }}},
 		{"an empty run identity", &ServiceTokens{URL: "https://creds.example", AppID: "1234", RunIDToken: func() string { return "" }, IDToken: ok}},
