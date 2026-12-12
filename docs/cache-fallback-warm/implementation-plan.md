@@ -273,6 +273,8 @@ Edges broken: none. The decoupling pass is on (`planning.decoupling` is `true`, 
 | `internal/cli/workflow.go` | T9; command-lists T5 | whichever merges second rebases |
 | `internal/cli/settings_set.go` | T1; command-lists T5 | whichever merges second rebases |
 | `docs/gcp-live-checklist.md` | T7; command-lists T9 | whichever merges second rebases |
+| `docs/checkout.md` | T6; fence-egress P1, E7 | whichever merges second rebases |
+| `SECURITY.md`, `website/content/security.md` | T11; fence-egress E7 | whichever merges second rebases |
 | `schemas/*.schema.json` | T2, T10; command-lists T3 | as above |
 
 No level holds two writers of one file.

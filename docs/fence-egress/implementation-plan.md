@@ -74,7 +74,7 @@ The answers it builds on (owner, 2026-12-11):
 - Files: `internal/config/catalog.go`, `internal/config/catalog_egress_test.go` (new), `internal/settings/registry.go`, `schemas/settings.schema.json`, `internal/cli/docs_config_management_test.go`, `docs/config-management/README.md`, `docs/config-management/reconciliation.md`. Seven, past the five-file guide: the last five are one row and one figure, and splitting them leaves `main` red.
 - Interfaces: produces `config.Entry.Egress` (E2).
 - Tests: `TestCatalogEgressValid`, `TestCatalogEgressRefused` (table: wildcard, IP, port 0, upper case, 65 entries), `TestRegistryCoversEveryConfigField`, the config-management Docs tests.
-- Command: `go test ./internal/config/ -run 'TestCatalogEgress|TestCatalog' -count=1 && go test ./internal/settings/ -run TestRegistryCoversEveryConfigField -count=1 && go test ./internal/cli/ -run Docs -count=1 && go test ./schemas/ -count=1`
+- Command: `go test ./internal/config/ -run 'TestCatalogEgress|TestCatalog|TestSchemaMatchesDecoder' -count=1 && go test ./internal/settings/ -count=1 && go test ./internal/cli/ -run Docs -count=1 && go test ./schemas/ -count=1`
 - Red step: `TestCatalogEgressValid` fails to decode the key.
 - Depends on: none.
 - Commit: `config: a catalog entry's egress list`
@@ -128,14 +128,14 @@ The answers it builds on (owner, 2026-12-11):
 ### E6: the runner wires it
 
 - Acceptance:
-  - The runner takes the list from `EgressFor(<entry>)` on the published node it reads (`r.projectPolicy`), and from nowhere else (R7). The entry is `r.job.Entry` on a profile job and the deploy-written `FUGARO_IMAGE_ENTRY` on a workflow job; neither, or no node, means no egress; an unreadable node is logged once with its cause.
+  - The runner takes the list from `EgressFor(<entry>)` on the published node it reads (`r.projectPolicy`), and from nowhere else (R7). The entry is the job triple's `Entry` whenever `r.projectJob()` reports true (empty, so no egress, on a per-account or implicit review job), and the deploy-written `FUGARO_IMAGE_ENTRY` only when it is false; no node means no egress.
   - An isolated run with a non-empty list starts E4's listener on `egress.sock` under the state directory before the first `childFence` command, and stops it at the end.
   - `childFence` passes the list and the socket; `miseFence` passes neither; a local run starts nothing.
   - End to end (Linux, skips without `unshare`): a fenced command connects to an allowed name and reaches a test server; a target written straight to the socket that is not on the list is refused, and the runner logs the refusal.
 - Files: `internal/runner/isolation.go`, `internal/runner/runner.go` (the start), `internal/runner/egress_wiring_test.go` (new).
 - Interfaces: consumes E2's `EgressFor`, E4's `startEgress`, E5's options.
-- Tests: `TestEgressEntryFromTheProfileJob` (an image `ENV` `FUGARO_IMAGE_ENTRY` naming another entry changes nothing), `TestEgressEntryFromTheWorkflowStamp`, `TestChildFenceCarriesEgress`, `TestMiseFenceCarriesNoEgress`, `TestEgressListenerOnlyWithAList`, `TestLocalRunIgnoresEgress`, `TestFencedCommandReachesAllowedHost`, `TestFencedUnlistedTargetRefused`.
-- Command: `go test ./internal/runner/ -run 'TestEgressEntryFrom|TestChildFenceCarriesEgress|TestMiseFenceCarriesNoEgress|TestEgressListener|TestLocalRunIgnoresEgress|TestFenced' -count=1`
+- Tests: `TestEgressEntryFromTheProfileJob` (an image `ENV` `FUGARO_IMAGE_ENTRY` naming another entry changes nothing), `TestEgressEntryFromTheWorkflowStamp`, `TestEgressNoneOnAPerAccountJob` (an image `ENV` stamp with a profile and no entry gives no egress), `TestChildFenceCarriesEgress`, `TestMiseFenceCarriesNoEgress`, `TestEgressListenerOnlyWithAList`, `TestLocalRunIgnoresEgress`, `TestFencedCommandReachesAllowedHost`, `TestFencedUnlistedTargetRefused`.
+- Command: `go test ./internal/runner/ -run 'TestEgressEntryFrom|TestEgressNoneOn|TestChildFenceCarriesEgress|TestMiseFenceCarriesNoEgress|TestEgressListener|TestLocalRunIgnoresEgress|TestFenced' -count=1`
 - Red step: `TestChildFenceCarriesEgress` finds no egress in the argv.
 - Depends on: E4 and E5 (behaviour: the end-to-end test runs both); E2 (interface: `EgressFor`).
 - Commit: `runner: fenced commands reach the entry's egress hosts`
@@ -145,7 +145,7 @@ The answers it builds on (owner, 2026-12-11):
 
 - Acceptance:
   - `docs/base-image.md`, beside "System packages and services": the `egress` key, R1's shape, that names resolve to a relay, that a private registry's credentials stay in the image, that a redirect to a host off the list fails, and that only a job on a catalog image has a list.
-  - `SECURITY.md`: the `mise install` item says fenced commands now reach only the listed hosts through a runner that refuses link-local and loopback (F4); and, per F11, that a listed host that accepts writes from anyone is a way out for the workflow's secrets and the code, that a listed host behind a shared CDN admits its other tenants, and that private ranges are allowed; and that a workflow job not applied since D1371 can still carry an image-set entry stamp (R7). `website/content/security.md` regenerated.
+  - `SECURITY.md`: the `mise install` item says fenced commands now reach only the listed hosts through a runner that refuses link-local and loopback (F4); and, per F11, that a listed host that accepts writes from anyone is a way out for the workflow's secrets and the code, that a listed host behind a shared CDN admits its other tenants, and that private ranges are allowed; and R7's two residuals: a workflow job not applied since D1371 can still carry an image-set entry stamp, and on Batch a modified launcher could name another entry of the owner's catalog. `website/content/security.md` regenerated.
   - `docs/checkout.md`: the fence's hosts file, in one line.
 - Files: `docs/base-image.md`, `SECURITY.md`, `website/content/security.md`, `docs/checkout.md`.
 - Command: `go test ./internal/cli/ -run Docs -count=1`, then `npm run check` in `website/`.
