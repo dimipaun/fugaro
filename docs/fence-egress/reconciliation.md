@@ -87,6 +87,7 @@ Build order: `passwd` (in 0.39.1, D4059), then `warm-network` with cache-fallbac
 | D4064 | H1's order after cache-fallback-warm T5, which crosses plans | A gate in H1's brief | **A gate in H1's brief.** Owner, 2026-12-12. H1 first checks that `main`'s warm path calls `provisionEnv(r.env, "")` and stops naming T5 if not. |
 | D4065 | The hint when a listed host is refused by address | A fourth hint text | **A fourth text (R6).** Owner, 2026-12-12. "Add the missing one" would send the owner the wrong way. |
 | D4066 | An `egress` row in `docs/config-ownership/audit.md` | Add it in E1 | **Add it in E1.** Owner, 2026-12-12. Keeps the audit complete; E1 becomes eight files. |
+| D4067 | Rename `FUGARO_IMAGE_ENTRY`, which reads like Docker's `ENTRYPOINT` | `FUGARO_CATALOG_ENTRY`, its own task | **`FUGARO_IMAGE_NAME`** (not the recommendation), as task N1 in this plan. Owner, 2026-12-12. It matches `fugaro.yaml`'s `image_name`. For one release the deploy writes both names and every reader falls back to the old one, so a run in flight and an image not yet rebuilt keep working. |
 
 ## Open tensions and items
 

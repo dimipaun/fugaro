@@ -193,6 +193,25 @@ The answers it builds on (owner, 2026-12-11):
 - Reviewer tier: standard.
 - Owner-run: the check itself, below.
 
+### N1: `FUGARO_IMAGE_ENTRY` becomes `FUGARO_IMAGE_NAME`
+
+The variable names the job image's catalog entry, and it reads like Docker's `ENTRYPOINT` (D4067). The new name matches `fugaro.yaml`'s `image_name`, which already names a catalog entry.
+
+- Acceptance:
+  - `backend.ImageNameEnv = "FUGARO_IMAGE_NAME"` replaces `ImageEntryEnv`, with its aliases `runner.ImageNameEnv` and `infra.ImageNameEnv`. `backend.LegacyImageEntryEnv = "FUGARO_IMAGE_ENTRY"` stays for one release, and its comment says when it goes.
+  - For one release the deploy writes both names with the same value (`infra/spec.go`). A job image the nightly rebuild has not reached yet still runs the old runner, which reads only the old name. Without it, `imageEnv` returns nothing and the image's environment is lost.
+  - Every reader takes the new name and falls back to the old one: the runner's `imageEnv`, E6's entry read (R7) and `fugaro doctor`'s image-env check. A job deployed before this release carries only the old name, and runs on it keep working through `fugaro update`.
+  - Both names stay reserved at launch (`gcp/run.go`, `batch/env.go`), stripped from the agent's environment (`imageenv_names.go`), and left out of `update`'s job comparison (`upgrade_cloud.go`). The fallback must never read a name a launcher could set.
+  - The Terraform golden files and tfvars test data carry both names; `docs/base-image.md` and `docs/gcp-live-checklist.md` use the new name.
+  - The release notes' `### For operators` stays "run `fugaro update`". Removing the old name is one line in the next release's notes and needs no step.
+- Files: `internal/backend/launchenv.go`, `internal/backend/gcp/run.go`, `internal/backend/gcp/run_test.go`, `internal/backend/batch/env.go`, `internal/backend/batch/batch_test.go`, `internal/infra/spec.go`, `internal/infra/spec_test.go`, `internal/infra/testdata/repo-root-bitbucket-oauth.tfvars.json`, `internal/infra/testdata/repo-root-github-vertex.tfvars.json`, `internal/infra/tf/testdata/golden/repo-adopt.plan.json`, `internal/infra/tf/testdata/golden/repo-scope-move.plan.json`, `internal/infra/tf/testdata/golden/repo.plan.json`, `internal/runner/agentenv.go`, `internal/runner/agentenv_test.go`, `internal/runner/agentenv_internal_test.go`, `internal/runner/imageenv_names.go`, `internal/runner/imageenv_names_test.go`, `internal/runner/provision.go`, `internal/runner/workflowsecrets_test.go`, `internal/cli/doctor_imageenv.go`, `internal/cli/doctor_imageenv_test.go`, `internal/cli/doctor_job_mounts_test.go`, `internal/cli/services_test.go`, `internal/cli/upgrade_cloud.go`, `internal/cli/upgrade_cloud_step_test.go`, `internal/cli/docs_base_test.go`, `docs/base-image.md`, `docs/gcp-live-checklist.md`, plus any file E6 or H1 added that names the old constant. About thirty, far past the five-file guide: a rename split across tasks leaves `main` red between them.
+- Tests: `TestImageNameEnvWrittenWithTheLegacyName` (infra), `TestImageEnvReadsTheLegacyName` (runner), `TestEgressEntryFromTheLegacyStamp` (runner, E6's read), `TestLaunchReservesBothImageNames` (gcp and Batch), `TestAgentNeverSeesEitherImageName`, `TestUpdateIgnoresBothImageNames`, the Docs tests, and the golden-file tests.
+- Command: `go test ./internal/backend/... ./internal/infra/ -count=1 && go test -timeout 40m ./internal/runner/ -run 'TestImageEnv|TestEgressEntry|TestAgentNeverSees|TestImageName' -count=1 && go test ./internal/cli/ -run 'Docs|TestUpdateIgnoresBothImageNames|TestDoctorImageEnv|TestUpgradeCloud' -count=1 && go test -tags terraform ./internal/infra/... -count=1`
+- Red step: `TestImageNameEnvWrittenWithTheLegacyName` finds no `FUGARO_IMAGE_NAME` on the job.
+- Depends on: E6 and H1 (order: both add readers of the constant, and E6 also edits `runner.go`). A rename across the whole repository runs alone, after everything that names the variable has merged.
+- Commit: `runner: FUGARO_IMAGE_ENTRY becomes FUGARO_IMAGE_NAME`
+- Reviewer tier: opus (a launch-reserved name, and what the agent may see).
+
 ## Parallel execution
 
 | Level | Tasks |
@@ -201,8 +220,9 @@ The answers it builds on (owner, 2026-12-11):
 | 1 | E2, E5, K1 |
 | 2 | E6 |
 | 3 | E7, H1, K2 |
+| 4 | N1 |
 
-Critical path: four levels, E1 → E2 → E6 → E7 as the graph read reports it, with P1 → E5 → E6 → E7 as long beside it.
+Critical path: five levels, E1 → E2 → E6 → H1 → N1, with P1 → E5 → E6 → H1 → N1 as long beside it.
 
 Edges kept, each with its reason:
 - E2 → E1: E2 needs only the field, but a contract would be most of E1.
@@ -213,6 +233,7 @@ Edges kept, each with its reason:
 - H1 → E6: order; the hint names a key that must work.
 - K1 → P1, K2 → E6: behaviour; each script asserts what its task ships.
 - K2 → K1: one file, `docs/gcp-live-checklist.md`.
+- N1 → E6, N1 → H1: order; a rename runs after every task that names the variable.
 
 Edges broken: none. The decoupling pass is on (`planning.decoupling` is `true`, rigor `startup`). The interface-only edges (E2 → E1, E6 → E2) sit beside behaviour edges that hold the same levels, so a contract would shorten nothing.
 
@@ -225,13 +246,14 @@ Edges broken: none. The decoupling pass is on (`planning.decoupling` is `true`, 
 | `internal/runner/runner.go` | E6, H1; cache-fallback-warm T5 | 2, 3; across plans, as above |
 | `internal/settings/registry.go`, `schemas/settings.schema.json`, `internal/cli/docs_config_management_test.go` | E1; cache-fallback-warm T1 | across plans; the registry figure moves by each plan's rows, whichever merges second rebases |
 | `SECURITY.md`, `website/content/security.md` | E7; cache-fallback-warm T11 | across plans, as above |
-| `docs/gcp-live-checklist.md` | K1, K2; cache-fallback-warm T7, command-lists T9 | 1, 3; across plans, as above |
+| `docs/gcp-live-checklist.md` | K1, K2, N1; cache-fallback-warm T7, command-lists T9 | 1, 3, 4; across plans, as above |
+| `internal/runner/agentenv.go`, `internal/infra/spec.go`, `internal/cli/upgrade_cloud.go` and the rest of N1's list | N1; whatever other plan names the variable | 4; across plans, whichever merges second rebases and renames what it added |
 
 No level holds two writers of one file.
 
 ## Estimate
 
-The installed `fugaro plan graph` (0.39.0) printed no estimate line for this plan. It reported the levels (4), the critical path (E1 → E2 → E6 → E7), the bottleneck (E1) and no refusal. Any estimate is informational and reserves no budget.
+The installed `fugaro plan graph` (0.39.0) printed no estimate line for this plan. It reported the levels (5), the critical path (E1 → E2 → E6 → H1 → N1), the bottleneck (E1) and no refusal. Any estimate is informational and reserves no budget.
 
 ## Checks
 

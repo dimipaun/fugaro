@@ -175,6 +175,47 @@
           "docs/gcp-live-checklist.md"
         ]
       }
+    },
+    {
+      "id": "N1",
+      "title": "FUGARO_IMAGE_ENTRY becomes FUGARO_IMAGE_NAME",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/backend/launchenv.go",
+          "internal/backend/gcp/run.go",
+          "internal/backend/gcp/run_test.go",
+          "internal/backend/batch/env.go",
+          "internal/backend/batch/batch_test.go",
+          "internal/infra/spec.go",
+          "internal/infra/spec_test.go",
+          "internal/infra/testdata/repo-root-bitbucket-oauth.tfvars.json",
+          "internal/infra/testdata/repo-root-github-vertex.tfvars.json",
+          "internal/infra/tf/testdata/golden/repo-adopt.plan.json",
+          "internal/infra/tf/testdata/golden/repo-scope-move.plan.json",
+          "internal/infra/tf/testdata/golden/repo.plan.json",
+          "internal/runner/agentenv.go",
+          "internal/runner/agentenv_test.go",
+          "internal/runner/agentenv_internal_test.go",
+          "internal/runner/imageenv_names.go",
+          "internal/runner/imageenv_names_test.go",
+          "internal/runner/provision.go",
+          "internal/runner/workflowsecrets_test.go",
+          "internal/cli/doctor_imageenv.go",
+          "internal/cli/doctor_imageenv_test.go",
+          "internal/cli/doctor_job_mounts_test.go",
+          "internal/cli/services_test.go",
+          "internal/cli/upgrade_cloud.go",
+          "internal/cli/upgrade_cloud_step_test.go",
+          "internal/cli/docs_base_test.go",
+          "docs/base-image.md",
+          "docs/gcp-live-checklist.md"
+        ]
+      }
     }
   ],
   "edges": [
@@ -232,6 +273,16 @@
       "task": "K2",
       "needs": "K1",
       "reason": "kept: one file, docs/gcp-live-checklist.md"
+    },
+    {
+      "task": "N1",
+      "needs": "E6",
+      "reason": "kept: order; a rename runs after every task that names the variable"
+    },
+    {
+      "task": "N1",
+      "needs": "H1",
+      "reason": "kept: order; as above"
     }
   ],
   "decoupling": [],
