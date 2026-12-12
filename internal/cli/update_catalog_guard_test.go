@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -401,6 +402,23 @@ type guardRefusing struct{ guardRepository }
 
 func (guardRefusing) Commit(context.Context, string) (string, error) {
 	return "", fmt.Errorf("%w: the service answered 403, refused: unverified_run_identity", bitbucket.ErrServiceRead)
+}
+
+type guardTimeout struct{ guardRepository }
+
+func (guardTimeout) Commit(context.Context, string) (string, error) {
+	return "", fmt.Errorf("reading the ref: %w", &net.DNSError{Err: "i/o timeout", IsTimeout: true})
+}
+
+func TestCatalogGuardTransportWording(t *testing.T) {
+	h, _ := newGuardRig(t, guardCleanYAML, guardState())
+	stubGuardProvider(t, guardTimeout{guardRepository{Provider: &fake.Provider{Repo: "acme/app", State: guardState()}}})
+	h.s.e.guardCatalogEntries(context.Background())
+
+	lines := guardLines(h.out.String())
+	if len(lines) != 1 || !strings.Contains(lines[0], "plain not checked: ") || strings.Contains(lines[0], "edit ") {
+		t.Fatalf("a network failure is not an edit to the entry:\n%s", h.out.String())
+	}
 }
 
 func stubGuardProvider(t *testing.T, p gitprov.Provider) {

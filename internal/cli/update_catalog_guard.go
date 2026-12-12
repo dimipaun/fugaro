@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"time"
 
@@ -40,12 +41,13 @@ import (
 // spelling of any of them lives here.
 //
 // It touches nothing in the installation's cloud: no write, no plan, no apply,
-// no bucket, no job — which is what makes it safe while runs are in flight, and
-// why it sits before the first stage. Its two reads are the ones the catalog's
-// own validation cannot do without: the entry's repository, through the same
+// no job — which is what makes it safe while runs are in flight, and why it
+// sits before the first stage. Its reads are the ones the catalog's own
+// validation cannot do without: the entry's repository, through the same
 // read-only credential seam the catalog build reads a Dockerfile with
 // (repoProviderEnv, and the environment it hands the provider), and the
-// published policy node that seam resolves the credential's secret against. A
+// published policy node that seam resolves the credential's secret against,
+// plus a read-only lookup of the entry's build record in the runs bucket. A
 // read that cannot be made is one warning line and never the run's failure: an
 // update that stopped here would be the failure this stage exists to remove.
 //
@@ -237,6 +239,13 @@ func (g *catalogGuard) name(ent config.Entry, err error) {
 		g.e.r.warn(fmt.Sprintf("image catalog: %s not checked: %s", pluginwire.Printable(ent.Name), refused.line))
 		return
 	}
+	// A network failure is no more the definition's fault than a refusal is.
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &netErr) {
+		g.e.r.warn(fmt.Sprintf("image catalog: %s not checked: the repository could not be reached: %s",
+			pluginwire.Printable(ent.Name), oneLineCLI(err.Error())))
+		return
+	}
 	g.e.r.warn(fmt.Sprintf("image catalog: %s; edit image_catalog.entries[name: %q] in %s, or remove the entry",
 		oneLineCLI(err.Error()), pluginwire.Printable(ent.Name), g.e.path))
 }
@@ -260,7 +269,7 @@ func (g *catalogGuard) copyBehind(ctx context.Context, ent config.Entry, head st
 	if err != nil || rec == nil || rec.SourceCommit == "" || rec.SourceCommit == head {
 		return
 	}
-	g.e.r.warn(fmt.Sprintf("image catalog: %s has new commits on its branch; run `fugaro image build %s` to pick them up",
+	g.e.r.warn(fmt.Sprintf("image catalog: %s is at a different commit than its last build; run `fugaro image build %s`",
 		pluginwire.Printable(ent.Name), pluginwire.Printable(ent.Name)))
 }
 
