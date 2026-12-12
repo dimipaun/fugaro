@@ -216,10 +216,11 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **R10. Agent sessions (amended in rounds 2 and 5).** The layer publishes in an agent session
   except an executable change (D3425), as today. The project document is never published from any
   agent session, managed or not, by any path (D4103). Today the shared config is skipped under a
-  marker by `publishSharedConfig`, but two paths publish it from an agent session:
+  marker by `publishSharedConfig`, but three paths publish it from an agent session:
   `update --publish-config` (calls `publishSharedWarn` directly, `internal/cli/init.go`; admitted
   by D3425, a row in `managed_test.go` and in `docs/ground-rules/agent-flags.md`) and
-  `backends opt-out` (no agent fence, `publishSharedOptIn` in `internal/cli/backends.go`). The marker
+  `backends opt-out` and `backends use` (no agent fence on the publish; both reach `publishSharedOptIn` in
+  `internal/cli/backends.go`). The marker
   check lives in `publishProjectConfig` itself, the one function every path ends in (the two
   wrappers, the `policy` step of `apply` and of a managed `update`, `config rollback`), computed
   there as other commands do (`agentMarker(os.Getenv, stdinIsTerminal(os.Stdin))`), so the owner's
@@ -316,7 +317,14 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   `imagesStage.record`, `recordBatchBlock`, through `publishSharedConfig`) become merges: a merge
   equal to theirs writes nothing, and inside an update each write is conditional on the pinned
   generation and moves the pin forward, so a plain update leaves nothing owed and adds a generation to
-  `config history` only when it changed a key.
+  `config history` only when it changed a key. When that conditional write fails because the bucket
+  moved, the update does not re-merge and writes nothing back; it leaves `policy` owed in one line, as
+  R25 does, so later stages still apply the pinned generation.
+- **R28. An agent session's view and its file.** In an agent session the converge's engine holds the
+  last pulled document's project keys (D4105) while `<project>.yaml` keeps the agent's unpublished
+  ones (D4104). The stages that write the file (`writeConfig`, `imagesStage.record`,
+  `recordBatchBlock`) change only the members their stage sets (personal keys and stage outputs) and
+  never replace the engine's view with the file.
 
 ## 7. Open tensions and open items
 
@@ -332,7 +340,7 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
 - **O3.** M0's table of personal keys is the owner's to read in M0's pull request: a key wrongly
   marked project is published to every operator.
 - **O4–O7** (left by round 3) were settled after it, at the owner's word to go on reviewing: R20,
-  R21, R22, and the task splits M5/M5b and UL2/UL4. GM1, GM2, UL1, GM5, K1 and M3 (seven) stay
+  R21, R22, and the task splits M5/M5b and UL2/UL4. GM1, GM2, UL1, GM5, K1, M3 (seven), M5 (seven) and M5b (seven) stay
   over five files, each with one-line rows or a doc beside its code.
 
 ## 8. Checks taken

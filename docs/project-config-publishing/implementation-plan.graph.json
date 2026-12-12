@@ -135,6 +135,9 @@
     "paths": [
      "internal/cli/init.go",
      "internal/cli/update_summary.go",
+     "internal/cli/init_images.go",
+     "internal/cli/init_compute.go",
+     "internal/cli/managed_test.go",
      "internal/cli/update_pin_test.go",
      "docs/design/update-in-flight.md"
     ]
@@ -155,6 +158,7 @@
      "internal/cli/init_policy_migrate.go",
      "internal/cli/init_policy_publish.go",
      "internal/cli/project_cmd.go",
+     "internal/cli/managed_test.go",
      "internal/cli/update_pin_stages_test.go"
     ]
    }
