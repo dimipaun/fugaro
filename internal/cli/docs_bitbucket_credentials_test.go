@@ -395,9 +395,11 @@ func TestDocsBitbucketCredentialsEveryCitedPathExists(t *testing.T) {
 			}
 			continue
 		}
-		if p == "internal/cli/docs_bitbucket_security_test.go" {
-			// The read consumer's section went with the consumer (D3903); the
-			// plan that created its test is a record of the tree as it was.
+		if p == "internal/cli/docs_bitbucket_security_test.go" ||
+			p == "internal/gitprov/bitbucket/oauth_test.go" || p == "internal/gitprov/bitbucket/service_test.go" {
+			// The read consumer's section and its client's tests went with the
+			// consumer (D3903, G22b); the plan that created them is a record of
+			// the tree as it was.
 			continue
 		}
 		if why, gone := uo6DeletedPaths[p]; gone {

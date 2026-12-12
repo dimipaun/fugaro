@@ -1063,36 +1063,6 @@ func overflowOf(rep orchestrator.Report) bool {
 	return false
 }
 
-// TestMergeSkipsAWriteThatWouldCrossTheCap: the merge read is a write like the
-// fold's, and a node at its cap that nothing a compaction may drop still refuses
-// it. The cycle does not exit: the merge is skipped, the node is named on the
-// report (Overflow), and the state node's own turn — the resume and everything
-// after it — runs, which is the whole of what a refused merge write used to cost.
-//
-// Mutation: let merge's Apply return its ErrTooLarge (the defect) and this Step
-// ends as ErrTooLarge instead of the report naming the overflow.
-func TestMergeSkipsAWriteThatWouldCrossTheCap(t *testing.T) {
-	now := o6Now()
-	approvedAt := now.Add(-time.Hour)
-	w, it := mergeReviewItem("wi-1", mergeRepo, mergeRunA, approvedAt)
-	s := padToCap(t, tickState(t, now, []orchestrator.WorkItem{w}, []orchestrator.Intent{it}), now)
-
-	h := newMergeWaitHarness(t, s, now)
-	h.reader.reports = []orchestrator.RunReport{mergeReport(mergeRunA, 12)}
-	// A host this release has no read consumer for records one fact for the
-	// repository, which is a write that grows the node — the one the cap refuses.
-	h.reads.listErr[mergeRepo] = orchestrator.ErrMergeNoReadConsumer
-
-	rep := h.step()
-
-	if !overflowOf(rep) {
-		t.Fatalf("the overflow is %+v, and it names the state node whose merge write would cross its cap", rep.Overflow)
-	}
-	if got := h.mergePhase("wi-1"); got != orchestrator.PhaseReview {
-		t.Errorf("the item is %q, and the merge write that would move it never landed", got)
-	}
-}
-
 // TestStalledStopSkipsAWriteThatWouldCrossTheCap: the stop a stalled pull
 // request records is a write like the fold's. A node at its cap that nothing a
 // compaction may drop refuses it: the cycle does not exit, the node is named

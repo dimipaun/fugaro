@@ -145,8 +145,7 @@ func itemOfNode(w WorkItem, node string) bool {
 // planApproveSkipFactKey is the fact key of one item a plan approval skipped.
 // A fact key is a name (idRE) and an item id is one, but the two together
 // would be over the key's own bound, so the key carries a digest of the id and
-// the value names the item in full — the shape mergeFactKey takes, and for the
-// same reason.
+// the value names the item in full.
 func planApproveSkipFactKey(itemID string) string {
 	sum := sha256.Sum256([]byte(itemID))
 	return "plan_approve_skipped_" + hex.EncodeToString(sum[:8])
@@ -172,7 +171,7 @@ const (
 // skip. The approvals are what the person asked for and the fact is the
 // diagnostic, so the fact is what is dropped when it does not fit; the item is
 // skipped either way, and the next approval of it records the fact if the node
-// has room by then (mergeRefusal's rule, for the same reason).
+// has room by then.
 func recordPlanApproveSkip(s *State, itemID string, by Class) {
 	key := planApproveSkipFactKey(itemID)
 	if _, ok := s.Facts[key]; !ok && len(s.Facts) >= MaxFacts {
