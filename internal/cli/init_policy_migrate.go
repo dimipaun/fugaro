@@ -2570,6 +2570,12 @@ const defaultCatalogEntryName = config.DefaultCatalogEntry
 // has the entry this write is for, whether an earlier update or the operator
 // put it there.
 func (e *initEngine) writeDefaultCatalogEntry(ctx context.Context) {
+	e.writeDefaultCatalogEntryAt(ctx, false)
+}
+
+// writeDefaultCatalogEntryAt is the write; again is the re-check's pass, which
+// registers nothing more.
+func (e *initEngine) writeDefaultCatalogEntryAt(ctx context.Context, again bool) {
 	r := e.r
 	// The published node, once per run and through the run's own memo
 	// (policyReadOnce), because it is where the project's catalog is when this
@@ -2627,6 +2633,9 @@ func (e *initEngine) writeDefaultCatalogEntry(ctx context.Context) {
 	}
 	if line, why := e.defaultCatalogEntryRefusal(ctx, cat, entry, p); why != "" {
 		e.withholdDefaultCatalogEntry(line, why)
+		if views, _ := e.repos(ctx); !again && len(unreadRepos(e.lc, views)) > 0 {
+			e.afterServiceMoves("default-catalog-entry", e.defaultCatalogEntryAfterMove)
+		}
 		return
 	}
 	next := config.Catalog{Entries: append(catalogEntries(cat), entry)}
@@ -2639,6 +2648,35 @@ func (e *initEngine) writeDefaultCatalogEntry(ctx context.Context) {
 	e.lc.ImageCatalog = &next
 	fmt.Fprintf(r.w, "%swrote the default catalog entry %s (%s) to the local config: it is the image every shared job of this project runs, and a %s that gives it a baked image moves every job of the project onto it\n",
 		r.o.programPrefix(), entry.Name, base, selfCommand()+" image add")
+}
+
+// defaultCatalogEntryAfterMove is the entry's write once a repository that was
+// unread reads: the entry joins the file and the node in this update, and the
+// node goes through the policy stage's own write, so its rules gate holds.
+func (e *initEngine) defaultCatalogEntryAfterMove(ctx context.Context, _ []repoView) error {
+	before := e.lc.ImageCatalog
+	e.policy.forget()
+	e.writeDefaultCatalogEntryAt(ctx, true)
+	if e.lc.ImageCatalog == before {
+		return nil
+	}
+	old, err := os.ReadFile(e.path)
+	if err != nil {
+		return err
+	}
+	next, err := localcfg.Parse(old)
+	if err != nil {
+		return err
+	}
+	next.ImageCatalog = e.lc.ImageCatalog
+	if err := e.r.writeLocalConfig(next, e.path, old, true); err != nil {
+		return err
+	}
+	if e.policy == nil {
+		return nil
+	}
+	_, err = e.policy.Apply(ctx, e.rereadEnv)
+	return err
 }
 
 // repinDefaultCatalogEntry moves the project's default catalog entry onto the
