@@ -1048,9 +1048,7 @@ probe account carries predefined grants only).
 | 137 | A stage budget stop ([`docs/task-governance/`](task-governance/implementation-plan.md), its Check 137, task T7.5, and the reconciliation's **D329** and **D331**; **T7.2**'s stage limit and **T7.3**'s halt, both merged): the owner republishes the sandbox project's **project layer** with one key added — `governance.stage_budget.review: 0.0001`, a fraction of the run's per-run cap, so that stage's whole budget is sub-cent at any cap under $100 — launches **one sandbox run** with **no `--tier`** and a task small enough to reach the review stage cheaply, and reads the stop: status `halted` with outcome `draft`, `halt.reason` `stage_budget` and the gateway's own detail naming the review stage, the budget it computed and what the call about to be made needed, a **checkpoint report** on the record (the runner's `trigger`, `why_over` and `estimate_usd`, and the stopping agent's `done`, `next` and `hard_instructions`) and the same report in the **Fugaro status** section of a **draft** pull request with no reviewer requested; the layer is then republished from the copy step 1 saved and its sha256 read back against step 1's. **What it is not:** the stage's own **time** bound (`governance.stage_timeout`, Check 200), the review **ratio**, the **fan-out** (Check 138), the review-scope stop and the run's own dollar cap (`run_cap`), and no judgement about the work — the review stage is stopped before its first call | See "Check 137" below; **you** run it, on the sandbox project's repository only — **never `belong`** — at your own terminal, launching one sandbox run (billable) and publishing the project layer for the length of that run; its guard stops rather than reading anything unless a per-run cap exists, the job image is a build with the `ee` tag (`fugaro validate`'s own warning is the reading) and the repository's early draft is on, because in any of those states nothing halts and the reading would answer a different question — no budget mode is refused, and none should be: a run with a budget session runs its gateway in `enforce` whatever the mode reads, so `observe` is a valid state here, and what the repository must be is one whose budget is **on** (that, and only that, is what gives the run the session whose stage limit stops it); **no agent runs any step of it** | One project-layer publish and its restore (three lines added, taken back byte for byte), one sandbox run through its implement stage and into review, one job execution, and one draft pull request you merge or close yourself. **USER-RUN, NOT RUN.** |
 | 138 | The fan-out stop ([`docs/task-governance/`](task-governance/implementation-plan.md), its Check 138, task T7.5, and the reconciliation's **D332**; **T7.2**'s fan-out maximum and **T7.3**'s halt, both merged): the owner republishes the sandbox project's **project layer** with `governance.max_subagents: 1`, launches **one sandbox run** with **no `--tier`** — a tiered run's maximum is the tier's own 3 or 5 — on a task that **asks its implement stage for two parallel sub-agents**, each with its own file and no overlap, and reads the stop: status `halted` with outcome `draft`, `halt.reason` `fanout` and the gateway's own detail naming the stage, the distinct sub-agents it counted and a maximum of 1, a **checkpoint report** on the record (trigger, the runner's `why_over`, the run's spend, and the stopping agent's `done`, `next` and `hard_instructions`) and the same report in the **Fugaro status** section of a **draft** pull request with no reviewer requested; the layer is then republished from the copy and its sha256 read back. **What it is not:** Check 139's reading — what the gateway's count of non-empty agent IDs is worth as a sub-agent count is that check's own, and it is owner-run and **has not run** — and not the stage budget (Check 137), the review ratio or the review-scope stop; the sub-agent that crosses the maximum is admitted its first call and the stage stops on the next one, which is the tripwire working rather than a leak | See "Check 138" below; **you** run it, on the sandbox project's repository only — **never `belong`** — at your own terminal, launching one sandbox run (billable) and publishing the project layer for the length of that run; the same guard as Check 137's stops it unless a per-run cap exists, the image is tagged and the early draft is on — and, like that one, it refuses no budget mode: an `observe` run with a budget session runs its gateway in `enforce` and its stage limit stops it all the same; **no agent runs any step of it** | One project-layer publish and its restore (two lines added, taken back byte for byte), one sandbox run whose implement stage fans out, one job execution, and one draft pull request you merge or close yourself. **USER-RUN, NOT RUN.** |
 | 139 | What an agent ID distinguishes in a gateway run's log ([`docs/task-governance/`](task-governance/implementation-plan.md), its Check 139, task T3.5, and the reconciliation's **U4**): read-only, in an **existing** sandbox gateway run's logs, the `model call` lines' `agent_id` — the main session's lines carry **an empty one**, each sub-agent a **distinct** non-empty one, and the background model's calls carry **none** — so the distinct-agent count **T7.2**'s fan-out stop spends is a sub-agent count. **It gates T7.2:** that task does not merge until this check has run | See "Check 139" below; `bash scripts/live-checks/check139.sh` is the whole of it — `--run <run-id>` for one run, and no argument to find one — its sibling test `scripts/live-checks/check139_test.sh` drives it against fake `fugaro` and `gcloud` only, and **you** run it, read-only, on the sandbox installation only — **never `belong`** — at your own terminal, over a run that already exists, reading the gateway's `model call` entries where they are (`gcloud logging read` with the filter the CLI's own log reader builds, scoped to the run's execution) — **not** `fugaro logs`, which prints the time, severity, stage and message only and would answer nothing; **no agent runs any step of it**, and it launches nothing | Nothing: one read of one run's log entries and one `fugaro diagnose <run-id> --json`. No model call, no run, no object and no policy. **USER-RUN, NOT RUN.** |
-| 145 | The Bitbucket read consumer's facts ([`docs/bitbucket-credentials/`](bitbucket-credentials/implementation-plan.md), its Check 145, task T2.8 and the script T2.7 writes; the reconciliation's U1–U5, U8, U11, U12, U14 and U15): the sandbox consumer read from a file **you** name and never printed — the token's lifetime (U1); whether the `client_credentials` grant returns a refresh token and whether a single minted token can be revoked (U2); whether the token reaches a second workspace you belong to (U3); whether the sandbox's plan admits consumers (U4); the workspace's seat count before and after (U5); whether IP allowlisting applies to OAuth tokens, and U8 stays **UNVERIFIED** if the plan offers none (U8); whether the token response lists the granted scopes (U11); whether two grants return distinct tokens (U12); whether creating a consumer needs workspace-admin rights and whether the token then reaches admin endpoints (U14); and whether the consumer must be marked private (U15). **It gates the read mint (O4):** tasks T2.3 and T3.1 do not merge before this check passes, and if U3 shows reach beyond the workspace, D360 and D361 go back to the owner before T2.3 merges. It also shows that a write with the read token is refused | See "Check 145" below; **you** run it at your own terminal, on sandbox workspaces only, never `belong`, with the consumer file you name and the script never printing it, and **no agent runs any step of it**. The script lands with task **T2.7**; this section is task **T0.2**'s and carries no steps of its own until then | A sandbox workspace and a second one you belong to, one read consumer created as the installing person, and two `client_credentials` grants; the script's own Restore says what it leaves behind. **USER-RUN, RAN (2026-11-14, exit 0; U3 measured on the second run against the Bitbucket workspace `dimi_bmb`):** U1 the grant's token lives 7200s; U3 the token reaches PAST its own workspace (the consumer's workspace and `dimi_bmb` both answered 200, so a `client_credentials` token reads every workspace its owner can reach), so D360 and D361 went back to the owner (O4), who ruled 2026-11-14 to accept the reach: they stand as answered and the read mint is unblocked; U4 the plan admits an OAuth consumer; U12 two grants return distinct tokens; a write is refused (403). Unverified, and left so: U2 (revoking one token: 401), U5 (seats: 403), U8 (IP allowlist: 404), U11 (the answer lists no scopes, so G7 rests on Check 147), U14 (404), U15 (needs one more run with a consumer that is not private). |
 | 146 | The coordinator sweep reads a Bitbucket repository through the service, and its GitHub views are unchanged ([`docs/bitbucket-credentials/`](bitbucket-credentials/implementation-plan.md), its Check 146, task T2.10 and the script T2.9 writes; D361 and D362): on a sandbox installation with the credentials service on, the sweep's stored view for a Bitbucket repository is **read** rather than `StaleUnsupported`, and the installation's GitHub views — the ones the sweep already writes — are unchanged | See "Check 146" below; **you** run it on a sandbox installation, never `belong`, and **no agent runs any step of it**: `scripts/live-checks/check146.sh --installation <sandbox>`. The script lands with task **T2.9**; this section is task **T0.2**'s and carries no steps of its own until then | One sandbox installation with the service on and one sweep; the script's own Restore says what it leaves behind. **USER-RUN, NOT RUN.** |
-| 148 | The Bitbucket read consumer's stop, rotation and ownership transfer ([`docs/bitbucket-credentials/`](bitbucket-credentials/implementation-plan.md), its Check 148, task T3.8 and the script this task writes; U13, and D1961): on a sandbox installation with the read mint deployed, the consumer is taken **out** of the bundle and a read mint is then **refused**; its secret is regenerated and the mint serves the **new** one while the **old** secret's own `client_credentials` grant is **refused**; and ownership moves to a successor consumer under a second sandbox account, against which a read mint **succeeds** — with **U13** recording whether a token minted **before** the rotation still reads | See "Check 148" below; **you** run it at your own terminal, on `https` or a loopback `http` endpoint, on sandbox workspaces only, never `belong`, and **no agent runs any step of it**: `scripts/live-checks/check148.sh --installation <sandbox> --repo <owner/name> --consumer-file <path> --rotated-consumer-file <path> --successor-consumer-file <path>`. The row and the section are **T0.2**'s | Three sandbox consumer files **you** name and the script never prints (the bundle's own consumer, a successor created under a second sandbox account, and the same consumer after Bitbucket regenerated its secret — the last written **by you during the run**, at the rotation step that asks for it and then holds it to the consumer file's own key and workspace), one sandbox installation with the credentials service on and its coordinator job deployed, and `gcloud`, `fugaro`, `python3` and `curl` on PATH; the script's own Restore says what it leaves behind. **USER-RUN, NOT RUN.** |
 | 149 | The console shows the stored view on the owner's own machine ([`docs/bitbucket-credentials/`](bitbucket-credentials/implementation-plan.md), its Check 149 and task T1.3; D364, and U9 end to end): `fugaro coordinator status --from-store --all --json --project <name>` reads the stored view as the signed-in person with **no key**, and the console's project view renders it — the read the console could not make while it had to run `coordinator status` itself | See "Check 149" below; **you** run it at your own terminal, on your own machine, read-only, and **no agent runs any step of it**: `scripts/live-checks/check149.sh --project <name> [--console-ok]` | Nothing: one local listing of this machine's configs, one read of the sandbox project's database as you, and one window. No project is written, no run is launched and no credential is minted. **USER-RUN, NOT RUN.** |
 | 160 | The campaign pages' three key events, and the consent gate in front of them ([`docs/go-to-market/`](go-to-market/implementation-plan.md), its Check 160, under task **G2.5**, whose events and pass-through are task **G2.4**'s; **D401** and the reconciliation's **F17** and **F22**; spec §6's "Done when"): on a deployed campaign page — `/save`, `/control`, `/scale` and `/crew` are the four `website/data/landing.yaml` writes — with **both** consents granted (the site's analytics question, and the campaign's own **Marketing** one under its separate key, `website/src/lib/consent-key.mjs`), GA4's DebugView shows `install_click`, `whatsapp_click` and `demo_booked`, each once on its own action, and **none** of the three reaches it before a consent is given (`keyEvent()` in `website/public/scripts/site.js` sends nothing while `measuring` is false, and GA4's own tag is not fetched either); with **analytics only**, the booking is `CampaignCalls.astro`'s plain `Book a demo` link and Calendly's frame is never drawn | See "Check 160" below; **you** run it, in a browser on the four deployed campaign pages (a preview channel from `scripts/deploy-website.sh --channel <name>`, or the live site once it is promoted) with GA4's DebugView open — read-only, on the site's own Firebase project, never an installation's and never `belong` — and **no agent runs any step of it** | Nothing billable and no model call: one preview deploy of the site and one browser session. It leaves one booking in your own Calendly account, which you cancel again, and two consent decisions in the browser profile you used. No project, no installation, no run and no credential is touched. **OWNER-RUN, NOT RUN.** |
 | 161 | A test booking's campaign attribution ([`docs/go-to-market/`](go-to-market/implementation-plan.md), its Check 161, under task **G2.5**, whose pass-through is task **G2.4**'s; the reconciliation's **F22**; spec §6's "Done when" — *"a test booking carries its UTM source"*): a visitor who arrives at a campaign page carrying a `utm_source` and books through the embedded widget has that source on the booking **Calendly records**, because `bookingURL()` in `website/public/scripts/site.js` copies the five allow-listed `utm_*` values — and only those, each re-encoded and length-capped — onto the embed's own address; the plain link a visitor who declined the marketing consent gets carries none of them, and neither does GA4 | See "Check 161" below; **you** run it, in the same browser session and on the same deployed campaign page as Check 160 (`scripts/deploy-website.sh --channel <name>`, or the live site once it is promoted) — read-only, on the site's own Firebase project, never an installation's and never `belong` — and **no agent runs any step of it** | Nothing billable and no model call: one page load with a campaign parameter on its URL, one test booking through the embed, and the reading of it in Calendly, which you cancel again. Nothing else is written. **OWNER-RUN, NOT RUN.** |
@@ -12334,73 +12332,6 @@ scratch directory, which the script removes itself.
   the log view is the fifth name, judged whether `CHECK139_LOG_VIEW` or the project config's `log_view`
   line carries it — and no step of this check can be pointed at another installation.
 
-## Check 145: the Bitbucket read consumer's facts — its lifetime, its reach, the plan, the seats, the scopes and the creator's rights, and the gate on the read mint (sandbox workspaces only, never `belong`; run by you; NOT RUN)
-
-**NOT RUN.** Written by task **T0.2** of the Bitbucket-credentials plan
-([bitbucket-credentials/implementation-plan.md](bitbucket-credentials/implementation-plan.md), its
-"Checks this plan takes (Checks 145–154)" and its task **T2.8**). The script that runs it is task
-**T2.7**'s — `scripts/live-checks/check145.sh`, with its own test `check145_test.sh` — and the owner
-runs it in **T2.8**. Until T2.7 lands, **the script lands with T2.7** and this section carries no
-steps of its own: what it records now is the number, the questions the check answers and the gate it
-holds.
-
-**Why the check exists.** Every one of the questions below is a fact about Bitbucket Cloud's OAuth
-consumers that no source in this tree can settle, and the reconciliation carries each as
-**UNVERIFIED** rather than as a reading: the pages disagree with each other and with the token
-endpoint, and the credential this work builds is minted from a consumer the installing person
-creates. The plan's O4 ruling makes this check a **precondition** rather than a follow-up: the read
-mint is written to answers, so it may not merge before they exist.
-
-**What the script reports**, one line per question, with the reconciliation's own numbers:
-
-- **U1** — the token's lifetime: whether a `client_credentials` token lasts one hour (the swagger
-  page) or two (the support page).
-- **U2** — whether the grant returns a **refresh token**, and whether a single minted token can be
-  revoked.
-- **U3** — whether the token reaches only the consumer's own workspace or **every workspace its
-  owner can reach**, read with the second sandbox workspace you belong to.
-- **U4** — whether OAuth consumers and repository access tokens need any paid plan; the check runs
-  on the sandbox's own plan.
-- **U5** — the workspace's **seat count before and after**, so whether an access token or a
-  consumer's owner uses a paid seat is recorded rather than assumed.
-- **U8** — whether IP allowlisting applies to OAuth tokens. If the sandbox's plan offers no
-  allowlisting, **U8 stays UNVERIFIED** and task **T2.11** says so in `SECURITY.md` for the read
-  token.
-- **U11** — whether the token response **lists the granted scopes**. The service cannot read a
-  consumer's configured scopes, so if it does not, the minimum-scope rule (G7) has nothing left to
-  fall back on: the run-token half went with S3, and **D1960 (answered 2026-11-10) retired Check
-  147**, the number that once carried it, so the plan's G7 row reads the question as moot — no run
-  token is minted for a rule to bound.
-- **U12** — whether repeated grants return **distinct tokens**, which bears on attribution and on
-  the audit line every mint writes.
-- **U14** — whether creating a consumer needs **workspace-admin rights**, and whether the token then
-  carries admin reach beyond its scopes.
-- **U15** — whether the consumer must be marked **private**. Closed 2026-11-10: the create form offers no such choice, and the grant worked for the consumer it made.
-
-The script ends with a `CHECK 145 RESULT` block, like `check90.sh`, for you to paste back.
-
-**What you type** (task T2.8):
-
-```bash
-scripts/live-checks/check145.sh --consumer-file <path> --workspace <sandbox> --second-workspace <sandbox-2>
-```
-
-The script reads the sandbox consumer from the file **you** name and **never prints it** — its own
-test (`bash scripts/live-checks/check145_test.sh`, run against a local fake with no network) fails
-if the secret is ever echoed.
-
-**The gate this check holds (O4).** Tasks **T2.3** and **T3.1** — the read mint, and the parked run
-mint — do not merge before this check passes. **If U3 shows reach beyond the workspace**, D360 and
-D361, and with them the read consumer's reach, go back to the owner before T2.3 merges. The check
-also shows that **a write with the read token is refused**, which is the read-only guard T2.3 is
-written to.
-
-**Restore.** This section lands none: the script's own Restore says what it leaves behind, and
-nothing here creates, deletes or writes anything. The consumer is the one the runbook's task
-(**T2.6**) has you create as the installing person, with read scopes only. **Never run any step
-against `belong`**: the workspaces this check names are sandboxes, and **no agent runs any step of
-it**.
-
 ## Check 146: the coordinator sweep reads a Bitbucket repository through the service, and its GitHub views are unchanged (a sandbox installation with the service on, never `belong`; run by you; NOT RUN)
 
 **NOT RUN.** Written by task **T0.2** of the Bitbucket-credentials plan
@@ -12435,121 +12366,6 @@ the row are **T0.2**'s.
 **Restore.** This section lands none: the script's own Restore says what it leaves behind. The check
 reads a sandbox installation and writes nothing to the repository it reads. **Never run any step
 against `belong`**, and **no agent runs any step of it**.
-
-## Check 148: the read consumer's stop, rotation and ownership transfer (a sandbox installation with the read mint deployed, never `belong`; run by you; NOT RUN)
-
-**NOT RUN.** Written by task **T0.2** of the Bitbucket-credentials plan
-([bitbucket-credentials/implementation-plan.md](bitbucket-credentials/implementation-plan.md), its
-"Checks this plan takes (Checks 145–154)" and its task **T3.8**; D367, and **D1961**). The plan's
-verdict for T3.8 is **superseded in part, kept in part**: the run-mint half goes with S3, and the
-**read half** — the read consumer's own stop, rotation and ownership transfer, with **U13** — is
-kept, because the read consumer is merged and shipped and nothing else exercises its rotation. What
-this row and section register is that half, which the folder's own reconciliation already carries as
-live (**148** "in S2 with only its read half live",
-[bitbucket-credentials/reconciliation-secrets-brokering.md](bitbucket-credentials/reconciliation-secrets-brokering.md),
-its "Numbers this work holds"; D1961's own cell reads **2026-11-10: recommended**, and the plan's
-checks table carries the verdict in place). The script that runs it is this task's —
-`scripts/live-checks/check148.sh`, with its own test `check148_test.sh` — and the owner runs it
-beside **T2.6**, whose runbook section (**§12**, "The Bitbucket read consumer: creating it, and
-stopping, rotating and transferring it") it executes step by step.
-
-**What the check measures.** Three changes to the bundle entry `bitbucket-read-consumer`
-(`key`, `secret`, `workspace`), each confirmed against the read mint at
-`POST <service>/v1/bitbucket/read-token` with a body of `{"repository":"<owner/name>"}`, and each
-read through the credential-carrying checks the drill makes:
-
-- **the stop** — the entry is taken out of the bundle and a read mint is then **refused**, and the
-  refusal is the service's own: **503** with `error: state_unavailable` **carrying
-  `ErrReadNoConsumer`'s own sentence** — `internal/credsvc`'s `ErrReadNoConsumer` through
-  `refuseRead` and `internal/credsvc/wire.go`'s statuses. All three readings are needed, because the
-  status and the type are not the missing consumer's alone: `internal/credsvc/bitbucket.go` answers
-  the operator's stop switches it cannot read, the kill switch, a bundle that fails to load, a
-  failed Bitbucket exchange, a token whose scopes this route will not hand on
-  (`ErrReadUnexpectedScopes`) and a failed audit with the same `503 state_unavailable` — an example
-  rather than the whole of the list, since an answer it could not build is another — so only the
-  message tells them apart. That is the only answer the row counts as a stop: a curl timeout, a
-  Cloud Run 429 or 5xx, a `503 state_unavailable` whose message is another state's, or an answer
-  that is not a document is the run **not knowing**, so the script keeps waiting and then fails the
-  row with the answer it got, rather than reporting a stop that may never have happened. No Fugaro command
-  removes a bundle entry (`fugaro creds set` is the bundle's only writer and only ever adds or
-  replaces), so the drill makes this version **by hand** — `gcloud secrets versions add`, with the
-  version it replaced **disabled** — and that is what the row says it does;
-- **the rotation** — the consumer's secret regenerated at Bitbucket **at the step that asks for it**,
-  the bundle written again with `fugaro creds set`, and the mint **served** from the new one while the
-  **old** secret's own `client_credentials` grant at the OAuth endpoint is **refused**: a rotation
-  that leaves the old secret alive is a **FAIL**. The ask is the order the drill turns on: Bitbucket's
-  regeneration is what kills the secret the bundle holds, so a run that started with the rotated
-  document already written would be minting a dead secret from its baseline row — the drill asks, waits
-  for the answer, holds what was written to the consumer file's own key and workspace, and only then
-  writes it;
-- **the ownership transfer** — a successor consumer created under a **second** sandbox account,
-  written into the bundle, and a read mint confirmed against it. What the transfer leaves behind is
-  the bundle holding the **successor**, which is what the transfer is, and **one** consumer to delete
-  at Bitbucket: the one the drill replaced — the consumer whose secret the rotation regenerated,
-  which is also the consumer the transfer replaced, since the rotation and the transfer are about the
-  same one — while the successor is the bundle's entry now and stays;
-- **U13**, the open question this check exists for: whether a token minted **before** the rotation
-  still reads. The drill replays the pre-rotation token against the API root after the rotation and
-  records the answer either way — it is an **INFO** line, not a pass or a fail, because the
-  reconciliation carries U13 as **UNVERIFIED** and this check is what settles it. If it shows the
-  token still reads, the runbook's rotation clause and `SECURITY.md`'s custody paragraph
-  (**T2.11**) are corrected in the same sweep, not worked around.
-
-The service serves the **parsed** bundle for 30 seconds (`credsvc.BundleCacheTTL`), so every write
-is followed by a bounded wait before the mint is read: a mint read too soon after a write is the old
-document's answer, and a check that took it as the new one's would report a stop that had not
-happened. The wait cuts both ways, and the served direction is the one a bound alone cannot settle:
-the document a write **replaced** answers a 200 too, so a reading taken while that document is still
-cacheable cannot tell the write being served from the write not having landed.
-`CHECK148_MINT_WAIT` is that bound in seconds (default 90, 0 meaning one attempt), and
-`CHECK148_CACHE_WAIT` is the lifetime a reading has to be taken after before it is read as the
-write's own document (default 40; the row says the wait it took).
-
-**What you type** (task T3.8's read half, beside T2.6):
-
-```bash
-scripts/live-checks/check148.sh \
-  --installation <sandbox> --repo <owner/name> \
-  --consumer-file <path> --rotated-consumer-file <path> --successor-consumer-file <path>
-```
-
-Two of the three files exist before the run: the consumer document the bundle holds today, and the
-successor created under the second sandbox account. The third — the same consumer with the secret
-Bitbucket regenerates — is **written by you during the run**, at the rotation step that asks for it,
-and naming its path here is saying where you will write it. Each is the mapping the entry holds —
-`key`, `secret`, `workspace`, one per line — and the script **never
-prints, echoes or passes one on a command line**: they reach `fugaro creds set` on stdin and the
-shell never holds a value. Its own test (`bash scripts/live-checks/check148_test.sh`, run against
-fake tools on PATH and a fake Bitbucket Cloud on a loopback port, with no network and no cloud
-project) fails if a secret or a minted token is ever written to the output or left in the scratch
-directory, and its fake Bitbucket answers a mint only for a consumer its OAuth state **would
-exchange**, not for one the bundle merely holds — which is what makes a drill that wrote the rotated
-document before asking for the regeneration fail rather than pass.
-
-The script asks for **two** things, and the second cannot be answered by a flag. One line is the
-confirmation: it says what it will write and asks you to type the **project ID**, unless you passed
-`--yes`. The other is at the rotation, where it tells you to regenerate the consumer's secret at
-Bitbucket **now**, write that document to `--rotated-consumer-file` and type `ROTATED`, and it waits
-for you. `--yes` stands for the confirmation alone. Anything else at either prompt stops without
-writing.
-
-**What it depends on.** The deployed read mint — **T2.4** (the service's Terraform) and **T2.5**
-(the read path) — and **T2.6**'s runbook section, which this check executes; the row and the section
-are **T0.2**'s. It is a **sandbox** check: `belong` is refused before any write **by every name it
-arrives under** — the one you typed as `--installation`, and the name **and** the project ID the
-config in force answers with, which is what catches it, since the owner's installation is named
-`belong` in the project `fugaro-belong` and a guard reading only the project ID would pass. Nothing
-runs in CI, and **no agent runs any step of it**.
-
-**Restore.** The script cleans up after itself, including on a Ctrl-C: the scratch directory — which
-holds the whole bundle document while the stop is being made, and every token the drill mints — is
-removed, and its `restore` row says whether it really went. **The bundle is not put back the way it
-was**: it ends holding the successor consumer, which is the transfer, and the `restore` row names
-**one** consumer to delete at Bitbucket once you have pasted the block back — the consumer the drill
-replaced, which is the rotation's and the transfer's same one — while the successor is the bundle's
-entry now and stays. A run that stopped before the transfer confirms nothing about the bundle's
-entry, and the row says so and sends you to `fugaro creds ls` instead of naming a consumer. **Never
-run any step against `belong`**, and **no agent runs any step of it**.
 
 ## Check 149: the console shows the stored view on the owner's own machine (your own machine, read-only; run by you; NOT RUN)
 

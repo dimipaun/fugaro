@@ -35,7 +35,7 @@ import (
 // the records this writes: one update then publishes a node that serves the
 // token. The bundle wins: an entry it already holds is never overwritten, and
 // a copy already made is recognised by its record's coverage and its value, so
-// a second update writes nothing. The Secret Manager copies stay until G21.
+// a second update writes nothing. The Secret Manager copies are retired by retireGitCopies (G21).
 
 // gitCopy is one value to move: the bundle key it belongs under, the container
 // it is read from, and, for a repository's own token, the record that makes
