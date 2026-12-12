@@ -12,16 +12,17 @@
 #
 # The account is created in the first of fugaro update's applies, so the
 # Firebase root can grant it roles/firebasedatabase.admin on the FP — that
-# root grants nothing to an account that does not exist yet (P3). The job, the
-# App key's grant and the schedule arrive in the third, once the FP's outputs
+# root grants nothing to an account that does not exist yet (P3). The job and
+# the schedule arrive in the third, once the FP's outputs
 # exist (coordinator.deploy_job), the way the history job's do.
 #
 # What this account may write is not IAM's to say: firebasedatabase.admin is a
 # project-wide role (IAM cannot express a path, D194), so the fence is
 # ee/coordinator's own subtree check (Store's ErrOutsideSubtree) and the
 # rules' floor. Everything else here is the narrowest grant the job needs:
-# objectViewer on the runs bucket, secretAccessor on the App key's one
-# container, and the job_runner role on this job alone.
+# objectViewer on the runs bucket and the job_runner role on this job alone.
+# It holds no secret: GitHub and Bitbucket are read through the credentials
+# service.
 #
 # The front door's own account is at the bottom of this file, and the two are
 # deliberately not the same one: its comment says what the sweep holds that a
@@ -42,11 +43,8 @@ locals {
   deploy_coordinator = local.coordinator_on && try(var.coordinator.deploy_job, false)
 
   # Whether this installation's sweep reads a GitHub repository at all, which is
-  # the whole of whether it needs the App credential (F24). The sweep's GitHub
-  # path mints the coordinator's own read-only installation token from the App
-  # key, and its Bitbucket path (BB5) mints a read token at the credentials
-  # service instead — so an installation whose repositories are all Bitbucket
-  # has nothing to sign with and no container to mount.
+  # the whole of whether it needs the App's ID (F24). The sweep reads GitHub
+  # and Bitbucket through the credentials service and holds no key.
   #
   # It is asked of the repositories rather than of the config: a repository the
   # local config records no provider for is not in var.coordinator.repos
@@ -112,35 +110,6 @@ resource "google_storage_bucket_iam_member" "coordinator_runs_reader" {
   member = google_service_account.coordinator[0].member
 }
 
-# The App key, and the job is its only reader: the sweep mints the
-# coordinator's own read-only installation token from it (P2), so this grant
-# arrives with the job and not with the account. It is granted at the secret
-# level and to this one account — never project-wide, never to a group — and
-# the container's own env entry is what names the container, one grant and one
-# mount, as the project module's jobs have it.
-#
-# It arrives with the job AND with a GitHub repository to read (F24): a sweep
-# whose repositories are all Bitbucket reads them through the credentials
-# service (BB5) and never touches the App, so an installation that has one is
-# not an installation that must hold the other. The precondition below is the
-# other half of that count and not a contradiction of it: it is evaluated only
-# where an instance exists, which is exactly where an App key is needed.
-resource "google_secret_manager_secret_iam_member" "coordinator_app_key" {
-  count = local.coordinator_github ? 1 : 0
-
-  project   = var.project
-  secret_id = var.project_secrets[var.coordinator.app_key_secret]
-  role      = "roles/secretmanager.secretAccessor"
-  member    = google_service_account.coordinator[0].member
-
-  lifecycle {
-    precondition {
-      condition     = contains(keys(var.project_secrets), var.coordinator.app_key_secret)
-      error_message = "coordinator.app_key_secret names a project-wide secret container this installation does not create: project_secrets comes from the local config's own provider secrets (fugaro update's discovery unions the live ones in), so an installation whose config records no GitHub provider has no container to grant."
-    }
-  }
-}
-
 resource "google_cloud_run_v2_job" "coordinator" {
   count = local.deploy_coordinator ? 1 : 0
 
@@ -182,7 +151,7 @@ resource "google_cloud_run_v2_job" "coordinator" {
         # ee/coordinator/cli/coordinator.go's sweep reads: the project, the Firebase
         # project and database it writes, the runs bucket it reads, the
         # repositories one tick reconciles, and — each only where the sweep
-        # reads that provider — the App credential and the credentials
+        # reads that provider — the App ID and the credentials
         # service's URL.
         env {
           name  = "FUGARO_PROJECT"
@@ -226,29 +195,13 @@ resource "google_cloud_run_v2_job" "coordinator" {
             value = env.value
           }
         }
-        # The App credential, and only where the sweep reads GitHub (F24): a
-        # Bitbucket-only installation deploys the job without either entry, and
-        # the sweep reads its repositories through the service above.
+        # The App's ID, and only where the sweep reads GitHub (F24): the service
+        # mints the token, so no key is mounted.
         dynamic "env" {
           for_each = local.coordinator_github ? [var.coordinator.github_app_id] : []
           content {
             name  = "FUGARO_GITHUB_APP_ID"
             value = env.value
-          }
-        }
-        # The one credential, and the only place it ever appears: a
-        # secret_key_ref, so no plan, no `terraform show` and no job describe
-        # carries the App's private key.
-        dynamic "env" {
-          for_each = local.coordinator_github ? [var.coordinator.app_key_secret] : []
-          content {
-            name = "FUGARO_GITHUB_APP_PRIVATE_KEY"
-            value_source {
-              secret_key_ref {
-                secret  = var.project_secrets[env.value]
-                version = "latest"
-              }
-            }
           }
         }
       }
@@ -258,8 +211,6 @@ resource "google_cloud_run_v2_job" "coordinator" {
   lifecycle {
     ignore_changes = [client, client_version]
   }
-
-  depends_on = [google_secret_manager_secret_iam_member.coordinator_app_key]
 }
 
 # fugaroJobRunner (run.jobs.run) on this job only, for the scheduler account
