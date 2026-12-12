@@ -262,8 +262,7 @@ func (l *orchestratorLauncher) briefFor(ctx context.Context, spec orchestrator.S
 // says exactly what happened: nothing was started under that run id.
 //
 // The fact is one, keyed on the item, and it is what tells a reader of the
-// brief why an approved item is waiting again (the shape the merge read's own
-// fact has, mergeread.go's mergeFactKey). A state already at its fact cap has
+// brief why an approved item is waiting again. A state already at its fact cap has
 // no room for it and the requeue lands without it: the item's own note and the
 // line the daemon writes carry the same sentence.
 func (l *orchestratorLauncher) requeueBodyChanged(ctx context.Context, spec orchestrator.Spec, body string) error {

@@ -18,7 +18,6 @@ import (
 
 	fcli "github.com/dimipaun/fugaro/internal/cli"
 	"github.com/dimipaun/fugaro/internal/gitprov"
-	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 )
@@ -624,7 +623,7 @@ func TestCoordinatorShowReadsBothHostsWithNoVariablesSet(t *testing.T) {
 func TestCoordinatorShowNeverReadsTheRunsServiceURL(t *testing.T) {
 	// The service the run's variable names: it serves both routes and must
 	// never be called.
-	runsMint := newReadMintServer(t, github.ServiceReadPath, bitbucket.ServiceReadPath)
+	runsMint := newReadMintServer(t, github.ServiceReadPath, retiredBitbucketReadPath)
 	t.Setenv(providers.EnvCredentialsServiceURL, runsMint.srv.URL)
 
 	mint := newReadMintServer(t, github.ServiceReadPath)
@@ -673,7 +672,7 @@ func TestCoordinatorShowNeverReadsTheRunsServiceURL(t *testing.T) {
 // 2026-11-03), so there is no credential to fall back to, and the refusal is
 // the caller's (exit 1) with the one thing that fixes it named.
 func TestCoordinatorShowRefusesWithoutAService(t *testing.T) {
-	mint := newReadMintServer(t, github.ServiceReadPath, bitbucket.ServiceReadPath)
+	mint := newReadMintServer(t, github.ServiceReadPath, retiredBitbucketReadPath)
 	api := newGitHubAPI(t, "acme", "app", 1458)
 	setPersonSeams(t, api, mint.client())
 
@@ -747,7 +746,7 @@ func TestCoordinatorShowRefusesAPullRequestTheHostDoesNotHave(t *testing.T) {
 // would fail on any request, so what this holds is that no read is made for a
 // --repo that is not owner/name or a --pr that is not a pull request number.
 func TestCoordinatorShowRefusesAMalformedArgumentBeforeAnyRead(t *testing.T) {
-	mint := newReadMintServer(t, github.ServiceReadPath, bitbucket.ServiceReadPath)
+	mint := newReadMintServer(t, github.ServiceReadPath, retiredBitbucketReadPath)
 	api := newGitHubAPI(t, "acme", "app", 1458)
 	setPersonSeams(t, api, mint.client())
 	personShowFixture(t, mint)
@@ -1051,3 +1050,7 @@ func TestServicePathRefusesAPIRootOverride(t *testing.T) {
 		t.Errorf("the minted token went somewhere unexpected: %v", tokens)
 	}
 }
+
+// retiredBitbucketReadPath is the Bitbucket read mint the service no longer
+// serves: a call to it is the defect these fixtures watch for.
+const retiredBitbucketReadPath = "/v1/bitbucket/read-token"

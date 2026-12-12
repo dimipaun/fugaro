@@ -2059,12 +2059,11 @@ every brief until the head it demands can be read — which is why §6.5's opera
     `reviewVerifier` already reads (`internal/cli/reviewverify.go:47`, `:51`) — and opens the provider
     with **a read-mint token source installed on it**: `github.ServiceReadTokens`
     (`internal/gitprov/github/serviceread.go:105`, the GitHub half) or
-    `bitbucket.ServiceReadTokens` (`internal/gitprov/bitbucket/service.go:120`, the Bitbucket half),
+    `bitbucket.ServiceReadTokens` (the Bitbucket half, gone with the read consumer),
     installed with `Provider.UseServiceTokens` (`internal/gitprov/github/github.go:163`). The service
     mints one read-only token per repository and the client checks the answer names the repository that
     asked — GitHub's `Repo(repo, appID)` (`internal/gitprov/github/serviceread.go:168`, which also carries
-    the App the mint is signed as) and Bitbucket's `Repo(repo)` (`internal/gitprov/bitbucket/service.go:197`,
-    which has no App at all) — and that is the same shape the coordinator's person read already uses
+    the App the mint is signed as) and Bitbucket's `Repo(repo)` (which had no App at all) — and that is the same shape the coordinator's person read already uses
     (`ee/coordinator/cli/coordinator.go:1147`, `:1164`).
   - **The three values the mint needs, and each has one source.** The **service URL** from the
     installation's published `credentials_service` block (`localcfg.Config.CredentialsService`), never

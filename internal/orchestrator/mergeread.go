@@ -36,9 +36,6 @@ package orchestrator
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
 	"fmt"
 	"time"
 
@@ -66,18 +63,6 @@ const (
 	MergeClosed MergeState = "closed"
 )
 
-// ErrMergeNoReadConsumer is the credentials service refusing a Bitbucket read
-// for want of a read consumer: the installation holds none, so no pull request
-// of that repository can be read until one is set (G5, D2736).
-//
-// It is a sentinel and not a message because the two are answered differently.
-// An outage is retried by the next cadence and costs a line in the log; this
-// costs the items of that repository their wait for as long as it stands, so it
-// is recorded as a fact the person who owns the installation reads — naming the
-// repository and the fix — rather than a line per cadence that says nothing
-// about what to do.
-var ErrMergeNoReadConsumer = errors.New("orchestrator: the credentials service holds no Bitbucket read consumer for this repository")
-
 // MergeWaitReader reads the pull request state the merge wait is about: the open
 // pull requests of a repository, and one pull request's own lifecycle state.
 //
@@ -93,8 +78,6 @@ type MergeWaitReader interface {
 	// cadence.
 	ListOpen(ctx context.Context, repo string) (open map[int]bool, supported bool, err error)
 	// State returns one pull request's state, open, merged or closed. A
-	// refusal for want of a Bitbucket read consumer is ErrMergeNoReadConsumer,
-	// which the caller records once per repository.
 	State(ctx context.Context, repo string, number int) (MergeState, error)
 }
 
@@ -182,20 +165,6 @@ func (c *cycle) merge(ctx context.Context) error {
 	return nil
 }
 
-// mergeFacts is what one cadence has done about the missing read consumer: the
-// repositories it has answered for — the fact queued, or the one line saying
-// the node will not take it — and how many fact ops it has queued for each node
-// in the patch it is building.
-//
-// The count is what the fact bound is read against beside the facts the node
-// already carries: what ValidateState refuses is the state the patch makes, so a
-// fact queued for one repository is one the next repository's fact does not fit
-// beside — and a patch is one node's, which is why the count is one node's too.
-type mergeFacts struct {
-	answered map[string]bool
-	queued   map[int]int
-}
-
 // mergeOps is one cycle's whole turn at the read, over every node it works:
 // every node's items in `review`, grouped by repository, each repository read at
 // most once per cadence (D2742) — one read answers for the items of every node
@@ -206,11 +175,6 @@ type mergeFacts struct {
 func (c *cycle) mergeOps(ctx context.Context) [][]Op {
 	seams := &c.tick.Merge
 	mem := seams.memory()
-	// answered starts empty every cycle and the nodes are what it is seeded
-	// from instead: the fact is the record and the node is where it lives, so a
-	// write that did not land is a fact the next cycle writes, and a daemon that
-	// restarted does not write what is already there.
-	facts := &mergeFacts{answered: map[string]bool{}, queued: map[int]int{}}
 	states := c.states()
 	ops := make([][]Op, len(states))
 	for _, g := range c.mergeWaits(states) {
@@ -221,7 +185,7 @@ func (c *cycle) mergeOps(ctx context.Context) [][]Op {
 		// that would not answer is a host to ask again in a minute, not one to
 		// ask again on the next wake.
 		mem.markRead(g.repo, c.now)
-		for _, no := range c.mergeRepo(ctx, seams, facts, states, g) {
+		for _, no := range c.mergeRepo(ctx, seams, states, g) {
 			ops[no.node] = append(ops[no.node], no.op)
 		}
 	}
@@ -330,16 +294,16 @@ type mergeItem struct {
 // listing of what the host reports open, and a `get` for each item the listing
 // does not carry (D2742) — or for each item at all, where the host has no
 // listing (Bitbucket) — as the ops the nodes that carry those items take.
-func (c *cycle) mergeRepo(ctx context.Context, seams *MergeWaitSeams, facts *mergeFacts, states []State, g mergeGroup) []nodeOp {
+func (c *cycle) mergeRepo(ctx context.Context, seams *MergeWaitSeams, states []State, g mergeGroup) []nodeOp {
 	items, err := c.mergeItems(ctx, g)
 	if err != nil {
-		warnMerge(ctx, seams, fmt.Sprintf("the pull requests of %s could not be read: %s",
-			g.repo, safetext.OneLine(err.Error())))
+		warnMergeRead(ctx, seams, g.repo, err)
 		return nil
 	}
 	open, supported, err := seams.Reader.ListOpen(ctx, g.repo)
 	if err != nil {
-		return c.mergeRefusal(ctx, seams, facts, states, g.items[0].node, g.repo, err)
+		warnMergeRead(ctx, seams, g.repo, err)
+		return nil
 	}
 	var ops []nodeOp
 	for _, it := range items {
@@ -352,7 +316,7 @@ func (c *cycle) mergeRepo(ctx context.Context, seams *MergeWaitSeams, facts *mer
 		}
 		state, err := seams.Reader.State(ctx, g.repo, it.number)
 		if err != nil {
-			ops = append(ops, c.mergeRefusal(ctx, seams, facts, states, it.node, g.repo, err)...)
+			warnMergeRead(ctx, seams, g.repo, err)
 			continue
 		}
 		if op, ok := c.mergeOp(states[it.node], it, state); ok {
@@ -424,93 +388,11 @@ func (c *cycle) mergeOp(s State, it mergeItem, state MergeState) (nodeOp, bool) 
 	return nodeOp{node: it.node, op: Op{Op: OpWorkItemUpsert, WorkItem: &WorkItemOp{ID: w.ID, Phase: &phase}}}, true
 }
 
-// mergeRefusal is what a read that did not happen leaves: one line in the log,
-// and — for a refusal for want of a Bitbucket read consumer — one fact naming
-// the repository and the fix, recorded once per repository and not once per
-// cadence (D2736).
-//
-// The fact is once per project and not once per node, so it lands on the node
-// whose items are in that repository — the node the read was made for, handed in
-// as node — and a project that already carries it anywhere carries it
-// (carriesMergeFact): a second node's copy is a fact nobody reads twice, and the
-// person's own view of the project is not a node's to decide.
-//
-// The items are left in `review` by both: a read that failed is not an answer,
-// and the wait it was reading for goes on.
-func (c *cycle) mergeRefusal(ctx context.Context, seams *MergeWaitSeams, facts *mergeFacts, states []State, node int, repo string, err error) []nodeOp {
-	if !errors.Is(err, ErrMergeNoReadConsumer) {
-		warnMerge(ctx, seams, fmt.Sprintf("the pull requests of %s could not be read: %s",
-			repo, safetext.OneLine(err.Error())))
-		return nil
-	}
-	key := mergeFactKey(repo)
-	if carriesMergeFact(states, key) || facts.answered[repo] {
-		return nil
-	}
-	facts.answered[repo] = true
-	// A node at its fact bound is a node this op cannot land on: the state that
-	// carries one fact more is the state ValidateState refuses, and the refusal
-	// takes the whole patch with it — which is the patch the same cadence's
-	// merged pull requests move their items in. The facts this cadence has
-	// queued for other repositories are a part of that state and not of the
-	// node, so they are counted here beside it: the bound is over what the patch
-	// makes, and a guard reading the node alone would let the second
-	// repository's fact through and lose the patch to the state it built. The
-	// move is what must land and the fact is the diagnostic, so the fact is what
-	// is dropped when it does not fit; the line is what the person reads
-	// instead, and the read is made again on the next cadence, so a node with
-	// room again records it then.
-	if len(states[node].Facts)+facts.queued[node] >= MaxFacts {
-		warnMerge(ctx, seams, fmt.Sprintf("the missing read consumer of %s is not recorded: the node's facts reach their bound of %d with the ones this cadence queues; set one with `fugaro creds set bitbucket-read-consumer`",
-			repo, MaxFacts))
-		return nil
-	}
-	facts.queued[node]++
-	return []nodeOp{{node: node, op: Op{Op: OpFactSet, Fact: &FactOp{Key: key, Value: mergeFactValue(repo)}}}}
-}
-
-// carriesMergeFact reports whether any node this cycle works already records the
-// missing read consumer of one repository. The fact is the project's and it is
-// read wherever it landed: the node it was written on is the node the read that
-// found the refusal was made for, and the same repository's items may sit on
-// another node — or on another node entirely by the time a person sets the
-// credential — so a check of any one node would write the second copy the
-// record is meant not to carry.
-func carriesMergeFact(states []State, key string) bool {
-	for _, s := range states {
-		if _, ok := s.Facts[key]; ok {
-			return true
-		}
-	}
-	return false
-}
-
-// mergeFactKey is the fact key of one repository. A fact key is a name
-// (validate.go's idRE) and a repository is owner/name, which is not one, so the
-// key carries a digest of the repository and the value names it in full: a
-// digest because a name long enough to disagree with the key's own bound would
-// be refused, and a fact nothing can write is a fact nobody reads.
-func mergeFactKey(repo string) string {
-	sum := sha256.Sum256([]byte(repo))
-	return "merge_read_no_consumer_" + hex.EncodeToString(sum[:8])
-}
-
-// The fact's sentence, in two halves with the repository between them. The
-// repository is clipped to what is left of MaxFactValueRunes rather than
-// trusted to fit: a name longer than any host issues is still one this document
-// accepts, and an over-long value would fail the patch that records it — which
-// would turn a missing credential into a tick that cannot write at all.
-const (
-	mergeFactHead = "no Bitbucket read consumer is set, so the pull requests of "
-	mergeFactTail = " cannot be read and its items wait in review; set one with `fugaro creds set bitbucket-read-consumer`"
-	// mergeFactRepoRunes is what is left of a fact's value for the repository.
-	mergeFactRepoRunes = MaxFactValueRunes - len(mergeFactHead+mergeFactTail)
-)
-
-// mergeFactValue is the one fact an installation that can read no Bitbucket
-// pull request leaves: the repository it is about, and the fix.
-func mergeFactValue(repo string) string {
-	return mergeFactHead + safetext.Clip(safetext.OneLine(repo), mergeFactRepoRunes) + mergeFactTail
+// warnMergeRead is a read that did not happen: one line, and the items stay in
+// `review`, because a failed read is not an answer and the wait goes on.
+func warnMergeRead(ctx context.Context, seams *MergeWaitSeams, repo string, err error) {
+	warnMerge(ctx, seams, fmt.Sprintf("the pull requests of %s could not be read: %s",
+		repo, safetext.OneLine(err.Error())))
 }
 
 // warnMerge leaves one line in the seam's log.
@@ -524,10 +406,7 @@ func warnMerge(ctx context.Context, seams *MergeWaitSeams, line string) {
 // Neither what a host answered nor which items it answered for is kept: the
 // node says which items wait, and what a host reports is read again on the next
 // cadence, which is what makes a daemon that restarted behave as the daemon it
-// was a minute earlier. The fact a missing read consumer leaves is not kept
-// either — it lives on the node, which is what makes it once per repository
-// rather than once per daemon, and what makes a write that did not land one the
-// next cycle tries again.
+// was a minute earlier.
 type mergeMemory struct {
 	at map[string]time.Time
 }

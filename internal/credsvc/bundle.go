@@ -243,8 +243,8 @@ func BundleRefusal(err error) string {
 
 // BitbucketReadConsumerSecret is the document key a release behind wrote the
 // Bitbucket read consumer under (F21, D361). The consumer is gone (D3903): the
-// loader skips the entry unread, so a bundle that still holds one keeps loading
-// and the entry is dropped at the next write, with no step for the owner.
+// loader skips the entry unread, so a bundle that still holds one keeps loading;
+// `fugaro update` removes it (G21), with no step for the owner.
 const BitbucketReadConsumerSecret = "bitbucket-read-consumer"
 
 // Kind is what a bundle entry is for. The bundle holds seven kinds of thing:
