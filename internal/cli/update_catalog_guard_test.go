@@ -4,15 +4,20 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/fake"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
+	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 )
 
@@ -387,5 +392,88 @@ func TestUpdateConvergesWithACatalog(t *testing.T) {
 	}
 	if got := lc.ImageCatalog.Entries[0].Source.Branch; got != "" {
 		t.Errorf("the entry is still pinned to %q after the run, want the pin gone", got)
+	}
+}
+
+// guardRefusing is a repository whose ref read is refused by the credentials
+// service the way a 0.38 service refuses a person's read.
+type guardRefusing struct{ guardRepository }
+
+func (guardRefusing) Commit(context.Context, string) (string, error) {
+	return "", fmt.Errorf("%w: the service answered 403, refused: unverified_run_identity", bitbucket.ErrServiceRead)
+}
+
+func stubGuardProvider(t *testing.T, p gitprov.Provider) {
+	t.Helper()
+	was := openCatalogProvider
+	openCatalogProvider = func([]string, func(string)) (string, gitprov.Opener, error) {
+		return "", func(context.Context, string, string) (gitprov.Provider, []string, error) { return p, nil, nil }, nil
+	}
+	bitbucketReadsThrough(t, openCatalogProvider)
+	t.Cleanup(func() { openCatalogProvider = was })
+}
+
+func TestCatalogGuardRefusalWording(t *testing.T) {
+	h, _ := newGuardRig(t, guardCleanYAML, guardState())
+	stubGuardProvider(t, guardRefusing{guardRepository{Provider: &fake.Provider{Repo: "acme/app", State: guardState()}}})
+	h.s.e.guardCatalogEntries(context.Background())
+
+	lines := guardLines(h.out.String())
+	if len(lines) != 1 || !strings.Contains(lines[0], "image catalog: plain not checked: ") {
+		t.Fatalf("want one 'not checked' line, got:\n%s", h.out.String())
+	}
+	if strings.Contains(lines[0], "remove the entry") || len(lines[0]) > 160 {
+		t.Errorf("a refusal is not an edit to the entry, and the line is short: %s", lines[0])
+	}
+}
+
+func TestCatalogGuardDefinitionWording(t *testing.T) {
+	h, _ := newGuardRig(t, guardSecretYAML, guardState())
+	h.s.e.guardCatalogEntries(context.Background())
+
+	lines := guardLines(h.out.String())
+	if len(lines) != 1 || !strings.Contains(lines[0], "or remove the entry") || strings.Contains(lines[0], "not checked") {
+		t.Fatalf("a definition error keeps the edit wording:\n%s", h.out.String())
+	}
+}
+
+func TestCatalogGuardCopyBehind(t *testing.T) {
+	const recorded = "1111111111111111111111111111111111111111"
+	for _, tc := range []struct {
+		name, commit string
+		want         bool
+	}{
+		{"the head is past the record", recorded, true},
+		{"the head is the record", guardSHA, false},
+		{"no commit recorded", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _ := newGuardRig(t, guardCleanYAML, guardState())
+			dir := t.TempDir()
+			data, err := json.Marshal(imagecheck.CatalogRecordState{Version: imagecheck.CatalogRecordVersion, Entry: "plain", SourceCommit: tc.commit})
+			if err != nil {
+				t.Fatal(err)
+			}
+			key, err := gcp.CatalogRecordKey("plain")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, key)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, key), data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			was := openRecordBucket
+			openRecordBucket = func(ctx context.Context, _ string) (*blobx.Bucket, error) { return blobx.Open(ctx, "file://"+dir) }
+			t.Cleanup(func() { openRecordBucket = was })
+
+			h.s.e.guardCatalogEntries(context.Background())
+
+			out := h.out.String()
+			if got := strings.Contains(out, "fugaro image build plain"); got != tc.want {
+				t.Fatalf("behind line = %v, want %v:\n%s", got, tc.want, out)
+			}
+		})
 	}
 }
