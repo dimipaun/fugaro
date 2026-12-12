@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -11,34 +10,21 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/buildtoken"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
-	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/repourl"
 	"github.com/dimipaun/fugaro/internal/task"
 )
 
-// The variables `fugaro image git-credential` reads its secrets from, as
-// the build's credential step sets them. They are never flags, so a
-// secret never reaches an argv.
-const (
-	gitCredTokenEnv  = "GIT_TOKEN"      // Bitbucket: the repository access token
-	gitCredUserEnv   = "GIT_USER"       // Bitbucket: the token's https username
-	gitCredAppKeyEnv = "GITHUB_APP_KEY" // GitHub: the App's private key, PEM
-	gitCredAppIDEnv  = "GITHUB_APP_ID"  // GitHub: the App's ID
-)
-
-// gitCredGitHubAPI is the GitHub API the credential step mints its token
-// at. The step holds the App's private key, so its JWT goes only to
-// GitHub's own API: no flag or variable changes this; only tests do.
-var gitCredGitHubAPI = github.DefaultBaseURL
+// gitCredAppIDEnv is the GitHub App's ID, which is not a credential and is
+// the one thing the entry mode sends.
+const gitCredAppIDEnv = "GITHUB_APP_ID"
 
 type gitCredentialOptions struct {
-	provider, repoURL, out string
+	provider, out string
 	// The entry mode: one credential for every repository the catalog entry
 	// being built bakes, asked of the credentials service's build route.
 	entry, buildID string
@@ -80,7 +66,6 @@ func newImageGitCredentialCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.provider, "provider", "", "git provider: bitbucket or github")
-	f.StringVar(&o.repoURL, "repo-url", "", "the https clone URL, without credentials")
 	f.StringVar(&o.out, "out", "", "the credential-store file to write")
 	f.StringVar(&o.entry, "entry", "", "the catalog entry being built: ask the credentials service for one credential over its repositories")
 	f.StringVar(&o.buildID, "build-id", "", "the build this request is made for (BUILD_ID in a Cloud Build step)")
@@ -90,44 +75,10 @@ func newImageGitCredentialCmd() *cobra.Command {
 }
 
 func runGitCredential(cmd *cobra.Command, o gitCredentialOptions) error {
-	if o.entry != "" {
-		return runGitCredentialForEntry(cmd, o)
+	if o.entry == "" {
+		return userErr("--entry is required: a build's git credential comes from the credentials service")
 	}
-	if o.buildID != "" || len(o.repos) > 0 || o.ttlSeconds != 0 {
-		return userErr("--build-id, --repos and --ttl-seconds are the entry mode's, and --entry is not set")
-	}
-	if o.out == "" {
-		return userErr("--out is required")
-	}
-	if err := gcp.CheckRepoURL(o.provider, o.repoURL); err != nil {
-		return userErr("%v", err)
-	}
-	u, err := url.Parse(o.repoURL)
-	if err != nil {
-		return userErr("the repository URL %s does not parse", gcp.RedactURL(o.repoURL))
-	}
-	var user, token string
-	switch o.provider {
-	case gitprov.KindBitbucket:
-		user, token = os.Getenv(gitCredUserEnv), os.Getenv(gitCredTokenEnv)
-		if user == "" || token == "" {
-			return userErr("%s and %s must both be set", gitCredUserEnv, gitCredTokenEnv)
-		}
-	case gitprov.KindGitHub:
-		if token, err = mintBuildToken(cmd, u); err != nil {
-			return err
-		}
-		user = github.GitUsername
-	default:
-		return userErr("--provider %q is not %s or %s", o.provider, gitprov.KindBitbucket, gitprov.KindGitHub)
-	}
-	// git refuses a credential holding a newline or another control
-	// character, so the clone would run without one.
-	if strings.ContainsFunc(user+token, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-		return userErr("the git credential holds a control character")
-	}
-	line := "https://" + credEscape(user) + ":" + credEscape(token) + "@" + u.Host + "\n"
-	return writeCredential(o.out, line)
+	return runGitCredentialForEntry(cmd, o)
 }
 
 // runGitCredentialForEntry is the catalog build's half of the build route
@@ -144,9 +95,6 @@ func runGitCredential(cmd *cobra.Command, o gitCredentialOptions) error {
 func runGitCredentialForEntry(cmd *cobra.Command, o gitCredentialOptions) error {
 	if o.out == "" {
 		return userErr("--out is required")
-	}
-	if o.repoURL != "" {
-		return userErr("--repo-url is the one-repository mode's, and --entry asks for the entry's repositories")
 	}
 	if o.buildID == "" {
 		return userErr("--build-id is required with --entry")
@@ -239,30 +187,6 @@ func writeBuildToken(out, provider string, repos []string, resp buildtoken.Respo
 		return userErr("the credentials service's credential holds a control character")
 	}
 	return writeCredential(out, "https://"+credEscape(t.User)+":"+credEscape(t.Value)+"@"+t.Host+"\n")
-}
-
-// mintBuildToken mints the GitHub installation token for the repository at
-// u, which can only read that repository.
-func mintBuildToken(cmd *cobra.Command, u *url.URL) (string, error) {
-	owner, repo, ok := gitprov.SplitRepo(strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git"))
-	if !ok {
-		return "", userErr("the repository URL %s does not name owner/repository", gcp.RedactURL(u.String()))
-	}
-	appID, pemKey := os.Getenv(gitCredAppIDEnv), os.Getenv(gitCredAppKeyEnv)
-	if appID == "" || pemKey == "" {
-		return "", userErr("%s and %s must both be set", gitCredAppIDEnv, gitCredAppKeyEnv)
-	}
-	key, err := github.ParsePrivateKey([]byte(pemKey))
-	if err != nil {
-		return "", userErr("%s: %v", gitCredAppKeyEnv, err)
-	}
-	token, _, err := github.MintInstallationToken(cmd.Context(), github.Options{
-		Owner: owner, Repo: repo, AppID: appID, PrivateKey: key, BaseURL: gitCredGitHubAPI,
-	}, github.BuildTokenPermissions())
-	if err != nil {
-		return "", remote(err)
-	}
-	return token, nil
 }
 
 // credEscape percent-encodes every byte of s but the unreserved ones, as
