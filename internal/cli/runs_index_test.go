@@ -353,7 +353,7 @@ func TestRunsLsDefaultNewestPlusActive(t *testing.T) {
 // named, read and printed where the default page reads lsIndexPage of them).
 func TestRunsLsLimitBoundsTheIndexRead(t *testing.T) {
 	f := newCloudFixture(t)
-	idx := &indexFake{}
+	idx := &indexFake{summary: runindex.Summary{Complete: true}}
 	lsIndex(t, idx)
 	for i := range 60 {
 		lsIndexRun(t, f, idx, time.Duration(i+1)*24*time.Hour, runstore.StatusSucceeded, fmt.Sprintf("%04x", i))
@@ -391,7 +391,7 @@ func TestRunsLsLimitBoundsTheIndexRead(t *testing.T) {
 // running).
 func TestRunsLsJoinsAnActiveRunOlderThanTheWindow(t *testing.T) {
 	f := newCloudFixture(t)
-	idx := &indexFake{}
+	idx := &indexFake{summary: runindex.Summary{Complete: true}}
 	lsIndex(t, idx)
 	// The job's own task timeout is the half of the run lifetime this
 	// installation can be read for (backend.ActiveSince), and ten days makes the
@@ -604,7 +604,7 @@ func TestRunsLsAfterRunID(t *testing.T) {
 // fails the read for the one run id a fresh listing just printed.
 func TestRunsLsAfterOverlayRow(t *testing.T) {
 	f := newCloudFixture(t)
-	idx := &indexFake{}
+	idx := &indexFake{summary: runindex.Summary{Complete: true}}
 	lsIndex(t, idx)
 	var ids []string
 	for i := range 3 {

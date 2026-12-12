@@ -1174,6 +1174,7 @@ type lsRead struct {
 // (runindex.Filter.After), which the rows a listing read do not carry.
 func readListing(ctx context.Context, env *cloudEnv, gate accessRowGate, f lsFilter, o *lsOptions, conf []string, sinceSet, limitSet bool, now time.Time) (lsRead, error) {
 	indexed := indexListing(o)
+	var incomplete *lsIndexState
 	if indexed {
 		if idx, err := runIndexReader(ctx, env); err != nil {
 			// An index that cannot be opened is one that answered nothing: a
@@ -1181,9 +1182,11 @@ func readListing(ctx context.Context, env *cloudEnv, gate accessRowGate, f lsFil
 			// way it answers an index that could not be read (D3215).
 			noteIndexUnreadable(f.warn, err)
 		} else if idx != nil {
-			if read, ok := readIndex(ctx, env, idx, f, o, sinceSet, limitSet, now); ok {
+			read, ok := readIndex(ctx, env, idx, f, o, sinceSet, limitSet, now)
+			if ok {
 				return gateRead(gate, read, f.warn), nil
 			}
+			incomplete = read.index
 		}
 		// The window reads the repositories its own way: the index asked for
 		// every repository of the installation with an empty set, and a window
@@ -1204,7 +1207,7 @@ func readListing(ctx context.Context, env *cloudEnv, gate accessRowGate, f lsFil
 	if err != nil {
 		return lsRead{}, err
 	}
-	return lsRead{rows: rows, page: page, tot: runview.Sum(rows)}, nil
+	return lsRead{rows: rows, page: page, tot: runview.Sum(rows), index: incomplete}, nil
 }
 
 // lsSlowNote is how long a listing may take before it says what it read. It is
@@ -1344,6 +1347,10 @@ func readIndex(ctx context.Context, env *cloudEnv, idx runindex.Reader, f lsFilt
 	}
 	entries, state, ok := readIndexEntries(ctx, idx, filter, f.warn)
 	if !ok {
+		// An incomplete index still says so in the JSON, though the bucket answers.
+		if state != nil {
+			return lsRead{index: state}, false
+		}
 		return lsRead{}, false
 	}
 	if byState {
@@ -1429,7 +1436,7 @@ func readIndex(ctx context.Context, env *cloudEnv, idx runindex.Reader, f lsFilt
 		}
 		slices.SortStableFunc(rows, func(a, b runview.Row) int { return at[a.RunID] - at[b.RunID] })
 	}
-	read := lsRead{rows: rows, page: rows, tot: runview.Sum(rows), index: &state}
+	read := lsRead{rows: rows, page: rows, tot: runview.Sum(rows), index: state}
 	if bounded && o.limit > 0 && o.limit < len(read.page) {
 		// The page is cut here rather than asked for in the filter, so that the
 		// figure beside it stays the window's and never the page's (D818). The
@@ -1455,16 +1462,17 @@ func readIndex(ctx context.Context, env *cloudEnv, idx runindex.Reader, f lsFilt
 // index itself (runindex.Page). It reports false when the index has nothing to
 // answer with, or when the reader failed, having said so in one line: every
 // caller then reads the window as it did before the index existed.
-func readIndexEntries(ctx context.Context, idx runindex.Reader, filter runindex.Filter, warn io.Writer) ([]runindex.Entry, lsIndexState, bool) {
+func readIndexEntries(ctx context.Context, idx runindex.Reader, filter runindex.Filter, warn io.Writer) ([]runindex.Entry, *lsIndexState, bool) {
 	page, state, answered, err := readIndexPage(ctx, idx, filter)
 	if err != nil {
 		noteIndexUnreadable(warn, err)
-		return nil, lsIndexState{}, false
+		return nil, nil, false
 	}
 	if !answered {
-		return nil, lsIndexState{}, false
+		return nil, nil, false
 	}
-	return page.Entries, state, true
+	// An incomplete index misses runs, so its page is never the listing (D4006).
+	return page.Entries, &state, state.complete
 }
 
 // readIndexPage is one question put to the index and nothing decided about it:
