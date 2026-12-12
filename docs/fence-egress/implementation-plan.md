@@ -71,7 +71,7 @@ The answers it builds on (owner, 2026-12-11):
   - `config.Entry.Egress []string`, `yaml:"egress,omitempty" json:"-"` (F6).
   - Validation per R1: lower-case DNS names, optional `:port` 1–65535, no wildcard, no IP literal, at most 64; each refusal names the entry and the value.
   - In the same change, so `main` never goes red between them (F21): a registry row `image_catalog.entries.*.egress` beside `image_catalog.entries.*.services`, its `schemas/settings.schema.json` entry, and `cfmRegistryRows` with the figure in `docs/config-management/` moved by one together.
-- Files: `internal/config/catalog.go`, `internal/config/catalog_egress_test.go` (new), `internal/settings/registry.go`, `schemas/settings.schema.json`, `internal/cli/docs_config_management_test.go`, `docs/config-management/README.md`, `docs/config-management/reconciliation.md`. Seven, past the five-file guide: the last five are one row and one figure, and splitting them leaves `main` red.
+- Files: `internal/config/catalog.go`, `internal/config/catalog_egress_test.go` (new), `internal/settings/registry.go`, `schemas/settings.schema.json`, `internal/cli/docs_config_management_test.go`, `docs/config-management/README.md`, `docs/config-management/reconciliation.md`, `docs/config-ownership/audit.md` (a row beside `image_catalog.entries.*.services`, D4066). Eight, past the five-file guide: the last six are one row and one figure, and splitting them leaves `main` red.
 - Interfaces: produces `config.Entry.Egress` (E2).
 - Tests: `TestCatalogEgressValid`, `TestCatalogEgressRefused` (table: wildcard, IP, port 0, upper case, 65 entries), `TestRegistryCoversEveryConfigField`, the config-management Docs tests.
 - Command: `go test ./internal/config/ -run 'TestCatalogEgress|TestCatalog|TestSchemaMatchesDecoder' -count=1 && go test ./internal/settings/ -count=1 && go test ./internal/cli/ -run Docs -count=1 && go test ./schemas/ -count=1`
@@ -103,8 +103,8 @@ The answers it builds on (owner, 2026-12-11):
   - Not on the list exactly: refused. Any resolved address in R2's refused ranges: refused. Otherwise the checked address is dialled (10-second connect timeout) and bytes are copied both ways.
   - Each refusal logs one line with the reason and the host through `safetext.OneLine`, clipped, and closes the connection; after 20 refusals only a count is logged, once, at the end.
 - Files: `internal/runner/egress.go` (new), `internal/runner/egress_test.go` (new).
-- Interfaces: produces `startEgress` and the socket's line format (E5 writes it, E6 starts it). The resolver and dialer are seams for the test.
-- Tests: `TestEgressRefusesUnlisted`, `TestEgressRefusedRanges` (loopback, `169.254.169.254`, `::ffff:169.254.169.254`, `0.1.2.3`, `64:ff9b::a9fe:a9fe`, `fd20:ce::254`, `fe80::1`, multicast), `TestEgressAllowsPrivate`, `TestEgressDialsCheckedAddress`, `TestEgressFirstLineBounded`, `TestEgressConnectionCap`, `TestEgressLogsSafeHost`, `TestEgressRefusalLogBounded`, `TestEgressRelaysBytes`.
+- Interfaces: produces `startEgress`, which also reports whether a listed host was refused by address (H1, D4065), and the socket's line format (E5 writes it, E6 starts it). The resolver and dialer are seams for the test.
+- Tests: `TestEgressRefusesUnlisted`, `TestEgressRefusedRanges` (loopback, `169.254.169.254`, `::ffff:169.254.169.254`, `0.1.2.3`, `64:ff9b::a9fe:a9fe`, `fd20:ce::254`, `fe80::1`, multicast), `TestEgressAllowsPrivate`, `TestEgressDialsCheckedAddress`, `TestEgressFirstLineBounded`, `TestEgressConnectionCap`, `TestEgressLogsSafeHost`, `TestEgressRefusalLogBounded`, `TestEgressReportsAnAddressRefusal`, `TestEgressRelaysBytes`.
 - Command: `go test ./internal/runner/ -run TestEgress -count=1`
 - Red step: `TestEgressRefusesUnlisted` fails to compile until `startEgress` exists, then fails while it relays everything.
 - Depends on: none.
@@ -158,13 +158,14 @@ The answers it builds on (owner, 2026-12-11):
 
 - Acceptance, as R6:
   - `LogTail.Hint`, rendered as one line before the tail's code block.
-  - `logTail` sets it when the failed record's tail matches R6's list and the run is isolated; the runner logs the same line once. Its text is R6's three, chosen by whether the job has an entry (R7) and a list.
+  - Before any change, the run checks that `main`'s warm path calls `provisionEnv(r.env, "")` (cache-fallback-warm T5); if not, it stops and says T5 must merge first (D4064).
+  - `logTail` sets it when the failed record's tail matches R6's list and the run is isolated; the runner logs the same line once. Its text is R6's four, chosen by whether the job has an entry (R7), a list, and whether E4's listener refused a listed host by address (D4065).
   - No hint for an ordinary failure, or in a local run.
 - Files: `internal/runner/report.go`, `internal/runner/runner.go` (`logTail`), `internal/runner/hint_test.go` (new).
-- Tests: `TestNoNetworkHintOnResolveFailure`, `TestNoNetworkHintWithoutAnEntry`, `TestNoNetworkHintWithAList`, `TestNoHintOnARegistry401`, `TestNoHintOnOrdinaryFailure`, `TestNoHintInALocalRun`, `TestHintRenderedBeforeTheTail`.
+- Tests: `TestNoNetworkHintOnResolveFailure`, `TestNoNetworkHintWithoutAnEntry`, `TestNoNetworkHintWithAList`, `TestNoNetworkHintOnAnAddressRefusal`, `TestNoHintOnARegistry401`, `TestNoHintOnOrdinaryFailure`, `TestNoHintInALocalRun`, `TestHintRenderedBeforeTheTail`.
 - Command: `go test ./internal/runner/ -run 'TestNoNetworkHint|TestNoHint|TestHintRendered' -count=1`
 - Red step: `TestNoNetworkHintOnResolveFailure` finds no hint.
-- Depends on: E6 (order: the hint names `egress`, which must work first). It must also not merge before cache-fallback-warm T5, whose `warm` it names; that plan is outside the graph, so whoever launches H1 checks it.
+- Depends on: E6 (order: the hint names `egress`, which must work first). It must also not merge before cache-fallback-warm T5, whose `warm` it names; that plan is outside the graph, so H1's first acceptance line checks it (D4064).
 - Commit: `runner: a fenced failure with no network says so`
 - Reviewer tier: standard.
 

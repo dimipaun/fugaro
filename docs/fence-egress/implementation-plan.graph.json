@@ -38,7 +38,8 @@
           "schemas/settings.schema.json",
           "internal/cli/docs_config_management_test.go",
           "docs/config-management/README.md",
-          "docs/config-management/reconciliation.md"
+          "docs/config-management/reconciliation.md",
+          "docs/config-ownership/audit.md"
         ]
       }
     },
