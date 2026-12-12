@@ -65,7 +65,7 @@ func TestDocsProjectNamedOAuthTokensSecurityMdResidual(t *testing.T) {
 		"no launcher's own credentials read it",
 		"it writes the task text of every run it starts",
 		"reaching the token that way is reaching everything the token can do",
-		"which only the job and build accounts hold",
+		"which only the job accounts hold",
 		"A hostile run can use the token during its own run, and after it",
 		"The account is the blast radius, not the repository",
 		"This carrier is a stopgap",
