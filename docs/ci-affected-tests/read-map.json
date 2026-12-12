@@ -13057,6 +13057,7 @@
       "reads": [
         "cmd/fugaro/**",
         "deploy/terraform/**",
+        "docs/backlog/**",
         "docs/ci-affected-tests/read-map.json",
         "docs/plans/*",
         "docs/release-streams.yaml",
@@ -20830,6 +20831,7 @@
         "internal/runindex/contract.go",
         "internal/runindex/firestore.go",
         "internal/runindex/fold.go",
+        "internal/runindex/reindex.go",
         "internal/runmsg/**",
         "internal/runner/**",
         "internal/runner/discovered.go",
