@@ -12,7 +12,7 @@
 A workflow runs a **project-level catalog entry**, never a per-repository image: the check is `fugaro image ls --json` — the entry listed, its tags covering the workflow's `needs:` (step 7 of the skill). Where the project's catalog gives the workflow no entry, its job runs nothing until the catalog has one: say so and point at the `images` skill (`/fugaro:images`), whose work the entry's build is. Nothing in this repository builds an image, and no key here names one.
 
 The catalog entry's build is Cloud Build's, never anyone's machine, and it is billable: the `images` skill proposes it and the user submits it in their own terminal window, not through the agent. Its log goes to stderr as text, one line per step, and a failed smoke names each check. When a build of the entry fails:
-- **That build runs the repository's code** (install scripts, the entry's setup steps, the build command) in Cloud Build, as the build account and with the workflow's `secrets:` mounted as file secrets, which is why the lines are shown and approved first (step 6 of the skill). A registry token arrives that way and never as a build argument or a copied file.
+- **That build runs the repository's code** (install scripts, the entry's setup steps, the build command) in Cloud Build, as the project's build identity, which mounts no workflow secret, which is why the lines are shown and approved first (step 6 of the skill).
 - It builds the repository's **base branch** as it stands on the provider, not your working tree: an uncommitted `fugaro.yaml` or lockfile is not in the image, which is why the file is merged first.
 - `Dockerfile`, `package.json` and `.yarnrc.yml` must be regular files, not symlinks, of at most 1 MiB: a symlinked one fails `validate` and the entry's render.
 

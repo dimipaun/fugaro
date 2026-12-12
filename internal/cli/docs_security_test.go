@@ -672,7 +672,7 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"**asks the service's build route for the git credential**",
 		"which holds no `secretAccessor`",
 		"On Bitbucket it is given a proxy grant and no token.",
-		"**Only Fugaro's own clone step reads it**",
+		"**Only Fugaro's own clone step reads the credential**",
 		"the entry's Dockerfile is handed the checkout, never the credential",
 		// The invariant, spelled as the code enforces it.
 		"an OAuth token is only ever sent to Anthropic's own endpoint",
