@@ -1,6 +1,6 @@
 package cli
 
-//fugaro:labels update initsecrets
+//fugaro:labels update,initsecrets
 
 import (
 	"context"
