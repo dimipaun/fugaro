@@ -44,8 +44,7 @@ import (
 //     claude-oauth-token family), the GitHub App's private key
 //     (config.GitHubAppKeySecret, C2.1), the upstream Bitbucket credential
 //     (config.BitbucketSecret, D506) and the family of NAMED ones beside it
-//     (config.BitbucketTokenKey, D2350), the Bitbucket read consumer
-//     (BitbucketReadConsumerSecret, F21), the project's provider key
+//     (config.BitbucketTokenKey, D2350), the project's provider key
 //     (config.ProviderKeySecret, AK6b) and the review-signing family
 //     (config.ReviewSigningKeySecret, D1069) — and a key outside that set is
 //     refused rather than ignored: a typo'd key that parsed would be a
@@ -81,11 +80,10 @@ import (
 // (config.ClaudeAccountSecret), which is what a workflow's `secrets:` would
 // have named and what `fugaro creds set` writes.
 //
-// Five kinds of entry are not model credentials and no CODING caller's cascade
+// Four kinds of entry are not model credentials and no CODING caller's cascade
 // ever sees any of them (C2.1, D145, D506, D1069, F21, AK6b): the App key,
 // which the mint signs a JWT with; the upstream Bitbucket credential, which the
-// git proxy forwards with; the Bitbucket read consumer, which the read mint
-// exchanges for a short-lived token; the per-account review-signing keys, which
+// git proxy forwards with; the per-account review-signing keys, which
 // the sign route computes a MAC with and the verify route recomputes it with;
 // and the project's provider key, which a call to a third-party provider is
 // forwarded with. Credentials — the whole of what a coding caller is offered —
@@ -243,28 +241,23 @@ func BundleRefusal(err error) string {
 	return ErrBundleUnreadable.Error()
 }
 
-// BitbucketReadConsumerSecret is the document key of the Bitbucket read
-// consumer (F21, D361): the read-scoped OAuth consumer the service exchanges
-// for a short-lived token, owned by the installing person and written by the
-// owner alone (`fugaro creds set bitbucket-read-consumer`). It is the entry's
-// key and its name at once — the name the read mint's audit line speaks and
-// the name the release notes tell an operator to type. The run consumer's key
-// and its allow-list are parked with S3, so this package has no second
-// consumer's name to share.
+// BitbucketReadConsumerSecret is the document key a release behind wrote the
+// Bitbucket read consumer under (F21, D361). The consumer is gone (D3903): the
+// loader skips the entry unread, so a bundle that still holds one keeps loading
+// and the entry is dropped at the next write, with no step for the owner.
 const BitbucketReadConsumerSecret = "bitbucket-read-consumer"
 
-// Kind is what a bundle entry is for. The bundle holds eight kinds of thing:
+// Kind is what a bundle entry is for. The bundle holds seven kinds of thing:
 // the model credentials the cascade selects, each with a tier, the GitHub
 // App's private key, which the mint signs with, the upstream Bitbucket
 // credential the git proxy forwards with (D506), the per-account
 // review-signing keys the verdict routes compute a MAC with (D1069), the
-// Bitbucket read consumer the read mint exchanges for a token (F21), the
 // project's provider key, which a call to a third-party provider is forwarded
 // with (AK6b, F15), one repository's own named credentials (R2, D3008), and
 // the project's own provider credential for one provider (D3670, D3671) — the
-// first is what a coding caller's cascade is offered, and the last seven are
+// first is what a coding caller's cascade is offered, and the last six are
 // candidates for nothing (C2.1, B1.2): each is reached by a path that names it
-// — the mint, the git proxy, a verdict route, the read mint, the provider
+// — the mint, the git proxy, a verdict route, the provider
 // forward — and the last two are read by name, a repository's own through C1's
 // accessor and the project's through the resolver (ResolveProviderKey).
 type Kind string
@@ -289,15 +282,6 @@ const (
 	// and it must never reach the cascade, for the App key's reason: the
 	// cascade would offer the caller's own git token to a model call.
 	KindGit Kind = "git"
-	// KindBitbucketReadConsumer is the Bitbucket read consumer: the document
-	// key BitbucketReadConsumerSecret, the read-scoped OAuth consumer the read
-	// mint exchanges for a short-lived token (F21, D361). It has no tier and it
-	// must never reach the cascade, for the App key's reason: a candidate the
-	// cascade could select would be the consumer's own key and secret attached
-	// to a model call as the caller's credential. It is the one kind whose
-	// value is not a single string — it is a mapping of key, secret and
-	// workspace (readConsumer) — and BitbucketReadConsumer is its only reader.
-	KindBitbucketReadConsumer Kind = "bitbucket-read-consumer"
 	// KindReviewSigning is an account's review-signing key: the document key
 	// config.ReviewSigningKeySecret(account), and the rotation window's
 	// config.ReviewSigningKeyPreviousSecret(account) beside it (D1069). The
@@ -319,8 +303,7 @@ const (
 	// checkCandidates (which names Check 50) rather than read as one more
 	// credential.
 	//
-	// Its value is the second kind that is a mapping rather than a string (the
-	// read consumer's is the first): the key and the two routing facts a
+	// Its value is a mapping rather than a string: the key and the two routing facts a
 	// provider call needs — where it goes and how the key is sent
 	// (providerValue). Neither fact is a credential: the base URL is a URL and
 	// the auth shape is one of two words (D1418). Because the facts live here
@@ -344,8 +327,7 @@ const (
 	// (KindProvider) and the project's paid key (KindModel) stay where they are
 	// for the repositories that share them.
 	//
-	// Its value is the third kind that is a mapping rather than a string (the
-	// read consumer's is the first and the provider key's is the second): the
+	// Its value is a mapping rather than a string, as the provider key's is: the
 	// entry's key and the two routing facts providerFacts names, plus the copy's
 	// source marker (D3014) — the container and the version the copy read the
 	// value out of, which is what tells a later copy whether the entry is one it
@@ -402,29 +384,11 @@ const (
 	KindProviderProject Kind = "provider-project"
 )
 
-// readConsumer is the value of the read consumer's entry (F21, D361): the
-// OAuth consumer the read mint exchanges for a short-lived token, and the
-// workspace that token belongs to. The secret is held here AND as the entry's
-// value, which is where every other credential of the document lives: both
-// halves of the consumer's material are credential strings, and Bundle.Secrets
-// — what creds.go's writeForms and probe.go's BundleLoader.Scrub (every audit
-// line of the service goes through it) walk — answers them together, so a
-// consumer whose secret lived only here, or whose key lived nowhere they look,
-// would be the one credential they walk past. The workspace is a name and not a
-// credential: the read mint refuses a repository of another one by name (G11),
-// and no line this service writes carries a value.
-type readConsumer struct {
-	key       secret
-	value     secret
-	workspace string
-}
-
 // Entry is one credential the bundle holds, as the cascade names it.
 type Entry struct {
 	// Kind is what the entry is for: KindModel for a credential the cascade
 	// may select, KindGitHubApp for the App key, KindGit for the upstream
-	// git credential, KindReviewSigning for an account's review-signing key,
-	// KindBitbucketReadConsumer for the Bitbucket read consumer, KindProvider
+	// git credential, KindReviewSigning for an account's review-signing key, KindProvider
 	// for the project's provider key.
 	// Credentials answers the model ones alone.
 	Kind Kind
@@ -435,9 +399,7 @@ type Entry struct {
 	// name is config.GitHubAppKeySecret, which is what the audit line and the
 	// mint's own refusal name it by; the upstream Bitbucket token's is
 	// config.BitbucketSecret, which is the name the proxy's audit line speaks
-	// (R2: names only) and never its value; the read consumer's is
-	// BitbucketReadConsumerSecret, the name the read mint's audit line speaks;
-	// a review-signing entry's is its own document key
+	// (R2: names only) and never its value; a review-signing entry's is its own document key
 	// (config.ReviewSigningKeySecret, or the rotation's
 	// config.ReviewSigningKeyPreviousSecret), which is the name the sign and
 	// verify lines speak — an account is one half of it rather than the whole,
@@ -560,12 +522,9 @@ type Bundle struct {
 	// spoken of by (R5). A key, not a suffix: the suffix is a name the model
 	// account family may also spell, and this map is the family's own index.
 	bitbucketTokens map[string]int
-	// readConsumer is the read consumer's entry, or nil when the document
-	// holds none, under the same rule as appKey: one document key, one entry,
-	// a duplicate refused. It holds the consumer's three fields, and the
-	// entry's value holds the secret as well, so the paths that scrub an
-	// Entry's value cover it.
-	readConsumer *readConsumer
+	// retired is the credential strings of an entry a release behind wrote and
+	// this one skips (BitbucketReadConsumerSecret), kept only so Secrets covers it.
+	retired []string
 	// providerKey is the index of the provider key's entry, or -1 when the
 	// document holds none, under the same rule as appKey: one document key, one
 	// entry, a duplicate refused. It is NOT in byName, for appKey's reason: an
@@ -635,43 +594,49 @@ func (b *Bundle) Credentials() []creds.Credential {
 }
 
 // Secrets is every string of the bundle that must never be rendered: the value
-// of every entry, and the read consumer's OAuth client key, which is credential
-// material the entry's value does not carry (the entry's value is the
-// consumer's secret, readConsumerValue). It is what the paths that redact walk
-// — creds.go's writeForms and probe.go's Scrub, which every audit line of the
-// service goes through — and it is one list rather than one per credential
-// kind, because a path that walked the values alone would be the one path that
-// left a consumer's key readable.
+// of every entry. It is what the paths that redact walk — creds.go's writeForms
+// and probe.go's Scrub, which every audit line of the service goes through.
 //
 // It is for those paths and for nothing else: a caller that wants a credential
-// to attach to a call asks for the kind it means (BitbucketReadConsumer,
-// BitbucketToken, AppKey, ReviewSigningKey), which is also what keeps a
+// to attach to a call asks for the kind it means (BitbucketToken, AppKey, ReviewSigningKey), which is also what keeps a
 // credential's own reader to one place (Q6).
-//
-// The workspace is deliberately absent. It is a name and not a credential —
-// the read mint refuses a repository of another workspace BY NAME (G11) — and
-// redacting a name would redact the words of ordinary prose.
 //
 // Every element is non-empty, and that is a rule rather than a tidy-up: an
 // empty form would make a scrub redact BETWEEN EVERY RUNE of the line it was
 // given (strings.ReplaceAll with an empty old). The two ways a credential of
 // this bundle can be empty are both refusals at parse time — the value branch
-// refuses an empty entry, and readConsumerValue refuses an entry whose key or
-// secret is empty, so a parsed Bundle cannot hold one — and this filter is kept
+// refuses an empty entry, so a parsed Bundle cannot hold one — and this filter is kept
 // as well because the cost of being wrong is the whole line, not a missed
-// redaction. TestBundleSecretsCoverBothHalvesOfTheConsumer holds it.
+// redaction.
 func (b *Bundle) Secrets() []string {
 	if b == nil {
 		return nil
 	}
-	out := make([]string, 0, len(b.entries)+1)
+	out := make([]string, 0, len(b.entries)+len(b.retired))
 	for _, e := range b.entries {
 		if v := e.Value(); v != "" {
 			out = append(out, v)
 		}
 	}
-	if rc := b.readConsumer; rc != nil && rc.key.value != "" {
-		out = append(out, rc.key.value)
+	out = append(out, b.retired...)
+	return out
+}
+
+// retiredSecrets is the credential strings of a retired read consumer's value:
+// the key and the secret of its mapping, or the whole value when it is a
+// scalar. The workspace is a name and stays readable.
+func retiredSecrets(n *yaml.Node) []string {
+	if n.Kind == yaml.ScalarNode {
+		if n.Value == "" {
+			return nil
+		}
+		return []string{n.Value}
+	}
+	var out []string
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if f, v := n.Content[i], n.Content[i+1]; f.Value != "workspace" && v.Kind == yaml.ScalarNode && v.Value != "" {
+			out = append(out, v.Value)
+		}
 	}
 	return out
 }
@@ -898,32 +863,6 @@ func readProviderKey(b *Bundle, slug, credential string) (ProviderKeyEntry, bool
 	}, true
 }
 
-// BitbucketReadConsumer answers the bundle's Bitbucket read consumer (F21,
-// D361), which is the entry whose document key is BitbucketReadConsumerSecret:
-// the OAuth consumer's key, its secret and the workspace the token it mints
-// belongs to. found=false is a document that holds none, which the read mint
-// refuses on and never falls back from (D143: a fallback would be a consumer
-// the installation did not choose, minting for a workspace it did not name).
-//
-// It selects by KIND rather than by name, for AppKey's reason: the consumer's
-// name is a name the rest of the platform speaks — the read mint's audit line
-// and the document listing an operator reads — so the one thing that must be
-// certain is that the entry answered here is the consumer and not a model
-// account that happens to be named the same.
-//
-// The three fields answer together because they are one credential: a key
-// without its secret mints nothing, and a token minted for the wrong workspace
-// is a token for a repository the caller did not ask for (G11). Nothing renders
-// them: the two secrets are held as `secret`, which prints as a redaction
-// through every verb, and the workspace is a name
-// (TestBundleValueNeverInErrorOrLog).
-func (b *Bundle) BitbucketReadConsumer() (key, secret, workspace string, found bool) {
-	if b == nil || b.readConsumer == nil {
-		return "", "", "", false
-	}
-	return b.readConsumer.key.value, b.readConsumer.value.value, b.readConsumer.workspace, true
-}
-
 // ReviewSigningKey answers account's review-signing key: the bundle entry name
 // that holds it — the name the sign and verify lines carry as their credential
 // — and the key's bytes, which is what the route computes its MAC with
@@ -1000,22 +939,21 @@ func (b *Bundle) LogValue() slog.Value { return slog.StringValue(b.String()) }
 // (config.ClaudeOAuthToken for the default account and the
 // claude-oauth-token-<name> namespace, tier A), the GitHub App's private key
 // (config.GitHubAppKeySecret, C2.1), the upstream Bitbucket credential
-// (config.BitbucketSecret, D506), the Bitbucket read consumer
-// (BitbucketReadConsumerSecret, F21), the project's provider key
+// (config.BitbucketSecret, D506), the project's provider key
 // (config.ProviderKeySecret, AK6b), the per-account review-signing keys
 // (config.ReviewSigningKeySecret's family, D1069), one repository's own
 // named credentials (RepoCredentialPrefix's family, R2, D3008) and the
 // project's own provider entry for one provider (ProjectProviderPrefix's
-// family, D3670, D3671) — the last seven are the keys that are not model
+// family, D3670, D3671) — the last six are the keys that are not model
 // credentials: their kinds are KindGitHubApp, KindGit,
-// KindBitbucketReadConsumer, KindProvider, KindReviewSigning, KindRepoCredential
+// KindProvider, KindReviewSigning, KindRepoCredential
 // and KindProviderProject, because the mint signs a JWT with one, the proxy
-// forwards another, the read mint exchanges the third for a token, a provider's
-// endpoint is reached with the fourth, the sign route computes a MAC with the
-// fifth, the sixth is the credential of the repository a verified run belongs to
-// and the seventh is the project's own entry for a provider, offered where the
+// forwards another, a provider's
+// endpoint is reached with the third, the sign route computes a MAC with the
+// fourth, the fifth is the credential of the repository a verified run belongs to
+// and the sixth is the project's own entry for a provider, offered where the
 // repository holds none, rather than any of them being offered to a coding
-// caller's cascade. Four of the seven have no tier — none of them is spent on an
+// caller's cascade. Three of the six have no tier — none of them is spent on an
 // Anthropic call — and the three that do are the ones a provider call is spent
 // with: the project's provider key is creds.TierC (a route this release does not
 // serve), a named entry's tier is read off its credential half — TierC for a
@@ -1040,8 +978,6 @@ func CredentialKey(key string) (name string, kind Kind, tier creds.Tier, ok bool
 			return "", "", "", false
 		}
 		return key, KindGit, "", true
-	case key == BitbucketReadConsumerSecret:
-		return BitbucketReadConsumerSecret, KindBitbucketReadConsumer, "", true
 	case key == config.ProviderKeySecret:
 		// The provider key's name is the credential's own logical name, which is
 		// the value the account axis spells for it (config.ProviderKeyAccount)
@@ -1268,6 +1204,14 @@ func ParseBundle(raw []byte) (*Bundle, error) {
 		if k.Kind != yaml.ScalarNode || k.Tag != "!!str" {
 			return nil, bundleErr(ErrBundleUnknownKey, k.Value)
 		}
+		if k.Value == BitbucketReadConsumerSecret {
+			// Not read, not validated and not used: the entry is a release
+			// behind's, and refusing it would take every credential of the bundle
+			// down with it. Its strings stay in Secrets, because the consumer is
+			// still a live credential at Bitbucket until its owner revokes it.
+			b.retired = append(b.retired, retiredSecrets(v)...)
+			continue
+		}
 		name, kind, tier, ok := CredentialKey(k.Value)
 		if !ok {
 			return nil, bundleErr(ErrBundleUnknownKey, k.Value)
@@ -1313,10 +1257,6 @@ func ParseBundle(raw []byte) (*Bundle, error) {
 			} else if _, dup := b.bitbucketTokens[k.Value]; dup {
 				return nil, bundleErr(ErrBundleUnknownKey, k.Value)
 			}
-		} else if kind == KindBitbucketReadConsumer {
-			if b.readConsumer != nil {
-				return nil, bundleErr(ErrBundleUnknownKey, k.Value)
-			}
 		} else if kind == KindProvider {
 			if b.providerKey >= 0 {
 				return nil, bundleErr(ErrBundleUnknownKey, k.Value)
@@ -1351,21 +1291,10 @@ func ParseBundle(raw []byte) (*Bundle, error) {
 		} else if _, dup := b.byName[name]; dup {
 			return nil, bundleErr(ErrBundleUnknownKey, k.Value)
 		}
-		// The read consumer is the one kind whose value is not the credential
-		// itself: its entry is a mapping of key, secret and workspace, and
-		// readConsumerValue reads it. The entry's value is the secret, which is
-		// the field of the three that is a credential.
 		value := v.Value
 		baseURL, auth := "", ""
 		source := ProviderKeySource{}
-		if kind == KindBitbucketReadConsumer {
-			rc, err := readConsumerValue(k.Value, v)
-			if err != nil {
-				return nil, err
-			}
-			b.readConsumer = rc
-			value = rc.value.value
-		} else if kind == KindProvider || kind == KindProviderProject {
+		if kind == KindProvider || kind == KindProviderProject {
 			// The provider key's entry is a mapping too, of the credential and
 			// the two routing facts a provider call needs (providerValue). Only
 			// the credential half is the entry's value, so it is what every path
@@ -1415,10 +1344,6 @@ func ParseBundle(raw []byte) (*Bundle, error) {
 			}
 		case KindReviewSigning:
 			b.reviewSigning[k.Value] = len(b.entries)
-		case KindBitbucketReadConsumer:
-			// b.readConsumer is set above, and it is the entry this append is
-			// about: it is not in byName, because a coding caller's candidate
-			// list must never hold it (Credentials).
 		case KindProvider:
 			// It is not in byName either, and it is not a candidate of a coding
 			// caller: Credentials answers the model kinds alone, because a
@@ -1448,73 +1373,6 @@ func ParseBundle(raw []byte) (*Bundle, error) {
 		return nil, bundleErr(ErrBundleEmpty, "")
 	}
 	return b, nil
-}
-
-// readConsumerValue reads the read consumer's entry value, which is one of the
-// two values of the document that are not a string (the provider key's is the
-// other): a mapping of exactly the three fields readConsumer names, each a
-// non-empty string within the per-credential bound. The document's own key is
-// passed in so every refusal can name it.
-//
-// Every refusal names the ENTRY's key and never a field's name or content. The
-// field names are three words an operator types and nothing is lost by not
-// echoing one back, while the value side of the mapping is where a person
-// pastes a consumer secret: an error that quoted what it found there would be
-// the leak this file exists to prevent, and one that said which field it was
-// would be a message shaped by text the document's author chose.
-func readConsumerValue(entryKey string, v *yaml.Node) (*readConsumer, error) {
-	if v.Kind != yaml.MappingNode {
-		return nil, bundleErr(ErrBundleBadValue, entryKey)
-	}
-	rc := &readConsumer{}
-	var seenKey, seenValue, seenWorkspace bool
-	for i := 0; i+1 < len(v.Content); i += 2 {
-		f, fv := v.Content[i], v.Content[i+1]
-		// The field's NAME is read before its value, so a field the entry does
-		// not define is refused as that rather than as whatever its value
-		// happened to be: "repositories: [...]" is an unknown field, not a bad
-		// value, and the operator is owed the right one of the two.
-		if f.Kind != yaml.ScalarNode || f.Tag != "!!str" {
-			return nil, bundleErr(ErrBundleUnknownField, entryKey)
-		}
-		switch f.Value {
-		case "key", "secret", "workspace":
-		default:
-			return nil, bundleErr(ErrBundleUnknownField, entryKey)
-		}
-		if fv.Kind != yaml.ScalarNode || fv.Tag != "!!str" || fv.Value == "" || len(fv.Value) > MaxBundleValueBytes {
-			// A number, a bool, a list, an empty string or a value over the
-			// bound: the published schema says each field is a string, and a
-			// field that is not one is not part of a credential.
-			return nil, bundleErr(ErrBundleBadValue, entryKey)
-		}
-		switch f.Value {
-		case "key":
-			if seenKey {
-				return nil, bundleErr(ErrBundleBadValue, entryKey)
-			}
-			seenKey = true
-			rc.key = secret{value: fv.Value}
-		case "secret":
-			if seenValue {
-				return nil, bundleErr(ErrBundleBadValue, entryKey)
-			}
-			seenValue = true
-			rc.value = secret{value: fv.Value}
-		case "workspace":
-			if seenWorkspace {
-				return nil, bundleErr(ErrBundleBadValue, entryKey)
-			}
-			seenWorkspace = true
-			rc.workspace = fv.Value
-		}
-	}
-	if !seenKey || !seenValue || !seenWorkspace {
-		// A missing field is the value's problem and not a field's: there is no
-		// field to name, and the entry is what an operator goes and fixes.
-		return nil, bundleErr(ErrBundleBadValue, entryKey)
-	}
-	return rc, nil
 }
 
 // Where a provider entry's calls go and how the key is sent: the two auth
@@ -1611,7 +1469,7 @@ func providerFactsFrom(entryKey string, v *yaml.Node, withSource bool) (*provide
 	var seenKey, seenBaseURL, seenAuth, seenSource bool
 	for i := 0; i+1 < len(v.Content); i += 2 {
 		f, fv := v.Content[i], v.Content[i+1]
-		// readConsumerValue's order: the field's NAME is read before its value,
+		// The field's NAME is read before its value,
 		// so a field the entry does not define is refused as that rather than as
 		// whatever its value happened to be.
 		if f.Kind != yaml.ScalarNode || f.Tag != "!!str" {

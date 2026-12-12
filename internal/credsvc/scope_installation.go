@@ -191,7 +191,7 @@ func aheadOfTheSharedParse(r *http.Request) bool {
 		return r.Header.Get(HeaderBuild) != "" || r.Header.Get(HeaderPersonProxy) != ""
 	}
 	switch r.URL.Path {
-	case VerifyPath, BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, BuildTokenPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PauseCancelPath, PauseResumePath, PauseRequestPath:
+	case VerifyPath, GitHubReadPath, MergeMintPath, LabelPath, BuildTokenPath, IssuePath, PersonActPath, PersonCheckPath, SettleMintPath, SlipPath, PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath, PauseCancelPath, PauseResumePath, PauseRequestPath:
 		return true
 	}
 	if _, isIdentity := identitywire.RouteFor(r.URL.Path); isIdentity {
@@ -288,7 +288,7 @@ func (sc installationScope) Meter() *WorkspaceMeter { return nil }
 // own credentials, and nothing else.
 //
 // It is b.Credentials() and never b.Entries(): the bundle holds the GitHub App
-// key (C2.1), the upstream Bitbucket token (D506), the read consumer (F21), the
+// key (C2.1), the upstream Bitbucket token (D506), the
 // review-signing keys (D1069) and the provider key (AK6b) as well, and none of
 // them is a candidate for a caller's Anthropic calls. A cascade that offered
 // one would attach an App private key, the caller's own git token or a signing

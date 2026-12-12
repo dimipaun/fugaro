@@ -1260,8 +1260,7 @@ discover:
 2. **Person-class reads landed.** The credentials service already admits the installation's
    **operators** by verified Google ID token email, and it does so on **both** forges: the list is
    `internal/credsvc/auth.go:375` (`PersonAccounts`, described at `:350` as "the installation's
-   operators"), Bitbucket's read mint verifies through `:890` (`VerifyReadCaller`, called at
-   `internal/credsvc/bitbucket.go:337`), and GitHub's read route verifies through `:968`
+   operators"), Bitbucket's reads verify through `:890` (`VerifyReadCaller`), and GitHub's read route verifies through `:968`
    (`VerifyPersonCaller`, called from `internal/credsvc/githubread.go:231`). The class itself is
    **BB4** in `docs/bitbucket-credentials/implementation-plan.md:131` (G4). **This is a precedent for
    D933 and not a mechanism this design reuses:** a *person* is already admitted to a project-scoped

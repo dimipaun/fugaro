@@ -1201,7 +1201,7 @@ func TestLabelRoutePathMatchesClient(t *testing.T) {
 	if purpose != PurposeLabel || credential != config.GitHubAppKeySecret {
 		t.Errorf("routeAct(%s) = (%q, %q), want (%q, %q)", LabelPath, purpose, credential, PurposeLabel, config.GitHubAppKeySecret)
 	}
-	for _, other := range []string{MintPath, BitbucketReadPath, GitHubReadPath, MergeMintPath} {
+	for _, other := range []string{MintPath, GitHubReadPath, MergeMintPath} {
 		if other, _ := routeAct(other); other == purpose {
 			t.Errorf("the label route shares the purpose %q with %s, so a line cannot tell the acts apart", purpose, other)
 		}

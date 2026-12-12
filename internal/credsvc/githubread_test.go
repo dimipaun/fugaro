@@ -587,13 +587,10 @@ func TestGitHubReadRouteNamesTheClientPath(t *testing.T) {
 	if purpose != PurposeGitHubRead || credential != config.GitHubAppKeySecret {
 		t.Errorf("routeAct(%s) = (%q, %q), want (%q, %q)", GitHubReadPath, purpose, credential, PurposeGitHubRead, config.GitHubAppKeySecret)
 	}
-	for _, other := range []string{MintPath, BitbucketReadPath} {
+	for _, other := range []string{MintPath} {
 		if other, _ := routeAct(other); other == purpose {
 			t.Errorf("the GitHub read route shares the purpose %q with %s, so a line cannot tell the acts apart", purpose, other)
 		}
-	}
-	if githubReadPath == BitbucketReadPath {
-		t.Errorf("the two read routes are the same path %q", githubReadPath)
 	}
 
 	s, _ := githubReadSvc(t, testPersonAccount)

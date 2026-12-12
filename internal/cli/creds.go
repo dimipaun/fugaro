@@ -174,7 +174,6 @@ NAME is a credential the service can issue, in the document's own spelling:
   ` + config.CredentialSecretPrefix + `<name>` + config.CredentialKeySuffix + `        one declared credential's own key: the service-served credential (` + config.CredentialTypeAnthropic + `) at tier B, and the runner-path one (` + config.CredentialTypeOpenRouter + `) written into the repository-credential entries the service serves a routed call from, one per repository ` + "`claude_accounts.<name>.allow_data_to`" + ` names — the entry's own name carries the repository, so the names it writes are not this one. Either half is read by a credentials service from ` + keyCredentialSince + ` (` + repoCredentialSince + ` for the runner path) on: where the service that serves the bundle is older, this write is refused and ` + "`fugaro update`" + ` is the one command that moves it
   ` + config.GitHubAppKeySecret + `                  the GitHub App's private key (no tier: the mint signs with it)
   ` + config.BitbucketSecret + `                   the upstream Bitbucket token (no tier: the git proxy issues this entry for the repositories the published node admits with proxy: true, whose jobs mount no copy of their own, and every other Bitbucket repository's job keeps its own mounted copy)
-  ` + credsvc.BitbucketReadConsumerSecret + `             the Bitbucket read consumer (no tier: the service's read mint exchanges it for a read-scoped token): a YAML mapping of key, secret and workspace, one field per line, so redirect it from a file — the hidden prompt takes one line
   ` + config.ProviderKeySecret + `                 the project's provider credential (tier C: the service's provider route authenticates upstream with it): a YAML mapping of key, base_url and auth, one field per line, so redirect it from a file — the hidden prompt takes one line. It is read by a credentials service from ` + providerEntrySince + ` on: where the service that serves the bundle is older, this write is refused and ` + "`fugaro update`" + ` is the one command that moves it
   ` + config.BitbucketTokenPrefix + `<name>   a typed Bitbucket access token (no tier: the service's git proxy issues this entry for the requests the published node's coverage admits, R13): the ONE NAME this command CHECKS before it writes, and the one whose write carries a record beside the entry. See "A typed Bitbucket token" below
   ` + config.ReviewSigningKeySecret(config.DefaultClaudeAccount) + `  the default account's review-signing key (no tier: the service's sign
@@ -958,18 +957,14 @@ func credsSet(cmd *cobra.Command, o credsOptions, name string, generate bool, bt
 		switch {
 		case generate:
 			doc, window, err = setReviewSigningRotation(doc, name, config.ReviewSigningKeyPreviousSecret(account), string(value))
-		case kind == credsvc.KindBitbucketReadConsumer || kind == credsvc.KindProvider:
-			// The two entries whose value is not a string: the operator's value is
-			// the entry's whole mapping, and it is put in as it was read, not as
-			// text. This is the one place the bytes are parsed for them:
+		case kind == credsvc.KindProvider:
+			// The entry whose value is not a string: the operator's value is the
+			// entry's whole mapping, and it is put in as it was read, not as
+			// text. This is the one place the bytes are parsed for it:
 			// validateBundleValue leaves the shape to this call, so the node that is
 			// validated here is the node the document gets.
 			var valueNode *yaml.Node
-			if kind == credsvc.KindProvider {
-				valueNode, err = readProviderNode(value)
-			} else {
-				valueNode, err = readConsumerNode(value)
-			}
+			valueNode, err = readProviderNode(value)
 			if err == nil {
 				doc, err = setBundleEntryValue(doc, name, valueNode)
 			}
@@ -1255,9 +1250,9 @@ func credsDisabledRefusal(id, did string) error {
 // pasted value can land in (the rule `fugaro secrets set`'s own name check
 // follows), and nothing this command prints may carry a value.
 func credsNameRefusal() error {
-	return userErr("the NAME must be a credential the credentials service holds: %s (the project's Anthropic API key, tier B), %s (the default Claude account's OAuth token, tier A), %s<account> for a named account, where <account> is a Claude account name (lower case, at most %d characters), %s (the upstream Bitbucket token), %s (the Bitbucket read consumer), %s (the project's provider credential), or the review-signing names %s and %s<account>%s, which --generate writes. The read consumer's value is %s, and the provider credential's is %s. Nothing was read and nothing was written",
-		config.AnthropicSecret, config.ClaudeOAuthToken, config.ClaudeOAuthTokenPrefix, config.MaxClaudeAccountNameLen, config.BitbucketSecret, credsvc.BitbucketReadConsumerSecret, config.ProviderKeySecret,
-		config.ReviewSigningKeySecret(config.DefaultClaudeAccount), config.ClaudeOAuthTokenPrefix, config.ReviewSigningKeySuffix, readConsumerShape, providerShape)
+	return userErr("the NAME must be a credential the credentials service holds: %s (the project's Anthropic API key, tier B), %s (the default Claude account's OAuth token, tier A), %s<account> for a named account, where <account> is a Claude account name (lower case, at most %d characters), %s (the upstream Bitbucket token), %s (the project's provider credential), or the review-signing names %s and %s<account>%s, which --generate writes. The provider credential's value is %s. Nothing was read and nothing was written",
+		config.AnthropicSecret, config.ClaudeOAuthToken, config.ClaudeOAuthTokenPrefix, config.MaxClaudeAccountNameLen, config.BitbucketSecret, config.ProviderKeySecret,
+		config.ReviewSigningKeySecret(config.DefaultClaudeAccount), config.ClaudeOAuthTokenPrefix, config.ReviewSigningKeySuffix, providerShape)
 }
 
 // keyCredentialDeclarationRefusal is the refusal a name of the key credential
@@ -1665,8 +1660,6 @@ func readBundleValue(ctx context.Context, in io.Reader, prompt io.Writer, name s
 		switch kind {
 		case credsvc.KindGitHubApp:
 			return nil, userErr("%s is a private key, which spans several lines and the hidden prompt can't take; redirect it from the key file: fugaro creds set %s < PATH-TO-THE-KEY-FILE", name, name)
-		case credsvc.KindBitbucketReadConsumer:
-			return nil, userErr("%s is %s, which spans several lines and the hidden prompt can't take; redirect it from a file: fugaro creds set %s < PATH-TO-THE-FILE", name, readConsumerShape, name)
 		case credsvc.KindProvider:
 			return nil, userErr("%s is %s, which spans several lines and the hidden prompt can't take; redirect it from a file: fugaro creds set %s < PATH-TO-THE-FILE", name, providerShape, name)
 		}
@@ -1717,7 +1710,7 @@ func validateBundleValue(raw []byte, kind credsvc.Kind) error {
 	switch kind {
 	case credsvc.KindGitHubApp:
 		return validateAppKeyPEM(raw)
-	case credsvc.KindBitbucketReadConsumer, credsvc.KindProvider:
+	case credsvc.KindProvider:
 		// The two values that are not a line of text, so the one-line rules
 		// below are not theirs. Their SHAPE is not checked here either: it is
 		// readConsumerNode's and readProviderNode's, and each runs once, in
@@ -1734,7 +1727,7 @@ func validateBundleValue(raw []byte, kind credsvc.Kind) error {
 	}
 	switch {
 	case bytes.ContainsAny(raw, "\r\n"):
-		return userErr("the value spans several lines: every credential the bundle holds is one line, except the GitHub App's key, which is a PEM and is set with fugaro creds set %s < PATH-TO-THE-KEY-FILE, and the Bitbucket read consumer, whose value is %s", config.GitHubAppKeySecret, readConsumerShape)
+		return userErr("the value spans several lines: every credential the bundle holds is one line, except the GitHub App's key, which is a PEM and is set with fugaro creds set %s < PATH-TO-THE-KEY-FILE", config.GitHubAppKeySecret)
 	case len(bytes.TrimSpace(raw)) != len(raw):
 		return userErr("the value starts or ends with whitespace, most likely a copy-and-paste slip")
 	}

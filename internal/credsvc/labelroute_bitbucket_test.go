@@ -863,9 +863,6 @@ func TestRouteActLabelPathUnchanged(t *testing.T) {
 	if got := labelCredential(true); got != bbtokenName {
 		t.Errorf("labelCredential(Bitbucket) = %q, want %q", got, bbtokenName)
 	}
-	if rp, rc := routeAct(BitbucketReadPath); rp != PurposeBitbucketRead || rc != BitbucketReadConsumerSecret {
-		t.Errorf("routeAct(%s) = (%q, %q), want (%q, %q)", BitbucketReadPath, rp, rc, PurposeBitbucketRead, BitbucketReadConsumerSecret)
-	}
 	if purpose == PurposeBitbucketRead {
 		t.Error("the label route and the read mint share a purpose, so a line cannot tell the two acts apart")
 	}
