@@ -547,7 +547,7 @@ func TestMobileE2ETheMountIsCrossClass(t *testing.T) {
 	existingRoutes := []string{
 		MessagesPath, CountTokensPath, ProviderRoutePath, ProviderCountTokensPath,
 		MintPath, ContextTokenPath, SignPath, VerifyPath,
-		BitbucketReadPath, GitHubReadPath, MergeMintPath, LabelPath, IssuePath,
+		GitHubReadPath, MergeMintPath, LabelPath, IssuePath,
 		SlipPath, SlipClaimPath, WorkflowSecretsPath, StorageTokenPath, BuildTokenPath,
 		PoolDesignatePath, PersonalPoolPath, PersonalPoolGetPath,
 		PauseCancelPath, runstore.PausePath,

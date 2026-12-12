@@ -54,15 +54,6 @@ func TestPersonRoutesServeATokenTheFrontEndMovedToTheIdentityHeader(t *testing.T
 		}
 	})
 
-	t.Run("bitbucket read", func(t *testing.T) {
-		s, _ := bitbucketSvc(t, testPersonAccount)
-		tok := s.personToken(testPersonAccount)
-		resp, body := s.callPerson(t, readTokenPath, `{"repository":"`+testBitbucketRepo+`"}`, tok, behindFrontEnd(tok))
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("the read mint is answered %d, want 200: %s", resp.StatusCode, body)
-		}
-	})
-
 	t.Run("workspace person grant", func(t *testing.T) {
 		p := newWSPerson(t)
 		svc := p.service(t)
