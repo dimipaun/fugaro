@@ -211,7 +211,55 @@ type imagesStage struct {
 	only []string
 }
 
-func newImagesStage(e *initEngine) *imagesStage { return &imagesStage{e: e} }
+func newImagesStage(e *initEngine) *imagesStage {
+	s := &imagesStage{e: e}
+	e.afterServiceMoves(initflow.Images, s.recheck)
+	return s
+}
+
+// reapplyInstallation is the installation root's second apply, which deploys
+// from the pins the images stage records; tests replace it.
+var reapplyInstallation = func(ctx context.Context, e *initEngine) error {
+	st := newInstallation2Stage(e)
+	if s, err := st.Check(ctx); err != nil || s.State != initflow.Todo {
+		return err
+	}
+	_, err := st.Apply(ctx, initflow.Env{Yes: e.r.o.yes})
+	return err
+}
+
+// recheck pins a base kind that only a repository read after the service moved
+// uses, and deploys it in the same update: the stages that deploy from the pins
+// have run by now (F24).
+func (s *imagesStage) recheck(ctx context.Context, fresh []repoView) error {
+	lc, ver := s.e.lc, releaseVersion()
+	if lc == nil || ver == "" || s.only != nil {
+		return nil
+	}
+	host, err := infra.RegistryHost(lc)
+	if err != nil {
+		return nil
+	}
+	added := false
+	for _, v := range fresh {
+		if !v.Read() {
+			continue
+		}
+		for _, w := range v.Cfg.Workflows {
+			if _, pin, err := s.basePinItem(lc, host, w.BaseKind(), baseOwner(lc), ver); err == nil && pin {
+				added = true
+			}
+		}
+	}
+	if !added {
+		return nil
+	}
+	out, err := s.Apply(ctx, initflow.Env{Yes: s.e.r.o.yes})
+	if err != nil || !out.Changed {
+		return err
+	}
+	return reapplyInstallation(ctx, s.e)
+}
 
 // RunsBefore is UP3's one conditional edge (D3475): the image builds read the
 // installation's own outputs, and on a run whose installation root the
