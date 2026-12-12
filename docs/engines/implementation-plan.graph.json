@@ -18,13 +18,31 @@
           "internal/config/layer.go",
           "internal/localcfg/localcfg.go",
           "internal/projectpolicy/policy.go",
+          "schemas/project-layer.schema.json",
           "internal/config/engines_test.go"
         ]
       }
     },
     {
       "id": "B2",
-      "title": "the run wire fields",
+      "title": "the task field",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/task/task.go",
+          "schemas/task.schema.json",
+          "docs/engines/wire.md",
+          "internal/task/engine_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B3",
+      "title": "the run record fields",
       "run": null,
       "version": null,
       "tier": "small",
@@ -32,37 +50,15 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/task/task.go",
           "internal/runstore/engine.go",
           "internal/runstore/runstore.go",
-          "schemas/task.schema.json",
+          "internal/runstore/summary.go",
+          "internal/runview/runview.go",
           "schemas/result.schema.json",
           "schemas/run-summary.schema.json",
-          "schemas/runs-stream.schema.json",
-          "docs/engines/wire.md"
+          "schemas/runs-stream.schema.json"
         ]
       }
-    },
-    {
-      "id": "C1",
-      "title": "the validation and resolver contract",
-      "run": null,
-      "version": null,
-      "tier": "trivial",
-      "size": 0.5,
-      "footprint": {
-        "prediction": true,
-        "paths": [
-          "internal/config/engines_stub.go",
-          "internal/engine/stub.go",
-          "docs/engines/contract.md"
-        ]
-      },
-      "kind": "contract",
-      "stubs": [
-        "internal/config/engines_stub.go",
-        "internal/engine/stub.go"
-      ]
     },
     {
       "id": "T1",
@@ -75,7 +71,9 @@
         "prediction": true,
         "paths": [
           "internal/config/engines_validate.go",
-          "internal/config/engines_validate_test.go"
+          "internal/config/engines_validate_test.go",
+          "internal/config/layer.go",
+          "internal/localcfg/localcfg.go"
         ]
       }
     },
@@ -114,7 +112,7 @@
     },
     {
       "id": "T4",
-      "title": "fugaro run --engine and the follow-up carry",
+      "title": "fugaro run --engine, the follow-up carry and the release gate",
       "run": null,
       "version": null,
       "tier": "medium",
@@ -124,8 +122,10 @@
         "paths": [
           "internal/cli/run.go",
           "internal/cli/followup.go",
+          "internal/cli/recipes_skew.go",
           "internal/cli/run_engine_test.go",
-          "plugin/skills/working/SKILL.md"
+          "plugin/skills/working/SKILL.md",
+          "website/content/cli-reference.md"
         ]
       }
     },
@@ -139,9 +139,10 @@
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/craft/model.go",
+          "internal/runner/craftmodel.go",
+          "internal/runner/policy.go",
           "internal/runner/engine.go",
-          "internal/runner/routing.go",
+          "internal/craft/model.go",
           "internal/runner/engine_internal_test.go"
         ]
       }
@@ -158,7 +159,8 @@
         "paths": [
           "internal/cli/engines.go",
           "internal/cli/root.go",
-          "internal/cli/engines_test.go"
+          "internal/cli/engines_test.go",
+          "website/content/cli-reference.md"
         ]
       }
     },
@@ -174,15 +176,15 @@
         "paths": [
           "internal/cli/engines_set.go",
           "internal/cli/engines_use.go",
-          "internal/cli/engines_set_test.go",
-          "internal/cli/engines_use_test.go",
-          "internal/cli/engines.go"
+          "internal/cli/engines_write_test.go",
+          "internal/cli/engines.go",
+          "website/content/cli-reference.md"
         ]
       }
     },
     {
       "id": "T8",
-      "title": "the PR body and runs ls",
+      "title": "the PR body, runs ls and diagnose",
       "run": null,
       "version": null,
       "tier": "small",
@@ -209,11 +211,13 @@
         "prediction": true,
         "paths": [
           "ee/report/report.go",
+          "ee/report/render.go",
           "ee/report/cli/report.go",
           "ee/report/engine_test.go",
           "console/src/renderer/screens/spend.ts",
           "console/src/main/ipc.ts",
-          "console/src/source/redact.ts"
+          "console/src/source/redact.ts",
+          "website/content/cli-reference.md"
         ]
       }
     },
@@ -236,7 +240,7 @@
     },
     {
       "id": "T11",
-      "title": "reword the old engine",
+      "title": "reword the old engine in the CLI",
       "run": null,
       "version": null,
       "tier": "small",
@@ -246,30 +250,43 @@
         "paths": [
           "internal/cli/doctor_security.go",
           "internal/cli/chain_continues.go",
+          "internal/cli/voice_serve.go",
           "website/content/cli-reference.md"
         ]
       }
     },
     {
-      "id": "I1",
-      "title": "integration",
+      "id": "T13",
+      "title": "reword the old engine in the docs",
       "run": null,
       "version": null,
-      "tier": "medium",
-      "size": 3,
+      "tier": "small",
+      "size": 1,
       "footprint": {
         "prediction": true,
         "paths": [
-          "internal/config/engines_stub.go",
-          "internal/engine/stub.go",
-          "internal/config/engines_api.go",
-          "internal/engine/api.go",
-          "internal/config/layer.go",
-          "internal/localcfg/localcfg.go",
+          "README.md",
+          "SECURITY.md",
+          "website/content/security.md",
+          "plugin/skills/setup/SKILL.md",
+          "plugin/skills/working/reference/launch.md",
+          "docs/project-layer.md"
+        ]
+      }
+    },
+    {
+      "id": "E1",
+      "title": "end to end",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
           "internal/cli/engines_end_to_end_test.go"
         ]
-      },
-      "kind": "integration"
+      }
     },
     {
       "id": "T12",
@@ -283,17 +300,13 @@
         "paths": [
           "docs/multi-model.md",
           "docs/project-layer.md",
-          "docs/releases/*.md"
+          "docs/releases/*.md",
+          "internal/cli/docs_engines_test.go"
         ]
       }
     }
   ],
   "edges": [
-    {
-      "task": "C1",
-      "needs": "B1",
-      "reason": "the catalog types it codes against"
-    },
     {
       "task": "T1",
       "needs": "B1",
@@ -317,92 +330,87 @@
     {
       "task": "T4",
       "needs": "B2",
-      "reason": "the wire fields it reads or writes"
+      "reason": "the task field it writes or reads"
     },
     {
       "task": "T5",
       "needs": "B2",
-      "reason": "the wire fields it reads or writes"
+      "reason": "the task field it writes or reads"
+    },
+    {
+      "task": "T4",
+      "needs": "B3",
+      "reason": "the run record field it reads or writes"
+    },
+    {
+      "task": "T5",
+      "needs": "B3",
+      "reason": "the run record field it reads or writes"
     },
     {
       "task": "T8",
-      "needs": "B2",
-      "reason": "the wire fields it reads or writes"
+      "needs": "B3",
+      "reason": "the run record field it reads or writes"
     },
     {
       "task": "T9",
-      "needs": "B2",
-      "reason": "the wire fields it reads or writes"
+      "needs": "B3",
+      "reason": "the run record field it reads or writes"
     },
     {
       "task": "T10",
-      "needs": "B2",
-      "reason": "the wire fields it reads or writes"
+      "needs": "B3",
+      "reason": "the run record field it reads or writes"
     },
     {
-      "task": "T5",
-      "needs": "C1",
-      "reason": "the signature it calls in place of the producer"
+      "task": "T4",
+      "needs": "T11",
+      "reason": "both regenerate website/content/cli-reference.md"
     },
     {
       "task": "T6",
-      "needs": "C1",
-      "reason": "the signature it calls in place of the producer"
-    },
-    {
-      "task": "T7",
-      "needs": "C1",
-      "reason": "the signature it calls in place of the producer"
+      "needs": "T4",
+      "reason": "both regenerate website/content/cli-reference.md"
     },
     {
       "task": "T7",
       "needs": "T6",
-      "reason": "T6 owns internal/cli/engines.go, where T7 registers its subcommands"
+      "reason": "T6 owns internal/cli/engines.go, and both regenerate the CLI reference"
     },
     {
-      "task": "I1",
-      "needs": "C1",
-      "reason": "the integration swaps the producers in for the stubs"
+      "task": "T9",
+      "needs": "T7",
+      "reason": "both regenerate website/content/cli-reference.md"
     },
     {
-      "task": "I1",
-      "needs": "T1",
-      "reason": "the integration swaps the producers in for the stubs"
-    },
-    {
-      "task": "I1",
-      "needs": "T3",
-      "reason": "the integration swaps the producers in for the stubs"
-    },
-    {
-      "task": "I1",
+      "task": "E1",
       "needs": "T2",
       "reason": "its end-to-end test drives this task's behaviour"
     },
     {
-      "task": "I1",
+      "task": "E1",
       "needs": "T4",
       "reason": "its end-to-end test drives this task's behaviour"
     },
     {
-      "task": "I1",
+      "task": "E1",
       "needs": "T5",
       "reason": "its end-to-end test drives this task's behaviour"
     },
     {
-      "task": "I1",
+      "task": "E1",
       "needs": "T6",
       "reason": "its end-to-end test drives this task's behaviour"
     },
     {
-      "task": "I1",
+      "task": "E1",
       "needs": "T7",
       "reason": "its end-to-end test drives this task's behaviour"
     },
     {
       "task": "T12",
       "needs": "T4",
-      "reason": "it documents --engine, and the plugin and docs tests read the real flag"
+      "reason": "it documents --engine"
     },
     {
       "task": "T12",
@@ -413,35 +421,26 @@
       "task": "T12",
       "needs": "T9",
       "reason": "it documents report --by engine"
-    }
-  ],
-  "decoupling": [
-    {
-      "contract": "C1",
-      "was": {
-        "task": "T5",
-        "needs": "T3"
-      },
-      "integration": "I1",
-      "reason": "the runner calls engine.Resolve; its tests construct a Resolved"
     },
     {
-      "contract": "C1",
-      "was": {
-        "task": "T6",
-        "needs": "T3"
-      },
-      "integration": "I1",
-      "reason": "list prints a Resolved; its shape is enough"
+      "task": "T12",
+      "needs": "T13",
+      "reason": "both edit docs/project-layer.md"
     },
     {
-      "contract": "C1",
-      "was": {
-        "task": "T7",
-        "needs": "T1"
-      },
-      "integration": "I1",
-      "reason": "the writers call ValidateEngines; its signature is enough"
+      "task": "T5",
+      "needs": "T3",
+      "reason": "the runner calls the resolver and its tests check what it resolves"
+    },
+    {
+      "task": "T6",
+      "needs": "T3",
+      "reason": "list prints the effective engine the resolver answers"
+    },
+    {
+      "task": "T7",
+      "needs": "T1",
+      "reason": "the writers refuse what the validator refuses"
     }
   ]
 }
