@@ -546,5 +546,6 @@ func (s *gitCopyPolicyStage) copyGitValues(ctx context.Context) (string, error) 
 		return "", err
 	}
 	s.policyMigrateStage.forget()
+	e.serviceMoves()
 	return fmt.Sprintf("copied %d git value(s) into the credentials service's bundle", len(p.copies)), nil
 }

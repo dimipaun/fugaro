@@ -122,8 +122,11 @@ var updateExtraPaths = append(append([]string{}, repoNoticeExtra...), backlog.Di
 // lines the stages reported about it, and the ones the steps outside the stage
 // loop reported, which are the run's notices.
 type reposState struct {
-	mu       sync.Mutex
-	listed   bool
+	mu     sync.Mutex
+	listed bool
+	// seen are the repositories an earlier list read: a repository read only
+	// after forget is one a re-check has not judged yet.
+	seen     map[string]bool
 	views    []repoView
 	patterns []string
 	stages   []reportedLines
@@ -181,6 +184,30 @@ func enrolledRepos(ctx context.Context, in enrolledIn) ([]repoView, []string) {
 		in.Memo.listed = true
 	}
 	return slices.Clone(in.Memo.views), slices.Clone(in.Memo.patterns)
+}
+
+// forget drops the list so the next read goes through whatever moved since
+// (the credentials service, a git value), keeping which repositories it had
+// read so the re-checks see only the ones that are new.
+func (s *reposState) forget() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, v := range s.views {
+		if v.Read() {
+			if s.seen == nil {
+				s.seen = map[string]bool{}
+			}
+			s.seen[v.Repo] = true
+		}
+	}
+	s.listed, s.views, s.patterns = false, nil, nil
+}
+
+// unseen are the views read now that no earlier list read.
+func (s *reposState) unseen(views []repoView) []repoView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(views), func(v repoView) bool { return !v.Read() || s.seen[v.Repo] })
 }
 
 // canonicalViews puts views in canonical owner/name order, which is the order
@@ -329,4 +356,73 @@ func hintFirst(hint string, lines []initflow.RepoLine) []initflow.RepoLine {
 	out = append(out, lines[i])
 	out = append(out, lines[:i]...)
 	return append(out, lines[i+1:]...)
+}
+
+// serviceMoves is what a stage says once it changed the credentials service or
+// a value it serves from: the repository list and lift's plan were read through
+// the service as it was, and every later read goes through the new one. A
+// preview changes nothing and says nothing.
+func (e *initEngine) serviceMoves() {
+	if e.r.o.planOnly {
+		return
+	}
+	e.moved = true
+	e.reposState.forget()
+	if e.lift != nil {
+		e.lift.forget()
+	}
+}
+
+// afterServiceMoves registers a re-check for the reread stage. It runs once,
+// in registration order, and only when the service moved, with the repositories
+// first read after the move.
+func (e *initEngine) afterServiceMoves(name string, fn func(ctx context.Context, fresh []repoView) error) {
+	e.rechecks = append(e.rechecks, recheck{name: name, fn: fn})
+}
+
+type recheck struct {
+	name string
+	fn   func(ctx context.Context, fresh []repoView) error
+}
+
+// rereadStage runs the re-checks in a slot of its own: the credentials-service
+// stage is skipped when the image is current, so a hook inside it would miss a
+// git copy that wrote while the service did not move.
+type rereadStage struct{ e *initEngine }
+
+func newRereadStage(e *initEngine) *rereadStage { return &rereadStage{e: e} }
+
+func (rereadStage) Name() string                 { return initflow.Reread }
+func (rereadStage) SelfConfirming()              {}
+func (rereadStage) Verify(context.Context) error { return nil }
+func (rereadStage) Left() initflow.Left {
+	return initflow.Left{Stage: initflow.Reread, Kind: initflow.LeftCommand, Text: selfCommand() + " update"}
+}
+
+func (s *rereadStage) Check(context.Context) (initflow.Status, error) {
+	if !s.e.moved || len(s.e.rechecks) == 0 {
+		return initflow.Status{State: initflow.Skipped, Detail: "the credentials service did not move"}, nil
+	}
+	return initflow.Status{State: initflow.Todo, Detail: "reads the repositories again"}, nil
+}
+
+func (s *rereadStage) Plan(context.Context, initflow.Env) (initflow.Plan, error) {
+	return initflow.Plan{Detail: "reads the repositories again"}, nil
+}
+
+func (s *rereadStage) Apply(ctx context.Context, _ initflow.Env) (initflow.Outcome, error) {
+	e := s.e
+	views, _ := e.repos(ctx)
+	fresh := e.reposState.unseen(views)
+	checks := e.rechecks
+	e.rechecks = nil
+	if len(fresh) == 0 {
+		return initflow.Outcome{Detail: "no repository was read after the move"}, nil
+	}
+	for _, c := range checks {
+		if err := c.fn(ctx, fresh); err != nil {
+			return initflow.Outcome{}, err
+		}
+	}
+	return initflow.Outcome{Changed: true, Detail: fmt.Sprintf("read %d repositories after the move", len(fresh))}, nil
 }
