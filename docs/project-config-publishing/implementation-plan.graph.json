@@ -212,6 +212,7 @@
      "internal/cli/apply.go",
      "internal/cli/write_publish.go",
      "internal/cli/converge_lease_test.go",
+     "internal/cli/update_lock_test.go",
      "docs/design/update-in-flight.md"
     ]
    }

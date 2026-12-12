@@ -323,18 +323,26 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   R25 does, so later stages still apply the pinned generation.
 - **R28. An agent session's view and its file (amended in round 9).** In an agent session the
   converge's engine holds the last pulled document's project keys (D4105) while `<project>.yaml`
-  keeps the agent's unpublished ones (D4104). Every write of the file already goes through
-  `initRun.writeLocalConfig` (`internal/cli/init.go`; eleven callers: `writeConfig`, the repository
-  door's `writeRepoConfig` and `forgetSharedRepo`, `recordBatchBlock`, `imagesStage.record`, the
-  credentials, policy-migrate, project-pause, stages and routing-migrate writers). In an agent session
-  it writes only the members the stage changed against the pulled view, each whole, onto the file's
-  current bytes, and leaves every other member as the file has it; a source test refuses any write of
-  `<project>.yaml` in `internal/cli` outside it. The two places that reload the engine from the file
-  (`writeConfig`'s `*lc = *fresh` and `recordBatchBlock`'s `s.e.lc = &next`) keep the pulled view and
-  take only their stage's members. With no document published yet (the first update of this release,
+  keeps the agent's unpublished ones (D4104). Every write of a whole `Config` the engine holds goes
+  through `initRun.writeLocalConfig` (`internal/cli/init.go`; eleven callers: `writeConfig`,
+  `refreshLocalOptIn`, the repository door's `writeRepoConfig` and `forgetSharedRepo`,
+  `recordBatchBlock`, `imagesStage.record`, the credentials, policy-migrate, project-pause, stages and
+  routing-migrate writers). In an agent session it writes only the members the stage changed against
+  the pulled view, each whole, onto the file's current bytes, and leaves every other member as the
+  file has it. The other writers of the file (about 25: the generation records, `rewriteLocal*`,
+  `settings` writes, `userSave`, restore, the update migrations, `optProjectIn`) edit the file's own
+  bytes key by key or re-read it first, so they keep the agent's members already; a source test
+  refuses a `writeFileAtomic` of a marshalled `Config` outside `writeLocalConfig` and a named
+  allowlist. The three places that reload the engine from the file (`writeConfig`'s `*lc = *fresh`,
+  `recordBatchBlock`'s `s.e.lc = &next`, `imagesStage.record`'s `s.e.lc = &engine`) keep the pulled
+  view and take only their stage's members. The pulled view goes in at `initRun.setProject`, which
+  every converge calls with its config before building its engine. With no document published yet (the first update of this release,
   before the owner's own run) or on a backend with no generations (R17), an agent session's converge
   reads the file as today, builds the node from it, and says in one line that the owner's own
   `fugaro update` creates the document.
+
+## 7. Open tensions and open items
+
 - **Tensions.** None open. T1 (D4098 against the 2026-12-09 ruling) was asked and settled by D4099.
 - **O1.** Version skew after R13: a teammate on the release behind keeps reading and writing the
   legacy `fugaro/config.yaml`, which the new CLI no longer merges from, so an older CLI's publish
