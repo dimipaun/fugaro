@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/blobx"
@@ -108,6 +109,19 @@ func (e *initEngine) guardCatalogEntries(ctx context.Context) {
 	for _, ent := range e.lc.ImageCatalog.Entries {
 		g.check(ctx, ent)
 	}
+	if len(g.held) == 0 {
+		return
+	}
+	e.afterServiceMoves("catalog-guard", func(ctx context.Context, fresh []repoView) error {
+		defer g.closeRecords()
+		g.second = true
+		for _, ent := range g.held {
+			if slices.ContainsFunc(fresh, func(v repoView) bool { return repoSortKey(v.Repo) == repoSortKey(ent.Source.Repo) }) {
+				g.check(ctx, ent)
+			}
+		}
+		return nil
+	})
 }
 
 // catalogGuard is one run's pass over the catalog: the bytes of the config it
@@ -124,6 +138,12 @@ type catalogGuard struct {
 	// from being tried again per entry.
 	rb       *blobx.Bucket
 	recTried bool
+
+	// held are the entries a service refusal left unread. The second pass
+	// reads only those: it writes no config and says nothing about a refusal
+	// the first pass already named.
+	held   []config.Entry
+	second bool
 }
 
 // check judges one entry the way the build does, and says what it found.
@@ -175,7 +195,7 @@ func (g *catalogGuard) check(ctx context.Context, ent config.Entry) {
 	// else is named and left where it is: a pin this run took out over one of
 	// those would move the entry onto the default branch's revision and report
 	// a branch the repository still has as one it does not.
-	if ent.Source.Branch != "" {
+	if ent.Source.Branch != "" && !g.second {
 		unpinned := probe
 		unpinned.Source.Branch = ""
 		if _, rerr := catalog.ResolveRef(ctx, open, r.Provider, probe); rerr != nil {
@@ -236,6 +256,10 @@ func (g *catalogGuard) name(ent config.Entry, err error) {
 	// A service refusal is not an error in the entry: editing it fixes nothing.
 	var refused *enrolledReadError
 	if errors.As(enrolledReadRefusal(err), &refused) {
+		if g.second {
+			return
+		}
+		g.held = append(g.held, ent)
 		g.e.r.warn(fmt.Sprintf("image catalog: %s not checked: %s", pluginwire.Printable(ent.Name), refused.line))
 		return
 	}
@@ -277,6 +301,7 @@ func (g *catalogGuard) closeRecords() {
 	if g.rb != nil {
 		_ = g.rb.Close()
 	}
+	g.rb, g.recTried = nil, false
 }
 
 // unpin removes a stale pin from the owner's file, or names the edit it could

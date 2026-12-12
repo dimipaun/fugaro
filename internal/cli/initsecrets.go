@@ -440,27 +440,10 @@ func (s *secretsStage) resolveList(ctx context.Context) {
 	p, found, err := s.e.r.policyMemo().read(ctx, lc)
 	s.node = repoPolicyInput(lc, p, found, err)
 	for _, v := range views {
-		tg := &secretTarget{repo: v.Repo, provider: v.Provider}
-		switch {
-		case !v.Read():
-			// The reader's own reason, sanitised by the view: a stage reports
-			// an unread repository and never guesses at it (R13).
-			tg.unread = v.Unread
-		default:
-			local, _ := localRepo(lc, v.Repo)
-			tg.skip = s.fillTarget(tg, v.Repo, local, v.Cfg)
-			switch {
-			case tg.skip != "":
-			case !s.enrolledRepo(tg):
-				tg.enrol = true
-			default:
-				// The two names the stage does not take are dropped once the
-				// node is in hand, as they are for the checkout: D2313's
-				// repository-level names and a configured provider's own key.
-				s.scopeTarget(tg)
-			}
-		}
-		s.list = append(s.list, tg)
+		s.list = append(s.list, s.targetOf(v))
+	}
+	if slices.ContainsFunc(s.list, func(t *secretTarget) bool { return t.unread != "" }) {
+		s.e.afterServiceMoves(initflow.Secrets, s.recheck)
 	}
 	if len(s.list) == 1 {
 		// One repository keeps the stage's own single-target fields the way the
@@ -468,6 +451,33 @@ func (s *secretsStage) resolveList(ctx context.Context) {
 		// reads the stage and not the list answers about that repository.
 		s.tg = s.list[0]
 	}
+}
+
+// targetOf is the target for one repository the reader answered, as resolveList
+// and the re-check build it.
+func (s *secretsStage) targetOf(v repoView) *secretTarget {
+	lc := s.e.lc
+	tg := &secretTarget{repo: v.Repo, provider: v.Provider}
+	switch {
+	case !v.Read():
+		// The reader's own reason, sanitised by the view: a stage reports
+		// an unread repository and never guesses at it (R13).
+		tg.unread = v.Unread
+	default:
+		local, _ := localRepo(lc, v.Repo)
+		tg.skip = s.fillTarget(tg, v.Repo, local, v.Cfg)
+		switch {
+		case tg.skip != "":
+		case !s.enrolledRepo(tg):
+			tg.enrol = true
+		default:
+			// The two names the stage does not take are dropped once the
+			// node is in hand, as they are for the checkout: D2313's
+			// repository-level names and a configured provider's own key.
+			s.scopeTarget(tg)
+		}
+	}
+	return tg
 }
 
 // resolveCheckout is the setup door's resolve: the working directory's
@@ -1048,38 +1058,15 @@ func (s *secretsStage) checkList(ctx context.Context) (initflow.Status, error) {
 	readable := 0
 	var l *secretLister
 	for _, tg := range s.list {
-		switch {
-		case tg.unread != "":
-			tg.state, tg.detail = initflow.RepoUnread, tg.unread
-		case tg.skip != "":
-			tg.state, tg.detail = initflow.RepoSkipped, tg.skip
-		case tg.enrol:
-			tg.state, tg.detail = initflow.RepoNeedsYou, unknownDetailNotEnrolled(s.e.lc.Name, originOf(tg), s.e.r.o.doorName())
-			needs = append(needs, pluginwire.Printable(tg.repo)+": "+tg.detail)
-		default:
-			if l == nil {
-				st, err := s.open(ctx)
-				if err != nil {
-					// Before the installation exists, or without Secret
-					// Manager, the listing cannot run: as the checkout door,
-					// this is not the stage's error but what Apply says again.
-					return initflow.Status{State: initflow.Todo, Detail: "which secrets are stored is read when it runs"}, nil
-				}
-				l = &secretLister{st: st, project: s.e.lc.Name}
-			}
+		need, isReadable, ok := s.checkTarget(ctx, tg, &l)
+		if !ok {
+			return initflow.Status{State: initflow.Todo, Detail: "which secrets are stored is read when it runs"}, nil
+		}
+		if isReadable {
 			readable++
-			missing, err := s.findIn(ctx, l, tg)
-			if err != nil {
-				return initflow.Status{State: initflow.Todo, Detail: "which secrets are stored is read when it runs"}, nil
-			}
-			tg.missing, tg.checked = missing, true
-			note := s.targetNote(tg)
-			if len(missing) == 0 {
-				tg.state, tg.detail = initflow.RepoDone, "the secrets the jobs mount are stored"+note
-			} else {
-				tg.state, tg.detail = initflow.RepoNeedsYou, describeNeeds(missing)+note
-				needs = append(needs, pluginwire.Printable(tg.repo)+": "+describeNeeds(missing))
-			}
+		}
+		if need != "" {
+			needs = append(needs, need)
 		}
 		lines = append(lines, newRepoLine(tg.repo, tg.state, tg.detail))
 	}
@@ -1118,6 +1105,74 @@ func (s *secretsStage) checkList(ctx context.Context) (initflow.Status, error) {
 		return initflow.Status{State: initflow.Skipped, Detail: "no enrolled repository is one this stage takes: each line says why"}, nil
 	}
 	return initflow.Status{State: initflow.Done, Detail: "the secrets the jobs mount are stored"}, nil
+}
+
+// checkTarget sets one repository's state and detail, opening the lister on
+// the first one that needs it. It answers the needs-you entry (empty when
+// none), whether the repository was one the stage could work on, and false when
+// the listing could not run: before the installation exists, or without Secret
+// Manager, which is not the stage's error but what Apply says again.
+func (s *secretsStage) checkTarget(ctx context.Context, tg *secretTarget, l **secretLister) (need string, readable, ok bool) {
+	switch {
+	case tg.unread != "":
+		tg.state, tg.detail = initflow.RepoUnread, tg.unread
+	case tg.skip != "":
+		tg.state, tg.detail = initflow.RepoSkipped, tg.skip
+	case tg.enrol:
+		tg.state, tg.detail = initflow.RepoNeedsYou, unknownDetailNotEnrolled(s.e.lc.Name, originOf(tg), s.e.r.o.doorName())
+		need = pluginwire.Printable(tg.repo) + ": " + tg.detail
+	default:
+		if *l == nil {
+			st, err := s.open(ctx)
+			if err != nil {
+				return "", false, false
+			}
+			*l = &secretLister{st: st, project: s.e.lc.Name}
+		}
+		missing, err := s.findIn(ctx, *l, tg)
+		if err != nil {
+			return "", false, false
+		}
+		tg.missing, tg.checked = missing, true
+		note := s.targetNote(tg)
+		if len(missing) == 0 {
+			tg.state, tg.detail = initflow.RepoDone, "the secrets the jobs mount are stored"+note
+		} else {
+			tg.state, tg.detail = initflow.RepoNeedsYou, describeNeeds(missing)+note
+			need = pluginwire.Printable(tg.repo) + ": " + describeNeeds(missing)
+		}
+		readable = true
+	}
+	return need, readable, true
+}
+
+// recheck judges the repositories the reader refused before the service moved
+// and answers now. The stage has already reported, so a repository's target and
+// line are replaced where they stand, and the new lines are said once.
+func (s *secretsStage) recheck(ctx context.Context, fresh []repoView) error {
+	var l *secretLister
+	var lines []initflow.RepoLine
+	for _, v := range fresh {
+		i := slices.IndexFunc(s.list, func(t *secretTarget) bool { return t.repo == v.Repo && t.unread != "" })
+		if i < 0 {
+			continue
+		}
+		tg := s.targetOf(v)
+		if _, _, ok := s.checkTarget(ctx, tg, &l); !ok {
+			continue
+		}
+		if s.tg == s.list[i] {
+			s.tg = tg
+		}
+		s.list[i] = tg
+		ln := newRepoLine(tg.repo, tg.state, tg.detail)
+		lines = append(lines, ln)
+		if j := slices.IndexFunc(s.lines, func(x initflow.RepoLine) bool { return x.Repo == ln.Repo }); j >= 0 {
+			s.lines[j] = ln
+		}
+	}
+	s.e.printRepoLines(lines)
+	return nil
 }
 
 // sayValues prints --ask's own line, once, at the one point where the run asks
