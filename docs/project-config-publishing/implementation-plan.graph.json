@@ -163,6 +163,41 @@
    }
   },
   {
+   "id": "M5c",
+   "title": "the agent view's loader and the image refresh",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/agentview.go",
+     "internal/cli/image_refresh.go",
+     "internal/cli/image_refresh_steps.go",
+     "internal/cli/agentview_test.go"
+    ]
+   }
+  },
+  {
+   "id": "M5d",
+   "title": "every other reader goes through the loader",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_repo_records.go",
+     "internal/cli/chain.go",
+     "internal/cli/project_enroll_converge.go",
+     "internal/cli/init_orchestrator_stage.go",
+     "internal/cli/agentview_sources_test.go"
+    ]
+   }
+  },
+  {
    "id": "M6",
    "title": "publish-merge and history docs",
    "run": null,
@@ -520,6 +555,31 @@
    "task": "M5b",
    "needs": "M5",
    "reason": "reads the pinned bytes"
+  },
+  {
+   "task": "M5c",
+   "needs": "M5",
+   "reason": "the pulled view"
+  },
+  {
+   "task": "M5c",
+   "needs": "UL4",
+   "reason": "one file: image_refresh.go"
+  },
+  {
+   "task": "M5d",
+   "needs": "M5c",
+   "reason": "the loader"
+  },
+  {
+   "task": "M5d",
+   "needs": "UL4",
+   "reason": "one file each: chain.go, project_enroll_converge.go"
+  },
+  {
+   "task": "M6",
+   "needs": "M5c",
+   "reason": "documents the agent view"
   },
   {
    "task": "M5b",

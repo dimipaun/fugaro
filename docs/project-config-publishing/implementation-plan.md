@@ -58,7 +58,7 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 
 ## 3. Slices
 
-1. **publish-merge** (M0, B1, M1, M2, M3, M7, M4, M5, M5b, M6): ships the merging publish of both
+1. **publish-merge** (M0, B1, M1, M2, M3, M7, M4, M5, M5b, M5c, M5d, M6): ships the merging publish of both
    documents, `config status|diff|pull`, and the update's pin. Useful alone.
 2. **update-lease** (UL1, UL2, UL4, UL3): ships fail-fast, the lease on every converging door, and the lease
    commands. Useful alone, in parallel with slice 1.
@@ -147,11 +147,11 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Reviewer tier: standard.
 
 ### M5: the update pins what it reads (tier medium)
-- Acceptance: at its plan, `fugaro update` reads both documents once, merges this machine's changes through the publish path, records both generations with `UpdateLease.Pin` (with no lease, names them in the summary only, R19; in an agent session it applies the published bytes and names any unpublished project keys as left for the owner's terminal, R10), and names them in its summary (R6). A conflict refuses at the plan, before any stage, naming `fugaro config pull`. A document of a newer version is applied at the last pulled generation, in one line naming `brew upgrade` (R21). In an agent session, every converge (not only `update`) loads the project keys of the last pulled generation and this machine's personal keys, so no stage applies an unpublished project key (D4105); the pulled view goes in at `initRun.setProject` (every converge calls it before building its engine); `writeLocalConfig`, which every write of a whole engine `Config` goes through, writes in an agent session only the members the stage changed against the pulled view, onto the file's own bytes, and the three engine reloads (`writeConfig`, `recordBatchBlock`, `imagesStage.record`) keep the pulled view, so the agent's unpublished keys stay in the file for the owner (R28); with no document yet, or a backend with no generations, an agent's converge reads the file as today and says in one line that the owner's own `fugaro update` creates the document. The converge's own mid-run publishes are conditional on the pin and move it forward; one that meets a moved bucket writes nothing, re-merges nothing and leaves `policy` owed in one line (R27). The update-in-flight page gains a row for the pin.
+- Acceptance: at its plan, `fugaro update` reads both documents once, merges this machine's changes through the publish path, records both generations with `UpdateLease.Pin` (with no lease, names them in the summary only, R19; in an agent session it applies the published bytes and names any unpublished project keys as left for the owner's terminal, R10), and names them in its summary (R6). A conflict refuses at the plan, before any stage, naming `fugaro config pull`. A document of a newer version is applied at the last pulled generation, in one line naming `brew upgrade` (R21). In an agent session, every converge (not only `update`) loads the project keys of the last pulled generation and this machine's personal keys, so no stage applies an unpublished project key (D4105); the pulled view goes in at `initRun.setProject`, which gains a context for the bucket read (every converge door calls it before building its engine; the readers it does not cover are M5c's and M5d's); `writeLocalConfig`, which every write of a whole engine `Config` goes through, writes in an agent session only the members the stage changed against the pulled view, onto the file's own bytes, and the three engine reloads (`writeConfig`, `recordBatchBlock`, `imagesStage.record`) keep the pulled view, so the agent's unpublished keys stay in the file for the owner (R28); with no document yet, or a backend with no generations, an agent's converge reads the file as today and says in one line that the owner's own `fugaro update` creates the document. The converge's own mid-run publishes are conditional on the pin and move it forward; one that meets a moved bucket writes nothing, re-merges nothing and leaves `policy` owed in one line (R27). The update-in-flight page gains a row for the pin.
 - Files: `internal/cli/init.go`, `internal/cli/update_summary.go`, `internal/cli/init_compute.go`, `internal/cli/managed_test.go` (a case per new agent branch, `TestManagedEveryAgentSiteInInitHasACase`), `internal/cli/update_pin_test.go` (new, labelled), `docs/design/update-in-flight.md`.
 - Interfaces: consumes M2, M3, UL1's `Pin`; produces the pinned bytes M5b's stages read.
-- Tests: `TestUpdatePinsBothGenerations`, `TestUpdateConflictRefusesBeforeAnyStage`, `TestUpdateConvergesTheReleaseBehind`, `TestUpdateWithNoLeaseStillPins`, `TestAgentUpdateAppliesThePublishedDocument`, `TestNewerDocumentVersionKeepsTheLastPull`, `TestAgentUpdateWithNoDocumentYet`, `TestAgentConvergeAppliesTheLastPulledDocument`, `TestAgentConvergeKeepsUnpublishedKeysInTheFile`, `TestAgentStagesAfterARecordReadThePull`, `TestAgentRepoEnrolmentKeepsUnpublishedKeys`, `TestEveryEngineConfigWriteGoesThroughWriteLocalConfig` (a marshalled `Config` written outside `writeLocalConfig` and the allowlist R28 names), `TestMidRunPublishOnAMovedBucketWritesNothing`.
-- Command: `go test ./internal/cli/ -run 'TestUpdatePins|TestUpdateConflictRefuses|TestUpdateConvergesTheReleaseBehind|TestUpdateWithNoLease|TestAgentUpdateApplies|TestNewerDocumentVersion|TestAgentUpdateWithNoDocumentYet|TestAgentConvergeAppliesTheLastPulled|TestAgentConvergeKeepsUnpublished|TestAgentStagesAfterARecord|TestAgentRepoEnrolmentKeeps|TestEveryEngineConfigWriteGoesThroughWriteLocalConfig|TestMidRunPublishOnAMovedBucket|TestManagedEveryAgentSiteInInitHasACase|InFlight' -count=1`.
+- Tests: `TestUpdatePinsBothGenerations`, `TestUpdateConflictRefusesBeforeAnyStage`, `TestUpdateConvergesTheReleaseBehind`, `TestUpdateWithNoLeaseStillPins`, `TestAgentUpdateAppliesThePublishedDocument`, `TestNewerDocumentVersionKeepsTheLastPull`, `TestAgentUpdateWithNoDocumentYet`, `TestAgentConvergeAppliesTheLastPulledDocument`, `TestAgentConvergeKeepsUnpublishedKeysInTheFile`, `TestAgentStagesAfterARecordReadThePull`, `TestAgentRepoEnrolmentKeepsUnpublishedKeys`, `TestMidRunPublishOnAMovedBucketWritesNothing`.
+- Command: `go test ./internal/cli/ -run 'TestUpdatePins|TestUpdateConflictRefuses|TestUpdateConvergesTheReleaseBehind|TestUpdateWithNoLease|TestAgentUpdateApplies|TestNewerDocumentVersion|TestAgentUpdateWithNoDocumentYet|TestAgentConvergeAppliesTheLastPulled|TestAgentConvergeKeepsUnpublished|TestAgentStagesAfterARecord|TestAgentRepoEnrolmentKeeps|TestMidRunPublishOnAMovedBucket|TestManagedEveryAgentSiteInInitHasACase|InFlight' -count=1`.
 - Red step: `TestUpdatePinsBothGenerations` fails: nothing is pinned.
 - Depends on: M2, M3 (the merge paths), M7 (the release-behind test reads the legacy copy), M4 (its refusal names `config pull`), UL1 (`Pin`), UL2 (one file, `init.go`).
 - Commit: `update: pin the generations it applies (R6, R19, R21)`.
@@ -168,13 +168,35 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 - Commit: `update: every stage applies the pinned generation (R8, R20)`.
 - Reviewer tier: standard.
 
+### M5c: the agent view's loader and the image refresh (tier medium)
+- Acceptance: one loader reads `<project>.yaml` and, in an agent session with a pulled document, overlays its project keys (R28); the image refresh's reload step and its door's preflight use it, so an image refresh run by an agent, as its own command or as a stage of `update`, applies no unpublished project key.
+- Files: `internal/cli/agentview.go` (new), `internal/cli/image_refresh.go`, `internal/cli/image_refresh_steps.go`, `internal/cli/agentview_test.go` (new, labelled).
+- Interfaces: consumes M5's pulled view; produces the loader M5d moves the other readers to.
+- Tests: `TestAgentImageRefreshReadsThePull`, `TestAgentRefreshStageInsideUpdateReadsThePull`, `TestLoaderReadsTheFileWithNoDocument`.
+- Command: `go test ./internal/cli/ -run 'TestAgentImageRefresh|TestAgentRefreshStage|TestLoaderReadsTheFile' -count=1`.
+- Red step: `TestAgentImageRefreshReadsThePull` fails: the refresh reads the file.
+- Depends on: M5 (the pulled view), UL4 (one file, `image_refresh.go`).
+- Commit: `agent sessions: one loader for the pulled view; the image refresh uses it (D4105, R28)`.
+- Reviewer tier: opus, independent review (an agent fence).
+
+### M5d: every other reader goes through the loader (tier small)
+- Acceptance: `convergeSharedEnrolments`, `chainApply`, enrolment and the other stage-feeding reads of `<project>.yaml` use M5c's loader; a source test refuses `localcfg.Load` of the project file in `internal/cli` outside it and a named allowlist (writers that re-read to edit key by key, read-only reports such as `doctor`), and refuses a `writeFileAtomic` or `writeFileAtomicGuarded` of a marshalled `Config` outside `writeLocalConfig` and its allowlist (R28).
+- Files: `internal/cli/update_repo_records.go`, `internal/cli/chain.go`, `internal/cli/project_enroll_converge.go`, `internal/cli/init_orchestrator_stage.go`, `internal/cli/agentview_sources_test.go` (new, labelled).
+- Interfaces: consumes M5c's loader.
+- Tests: `TestEveryStageReadGoesThroughTheLoader`, `TestAgentEnrolmentReadsThePull`.
+- Command: `go test ./internal/cli/ -run 'TestEveryStageReadGoesThroughTheLoader|TestAgentEnrolmentReadsThePull' -count=1`.
+- Red step: `TestEveryStageReadGoesThroughTheLoader` fails: four readers load the file directly.
+- Depends on: M5c (the loader), UL4 (one file each, `chain.go` and `project_enroll_converge.go`).
+- Commit: `agent sessions: every stage reads the pulled view (D4105, R28)`.
+- Reviewer tier: standard.
+
 ### M6: publish-merge and history docs (tier small)
 - Acceptance: `docs/project-layer.md` §7 and §8 describe the merging publish, the new `config` commands and the metadata; `docs/shared-config/spec.md` §1 and §13 say the project document (R13) supersedes the local-wins rule and the first two limits; the `working` skill names `config status` and `config pull`; a test pins that `config list --json` lists the same installations before and after a publish and a pull.
 - Files: `docs/project-layer.md`, `docs/shared-config/spec.md`, `plugin/skills/working/SKILL.md`, `internal/cli/docs_project_config_publishing_test.go` (new, labelled).
 - Tests: `TestDocsProjectConfigPublishing`, `TestConfigListUnchangedByPublishing`, and the plugin's skill tests.
 - Command: `go test ./internal/cli/ -run 'Docs|TestConfigListUnchanged' -count=1 && go test ./plugin/... -count=1`.
 - Red step: `TestDocsProjectConfigPublishing` fails until the sentences exist.
-- Depends on: M4, M5b, M7, CH3 (documents them).
+- Depends on: M4, M5b, M5c, M7, CH3 (documents them).
 - Commit: `docs: publishing the project config`.
 - Reviewer tier: opus (a plugin skill).
 
@@ -325,8 +347,8 @@ Point, don't restate: `CLAUDE.md`, `.claude/rules/tests.md`, `.claude/rules/cred
 | 1 | M2, M3, UL1 |
 | 2 | M4, M7, UL2, UL3, CH1, GM1 |
 | 3 | M5, UL4, CH2, GM2 |
-| 4 | M5b, CH3, GM3, GM4, K1 |
-| 5 | M6, GM5 |
+| 4 | M5b, M5c, CH3, GM3, GM4, K1 |
+| 5 | M5d, M6, GM5 |
 
 Critical path (6 tasks): B1 → M2 → CH1 → CH2 → CH3 → M6. It is sequential for two reasons: CH1
 writes the same publishers M2 and M3 write, and M4, CH2 and CH3 all register commands in one file,
@@ -358,6 +380,8 @@ writes the same publishers M2 and M3 write, and M4, CH2 and CH3 all register com
 | `internal/cli/sharedcfg.go` | M3 (1), M7 (2) |
 | `internal/cli/init_policy_publish.go` | M3 (1), GM1 (2), M5b (4) |
 | `internal/cli/project_cmd.go` | UL3 (2), M5b (4) |
+| `internal/cli/image_refresh.go` | UL4 (3), M5c (4) |
+| `internal/cli/chain.go` and `project_enroll_converge.go` | UL4 (3), M5d (5) |
 | `internal/cli/managed_test.go` | M3 (1), M5 (3), M5b (4) |
 | `scripts/live-checks/lib/fugaro-surface.tsv` | generated: M2, M4, UL1, UL3, CH1, CH2, CH3 regenerate it; a conflict is resolved by regenerating, and it is left out of the graph's footprints (§1) |
 | `internal/localcfg/localcfg.go` | M3 (1), GM1 (2) |
@@ -373,10 +397,10 @@ writes the same publishers M2 and M3 write, and M4, CH2 and CH3 all register com
 
 ### What the graph read reports
 
-`fugaro plan graph --plan docs/project-config-publishing/implementation-plan.md` reads 23 tasks in six
+`fugaro plan graph --plan docs/project-config-publishing/implementation-plan.md` reads 25 tasks in six
 levels with no refusal, and prints:
 
-`ready in 486–2037 min, no history yet for 14 tasks (23 tasks; tiers for 9, seeds for 14; from the cached history of 2026-11-22 07:25 UTC)`
+`ready in 486–2037 min, no history yet for 15 tasks (25 tasks; tiers for 10, seeds for 15; from the cached history of 2026-11-22 07:25 UTC)`
 
 That line is informational and reserves no budget: it is what the tiers and this machine's cached
 history predict, and it moves as runs finish.
@@ -404,6 +428,6 @@ installation, never `belong`; no agent runs any step of them. K1 writes 1180 and
 
 ## 8. Number of runs and worst case
 
-23 tasks, so 23 runs if each lands in one, plus the independent reviews the plan names (M0, M2, M3, M7, GM1
+25 tasks, so 25 runs if each lands in one, plus the independent reviews the plan names (M0, M2, M3, M7, GM1
 and every git-mirror task). The worst case is the estimate's upper bound in §5; it is a prediction,
 not a budget, and the gateway's cap per run still governs each one.

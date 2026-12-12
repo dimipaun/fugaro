@@ -333,10 +333,19 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   `settings` writes, `userSave`, restore, the update migrations, `optProjectIn`) edit the file's own
   bytes key by key or re-read it first, so they keep the agent's members already; a source test
   refuses a `writeFileAtomic` of a marshalled `Config` outside `writeLocalConfig` and a named
-  allowlist. The three places that reload the engine from the file (`writeConfig`'s `*lc = *fresh`,
-  `recordBatchBlock`'s `s.e.lc = &next`, `imagesStage.record`'s `s.e.lc = &engine`) keep the pulled
-  view and take only their stage's members. The pulled view goes in at `initRun.setProject`, which
-  every converge calls with its config before building its engine. With no document published yet (the first update of this release,
+  allowlist. The reads are closed the same way, by one seam rather than a list (rounds 9 to 11 each found
+  another reader): in an agent session every read of `<project>.yaml` in `internal/cli` that feeds a
+  stage goes through one loader that overlays the last pulled project keys; a source test refuses
+  `localcfg.Load` of the project file elsewhere in `internal/cli`, with a named allowlist for the
+  writers that re-read the file to edit it key by key (they must see the file) and for read-only
+  reports such as `doctor`. Known readers it moves: `initRun.setProject` (every converge door, before
+  its engine; it gains a context for the bucket read), the image refresh's reload step
+  (`image_refresh_steps.go`, used as a stage inside `update`) and its door's preflight
+  (`refreshPreflight`, before `setProject`), `convergeSharedEnrolments`' reload, `chainApply` and
+  enrolment's reloads. The engine reloads from a write (`writeConfig`'s `*lc, old = *fresh, cur` and
+  later `*lc = next`, `recordBatchBlock`'s `s.e.lc = &next`, `imagesStage.record`'s
+  `s.e.lc = &engine`) keep the pulled view and take only their stage's members. The source test on
+  writes matches `writeFileAtomic` and `writeFileAtomicGuarded`. With no document published yet (the first update of this release,
   before the owner's own run) or on a backend with no generations (R17), an agent session's converge
   reads the file as today, builds the node from it, and says in one line that the owner's own
   `fugaro update` creates the document.
