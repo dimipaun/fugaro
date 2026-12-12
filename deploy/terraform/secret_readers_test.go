@@ -68,13 +68,6 @@ var secretReaderExceptions = []struct {
 			"images/derived/cloudbuild.yaml",
 		},
 	},
-	{
-		id: "E4",
-		keys: []string{
-			"deploy/terraform/gcp/modules/installation/coordinator.tf google_secret_manager_secret_iam_member.coordinator_app_key",
-			"deploy/terraform/gcp/modules/installation/coordinator.tf google_cloud_run_v2_job.coordinator",
-		},
-	},
 	{id: "E6", keys: []string{"internal/backend/gcp/catalog.go"}},
 	{
 		id: "E7",
