@@ -266,11 +266,12 @@ finish() {
   # FAILed row is the installation being wrong (exit 1), and a run whose only
   # unmeasured rows read INFO is one that could not measure everything (exit 2).
   # A FAILed row is NEVER excused by an INFO one beside it.
+  # A here-string, not a pipe: under pipefail grep -q quits early, printf dies of SIGPIPE on a big block and the FAIL reads as no match.
   local hard=no
-  if printf '%s\n' "$facts" | grep -q '|FAIL|'; then hard=yes; fi
+  if grep -q '|FAIL|' <<<"$facts"; then hard=yes; fi
   if [ "$hard" = yes ]; then
     if [ "$status" = 0 ]; then status=1; fi
-  elif printf '%s\n' "$facts" | grep -q '|INFO|'; then
+  elif grep -q '|INFO|' <<<"$facts"; then
     if [ "$status" = 0 ]; then status=2; fi
   fi
   if [ -z "$PRINTED" ]; then
@@ -1295,7 +1296,7 @@ step_served() {
   fi
   fetched=$(audit_fetched "$lines" "$RUN_ID")
   for id in "$REC_ID_ONE" "$REC_ID_TWO"; do
-    printf '%s\n' "$fetched" | grep -qxF -- "$id" || misses="$misses ${id};"
+    grep -qxF -- "$id" <<<"$fetched" || misses="$misses ${id};"
   done
   if [ -n "$misses" ]; then
     fact served FAIL "the run (${RUN_ID}) of ${REPO} finished on a job that mounts neither variable, and the service's own lines for it do NOT name every container ${REPO}'s record names:${misses:0:400} the workflow-secret lines it has name $(printf '%s\n' "$fetched" | tr '\n' ' ' | sed 's/ *$//'). The service audits the container a workflow secret was READ from, with purpose workflow-secret (internal/credsvc/audit.go), so a container the record names that no line names is a value the run did not fetch from it — and its verify demands both values, so either it was served one from somewhere else (its job still holds one: see the no-mounts row) or this run is not the fetch this row reads. Read the run's own lines and ${REPO}'s record, then this check again"
@@ -1347,17 +1348,17 @@ step_other() {
     return 0
   fi
   names=$(reader wfs "$SCRATCH/wfs-$key.json")
-  if printf '%s\n' "$names" | grep -q "^workflow=[^|]*|$ENV_ONE|"; then
+  if grep -q "^workflow=[^|]*|$ENV_ONE|" <<<"$names"; then
     bad="$bad its record names a row for ${ENV_ONE};"
   fi
-  if printf '%s\n' "$got" | grep -qE "^(mount|present)=$ENV_ONE\|"; then
+  if grep -qE "^(mount|present)=$ENV_ONE\|" <<<"$got"; then
     bad="$bad one of its jobs carries ${ENV_ONE} at all;"
   fi
   if [ -n "$REC_ID_ONE" ]; then
-    if printf '%s\n' "$names" | grep -qF "|$REC_ID_ONE"; then
+    if grep -qF "|$REC_ID_ONE" <<<"$names"; then
       bad="$bad its record names the container ${REC_ID_ONE}, which is ${REPO}'s;"
     fi
-    if printf '%s\n' "$got" | grep -qF "|$REC_ID_ONE|"; then
+    if grep -qF "|$REC_ID_ONE|" <<<"$got"; then
       bad="$bad one of its jobs is fed a value from ${REC_ID_ONE}, which is ${REPO}'s;"
     fi
   fi
