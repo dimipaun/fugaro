@@ -11,7 +11,8 @@ import (
 )
 
 // TestEveryRunReachesTheService: whatever job a launch lands on, an installed
-// service's address is on it (G11, R1); a review's comes from its deployment.
+// service's address is on it (G11, R1); a deployed review-only job's comes from
+// its deployment, a profile job's review is told like any run on one.
 func TestEveryRunReachesTheService(t *testing.T) {
 	url := envCredentialsServiceURL + "=" + launchCredsURL
 	lc := &localcfg.Config{
@@ -25,8 +26,19 @@ func TestEveryRunReachesTheService(t *testing.T) {
 			t.Errorf("%s: env = %v, want it to start with %s", name, got, url)
 		}
 	}
-	if got := credentialsServiceLaunchEnv(lc, "standard", "acme/app", "", true); got != nil {
-		t.Errorf("review: env = %v, want none (its deployment carries the address)", got)
+	for name, c := range map[string]struct {
+		job  *launchProjectJob
+		want bool
+	}{
+		"review on a profile job":         {&launchProjectJob{Profile: "standard", ProfileJob: true}, true},
+		"review on a deployed review job": {&launchProjectJob{Profile: "standard"}, false},
+		"review with no job":              {nil, false},
+	} {
+		deployed := reviewOnDeployedJob(true, c.job)
+		got := credentialsServiceLaunchEnv(lc, "standard", "acme/app", "", deployed)
+		if (len(got) == 0) != deployed || deployed == c.want {
+			t.Errorf("%s: deployed = %v, env = %v; a profile job's review carries the address, a deployed review job's own deployment does", name, deployed, got)
+		}
 	}
 	if got := credentialsServiceLaunchEnv(&localcfg.Config{}, "standard", "acme/app", "", false); slices.Contains(got, url) {
 		t.Errorf("no installed service: env = %v", got)
