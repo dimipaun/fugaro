@@ -362,6 +362,7 @@
      "internal/cli/config_publish.go",
      "internal/cli/projectcfg_publish.go",
      "internal/apply/steps.go",
+     "internal/cli/apply.go",
      "internal/cli/config_mirror_test.go"
     ]
    }
@@ -380,8 +381,9 @@
      "website/content/security.md",
      "docs/credentials-service/*.md",
      "docs/gcp-live-checklist.md",
-     "scripts/live-checks/check-1182.sh",
-     "scripts/live-checks/check-1182_test.sh"
+     "scripts/live-checks/check1182.sh",
+     "scripts/live-checks/check1182_test.sh",
+     "scripts/live_checks_test.go"
     ]
    }
   },
@@ -396,10 +398,11 @@
     "prediction": true,
     "paths": [
      "docs/gcp-live-checklist.md",
-     "scripts/live-checks/check-1180.sh",
-     "scripts/live-checks/check-1181.sh",
-     "scripts/live-checks/check-1180_test.sh",
-     "scripts/live-checks/check-1181_test.sh"
+     "scripts/live-checks/check1180.sh",
+     "scripts/live-checks/check1181.sh",
+     "scripts/live-checks/check1180_test.sh",
+     "scripts/live-checks/check1181_test.sh",
+     "scripts/live_checks_test.go"
     ]
    }
   }
@@ -569,6 +572,11 @@
    "task": "GM4",
    "needs": "GM2",
    "reason": "calls the act's client"
+  },
+  {
+   "task": "GM4",
+   "needs": "UL2",
+   "reason": "one file: apply.go"
   },
   {
    "task": "GM4",

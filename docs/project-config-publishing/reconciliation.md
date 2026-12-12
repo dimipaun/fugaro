@@ -230,8 +230,13 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   folds a version-1 or -2 document's legacy lists (`foldLegacyLists`, `foldLegacyMemberAccounts`), so a
   smaller number would turn operators into admins), read by its own parse: unknown top-level keys are split off first (`localcfg.Parse`
   decodes with `KnownFields(true)`), then `localcfg.Parse`, the shape checks of `checkSharedNode`,
-  and all six anchor checks `ParseShared` runs (name, GCP project, runs bucket, registry host, log
-  view and `image_source`, the fork-ownership binding), without the forbidden-section list. The
+  and every value check `ParseShared` runs (the anchors: name, GCP project, runs bucket, registry
+  host, log view and `image_source`; and the bindings of `base_images.*`, `batch.image`,
+  `batch.boot_image`, `batch.network`, `batch.subnetwork`, `batch.service_account`, `batch.secrets`
+  and `budget.firebase_project` to the project). Dropped are only `sharedForbidden` and the
+  never-published refusals D4101 lifts (`base_branch`, `repos.*.base_branch`,
+  `repos.*.claude_accounts`); each is named in M3. *Round 3's text named six checks; round 4 found the
+  rest, which would otherwise let a published document send teammates' batch VMs to another project.* The
   document is written by teammates' CLIs of other releases, so the split-off keys are carried through
   the merge untouched (CLAUDE.md, "Independent components ignore what they do not
   know"); only a known key with a bad value refuses. `fugaro/config.yaml` keeps its
@@ -243,7 +248,8 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   `fugaro config rollback`; a rollback carries the unknown keys of the generation it restores. The
   batch opt-in fact (R15 of `docs/batch-run-identity/reconciliation.md`) becomes an ordinary key: its explicit writers
   change it as ours, and the merge carries it.
-- **R14. Which `apply` steps take no lease** is an allowlist: the layer and the `policy` step. The
+- **R14. Which `apply` steps take no lease** is an allowlist: the layer, the `policy` step and the
+  `config-mirror` retry (GM4; it changes no infrastructure). The
   project document publishes inside the `policy` step, before the node (local and shared writes already
   owe `policy`, `settings.layerSteps`), so no new step or initflow stage is added; the converge's own
   publish reaches it through `publishSharedWarn` (`internal/cli/sharedcfg.go`). An installation whose
@@ -273,9 +279,16 @@ Build order: `publish-merge` and `update-lease` side by side, then `config-histo
   reads as R13 says.
 - **R22. The lease's helper.** A new `initRun.lockConverge(ctx, lc)` takes the workdir lock and the
   lease together (`lockWorkdirs` takes only a project name and no context). UL2 adds it and moves the
-  doors in `init.go`, `apply` and the write publish to it; UL4 moves `chainApply`, the accounts
-  converge, repos enrolment and `image refresh`, and a source test then refuses any `lockWorkdirs`
+  doors in `init.go` (the repository door's call included), `apply` and the write publish to it; UL4
+  moves `chainApply`, the accounts converge and repos enrolment, and adds it to `image refresh` at its
+  command door only (never as a stage inside a run that holds the lease), and a source test then refuses any `lockWorkdirs`
   call outside the helper.
+- **R23. The layer's executable-key gate after a merge** judges the merged result against the
+  generation it replaces (theirs), so another operator's executable change never refuses an agent's
+  publish of its own keys.
+- **R24. Every shared-config writer moves.** `publishSharedWarn` (the converge) and
+  `publishSharedOptIn` (the batch opt-in written by `internal/cli/backends.go`) both reach the project
+  document; neither calls the union merge after adoption.
 
 ## 7. Open tensions and open items
 
