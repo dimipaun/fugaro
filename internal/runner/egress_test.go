@@ -81,8 +81,12 @@ func (h *egressHarness) connect(t *testing.T, line string) net.Conn {
 	if err != nil {
 		t.Fatalf("dial egress socket: %v", err)
 	}
-	if _, err := c.Write([]byte(line)); err != nil {
-		t.Fatalf("write target line: %v", err)
+	// An empty line is no write at all: a zero-byte write to a connection the
+	// listener has already refused and closed can fail with a broken pipe.
+	if line != "" {
+		if _, err := c.Write([]byte(line)); err != nil {
+			t.Fatalf("write target line: %v", err)
+		}
 	}
 	return c
 }
