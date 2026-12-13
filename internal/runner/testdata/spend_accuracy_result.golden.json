@@ -24,26 +24,26 @@
       }
     }
   ],
-  "cost_usd": 0.004906,
+  "cost_usd": 0.005082,
   "cost": {
-    "model_usd": 0.004906,
+    "model_usd": 0.005082,
     "compute_usd": 0,
     "compute_estimated": false,
-    "total_usd": 0,
+    "total_usd": 0.01,
     "estimate": true,
     "model_basis": "api-list",
     "model_source": "gateway",
     "model_by": {
-      "deepseek/deepseek-v4-flash": 0.004906
+      "deepseek/deepseek-v4-flash": 0.005082
     },
     "route_by": {
-      "openrouter": 0.004906
+      "openrouter": 0.005082
     },
     "reported_usd": 0.0025,
     "reported_by": {
       "deepseek/deepseek-v4-flash": 0.0025
     },
-    "table_lo_usd": 0.00067,
+    "table_lo_usd": 0.00112,
     "table_hi_usd": 0.00392,
     "unreported_calls": 1,
     "model_tokens": {
@@ -64,7 +64,7 @@
       "calls": 3,
       "agents": 0,
       "repeats": 0,
-      "model_usd": 0.004906,
+      "model_usd": 0.005082,
       "model": "deepseek/deepseek-v4-flash"
     },
     {
@@ -105,7 +105,7 @@
     "generation": 3,
     "applied": true
   },
-  "config_sha256": "9dd01838e7be47dba6039926c72d80ce26ceeb1133c92224b06040d8c2c8ed0c",
+  "config_sha256": "0365c89377bf28066910003ec20b7d9776351df49b552c9a43ff04d5218840d7",
   "changed_files": {
     "paths": [
       "feature.txt"

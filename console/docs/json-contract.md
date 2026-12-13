@@ -1295,7 +1295,7 @@ anything, like every command that opens the cloud.
 in `printSecrets`, not an object with a wrapper key. Each element is
 `secretEntry`: `name`° (the logical name, from the
 `fugaro_secret` label), `scope`° (`repo` / `project` / a project secret with a
-repo override), `allowed`° (`[]string`, `--project-wide` only), `missing`° (`true` on a name a job of the repository needs that has no enabled version — `--repo` only; such a row has an empty `id` and no `created`), `unchecked`° (`true` on a required git credential whose bundle could not be read here — the row is neither stored nor missing as far as this listing knows, its `MISSING` cell reads `not checked`, and it has an empty `id` and no `created`), and the
+repo override), `allowed`° (`[]string`, `--project-wide` only), `missing`° (`true` on a name a job of the repository needs that has no enabled version — `--repo` only; such a row has an empty `id` and no `created`), `unchecked`° (`true` on a required git credential whose bundle could not be read here: neither stored nor missing; same row shape), and the
 embedded **`gcp.SecretInfo`**, whose own
 JSON keys are `id`, `created` (RFC 3339), `labels`°, `versions` (the count of
 versions not destroyed) and `latest`° (the newest enabled version, if any) —

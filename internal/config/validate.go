@@ -101,12 +101,13 @@ func Validate(c *Config) []Problem {
 	add := func(path, format string, args ...any) {
 		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
 	}
-	// The loader already lifted every supported version to CurrentVersion and
-	// refused a newer file (D3422), so this rule is the one that speaks for a
-	// file no release supports any more — and for a config built in Go rather
-	// than read from a file.
-	if c.Version != CurrentVersion {
-		add("version", "must be %d", OldestVersion())
+	// The loader lifted or left the file as this release reads it and refused
+	// a newer one (D3422), so this rule is the one that speaks for a file no
+	// release supports any more — and for a config built in Go rather than read
+	// from a file. It accepts every supported version, not only the newest: a
+	// v1 file still reads (F8), so a config built from one is valid.
+	if !supportedVersion(c.Version) {
+		add("version", "must be one of %s", supportedVersionList())
 	}
 	switch {
 	case c.Project == "":
@@ -790,6 +791,41 @@ func validateFollowup(provider string, f Followup) []Problem {
 	return ps
 }
 
+// ValidFollowupID reports whether id is a trusted-account ID in a form some
+// provider accepts: GitHub's numeric user ID or Bitbucket's account_id. A
+// project-wide trusted list is written without a provider in hand — one list
+// serves every repository of the installation — so an entry is held only to
+// "valid somewhere", and the runner keeps the entries matching the
+// repository's own provider (R2).
+func ValidFollowupID(id string) bool {
+	return githubUserIDRE.MatchString(id) || bitbucketIDRE.MatchString(id)
+}
+
+// ValidateFollowupIDs reports the problems of a trusted list written without a
+// provider in hand, each at p+"[i]": every entry must pass ValidFollowupID and
+// no ID may be listed twice. The refusal names both formats, because which one
+// applies is the repository's provider's answer and the list is written before
+// it is known (R2). It is the one rule the local config's loader and the
+// policy node's decoder share, so a value the owner writes and the value a run
+// reads cannot disagree about what an entry is.
+func ValidateFollowupIDs(p string, ids []string) []Problem {
+	var ps []Problem
+	seen := map[string]bool{}
+	for i, id := range ids {
+		at := fmt.Sprintf("%s[%d]", p, i)
+		switch {
+		case strings.TrimSpace(id) == "":
+			ps = append(ps, Problem{Path: at, Message: "must not be empty"})
+		case seen[id]:
+			ps = append(ps, Problem{Path: at, Message: fmt.Sprintf("%q is listed twice", id)})
+		case !ValidFollowupID(id):
+			ps = append(ps, Problem{Path: at, Message: fmt.Sprintf("%q is not an account ID: write a GitHub numeric user ID (1 to 20 digits, no leading zero) or a Bitbucket account_id (such as 557058:00000000-0000-0000-0000-000000000001, or 24 hex digits)", id)})
+		}
+		seen[id] = true
+	}
+	return ps
+}
+
 // checkDockerfile reports a workflow's repository Dockerfile if it is
 // missing or breaks the derived-image contract (LintDockerfile).
 func checkDockerfile(p, root string, w Workflow) []Problem {
@@ -832,13 +868,15 @@ func Check(c *Config, root string) []Problem {
 		case w.BaseKind() == BaseKind:
 			ps = append(ps, checkBaseWorkflow(p, root, w)...)
 		}
-		for _, cmd := range []struct{ path, value string }{
-			{p + ".commands.build", w.Commands.Build},
-			{p + ".commands.test", w.Commands.Test},
-		} {
-			fields := strings.Fields(cmd.value)
-			if len(fields) > 0 && strings.HasPrefix(fields[0], "./") {
-				mustExist(cmd.path, fields[0])
+		// Every item of build and test, not the joined text: at version 2 the
+		// join's own first word is only the first item's, so a ./script a later
+		// item names would go unchecked (F7).
+		for _, key := range []string{"build", "test"} {
+			for _, item := range w.Commands.Items(key) {
+				fields := strings.Fields(item)
+				if len(fields) > 0 && strings.HasPrefix(fields[0], "./") {
+					mustExist(p+".commands."+key, fields[0])
+				}
 			}
 		}
 	}

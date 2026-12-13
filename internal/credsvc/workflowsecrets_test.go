@@ -1287,6 +1287,60 @@ func TestWorkflowSecretsV2RefusesAnUnlistedRepository(t *testing.T) {
 	})
 }
 
+// TestV2ServesAnAdmittedNameTheFileDoesNotDeclare is R7's red step: version 2 no
+// longer reads the repository's own fugaro.yaml, so the project record's rule is
+// the whole gate. Under D3459 the file was a second bound, and a call naming a
+// name the file did not declare was refused with ErrorWorkflowSecretNotAllowed
+// even when the record admitted it.
+//
+// The file here is REACHABLE and declares a DIFFERENT name (one the record does
+// not admit), which is what makes this the old bound and not the record: the call
+// names the admitted name and is served it, and the file is never read.
+func TestV2ServesAnAdmittedNameTheFileDoesNotDeclare(t *testing.T) {
+	f := newWorkflowSvc(t)
+	f.files.unreachable = false
+	f.files.yaml = map[string][]byte{testRepo: repoYAML(testWorkflow, testWorkflowEnv, testOtherName)}
+	resp, body := f.fetchV2(t, testSharedName)
+	ans := served(t, "a version-2 call naming an admitted secret the file does not declare", resp, body)
+	if ans.Name != testSharedName || ans.Value != f.sharedValue {
+		t.Errorf("the answer is %+v, want the admitted name and the project container's value", ans)
+	}
+	if len(f.files.reads) != 0 {
+		t.Errorf("the repository's own file was read %v; version 2 gates on the record alone (R7)", f.files.reads)
+	}
+}
+
+// TestV2RefusesANameTheRuleLeavesOut is the other half of R7: with the file gone
+// the record's rule is the ONLY gate, so a name it does not admit the calling
+// repository to is refused with the code the runner reads to print the fix — and
+// the refusal is made before any container or marker is touched.
+func TestV2RefusesANameTheRuleLeavesOut(t *testing.T) {
+	f := newWorkflowSvc(t)
+	resp, body := f.fetchV2(t, testOtherName)
+	assertRefusedV2(t, "a name the project record does not admit", resp, body, f.svc, f.workflowReads, StatusUnverified, 1, ErrorWorkflowSecretNotAllowed)
+	if e := refusal(t, resp.StatusCode, body); !strings.Contains(e.Message, "fugaro secrets allow") {
+		t.Errorf("the refusal does not name the fix a person runs: %q", e.Message)
+	}
+	if len(f.files.reads) != 0 {
+		t.Errorf("the repository's own file was read %v; version 2 reads no file (R7)", f.files.reads)
+	}
+}
+
+// TestV2NeverReadsTheRepositoryFile pins R7's first clause directly: even with
+// the repository's file reachable and declaring the very name the call asks for,
+// a version-2 call reads no file at all — the container and the marker are read
+// and the file is not.
+func TestV2NeverReadsTheRepositoryFile(t *testing.T) {
+	f := newWorkflowSvc(t)
+	f.files.unreachable = false
+	f.files.yaml = map[string][]byte{testRepo: repoYAML(testWorkflow, testWorkflowEnv, testSharedName)}
+	resp, body := f.fetchV2(t, testSharedName)
+	served(t, "a version-2 call with a reachable repository file", resp, body)
+	if len(f.files.reads) != 0 {
+		t.Errorf("the repository's own file was read %v; version 2 gates on the record alone (R7)", f.files.reads)
+	}
+}
+
 // TestWorkflowSecretsV2RefusesAnUnmarkedContainer is G2's half of the fence
 // (F18): the record admits the repository and the container is there, but it
 // carries no workflow-secret marker, so it is the project's own credential of
@@ -1601,15 +1655,15 @@ func TestWorkflowSecretsRepoFromRunToken(t *testing.T) {
 	}
 }
 
-// TestWorkflowSecretsBoundedByAllowList is D3459's third clause: a name the
-// repository's own file declares is still bounded by the project's `secrets
-// allow` record and by the marker, exactly as a version-2 call is (F13, D3328,
-// D3333).
+// TestWorkflowSecretsBoundedByAllowList is D3459's third clause for VERSION 1: a
+// name the repository's own file declares is still bounded by the project's
+// `secrets allow` record and by the marker (F13, D3328, D3333).
 //
 // The file is the repository's own text and it is still not a grant: a file that
 // declares a name the owner's record does not admit this repository to is refused
 // with the command that fixes it, and a container with no marker is refused
-// rather than read.
+// rather than read. Version 2 reads no file and the record's rule is its whole
+// gate (R7); the version-2 truth is TestV2ServesAnAdmittedNameTheFileDoesNotDeclare.
 func TestWorkflowSecretsBoundedByAllowList(t *testing.T) {
 	t.Run("a name the record admits another repository to", func(t *testing.T) {
 		f := newWorkflowSvc(t)
@@ -1631,17 +1685,6 @@ func TestWorkflowSecretsBoundedByAllowList(t *testing.T) {
 		resp, body := f.fetchApp(t, testWorkflowEnv, testAppID)
 		assertRefused(t, "a file that declares a name whose container carries no marker",
 			resp, body, f.svc, f.workflowReads, 1, ErrorWorkflowSecretUnmarked)
-	})
-	t.Run("a version-2 call names a secret the file does not declare", func(t *testing.T) {
-		f := newWorkflowSvc(t)
-		f.files.unreachable = false
-		f.files.yaml = map[string][]byte{testRepo: repoYAML(testWorkflow, testWorkflowEnv, testOtherName)}
-		resp, body := f.fetchV2App(t, testSharedName, testAppID)
-		// The refusal is the one answer the runner falls back to version 1 on
-		// (workflowsecrets.go's header), so a name the file does not declare is
-		// refused with it rather than served.
-		assertRefusedV2(t, "a version-2 call naming a secret the repository's own file does not declare",
-			resp, body, f.svc, f.workflowReads, http.StatusForbidden, 1, ErrorWorkflowSecretNotAllowed)
 	})
 }
 
