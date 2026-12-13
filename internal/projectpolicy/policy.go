@@ -743,6 +743,29 @@ type Policy struct {
 	// this key existed.
 	ImageServices ImageServices `json:"image_services,omitempty"`
 
+	// ImageEgress is the hosts a fenced command of a run on each catalog
+	// entry's image may reach (F6, R1): the entry's own list, keyed by the
+	// entry's name, which the runner reads to set up the fence's hosts file and
+	// relay. It mirrors ImageServices above, down to its reason for being a key
+	// of its own.
+	//
+	// It is a key of its own BESIDE the catalog and not a member of an entry,
+	// and that is F6's answer rather than a spelling choice: the image_catalog
+	// block decodes strictly (catalogEntryMembers, DisallowUnknownFields), so a
+	// member added inside an entry makes a reader of the release behind refuse
+	// the WHOLE node — and a node is re-read while runs are in flight (the
+	// credentials service reads it per model call), so that refusal stops runs
+	// the update promised to leave alone. Every unknown key at this level is
+	// listed in UnknownKeys and tolerated (P8), so an older reader reads
+	// everything it understands and goes on. The member is published from the
+	// catalog's entries by the publisher (ImageEgressFromCatalog), which is
+	// where the two spellings are kept in step.
+	//
+	// A map with no entry is nil, so a project whose catalog declares no host
+	// writes no member and its node is byte for byte what it was before this
+	// key existed.
+	ImageEgress ImageEgress `json:"image_egress,omitempty"`
+
 	// ImageScanAllow is the project's allowance list for the image leak scan
 	// (issue #5146): the path patterns a catalog build's scan excuses for a
 	// named scan rule, so a public sample a dependency ships does not refuse
@@ -961,6 +984,10 @@ var knownTopLevelKeys = map[string]bool{
 	// the release behind lists the new one in UnknownKeys and reads the rest
 	// of the policy (R4).
 	"repo_images": true, "image_map": true, "bake_repos": true, "image_services": true,
+	// The hosts a fenced command of a run may reach (F6, R1): a top-level key
+	// beside the catalog, for the reason image_services is one — a reader of the
+	// release behind lists it in UnknownKeys and reads the rest of the node.
+	"image_egress": true,
 	// The leak scan's allowance list (issue #5146): a top-level key beside the
 	// catalog, for the reason image_services is one — a reader of the release
 	// behind lists it in UnknownKeys and reads the rest of the node.
@@ -2729,6 +2756,17 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			p.ImageServices = nil
 		}
 	}
+	if eraw, ok := doc["image_egress"]; ok && !IsNull(eraw) {
+		if err := json.Unmarshal(eraw, &p.ImageEgress); err != nil {
+			return nil, true, fmt.Errorf("projectpolicy: image_egress: %w", err)
+		}
+		if err := ValidImageEgress(p.ImageEgress); err != nil {
+			return nil, true, err
+		}
+		if len(p.ImageEgress) == 0 {
+			p.ImageEgress = nil
+		}
+	}
 	if araw, ok := doc["image_scan_allow"]; ok && !IsNull(araw) {
 		if err := json.Unmarshal(araw, &p.ImageScanAllow); err != nil {
 			return nil, true, fmt.Errorf("projectpolicy: image_scan_allow: %w", err)
@@ -3224,6 +3262,88 @@ func ValidImageServices(m map[string][]string) error {
 				return fmt.Errorf("%s: a service is named twice: the list is written as the environment value a run hands the services script, and a name written twice reads as two services there", at)
 			}
 			seen[s] = true
+		}
+	}
+	return nil
+}
+
+// ImageEgress is the image_egress block of a policy: the hosts a fenced command
+// of a run on a catalog entry's image may reach, keyed by the entry's name (F6,
+// R1). It is what the runner reads to set up the fence's hosts file and relay,
+// and the entry's own list is its only source — a repository's text never adds
+// one.
+//
+// Its keys are catalog entry names, which are 1 to 40 of a-z, 0-9 and '-' and
+// so are RTDB keys as they stand (no "/", no "$", no ".", the characters that
+// would need the escape image_map's repository names do). The block is an
+// object on the node and a map here, and both spellings are the entry's name.
+//
+// A written entry names at least one host: the operator who wrote one believes
+// the entry's image needs a way out, and an empty list is what a project that
+// declares none says by writing no member at all — ImageServices' rule.
+type ImageEgress map[string][]string
+
+// EgressFor returns the hosts a fenced command of a run on the entry's image
+// may reach, nil when the node names none for it. It is a method rather than
+// the map read so that a nil policy, and a node with no image_egress member,
+// answer the same thing: no entry reaches anything this policy says.
+func (p *Policy) EgressFor(entry string) []string {
+	if p == nil {
+		return nil
+	}
+	return p.ImageEgress[entry]
+}
+
+// ImageEgressFromCatalog derives the image_egress block from a project's
+// catalog (F6): one member per entry that declares egress, under the entry's
+// own name. The catalog is where an entry's egress is written — the only
+// document that can carry it, since an entry member on the node is what F6
+// refuses — so this is the one derivation the publisher's node build and the
+// drift comparison both call, and the two cannot disagree about which entries
+// the node names.
+//
+// A catalog with no entry declaring egress derives nil, which omitempty drops:
+// the node of a project whose catalog declares none is byte for byte what it
+// was before this key existed.
+func ImageEgressFromCatalog(c *config.Catalog) ImageEgress {
+	if c == nil {
+		return nil
+	}
+	var out ImageEgress
+	for _, e := range c.Entries {
+		if len(e.Egress) == 0 {
+			continue
+		}
+		if out == nil {
+			out = ImageEgress{}
+		}
+		out[e.Name] = slices.Clone(e.Egress)
+	}
+	return out
+}
+
+// ValidImageEgress checks the image_egress block, entry by entry: each key the
+// name of a catalog entry, and each list a non-empty set of the host[:port]
+// targets R1 allows.
+//
+// Each half is checked on the node and not only where the block is written, for
+// the reason ValidImageServices checks both: the node is what a run reads, and
+// a target this reader took on trust is a value the fence would hand its hosts
+// file and relay — a wildcard or an IP literal the loader refuses where the
+// owner writes it, but a hand-edited node could carry. The shape is
+// config.ValidEgress's, so the two spellings cannot drift.
+func ValidImageEgress(m map[string][]string) error {
+	for _, entry := range sortedStringKeys(m) {
+		at := fmt.Sprintf("projectpolicy: image_egress[%s]", entry)
+		if !config.ValidCatalogName(entry) {
+			return fmt.Errorf("%s: %s", at, config.CatalogNameMessage)
+		}
+		egress := m[entry]
+		if len(egress) == 0 {
+			return fmt.Errorf("%s: a written entry names at least one host; an entry whose image reaches nothing writes no member at all", at)
+		}
+		if !config.ValidEgress(egress) {
+			return fmt.Errorf("%s: every target must be a lower-case DNS name, optionally with a port of 1 to 65535, with no wildcard and no IP literal: the fence's hosts file and relay carry each one", at)
 		}
 	}
 	return nil

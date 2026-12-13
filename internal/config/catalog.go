@@ -392,6 +392,24 @@ var ServiceNames = []string{"postgres", "redis", "firebase"}
 // declare.
 func ValidServiceName(name string) bool { return slices.Contains(ServiceNames, name) }
 
+// ValidEgress reports whether an egress list is one a fenced run may be handed
+// (R1): at most maxCatalogEgress targets, each a host or host:port the fence
+// relay carries. It is the exported half of validateCatalogEgress, so a reader
+// of a published node (projectpolicy.ValidImageEgress) holds the block to the
+// same rule the loader applies where the owner writes it, and the two cannot
+// drift.
+func ValidEgress(egress []string) bool {
+	if len(egress) > maxCatalogEgress {
+		return false
+	}
+	for _, e := range egress {
+		if egressTargetMessage(e) != "" {
+			return false
+		}
+	}
+	return true
+}
+
 // serviceNameMessage is the refusal of a name outside ServiceNames. It does
 // not repeat the name, for the reason catalogTagMessage does not: a refusal
 // that echoed one would put whatever it holds, an escape sequence among it,
