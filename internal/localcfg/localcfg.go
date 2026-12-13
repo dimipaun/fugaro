@@ -406,8 +406,9 @@ type Config struct {
 	// (docs/engines, D4120), and Engine is its pick of one for the project's
 	// repositories (D4124). They are config.Engines and config.LayerEngine, the
 	// types the project layer's defaults.engines and defaults.engine are
-	// decoded into, so a catalog written here is the catalog published there
-	// and is held to the same rules (ValidateEngines, asked at load below).
+	// decoded into, so a catalog written here is the catalog published there.
+	// The load below asks neither of them a rule yet: the catalog's are T1's
+	// (config.ValidateEngines), which is not in the tree.
 	//
 	// They belong here for the grades' reason: an engine is a block of exact
 	// model IDs, which is a model choice, and this machine's file is where the

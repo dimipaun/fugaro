@@ -50,11 +50,11 @@ const (
 )
 
 // Sources is every value a resolution's From may take. It is the closed set one
-// place names, and every reader of a resolution checks against it — a run
-// record is an object the job can write, so internal/runstore bounds a `from`
-// read back by this list rather than by one of its own that would drift from it
-// the day a rank is added. The values are in no rank order: each Source
-// constant says the rank it names.
+// place names, so that a reader of a resolution checks against it rather than
+// against a list of its own that would drift from it the day a rank is added: a
+// run record is an object the job can write, and B3's internal/runstore bounds
+// the `from` it reads back by this list. The values are in no rank order: each
+// Source constant says the rank it names.
 var Sources = []Source{FromDefault, FromProject, FromArea, FromRepo, FromRequest, FromCarried}
 
 // Known reports whether s is a rank a resolution may name.

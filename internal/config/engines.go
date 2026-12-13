@@ -24,8 +24,8 @@ type Engine struct {
 	Description string `yaml:"description,omitempty"`
 	// Extends names the engine every craft this one leaves out inherits from,
 	// one level only (D4120): an engine that extends an engine that extends one
-	// is refused (ValidateEngines), because a chain is a catalog nobody can
-	// read a craft's model off.
+	// is refused (T1's ValidateEngines), because a chain is a catalog nobody
+	// can read a craft's model off.
 	Extends string `yaml:"extends,omitempty"`
 	// Crafts are the models this engine runs, by craft name. The set is closed
 	// (config.CraftNames) and a craft holds a model only: an `access` is
