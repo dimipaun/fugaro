@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	yaml "gopkg.in/yaml.v3"
 
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
@@ -3731,5 +3733,104 @@ func TestPublishAdmitsAPoolOfOneNamedAfterItsCredential(t *testing.T) {
 	}
 	if len(p.CraftPools) != 1 || p.CraftPools[0].Name != "team-a" || !slices.Equal(p.CraftPools[0].Members, []string{"team-a"}) {
 		t.Errorf("craft_pools = %+v, want the pool of one", p.CraftPools)
+	}
+}
+
+// TestUpdateDriftNamesFollowup: `fugaro update` is the one command that brings
+// an installation forward, so the node learns the owner's block from this stage
+// and nowhere else — a config that states it where the node does not carry it is
+// the gap the stage exists to close (R12, R13). A config silent about the key is
+// no difference (the node's value is kept), and a node that already carries the
+// file's block is no difference either.
+func TestUpdateDriftNamesFollowup(t *testing.T) {
+	lc := &localcfg.Config{
+		Budget:   &localcfg.Budget{Mode: "enforce", PerRunUSD: 5},
+		Followup: &config.Followup{Trusted: []string{followupLocalTrusted}},
+	}
+	node := &projectpolicy.Policy{Budget: projectpolicy.Budget{Mode: "enforce", PerRunUSD: 5}}
+	names := func() []string {
+		var got []string
+		for _, d := range policyConfigDrift(lc, node, nil) {
+			got = append(got, d.Member)
+		}
+		return got
+	}
+	if got := names(); !slices.Contains(got, "followup") {
+		t.Errorf("policyConfigDrift = %v, want a followup row: the file states what the node does not carry", got)
+	}
+	node.Followup = &config.Followup{Trusted: []string{followupLocalTrusted}}
+	if got := names(); slices.Contains(got, "followup") {
+		t.Errorf("policyConfigDrift = %v, want no followup row: the node carries what the file states", got)
+	}
+	lc.Followup = nil
+	if got := names(); slices.Contains(got, "followup") {
+		t.Errorf("policyConfigDrift = %v, want no followup row: a config silent about the key keeps the node's", got)
+	}
+}
+
+// TestUpdateInAnAgentSessionRefusesAWidenedFollowup is R12: `fugaro update` is a
+// path around D4031 unless its policy stage refuses the widening too. The gate
+// is admitted here — the reading of a managed project whose gate judged the
+// document and admitted it — and the refusal is still the session's own, asked
+// beside the gate rather than by it, exactly as the grant case is
+// (TestReconcileRefusesInAnAgentSession). The publish a session queues in the
+// local file is the owner's own next `fugaro update`, never the session's.
+//
+// It is a loosening and not a grant, so the door that waives the typed name for
+// a grant does not waive this: the widening must not be the one the owner never
+// answers for.
+func TestUpdateInAnAgentSessionRefusesAWidenedFollowup(t *testing.T) {
+	f := newProjectFixture(t, "")
+	reconciledNode(t, f)
+	before := reconciledMembers(t, f)
+	rewriteProjectConfig(t, f, "followup:\n  trusted: [\""+followupLocalTrusted+"\"]\n")
+	h := newMigrationRig(t, f, &initOptions{}).managedGate()
+	t.Setenv("CLAUDECODE", "1")
+	m, _, err := h.s.plan(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = policyMigrationConfirm(context.Background(), h.cmd, m, false, h.out, true, true, false, h.s.e.r.conditions(), inflightQuiet)
+	var refused *initflow.AgentError
+	if !errors.As(err, &refused) {
+		t.Fatalf("a coding agent's session was not refused the followup it queued (err=%v):\n%s", err, h.out)
+	}
+	if refused.Marker != "CLAUDECODE" {
+		t.Errorf("the refusal names the marker %q, want CLAUDECODE", refused.Marker)
+	}
+	if got := reconciledMembers(t, f); got != before {
+		t.Errorf("the refused session moved the node:\n got %s\nwant %s", got, before)
+	}
+}
+
+// TestReseedPolicyKeysFollowup: a machine whose file is behind adopts the
+// node's follow-up trust, both members of it — the list item by item and the
+// public switch as the scalar it is (R13's remedy, D854). The config it learns
+// from is the node's too, so a stage re-planned later in the same run reads the
+// trust the node carries rather than the file's older list it was just told to
+// abandon.
+func TestReseedPolicyKeysFollowup(t *testing.T) {
+	old := []byte("followup:\n  trusted:\n    - \"100000002\"\n  allow_public: false\n")
+	lc := &localcfg.Config{Followup: &config.Followup{Trusted: []string{"100000002"}}}
+	p := &projectpolicy.Policy{Followup: &config.Followup{Trusted: []string{followupLocalTrusted}, AllowPublic: true}}
+	out, written, hand := reseedPolicyKeys(old, lc, p, []string{"followup"})
+	if len(hand) != 0 {
+		t.Fatalf("the re-seed could not write followup: %v", hand)
+	}
+	if !slices.Equal(written, []string{"followup"}) {
+		t.Errorf("written = %v, want the one followup row", written)
+	}
+	var doc struct {
+		Followup config.Followup `yaml:"followup"`
+	}
+	if err := yaml.Unmarshal(out, &doc); err != nil {
+		t.Fatalf("the re-seeded file does not parse: %v\n%s", err, out)
+	}
+	if !slices.Equal(doc.Followup.Trusted, []string{followupLocalTrusted}) || !doc.Followup.AllowPublic {
+		t.Errorf("the file's followup = %+v, want the node's list and switch", doc.Followup)
+	}
+	if !slices.Equal(lc.Followup.Trusted, []string{followupLocalTrusted}) || !lc.Followup.AllowPublic {
+		t.Errorf("the config learned %+v, want the node's block", lc.Followup)
 	}
 }

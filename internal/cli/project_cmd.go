@@ -25,6 +25,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/coordpath"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/infra"
+	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/policy"
@@ -371,6 +372,17 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		if err := policyPublishProceed(agent, out, m, false); err != nil {
 			return err
 		}
+		// R18's fence, beside the gate rather than by it: a project the read
+		// does not prove is managed runs no gate here, so the zero gate above
+		// admits the publish, and without this line an agent session that
+		// edited the local file could widen the follow-up trust the whole
+		// project reads. It is R14's rule the session is held to — an ID the
+		// node's list lacks, or allow_public turned on — and it is asked after
+		// the gate's own answer so a managed project is still refused by the
+		// gate, with the record of its refusal, and not by this.
+		if err := refuseWidenedFollowupInAnAgentSession(agent, old, pol); err != nil {
+			return publishFailure(err, narrowedSoFar)
+		}
 		// The per-repository admissions (O4) and the shared node are two writes,
 		// not one transaction (the children are a multi-path patch, the node is
 		// a compare-and-set), so what a half-applied publish leaves behind is a
@@ -512,6 +524,36 @@ func refuseARemovedBudgetMode(mode string) error {
 		return nil
 	}
 	return userErr("the local config says the budget mode is %s: %s", mode, policy.ModeOffRefusal)
+}
+
+// refuseWidenedFollowupInAnAgentSession is R18's fence on the explicit publish
+// door: the widening D4031 refuses at every layer is refused at the path that
+// writes the node too, whatever the gate answered.
+//
+// The gate is not the one that answers here. A project the read does not prove
+// is managed runs no gate at all (project_policy_managed.go), and every other
+// project's gate is admitted this publish because a node whose only changed
+// member is the follow-up block is one no rule of it reads — the unjudged rule
+// is decided by the members a rule reads, not by this one. So a session that
+// edited the local file would publish a wider trust than the project held, and
+// the fence has to be its own, asked where the write is still ahead. The rule it
+// asks is R14's, the same one `settings set` is held to: an ID the node's list
+// lacks, or `allow_public` turned on (policyFollowupWidening).
+//
+// It is a loosening and not a grant, which is why the door does not do what
+// `update` does for a grant: nothing here waives it. An agent's session never
+// widens who may steer the project's work — the owner publishes it at their own
+// terminal, or from their own next `fugaro update` once they have read the file.
+func refuseWidenedFollowupInAnAgentSession(agent string, old, new *projectpolicy.Policy) error {
+	if agent == "" {
+		return nil
+	}
+	widening := policyFollowupWidening(old, new)
+	if len(widening) == 0 {
+		return nil
+	}
+	return userErr("nothing was published: this publish widens the project's follow-up trust (%s), which is the owner's own step: %s",
+		policyCeilingNames(widening), initflow.AgentRefusal(agent))
 }
 
 // requirePolicyRules refuses a publish without the deployed rules marker
@@ -1301,6 +1343,23 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	if keepReviewFloor {
 		floor = old.ReviewFloor
 	}
+	// The follow-up trust is kept by the floor's rule (R13): a config that says
+	// nothing about the block does not take the node's away, so a teammate's
+	// machine — whose file predates the key — publishes the project's list
+	// instead of erasing it. The owner takes it away on purpose by writing the
+	// block empty, which is nobody trusted, and the two spellings reach here
+	// differently: the key absent is nil (keep what the node has), the key
+	// written a non-nil block. It is one list and one switch, so a file that
+	// writes the block states the whole of it, and the node is where every run
+	// reads its trust from (R1).
+	var publishedFollowup *config.Followup
+	if old != nil {
+		publishedFollowup = old.Followup
+	}
+	followup := publishedFollowup
+	if lc.Followup != nil {
+		followup = lc.Followup
+	}
 	// The verifier list is kept the same way, by the one rule localcfg states
 	// for both its writers (C3.9g3, D1075): the file's list when it writes one,
 	// the node's otherwise. The cost of the other reading is higher here than
@@ -1536,6 +1595,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		BitbucketTokens:         tokens,
 		BitbucketAPIRoots:       lc.BitbucketAPIRoots,
 		ReviewFloor:             floor,
+		Followup:                followup,
 		VerifierAccounts:        verifierAccounts,
 		ImageCatalog:            imageCatalog,
 		ImageServices:           imageServices,
@@ -3540,6 +3600,13 @@ func craftKeptText(prefix string, lines map[string]string) string {
 //     which is the direction that matters (the plan's L1.2, a launcher's gate
 //     on the *resolved* levels, is what refuses that image; it is not in this
 //     change, so until it ships the operator upgrades the image himself).
+//   - `followup`: a member an older reader does not know at all, and the two
+//     directions are the `credentials` block's: an older CLI refuses every
+//     launch and every publish of the project until it is upgraded. An older
+//     runner would ignore it and trust the repository's own list alone, which
+//     is narrower and therefore safe (the spec's Constraints), and the job
+//     image that reads the node is bridged to the launcher's stamp anyway
+//     (D3441, D3446) — so the CLI is the whole of what the line has to name.
 //
 // The lines are printed as part of the diff, after the shared node's write
 // (printPolicyDiff is called once that write has landed), so they are claims
@@ -3564,6 +3631,13 @@ func skewWarning(p *projectpolicy.Policy) []string {
 	}
 	if len(p.ReviewFloor) > 0 {
 		out = append(out, "  warning: this node now carries a review_floor member, which a Fugaro older than the one publishing it does not know: an older CLI refuses every launch and every publish of this project, and an older runner image warns that the key has no effect and runs the levels anyway, so the floor does not bind there — upgrade the CLI, and the runner image before the next run that has to be held to the floor")
+	}
+	// One line, and deliberately the shortest of the three: the member is one
+	// list and one switch, and an older CLI's refusal is the whole of its cost
+	// — the runner that reads a node at all is bridged to the launcher's stamp
+	// (D3441, D3446), so no job image has to be named beside the CLI.
+	if p.Followup != nil {
+		out = append(out, "  warning: this node now carries a followup member an older CLI does not know: it refuses every launch and publish until upgraded")
 	}
 	return out
 }

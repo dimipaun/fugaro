@@ -182,6 +182,21 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 			add("review_floor", floor, p.ReviewFloor, false)
 		}
 	}
+	// The follow-up trust is the floor's case one member over (R12, R13): the
+	// node is where every run of the project reads whose comments steer it, so a
+	// config that states the block where the node does not carry it is exactly
+	// the gap this stage exists to close — without the row the owner's own
+	// `followup:` edit would reach no run until they ran the explicit publish,
+	// which is the second command the HARD RULE forbids. It is compared through
+	// the publisher's own keep rule, which is the floor's rule: a config that
+	// states nothing keeps the node's value and is no difference — nil would
+	// read as a difference against every node that carries one, and the value
+	// is then deliberately the node's (R13) — while a written block, the empty one
+	// that clears the trust included, is the operator's edit and is reported
+	// like any other.
+	if lc.Followup != nil {
+		add("followup", lc.Followup, p.Followup, false)
+	}
 	// The verifier list is compared the same way and for the same reason: the
 	// node is where the credentials service's list comes from, so a config edit
 	// that names a verifier and a node that carries none is exactly the gap
@@ -1183,6 +1198,94 @@ func policyAccountWidening(old, new *projectpolicy.Policy) []policyCeiling {
 	return out
 }
 
+// policyFollowupWidening is the follow-up trust this publish would WIDEN: the
+// member created where the node carried none, an ID the node's list lacks, or
+// `allow_public` turned on (R12, R14's rule).
+//
+// It is a loosening and not a grant: widening who may steer a run is letting a
+// person into the project's work — an agent runs a follow-up with the workflow's
+// secrets and the model credential — so it is the class D4031 fences rather than
+// the class D1542 waives the typed name for (see grantOnly), and R18 is the same
+// rule asked at the explicit publish door, where a project the read does not
+// prove is managed runs no gate at all.
+//
+// A member the publish REMOVES is not a widening, exactly as the account and
+// craft removals are not: a list that loses an ID, or a switch turned off,
+// trusts less than the node did. So the comparison walks the NEW side only, and
+// a node the new one does not widen is no entry however much it drops. The
+// values are the block's own, keyed per member, which is what makes the entry's
+// text name the ID or the switch the widening is about.
+func policyFollowupWidening(old, new *projectpolicy.Policy) []policyCeiling {
+	was, now := policyFollowupValues(old), policyFollowupValues(new)
+	if len(now) == 0 {
+		return nil
+	}
+	if len(was) == 0 {
+		// The member itself, where the node carried none: the first block a
+		// project publishes says nothing to compare ID by ID, and naming the
+		// block is what tells the operator what their publish created.
+		return []policyCeiling{{Member: "followup", Was: "(not set)", Now: policyFollowupText(new)}}
+	}
+	var out []policyCeiling
+	for _, member := range slices.Sorted(maps.Keys(now)) {
+		if _, held := was[member]; held {
+			continue
+		}
+		out = append(out, policyCeiling{Member: "followup." + member, Was: "(not set)", Now: now[member]})
+	}
+	return out
+}
+
+// policyCeilingNames is a loosening as the members it names, for a sentence that
+// has to say which members widened without spelling what they widened from: the
+// refusals R18 and D4031 carry.
+func policyCeilingNames(loosening []policyCeiling) string {
+	names := make([]string, 0, len(loosening))
+	for _, c := range loosening {
+		names = append(names, c.Member)
+	}
+	return strings.Join(names, ", ")
+}
+
+// policyFollowupValues is a node's follow-up trust as one value per member: one
+// per trusted ID, and the switch only when it is on. An absent block and an
+// empty one are the same value — the zero trust, which is why a publish that
+// clears the member is no widening of it.
+func policyFollowupValues(p *projectpolicy.Policy) map[string]string {
+	if p == nil || p.Followup == nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, id := range p.Followup.Trusted {
+		out["trusted "+id] = id
+	}
+	if p.Followup.AllowPublic {
+		out["allow_public"] = "true"
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// policyFollowupText is a block as one line, for the entry that names the member
+// a first block creates: the node's own block is what it describes, and the
+// operator reading the arrow has to see the trust that appeared, not the word
+// "set".
+func policyFollowupText(p *projectpolicy.Policy) string {
+	if p == nil || p.Followup == nil {
+		return "(not set)"
+	}
+	parts := slices.Clone(p.Followup.Trusted)
+	if p.Followup.AllowPublic {
+		parts = append(parts, "allow_public")
+	}
+	if len(parts) == 0 {
+		return "(not set)"
+	}
+	return strings.Join(parts, ", ")
+}
+
 // policyCraftWidening is the grants this publish would ADD or REWRITE where the
 // node it replaces carries them not at all or carries another value: a
 // credential the node does not name, a credential whose type changes, a pool the
@@ -1456,6 +1559,7 @@ func (m *policyMigration) loosening() []policyCeiling {
 	// the grant itself (policyCraftWidening, D2617).
 	out := policyLoosening(m.node, m.pub.pol)
 	out = append(out, policyAccountWidening(m.node, m.pub.pol)...)
+	out = append(out, policyFollowupWidening(m.node, m.pub.pol)...)
 	return append(out, policyCraftWidening(m.node, m.pub.pol, m.lc)...)
 }
 
@@ -1475,7 +1579,10 @@ func (m *policyMigration) loosening() []policyCeiling {
 // (D2097's door, and policyAccountWidening's typed name at a real terminal), and
 // the alias command's waiver is the narrower accountChoiceOnly. So is a ceiling
 // raised in the same publish, which is the separate decision D846 reserves for
-// the project's own hand.
+// the project's own hand, and so is a widened follow-up trust, which keeps the
+// typed name on the account choice's ground rather than the grant's: it is who
+// may steer the project's work, not whose credential a run spends
+// (policyFollowupWidening).
 //
 // A project's FIRST node is never this, whatever it carries, for
 // accountChoiceOnly's reason: the node it writes is the whole of the project's
@@ -1486,7 +1593,7 @@ func (m *policyMigration) grantOnly(loosening []policyCeiling) bool {
 	if m.firstPublish || m.pub == nil || len(loosening) == 0 {
 		return false
 	}
-	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyAccountWidening(m.node, m.pub.pol)) == 0
+	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyAccountWidening(m.node, m.pub.pol)) == 0 && len(policyFollowupWidening(m.node, m.pub.pol)) == 0
 }
 
 // refuseGrantsInAnAgentSession is D2617's fence on this tail: a publish that
@@ -1510,8 +1617,10 @@ func (m *policyMigration) refuseGrantsInAnAgentSession(c initflow.Conditions) er
 
 // accountChoiceOnly is whether the whole of this publish's loosening is the
 // account-choice members — which account the project's stages go out on — and
-// nothing else: no ceiling is raised, none is removed and the model list is not
-// widened. It is asked where the typed name is about to be, and its one caller
+// nothing else: no ceiling is raised, none is removed, the model list is not
+// widened and no follow-up trust is widened (a widening of who may steer the
+// project's work is not the choice this door was run to make). It is asked
+// where the typed name is about to be, and its one caller
 // is the door whose own command the owner typed at their own terminal (D2097):
 // for that door the account choice is the decision it was run to make, while a
 // ceiling raised in the same publish is the separate one D846 reserves for the
@@ -1531,7 +1640,7 @@ func (m *policyMigration) accountChoiceOnly(loosening []policyCeiling) bool {
 	if m.firstPublish || m.pub == nil || len(loosening) == 0 {
 		return false
 	}
-	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyCraftWidening(m.node, m.pub.pol, m.lc)) == 0
+	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyCraftWidening(m.node, m.pub.pol, m.lc)) == 0 && len(policyFollowupWidening(m.node, m.pub.pol)) == 0
 }
 
 // looseningWhy is the sentence the typed confirmation shows and the refusal
@@ -2073,6 +2182,39 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 		case "budget.allowed_models":
 			setList(member, []string{"budget", "allowed_models"}, p.Budget.AllowedModels, lc.Budget.AllowedModels, func() {
 				lc.Budget.AllowedModels = slices.Clone(p.Budget.AllowedModels)
+			})
+		case "followup":
+			// The owner's follow-up trust is one block of two members, and this
+			// re-seed writes both shapes a splice can express: the public switch
+			// as the scalar it is, and the trusted list item by item (setList,
+			// the same operation the model list uses). The switch is spliced
+			// first so that a file with no block at all gets the mapping the
+			// list is then added under; a node that carries no followup member
+			// is nothing to splice — the row fires on a block the FILE states —
+			// and it is named rather than skipped, the rule above.
+			if p.Followup == nil {
+				hand = append(hand, member)
+				continue
+			}
+			next, err := yamledit.SetScalar(out, []string{"followup", "allow_public"}, strconv.FormatBool(p.Followup.AllowPublic))
+			if err != nil {
+				hand = append(hand, member)
+				continue
+			}
+			out = next
+			var have []string
+			if lc.Followup != nil {
+				have = lc.Followup.Trusted
+			}
+			setList(member, []string{"followup", "trusted"}, p.Followup.Trusted, have, func() {
+				if lc.Followup == nil {
+					lc.Followup = &config.Followup{}
+				}
+				// The clone is for the in-memory value's own sake: the members
+				// this re-seed writes are the published node's now, and a stage
+				// re-planned later in this run reads this config back.
+				lc.Followup.Trusted = slices.Clone(p.Followup.Trusted)
+				lc.Followup.AllowPublic = p.Followup.AllowPublic
 			})
 		case "base_branch":
 			set(member, []string{"base_branch"}, p.BaseBranch, func() { lc.BaseBranch = p.BaseBranch })
