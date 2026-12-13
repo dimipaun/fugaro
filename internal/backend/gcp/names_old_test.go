@@ -83,6 +83,7 @@ func loadOldJobNameEntries(t *testing.T) []oldJobNameEntry {
 	for _, n := range oldJobNameNames {
 		known[n] = true
 	}
+	seen := map[string]string{} // "name path" → the data file that first held it
 	var entries []oldJobNameEntry
 	for _, path := range paths {
 		f, err := os.Open(path)
@@ -104,7 +105,13 @@ func loadOldJobNameEntries(t *testing.T) []oldJobNameEntry {
 				_ = f.Close()
 				t.Fatalf("%s:%d: %q is not one of the four names J5d deletes (%s)", path, line, name, strings.Join(oldJobNameNames, ", "))
 			}
-			entries = append(entries, oldJobNameEntry{name: name, file: filepath.ToSlash(file), from: filepath.ToSlash(path)})
+			file = filepath.ToSlash(file)
+			if first, ok := seen[name+" "+file]; ok {
+				_ = f.Close()
+				t.Fatalf("%s names %s %s, which %s already names: one entry lives in one task's file", path, name, file, first)
+			}
+			seen[name+" "+file] = filepath.ToSlash(path)
+			entries = append(entries, oldJobNameEntry{name: name, file: file, from: filepath.ToSlash(path)})
 		}
 		if err := sc.Err(); err != nil {
 			_ = f.Close()
