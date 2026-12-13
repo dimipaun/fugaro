@@ -78,6 +78,22 @@
           "docs/status.md"
         ]
       }
+    },
+    {
+      "id": "TV6",
+      "title": "the final verify trusts a chain of passing records",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/verify/verify.go",
+          "internal/runner/outcome.go",
+          "internal/runner/gate.go"
+        ]
+      }
     }
   ],
   "edges": [
@@ -105,6 +121,11 @@
       "task": "TV5",
       "needs": "TV3",
       "reason": "behaviour: the docs describe the shipped scopes"
+    },
+    {
+      "task": "TV6",
+      "needs": "TV2",
+      "reason": "behaviour: amends the final verify TV2 shipped"
     }
   ],
   "decoupling": [],
