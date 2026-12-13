@@ -355,8 +355,18 @@ type run struct {
 	// isolated prints (fence.go, warnAgentUnfenced): the stage runs every
 	// round, and the reason is a fact of the run.
 	unfencedOnce sync.Once
-	secrets      []string
-	budget       Budget
+	// egressList and egressSock are what this run's fenced commands may reach
+	// and where: the hosts the job's entry declares on the published node, and
+	// the runner's egress listener under the state directory (isolation.go,
+	// fence-egress R7). Empty for a run with no list, which starts no listener
+	// and passes neither to the fence.
+	egressList []string
+	egressSock string
+	// egress is the run's listener on egressSock, nil when it started none; it
+	// is closed with the run (closeEgress).
+	egress  *egress
+	secrets []string
+	budget  Budget
 	// stampHooks and runnerHooks are the two hook directories bootstrap wrote
 	// for this run's commits (writeStampHooks): the agent's stages commit
 	// under stampHooks, chained to the repository's own hooks, and the
@@ -1198,6 +1208,10 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		// fetch and the push finalize makes all go through it, so it is stopped
 		// once the run has nothing left to send.
 		r.closeForward()
+		// The egress listener goes with the run: no fenced command is left to
+		// reach a listed host, and closing it logs the refusals it suppressed
+		// (isolation.go, egress.Close).
+		r.closeEgress()
 		// The run is over and no commit of it is still to be made: the two
 		// hook directories went with it. They are the one thing a run leaves
 		// in a temporary directory every run writes to, and a directory left
@@ -1328,6 +1342,13 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 			}
 		}
 		return nil, fmt.Errorf("bootstrap: %w", err)
+	}
+	// The egress listener, before the first fenced command of the run: a run
+	// whose entry declares a list gives its fenced processes the socket's path
+	// (childFence), and the listener has to be bound before one is started. A
+	// run with no list, or a local one, starts nothing (isolation.go).
+	if err := r.startEgressListener(runCtx); err != nil {
+		return nil, fmt.Errorf("starting the egress listener: %w", err)
 	}
 	stopMessages := r.watchMessages(runCtx)
 	switch {
