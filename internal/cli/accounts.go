@@ -36,7 +36,7 @@ func newAccountsCmd() *cobra.Command {
 			return userErr("unknown accounts subcommand; want ls, add, allow, deny, rm, clear, pool, alias, switch, craft, grade, cascade or repo (see fugaro accounts --help)")
 		},
 	}
-	cmd.AddCommand(newAccountsLsCmd(), newAccountsAddCmd(), newAccountsAllowCmd(), newAccountsDenyCmd(), newAccountsRmCmd(), newAccountsClearCmd(), newAccountsPoolCmd(), newAccountsAliasCmd(), newAccountsSwitchCmd(), newAccountsCraftCmd(), newAccountsGradeCmd(), newAccountsCascadeCmd(), newAccountsRepoCmd())
+	cmd.AddCommand(newAccountsLsCmd(), newAccountsAddCmd(), newAccountsAllowCmd(), newAccountsDenyCmd(), newAccountsRmCmd(), newAccountsClearCmd(), newAccountsPoolCmd(), newAccountsAliasCmd(), newAccountsSwitchCmd(), newAccountsCraftCmd(), newAccountsGradeCmd(), newAccountsCascadeCmd())
 	return cmd
 }
 

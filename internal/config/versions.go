@@ -3,6 +3,9 @@ package config
 import (
 	"bytes"
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -10,7 +13,12 @@ import (
 // CurrentVersion is the fugaro.yaml version this release writes and reads: the
 // version a file reaches once the loader has lifted it, and the one
 // `fugaro config example` writes.
-const CurrentVersion = 1
+//
+// v2 makes a workflow's command a list of lines (docs/command-lists), and no
+// upgrader lifts v1 to it: v1 reads exactly as it always did, so a v1 file
+// reaches the strict decode as its own bytes and is refused nothing it was not
+// refused before (F8, R3).
+const CurrentVersion = 2
 
 // SupportedVersions is every fugaro.yaml version this release reads, oldest
 // first, each with the release that began its deprecation window (D3422,
@@ -21,8 +29,32 @@ const CurrentVersion = 1
 // upgraders before anything reads it. The per-key image-age gates retire
 // beside this table (D3446): a runner reads what a launcher's file says rather
 // than refusing the key it was written with.
+//
+// v1 and v2 are both supported and neither is deprecated: T7 opens v1's window
+// (D3423). Nothing lifts v1 to v2, because the version chain only runs an
+// upgrader a release registers, and the join of a command list is the decoder's
+// work rather than an upgrade (F8).
 var SupportedVersions = []Version{
 	{Number: 1},
+	{Number: 2},
+}
+
+// supportedVersion is whether this release reads a fugaro.yaml at version v:
+// whether v has a row in SupportedVersions. It is the check Validate's own
+// version rule makes, over every supported version rather than only the newest
+// — a file at v1 still reads, so a config built from one is valid.
+func supportedVersion(v int) bool {
+	return slices.ContainsFunc(SupportedVersions, func(s Version) bool { return s.Number == v })
+}
+
+// supportedVersionList is every version this release reads as the list a
+// refusal prints ("1, 2"), oldest first.
+func supportedVersionList() string {
+	nums := make([]string, len(SupportedVersions))
+	for i, s := range SupportedVersions {
+		nums[i] = strconv.Itoa(s.Number)
+	}
+	return strings.Join(nums, ", ")
 }
 
 // Version is one fugaro.yaml version and, once it has one, its deprecation
@@ -76,10 +108,22 @@ func upgradeTo(data []byte, target int) ([]byte, []Problem) {
 	if v > target {
 		return nil, []Problem{{Path: "version", Message: fmt.Sprintf("is %d, newer than the %d this release reads: run `brew upgrade`", v, target)}}
 	}
-	if v < OldestVersion() || v == target {
-		// Already read as written: current, or below every version this
-		// release supports, which Validate's own version rule then refuses —
-		// a file is never lifted into support it does not have.
+	if v < OldestVersion() {
+		// Below every version this release supports: Validate's own version
+		// rule refuses it, and a file is never lifted into support it does
+		// not have.
+		return data, nil
+	}
+	// R3's rule is the file's own, judged on its tree before any merge (F9): a
+	// version-2 file refuses a string in a command key and a version-1 file
+	// refuses a list, whatever the target version is.
+	if ps := commandsTreeProblems(data, v); len(ps) > 0 {
+		return nil, ps
+	}
+	if v == target {
+		// Already read as written: the file reaches the decode as its own
+		// bytes, so its key order and every problem's line number are the
+		// ones its author wrote (F8).
 		return data, nil
 	}
 	var doc yaml.Node
@@ -90,14 +134,21 @@ func upgradeTo(data []byte, target int) ([]byte, []Problem) {
 	if len(ps) > 0 {
 		return nil, ps
 	}
+	ran := false
 	for n := v; n < target; n++ {
 		up, ok := upgraders[n]
 		if !ok {
 			continue
 		}
+		ran = true
 		if err := up(tree); err != nil {
 			return nil, []Problem{{Path: "version", Message: fmt.Sprintf("upgrading from version %d: %v", n, err)}}
 		}
+	}
+	if !ran {
+		// No upgrader lifts this file, so it is handed back as its own bytes
+		// rather than re-marshalled: v1 reads exactly as it always did (F8).
+		return data, nil
 	}
 	tree["version"] = target
 	out, err := yaml.Marshal(tree)

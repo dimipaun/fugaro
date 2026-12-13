@@ -3865,6 +3865,67 @@ func TestProjectLayerSchemaCommandsLintFix(t *testing.T) {
 	}
 }
 
+// TestSchemaCommandListsV2: at version 2 a workflow's six commands are lists of
+// non-empty lines (spec §1, R2), in a repository's fugaro.yaml and in a project
+// layer's profile alike — the two schemas carry the rule separately, so both are
+// judged. build and test need at least one item; an empty list clears lint, fix,
+// render and probe (D3954); a string is refused, and an item may span lines
+// (D3952).
+func TestSchemaCommandListsV2(t *testing.T) {
+	for _, s := range []struct{ name, file, head string }{
+		{"fugaro.yaml", "fugaro.schema.json", "version: 2\nproject: aurora\ngit: { provider: github }\nworkflows:\n  default:\n    "},
+		{"project layer", "project-layer.schema.json", "version: 2\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    "},
+	} {
+		sch := compile(t, s.file)
+		for _, c := range []struct {
+			name, commands string
+			ok             bool
+		}{
+			{"one-item lists", "commands: { build: [make], test: [make test] }", true},
+			{"a multi-item list", "commands:\n      build: [make]\n      test:\n        - python3 -m venv /tmp/venv\n        - /tmp/venv/bin/python -m pytest", true},
+			{"an item spanning lines", "commands:\n      build: [make]\n      test:\n        - |\n          set -e\n          make check", true},
+			{"an empty optional list clears", "commands: { build: [make], test: [make test], lint: [] }", true},
+			{"an empty fix list clears", "commands: { build: [make], test: [make test], lint: [make lint], fix: [] }", true},
+			{"an empty build list", "commands: { build: [], test: [make test] }", false},
+			{"an empty test list", "commands: { build: [make], test: [] }", false},
+			{"a string build", "commands: { build: make, test: [make test] }", false},
+			{"a string lint", "commands: { build: [make], test: [make test], lint: make lint }", false},
+			{"an empty item", "commands: { build: [''], test: [make test] }", false},
+		} {
+			err := sch.Validate(yamlInstance(t, []byte(s.head+c.commands+"\n")))
+			if (err == nil) != c.ok {
+				t.Errorf("%s: %s: schema err = %v, want ok=%v", s.name, c.name, err, c.ok)
+			}
+		}
+	}
+}
+
+// TestSchemaCommandStringsV1: a version-1 file reads exactly as today (R3) —
+// each of the six commands is one non-empty string, in a repository's
+// fugaro.yaml and in a project layer's profile, and a list is refused. This is
+// the half that must not move when version 2 arrives.
+func TestSchemaCommandStringsV1(t *testing.T) {
+	for _, s := range []struct{ name, file, head string }{
+		{"fugaro.yaml", "fugaro.schema.json", "version: 1\nproject: aurora\ngit: { provider: github }\nworkflows:\n  default:\n    "},
+		{"project layer", "project-layer.schema.json", "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    "},
+	} {
+		sch := compile(t, s.file)
+		for _, c := range []struct {
+			name, commands string
+			ok             bool
+		}{
+			{"string commands", "commands: { build: make, test: make test, lint: make lint, fix: make fmt }", true},
+			{"a list build", "commands: { build: [make], test: make test }", false},
+			{"an empty string build", "commands: { build: '', test: make test }", false},
+		} {
+			err := sch.Validate(yamlInstance(t, []byte(s.head+c.commands+"\n")))
+			if (err == nil) != c.ok {
+				t.Errorf("%s: %s: schema err = %v, want ok=%v", s.name, c.name, err, c.ok)
+			}
+		}
+	}
+}
+
 // TestProjectLayerSchemaArtifactKeys keeps the profile schema's 0.8.0 keys
 // (commands.render, commands.probe, timeouts.render, inputs) in step with the
 // Go parser the way TestProjectLayerSchemaClaudeModels keeps claude_models:

@@ -209,7 +209,9 @@ const (
 // are not on a profile job (docs/project-claude-accounts.md §3), so it is
 // local-only and stripped from the shared copy of the map, and its owner is the
 // accounts family, whose `accounts rm` clears a name with the declaration it
-// names -- the generic path writes neither half.
+// names -- the generic path writes neither half. The key is retired
+// (docs/no-repo-credential-tie, D3806): the row is gone with it, so the
+// registry's figure moves back by one and the allowlist's does not.
 //
 // AR1 of docs/binary-allow-rule/ is the last mover, by two rows and by none:
 // the local project config gains the `binaries` block, whose two members are
@@ -443,6 +445,13 @@ const (
 // leave the registry, and their owner is the routing token rather than a family
 // of the allowlist, so neither a name nor a prefix carried them — the rows
 // without a writer fall by two with the registry.
+//
+// E1 of docs/fence-egress/ moves the registry's figure once more, by one row
+// and not the allowlist's: `image_catalog.entries.*.egress` is the registry
+// hosts a fenced command may reach (R1), a catalog entry's own list beside
+// `image_catalog.entries.*.services`, and its owner is the `project` family —
+// the catalog's own — so the generic path refuses the row and the named half of
+// the allowlist does not move.
 const (
 	cfmRegistryRows   = 551
 	cfmAllowlistNamed = 126

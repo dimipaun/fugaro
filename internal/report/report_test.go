@@ -763,3 +763,17 @@ func TestReportWarnedStep(t *testing.T) {
 		}
 	}
 }
+
+func TestReportChangedAndWarnedStepCountsAsBoth(t *testing.T) {
+	var out bytes.Buffer
+	r := New(Options{Out: &out, Getenv: noEnv, NoColor: true})
+	r.Step("Copying").WarnedChanged("")
+	r.Step("Images").Unchanged("")
+	o := r.Summary()
+	if o.Changed != 1 || o.Unchanged != 1 || o.Warned != 1 {
+		t.Fatalf("Summary is %+v, want 1 changed, 1 unchanged, 1 warned", o)
+	}
+	if !strings.Contains(out.String(), "(1 changed, 1 unchanged, 1 warned)") {
+		t.Errorf("closing line:\n%s", out.String())
+	}
+}
