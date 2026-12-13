@@ -418,6 +418,33 @@ func TestSelectRedactsCRLFSecret(t *testing.T) {
 	}
 }
 
+// TestForProviderKeepsOnlyTheRunsProviderForm (R2): one project-wide list
+// serves repositories of both providers, so a run keeps the entries its own
+// provider's format matches and drops the other's; an entry that is no account
+// ID at all is dropped too, and a provider nothing defines trusts nobody.
+func TestForProviderKeepsOnlyTheRunsProviderForm(t *testing.T) {
+	const (
+		gh   = "1234567"
+		bb   = "557058:00000000-0000-0000-0000-000000000001"
+		bb24 = "0123456789abcdef01234567"
+	)
+	all := []string{gh, bb, bb24, "not-an-id", ""}
+	if got := ForProvider(all, "github"); !reflect.DeepEqual(got, []string{gh}) {
+		t.Errorf("github kept %v, want only the numeric ID", got)
+	}
+	if got := ForProvider(all, "bitbucket"); !reflect.DeepEqual(got, []string{bb, bb24}) {
+		t.Errorf("bitbucket kept %v, want both account_id forms", got)
+	}
+	for _, provider := range []string{"", "gitlab", "GitHub"} {
+		if got := ForProvider(all, provider); len(got) != 0 {
+			t.Errorf("provider %q kept %v, want nobody", provider, got)
+		}
+	}
+	if got := ForProvider(nil, "github"); len(got) != 0 {
+		t.Errorf("an empty list kept %v, want nobody", got)
+	}
+}
+
 func TestSelectNilRedactPanics(t *testing.T) {
 	defer func() {
 		if recover() == nil {

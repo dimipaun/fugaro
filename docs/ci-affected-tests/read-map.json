@@ -12247,6 +12247,7 @@
         "internal/fence/**",
         "internal/firestore/**",
         "internal/followup/**",
+        "internal/followup/trust.go",
         "internal/gateway/**",
         "internal/gateway/anthropicfake/**",
         "internal/gcpfake/**",
