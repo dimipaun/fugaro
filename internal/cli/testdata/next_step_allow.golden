@@ -27,7 +27,6 @@
 #   go test ./internal/cli -run TestNoMessageHandsOverAFollowedUpCommand -update-next-step-allow
 accounts_add_converge.go	run fugaro update
 accounts_allow.go	next: fugaro update
-accounts_craft.go	fugaro update writes it
 accounts_rm.go	run fugaro update
 apply.go	Run fugaro update
 catalog_copy.go	run fugaro image build
@@ -40,7 +39,6 @@ creds.go	run fugaro update
 creds_bitbucket.go	run fugaro update
 doctor.go	fugaro project policy publish writes this
 doctor.go	fugaro update publishes your
-doctor.go	next fugaro update
 doctor.go	re-run fugaro update
 doctor.go	run fugaro update
 doctor.go	then fugaro project policy publish
@@ -128,7 +126,6 @@ project_cmd.go	now is one the runs it bounds cannot read; run fugaro update
 project_cmd.go	re-run fugaro update
 project_cmd.go	run fugaro update
 project_cmd.go	then run fugaro update
-project_enroll_converge.go	next fugaro update
 project_job.go	run fugaro update
 project_job.go	with fugaro update
 project_profile.go	fugaro update, which publishes it
