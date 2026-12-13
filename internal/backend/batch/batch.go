@@ -99,15 +99,13 @@ func clientOptions(endpoint string, o Endpoints, httpClient *http.Client, quotaP
 // On Cloud Run they are read back from the deployed job; on Batch there is
 // no deployed job to read (a job is created per run and is single-use), so
 // they are a config/policy read (design §2.3). Task 8 wires the real one;
-// the seam exists here because backendtest asks both questions.
+// the seam exists here because a launch that carries no total of its own,
+// and the reaper's deadlines, are sized from it.
 type Timeouts interface {
-	// TaskTimeout is the task timeout of (slug, workflow)'s workflow job,
-	// backend.DefaultTaskTimeout when the workflow sets none. It returns an
-	// error wrapping backend.ErrNotFound for a workflow that does not exist.
-	TaskTimeout(slug, workflow string) (time.Duration, error)
 	// LongestTaskTimeout is the longest task timeout among the Fugaro
 	// workflow jobs, zero when there are none. No run of them can be active
-	// for longer, so it bounds how far back an active-only List must look.
+	// for longer, so it bounds how far back an active-only List must look,
+	// and it is what a launch that carries no total of its own is sized with.
 	LongestTaskTimeout() (time.Duration, error)
 }
 

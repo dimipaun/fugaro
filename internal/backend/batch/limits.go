@@ -18,7 +18,7 @@ import (
 // rather than reading it out of a failed create.
 //
 // The total a run reaches this field with is not a workflow's timeouts.total
-// in this build: batchTimeouts.TaskTimeout answers every workflow with
+// in this build: batchTimeouts' bound answers every workflow with
 // localcfg.BatchTaskTimeout (batch.task_timeout, else backend.MaxRunTime), and
 // a launch that carries its own --total-timeout wins over both. So what
 // validate bounds is batch.task_timeout, which is the one input that can put a

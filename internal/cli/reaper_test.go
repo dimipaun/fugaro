@@ -666,9 +666,6 @@ func TestReaperEnvOptions(t *testing.T) {
 	if longest != backend.MaxRunTime {
 		t.Errorf("LongestTaskTimeout = %v, want backend.MaxRunTime (%v): the environment carries no task timeout", longest, backend.MaxRunTime)
 	}
-	if per, err := o.Timeouts.TaskTimeout("acme-app", "web"); err != nil || per != backend.MaxRunTime {
-		t.Errorf("TaskTimeout = %v, %v, want backend.MaxRunTime", per, err)
-	}
 	// The wiring a test may set is passed through as it is -- a pass reads the
 	// fakes' addresses and sends no credentials -- and the production value is
 	// what the assertions above read.

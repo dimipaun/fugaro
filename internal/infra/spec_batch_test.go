@@ -40,9 +40,6 @@ repos:
 // the same bound.
 type batchTestTimeouts struct{}
 
-func (batchTestTimeouts) TaskTimeout(string, string) (time.Duration, error) {
-	return 30 * time.Minute, nil
-}
 func (batchTestTimeouts) LongestTaskTimeout() (time.Duration, error) { return time.Hour, nil }
 
 // batchJobVars is the variables map of the job the fake decoded from one
