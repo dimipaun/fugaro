@@ -97,13 +97,21 @@ func embedProjectLayer(ctx context.Context, env *cloudEnv, spec *task.Spec, warn
 		}
 	}
 	l := fl.Layer
-	if l == nil {
-		return data, nil // why none applies is config show's and doctor's to say, not every launch's
+	if l != nil {
+		if fl.Note != "" {
+			fmt.Fprintln(warn, "note: "+fl.Note) // a cached copy stood in
+		}
+		spec.ProjectLayer = &task.ProjectLayer{SHA256: l.SHA256, Generation: fl.Generation, YAML: string(l.Raw)}
 	}
-	if fl.Note != "" {
-		fmt.Fprintln(warn, "note: "+fl.Note) // a cached copy stood in
+	// B3's early refusal (D4033): a workflow secret the project's allow-list
+	// leaves this repository out of refuses the launch here, before the run is
+	// placed. It runs with or without a layer — a repository's own fugaro.yaml
+	// declares a secret today — and a launcher that cannot judge it (no
+	// checkout, no readable record) skips it with one line: the credentials
+	// service still refuses at run time.
+	if err := checkLaunchWorkflowSecrets(ctx, env, data, l, root != "", spec, warn); err != nil {
+		return data, err
 	}
-	spec.ProjectLayer = &task.ProjectLayer{SHA256: l.SHA256, Generation: fl.Generation, YAML: string(l.Raw)}
 	return data, nil
 }
 
