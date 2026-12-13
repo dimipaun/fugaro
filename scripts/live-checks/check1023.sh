@@ -49,7 +49,8 @@
 #             selection past the system's argument limit, so `go` never started).
 #
 # Knobs, all read with a default: CHECK1023_REPO_DIR, CHECK1023_PACKAGE,
-# CHECK1023_ROUNDS, CHECK1023_OTHERS, CHECK1023_DRY_RUN, CHECK1023_KEEP_SCRATCH.
+# CHECK1023_ROUNDS, CHECK1023_OTHERS, CHECK1023_DRY_RUN, CHECK1023_KEEP_SCRATCH,
+# CHECK1023_GO_TIMEOUT (90m: B is most of the package, and 20m cut A on a laptop).
 set -Eeuo pipefail
 
 XTRACE_AT_START=no
@@ -167,6 +168,14 @@ run_one() {
   RUN_SECONDS=$((end - start))
 }
 
+# verdict STATUS OUTFILE: one word for the progress line; a timeout is named,
+# because it says the clock was short rather than that a test failed.
+verdict() {
+  if [ "$1" = 0 ]; then echo pass
+  elif grep -q '^panic: test timed out' "$2" 2>/dev/null; then echo "TIMED OUT"
+  else echo FAIL; fi
+}
+
 # could_not_run STATUS OUTFILE: `go` never started, so this round is not a test
 # result. The shell cannot exec it when one argument -- B's -run expression -- is
 # past the system's limit and answers 126 with "Argument list too long", or when
@@ -274,16 +283,19 @@ main() {
 
   local a_fail=0 b_fail=0 i astatus bstatus astart bstart
   for i in $(seq 1 "$ROUNDS"); do
+    say "round $i/$ROUNDS: A running (up to $GO_TIMEOUT)"
     run_one "a$i" '^TestU'; astatus=$RUN_STATUS; astart=$RUN_SECONDS
     if could_not_run "$astatus" "$SCRATCH/a$i.out"; then
       stop "cannot measure: A's go never started (exit $astatus)"
     fi
     [ "$astatus" = 0 ] || a_fail=$((a_fail + 1))
+    say "round $i/$ROUNDS: A $(verdict "$astatus" "$SCRATCH/a$i.out") ${astart}s; B running"
     run_one "b$i" "$SELECTION"; bstatus=$RUN_STATUS; bstart=$RUN_SECONDS
     if could_not_run "$bstatus" "$SCRATCH/b$i.out"; then
       stop "cannot measure: B is past the system's argument limit, so its go never started (exit $bstatus); lower --others"
     fi
     [ "$bstatus" = 0 ] || b_fail=$((b_fail + 1))
+    say "round $i/$ROUNDS: B $(verdict "$bstatus" "$SCRATCH/b$i.out") ${bstart}s"
     fact "round$i" PASS "A $([ "$astatus" = 0 ] && echo pass || echo FAIL) ${astart}s | B $([ "$bstatus" = 0 ] && echo pass || echo FAIL) ${bstart}s"
   done
 
@@ -308,7 +320,7 @@ ROUNDS=${CHECK1023_ROUNDS:-20}
 OTHERS=${CHECK1023_OTHERS:-all}
 DRY_RUN=${CHECK1023_DRY_RUN:-}
 KEEP_SCRATCH=${CHECK1023_KEEP_SCRATCH:-}
-GO_TIMEOUT=20m
+GO_TIMEOUT=${CHECK1023_GO_TIMEOUT:-90m}
 UPDATE_TESTS=""
 ALL_TESTS=""
 SELECTION=""
