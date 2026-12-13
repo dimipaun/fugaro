@@ -528,7 +528,7 @@ func TestNoCredentialHaltNamesTheMembersThePoolSkipped(t *testing.T) {
 		t.Fatalf("rec = %+v, halt = %+v; want a halted run with reason %q", rec, rec.Halt, runstore.HaltNoCredential)
 	}
 	for _, want := range []string{
-		"belong: not admitted: the account's allow_repos does not list this repository",
+		"belong: not admitted: the account's allow_data_to does not list this repository",
 		"bmb: the subscription's usage limit",
 	} {
 		if !strings.Contains(rec.Halt.Detail, want) {

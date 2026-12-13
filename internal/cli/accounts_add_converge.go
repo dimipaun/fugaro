@@ -542,7 +542,7 @@ func accountsAddPublishLine(name, typ string, st initflow.StageResult, allow []s
 	case config.KeyCredentialType(typ):
 		return "no account entry: a key credential is not served to a run as a Claude account, so the node carries none — its reach is claude_accounts." + pluginwire.Printable(name) + ".allow_data_to"
 	case allow != nil:
-		return "accounts." + pluginwire.Printable(name) + ".allow_repos = [" + strings.Join(allow, ", ") + "]"
+		return "accounts." + pluginwire.Printable(name) + ".allow_data_to = [" + strings.Join(allow, ", ") + "]"
 	}
 	return "not published: " + unpublished
 }

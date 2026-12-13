@@ -526,7 +526,7 @@ func TestProfileAllowReposMustBeCoveredByAccount(t *testing.T) {
 	for _, want := range []string{
 		"profiles.standard.claude_accounts",
 		"github/acme/other",             // the repository in one list and not the other
-		"accounts.ops.allow_repos",      // the account's list, by name
+		"accounts.ops.allow_data_to",    // the account's list, by name
 		"profiles.standard.allow_repos", // the profile's list, by name
 	} {
 		if !strings.Contains(err.Error(), want) {
@@ -554,7 +554,7 @@ func TestProfileAllowReposMustBeCoveredByAccount(t *testing.T) {
 	profileTwo := `{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h",` +
 		`"claude_accounts":["narrow","ops"],"allow_repos":["github/acme/app","github/acme/tools"]}}`
 	_, _, err = DecodeStrict([]byte(accountsNode(two, profileTwo)))
-	if err == nil || !strings.Contains(err.Error(), "accounts.narrow.allow_repos") {
+	if err == nil || !strings.Contains(err.Error(), "accounts.narrow.allow_data_to") {
 		t.Fatalf("a profile admitted by one account and not the other was accepted: %v", err)
 	}
 }
@@ -872,7 +872,7 @@ func TestDeriveAccounts(t *testing.T) {
 // accepts a segment wildcard (config.ProjectSecret.AllowsData, owner ruling of
 // 2026-10-27), and the DEFAULT account's entry is the one that reaches a
 // published policy node — so this is where a wildcard has to stop. The policy's
-// accounts.<name>.allow_repos is exact (validAccounts refuses a wildcard), and
+// accounts.<name>.allow_data_to is exact (validAccounts refuses a wildcard), and
 // the refusal names the block the operator edits rather than letting Canonical
 // report a pattern ValidateProjectSecrets accepts as "not a repository".
 func TestDeriveAccountsRefusesAWildcardEntry(t *testing.T) {
@@ -885,7 +885,7 @@ func TestDeriveAccountsRefusesAWildcardEntry(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "which is exact") {
 		t.Fatalf("a wildcard project_secrets entry reached the policy's account list: %v", err)
 	}
-	for _, want := range []string{"project_secrets.claude-oauth-token.allow_data_to", "accounts.default.allow_repos"} {
+	for _, want := range []string{"project_secrets.claude-oauth-token.allow_data_to", "accounts.default.allow_data_to"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
@@ -1084,7 +1084,7 @@ func TestDeriveAccountsPublishesTheProjectsAnthropicKey(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "may serve no repository") {
 		t.Fatalf("the key reaching none of the profile's repositories: %v", err)
 	}
-	for _, want := range []string{"profiles.standard.claude_accounts", "accounts." + sentinel + ".allow_repos", "profiles." + "standard" + ".allow_repos", "project_secrets." + config.AnthropicSecret + ".allow_data_to"} {
+	for _, want := range []string{"profiles.standard.claude_accounts", "accounts." + sentinel + ".allow_data_to", "profiles." + "standard" + ".allow_repos", "project_secrets." + config.AnthropicSecret + ".allow_data_to"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
 		}
@@ -1104,7 +1104,7 @@ func TestDeriveAccountsPublishesTheProjectsAnthropicKey(t *testing.T) {
 	_, err = DeriveAccounts(map[string]Profile{"standard": {JobProfile: config.JobProfile{
 		Provider: "github", AllowRepos: []string{"github/acme/*"}, ClaudeAccounts: []string{sentinel},
 	}}}, nil, nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "a pattern, and the project's own key's list is published as accounts."+sentinel+".allow_repos, which is exact") {
+	if err == nil || !strings.Contains(err.Error(), "a pattern, and the project's own key's list is published as accounts."+sentinel+".allow_data_to, which is exact") {
 		t.Fatalf("a wildcard profile list under the sentinel: %v", err)
 	}
 	if strings.Contains(err.Error(), "is not a repository") {
@@ -1203,7 +1203,7 @@ func TestDeriveAccountsPublishesTheProjectsProviderKey(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the project's provider key may serve no repository") {
 		t.Fatalf("a profile naming the provider key with no allow_repos of its own: %v", err)
 	}
-	for _, want := range []string{"profiles.standard.claude_accounts", "accounts." + value + ".allow_repos", "profiles.standard.allow_repos", "no project_secrets entry narrows it", "take the provider key off the profile"} {
+	for _, want := range []string{"profiles.standard.claude_accounts", "accounts." + value + ".allow_data_to", "profiles.standard.allow_repos", "no project_secrets entry narrows it", "take the provider key off the profile"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
 		}
@@ -1215,7 +1215,7 @@ func TestDeriveAccountsPublishesTheProjectsProviderKey(t *testing.T) {
 	// published block as exact rather than reporting a value the profile's own
 	// rules would call a pattern.
 	_, err = DeriveAccounts(profiles([]string{"github/acme/*"}), nil, nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "a pattern, and the project's provider key's list is published as accounts."+value+".allow_repos, which is exact") {
+	if err == nil || !strings.Contains(err.Error(), "a pattern, and the project's provider key's list is published as accounts."+value+".allow_data_to, which is exact") {
 		t.Fatalf("a wildcard profile list under the provider key: %v", err)
 	}
 	if strings.Contains(err.Error(), "is not a repository") {

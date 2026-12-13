@@ -792,7 +792,7 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string,
 	// a call, not a token printed by a run. The sentence says each of those in
 	// the word that belongs to it rather than the account's word (D1670).
 	if repos, ok := accountsAddPublishedRepos(lc, name); ok && !keyType {
-		what += fmt.Sprintf("; publish accounts.%s.allow_repos = [%s] into the policy node", pluginwire.Printable(name), strings.Join(repos, ", "))
+		what += fmt.Sprintf("; publish accounts.%s.allow_data_to = [%s] into the policy node", pluginwire.Printable(name), strings.Join(repos, ", "))
 	} else if keyType {
 		what += "; publish the policy node from the config this writes, which carries no accounts entry for it"
 	} else {

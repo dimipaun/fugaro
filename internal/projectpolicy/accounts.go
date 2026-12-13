@@ -385,7 +385,7 @@ func validProfileAccounts(at string, pr Profile, accounts map[string]Account, st
 		acct := accounts[ref]
 		for _, repo := range pr.AllowRepos {
 			if !AdmitRepo(acct.Reach(), repo) {
-				return fmt.Errorf("%s.claude_accounts: the profile admits %s, and the account %q does not: accounts.%s.allow_repos is %s and profiles.%s.allow_repos is %s, so %s is on the profile's list and not on the account's. An account's list is derived from the project's local config (%s) — add the repository there and publish again, or take it off the profile's allow_repos",
+				return fmt.Errorf("%s.claude_accounts: the profile admits %s, and the account %q does not: accounts.%s.allow_data_to is %s and profiles.%s.allow_repos is %s, so %s is on the profile's list and not on the account's. An account's list is derived from the project's local config (%s) — add the repository there and publish again, or take it off the profile's allow_repos",
 					at, repo, ref, ref, strings.Join(acct.Reach(), ", "), profileNameOf(at), strings.Join(pr.AllowRepos, ", "), repo, accountSourcePhrase(ref))
 			}
 		}
@@ -481,7 +481,7 @@ func DeriveAccounts(profiles map[string]Profile, accounts map[string]config.Clau
 				return nil, err
 			}
 			if len(list) == 0 {
-				return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: the project's own Anthropic API key may serve no repository, and an account's policy list cannot be empty: accounts.%s.allow_repos is profiles.%s.allow_repos — the repositories the profiles naming the key admit — kept where project_secrets.%s.allow_data_to reaches them, and that list is empty. Write the repositories this profile admits, or take the key off the profile",
+				return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: the project's own Anthropic API key may serve no repository, and an account's policy list cannot be empty: accounts.%s.allow_data_to is profiles.%s.allow_repos — the repositories the profiles naming the key admit — kept where project_secrets.%s.allow_data_to reaches them, and that list is empty. Write the repositories this profile admits, or take the key off the profile",
 					named[ref][0], ref, named[ref][0], config.AnthropicSecret)
 			}
 			out[ref] = NewAccount(list)
@@ -499,7 +499,7 @@ func DeriveAccounts(profiles map[string]Profile, accounts map[string]config.Clau
 				return nil, err
 			}
 			if len(list) == 0 {
-				return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: the project's provider key may serve no repository, and an account's policy list cannot be empty: accounts.%s.allow_repos is profiles.%s.allow_repos, the repositories the profiles naming it admit, and that list is empty — the provider key is the credentials service's own credential, held once for the project, so no project_secrets entry narrows it. Write the repositories this profile admits, or take the provider key off the profile",
+				return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: the project's provider key may serve no repository, and an account's policy list cannot be empty: accounts.%s.allow_data_to is profiles.%s.allow_repos, the repositories the profiles naming it admit, and that list is empty — the provider key is the credentials service's own credential, held once for the project, so no project_secrets entry narrows it. Write the repositories this profile admits, or take the provider key off the profile",
 					named[ref][0], ref, named[ref][0])
 			}
 			out[ref] = NewAccount(list)
@@ -510,7 +510,7 @@ func DeriveAccounts(profiles map[string]Profile, accounts map[string]config.Clau
 			return nil, err
 		}
 		if len(slugs) == 0 {
-			return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: the account %q may be used by no repository, and an account's policy list cannot be empty: %s must name at least one repository (owner/name), which is what lets the account's project-wide copy exist and what accounts.%s.allow_repos is derived from — add one, or drop the account from the profile",
+			return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: the account %q may be used by no repository, and an account's policy list cannot be empty: %s must name at least one repository (owner/name), which is what lets the account's project-wide copy exist and what accounts.%s.allow_data_to is derived from — add one, or drop the account from the profile",
 				named[ref][0], ref, source, ref)
 		}
 		var list []string
@@ -531,12 +531,12 @@ func DeriveAccounts(profiles map[string]Profile, accounts map[string]config.Clau
 					// (config.ProjectSecret.AllowsData, owner ruling of
 					// 2026-10-27), and the default account's list is the one
 					// that reaches a published policy node. It cannot here:
-					// accounts.<name>.allow_repos is exact (validAccounts
+					// accounts.<name>.allow_data_to is exact (validAccounts
 					// refuses a wildcard), because a run decides one repository
 					// at a time. Refused by name, since Canonical's own sentence
 					// would call a pattern that ValidateProjectSecrets accepts
 					// "not a repository".
-					return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: %s holds %q, a pattern, and this account's list is published as accounts.%s.allow_repos, which is exact: a wildcard admits every repository at a stroke, and an account's list names the repositories whose runs may use its token (D3). Name the repositories themselves in %s, or take the account off the profile", profileName, source, slug, ref, source)
+					return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: %s holds %q, a pattern, and this account's list is published as accounts.%s.allow_data_to, which is exact: a wildcard admits every repository at a stroke, and an account's list names the repositories whose runs may use its token (D3). Name the repositories themselves in %s, or take the account off the profile", profileName, source, slug, ref, source)
 				}
 				canonical, err := Canonical(provider, slug)
 				if err != nil {
@@ -726,11 +726,11 @@ func nonAccountSlugs(ref, subject, short string, named []string, profiles map[st
 				// wildcard), and a pattern that reached the block would admit
 				// every repository at a stroke. Refused here because this is
 				// where the list is built.
-				return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: profiles.%s.allow_repos holds %q, a pattern, and %s's list is published as accounts.%s.allow_repos, which is exact: a wildcard admits every repository at a stroke, and an account's list names the repositories whose runs may use its token (D3). Name the repositories themselves, or take %s off the profile",
+				return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: profiles.%s.allow_repos holds %q, a pattern, and %s's list is published as accounts.%s.allow_data_to, which is exact: a wildcard admits every repository at a stroke, and an account's list names the repositories whose runs may use its token (D3). Name the repositories themselves, or take %s off the profile",
 					profileName, profileName, canonical, subject, ref, short)
 			}
 			if err := ValidPattern(canonical); err != nil {
-				return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: profiles.%s.allow_repos holds %q, which is not a repository as this block spells one: %v — accounts.%s.allow_repos is derived from this list",
+				return nil, fmt.Errorf("projectpolicy: profiles.%s.claude_accounts: profiles.%s.allow_repos holds %q, which is not a repository as this block spells one: %v — accounts.%s.allow_data_to is derived from this list",
 					profileName, profileName, canonical, err, ref)
 			}
 			// The reach question is asked in the spelling the value's own entry

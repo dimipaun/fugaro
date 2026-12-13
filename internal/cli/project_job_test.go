@@ -1350,7 +1350,7 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 		t.Fatalf("the derived accounts block = %v, want an entry keyed by %s: the value is the admission unit the credentials service intersects a repository's child with", accounts, config.ProviderKeyAccount)
 	}
 	if want := []string{"github/acme/app"}; !slices.Equal(entry.Reach(), want) {
-		t.Errorf("accounts.%s.allow_repos = %v, want %v (the naming profile's own list)", config.ProviderKeyAccount, entry.Reach(), want)
+		t.Errorf("accounts.%s.allow_data_to = %v, want %v (the naming profile's own list)", config.ProviderKeyAccount, entry.Reach(), want)
 	}
 	if _, sentinel := accounts[config.AnthropicKeyAccount]; sentinel {
 		t.Errorf("the derived block carries %s as well as %s: one axis value for two credentials is one repository admitted to a key its job is not the one for", config.AnthropicKeyAccount, config.ProviderKeyAccount)

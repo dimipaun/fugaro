@@ -1374,7 +1374,7 @@ func (r *run) checkProjectJobAccount(ctx context.Context) error {
 	if projectpolicy.AdmitRepo(acc.Reach(), canonical) {
 		return nil
 	}
-	return fmt.Errorf("this run is in the project job %s, which holds the Claude account %q's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN), and this repository is not on the list of repositories that token may be used by: accounts.%s.allow_repos is %s, and %s is not one of them. The account's list is derived at publish from the project's local config (%s), and it is the per-repository decision of which runs may use that token (D3). The run stops before the agent starts, independently of the launcher that started it",
+	return fmt.Errorf("this run is in the project job %s, which holds the Claude account %q's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN), and this repository is not on the list of repositories that token may be used by: accounts.%s.allow_data_to is %s, and %s is not one of them. The account's list is derived at publish from the project's local config (%s), and it is the per-repository decision of which runs may use that token (D3). The run stops before the agent starts, independently of the launcher that started it",
 		job.name(), tokenAccount, config.ClaudeAccountSecret(tokenAccount),
 		tokenAccount, strings.Join(acc.Reach(), ", "), canonical, allowReposSource(tokenAccount))
 }
