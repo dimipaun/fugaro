@@ -79,6 +79,9 @@ type jobModelInput struct {
 	RepoImages     map[string]string
 	FromRepoImages bool
 	Backend        catalog.Backend
+	// OnBase answers whether a launch would place a workflow on the base job
+	// with no key (D3930, R1); nil answers no, and the mapping is kept.
+	OnBase func(v repoView, w config.Workflow) bool
 }
 
 // jobModelSkip is one workflow the migration could not map, with the reason it
@@ -124,12 +127,17 @@ func (e *initEngine) migrateJobModelImages(ctx context.Context) {
 		return
 	}
 	images, fromRepoImages := e.lc.RepoImagesEffective(p)
-	entries, mappings, skips, warnings := jobModelPlans(views, jobModelInput{
+	entries, mappings, baseKeys, skips, warnings := jobModelPlans(views, jobModelInput{
 		Catalog:        e.lc.ImageCatalogEffective(published),
 		RepoImages:     images,
 		FromRepoImages: fromRepoImages,
 		Backend:        catalog.Backend(e.lc.Backend()),
+		OnBase: func(v repoView, w config.Workflow) bool {
+			ok, err := workflowRunsTheBaseJobImage(e.lc, p, w, v.Provider, v.Repo)
+			return err == nil && ok
+		},
 	})
+	e.dropBaseMappings(baseKeys, p)
 	for _, s := range skips {
 		r.warn(fmt.Sprintf("%s: workflows.%s keeps the image it runs today (%s)", pluginwire.Printable(s.Repo), pluginwire.Printable(s.Workflow), s.Reason))
 	}
@@ -347,7 +355,7 @@ func jobModelWorkflow(w config.Workflow) bool {
 // file, is what decides its job. A workflow that does state one keeps the path
 // above, so the resolver's defaultSetAside warning — owed to a workflow whose
 // own image its job keeps (definesOwnImage) — is not this path's to carry.
-func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry, mappings []jobModelMapping, skips []jobModelSkip, warnings []string) {
+func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry, mappings, baseKeys []jobModelMapping, skips []jobModelSkip, warnings []string) {
 	byFold := map[string]int{}    // fold key -> index in entries
 	byName := map[string]string{} // entry name -> fold key it was taken for
 	// The project's default entry, resolved once: every workflow the resolver
@@ -368,10 +376,17 @@ func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry,
 					continue
 				}
 				warnings = append(warnings, warns...)
-				mappings = append(mappings, jobModelMapping{
+				m := jobModelMapping{
 					Repo: v.Repo, Provider: v.Provider, Canonical: canonical,
 					Workflow: name, Entry: entry,
-				})
+				}
+				// An absent key is the base entry (D3931): recording it would only
+				// pin a workflow a launch already places there.
+				if entry == config.DefaultCatalogEntry && in.OnBase != nil && in.OnBase(v, w) {
+					baseKeys = append(baseKeys, m)
+					continue
+				}
+				mappings = append(mappings, m)
 				continue
 			}
 			src, content, slug, err := jobModelSource(v, name, w)
@@ -401,7 +416,41 @@ func jobModelPlans(views []repoView, in jobModelInput) (entries []jobModelEntry,
 			})
 		}
 	}
-	return entries, mappings, skips, warnings
+	return entries, mappings, baseKeys, skips, warnings
+}
+
+// dropBaseMappings deletes the keys naming base for workflows a launch places
+// there anyway (D3931). It starts from the published map when the local config
+// holds none, so the node the policy stage publishes next cannot keep a key
+// this run deleted; a key naming any other entry stays.
+func (e *initEngine) dropBaseMappings(baseKeys []jobModelMapping, published *projectpolicy.Policy) {
+	var drop []string
+	for _, m := range baseKeys {
+		key, err := projectpolicy.WorkflowImageKey(m.Provider, m.Repo, m.Workflow)
+		if err != nil {
+			continue
+		}
+		cur := e.lc.WorkflowImages
+		if cur == nil && published != nil {
+			cur = published.WorkflowImages
+		}
+		if cur[key] == config.DefaultCatalogEntry {
+			drop = append(drop, key)
+		}
+	}
+	if len(drop) == 0 {
+		return
+	}
+	next := map[string]string{}
+	if e.lc.WorkflowImages != nil {
+		maps.Copy(next, e.lc.WorkflowImages)
+	} else if published != nil {
+		maps.Copy(next, published.WorkflowImages)
+	}
+	for _, key := range drop {
+		delete(next, key)
+	}
+	e.lc.WorkflowImages = next
 }
 
 // jobModelResolvedEntry is the entry a workflow with no image definition of its
