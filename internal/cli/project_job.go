@@ -557,14 +557,24 @@ func noProfileJobRefusal(repo, workflow string) error {
 // is the mirror: the pin names `base`'s own image, which the base job does not
 // run.
 func (e *cloudEnv) workflowRunsTheBaseJobImage(p *projectpolicy.Policy, w config.Workflow, provider, repo string) (bool, error) {
+	return workflowRunsTheBaseJobImage(e.lc, p, w, provider, repo)
+}
+
+// workflowRunsTheBaseJobImage is the launcher's judgement over a config and a
+// node, so `update` drops a mapping by the very rule the launch falls back on.
+func workflowRunsTheBaseJobImage(lc *localcfg.Config, p *projectpolicy.Policy, w config.Workflow, provider, repo string) (bool, error) {
 	if !w.Image.IsZero() || w.Dockerfile != "" {
 		// A workflow that states an image of its own runs that image: `update`
 		// is what folds it into a catalog entry and maps it (IM7), and until
 		// then no profile job holds it.
 		return false, nil
 	}
-	cat := e.lc.ImageCatalogEffective(p.ImageCatalog)
-	base, err := baseJobImage(e.lc, cat)
+	var published *config.Catalog
+	if p != nil {
+		published = p.ImageCatalog
+	}
+	cat := lc.ImageCatalogEffective(published)
+	base, err := baseJobImage(lc, cat)
 	if err != nil {
 		return false, err
 	}
@@ -576,13 +586,13 @@ func (e *cloudEnv) workflowRunsTheBaseJobImage(p *projectpolicy.Policy, w config
 	// — and never the canonical name: the map is read under the canonical form
 	// of what is handed here, so a provider-qualified name would be keyed
 	// twice and the repository's own entry would be read as no entry at all.
-	images, fromRepoImages := e.lc.RepoImagesEffective(p)
+	images, fromRepoImages := lc.RepoImagesEffective(p)
 	req := catalog.ImageRequest{
 		Catalog:   cat,
 		Provider:  provider,
 		Canonical: repo,
 		Workflow:  w,
-		Backend:   catalog.Backend(e.lc.Backend()),
+		Backend:   catalog.Backend(lc.Backend()),
 	}
 	if fromRepoImages {
 		req.RepoImages = images
@@ -593,7 +603,7 @@ func (e *cloudEnv) workflowRunsTheBaseJobImage(p *projectpolicy.Policy, w config
 	if err != nil {
 		return false, err
 	}
-	ref, err := catalogSelectionImage(e.lc, sel)
+	ref, err := catalogSelectionImage(lc, sel)
 	if err != nil {
 		return false, err
 	}
