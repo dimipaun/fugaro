@@ -251,12 +251,31 @@ func checksByID(o doctorOutput, id string) []doctorCheck {
 	return out
 }
 
-// jobMountingBitbucketToken seeds the rig's deployed job for the repository's
+// brokeringProfileJobConfig gives workspace-a/repo-a's app workflow a profile
+// job: the profile every run of the repository lands on (J1, J2b) and the
+// mapping `fugaro update` writes when it moves the workflow onto a catalog
+// entry (workflow_images, IM7). The entry is the catalog's default, so the
+// workflow runs on the default entry's job.
+const brokeringProfileJobConfig = "profiles: { standard: { provider: bitbucket, cpu: 1, memory: 512Mi, timeout_class: 6h } }\n" +
+	"workflow_images: { bitbucket/workspace-a/repo-a/app: " + config.DefaultCatalogEntry + " }\n"
+
+// brokeringProfileJob is the profile job workspace-a/repo-a's app workflow runs
+// on: gcp.ProfileJobName of the profile and the entry the mapping names. It is
+// the job the bitbucket-direct check reads now that it derives no per-repository
+// name (J5d-b5).
+func brokeringProfileJob() string {
+	return gcp.ProfileJobName("standard", config.DefaultCatalogEntry)
+}
+
+// jobMountingBitbucketToken seeds the rig's profile job for the repository's
 // app workflow with the one mount the check reads: the repository's own
-// Bitbucket token, as modules/workflow/sa.tf writes it before the flip.
+// Bitbucket token, as a job applied before the flip holds it. It writes the
+// profile and the mapping that give the workflow a profile job (J5d-b5), since
+// a workflow the mapping does not name has no profile job at all.
 func (r *brokeringRig) jobMountingBitbucketToken(t *testing.T) string {
 	t.Helper()
-	return r.jobMountingToken(t, gcp.JobName(mustSlug("bitbucket", "workspace-a/repo-a"), "app"))
+	addLocalLines(t, r.doctorRig, brokeringProfileJobConfig)
+	return r.jobMountingToken(t, brokeringProfileJob())
 }
 
 // jobMountingToken is that mount on the job named job: any job of the workflow
@@ -1523,8 +1542,9 @@ func TestDoctorBrokeringBitbucketDirect(t *testing.T) {
 	t.Run("proxied and served, the job's mount given up", func(t *testing.T) {
 		r := newBrokeringRig(t)
 		r.serveTheRepository(t)
+		addLocalLines(t, r.doctorRig, brokeringProfileJobConfig)
 		// The job the flip's own re-apply deploys: the same name, no mount.
-		job := gcp.JobName(mustSlug("bitbucket", "workspace-a/repo-a"), "app")
+		job := brokeringProfileJob()
 		r.run.SetJobJSON(job, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+job+`",
 		  "template":{"template":{"containers":[{"image":"fake/app","env":[
 		    {"name":"FUGARO_REPOSITORY","value":"workspace-a/repo-a"}]}]}}}`)
@@ -1542,13 +1562,15 @@ func TestDoctorBrokeringBitbucketDirect(t *testing.T) {
 	t.Run("a named account's variant job", func(t *testing.T) {
 		r := newBrokeringRig(t)
 		r.serveTheRepository(t)
+		addLocalLines(t, r.doctorRig, brokeringProfileJobConfig)
 		addClaudeAccounts(t, r.doctorRig, "claude_accounts:\n  workspace-a-team:\n    allow_data_to: [workspace-a/repo-a]\n")
 		putProjectSecret(t, r.sm, "aurora", config.ClaudeAccountSecret("workspace-a-team"), []byte("account-token"))
 		// A named account once ran the workflow as a job of its own
 		// (the app_<account> name), the one left mounting the token. JX6 made that
 		// job nothing the launcher derives, and JX7 took it out of the credentials
-		// table too, so bitbucket-direct reads no job the config can no longer
-		// name: the retirement is `fugaro update`'s alone.
+		// table too; J5d-b5 took the per-repository name out of this check, which
+		// reads the profile jobs now, so a retired job's mount is not read: the
+		// retirement is `fugaro update`'s alone.
 		variant := gcp.JobName(mustSlug("bitbucket", "workspace-a/repo-a"), "app_workspace-a-team")
 		r.jobMountingToken(t, variant)
 
@@ -1557,7 +1579,7 @@ func TestDoctorBrokeringBitbucketDirect(t *testing.T) {
 			t.Fatalf("doctor: %v", err)
 		}
 		if cs := checksByID(o, "bitbucket-direct"); len(cs) != 1 || !cs[0].OK {
-			t.Fatalf("bitbucket-direct = %+v, want one ok check: a per-account job it no longer derives is not a job it reads", cs)
+			t.Fatalf("bitbucket-direct = %+v, want one ok check: a per-repository job it no longer derives is not a job it reads", cs)
 		}
 	})
 
@@ -2030,8 +2052,10 @@ func TestDoctorBrokeringCleanInstallationIsOneLine(t *testing.T) {
 		gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
 	r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
 	useTokenCheck(t, tokenAccepted(config.BitbucketSecret))
-	addLocalLines(t, r.doctorRig, "secret_rotation_days: 30\n")
-	job := gcp.JobName(mustSlug("bitbucket", "workspace-a/repo-a"), "app")
+	addLocalLines(t, r.doctorRig, "secret_rotation_days: 30\n"+brokeringProfileJobConfig)
+	// The repository's profile job, deployed without the mount: the state the
+	// flip leaves, and what bitbucket-direct has to read as ok.
+	job := brokeringProfileJob()
 	r.run.SetJobJSON(job, `{"name":"projects/proj-1234/locations/us-east5/jobs/`+job+`",
 	  "template":{"template":{"containers":[{"image":"fake/app","env":[
 	    {"name":"FUGARO_REPOSITORY","value":"workspace-a/repo-a"}]}]}}}`)
