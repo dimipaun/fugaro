@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -704,6 +705,21 @@ type run struct {
 	// values (checkpoint.go). They differ when the run starts from another
 	// ref than its base branch (--ref develop with base_branch main).
 	baseSHA, startSHA string
+	// verifySettings is the verify settings bootstrap resolved from the
+	// workflow, handed to this run's own verifies from memory so a workflow.json
+	// the agent rewrites reaches neither the command nor the shard selection
+	// (R8, D3977). Nil for a run that resolved none.
+	verifySettings *verify.Settings
+	// runnerVerifies are the records this run's own verifies returned in this
+	// process, appended as they come back (noteRunnerVerify). They are the only
+	// records readiness counts (R8, D3980): the files in the state directory
+	// stay there for the report and `runs show`, and a record the agent wrote
+	// never decides the outcome.
+	runnerVerifies []verify.Record
+	// finalVerifyRan is whether the run's own final test verify returned a
+	// record at all. A run whose budget left only the finalize reserve makes
+	// none, and its readiness reason says so (ReasonNoFinalVerify, R8).
+	finalVerifyRan bool
 	// narrowBase is the commit a first run's review range starts from when
 	// it was narrowed to the run's own commits (diffbase.go,
 	// narrowReviewRange), "" when the range is origin/<diffBase>. It is set
@@ -1894,8 +1910,9 @@ func (r *run) declaredSecrets(wf config.Workflow) []config.Secret {
 
 // redactRecords returns records with the text the agent can influence
 // (test names from its reports, the retried IDs and the previous record's
-// failed ones they copy, the warning quoting them, and the scope filter built
-// from the settings it can rewrite) redacted.
+// failed ones they copy, the warning quoting them, the scope filter built from
+// the settings it can rewrite, and a sharded verify's own shard names, per-shard
+// IDs and launch variables) redacted.
 func (r *run) redactRecords(records []verify.Record) []verify.Record {
 	out := make([]verify.Record, len(records))
 	for i, v := range records {
@@ -1904,9 +1921,159 @@ func (r *run) redactRecords(records []verify.Record) []verify.Record {
 		v.Retried = r.redactAll(v.Retried)
 		v.Warning = r.redact(v.Warning)
 		v.ScopeFilter = r.redact(v.ScopeFilter)
+		v.ShardEnv = r.redactAll(v.ShardEnv)
+		for j := range v.Shards {
+			v.Shards[j].Name = r.redact(v.Shards[j].Name)
+			v.Shards[j].Failed = r.redactAll(v.Shards[j].Failed)
+			v.Shards[j].Flaky = r.redactAll(v.Shards[j].Flaky)
+		}
 		out[i] = v
 	}
 	return out
+}
+
+// noteRunnerVerify keeps a record this run's own verify returned in this
+// process: the only records readiness counts (R8, D3980). final marks the
+// record of a run's last test verify, so a run whose budget left it unrun is
+// known to have made none.
+func (r *run) noteRunnerVerify(rec verify.Record, final bool) {
+	r.runnerVerifies = append(r.runnerVerifies, rec)
+	if final {
+		r.finalVerifyRan = true
+	}
+}
+
+// runnerVerifyRecords is what readiness is given: the records this run's own
+// verifies returned, marked as the runner's (R8, D3980). The mark is the
+// runner's to set, so a file claiming it decides nothing.
+func (r *run) runnerVerifyRecords() []verify.Record {
+	out := make([]verify.Record, 0, len(r.runnerVerifies))
+	for _, v := range r.runnerVerifies {
+		v.Runner = true
+		out = append(out, v)
+	}
+	return out
+}
+
+// verifyRecords is the records this run publishes: the files the state
+// directory holds, with the run's own verifies written over them by record
+// number and the mark set only where the runner made the record (R8, D3980).
+// A record the agent wrote under a number the runner's own verify used is
+// replaced whole; one it wrote under another number is published as it stands,
+// unmarked, for the report and `runs show` — and read by nobody's readiness.
+// Every record the runner made is in the result, so a file the agent deleted
+// cannot hide one.
+func (r *run) verifyRecords() ([]verify.Record, error) {
+	files, err := verify.Records(r.d.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	mine := make(map[int]bool, len(r.runnerVerifies))
+	for _, v := range r.runnerVerifies {
+		mine[v.N] = true
+	}
+	out := make([]verify.Record, 0, len(files)+len(r.runnerVerifies))
+	for _, f := range files {
+		if mine[f.N] {
+			// A number this run's own verify wrote: the file may have been
+			// edited since, so the runner's copy is published below instead.
+			continue
+		}
+		f.Runner = false
+		out = append(out, f)
+	}
+	// Every record the runner made goes last, which is where its number puts
+	// it: writeRecord numbers a record after the files already there.
+	for _, v := range r.runnerVerifies {
+		v.Runner = true
+		out = append(out, v)
+	}
+	return r.redactRecords(out), nil
+}
+
+// verifyBaseRefs names what verifyBase reads a run's base from: the branch
+// whose remote-tracking commit is the pull request's base, and the head the run
+// started on. A first run starts at its own branch's first commit; a follow-up
+// at the pull request branch's head. A review run and an evaluate run make no
+// test verify of their own and resolve neither.
+func (r *run) verifyBaseRefs(cfg *config.Config) (branch, head string) {
+	switch {
+	case r.review || r.evaluate:
+		return "", ""
+	case r.follow != nil:
+		return r.diffBase(), r.follow.startSHA
+	default:
+		return cfg.Git.BaseBranch, r.startSHA
+	}
+}
+
+// verifyBase freezes the commit a sharded verify measures its change from: the
+// merge base of the base branch's commit and the head the run starts on, both
+// read before the agent runs and never a ref (R3, F21, F25). It is empty when
+// either cannot be read, which the selection reads as "no base" and fails closed
+// on — every shard runs.
+func (r *run) verifyBase(ctx context.Context, repo *gitops.Repo, branch, head string) string {
+	if branch == "" || head == "" {
+		return ""
+	}
+	base, err := repo.CommitOf(ctx, "refs/remotes/origin/"+branch)
+	if err != nil {
+		r.d.Log.Warn("resolving the base branch's commit failed; the final verify selects every shard",
+			"base", branch, "err", r.redact(err.Error()))
+		return ""
+	}
+	mb, err := repo.MergeBase(ctx, base, head)
+	if err != nil {
+		r.d.Log.Warn("resolving the merge base failed; the final verify selects every shard",
+			"base", branch, "err", r.redact(err.Error()))
+		return ""
+	}
+	return mb
+}
+
+// verifyShards is the workflow's test shards as the verify settings carry them
+// (internal/verify's own Shard, spec §1): the same fields, converted because the
+// settings file's type and the config's are separate, so the engine decodes what
+// it runs without the versions having to move together.
+func verifyShards(shards []config.Shard) []verify.Shard {
+	if len(shards) == 0 {
+		return nil
+	}
+	out := make([]verify.Shard, len(shards))
+	for i, s := range shards {
+		out[i] = verify.Shard{
+			Name: s.Name, Run: s.Run, Reports: s.Reports, RerunFailed: s.RerunFailed,
+			When: verify.ShardWhen{Changed: s.When.Changed, Env: s.When.Env},
+		}
+	}
+	return out
+}
+
+// checkShardEnvSecrets refuses a launch whose variables name one the workflow
+// declares for a secret (R6, F28): the shard commands are handed the launch's
+// values, so a name a secret uses would be shadowed for them — and
+// task.Validate, which refuses the malformed and reserved names, cannot see the
+// workflow, so this is where that rule holds for a task written another way
+// than by the launcher.
+func (r *run) checkShardEnvSecrets(wf config.Workflow) error {
+	if len(r.spec.ShardEnv) == 0 || len(wf.Secrets) == 0 {
+		return nil
+	}
+	secret := make(map[string]bool, len(wf.Secrets))
+	for _, s := range wf.Secrets {
+		secret[s.Env] = true
+	}
+	var names []string
+	for name := range r.spec.ShardEnv {
+		if secret[name] {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	sort.Strings(names)
+	return fmt.Errorf("--env sets %s, which the workflow declares for a secret; rename it in shard_env", strings.Join(names, ", "))
 }
 
 // redactAll redacts each of ss, keeping nil as nil.
@@ -4182,6 +4349,11 @@ func (r *run) bootstrap(ctx context.Context) error {
 		}
 	}
 	r.cfg, r.wf, r.rec.Workflow, r.rec.BaseBranch = cfg, wf, name, cfg.Git.BaseBranch
+	// The launch's variables may not shadow a secret's, and this is the first
+	// moment the workflow's secrets are known (R6, F28).
+	if err := r.checkShardEnvSecrets(wf); err != nil {
+		return err
+	}
 	// The arm's coder model, after the recipe's own role mapping and before
 	// anything reads a model: the routing switch and the pins resolvePolicy
 	// applies, the stage loop, the budget session and checkBudget's
@@ -4434,7 +4606,12 @@ func (r *run) bootstrap(ctx context.Context) error {
 	if err := clearStateDir(r.d.StateDir); err != nil {
 		return fmt.Errorf("clearing state dir %s: %w", r.d.StateDir, err)
 	}
-	if err := verify.WriteSettings(r.d.StateDir, verify.Settings{
+	// The commit the shard selection measures from, resolved here and never
+	// later: the agent controls the checkout from the first stage on, and a ref
+	// it can move is not a base (R3, F25). The same settings are kept in memory,
+	// so the run's own final verify reads them rather than the file (R8).
+	baseBranch, baseHead := r.verifyBaseRefs(cfg)
+	settings := verify.Settings{
 		RepoDir: r.d.WorkDir, Build: wf.Commands.Build, Test: wf.Commands.Test, Lint: wf.Commands.Lint,
 		RerunFailed: wf.Commands.RerunFailed, Reports: wf.Commands.Reports,
 		// Whether the workflow declared these reports or they are
@@ -4448,9 +4625,16 @@ func (r *run) bootstrap(ctx context.Context) error {
 		// its command (docs/test-level-selection/verify-scope.md). Empty for a
 		// launch that named none.
 		VerifyRun: r.spec.VerifyRun, VerifyPackages: r.spec.VerifyPackages,
-	}); err != nil {
+		// The workflow's shards, the frozen base and the launch's variables:
+		// what a sharded verify selects with, and what the final verify hands
+		// its command as FUGARO_VERIFY_BASE.
+		Shards: verifyShards(wf.Commands.Shards), BaseSHA: r.verifyBase(ctx, repo, baseBranch, baseHead),
+		ShardEnv: r.spec.ShardEnv,
+	}
+	if err := verify.WriteSettings(r.d.StateDir, settings); err != nil {
 		return fmt.Errorf("writing verify settings: %w", err)
 	}
+	r.verifySettings = &settings
 	// A declared secret this job does not mount is fetched from the
 	// installation's credentials service here, before any of it is read
 	// (workflowsecrets.go, B3.4): the flip's runs hold no value of their own,
@@ -7723,12 +7907,11 @@ func (r *run) finalize(ctx context.Context) error {
 	// the run left open stays in the record (Reviews, Tolerated) and in the
 	// pull request's status section instead (reviewsPart, report.go).
 	decided := sha
-	records, err := verify.Records(r.d.StateDir)
+	records, err := r.verifyRecords()
 	if err != nil {
 		return fmt.Errorf("reading verify records: %w", err)
 	}
 	// Stored in result.json and verify/<n>.json, like everything published.
-	records = r.redactRecords(records)
 	r.rec.HeadSHA, r.rec.Verify = sha, records
 	r.uploadVerifyRecords(ctx, records)
 	// Both arms' patch objects (A2.1): the run's own tree diff, from the
@@ -7756,7 +7939,13 @@ func (r *run) finalize(ctx context.Context) error {
 	// here so readiness reads the agent's own file rather than a second parse
 	// of it (LV5.1).
 	hb, fromAgent := r.handBack()
-	dec := Decide(records, decided, decidedRound, pol, r.rec.OwnerDecisions, hb, fromAgent, r.owesHandBack())
+	// Readiness reads this run's own records, never the files: an agent can
+	// write verify/<n>.json, and a run is ready only for a verify it ran itself
+	// in this process (D3980, F14).
+	// Readiness reads this run's own records, never the files: an agent can
+	// write verify/<n>.json, and a run is ready only for a verify it ran itself
+	// in this process (D3980, F14).
+	dec := Decide(r.runnerVerifyRecords(), decided, decidedRound, pol, r.rec.OwnerDecisions, hb, fromAgent, r.owesHandBack())
 	// The run's own answer about the questions its agent asked (LV5.2): read off
 	// the decision rather than the hand-back again, and written here and not by
 	// the ending below, because it is a fact about what the run left open and
@@ -7780,6 +7969,12 @@ func (r *run) finalize(ctx context.Context) error {
 	// the one the replacement keeps (Decision, D995).
 	if committed && dec.Reason == ReasonNoVerifiedTest {
 		dec = blockedDecision("uncommitted changes were committed at finalize, after the last verified test run", dec.Class)
+	}
+	// A run whose own final verify never ran — the budget ran out before it, or
+	// the process was cut short — is not ready however it ended, and its reason
+	// says so rather than pointing at a test that never ran (R8, F27).
+	if !r.finalVerifyRan && dec.Reason == ReasonNoVerifiedTest {
+		dec = blockedDecision(ReasonNoFinalVerify, dec.Class)
 	}
 	// A run whose diff matched a security row and whose escalation was refused
 	// is not ready, whatever Decide answered (D1509): the level the

@@ -488,13 +488,15 @@ func (r *run) verifyOnce(ctx context.Context, kind verify.Kind, what string, fin
 // run could not make one (verify.Run's own error, logged and never
 // special-cased: it leaves no passing record, so the run ends a draft the same
 // way a failed `fugaro verify` during implement would). what names the work,
-// for the log alone.
+// for the log alone. A record that comes back is kept in memory: it is one of
+// the records readiness reads (R8, D3980).
 func (r *run) verifyRecord(ctx context.Context, o verify.Options, what string) (verify.Record, bool) {
 	rec, err := verify.Run(ctx, o)
 	if err != nil {
 		r.d.Log.Warn("verifying "+what+" failed", "err", r.redact(err.Error()))
 		return verify.Record{}, false
 	}
+	r.noteRunnerVerify(rec, o.Final)
 	return rec, true
 }
 
@@ -536,13 +538,21 @@ func (r *run) verifyAttempt(ctx context.Context, o verify.Options, what string) 
 //     flaky and counts as passed for readiness (verify.compareRerun), and a
 //     test that fails both times stays failed (item 4 of the ruling).
 //
-// A repository without commands.rerun_failed cannot re-run a failed set, so it
-// keeps the old behavior: one attempt, the record it leaves. No retry is made
-// when the run itself was cancelled or halted: verifyAttempt's fresh deadline
-// and the guard here keep a dead context from spawning one.
+// A repository without commands.rerun_failed and without shards cannot re-run
+// a failed set, so it keeps the old behavior: one attempt, the record it
+// leaves. No retry is made when the run itself was cancelled or halted:
+// verifyAttempt's fresh deadline and the guard here keep a dead context from
+// spawning one.
+//
+// Every attempt is given the settings bootstrap resolved, from memory (R8,
+// D3977): a workflow.json the agent rewrote reaches neither this verify nor its
+// rerun. The rerun is also given the record the attempt just returned as its
+// previous record, so a record file the agent wrote cannot decide what is
+// re-run.
 func (r *run) finalVerify(ctx context.Context) {
 	const what = "the run's last verify"
-	rec, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true}, what)
+	settings := r.verifySettings
+	rec, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings}, what)
 	if !ok || rec.Passed {
 		return
 	}
@@ -552,12 +562,20 @@ func (r *run) finalVerify(ctx context.Context) {
 			return
 		}
 		r.d.Log.Info("the final verify timed out; running it once more")
-		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true}, what+" (rerun after the timeout)")
+		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings}, what+" (rerun after the timeout)")
 	case len(rec.Failed) > 0:
-		if r.wf.Commands.RerunFailed == nil || ctx.Err() != nil {
+		if !r.canRerunFailed() || ctx.Err() != nil {
 			return
 		}
 		r.d.Log.Info("the final verify failed; rerunning the failed tests once", "failed", len(rec.Failed))
-		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Rerun: true}, what+" (rerun of the failed tests)")
+		r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Rerun: true, Settings: settings, Prev: &rec}, what+" (rerun of the failed tests)")
 	}
+}
+
+// canRerunFailed reports whether a failed set can be re-run at all: the
+// workflow's own commands.rerun_failed, or a test written as shards, whose
+// every failing shard re-runs its own failures with the shard's rerun syntax or
+// the whole shard when it names none (R3, F17).
+func (r *run) canRerunFailed() bool {
+	return r.wf.Commands.RerunFailed != nil || len(r.wf.Commands.Shards) > 0
 }
