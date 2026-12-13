@@ -1254,6 +1254,7 @@ probe account carries predefined grants only).
 | 1100 | **Git through the service on a Bitbucket repository that had `proxy: false`** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1100**, release 1): after `fugaro update`, a run on it is admitted and pushes through the proxy, and `fugaro image build` and `fugaro doctor --check-github-app` succeed with your own access to the git secrets denied | See "Check 1100" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | One small run, one image build, one IAM deny policy (removed in the Restore). **OWNER-RUN, NOT RUN.** |
 | 1101 | **The starter pull request through the act route** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1101**, release 1): `fugaro project repos add` on a Bitbucket checkout with no `fugaro.yaml` opens the starter pull request through the service, and no token appears in any output | See "Check 1101" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | One pull request and one branch (closed in the Restore). **OWNER-RUN, NOT RUN.** |
 | 1102 | **`fugaro update` with a run in flight retires the git copies** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1102**, release 2): the run finishes, no job mounts `github-app-key`, and a second `fugaro update` removes the git copies from Secret Manager | See "Check 1102" below; **you** run it, at your own terminal, on a sandbox project, **never `belong`**; **no agent runs any step of it** | One small run, held open across two updates. **OWNER-RUN, NOT RUN.** |
+| 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 
 For check 13, `TestLiveSandboxRun` checks the following:
 
@@ -29343,5 +29344,41 @@ echo "Check 1102 ready: project=$GCP"
 **Fails when:** any step fails.
 
 **Restore.** Nothing to remove.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1160: the fence's passwd — a fenced Maven build finds `$HOME/.m2`, not `/root/.m2` (a Maven repository's checkout, never `belong`; run by you; NOT RUN)
+
+**Check 1160** is [`docs/fence-egress/`](fence-egress/implementation-plan.md) task **K1** (the reconciliation's **U3**, **P1**, issue #5289): inside the fence the repository's commands run as uid 0 of a fresh user namespace, and the passwd the entry bind-mounts gives that uid the run's own `$HOME` as its home, so Java's `user.home` — and every tool that reads its home from passwd rather than `$HOME` — finds `$HOME/.m2`. Run it after 0.39.1 and `fugaro update`. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.**
+
+```bash
+# === Check 1160: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+CHECKOUT=${CHECKOUT:-}
+set -u
+[ -n "$CHECKOUT" ] || { echo "Check 1160 stopped: name the Maven repository's checkout (CHECKOUT=<path>)" >&2; exit 1; }
+case "$CHECKOUT" in *belong*) echo "Check 1160 stopped: never belong" >&2; exit 1;; esac
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1160 stopped: you run this, not a coding agent" >&2; exit 1; }
+[ -z "${MAVEN_OPTS:-}" ] || { echo "Check 1160 stopped: MAVEN_OPTS is set; unset it, the check measures the fence's passwd alone" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1160 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1160 ready: checkout=$CHECKOUT"
+```
+
+**Setup.** A checkout of a Maven repository on a shared profile job (a catalog image, whose dependencies come from a private Nexus) with no `MAVEN_OPTS` override, after 0.39.1 and `fugaro update`. `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout "$CHECKOUT"` runs every step and prints the block; the steps below are what its rows mean.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **No override.** `MAVEN_OPTS` is unset in this shell and the checkout's `fugaro.yaml` names it nowhere. **FACT:** the `maven-opts` row reads PASS. **The failure is an override in scope — the check measures the fence's passwd alone.**
+2. **One run.** `fugaro run --task-file <a task the check writes> --json`. **FACT:** the `launch` row reads PASS with the run it launched. **The failure is a launch refused, which names its own fix.**
+3. **The run ends.** Followed with `fugaro runs ls --json` until it is terminal, then its `result.json` read from the runs bucket. **FACT:** the `run` row reads PASS. **The failure is a run still going at the check's bound — it is UNVERIFIED, not a pass.**
+4. **The build ran.** The record carries a `fugaro verify build` record. **FACT:** the `build` row reads PASS. **The failure is a repository whose `commands.build` is empty, so no build ran.**
+5. **Past the error.** A build record PASSED, or — when every build record failed — neither the run's `report.md` nor any of its transcripts carries `Could not create local repository at /root/.m2/repository`. **FACT:** the `fence-passwd` row reads PASS. **The failure is that line in the run's output, so the fenced build still reads `/root` as its home.** A build that failed on the fence's missing network (#5288) with that line absent is a pass: it got past the passwd.
+
+**Passes when:** the `fence-passwd` row reads PASS, every other row PASS.
+
+**Fails when:** the line is in the run's output, or no build verify record exists.
+
+**Restore.** Nothing to remove: the check creates nothing and leaves the run it launched to end on its own.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
