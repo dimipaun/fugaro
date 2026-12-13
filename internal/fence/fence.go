@@ -74,6 +74,22 @@ type Options struct {
 	// already carries the services the runner started there, and a second set
 	// started in it would fight them for the same ports.
 	KeepNetwork bool
+	// Egress is the egress allow-list the entry's image declares
+	// (config.CatalogEntry.Egress, published as the top-level image_egress key
+	// and read by the runner): a list of `host` or `host:port`. With a
+	// non-empty list the entry maps each distinct host to 127.1.0.N in the
+	// fence's own /etc/hosts and listens on 127.1.0.N:<port> for each declared
+	// port, relaying every connection to the runner's socket (Options.EgressSocket)
+	// after its `host:port` line. The runner on the far side of the socket
+	// enforces the list; the fence only relays (F9, R3).
+	//
+	// nil changes nothing: a fence with no list maps no host and starts no
+	// relay, and a local run has no fence at all.
+	Egress []string
+	// EgressSocket is the unix socket the runner's egress listener is on, under
+	// the run's state directory and outside the fence. Required with a
+	// non-empty Egress: it is where the relay sends each connection.
+	EgressSocket string
 }
 
 // Argv returns the argv prefix that runs a child inside a fence; the caller
@@ -84,7 +100,7 @@ func Argv(o Options) []string {
 	if o.KeepNetwork {
 		flags = keepNetworkArgs
 	}
-	out := make([]string, 0, len(flags)+4)
+	out := make([]string, 0, len(flags)+4+2*len(o.Egress)+2)
 	out = append(out, "unshare")
 	out = append(out, flags...)
 	out = append(out, self(), EntryArg)
@@ -93,6 +109,12 @@ func Argv(o Options) []string {
 	}
 	if o.Services != "" {
 		out = append(out, optionServices, o.Services)
+	}
+	for _, target := range o.Egress {
+		out = append(out, optionEgress, target)
+	}
+	if o.EgressSocket != "" {
+		out = append(out, optionEgressSocket, o.EgressSocket)
 	}
 	return append(out, "--")
 }
@@ -112,6 +134,11 @@ func Namespaces() []string {
 
 const (
 	optionServices = "--services"
+	// optionEgress carries one allowed host, `host` or `host:port`, repeated
+	// once per target (Options.Egress).
+	optionEgress = "--egress"
+	// optionEgressSocket names the runner's egress socket (Options.EgressSocket).
+	optionEgressSocket = "--egress-socket"
 	// optionKeepNetwork tells the entry that the network namespace it was
 	// given is the caller's, so there is nothing to bring up and no services
 	// of its own to start in it (Options.KeepNetwork).
@@ -135,7 +162,7 @@ const (
 // Entry is the fence's first process. It never returns: on a successful run it
 // exits with the child's status, and it reports its own failures on stderr.
 func Entry(argv []string) int {
-	services, keepNetwork, child, err := parseEntry(argv)
+	o, err := parseEntry(argv)
 	if err != nil {
 		return fail(err)
 	}
@@ -156,7 +183,7 @@ func Entry(argv []string) int {
 	if err := bindPasswdHome(dir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	}
-	if !keepNetwork {
+	if !o.keepNetwork {
 		// Only a network namespace of this fence's own needs its loopback
 		// raised: under KeepNetwork this is the caller's, and it is up
 		// already — raising it needs CAP_NET_ADMIN in the namespace that owns
@@ -165,40 +192,78 @@ func Entry(argv []string) int {
 			return fail(err)
 		}
 	}
-	if services != "" {
-		os.Setenv(servicesEnv, services)
+	// The allowed hosts and their relays: only a fence with a network namespace
+	// of its own needs them, and the pair is refused with KeepNetwork (R3).
+	if len(o.egress) > 0 {
+		if err := startEgress(dir, o.egress, o.egressSocket); err != nil {
+			return fail(err)
+		}
+	}
+	if o.services != "" {
+		os.Setenv(servicesEnv, o.services)
 		if err := startServices(); err != nil {
 			return fail(err)
 		}
 	}
-	return runChild(child)
+	return runChild(o.child)
+}
+
+// entryOptions is what the entry's own arguments carry: the fence's Options,
+// parsed back out of argv, and the child's command after --.
+type entryOptions struct {
+	services     string
+	keepNetwork  bool
+	egress       []string
+	egressSocket string
+	child        []string
 }
 
 // parseEntry splits the entry's own arguments from the child's command.
-func parseEntry(argv []string) (services string, keepNetwork bool, child []string, err error) {
+func parseEntry(argv []string) (entryOptions, error) {
+	var o entryOptions
 	for len(argv) > 0 && argv[0] != "--" {
 		switch argv[0] {
 		case optionServices:
 			if len(argv) < 2 {
-				return "", false, nil, fmt.Errorf("fence: %s needs a value", optionServices)
+				return o, fmt.Errorf("fence: %s needs a value", optionServices)
 			}
-			services, argv = argv[1], argv[2:]
+			o.services, argv = argv[1], argv[2:]
+		case optionEgress:
+			if len(argv) < 2 {
+				return o, fmt.Errorf("fence: %s needs a value", optionEgress)
+			}
+			o.egress, argv = append(o.egress, argv[1]), argv[2:]
+		case optionEgressSocket:
+			if len(argv) < 2 {
+				return o, fmt.Errorf("fence: %s needs a value", optionEgressSocket)
+			}
+			o.egressSocket, argv = argv[1], argv[2:]
 		case optionKeepNetwork:
-			keepNetwork, argv = true, argv[1:]
+			o.keepNetwork, argv = true, argv[1:]
 		default:
-			return "", false, nil, fmt.Errorf("fence: unknown argument %q", argv[0])
+			return o, fmt.Errorf("fence: unknown argument %q", argv[0])
 		}
 	}
 	if len(argv) > 0 {
 		argv = argv[1:] // the -- separator
 	}
 	if len(argv) == 0 {
-		return "", false, nil, errors.New("fence: no command to run")
+		return o, errors.New("fence: no command to run")
 	}
-	if services != "" && keepNetwork {
-		return "", false, nil, fmt.Errorf("fence: %s and %s cannot be given together: this network already carries the runner's services", optionServices, optionKeepNetwork)
+	if o.services != "" && o.keepNetwork {
+		return o, fmt.Errorf("fence: %s and %s cannot be given together: this network already carries the runner's services", optionServices, optionKeepNetwork)
 	}
-	return services, keepNetwork, argv, nil
+	// A fence that keeps the caller's network already reaches the hosts the
+	// runner serves there; a relay in it would listen on the caller's own
+	// loopback, where the runner's services are.
+	if len(o.egress) > 0 && o.keepNetwork {
+		return o, fmt.Errorf("fence: %s and %s cannot be given together: this network already reaches the hosts", optionEgress, optionKeepNetwork)
+	}
+	if len(o.egress) > 0 && o.egressSocket == "" {
+		return o, fmt.Errorf("fence: %s needs %s", optionEgress, optionEgressSocket)
+	}
+	o.child = argv
+	return o, nil
 }
 
 // startServices runs the image's own services script inside this fence. The

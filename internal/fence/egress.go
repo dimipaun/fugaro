@@ -1,0 +1,108 @@
+package fence
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"net"
+	"slices"
+	"strings"
+)
+
+// egressHost is one distinct host of an egress list and the loopback address
+// the fence gives it: a fenced process resolves the host to addr and reaches
+// the relay the fence listens on there.
+type egressHost struct {
+	host  string
+	addr  string
+	ports []string
+}
+
+// defaultEgressPort is the port a target that names none is reached on (R1), so
+// `nexus.example.com` and `nexus.example.com:443` are the same host.
+const defaultEgressPort = "443"
+
+// planEgress turns an egress list into the hosts the fence maps and listens
+// for: each distinct host, in first-appearance order, gets 127.1.0.N (N from 1)
+// and the set of ports it was declared with. The runner validated the list
+// where the owner wrote it; the fence only relays (F9), so it maps what it is
+// given rather than judging it.
+func planEgress(list []string) []egressHost {
+	var hosts []egressHost
+	index := map[string]int{}
+	for _, target := range list {
+		host, port := splitEgressTarget(target)
+		if host == "" {
+			continue
+		}
+		i, ok := index[host]
+		if !ok {
+			hosts = append(hosts, egressHost{
+				host: host,
+				addr: fmt.Sprintf("127.1.0.%d", len(hosts)+1),
+			})
+			i = len(hosts) - 1
+			index[host] = i
+		}
+		if !slices.Contains(hosts[i].ports, port) {
+			hosts[i].ports = append(hosts[i].ports, port)
+		}
+	}
+	return hosts
+}
+
+// splitEgressTarget splits `host` or `host:port`; a target with no port gets
+// the default. IPv6 is out of scope (R1 refuses IP literals), so the first
+// colon separates the two.
+func splitEgressTarget(target string) (host, port string) {
+	host, port = target, defaultEgressPort
+	if i := strings.IndexByte(target, ':'); i >= 0 {
+		host, port = target[:i], target[i+1:]
+		if port == "" {
+			port = defaultEgressPort
+		}
+	}
+	return host, port
+}
+
+// egressHostsFile returns /etc/hosts' contents with a line per distinct host
+// appended, so the child's resolver finds each allowed host on the fence's own
+// loopback (R3).
+func egressHostsFile(data []byte, hosts []egressHost) []byte {
+	if len(hosts) == 0 {
+		return data
+	}
+	var b bytes.Buffer
+	b.Write(data)
+	if n := b.Len(); n > 0 && b.Bytes()[n-1] != '\n' {
+		b.WriteByte('\n')
+	}
+	for _, h := range hosts {
+		fmt.Fprintf(&b, "%s %s\n", h.addr, h.host)
+	}
+	return b.Bytes()
+}
+
+// relayConn sends one accepted connection to the runner's egress socket: the
+// socket's first line is the target, `host:port`, exactly as the runner's
+// listener reads it (E4, R3), and the bytes then flow both ways. The runner
+// enforces the list on the far side; the entry only relays (F9).
+func relayConn(conn net.Conn, socket, target string) error {
+	up, err := net.Dial("unix", socket)
+	if err != nil {
+		conn.Close()
+		return fmt.Errorf("fence: egress: %w", err)
+	}
+	if _, err := io.WriteString(up, target+"\n"); err != nil {
+		up.Close()
+		conn.Close()
+		return fmt.Errorf("fence: egress: %w", err)
+	}
+	go func() {
+		_, _ = io.Copy(up, conn)
+		up.Close()
+	}()
+	_, _ = io.Copy(conn, up)
+	conn.Close()
+	return nil
+}
