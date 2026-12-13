@@ -27,7 +27,7 @@ func TestDocsWarnAboutAProjectWideGitCredential(t *testing.T) {
 	}{
 		{"../../SECURITY.md", []string{
 			"A project-wide git credential is not narrow.",
-			"`fugaro secrets set bitbucket-token --project-wide` (or `github-app-key`) stores one workspace or project access token, or one App key, for the whole installation",
+			"`fugaro creds set bitbucket-token` (or `github-app-key`) stores one workspace or project access token, or one App key, for the whole installation",
 			"the App key mints tokens for every repository the App is installed on",
 			"Use it only where that reach is what you mean.",
 		}},
@@ -307,7 +307,7 @@ func TestDocsStateTheBitbucketProjectTokenReach(t *testing.T) {
 		// The steps, in order.
 		"`project_secrets: { bitbucket-token: { allow_data_to: [myworkspace/*] } }`",
 		"Run `fugaro update`, so the project container exists.",
-		"`fugaro secrets set bitbucket-token --project-wide < token-file`",
+		"`fugaro creds set bitbucket-token < token-file`",
 		"Run `fugaro update`. It asks nothing: every repository the allow-list covers is done in the same run.",
 		// The second operator's machine (D467).
 		"Copy the `project_secrets.bitbucket-token` entry to every operator machine's local config: the shared config never carries it, and without it `fugaro update` asks for a per-repository token.",

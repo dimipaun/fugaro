@@ -1253,6 +1253,7 @@ probe account carries predefined grants only).
 | 1040 | **What Anthropic answers for a subscription account past its included usage with extra usage on** ([`docs/credsrv-on-exhausted/`](credsrv-on-exhausted/implementation-plan.md), its **Check 1040** and task **T5**; the reconciliation's **D3852**): one `POST /v1/messages` on the account's own subscription token, made **past its included usage with extra usage on**, and the check prints the **HTTP status**, every **`anthropic-ratelimit-unified-*` header** the answer carries and the **billed class** — whether the account is **served** rather than refused with a 429, and what the answer reads as. It reads the fact `continue:<token>` (that plan's task **T6**) rests on | See "Check 1040" below; **you** run it, at your own terminal, with `CLAUDE_CODE_OAUTH_TOKEN` exported (refused in a coding agent's session): `bash scripts/live-checks/check1040.sh [--model <id>]`; **no agent runs any step of it**, and the token is never printed | **ONE** model call, made past the included usage, so it spends the account's **extra usage** (the cheapest model is the default for that reason); the output is figures and instants, never the token. **OWNER-RUN, NOT RUN.** |
 | 1100 | **Git through the service on a Bitbucket repository that had `proxy: false`** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1100**, release 1): after `fugaro update`, a run on it is admitted and pushes through the proxy, and `fugaro image build` and `fugaro doctor --check-github-app` succeed with your own access to the git secrets denied | See "Check 1100" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | One small run, one image build, one IAM deny policy (removed in the Restore). **OWNER-RUN, NOT RUN.** |
 | 1101 | **The starter pull request through the act route** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1101**, release 1): `fugaro project repos add` on a Bitbucket checkout with no `fugaro.yaml` opens the starter pull request through the service, and no token appears in any output | See "Check 1101" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | One pull request and one branch (closed in the Restore). **OWNER-RUN, NOT RUN.** |
+| 1102 | **`fugaro update` with a run in flight retires the git copies** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1102**, release 2): the run finishes, no job mounts `github-app-key`, and a second `fugaro update` removes the git copies from Secret Manager | See "Check 1102" below; **you** run it, at your own terminal, on a sandbox project, **never `belong`**; **no agent runs any step of it** | One small run, held open across two updates. **OWNER-RUN, NOT RUN.** |
 
 For check 13, `TestLiveSandboxRun` checks the following:
 
@@ -12979,7 +12980,7 @@ launcher of an allow-listed repository hold the token's value (F7), which is why
 2. **Allow-list and store the token.** Write the `project_secrets.bitbucket-token.allow_data_to`
    entry naming the two repositories, run `fugaro update` so the project container exists, and store
    it project-wide with
-   `fugaro secrets set bitbucket-token --project-wide < <token-file>`, which reads the value from
+   `fugaro creds set bitbucket-token < <token-file>`, which reads the value from
    stdin. The store's acceptance is the reading: the entry has to name the repositories the token is
    meant for, or the store refuses.
 3. **`fugaro update` on each repository, and record that it asks nothing.** The name is
@@ -13013,7 +13014,7 @@ launcher of an allow-listed repository hold the token's value (F7), which is why
    Bitbucket project afterwards** is what a project-scoped token does rather than what a list of
    names does.
 8. **Rotate the token** (F3). Store the new token as a new version of the same secret
-   (`fugaro secrets set bitbucket-token --project-wide < <new-token-file>`), wait for the running
+   (`fugaro creds set bitbucket-token < <new-token-file>`), wait for the running
    executions to end, then revoke the old token in the Bitbucket UI, and record that **the next run
    uses the new version**: a run launched after the rotation clones, pushes and opens its pull request
    as before, **while the revoked value is refused**. That second half is what makes the first one a
@@ -13181,7 +13182,7 @@ and a fake deployment, and the deployer's refusal is a plan, not a project.
    one Bitbucket project as the repositories it is for. Write the
    `project_secrets.bitbucket-token.allow_data_to` block naming those two, run `fugaro update` so
    the project container exists, and store the token project-wide with
-   `fugaro secrets set bitbucket-token --project-wide < <token-file>`. Check 180's steps 1 and 2 are
+   `fugaro creds set bitbucket-token < <token-file>`. Check 180's steps 1 and 2 are
    the same two, and settle the token itself; this check reads the block as the allow-list the
    publish and the pairing both answer with.
 2. **The profile a shared job is deployed for, which mounts no Bitbucket credential (D2302).** In
@@ -29309,3 +29310,37 @@ echo "Check 1101 ready: repository=$REPO"
 **Restore.** Close the pull request and delete its branch.
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.**
+
+## Check 1102: `fugaro update` with a run in flight retires the git copies (a sandbox project, never `belong`; run by you; NOT RUN)
+
+**Check 1102** is release 2 of [`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md) (U1): a started execution keeps working after its job stops mounting `github-app-key`, and the git copies are then gone. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.**
+
+```bash
+# === Check 1102: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+GCP=${GCP:-}
+set -u
+[ -n "$GCP" ] || { echo "Check 1102 stopped: name the sandbox GCP project (GCP=<project>)" >&2; exit 1; }
+case "$GCP" in *belong*) echo "Check 1102 stopped: never belong" >&2; exit 1;; esac
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1102 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1102 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1102 ready: project=$GCP"
+```
+
+**Setup.** After release 2, one run in flight on a sandbox repository whose workflow takes several minutes.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **The run finishes.** Run `fugaro update` while the run is in flight. **FACT:** the run ends with its own outcome, not a credential error. **The failure is a run that fails on a missing git value.**
+2. **No job mounts the key.** **FACT:** no job of the project names `github-app-key` as a secret. **The failure is a job that still does.**
+3. **The copies are retired.** Run `fugaro update` again, then `fugaro secrets ls`. **FACT:** neither `bitbucket-token` nor `github-app-key` is listed in Secret Manager. **The failure is a container still there.**
+4. **The refusal.** `fugaro secrets set github-app-key < /dev/null`. **FACT:** it is refused in one line naming `fugaro creds set`. **The failure is any write.**
+
+**Passes when:** all four steps pass.
+
+**Fails when:** any step fails.
+
+**Restore.** Nothing to remove.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
