@@ -27,7 +27,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget/rules"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
 	"github.com/dimipaun/fugaro/internal/gitprov/providers"
 	"github.com/dimipaun/fugaro/internal/identitywire"
@@ -1179,30 +1178,26 @@ func newProjectJobSentinelFixtureMode(t *testing.T, mode string) *projectJobFixt
 	return f
 }
 
-// TestProjectJobSentinelResolvesToTheJobAndVariantItDeploys is the account
-// axis's placement half for the project's own Anthropic API key (AK5's
-// Interfaces: run.go's claudeAccountFor and mixedRunAccount resolve the sentinel
-// to the review variant that is deployed for it). The value the axis places on
-// is the sentinel itself, and the three readers of that value agree, which is
-// the whole of what makes a review served by the key launchable:
+// TestProjectJobSentinelResolvesToTheJobItDeploys is the account axis's
+// placement half for the project's own Anthropic API key (AK5's Interfaces:
+// run.go's claudeAccountFor and mixedRunAccount resolve the sentinel to the
+// account segment of the job the installation deploys for it). The value the
+// axis places on is the sentinel itself, and the two readers of that value
+// agree, which is the whole of what makes a run served by the key placeable:
 //
 //   - the deployer builds a coding job whose account segment is the sentinel,
 //     mounting nothing on it (internal/infra's ProjectJobs);
-//   - the deployer builds that job's review-only variant, which is the job a
-//     review served by the key runs in (ProjectReviewJobs) — and the launcher's
-//     own entry derives exactly that name, so the launcher cannot launch a
-//     variant nobody deployed;
-//   - the runner resolves the coding job's name back to the sentinel
+//   - the runner resolves that job's name back to the sentinel
 //     (runner.ProjectJobOfPolicy), which is what its pairing test compares
 //     spec.oauth_token against.
 //
 // Mutation (run, restore): place the sentinel on the profile's no-account job
 // (drop the `case auth == "api-key" && selected == config.AnthropicKeyAccount`
-// arm) — the value-level placement below answers "" and this fails on it, and
-// the review of such a repository then resolves the variant of the no-account
-// job, whose account segment is not the sentinel: the runner refuses the pairing
-// and the review halts inside Cloud Run, past the claim and the budget token.
-func TestProjectJobSentinelResolvesToTheJobAndVariantItDeploys(t *testing.T) {
+// arm) — the value-level placement below answers "" and this fails on it, and a
+// run of such a repository then resolves the no-account job, whose account
+// segment is not the sentinel: the runner refuses the pairing and the run halts
+// inside Cloud Run, past the claim and the budget token.
+func TestProjectJobSentinelResolvesToTheJobItDeploys(t *testing.T) {
 	f := newProjectJobSentinelFixture(t)
 	addRepoAppIDToFixture(t, f.cloudFixture)
 	lc, err := localcfg.Parse([]byte(readFileString(t, os.Getenv("FUGARO_CONFIG"))))
@@ -1212,10 +1207,6 @@ func TestProjectJobSentinelResolvesToTheJobAndVariantItDeploys(t *testing.T) {
 	coding, err := infra.ProjectJobs(lc, lc.RunsBucket, false)
 	if err != nil {
 		t.Fatalf("the installation's coding jobs: %v", err)
-	}
-	variants, err := infra.ProjectReviewJobs(lc, lc.RunsBucket, false)
-	if err != nil {
-		t.Fatalf("the installation's review variants: %v", err)
 	}
 	p, found, err := projectpolicy.Decode([]byte(projectJobSentinelPolicy))
 	if err != nil || !found {
@@ -1233,7 +1224,7 @@ func TestProjectJobSentinelResolvesToTheJobAndVariantItDeploys(t *testing.T) {
 	job := gcp.ProjectJobName("standard", "github", account)
 	c, ok := coding[job]
 	if !ok {
-		t.Fatalf("the launcher targets the job %s, which the installation does not deploy (%v)", job, slices.Sorted(maps.Keys(coding)))
+		t.Fatalf("the installation deploys no job %s for the account %q (%v)", job, account, slices.Sorted(maps.Keys(coding)))
 	}
 	if c.Account != config.AnthropicKeyAccount {
 		t.Errorf("the deployed job %s carries the account %q, want %q", job, c.Account, config.AnthropicKeyAccount)
@@ -1242,27 +1233,12 @@ func TestProjectJobSentinelResolvesToTheJobAndVariantItDeploys(t *testing.T) {
 		t.Errorf("the sentinel's job holds the token of %q (%v): the key's job holds no Claude token at all, and a job that did would be one an OAuth run could be placed on", tokenAccount, serves)
 	}
 
-	// The review entry: the variant of THAT job, and the one the installation
-	// deploys. This is the review a project with no Claude account launches
-	// (D1422), on the job the service admits its caller by.
-	rv := projectJobReviewFor("standard", "github", account, projectJobTimeout+backend.TaskTimeoutSlack)
-	if want := credsvc.ReviewJobName("standard", "github", infra.ReviewVariantAccount(config.AnthropicKeyAccount)); rv.Name != want {
-		t.Fatalf("the review entry of the sentinel's job resolves %s, want %s", rv.Name, want)
-	}
-	v, ok := variants[rv.Name]
-	if !ok {
-		t.Fatalf("the launcher resolves the review job %s, which the installation does not deploy (%v)", rv.Name, slices.Sorted(maps.Keys(variants)))
-	}
-	if v.Account != config.AnthropicKeyAccount || len(v.SecretEnv) != 0 {
-		t.Errorf("the review variant %s = account %q, mounts %v, want the sentinel's account and no mount", rv.Name, v.Account, v.SecretEnv)
-	}
-
 	// And the runner's half: the coding job's name resolves back to the sentinel
 	// over the published policy, which is the value its pairing test compares the
 	// task's own oauth_token against (internal/runner's pairingNamesTheProjectsKey).
 	profile, provider, back, ok := runner.ProjectJobOfPolicy(p, job)
 	if !ok || profile != "standard" || provider != "github" || back != config.AnthropicKeyAccount {
-		t.Errorf("ProjectJobOfPolicy(%s) = (%s, %s, %q, %v), want (standard, github, %q, true): the runner pairs no review onto this job otherwise", job, profile, provider, back, ok, config.AnthropicKeyAccount)
+		t.Errorf("ProjectJobOfPolicy(%s) = (%s, %s, %q, %v), want (standard, github, %q, true): the runner pairs no run onto this job otherwise", job, profile, provider, back, ok, config.AnthropicKeyAccount)
 	}
 }
 
@@ -1320,11 +1296,11 @@ func newProjectJobProviderKeyFixture(t *testing.T) *projectJobFixture {
 //     (projectpolicy.DeriveAccounts) and by nothing beside it — the axis value
 //     is the admission unit, so one value for two credentials would leave a
 //     repository admitted to a key its job is not the one for;
-//   - the deployer builds the profile's job for it and that job's review-only
-//     variant (internal/infra's ProjectJobs and ProjectReviewJobs), mounting
-//     nothing on either (the credential is the credentials service's, AK6b);
-//   - the launcher resolves that job — and the variant of it — when the run's
-//     own credential is the value.
+//   - the deployer builds the profile's job for it (internal/infra's
+//     ProjectJobs), mounting nothing on it (the credential is the credentials
+//     service's, AK6b);
+//   - the launcher resolves that job when the run's own credential is the
+//     value.
 //
 // Mutation (run, restore): let the provider key ride config.AnthropicKeyAccount
 // (the loser's reading, §1) — the derive answers one entry where the profile
@@ -1360,10 +1336,6 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the installation's coding jobs: %v", err)
 	}
-	variants, err := infra.ProjectReviewJobs(lc, lc.RunsBucket, false)
-	if err != nil {
-		t.Fatalf("the installation's review variants: %v", err)
-	}
 	job := gcp.ProjectJobName("standard", "github", config.ProviderKeyAccount)
 	c, ok := coding[job]
 	if !ok {
@@ -1375,18 +1347,8 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 	if _, mounted := c.SecretEnv[config.ReservedSecrets[config.ClaudeOAuthToken]]; mounted {
 		t.Errorf("the provider key's job mounts %s: the value names a credential of the credentials service's, so there is no token of its own to mount", config.ReservedSecrets[config.ClaudeOAuthToken])
 	}
-	variantName := credsvc.ReviewJobName("standard", "github", infra.ReviewVariantAccount(config.ProviderKeyAccount))
-	v, ok := variants[variantName]
-	if !ok {
-		t.Fatalf("the installation deploys no review variant %s (%v): the class serves its calls from that job alone", variantName, slices.Sorted(maps.Keys(variants)))
-	}
-	if v.Account != config.ProviderKeyAccount || len(v.SecretEnv) != 0 {
-		t.Errorf("the review variant %s = account %q, mounts %v, want the provider key's account and no mount", variantName, v.Account, v.SecretEnv)
-	}
 
-	// The launcher: the value is placed on the job the deployer built for it,
-	// and the review entry is that job's variant — the one the installation
-	// deployed a moment ago.
+	// The launcher: the value is placed on the job the deployer built for it.
 	p, found, err := projectpolicy.Decode([]byte(projectJobProviderKeyPolicy))
 	if err != nil || !found {
 		t.Fatalf("the test's own policy document is not one Decode accepts: %v", err)
@@ -1398,10 +1360,6 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 	}
 	if account != config.ProviderKeyAccount {
 		t.Fatalf("the launch's account axis = %q, want %q", account, config.ProviderKeyAccount)
-	}
-	rv := projectJobReviewFor("standard", "github", account, projectJobTimeout+backend.TaskTimeoutSlack)
-	if rv.Name != variantName {
-		t.Fatalf("the review entry of the provider key's job resolves %s, want %s", rv.Name, variantName)
 	}
 
 	// And the runner's half: the job's name resolves back to the value over the
@@ -2487,79 +2445,35 @@ func addRepoAppIDToFixture(t *testing.T, f *cloudFixture) {
 	}
 }
 
-// TestReviewJobVariantIsHandedNoToken: the review job a launch resolves is the
-// deployed variant (the launcher's entry agrees with the deployer's job set),
-// and the whole of what reaches its execution is the credentials service's
-// address — no App key, no Claude token, no signing key, no installation token.
-// The read-only installation token is not handed in at any point: the run
-// fetches it by name from the service, which is what the address is for
-// (D893 (c), the fetch path of internal/gitprov/github's ServiceTokens, which
-// the variable's presence opens).
+// TestReviewLaunchOnAProfileJobIsHandedNoToken: a review is a run on the
+// profile job its workflow's launch resolved (spec items 2 and 7), and the
+// launch hands that execution nothing at all: the address the run needs comes
+// from the job's own deployment, not from a per-launch entry, so no App key, no
+// Claude token, no signing key and no installation token is written into the
+// execution object. The read-only installation token is fetched by name from
+// the credentials service, which is what the address is for (D893 (c), the
+// fetch path of internal/gitprov/github's ServiceTokens, which the variable's
+// presence opens).
 //
-// The launch itself adds nothing: a review launch is told nothing at all
-// (credentialsServiceLaunchEnv's rule for a review job, which the address
-// would otherwise reach since B5.2), so the value has to come from the
-// variant's own deployment, and the assertion below is that it does.
-//
-// Mutation (run, restore): mount github-app-key or a Claude token on the
-// variant (internal/infra's reviewVariant), or hand the address in as a
-// per-launch environment entry with a minted installation token beside it —
-// this test fails on the variable it adds, and internal/infra's own tests fail
-// on the mount.
-func TestReviewJobVariantIsHandedNoToken(t *testing.T) {
-	f := newProjectJobServingFixture(t)
-	addRepoAppIDToFixture(t, f.cloudFixture)
+// Mutation (run, restore): drop the review arm of credentialsServiceLaunchEnv
+// and the launch writes the address — and, with the slip, a token — onto the
+// execution.
+func TestReviewLaunchOnAProfileJobIsHandedNoToken(t *testing.T) {
+	f := newMappedProjectJobFixture(t)
 	f.appendConfig(t, "credentials_service: { url: "+credentialsServiceFixtureURL+" }\n")
 	lc, err := localcfg.Parse([]byte(readFileString(t, os.Getenv("FUGARO_CONFIG"))))
 	if err != nil {
 		t.Fatalf("the fixture's local config does not parse: %v", err)
 	}
-	deployed, err := infra.ProjectReviewJobs(lc, lc.RunsBucket, false)
-	if err != nil {
-		t.Fatalf("the installation's review variants: %v", err)
-	}
-	if len(deployed) == 0 {
-		t.Fatal("the fixture's installation deploys no review variant, so this pins nothing")
-	}
-	// The address is what a switched-on installation hands a launch: a
-	// repository's own job, of a repository the service serves, is told it,
-	// which is why the nil below is this rule and not a config with no
-	// service in it. The other two halves of the switch are the record above
-	// and the cascade repository a checked-out launch reads its auth from.
+	// The address is what a switched-on installation hands an ordinary
+	// repository launch, which is why the nil below is the review rule and not
+	// a config with no service in it.
 	if env := credentialsServiceLaunchEnv(lc, "", "acme/app", "", false); len(env) != 1 || env[0] != providers.EnvCredentialsServiceURL+"="+credentialsServiceFixtureURL {
 		t.Fatalf("a repository launch on this config is handed %v, want the service's address alone: the fixture is not an opted-in installation", env)
 	}
-	for _, account := range []string{"acme-personal", ""} {
-		job := projectJobReviewFor("standard", "github", account, projectJobTimeout+backend.TaskTimeoutSlack)
-		if want := credsvc.ReviewJobName("standard", "github", infra.ReviewVariantAccount(account)); job.Name != want {
-			t.Errorf("the review entry of the account %q resolves %s, want %s (credsvc.ReviewJobName over the policy's spelling of the account)", account, job.Name, want)
-			continue
-		}
-		if job.Profile != "standard" || job.Timeout != projectJobTimeout+backend.TaskTimeoutSlack {
-			t.Errorf("the review job %s = %+v, want the profile's own name and task timeout", job.Name, job)
-		}
-		v, ok := deployed[job.Name]
-		if !ok {
-			t.Errorf("the launcher resolves the review job %s, which the installation does not deploy (%v): a launcher cannot launch a job that does not exist", job.Name, slices.Sorted(maps.Keys(deployed)))
-			continue
-		}
-		if env := credentialsServiceLaunchEnv(lc, job.Name, "acme/app", "", true); env != nil {
-			t.Errorf("a launch on the review job %s hands the execution %v: the variant carries the service's address from its deployment, and a per-launch entry is a value an execution object records", job.Name, env)
-		}
-		if got := v.Env[providers.EnvCredentialsServiceURL]; got != credentialsServiceFixtureURL {
-			t.Errorf("the review job %s carries %s = %q, want %q: the address is the fetch path, and without it the run holds no installation token at all", job.Name, providers.EnvCredentialsServiceURL, got, credentialsServiceFixtureURL)
-		}
-		for secret, name := range config.ReservedSecrets {
-			if value, ok := v.Env[name]; ok {
-				t.Errorf("the review job %s carries %s = %q: that is the variable the %s secret is mounted as, and the variant mounts nothing", job.Name, name, oneLineCLI(value), secret)
-			}
-			if mounted, ok := v.SecretEnv[name]; ok {
-				t.Errorf("the review job %s mounts the %s secret as %s: the variant mounts no secret at all", job.Name, mounted, name)
-			}
-		}
-		if len(v.SecretEnv) != 0 {
-			t.Errorf("the review job %s mounts %v: the variant mounts no secret at all", job.Name, v.SecretEnv)
-		}
+	job := gcp.ProfileJobName("standard", projectJobMappedEntry)
+	if env := credentialsServiceLaunchEnv(lc, job, "acme/app", "", true); env != nil {
+		t.Errorf("a launch on the profile job %s hands the execution %v: a review launch is told nothing, and the address it needs comes from the job's own deployment", job, env)
 	}
 }
 

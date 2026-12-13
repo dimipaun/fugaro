@@ -15,7 +15,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/catalog"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/gitprov/bitbucket"
 	"github.com/dimipaun/fugaro/internal/gitprov/github"
@@ -61,29 +60,25 @@ import (
 // config.ProjectJobAccounts is the one function the deployer, the runner and
 // this launcher compute the account with.
 
-// launchProjectJob is the shared project job a launch runs on, and the things
-// about it a launch needs.
+// launchProjectJob is the profile job a launch runs on, and the things about it
+// a launch needs.
 type launchProjectJob struct {
 	// Name is the job's own name, as Cloud Run deployed it: a profile job's
-	// (gcp.ProfileJobName) on a switched workflow, a per-account shared job's
-	// (gcp.ProjectJobName) on one the mapping does not name.
+	// (gcp.ProfileJobName), the one job shape every launch runs on now.
 	Name string
 	// ProfileJob is true when Name is a profile job (gcp.ProfileJobName, J2b):
 	// its runs all claim the one shared account (identitywire.ProfileJobAccount,
-	// spec item 5) rather than a per-account job's own (gcp.ProjectServiceAccountID).
+	// spec item 5). Every launch runs on one, so a job a launcher resolves has
+	// it true.
 	ProfileJob bool
 	// Profile is the profile's name, for messages.
 	Profile string
-	// Provider and Account are the two axes beside the profile that the
-	// published policy computes the job's name from (gcp.ProjectJobName), and
-	// what the job's own service account is derived from
-	// (gcp.ProjectServiceAccountID, the one derivation internal/infra's
-	// ProjectJobs deployed the job's account with): the account every
-	// execution on the job calls as, and the account the credentials service
-	// checks a run's slip claim against (D1937). A review-only variant
-	// (projectJobReviewFor) carries neither, because its name and its account
-	// are credsvc.ReviewJobName's and credsvc.ReviewServiceAccountID's: no
-	// account is derivable from this pair for it.
+	// Provider and Account are the run's own provider and the account axis of
+	// its credential: the account every execution on the job calls as, and the
+	// account the credentials service checks a run's slip claim against
+	// (D1937). A review is a run on the same profile job as any other run of
+	// the profile (spec item 7), so no second name and no second account are
+	// derived for it.
 	Provider string
 	Account  string
 	// Timeout is the job's own task timeout: on the job a switched installation
@@ -271,9 +266,8 @@ func (e *cloudEnv) continuedJob(ctx context.Context, slug string, spec *task.Spe
 
 // projectJobOfRecord is a job name read out of a run's record as this launch's
 // job, when the name is one the published policy computes as a project job: the
-// name exactly as it stands, the profile it belongs to (for messages, and for
-// the review variant reviewJobFor derives from it later), and the window that
-// profile's own class gives the budget token.
+// name exactly as it stands, the profile it belongs to (for messages), and the
+// window that profile's own class gives the budget token.
 //
 // The profile is the published policy's answer (runner.ProjectJobOfPolicy, the
 // computation the runner matches CLOUD_RUN_JOB against), never a name parsed
@@ -695,7 +689,7 @@ func noDefaultJobImageRefusal(repo, workflow, canonical string, named bool) erro
 // The name a run's launch.json records is the only thing about the job anyone
 // wrote down, and it spells none of the three out. So the triple is *computed*
 // — every (profile, provider, account) the project's published policy defines,
-// with gcp.ProjectJobName, matched against the name — and never parsed out of
+// by the policy's own derivation, matched against the name — and never parsed out of
 // it (R2-5: derive truncates the readable part, profile names hold hyphens, an
 // api-key job's account segment is empty, and "fugaro-p-" is also the legacy
 // stem of an owner named "p", so a shape test would misread a per-repository
@@ -1401,60 +1395,19 @@ func projectJobAccountFor(p *projectpolicy.Policy, profile string, pr projectpol
 	// run's selection, because on the no-account job the two differ whenever
 	// the profile lists `default` (D5).
 	if servesToken {
-		if err := checkProjectJobAccountCovers(p, profile, provider, account, tokenAccount, repo); err != nil {
+		if err := checkProjectJobAccountCovers(p, profile, provider, tokenAccount, repo); err != nil {
 			return "", err
 		}
 	}
 	return account, nil
 }
 
-// projectJobReviewFor is the launcher's review entry (design
-// docs/cloud-senior-review, CSR7): the review-only variant of the shared
-// project job a launch on (profile, provider, account) resolved — the job a
-// senior review of that profile's runs executes on, deployed beside the coding
-// job with the variant's own service account (internal/infra's
-// ProjectReviewJobs).
-//
-// The name is credsvc.ReviewJobName's, over the account segment the policy
-// speaks: config.ProjectJobAccounts' axis writes the default account as the
-// empty string and the variant's names carry config.DefaultClaudeAccount there
-// (infra.ReviewVariantAccount, the same mapping the deployer makes). That is
-// the one spelling the deployer deploys the job with and the credentials
-// service admits its account by (credsvc.ReviewJobAccountsFor), so a launcher
-// that spelled either its own way would resolve a job no installation has and
-// Cloud Run would answer 404 for a review that was never placed.
-//
-// What a launch on it hands the execution is nothing. The variant's own
-// environment carries the credentials service's address from its deployment
-// (internal/infra, D893 (c)), so this entry adds no variable and the job is
-// left with the environment it was deployed with — no App key, no Claude
-// token, no signing key and, unlike a repository's own job, no per-launch
-// entry at all (credentialsServiceLaunchEnv's rule for a job named at launch).
-// The review run fetches the read-only installation token by name from the
-// service when it needs one, and refreshes it through Token(ctx, minValid);
-// nothing of the installation's is handed in.
-//
-// account is the axis segment of the coding job the review is about — the
-// account whose admissions the service pairs the review caller by — and
-// timeout the profile's own, which the variant carries as its task timeout.
-func projectJobReviewFor(profile, provider, account string, timeout time.Duration) launchProjectJob {
-	return launchProjectJob{
-		Name:    credsvc.ReviewJobName(profile, provider, infra.ReviewVariantAccount(account)),
-		Profile: profile,
-		Timeout: timeout,
-	}
-}
-
 // checkProjectJobAccount refuses a launch whose run selects a Claude account
 // the selected profile serves no job for (plan task 3, design §4.4 row 5).
 //
-// On a per-repository job the account is no part of the job's name (JX6): the
-// run's account is its identity, served by the credentials service, so a
-// per-repository run reaches its account's credential through the service.
-// A project job's account is fixed where the job is deployed: it is the
-// account segment of gcp.ProjectJobName, one job per (profile, provider,
-// account) (internal/infra's ProjectJobs), and that job's container holds that
-// account's token and no other, whatever the run's own task.json says. So a
+// A project job's Claude credential is fixed where the job is deployed, one job
+// per profile and catalog entry, and its container holds the account's token and
+// no other, whatever the run's own task.json says. So a
 // run that selects an account the profile serves no job for would either run —
 // and be recorded, and be shown by `runs ls` — as an account its own
 // fugaro.yaml did not choose, or land on a job that holds no token at all; and
@@ -1567,19 +1520,18 @@ func projectJobAccount(name string) string {
 // validProfileAccounts refuses a profile naming an account the block does not
 // define — but the two readings differ by more than a message: this is defence
 // in depth on the one rule that bounds the token, so it fails closed.
-func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, account, tokenAccount, repo string) error {
+func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, tokenAccount, repo string) error {
 	canonical, err := launchCanonical(provider, repo)
 	if err != nil {
 		return err
 	}
-	job := gcp.ProjectJobName(profile, provider, account)
 	secret := config.ClaudeAccountSecret(tokenAccount)
 	source := "claude_accounts." + tokenAccount + ".allow_data_to"
 	if tokenAccount == config.DefaultClaudeAccount {
 		source = "project_secrets." + secret + ".allow_data_to"
 	}
-	held := fmt.Sprintf("this launch would run %s on the shared project job %s, which is the job of the Claude account %q: that job's container holds the account's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) for every run of it, so the token is held by runs this repository's fugaro.yaml never chose, and accounts.%s.allow_data_to — the list of repositories the token may be used by — is what bounds them",
-		canonical, job, tokenAccount, secret, tokenAccount)
+	held := fmt.Sprintf("this launch would run %s as the Claude account %q: the account's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) is held by every run of the profile's job, so the token is held by runs this repository's fugaro.yaml never chose, and accounts.%s.allow_data_to — the list of repositories the token may be used by — is what bounds them",
+		canonical, tokenAccount, secret, tokenAccount)
 	acct, ok := p.Accounts[tokenAccount]
 	if !ok {
 		return userErr("%s. The published policy has no accounts.%s entry, so there is no such list and nothing bounds which repositories may use the token this job holds. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. The project's owner publishes the block with `fugaro project policy publish`, from a local config whose profiles.%s.claude_accounts names the account",

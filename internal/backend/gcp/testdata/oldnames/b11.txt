@@ -1,2 +1,0 @@
-ProjectJobName internal/cli/project_job.go
-ProjectServiceAccountID internal/cli/project_job.go
