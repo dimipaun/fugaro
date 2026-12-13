@@ -433,7 +433,7 @@ Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` 
 | `workflows.*.commands.rerun_failed` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.commands.reports` | profile, repo | the owner kept it settable in a repository |
 | `workflows.*.cache` | profile, repo | the owner kept it settable in a repository |
-| `workflows.*.secrets` | profile, repo | a profile may declare the names a shared workflow needs, because the owner's workflow_secrets rule bounds which repository may fetch each value; a repository's own list replaces the profile's whole |
+| `workflows.*.secrets` | profile, repo | a profile may declare the names a shared workflow needs; the owner's workflow_secrets rule decides which repository may fetch each value |
 | `workflows.*.resources.cpu` | profile, repo |  |
 | `workflows.*.resources.memory` | profile, repo |  |
 | `workflows.*.timeouts.total` | profile, repo, override |  |
