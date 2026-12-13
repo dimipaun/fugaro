@@ -40,11 +40,10 @@ profiles:
 // it to the record alone, and a profile of another provider admitting the same
 // owner/name must not be covered by it: the deploy refuses.
 //
-// The mutation is re-pointing the gate at
-// projectpolicy.DeriveAccounts(... PolicyRepoAccounts()) again: the profile's
-// provider then reappears on the account, the profile is covered, the deploy
-// lands, and this test fails on a deploy that accepts what the account's own
-// record does not admit.
+// The mutation is making the gate union the profile's claude_accounts into the
+// accounts block again: the profile's provider then reappears on the account,
+// the profile is covered, the deploy lands, and this test fails on a deploy
+// that accepts what the account's own record does not admit.
 func TestProjectJobsDeriveOwnAccounts(t *testing.T) {
 	lc := parseLC(t, m4LocalConfig+projectJobRepoLC+projectJobsReachRepoLC+m5Additions+projectJobsReachLC)
 	_, err := ProjectJobs(lc, "fugaro-runs-proj-1234", false)
