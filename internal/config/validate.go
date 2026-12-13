@@ -616,7 +616,7 @@ func validateSecurity(p string, patterns []sensitivity.Pattern) []Problem {
 			continue
 		}
 		if floorNames[row.Name] {
-			ps = append(ps, Problem{Path: fmt.Sprintf("%s.patterns[%d]", p, i), Message: fmt.Sprintf("repeats the name %q of the engine's own floor: the floor is the union's first writer, so this row is dropped and the tree it matches is never escalated — give the row a name of its own", row.Name)})
+			ps = append(ps, Problem{Path: fmt.Sprintf("%s.patterns[%d]", p, i), Message: fmt.Sprintf("repeats the name %q of Fugaro's own floor: the floor is the union's first writer, so this row is dropped and the tree it matches is never escalated — give the row a name of its own", row.Name)})
 			continue
 		}
 		if j, dup := seen[row.Name]; dup {
