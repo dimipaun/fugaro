@@ -26,8 +26,6 @@ cmd	accounts pool ls
 cmd	accounts pool rm
 cmd	accounts pool rm-member
 cmd	accounts pool withdraw
-cmd	accounts repo
-cmd	accounts repo add
 cmd	accounts rm
 cmd	accounts switch
 cmd	apply
@@ -377,10 +375,6 @@ flag	accounts pool withdraw	value		--gcp-project
 flag	accounts pool withdraw	value		--member
 flag	accounts pool withdraw	value		--project
 flag	accounts pool withdraw	value		--region
-flag	accounts repo	bool	-h	--help
-flag	accounts repo	bool	-v	--verbose
-flag	accounts repo add	bool	-h	--help
-flag	accounts repo add	value		--layer
 flag	accounts rm	bool		--no-apply
 flag	accounts rm	bool	-h	--help
 flag	accounts rm	value		--profile
