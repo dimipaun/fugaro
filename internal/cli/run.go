@@ -519,7 +519,7 @@ func newRunCmd() *cobra.Command {
 			"the run's own record — continue the pull request it left with fugaro run --pr N,\n" +
 			"launch a new run once it has ended without one, or wait while it is still going.\n\n" +
 			"--pr N continues Fugaro's pull request N: the run acts on the PR's review comments\n" +
-			"by the authors fugaro.yaml's followup.trusted lists, on the PR's own branch, with\n" +
+			"by the authors fugaro.yaml's followup.trusted lists, read on the base branch, on the PR's own branch, with\n" +
 			"the base branch and workflow of the runs before it. TEXT, or --task-file, is\n" +
 			"optional then, and adds instructions.\n\n" +
 			"--recipe NAME --pr N, NAME naming a mode: review recipe such as review-only or pick,\n" +
