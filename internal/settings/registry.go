@@ -703,9 +703,6 @@ const (
 	// the rows point at the plan for docOrchestrator's reason: a document of
 	// the carriers' own would take the rows over.
 	docConfigOwnership = "docs/config-ownership/implementation-plan.md"
-	// docAccounts is the account document, which states the repository-level
-	// source beside the block and the profiles' lists it unions with.
-	docAccounts = "docs/project-claude-accounts.md"
 	// docMobileAuth is the document that states the declared allowlist: D231
 	// of the mobile work's reconciliation decides where the declaration lives,
 	// what the publish seeds from it and what it must never re-add, and the
@@ -1756,17 +1753,6 @@ var localRows = []Row{
 	// is not a person's setting at all — a
 	// run records what it read and applied (this file's row comments) — so the
 	// generic path's refusal is the right answer for them.
-	// The repository's own account list, beside the keys of the entry it sits
-	// in but not of their kind: it is the half of an account's admission that
-	// keeps a repository whose runs are not on a profile job served
-	// (docs/project-claude-accounts.md §3), so it is local-only, and it is
-	// stripped from the published copy of this map besides
-	// (localcfg.withoutRepoLocalKeys, internal/cli/sharedcfg.go's refusal on
-	// the key). The owner is the accounts family: `fugaro accounts repo add`
-	// adds to the list and `accounts rm` clears a name with the declaration it
-	// names, and neither is a `settings set` path — which is what the read's
-	// owner column may say rather than a bare command.
-	locLocal("repos.*.claude_accounts", "nobody: the repository's runs are served by the accounts the profiles of its jobs name", "accounts", docAccounts),
 	loc("repos.*.provider", "none", "settings set", docSetup),
 	loc("repos.*.base_branch", "the project's base_branch", "settings set", docSetup),
 	loc("repos.*.workflows", "every workflow the repository defines", "settings set", docSetup),

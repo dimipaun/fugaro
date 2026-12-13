@@ -180,7 +180,6 @@ func reposLsRowLine(r reposViewRepo) string {
 		"  base " + safetext.Field(r.BaseBranch) +
 		"  " + reposLsImageCell(r) +
 		"  workflows: " + reposLsListCell(reposLsWorkflowNames(r.Workflows)) +
-		"  claude accounts: " + reposLsListCell(r.ClaudeAccounts) +
 		"  published: " + reposLsPublishedCell(r.Published) +
 		"  local: " + reposLsLocalCell(r.Local)
 }
