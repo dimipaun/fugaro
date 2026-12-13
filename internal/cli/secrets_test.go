@@ -2695,10 +2695,13 @@ func TestSecretsLsMissingColumnReadsTheBundleForGitNames(t *testing.T) {
 	for _, tc := range []struct {
 		name, doc, marker  string
 		missing, unchecked bool
+		copy, skip         bool
 	}{
-		{"held", "github-app-key: " + credsValue(t, "app") + "\n", "", false, false},
-		{"lacks", config.AnthropicSecret + ": " + credsValue(t, "served") + "\n", "", true, false},
-		{"agent session", "", "CLAUDECODE", false, true},
+		{"held", "github-app-key: " + credsValue(t, "app") + "\n", "", false, false, false, false},
+		{"lacks", config.AnthropicSecret + ": " + credsValue(t, "served") + "\n", "", true, false, false, false},
+		{"agent session", "", "CLAUDECODE", false, true, false, false},
+		{"unreadable at the owner's terminal", "", "", false, true, false, true},
+		{"container only, bundle lacks", config.AnthropicSecret + ": " + credsValue(t, "served") + "\n", "", true, false, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sm := secretsFixture(t)
@@ -2708,7 +2711,12 @@ func TestSecretsLsMissingColumnReadsTheBundleForGitNames(t *testing.T) {
 			if tc.marker != "" {
 				t.Setenv(tc.marker, "1")
 			}
-			bundleFixtureFor(t, sm, "aurora", []byte(tc.doc))
+			if !tc.skip {
+				bundleFixtureFor(t, sm, "aurora", []byte(tc.doc))
+			}
+			if tc.copy {
+				seedProjectCopy(t, sm, "github-app-key", tokenValue)
+			}
 			out, errOut, err := execute(t, "secrets", "ls", "--repo", "acme/app", "--json")
 			if err != nil {
 				t.Fatal(err)
@@ -2729,7 +2737,7 @@ func TestSecretsLsMissingColumnReadsTheBundleForGitNames(t *testing.T) {
 					}
 				}
 			}
-			if found != (tc.missing || tc.unchecked) {
+			if found != (tc.missing || tc.unchecked || tc.copy) {
 				t.Errorf("row present = %v, list %s", found, out)
 			}
 			if tc.unchecked && !strings.Contains(errOut, "creds ls") {

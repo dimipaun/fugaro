@@ -378,7 +378,7 @@ func TestReposStatusCredentialRowFailsWhenBundleLacksKeyDespiteContainer(t *test
 	bundleFixtureFor(t, sm, "aurora", nil)
 	out, _, _ := execute(t, "project", "repos", "status", "github/acme/app", "--json")
 	r := statusRowIn(t, statusDocOf(t, out), "github/acme/app", reposStatusRowCredential)
-	if r.OK || r.Severity == "warning" || !strings.Contains(r.Fix, "creds set github-app-key") {
-		t.Fatalf("row must fail naming creds set: %+v", r)
+	if r.OK || r.Severity == "warning" || !strings.HasSuffix(r.Fix, " update") {
+		t.Fatalf("row must fail naming update, which copies the container: %+v", r)
 	}
 }

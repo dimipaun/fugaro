@@ -1827,10 +1827,14 @@ func TestDoctorProjectSecretStoredReadsTheBundleForGitNames(t *testing.T) {
 		marker string
 		ok     bool
 		sev    string
+		// copy stores the key in the project container only; skip leaves no bundle
+		copy, skip bool
 	}{
-		{"bundle holds the key", "github-app-key: " + credsValue(t, "app") + "\n", "", true, "info"},
-		{"bundle lacks the key", config.AnthropicSecret + ": " + credsValue(t, "served") + "\n", "", false, ""},
-		{"agent session", "github-app-key: " + credsValue(t, "app") + "\n", "CLAUDECODE", false, "warning"},
+		{"bundle holds the key", "github-app-key: " + credsValue(t, "app") + "\n", "", true, "info", false, false},
+		{"bundle lacks the key", config.AnthropicSecret + ": " + credsValue(t, "served") + "\n", "", false, "", false, false},
+		{"agent session", "github-app-key: " + credsValue(t, "app") + "\n", "CLAUDECODE", false, "warning", false, false},
+		{"bundle unreadable at the owner's terminal", "", "", false, "warning", false, true},
+		{"container only, bundle lacks the key", config.AnthropicSecret + ": " + credsValue(t, "served") + "\n", "", false, "", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := projectSecretsRig(t)
@@ -1839,7 +1843,12 @@ func TestDoctorProjectSecretStoredReadsTheBundleForGitNames(t *testing.T) {
 			if tc.marker != "" {
 				t.Setenv(tc.marker, "1")
 			}
-			bundleFixtureFor(t, r.sm, "aurora", []byte(tc.doc))
+			if !tc.skip {
+				bundleFixtureFor(t, r.sm, "aurora", []byte(tc.doc))
+			}
+			if tc.copy {
+				putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
+			}
 			out, _, _ := execute(t, "doctor", "--json")
 			var o doctorOutput
 			if err := json.Unmarshal([]byte(out), &o); err != nil {
@@ -1852,7 +1861,10 @@ func TestDoctorProjectSecretStoredReadsTheBundleForGitNames(t *testing.T) {
 			if !tc.ok && (strings.Contains(c.Fix, "secrets set") || len(c.Problem) == 0) {
 				t.Errorf("bad message: %+v", c)
 			}
-			if tc.sev == "" && !strings.Contains(c.Fix, "creds set github-app-key") {
+			if tc.copy && !strings.HasSuffix(c.Fix, " update") {
+				t.Errorf("container-only fix must be update: %q", c.Fix)
+			}
+			if tc.sev == "" && !tc.copy && !strings.Contains(c.Fix, "creds set github-app-key") {
 				t.Errorf("red fix must name creds set: %q", c.Fix)
 			}
 		})

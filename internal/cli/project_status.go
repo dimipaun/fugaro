@@ -426,9 +426,13 @@ func reposStatusRowCredentialOf(ctx context.Context, lc *localcfg.Config, row re
 			Problem: fmt.Sprintf("%s's %s is held in the credentials bundle", pluginwire.Printable(row.Canonical), pluginwire.Printable(want))}
 	} else if read && lc.CredentialsService != nil {
 		// Runs are served from the bundle: a container copy is not what they read.
+		bundleFix := fix
+		if slices.ContainsFunc(creds.Entries, func(e reposViewCredential) bool { return e.Name == want && e.Enabled }) {
+			bundleFix = selfCommand() + " update" // copies the container into the bundle (G21)
+		}
 		return doctorCheck{ID: reposStatusRowCredential,
 			Problem: fmt.Sprintf("the credentials bundle holds no %s for %s, so runs cannot use it", pluginwire.Printable(want), pluginwire.Printable(row.Canonical)),
-			Fix:     fix}
+			Fix:     bundleFix}
 	} else if !read && !slices.ContainsFunc(creds.Entries, func(e reposViewCredential) bool { return e.Name == want && e.Enabled }) {
 		return doctorCheck{ID: reposStatusRowCredential, Severity: "warning",
 			Problem: fmt.Sprintf("whether the credentials bundle holds %s's %s could not be read here", pluginwire.Printable(row.Canonical), pluginwire.Printable(want)),

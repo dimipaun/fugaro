@@ -2433,15 +2433,17 @@ func projectSecretAllowed(lc *localcfg.Config, logical string) []string {
 	return nil
 }
 
-// newSecretsLsCmd is `fugaro secrets ls`. It reads metadata only: it has no
-// access call, so it can't print a value.
+// newSecretsLsCmd is `fugaro secrets ls`. It prints metadata only, never a value.
+// For git credentials it reads the credentials bundle in memory (not under an
+// agent or run marker) and prints only held / not held, as creds ls does.
 func newSecretsLsCmd() *cobra.Command {
 	var o secretsOptions
 	cmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List the project's (or, with --repo, a repository's) secrets: names, scope and versions, never values",
 		Long: `List secrets: their logical names, IDs, version counts and where each
-value comes from, never any value (this command has no access call at all).
+value comes from, never any value. A git credential's bundle is read in memory
+and only held or not is printed.
 
 The default listing is the installation's project-wide containers -- the
 scope secrets set stores to by default for a name that has one -- one row
@@ -2612,8 +2614,14 @@ func listRepoScope(cmd *cobra.Command, env *cloudEnv, o secretsOptions, r *secre
 			fmt.Fprintf(cmd.ErrOrStderr(), "note: the secrets this repository's jobs mount could not be worked out, so none were checked: %v\n", err)
 		}
 	}
-	required, unchecked := gitNamesInBundle(ctx, env.lc, required, cmd.ErrOrStderr())
+	required, unchecked, lacking := gitNamesInBundle(ctx, env.lc, required, cmd.ErrOrStderr())
 	entries = markMissingRequired(entries, required)
+	// Runs read the bundle, so a container copy of a name it lacks is not stored.
+	for i := range entries {
+		if slices.Contains(lacking, entries[i].Name) {
+			entries[i].Missing = true
+		}
+	}
 	for _, name := range unchecked {
 		entries = append(entries, secretEntry{Name: name, Unchecked: true})
 	}
@@ -2749,9 +2757,9 @@ func printSecrets(w io.Writer, subject string, entries []secretEntry, asJSON, pr
 // credentials bundle since G21, so a container says nothing about them. A name
 // the bundle holds is stored, one it was read without is still required, and a
 // bundle that could not be read leaves the name unchecked, with one note why.
-func gitNamesInBundle(ctx context.Context, lc *localcfg.Config, required []string, errw io.Writer) (rest, unchecked []string) {
+func gitNamesInBundle(ctx context.Context, lc *localcfg.Config, required []string, errw io.Writer) (rest, unchecked, lacking []string) {
 	if lc == nil || lc.CredentialsService == nil {
-		return required, nil
+		return required, nil, nil
 	}
 	run := &initRun{w: io.Discard}
 	for _, name := range required {
@@ -2768,9 +2776,10 @@ func gitNamesInBundle(ctx context.Context, lc *localcfg.Config, required []strin
 			unchecked = append(unchecked, name)
 		case !held:
 			rest = append(rest, name)
+			lacking = append(lacking, name)
 		}
 	}
-	return rest, unchecked
+	return rest, unchecked, lacking
 }
 
 // missingCell is the MISSING column's value for one row.
