@@ -3840,7 +3840,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("reading fugaro.yaml at %s: %w", spec.Ref, err)
 		}
-		if cfg, err = r.resolveConfig(data); err != nil {
+		if cfg, err = r.resolveConfig(ctx, data); err != nil {
 			return err
 		}
 	}
@@ -4792,7 +4792,7 @@ func resolveConfigData(data []byte, pl *task.ProjectLayer, project, base string,
 // The one file release B refuses rather than drops is the repository's default
 // branch's, and it is not read here: the run's own level read resolves it
 // (baseRigorConfig, ResolveConfigAtDefaultBranch).
-func (r *run) resolveConfig(data []byte) (*config.Config, error) {
+func (r *run) resolveConfig(ctx context.Context, data []byte) (*config.Config, error) {
 	// The exec hold (R8, D3764): a local run's own auth is read from the
 	// document itself, because the resolution below drops the key on every ref
 	// (D3762). It is what feeds the arms a local run's own auth builds
@@ -4869,6 +4869,14 @@ func (r *run) resolveConfig(data []byte) (*config.Config, error) {
 	}
 	r.cfgRes = out.Res
 	r.rec.ConfigSHA256 = out.Res.ConfigSHA256
+	// The project's own follow-up trust, for the keys the repository's file
+	// leaves silent (A3, R1/R5): a node read failure stops the run here, before
+	// anything of it is used. It is applied after the hash is recorded, as the
+	// per-task overrides are: ConfigSHA256 is the resolved fugaro.yaml's, and the
+	// node is not part of that document.
+	if err := r.projectFollowup(ctx, out.Cfg, out.Res); err != nil {
+		return nil, err
+	}
 	if r.d.CompressionForTest != "" {
 		// The one way a test reaches a run with compression on. It is
 		// applied here, on the resolved config and after Validate has
