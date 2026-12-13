@@ -39,9 +39,9 @@ var runnerSpendGolden = filepath.Join("..", "runner", "testdata", "spend_accurac
 //   - the charge is what the ledger settles under SA2.1: the provider's own cost
 //     for the two calls that report one, and the policy's price for the third.
 const (
-	spendChargeUSD   = 0.004906
+	spendChargeUSD   = 0.005082
 	spendReportedUSD = 0.0025
-	spendTableLoUSD  = 0.00067
+	spendTableLoUSD  = 0.00112
 	spendTableHiUSD  = 0.00392
 	spendUnreported  = 1
 	spendCalls       = 3

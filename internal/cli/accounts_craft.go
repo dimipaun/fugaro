@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -15,9 +14,9 @@ import (
 	"github.com/dimipaun/fugaro/internal/yamledit"
 )
 
-// This file is `fugaro accounts craft`, `fugaro accounts grade` and `fugaro
-// accounts repo`: the three semantic commands D2613 gives the accounts family
-// for the leaves only a person may write (docs/config-ownership, A2).
+// This file is `fugaro accounts craft` and `fugaro accounts grade`: the two
+// semantic commands D2613 gives the accounts family for the leaves only a
+// person may write (docs/config-ownership, A2).
 //
 // Why they exist. A craft's `access`, a grade's `access` and a repository's own
 // `claude_accounts` list are grants: each one names a credential or a pool whose
@@ -291,162 +290,6 @@ func runAccountsGradeSet(cmd *cobra.Command, grade string, o accountsAccessOptio
 		return userErr("%s: a grade is one of %s", oneLine(grade), strings.Join(config.GradeNames, ", "))
 	}
 	return accountsRetiredAccess("model_grades." + grade + ".access")
-}
-
-func newAccountsRepoCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "repo",
-		Short: "Give a repository the Claude accounts its own runs may be served by",
-		Long: `Give a repository of this project the accounts its own runs may be served by.
-
-A repository's runs reach an account by two roads: the profile its jobs land on
-names the accounts (fugaro accounts add does that as well), and a repository that
-has no profile — every one a workflow sends to a per-repository job, and every
-Bitbucket repository — names them in its own entry. This command writes the
-second one.`,
-		Args: cobra.ArbitraryArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 {
-				return cmd.Help()
-			}
-			return userErr("unknown accounts repo subcommand; want add (see fugaro accounts repo --help)")
-		},
-	}
-	cmd.AddCommand(newAccountsRepoAddCmd())
-	return cmd
-}
-
-func newAccountsRepoAddCmd() *cobra.Command {
-	var o accountsAccessOptions
-	cmd := &cobra.Command{
-		Use:   "add REPO ACCOUNT",
-		Short: "Add an account to a repository's own claude_accounts list",
-		Long: `Write repos.<REPO>.claude_accounts: the accounts a repository's own runs may be
-served by, for the repositories no profile's job serves
-(docs/project-claude-accounts.md §3).
-
-An account named there must cover the repository — its own allow_data_to, or the
-default account's project_secrets entry, must list it — and the publish that
-derives the policy's accounts block refuses one that does not: add the repository
-to the account's own list as well, or leave the account off this one.
-
-The repository's entry must state its provider, because the published entry is
-provider-qualified and this list is the only place a per-repository job's
-provider is stated: an entry that names accounts and no provider is refused
-before the file is touched. ` + "`fugaro update`" + ` writes the entry from a
-checkout of the repository.
-
---layer picks the layer the write lands in. This list lives in this
-installation's own config and in no fugaro.yaml and no layer file, so local is
-the only layer it has, and --layer with any other is refused naming it.
-
-Naming an account here widens what that repository's runs may spend, so it is a
-widening write: a coding agent's session is refused whatever the managed gate
-answers (D2617). Run it at your own terminal.`,
-		Args: cobra.ExactArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runAccountsRepoAdd(cmd, args[0], args[1], o)
-		},
-	}
-	cmd.Flags().StringVar(&o.layer, "layer", "", "the layer to write ("+strings.Join(settingsWriteLayers, ", ")+"); this list is this installation's own config, so local is the layer it has")
-	return cmd
-}
-
-func runAccountsRepoAdd(cmd *cobra.Command, repo, account string, o accountsAccessOptions) error {
-	if !settingsRepoRE.MatchString(repo) {
-		return userErr("repository %s: a repository is owner/name", oneLine(repo))
-	}
-	if msg := config.ValidClaudeAccountRef(account); msg != "" {
-		return userErr("repos.%s.claude_accounts: %s", repo, msg)
-	}
-	sel, lc, err := settingsSelection()
-	if err != nil {
-		return err
-	}
-	if err := accessGateProject(cmd.Context(), lc, nil, "nothing was written", "admitting a repository to an account"); err != nil {
-		return err
-	}
-	// The axis's three non-account values are admitted without a declaration,
-	// exactly as config.ValidClaudeAccountRef treats them: `default` names the
-	// installation's own account of that name, and the project's Anthropic key
-	// and the project's provider key name no account this config could declare
-	// (config.AxisNonAccountValue), so a refusal would demand a declaration the
-	// owner has no command to write. Only a name the config does not declare and
-	// the axis does not own is the refusal below.
-	if _, defined := lc.ClaudeAccounts[account]; !defined && account != config.DefaultClaudeAccount && !config.AxisNonAccountValue(account) {
-		return userErr("repos.%s.claude_accounts: the account %s is not declared in %s, which declares %s; declare it with `fugaro accounts add %s` first",
-			repo, pluginwire.Printable(account), sel.Path, accountsRepoKnownAccounts(lc), pluginwire.Printable(account))
-	}
-	entry, known := lc.Repos[repo]
-	if !known {
-		return userErr("repos.%s: this installation's config has no entry for that repository, and the entry a list like this lives in is the one `fugaro update` writes from a checkout of it: onboard the repository first; nothing was written", repo)
-	}
-	if entry.Provider == "" {
-		return userErr("repos.%s states no provider, and an entry that names accounts is provider-qualified (owner/name is published as provider/owner/name): write provider on the entry (`fugaro update` writes it) and add the account once it is there; nothing was written", repo)
-	}
-	if slices.Contains(entry.ClaudeAccounts, account) {
-		fmt.Fprintf(cmd.OutOrStdout(), "%s: repos.%s.claude_accounts already names %s\n", sel.Path, repo, pluginwire.Printable(account))
-		return nil
-	}
-	key := "repos." + repo + ".claude_accounts"
-	row, ok := accountsRepoRow(key)
-	if !ok {
-		return userErr("%s: this fugaro has no registry row for a repository's accounts list, so it cannot say which layer it is written in; upgrade it or file a bug", key)
-	}
-	wo := settingsWriteOptions{layer: o.layer}
-	target, err := settingsResolveTarget(cmd.Context(), row, wo, lc, sel)
-	if err != nil {
-		return err
-	}
-	old, err := settingsReadDocument(target)
-	if err != nil {
-		return err
-	}
-	next, err := yamledit.AddListItem(old, target.keyPath, account)
-	if err != nil {
-		return userErr("repos.%s.claude_accounts: %v", repo, err)
-	}
-	what := fmt.Sprintf("admit %s's own runs to the account %s: repos.%s.claude_accounts gains it", repo, pluginwire.Printable(account), repo)
-	return accountsAccessWrite(cmd, lc, target, row, wo, key, settingsEdit{
-		Path:     target.path,
-		Old:      old,
-		New:      next,
-		What:     what,
-		Kind:     target.kind,
-		Command:  "fugaro accounts repo add " + quoteWord(repo) + " " + quoteWord(account),
-		Typed:    true,
-		TypedWhy: fmt.Sprintf("repos.%s.claude_accounts admits runs of that repository to an account's token, which no profile of this project admits them to", repo),
-	})
-}
-
-// accountsRepoRow is the registry row of a repository's own accounts list at the
-// concrete repository the command writes: the list is a wildcard row
-// (repos.*.claude_accounts) because a repository is not a closed set, so the row
-// is looked up at the name and, failing that, matched against the pattern and
-// returned under the key the write is about — accountsPoolRow's rule.
-func accountsRepoRow(key string) (settings.Row, bool) {
-	if row, ok := settings.Lookup(key); ok {
-		return row, true
-	}
-	for _, row := range settings.Rows() {
-		if !strings.HasPrefix(row.Key, "repos.") || !settingsPatternMatch(row.Key, key) {
-			continue
-		}
-		row.Key = key
-		return row, true
-	}
-	return settings.Row{}, false
-}
-
-// accountsRepoKnownAccounts names the accounts the config declares, for the
-// refusal that says a name is not one of them. A config that declares none says
-// so rather than listing nothing, because the repair is `accounts add`.
-func accountsRepoKnownAccounts(lc *localcfg.Config) string {
-	names := slices.Sorted(maps.Keys(lc.ClaudeAccounts))
-	if len(names) == 0 {
-		return "no account at all"
-	}
-	return "the accounts " + strings.Join(names, ", ")
 }
 
 // accountsAccessWrite is the tail the three commands share: the layer's own

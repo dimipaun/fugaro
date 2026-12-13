@@ -3,62 +3,40 @@
   "endpoints": [
    {
     "context_length": 1048576,
-    "max_completion_tokens": 393216,
-    "pricing": {
-     "completion": "0.0000001992",
-     "discount": 0.834,
-     "input_cache_read": "0.000000000996",
-     "prompt": "0.0000000498"
-    },
-    "tag": "baidu/fp8"
-   },
-   {
-    "context_length": 1048576,
     "max_completion_tokens": 943718,
     "pricing": {
-     "completion": "0.00000075",
+     "completion": "0.00000084",
      "discount": 0,
-     "input_cache_read": "0.000000002",
-     "prompt": "0.00000005"
+     "input_cache_read": "0.000000019",
+     "prompt": "0.00000002"
     },
-    "tag": "open-inference/fp4"
+    "tag": "relace/turbo"
    },
    {
     "context_length": 1048576,
     "max_completion_tokens": 943718,
     "pricing": {
-     "completion": "0.000000567",
+     "completion": "0.00000048",
      "discount": 0,
      "input_cache_read": "0.000000018",
-     "prompt": "0.000000051"
+     "prompt": "0.00000005"
     },
     "tag": "wafer/us"
    },
    {
-    "context_length": 1000000,
+    "context_length": 1048576,
     "max_completion_tokens": 393216,
     "pricing": {
-     "completion": "0.00000036",
-     "discount": 0,
-     "input_cache_read": "0.0000000018",
-     "prompt": "0.00000009"
+     "completion": "0.0000004116",
+     "discount": 0.657,
+     "input_cache_read": "0.000000002058",
+     "prompt": "0.0000001029"
     },
-    "tag": "alibaba"
-   },
-   {
-    "context_length": 1048576,
-    "max_completion_tokens": 943718,
-    "pricing": {
-     "completion": "0.0000009",
-     "discount": 0,
-     "input_cache_read": "0.00000003",
-     "prompt": "0.0000001"
-    },
-    "tag": "cloudflare"
+    "tag": "baidu/fp8"
    },
    {
     "context_length": 1040000,
-    "max_completion_tokens": 393216,
+    "max_completion_tokens": 943718,
     "pricing": {
      "completion": "0.0000006",
      "discount": 0,
@@ -69,7 +47,7 @@
    },
    {
     "context_length": 1040000,
-    "max_completion_tokens": 393216,
+    "max_completion_tokens": 943718,
     "pricing": {
      "completion": "0.0000006",
      "discount": 0,
@@ -77,6 +55,17 @@
      "prompt": "0.000000103"
     },
     "tag": "inference-net/fp8"
+   },
+   {
+    "context_length": 1048576,
+    "max_completion_tokens": 943718,
+    "pricing": {
+     "completion": "0.00000048",
+     "discount": 0,
+     "input_cache_read": "0.000000003",
+     "prompt": "0.00000011"
+    },
+    "tag": "particle-ai/global"
    },
    {
     "context_length": 1048576,
@@ -102,17 +91,6 @@
    },
    {
     "context_length": 1048576,
-    "max_completion_tokens": 943718,
-    "pricing": {
-     "completion": "0.0000005",
-     "discount": 0,
-     "input_cache_read": "0.000000003",
-     "prompt": "0.00000012"
-    },
-    "tag": "relace/fp4"
-   },
-   {
-    "context_length": 1048576,
     "max_completion_tokens": 393216,
     "pricing": {
      "completion": "0.00000064",
@@ -126,7 +104,7 @@
     "context_length": 1048576,
     "max_completion_tokens": 943718,
     "pricing": {
-     "completion": "0.00000065",
+     "completion": "0.00000059",
      "discount": 0,
      "input_cache_read": "0.000000002",
      "prompt": "0.00000013"
@@ -145,15 +123,15 @@
     "tag": "deepinfra/fp8"
    },
    {
-    "context_length": 1024000,
-    "max_completion_tokens": 384000,
+    "context_length": 1048576,
+    "max_completion_tokens": 943718,
     "pricing": {
-     "completion": "0.000000588",
-     "discount": 0.51,
-     "input_cache_read": "0.00000000294",
-     "prompt": "0.000000147"
+     "completion": "0.0000002",
+     "discount": 0,
+     "input_cache_read": "0.00000002",
+     "prompt": "0.00000015"
     },
-    "tag": "streamlake/fp8"
+    "tag": "relace/fp4"
    },
    {
     "context_length": 1048576,
@@ -167,15 +145,15 @@
     "tag": "fireworks/spot"
    },
    {
-    "context_length": 1048576,
+    "context_length": 1000000,
     "max_completion_tokens": 393216,
     "pricing": {
-     "completion": "0.0000006",
-     "discount": 0.5,
-     "input_cache_read": "0.000000003",
-     "prompt": "0.00000015"
+     "completion": "0.00000072",
+     "discount": 0,
+     "input_cache_read": "0.0000000036",
+     "prompt": "0.00000018"
     },
-    "tag": "novita/fp8"
+    "tag": "alibaba"
    },
    {
     "context_length": 1048576,
@@ -203,20 +181,9 @@
     "context_length": 1048576,
     "max_completion_tokens": 943718,
     "pricing": {
-     "completion": "0.00000078",
-     "discount": 0,
-     "input_cache_read": "0.0000000039",
-     "prompt": "0.000000195"
-    },
-    "tag": "digitalocean"
-   },
-   {
-    "context_length": 1048576,
-    "max_completion_tokens": 943718,
-    "pricing": {
      "completion": "0.0000007",
      "discount": 0,
-     "input_cache_read": "0.00000002",
+     "input_cache_read": "0.000000015",
      "prompt": "0.0000002"
     },
     "tag": "ionstream"
@@ -236,12 +203,34 @@
     "context_length": 1048576,
     "max_completion_tokens": 943718,
     "pricing": {
-     "completion": "0.00000075",
-     "discount": 0,
-     "input_cache_read": "0.00000007",
-     "prompt": "0.0000002125"
+     "completion": "0.000000876",
+     "discount": 0.27,
+     "input_cache_read": "0.00000000511",
+     "prompt": "0.0000002117"
     },
-    "tag": "mancer/fp8"
+    "tag": "crusoe/fp8"
+   },
+   {
+    "context_length": 1048576,
+    "max_completion_tokens": 943718,
+    "pricing": {
+     "completion": "0.0000009",
+     "discount": 0,
+     "input_cache_read": "0.0000000045",
+     "prompt": "0.000000225"
+    },
+    "tag": "fireworks/us/spot"
+   },
+   {
+    "context_length": 1048576,
+    "max_completion_tokens": 943718,
+    "pricing": {
+     "completion": "0.0000009",
+     "discount": 0,
+     "input_cache_read": "0.0000000045",
+     "prompt": "0.000000225"
+    },
+    "tag": "digitalocean"
    },
    {
     "context_length": 1048576,
@@ -255,26 +244,15 @@
     "tag": "makora/fp8"
    },
    {
-    "context_length": 1048576,
-    "max_completion_tokens": 943718,
+    "context_length": 262144,
+    "max_completion_tokens": 32768,
     "pricing": {
      "completion": "0.0000012",
      "discount": 0,
-     "input_cache_read": "0.000000007",
-     "prompt": "0.00000029"
-    },
-    "tag": "crusoe/fp8"
-   },
-   {
-    "context_length": 1048576,
-    "max_completion_tokens": 943718,
-    "pricing": {
-     "completion": "0.0000012",
-     "discount": 0,
-     "input_cache_read": "0.00000001",
+     "input_cache_read": "0.00000003",
      "prompt": "0.0000003"
     },
-    "tag": "nebius/fp8"
+    "tag": "featherless/fp8"
    },
    {
     "context_length": 1048576,
@@ -379,6 +357,17 @@
     "context_length": 1048576,
     "max_completion_tokens": 943718,
     "pricing": {
+     "completion": "0.0000015",
+     "discount": 0,
+     "input_cache_read": "0.0000000075",
+     "prompt": "0.000000375"
+    },
+    "tag": "together/us"
+   },
+   {
+    "context_length": 1048576,
+    "max_completion_tokens": 943718,
+    "pricing": {
      "completion": "0.0000018",
      "discount": 0,
      "input_cache_read": "0.000000009",
@@ -398,15 +387,15 @@
     "tag": "fireworks/us"
    },
    {
-    "context_length": 1000000,
-    "max_completion_tokens": 131072,
+    "context_length": 1048576,
+    "max_completion_tokens": 943718,
     "pricing": {
-     "completion": "0.000006",
+     "completion": "0.0000024",
      "discount": 0,
-     "input_cache_read": "0.00000003",
-     "prompt": "0.0000015"
+     "input_cache_read": "0.000000014",
+     "prompt": "0.00000058"
     },
-    "tag": "venice/ultrafast"
+    "tag": "crusoe/fp8/fast"
    }
   ]
  }
