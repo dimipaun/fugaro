@@ -141,6 +141,19 @@ const (
 	// none writes the row (the refusal a hand edit would need is the map's own
 	// reader, which names the entry it does not find).
 	reasonWorkflowImages = "`fugaro update` writes it as it maps each workflow with an image definition onto a catalog entry (IM7): no settings command writes an entry"
+
+	// B1 of docs/engines/: the catalog and the pick beside it. The layer file
+	// is their one editor and `fugaro config publish` carries it, and the
+	// family the spec gives them — `fugaro engines set|rm|use` (D4128) — is
+	// not in the tree yet, so a reason naming it would name a command nobody
+	// can run (F11's rule: the token a person reads is one they can run).
+	reasonEngines = "a key of the project layer's engine catalog, which a person states in the layer file `fugaro config publish` carries: the `fugaro engines` family that will write one is not in the tree yet"
+	// The craft's access is the one row of the catalog a file may state and
+	// the reader refuses (D4131): an engine names models, and the project's
+	// routing table is what serves a model with a credential or a pool.
+	reasonEngineAccess = "an engine's craft access, which D4131 refuses: an engine names models and never a credential, and the routing table serves a model — no command writes this key"
+	// The pick's area rules: the same layer file, and the same absent family.
+	reasonEngineAreas = "a key of the project layer's `defaults.engine` area rules, stated in the layer file `fugaro config publish` carries: the `fugaro engines` family that will write one is not in the tree yet"
 )
 
 // settingsLabelRows is the table: every row this file answers for. It is
@@ -232,6 +245,15 @@ var settingsLabelRows = []settingsLabelRow{
 	{"project", labelFile, "the repository file's project name: `fugaro config init` writes it when it creates the file, and no command sets it afterwards"},
 	{"version", labelFile, "the repository file's own schema version: `fugaro config init` writes it when it creates the file, and no command sets it afterwards"},
 	{"layer.gcp_project", labelFile, "the project layer file's GCP project: the layer is published from a file a person writes, and no command sets it"},
+	{"layer.defaults.engine.areas.*.engine", labelFile, reasonEngineAreas},
+	{"layer.defaults.engine.areas.*.match", labelFile, reasonEngineAreas},
+	{"layer.defaults.engine.areas.*.members.*.paths", labelFile, reasonEngineAreas},
+	{"layer.defaults.engine.areas.*.members.*.repo", labelFile, reasonEngineAreas},
+	{"layer.defaults.engine.areas.*.name", labelFile, reasonEngineAreas},
+	{"layer.defaults.engines.*.crafts.*.access", labelFile, reasonEngineAccess},
+	{"layer.defaults.engines.*.crafts.*.model", labelFile, reasonEngines},
+	{"layer.defaults.engines.*.description", labelFile, reasonEngines},
+	{"layer.defaults.engines.*.extends", labelFile, reasonEngines},
 	{"layer.project", labelFile, "the project layer file's project name: the layer is published from a file a person writes, and no command sets it"},
 	{"layer.version", labelFile, "the project layer file's own version: the layer is published from a file a person writes, and no command sets it"},
 	{"layer_generation", labelPlumbing, "the layer stage writes it as it publishes: how many times the project layer file has been published (`fugaro update`, `fugaro config publish`)"},
