@@ -490,12 +490,11 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 	// mapping names one (IM7, F29). The mapping is what says the installation
 	// switched for THIS workflow: `fugaro update` records a workflow's entry
 	// where it migrated the workflow's image into the catalog, and a workflow
-	// it left alone is one whose job, and whose image, are what they were
-	// before. The key is WorkflowImageKey's, the one spelling the migration
-	// records a mapping under (projectpolicy), so a reader and a writer cannot
-	// disagree about which workflow a mapping belongs to; its only failure is
-	// the repository name launchCanonical just refused, so no refusal is owed
-	// here.
+	// it left alone has no key at all (D3931), which the fallback below reads.
+	// The key is WorkflowImageKey's, the one spelling the migration records a
+	// mapping under (projectpolicy), so a reader and a writer cannot disagree
+	// about which workflow a mapping belongs to; its only failure is the
+	// repository name launchCanonical just refused, so no refusal is owed here.
 	key, _ := projectpolicy.WorkflowImageKey(provider, spec.Repo, spec.Workflow)
 	entry, switched := p.WorkflowImages[key]
 	if !switched {
@@ -601,9 +600,10 @@ func (e *cloudEnv) workflowRunsTheBaseJobImage(p *projectpolicy.Policy, w config
 // the catalog's own `base` entry when it holds one whose source is an image,
 // and the project's image for a job that names no entry
 // (infra.ProjectJobImage) otherwise. It is infra.profileJobImages' rule for
-// config.DefaultCatalogEntry, asked of the effective catalog — the one this
-// machine's config holds, else the published node's (D1140) — because that is
-// the catalog the installation's jobs were deployed from.
+// config.DefaultCatalogEntry, asked of the effective catalog — this machine's
+// config when it writes one, the published node's otherwise (D1140) — which is
+// the catalog every other launch gate resolves an entry against
+// (effectiveCatalog).
 func baseJobImage(lc *localcfg.Config, cat *config.Catalog) (string, error) {
 	if cat != nil {
 		if e, ok := catalogEntryNamed(cat, config.DefaultCatalogEntry); ok && e.Source.Kind == config.SourceImage {
@@ -656,7 +656,7 @@ func catalogEntryRef(host string, e config.Entry) string {
 // is the migration, while a pattern-only repository is read by no update at all
 // and has to be named before one can be.
 func namedInAllowRepos(p *projectpolicy.Policy, canonical string) bool {
-	return p != nil && slices.Contains(p.AllowRepos, canonical)
+	return slices.Contains(p.AllowRepos, canonical)
 }
 
 // noDefaultJobImageRefusal refuses a launch whose workflow this project's
