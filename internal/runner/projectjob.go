@@ -1279,8 +1279,8 @@ func (r *run) policyCloneURL(ctx context.Context, kind, where string) (string, e
 //   - and the profile's no-account job may still carry the default account's
 //     token (D5), so that token's own policy list must cover this repository:
 //     the token is the account's blast radius (§6.1), and
-//     accounts.<name>.allow_repos is the per-repository decision of which runs
-//     may use it (D3).
+//     the account's own reach (Account.Reach) is the per-repository decision of
+//     which runs may use it (D3).
 //
 // A run in a per-repository job is not this check's business: the job's name is
 // its workflow and carries no account (JX9), the job mounts exactly the
@@ -1371,12 +1371,12 @@ func (r *run) checkProjectJobAccount(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("the repository this run is for (%s) cannot be named in the project's policy: %w", r.spec.Repo, err)
 	}
-	if projectpolicy.AdmitRepo(acc.AllowRepos, canonical) {
+	if projectpolicy.AdmitRepo(acc.Reach(), canonical) {
 		return nil
 	}
 	return fmt.Errorf("this run is in the project job %s, which holds the Claude account %q's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN), and this repository is not on the list of repositories that token may be used by: accounts.%s.allow_repos is %s, and %s is not one of them. The account's list is derived at publish from the project's local config (%s), and it is the per-repository decision of which runs may use that token (D3). The run stops before the agent starts, independently of the launcher that started it",
 		job.name(), tokenAccount, config.ClaudeAccountSecret(tokenAccount),
-		tokenAccount, strings.Join(acc.AllowRepos, ", "), canonical, allowReposSource(tokenAccount))
+		tokenAccount, strings.Join(acc.Reach(), ", "), canonical, allowReposSource(tokenAccount))
 }
 
 // checkProjectReviewJobAccount is checkProjectJobAccount's review arm: a run

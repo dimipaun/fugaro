@@ -1293,7 +1293,7 @@ func TestProjectJobsLeaveAKeyCredentialOut(t *testing.T) {
 	// the same config: a key credential keeps its claude_accounts entry, whose
 	// allow_data_to is the reach its key may be sent to (D1670) — the rule here
 	// drops a job and never the account.
-	accounts, err := projectpolicy.DeriveAccounts(profilesAsPolicy(lc.Profiles), lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepoAccounts())
+	accounts, err := projectpolicy.DeriveAccounts(profilesAsPolicy(lc.Profiles), lc.ClaudeAccounts, lc.ProjectSecrets, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
