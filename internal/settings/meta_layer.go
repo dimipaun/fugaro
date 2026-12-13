@@ -678,6 +678,12 @@ func registerLayerMeta() {
 		Group:       GroupProfiles,
 		Type:        TypeString,
 	})
+	each("layer.profiles.*.secrets", Meta{
+		Label:       "Profile workflow secrets",
+		Description: "The Secret Manager entries this profile's workflows mount, each as one environment variable.",
+		Group:       GroupProfiles,
+		Type:        TypeString,
+	})
 	each("layer.profiles.*.inputs.max_files", Meta{
 		Label:       "Input file cap",
 		Description: "The most files a launcher may attach to a run of this profile's workflows.",

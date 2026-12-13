@@ -75,6 +75,16 @@ type Summary struct {
 	// record stands in for nothing, so the writer refuses to write one and a
 	// reader refuses to read one.
 	Record *SummaryRecord `json:"record,omitempty"`
+	// Engine is the engine the run ran under, reduced to its name
+	// (docs/engines/implementation-plan.md B3, D4126): the whole of what a row
+	// shows of the record's engine block, which is its ENGINE column and the
+	// console's live filter. The summary carries the name alone and never the
+	// block's rank and area, which no row reads. "" for a run that resolved no
+	// engine, which is every project with no catalog and every record written
+	// before the field existed. AsRecord puts the name back as the block's
+	// Name, so a row built from the summary is the row built from the run's
+	// three objects.
+	Engine string `json:"engine,omitempty"`
 }
 
 // SummaryTask is the part of a run's task.json a row is built from: the
@@ -249,6 +259,9 @@ func NewSummary(rec *Record, spec *task.Spec, at time.Time) *Summary {
 	if rec.Recipe != nil {
 		sum.Record.Recipe = rec.Recipe.Name
 	}
+	if rec.Engine != nil {
+		sum.Engine = rec.Engine.Name
+	}
 	if spec != nil {
 		sum.Task = &SummaryTask{
 			Repo:        spec.Repo,
@@ -343,6 +356,12 @@ func (s *Summary) AsRecord() *Record {
 	}
 	if s.Record.Recipe != "" {
 		r.Recipe = &RecipeRecord{Name: s.Record.Recipe}
+	}
+	// The engine block comes back as the name alone, the whole of what the row
+	// reads off it: the rank and the area are not carried by the projection, so
+	// a caller may not read them here (the row never does).
+	if s.Engine != "" {
+		r.Engine = &EngineRecord{Name: s.Engine}
 	}
 	return r
 }

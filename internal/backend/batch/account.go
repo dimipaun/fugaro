@@ -22,18 +22,17 @@ import (
 // (internal/cli's batchBlockAccount, internal/infra's JobRunAccounts).
 //
 // The deployed job's account comes from the job the run stands in for rather
-// than from the block: a shared project job's account is not derivable from its
-// name -- that name is written, never parsed, so no reader can recover the
-// (profile, provider, account) triple it hashes (gcp.ProjectJobName, R2-5) --
-// so it is recorded, keyed by the job's own name (Options.JobAccounts). A
-// project job this installation records no account for is refused, because
-// running it under the block's account would be exactly the identity the policy
-// did not choose.
+// than from the block: a profile job's account is not derivable from its name --
+// that name is written, never parsed, so no reader can recover the (profile,
+// entry) pair it hashes (gcp.ProfileJobName, R2-5) -- so it is recorded, keyed
+// by the job's own name (Options.JobAccounts). A job this installation records
+// no account for is refused, because running it under the block's account would
+// be exactly the identity the policy did not choose.
 //
-// The account a per-repository job used to derive from its own two facts
-// (gcp.ServiceAccountID(slug, workflow)) is gone with the job model (J5d-a):
-// nothing launches a per-repository job any more, so this reads only the
-// recorded account of the deployed job the launch names.
+// The account a per-repository job used to derive from its own (slug, workflow)
+// is gone with the job model (J5d-a): nothing launches a per-repository job any
+// more, so this reads only the recorded account of the deployed job the launch
+// names.
 //
 // The derived account WAS one of the project's run-class accounts -- the
 // repository root creates it under the display name JobRunAccounts matches

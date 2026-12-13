@@ -126,9 +126,10 @@ func newProjectPolicyPublishCmd() *cobra.Command {
 			"them.\n\n" +
 			"Each repository an account admits also gets a child under\n" +
 			"config/policy/repos/$slug, holding the NAMES of its admitted accounts and\n" +
-			"nothing else. An account is admitted by the profiles that name it, each\n" +
-			"qualified by its profile's provider: an account this config defines but\n" +
-			"no profile names admits nothing a run could read.\n" +
+			"nothing else: the children are the accounts block inverted, and an account\n" +
+			"is admitted by its own claude_accounts.<name>.allow_data_to and nothing a\n" +
+			"profile or a repository names — an account whose own list reaches no\n" +
+			"enrolled repository gets no child and admits nothing a run reads.\n" +
 			"The children are narrowed before the shared node and widened\n" +
 			"after it, so a publish that stops between the two writes leaves the installation tighter than the config asked, never looser.\n" +
 			"When the node this publish writes carries a member an older Fugaro refuses\n" +

@@ -224,6 +224,9 @@ layer.profiles.web.image.node	open:writer-unproven
 layer.profiles.web.image.setup	open:writer-unproven
 layer.profiles.web.image.tools	open:writer-unproven
 layer.profiles.web.rebuild.paths	open:writer-unproven
+layer.profiles.web.secrets.conformance.env	open:no-writer
+layer.profiles.web.secrets.conformance.file	open:no-writer
+layer.profiles.web.secrets.conformance.name	open:no-writer
 layer.project	label:file
 layer.security.patterns.secret.category	open:writer-unproven
 layer.security.patterns.secret.match	open:writer-unproven
@@ -305,8 +308,6 @@ registry_host	label:plumbing
 repo_images	open:no-writer
 reports_commit.dir	open:no-writer
 reports_commit.repo	open:no-writer
-repos.acme/web.provider_keys_served	open:no-writer
-repos.acme/web.stage_account_served	open:no-writer
 repos.acme/web.vertex	open:no-writer
 repos.acme/web.workflows	open:writer-unproven
 review_floor	open:no-writer
