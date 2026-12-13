@@ -20,7 +20,7 @@
         },
         "row": {
           "type": "object",
-          "description": "The run, as `runs ls --json`'s `runs[]` element: `run`, `repo`, `status`, `run_id`, `created` and the rest of `runview.Row`, unchanged. §5 of console/docs/json-contract.md is its shape, and the row's own schema is that struct -- this one holds it to being an element of the array and not to a second telling of its members."
+          "description": "The run, as `runs ls --json`'s `runs[]` element: `run`, `repo`, `status`, `run_id`, `created` and the rest of `runview.Row`, unchanged. §5 of console/docs/json-contract.md is its shape, and the row's own schema is that struct -- this one holds it to being an element of the array and not to a second telling of its members. The engine a run ran under reaches a feed row unchanged as `engine` (docs/engines/implementation-plan.md B3, D4126), the member B3 adds to `runview.Row`: naming it here is what tells a reader of the stream that it is the row's own member and not a second telling of one."
         }
       }
     },

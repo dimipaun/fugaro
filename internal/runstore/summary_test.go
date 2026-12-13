@@ -55,6 +55,7 @@ func summaryFixture() (*Record, *task.Spec) {
 		FollowUp:      &FollowUp{PR: 41, PreviousRun: "20261119-120000-9999", Comments: 2, Session: "fresh"},
 		OAuthAccount:  "someone@example.com",
 		Recipe:        &RecipeRecord{Name: "ship", Source: "repo", SHA256: strings.Repeat("c", 64)},
+		Engine:        &EngineRecord{Name: "V8", From: "repo"},
 		ProjectLayer:  &ProjectLayerRecord{SHA256: strings.Repeat("d", 64), Generation: 7, Applied: true},
 		ConfigSHA256:  strings.Repeat("e", 64),
 		Image:         &ImageInfo{BuiltAt: &built, BakedCommit: strings.Repeat("f", 40)},
