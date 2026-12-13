@@ -441,6 +441,8 @@ func TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch(t *testing.T) {
 		// What a repository's own file may choose among, and where the list is.
 		"`claude_accounts`",
 		"`accounts.<n>.allow_repos`",
+		// The service's own rule, read off the account's record at call time.
+		"an account is a candidate only when the project's `allow_repos` admits the repository and the account's own `allow_data_to` admits it",
 		// The one half of the old claim that is still true, kept apart from it:
 		// a Claude token in a profile's `secrets:` is still refused, and the
 		// profile states accounts in `claude_accounts` instead.
@@ -841,18 +843,18 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 //
 // Mutation (verified, run and restored): delete the admissions sentence from the
 // row — this fails naming the order; delete the warning sentence — it fails
-// naming the warning; drop the "no profile names" half of the sources sentence —
-// it fails naming the accounts that are published (security review m-4: the row
-// claimed every account's allow_data_to publishes a child, and the code
-// publishes the accounts a profile names, which is narrower); delete the
-// cascade-refusal clause — it fails naming it (security review M-1's behaviour
-// is described here too).
+// naming the warning; drop the "own list reaches no enrolled repository" half of
+// the sources sentence — it fails naming the accounts that are published
+// (security review m-4: the row must say what a publish does with an account
+// nothing admits, and both the row and the help now read the account's own
+// record); delete the cascade-refusal clause — it fails naming it (security
+// review M-1's behaviour is described here too).
 func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	doc := readDoc(t, "docs/project-layer.md")
 	for _, want := range []string{
 		"`config/policy/repos/$slug` holding the **names** of its admitted accounts",
 		"each repository an account admits gets a child",
-		"an account the config defines but no profile names admits nothing a run reads",
+		"an account whose own list reaches no enrolled repository gets no child and admits nothing a run reads",
 		"is written **before** the shared node while the widening half follows it",
 		"leaves the installation tighter than the config asked and never looser",
 		"The diff also **warns** when the node it wrote carries a member an older",
@@ -869,7 +871,7 @@ func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	for _, want := range []string{
 		"holding the NAMES of its admitted accounts",
 		"Each repository an account admits also gets a child",
-		"an account this config defines but",
+		"the children are the accounts block inverted",
 		"narrowed before the shared node and widened",
 		"tighter than the config asked, never looser",
 		"the diff warns: older launchers",
