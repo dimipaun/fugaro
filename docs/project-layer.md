@@ -306,7 +306,7 @@ Three cases need more:
 - `profile: <name>` when the project has no `default_profile`, or the repository wants another profile;
 - `git.provider:` when the project layer does not set it.
 
-`fugaro config init` writes this file for you, in a checkout whose project publishes a project layer (`--profile` and `--base-branch` cover the first two cases; it refuses to overwrite an existing `fugaro.yaml`). A repository moves to `version: 2` after `fugaro update` of this release has run on its installation; a version-1 file still reads, and `fugaro config init` writes version 1 until that release's required-CLI stamp reaches the installation.
+`fugaro config init` writes this file for you, in a checkout whose project publishes a project layer (`--profile` and `--base-branch` cover the first two cases; it refuses to overwrite an existing `fugaro.yaml`). A repository moves to `version: 2` only after `fugaro update` of this release: until then `fugaro config init` writes version 1, and a version-1 file still reads.
 
 ## 4. Overriding a profile
 
@@ -331,7 +331,7 @@ The merge rules (design §4):
 | `null` or an empty value (`key:`) | "not set here": the wider layer's value stays. This is today's meaning of null |
 | `[]` | an empty list replaces the wider one, which clears it |
 
-In a version-2 file the six `commands` keys (`build`, `test`, `lint`, `fix`, `render`, `probe`) are lists, so the list rule and the `[]` rule apply to each: a repository's `commands.test` replaces its profile's whole, and `[]` on `lint`, `fix`, `render` or `probe` clears a command the profile set. `build` and `test` need at least one item. In a version-1 file the six keys are strings, as they always were.
+In a version-2 file the six `commands` keys (`build`, `test`, `lint`, `fix`, `render`, `probe`) are lists, so both rules apply to each: a repository's `commands.test` replaces its profile's own list, and `[]` on `lint`, `fix`, `render` or `probe` clears a command the profile set. `build` and `test` need at least one item. In a version-1 file the six keys are strings, as they always were.
 
 Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` block (a repository with bespoke needs writes its own Dockerfile, and `image` and `dockerfile` are mutually exclusive today); and top-level `profile:` applies only to a file with no `workflows:` — with `workflows:`, each workflow names its own profile.
 
@@ -493,7 +493,7 @@ A key in the `providers` row is not an unknown key: the CLI knows it and does no
 
 ```yaml
 # fugaro/project-layer.yaml, in gs://fugaro-runs-acme-fugaro
-version: 2
+version: 1
 project: acme
 gcp_project: acme-fugaro
 defaults:
@@ -508,8 +508,8 @@ profiles:
     description: Gradle service with Postgres
     image: { tools: { java: "temurin-17" } }
     commands:
-      build: [./gradlew assemble]
-      test: [./gradlew test]
+      build: ./gradlew assemble
+      test: ./gradlew test
       reports: ["**/build/test-results/**/*.xml"]
     cache:
       - { key: [gradle/libs.versions.toml], paths: [~/.gradle/caches] }
@@ -517,7 +517,7 @@ profiles:
     timeouts: { total: 2h }
   node-web:
     image: { tools: { node: "22" } }
-    commands: { build: [npm run build], test: [npm test] }
+    commands: { build: npm run build, test: npm test }
 default_profile: java-service
 # An explicit Claude model ID a route the installation config already
 # defines also serves (mixed-credentials.md §4): provider name -> one
@@ -534,7 +534,7 @@ security:
     - { name: payments, match: "internal/payments/**", category: credentials }
 ```
 
-**The layer's own `version` is 1 or 2.** A version-2 layer writes the six `commands` keys as lists, exactly as a repository's file does; a version-1 layer writes them as strings and still reads. The owner moves the layer to `version: 2` by editing it and publishing — `fugaro update` does not rewrite it, because an older CLI on another admin's machine would refuse a version-2 layer. `[]` on `lint`, `fix`, `render` or `probe` clears a command a profile would otherwise supply; `build` and `test` need at least one item.
+**The layer's own `version` is 1 or 2.** Version 1 writes each of a profile's six `commands` keys as a string, as above, and still reads. Version 2 writes them as lists of lines, exactly as a repository's file does — `commands: { build: [./gradlew assemble], test: [./gradlew test] }`. The owner moves the layer to `version: 2` by editing it and publishing; `fugaro update` does not rewrite it, because an older CLI on another admin's machine would refuse a version-2 layer. `[]` on `lint`, `fix`, `render` or `probe` clears a command a profile would otherwise supply; `build` and `test` need at least one item.
 
 `claude_models` is the one top-level key (`version`, `project`, `gcp_project`, `defaults`, `profiles`, `default_profile`, `claude_models`, `governance`, `ab`, `jobs`, `security`) that adds to the **local** config rather than to a repository's file: it names a route only the owner defines and says which Claude model that route also serves, so a senior review can be routed to it. It may only add an explicit `anthropic/<id>` to a provider the installation config already lists — never create a provider, never change its `base_url`, `auth`, `secret` or `allow_data_to`, never name a class of models. An entry is appended to that route's own `models`, so it is held to the route-entry rule as well: at most 100 characters, the same bound a route entry carries (`config.CheckModelPattern`), because the gateway applies that rule to the merged table and a longer ID would otherwise leave it refusing to start every run whose job carries the route. The refusal for a claim the installation config cannot take is at the surfaces that hold that whole config: `fugaro config publish` refuses to publish the object at all when a name is not defined, a list is empty, or an entry overlaps another route's pattern, and `fugaro validate` refuses the checkout for the same reasons. A run cannot make that check — its route table is the job's own `FUGARO_MODEL_PROVIDERS`, written per repository with only the providers that list that repository in `allow_data_to` — so a claim naming a provider this repository's job does not carry is a route **this repository does not have**: the claim is dropped for that run, and only a pin on the claimed ID is refused, as a model no provider serves. That is deliberate, because the layer is installation-wide: one claim naming a provider the owner did not list for every repository must not fail the bootstrap of repositories that never name the claimed model, let alone those that do not use a provider at all. The price is not the layer's to set: it comes from the operator's `model_prices`, and never from the built-in catalog — the catalog prices only the models a *route* lists, and the layer's claim is in no route the deployed job carries (below) — so a claimed ID with no `model_prices` row fails the run as unpriced, and the layer cannot make a call cheaper than the ceiling says. The claim reaches a run through the layer (it is never written into the deployed job's `FUGARO_MODEL_PROVIDERS`), so removing it from the layer puts the refusal back on the next launch.
 
