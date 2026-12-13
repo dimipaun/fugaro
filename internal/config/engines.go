@@ -21,12 +21,12 @@ import "github.com/dimipaun/fugaro/internal/rigor"
 type Engine struct {
 	// Description is what a person reads in `fugaro engines list`, so two
 	// engines of a project can be told apart without reading their models.
-	Description string `yaml:"description,omitempty"`
+	Description string `yaml:"description,omitempty" json:"description,omitempty"`
 	// Extends names the engine every craft this one leaves out inherits from,
 	// one level only (D4120): an engine that extends an engine that extends one
 	// is refused (T1's ValidateEngines), because a chain is a catalog nobody
 	// can read a craft's model off.
-	Extends string `yaml:"extends,omitempty"`
+	Extends string `yaml:"extends,omitempty" json:"extends,omitempty"`
 	// Crafts are the models this engine runs, by craft name. The set is closed
 	// (config.CraftNames) and a craft holds a model only: an `access` is
 	// refused (D4131), because a credential in an engine would be a model
@@ -37,7 +37,7 @@ type Engine struct {
 	// above name the key a person wrote: a struct would take a sixth craft as a
 	// field the decoder does not know and report the line rather than the
 	// craft.
-	Crafts map[string]Craft `yaml:"crafts,omitempty"`
+	Crafts map[string]Craft `yaml:"crafts,omitempty" json:"crafts,omitempty"`
 }
 
 // Engines is the catalog: every engine of the project, by name.
@@ -57,15 +57,15 @@ type LayerEngine struct {
 	// Default is the engine every repository of the project runs, and "" runs
 	// none: a project that names no engine behaves exactly as it did before
 	// engines existed.
-	Default string `yaml:"default,omitempty"`
+	Default string `yaml:"default,omitempty" json:"default,omitempty"`
 	// Repos is the engine one repository of the project runs, by the
 	// "owner/name" a run's own Repo carries — the spelling rigor.repos and a
 	// rigor area's members use, so the resolver's answer needs no translation.
-	Repos map[string]string `yaml:"repos,omitempty"`
+	Repos map[string]string `yaml:"repos,omitempty" json:"repos,omitempty"`
 	// Areas are the project's own path rules, in the shape defaults.rigor.areas
 	// has (LD4): one engine for a named part of the project, matched by
 	// repository-relative paths.
-	Areas []EngineArea `yaml:"areas,omitempty"`
+	Areas []EngineArea `yaml:"areas,omitempty" json:"areas,omitempty"`
 }
 
 // EngineArea is one area rule of defaults.engine: a name, what the rule is
@@ -83,8 +83,8 @@ type LayerEngine struct {
 // strictest rule to fall back on: the first in file order wins (D4135), which
 // is what `fugaro engines list` prints.
 type EngineArea struct {
-	Name    string         `yaml:"name,omitempty"`
-	Match   string         `yaml:"match,omitempty"`
-	Members []rigor.Member `yaml:"members,omitempty"`
-	Engine  string         `yaml:"engine,omitempty"`
+	Name    string         `yaml:"name,omitempty" json:"name,omitempty"`
+	Match   string         `yaml:"match,omitempty" json:"match,omitempty"`
+	Members []rigor.Member `yaml:"members,omitempty" json:"members,omitempty"`
+	Engine  string         `yaml:"engine,omitempty" json:"engine,omitempty"`
 }

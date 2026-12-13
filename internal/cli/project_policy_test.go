@@ -4832,3 +4832,49 @@ func TestMobileCrashReportsDriftNamesTheKey(t *testing.T) {
 		t.Errorf("a node whose policy writes %s false drifts on %v, want nothing: the publish keeps the project's own answer", projectpolicy.MobileCrashReportsKey, got)
 	}
 }
+
+// TestProjectPolicyPublishCarriesTheEnginesTheNodeHolds: the publish rebuilds
+// the node from this machine's config (buildProjectPolicy) and never from the
+// node, and this release reads the node's engines and engine keys but publishes
+// no catalog from the file yet — making both known top-level keys is what
+// removed publishedPolicyOf's "publishing would drop them" refusal, so a
+// publish from a machine whose config says nothing about engines is the one
+// write that could take the project's catalog away, silently, from every run of
+// it (the model grades' loosening, project_cmd.go's own words for it). The node
+// is the only place a catalog exists and every run reads it there.
+func TestProjectPolicyPublishCarriesTheEnginesTheNodeHolds(t *testing.T) {
+	f := newProjectFixture(t, "")
+	f.db.Set(projectpolicy.PathShared(), map[string]any{
+		"version":     projectpolicy.Version,
+		"budget":      map[string]any{"mode": "enforce", "per_run_usd": 5},
+		"allow_repos": []any{"github/acme/app"},
+		"engines": map[string]any{
+			"small": map[string]any{
+				"description": "cheap",
+				"crafts":      map[string]any{"coder": map[string]any{"model": "vendor/model-a"}},
+			},
+		},
+		"engine": map[string]any{
+			"default": "small",
+			"areas":   []any{map[string]any{"name": "payments", "match": "payments/**", "engine": "small"}},
+		},
+	})
+	out, _, err := execute(t, "project", "policy", "publish")
+	if err != nil {
+		t.Fatalf("the publish refused a node that carries engines: %v\n%s", err, out)
+	}
+	// The node's own bytes: a run reads the node, not this struct.
+	raw := nodeJSON(t, f, projectpolicy.PathShared())
+	for _, want := range []string{`"engines"`, `"vendor/model-a"`, `"default":"small"`, `"payments/**"`} {
+		if !strings.Contains(raw, want) {
+			t.Errorf("the publish wrote a node without %s:\n%s", want, raw)
+		}
+	}
+	p := publishedPolicy(t, f)
+	if got := p.Engines["small"]; got.Description != "cheap" || got.Crafts["coder"].Model != "vendor/model-a" {
+		t.Errorf("the published node lost the catalog: %+v", p.Engines)
+	}
+	if p.Engine == nil || p.Engine.Default != "small" || len(p.Engine.Areas) != 1 || p.Engine.Areas[0].Engine != "small" {
+		t.Errorf("the published node lost the project's picks: %+v", p.Engine)
+	}
+}

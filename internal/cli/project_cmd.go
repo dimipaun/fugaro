@@ -1725,6 +1725,19 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// "publishing would drop them"), so a drop here would be a loosening this
 	// release introduced.
 	pol.ModelGrades = publishedModelGrades(lc, publishedGrades)
+	// The engines the node carries are kept here (B4), and by the model grades'
+	// reason just above: making engines and engine known top-level keys removed
+	// publishedPolicyOf's "publishing would drop them" refusal, and nothing on
+	// this machine's config states a catalog until T2 publishes one from the
+	// local config — so a publish that built the node from scratch would take
+	// the project's engines away from every run of it, silently. The typed copy
+	// is the whole of both, the credentials block's reading:
+	// publishedPolicyOf reads the node with DecodeStrict, so a member this
+	// Fugaro does not model is refused there before a publish gets here.
+	if old != nil {
+		pol.Engines = old.Engines
+		pol.Engine = old.Engine
+	}
 	// The designated repository for committed reports is the owner's own word
 	// about where every report of the project lands (D2750, D2751;
 	// periodic-reviews R14), and the local config is its carrier, the binaries
