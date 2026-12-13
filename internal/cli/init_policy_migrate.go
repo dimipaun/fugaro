@@ -144,6 +144,15 @@ type policyMigration struct {
 	// generation the file was written from) — and the publish that admits no
 	// repository is confirmed differently when it is the first (#1674).
 	firstPublish bool
+
+	// derivedWarns is the accounts derivation's own warnings, from the members
+	// this run patches into the node before it migrates it (withDerivedMembers):
+	// a workspace pattern whose owner the node's allow_repos does not qualify is
+	// left out of the derived block, and the operator reads why rather than
+	// finding an account silently narrower. It is printed beside the publish's
+	// own warnings (m.pub.warns), deduplicated, so the two halves of one write
+	// cannot say the same thing twice.
+	derivedWarns []string
 }
 
 // policyNodeUnreachable is whether this project has no published policy node to
@@ -245,7 +254,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 		}
 		return firstPolicyPublish(ctx, db, lc, etag, configPath, identities)
 	}
-	node, derr := withDerivedMembers(raw, lc, identities)
+	node, derivedWarns, derr := withDerivedMembers(raw, lc, identities)
 	moved, changes, err := projectpolicy.Migrate(node)
 	switch {
 	case err == nil && len(changes) == 0:
@@ -283,7 +292,7 @@ func policyMigrationForIn(ctx context.Context, lc *localcfg.Config, configPath s
 	_ = json.Unmarshal(raw, &head)
 	m = &policyMigration{lc: lc, db: db, etag: etag, moved: moved, changes: changes,
 		from: head.Version, path: configPath, recorded: lc.PolicyGeneration,
-		derived: derivedMembers(base, raw), identities: identities}
+		derived: derivedMembers(base, raw), identities: identities, derivedWarns: derivedWarns}
 	// The publish half reads the same node, through the same ownership gate and
 	// the same ETag: the stage is one writer, and a publish that opened a second
 	// read path would be the second writer — with its own, weaker gate — that
@@ -742,7 +751,7 @@ func firstPolicyPublish(ctx context.Context, db *rtdb.Client, lc *localcfg.Confi
 	// too (U1b, R14), and the first node this run creates carries repo_images
 	// rather than the member L11 retires.
 	next, dropped, migrated := migratedImageMapConfig(ctx, lc, nil)
-	body, pol, sources, err := policyNodeForPublish(ctx, next, nil, nil, false, false, false, identities)
+	body, pol, sources, warns, err := policyNodeForPublish(ctx, next, nil, nil, false, false, false, identities)
 	if err != nil {
 		return nil, false, err
 	}
@@ -753,7 +762,7 @@ func firstPolicyPublish(ctx context.Context, db *rtdb.Client, lc *localcfg.Confi
 	}
 	m.drift = policyConfigDrift(next, &projectpolicy.Policy{}, identities)
 	m.pub = &policyPublish{body: body, pol: pol, drift: m.drift, sources: sources,
-		adopted: lc.PolicyGeneration == ""}
+		adopted: lc.PolicyGeneration == "", warns: warns}
 	if err := requirePolicyRules(ctx, db, lc); err != nil {
 		return nil, false, err
 	}
@@ -790,12 +799,12 @@ func publishPlanFor(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, m
 		m.generations = &policyGenerationState{recorded: lc.PolicyGeneration, published: m.etag}
 		return nil
 	}
-	body, pol, sources, err := policyNodeForPublish(ctx, lc, old, base, true, false, false, m.identities)
+	body, pol, sources, warns, err := policyNodeForPublish(ctx, lc, old, base, true, false, false, m.identities)
 	if err != nil {
 		return err
 	}
 	m.pub = &policyPublish{body: body, pol: pol, drift: m.drift, sources: sources,
-		adopted: lc.PolicyGeneration == ""}
+		adopted: lc.PolicyGeneration == "", warns: warns}
 	return nil
 }
 
@@ -1405,6 +1414,7 @@ const (
 	bitbucketAPIRootsKey = "bitbucket_api_roots"
 	verifierAccountsKey  = "verifier_accounts"
 	accountsKey          = "accounts"
+	allowReposKey        = "allow_repos"
 	mobileKey            = "mobile"
 	policyMigrationWhat  = "this rewrites the published policy node in place"
 	policyPublishWhat    = "this rewrites the published policy node in place, from your local config"
@@ -1441,20 +1451,27 @@ const (
 // identities is the half of the typed tokens the file does not state (R12), and
 // it is read by the caller from the creds state store rather than here, because
 // the same read answers the drift comparison and the write's verification too.
-func withDerivedMembers(raw []byte, lc *localcfg.Config, identities map[string]string) ([]byte, error) {
+//
+// The accounts derivation takes the node's own allow_repos (nodeAllowRepos), so
+// an account whose allow_data_to is a workspace pattern (D3937) is carried as
+// the pattern the allow-list qualifies its owner with (D3934, R3) rather than
+// dropped. The derivation's warnings are returned for the caller to print: an
+// owner nothing qualifies is left out of the block, and the operator reads why.
+func withDerivedMembers(raw []byte, lc *localcfg.Config, identities map[string]string) ([]byte, []string, error) {
 	carries := func(key string) bool {
 		before, was, err := jsonMember(raw, key)
 		return err == nil && was && !projectpolicy.IsNull(before)
 	}
 	node := raw
+	var warns []string
 	if !carries(bitbucketTokenKey) {
 		token, err := projectpolicy.DeriveBitbucketTokenFor(lc.PolicyRepos(), lc.ProjectSecrets)
 		if err != nil {
-			return raw, userErr("%v", err)
+			return raw, nil, userErr("%v", err)
 		}
 		if token != nil {
 			if node, err = patchPolicyJSON(node, bitbucketTokenKey, token); err != nil {
-				return raw, userErr("deriving the policy's %s block from %s: %v", bitbucketTokenKey, lc.Name, err)
+				return raw, nil, userErr("deriving the policy's %s block from %s: %v", bitbucketTokenKey, lc.Name, err)
 			}
 		}
 	}
@@ -1465,18 +1482,18 @@ func withDerivedMembers(raw []byte, lc *localcfg.Config, identities map[string]s
 	if !carries(projectpolicy.BitbucketTokensKey) {
 		tokens, err := projectpolicy.DeriveBitbucketTokens(lc.BitbucketTokens, identities)
 		if err != nil {
-			return raw, userErr("%v", err)
+			return raw, nil, userErr("%v", err)
 		}
 		if tokens != nil {
 			if node, err = patchPolicyJSON(node, projectpolicy.BitbucketTokensKey, tokens); err != nil {
-				return raw, userErr("deriving the policy's %s key from %s: %v", projectpolicy.BitbucketTokensKey, lc.Name, err)
+				return raw, nil, userErr("deriving the policy's %s key from %s: %v", projectpolicy.BitbucketTokensKey, lc.Name, err)
 			}
 		}
 	}
 	if !carries(bitbucketAPIRootsKey) && len(lc.BitbucketAPIRoots) > 0 {
 		var err error
 		if node, err = patchPolicyJSON(node, bitbucketAPIRootsKey, lc.BitbucketAPIRoots); err != nil {
-			return raw, userErr("carrying %s's %s allow-list into the policy: %v", lc.Name, bitbucketAPIRootsKey, err)
+			return raw, nil, userErr("carrying %s's %s allow-list into the policy: %v", lc.Name, bitbucketAPIRootsKey, err)
 		}
 	}
 	// The verifier list travels the same way and is copied for the same reason:
@@ -1488,7 +1505,7 @@ func withDerivedMembers(raw []byte, lc *localcfg.Config, identities map[string]s
 	if !carries(verifierAccountsKey) && lc.VerifierAccounts != nil && len(*lc.VerifierAccounts) > 0 {
 		var err error
 		if node, err = patchPolicyJSON(node, verifierAccountsKey, *lc.VerifierAccounts); err != nil {
-			return raw, userErr("carrying %s's %s verifier list into the policy: %v", lc.Name, verifierAccountsKey, err)
+			return raw, nil, userErr("carrying %s's %s verifier list into the policy: %v", lc.Name, verifierAccountsKey, err)
 		}
 	}
 	// The mobile block is carried for the reason the policy stage compares it:
@@ -1498,7 +1515,7 @@ func withDerivedMembers(raw []byte, lc *localcfg.Config, identities map[string]s
 	if !carries(mobileKey) {
 		var err error
 		if node, err = patchPolicyJSON(node, mobileKey, projectpolicy.DefaultMobile()); err != nil {
-			return raw, userErr("carrying the policy's %s block into %s: %v", mobileKey, lc.Name, err)
+			return raw, nil, userErr("carrying the policy's %s block into %s: %v", mobileKey, lc.Name, err)
 		}
 	}
 	// The app's crash-report switch travels beside the block for the same
@@ -1509,7 +1526,7 @@ func withDerivedMembers(raw []byte, lc *localcfg.Config, identities map[string]s
 	if !carries(projectpolicy.MobileCrashReportsKey) {
 		var err error
 		if node, err = patchPolicyJSON(node, projectpolicy.MobileCrashReportsKey, projectpolicy.MobileCrashReportsForPublish(nil)); err != nil {
-			return raw, userErr("carrying the policy's %s key into %s: %v", projectpolicy.MobileCrashReportsKey, lc.Name, err)
+			return raw, nil, userErr("carrying the policy's %s key into %s: %v", projectpolicy.MobileCrashReportsKey, lc.Name, err)
 		}
 	}
 	// The accounts block is the same case one member over (D3800, R5): a publish
@@ -1525,17 +1542,35 @@ func withDerivedMembers(raw []byte, lc *localcfg.Config, identities map[string]s
 	// node already carries is never rewritten, for the reason the four above are
 	// not.
 	if !carries(accountsKey) {
-		accounts, err := projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos())
+		accounts, w, err := projectpolicy.DeriveOwnAccountsAdmitting(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos(), nodeAllowRepos(raw))
+		warns = w
 		if err != nil {
-			return raw, userErr("%v", err)
+			return raw, nil, userErr("%v", err)
 		}
 		if accounts != nil {
 			if node, err = patchPolicyJSON(node, accountsKey, accounts); err != nil {
-				return raw, userErr("deriving the policy's %s block from %s: %v", accountsKey, lc.Name, err)
+				return raw, nil, userErr("deriving the policy's %s block from %s: %v", accountsKey, lc.Name, err)
 			}
 		}
 	}
-	return node, nil
+	return node, warns, nil
+}
+
+// nodeAllowRepos is the allow-list the node bytes carry: the list a workspace
+// pattern in a derived accounts block is qualified by (D3934, R3). It is read
+// off the document being migrated and not off the config, because the config
+// holds no project allow_repos (F15) — the node is where it lives. A node that
+// states none answers nil, which is the derivation's no-allow-list case.
+func nodeAllowRepos(raw []byte) []string {
+	b, ok, err := jsonMember(raw, allowReposKey)
+	if err != nil || !ok {
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(b, &list); err != nil {
+		return nil
+	}
+	return list
 }
 
 // refuseMigrationUnknownKeys is P8 at this stage's write: a node carrying
@@ -1587,6 +1622,20 @@ func (m *policyMigration) writeName() string {
 // that is still the operator's move (Migrate's own note, passed through rather
 // than worded a second time here).
 func (m *policyMigration) print(w io.Writer) {
+	// The accounts derivation's warnings (T6) are printed beside the diff, one
+	// line each: an account whose workspace pattern no allow_repos entry
+	// qualifies is left out of the block this write carries, and the operator
+	// reads why rather than finding a credential silently narrower. The two
+	// halves of one write — the members the migration derives and the node the
+	// publish builds — are deduplicated, so a warning both would make prints once.
+	warns := append([]string{}, m.derivedWarns...)
+	if m.pub != nil {
+		warns = append(warns, m.pub.warns...)
+	}
+	slices.Sort(warns)
+	for _, line := range slices.Compact(warns) {
+		fmt.Fprintln(w, line)
+	}
 	if m.moved != nil {
 		if m.sameVersion() {
 			// The step runs at the version rather than across two (AB8a): the

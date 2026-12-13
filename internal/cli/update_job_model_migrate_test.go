@@ -162,7 +162,7 @@ func TestWorkflowImagesReachThePublishedPolicy(t *testing.T) {
 		Budget:         &localcfg.Budget{Mode: "observe"},
 		WorkflowImages: map[string]string{key: entry},
 	}
-	pol, _, err := buildProjectPolicy(lc, []string{"github/acme/app"}, nil, false, nil)
+	pol, _, _, err := buildProjectPolicy(lc, []string{"github/acme/app"}, nil, false, nil)
 	if err != nil {
 		t.Fatalf("building the project's policy: %v", err)
 	}

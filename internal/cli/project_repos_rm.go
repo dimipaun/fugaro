@@ -668,7 +668,7 @@ func reposRemovalAdmission(ctx context.Context, out io.Writer, db *rtdb.Client, 
 	if err != nil {
 		return err
 	}
-	_, pol, _, err := policyNodeForPublish(ctx, lc, old, plan.raw, true, false, false, identities)
+	_, pol, _, _, err := policyNodeForPublish(ctx, lc, old, plan.raw, true, false, false, identities)
 	if err != nil {
 		fmt.Fprintf(out, "%s: left as it is, because this machine's config cannot be published (%v): `fugaro project policy publish` takes the admission away once that is fixed\n",
 			projectpolicy.PathRepo(plan.slug), oneLine(err.Error()))
