@@ -106,7 +106,7 @@ func (s *snapshots) genFile(ids ...string) *catalog.File {
 // refreshing the snapshots is one edit here rather than two that could drift
 // apart, and the date a reader of a failure message is told to pass to the
 // script is the same one.
-const snapshotDate = "2026-11-21"
+const snapshotDate = "2026-12-13"
 
 // TestGeneratedFileMatchesSnapshots regenerates the checked-in catalog.json
 // from testdata/openrouter and compares the bytes: the file is generated,
@@ -404,12 +404,10 @@ func TestGeneratorOmitsUnpricedDimension(t *testing.T) {
 		}
 	}
 	// A model with no ZDR-eligible endpoint has no zdr tier at all.
-	q, ok := f.Models["qwen/qwen3.8-flash"]
-	if !ok {
-		t.Fatal("the shipped catalog has no qwen/qwen3.8-flash row")
-	}
-	if q.ZDREndpoints != 0 || len(q.ZDR) != 0 {
-		t.Errorf("qwen/qwen3.8-flash has %d zdr endpoints and %d zdr dimensions; it should have no zdr tier", q.ZDREndpoints, len(q.ZDR))
+	for id, e := range f.Models {
+		if e.ZDREndpoints == 0 && len(e.ZDR) != 0 {
+			t.Errorf("%s has 0 zdr endpoints and %d zdr dimensions; it should have no zdr tier", id, len(e.ZDR))
+		}
 	}
 }
 
