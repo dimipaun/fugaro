@@ -136,6 +136,15 @@ func (c *Config) Shared() *Config {
 	s.CredentialCascade = nil
 	s.ModelGrades = nil
 	s.NodeRemovals = nil
+	// The engines catalog and the project's pick of one travel the grades' way
+	// and are dropped here for their reason one step further out: a catalog
+	// names the model every craft of a run runs, so a launcher who could write
+	// one into the runs bucket's shared file would be choosing every
+	// teammate's models (D4130, D1628). The block is new to this release, so
+	// leaving it in would also stop an un-upgraded teammate's strict
+	// ParseShared over keys none of their runs reads (F17).
+	s.Engines = nil
+	s.Engine = config.LayerEngine{}
 	// The pause block is dropped with them and for the cascade's reason one
 	// step out: its three settings decide how long a run holds a job's time
 	// before it suspends and how long a chain may sit paused in total
