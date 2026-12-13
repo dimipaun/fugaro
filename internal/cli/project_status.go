@@ -817,7 +817,7 @@ func reposStatusRowJobGrantOf(ctx context.Context, lc *localcfg.Config, row repo
 			Problem: "the credentials service's IAM policy could not be read, so whether " + p + "'s shared job account may invoke it is not in this answer: " + reads.bindWhy,
 			Fix:     "rerun with the Cloud Run and IAM APIs reachable, or read it yourself: gcloud run services get-iam-policy " + infra.CredentialsServiceName}
 	}
-	member := "serviceAccount:" + identitywire.ProfileJobAccountID + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
+	member := "serviceAccount:" + identitywire.ProfileJobAccount(lc.GCPProject)
 	granted, unread := invokerGranted(bindings, member)
 	if unread || unknown {
 		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",

@@ -174,6 +174,31 @@ func TestDoctorSecretReadersAcceptsFugaroAccounts(t *testing.T) {
 	}
 }
 
+// TestDoctorSecretReadersNamesARetiredJobAccountAndItsFix is the red b6 exists
+// for: the per-repository job account of the model before the one shared
+// profile job is retired, so a grant left on it is a stranger's here — and the
+// line must name `fugaro update`, whose retirement removes the account and its
+// grants, rather than send the operator to the container by hand (F11).
+//
+// Mutation (verified, run and restored): put gcp.ServiceAccountID back into
+// fugaroSecretReaderMembers' known set — this test fails: the sweep goes silent
+// on the grant.
+func TestDoctorSecretReadersNamesARetiredJobAccountAndItsFix(t *testing.T) {
+	r := newSecretReadersRig(t)
+	old := gcp.ServiceAccountID(mustSlug("github", "acme/app"), "app")
+	member := "serviceAccount:" + old + "@proj-1234.iam.gserviceaccount.com"
+	r.sm.SetPolicy(r.secretID, []gcpfake.Binding{{Role: gcp.SecretAccessorRole, Members: []string{member}}})
+
+	o, err := r.doctor(t)
+	if err != nil {
+		t.Fatalf("a warning must not fail doctor without --strict: %v", err)
+	}
+	c := readerWarningAbout(t, o, member)
+	if !strings.Contains(c.Fix, "update") || !strings.Contains(c.Fix, "retires the job accounts") {
+		t.Errorf("the fix for a retired job account's grant is %q, want it to name `fugaro update` and the retirement", c.Fix)
+	}
+}
+
 // TestDoctorSecretReadersFlagsAGrantToTheBatchAccount is the sweep's half of
 // D3104 and D3107: a Batch job mounts nothing and reads no secret — its
 // credentials come from the credentials service — so the VM account a Batch

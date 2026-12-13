@@ -406,7 +406,7 @@ func fugaroSecretReaderMembers(lc *localcfg.Config) map[string]bool {
 	email := func(id string) string {
 		return "serviceAccount:" + id + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
 	}
-	out := map[string]bool{email(identitywire.ProfileJobAccountID): true}
+	out := map[string]bool{"serviceAccount:" + identitywire.ProfileJobAccount(lc.GCPProject): true}
 	if lc.Terraform.Coordinator {
 		out[email(infra.CoordinatorAccountID)] = true
 	}

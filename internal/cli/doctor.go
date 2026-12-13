@@ -1963,7 +1963,7 @@ func doctorProjectSecretAccessorChecks(ctx context.Context, lc *localcfg.Config,
 	if sm == nil {
 		return nil
 	}
-	shared := "serviceAccount:" + identitywire.ProfileJobAccountID + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
+	shared := "serviceAccount:" + identitywire.ProfileJobAccount(lc.GCPProject)
 	var out []doctorCheck
 	for _, s := range project {
 		name := s.Labels[gcp.LabelSecret]
