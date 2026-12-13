@@ -640,7 +640,7 @@ radius (§1), and `accounts.<name>.allow_repos` plus the two gates are what boun
 ## 12. Credentials: the account names, typed
 
 The account above is one type of a more general thing: a **credential** — a name and a type, in the
-same local config, in a `credentials:` block. The types the engine reads are:
+same local config, in a `credentials:` block. The types Fugaro reads are:
 
 | Type | What it authenticates with | Served by | Declared by |
 | --- | --- | --- | --- |
