@@ -1854,6 +1854,16 @@ type Record struct {
 	// existed, and a run that died before bootstrap — so an old reader sees
 	// the record it always saw.
 	Rigor *RigorRecord `json:"rigor,omitempty"`
+	// Engine is the engine the run ran under, the rank that chose it and the
+	// area it came from (docs/engines/implementation-plan.md B3, D4126): the
+	// named block of crafts, each set to an exact model ID, that the runner
+	// resolved against the published policy node and wrote into the run's model
+	// slots. It is the dimension `fugaro report --by engine` groups spend by
+	// and the name `runs ls`, the pull request's status line and the console
+	// show. Absent for a run that resolved no engine -- every project with no
+	// catalog, and every record written before this field existed -- so an old
+	// reader sees the record it always saw.
+	Engine *EngineRecord `json:"engine,omitempty"`
 	// Plan is the plan the runner resolved for this run: one entry per step of
 	// the loop after implement, its kind and the rounds planOf resolved for it
 	// (docs/review-levels-ab-jobmax/implementation-plan.md V1.3). It is the

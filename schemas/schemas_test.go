@@ -1169,6 +1169,12 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		// D330): a block a run launched with --tier writes, so a schema that
 		// refused it would refuse the runner's own record.
 		Tier: &runstore.TierRecord{Tier: tier.Small, ExpectedUSD: 1, ExpectedMinutes: 30},
+		// And the engine the run ran under (docs/engines/implementation-plan.md
+		// B3, D4126): the named block of crafts the runner resolved against the
+		// published policy node, the rank that chose it and the area it came
+		// from. It rides the fully-populated record so a schema that did not
+		// name it would reject a record the runner writes.
+		Engine: &runstore.EngineRecord{Name: "V8", From: "repo"},
 		// And the items the run filed (docs/rigor-modes T4.5, D9): ids of
 		// the files a reviewer finds under docs/backlog/ on the branch.
 		Backlog: []string{"20261024-01", "20261024-02"},
@@ -8879,6 +8885,7 @@ func TestSummarySchemaRoundTrip(t *testing.T) {
 		Image:        &runstore.ImageInfo{BuiltAt: &built, BakedCommit: strings.Repeat("f", 40)},
 		ChangedFiles: &runstore.ChangedFiles{Paths: []string{"a.go", "b.go"}, Total: 2},
 		Rigor:        &runstore.RigorRecord{Mode: rigor.Pro, Level: rigor.Pro, From: rigor.FromRepo, At: runstore.RigorAtBootstrap},
+		Engine:       &runstore.EngineRecord{Name: "V8", From: "repo"},
 		OwnerDecisions: &runstore.OwnerDecisions{
 			Decisions: []runstore.OwnerDecision{{File: "a.go", Summary: "only the owner can settle this"}}, Total: 1},
 		Artifacts: []runstore.ArtifactFile{{Name: "plan.md", Bytes: 120, SHA256: strings.Repeat("1", 64), ContentType: "text/markdown"}},

@@ -42,6 +42,14 @@
     "record": {
       "$ref": "#/$defs/record",
       "description": "The parts of the run's result.json a row is built from. Always present: a summary with no record stands in for nothing, so the writer writes none and the reader reads none."
+    },
+    "engine": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^[A-Za-z0-9-]{1,32}$",
+      "description": "The engine the run ran under, reduced to its name (docs/engines/implementation-plan.md B3, D4126): the whole of what a row shows of result.json's own `engine` block, which is its ENGINE column and the console's live filter. It is the name alone -- the block's rank (`from`) and area (`area`) are no part of a row -- and absent for a run that resolved no engine, which is every project with no catalog and every record written before the field existed. The reader puts it back as the block's `name`, so a row built from a summary is the row built from the run's three objects.",
+      "$comment": "runstore.Summary.Engine in internal/runstore/summary.go, set from runstore.Record.Engine.Name."
     }
   },
   "$defs": {
