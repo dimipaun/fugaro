@@ -21,9 +21,10 @@ import (
 const enrolStarterBranch = "fugaro/starter-fugaro-yaml"
 
 // enrolStarterYAML is config init's minimal file plus the git block a provider
-// other than github needs; the base branch rule is minimalFugaroYAML's.
-func enrolStarterYAML(project, gcp, provider, baseBranch string) string {
-	text := minimalFugaroYAML(project, gcp, "", baseBranch)
+// other than github needs; the base branch rule and the version are
+// minimalFugaroYAML's, the version chosen by starterFugaroYAMLVersion (D3953).
+func enrolStarterYAML(project, gcp, provider, baseBranch string, version int) string {
+	text := minimalFugaroYAML(project, gcp, "", baseBranch, version)
 	if provider == "github" {
 		return text
 	}
@@ -91,7 +92,7 @@ func enrolOpenStarter(ctx context.Context, out io.Writer, lc *localcfg.Config, o
 	if !config.ValidBranchName(base) {
 		base = "main"
 	}
-	text := enrolStarterYAML(lc.Name, lc.GCPProject, provider, base)
+	text := enrolStarterYAML(lc.Name, lc.GCPProject, provider, base, starterFugaroYAMLVersion(ctx, lc))
 	rf, err := resolveFugaroYAML(ctx, []byte(text), lc, layerOptions{})
 	if err != nil {
 		return "", err
