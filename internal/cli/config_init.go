@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -66,9 +67,15 @@ func starterFugaroYAMLVersion(ctx context.Context, lc *localcfg.Config) int {
 // (design §12: "exits 0 when the file already says exactly that"): path
 // absent means proceed: stop is false. Anything else means RunE should
 // return right away, with err (nil for the idempotent case).
-func compareExistingMinimalFile(w io.Writer, path, text string) (stop bool, err error) {
+//
+// texts are the files this command may call its own: the one it is about to
+// write, and — before that write, where the check runs — the same file at the
+// other version a run of a binary on the far side of the installation's update
+// wrote (D3953). A rerun then stays the idempotent no-op design §12 asks for,
+// instead of refusing a file that is exactly what this command wrote itself.
+func compareExistingMinimalFile(w io.Writer, path string, texts ...string) (stop bool, err error) {
 	switch old, rerr := os.ReadFile(path); {
-	case rerr == nil && string(old) == text:
+	case rerr == nil && slices.Contains(texts, string(old)):
 		fmt.Fprintf(w, "%s is already this minimal file; nothing written\n", path)
 		return true, nil
 	case rerr == nil:
@@ -144,17 +151,23 @@ func newConfigInitCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			text := minimalFugaroYAML(lc.Name, lc.GCPProject, profile, baseBranch, starterFugaroYAMLVersion(ctx, lc))
 			path := filepath.Join(root, "fugaro.yaml")
 			// The idempotent-or-refuse check runs before anything
 			// networked: a rerun of the same command is idempotent (exit
 			// 0) even when the bucket the layer check below needs is
 			// unreachable, or the published layer has since changed,
 			// design §12's point of a script running this unattended
-			// across many repositories.
-			if stop, err := compareExistingMinimalFile(cmd.OutOrStdout(), path, text); stop {
+			// across many repositories. That is why it is handed both
+			// versions of the file rather than the one the stamp picks:
+			// the stamp read is networked, and a repository initialized
+			// before the installation's update holds the other version.
+			if stop, err := compareExistingMinimalFile(cmd.OutOrStdout(), path,
+				minimalFugaroYAML(lc.Name, lc.GCPProject, profile, baseBranch, 1),
+				minimalFugaroYAML(lc.Name, lc.GCPProject, profile, baseBranch, config.CurrentVersion),
+			); stop {
 				return err
 			}
+			text := minimalFugaroYAML(lc.Name, lc.GCPProject, profile, baseBranch, starterFugaroYAMLVersion(ctx, lc))
 			rf, err := resolveFugaroYAML(ctx, []byte(text), lc, layerOptions{})
 			if err != nil {
 				return err

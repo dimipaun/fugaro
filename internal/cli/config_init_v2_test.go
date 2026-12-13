@@ -58,9 +58,10 @@ func TestConfigExampleIsV2(t *testing.T) {
 	}
 }
 
-// configInitWritesAtStamp runs `config init` as release whose project's
-// required-CLI stamp is min, and returns the fugaro.yaml it wrote.
-func configInitWritesAtStamp(t *testing.T, release, min string) string {
+// configInitCheckout is the rig the config init tests run against: a checkout
+// with no fugaro.yaml of its own, the project's published layer, and the fence
+// answering with a stamp requiring min, as release's binary reads it.
+func configInitCheckout(t *testing.T, release, min string) (*fenceRig, string) {
 	t.Helper()
 	r := newFenceRig(t)
 	r.above(min)
@@ -75,6 +76,14 @@ func configInitWritesAtStamp(t *testing.T, release, min string) string {
 	if err := os.Remove(filepath.Join(dir, "fugaro.yaml")); err != nil {
 		t.Fatal(err)
 	}
+	return r, dir
+}
+
+// configInitWritesAtStamp runs `config init` as release whose project's
+// required-CLI stamp is min, and returns the fugaro.yaml it wrote.
+func configInitWritesAtStamp(t *testing.T, release, min string) string {
+	t.Helper()
+	_, dir := configInitCheckout(t, release, min)
 	if _, _, err := execute(t, "config", "init", "--project", "aurora"); err != nil {
 		t.Fatalf("config init: %v", err)
 	}
@@ -95,6 +104,29 @@ func TestConfigInitWritesV1BelowStamp(t *testing.T) {
 func TestConfigInitWritesV2AtStamp(t *testing.T) {
 	if got := configInitWritesAtStamp(t, "0.40.0", "0.40.0"); !strings.HasPrefix(got, "version: 2\n") {
 		t.Fatalf("config init at the stamp wrote %q, want version 2", got)
+	}
+}
+
+// TestConfigInitIsIdempotentAcrossTheStamp: a repository config init wrote
+// before the installation's update holds version 1, and the rerun a script
+// makes after that update finds the stamp at this release. The file is the one
+// this command wrote, so the rerun is design §12's idempotent no-op, not the
+// refusal meant for a fugaro.yaml somebody else wrote (D3953).
+func TestConfigInitIsIdempotentAcrossTheStamp(t *testing.T) {
+	r, dir := configInitCheckout(t, "0.40.0", "0.39.0")
+	if _, _, err := execute(t, "config", "init", "--project", "aurora"); err != nil {
+		t.Fatalf("config init below the stamp: %v", err)
+	}
+	r.above("0.40.0")
+	out, _, err := execute(t, "config", "init", "--project", "aurora")
+	if err != nil {
+		t.Fatalf("the rerun at the stamp: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "is already this minimal file") {
+		t.Errorf("the rerun said %q, want the idempotent line", out)
+	}
+	if got := readFileString(t, filepath.Join(dir, "fugaro.yaml")); !strings.HasPrefix(got, "version: 1\n") {
+		t.Errorf("the rerun rewrote the file as %q; config init never overwrites it", got)
 	}
 }
 
