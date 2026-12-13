@@ -936,21 +936,21 @@ step_identity() {
   esac
 }
 
-# The store, and the allow-list behind it: accepted here is what says the local
-# config's project_secrets.bitbucket-token entry names the repositories the
-# token is meant for. The command is the one the register documents — a value
+# The store: `creds set` reads no allow-list, so accepted here says only that the
+# bundle took the token; the local config's project_secrets.bitbucket-token entry
+# decides what the service serves it to. The command is the one the register documents — a value
 # write, with the value on stdin — and it takes no --yes: --dry-run and --yes
 # are the POLICY write's flags and the CLI refuses them on a value write
 # (D1171), so passing one would stop the check here and leave step_rotation
 # with nothing it could ever read.
 step_store() {
   local rc=0
-  fugaro secrets set bitbucket-token --project-wide --project "$INSTALLATION" \
+  fugaro creds set bitbucket-token --project "$INSTALLATION" \
     <"$TOKEN_FILE" >"$SCRATCH/store.out" 2>"$SCRATCH/store.err" || rc=$?
   if [ "$rc" -eq 0 ]; then
-    fact store PASS "fugaro secrets set bitbucket-token --project-wide accepted the token for installation ${INSTALLATION} (exit 0), reading the value from ${TOKEN_FILE} on stdin — so the local config's project_secrets.bitbucket-token.allow_data_to names these repositories, which is the entry the allow-list is built from. Nothing about the value is printed, and no confirmation flag is passed: a value write refuses --dry-run and --yes (D1171), and the value path reads stdin to EOF, so no prompt can read the token file as its answer"
+    fact store PASS "fugaro creds set bitbucket-token accepted the token for installation ${INSTALLATION} (exit 0), reading the value from ${TOKEN_FILE} on stdin — the store reads no allow-list: the local config's project_secrets.bitbucket-token.allow_data_to entry decides which repositories the service serves it to (every Bitbucket repository of the project when absent). Nothing about the value is printed, and no confirmation flag is passed: a value write refuses --dry-run and --yes (D1171), and the value path reads stdin to EOF, so no prompt can read the token file as its answer"
   else
-    stop "fugaro secrets set bitbucket-token --project-wide was REFUSED (exit ${rc}): $(last_line "$SCRATCH/store.err"). The store is the first half of the path this check measures, and the likely reasons are that the local config has no project_secrets.bitbucket-token.allow_data_to entry (step 1 of docs/git-providers.md's 'One workspace or project token for many repositories') or that --project ${INSTALLATION} is not the installation you meant. Nothing was written and no value is printed"
+    stop "fugaro creds set bitbucket-token was REFUSED (exit ${rc}): $(last_line "$SCRATCH/store.err"). The store is the first half of the path this check measures, and the likely reason is that --project ${INSTALLATION} is not the installation you meant. Nothing was written and no value is printed"
   fi
 }
 
@@ -967,8 +967,8 @@ update_one() { # update_one NAME PATH
   ( cd "$path" && fugaro update --project "$INSTALLATION" >"$out" 2>&1 ) || rc=$?
   # The two readings come before the exit code: a run that named a token to
   # store asked for it whatever it exited with.
-  if grep -q 'secrets set bitbucket-token' "$out"; then
-    printf 'ASKED-FOR-A-TOKEN: %s\n' "$(grep 'secrets set bitbucket-token' "$out" | head -n 1 | tr -d '\r' | head -c 200)"
+  if grep -qE '(secrets|creds) set bitbucket-token' "$out"; then
+    printf 'ASKED-FOR-A-TOKEN: %s\n' "$(grep -E '(secrets|creds) set bitbucket-token' "$out" | head -n 1 | tr -d '\r' | head -c 200)"
     return 0
   fi
   if grep -qE 'Still missing|not covered' "$out"; then
@@ -1242,25 +1242,21 @@ step_rotation() {
     fact rotation UNVERIFIED "the rotation was NOT measured: pass --new-token-file <path> with the token created in step 8 of the register's section (stored as a new version of the same secret). Without it, what a rotation does to the next run is an assumption this check does not make"
     return 0
   fi
-  # The container, found the way the CLI itself finds it: by the labels
-  # `fugaro secrets set --project-wide` writes on it — `fugaro_secret` (the
-  # logical name, internal/cli/secrets.go) and `fugaro_project` (the
-  # installation) — and NOT by a filter on `name`. A secret's `name` is the full
-  # resource path, projects/<project>/secrets/<id>, and gcloud applies --filter
-  # client-side to that path, so an anchored `^fugaro-project-…` matches nothing
-  # at all: the count would always be 0 and every run with --new-token-file
-  # would stop here. `name.basename()` is what turns the match into the id the
-  # versions are then listed from — the name carries a hash suffix, so this
-  # check finds it rather than composing it.
+  # The container is the credentials bundle `fugaro creds set` writes: it carries
+  # `fugaro_project` (the installation) and no `fugaro_secret` label, so it is
+  # found by that label plus an UNANCHORED `name~` — gcloud applies --filter
+  # client-side to the full path projects/<project>/secrets/<id>, so an anchored
+  # `^fugaro-project-…` matches nothing — and its id carries a hash suffix, which
+  # `name.basename()` turns into the id the versions are listed from.
   local container count
   count=$(gcloud secrets list --project "$GCP_PROJECT" \
-    --filter="labels.fugaro_secret=bitbucket-token labels.fugaro_project=$(lower "$INSTALLATION")" --format='value(name.basename())' 2>"$SCRATCH/gcloud.err" \
+    --filter="labels.fugaro_project=$(lower "$INSTALLATION") name~creds-bundle" --format='value(name.basename())' 2>"$SCRATCH/gcloud.err" \
     | grep -c . || true)
   if [ "${count:-0}" != 1 ]; then
-    stop "the project-wide container for bitbucket-token was not found once (the listing named ${count:-0}): $(last_line "$SCRATCH/gcloud.err"). The check finds it by its labels, the way the CLI does — fugaro_secret=bitbucket-token, fugaro_project=$(lower "$INSTALLATION") — because its name carries a hash suffix, and it will not pick one of several. Read 'gcloud secrets list --project ${GCP_PROJECT} --filter=labels.fugaro_secret=bitbucket-token' yourself: one container, written by the store above, is what the rotation's version list needs"
+    stop "the credentials bundle was not found once (the listing named ${count:-0}): $(last_line "$SCRATCH/gcloud.err"). The check finds the credentials bundle by its label fugaro_project=$(lower "$INSTALLATION") and its name, because its name carries a hash suffix, and it will not pick one of several. Read 'gcloud secrets list --project ${GCP_PROJECT} --filter=labels.fugaro_project=$(lower "$INSTALLATION")' yourself: one bundle container, written by the store above, is what the rotation's version list needs"
   fi
   container=$(gcloud secrets list --project "$GCP_PROJECT" \
-    --filter="labels.fugaro_secret=bitbucket-token labels.fugaro_project=$(lower "$INSTALLATION")" --format='value(name.basename())' 2>>"$SCRATCH/gcloud.err" | head -n 1)
+    --filter="labels.fugaro_project=$(lower "$INSTALLATION") name~creds-bundle" --format='value(name.basename())' 2>>"$SCRATCH/gcloud.err" | head -n 1)
 
   local before rc=0
   before=$(gcloud secrets versions list "$container" --project "$GCP_PROJECT" --format='value(name.basename(),state)' 2>>"$SCRATCH/gcloud.err" >"$SCRATCH/versions-before.txt" && reader versions "$SCRATCH/versions-before.txt")
@@ -1269,10 +1265,10 @@ step_rotation() {
   local rc2=0
   # The same store as step_store's, and for the same reason without --yes: the
   # new value is a new version of the same secret, written by a value write.
-  fugaro secrets set bitbucket-token --project-wide --project "$INSTALLATION" \
+  fugaro creds set bitbucket-token --project "$INSTALLATION" \
     <"$NEW_TOKEN_FILE" >"$SCRATCH/store-new.out" 2>"$SCRATCH/store-new.err" || rc2=$?
   if [ "$rc2" -ne 0 ]; then
-    fact rotation FAIL "the new token was NOT stored (fugaro secrets set exited ${rc2}): $(last_line "$SCRATCH/store-new.err"). The rotation's first half is storing the new value as a new version of the same secret; nothing about the next run can be read until it is"
+    fact rotation FAIL "the new token was NOT stored (fugaro creds set exited ${rc2}): $(last_line "$SCRATCH/store-new.err"). The rotation's first half is storing the new value as a new version of the same secret; nothing about the next run can be read until it is"
     return 0
   fi
   local after after_n enabled latest
@@ -1554,8 +1550,8 @@ What the run will do, in this order:
      scratch directory, and read the two repositories and the probe with the token;
   3. git ls-remote ${REPO_A} as 'x-token-auth' with the token (U1, a read that changes nothing);
   4. GET /2.0/user with the token (U2, U7);
-  5. 'fugaro secrets set bitbucket-token --project-wide' with the token on stdin (the store, and
-     the allow-list entry behind it) — a value write, which takes no --yes (D1171);
+  5. 'fugaro creds set bitbucket-token' with the token on stdin (the store;
+     the allow-list entry decides what the service serves it to) — a value write, which takes no --yes (D1171);
   6. 'fugaro update' in ${PATH_A} and ${PATH_B} at your terminal, each with the working directory
      set to its own checkout (so it reads that repository's provider and fugaro.yaml), expecting
      NO token line;

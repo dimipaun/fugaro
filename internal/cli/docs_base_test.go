@@ -59,6 +59,8 @@ var uo6DeletedPaths = map[string]string{
 	"deploy/terraform/gcp/modules/workflow/variables.tf":    "G20b deleted modules/workflow, which no root instantiated; the dated docs keep their citations",
 	"deploy/terraform/gcp/modules/workflow/outputs.tf":      "G20b deleted modules/workflow, which no root instantiated; the dated docs keep their citations",
 	"deploy/terraform/gcp/modules/workflow/versions.tf":     "G20b deleted modules/workflow, which no root instantiated; the dated docs keep their citations",
+	"scripts/live-checks/check145.sh":                       "G21 retired Checks 145 and 148; the dated docs keep their citations",
+	"scripts/live-checks/check145_test.sh":                  "G21 retired Checks 145 and 148; the dated docs keep their citations",
 }
 
 // uo6DeletedWhy is the one reason every row of uo6DeletedPaths carries: it is

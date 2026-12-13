@@ -5,7 +5,7 @@
 # token the test feeds in is a sentinel asserted absent from everything the run
 # prints or leaves behind.
 #
-# What the fakes are: `fugaro` (doctor, secrets set, update, run, runs ls),
+# What the fakes are: `fugaro` (doctor, creds set, update, run, runs ls),
 # `gcloud` (the two secret reads), `git` (the scratch dir is not a work tree,
 # and `ls-remote`), `go` (the live test) — each a few lines of bash that answer
 # from FAKE180_MODE and write what they were asked to a log — and a python3
@@ -83,7 +83,7 @@ TOKEN2_SENTINEL='FAKE-ROTATED-TOKEN-FOR-CHECK-180-TESTS-NOT-A-CREDENTIAL'
 # fakes read both out of the run's state directory, so the secrets and versions
 # they answer for are that project's and that container's and no other's.
 GCP_PROJECT_NAME='sandbox-p'
-SECRET_ID='fugaro-project-sandbox-bitbucket-token-9f3c1a'
+SECRET_ID='fugaro-project-sandbox-creds-bundle-9f3c1a'
 
 # Every fact key the run's block must carry, whatever it measured.
 BLOCK_KEYS=(installation checkouts inputs xtrace U1 U2 store update run-a run-b author-a author-b
@@ -113,7 +113,7 @@ doctor)
   [ "$mode" = doctor-warns ] && exit 1
   exit 0
   ;;
-secrets)
+creds)
   cat >/dev/null
   if [ "$mode" = store-refused ]; then
     echo "bitbucket-token has no project_secrets.bitbucket-token.allow_data_to entry in this local config" >&2
@@ -124,10 +124,10 @@ secrets)
   # "N version(s) before, M after" is a reading of what the store did. Without
   # it the count would be of how often the listing was called, and a check that
   # listed the wrong container — or stored into one — would read the same.
-  id=$(cat "$state/secret-id" 2>/dev/null || echo fugaro-project-sandbox-bitbucket-token-9f3c1a)
+  id=$(cat "$state/secret-id" 2>/dev/null || echo fugaro-project-sandbox-creds-bundle-9f3c1a)
   n=$(cat "$state/versions-$id" 2>/dev/null || echo 0)
   printf '%s' "$((n + 1))" >"$state/versions-$id"
-  echo "stored bitbucket-token project-wide"
+  echo "stored bitbucket-token"
   exit 0
   ;;
 update)
@@ -255,14 +255,14 @@ FUGARO_EOF
 set -u
 state=${FAKE180_STATE:-/tmp}
 mode=${FAKE180_MODE:-ok}
-id=$(cat "$state/secret-id" 2>/dev/null || echo fugaro-project-sandbox-bitbucket-token-9f3c1a)
+id=$(cat "$state/secret-id" 2>/dev/null || echo fugaro-project-sandbox-creds-bundle-9f3c1a)
 # The GCP project the installation's doctor named: every read has to be of THAT
 # project, and a read of any other one is refused the way gcloud would answer
 # nothing for it (the check then stops rather than measuring another project's
 # secret).
 project_want=$(cat "$state/gcp-project" 2>/dev/null || echo "")
 full=projects/${project_want:-sandbox-p}/secrets/$id
-labels="fugaro=managed fugaro_project=sandbox fugaro_secret=bitbucket-token"
+labels="fugaro=managed fugaro_project=sandbox"
 
 filter=""
 format=""
@@ -754,7 +754,7 @@ scratch_of() { # dir — the scratch directory the run announced
   sed -n 's/^.*scratch directory: \([^ ]*\).*/\1/p' "$1/err" | head -n 1
 }
 
-# expect_store_argv DIR WHAT COUNT — every `secrets set bitbucket-token` call
+# expect_store_argv DIR WHAT COUNT — every `creds set bitbucket-token` call
 # the run made, pinned to the value write the register documents. The fake
 # `fugaro` logs its own argv, so this reads what the check actually ran rather
 # than a string the check printed: `--yes` is the POLICY write's flag and the
@@ -762,14 +762,14 @@ scratch_of() { # dir — the scratch directory the run announced
 # check at that step — and the rotation could then only ever read FAIL.
 expect_store_argv() {
   local dir=$1 what=$2 want=$3 lines bad
-  lines=$(grep -c '^secrets set bitbucket-token' "$dir/fugaro.log" 2>/dev/null || true)
+  lines=$(grep -c '^creds set bitbucket-token' "$dir/fugaro.log" 2>/dev/null || true)
   if [ "${lines:-0}" -lt 1 ]; then
-    fail "$what: no 'secrets set bitbucket-token' call was made at all"
+    fail "$what: no 'creds set bitbucket-token' call was made at all"
     return 0
   fi
-  bad=$(grep '^secrets set bitbucket-token' "$dir/fugaro.log" \
-    | grep -v -x -F 'secrets set bitbucket-token --project-wide --project sandbox' | tr '\n' ';' || true)
-  [ -z "$bad" ] || fail "$what: a store call reads '$bad', want exactly 'secrets set bitbucket-token --project-wide --project sandbox': a value write refuses --yes and --dry-run (D1171), and the value goes in on stdin"
+  bad=$(grep '^creds set bitbucket-token' "$dir/fugaro.log" \
+    | grep -v -x -F 'creds set bitbucket-token --project sandbox' | tr '\n' ';' || true)
+  [ -z "$bad" ] || fail "$what: a store call reads '$bad', want exactly 'creds set bitbucket-token --project sandbox': a value write refuses --yes and --dry-run (D1171), and the value goes in on stdin"
   [ "${lines:-0}" -eq "$want" ] || fail "$what: the run made $lines store call(s), want $want"
 }
 
@@ -1154,7 +1154,7 @@ test_store_refused() {
   # what stopped it — and the store's own row is the not-reached one, because the
   # step wrote no fact. Asserting only "FACT store: FAIL" would be satisfied by
   # that placeholder, which reads the same whatever the run did.
-  expect_contains "$out" "FACT aborted: FAIL — fugaro secrets set bitbucket-token --project-wide was REFUSED" \
+  expect_contains "$out" "FACT aborted: FAIL — fugaro creds set bitbucket-token was REFUSED" \
     "a store that is refused: what stopped the run"
   expect_contains "$out" "FACT store: FAIL — not reached" \
     "a store that is refused: the row the store could not write"
