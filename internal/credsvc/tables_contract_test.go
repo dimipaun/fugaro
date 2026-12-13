@@ -27,9 +27,13 @@ package credsvc
 // J5d-b15's file list names internal/infra/tfvars.go but NOT
 // deploy/terraform/gcp/roots/installation/variables.tf, so whoever takes b15
 // must add variables.tf to it and make job_accounts optional there. An absent
-// key reads as the empty table (credentialsServiceJobAccounts already answers
-// "" as empty); only the required-name check refuses, and dropping that is
-// b14's, so no version gate is needed.
+// key is NOT the empty table yet: FUGARO_JOB_ACCOUNTS is a required env name,
+// and credentialsServiceJobAccounts accepts only a JSON array -- an empty array
+// is the empty table, while an empty value is a decode error
+// (internal/cli/credentials_serve.go). So J5d-b14 must read an absent value as
+// the empty table, not only drop the required-name check. No version gate is
+// needed once it does: the module renders "[]" for an installation with no
+// jobs, which a service already reads as the empty table.
 //
 // The fixture is a document, not a credential: every value in it is a name or
 // an address a deployment would hold, and nothing is secret-shaped.
