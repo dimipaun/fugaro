@@ -656,11 +656,17 @@ func (r *settingsRead) repoRow(row settings.Row, repo repoRead) setting {
 	if settingsFollowupKey(row.Key) {
 		// The repository's own file is the first of the three stores a run
 		// reads this key from, and the resolution above is that answer (R3 of
-		// docs/project-wide-repo-keys). A file that writes nothing leaves the
-		// node's answer to stand, and the resolution replaced it with the
-		// repository's own default, so the row is decided once more here, over
-		// what the resolution gave.
-		s = r.followupRow(s, row, s.Wins, s.Value)
+		// docs/project-wide-repo-keys). A file that writes the key wins whole —
+		// including a list it empties, which trusts nobody — and a file that
+		// writes nothing leaves the node's answer to stand, so the row is
+		// decided once more here, over what the resolution gave.
+		//
+		// The node is the file's fall-through and not a clamp over it, which is
+		// what nodeCeiling would read it as: the node carries the same block
+		// only because `fugaro update` published this machine's copy of it, so
+		// letting it decide a key the file set would report the file's level as
+		// losing to a value the file itself wrote.
+		return r.followupRow(s, row, s.Wins, s.Value)
 	}
 	return r.nodeCeiling(s, row)
 }

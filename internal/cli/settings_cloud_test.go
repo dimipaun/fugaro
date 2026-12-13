@@ -97,6 +97,27 @@ func TestSettingsGetFollowupNamesTheDecidingLayer(t *testing.T) {
 		t.Errorf("repo scope = %q/%q, want the file's own list with WINS repo", deref(repo.Value), repo.Wins)
 	}
 
+	// The file writing exactly what the node carries is still the file's answer:
+	// the node is the fall-through under the file and not a clamp over it, so a
+	// key the file set is decided at the repo level however the node reads.
+	if err := os.WriteFile(filepath.Join(checkout, "fugaro.yaml"), []byte(settingsRepoYAML("followup:\n  trusted: [\"625256\"]\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repo = rowOf(t, readSettingsJSON(t, "followup.trusted", "--repo", "acme/app"), "followup.trusted", "repo:acme/app")
+	if repo.Wins != "repo" || deref(repo.Value) != "625256" {
+		t.Errorf("repo scope agreeing with the node = %q/%q, want the file's 625256 with WINS repo", deref(repo.Value), repo.Wins)
+	}
+
+	// A list the file empties trusts nobody, and that is what a run gets: the
+	// node's list does not stand in for a key the file wrote.
+	if err := os.WriteFile(filepath.Join(checkout, "fugaro.yaml"), []byte(settingsRepoYAML("followup:\n  trusted: []\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repo = rowOf(t, readSettingsJSON(t, "followup.trusted", "--repo", "acme/app"), "followup.trusted", "repo:acme/app")
+	if repo.Wins != "repo" || deref(repo.Value) != "" {
+		t.Errorf("repo scope with an emptied list = %q/%q, want no value with WINS repo: an emptied list trusts nobody", deref(repo.Value), repo.Wins)
+	}
+
 	// The same repository with a file silent about the key: the node is the
 	// level its runs get, which is the case the row exists for — the block
 	// reaches a repository that never wrote one.
