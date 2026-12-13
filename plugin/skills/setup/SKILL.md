@@ -10,7 +10,7 @@ description: Set the current repository up for Fugaro with the user — investig
 
 **The cloud side is already done: the wizard did it.** The user ran `setup` in their terminal; this skill writes `fugaro.yaml` and opens the pull request on that installation.
 
-You are writing this repository's `fugaro.yaml` with the user: how Fugaro builds and tests it in a container and what services it needs. The engine never guesses these: read the repository, propose, and the user decides.
+You are writing this repository's `fugaro.yaml` with the user: how Fugaro builds and tests it in a container and what services it needs. Fugaro never guesses these: read the repository, propose, and the user decides.
 
 You are done when `fugaro.yaml` validates for every workflow, each workflow's job runs a catalog entry the project can give it (step 7), and the user has the hand-off (step 9).
 
