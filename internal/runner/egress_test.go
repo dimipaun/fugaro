@@ -174,6 +174,7 @@ func TestEgressRefusedRanges(t *testing.T) {
 		"169.254.169.254",
 		"::ffff:169.254.169.254",
 		"0.1.2.3",
+		"::",
 		"64:ff9b::a9fe:a9fe",
 		"fd20:ce::254",
 		"fe80::1",
