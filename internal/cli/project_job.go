@@ -669,9 +669,9 @@ func namedInAllowRepos(p *projectpolicy.Policy, canonical string) bool {
 // canonical name and not the repository alone (F9, R2).
 func noDefaultJobImageRefusal(repo, workflow, canonical string, named bool) error {
 	if named {
-		return userErr("%s workflow %q is unmapped and does not run the base job's image: run `fugaro update` in its checkout, then launch again", repo, workflow)
+		return userErr("%s workflow %q is unmapped and its image is not the base job's: run `fugaro update` in its checkout, then launch again", repo, workflow)
 	}
-	return userErr("%s workflow %q is unmapped and does not run the base job's image: add %s to allow_repos and run `fugaro update`", repo, workflow, canonical)
+	return userErr("%s workflow %q is unmapped and its image is not the base job's: add %s to allow_repos and run `fugaro update`", repo, workflow, canonical)
 }
 
 // projectJobIndex places a run's Cloud Run job, for the readers that show it
