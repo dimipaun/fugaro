@@ -611,6 +611,9 @@ const (
 	// daemon's guardrails.
 	docEscalation = "docs/outer-loop-escalation/implementation-plan.md"
 	docImages     = "docs/project-image-catalog/spec.md"
+	// docFenceEgress is the fence work's spec, which states the catalog
+	// entry's egress key and what a fenced command reaches through it (R1).
+	docFenceEgress = "docs/fence-egress/spec.md"
 	// docJobModel is the job-model work's plan rather than its spec, for
 	// docEscalation's reason: the spec is the design of that migration and the
 	// plan is where the per-workflow image map it writes is defined (IM7).
@@ -1443,6 +1446,14 @@ var localRows = []Row{
 	// entry and its path carries a `*`, so the generic write refuses it twice
 	// over (settings_set.go) and the family is the command that writes it.
 	loc("image_catalog.entries.*.services", "none: the run starts no backing service", "project", docImages),
+	// The registry hosts a fenced command may reach are the services row's
+	// neighbour and the same kind of image policy: the fence cuts the network,
+	// and this list is the narrow way back out to a package registry (R1 of
+	// docs/fence-egress). The owner is the `project` family, as the services
+	// row is, because the leaf belongs to a catalog entry and its path carries
+	// a `*`, so the generic write refuses it and the family is the command that
+	// writes it.
+	loc("image_catalog.entries.*.egress", "none: fenced commands reach no registry", "project", docFenceEgress),
 	// The leak-scan allowance list is the catalog's own policy one step to the
 	// side (issue #5146): the paths a build's secret scan excuses a finding at,
 	// each naming the scan rule it applies to, so it is written beside the
