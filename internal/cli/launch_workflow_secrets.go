@@ -43,13 +43,13 @@ import (
 // repository), and warn is where a skipped check says why. A nil answer lets
 // the launch proceed; a refusal is the user's.
 //
-// A skip is silent when there is nothing to judge — no checkout, no workflow,
-// no declared secret, no allow-list written yet — because a launch that has
-// nothing to check must say nothing: every --repo launch and every follow-up
-// takes this path, and a line on each of them is noise about a check that had
-// no question to ask. It says a line only where a secret IS declared and the
-// record cannot be read: there the launcher had a question and no answer, and
-// the failed read is named.
+// A skip says one line where the launcher had a question and no answer: the
+// record cannot be read, or the launch had no checkout to resolve a workflow
+// from while the project HAS an allow-list to be checked against. Where there
+// is nothing to judge — no workflow, no declared secret, no allow-list written
+// yet — it is silent, because a line there would be noise about a check that
+// had no question to ask and every --repo launch and every follow-up takes
+// that path.
 func checkLaunchWorkflowSecrets(ctx context.Context, env *cloudEnv, data []byte, l *config.ProjectLayer, haveCheckout bool, spec *task.Spec, warn io.Writer) error {
 	// Two launch shapes are exempt, each because the run they start is not one
 	// this check is about: a diagnosis runs on the review-only job to read why
@@ -70,8 +70,15 @@ func checkLaunchWorkflowSecrets(ctx context.Context, env *cloudEnv, data []byte,
 	}
 	// A launch with no checkout resolves no workflow: its data is the
 	// installation's synthetic anchor, which declares no secret to read a name
-	// off. That is the ordinary case of a --repo launch and a follow-up.
+	// off, so nothing can be refused. That is the ordinary case of a --repo
+	// launch and a follow-up. Where the project HAS an allow-list, that is a
+	// check this launch could not be given and it says so in one line; where
+	// the project has none there is no list to be checked against, and a line
+	// on every such launch would be noise about a question that does not exist.
 	if !haveCheckout {
+		if _, found, _ := launchAllowList(ctx, env); found {
+			skip("no checkout to read the workflow from")
+		}
 		return nil
 	}
 	cfg, _, ps := config.Resolve(data, l)
@@ -88,23 +95,15 @@ func checkLaunchWorkflowSecrets(ctx context.Context, env *cloudEnv, data []byte,
 	// The workflow declares a secret, so the record decides. A record that
 	// cannot be read is not an answer: the launch skips with the failed read
 	// named, and the service still refuses an uncovered fetch at run time.
-	if env.lc.Budget == nil || env.lc.Budget.RTDBURL == "" {
-		skip("this project has no Firebase database to read the allow-list from")
-		return nil
-	}
-	_, db, err := budgetDBFor(ctx, env.lc)
-	if err != nil {
-		skip(oneLineCLI(err.Error()))
-		return nil
-	}
-	rec, found, err := creds.ReadProjectSecrets(ctx, db)
+	rec, found, err := launchAllowList(ctx, env)
 	if err != nil {
 		skip(oneLineCLI(err.Error()))
 		return nil
 	}
 	if !found {
-		// No record is an installation no `secrets allow` has written yet: no
-		// name has a rule, and a name with no rule is left as today.
+		// No record is an installation no `secrets allow` has written yet, or
+		// one with no database to hold it: no name has a rule, and a name with
+		// no rule is left as today.
 		return nil
 	}
 	for _, sec := range wf.Secrets {
@@ -118,4 +117,19 @@ func checkLaunchWorkflowSecrets(ctx context.Context, env *cloudEnv, data []byte,
 			pluginwire.Printable(sec.Name), pluginwire.Printable(spec.Repo), pluginwire.Printable(sec.Name), pluginwire.Printable(spec.Repo))
 	}
 	return nil
+}
+
+// launchAllowList reads the project's allow-list record, the document a
+// `fugaro secrets allow` writes. found is false when the project has no
+// database to hold one or none has been written yet; err names a read that
+// failed. It reads no secret value.
+func launchAllowList(ctx context.Context, env *cloudEnv) (creds.ProjectSecrets, bool, error) {
+	if env.lc.Budget == nil || env.lc.Budget.RTDBURL == "" {
+		return creds.ProjectSecrets{}, false, nil
+	}
+	_, db, err := budgetDBFor(ctx, env.lc)
+	if err != nil {
+		return creds.ProjectSecrets{}, false, err
+	}
+	return creds.ReadProjectSecrets(ctx, db)
 }

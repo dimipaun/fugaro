@@ -118,8 +118,9 @@ func TestLaunchSkipsAnUnreadableRecord(t *testing.T) {
 
 // TestLaunchWithNoCheckoutSkipsTheCheck: a --repo launch from outside a
 // checkout resolves no workflow, so no secret name is known and the check is
-// skipped: the launch proceeds even though the record would leave it out, and
-// the credentials service is left to refuse the fetch at run time.
+// skipped with one line: the launch proceeds even though the record would leave
+// it out, and the credentials service is left to refuse the fetch at run time.
+// The line is what the guard prints, so removing the guard fails here.
 func TestLaunchWithNoCheckoutSkipsTheCheck(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)
@@ -129,8 +130,12 @@ func TestLaunchWithNoCheckoutSkipsTheCheck(t *testing.T) {
 	writeBuildRecord(t, f, mustSlug("github", launchSecretRepo), config.ImplicitWorkflow, releaseIdentity)
 	seedLaunchSecretRule(t, f.budget.DB, "deploy-token", creds.ProjectSecretRule{Repos: []string{"acme/web"}})
 
-	if _, _, err := execute(t, "run", "--repo", launchSecretRepo, "A task"); err != nil {
+	_, errOut, err := execute(t, "run", "--repo", launchSecretRepo, "A task")
+	if err != nil {
 		t.Fatalf("run --repo: %v", err)
+	}
+	if !strings.Contains(errOut, "not checked here") || !strings.Contains(errOut, "no checkout") {
+		t.Errorf("stderr %q lacks the skip note naming the missing checkout", errOut)
 	}
 	if n := len(f.run.Executions()); n != 1 {
 		t.Fatalf("%d executions, want 1", n)
