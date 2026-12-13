@@ -11957,6 +11957,7 @@ Flags:
 | `--final` | bool | `false` | no | the run's last test verify: measure the whole change against the base branch even after an earlier failure, not just the change since the last passing verify |
 | `-h`, `--help` | bool | `false` | no | help for verify |
 | `--rerun-failed` | bool | `false` | no | rerun only the tests that failed in the previous test run, to detect flaky tests |
+| `--shard` | string | "" | no | narrow an intermediate test verify to these shards (comma-separated names) of a sharded workflow |
 
 Subcommands:
 
