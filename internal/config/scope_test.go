@@ -440,6 +440,7 @@ func TestEveryImageFieldIsClassified(t *testing.T) {
 // (L7 option A).
 var commandsNotExecutable = map[string]string{
 	"Reports": "a list of result-file paths the agent reads, not code",
+	"Shards":  "each shard's run folds into workflows.*.commands.test's joined string, already gated; when: and name: run no shell, and a shard's own rerun_failed is gated per shard (test-shards T12)",
 }
 
 // TestEveryCommandFieldIsExecutableOrExplained walks every field of
