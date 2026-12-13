@@ -1,0 +1,541 @@
+{
+  "schema_version": 3,
+  "plan": "docs/engines/implementation-plan.md",
+  "stream": "cli",
+  "nodes": [
+    {
+      "id": "B1",
+      "title": "the catalog types",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/engines.go",
+          "internal/engine/engine.go",
+          "internal/config/layer.go",
+          "internal/localcfg/localcfg.go",
+          "internal/settings/meta_layer.go",
+          "schemas/settings.schema.json",
+          "schemas/project-layer.schema.json",
+          "internal/config/engines_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B2",
+      "title": "the task field",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/task/task.go",
+          "schemas/task.schema.json",
+          "docs/engines/wire.md",
+          "internal/task/engine_test.go"
+        ]
+      }
+    },
+    {
+      "id": "B3",
+      "title": "the run record fields",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runstore/engine.go",
+          "internal/runstore/runstore.go",
+          "internal/runstore/summary.go",
+          "internal/runview/runview.go",
+          "schemas/result.schema.json",
+          "schemas/run-summary.schema.json",
+          "schemas/runs-stream.schema.json"
+        ]
+      }
+    },
+    {
+      "id": "B4",
+      "title": "the policy node members",
+      "run": null,
+      "version": null,
+      "tier": "trivial",
+      "size": 0.5,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/policy.go",
+          "internal/projectpolicy/engines_node_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T1",
+      "title": "catalog validation",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/config/engines_validate.go",
+          "internal/config/engines_validate_test.go",
+          "internal/config/layer.go",
+          "internal/localcfg/localcfg.go"
+        ]
+      }
+    },
+    {
+      "id": "T2",
+      "title": "fugaro update publishes the catalog",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/projectpolicy/engines.go",
+          "internal/projectpolicy/engines_test.go",
+          "internal/cli/init_policy_publish.go",
+          "internal/cli/project_cmd.go",
+          "internal/cli/update_engines_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T3",
+      "title": "the resolver",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/engine/resolve.go",
+          "internal/engine/resolve_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T4",
+      "title": "fugaro run --engine and the follow-up carry",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/run.go",
+          "internal/cli/followup.go",
+          "internal/cli/recipes_skew.go",
+          "internal/cli/run_engine_test.go",
+          "plugin/skills/working/SKILL.md",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T5",
+      "title": "the runner runs the engine",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 4,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/craftmodel.go",
+          "internal/runner/policy.go",
+          "internal/runner/poolchoice.go",
+          "internal/runner/engine.go",
+          "internal/runner/engine_internal_test.go",
+          "internal/craft/model.go",
+          "internal/craft/model_test.go",
+          "docs/model-crafts/activation-contract.md"
+        ]
+      }
+    },
+    {
+      "id": "T6",
+      "title": "fugaro engines list",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/engines.go",
+          "internal/cli/root.go",
+          "internal/cli/report_exempt.go",
+          "internal/cli/engines_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T7",
+      "title": "fugaro engines set, rm and use",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 3,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/engines_set.go",
+          "internal/cli/engines_use.go",
+          "internal/cli/engines_write_test.go",
+          "internal/cli/engines.go",
+          "internal/cli/root.go",
+          "internal/cli/report_exempt.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T8",
+      "title": "the PR body, runs ls and diagnose",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/prflow.go",
+          "internal/runner/prflow_engine_internal_test.go",
+          "internal/cli/runs.go",
+          "internal/cli/diagnose.go",
+          "internal/cli/runs_engine_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T9",
+      "title": "report --by engine, with the console's three copies",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "ee/report/report.go",
+          "ee/report/render.go",
+          "ee/report/cli/report.go",
+          "ee/report/engine_test.go",
+          "console/src/renderer/screens/spend.ts",
+          "console/src/main/ipc.ts",
+          "console/src/source/redact.ts",
+          "website/content/cli-reference.md",
+          "internal/digest/period.go"
+        ]
+      }
+    },
+    {
+      "id": "T10",
+      "title": "the console's run list",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "console/src/renderer/screens/live-filter.ts",
+          "console/src/renderer/screens/live.ts",
+          "console/test/unit/live-filter.test.ts",
+          "console/docs/json-contract.md"
+        ]
+      }
+    },
+    {
+      "id": "T11",
+      "title": "reword the old engine in the CLI",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/doctor_security.go",
+          "internal/cli/doctor_security_test.go",
+          "internal/config/validate.go",
+          "internal/cli/chain_continues.go",
+          "internal/cli/run_continues_test.go",
+          "website/content/cli-reference.md"
+        ]
+      }
+    },
+    {
+      "id": "T13",
+      "title": "reword the old engine in the docs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "README.md",
+          "SECURITY.md",
+          "website/content/security.md",
+          "docs/project-layer.md",
+          "docs/rigor-modes.md",
+          "docs/project-claude-accounts.md",
+          "internal/cli/docs_security_test.go"
+        ]
+      }
+    },
+    {
+      "id": "E1",
+      "title": "end to end",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/cli/engines_end_to_end_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T12",
+      "title": "user docs",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "docs/multi-model.md",
+          "docs/project-layer.md",
+          "docs/releases/*.md",
+          "internal/cli/docs_engines_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T14",
+      "title": "reword the old engine in the skills and CLAUDE.md",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "plugin/skills/setup/SKILL.md",
+          "plugin/skills/setup/reference/managed.md",
+          "plugin/skills/working/reference/launch.md",
+          "plugin/skills/update/SKILL.md",
+          "plugin/skills/update/reference/states.md",
+          "CLAUDE.md",
+          "plugin/update_skill_test.go"
+        ]
+      }
+    },
+    {
+      "id": "T15",
+      "title": "reword the old engine in the schemas and the settings registry",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "schemas/fugaro.schema.json",
+          "schemas/project-layer.schema.json",
+          "schemas/runs-show.schema.json",
+          "internal/settings/registry.go",
+          "schemas/settings.schema.json",
+          "console/docs/json-contract.md"
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "task": "T1",
+      "needs": "B1",
+      "reason": "the catalog types it codes against"
+    },
+    {
+      "task": "T2",
+      "needs": "B1",
+      "reason": "the catalog types it codes against"
+    },
+    {
+      "task": "T3",
+      "needs": "B1",
+      "reason": "the catalog types it codes against"
+    },
+    {
+      "task": "T4",
+      "needs": "B2",
+      "reason": "the task field it writes or reads"
+    },
+    {
+      "task": "T5",
+      "needs": "B2",
+      "reason": "the task field it writes or reads"
+    },
+    {
+      "task": "T4",
+      "needs": "B3",
+      "reason": "the run record field it reads or writes"
+    },
+    {
+      "task": "T5",
+      "needs": "B3",
+      "reason": "the run record field it reads or writes"
+    },
+    {
+      "task": "T8",
+      "needs": "B3",
+      "reason": "the run record field it reads or writes"
+    },
+    {
+      "task": "T9",
+      "needs": "B3",
+      "reason": "the run record field it reads or writes"
+    },
+    {
+      "task": "T10",
+      "needs": "B3",
+      "reason": "the run record field it reads or writes"
+    },
+    {
+      "task": "T4",
+      "needs": "T11",
+      "reason": "both regenerate website/content/cli-reference.md"
+    },
+    {
+      "task": "T6",
+      "needs": "T4",
+      "reason": "both regenerate website/content/cli-reference.md"
+    },
+    {
+      "task": "T7",
+      "needs": "T6",
+      "reason": "T6 owns internal/cli/engines.go, and both regenerate the CLI reference"
+    },
+    {
+      "task": "T9",
+      "needs": "T7",
+      "reason": "both regenerate website/content/cli-reference.md"
+    },
+    {
+      "task": "E1",
+      "needs": "T2",
+      "reason": "its end-to-end test drives this task's behaviour"
+    },
+    {
+      "task": "E1",
+      "needs": "T4",
+      "reason": "its end-to-end test drives this task's behaviour"
+    },
+    {
+      "task": "E1",
+      "needs": "T5",
+      "reason": "its end-to-end test drives this task's behaviour"
+    },
+    {
+      "task": "E1",
+      "needs": "T6",
+      "reason": "its end-to-end test drives this task's behaviour"
+    },
+    {
+      "task": "E1",
+      "needs": "T7",
+      "reason": "its end-to-end test drives this task's behaviour"
+    },
+    {
+      "task": "T12",
+      "needs": "T4",
+      "reason": "it documents --engine"
+    },
+    {
+      "task": "T12",
+      "needs": "T7",
+      "reason": "it documents engines set, rm and use"
+    },
+    {
+      "task": "T12",
+      "needs": "T9",
+      "reason": "it documents report --by engine"
+    },
+    {
+      "task": "T12",
+      "needs": "T13",
+      "reason": "both edit docs/project-layer.md"
+    },
+    {
+      "task": "T5",
+      "needs": "T3",
+      "reason": "the runner calls the resolver and its tests check what it resolves"
+    },
+    {
+      "task": "T6",
+      "needs": "T3",
+      "reason": "list prints the effective engine the resolver answers"
+    },
+    {
+      "task": "T7",
+      "needs": "T1",
+      "reason": "the writers refuse what the validator refuses"
+    },
+    {
+      "task": "B4",
+      "needs": "B1",
+      "reason": "the node members hold B1's types"
+    },
+    {
+      "task": "T2",
+      "needs": "B4",
+      "reason": "it writes the node members"
+    },
+    {
+      "task": "T4",
+      "needs": "B4",
+      "reason": "it reads the node's catalog"
+    },
+    {
+      "task": "T4",
+      "needs": "T3",
+      "reason": "the launcher resolves the project's engine to check its models"
+    },
+    {
+      "task": "T5",
+      "needs": "B4",
+      "reason": "it reads the node's catalog"
+    },
+    {
+      "task": "T15",
+      "needs": "B1",
+      "reason": "both edit schemas/project-layer.schema.json and schemas/settings.schema.json"
+    },
+    {
+      "task": "T15",
+      "needs": "T10",
+      "reason": "both edit console/docs/json-contract.md"
+    }
+  ]
+}
