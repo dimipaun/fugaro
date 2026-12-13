@@ -7389,15 +7389,8 @@ them.
 Each repository an account admits also gets a child under
 config/policy/repos/$slug, holding the NAMES of its admitted accounts and
 nothing else. An account is admitted by the profiles that name it, each
-qualified by its profile's provider, and by a repository's own
-repos.<owner/name>.claude_accounts, qualified by that entry's provider:
-an account this config defines but neither names admits nothing a run
-could read — a repository whose runs are not on a profile job (a
-per-repository job — what a repository the published policy serves no
-profile for, and a `checkout: baked` one, keep) names its
-accounts there, because a profile is not the only kind of job its runs
-land on. The two are a union, so nothing a profile admits is narrowed by
-a repository's entry.
+qualified by its profile's provider: an account this config defines but
+no profile names admits nothing a run could read.
 The children are narrowed before the shared node and widened
 after it, so a publish that stops between the two writes leaves the installation tighter than the config asked, never looser.
 When the node this publish writes carries a member an older Fugaro refuses

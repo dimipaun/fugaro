@@ -637,7 +637,6 @@ var closedStdinNoFixture = map[string]string{
 	"fugaro accounts cascade":  "is a name for set: a bare run prints its own usage and returns",
 	"fugaro accounts craft":    "is a name for set and rm: a bare run prints its own usage and returns",
 	"fugaro accounts grade":    "is a name for set: a bare run prints its own usage and returns",
-	"fugaro accounts repo":     "is a name for add: a bare run prints its own usage and returns",
 	"fugaro accounts ls":       "selects no project and names the two ways to (--repo, an origin remote)",
 	"fugaro accounts pool":     "is a name for ls, add, rm, designate, contribute, withdraw and rm-member: a bare run prints its own usage and returns",
 	"fugaro accounts pool ls":  "reads the selected project's own config, which this world's has no pools in, and prints that none are defined",
