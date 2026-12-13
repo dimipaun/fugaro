@@ -1,0 +1,127 @@
+package gitops
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/dimipaun/fugaro/internal/testutil"
+)
+
+// TestChangedPathsIgnoresCheckoutDiffConfig: the agent writes the checkout's
+// .git/config, and diff.ignoreSubmodules=all drops a submodule path out of a
+// --name-only read, hiding a change a shard's changed glob names. The read
+// pins --ignore-submodules=none against that config (F22): git's own diff
+// answers nothing here, and ChangedPaths answers the path all the same.
+func TestChangedPathsIgnoresCheckoutDiffConfig(t *testing.T) {
+	repo, _ := setup(t)
+	// Two commits, so the gitlink can move from one SHA to the other.
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"one.txt": "one\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "one")
+	sha1 := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"one.txt": "two\n"})
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-am", "two")
+	sha2 := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+
+	// The base: a gitlink at sha1. HEAD: a gitlink at sha2, so the submodule
+	// path changed.
+	testutil.Git(t, repo.Dir, "update-index", "--add", "--cacheinfo", "160000,"+sha1+",sub")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the submodule at the base")
+	base := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.Git(t, repo.Dir, "update-index", "--add", "--cacheinfo", "160000,"+sha2+",sub")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the submodule moved")
+
+	testutil.Git(t, repo.Dir, "config", "diff.ignoreSubmodules", "all")
+
+	// The checkout's config is what git reads, and it hides the path.
+	if got, err := repo.git(ctx, "diff", "--name-only", base, "HEAD"); err != nil || got != "" {
+		t.Fatalf("with diff.ignoreSubmodules=all, git's own diff = %q, %v; want nothing", got, err)
+	}
+	got, err := repo.ChangedPaths(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"sub"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ChangedPaths = %v, want %v", got, want)
+	}
+}
+
+// TestChangedPathsTwoTree: a graft written after the base was taken makes the
+// base commit read with HEAD as its parent, so the merge base of the base and
+// HEAD is HEAD and a base...HEAD diff between them is empty — the run would
+// look change-free and select no shard. ChangedPaths is a two-tree diff of the
+// two commits themselves, so the graft is not consulted and the change stands.
+func TestChangedPathsTwoTree(t *testing.T) {
+	repo, _ := setup(t)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"a.txt": "a\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the base")
+	base := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"b.txt": "b\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the change")
+	head := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+
+	info := filepath.Join(repo.Dir, ".git", "info")
+	if err := os.MkdirAll(info, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(info, "grafts"), []byte(base+" "+head+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// The graft fools a merge-base read: base...HEAD is empty against it.
+	if got, err := repo.git(ctx, "diff", "--name-only", base+"...HEAD"); err != nil || got != "" {
+		t.Fatalf("base...HEAD under the graft = %q, %v; want nothing", got, err)
+	}
+	got, err := repo.ChangedPaths(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"b.txt"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ChangedPaths = %v, want %v", got, want)
+	}
+}
+
+// TestChangedPathsUnreadable: a change that cannot be read is an error, not an
+// empty answer — an empty change would select no shard and let the run pass —
+// and anything but a full commit SHA is refused before git sees it.
+func TestChangedPathsUnreadable(t *testing.T) {
+	repo, _ := setup(t)
+	if paths, err := repo.ChangedPaths(ctx, strings.Repeat("0", 40)); err == nil {
+		t.Fatalf("from an unreadable SHA gave %v, want an error", paths)
+	}
+	for _, from := range []string{"", "HEAD", "origin/main", "-x", "HEAD~1", "main..HEAD"} {
+		if _, err := repo.ChangedPaths(ctx, from); err == nil {
+			t.Errorf("from %q was accepted, want a refusal", from)
+		}
+	}
+}
+
+// TestMergeBaseIsAFullSHA: the merge base bootstrap freezes (F21) comes back
+// as a full commit SHA, and an input git could read as an option or a revision
+// expression is refused.
+func TestMergeBaseIsAFullSHA(t *testing.T) {
+	repo, _ := setup(t)
+	base := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"a.txt": "a\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the head")
+	head := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+
+	got, err := repo.MergeBase(ctx, base, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != base {
+		t.Fatalf("MergeBase = %q, want %q", got, base)
+	}
+	for _, a := range []string{"", "-x", "HEAD~1", "main..HEAD"} {
+		if _, err := repo.MergeBase(ctx, a, head); err == nil {
+			t.Errorf("MergeBase(%q, ...) was accepted, want a refusal", a)
+		}
+	}
+}
