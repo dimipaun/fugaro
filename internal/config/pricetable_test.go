@@ -475,6 +475,10 @@ func TestShippedCatalogPricesTheRouteModels(t *testing.T) {
 	// names it, so the table builds and the model simply has no row; a pin on
 	// it is refused with the switch, not with a table that fails for every
 	// qwen model the route claims.
+	// The shipped file now gives qwen a ZDR endpoint; this test needs a model with none.
+	qe := cat.Models["qwen/qwen3.8-flash"]
+	qe.ZDR, qe.ZDREndpoints = nil, 0
+	cat.Models["qwen/qwen3.8-flash"] = qe
 	qwen := providers(func(p *ModelProvider) { p.Models = []string{"qwen/*"} })
 	tbl = mustTable(t, qwen, nil, cat)
 	if _, ok := tbl.Lookup("qwen/qwen3.8-flash"); ok {

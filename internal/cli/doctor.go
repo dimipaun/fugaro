@@ -633,7 +633,6 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// the window that version is inside is open (CV2, D3423), off the same read.
 	o.Checks = append(o.Checks, doctorConfigVersionChecks(repoViews, requiredStamp)...)
 	o.Checks = append(o.Checks, doctorClaudeGateChecks(lc, repoViews)...)
-	o.Checks = append(o.Checks, doctorRepoAccountChecks(lc)...)
 	// And the reach of each account the config names, which is the other half of
 	// the same question: which repositories a profile's account and a pool's
 	// member really serve (R20, D3).
@@ -789,21 +788,6 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 
 	o.OK = !checksFail(o.Checks, strict)
 	return emitDoctor(cmd, o, asJSON, view)
-}
-
-// doctorRepoAccountChecks warns, before `fugaro update` is run, of every
-// repository entry that names a Claude account whose own allow_data_to does not
-// name the repository: the publish refuses that config (projectpolicy), and
-// every `fugaro update` after it would fail until it is closed.
-func doctorRepoAccountChecks(lc *localcfg.Config) []doctorCheck {
-	var out []doctorCheck
-	for _, g := range repoAccountGaps(lc) {
-		out = append(out, doctorCheck{ID: "repo-account-covered", Severity: "warning",
-			Problem: fmt.Sprintf("repos.%s.claude_accounts names the account %s, and claude_accounts.%s.allow_data_to does not name the repository, so the next `fugaro update` refuses to publish the policy",
-				pluginwire.Printable(g.repo), pluginwire.Printable(g.account), pluginwire.Printable(g.account)),
-			Fix: g.fix()})
-	}
-	return out
 }
 
 // doctorAccountReachChecks warns of the two settings that leave a run of an
