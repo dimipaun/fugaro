@@ -402,7 +402,15 @@ func runAccountsAdd(cmd *cobra.Command, name string, o accountsAddOptions) error
 	// token written for it replaces the one in use, and the sentence says so. It is read from the config as it was, before the edit above.
 	_, rotation := lc.ClaudeAccounts[name]
 	beyond := accountsAddBeyond(cmd.Context(), repos)
-	what := accountsAddWhat(after, name, profile, beyond, rotation, o.typ, poolName)
+	// The project's published allow_repos is read here, before the sentence, so
+	// the published list it names is the one the publish that follows will write:
+	// a workspace pattern account (D3937) is qualified by it (D3934, R3). The
+	// derivation's warnings are printed with the sentence — an owner nothing
+	// qualifies is left out of the block, and the operator reads why.
+	what, warns := accountsAddWhat(after, name, profile, beyond, rotation, o.typ, poolName, projectAllowRepos(cmd.Context(), lc))
+	for _, line := range warns {
+		fmt.Fprintln(cmd.OutOrStdout(), line)
+	}
 	command := accountsAddCommand(name, repos, profile, o.claude, o.typ, poolName)
 	changed := yamledit.Changed(old, next)
 
@@ -747,7 +755,7 @@ func accountsAddBeyond(ctx context.Context, repos []string) []string {
 // derivation's — the account's own repositories, each qualified with the
 // provider of its own repos entry — so what the node will carry is stated, not
 // guessed.
-func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string, rotation bool, typ, pool string) string {
+func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string, rotation bool, typ, pool string, allowRepos []string) (string, []string) {
 	allow := lc.ClaudeAccounts[name].AllowDataTo
 	what := fmt.Sprintf("declare claude_accounts.%s.allow_data_to = [%s]", pluginwire.Printable(name), strings.Join(allow, ", "))
 	if typ != "" {
@@ -791,7 +799,8 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string,
 	// beyond this checkout may reach is the credential's reach — its key sent to
 	// a call, not a token printed by a run. The sentence says each of those in
 	// the word that belongs to it rather than the account's word (D1670).
-	if repos, ok := accountsAddPublishedRepos(lc, name); ok && !keyType {
+	repos, published, warns := accountsAddPublishedRepos(lc, name, allowRepos)
+	if published && !keyType {
 		what += fmt.Sprintf("; publish accounts.%s.allow_repos = [%s] into the policy node", pluginwire.Printable(name), strings.Join(repos, ", "))
 	} else if keyType {
 		what += "; publish the policy node from the config this writes, which carries no accounts entry for it"
@@ -813,21 +822,24 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string,
 			what += fmt.Sprintf("; a launcher that may start a run on %s can have that run print %s's token", strings.Join(beyond, ", "), pluginwire.Printable(name))
 		}
 	}
-	return what
+	return what, warns
 }
 
 // accountsAddPublishedRepos is the list accounts.<name>.allow_repos will carry,
 // through projectPublishMembers' derivation: the account's own repositories,
-// each qualified with the provider of its own repos entry. ok is false for an
-// account the block does not carry, which is one whose allow_data_to names no
-// repository the config enrolls.
-func accountsAddPublishedRepos(lc *localcfg.Config, name string) ([]string, bool) {
-	members, err := projectPublishMembers(lc)
+// each qualified with the provider of its own repos entry, and a workspace
+// pattern (D3937) as the pattern the project's allow_repos qualifies its owner
+// with (D3934, R3). ok is false for an account the block does not carry, which
+// is one whose allow_data_to names no repository the config enrolls — or a
+// pattern no allow_repos entry qualifies. warns are the derivation's one-line
+// warnings, for the caller to print.
+func accountsAddPublishedRepos(lc *localcfg.Config, name string, allowRepos []string) ([]string, bool, []string) {
+	members, warns, err := projectPublishMembers(lc, allowRepos)
 	if err != nil {
-		return nil, false
+		return nil, false, warns
 	}
 	acc, ok := members[name]
-	return acc.AllowRepos, ok
+	return acc.AllowRepos, ok, warns
 }
 
 // accountsAddCommand is the command a refusal in a coding agent's session

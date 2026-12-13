@@ -111,7 +111,7 @@ func TestBothPublishDoorsDropDeletedMapping(t *testing.T) {
 	if got := workflowImagesForPublish(lc, node); len(got) != 1 || got[baseKeyPlain] != "" {
 		t.Errorf("the update door wrote %v", got)
 	}
-	pol, _, err := buildProjectPolicy(lc, []string{"bitbucket/acme/plain"}, &projectpolicy.Policy{WorkflowImages: node}, false, nil)
+	pol, _, _, err := buildProjectPolicy(lc, []string{"bitbucket/acme/plain"}, &projectpolicy.Policy{WorkflowImages: node}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

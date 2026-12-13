@@ -548,15 +548,33 @@ func accountsAddPublishLine(name, typ string, st initflow.StageResult, allow []s
 }
 
 // projectPublishMembers is the accounts block the local config derives for the
-// lines that have to say what the node carries: projectpolicy.DeriveOwnAccounts,
-// each account's own allow_data_to qualified by the provider of its own repos
-// entry and widened by no profile. It is not yet the block `fugaro project
-// policy publish` writes — the Policy stage still derives through
-// projectpolicy.DeriveAccounts (init_policy_publish.go) and moves to this one in
-// the same release — so until then a line here can name a list the node does not
-// hold.
-func projectPublishMembers(lc *localcfg.Config) (map[string]projectpolicy.Account, error) {
-	return projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos())
+// lines that have to say what the node carries:
+// projectpolicy.DeriveOwnAccountsAdmitting, each account's own allow_data_to
+// qualified by the provider of its own repos entry and widened by no profile,
+// with the project's allow_repos in hand so a workspace pattern (D3937) is the
+// provider-qualified pattern the allow-list qualifies its owner with (D3934,
+// R3). It is the same build `fugaro project policy publish` writes, so a line
+// here names the list the node will hold. The derivation's warnings are returned
+// for the caller to print: an owner nothing qualifies is left out of the block,
+// and the operator reads why.
+func projectPublishMembers(lc *localcfg.Config, allowRepos []string) (map[string]projectpolicy.Account, []string, error) {
+	return projectpolicy.DeriveOwnAccountsAdmitting(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos(), allowRepos)
+}
+
+// projectAllowRepos is the project's published allow_repos, read off the node
+// the confirmation line's reach is qualified by (D3934): a workspace pattern
+// account (D3937) is published as the pattern the allow-list qualifies its owner
+// with, so the sentence needs the same list the publish will use. A node that is
+// absent or cannot be read answers nil — the derivation then publishes the reach
+// the release behind published, no allow-list and every enrolled repository —
+// and the read never becomes a refusal of its own: the confirmation is not the
+// gate, and the publish that follows names what it could not read.
+func projectAllowRepos(ctx context.Context, lc *localcfg.Config) []string {
+	p, found, err := projectPolicyRead(ctx, lc)
+	if err != nil || !found {
+		return nil
+	}
+	return p.AllowRepos
 }
 
 // accountsAddProfileOf is the profile that now serves name: what the block

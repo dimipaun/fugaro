@@ -608,7 +608,7 @@ func TestBuildProjectPolicyRefusesAMergedCascadeTheCascadeCannotUse(t *testing.T
 	if err := projectpolicy.ValidCredentials(node.Credentials, "credentials"); err != nil {
 		t.Fatalf("the fixture's node block is not valid alone, so it is no fixture for the merge: %v", err)
 	}
-	pol, _, err := buildProjectPolicy(lc, []string{"github/acme/app"}, node, false, nil)
+	pol, _, _, err := buildProjectPolicy(lc, []string{"github/acme/app"}, node, false, nil)
 	if err == nil {
 		t.Fatalf("the merged block was built into a policy: %+v", pol.Credentials)
 	}
