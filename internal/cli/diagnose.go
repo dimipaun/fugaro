@@ -1656,6 +1656,13 @@ func printDiagnosis(w io.Writer, d *Diagnosis, asJSON bool) error {
 	if r.Rigor != nil {
 		fmt.Fprintf(&b, "Rigor:    %s\n", oneLine(r.Rigor.Line()))
 	}
+	// The engine the run ran under (docs/engines T8, D4132), right under the
+	// mode it ran at: the two axes are read together. The row carries the
+	// engine's name alone (B3), so the line shows the name and no rank, and a
+	// run that resolved none prints no line at all.
+	if r.Engine != "" {
+		fmt.Fprintf(&b, "Engine:   %s\n", oneLine(clipRunes(r.Engine, maxNameCellRunes)))
+	}
 	if h := d.Halt; h != nil {
 		line := fmt.Sprintf("Halted:   %s (%s) at %s", h.Reason, h.Scope, h.At.UTC().Format(time.RFC3339))
 		if h.Detail != "" {
