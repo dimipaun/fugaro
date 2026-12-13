@@ -49,31 +49,37 @@ package credsvc
 // own value, so the door that keeps that from happening has to be shut before
 // this version serves anything.
 //
-// # Where the names come from (D3459)
+// # Where the names come from (D3459, R7)
 //
-// The repository's own `fugaro.yaml` at its DEFAULT branch is the authority for
-// which names exist, on both versions: it is read at call time through the code
-// host (RepoFileReader), with the credentials this service already holds — the
-// bundle's App key, minted as the App ID the call carries, or the bundle's
-// Bitbucket credential — and the variables and names it declares are the ones a
-// call is answered with. Nothing of the call names a repository, a workflow or a
-// ref: the repository is the verified run identity's, the workflow is the run's
-// own claim where its identity carries one and the job account's row where it
-// does not (workflowOf, F16, RS6), and the ref is the default branch and never
-// the branch the run itself pushes.
+// VERSION 1's authority is the repository's own `fugaro.yaml` at its DEFAULT
+// branch: it is read at call time through the code host (RepoFileReader), with
+// the credentials this service already holds — the bundle's App key, minted as
+// the App ID the call carries, or the bundle's Bitbucket credential — and the
+// variable-to-name mapping it declares is the one a call is answered with.
+// Nothing of the call names a repository, a workflow or a ref: the repository is
+// the verified run identity's, the workflow is the run's own claim where its
+// identity carries one and the job account's row where it does not (workflowOf,
+// F16, RS6), and the ref is the default branch and never the branch the run
+// itself pushes.
 //
-// The record above is then a FALLBACK, and for one state only: a code host that
-// could not be reached. A host that answered — with a file this release cannot
-// read, with a file that does not declare what the call named, or with a 404 —
-// is a refusal and never the fallback, because a record read beside a file that
-// changed would serve a name the repository's own file no longer writes. The
+// VERSION 2 does not read the file at all (R7, superseding D3459 for this
+// version): the call names a LOGICAL secret and the project record's rule is the
+// whole gate. The repository is still the verified run identity's and the
+// workflow decides nothing (D3333 makes the repository the unit), so a run of
+// repository X is served every name the record admits for X, whatever a file or a
+// layer profile declares (F19, R9).
+//
+// For VERSION 1 the record above is a FALLBACK, and for one state only: a code
+// host that could not be reached. A host that answered — with a file this release
+// cannot read, with a file that does not declare what the call named, or with a
+// 404 — is a refusal and never the fallback, because a record read beside a file
+// that changed would serve a name the repository's own file no longer writes. The
 // fallback goes when the record does (UO7b), and until then it is what keeps a
 // repository whose host is briefly unreachable working.
 //
-// The names stay bounded exactly as version 2's always were: a name the file
-// declares is served only from the project container the grammar builds and only
-// through `projectSecretReadable` (the owner's allow-list and the marker), on
-// BOTH versions (F13, D3328, D3333).
+// On BOTH versions a name is served only from the project container the grammar
+// builds and only through `projectSecretReadable` (the owner's allow-list and the
+// marker, F13, D3328, D3333).
 //
 // # Who it serves, and who it refuses
 //
@@ -962,27 +968,28 @@ func (s *Server) workflowSecretFromRecord(ctx context.Context, w http.ResponseWr
 	s.answerWorkflowSecret(ctx, w, id, container, WorkflowSecretsResponse{Env: req.Env, Value: value})
 }
 
-// workflowSecretByName is version 2 (D3324, D3328, D3333): the call names the
-// LOGICAL secret, and the container is the project's own `fugaro_p_<name>`,
-// served only to a repository the owner's list admits and only from a container
+// workflowSecretByName is version 2 (D3324, D3328, D3333, R7): the call names
+// the LOGICAL secret, and the container is the project's own `fugaro_p_<name>`,
+// served only to a repository the owner's record admits and only from a container
 // the intake marked (F18, G2).
 //
-// The repository is the verified job account's and the name is the call's, held
-// to the grammar by the contract's own Validate before this is reached — and
-// built into the container here through secretname.Project, which is the one
-// spelling of the grammar this service writes a container ID with. A name
-// secretname refuses (a platform credential's, say) is a refused request: the
-// caller can fix it, and no container of that name is one this route serves.
+// The repository is the verified job account's — held equal to the run token's
+// own by the pairing — and the name is the call's, held to the grammar by the
+// contract's own Validate before this is reached, and built into the container
+// here through secretname.Project, which is the one spelling of the grammar this
+// service writes a container ID with. A name secretname refuses (a platform
+// credential's, say) is a refused request: the caller can fix it, and no
+// container of that name is one this route serves.
 //
-// Nothing about the workflow enters: D3333 makes the REPOSITORY the unit, so
-// every workflow of an admitted repository may fetch the name, and the job
-// account still decides which repository that is.
-//
-// A name must also be one the repository's OWN fugaro.yaml declares (D3459), and
-// that is the one answer the runner falls back to version 1 on
-// (credsvc.ErrorWorkflowSecretNotAllowed): a record that does not hold the name
-// yet and a file that does not declare it are the same answer, which is what
-// keeps a repository already served by S3 working until its file is updated.
+// This version does NOT read the repository's own fugaro.yaml, and the workflow
+// does not enter (R7, superseding D3459 for this version): the project record's
+// rule is the whole gate. D3333 makes the REPOSITORY the unit, so every workflow
+// of an admitted repository may fetch the name and the job account still decides
+// which repository that is; a layer profile may declare the name, and a run of
+// repository X is served every name the record admits for X. A name the record
+// leaves out is refused with ErrorWorkflowSecretNotAllowed — the one answer the
+// runner falls back to version 1 on (credsvc.ErrorWorkflowSecretNotAllowed),
+// which keeps a repository already served by S3 working until its name is copied.
 func (s *Server) workflowSecretByName(ctx context.Context, w http.ResponseWriter, id Identity, ja JobAccount, req WorkflowSecretsRequest) {
 	if !config.RepoSecretsOff {
 		// G9, F24: the door is open, so a repository's own copies are in force
@@ -993,32 +1000,13 @@ func (s *Server) workflowSecretByName(ctx context.Context, w http.ResponseWriter
 		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnavailable, ErrorWorkflowSecretsOff, workflowSecretFlipPending)
 		return
 	}
-	// The container is built here and not inside serveProjectSecret because
-	// this is the ORDER this version has always had: a name the grammar refuses
-	// is a refused request before the repository's own file is read at all.
+	// The container is built here and not inside serveProjectSecret because this
+	// is the ORDER this version has always had: a name the grammar refuses is a
+	// refused request before the record is read at all.
 	container, err := secretname.Project(req.Name)
 	if err != nil {
 		s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+err.Error())
 		return
-	}
-	if s.workflowSecretsFromFile() {
-		secrets, declared, err := s.repoWorkflowSecrets(ctx, ja.Repo, ja.Workflow, req.AppID)
-		switch {
-		case errors.Is(err, ErrRepoFileUnreachable):
-			// The one fallback: the host could not be reached, and this version's
-			// own admission — the project record and the marker — is then the
-			// whole answer, exactly as it was before the file was read.
-			s.logRepoFileFallback(ja.Slug, err)
-		case errors.Is(err, errRepoFileAppID):
-			s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusRequestRefused, ErrorRequestRefused, requestRefused+workflowSecretNoAppID)
-			return
-		case err != nil:
-			s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnavailable, ErrorStateUnavailable, workflowSecretFileUnreadable)
-			return
-		case !declaresName(secrets, declared, req.Name):
-			s.refuseCall(ctx, w, id, PurposeWorkflowSecret, "", "", StatusUnverified, ErrorWorkflowSecretNotAllowed, workflowSecretNotAllowed)
-			return
-		}
 	}
 	s.serveProjectSecret(ctx, w, id, ja, req.Name, container, WorkflowSecretsResponse{Name: req.Name})
 }
@@ -1058,12 +1046,13 @@ func (s *Server) serveProjectSecret(ctx context.Context, w http.ResponseWriter, 
 	s.answerWorkflowSecret(ctx, w, id, container, ans)
 }
 
-// workflowSecretsFromFile says whether this route reads the repository's own
+// workflowSecretsFromFile says whether VERSION 1 reads the repository's own
 // fugaro.yaml at all: the flip must have taken the mount away
 // (config.RepoSecretsOff, G9) and the deployment must hold a reader for the
 // code host. Either one absent is the record path, unchanged — a repository
 // whose own root was never re-applied with the switch on keeps every mount, and
 // a service whose reader is not wired refuses nothing it did not refuse before.
+// Version 2 reads no file and asks none of this (R7).
 func (s *Server) workflowSecretsFromFile() bool {
 	return config.RepoSecretsOff && s.cfg.RepoFiles != nil
 }
@@ -1110,21 +1099,6 @@ func (s *Server) repoWorkflowSecrets(ctx context.Context, repo, workflow, appID 
 		return nil, false, nil
 	}
 	return wf.Secrets, true, nil
-}
-
-// declaresName reports whether the repository's own file declares a logical
-// secret, which is what bounds a version-2 call to the names the file writes
-// (D3459, D3333).
-func declaresName(secrets []config.Secret, declared bool, name string) bool {
-	if !declared {
-		return false
-	}
-	for _, sec := range secrets {
-		if sec.Name == name {
-			return true
-		}
-	}
-	return false
 }
 
 // providerOf reads the provider kind out of a canonical repository name

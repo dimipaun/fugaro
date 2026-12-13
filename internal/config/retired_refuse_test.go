@@ -80,9 +80,11 @@ func TestRetiredKeysAreRejectedWithTheFix(t *testing.T) {
 			t.Errorf("%s is retired in %v, which this test does not know", rk.Key, rk.In)
 		}
 	}
-	// No version bump (D3072): the file is still version 1.
-	if CurrentVersion != 1 {
-		t.Errorf("CurrentVersion = %d, want 1: release 2 bumps no fugaro.yaml version", CurrentVersion)
+	// The version this release writes is 2 (T1, docs/command-lists): the
+	// retired keys are refused on the same release that adds v2, and v1 still
+	// reads (F8), so nothing here moved with the bump.
+	if CurrentVersion != 2 {
+		t.Errorf("CurrentVersion = %d, want 2: release 2 adds the version that makes a command a list of lines", CurrentVersion)
 	}
 }
 

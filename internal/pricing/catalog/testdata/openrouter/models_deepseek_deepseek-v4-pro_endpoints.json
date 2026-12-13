@@ -5,10 +5,10 @@
     "context_length": 1048576,
     "max_completion_tokens": 393216,
     "pricing": {
-     "completion": "0.00000132158",
-     "discount": 0.609,
-     "input_cache_read": "0.00000005474",
-     "prompt": "0.00000066079"
+     "completion": "0.00000041574",
+     "discount": 0.877,
+     "input_cache_read": "0.00000001722",
+     "prompt": "0.00000020787"
     },
     "tag": "baidu/fp8"
    },
@@ -16,10 +16,10 @@
     "context_length": 1024000,
     "max_completion_tokens": 384000,
     "pricing": {
-     "completion": "0.000001324488",
-     "discount": 0.6194,
-     "input_cache_read": "0.000000055187",
-     "prompt": "0.000000662244"
+     "completion": "0.0000004176",
+     "discount": 0.88,
+     "input_cache_read": "0.0000000174",
+     "prompt": "0.0000002088"
     },
     "tag": "streamlake/fp8"
    },
@@ -27,10 +27,10 @@
     "context_length": 1048576,
     "max_completion_tokens": 393216,
     "pricing": {
-     "completion": "0.0000015",
+     "completion": "0.0000015069",
      "discount": 0,
      "input_cache_read": "0.0000002",
-     "prompt": "0.0000009"
+     "prompt": "0.00000089"
     },
     "tag": "relace/fp4"
    },
@@ -55,28 +55,6 @@
      "prompt": "0.00000104"
     },
     "tag": "deepinfra/fp8/flex"
-   },
-   {
-    "context_length": 1048576,
-    "max_completion_tokens": 384000,
-    "pricing": {
-     "completion": "0.000002088",
-     "discount": 0,
-     "input_cache_read": "0.0000002088",
-     "prompt": "0.000001044"
-    },
-    "tag": "digitalocean"
-   },
-   {
-    "context_length": 1048576,
-    "max_completion_tokens": 393216,
-    "pricing": {
-     "completion": "0.00000256",
-     "discount": 0.2,
-     "input_cache_read": "0.000000108",
-     "prompt": "0.00000128"
-    },
-    "tag": "novita/fp8"
    },
    {
     "context_length": 1048576,
@@ -110,17 +88,6 @@
      "prompt": "0.00000156"
     },
     "tag": "alibaba/fp8/us-east-1"
-   },
-   {
-    "context_length": 1000000,
-    "max_completion_tokens": 262144,
-    "pricing": {
-     "completion": "0.000003301",
-     "discount": 0,
-     "input_cache_read": "0.00000033",
-     "prompt": "0.00000165"
-    },
-    "tag": "venice"
    },
    {
     "context_length": 1048576,

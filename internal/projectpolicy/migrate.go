@@ -53,6 +53,7 @@ var migrators = map[int]migrator{
 	10: migrateV10ToV11,
 	11: migrateV11ToV12,
 	12: migrateV12ToV13,
+	13: migrateV13ToV14,
 }
 
 // tooOld names the versions this Fugaro reads but has no migrator for. The
@@ -161,6 +162,17 @@ func Migratable(v int) bool {
 // publishes and the release-behind credentials service that refuses it, not the
 // shape of the older node.
 //
+// Version 13 is the eighth shape-free step (a workspace pattern is a whole
+// enrolment, D3935 of docs/workspace-pattern-enrolment/reconciliation.md):
+// version 14 widens an account's `allow_data_to` to the secret lists' grammar
+// (a literal owner and `*` inside a segment, no bare `*`, D3937), which is the
+// grammar of a member rather than a member of its own — a node whose reach
+// entries are all exact reaches exactly whom it reached before — so a
+// version-13 node is a version-14 node in everything but the number. version.go's
+// paragraph on version 14 has the argument: what the bump is about is the node a
+// CLI of this release publishes and the release-behind reader that refuses it by
+// the pattern it does not model, not the shape of the older node.
+//
 // The retired `pause.mode` switch leaves the node in the same release, and it
 // leaves from the other side of the chain: migrateRetiredPauseSwitch is a step
 // that runs AT a version rather than across two, in migrateRemovedMode's manner
@@ -180,6 +192,7 @@ var shapeFreeSteps = map[int]bool{
 	10: true,
 	11: true,
 	12: true,
+	13: true,
 }
 
 // ReadsVersion reports whether a node written in version v is one this reader
@@ -1453,6 +1466,45 @@ func migrateV12ToV13(raw json.RawMessage) (json.RawMessage, Change, error) {
 		From:    12,
 		To:      13,
 		Changed: "the version field: 12 to 13",
+		Kept:    keptKeys(doc, "version"),
+	}, nil
+}
+
+// migrateV13ToV14 writes the version field version 14 reads, and nothing else.
+//
+// Version 14 widens an account's `allow_data_to` — and the project's reach
+// derived from it — to the secret lists' grammar: a literal owner and `*`
+// inside a segment, no bare `*` (D3935, D3937 of
+// docs/workspace-pattern-enrolment/reconciliation.md). The bump adds no member
+// and rewrites none: it is the grammar of an entry that widens, and a
+// version-13 node's entries are all exact ones a version-14 reader reads
+// unchanged, so a version-13 node is a version-14 node in everything but the
+// number. The step writes the number and leaves `allow_data_to` alone.
+//
+// The bump itself is about the node this release PUBLISHES rather than the one
+// a step meets: a release-behind reader refuses a pattern in the member at every
+// version (validAccounts, F5), so without the bump it would refuse the whole
+// policy with a member error no message about the release can explain — and
+// version.go's paragraph on version 14 has the whole argument. The step is
+// shape-free for that reason and for version 13's: `fugaro update`'s own window
+// — the policy stage behind the service's move — cannot leave a reader of this
+// release meeting a node it refuses.
+//
+// It carries no Note: there is nothing for the operator to republish for, and
+// nothing to republish *with* that the node does not already hold.
+func migrateV13ToV14(raw json.RawMessage) (json.RawMessage, Change, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, Change{}, fmt.Errorf("projectpolicy: the version-13 node is not a JSON object: %w", err)
+	}
+	out, err := writeVersionField(raw, 13, 14)
+	if err != nil {
+		return nil, Change{}, err
+	}
+	return out, Change{
+		From:    13,
+		To:      14,
+		Changed: "the version field: 13 to 14",
 		Kept:    keptKeys(doc, "version"),
 	}, nil
 }

@@ -2,11 +2,31 @@
  "data": [
   {
    "model_id": "deepseek/deepseek-v4.1-flash",
-   "tag": "ionstream"
+   "tag": "particle-ai/global"
   },
   {
    "model_id": "deepseek/deepseek-v4.1-flash",
-   "tag": "nebius/fp8"
+   "tag": "relace/turbo"
+  },
+  {
+   "model_id": "deepseek/deepseek-v4.1-flash",
+   "tag": "fireworks/us/spot"
+  },
+  {
+   "model_id": "deepseek/deepseek-v4-flash",
+   "tag": "cohere/zdr/fp8"
+  },
+  {
+   "model_id": "deepseek/deepseek-v4.1-flash",
+   "tag": "together/us"
+  },
+  {
+   "model_id": "deepseek/deepseek-v4.1-flash",
+   "tag": "crusoe/fp8/fast"
+  },
+  {
+   "model_id": "deepseek/deepseek-v4.1-flash",
+   "tag": "ionstream"
   },
   {
    "model_id": "moonshotai/kimi-k3",
@@ -14,7 +34,11 @@
   },
   {
    "model_id": "deepseek/deepseek-v4.1-flash",
-   "tag": "cloudflare"
+   "tag": "featherless/fp8"
+  },
+  {
+   "model_id": "qwen/qwen3.8-flash",
+   "tag": "featherless/fp8"
   },
   {
    "model_id": "deepseek/deepseek-v4-pro",
@@ -33,20 +57,12 @@
    "tag": "deepinfra/fp8/flex"
   },
   {
-   "model_id": "moonshotai/kimi-k3",
-   "tag": "nebius/fp4"
-  },
-  {
    "model_id": "deepseek/deepseek-v4.1-flash",
    "tag": "river"
   },
   {
    "model_id": "moonshotai/kimi-k3",
    "tag": "river"
-  },
-  {
-   "model_id": "deepseek/deepseek-v4.1-flash",
-   "tag": "venice/ultrafast"
   },
   {
    "model_id": "deepseek/deepseek-v4.1-flash",
@@ -54,7 +70,7 @@
   },
   {
    "model_id": "moonshotai/kimi-k3",
-   "tag": "io-net/fp4"
+   "tag": "nebius/fp4"
   },
   {
    "model_id": "deepseek/deepseek-v4.1-flash",
@@ -65,12 +81,8 @@
    "tag": "wafer/fast"
   },
   {
-   "model_id": "deepseek/deepseek-v4-flash",
-   "tag": "fireworks"
-  },
-  {
-   "model_id": "deepseek/deepseek-v4.1-flash",
-   "tag": "mancer/fp8"
+   "model_id": "moonshotai/kimi-k3",
+   "tag": "fireworks/spot"
   },
   {
    "model_id": "deepseek/deepseek-v4.1-flash",
@@ -138,10 +150,6 @@
   },
   {
    "model_id": "deepseek/deepseek-v4.1-flash",
-   "tag": "open-inference/fp4"
-  },
-  {
-   "model_id": "deepseek/deepseek-v4.1-flash",
    "tag": "coreweave/fp8"
   },
   {
@@ -175,10 +183,6 @@
   {
    "model_id": "moonshotai/kimi-k3",
    "tag": "inference-net/fp4"
-  },
-  {
-   "model_id": "deepseek/deepseek-v4-flash",
-   "tag": "wafer/mxfp4"
   },
   {
    "model_id": "deepseek/deepseek-v4.1-flash",
@@ -267,22 +271,6 @@
   {
    "model_id": "moonshotai/kimi-k3",
    "tag": "baseten/fp8"
-  },
-  {
-   "model_id": "deepseek/deepseek-v4-flash",
-   "tag": "mancer/fp8"
-  },
-  {
-   "model_id": "deepseek/deepseek-v4-pro",
-   "tag": "digitalocean"
-  },
-  {
-   "model_id": "deepseek/deepseek-v4-flash",
-   "tag": "venice"
-  },
-  {
-   "model_id": "deepseek/deepseek-v4-pro",
-   "tag": "venice"
   },
   {
    "model_id": "deepseek/deepseek-v4-pro",

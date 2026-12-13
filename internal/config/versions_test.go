@@ -9,15 +9,16 @@ import (
 
 // TestLoadNewerVersionRefused pins D3422's refusal: a fugaro.yaml newer than
 // the reader is refused in one line naming `brew upgrade`, and never read
-// half-way. The file it refuses is a v1 file with one number changed, because
-// the refusal is about the version key alone — nothing else in the file is
-// looked at, which is what lets a release refuse a shape it has never seen.
+// half-way. The file it refuses is a v1 file with one number changed to one no
+// release reads yet (v3, since v2 is this release's), because the refusal is
+// about the version key alone — nothing else in the file is looked at, which is
+// what lets a release refuse a shape it has never seen.
 //
 // The three readers a launcher has before it resolves a whole config answer
 // the same way: Parse, and the two best-effort reads (RepoOf, AgentOf) that
 // say "cannot tell" rather than hand a caller half a document.
 func TestLoadNewerVersionRefused(t *testing.T) {
-	data := []byte(strings.Replace(minimalYAML, "version: 1", "version: 2", 1))
+	data := []byte(strings.Replace(minimalYAML, "version: 1", "version: 3", 1))
 	c, ps := Parse(data)
 	if c != nil {
 		t.Fatal("a newer file parsed")
@@ -32,7 +33,7 @@ func TestLoadNewerVersionRefused(t *testing.T) {
 	if !strings.Contains(got, "brew upgrade") {
 		t.Errorf("the refusal does not name brew upgrade: %q", got)
 	}
-	if !strings.Contains(got, "2") {
+	if !strings.Contains(got, "3") {
 		t.Errorf("the refusal does not name the file's own version: %q", got)
 	}
 	if s := ps[0].Message; strings.Contains(s, "\n") || len(s) > 140 {
@@ -108,26 +109,26 @@ func TestUpgradersChain(t *testing.T) {
 	}
 }
 
-// TestV1ReadsUnchanged pins that the versioned loader is inert today: v1 is the
-// identity, so a file at CurrentVersion comes back byte for byte, no upgrader
-// runs, and the config Parse has always handed back is the one it hands back
-// now (D3422). It is the row that lets D3422 change the loader without changing
-// a single file's meaning.
+// TestV1ReadsUnchanged pins that the versioned loader leaves v1 alone even
+// though the release now writes v2 (F8): no upgrader lifts v1, so the file
+// comes back byte for byte, its version line still reads 1, and the config
+// Parse has always handed back is the one it hands back now. It is the row that
+// lets the bump add v2 without changing a single v1 file's meaning.
 func TestV1ReadsUnchanged(t *testing.T) {
-	data := []byte(minimalYAML)
+	data := []byte(minimalYAML) // version: 1
 	up, ps := upgradeVersion(data)
 	if len(ps) > 0 {
-		t.Fatalf("a v%d file does not load: %v", CurrentVersion, ps)
+		t.Fatalf("a v1 file does not load: %v", ps)
 	}
 	if string(up) != string(data) {
-		t.Errorf("a v%d file is rewritten on load:\n%s", CurrentVersion, up)
+		t.Errorf("a v1 file is rewritten on load:\n%s", up)
 	}
 	c, ps := Parse(data)
 	if len(ps) > 0 {
-		t.Fatalf("a v%d file does not parse: %v", CurrentVersion, ps)
+		t.Fatalf("a v1 file does not parse: %v", ps)
 	}
-	if c.Version != CurrentVersion || c.Project != "aurora" {
-		t.Errorf("parsed version %d project %q, want %d aurora", c.Version, c.Project, CurrentVersion)
+	if c.Version != 1 || c.Project != "aurora" {
+		t.Errorf("parsed version %d project %q, want 1 aurora", c.Version, c.Project)
 	}
 	// The table and the loader's target are one fact: the newest supported
 	// version is the one a file is lifted to.

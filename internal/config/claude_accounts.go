@@ -210,14 +210,19 @@ const ClaudeOAuthTokenPrefix = ClaudeOAuthToken + "-"
 // (ClaudeAccountSecret), never independently settable (design §3 T4).
 type ClaudeAccount struct {
 	// AllowDataTo are the repositories (owner/name) whose runs may choose
-	// this account; empty means none.
+	// this account; an entry may be a workspace pattern ("ws/*"), and empty
+	// means none.
 	AllowDataTo []string `yaml:"allow_data_to,omitempty" json:"allow_data_to,omitempty"`
 }
 
 // AllowsData reports whether repo (owner/name) may choose a. Case-folded,
-// like ModelProvider.AllowsData.
+// like ModelProvider.AllowsData, and — like ProjectSecret.AllowsData — an
+// entry may be a workspace pattern ("ws/*"), so one account serves a whole
+// workspace with one entry (D3937). The secret lists' matcher
+// (matchRepoPattern) decides it, and the same matcher is the published
+// policy's account reach, so the two cannot disagree about a pattern.
 func (a ClaudeAccount) AllowsData(repo string) bool {
-	return slices.ContainsFunc(a.AllowDataTo, func(r string) bool { return strings.EqualFold(r, repo) })
+	return slices.ContainsFunc(a.AllowDataTo, func(r string) bool { return matchRepoPattern(r, repo) })
 }
 
 // ClaudeAccountSecret is the logical secret name holding name's token:
@@ -592,8 +597,8 @@ func ValidateClaudeAccounts(accounts map[string]ClaudeAccount) []Problem {
 			ps = append(ps, Problem{Path: at, Message: reviewAccountNameMessage})
 		}
 		for _, r := range accounts[name].AllowDataTo {
-			if !repoSlugRE.MatchString(r) || hasDotSegment(r) {
-				ps = append(ps, Problem{Path: at + ".allow_data_to", Message: fmt.Sprintf("%q must be a repository as owner/name", pluginwire.Printable(r))})
+			if msg := invalidAllowDataToEntry(r); msg != "" {
+				ps = append(ps, Problem{Path: at + ".allow_data_to", Message: msg})
 			}
 		}
 	}
@@ -780,9 +785,9 @@ func profileNames(profiles map[string]JobProfile) []string {
 // hasDotSegment reports whether repo's owner or name half is "." or "..":
 // repoSlugRE's charset allows both (it permits '.', for a dotted owner or
 // repository name), so "../.." and "./." pass it but name no repository.
-// Checked for claude_accounts.*.allow_data_to only: a provider's
-// allow_data_to (ValidateModelProviders) is a pre-existing, separate check
-// this task does not touch.
+// Checked for a catalog source's repo (validateCatalogSource): a claude
+// account's allow_data_to is held to invalidAllowDataToEntry, which refuses a
+// dot segment itself.
 func hasDotSegment(repo string) bool {
 	owner, name, ok := strings.Cut(repo, "/")
 	return !ok || owner == "." || owner == ".." || name == "." || name == ".."

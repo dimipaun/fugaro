@@ -996,6 +996,69 @@ func TestReviewFloorDecodeStrict(t *testing.T) {
 	}
 }
 
+// TestPolicyDecodesFollowupMember: the project's own follow-up trust (R1) is a
+// top-level member this Fugaro reads, so the key is no longer an unknown one and
+// the block arrives whole. It is the list the runner takes when a repository's
+// own file is silent about followup.trusted (R5), and an absent member is a
+// project that states no trust of its own.
+func TestPolicyDecodesFollowupMember(t *testing.T) {
+	p, found, err := Decode([]byte(`{"version": 9, "followup": {"trusted": ["12345", "557058:00000000-0000-0000-0000-000000000001"], "allow_public": true}}`))
+	if err != nil || !found {
+		t.Fatalf("the owner's followup block was refused: (%v, %v)", p, err)
+	}
+	if p.Followup == nil {
+		t.Fatal("Followup = nil, want the decoded block")
+	}
+	if want := []string{"12345", "557058:00000000-0000-0000-0000-000000000001"}; !slices.Equal(p.Followup.Trusted, want) {
+		t.Errorf("Trusted = %v, want %v", p.Followup.Trusted, want)
+	}
+	if !p.Followup.AllowPublic {
+		t.Error("AllowPublic = false, want true")
+	}
+	if p.UnknownKeys != nil {
+		t.Errorf("followup is listed as an unknown key: %v", p.UnknownKeys)
+	}
+	// A policy that states none carries no member and marshals none: the node of
+	// such a project is what it was before the member existed.
+	for _, raw := range []string{`{"version": 9}`, `{"version": 9, "followup": null}`} {
+		q, _, err := Decode([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if q.Followup != nil {
+			t.Errorf("Decode(%s).Followup = %v, want nil", raw, q.Followup)
+		}
+		b, err := json.Marshal(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "followup") {
+			t.Errorf("a policy with no followup marshals one: %s", b)
+		}
+	}
+}
+
+// TestPolicyRefusesABadFollowupEntry: an entry the local config's loader refuses
+// is refused here too (R2), so a trust list the owner wrote cannot become a
+// different list by way of the node. The refusal names both formats, because
+// which one applies is the repository's provider's answer and the node holds one
+// list for every repository.
+func TestPolicyRefusesABadFollowupEntry(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"neither format", `{"trusted": ["octocat"]}`, "not an account ID"},
+		{"a bad Bitbucket account_id", `{"trusted": ["557058:00000000-0000-0000-0000-00000000000G"]}`, "not an account ID"},
+		{"listed twice", `{"trusted": ["12345", "12345"]}`, "is listed twice"},
+		{"empty", `{"trusted": [""]}`, "must not be empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, found, err := Decode([]byte(`{"version": 9, "followup": ` + tc.body + `}`))
+			if err == nil || p != nil || !found || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Decode = (%v, %v, %v), want a refusal naming %q", p, found, err, tc.want)
+			}
+		})
+	}
+}
+
 // TestVerifierAccountsIsUnknownToAReaderThatPredatesIt is the key's skew as a
 // test rather than a sentence (C3.9g3, D1075): this binary reads a node that
 // carries verifier_accounts and lists no unknown key at all, while a reader

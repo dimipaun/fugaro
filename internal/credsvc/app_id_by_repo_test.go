@@ -56,27 +56,32 @@ func TestWorkflowSecretsWithNoAppIDUseTheProjectsRecord(t *testing.T) {
 		f.files.yaml = map[string][]byte{testRepo: repoYAML(testWorkflow, testWorkflowEnv, testSharedName)}
 		return f
 	}
-	for name, call := range map[string]func(*workflowFixture) (*http.Response, []byte){
-		"version 1": func(f *workflowFixture) (*http.Response, []byte) { return f.fetchApp(t, testWorkflowEnv, "") },
-		"version 2": func(f *workflowFixture) (*http.Response, []byte) { return f.fetchV2App(t, testSharedName, "") },
-	} {
-		t.Run(name+" is read as the recorded App", func(t *testing.T) {
-			f := setup(t, recordedApp(t))
-			resp, body := call(f)
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("%d %s", resp.StatusCode, body)
-			}
-			if len(f.files.reads) != 1 || f.files.reads[0].AppID != testRecordedAppID {
-				t.Errorf("the read was %+v, want the recorded App %s", f.files.reads, testRecordedAppID)
-			}
-		})
-		t.Run(name+" with no record sends the reader no App ID", func(t *testing.T) {
-			// The real reader refuses an empty ID (errRepoFileAppID); the fake does not.
-			f := setup(t)
-			call(f)
-			if len(f.files.reads) != 1 || f.files.reads[0].AppID != "" {
-				t.Errorf("the read was %+v, want one with no App ID", f.files.reads)
-			}
-		})
-	}
+	t.Run("version 1 is read as the recorded App", func(t *testing.T) {
+		f := setup(t, recordedApp(t))
+		resp, body := f.fetchApp(t, testWorkflowEnv, "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%d %s", resp.StatusCode, body)
+		}
+		if len(f.files.reads) != 1 || f.files.reads[0].AppID != testRecordedAppID {
+			t.Errorf("the read was %+v, want the recorded App %s", f.files.reads, testRecordedAppID)
+		}
+	})
+	t.Run("version 1 with no record sends the reader no App ID", func(t *testing.T) {
+		// The real reader refuses an empty ID (errRepoFileAppID); the fake does not.
+		f := setup(t)
+		f.fetchApp(t, testWorkflowEnv, "")
+		if len(f.files.reads) != 1 || f.files.reads[0].AppID != "" {
+			t.Errorf("the read was %+v, want one with no App ID", f.files.reads)
+		}
+	})
+	t.Run("version 2 reads no file and resolves no App ID", func(t *testing.T) {
+		f := setup(t, recordedApp(t))
+		resp, body := f.fetchV2App(t, testSharedName, "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%d %s", resp.StatusCode, body)
+		}
+		if len(f.files.reads) != 0 {
+			t.Errorf("version 2 read the repository's own file %+v; it gates on the record alone (R7)", f.files.reads)
+		}
+	})
 }
