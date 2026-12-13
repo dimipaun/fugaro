@@ -356,6 +356,14 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 	anyRan, timedOut, casesTotal := false, false, 0
 	for _, p := range plans {
 		sr := ShardResult{Name: p.shard.Name, Why: p.why}
+		if p.ran && runCtx.Err() != nil {
+			// A selected shard left unrun must fail the verify, as the
+			// unsharded path does when procgroup returns the context's error.
+			if !errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+				return Record{}, runCtx.Err()
+			}
+			timedOut = true
+		}
 		if !p.ran || runCtx.Err() != nil {
 			results = append(results, sr)
 			continue

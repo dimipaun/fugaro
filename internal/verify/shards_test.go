@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitops"
@@ -531,5 +532,53 @@ func TestFinalVerifyHandsBaseSHA(t *testing.T) {
 	runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true})
 	if got, scope := readSelection(t, shOut); got != base || scope != string(ScopeRun) {
 		t.Fatalf("the shard saw base=%q scope=%q, want %q and %q", got, scope, base, ScopeRun)
+	}
+}
+
+// TestShardedContextEndsBetweenShards: when the timeout runs out, or the
+// parent is cancelled, after one shard returns and before the next starts, the
+// selected shard left unrun must not leave a passed verify.
+func TestShardedContextEndsBetweenShards(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		timeout bool
+	}{{"timeout", true}, {"cancel", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := setup(t)
+			s := shardedSettings(f, []Shard{
+				togglingShard(t, "one", ShardWhen{}, never(t)),
+				togglingShard(t, "two", ShardWhen{}, never(t)),
+			}, "", nil)
+			s.TimeoutS = 1
+			writeShards(t, f, s)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			calls := 0
+			// Calls: start, shard one's start, shard one's end; the next
+			// check happens before shard two, so the context ends here.
+			now := func() time.Time {
+				if calls++; calls == 3 {
+					if tc.timeout {
+						time.Sleep(1100 * time.Millisecond)
+					} else {
+						cancel()
+					}
+				}
+				return time.Now()
+			}
+			rec, err := Run(ctx, Options{StateDir: f.stateDir, Kind: KindTest, Final: true, Now: now, Stdout: io.Discard, Stderr: io.Discard})
+			if !tc.timeout {
+				if err == nil {
+					t.Fatalf("cancelled parent returned a record: %+v", rec)
+				}
+				return
+			}
+			if err != nil || rec.Passed || !rec.TimedOut {
+				t.Fatalf("err=%v record=%+v, want a timed-out, not passed verify", err, rec)
+			}
+			if !shardOf(t, rec, "one").Ran || shardOf(t, rec, "two").Ran {
+				t.Fatalf("shards = %+v, want one ran and two not", rec.Shards)
+			}
+		})
 	}
 }
