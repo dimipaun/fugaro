@@ -143,6 +143,48 @@ func TestPublishRefusesAnInvalidLayer(t *testing.T) {
 	}
 }
 
+// TestConfigPublishRefusesAProfileSecretWithNoEntry: a profile secret's name
+// must have a workflow_secrets entry in the owner's config, or the value
+// reaches no repository (R8). The publish refuses it, naming the entry to add,
+// and the same layer publishes once the entry is there.
+func TestConfigPublishRefusesAProfileSecretWithNoEntry(t *testing.T) {
+	f := newCloudFixture(t)
+	isolateCache(t)
+	publishedLayer(t, f, "")
+	noAgentSession(t)
+	layer := layerWithProfiles(t, "    secrets: [{ name: nexus-username, env: NEXUS_USERNAME }]\n")
+	_, _, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, layer))
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "workflow_secrets.nexus-username") {
+		t.Fatalf("err = %v", err)
+	}
+	if bucketText(t, f, config.LayerKey) != "" {
+		t.Fatal("a profile secret with no workflow_secrets entry was published")
+	}
+	f.appendConfig(t, "workflow_secrets:\n  nexus-username: { allow_data_to: [acme/app] }\n")
+	if _, _, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, layer)); err != nil {
+		t.Fatalf("a covered profile secret was refused: %v", err)
+	}
+}
+
+// TestConfigPublishSkewLineForProfileSecrets: a layer that declares a profile
+// secret is refused whole by a Fugaro one release behind, so the publish says
+// so once, after the write (D4030).
+func TestConfigPublishSkewLineForProfileSecrets(t *testing.T) {
+	f := newCloudFixture(t)
+	isolateCache(t)
+	publishedLayer(t, f, "")
+	noAgentSession(t)
+	f.appendConfig(t, "workflow_secrets:\n  nexus-username: { allow_data_to: [acme/app] }\n")
+	layer := layerWithProfiles(t, "    secrets: [{ name: nexus-username, env: NEXUS_USERNAME }]\n")
+	_, errOut, err := execute(t, "config", "publish", "--executable-changes", layerFile(t, layer))
+	if err != nil {
+		t.Fatalf("config publish: %v\n%s", err, errOut)
+	}
+	if !strings.Contains(errOut, layerProfileSecretsSkew) {
+		t.Fatalf("no skew line for profile secrets: %q", errOut)
+	}
+}
+
 // A claim is judged here, against the installation config's whole route
 // table: a run cannot (it routes by its own repository's
 // FUGARO_MODEL_PROVIDERS, which holds only the providers that list that

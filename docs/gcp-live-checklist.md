@@ -1256,6 +1256,7 @@ probe account carries predefined grants only).
 | 1100 | **Git through the service on a Bitbucket repository that had `proxy: false`** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1100**, release 1): after `fugaro update`, a run on it is admitted and pushes through the proxy, and `fugaro image build` and `fugaro doctor --check-github-app` succeed with your own access to the git secrets denied | See "Check 1100" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | One small run, one image build, one IAM deny policy (removed in the Restore). **OWNER-RUN, NOT RUN.** |
 | 1101 | **The starter pull request through the act route** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1101**, release 1): `fugaro project repos add` on a Bitbucket checkout with no `fugaro.yaml` opens the starter pull request through the service, and no token appears in any output | See "Check 1101" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | One pull request and one branch (closed in the Restore). **OWNER-RUN, NOT RUN.** |
 | 1102 | **`fugaro update` with a run in flight retires the git copies** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1102**, release 2): the run finishes, no job mounts `github-app-key`, and a second `fugaro update` removes the git copies from Secret Manager | See "Check 1102" below; **you** run it, at your own terminal, on a sandbox project, **never `belong`**; **no agent runs any step of it** | One small run, held open across two updates. **OWNER-RUN, NOT RUN.** |
+| 1120 | **A workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads** ([`docs/command-lists/`](command-lists/implementation-plan.md), its **Check 1120** and task **T9**; **T1**, **T2**, **T7**): after the command-lists release and `fugaro update`, `update`, `doctor` and `validate` each name a repository still on version 1 with T7's line; a version-1 command still runs unchanged; a three-item `test` list runs every item; a list whose first item sets `set -e` and fails stops there; a version-2 project layer of lists is accepted where one writing a string is refused; and a CLI from before the release refuses a version-2 repository with the `brew upgrade` line | See "Check 1120" below; **you** run it, at your own terminal: `bash scripts/live-checks/check-1120-command-lists.sh --checkout <a checkout> [--old-cli <a pre-release fugaro binary>]` (refused in a coding agent's session; **never `belong`**); **no agent runs any step of it** | It reads `fugaro doctor`, `version` and `config show` and runs its own scratch documents through `sh`; **step 5 is the one row that attempts a launch** — with `--old-cli`, which a pre-release binary refuses before anything is charged, and the check refuses a `--old-cli` reporting the installed CLI's own version. Its one write is the `fugaro update` of step 1, in the checkout you name, the update you run anyway and idempotent. **OWNER-RUN, NOT RUN.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 
 For check 13, `TestLiveSandboxRun` checks the following:
@@ -29454,3 +29455,75 @@ echo "Check 1160 ready: checkout=$CHECKOUT"
 **Restore.** Nothing to remove: the check creates nothing and leaves the run it launched to end on its own.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1120: a workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads (a checkout of the installation you name, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** Written by task **T9** of
+[docs/command-lists/implementation-plan.md](command-lists/implementation-plan.md), whose **Check 1120**
+is the plan's live statement of **T1** (the loader and R1's join), **T2** (the project layer's version
+rule) and **T7** (the version-1 deprecation notice). Run it after the command-lists release is installed
+through the real `fugaro update`, on a checkout of a repository of that installation.
+
+**What it measures.** Six steps, one row each in the block:
+
+- **notice (step 1).** On a **version-1** checkout, `fugaro validate`, `fugaro doctor` and `fugaro update`
+  each name a repository still on version 1 with T7's line — `fugaro.yaml is version 1: write version: 2,
+  commands as lists (build: [make])` — and all three say it. The `fugaro update` it runs is idempotent and
+  is the one you run anyway. On a **version-2** checkout there is nothing for the notice to name, so this
+  row reads UNVERIFIED: run the check before converting a repository to measure step 1, and after to
+  measure steps 3–4.
+- **v1-unchanged (step 2).** A version-1 file's `test` still runs as its own string: the check builds a
+  scratch version-1 checkout, reads the joined text with `fugaro config show --json` — the command a run's
+  `fugaro verify test` executes — and runs exactly that text through `sh`.
+- **v2-list (step 3).** A version-2 file whose `test` is a **three-item list** runs **every** item, not
+  just the first (R1's join): the scratch command prints `ONE` and `TWO` from two separate items.
+- **v2-stop (step 4).** A list whose **first** item sets `set -e` and then fails **stops there**: the
+  joined command exits non-zero and the items after it never run.
+- **layer.** T2's version rule: a version-2 **project layer** whose profile commands are lists is accepted
+  by `fugaro validate --project-layer`, and a version-2 layer that writes a **string** there is refused
+  with `must be a list of lines`.
+- **old-cli (step 5).** With `--old-cli`, a fugaro binary from **before** the release refuses a version-2
+  repository with the `brew upgrade` line. This is the one row that **attempts a launch**: a pre-release
+  binary refuses before anything is charged, but a binary that reads version 2 — the installed CLI itself,
+  most likely by a mistyped `--old-cli` — would launch a real, paid run. The check therefore refuses a
+  `--old-cli` that does not answer `version` or that reports the installed CLI's own version.
+
+Steps 2–4 run the command each document resolves to; they **launch no run** (step 5 is the one that
+attempts a launch). A repository whose own `test` needs a cloud, a credential or a model is not exercised
+here — that is your own `fugaro run`, its own thing. What these rows settle is the loader: the join R1
+builds, and what a run then executes.
+
+**The command.**
+
+```sh
+bash scripts/live-checks/check-1120-command-lists.sh --checkout <a checkout> --dry-run   # prints the plan, calls NOTHING
+bash scripts/live-checks/check-1120-command-lists.sh --checkout <a checkout> [--old-cli <a pre-release fugaro binary>]
+```
+
+`--checkout` is a git work tree whose committed `fugaro.yaml` this check reads; `--old-cli` is a fugaro
+binary from before the command-lists release, and left out, step 5 reads UNVERIFIED. The check needs
+`bash`, `mktemp`, `git`, `python3`, `sh` and `fugaro`, and refuses a shell that arrived tracing (`bash -x`).
+Its knobs, each read with a default: `CHECK1120_CHECKOUT`, `CHECK1120_OLD_CLI`, `CHECK1120_DRY_RUN` and
+`CHECK1120_KEEP_SCRATCH`.
+
+**Reading the result.** Progress goes to stderr; ONE block on stdout, headed `CHECK 1120 RESULT` and ending
+`CHECK 1120 RESULT: <verdict> (exit N)`, is what you copy back. Its fixed keys are `agent-session`,
+`xtrace`, `checkout`, `installation`, `notice`, `v1-unchanged`, `v2-list`, `v2-stop`, `layer`, `old-cli`
+and `restore`. Exit **0** is PASS (every measured criterion held); **1** is FAIL (a measured criterion that
+did not hold); **2** is a STOP (a coding agent's session, a tracing shell, a checkout that is not a work
+tree, a project naming `belong`, an installation this check could not read); **3** is ran to the end with a
+row UNVERIFIED — a version-2 checkout for step 1, or no `--old-cli` for step 5.
+
+**Costs.** It launches no run but one: step 5 **attempts a launch** with the `--old-cli` binary against a
+scratch version-2 repository, which a pre-release binary refuses before anything is charged. A binary that
+reads version 2 — the installed CLI itself, most likely by a mistyped `--old-cli` — **would** launch a
+real, paid run, so the check refuses one that does not answer `version` or that reports the installed
+CLI's own version. Its only write is the `fugaro update` of step 1, in the checkout you name — the update
+you run anyway and idempotent; every other call (`doctor`, `version`, `config show`, `validate`) is a
+read. Its scratch documents live in a `mktemp` directory the exit trap removes, and nothing of yours is
+edited.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
+`scripts/live-checks/check-1120-command-lists_test.sh`, which drives it against a fake `fugaro` — and, for
+step 5, a fake pre-release binary — on PATH with real local git checkouts (no cloud, no project, no run)
+and is run by `go test ./scripts`.

@@ -150,7 +150,7 @@ func findLayer(ctx context.Context, getenv func(string) string, data []byte, lc 
 			return nil, userErr("%s still writes %s, which this release retired: run %s update to migrate it", where, pluginwire.Printable(paths), selfCommand())
 		}
 		if len(ps) > 0 {
-			return nil, userErr("%s is invalid, so nothing resolves against it: %s; ask an operator to publish a valid one (fugaro config publish)", where, pluginwire.Printable(layerProblemsText(ps)))
+			return nil, userErr("%s is invalid, so nothing resolves against it: %s; ask an operator to publish a valid one (fugaro config publish), or upgrade Fugaro", where, pluginwire.Printable(layerProblemsText(ps)))
 		}
 		return l, nil
 	}

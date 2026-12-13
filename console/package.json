@@ -85,10 +85,10 @@
     "npmRebuild": false,
     "electronDownload": {
       "checksums": {
-        "electron-v45.6.0-darwin-arm64.zip": "991f1fd0f39a7583f5699db441b706972b9dc8a7bfebf729f0ce1de8e4f49a41",
-        "electron-v45.6.0-darwin-x64.zip": "46449a1acf41cb4e42a6439007051af20217df58c71db7edd502f2f749ddffa4",
-        "electron-v45.6.0-linux-x64.zip": "eff2a0a09060c5ab97420a0bcc00d23c43e704553f13d5d4407a42ffad6ac772",
-        "electron-v45.6.0-win32-x64.zip": "db3d574a51ccedc5b113002b364a9f5d89def2764dc42f9c3bbcf4fb49759ce9"
+        "electron-v45.7.0-darwin-arm64.zip": "6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3",
+        "electron-v45.7.0-darwin-x64.zip": "1c1610dd4f2176690ad8b89a4db62f1beef155c05db372bd5c5c4493f5bc3091",
+        "electron-v45.7.0-linux-x64.zip": "12d485d751fd7b301898d7186704f8826e639d9d246be12edc7f3bb0090e768d",
+        "electron-v45.7.0-win32-x64.zip": "911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82"
       }
     },
     "mac": {
