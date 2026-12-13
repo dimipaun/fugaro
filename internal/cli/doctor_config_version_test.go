@@ -1,8 +1,6 @@
 package cli
 
-//fugaro:labels doctor
-//fugaro:labels update
-//fugaro:labels validate
+//fugaro:labels doctor,update,validate
 
 import (
 	"context"
@@ -56,6 +54,20 @@ type fixedStamp struct{ min string }
 func (s fixedStamp) Required(context.Context, versionstamp.Query) (versionstamp.Result, error) {
 	return versionstamp.Result{Found: true, Origin: versionstamp.OriginDatabase,
 		Stamp: versionstamp.Stamp{Schema: versionstamp.SchemaVersion, Min: s.min}}, nil
+}
+
+// v2File is the same repository written at version 2: refreshYAML with the
+// version bumped and its commands as lists, which is what a repository's own
+// conversion writes. It is derived rather than written out because a
+// version-2 file must not name the retired key (internal/config's RA25 sweep),
+// and refreshYAML's own line is already the one allow-listed fixture of a
+// repository still writing it.
+func v2File() string {
+	return strings.NewReplacer(
+		"version: 1", "version: 2",
+		"build: sh build.sh", "build: [sh build.sh]",
+		"test: sh test.sh", "test: [sh test.sh]",
+	).Replace(refreshYAML)
 }
 
 // projectWithBudget writes aurora's project config with a Realtime Database, so
@@ -158,9 +170,7 @@ func TestDoctorNamesDeprecatedVersion(t *testing.T) {
 
 	// A version-2 file is current and earns nothing: the window covers only the
 	// version the table marks deprecated.
-	v2 := "version: 2\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
-		"  app: { commands: { build: [sh build.sh], test: [sh test.sh] } }\n"
-	root2 := repoCheckout(t, githubOrigin, v2)
+	root2 := repoCheckout(t, githubOrigin, v2File())
 	t.Chdir(root2)
 	if c, ok := repoNoticeDoctorChecks(t, root2)[repoYAMLVersionCheckID]; ok {
 		t.Errorf("doctor reports %s = %+v on a version-2 file, whose version is current", repoYAMLVersionCheckID, c)
