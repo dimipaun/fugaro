@@ -477,7 +477,7 @@ func pauseV12Read(t *testing.T, node string) (*pauseV12, error) {
 // (R11), so a member inside the block it does not model is skipped, not refused:
 // it would read a node carrying `on_exhausted` as one that pauses, silently,
 // which is the wrong answer the bump has to turn into a refusal. The refusal it
-// does have is the version gate: the node this release publishes is version 13,
+// does have is the version gate: the node this release publishes is version 14,
 // and a reader at 12 refuses it whole, naming the two versions and no member.
 //
 // This release's own reader is the other answer, and it is the one the node is
@@ -497,12 +497,12 @@ func TestTheReleaseBehindRefusesOnExhausted(t *testing.T) {
 	if block == nil || block.WaitInJob != "2m" {
 		t.Fatalf("the release behind read no durations from a node carrying on_exhausted: %+v", block)
 	}
-	// The refusal is the version: the node this release publishes is version 13,
+	// The refusal is the version: the node this release publishes is version 14,
 	// and a reader at 12 refuses it whole.
 	_, err = pauseV12Read(t, pauseNode(`{"on_exhausted": ["halt"]}`))
 	ve, ok := err.(*VersionError)
 	if !ok {
-		t.Fatalf("the release behind answered the version-13 node with %v, want a VersionError: a reader at 12 has no shape-free step to 13", err)
+		t.Fatalf("the release behind answered the version-%d node with %v, want a VersionError: a reader at 12 has no shape-free step to it", Version, err)
 	}
 	if ve.Found != Version || ve.Understood != 12 {
 		t.Errorf("the refusal names Found=%d, Understood=%d, want %d and 12", ve.Found, ve.Understood, Version)
