@@ -1083,10 +1083,10 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 	}
 	const id = "bitbucket-direct"
 	printable := pluginwire.Printable(repo)
-	repoSlug, err := task.Slug(provider, repo)
-	if err != nil {
-		// A repository no job name can be derived from: the same entry refuses
-		// the credentials stage, which is where it is worth saying.
+	if _, err := task.Slug(provider, repo); err != nil {
+		// A repository with no canonical name has no profile-job mapping: the
+		// same entry refuses the credentials stage, which is where it is worth
+		// saying.
 		return nil
 	}
 	proxied := bitbucketAdmits(lc, repo)
@@ -1107,26 +1107,42 @@ func doctorBitbucketDirect(ctx context.Context, lc *localcfg.Config, repo, provi
 			Problem: fmt.Sprintf("%s is proxied, and the Cloud Run API could not be reached (%s), so whether a job still mounts %s could not be checked", printable, oneLineCLI(err.Error()), config.BitbucketSecret),
 			Fix:     "rerun doctor with your credentials available"}}
 	}
-	// Every job the repository was deployed as: one per workflow, the job
-	// carrying no account segment (JX6). A named Claude account no longer runs
-	// a workflow as a job of its own, so a per-account variant still deployed is
-	// nothing this check derives or reads — it is what `fugaro update` retires.
-	// The workflows are the
-	// local config's own record of what was deployed, unioned with the
-	// checkout's, since a job outlives the fugaro.yaml entry that made it.
+	// The profile jobs a run of this repository lands on (J1, J2b): one per
+	// profile the project declares × the catalog entry each of this repository's
+	// workflows maps to. A job is shared by every repository its profile admits
+	// (spec item 2), so a mount left on one is a mount left on the job every run
+	// of this repository lands on — and a profile job carries no repository, no
+	// account and no review twin, so nothing here derives one of those names
+	// (JX6, J5d-a: `fugaro update` retires them by listing, not by deriving).
+	//
+	// The mapping is the project layer's (workflow_images, IM7), published by
+	// `fugaro update` and read here off the local config the way bitbucketAdmits
+	// reads the proxy's own node: the local config is the document the policy is
+	// published from. A workflow the mapping does not name has no profile job at
+	// all, which is the migration `fugaro update` still owes it. The workflows
+	// are the local config's own record of what was deployed, unioned with the
+	// checkout's, since a mapping outlives the fugaro.yaml entry that made it.
 	workflows := slices.Clone(lc.Repos[repo].Workflows)
 	for _, w := range slices.Sorted(maps.Keys(facts.jobs)) {
 		if !slices.Contains(workflows, w) {
 			workflows = append(workflows, w)
 		}
 	}
-	jobs := map[string]bool{}
+	entries := map[string]bool{}
 	for _, w := range workflows {
-		variant, ok := repoJobVariant(w)
-		if !ok {
+		key, err := projectpolicy.WorkflowImageKey(provider, repo, w)
+		if err != nil {
 			continue
 		}
-		jobs[gcp.JobName(repoSlug, variant)] = true
+		if entry, ok := lc.WorkflowImages[key]; ok {
+			entries[entry] = true
+		}
+	}
+	jobs := map[string]bool{}
+	for _, profile := range slices.Sorted(maps.Keys(lc.Profiles)) {
+		for _, entry := range slices.Sorted(maps.Keys(entries)) {
+			jobs[gcp.ProfileJobName(profile, entry)] = true
+		}
 	}
 	env := config.ReservedSecrets[config.BitbucketSecret]
 	var (
