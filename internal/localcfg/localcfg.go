@@ -407,8 +407,9 @@ type Config struct {
 	// repositories (D4124). They are config.Engines and config.LayerEngine, the
 	// types the project layer's defaults.engines and defaults.engine are
 	// decoded into, so a catalog written here is the catalog published there.
-	// The load below asks neither of them a rule yet: the catalog's are T1's
-	// (config.ValidateEngines), which is not in the tree.
+	// The load below asks them the catalog's rules (config.ValidateEngines),
+	// the same the project layer's defaults.engines and defaults.engine are
+	// held to: the two keys are one statement of the project's engines.
 	//
 	// They belong here for the grades' reason: an engine is a block of exact
 	// model IDs, which is a model choice, and this machine's file is where the
@@ -3777,6 +3778,13 @@ func (c *Config) validate() error {
 		for _, p := range config.ValidateModelGrades(*c.ModelGrades, "model_grades") {
 			bad("%s: %s", p.Path, p.Message)
 		}
+	}
+	// The catalog and the pick are held to the rule the project layer's own
+	// blocks are (config.ValidateEngines), so a catalog written here is one the
+	// node can carry: the same key may not mean two things in two files, and a
+	// publish carries this file's engines onto the node a run reads.
+	for _, p := range config.ValidateEngines(c.Engines, c.Engine, "engines", "engine") {
+		bad("%s: %s", p.Path, p.Message)
 	}
 	// The explicit-unset record names what is gone, so every entry is held to
 	// the shape a name of its block has: a craft is one of config.CraftNames,

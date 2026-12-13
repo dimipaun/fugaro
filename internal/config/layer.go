@@ -1214,6 +1214,9 @@ func validateLayer(l *ProjectLayer, a LayerAnchor) []Problem {
 	for _, p := range ValidateModelGrades(l.Defaults.ModelGrades, "defaults.model_grades") {
 		ps = append(ps, p)
 	}
+	for _, p := range ValidateEngines(l.Defaults.Engines, l.Defaults.Engine, "defaults.engines", "defaults.engine") {
+		ps = append(ps, p)
+	}
 	for _, name := range sortedKeys(l.Profiles) {
 		p := "profiles." + showKey(name)
 		if !ProjectNameRE.MatchString(name) {
