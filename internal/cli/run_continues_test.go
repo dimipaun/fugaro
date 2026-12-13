@@ -591,7 +591,7 @@ func TestRunRefusesAUsedFigureBelowWhatFugaroRead(t *testing.T) {
 	_, _, err := execute(t, "run", "--repo", limitsRepo, "--continues", chainRun, "--run-id", chainFu,
 		"--used-usd", "1", "A task")
 	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want a --used-usd under the engine's figure refused", err)
+		t.Fatalf("err = %v, want a --used-usd below what Fugaro read refused", err)
 	}
 	for _, want := range []string{"--used-usd 1 dollar is below what Fugaro read", "2 dollars", "leave the flag out"} {
 		if !strings.Contains(err.Error(), want) {
