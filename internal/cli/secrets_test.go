@@ -2715,7 +2715,7 @@ func TestSecretsLsMissingColumnReadsTheBundleForGitNames(t *testing.T) {
 				bundleFixtureFor(t, sm, "aurora", []byte(tc.doc))
 			}
 			if tc.copy {
-				seedProjectCopy(t, sm, "github-app-key", tokenValue)
+				seedRepoCopy(t, sm, slugOf(t, "github", "acme/app"), "github-app-key", tokenValue)
 			}
 			out, errOut, err := execute(t, "secrets", "ls", "--repo", "acme/app", "--json")
 			if err != nil {

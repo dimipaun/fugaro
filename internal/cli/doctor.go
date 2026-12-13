@@ -291,8 +291,8 @@ sign sign-in tokens for it: warnings, never changes), the Fugaro plugin's wiring
 .claude/settings.json, a checkout's fugaro.yaml and its stored secrets by
 name (a git credential's bundle is read in memory, only held or not is printed). With --check-github-app, in your own terminal, it also asks GitHub whether
 each GitHub App the config records is installed on its repository with the
-permissions Fugaro's runs ask for: that reads the App's private key (with your
-own credentials, held in memory only to sign, never printed), and it is refused in a coding agent's session. With
+permissions Fugaro's runs ask for: that asks the credentials service, which asks
+GitHub as the App and answers a verdict, so no key reaches this machine, and it is refused in a coding agent's session. With
 --check-bitbucket-token, in your own terminal, it also asks the credentials
 service which Bitbucket tokens it holds and whether Bitbucket still accepts each
 of them: the service holds the tokens and answers a verdict per token, so no
