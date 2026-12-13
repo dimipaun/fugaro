@@ -60,11 +60,10 @@ func TestConfigExampleIsV2(t *testing.T) {
 
 // configInitCheckout is the rig the config init tests run against: a checkout
 // with no fugaro.yaml of its own, the project's published layer, and the fence
-// answering with a stamp requiring min, as release's binary reads it.
-func configInitCheckout(t *testing.T, release, min string) (*fenceRig, string) {
+// rig the caller puts the stamp on, as release's binary reads it.
+func configInitCheckout(t *testing.T, release string) (*fenceRig, string) {
 	t.Helper()
 	r := newFenceRig(t)
-	r.above(min)
 	prev := Version
 	Version = release
 	t.Cleanup(func() { Version = prev })
@@ -83,11 +82,42 @@ func configInitCheckout(t *testing.T, release, min string) (*fenceRig, string) {
 // required-CLI stamp is min, and returns the fugaro.yaml it wrote.
 func configInitWritesAtStamp(t *testing.T, release, min string) string {
 	t.Helper()
-	_, dir := configInitCheckout(t, release, min)
+	r, dir := configInitCheckout(t, release)
+	r.above(min)
 	if _, _, err := execute(t, "config", "init", "--project", "aurora"); err != nil {
 		t.Fatalf("config init: %v", err)
 	}
 	return readFileString(t, filepath.Join(dir, "fugaro.yaml"))
+}
+
+// TestConfigInitWritesV1WithoutARelease: the arms where no version can be
+// chosen at all — a binary that names no release (a dev build) and a project
+// whose stamp is not there — write the version every installation reads
+// (D3953). Both are the fail-safe direction: a file a reader might refuse is
+// never written on a guess.
+func TestConfigInitWritesV1WithoutARelease(t *testing.T) {
+	for _, tc := range []struct {
+		name, release string
+		above         string
+	}{
+		{name: "a dev build", release: "dev", above: "0.39.0"},
+		{name: "no stamp", release: "0.40.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, dir := configInitCheckout(t, tc.release)
+			if tc.above != "" {
+				r.above(tc.above)
+			} else {
+				r.empty()
+			}
+			if _, _, err := execute(t, "config", "init", "--project", "aurora"); err != nil {
+				t.Fatalf("config init: %v", err)
+			}
+			if got := readFileString(t, filepath.Join(dir, "fugaro.yaml")); !strings.HasPrefix(got, "version: 1\n") {
+				t.Fatalf("wrote %q, want version 1", got)
+			}
+		})
+	}
 }
 
 // TestConfigInitWritesV1BelowStamp: a repository whose installation has not run
@@ -113,7 +143,8 @@ func TestConfigInitWritesV2AtStamp(t *testing.T) {
 // this command wrote, so the rerun is design §12's idempotent no-op, not the
 // refusal meant for a fugaro.yaml somebody else wrote (D3953).
 func TestConfigInitIsIdempotentAcrossTheStamp(t *testing.T) {
-	r, dir := configInitCheckout(t, "0.40.0", "0.39.0")
+	r, dir := configInitCheckout(t, "0.40.0")
+	r.above("0.39.0")
 	if _, _, err := execute(t, "config", "init", "--project", "aurora"); err != nil {
 		t.Fatalf("config init below the stamp: %v", err)
 	}
