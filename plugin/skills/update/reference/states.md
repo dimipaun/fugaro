@@ -18,7 +18,7 @@ A run starts with a line `== ` and the checkout's directory, then one line per s
 
 ## An installation that is not managed
 
-An update stops at the head of its engine when the installation is not managed: before the first cloud write and before it rewrites this machine's config. It applies no step, leaves no record, and exits 1 with the refusal the head's own read writes — the project, which of the two marks is missing, and the one command that flags a project. Read that refusal to the user and stop: it is not a `failed` step and nothing was written. The flagging command is the user's, and a coding agent's session may not run it in any form; tell them to run it once in their own terminal, not through the agent (it takes no argument — it flags the selected installation's own project — and records 100 USD unless they pass `--budget`/`--budget-currency`):
+An update stops first when the installation is not managed: before the first cloud write and before it rewrites this machine's config. It applies no step, leaves no record, and exits 1 with the refusal the head's own read writes — the project, which of the two marks is missing, and the one command that flags a project. Read that refusal to the user and stop: it is not a `failed` step and nothing was written. The flagging command is the user's, and a coding agent's session may not run it in any form; tell them to run it once in their own terminal, not through the agent (it takes no argument — it flags the selected installation's own project — and records 100 USD unless they pass `--budget`/`--budget-currency`):
 
 ```bash user-runs
 fugaro managed flag
