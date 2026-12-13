@@ -257,10 +257,11 @@ func runImageAllowLs(cmd *cobra.Command, o cloudOptions) error {
 // states the whole catalog once it states any (the keep rule, D1140).
 //
 // The node's entries cannot carry their services (the image_catalog block
-// decodes strictly, F20): they travel as the top-level image_services key, so
-// they are read back from there and the carried catalog states them the way a
-// file is read. A node this machine cannot read is an error and never read as
-// an empty catalog, because failing open here would drop the project's entries.
+// decodes strictly, F20) or their egress (F6): they travel as the top-level
+// image_services and image_egress keys, so they are read back from there and
+// the carried catalog states them the way a file is read. A node this machine
+// cannot read is an error and never read as an empty catalog, because failing
+// open here would drop the project's entries.
 func scanAllowCatalog(ctx context.Context, lc *localcfg.Config) (config.Catalog, error) {
 	if lc.ImageCatalog != nil {
 		cat := *lc.ImageCatalog
@@ -279,6 +280,7 @@ func scanAllowCatalog(ctx context.Context, lc *localcfg.Config) (config.Catalog,
 	cat.Entries = slices.Clone(cat.Entries)
 	for i, e := range cat.Entries {
 		cat.Entries[i].Services = node.ServicesFor(e.Name)
+		cat.Entries[i].Egress = node.EgressFor(e.Name)
 	}
 	cat.ScanAllow = slices.Clone(node.ImageScanAllow)
 	return cat, nil

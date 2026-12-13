@@ -1336,6 +1336,19 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	case old != nil:
 		imageServices = old.ImageServices
 	}
+	// The hosts a fenced command of a run on an entry's image may reach are
+	// derived from that same catalog (F6, R1) and travel as a key of their own,
+	// by the rule above and for its reason: a config that writes a catalog
+	// states the whole block — an entry whose egress was removed has it removed
+	// on the node — and one that writes no catalog keeps the node's block,
+	// since the node's entries cannot carry the member at all.
+	var imageEgress projectpolicy.ImageEgress
+	switch {
+	case lc.ImageCatalog != nil:
+		imageEgress = projectpolicy.ImageEgressFromCatalog(imageCatalog)
+	case old != nil:
+		imageEgress = old.ImageEgress
+	}
 	// The leak-scan allowances are derived from that same catalog (issue
 	// #5146) and travel as a key of their own (F20), so a config that adds or
 	// removes one is a difference the publish carries: a config that writes a
@@ -1530,6 +1543,7 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 		VerifierAccounts:        verifierAccounts,
 		ImageCatalog:            imageCatalog,
 		ImageServices:           imageServices,
+		ImageEgress:             imageEgress,
 		ImageScanAllow:          imageScanAllow,
 		ImageMap:                imageMap,
 		RepoImages:              repoImages,

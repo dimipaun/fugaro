@@ -205,6 +205,13 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 		// the catalog alone would leave an entry's services on the node exactly
 		// as they were, and the run would start what the operator just removed.
 		add("image_services", projectpolicy.ImageServicesFromCatalog(cat), p.ImageServices, false)
+		// The hosts a fenced command may reach are derived from that same
+		// catalog (F6, R1) and travel as a key of their own, so a config that
+		// adds or removes one is a difference this comparison has to see:
+		// comparing the catalog alone would leave an entry's egress on the node
+		// exactly as it was, and the runner would keep reaching what the
+		// operator just removed.
+		add("image_egress", projectpolicy.ImageEgressFromCatalog(cat), p.ImageEgress, false)
 		// The leak-scan allowances a catalog states (issue #5146) are derived
 		// from that same catalog and travel as a key of their own (F20), so a
 		// config that allows a path and a node that carries none is the gap this
