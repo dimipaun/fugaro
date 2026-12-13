@@ -354,11 +354,30 @@ var Scopes = []ScopeRow{
 // dropped) turns the dependency install/build scripts back on in the image
 // build; going from false to true is reported too (the owner's ruling: a
 // direction being safer is not a reason to leave it ungated).
+//
+// commands.test covers a sharded test twice: its value is the shards' run
+// joined (so a change to a shard's run moves it), and each shard's own
+// rerun_failed is reported under its own label beside it (ShardRerunExecutableKey),
+// because that shell text is not in the joined string (F13). A change to a
+// shard's when: alone adds no executable and is not here.
 var ExecutableKeys = []string{
 	"workflows.*.commands.build", "workflows.*.commands.test", "workflows.*.commands.lint", "workflows.*.commands.fix",
 	"workflows.*.commands.render", "workflows.*.commands.probe",
 	"workflows.*.commands.rerun_failed", "workflows.*.image.apt", "workflows.*.image.setup", "workflows.*.image.tools",
 	"workflows.*.image.skip_build_scripts",
+}
+
+// ShardRerunExecutableKey is the --executable-changes label of a sharded
+// profile's shard-level rerun_failed, F13's gap closed beside
+// workflows.*.commands.test: commands.test is the shards' run joined and
+// commands.rerun_failed is the workflow-level fallback, so neither moves when
+// only one shard's own rerun syntax does. name is the shard's; field is
+// "command" or "each", kept apart for commands.rerun_failed's reason — two
+// different (command, each) pairs could otherwise join into the same text and
+// publish ungated. The label carries the shard's name rather than its index,
+// so a reorder is no change and a rename reads as a removal and an addition.
+func ShardRerunExecutableKey(name, field string) string {
+	return "commands.test[" + name + "].rerun_failed." + field
 }
 
 // NonExecutableImageKeys are the Image struct's fields ExecutableKeys
