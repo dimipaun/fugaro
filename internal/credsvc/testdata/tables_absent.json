@@ -1,0 +1,21 @@
+{
+  "project": "proj-1234",
+  "fugaro_project": "aurora",
+  "region": "us-east5",
+  "credentials_service": {
+    "account_id": "fugaro-credentials",
+    "bundle_secret": "fugaro-project-aurora-creds-bundle-0000000000000000",
+    "firebase_project": "aurora-dev",
+    "image": "us-east5-docker.pkg.dev/proj-1234/fugaro-ghcr/dimipaun/fugaro-credentials:0.10.0@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "rtdb_url": "https://aurora-dev-default-rtdb.firebaseio.com",
+    "service": "fugaro-credentials",
+    "unknown_future_key": 1,
+    "url": "https://creds-aurora-dev-uc.a.run.app",
+    "verifier_accounts": [
+      "fugaro-coordinator@proj-1234.iam.gserviceaccount.com"
+    ]
+  },
+  "unknown_root_key": {
+    "a": 1
+  }
+}
