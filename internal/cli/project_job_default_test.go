@@ -262,6 +262,42 @@ func TestRefusalNamesAllowReposOnlyForPatternRepo(t *testing.T) {
 	}
 }
 
+// unmappedRepoImagesPolicy is unmappedPolicy with the project's own repository
+// map naming an entry for one repository (R2), and no workflow mapping: the
+// state a project is in when the migration has recorded the repository's job
+// and the mapping a workflow would be keyed by is not written yet. key and
+// entry are the map's pair, as JSON.
+func unmappedRepoImagesPolicy(allow, key, entry string) string {
+	return `{"version":9,"allow_repos":[` + allow + `],"workflow_images":{},` +
+		`"repo_images":{"` + key + `":"` + entry + `"},` +
+		`"profiles":{"standard":{"provider":"github","cpu":2,"memory":"4Gi","timeout_class":"6h"}}}`
+}
+
+// TestUnmappedWorkflowIsJudgedByTheProjectsOwnMap pins the spelling the
+// resolver's repository map is read under, which is the whole difference
+// between this launch going through and being refused. The deployer and
+// `update`'s migration hand the resolver the repository as a person spells it
+// (F21), and the resolver reads the map under its canonical form — so a
+// fallback handing it the canonical name instead would key the repository
+// twice, read its own entry as no entry at all, and answer the catalog's marked
+// default for a repository the project's map gives another entry.
+//
+// Mutation (run, restore): pass the canonical name as ImageRequest.Canonical —
+// the map lookup misses, the resolver answers the marked default `base`, whose
+// reference is the base job's, and this launch goes through on a job running
+// base's image while the project's own map gives the repository node.
+func TestUnmappedWorkflowIsJudgedByTheProjectsOwnMap(t *testing.T) {
+	f := newUnmappedProjectJobFixture(t, `"github/acme/app"`)
+	publishPolicy(t, f.launchBudgetFixture, unmappedRepoImagesPolicy(`"github/acme/app"`, "github/acme/app", "node"))
+	f.appendConfig(t, unmappedDefaultBaseCatalogYAML)
+	projectJobCheckout(t)
+
+	wantUnmappedRefusal(t, unmappedLaunch(t, "20261213-090006-aaaa"), "run `fugaro update` in its checkout")
+	if n := len(f.run.RunRequests()); n != 0 {
+		t.Fatalf("a refused launch started %d executions", n)
+	}
+}
+
 // TestBaseJobImageIsTheDeployedOne holds this file's spelling of a catalog
 // entry's reference to the deployer's: baseJobImage is asked here of the same
 // config the installation's jobs are deployed from (infra.ProfileJobs), and the

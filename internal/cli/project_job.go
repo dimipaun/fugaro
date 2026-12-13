@@ -504,7 +504,7 @@ func (e *cloudEnv) launchProjectJobFor(ctx context.Context, slug string, spec *t
 		// base job's image (D3931), and a workflow it did not read at all — a
 		// repository the allow-list admits only by a pattern (F9) — is judged
 		// here rather than refused for a key nobody was going to write.
-		onBase, err := e.workflowRunsTheBaseJobImage(p, w, provider, canonical)
+		onBase, err := e.workflowRunsTheBaseJobImage(p, w, provider, spec.Repo)
 		if err != nil {
 			return nil, err
 		}
@@ -556,7 +556,7 @@ func noProfileJobRefusal(repo, workflow string) error {
 // `base` is the prebuilt one. `image_name: base` beside another marked default
 // is the mirror: the pin names `base`'s own image, which the base job does not
 // run.
-func (e *cloudEnv) workflowRunsTheBaseJobImage(p *projectpolicy.Policy, w config.Workflow, provider, canonical string) (bool, error) {
+func (e *cloudEnv) workflowRunsTheBaseJobImage(p *projectpolicy.Policy, w config.Workflow, provider, repo string) (bool, error) {
 	if !w.Image.IsZero() || w.Dockerfile != "" {
 		// A workflow that states an image of its own runs that image: `update`
 		// is what folds it into a catalog entry and maps it (IM7), and until
@@ -571,12 +571,16 @@ func (e *cloudEnv) workflowRunsTheBaseJobImage(p *projectpolicy.Policy, w config
 	// The resolver is asked the way the deployer and `update`'s migration ask
 	// it (F21): the same catalog, the same repository map and the same backend,
 	// so the entry this launch judges and the entry the migration records
-	// cannot come apart.
+	// cannot come apart. The repository is the one they pass — as a person
+	// spells it, which the resolver keys the map by (Canonical(provider, repo))
+	// — and never the canonical name: the map is read under the canonical form
+	// of what is handed here, so a provider-qualified name would be keyed
+	// twice and the repository's own entry would be read as no entry at all.
 	images, fromRepoImages := e.lc.RepoImagesEffective(p)
 	req := catalog.ImageRequest{
 		Catalog:   cat,
 		Provider:  provider,
-		Canonical: canonical,
+		Canonical: repo,
 		Workflow:  w,
 		Backend:   catalog.Backend(e.lc.Backend()),
 	}
