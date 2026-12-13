@@ -209,7 +209,9 @@ const (
 // are not on a profile job (docs/project-claude-accounts.md §3), so it is
 // local-only and stripped from the shared copy of the map, and its owner is the
 // accounts family, whose `accounts rm` clears a name with the declaration it
-// names -- the generic path writes neither half.
+// names -- the generic path writes neither half. The key is retired
+// (docs/no-repo-credential-tie, D3806): the row is gone with it, so the
+// registry's figure moves back by one and the allowlist's does not.
 //
 // AR1 of docs/binary-allow-rule/ is the last mover, by two rows and by none:
 // the local project config gains the `binaries` block, whose two members are
@@ -444,7 +446,7 @@ const (
 // of the allowlist, so neither a name nor a prefix carried them — the rows
 // without a writer fall by two with the registry.
 const (
-	cfmRegistryRows   = 551
+	cfmRegistryRows   = 550
 	cfmAllowlistNamed = 126
 )
 

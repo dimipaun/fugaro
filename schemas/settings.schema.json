@@ -1672,9 +1672,6 @@
         "repos.*.base_branch": {
           "default": "unset = the project's base_branch"
         },
-        "repos.*.claude_accounts": {
-          "default": "unset = nobody: the repository's runs are served by the accounts the profiles of its jobs name"
-        },
         "repos.*.github_app_id": {
           "default": "unset = none"
         },

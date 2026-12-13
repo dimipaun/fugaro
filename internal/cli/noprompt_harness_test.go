@@ -326,11 +326,6 @@ var closedStdinFixtures = map[string]closedStdinFixture{
 	"fugaro accounts grade set": {
 		args: []string{"strong", "--access", "vertex", "--layer", "project"},
 	},
-	"fugaro accounts repo add": {
-		args:    []string{"acme/app", "team-a"},
-		reaches: "repos.acme/app.claude_accounts gains it",
-		seed:    closedStdinRepoAddSeed,
-	},
 	// The cascade's own write (K1): one member of the credentials cascade into
 	// this installation's own config, which is the carrier the project's
 	// published node is filled from. The member is a wait, which is neither of
@@ -1100,23 +1095,6 @@ func closedStdinProjectSecretAllowListSeed(repos ...string) func(*testing.T, *bu
 func closedStdinCraftSeed(t *testing.T, f *budgetFixture) {
 	t.Helper()
 	f.appendConfig(t, "credentials:\n  - name: team-a\n    type: claude-oauth\n  - name: team-b\n    type: claude-oauth\ncrafts:\n  coder:\n    access: team-a\n")
-}
-
-// closedStdinRepoAddSeed gives the world's own config the account the
-// repository write's list is to gain, under the repository the world already
-// holds — which carries the provider every such entry needs. The entry is
-// rewritten from the flow map the world writes it as into the block form the
-// list is spliced into: a list added to a flow collection is the edit's own
-// refusal (yamledit), which would stop the fixture short of its write for a
-// spelling of the config rather than for anything the command decides. An
-// account the config does not declare is the run's one refusal before the
-// write, and a second repos key would be a config no reader loads.
-func closedStdinRepoAddSeed(t *testing.T, f *budgetFixture) {
-	t.Helper()
-	f.rewriteConfig(t,
-		"  acme/app: { provider: github, base_branch: main, workflows: [web] }\n",
-		"  acme/app:\n    provider: github\n    base_branch: main\n    workflows: [web]\n")
-	f.appendConfig(t, "claude_accounts:\n  team-a: {}\n")
 }
 
 // closedStdinRigorLayerSeed gives the world the file `fugaro rigor set` edits:
