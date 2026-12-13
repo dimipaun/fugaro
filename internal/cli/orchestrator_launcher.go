@@ -491,6 +491,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		{ts.Batch != "", "a batch label"},
 		{ts.ReviewLevels != nil, "review levels"},
 		{ts.VerifyRun != "" || ts.VerifyPackages != "", "a verify scope"},
+		{len(ts.ShardEnv) > 0, "test shard variables"},
 		{ts.ExpectedScope != nil, "an expected scope"},
 		{ts.FollowUpOf != nil, "a follow-up link"},
 		{ts.ModelGrade != "", "a model grade"},
