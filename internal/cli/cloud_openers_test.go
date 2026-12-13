@@ -233,26 +233,16 @@ func TestBatchTimeoutsAreTheInstallationsBound(t *testing.T) {
 	rig := newBatchRig(t, 412)
 	o := batchOptions(rig.lc)
 	ctx := context.Background()
-	b, err := o.Timeouts.TaskTimeout("acme-app", "web")
+	b, err := o.Timeouts.LongestTaskTimeout()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if b != backend.MaxRunTime {
-		t.Errorf("TaskTimeout with no batch.task_timeout = %v, want backend.MaxRunTime (%v)", b, backend.MaxRunTime)
+		t.Errorf("LongestTaskTimeout with no batch.task_timeout = %v, want backend.MaxRunTime (%v)", b, backend.MaxRunTime)
 	}
-	longest, err := o.Timeouts.LongestTaskTimeout()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if longest != b {
-		t.Errorf("LongestTaskTimeout = %v and TaskTimeout = %v: every workflow gets the same bound, so they are one answer", longest, b)
-	}
-	// The backend asks this interface through its own two methods, so the same
-	// bound is what a launch and a listing see.
+	// The backend asks this interface for the same bound a launch and a
+	// listing see.
 	be := rig.batchBackend(t)
-	if got, err := be.TaskTimeout(ctx, backendtest.Slug, backendtest.Workflow); err != nil || got != b {
-		t.Errorf("the opened backend's TaskTimeout = %v, %v, want %v", got, err, b)
-	}
 	if got, err := be.LongestTaskTimeout(ctx); err != nil || got != b {
 		t.Errorf("the opened backend's LongestTaskTimeout = %v, %v, want %v", got, err, b)
 	}
@@ -264,8 +254,8 @@ func TestBatchTimeoutsAreTheInstallationsBound(t *testing.T) {
 		t.Fatal(err)
 	}
 	written := batchTimeouts{lc: withTimeout}
-	if got, err := written.TaskTimeout("acme-app", "web"); err != nil || got != 45*time.Minute {
-		t.Errorf("TaskTimeout with batch.task_timeout: 45m = %v, %v, want 45m", got, err)
+	if got, err := written.LongestTaskTimeout(); err != nil || got != 45*time.Minute {
+		t.Errorf("LongestTaskTimeout with batch.task_timeout: 45m = %v, %v, want 45m", got, err)
 	}
 }
 
