@@ -226,6 +226,14 @@ func newConfigPublishCmd() *cobra.Command {
 			bucket := "fugaro-runs-" + env.lc.GCPProject
 			_ = localcfg.SaveLayerCache(os.Getenv, env.lc.Name, localcfg.SharedCacheEntry{GCPProject: env.lc.GCPProject, Bucket: bucket, Generation: gen, CheckedAt: time.Now(), YAML: string(data)})
 			step.Done(fmt.Sprintf("published the project layer of %s to gs://%s/%s (generation %d, sha256 %s)", env.lc.Name, bucket, config.LayerKey, gen, l.SHA256))
+			// A profile secret is a key a Fugaro one release behind does not
+			// know: it refuses the whole layer and every launch that resolves
+			// it until it is upgraded, the cost the policy node's own skew
+			// warning names for its members (D4030). Said once, after the
+			// write, as a claim about the layer that now is.
+			if layerDeclaresProfileSecrets(l) {
+				fmt.Fprintln(cmd.ErrOrStderr(), layerProfileSecretsSkew)
+			}
 			// The fan-out is one step per repository, reported by the fan-out
 			// itself: the layer's step is already ended above, because the
 			// object IS published whatever the copies do.
@@ -260,8 +268,53 @@ func projectLayerProblems(data []byte, lc *localcfg.Config) (*config.ProjectLaye
 	if len(ps) > 0 {
 		return l, ps
 	}
+	if ps := profileSecretProblems(l, lc); len(ps) > 0 {
+		return l, ps
+	}
 	_, cps := config.ApplyClaudeClaims(lc.Providers, l.ClaudeModels)
 	return l, cps
+}
+
+// profileSecretProblems refuses a profile secret whose name has no
+// workflow_secrets entry in the owner's local config (R8). The entry is what
+// admits the value to a repository, so a name without one reaches nothing: the
+// declaration is refused here, where the layer is published, rather than left
+// to fail at every launch of every repository that takes the profile. The
+// name's and the variable's own rules are the layer parse's
+// (validateWorkflowSecrets, shared with a repository's file), so only the entry
+// is judged here.
+func profileSecretProblems(l *config.ProjectLayer, lc *localcfg.Config) []config.Problem {
+	var ps []config.Problem
+	for _, name := range slices.Sorted(maps.Keys(l.Profiles)) {
+		for i, s := range l.Profiles[name].Secrets {
+			if _, ok := lc.WorkflowSecrets[s.Name]; ok {
+				continue
+			}
+			ps = append(ps, config.Problem{
+				Path:    fmt.Sprintf("profiles.%s.secrets[%d].name", name, i),
+				Message: fmt.Sprintf("%s has no workflow_secrets entry in the local config; add workflow_secrets.%s", s.Name, s.Name),
+			})
+		}
+	}
+	return ps
+}
+
+// layerProfileSecretsSkew is the one line `fugaro config publish` prints after
+// writing a layer that declares a profile secret (D4030): the key is new, so a
+// Fugaro one release behind refuses the layer whole — and every launch and
+// update that resolves it — until it is upgraded, the same cost the policy
+// node's skew warning names for its own members.
+const layerProfileSecretsSkew = "  warning: this layer declares profile secrets, which an older Fugaro refuses: upgrade the CLI before the next launch"
+
+// layerDeclaresProfileSecrets reports whether any profile of l declares a
+// secret: the member whose presence makes the skew line true.
+func layerDeclaresProfileSecrets(l *config.ProjectLayer) bool {
+	for _, p := range l.Profiles {
+		if len(p.Secrets) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // errLayerWritten marks the failures that come after the layer was written:
