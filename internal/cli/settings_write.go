@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
@@ -454,4 +455,58 @@ func settingsRewriteList(old []byte, block, name string, values []string, proxy 
 		}
 	}
 	return next, nil
+}
+
+// settingsCommandPattern is the allowlist's own name for the command a path
+// names, and whether it names one: the twelve keys R5 gives the list form — a
+// workflow's six commands and a profile's six, in the two spellings a row has
+// (workflows.<name>.commands.<key> in a repository's file,
+// layer.profiles.<name>.commands.<key> in the project layer). The allowlist
+// answers it rather than a second list beside it: settingsGenericKeys is where
+// `settings set` records the keys it writes, and the block's other two keys
+// (rerun_failed, reports) are entries of it whose shape R2 leaves as it was.
+func settingsCommandPattern(path []string) (string, bool) {
+	if len(path) != 4 || path[2] != "commands" {
+		return "", false
+	}
+	var pattern string
+	switch path[0] {
+	case "workflows":
+		pattern = "workflows.*.commands." + path[3]
+	case "profiles":
+		pattern = "layer.profiles.*.commands." + path[3]
+	default:
+		return "", false
+	}
+	return path[3], settingsGenericKeys[pattern]
+}
+
+// settingsCommandWrite writes one value at path: the list a version-2 command
+// takes (R5), and the scalar every other write takes — a version-1 file's
+// command among them, which is the string it always was (R3). The version is
+// the document's own, read from the bytes the write was handed rather than from
+// a parsed config: the file's version rule is judged on its own tree before any
+// merge (F9), and what a file can be read back as is what this write has to
+// leave it as.
+func settingsCommandWrite(doc []byte, path []string, value string) ([]byte, error) {
+	if _, ok := settingsCommandPattern(path); !ok {
+		return yamledit.SetScalar(doc, path, value)
+	}
+	if v, ok := config.VersionOf(doc); !ok || v < 2 {
+		return yamledit.SetScalar(doc, path, value)
+	}
+	return yamledit.SetSequence(doc, path, settingsCommandItems(value))
+}
+
+// settingsCommandItems is the list a version-2 command is set to (R5): a JSON
+// array of strings is that list, in order with repeats kept, and any other text
+// is a one-item list — a single command, and bracket text that is not a JSON
+// array at all, such as `[ -f x ] && make`, which is a shell test and the
+// command a person meant rather than a list of one word.
+func settingsCommandItems(value string) []string {
+	var items []string
+	if err := json.Unmarshal([]byte(value), &items); err == nil && items != nil {
+		return items
+	}
+	return []string{value}
 }

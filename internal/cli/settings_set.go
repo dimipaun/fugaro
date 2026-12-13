@@ -2920,7 +2920,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 			entryBlock = block
 		}
 	default:
-		newData, err = yamledit.SetScalar(old, target.keyPath, value)
+		newData, err = settingsCommandWrite(old, target.keyPath, value)
 	}
 	if err != nil {
 		return userErr("%s: %v", key, err)

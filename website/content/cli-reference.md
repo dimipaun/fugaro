@@ -12062,7 +12062,11 @@ this group creates one and takes one away. The block's own keys are
 `fugaro settings set`'s, written one concrete key at a time:
 
     fugaro settings set workflows.web.resources.cpu 4 --layer repo
-    fugaro settings set workflows.web.commands.test 'go test ./...' --layer repo
+    fugaro settings set workflows.web.commands.test '["go test ./...", "go vet ./..."]' --layer repo
+
+A command is a list of lines, so a version-2 file writes it as one: settings set
+reads a JSON array of strings as that list, and any other value — a single command
+among them — as a one-item list. A version-1 file writes the one string it always did.
 
 `workflow add` writes the keys it is given with --set and refuses a block the file
 already holds; `workflow rm` removes one the file holds. Both write the repository's
@@ -12096,8 +12100,9 @@ Create the block workflows.NAME in the repository's fugaro.yaml, with the keys
 keys are `fugaro settings set workflows.NAME.<key>`'s).
 
 --set takes one FIELD=VALUE per key, FIELD being a key of a workflow without the
-block's name: --set resources.cpu=4, --set commands.test='go test ./...'. A key whose
-value is a list, a map or an object list is not this flag's — settings set writes
+block's name: --set resources.cpu=4, --set commands.test='go test ./...'. A command is
+a list of lines, so this writes it as a one-item list. A key whose value is a list
+of several items, a map or an object list is not this flag's — settings set writes
 those with --add, --remove, --add-entry and --remove-entry after the block exists.
 
 --repo names the repository whose fugaro.yaml to write (owner/name, or a path
