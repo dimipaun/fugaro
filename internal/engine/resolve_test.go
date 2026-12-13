@@ -180,7 +180,9 @@ func TestResolveMatchAreaNeedsPaths(t *testing.T) {
 // TestResolveExtendsOneLevel pins D4120's `extends` and config.Crafts.Inherited:
 // the child's crafts sit over the parent's, craft by craft, and a craft neither
 // sets takes the craft it follows — review and the merge judge from the coder,
-// the security review from the senior review.
+// the security review from the senior review. It reads the resolver's own
+// output (Crafts.Of) and not Crafts.Inherited, which would re-apply the
+// inheritance and so stay green even if lineupOf stopped filling it.
 func TestResolveExtendsOneLevel(t *testing.T) {
 	cfg := Config{Catalog: config.Engines{
 		"base": {Crafts: map[string]config.Craft{
@@ -204,7 +206,7 @@ func TestResolveExtendsOneLevel(t *testing.T) {
 		config.CraftMergeJudge:     "vendor/model-c", // follows the coder
 	}
 	for craft, model := range want {
-		if got := crafts.Inherited(craft).Model; got != model {
+		if got := crafts.Of(craft).Model; got != model {
 			t.Errorf("%s = %q, want %q", craft, got, model)
 		}
 	}

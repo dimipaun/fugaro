@@ -185,9 +185,10 @@ func matchesAny(pattern string, paths []string) bool {
 // lineupOf is the named engine's crafts with `extends` applied once and craft
 // inheritance filled in: the parent's crafts first, the child's over them craft
 // by craft, then config.Crafts.Inherited over the result so a craft neither set
-// takes the craft it follows. An engine the catalog does not hold, or one whose
-// `extends` names none it does, yields the empty lineup rather than a partial
-// one — validation refuses both at publish (T1).
+// takes the craft it follows. A name the catalog does not hold yields the empty
+// lineup; an `extends` naming no engine it holds is read as no parent, so the
+// lineup is the child's own crafts — a shape validation refuses at publish
+// (T1), and the fail-closed reading of a catalog that reached here anyway.
 func lineupOf(cat config.Engines, name string) config.Crafts {
 	e, ok := cat[name]
 	if !ok {
