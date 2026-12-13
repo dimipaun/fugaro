@@ -433,7 +433,9 @@ func reposStatusRowCredentialOf(ctx context.Context, lc *localcfg.Config, row re
 	if held, read := reads.bundleHolds(ctx, want); held {
 		return doctorCheck{ID: reposStatusRowCredential, OK: true, Severity: "info",
 			Problem: fmt.Sprintf("%s's %s is held in the credentials bundle", pluginwire.Printable(row.Canonical), pluginwire.Printable(want))}
-	} else if read && lc.CredentialsService != nil {
+	} else if read && lc.CredentialsService != nil && (want != config.BitbucketSecret || bitbucketAdmits(lc, repo)) {
+		// A Bitbucket repository the node leaves out is not proxied, yet its jobs
+		// still mount their own container: the checks below read that one.
 		// Runs are served from the bundle: a container copy is not what they read.
 		bundleFix := fix
 		if slices.ContainsFunc(creds.Entries, func(e reposViewCredential) bool { return e.Name == want && e.Enabled }) {

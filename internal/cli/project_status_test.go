@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -403,6 +404,48 @@ func TestReposStatusCredentialRowEmptyBundleWarnsUnlessTheRepositoryNeedsTheKey(
 			r := statusRowIn(t, statusDocOf(t, out), "github/acme/app", reposStatusRowCredential)
 			if r.OK || r.Severity != tc.sev || (tc.noApp && len(r.Problem) > 140) || !strings.Contains(r.Fix, "creds set github-app-key") {
 				t.Fatalf("row = %+v, want severity %q", r, tc.sev)
+			}
+		})
+	}
+}
+
+// A Bitbucket repository the allow-list leaves out is not proxied, but its jobs
+// still mount their own bitbucket-token container, so an empty bundle must not
+// hide an empty container.
+func TestReposStatusCredentialRowBitbucketEmptyBundleReadsTheContainer(t *testing.T) {
+	slug := slugOf(t, "bitbucket", "acme/other")
+	id := gcp.SecretID(slug, config.BitbucketSecret)
+	for _, tc := range []struct {
+		name      string
+		allow     string
+		container bool
+		ok        bool
+	}{
+		{"admitted and missing", "[acme/other]", false, false},
+		{"default allow and missing", "", false, false},
+		{"not proxied, empty container", `["elsewhere/*"]`, false, false},
+		{"not proxied, container holds a version", `["elsewhere/*"]`, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, sm := statusFixture(t)
+			viewCatalogNodeBase(t, f.db, []string{"github/acme/app", "bitbucket/acme/other"}, "")
+			t.Setenv("CLAUDECODE", "")
+			if tc.allow != "" {
+				appendConfig(t, "project_secrets:\n  "+config.BitbucketSecret+":\n    allow_data_to: "+tc.allow+"\n")
+			}
+			appendConfig(t, "credentials_service: { url: https://credentials.example.com }\n")
+			bundleFixtureFor(t, sm, "aurora", nil)
+			if tc.container {
+				sm.Seed(id, map[string]string{
+					gcp.LabelManaged: gcp.ManagedValue,
+					gcp.LabelRepo:    slug,
+					gcp.LabelSecret:  config.BitbucketSecret,
+				}, []byte("not-a-secret-shaped-literal"))
+			}
+			out, _, _ := execute(t, "project", "repos", "status", "bitbucket/acme/other", "--json")
+			r := statusRowIn(t, statusDocOf(t, out), "bitbucket/acme/other", reposStatusRowCredential)
+			if r.OK != tc.ok || r.Severity == "warning" {
+				t.Fatalf("row = %+v, want ok=%v and never a warning", r, tc.ok)
 			}
 		})
 	}
