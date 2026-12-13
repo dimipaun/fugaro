@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -417,32 +418,40 @@ func fugaroSecretReaderMembers(lc *localcfg.Config) map[string]bool {
 }
 
 // retiredJobAccountMember reports whether the IAM member is a job account of
-// this project that the installation no longer deploys: a Fugaro-created
-// service account (its id carries the `fugaro-` prefix every job name and job
-// account does) that is none of the accounts Fugaro deploys today.
+// this project that the installation no longer deploys.
 //
-// The four old names hashed a repository slug or a (profile, provider,
-// account) triple into the account, and a hash cannot be inverted, so the
-// prefix is the whole of what a reader can say about one: it is Fugaro's own
-// retired account, and `fugaro update` — whose retirement lists and deletes
-// the jobs and their accounts — is what removes a grant left on it. The Batch
-// block's own account is excluded: it is the operator's, it may carry any
-// name, and the sweep already reports a grant to it as a finding of its own.
+// The retired accounts are the ones the four old names derived: a
+// per-repository job account (fugaro-<readable slug>-<workflow>) and a
+// per-(profile, provider, account) one, each ending in an 8-hex hash of a slug
+// or a triple. That hash cannot be inverted, so the shape — the same one
+// internal/infra/tf pins as jobAccount — is the whole of what a reader can say
+// about one: it is Fugaro's own retired account, and `fugaro update` — whose
+// retirement lists and deletes the jobs and their accounts — is what removes a
+// grant left on it. The installation's own named accounts (the credentials
+// service, the coordinator, the voice, licence and workspace accounts) carry a
+// readable name with no hash and never match, so a grant on one of them is not
+// read as a retirement's.
+//
+// The Batch block's own account is excluded: it is the operator's, it may carry
+// any name, and the sweep already reports a grant to it as a finding of its own.
 func retiredJobAccountMember(lc *localcfg.Config, member string) bool {
 	id, ok := strings.CutPrefix(member, "serviceAccount:")
 	if !ok {
 		return false
 	}
 	id, ok = strings.CutSuffix(id, "@"+lc.GCPProject+".iam.gserviceaccount.com")
-	if !ok || !strings.HasPrefix(id, "fugaro-") {
-		return false
-	}
-	switch id {
-	case identitywire.ProfileJobAccountID, infra.CoordinatorAccountID, infra.CredentialsAccountID, infra.OrchestratorAccountID:
+	if !ok || !retiredJobAccountIDRE.MatchString(id) {
 		return false
 	}
 	return lc.Batch == nil || lc.Batch.ServiceAccount != id+"@"+lc.GCPProject+".iam.gserviceaccount.com"
 }
+
+// retiredJobAccountIDRE is the shape every job account Fugaro derived carries:
+// a readable stem and an 8-hex hash suffix, the shape internal/infra/tf's
+// jobAccount pins. Both the per-repository job account and the
+// (profile, provider, account) one match it; a named account with no hash does
+// not.
+var retiredJobAccountIDRE = regexp.MustCompile(`^fugaro-[a-z0-9-]+-[0-9a-f]{8}$`)
 
 // doctorCredentialsServiceDeployers is doctor's "credentials-service-deployers"
 // read (plan B0.3, D501): who may deploy the credentials service — the

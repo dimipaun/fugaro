@@ -199,6 +199,32 @@ func TestDoctorSecretReadersNamesARetiredJobAccountAndItsFix(t *testing.T) {
 	}
 }
 
+// TestDoctorSecretReadersDoesNotReadALiveNamedAccountAsRetired: only an account
+// of the hashed job-account shape (fugaro-<readable>-<8 hex>, the shape
+// internal/infra/tf pins as jobAccount) is a retirement's. A live account the
+// installation deploys today — the voice account, the licence account, the
+// workspace — carries a readable name with no hash, so a grant on one is an
+// ordinary unexpected reader and its fix must not name `fugaro update`, a
+// command that would not remove it.
+//
+// Mutation (verified, run and restored): match on the bare `fugaro-` prefix
+// instead of the hashed shape — this test fails, the live account's fix naming
+// the retirement.
+func TestDoctorSecretReadersDoesNotReadALiveNamedAccountAsRetired(t *testing.T) {
+	r := newSecretReadersRig(t)
+	live := "serviceAccount:" + infra.VoiceAccountID + "@proj-1234.iam.gserviceaccount.com"
+	r.sm.SetPolicy(r.secretID, []gcpfake.Binding{{Role: gcp.SecretAccessorRole, Members: []string{live}}})
+
+	o, err := r.doctor(t)
+	if err != nil {
+		t.Fatalf("a warning must not fail doctor without --strict: %v", err)
+	}
+	c := readerWarningAbout(t, o, live)
+	if strings.Contains(c.Fix, "retires the job accounts") {
+		t.Errorf("a live named account is read as a retired job account: %q", c.Fix)
+	}
+}
+
 // TestDoctorSecretReadersFlagsAGrantToTheBatchAccount is the sweep's half of
 // D3104 and D3107: a Batch job mounts nothing and reads no secret — its
 // credentials come from the credentials service — so the VM account a Batch
