@@ -224,6 +224,9 @@ layer.profiles.web.image.node	open:writer-unproven
 layer.profiles.web.image.setup	open:writer-unproven
 layer.profiles.web.image.tools	open:writer-unproven
 layer.profiles.web.rebuild.paths	open:writer-unproven
+layer.profiles.web.secrets.conformance.env	open:no-writer
+layer.profiles.web.secrets.conformance.file	open:no-writer
+layer.profiles.web.secrets.conformance.name	open:no-writer
 layer.project	label:file
 layer.security.patterns.secret.category	open:writer-unproven
 layer.security.patterns.secret.match	open:writer-unproven
