@@ -74,6 +74,39 @@ func TestPublishWarnsOnUnqualifiedOwner(t *testing.T) {
 	}
 }
 
+// TestPublishQualifiesFromNoConcreteAllowRepos: allow_repos carries concrete
+// repository names beside its patterns (R2), and one of those reaches its own
+// repository alone — it is no qualifier for every name its owner has. The
+// account's list names a repository the config does not enroll, so nothing
+// qualifies it and it is left off; reading the concrete entry as a qualifier
+// would publish `bitbucket/ws/app` for a repository the project does not
+// admit, and would put back a repository `project repos rm` had just removed.
+// The pattern beside it is the positive control: `bitbucket/ws/*` does qualify.
+func TestPublishQualifiesFromNoConcreteAllowRepos(t *testing.T) {
+	lc := &localcfg.Config{
+		Name:           "acme",
+		Budget:         &localcfg.Budget{Mode: "observe"},
+		ClaudeAccounts: map[string]config.ClaudeAccount{"ops": {AllowDataTo: []string{"ws/app"}}},
+	}
+	pol, warns, _, err := buildProjectPolicy(lc, []string{"bitbucket/ws/other"}, nil, false, nil)
+	if err != nil {
+		t.Fatalf("building the project's policy: %v", err)
+	}
+	if _, ok := pol.Accounts["ops"]; ok {
+		t.Errorf("accounts.ops reach = %v, want it left off: the allow-list names no pattern for owner ws", pol.Accounts["ops"].Reach())
+	}
+	if len(warns) != 0 {
+		t.Errorf("warnings = %v, want none: a concrete entry nothing qualifies is left off silently", warns)
+	}
+	pattern, _, _, err := buildProjectPolicy(lc, []string{"bitbucket/ws/*"}, nil, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"bitbucket/ws/app"}; !slices.Equal(pattern.Accounts["ops"].Reach(), want) {
+		t.Errorf("accounts.ops reach = %v, want %v", pattern.Accounts["ops"].Reach(), want)
+	}
+}
+
 // TestRepoAdmissionsSkipsPattern: a published reach entry may be a workspace
 // pattern (D3937), and the per-repository children are keyed by one
 // repository's slug — there is none for a pattern. The pattern reaches a
