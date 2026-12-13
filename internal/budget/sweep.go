@@ -107,8 +107,6 @@ type Sweeper struct {
 	DB    *rtdb.Client
 	Execs Executions
 	Auth  Users
-	// JobOf names the Cloud Run job of a repository's workflow (gcp.JobName).
-	JobOf func(slug, workflow string) string
 	Now   func() time.Time
 	// Since bounds the execution listing: executions minted before it are not
 	// read (backend.ActiveSince, D3540). Only a non-terminal execution can
@@ -209,7 +207,7 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepReport, error) {
 				entryStale = wrongTypedAfter
 				s.warnf("registry entry %s/%s has fields of the wrong types", sk, rk)
 			}
-			if s.isLive(live, slug, run, e, now, entryStale) {
+			if isLive(live, slug, run, e, now, entryStale) {
 				keep[RunUID(slug, run)] = true
 				rep.Kept++
 				continue
@@ -235,11 +233,11 @@ func (s *Sweeper) Sweep(ctx context.Context) (SweepReport, error) {
 // executionIndex is what the active executions say about who is alive.
 type executionIndex struct {
 	runs map[string]bool // "<slug>/<run>" of active executions that name their run
-	anon map[string]bool // jobs with an active execution that does not
+	anon bool            // an active execution that names no run
 }
 
 func liveExecutions(execs []backend.Execution) executionIndex {
-	ix := executionIndex{runs: map[string]bool{}, anon: map[string]bool{}}
+	ix := executionIndex{runs: map[string]bool{}}
 	for _, x := range execs {
 		if x.State.Terminal() {
 			continue
@@ -247,7 +245,7 @@ func liveExecutions(execs []backend.Execution) executionIndex {
 		if x.Run != "" {
 			ix.runs[x.Run] = true
 		} else {
-			ix.anon[x.Job] = true
+			ix.anon = true
 		}
 	}
 	return ix
@@ -256,24 +254,16 @@ func liveExecutions(execs []backend.Execution) executionIndex {
 // isLive reports whether the entry must stay. Everything about the entry is
 // run-written, so it can only keep itself by being plausible: a fresh
 // heartbeat, or an active execution (named by the platform) that is its own.
-// An execution that does not say which run it runs counts for every run of
-// its job, which errs towards keeping.
-func (s *Sweeper) isLive(ix executionIndex, slug, run string, e AgentEntry, now time.Time, stale time.Duration) bool {
+// An execution that names no run cannot be attributed to a job, so it keeps
+// every entry: erring towards keeping is the safe direction, and every
+// execution this package starts sets FUGARO_RUN, so an anonymous one is a
+// stranger's.
+func isLive(ix executionIndex, slug, run string, e AgentEntry, now time.Time, stale time.Duration) bool {
 	if ix.runs[slug+"/"+run] {
 		return true
 	}
-	if len(ix.anon) > 0 {
-		if e.Workflow == "" || s.JobOf == nil {
-			return true
-		}
-		// JobOf names the plain workflow's job: a job is (profile, catalog
-		// entry) or the repository's own workflow job, and the account is the
-		// run's identity, never a job axis. Every execution this package
-		// starts sets FUGARO_RUN, so ix.anon only ever matters for an
-		// execution some other process started.
-		if ix.anon[s.JobOf(slug, e.Workflow)] {
-			return true
-		}
+	if ix.anon {
+		return true
 	}
 	return EntryFresh(e, now, stale)
 }

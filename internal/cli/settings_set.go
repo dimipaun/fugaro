@@ -1143,7 +1143,7 @@ func selectSettingsProject(ctx context.Context, in localcfg.SelectInput) (localc
 // The layer file may set a repository key only inside one of them, so the
 // short spelling a person types — `agent.max_budget_usd`, `rigor.floor` — is
 // one segment shorter than the path it lands on.
-var settingsLayerDefaultsBlocks = []string{"agent", "git", "model_grades", "planning", "rigor"}
+var settingsLayerDefaultsBlocks = []string{"agent", "engine", "engines", "git", "model_grades", "planning", "rigor"}
 
 // settingsLayerKeyPath is where a key lands in the project layer file, from the
 // spelling the command was given (D2606). The long spelling (`layer.` prefixed)

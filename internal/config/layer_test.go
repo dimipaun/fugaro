@@ -263,6 +263,53 @@ func TestPlanningDecouplingRepoOverridesProject(t *testing.T) {
 	}
 }
 
+// TestLayerV1UnderRepoV2Resolves: R3's version rule is checked on each file's
+// own tree, before the merge (F9), so a version-1 layer's string commands merge
+// under a version-2 repository file whose own workflows carry no command and
+// take the profile's.
+func TestLayerV1UnderRepoV2Resolves(t *testing.T) {
+	l := mustLayer(t, layerV1)
+	repo := `version: 2
+project: acme
+gcp_project: acme-fugaro
+git: { provider: github }
+workflows:
+  server:
+    profile: svc
+`
+	cfg, _, ps := Resolve([]byte(repo), l)
+	if len(ps) > 0 {
+		t.Fatalf("a version-1 layer under a version-2 file does not resolve: %v", ps)
+	}
+	c := cfg.Workflows["server"].Commands
+	if c.Build != "make" || c.Test != "make test" {
+		t.Errorf("commands = %+v, want the version-1 layer's strings", c)
+	}
+}
+
+// TestLayerV2UnderRepoV1Resolves is TestLayerV1UnderRepoV2Resolves the other way
+// round: a version-2 layer's command lists merge under a version-1 repository
+// file, and neither file's version is judged against the other's (F9, R3).
+func TestLayerV2UnderRepoV1Resolves(t *testing.T) {
+	l := mustLayer(t, layerV2)
+	repo := `version: 1
+project: acme
+gcp_project: acme-fugaro
+git: { provider: github }
+workflows:
+  server:
+    profile: svc
+`
+	cfg, _, ps := Resolve([]byte(repo), l)
+	if len(ps) > 0 {
+		t.Fatalf("a version-2 layer under a version-1 file does not resolve: %v", ps)
+	}
+	c := cfg.Workflows["server"].Commands
+	if c.Build != "make" || !strings.Contains(c.Test, "eval 'make test'") {
+		t.Errorf("commands = %+v, want the version-2 layer's lists joined", c)
+	}
+}
+
 // TestCheckoutProfileCorpusOneReason reads each checkout-related
 // testdata/project-layer/invalid fixture from disk and pins that it fails
 // for exactly the one reason it exists to exercise: a schema corpus gap
@@ -289,7 +336,11 @@ func TestCheckoutProfileCorpusOneReason(t *testing.T) {
 func TestParseProjectLayerRefuses(t *testing.T) {
 	head := "version: 1\nproject: acme\ngcp_project: acme-fugaro\n"
 	for _, tc := range []struct{ name, text, want string }{
-		{"secrets are repo-only", head + "profiles:\n  p:\n    secrets: [{name: db, env: DB}]\n", "profiles.p.secrets: workflows.*.secrets may only be set in: repo"},
+		// R11: a profile-context probe of a repo-only workflow key. secrets
+		// was it before B0 let a profile declare them; needs is repo-only and
+		// gives the same scope refusal, where followup.trusted inside a
+		// profile is an unknown key rather than a scope one.
+		{"needs are repo-only", head + "profiles:\n  p:\n    needs: [build]\n", "profiles.p.needs: workflows.*.needs may only be set in: repo"},
 		{"followup is repo-only", head + "defaults:\n  followup:\n    trusted: ['1']\n", "defaults.followup.trusted: followup.trusted may only be set in: repo"},
 		{"reviewers are repo-only", head + "defaults:\n  git:\n    pr:\n      reviewers: [someone]\n", "git.pr.reviewers may only be set in: repo"},
 		{"instructions are repo-only", head + "defaults:\n  agent:\n    instructions: AGENTS.md\n", "agent.instructions may only be set in: repo"},
@@ -440,7 +491,7 @@ func TestParseProjectLayerRefusesMore(t *testing.T) {
 		{"a tab in a comment after a block scalar", layerHead + "profiles:\n  p:\n    commands:\n      build: |\n        a\n      test: x\n# z\ty\n", "line 10: holds a control or invisible formatting character (in a comment or directive)"},
 		{"a tab in a %TAG directive", "%TAG !e!\ttag:x,2002:\n---\n" + layerHead + "profiles: {}\n", "line 1: holds a control or invisible formatting character (in a comment or directive)"},
 		// validateLayer
-		{"a version", "version: 2\nproject: acme\ngcp_project: acme-fugaro\n", "version: must be 1"},
+		{"a version above the newest", "version: 3\nproject: acme\ngcp_project: acme-fugaro\n", "version: must be 1 or 2"},
 		{"a project name", "version: 1\nproject: Acme_1\ngcp_project: acme-fugaro\n", "project: must be a project name"},
 		{"a gcp project", "version: 1\nproject: acme\ngcp_project: X\n", "gcp_project: must be a GCP project ID"},
 		{"a provider", layerHead + "defaults: {git: {provider: gitlab-ish}}\n", "defaults.git.provider: must be one of"},
@@ -645,10 +696,10 @@ func TestProjectLayerErrorsArePrintable(t *testing.T) {
 	for _, tc := range []struct{ name, text, want string }{
 		{"ESC in a top-level key", layerHead + "\"x\\ey\": 1\n", `x\u001by: is not a project layer key`},
 		{"newline in a key", layerHead + "defaults: {agent: {\"a\\nb\": 1}}\n", `defaults.agent (line 4): has a key "a\u000ab" holding a control`},
-		{"ESC in a profile name", layerHead + "profiles: {\"p\\e[2J\": {secrets: []}}\n", `profiles.p\u001b[2J.secrets: workflows.*.secrets may only be set in: repo`},
-		{"newline in a profile name", layerHead + "profiles: {\"p\\nq\": {secrets: []}}\n", `profiles.p\u000aq.secrets: workflows.*.secrets may only`},
+		{"ESC in a profile name", layerHead + "profiles: {\"p\\e[2J\": {needs: []}}\n", `profiles.p\u001b[2J.needs: workflows.*.needs may only be set in: repo`},
+		{"newline in a profile name", layerHead + "profiles: {\"p\\nq\": {needs: []}}\n", `profiles.p\u000aq.needs: workflows.*.needs may only`},
 		{"a credential as a key", layerHead + "profiles:\n  p:\n    commands: {" + tok + ": x}\n", "profiles.p.commands (line 6): has a key shaped like a credential"},
-		{"a credential as a profile name", layerHead + "profiles: {" + tok + ": {secrets: []}}\n", "profiles.<credential>.secrets: workflows.*.secrets may only"},
+		{"a credential as a profile name", layerHead + "profiles: {" + tok + ": {needs: []}}\n", "profiles.<credential>.needs: workflows.*.needs may only"},
 		{"a credential as a repeated key", layerHead + "profiles: {" + tok + ": {}, " + tok + ": {}}\n", `repeats the key "<credential>"`},
 		{"a credential as a non-string key", layerHead + "profiles: {? !!str " + tok + " : {}}\n", "explicit YAML tag"},
 		// yaml.v3 percent-decodes a verbatim tag, so a key's own tag (not
@@ -1532,7 +1583,7 @@ func TestProjectLayerSecurityDecodesStrictly(t *testing.T) {
 		{"an unknown key of a row", "security:\n  patterns:\n    - { name: deploy, match: \"deploy/**\", category: targets, mode: pro }\n", "field mode not found"},
 		{"a category outside the vocabulary", "security:\n  patterns:\n    - { name: deploy, match: \"deploy/**\", category: deployment }\n", "category must be one of " + sensitivity.CategoryList()},
 		{"a pattern that matches everything", "security:\n  patterns:\n    - { name: all, match: \"**\", category: targets }\n", "must name a tree, not the whole repository"},
-		{"a name the engine's floor already carries", "security:\n  patterns:\n    - { name: " + floor + ", match: \"deploy/**\", category: targets }\n", "repeats the name " + strconv.Quote(floor) + " of the engine's own floor"},
+		{"a name Fugaro's own floor already carries", "security:\n  patterns:\n    - { name: " + floor + ", match: \"deploy/**\", category: targets }\n", "repeats the name " + strconv.Quote(floor) + " of Fugaro's own floor"},
 		{"a name repeated in one list", "security:\n  patterns:\n    - { name: deploy, match: \"deploy/**\", category: targets }\n    - { name: deploy, match: \"deploy/terraform/**\", category: targets }\n", "repeats the name \"deploy\""},
 		{"a glob doublestar cannot read", "security:\n  patterns:\n    - { name: deploy, match: \"deploy/[\", category: targets }\n", "is not a valid glob pattern"},
 		{"the block under defaults", "defaults:\n  security:\n    patterns:\n      - { name: deploy, match: \"deploy/**\", category: targets }\n", "field security not found"},
@@ -1712,5 +1763,73 @@ func TestProjectLayerSecuritySchemaAgreesWithTheLayerParser(t *testing.T) {
 				t.Errorf("project-layer.schema.json refused it, and the schema is the looser side here: %s", tc.why)
 			}
 		})
+	}
+}
+
+// TestProfileSecretsMergeIntoTheWorkflow (B0): a project-layer profile may
+// declare workflow secrets — workflows.*.secrets' scope is InProfile|InRepo —
+// and resolveWorkflows carries them into the workflow under the overlay's
+// replace-whole rule, so a repository's own list never appends to the
+// profile's.
+func TestProfileSecretsMergeIntoTheWorkflow(t *testing.T) {
+	l := mustLayer(t, layerHead+"profiles:\n  p:\n    commands: { build: make, test: make test }\n    secrets:\n      - { name: nexus-username, env: NEXUS_USERNAME }\n")
+	c, res, ps := Resolve([]byte(minimalRepo+"git: { provider: github }\nprofile: p\n"), l)
+	if len(ps) > 0 {
+		t.Fatal(ps)
+	}
+	w := c.Workflows[ImplicitWorkflow]
+	if len(w.Secrets) != 1 || w.Secrets[0].Name != "nexus-username" || w.Secrets[0].Env != "NEXUS_USERNAME" {
+		t.Fatalf("the profile's secrets did not reach the workflow: %+v", w.Secrets)
+	}
+	if got := res.SourceOf("workflows.default.secrets"); got != SourceProfile("p") {
+		t.Errorf("SourceOf(workflows.default.secrets) = %q, want the profile", got)
+	}
+
+	repo := minimalRepo + "git: { provider: github }\nworkflows:\n  web:\n    profile: p\n    secrets: [{ name: repo-token, env: REPO_TOKEN }]\n"
+	c, _, ps = Resolve([]byte(repo), l)
+	if len(ps) > 0 {
+		t.Fatal(ps)
+	}
+	if got := c.Workflows["web"].Secrets; len(got) != 1 || got[0].Name != "repo-token" {
+		t.Fatalf("a repository's own list must replace the profile's whole, got %+v", got)
+	}
+}
+
+// TestProfileSecretsRefuseAReservedName: a profile's secrets go through the
+// same name checks the repository file's do, so a name the platform mounts,
+// a Claude or Codex OAuth credential, a typed credential's derived name or
+// the credentials bundle is refused wherever it is declared.
+func TestProfileSecretsRefuseAReservedName(t *testing.T) {
+	for _, tc := range []struct{ name, entry, want string }{
+		{"a platform secret", "{ name: bitbucket-token, env: TOKEN_HERE }", "bitbucket-token is reserved for the platform's own secrets"},
+		{"a Claude account token", "{ name: claude-oauth-token-work, env: WORK_TOKEN }", "reserved for named Claude accounts"},
+		{"a Codex token", "{ name: codex-oauth-token, env: CODEX_TOKEN }", "reserved for the Codex harness's OAuth credential"},
+		{"a typed credential", "{ name: credential-openrouter-main-key, env: KEY_HERE }", "reserved for a typed credential's own secret"},
+		{"the credentials bundle", "{ name: creds-bundle, env: BUNDLE_HERE }", "the credentials service's own bundle container"},
+		{"a name that is not one", "{ name: Nexus_User, env: NEXUS_USER }", "must be lower-case letters, digits and dashes"},
+	} {
+		got := layerProblems(t, layerHead+"profiles:\n  p:\n    secrets: ["+tc.entry+"]\n")
+		if !strings.Contains(got, tc.want) || !strings.Contains(got, "profiles.p.secrets[0].name") {
+			t.Errorf("%s: problems %q, want a refusal at profiles.p.secrets[0].name containing %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestProfileSecretsRefuseAReservedVariable: the variable checks too — a
+// variable the run reserves by name or prefix, one not upper-case, a file
+// secret with no variable, and a variable declared twice are each refused at
+// the profile's own path.
+func TestProfileSecretsRefuseAReservedVariable(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"a reserved name", "{ name: db, env: PATH }", "PATH is reserved"},
+		{"a reserved prefix", "{ name: db, env: LD_PRELOAD }", "LD_PRELOAD uses a reserved prefix"},
+		{"a lower-case variable", "{ name: db, env: db_url }", "must be an upper-case environment variable name"},
+		{"a file secret with no variable", "{ name: db, file: true }", "a file secret's variable must be named"},
+		{"a variable declared twice", "{ name: db, env: DB_URL }, { name: db2, env: DB_URL }", "DB_URL is declared twice"},
+	} {
+		got := layerProblems(t, layerHead+"profiles:\n  p:\n    secrets: ["+tc.body+"]\n")
+		if !strings.Contains(got, tc.want) || !strings.Contains(got, "profiles.p.secrets[") {
+			t.Errorf("%s: problems %q, want a refusal under profiles.p.secrets containing %q", tc.name, got, tc.want)
+		}
 	}
 }

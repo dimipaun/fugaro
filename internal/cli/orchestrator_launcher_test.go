@@ -1108,6 +1108,7 @@ func TestResidentRunIsTheItemsRefusesAFieldNoLaunchWrites(t *testing.T) {
 			ts.FollowUpOf = &task.FollowUpOf{Run: runID, Keys: []string{"k1"}}
 		}},
 		{"a model grade", "a model grade", func(ts *task.Spec) { ts.ModelGrade = "high" }},
+		{"an engine name", "an engine name", func(ts *task.Spec) { ts.Engine = "V8" }},
 		{"the review class", "the review class", func(ts *task.Spec) { ts.ReviewClass = true }},
 		{"a compression override", "a compression override", func(ts *task.Spec) { ts.CompressionOff = true }},
 		{"the debt mark", "the debt mark", func(ts *task.Spec) { ts.Debt = true }},
@@ -1188,7 +1189,7 @@ func TestResidentTaskFieldsAreAllClassified(t *testing.T) {
 		"mode", "oauth_token", "overrides", "project_layer", "author", "digest_runs", "cli_version"}
 	refused := []string{"branch", "pr", "previous_run", "resumes", "owner_ruled", "context_repos", "review_prs",
 		"change_set", "inputs", "reports", "ab", "mutate", "paths", "rigor", "promote", "batch", "review_levels",
-		"expected_scope", "follow_up_of", "model_grade", "review_class", "compression_off", "debt", "security",
+		"expected_scope", "follow_up_of", "model_grade", "engine", "review_class", "compression_off", "debt", "security",
 		"review_spec", "from_findings", "own_text", "verify_run", "verify_packages"}
 	// overrides is classified as the launch's own because the launch writes one
 	// of its fields (total_timeout, from the workflow's timeouts) and the fence

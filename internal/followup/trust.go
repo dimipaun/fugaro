@@ -5,9 +5,45 @@
 package followup
 
 import (
+	"regexp"
+
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 )
+
+// The two providers' trusted-account ID forms. The grammar's home is
+// config.validateFollowup; these mirror it because a project-wide list is
+// written once, without a provider in hand, and the runner keeps the entries
+// its repository's provider matches (R2). The forms never overlap, so an entry
+// belongs to at most one provider.
+var (
+	githubTrustedID    = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
+	bitbucketTrustedID = regexp.MustCompile(`^[0-9]{1,10}:[0-9a-f-]{36}$|^[0-9a-f]{24}$`)
+)
+
+// ForProvider keeps the entries of a project-wide trusted list that are the
+// run's own provider's form, dropping the other provider's. The list is one
+// flat list for the whole project, so a repository trusts only the people its
+// provider can match (R2); an entry that is no account ID at all was already
+// refused where the node was decoded (A0). An unknown provider trusts nobody.
+func ForProvider(ids []string, provider string) []string {
+	var re *regexp.Regexp
+	switch provider {
+	case "github":
+		re = githubTrustedID
+	case "bitbucket":
+		re = bitbucketTrustedID
+	default:
+		return nil
+	}
+	var out []string
+	for _, id := range ids {
+		if re.MatchString(id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
 
 // Trust is who may steer a follow-up: an author listed in the base
 // branch's followup.trusted who is also a collaborator (GitHub's

@@ -385,9 +385,13 @@ func TestSelectTheReadMapNarrowingIsPinned(t *testing.T) {
 	}{
 		// A source file: the reverse import graph and the reads of a helper
 		// spread over everything that imports it, which no `any` flag causes and
-		// no finite list can narrow.
-		{"internal/policy/policy.go", 146},
-		{"internal/cli/creds.go", 146},
+		// no finite list can narrow. The engines plan's B1 moved both rows from
+		// 146: `internal/engine` is a new package of the module, it imports
+		// `internal/config`, and that package's tests import `internal/policy`,
+		// so the reverse closure of a change to either file now holds one
+		// package more. Nothing the read map says moved with it.
+		{"internal/policy/policy.go", 147},
+		{"internal/cli/creds.go", 147},
 		// A document: the readers alone (R7), which is the map and nothing
 		// else. 17 since the leak-scan allowance (issue #5146): its over-broad
 		// patterns ("*", "**", ".*") stand in internal/backend/gcp's catalog

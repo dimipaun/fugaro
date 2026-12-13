@@ -2147,6 +2147,11 @@ func printDoc(w io.Writer, project string, rows []runview.Row, tot runview.Total
 	// that died before bootstrap, has none and does not widen every other
 	// run's columns for it.
 	showMode := slices.ContainsFunc(rows, func(r runview.Row) bool { return r.Rigor != nil })
+	// The engine column appears only when some listed run's record carries an
+	// engine (docs/engines T8, D4132): a run from before the field, or one
+	// whose project defines no catalog, has none and does not widen every other
+	// run's columns for it -- the rule the MODE column follows.
+	showEngine := slices.ContainsFunc(rows, func(r runview.Row) bool { return r.Engine != "" })
 	// The resume column appears only when some listed run ended paused
 	// (contract-pause R15, D3195): a listing whose window holds no paused run
 	// does not widen every other run's columns for a cell it would leave `-`
@@ -2173,6 +2178,9 @@ func printDoc(w io.Writer, project string, rows []runview.Row, tot runview.Total
 	}
 	if showMode {
 		header += "\tMODE"
+	}
+	if showEngine {
+		header += "\tENGINE"
 	}
 	if showResume {
 		header += "\tRESUME"
@@ -2215,6 +2223,9 @@ func printDoc(w io.Writer, project string, rows []runview.Row, tot runview.Total
 		}
 		if showMode {
 			line += "\t" + modeCell(r)
+		}
+		if showEngine {
+			line += "\t" + engineCell(r)
 		}
 		if showResume {
 			line += "\t" + pauseCell(r)
@@ -2534,6 +2545,18 @@ func modeCell(r runview.Row) string {
 		}
 	}
 	return cellOneLine(cell + ")")
+}
+
+// engineCell is a run's engine in ls: the name the project's catalog gave it
+// (docs/engines T8, D4132), "-" for a run that resolved none -- the rule
+// modeCell follows. The row carries the name alone (B3), so there is no rank or
+// area to show, and the name is clipped and made inert like every other name
+// cell because the record is job-writable.
+func engineCell(r runview.Row) string {
+	if r.Engine == "" {
+		return "-"
+	}
+	return cellOneLine(clipRunes(r.Engine, maxNameCellRunes))
 }
 
 // layerCell is a run's project layer in ls: its generation, "-" for none

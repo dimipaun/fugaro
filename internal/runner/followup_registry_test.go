@@ -18,18 +18,33 @@ import (
 // price the run (gwConfig's replacement, on top of followUpYAML's).
 func followUpGWConfig(t *testing.T) string {
 	t.Helper()
+	return followUpGWConfigWith(t, "followup:\n  trusted: [\""+aliceID+"\", \""+bobID+"\"]\n")
+}
+
+// followUpGWConfigWith is followUpGWConfig with extra appended to the file:
+// the shape a test about a file that writes some other followup block, or none,
+// needs.
+func followUpGWConfigWith(t *testing.T, extra string) string {
+	t.Helper()
 	cfg := testutil.FixtureFiles(t)["fugaro.yaml"]
 	cfg = strings.Replace(cfg, "      - { name: fixture-fails, env: FIXTURE_FAILS_FILE }\n",
 		"      - { name: fixture-fails, env: FIXTURE_FAILS_FILE }\n      - { name: planted, env: PLANTED_SECRET }\n", 1)
 	cfg = strings.Replace(cfg, "  review_rounds: 2\n", "  review_rounds: 2\n  model: "+sonnet+"\n  models: { coder: "+sonnet+", reviewer: "+sonnet+", background: "+haiku+" }\n  max_output_tokens: { coder: 4096, reviewer: 4096 }\n", 1)
-	return cfg + "followup:\n  trusted: [\"" + aliceID + "\", \"" + bobID + "\"]\n"
+	return cfg + extra
 }
 
 // followUpBK attaches the budget backend to a fuHarness whose first run
 // already opened PR 1, so a follow-up on it goes through the backend too.
 func followUpBK(t *testing.T, mode string) (*fuHarness, *bk) {
 	t.Helper()
-	fh := followUpHarness(t, followUpGWConfig(t), nil)
+	return followUpBKWith(t, followUpGWConfig(t), mode)
+}
+
+// followUpBKWith is followUpBK with the repository's own fugaro.yaml, for a
+// test about what the file leaves to the project's published node.
+func followUpBKWith(t *testing.T, cfg, mode string) (*fuHarness, *bk) {
+	t.Helper()
+	fh := followUpHarness(t, cfg, nil)
 	fh.deps.Env = append(filterEnv(fh.deps.Env, "ANTHROPIC_API_KEY"), "ANTHROPIC_API_KEY="+plantedKey)
 	fake, up := anthropicfake.New(t)
 	spend, err := runner.SpendFromEnv(func(k string) (string, bool) {

@@ -63,7 +63,7 @@ func (c chainUsedFigures) set() bool {
 func addChainContinueFlags(cmd *cobra.Command, o *runOptions) {
 	f := cmd.Flags()
 	f.StringVar(&o.continues, "continues", "", "continue the chain of RUN (a run ID, or <repo-slug>/<run-id>): this launch inherits the chain's remaining limits, for a chain with no pull request — the run you name opened nothing to follow up. The chain's limit is read from the run that began it, and what it has spent from the chain's runs' budget ledgers; this launch's own --max-* may only tighten the remaining. Refused with --pr, --retry and --attempts, which name a chain's previous run themselves")
-	f.StringVar(&o.usedUSD, "used-usd", "", "state that the chain has already used X dollars, such as 3 or 2.5: it may only raise what the engine read from the chain's runs (fugaro refuses a figure below it, naming both), which is how a caller accounts for spend the chain's own runs do not hold")
+	f.StringVar(&o.usedUSD, "used-usd", "", "state that the chain has already used X dollars, such as 3 or 2.5: it may only raise what Fugaro read from the chain's runs (fugaro refuses a figure below it, naming both), which is how a caller accounts for spend the chain's own runs do not hold")
 	f.StringVar(&o.usedTokens, "used-tokens", "", "state that the chain has already used N tokens, such as 400000: tighten-only like --used-usd, and the one figure a chain whose budget is off reads for the token dimension, which no run record carries")
 	f.StringVar(&o.usedTime, "used-time", "", "state that the chain has already used this much wall time, as a duration such as 45m: tighten-only like --used-usd")
 	f.StringVar(&o.usedReviewRounds, "used-review-rounds", "", "state that the chain has already spent N review rounds, such as 2: tighten-only like --used-usd")
@@ -786,10 +786,10 @@ func chainUsedRaised(used map[runstore.Dimension]runstore.Figure, u chainUsedFig
 		floor := max(have.Amount, have.Floor)
 		if amount < floor {
 			if have.Measured {
-				return nil, userErr("--used-%s %s is below what the engine read for this chain (%s): a caller may only raise what the chain has already used, never lower it. Pass %s or more, or leave the flag out",
+				return nil, userErr("--used-%s %s is below what Fugaro read for this chain (%s): a caller may only raise what the chain has already used, never lower it. Pass %s or more, or leave the flag out",
 					chainDimensionFlag(d), chainAmountText(d, amount), chainAmountText(d, have.Amount), chainAmountText(d, have.Amount))
 			}
-			return nil, userErr("--used-%s %s is below what the engine could read for this chain (%s): the chain's %s spend could not be measured, and the runs the read did reach are charged at that figure, so a caller may only raise it, never lower it. Pass %s or more, or leave the flag out",
+			return nil, userErr("--used-%s %s is below what Fugaro could read for this chain (%s): the chain's %s spend could not be measured, and the runs the read did reach are charged at that figure, so a caller may only raise it, never lower it. Pass %s or more, or leave the flag out",
 				chainDimensionFlag(d), chainFlagAmount(d, amount), chainAmountText(d, floor), chainDimensionWord(d), chainAmountText(d, floor))
 		}
 		used[d] = runstore.Figure{Amount: max(amount, floor), Floor: floor, Measured: true}
