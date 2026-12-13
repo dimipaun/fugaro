@@ -2715,17 +2715,16 @@ func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) strin
 // that widens whose comments steer a run, at the local or repo layer, or "" for
 // every other write (D4031, R14). Wider is any ID the write adds to what stood
 // before, or allow_public turned on; a key the write removes is judged against
-// the value it falls through to (local, then the published node, for a repo
-// file), and a fall-through that cannot be read refuses, because a guard fails
+// the value it falls through to (the published node), and a fall-through that cannot be read refuses, because a guard fails
 // closed. It reads the documents rather than the mode, so a plain value, an
 // --add and an unset are one rule. The node is read only in an agent session
 // and only when a fall-through value is needed, so the owner's own write makes
 // no new read.
-func settingsFollowupAgentRefusal(ctx context.Context, lc *localcfg.Config, target settingsTarget, key string, old, newData []byte) string {
+func settingsFollowupAgentRefusal(ctx context.Context, lc *localcfg.Config, target settingsTarget, key string, old, newData []byte, aimed, terminal bool) string {
 	if !settingsFollowupKey(key) || (target.layer != settingsLayerLocal && target.layer != settingsLayerRepo) {
 		return ""
 	}
-	if !yamledit.Changed(old, newData) || settingsGateMarker(processTerminal()) == "" {
+	if !yamledit.Changed(old, newData) || settingsGateMarker(terminal) == "" {
 		return ""
 	}
 	isList := key == "followup.trusted"
@@ -2735,7 +2734,7 @@ func settingsFollowupAgentRefusal(ctx context.Context, lc *localcfg.Config, targ
 	before, hadBefore := held(old)
 	after, hasAfter := held(newData)
 	if !hadBefore || !hasAfter {
-		fall, err := settingsFollowupFallThrough(ctx, lc, target.layer, isList)
+		fall, err := settingsFollowupFallThrough(ctx, lc, aimed, isList)
 		if err != nil {
 			return fmt.Sprintf("refusing %s: follow-up trust cannot be read, so this write cannot be judged", safetext.Field(key))
 		}
@@ -2752,17 +2751,15 @@ func settingsFollowupAgentRefusal(ctx context.Context, lc *localcfg.Config, targ
 	return ""
 }
 
-// settingsFollowupFallThrough is the value a layer's key falls through to when
-// its own document states none: the local config for a repo file, and then the
-// published node, whose absence is the registry's default (nobody, false).
-func settingsFollowupFallThrough(ctx context.Context, lc *localcfg.Config, layer string, isList bool) (string, error) {
-	if layer == settingsLayerRepo && lc.Followup != nil {
-		if !isList {
-			return strconv.FormatBool(lc.Followup.AllowPublic), nil
-		}
-		if lc.Followup.Trusted != nil {
-			return strings.Join(lc.Followup.Trusted, ","), nil
-		}
+// settingsFollowupFallThrough is the value a key falls through to when its own
+// document states none: the published node a run reads (D4031, F6), never the
+// local config, whose own block an agent can write in a first step. A write not
+// aimed at the project, or a config with no database URL, names no node, so it
+// is unreadable and the caller refuses; an agent-written FUGARO_CONFIG must not
+// read as "nobody".
+func settingsFollowupFallThrough(ctx context.Context, lc *localcfg.Config, aimed, isList bool) (string, error) {
+	if !aimed || lc == nil || lc.Budget == nil || lc.Budget.RTDBURL == "" {
+		return "", errors.New("no published node")
 	}
 	p, _, err := projectPolicyRead(ctx, lc)
 	if err != nil {
@@ -3106,7 +3103,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	// typed form is cleared above.
 	keep := settingsAgentKeepRefusal(checked.Key, base, checkedNew, mode)
 	if keep == "" {
-		keep = settingsFollowupAgentRefusal(cmd.Context(), lc, target, row.Key, old, newData)
+		keep = settingsFollowupAgentRefusal(cmd.Context(), lc, target, row.Key, old, newData, settingsAimedAtTheProject(sel, lc), settingsWriteOwnTerminal(cmd))
 	}
 	if keep == "" {
 		keep = settingsSamplingRefusal(checked.Key, target, old, newData)
@@ -3294,7 +3291,7 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	// reads the keep refusal here rather than the typed one.
 	keep := settingsAgentKeepRefusal(row.Key, oldValue, "", "unset")
 	if keep == "" {
-		keep = settingsFollowupAgentRefusal(cmd.Context(), lc, target, row.Key, old, newData)
+		keep = settingsFollowupAgentRefusal(cmd.Context(), lc, target, row.Key, old, newData, settingsAimedAtTheProject(sel, lc), settingsWriteOwnTerminal(cmd))
 	}
 	if keep == "" {
 		keep = settingsSamplingRefusal(row.Key, target, old, newData)

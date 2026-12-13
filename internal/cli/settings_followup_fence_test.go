@@ -4,6 +4,7 @@ package cli
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -108,5 +109,43 @@ func TestAgentSessionFollowupNarrowingLands(t *testing.T) {
 	}
 	if got := readFileString(t, repoFile); strings.Contains(got, "allow_public") || strings.Contains(got, "\"2\"") {
 		t.Errorf("a narrowing did not land:\n%s", got)
+	}
+}
+
+func TestAgentSessionFollowupTwoStepLocalThenRepoUnsetRefused(t *testing.T) {
+	_, repoFile := followupFence(t, settingsCloudFollowupNode([]string{"1", "2"}, true), "followup:\n  trusted:\n    - \"1\"\n  allow_public: false\n")
+	// The write lands but reports "saved, not live yet", which is an error value.
+	_, _ = followupFenceWrite(t, "set", "followup.trusted", "--add", "1", "--layer", "local")
+	if !strings.Contains(readFileString(t, filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", "aurora.yaml")), "followup") {
+		t.Fatal("the local narrowing must land")
+	}
+	before := readFileString(t, repoFile)
+	for _, key := range []string{"followup.trusted", "followup.allow_public"} {
+		_, err := followupFenceWrite(t, "unset", key, "--layer", "repo", "--repo", "acme/app")
+		followupFenceRefused(t, err, key)
+	}
+	if readFileString(t, repoFile) != before {
+		t.Error("an unset landed against the local block instead of the node")
+	}
+}
+
+func TestAgentSessionFollowupUnsetWithAgentWrittenConfigRefused(t *testing.T) {
+	f, repoFile := followupFence(t, settingsCloudFollowupNode([]string{"1", "2"}, true), "followup:\n  trusted:\n    - \"1\"\n")
+	path := os.Getenv("FUGARO_CONFIG")
+	var kept []string
+	for _, l := range strings.Split(readFileString(t, path), "\n") {
+		if !strings.HasPrefix(l, "budget:") {
+			kept = append(kept, l)
+		}
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(kept, "\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = f
+	before := readFileString(t, repoFile)
+	_, err := followupFenceWrite(t, "unset", "followup.trusted", "--layer", "repo", "--repo", "acme/app")
+	followupFenceRefused(t, err, "followup.trusted")
+	if readFileString(t, repoFile) != before {
+		t.Error("the unset landed with no node to judge it by")
 	}
 }
