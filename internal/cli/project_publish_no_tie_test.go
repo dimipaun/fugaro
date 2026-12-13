@@ -5,7 +5,7 @@ package cli
 // project_publish_no_tie_test.go is I1's publish half over the state the
 // previous release left: a config that named an account on a repository
 // (`repos.<r>.claude_accounts`) beside the account's own record. That list is
-// the tie the plan removes — it used to WIDEN the account's reach — and T9
+// the tie the plan removes — it added nothing to the account's reach (F10) — and T9
 // folds it away on the next write.
 //
 // The acceptance is one line of the command's output: a publish prints no pair.
@@ -72,7 +72,7 @@ func TestNoTiePublishPrintsNoPairOverTheRetiredList(t *testing.T) {
 	// the node.
 	p := publishedPolicy(t, f)
 	if got := p.Accounts["ops"].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
-		t.Errorf("accounts.ops reads as %v, want the account's own repository alone: the repository's claude_accounts list used to widen this, and the tie is what the plan removes", got)
+		t.Errorf("accounts.ops reads as %v, want the account's own repository alone: the repository's claude_accounts list must add nothing to it", got)
 	}
 }
 
@@ -112,6 +112,7 @@ func TestNoTiePublishDropsTheRetiredListIntoNoReach(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The child may exist (the project's default accounts); it must not name ops.
 	if strings.Contains(string(b), `"ops"`) {
 		t.Errorf("the child at %s admits the account: the repository's own claude_accounts list authors no admission (T2, R1): %s", projectpolicy.PathRepo(slug), b)
 	}

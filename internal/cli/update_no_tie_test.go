@@ -13,8 +13,8 @@ package cli
 // repository (`repos.<r>.claude_accounts`, the list T9 folds away), and a run of
 // the project's repository is in flight across the update.
 //
-// The tie is what used to WIDEN an account's reach from the repositories that
-// named it. This test reads the two halves the owner's rule turns on: the
+// The tie is the repository-level list that named an account; it added nothing
+// the account's own record lacked (F10). This test reads the two halves the owner's rule turns on: the
 // account's own record is the whole of its reach, so the run keeps the account
 // it was launched against — and upgrading is one command that asks the operator
 // nothing about any of it.
@@ -62,8 +62,8 @@ func noTieChild(t *testing.T, r *convergeRig) {
 
 // tieTheAccountToTheRepository writes the previous release's local config: the
 // account's own record, which is what the release behind mirrored onto the node,
-// and the repository that named the account as well — the list that used to
-// widen its reach and that T9 folds away on the next write (D3806).
+// and the repository that named the account as well — the list that added
+// nothing to its reach and that T9 folds away on the next write (D3806).
 //
 // Both halves are the file's own bytes: the file the run reads is the
 // installation's copy under XDG (the rig clears FUGARO_CONFIG), and the second
