@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -238,6 +239,22 @@ func policyValues(p *projectpolicy.Policy) map[string]string {
 	if t := jsonText(p.IssueSync); t != "" {
 		out["issue_sync"] = t
 	}
+	// The follow-up trust block (R3 of docs/project-wide-repo-keys) follows the
+	// same rule: `*config.Followup` is nil for a node that carries no block, and
+	// the block's own members are not pointers — a node that carries the block
+	// states both of them, because the publisher writes `trusted` and
+	// `allow_public` with no omitempty. So the two members are read whenever the
+	// block is there: `false` is the written answer of a node that carries
+	// `allow_public: false`, and the absent default is the nil block, which is
+	// what leaves the row at the file's or the registry's. A `trusted` the
+	// decode left nil is a hand-edited node whose block names no list, which is
+	// that layer writing nothing, exactly as an absent budget list is.
+	if f := p.Followup; f != nil {
+		if f.Trusted != nil {
+			out["followup.trusted"] = strings.Join(f.Trusted, ", ")
+		}
+		out["followup.allow_public"] = strconv.FormatBool(f.AllowPublic)
+	}
 	return out
 }
 
@@ -260,6 +277,37 @@ func policyDriftSet(lc *localcfg.Config, p *projectpolicy.Policy) map[string]boo
 	out := map[string]bool{}
 	for _, d := range policyConfigDrift(lc, p, nil) {
 		out[d.Member] = true
+	}
+	for key := range followupDrift(lc, p) {
+		out[key] = true
+	}
+	return out
+}
+
+// followupDrift is the `followup.*` keys this machine's config states and the
+// published node does not carry (R3 of docs/project-wide-repo-keys): the block a
+// run reads out of the node alone, so a local edit the node does not hold has
+// not reached any run, which is the STATE `unpublished`.
+//
+// The comparison is the JSON both sides spell, as policyConfigDrift's own is: a
+// node that omits a member and a file that states nothing for it are one value,
+// and a written empty list against a node carrying none is the same. A file
+// silent about the whole block keeps the node's (R13, localcfg's rule) and
+// differs in nothing.
+func followupDrift(lc *localcfg.Config, p *projectpolicy.Policy) map[string]bool {
+	if lc == nil || lc.Followup == nil {
+		return nil
+	}
+	var node config.Followup
+	if p != nil && p.Followup != nil {
+		node = *p.Followup
+	}
+	out := map[string]bool{}
+	if jsonText(lc.Followup.Trusted) != jsonText(node.Trusted) {
+		out["followup.trusted"] = true
+	}
+	if lc.Followup.AllowPublic != node.AllowPublic {
+		out["followup.allow_public"] = true
 	}
 	return out
 }
@@ -373,6 +421,14 @@ func settingsCapsKey(key string) bool {
 	return strings.HasPrefix(key, "caps.") || strings.HasPrefix(key, "kill.")
 }
 
+// settingsFollowupKey reports whether a row is one of the follow-up trust block's
+// (R3 of docs/project-wide-repo-keys): the keys a run reads from the repository's
+// own file, then from the project's published node, and never from this machine's
+// config.
+func settingsFollowupKey(key string) bool {
+	return strings.HasPrefix(key, "followup.")
+}
+
 // cloudProjectRow is the cloud half of a project row: the caps rows, the rows
 // only the published node stores, the ceiling keys a level above the file
 // clamps, and the `unpublished` state the comparison sets. The four are one
@@ -382,6 +438,11 @@ func (r *settingsRead) cloudProjectRow(s setting, row settings.Row) setting {
 	switch {
 	case settingsCapsKey(row.Key):
 		s = r.capsRow(s, row)
+	case settingsFollowupKey(row.Key):
+		// The project scope is where the follow-up block has no file of its
+		// own: what a run of this project gets is the node's, or the default
+		// when the node carries nothing (R3).
+		s = r.followupRow(s, row, settings.LayerDefault, "")
 	case settingsPolicyOnlyRow(row):
 		s = r.policyRow(s, row)
 	case row.Merge == settings.Tighten:
@@ -457,6 +518,41 @@ func (r *settingsRead) policyRow(s setting, row settings.Row) setting {
 		return s
 	}
 	s.Value, s.Wins, s.State = v, settings.LayerPolicy, stateOK
+	s.Levels = []level{{Layer: settings.LayerPolicy, Value: v, Outcome: "wins"}}
+	return s
+}
+
+// followupRow decides a `followup.*` row: the block that says whose comments
+// steer a follow-up run (R3 of docs/project-wide-repo-keys). Three stores hold
+// it and this machine's config is not one of them — a run reads the repository's
+// own file, then the project's published node, then the registry's default — so
+// the local file is what `fugaro update` publishes to the node rather than a
+// value a run gets. A local value that differs from the node is therefore the
+// STATE `unpublished`, which is claimed for every key a publish carries
+// (cloudProjectRow) and not decided here.
+//
+// fileWins and fileValue are what the repository's own file answered — the layer
+// the resolution gave the key and the value it resolved — and the project scope
+// passes the default and no value, because no repository file is read there. The
+// node is asked only when the file did not decide: a file that writes the key
+// wins whole, and a file that writes nothing leaves the node's value to stand.
+func (r *settingsRead) followupRow(s setting, row settings.Row, fileWins, fileValue string) setting {
+	if fileWins != settings.LayerDefault {
+		s.Value, s.Wins = fileValue, fileWins
+		s.Levels = []level{{Layer: s.Wins, Value: s.Value, Outcome: "wins"}}
+		return s
+	}
+	v, ok := r.policy.values[row.Key]
+	if !ok {
+		// The node was read and carries nothing: the row keeps the default it
+		// already carries, WINS stays `default`, and nothing claims a level that
+		// set no value. A node that was not read answers the same way, which is
+		// what nodeCeiling does for the ceiling keys: `unread: <reason>` is the
+		// STATE of the rows whose only store the node is (capsRow, policyRow),
+		// and a row that has a file and a default under it keeps its own answer.
+		return s
+	}
+	s.Value, s.Wins = v, settings.LayerPolicy
 	s.Levels = []level{{Layer: settings.LayerPolicy, Value: v, Outcome: "wins"}}
 	return s
 }

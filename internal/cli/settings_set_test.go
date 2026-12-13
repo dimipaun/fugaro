@@ -538,6 +538,49 @@ func TestSettingsSetNamesNoSecondStep(t *testing.T) {
 	}
 }
 
+// TestSettingsSetFollowupLocalOwesPublish: the follow-up block is written at
+// `--layer local` (R3 of docs/project-wide-repo-keys) — the layer the write
+// refused while the rows were repository-only — and that write owes the policy
+// stage, because the published node is where a run reads the block and the node
+// is derived from this machine's config (D2615). The command runs that stage, and
+// a write that leaves it owed says so.
+func TestSettingsSetFollowupLocalOwesPublish(t *testing.T) {
+	_, localPath := settingsWriteHome(t)
+	noTerminal(t)
+
+	out, errOut, err := execute(t, "settings", "set", "followup.trusted", "--add", "625256", "--layer", "local", "--no-apply")
+	if err != nil {
+		t.Fatalf("settings set followup.trusted --add 625256 --layer local: %v\n%s%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "saved, not live yet: "+initflow.Policy+" still owed") {
+		t.Errorf("the local write does not say the stage that publishes it is owed:\n%s", out)
+	}
+	lc, err := localcfg.Load(localPath)
+	if err != nil {
+		t.Fatalf("the file the write left does not load: %v", err)
+	}
+	if lc.Followup == nil || len(lc.Followup.Trusted) != 1 || lc.Followup.Trusted[0] != "625256" {
+		t.Fatalf("after the write the file's followup block = %+v, want trusted [625256]", lc.Followup)
+	}
+
+	// Without --no-apply the command closes on that stage: the command that made
+	// the change is the command that published it.
+	out, errOut, err = execute(t, "settings", "set", "followup.allow_public", "true", "--layer", "local")
+	if err != nil {
+		t.Fatalf("settings set followup.allow_public true --layer local: %v\n%s%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "applied "+initflow.Policy) {
+		t.Errorf("the local write does not end on the stage that publishes it:\n%s", out)
+	}
+	lc, err = localcfg.Load(localPath)
+	if err != nil {
+		t.Fatalf("the file the write left does not load: %v", err)
+	}
+	if lc.Followup == nil || !lc.Followup.AllowPublic {
+		t.Errorf("after the write the file's followup block = %+v, want allow_public true", lc.Followup)
+	}
+}
+
 // TestSettingsSetWritesNothingInTheCloud: the write path edits a local file and
 // opens nothing else. It runs here with no GCP credentials, no Firebase project
 // and no network configured, which a cloud write could not do.
