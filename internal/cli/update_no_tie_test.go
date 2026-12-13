@@ -68,8 +68,9 @@ func noTieChild(t *testing.T, r *convergeRig) {
 // Both halves are the file's own bytes: the file the run reads is the
 // installation's copy under XDG (the rig clears FUGARO_CONFIG), and the second
 // half is the key the parse folds away, which the update counts off the bytes
-// before it parses.
-func tieTheAccountToTheRepository(t *testing.T) {
+// before it parses. It returns the file it wrote, so the test can hold its own
+// assertion to a file that really carried the key.
+func tieTheAccountToTheRepository(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initProjectName+".yaml")
 	b, err := os.ReadFile(path)
@@ -87,6 +88,7 @@ func tieTheAccountToTheRepository(t *testing.T) {
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return cfg
 }
 
 // TestNoTieUpdateConvergesTheTiedInstallation is the acceptance: the
@@ -104,16 +106,23 @@ func tieTheAccountToTheRepository(t *testing.T) {
 func TestNoTieUpdateConvergesTheTiedInstallation(t *testing.T) {
 	r := newConvergeRig(t, noTieNode())
 	noTieChild(t, r)
-	tieTheAccountToTheRepository(t)
+	tied := tieTheAccountToTheRepository(t)
 	run := startRunInFlight(t, r)
 
 	out := convergeOn(t, r, []string{"policy-rules-skew", "repo-plugin-pin"})
 
 	// The tie is gone from the config the run wrote, and what the run says about
-	// it is a statement with the count: no question, and no list of repositories
-	// (D3806, D3803).
+	// it is a statement with the count (D3806). The check is read off the repos
+	// block, because the update writes the file with Config.Marshal: the inline
+	// list the fixture wrote comes back block-styled, so the key is recognisable
+	// only as a line of the repositories, never as the literal the fixture wrote.
+	// The fixture's own bytes are held to carrying the key first, so this
+	// assertion cannot pass over a file that never had it.
 	cfg := readFileString(t, filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fugaro", "projects", initProjectName+".yaml"))
-	if strings.Contains(cfg, "claude_accounts: [ops]") {
+	if !strings.Contains(reposBlock(tied), "claude_accounts") {
+		t.Fatalf("the config the run read names no account on a repository, so the assertion below would hold whatever the update did:\n%s", tied)
+	}
+	if strings.Contains(reposBlock(cfg), "claude_accounts") {
 		t.Errorf("one update left the retired repository-level list in the config:\n%s", cfg)
 	}
 	if !strings.Contains(out, "claude_accounts dropped from 1 repository") {
