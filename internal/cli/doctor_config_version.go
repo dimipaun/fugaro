@@ -1,11 +1,16 @@
 package cli
 
 import (
+	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/updatecheck"
+	"github.com/dimipaun/fugaro/internal/versionstamp"
 )
 
 // doctor_config_version.go is CV2 of docs/ground-rules (D3423): the notice a
@@ -14,17 +19,23 @@ import (
 //
 // config.SupportedVersions records, per version, the release that began that
 // window (CV1, D3422). Through the whole window the file still reads — the
-// loader lifts it in memory — so this is a notice on both surfaces and never a
-// refusal: nothing is written, nothing is stopped, and the version line is the
-// repository's own edit, which spec §1 lets an agent PR bump opportunistically.
-// What the notice heads off is the release after the window, which may refuse
-// the version by its own ruling (D3423).
+// loader lifts it in memory — so this is a notice on all three surfaces and
+// never a refusal: nothing is written, nothing is stopped, and the version line
+// is the repository's own edit, which spec §1 lets an agent PR bump
+// opportunistically. What the notice heads off is the release after the window,
+// which may refuse the version by its own ruling (D3423).
 //
 // It reads the views C1's reader handed the run, as the notices beside it do
 // (repo_notices.go for U6a's two dead values, claude_gate.go for KS20's
 // finding), and it keeps their shape: one line per repository, and the same
-// sentence from `doctor` and from `fugaro update`, so a person who reads the
-// one and then runs the other meets it twice.
+// sentence from `doctor`, from `fugaro update` and from `validate`, so a person
+// who reads the one and then runs another meets it twice.
+//
+// The line waits for the installation (R7): it prints only once the required-CLI
+// stamp has reached the release that opened the window, because the readers that
+// must understand version 2 — the credentials service, the Cloud Build render —
+// are at that release only after `fugaro update` of it has run. A version-1
+// file reads either way, so waiting costs nothing.
 
 // repoYAMLVersionCheckID is doctor's row, and repoYAMLVersionStep the name the
 // update's notice is reported under (claude_gate.go's own naming).
@@ -57,12 +68,50 @@ func noticeTargetVersion() int {
 	return config.SupportedVersions[len(config.SupportedVersions)-1].Number
 }
 
-// configVersionNotice is the one line both surfaces print for one repository:
-// the file, the version as the branch wrote it, the release the window began
-// in, and the edit that takes the file out of it.
+// configVersionNotice is the one line all three surfaces print for one
+// repository: the file, the version as the branch wrote it, and the edit that
+// takes the file out of its window — the shape version 2 wants, where a
+// workflow's command is a list.
 func configVersionNotice(v config.Version) string {
-	return fmt.Sprintf("%s: version %d is deprecated since %s; migrate the file and set version: %d",
-		repoNoticeYAMLFile, v.Number, v.DeprecatedIn, noticeTargetVersion())
+	return fmt.Sprintf("%s is version %d: write version: %d, commands as lists (build: [make])",
+		repoNoticeYAMLFile, v.Number, noticeTargetVersion())
+}
+
+// noticeWindowOpen is R7's gate: whether the installation's required CLI has
+// reached the release that opened v's window. The notice urges a repository
+// onto the version this release reads, and the readers that must understand
+// that version are at this release only once `fugaro update` of it has run,
+// which is exactly the fact the required-CLI stamp records. A stamp that is not
+// there, or that stands below the window's release, keeps the notice quiet: a
+// version-1 file reads either way, so nothing is lost by waiting.
+func noticeWindowOpen(v config.Version, res versionstamp.Result) bool {
+	return res.Found && !updatecheck.Newer(v.DeprecatedIn, res.Stamp.Min)
+}
+
+// noticeStamp reads the installation's required-CLI stamp through the fence's
+// own seam and reader (newStampSource, stampOpen), so the notice and the fence
+// agree on the release the installation requires. Every failure — no local
+// config, no database, an unreachable or undecodable node — is the zero Result,
+// which leaves the notice quiet: R7 makes it wait, and the notice is advisory,
+// so it never refuses a command and reports no read of its own.
+//
+// offline builds the reader with no client, as the fence does under --offline
+// (cliBelowRequiredCheck): the answer comes from this machine's stamp cache and
+// from nowhere else.
+func noticeStamp(ctx context.Context, lc *localcfg.Config, offline bool) versionstamp.Result {
+	if lc == nil || lc.Budget == nil || lc.Budget.RTDBURL == "" {
+		return versionstamp.Result{}
+	}
+	opts := versionstamp.Options{Open: stampOpen, Getenv: os.Getenv}
+	if offline {
+		opts = versionstamp.Options{Getenv: os.Getenv}
+	}
+	res, err := newStampSource(opts).Required(ctx, versionstamp.Query{
+		URL: lc.Budget.RTDBURL, NoAuth: lc.Endpoints.NoAuth, Now: budgetNow()})
+	if err != nil {
+		return versionstamp.Result{}
+	}
+	return res
 }
 
 // configVersionNoticeLine is the line one view earns, reading the version out
@@ -70,9 +119,10 @@ func configVersionNotice(v config.Version) string {
 // the only place the version it was written at survives the loader's lift. A
 // repository the reader could not read earns none — its own unread line is
 // where that is said — and neither does one whose file writes a version no
-// window covers, whether because it is this release's or because it is newer
-// (a newer file is the loader's one-line refusal, which speaks for it).
-func configVersionNoticeLine(v repoView) (string, bool) {
+// window covers, whether because it is this release's or because it is newer (a
+// newer file is the loader's one-line refusal, which speaks for it), nor one
+// whose window the installation has not reached (noticeWindowOpen).
+func configVersionNoticeLine(v repoView, stamp versionstamp.Result) (string, bool) {
 	if !v.Read() {
 		return "", false
 	}
@@ -81,7 +131,7 @@ func configVersionNoticeLine(v repoView) (string, bool) {
 		return "", false
 	}
 	dep, ok := deprecatedVersion(n)
-	if !ok {
+	if !ok || !noticeWindowOpen(dep, stamp) {
 		return "", false
 	}
 	return configVersionNotice(dep), true
@@ -89,14 +139,30 @@ func configVersionNoticeLine(v repoView) (string, bool) {
 
 // configVersionNoticeLines is that line for every repository of the views
 // inside a window, in the views' own order (C1 keeps it canonical).
-func configVersionNoticeLines(views []repoView) []initflow.RepoLine {
+func configVersionNoticeLines(views []repoView, stamp versionstamp.Result) []initflow.RepoLine {
 	var out []initflow.RepoLine
 	for _, v := range views {
-		if line, ok := configVersionNoticeLine(v); ok {
+		if line, ok := configVersionNoticeLine(v, stamp); ok {
 			out = append(out, newRepoLine(v.Repo, initflow.RepoNeedsYou, line))
 		}
 	}
 	return out
+}
+
+// configVersionWarning is validate's half: the line the one file it was handed
+// earns while its window is open, as the warning validate prints for that file.
+// There is no repository name — validate judges one file — and the gate is the
+// same one the other two surfaces put on it (noticeWindowOpen).
+func configVersionWarning(ctx context.Context, lc *localcfg.Config, data []byte, offline bool) []config.Problem {
+	n, ok := config.VersionOf(data)
+	if !ok {
+		return nil
+	}
+	dep, ok := deprecatedVersion(n)
+	if !ok || !noticeWindowOpen(dep, noticeStamp(ctx, lc, offline)) {
+		return nil
+	}
+	return []config.Problem{{Message: configVersionNotice(dep)}}
 }
 
 // noticeConfigVersions is the update's half: one line per repository whose
@@ -109,8 +175,8 @@ func configVersionNoticeLines(views []repoView) []initflow.RepoLine {
 // fails the update (CLAUDE.md's HARD RULE): nothing here is written and nothing
 // is stopped, so a repository nobody could read and a version no window covers
 // are both silence rather than a reason to stop an upgrade.
-func (e *initEngine) noticeConfigVersions(views []repoView) {
-	lines := configVersionNoticeLines(views)
+func (e *initEngine) noticeConfigVersions(ctx context.Context, views []repoView) {
+	lines := configVersionNoticeLines(views, noticeStamp(ctx, e.lc, false))
 	if len(lines) == 0 {
 		return
 	}
@@ -127,8 +193,8 @@ func (e *initEngine) noticeConfigVersions(views []repoView) {
 // A warning and not a measurement, as the row beside it is: the file reads
 // today and the release after the window refuses it, so this is work a person
 // does rather than a fact doctor read.
-func doctorConfigVersionChecks(views []repoView) []doctorCheck {
-	lines := configVersionNoticeLines(views)
+func doctorConfigVersionChecks(ctx context.Context, lc *localcfg.Config, views []repoView) []doctorCheck {
+	lines := configVersionNoticeLines(views, noticeStamp(ctx, lc, false))
 	if len(lines) == 0 {
 		return nil
 	}

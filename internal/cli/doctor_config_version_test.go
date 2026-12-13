@@ -1,61 +1,130 @@
 package cli
 
 //fugaro:labels doctor
+//fugaro:labels update
+//fugaro:labels validate
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
+	"github.com/dimipaun/fugaro/internal/localcfg"
+	"github.com/dimipaun/fugaro/internal/versionstamp"
 )
 
 // doctor_config_version_test.go is CV2's tests (D3423): the deprecation notice
-// both surfaces print for a fugaro.yaml written at a version inside its window.
+// all three surfaces print for a fugaro.yaml written at a version inside its
+// window — `doctor`'s row, `fugaro update`'s line, and `validate`'s warning.
 //
-// The table is CV1's own (config.SupportedVersions), and today it holds one
-// version, which is current: no window is open, so the release prints nothing
-// and no test could see a notice at all. deprecateV1 stands in the table a
-// release that opens one has — v1 in its window, v2 the version this release
-// reads — and both halves are checked against it: what the release does today
-// (silence) and what it does the day a window opens.
+// The table is CV1's own (config.SupportedVersions), and this release opens
+// version 1's window in it (T7, R8): a version-1 file earns the notice, and a
+// version-2 one does not. The notice waits for the installation (R7): it prints
+// only once the required-CLI stamp has reached the release that opened the
+// window, which stampAnswers drives without a database.
 
-// v1Window is the table the release that opens v1's deprecation window holds:
-// v1 deprecated in v0.42.0, v2 the version this release reads and writes.
-var v1Window = []config.Version{
-	{Number: 1, DeprecatedIn: "v0.42.0"},
-	{Number: 2},
+// v1Deprecation is the release this release's table records as the one that
+// opened version 1's window, read once so every assertion names the same
+// release the notice waits for.
+func v1Deprecation() string {
+	v, _ := deprecatedVersion(1)
+	return v.DeprecatedIn
 }
 
-// deprecateVersions stands a table in for the release's own and puts it back
-// when the test ends: the notice reads SupportedVersions, so a test that wants
-// a window has to write one.
-func deprecateVersions(t *testing.T, vs ...config.Version) {
+// v1Notice is the one line all three surfaces print for a version-1 file.
+func v1Notice() string {
+	v, _ := deprecatedVersion(1)
+	return configVersionNotice(v)
+}
+
+// stampAnswers points the notice's stamp seam at one answer, so a test drives
+// the gate (R7) with no database: the reader the notice builds — for any
+// surface — returns exactly this.
+func stampAnswers(t *testing.T, min string) {
 	t.Helper()
-	old := config.SupportedVersions
-	t.Cleanup(func() { config.SupportedVersions = old })
-	config.SupportedVersions = vs
+	was := newStampSource
+	newStampSource = func(versionstamp.Options) versionstamp.Source { return fixedStamp{min: min} }
+	t.Cleanup(func() { newStampSource = was })
 }
 
-// TestDoctorNamesDeprecatedVersion: a repository whose default branch is
-// written at a version inside its deprecation window earns one row from doctor
-// naming the file and the version, with the migration as its fix — and the same
-// release prints no row at all today, whose one version is current (CV1's table
-// is inert, and the notice with it).
+// fixedStamp is one answered stamp: found at min, from the database.
+type fixedStamp struct{ min string }
+
+func (s fixedStamp) Required(context.Context, versionstamp.Query) (versionstamp.Result, error) {
+	return versionstamp.Result{Found: true, Origin: versionstamp.OriginDatabase,
+		Stamp: versionstamp.Stamp{Schema: versionstamp.SchemaVersion, Min: s.min}}, nil
+}
+
+// projectWithBudget writes aurora's project config with a Realtime Database, so
+// the notice has one to read the required-CLI stamp from.
+func projectWithBudget(t *testing.T) {
+	t.Helper()
+	path := writeProject(t, "aurora", "proj-1234")
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("budget: { mode: enforce, per_run_usd: 5, rtdb_url: https://aurora-default-rtdb.firebaseio.com }\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestConfigVersionNoticeNamesCommandLists: the line names the file, the version
+// as the branch wrote it, the version to write, and the change that version 2
+// makes — a workflow's commands as lists — in one sentence under 140
+// characters.
+func TestConfigVersionNoticeNamesCommandLists(t *testing.T) {
+	line := v1Notice()
+	for _, want := range []string{repoNoticeYAMLFile, "version 1", "version: 2", "commands as lists"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("the notice does not name %q: %q", want, line)
+		}
+	}
+	if len(line) >= 140 {
+		t.Errorf("the notice is %d characters, and a line a person reads is under 140: %q", len(line), line)
+	}
+}
+
+// TestConfigVersionNoticeWaitsForStamp: the notice prints only once the
+// installation's required CLI has reached the release that opened the window
+// (R7) — below it, a version-1 file earns no row; at it and above, one.
+func TestConfigVersionNoticeWaitsForStamp(t *testing.T) {
+	for name, tc := range map[string]struct {
+		min  string
+		want bool
+	}{
+		"below this release": {min: "0.39.2"},
+		"at this release":    {min: v1Deprecation(), want: true},
+		"above this release": {min: "0.41.0", want: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _ = doctorPolicyRig(t, nil, "")
+			root := repoCheckout(t, githubOrigin, refreshYAML)
+			t.Chdir(root)
+			stampAnswers(t, tc.min)
+			_, ok := repoNoticeDoctorChecks(t, root)[repoYAMLVersionCheckID]
+			if ok != tc.want {
+				t.Errorf("with the required CLI at %s, the version-1 notice fired=%v, want %v", tc.min, ok, tc.want)
+			}
+		})
+	}
+}
+
+// TestDoctorNamesDeprecatedVersion: a repository whose default branch is written
+// at version 1 earns one row from doctor naming the file and the version, with
+// the migration as its fix — and a version-2 file, which is current, earns none.
 func TestDoctorNamesDeprecatedVersion(t *testing.T) {
-	_ = newDoctorRig(t)
+	_, _ = doctorPolicyRig(t, nil, "")
 	root := repoCheckout(t, githubOrigin, refreshYAML)
 	t.Chdir(root)
+	stampAnswers(t, v1Deprecation())
 
-	// Today's table: one version, current. The window is what the notice reads,
-	// so a release whose only version is current says nothing about any file —
-	// this is the half that makes the check inert until a window opens.
-	if c, ok := repoNoticeDoctorChecks(t, root)[repoYAMLVersionCheckID]; ok {
-		t.Errorf("doctor reports %s = %+v on a release whose only version is current: %s writes version %d, and nothing is deprecated", repoYAMLVersionCheckID, c, repoNoticeYAMLFile, config.CurrentVersion)
-	}
-
-	deprecateVersions(t, v1Window...)
 	checks := repoNoticeDoctorChecks(t, root)
 	c, ok := checks[repoYAMLVersionCheckID]
 	if !ok {
@@ -67,13 +136,13 @@ func TestDoctorNamesDeprecatedVersion(t *testing.T) {
 	if c.Severity != "warning" || c.Class != doctorClassActionable {
 		t.Errorf("%s is %q/%q, want a warning in the actionable class: the file reads today and the release after the window refuses it", repoYAMLVersionCheckID, c.Severity, c.Class)
 	}
-	// The one sentence the update prints for the same repository, verbatim:
-	// U6a's rule, read for the notice beside its two.
-	want := "acme/app: " + configVersionNotice(v1Window[0])
+	// The one sentence the update and validate print for the same file,
+	// verbatim: U6a's rule, read for the notice beside its two.
+	want := "acme/app: " + v1Notice()
 	if !strings.Contains(c.Problem, want) {
 		t.Errorf("%s does not carry the line `fugaro update` prints, %q:\n%s", repoYAMLVersionCheckID, want, c.Problem)
 	}
-	for _, what := range []string{repoNoticeYAMLFile, "version 1", "since v0.42.0"} {
+	for _, what := range []string{repoNoticeYAMLFile, "version 1", "version: 2", "commands as lists"} {
 		if !strings.Contains(c.Problem, what) {
 			t.Errorf("%s does not name %q:\n%s", repoYAMLVersionCheckID, what, c.Problem)
 		}
@@ -86,25 +155,54 @@ func TestDoctorNamesDeprecatedVersion(t *testing.T) {
 	if got := convergeRead(t, filepath.Join(root, repoNoticeYAMLFile)); got != refreshYAML {
 		t.Errorf("%s after doctor:\n%s\nwant it left as the repository committed it", repoNoticeYAMLFile, got)
 	}
+
+	// A version-2 file is current and earns nothing: the window covers only the
+	// version the table marks deprecated.
+	v2 := "version: 2\nproject: aurora\ngit: { provider: github }\nagent: { auth: oauth }\nworkflows:\n" +
+		"  app: { commands: { build: [sh build.sh], test: [sh test.sh] } }\n"
+	root2 := repoCheckout(t, githubOrigin, v2)
+	t.Chdir(root2)
+	if c, ok := repoNoticeDoctorChecks(t, root2)[repoYAMLVersionCheckID]; ok {
+		t.Errorf("doctor reports %s = %+v on a version-2 file, whose version is current", repoYAMLVersionCheckID, c)
+	}
 }
 
-// TestUpdateNamesDeprecatedVersion: the other surface, off the update's own
-// step over the same views (noticeRepoValues). The line is the one doctor's row
-// carries, and the run writes nothing.
+// TestUpdateNamesDeprecatedVersion: the other surface, off the update's own step
+// over the same views (noticeRepoValues). The line is the one doctor's row and
+// validate's warning carry, and the run writes nothing.
 func TestUpdateNamesDeprecatedVersion(t *testing.T) {
-	deprecateVersions(t, v1Window...)
 	root := repoCheckout(t, githubOrigin, refreshYAML)
 	t.Chdir(root)
 	e, out := checkoutEngine(t, nil)
+	e.lc.Budget = &localcfg.Budget{RTDBURL: "https://example.invalid/"}
+	stampAnswers(t, v1Deprecation())
 
-	e.noticeRepoValues(theUpdateLeavesTheRemoval(t.Context()))
+	e.noticeRepoValues(t.Context())
 
 	seen := out.String()
-	want := "acme/app: " + string(initflow.RepoNeedsYou) + ": " + configVersionNotice(v1Window[0])
+	want := "acme/app: " + string(initflow.RepoNeedsYou) + ": " + v1Notice()
 	if !strings.Contains(seen, want) {
 		t.Fatalf("the run printed no deprecation notice, want %q:\n%s", want, seen)
 	}
 	if got := convergeRead(t, filepath.Join(root, repoNoticeYAMLFile)); got != refreshYAML {
 		t.Errorf("%s after the step:\n%s\nwant it left exactly as the release behind wrote it", repoNoticeYAMLFile, got)
+	}
+}
+
+// TestValidateNamesVersion1: validate's half — the same line, as a warning on
+// stderr, while the file still validates (a version inside its window reads).
+func TestValidateNamesVersion1(t *testing.T) {
+	isolateProjects(t, t.TempDir())
+	projectWithBudget(t)
+	path := writeConfig(t, strings.Replace(cliPinnedYAML, "project: aurora\n", "project: aurora\ngcp_project: proj-1234\n", 1))
+	stampAnswers(t, v1Deprecation())
+
+	out, errOut, err := execute(t, "validate", path)
+	if err != nil {
+		t.Fatalf("validate refused a version-1 file:\n%s%s", out, errOut)
+	}
+	want := "warning: " + v1Notice()
+	if !strings.Contains(errOut, want) {
+		t.Errorf("validate printed no version-1 notice, want %q:\n%s", want, errOut)
 	}
 }

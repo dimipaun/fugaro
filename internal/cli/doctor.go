@@ -625,7 +625,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	o.Checks = append(o.Checks, doctorRepoNoticeChecks(repoViews)...)
 	// And the version a default branch still writes its fugaro.yaml at, while
 	// the window that version is inside is open (CV2, D3423), off the same read.
-	o.Checks = append(o.Checks, doctorConfigVersionChecks(repoViews)...)
+	o.Checks = append(o.Checks, doctorConfigVersionChecks(ctx, lc, repoViews)...)
 	o.Checks = append(o.Checks, doctorClaudeGateChecks(lc, repoViews)...)
 	o.Checks = append(o.Checks, doctorRepoAccountChecks(lc)...)
 	// And the reach of each account the config names, which is the other half of
