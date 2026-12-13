@@ -20,14 +20,17 @@
 #   And T2's project layer rule: a version-2 layer whose profile commands are
 #   lists is accepted, and a version-2 layer that writes a string is refused.
 #
-# Every step calls the installed `fugaro` read-only or on its own scratch
-# documents; the check launches NO run and spends nothing. It runs the command
-# each document's `test` resolves to — `fugaro config show --json` reads the
-# joined text the loader hands a run, and the check runs exactly that text
-# through `sh`, which is the command a run's `fugaro verify test` executes. What
-# it does not do is launch a real run of your repository, so a repository whose
-# own `test` needs a cloud, a credential or a model is not exercised here: that
-# is the owner's own run, left as a step in the register.
+# Every step but step 5 calls the installed `fugaro` read-only or on its own
+# scratch documents, and spends nothing. It runs the command each document's
+# `test` resolves to — `fugaro config show --json` reads the joined text the
+# loader hands a run, and the check runs exactly that text through `sh`, which is
+# the command a run's `fugaro verify test` executes — so a repository whose own
+# `test` needs a cloud, a credential or a model is not exercised here: that is
+# the owner's own run, left as a step in the register. Step 5 is the exception:
+# it ATTEMPTS A LAUNCH with your `--old-cli` binary against a scratch version-2
+# repository, which a pre-release binary refuses. A binary that reads version 2
+# would launch a real paid run, so the check refuses one that reports the
+# installed CLI's version.
 #
 # What it reads, in this order:
 #
@@ -60,9 +63,14 @@
 #             CHECK1120_DRY_RUN and CHECK1120_KEEP_SCRATCH.
 # Where:      the installation and project you name, and NOWHERE else. Run it on
 #             an installation you may upgrade, never `belong`.
-# Costs:      It launches NO run and calls no model. Its only write is the
-#             `fugaro update` of step 1 — the one you run anyway, and idempotent
-#             — in the checkout you name; every other call is a read.
+# Costs:      It launches no run itself, with one exception: step 5 ATTEMPTS A
+#             LAUNCH with the `--old-cli` binary, which a pre-release binary
+#             refuses before anything is charged. A mis-supplied `--old-cli` —
+#             the installed CLI itself, or a build that reads version 2 — WOULD
+#             launch a real paid run, so the check refuses one that reports the
+#             installed CLI's version. Its one write is the `fugaro update` of
+#             step 1 — the one you run anyway, and idempotent — in the checkout
+#             you name; every other call is a read.
 # Runs:       by YOU. No agent runs any step of it — the check refuses to start
 #             in a coding agent's session (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT,
 #             CLAUDE_CODE_REMOTE, CURSOR_AGENT, AI_AGENT) — and its own test
@@ -199,7 +207,7 @@ restore() {
   fi
   local where
   if [ "$SCRATCH_REMOVED" = yes ]; then where="is gone"; else where="is kept at $SCRATCH"; fi
-  RESTORE_NOTE="nothing of yours was created and nothing of yours was edited: the check loads its own scratch documents and runs them through sh. It ran \`fugaro update\` once against your installation (step 1), the update you run anyway and idempotent, and every other call is a read. The scratch directory $where"
+  RESTORE_NOTE="nothing of yours was created and nothing of yours was edited: the check loads its own scratch documents and runs them through sh. It ran \`fugaro update\` once against your installation (step 1), the update you run anyway and idempotent, it attempted one launch with your --old-cli binary (step 5) that a pre-release binary refuses before anything is charged, and every other call is a read. The scratch directory $where"
 }
 
 cleanup() {
@@ -376,19 +384,27 @@ sys.exit(3)
 PY
 }
 
-scratch_repo() { # scratch_repo <dir> <version> <file>
+scratch_repo() { # scratch_repo <dir> <file>
   mkdir -p "$1"
   git -C "$1" init -q 2>/dev/null
-  cp "$3" "$1/fugaro.yaml"
+  cp "$2" "$1/fugaro.yaml"
 }
 
+# The scratch documents are complete enough for the real loader: a version-2 file
+# writes every command it has as a list, and both versions carry the git provider
+# and the gcp_project the layer below matches on, so `fugaro config show` and
+# `fugaro validate --project-layer` read them rather than refusing them.
 v1_yaml() {
   cat >"$SCRATCH/v1.yaml" <<'YAML'
 version: 1
 project: check1120
+gcp_project: check1120-live
+git:
+  provider: github
 workflows:
   w:
     commands:
+      build: echo BUILD
       test: echo V1
 YAML
 }
@@ -397,9 +413,13 @@ v2_list_yaml() {
   cat >"$SCRATCH/v2-list.yaml" <<'YAML'
 version: 2
 project: check1120
+gcp_project: check1120-live
+git:
+  provider: github
 workflows:
   w:
     commands:
+      build: [echo BUILD]
       test:
         - echo ONE
         - echo TWO
@@ -411,9 +431,13 @@ v2_stop_yaml() {
   cat >"$SCRATCH/v2-stop.yaml" <<'YAML'
 version: 2
 project: check1120
+gcp_project: check1120-live
+git:
+  provider: github
 workflows:
   w:
     commands:
+      build: [echo BUILD]
       test:
         - set -e; false
         - echo THREE
@@ -430,7 +454,7 @@ run_joined() { # run_joined <dir> <outfile> -> exit of the joined command
 
 step_v1_unchanged() {
   v1_yaml
-  scratch_repo "$SCRATCH/v1" 1 "$SCRATCH/v1.yaml"
+  scratch_repo "$SCRATCH/v1" "$SCRATCH/v1.yaml"
   local rc=0
   run_joined "$SCRATCH/v1" v1 "$SCRATCH/v1.out" || rc=$?
   if [ "$rc" = 90 ] || [ "$rc" = 91 ]; then
@@ -450,7 +474,7 @@ step_v1_unchanged() {
 
 step_v2_list() {
   v2_list_yaml
-  scratch_repo "$SCRATCH/v2-list" 2 "$SCRATCH/v2-list.yaml"
+  scratch_repo "$SCRATCH/v2-list" "$SCRATCH/v2-list.yaml"
   local rc=0
   run_joined "$SCRATCH/v2-list" v2-list "$SCRATCH/v2-list.out" || rc=$?
   if [ "$rc" = 90 ] || [ "$rc" = 91 ]; then
@@ -470,7 +494,7 @@ step_v2_list() {
 
 step_v2_stop() {
   v2_stop_yaml
-  scratch_repo "$SCRATCH/v2-stop" 2 "$SCRATCH/v2-stop.yaml"
+  scratch_repo "$SCRATCH/v2-stop" "$SCRATCH/v2-stop.yaml"
   local rc=0
   run_joined "$SCRATCH/v2-stop" v2-stop "$SCRATCH/v2-stop.out" || rc=$?
   if [ "$rc" = 90 ] || [ "$rc" = 91 ]; then
@@ -540,8 +564,22 @@ step_old_cli() {
     return 0
   fi
   [ -x "$OLD_CLI" ] || stop "--old-cli names $OLD_CLI, and that is not an executable"
+  # This step ATTEMPTS A LAUNCH, so the binary must really be from before the
+  # release: one that reads version 2 (this installation's own CLI, most likely
+  # by a mistyped --old-cli) would accept the file and launch a real paid run.
+  # Its own `version` is the one cheap way to tell them apart, and a binary that
+  # does not answer is not one this check will launch with.
+  local ovf="$SCRATCH/old-version.txt" orc=0
+  "$OLD_CLI" version >"$ovf" 2>/dev/null || orc=$?
+  [ "$orc" = 0 ] && [ -s "$ovf" ] ||
+    stop "--old-cli names $OLD_CLI, and it did not answer \`version\`, so this check cannot tell it from the installed CLI and will not attempt a launch with it: pass a fugaro binary from before the release"
+  local oversion
+  oversion=$(head -n1 "$ovf")
+  if [ -n "$CLI_VERSION" ] && [ "$oversion" = "$CLI_VERSION" ]; then
+    stop "--old-cli names $OLD_CLI, and it reports the installed CLI's own version ($oversion): it reads version 2 and would launch a real paid run. Pass a binary from before the release"
+  fi
   v2_list_yaml
-  scratch_repo "$SCRATCH/v2-old" 2 "$SCRATCH/v2-list.yaml"
+  scratch_repo "$SCRATCH/v2-old" "$SCRATCH/v2-list.yaml"
   git -C "$SCRATCH/v2-old" remote add origin "git@github.com:acme/check1120.git" 2>/dev/null || true
   printf '# Task: check 1120\n\nlaunch probe\n' >"$SCRATCH/task.md"
   local rc=0
@@ -575,8 +613,13 @@ Check 1120 — workflow commands as lists at fugaro.yaml version 2. This would:
      a string, in --checkout (T2);
   7. with --old-cli, run that binary against a scratch version-2 checkout and
      check it refuses with the `brew upgrade` line (step 5).
-It launches NO run and calls no model. Its one write is the `fugaro update` of
-step 1, in --checkout, the update you run anyway. Nothing of yours is edited.
+It launches no run but one: step 7 ATTEMPTS A LAUNCH with your --old-cli binary
+against a scratch version-2 repository, which a pre-release binary refuses
+before anything is charged. A binary that reads version 2 — the installed CLI
+itself, most likely by a mistyped --old-cli — WOULD launch a real paid run, so
+the check refuses one that reports the installed CLI's version. Its one write is
+the `fugaro update` of step 1, in --checkout, the update you run anyway.
+Nothing of yours is edited.
 PLAN
 }
 

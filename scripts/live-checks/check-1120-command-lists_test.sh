@@ -13,9 +13,11 @@
 # stop there, and does a pre-release binary refuse a version-2 file. So the cases
 # that matter are the ones where a reading is bent: a surface that stays silent,
 # a version-1 command that fails, a loader whose join runs only the first item
-# and one that does not stop, a good layer this CLI refuses, and a pre-release
-# binary that accepts the file instead of refusing it. A checkout that is not a
-# work tree, a project naming belong, and an agent's session are STOPs.
+# and one that does not stop, a good layer this CLI refuses, a pre-release binary
+# that accepts the file instead of refusing it, and a --old-cli that is really
+# the installed CLI (or that answers nothing), which step 5 must refuse before it
+# attempts a launch. A checkout that is not a work tree, a project naming belong,
+# and an agent's session are STOPs.
 #
 # Usage: bash scripts/live-checks/check-1120-command-lists_test.sh
 set -euo pipefail
@@ -110,10 +112,19 @@ chmod +x "$fakebin/fugaro"
 # A pre-release binary: by default it refuses the version-2 file exactly as the
 # release before the one that reads version 2 does; OLD1120_ACCEPTS=yes bends it
 # into a binary that launches anyway, which the check must not read as a refusal.
+# It answers `version` with OLD1120_VERSION (0.39.1, from before the release) so
+# the check's guard can tell it from the installed CLI; `none` makes it answer
+# nothing, and OLD1120_VERSION=0.40.0 makes it report the installed CLI's own
+# version — the mistyped `--old-cli` the guard exists to catch.
 cat >"$fakebin/oldfugaro" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'oldfugaro %s (in %s)\n' "$*" "$PWD" >>"${FAKE1120_LOG:?}"
+if [ "${1:-}" = version ]; then
+  if [ "${OLD1120_VERSION:-0.39.1}" = none ]; then exit 1; fi
+  printf '%s\n' "${OLD1120_VERSION:-0.39.1}"
+  exit 0
+fi
 if [ "${OLD1120_ACCEPTS:-}" = yes ]; then
   printf 'launched a run\n'
   exit 0
@@ -208,7 +219,7 @@ run1120_raw() { # run1120_raw <args...>
   out=$(env -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_REMOTE \
     -u CURSOR_AGENT -u AI_AGENT \
     PATH="$fakebin:$PATH" FAKE1120_LOG="${CALLS:-/dev/null}" FAKE1120_DIR="${answers:-$work}" \
-    OLD1120_ACCEPTS="${OLD1120_ACCEPTS:-}" \
+    OLD1120_ACCEPTS="${OLD1120_ACCEPTS:-}" OLD1120_VERSION="${OLD1120_VERSION:-}" \
     XDG_CONFIG_HOME="$confighome" \
     bash "$script" "$@" 2>"$work/err") || status=$?
   err=$(cat "$work/err")
@@ -316,6 +327,24 @@ test_an_old_cli_that_accepts_is_a_finding() {
   expect_row "$out" old-cli FAIL "step 5"
 }
 
+test_an_old_cli_that_is_the_installed_cli_is_refused() {
+  case_dir oldcurrent 1
+  # The installed CLI is 0.40.0 (case_dir), so a binary reporting it reads
+  # version 2: step 5 would launch a real paid run with it, and the check must
+  # stop before it does.
+  OLD1120_VERSION=0.40.0 run1120
+  expect_status "$status" 2 "a --old-cli reporting the installed CLI's version stops the check"
+  expect_contains "$err" "installed CLI's own version" "the stop names what it caught"
+  if grep -q '^oldfugaro run ' "$CALLS"; then fail "an unguarded --old-cli was launched"; fi
+}
+
+test_an_old_cli_that_does_not_answer_is_refused() {
+  case_dir oldsilent 1
+  OLD1120_VERSION=none run1120
+  expect_status "$status" 2 "an --old-cli that does not answer version stops the check"
+  expect_contains "$err" "did not answer" "the stop names the silence"
+}
+
 test_an_old_cli_left_out_is_not_measured() {
   case_dir noold 1
   run1120_raw --checkout "$checkout"
@@ -405,6 +434,8 @@ t test_a_join_that_runs_only_the_first_item_is_a_finding
 t test_a_join_that_does_not_stop_is_a_finding
 t test_a_refused_good_layer_is_a_finding
 t test_an_old_cli_that_accepts_is_a_finding
+t test_an_old_cli_that_is_the_installed_cli_is_refused
+t test_an_old_cli_that_does_not_answer_is_refused
 t test_an_old_cli_left_out_is_not_measured
 t test_an_agent_session_is_refused
 t test_xtrace_is_refused
