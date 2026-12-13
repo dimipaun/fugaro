@@ -35,7 +35,7 @@ The two keys are mutually exclusive. `fugaro validate` checks only that `needs:`
 
 ## Examples that validate
 
-The names are examples (`project: acme` stands for the name `fugaro config example` printed). Each example is the shape to write from your own evidence; don't copy one's commands.
+The names are examples (`project: acme` stands for the name `fugaro config example` printed). Each example is the shape to write from your own evidence; don't copy one's commands. Every one is `version: 2`, each `commands.*` key a list of lines; a version-1 file writes each item as a plain string.
 
 A web workflow that runs a catalog entry by name:
 
