@@ -208,7 +208,7 @@ func TestDocsCheck180StatesWhatOnlyATokenSettles(t *testing.T) {
 		// The store, and the allow-list behind it: accepted here is what says
 		// the local config's `project_secrets.bitbucket-token` entry names the
 		// repositories the token is meant for.
-		"`fugaro secrets set bitbucket-token --project-wide < <token-file>`",
+		"`fugaro creds set bitbucket-token < <token-file>`",
 		// U1: the clone and the push, with the username Bitbucket's own
 		// documentation gives for a token.
 		"`x-token-auth`",
