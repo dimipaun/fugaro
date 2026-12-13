@@ -1532,7 +1532,7 @@ func TestProjectLayerSecurityDecodesStrictly(t *testing.T) {
 		{"an unknown key of a row", "security:\n  patterns:\n    - { name: deploy, match: \"deploy/**\", category: targets, mode: pro }\n", "field mode not found"},
 		{"a category outside the vocabulary", "security:\n  patterns:\n    - { name: deploy, match: \"deploy/**\", category: deployment }\n", "category must be one of " + sensitivity.CategoryList()},
 		{"a pattern that matches everything", "security:\n  patterns:\n    - { name: all, match: \"**\", category: targets }\n", "must name a tree, not the whole repository"},
-		{"a name the engine's floor already carries", "security:\n  patterns:\n    - { name: " + floor + ", match: \"deploy/**\", category: targets }\n", "repeats the name " + strconv.Quote(floor) + " of the engine's own floor"},
+		{"a name the engine's floor already carries", "security:\n  patterns:\n    - { name: " + floor + ", match: \"deploy/**\", category: targets }\n", "repeats the name " + strconv.Quote(floor) + " of Fugaro's own floor"},
 		{"a name repeated in one list", "security:\n  patterns:\n    - { name: deploy, match: \"deploy/**\", category: targets }\n    - { name: deploy, match: \"deploy/terraform/**\", category: targets }\n", "repeats the name \"deploy\""},
 		{"a glob doublestar cannot read", "security:\n  patterns:\n    - { name: deploy, match: \"deploy/[\", category: targets }\n", "is not a valid glob pattern"},
 		{"the block under defaults", "defaults:\n  security:\n    patterns:\n      - { name: deploy, match: \"deploy/**\", category: targets }\n", "field security not found"},

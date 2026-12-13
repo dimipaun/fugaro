@@ -3733,11 +3733,10 @@ doctor only ever reads: the environment, Terraform, the local project config
 and its installation's billing and IAM policy (with a budget backend, who can
 sign sign-in tokens for it: warnings, never changes), the Fugaro plugin's wiring in
 .claude/settings.json, a checkout's fugaro.yaml and its stored secrets by
-name. With --check-github-app, in your own terminal, it also asks GitHub whether
+name (a git credential's bundle is read in memory, only held or not is printed). With --check-github-app, in your own terminal, it also asks GitHub whether
 each GitHub App the config records is installed on its repository with the
-permissions Fugaro's runs ask for: that is the one thing that reads a secret's
-value (the App's private key, with your own credentials, held in memory only to
-sign, never printed), and it is refused in a coding agent's session. With
+permissions Fugaro's runs ask for: that asks the credentials service, which asks
+GitHub as the App and answers a verdict, so no key reaches this machine, and it is refused in a coding agent's session. With
 --check-bitbucket-token, in your own terminal, it also asks the credentials
 service which Bitbucket tokens it holds and whether Bitbucket still accepts each
 of them: the service holds the tokens and answers a verdict per token, so no
@@ -9281,7 +9280,7 @@ Flags:
 | `--used-review-rounds` | string | "" | no | state that the chain has already spent N review rounds, such as 2: tighten-only like --used-usd |
 | `--used-time` | string | "" | no | state that the chain has already used this much wall time, as a duration such as 45m: tighten-only like --used-usd |
 | `--used-tokens` | string | "" | no | state that the chain has already used N tokens, such as 400000: tighten-only like --used-usd, and the one figure a chain whose budget is off reads for the token dimension, which no run record carries |
-| `--used-usd` | string | "" | no | state that the chain has already used X dollars, such as 3 or 2.5: it may only raise what the engine read from the chain's runs (fugaro refuses a figure below it, naming both), which is how a caller accounts for spend the chain's own runs do not hold |
+| `--used-usd` | string | "" | no | state that the chain has already used X dollars, such as 3 or 2.5: it may only raise what Fugaro read from the chain's runs (fugaro refuses a figure below it, naming both), which is how a caller accounts for spend the chain's own runs do not hold |
 | `--verify-packages` | string | "" | no | the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe |
 | `--verify-run` | string | "" | no | scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own |
 | `--workflow` | string | "" | no | workflow to run (default: the repo's only workflow) |
@@ -10137,7 +10136,8 @@ This command has no subcommands.
 List the project's (or, with --repo, a repository's) secrets: names, scope and versions, never values
 
 List secrets: their logical names, IDs, version counts and where each
-value comes from, never any value (this command has no access call at all).
+value comes from, never any value. A git credential's bundle is read in memory
+and only held or not is printed.
 
 The default listing is the installation's project-wide containers -- the
 scope secrets set stores to by default for a name that has one -- one row
