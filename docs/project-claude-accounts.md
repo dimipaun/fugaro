@@ -910,7 +910,6 @@ what names an account as a choice, in **your local project config**:
 - `default_claude_account`;
 - each `stages.<stage>.claude_account`;
 - each `crafts.<craft>.access` (§14);
-- each `repos.<repo>.claude_accounts` entry (§3);
 - each `profiles.<profile>.claude_accounts` entry (§3).
 
 ```bash
@@ -933,12 +932,10 @@ job — so a switch is reversible by running it the other way, and nothing this 
 secret, a job or an execution.
 
 **`<to>` must already be declared here**, as an account of `claude_accounts` — never an alias standing
-for one, and never `default`, which is the unsuffixed secret rather than a declaration. Its own
-`allow_data_to` must cover every repository the keys it takes over serve: each repository whose own
-`claude_accounts` list names it, and every `allow_repos` entry of a profile that lists it (§4's
-intersection rule, asked of the account the keys would now name). A repository a switch would move
-onto an account whose token may not reach it is refused before anything is written, naming the one
-command that widens the list — `fugaro accounts allow <to> <owner/name>`.
+for one, and never `default`, which is the unsuffixed secret rather than a declaration. Nothing about
+a repository is checked: the account's own `allow_data_to` is the whole of its reach (§1, §3), and the
+keys a switch moves name the credential a stage spends, never a repository, so a switch reads no
+repository and no list has to cover one before the write.
 
 **`<from>` may be a declared account, `default`, or a craft's own credential.** It may not be an
 **alias**: the keys naming one are meant to keep naming it, and what moves is the block's single entry
