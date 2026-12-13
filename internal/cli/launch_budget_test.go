@@ -17,6 +17,7 @@ import (
 	accesslib "github.com/dimipaun/fugaro/internal/access"
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/budget"
+	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -100,7 +101,7 @@ func launchReadIsNotTheBudget(r gcpfake.Request) bool {
 	if r.Method != "GET" {
 		return false
 	}
-	for _, part := range []string{"config/policy/", "policyRules", accesslib.PathNode, "/fugaro/project.json", "/fugaro/mark.json"} {
+	for _, part := range []string{"config/policy/", "policyRules", accesslib.PathNode, "/fugaro/project.json", "/fugaro/mark.json", creds.PathProjectSecrets()} {
 		if strings.Contains(r.Path, part) {
 			return true
 		}
@@ -711,9 +712,10 @@ func TestNoBudgetCheckSkipsOnlyPrecheck(t *testing.T) {
 	}
 	// The ask still happens, and the pre-check's own reads did not: the only
 	// calls left are the policy read the launch makes for itself (its
-	// admission and skew gates, plan task 1.5 step 4) and the roles node the
-	// launch's role check reads (plan task RS6a), never a cap, a kill switch
-	// or a lease.
+	// admission and skew gates, plan task 1.5 step 4), the roles node the
+	// launch's role check reads (plan task RS6a) and the allow-list record
+	// B3's launch refusal reads (D4033), never a cap, a kill switch or a
+	// lease.
 	if len(askedTickets(t, f.service)) != 1 || !launchedAny(f) {
 		t.Fatal("the skip must still ask for the run's identity and launch")
 	}

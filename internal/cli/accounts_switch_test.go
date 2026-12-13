@@ -33,11 +33,11 @@ endpoints: { no_auth: true }
 `
 
 // switchChoiceTail is the tail every case that needs the choice keys shares:
-// two accounts that cover the one repository, and the default, a stage, the
-// repository's own list and a profile's list all naming team-a — the whole of
-// what the owner moved by hand. The craft beside them is the leftover a
-// migrated installation holds: the switch may not move it (MG4), and every case
-// here is one where it stays where it is.
+// two accounts that cover the one repository, and the default, a stage and a
+// profile's list all naming team-a — the whole of what the owner moved by hand.
+// The craft beside them is the leftover a migrated installation holds: the
+// switch may not move it (MG4), and every case here is one where it stays where
+// it is.
 const switchChoiceTail = `claude_accounts:
   team-a: { allow_data_to: [acme/app] }
   team-b: { allow_data_to: [acme/app] }
@@ -56,8 +56,6 @@ repos:
     provider: github
     base_branch: main
     workflows: [web]
-    claude_accounts:
-      - team-a
 `
 
 // switchKeys are the four keys that tail names team-a in, as the command prints
@@ -66,7 +64,6 @@ repos:
 var switchKeys = []string{
 	"default_claude_account",
 	"stages.review.claude_account",
-	"repos.acme/app.claude_accounts",
 	"profiles.standard.claude_accounts",
 }
 
@@ -76,7 +73,6 @@ var switchKeys = []string{
 var switchRigKeys = []string{
 	"default_claude_account",
 	"stages.review.claude_account",
-	"repos.owner/repo-a.claude_accounts",
 	"profiles.standard.claude_accounts",
 }
 
@@ -131,7 +127,7 @@ func switchFile(t *testing.T) string {
 }
 
 // TestAccountsSwitchWritesEveryKeyAndConverges is the command end to end: one
-// edit of the local config that moves all five keys, and the three stages
+// edit of the local config that moves all four keys, and the three stages
 // `fugaro update` runs, in-process.
 //
 // The published node is seeded with the members the switch REPLACES — the
@@ -170,9 +166,6 @@ func TestAccountsSwitchWritesEveryKeyAndConverges(t *testing.T) {
 		if got := lc.Crafts.Of(craft).Access; got != "team-a" {
 			t.Errorf("crafts.%s.access = %q, want team-a left alone", craft, got)
 		}
-	}
-	if got := lc.Repos["owner/repo-a"].ClaudeAccounts; !slices.Equal(got, []string{"team-b"}) {
-		t.Errorf("repos.owner/repo-a.claude_accounts = %v, want [team-b]", got)
 	}
 	if got := lc.Profiles["standard"].ClaudeAccounts; !slices.Equal(got, []string{"team-b"}) {
 		t.Errorf("profiles.standard.claude_accounts = %v, want [team-b]", got)
@@ -259,8 +252,6 @@ repos:
     provider: github
     github_app_id: "12345"
     workflows: [web]
-    claude_accounts:
-      - team-a
 `
 
 // accountsSessionConvergeLeft holds the half of an accounts command's run that
@@ -334,9 +325,6 @@ func TestAccountsSwitchWritesInAgentSession(t *testing.T) {
 				lc := r.addLocal(t)
 				if lc.DefaultClaudeAccount != "team-b" {
 					t.Errorf("default_claude_account = %q, want team-b: the switch did not write the keys it moves\n%s\n%s", lc.DefaultClaudeAccount, out, errOut)
-				}
-				if got := lc.Repos["owner/repo-a"].ClaudeAccounts; !slices.Equal(got, []string{"team-b"}) {
-					t.Errorf("repos.owner/repo-a.claude_accounts = %v, want [team-b]\n%s\n%s", got, out, errOut)
 				}
 			})
 
@@ -448,48 +436,8 @@ func TestAccountsSwitchRefusesATargetItMayNotUse(t *testing.T) {
 	}
 }
 
-// TestAccountsSwitchRefusesAnAccountThatDoesNotCoverTheRepository: TO's own
-// allow_data_to has to cover every repository the keys it takes over serve,
-// because a repository's own claude_accounts list is what its runs are admitted
-// to spend. Moving that entry onto an account whose token may not reach the
-// repository would write a config the very next publish refuses.
-//
-// A profile's own allow_repos is not part of this: a profile lists accounts and
-// admits repositories, and the two are decided independently (spec §2.1, D3).
-func TestAccountsSwitchRefusesAnAccountThatDoesNotCoverTheRepository(t *testing.T) {
-	switchFixture(t, `claude_accounts:
-  team-a: { allow_data_to: [acme/app] }
-  team-c: { allow_data_to: [acme/other] }
-default_claude_account: team-a
-repos:
-  acme/app:
-    provider: github
-    base_branch: main
-    workflows: [web]
-    claude_accounts:
-      - team-a
-`)
-	before := switchFile(t)
-	out, errOut, err := execute(t, "accounts", "switch", "team-a", "team-c")
-	if err == nil {
-		t.Fatalf("the switch onto an account that does not cover the repository was admitted:\n%s\n%s", out, errOut)
-	}
-	if !strings.Contains(err.Error(), "repos.acme/app.claude_accounts names team-c") {
-		t.Errorf("the refusal does not name the repository's own list: %v", err)
-	}
-	// The remedy is spelled by accountsAllowCommand, which names the
-	// program the run was started as (selfCommand): the assertion is on
-	// the command and its arguments, not on the word in front of them.
-	if !strings.Contains(err.Error(), "accounts allow team-c acme/app") {
-		t.Errorf("the refusal does not name the command that widens the account's list: %v", err)
-	}
-	if after := switchFile(t); after != before {
-		t.Errorf("the refusal wrote the file anyway:\n%s", after)
-	}
-}
-
 // TestAccountsSwitchDryRunWritesNothing: --dry-run is the form that shows the
-// work before it is done — the five keys, the same lines the run prints, and the
+// work before it is done — the four keys, the same lines the run prints, and the
 // diff of the file it would write — and the file is byte-identical afterwards,
 // which is the whole of what it promises.
 func TestAccountsSwitchDryRunWritesNothing(t *testing.T) {
@@ -534,12 +482,12 @@ func TestAccountsSwitchSaysWhenNoKeyNamesTheAccount(t *testing.T) {
 }
 
 // TestAccountsSwitchLeavesAListHoldingBothAccountsAlone is the list rule at its
-// sharpest: a repository's list that already names BOTH accounts is a list the
-// switch has nothing to do to, and one that names FROM alone keeps every entry
-// it does not take over. The editor has no in-place item replacement, so the list
-// is written by taking FROM out and appending TO (settingsSetList), and both
-// cases are what says that writing loses neither half: an entry the list already
-// holds is not doubled, and an entry it holds beside FROM is not dropped.
+// sharpest: a profile's list that already names BOTH accounts must not double
+// the entry the switch takes over, and every entry it does not take over is
+// kept. The editor has no in-place item replacement, so the list is written by
+// taking FROM out and appending TO (settingsSetList), and both halves are what
+// says that writing loses neither: an entry the list already holds is not
+// doubled, and an entry it holds beside FROM is not dropped.
 func TestAccountsSwitchLeavesAListHoldingBothAccountsAlone(t *testing.T) {
 	r := newAddRigWith(t, switchListRigLocal)
 	out, _, err := execute(t, "accounts", "switch", "team-a", "team-b")
@@ -547,26 +495,22 @@ func TestAccountsSwitchLeavesAListHoldingBothAccountsAlone(t *testing.T) {
 		t.Fatalf("accounts switch: %v\n%s", err, out)
 	}
 	after := r.addLocal(t)
-	// The repository's own list named BOTH accounts, so the entry the switch
-	// takes over is already there: what is written is team-b once, and not the
-	// two the list would hold if TO were appended to a list FROM had not left.
-	if got := after.Repos["owner/repo-a"].ClaudeAccounts; !slices.Equal(got, []string{"team-b"}) {
-		t.Errorf("repos.owner/repo-a.claude_accounts = %v, want [team-b] once — the entry it already held is not doubled", got)
-	}
-	// The profile's list named another account beside FROM, and that entry is
-	// kept: it is read as the set it is (config.AllowedClaudeAccounts sorts it,
-	// projectpolicy.DeriveAccounts sorts it, config.ProjectJobAccounts sorts
-	// it), so where TO lands among the entries is not a fact about the config —
-	// the write appends it rather than putting it where FROM stood.
+	// The profile's list named BOTH accounts, so the entry the switch takes over
+	// is already there: what is written is team-b once, and not the two the list
+	// would hold if TO were appended to a list FROM had not left. The third
+	// account beside them is kept: it is read as the set it is
+	// (config.AllowedClaudeAccounts sorts it, projectpolicy.DeriveAccounts sorts
+	// it, config.ProjectJobAccounts sorts it), so where TO lands among the
+	// entries is not a fact about the config — the write appends it rather than
+	// putting it where FROM stood.
 	got := slices.Sorted(slices.Values(after.Profiles["standard"].ClaudeAccounts))
 	if !slices.Equal(got, []string{"team-b", "team-c"}) {
-		t.Errorf("profiles.standard.claude_accounts holds %v, want team-b and team-c: an entry beside the one the switch takes over is kept", got)
+		t.Errorf("profiles.standard.claude_accounts holds %v, want team-b once and team-c kept", got)
 	}
 }
 
 // switchListRigLocal is the converge rig for that one case: the same file with a
-// third account, a repository list that already names the target and a profile
-// list that names an account beside it.
+// third account and a profile list that already names the target beside it.
 const switchListRigLocal = `version: 1
 name: aurora
 gcp_project: proj-1234
@@ -589,36 +533,34 @@ profiles:
     timeout_class: 6h
     allow_repos:
       - github/owner/repo-a
-    claude_accounts: [team-a, team-c]
+    claude_accounts: [team-a, team-b, team-c]
 repos:
   owner/repo-a:
     provider: github
     github_app_id: "12345"
     workflows: [web]
-    claude_accounts:
-      - team-a
-      - team-b
 `
 
-// switchFlowTail is the same five keys with one of them inside a one-line flow
-// mapping — repos.acme/app on one line, its claude_accounts a flow sequence
+// switchFlowTail is the choice keys with the profile written as a one-line flow
+// mapping — profiles.standard on one line, its claude_accounts a flow sequence
 // inside it. The command does not write that shape and no writer here does, so
-// the case is what a hand-written entry looks like, and the refusal it meets is
+// the case is what a hand-written block looks like, and the refusal it meets is
 // the one the editor's own reason class cannot say to a person.
 const switchFlowTail = `claude_accounts:
   team-a: { allow_data_to: [acme/app] }
   team-b: { allow_data_to: [acme/app] }
-repos:
-  acme/app: { provider: github, base_branch: main, workflows: [web], claude_accounts: [team-a] }
+default_claude_account: team-a
+profiles:
+  standard: { provider: github, claude_accounts: [team-a] }
 `
 
 // TestAccountsSwitchRefusesAChoiceKeyWrittenAsAFlowMapping: the editor refuses
 // every flow shape it cannot splice into rather than re-formatting the line, and
 // a list inside a one-line flow mapping is one of them, so the command refuses
-// with it and names the style the fix is in — the entry written in block style,
+// with it and names the style the fix is in — the block written in block style,
 // as docs/project-claude-accounts.md writes it. The refusal is named for the
-// key's own entry and not for the list inside it, because the line that has to
-// change is the entry's.
+// key's own block and not for the list inside it, because the line that has to
+// change is the block's.
 //
 // Nothing is printed before the refusal: the keys are printed after the edit is
 // built, so a run that cannot write says which key refused and no line that
@@ -631,8 +573,8 @@ func TestAccountsSwitchRefusesAChoiceKeyWrittenAsAFlowMapping(t *testing.T) {
 		t.Fatalf("a key inside a flow mapping was admitted:\n%s\n%s", out, errOut)
 	}
 	for _, want := range []string{
-		"repos.acme/app is written as a one-line flow mapping",
-		"write repos.acme/app in block style",
+		"profiles.standard is written as a one-line flow mapping",
+		"write profiles.standard in block style",
 		"nothing was written",
 	} {
 		if !strings.Contains(err.Error(), want) {

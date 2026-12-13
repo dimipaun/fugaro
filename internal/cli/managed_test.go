@@ -930,6 +930,10 @@ var propertyAgentSites = map[string]string{
 	// too, where the stage is needs-you and leaves its commands, so the skip is
 	// the marker's and not a stage that never stops.
 	"initsecrets.go checkList": "TestUpdateNeverAsksAnAgentOrJSON",
+	// The history image's copy before the installation apply writes a registry,
+	// so a coding agent's session never reaches it: the images stage asks or
+	// refuses there, and this site only leaves what that stage would.
+	"init_images.go copyHistoryFirst": "TestUpdateEarlyHistoryCopyRunsOnlyWhereTheImagesStageWouldCopy",
 }
 
 // The policy tail (init_policy_migrate.go policyMigrationConfirm) is not in
