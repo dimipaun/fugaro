@@ -236,8 +236,10 @@ func ownerOf(name string) string {
 // named account's list names and whose repos entry names no provider and no
 // pattern qualifies is refused: that list is the credential's reach, and
 // dropping an entry from it silently would narrow the reach the operator wrote.
-// Every other unqualified entry is left out with a warning (never an error,
-// which would stall `fugaro update`).
+// A pattern entry nothing qualifies, and an enrolled entry whose owner two
+// providers qualify (O4), are left out with a warning, never an error — which
+// would stall `fugaro update`; a concrete entry that is not enrolled at all and
+// nothing qualifies is left off, as it always was.
 func sourceReach(repos map[string]RepoAccount, list []string, admits func(repo string) bool, named bool, q *reachQualifier, source string) ([]string, []string, error) {
 	if q == nil {
 		out, err := canonicalReach(repos, admits, named)
@@ -302,7 +304,7 @@ func sourceReach(repos map[string]RepoAccount, list []string, admits func(repo s
 // the pattern admits is enrolled with no repos entry of its own to be reached
 // by.
 func everyRepoReach(repos map[string]RepoAccount, q *reachQualifier, source string) ([]string, []string, error) {
-	out, warns, err := sourceReach(repos, sortedStringKeys(repos), nil, false, q, source)
+	out, warns, err := sourceReach(repos, sortedStringKeys(repos), func(string) bool { return true }, false, q, source)
 	if err != nil {
 		return nil, nil, err
 	}
