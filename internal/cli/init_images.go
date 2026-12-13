@@ -249,6 +249,12 @@ func (e *initEngine) copyHistoryFirst(ctx context.Context) {
 	if e.lc == nil || !e.budgetDatabaseKnown() || releaseVersion() == "" || e.r.o.planOnly {
 		return
 	}
+	// The images stage asks and refuses where this does not: an agent session
+	// writes no registry, --ask keeps its question, and a digest pin is read
+	// against the whole of that stage's items.
+	if agentMarker(os.Getenv, e.r.stdinTerminal()) != "" || e.r.o.ask || len(e.r.o.expectDigests) > 0 {
+		return
+	}
 	s := &imagesStage{e: e, historyOnly: true}
 	m, items, err := s.prepare(ctx)
 	if err == nil && m != nil {

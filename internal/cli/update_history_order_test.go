@@ -90,3 +90,68 @@ func TestEntryNotPublishedNamesTheCause(t *testing.T) {
 		t.Errorf("a skipped publish says %v", err)
 	}
 }
+
+// convergedHistoryRig is a converged installation (the database is recorded,
+// so the early copy is due) whose history:latest is the release behind's.
+func convergedHistoryRig(t *testing.T) *convergeRig {
+	t.Helper()
+	r := newConvergeRig(t, v7Node())
+	r.src.publishLayer("dimipaun/fugaro-history", convergePrev, "history of "+convergePrev)
+	r.holdAsCopied(t, convergePrev)
+	return r
+}
+
+func historyTagAfterUpdate(t *testing.T, r *convergeRig, args ...string) string {
+	t.Helper()
+	currentRelease(t)
+	noTerminal(t)
+	_, _, _ = executeStdin(t, "", append([]string{"update"}, args...)...)
+	return r.dst.tags[historyTag]
+}
+
+// An agent session and --ask leave the copy to the images stage, which refuses
+// the one and asks the other: the early copy asks nothing.
+func TestUpdateEarlyHistoryCopyLeavesAgentAndAskToTheImagesStage(t *testing.T) {
+	for name, tc := range map[string]struct {
+		env  string
+		args []string
+	}{
+		"a coding agent": {env: "CLAUDECODE"},
+		"--ask":          {args: []string{"--ask"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := convergedHistoryRig(t)
+			prev := r.dst.tags[historyTag]
+			if tc.env != "" {
+				t.Setenv(tc.env, "1")
+			}
+			if got := historyTagAfterUpdate(t, r, tc.args...); got != prev {
+				t.Errorf("history:latest moved from %s to %s", prev, got)
+			}
+		})
+	}
+}
+
+// --replace-image names an intent and a person's terminal confirms it: with
+// none, the early copy must not replace a foreign image.
+func TestUpdateEarlyHistoryCopyLeavesAForeignImageWithReplaceImage(t *testing.T) {
+	r := convergedHistoryRig(t)
+	foreign := r.holdForeign(t)
+	if got := historyTagAfterUpdate(t, r, "--replace-image", "history"); got != foreign {
+		t.Errorf("history:latest is %s, want the foreign %s untouched", got, foreign)
+	}
+}
+
+func TestUpdateEarlyHistoryCopySkipsWithAnExpectedDigest(t *testing.T) {
+	r := convergedHistoryRig(t)
+	prev := r.dst.tags[historyTag]
+	currentRelease(t)
+	noTerminal(t)
+	out, errOut, _ := executeStdin(t, "", "update", "--expect-digest", "base=sha256:"+strings.Repeat("a", 64))
+	if got := r.dst.tags[historyTag]; got != prev {
+		t.Errorf("history:latest moved to %s", got)
+	}
+	if strings.Contains(out+errOut, "not moved before the apply") {
+		t.Errorf("the skip warned:\n%s%s", out, errOut)
+	}
+}
