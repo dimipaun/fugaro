@@ -41,10 +41,11 @@ func TestProjectJobGuardReadsReach(t *testing.T) {
 		t.Fatal("a launch onto the job of an account whose allow_data_to does not cover this repository was admitted")
 	}
 	for _, want := range []string{
-		"acme-personal",     // the account whose token the job holds
-		"allow_data_to",     // the account's own list, which bounds it
-		"github/acme/other", // the list as published
-		"github/acme/app",   // the repository that is not on it
+		"acme-personal",                               // the account whose token the job holds
+		"not on the account's allow_data_to",          // the rule that refused it, in the account's own word
+		"accounts.acme-personal.allow_data_to",        // the account's own list, where it stands on the node
+		"github/acme/other",                           // the list as published
+		"github/acme/app",                             // the repository that is not on it
 		"claude_accounts.acme-personal.allow_data_to", // where the list is written, the fix
 		"no claim was taken",                          // and that nothing was launched
 	} {

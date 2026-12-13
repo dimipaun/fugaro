@@ -1422,7 +1422,7 @@ func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, ac
 	if tokenAccount == config.DefaultClaudeAccount {
 		source = "project_secrets." + secret + ".allow_data_to"
 	}
-	held := fmt.Sprintf("this launch would run %s on the shared project job %s, which is the job of the Claude account %q: that job's container holds the account's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) for every run of it, so the token is held by runs this repository's fugaro.yaml never chose, and accounts.%s.allow_repos — the list of repositories the token may be used by — is what bounds them",
+	held := fmt.Sprintf("this launch would run %s on the shared project job %s, which is the job of the Claude account %q: that job's container holds the account's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) for every run of it, so the token is held by runs this repository's fugaro.yaml never chose, and accounts.%s.allow_data_to — the list of repositories the token may be used by — is what bounds them",
 		canonical, job, tokenAccount, secret, tokenAccount)
 	acct, ok := p.Accounts[tokenAccount]
 	if !ok {
@@ -1432,7 +1432,7 @@ func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, ac
 	if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
 		return nil
 	}
-	return userErr("%s. This repository is not on it: accounts.%s.allow_repos is %s, and %s is not one of them. The block is derived at publish from %s in the project's local config, so the fix is the project's owner's: add this repository there and publish the policy again, or run it on a profile whose account covers it. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called",
+	return userErr("%s. This repository is not on the account's allow_data_to: accounts.%s.allow_data_to is %s, and %s is not one of them. The block is derived at publish from %s in the project's local config, so the fix is the project's owner's: add this repository there and publish the policy again, or run it on a profile whose account covers it. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called",
 		held, tokenAccount, strings.Join(acct.Reach(), ", "), canonical, source)
 }
 
