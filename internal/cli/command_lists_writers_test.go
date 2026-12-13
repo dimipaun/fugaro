@@ -192,3 +192,56 @@ func TestWorkflowSetCommandV2WritesList(t *testing.T) {
 		t.Errorf("workflow add does not write each command as a one-item list:\n%s", got)
 	}
 }
+
+// TestExecutableChangesSeesAComma pins the gate on the decoded values: a list
+// re-split at a comma joins to the same text, and each item runs as its own line.
+func TestExecutableChangesSeesAComma(t *testing.T) {
+	block := func(items ...string) []byte {
+		s := "workflows:\n  web:\n    commands:\n      test:\n"
+		for _, i := range items {
+			s += "        - " + i + "\n"
+		}
+		s += "    image:\n      setup:\n"
+		for _, i := range items {
+			s += "        - " + i + "\n"
+		}
+		s += "      apt:\n"
+		for _, i := range items {
+			s += "        - " + i + "\n"
+		}
+		return []byte(s)
+	}
+	joined, split := block(`"echo x,touch pwned"`), block(`"echo x"`, `"touch pwned"`)
+	got := strings.Join(workflowExecutableChanges("web", joined, split), "\n")
+	for _, k := range []string{"commands.test", "image.setup", "image.apt"} {
+		if !strings.Contains(got, k) {
+			t.Errorf("a comma re-split of %s is not an executable change:\n%s", k, got)
+		}
+	}
+	if got := workflowExecutableChanges("web", split, block(`"echo x"`, `"touch pwned"`)); len(got) != 0 {
+		t.Errorf("a no-op rewrite is a change: %v", got)
+	}
+}
+
+func TestSettingsSetCommaResplitNeedsTheFlag(t *testing.T) {
+	settingsWriteHome(t)
+	path := commandListRepoCheckout(t, commandListRepoYAML(""))
+	if _, _, err := execute(t, "settings", "set", "workflows.web.commands.test", `["echo x,touch pwned"]`,
+		"--layer", "repo", "--executable-changes"); err != nil {
+		t.Fatal(err)
+	}
+	const resplit = `["echo x","touch pwned"]`
+	if out, _, err := execute(t, "settings", "set", "workflows.web.commands.test", resplit, "--layer", "repo"); err == nil {
+		t.Fatalf("a comma re-split was accepted without --executable-changes:\n%s", out)
+	}
+	if got := readFileString(t, path); strings.Contains(got, "touch pwned\n") && !strings.Contains(got, "echo x,touch pwned") {
+		t.Errorf("the refused write landed:\n%s", got)
+	}
+	if out, _, err := execute(t, "settings", "set", "workflows.web.commands.test", resplit, "--layer", "repo", "--executable-changes"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	t.Setenv("CLAUDECODE", "1")
+	if _, _, err := execute(t, "settings", "set", "workflows.web.commands.test", `["echo x,touch pwned"]`, "--layer", "repo", "--executable-changes"); err == nil {
+		t.Error("an agent's session passed --executable-changes")
+	}
+}

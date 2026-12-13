@@ -5,6 +5,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -570,13 +571,27 @@ func workflowExecutableChanges(name string, old, next []byte) []string {
 	for _, pattern := range config.ExecutableKeys {
 		key := workflowKeyOf(pattern, name)
 		path := strings.Split(key, ".")
-		before, after := settingsValueIn(old, path), settingsValueIn(next, path)
-		if before == after {
+		// Decoded, not joined: a list joined with "," reads the same as the
+		// list re-split at a comma, and each item runs as its own line.
+		if executableNodesEqual(settingsNodeIn(old, path), settingsNodeIn(next, path)) {
 			continue
 		}
+		before, after := settingsValueIn(old, path), settingsValueIn(next, path)
 		out = append(out, fmt.Sprintf("%s: %q -> %q", key, before, after))
 	}
 	return out
+}
+
+// executableNodesEqual is reflect.DeepEqual with an absent key and an empty
+// list reading as the empty string, as the text compare always read them.
+func executableNodesEqual(a, b any) bool {
+	norm := func(v any) any {
+		if l, ok := v.([]any); v == nil || ok && len(l) == 0 {
+			return ""
+		}
+		return v
+	}
+	return reflect.DeepEqual(norm(a), norm(b))
 }
 
 // workflowKeyOf is config.ExecutableKeys' pattern with the workflow name filled

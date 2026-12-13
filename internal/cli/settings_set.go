@@ -1344,24 +1344,30 @@ func settingsReparse(t settingsTarget, data []byte) error {
 	return nil
 }
 
-// settingsValueIn is the value a document currently holds at path, "" when it
-// holds none: what the widening check compares a new value against.
-func settingsValueIn(data []byte, path []string) string {
+// settingsNodeIn is the decoded node a document holds at path, nil when it
+// holds none.
+func settingsNodeIn(data []byte, path []string) any {
 	var tree map[string]any
 	if yaml.Unmarshal(data, &tree) != nil {
-		return ""
+		return nil
 	}
 	var cur any = tree
 	for _, p := range path {
 		m, ok := cur.(map[string]any)
 		if !ok {
-			return ""
+			return nil
 		}
-		cur, ok = m[p]
-		if !ok {
-			return ""
+		if cur, ok = m[p]; !ok {
+			return nil
 		}
 	}
+	return cur
+}
+
+// settingsValueIn is the value a document currently holds at path, "" when it
+// holds none: what the widening check compares a new value against.
+func settingsValueIn(data []byte, path []string) string {
+	cur := settingsNodeIn(data, path)
 	switch v := cur.(type) {
 	case nil:
 		return ""
