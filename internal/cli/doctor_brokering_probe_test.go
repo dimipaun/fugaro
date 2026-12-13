@@ -109,10 +109,16 @@ func TestBitbucketProbeAsksTheService(t *testing.T) {
 	if vs := checksByID(o, "bitbucket-token-valid"); len(vs) != 1 || !vs[0].OK {
 		t.Errorf("bitbucket-token-valid = %+v, want one ok check", vs)
 	}
+	// doctor's own stored check reads the bundle once, in memory; the probe adds
+	// no second open.
+	opened := 0
 	for _, id := range r.sm.Accessed() {
 		if strings.Contains(id, "bundle") {
-			t.Errorf("the bundle %s was opened: the service holds the tokens", id)
+			opened++
 		}
+	}
+	if opened > 1 {
+		t.Errorf("the bundle was opened %d times: the probe asks the service, which holds the tokens", opened)
 	}
 }
 

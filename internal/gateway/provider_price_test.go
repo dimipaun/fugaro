@@ -141,6 +141,10 @@ func TestRefusedCatalogModelRefusedWithTheReason(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The shipped file now gives qwen a ZDR endpoint; this test needs a model with none.
+	qe := cat.Models[qwen]
+	qe.ZDR, qe.ZDREndpoints = nil, 0
+	cat.Models[qwen] = qe
 	checked, err := time.Parse("2006-01-02", cat.CheckedAt)
 	if err != nil {
 		t.Fatal(err)

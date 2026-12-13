@@ -4,33 +4,27 @@ import (
 	"github.com/dimipaun/fugaro/internal/settings"
 )
 
-// This file registers the leaves `fugaro accounts craft`, `fugaro accounts
-// grade` and `fugaro accounts repo` write (docs/contracts/config-ownership.md
-// §2, D2609): a repository's own claude_accounts list and the two removal
-// records beside it. A craft's access and a grade's access are registered here
-// as well, and what they answer with is no writer of theirs: the three are
+// This file registers the leaves `fugaro accounts craft` and `fugaro accounts
+// grade` write (docs/contracts/config-ownership.md §2, D2609): the two removal
+// records beside them. A craft's access and a grade's access are registered
+// here as well, and what they answer with is no writer of theirs: the three are
 // retired (MG4 of docs/model-credentials-routing/), no command writes them, and
 // each answers with retiredRoutingWriter — the command that replaced them, so
 // that the line a refusal prints is one that runs.
 //
 // The store of each live row is the layer the command writes in, which is the
-// layer the key has and not a choice the caller makes: these three are the
+// layer the key has and not a choice the caller makes: these two are the
 // installation's own config and nothing else (locLocal), and the row states the
 // store its own argv writes, because the hook hands the store the write landed
 // in and not the row's (contract §4).
 //
-// The three live rows state Node, for the pools' reason one block over: a write
+// The two live rows state Node, for the pools' reason one block over: a write
 // whose store is local and whose value a run reads out of the published node
 // reaches no run at all unless the hook runs the policy stage, because a store
-// of local names no stage of its own (contract §3). A repository's own list is
-// the first: the key is stripped from the published copy, but what the node
-// carries for it is the `accounts` block the publish derives from exactly this
-// list (projectpolicy.DeriveAccounts, localcfg.PolicyRepoAccounts), so a
-// repository's runs are admitted to the account only once the publish has run.
-// The two removal records are the second (F22, D2607): with "silence keeps the
-// node's value", a craft or a credential taken away without the record would go
-// on being served by the node, and the credential it named would go on being
-// spent.
+// of local names no stage of its own (contract §3). The two removal records are
+// why (F22, D2607): with "silence keeps the node's value", a craft or a
+// credential taken away without the record would go on being served by the
+// node, and the credential it named would go on being spent.
 var accountsCraftAccessWriters = []struct {
 	pattern string
 	writer  settings.Writer
@@ -59,17 +53,6 @@ var accountsCraftAccessWriters = []struct {
 	// write at either of the two layers it is spelled at.
 	{"model_grades.*.access", retiredRoutingWriter()},
 	{"layer.defaults.model_grades.*.access", retiredRoutingWriter()},
-	// A repository's own list of the accounts its runs may be served by
-	// (docs/project-claude-accounts.md §3). `<1>` is the repository, which the
-	// key's own segment holds and the command line repeats, and the row states
-	// Node because the admission is served out of the node's derived `accounts`
-	// block and from nowhere else.
-	{"repos.*.claude_accounts", settings.Writer{
-		Command: "fugaro accounts repo add",
-		Argv:    []string{"accounts", "repo", "add", "<1>", settings.ValuePlaceholder},
-		Store:   settings.StoreLocal,
-		Node:    true,
-	}},
 }
 
 // retiredRoutingWriter is what a retired access row answers with (MG4): which
