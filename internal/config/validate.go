@@ -101,12 +101,13 @@ func Validate(c *Config) []Problem {
 	add := func(path, format string, args ...any) {
 		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
 	}
-	// The loader already lifted every supported version to CurrentVersion and
-	// refused a newer file (D3422), so this rule is the one that speaks for a
-	// file no release supports any more — and for a config built in Go rather
-	// than read from a file.
-	if c.Version != CurrentVersion {
-		add("version", "must be %d", OldestVersion())
+	// The loader lifted or left the file as this release reads it and refused
+	// a newer one (D3422), so this rule is the one that speaks for a file no
+	// release supports any more — and for a config built in Go rather than read
+	// from a file. It accepts every supported version, not only the newest: a
+	// v1 file still reads (F8), so a config built from one is valid.
+	if !supportedVersion(c.Version) {
+		add("version", "must be one of %s", supportedVersionList())
 	}
 	switch {
 	case c.Project == "":
@@ -832,13 +833,15 @@ func Check(c *Config, root string) []Problem {
 		case w.BaseKind() == BaseKind:
 			ps = append(ps, checkBaseWorkflow(p, root, w)...)
 		}
-		for _, cmd := range []struct{ path, value string }{
-			{p + ".commands.build", w.Commands.Build},
-			{p + ".commands.test", w.Commands.Test},
-		} {
-			fields := strings.Fields(cmd.value)
-			if len(fields) > 0 && strings.HasPrefix(fields[0], "./") {
-				mustExist(cmd.path, fields[0])
+		// Every item of build and test, not the joined text: at version 2 the
+		// join's own first word is only the first item's, so a ./script a later
+		// item names would go unchecked (F7).
+		for _, key := range []string{"build", "test"} {
+			for _, item := range w.Commands.Items(key) {
+				fields := strings.Fields(item)
+				if len(fields) > 0 && strings.HasPrefix(fields[0], "./") {
+					mustExist(p+".commands."+key, fields[0])
+				}
 			}
 		}
 	}

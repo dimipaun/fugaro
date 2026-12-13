@@ -1308,6 +1308,10 @@ type Commands struct {
 	Probe       string       `yaml:"probe"`
 	RerunFailed *RerunFailed `yaml:"rerun_failed"`
 	Reports     []string     `yaml:"reports"`
+	// items is the six commands as written before the join (Items): the list
+	// of lines at version 2. It is nil for a version-1 file and for a command
+	// written as a string, whose one item Items reads from the joined field.
+	items map[string][]string
 }
 
 // RerunFailed builds a command that reruns specific tests: Command followed by
