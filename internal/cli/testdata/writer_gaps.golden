@@ -154,6 +154,7 @@ governance.stage_tokens	open:no-writer
 governance.tiers	open:no-writer
 image_catalog.entries.tools.default	open:no-writer
 image_catalog.entries.tools.description	open:no-writer
+image_catalog.entries.tools.egress	open:no-writer
 image_catalog.entries.tools.name	open:no-writer
 image_catalog.entries.tools.services	open:no-writer
 image_catalog.entries.tools.source.branch	open:no-writer
@@ -327,7 +328,6 @@ registry_host	label:plumbing
 repo_images	open:no-writer
 reports_commit.dir	open:no-writer
 reports_commit.repo	open:no-writer
-repos.acme/web.claude_accounts	open:writer-unproven
 repos.acme/web.provider_keys_served	open:no-writer
 repos.acme/web.stage_account_served	open:no-writer
 repos.acme/web.vertex	open:no-writer

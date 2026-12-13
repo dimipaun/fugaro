@@ -290,11 +290,11 @@ func (r *run) launchAccount() string {
 
 // admitStageAccount holds the account a repointed mixed stage falls back to to
 // the node's own admission (D2094): the account may keep serving the stage only
-// where the published policy's accounts.<name>.allow_repos admits this
-// repository — the same list the launch asks before it starts anything
-// (claudeAccountAllowed, internal/cli) — so a repoint cannot widen a token's
-// reach past what the node now admits. stage and node are the two names a
-// refusal names, so an operator reading it sees which key moved.
+// where its own reach (Account.Reach) admits this repository — the same list
+// the launch asks before it starts anything (claudeAccountAllowed, internal/cli)
+// — so a repoint cannot widen a token's reach past what the node now admits.
+// stage and node are the two names a refusal names, so an operator reading it
+// sees which key moved.
 //
 // Where the node describes no list for the account there is nothing to hold the
 // stage to, and the stage keeps the launch's account on the admission the launch
@@ -332,10 +332,10 @@ func (r *run) admitStageAccount(p *projectpolicy.Policy, stage, own, node string
 	if canonical == "" {
 		return fmt.Errorf("%s, and this run's repository (%s) cannot be named the way the published policy writes repositories, so the node's accounts.%s.allow_repos cannot be applied to it. The run stops here rather than keeping the stage on an account whose admission the node does state and this run cannot read — the halt checkProjectJobAccount makes when it cannot name a project job's repository either", intro, r.spec.Repo, own)
 	}
-	if projectpolicy.AdmitRepo(acct.AllowRepos, canonical) {
+	if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
 		return nil
 	}
-	return fmt.Errorf("%s: accounts.%s.allow_repos is %s, and %s is not one of them. The run stops rather than serving the stage as an account this run was not launched with (%q), whose token no job this run is in mounts, or with a token the node does not admit for this repository", intro, own, strings.Join(acct.AllowRepos, ", "), canonical, node)
+	return fmt.Errorf("%s: accounts.%s.allow_repos is %s, and %s is not one of them. The run stops rather than serving the stage as an account this run was not launched with (%q), whose token no job this run is in mounts, or with a token the node does not admit for this repository", intro, own, strings.Join(acct.Reach(), ", "), canonical, node)
 }
 
 // mixedDefaultAccount is rung 4's account for a stage: the project's

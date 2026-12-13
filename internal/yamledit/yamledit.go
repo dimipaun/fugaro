@@ -19,8 +19,8 @@
 // cannot vouch for.
 //
 // The operations are generic: a path of mapping keys, and sequence items.
-// SetScalar, SetEmptyMapping, ExpandEmptyMapping, RemoveKey, AddListItem,
-// RemoveListItem, UpsertSeqItemByKey, UpsertSeqItemListByKey,
+// SetScalar, SetSequence, SetEmptyMapping, ExpandEmptyMapping, RemoveKey,
+// AddListItem, RemoveListItem, UpsertSeqItemByKey, UpsertSeqItemListByKey,
 // RemoveSeqItemByKey and RemoveSeqItemFieldByKey return new bytes and
 // never write a file. An operation that
 // changes nothing returns the input unchanged, byte for byte — Changed tells
@@ -269,6 +269,46 @@ func ExpandEmptyMapping(src []byte, path []string) ([]byte, error) {
 		// and the value it left is a block mapping, a scalar or no value at all.
 		v := resolve(root, path)
 		return v == nil || v.Kind != yaml.MappingNode || len(v.Content) != 0
+	}); err != nil {
+		return src, err
+	}
+	return out, nil
+}
+
+// SetSequence replaces the value at path with a block sequence of items, in
+// order, repeats kept: where AddListItem appends one value and skips one that is
+// already there, this writes the whole list a caller asked for, and a value the
+// list holds twice is written twice. The mappings on the way are created the way
+// SetScalar creates them, so a path the document does not carry yet is written
+// as nested mappings ending in `key:` with the items under it.
+//
+// The value replaced may be a scalar or a block sequence. A scalar's own line is
+// kept — its key, its comment and the comment block above it — and the items go
+// on the lines below it; a block sequence's items are replaced where they stand,
+// the key's line and the comment above it untouched. A value that is a mapping
+// is refused rather than emptied (ReasonReplacesCollection), and so is a flow
+// collection, which this package does not splice a block sequence into
+// (ReasonFlowCollection). A key written with no value takes the items under it,
+// and an empty list is refused: block style has no bytes for one
+// (ReasonEmptyList).
+func SetSequence(src []byte, path []string, items []string) ([]byte, error) {
+	const op = "SetSequence"
+	if err := checkPath(op, path); err != nil {
+		return src, err
+	}
+	if len(items) == 0 {
+		return src, refuse(op, pathString(path), ReasonEmptyList)
+	}
+	d, err := open(op, src)
+	if err != nil {
+		return src, err
+	}
+	out, err := d.setSequence(op, path, items)
+	if err != nil {
+		return src, err
+	}
+	if err := verified(op, path, out, func(root *yaml.Node) bool {
+		return seqItemsAre(resolve(root, path), items)
 	}); err != nil {
 		return src, err
 	}
@@ -881,6 +921,181 @@ func (d *doc) setEntryValue(op string, e *entry, value, path string) ([]byte, er
 		return nil, refuse(op, path, ReasonFlowCollection)
 	}
 	return nil, refuse(op, path, ReasonReplacesCollection)
+}
+
+// setSequence walks path, creating the mappings it does not find, and writes the
+// items as a block sequence at the end of it.
+func (d *doc) setSequence(op string, path []string, items []string) ([]byte, error) {
+	leaf := sequenceLeaf(items)
+	if d.root == nil {
+		return d.openRoot(chain(path, 0, d.step, leaf)), nil
+	}
+	cur := d.root
+	for i := 0; i < len(path)-1; i++ {
+		out, next, done, err := d.descend(op, cur, path, i, leaf)
+		if err != nil {
+			return nil, err
+		}
+		if done {
+			return out, nil
+		}
+		cur = next
+	}
+	last := path[len(path)-1]
+	here := pathString(path)
+	// The mapping the key is written in must be a block mapping: a block sequence
+	// has no bytes to splice inside a flow mapping, and a step through one is
+	// refused the way every other edit refuses it.
+	if err := d.expectMapping(op, cur, here); err != nil {
+		return nil, err
+	}
+	e, err := d.find(op, cur, last, here)
+	if err != nil {
+		return nil, err
+	}
+	if e == nil {
+		if mergeKey(cur) {
+			return nil, refuse(op, here, ReasonMergeKey)
+		}
+		return d.appendBlock(op, cur, chain(path[len(path)-1:], d.entryIndent(cur), d.step, leaf))
+	}
+	if err := d.anchorFree(op, e, here); err != nil {
+		return nil, err
+	}
+	if empty, err := d.emptyValue(e.value); err != nil {
+		return nil, withOp(err, op)
+	} else if empty {
+		return d.openChild(op, e, listValueLines(d.entryIndent(cur), d.step, items))
+	}
+	v := e.value
+	if v.Style&yaml.FlowStyle != 0 {
+		return nil, refuse(op, here, ReasonFlowCollection)
+	}
+	if v.Kind == yaml.ScalarNode {
+		return d.replaceScalarWithList(op, e, cur, here, items)
+	}
+	if v.Kind == yaml.MappingNode {
+		return nil, refuse(op, here, ReasonReplacesCollection)
+	}
+	// A block sequence's items are replaced where they stand: the key's own line,
+	// its comment and the comment block above it stay, and the replacement runs
+	// from the first item's line to the last item's written text, so whatever
+	// trails that text on its line stays where it was.
+	end, err := d.sequenceEnd(op, v)
+	if err != nil {
+		return nil, err
+	}
+	first, err := d.offset(v.Content[0])
+	if err != nil {
+		return nil, withOp(err, op)
+	}
+	start := d.lines.start(d.lines.lineOf(first))
+	return splice(d.src, start, end, []byte(strings.Join(listValueLines(d.entryIndent(cur), d.step, items), d.eol))), nil
+}
+
+// sequenceEnd returns the offset just past the last item's written text, which
+// is where a block sequence being replaced ends. It is nodeEnd's walk with one
+// shape added: a block scalar — the item a multi-line command is written as
+// (R2, D3952) — whose extent nodeEnd refuses to measure because the node's line
+// and column do not give it, but whose last line a scan of the indentation does.
+// A one-item list holding such a scalar is the shape a repository's own
+// `build`/`test` is written in, so replacing it must work.
+func (d *doc) sequenceEnd(op string, n *yaml.Node) (int, error) {
+	if n.Kind == yaml.ScalarNode && n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+		return d.blockScalarEnd(op, n)
+	}
+	if (n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode) &&
+		n.Style&yaml.FlowStyle == 0 && len(n.Content) > 0 {
+		return d.sequenceEnd(op, n.Content[len(n.Content)-1])
+	}
+	return d.nodeEnd(op, n)
+}
+
+// blockScalarEnd returns the offset just past a block scalar's last content
+// line. yaml.v3 gives the indicator's line and column but not the block's
+// extent, so the block is measured from the indentation of its content: the
+// first non-blank line after the indicator, when it is indented past the
+// indicator's own line, sets the content's indentation, and the first non-blank
+// line indented under it ends the block. Measuring from the content rather than
+// the indicator keeps a comment indented between the two — its indentation over
+// the indicator's, under the content's — out of the block, where it is a
+// comment the document keeps. A blank line inside the block is skipped, so a
+// trailing one is not taken for content; an empty block ends at its indicator.
+func (d *doc) blockScalarEnd(op string, n *yaml.Node) (int, error) {
+	start, err := d.offset(n)
+	if err != nil {
+		return 0, withOp(err, op)
+	}
+	line := d.lines.lineOf(start)
+	base := leadingSpaces(d.src[d.lines.start(line):d.lines.contentEnd(line)])
+	end := d.lines.contentEnd(line)
+	content := 0
+	for line++; line <= d.lines.count(); line++ {
+		ls, le := d.lines.start(line), d.lines.contentEnd(line)
+		text := d.src[ls:le]
+		if len(bytes.TrimSpace(text)) == 0 {
+			continue
+		}
+		indent := leadingSpaces(text)
+		if content == 0 {
+			if indent <= base {
+				break
+			}
+			content = indent
+		}
+		if indent < content {
+			break
+		}
+		end = le
+	}
+	return end, nil
+}
+
+// replaceScalarWithList rewrites a scalar value as a block sequence on the lines
+// below its key, keeping the key's line: the comment beside the key stays where
+// it was, and so does the comment block above it, because neither is the scalar's
+// to drop. A value written as a block scalar or across several lines is refused
+// by valueSpan rather than measured.
+func (d *doc) replaceScalarWithList(op string, e *entry, m *yaml.Node, path string, items []string) ([]byte, error) {
+	start, end, err := d.valueSpan(op, e.value)
+	if err != nil {
+		return nil, err
+	}
+	lineEnd := d.lines.contentEnd(d.lines.lineOf(end))
+	tail := d.src[end:lineEnd]
+	comment := string(tail[len(plainComment(tail)):])
+	lines := strings.Join(listValueLines(d.entryIndent(m), d.step, items), d.eol)
+	if comment != "" {
+		return splice(d.src, start, lineEnd, []byte(comment+d.eol+lines)), nil
+	}
+	colon, err := d.keyColon(op, e, path)
+	if err != nil {
+		return nil, err
+	}
+	return splice(d.src, colon+1, lineEnd, []byte(d.eol+lines)), nil
+}
+
+// sequenceLeaf renders `key:` with the items as a block sequence under it, the
+// shape a path this package creates ends in.
+func sequenceLeaf(items []string) leafOf {
+	return func(key string, indent, step int) []string {
+		return append([]string{indentOf(indent) + renderKey(key) + ":"}, listValueLines(indent, step, items)...)
+	}
+}
+
+// seqItemsAre reports whether n is a block sequence of exactly these scalars, in
+// order: the whole of what SetSequence was asked for, read back off the bytes it
+// wrote, repeats included.
+func seqItemsAre(n *yaml.Node, items []string) bool {
+	if n == nil || n.Kind != yaml.SequenceNode || len(n.Content) != len(items) {
+		return false
+	}
+	for i, want := range items {
+		if !scalarIs(n.Content[i], want) {
+			return false
+		}
+	}
+	return true
 }
 
 // setEmptyMapping walks path, creating the mappings it does not find, and writes

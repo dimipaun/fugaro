@@ -904,6 +904,17 @@ type Config struct {
 	// travels in the shared config a launcher can write (Shared drops it,
 	// like each repo's).
 	BaseBranch string `yaml:"base_branch,omitempty"`
+	// Followup is the project's own follow-up trust: the account IDs whose PR
+	// comments a follow-up acts on and whether a follow-up may run on a public
+	// repository. It is the owner's block, and one list serves every repository
+	// of the installation: `fugaro project policy publish` copies it into the
+	// policy node, where the runner reads it, and a repository's own
+	// `fugaro.yaml` on the base branch wins whole when it writes the key (R1,
+	// R5). It is never in the shared config a launcher can write (Shared drops
+	// it, as it drops base_branch), and only the owner's own settings write it
+	// here (R3). A nil block is a file that says nothing: a publish keeps the
+	// node's value, and `followup: {}` is how the owner clears it (R13).
+	Followup *config.Followup `yaml:"followup,omitempty"`
 	// ReviewFloor is the owner's review-level floor (D722, G1): per rigor
 	// mode, the levels a run of that mode must run, whatever a lower layer
 	// asks for. It travels the way BaseBranch does, and the reason is the
@@ -2451,30 +2462,6 @@ type Repo struct {
 	// Vertex — so fugaro update enables the Vertex AI API. fugaro update sets it, from
 	// infra.RepoSpec.UsesVertex.
 	Vertex bool `yaml:"vertex,omitempty"`
-	// ClaudeAccounts are the accounts this repository's OWN runs may be served
-	// by, and they are the repository's own statement because a profile is not
-	// the only kind of job its runs land on: a per-repository job — every
-	// Bitbucket repository, and every repository no workflow sends to a shared
-	// one — has no profile to name its accounts in, and while the published
-	// accounts block was derived from the profiles alone such a repository
-	// could be admitted to no account at all (the credentials service's
-	// intersection came out empty and its runs were answered 503
-	// state_unavailable).
-	//
-	// An entry here adds this repository's canonical name to each account it
-	// names (projectpolicy.DeriveAccounts), which is the same admission a
-	// profile naming the account gives the repositories of ITS allow_repos:
-	// the account's own list is the bound, and this entry is refused at publish
-	// when it does not cover the repository. A profile and this key may both
-	// name one account; the union applies, and nothing already admitted is
-	// narrowed.
-	//
-	// It is operator-only local config, like claude_accounts and
-	// project_secrets themselves: never fugaro.yaml, never the project layer,
-	// never published as written. Provider must be set on an entry that names
-	// accounts, because the published entry is provider-qualified and this
-	// entry is the only place a per-repository job's provider is stated.
-	ClaudeAccounts []string `yaml:"claude_accounts,omitempty"`
 	// ProviderKeysServed records R12's first fact as the owner's own `fugaro
 	// update` read it: this repository's runs take their provider keys from
 	// the credentials service rather than from the keys mounted in their job
@@ -2548,37 +2535,11 @@ func (r Repo) StageAccountServedOn() bool {
 // pointer only so that "no record at all" is a document a config can hold.
 func RecordSwitch(on bool) *bool { return &on }
 
-// PolicyRepoAccounts is the repositories whose own entries name Claude
-// accounts, as the published accounts block's derivation reads them
-// (projectpolicy.DeriveAccounts): keyed by the repository as this file spells
-// it (owner/name), each with the provider that qualifies it and the accounts it
-// names, in file order.
-//
-// The entry's provider is the one the repository was onboarded with, and it is
-// what turns owner/name into the canonical provider/owner/name an allow_repos
-// entry is written in. A repository entry naming accounts without one is
-// refused by validate (and again by the derivation), so the empty provider here
-// reaches no publish.
-func (c *Config) PolicyRepoAccounts() map[string]projectpolicy.RepoAccount {
-	if len(c.Repos) == 0 {
-		return nil
-	}
-	out := map[string]projectpolicy.RepoAccount{}
-	for repo, r := range c.Repos {
-		if len(r.ClaudeAccounts) == 0 {
-			continue
-		}
-		out[repo] = projectpolicy.RepoAccount{Provider: r.Provider, Accounts: r.ClaudeAccounts}
-	}
-	return out
-}
-
 // PolicyRepos is every repository the config enrolls, as
 // projectpolicy.DeriveOwnAccounts reads them: keyed by the repository as this
 // file spells it (owner/name), each with the provider its own repos entry
 // names. The derivation publishes each account's OWN allow_data_to, so it
-// resolves the provider of every repository an account may name — not only of
-// the entries that name accounts themselves (PolicyRepoAccounts).
+// resolves the provider of every repository an account may name.
 func (c *Config) PolicyRepos() map[string]projectpolicy.RepoAccount {
 	if len(c.Repos) == 0 {
 		return nil
@@ -2592,8 +2553,10 @@ func (c *Config) PolicyRepos() map[string]projectpolicy.RepoAccount {
 
 // GateAccounts is the accounts block the policy's profile rules are judged
 // against, at publish and at `fugaro update`: the account's own record
-// (projectpolicy.DeriveOwnAccounts), widened by the one thing the retained
-// subset rule (D3805) cannot decide by it.
+// (projectpolicy.DeriveOwnAccounts), widened by the profile union the retained
+// subset rule (D3805) still reads. No repos entry widens it any more: a
+// repository names no account of its own (D3806), so the union the derivation
+// takes is the profiles' alone.
 //
 // The record carries a repository only while the config enrolls one — the
 // provider is read off the repos entry, the only place the local config says
@@ -2625,7 +2588,7 @@ func (c *Config) GateAccounts() (map[string]projectpolicy.Account, error) {
 	if err != nil {
 		return nil, err
 	}
-	union, err := projectpolicy.DeriveAccounts(profiles, c.ClaudeAccounts, c.ProjectSecrets, c.PolicyRepoAccounts())
+	union, err := projectpolicy.DeriveAccounts(profiles, c.ClaudeAccounts, c.ProjectSecrets, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -3172,6 +3135,13 @@ func Parse(data []byte) (*Config, error) {
 		return nil, err
 	}
 	folded, err = foldRetiredRepoSwitch(folded)
+	if err != nil {
+		return nil, err
+	}
+	// A repository names no account of its own any more (D3806): the key is
+	// dropped before the strict decode, so a file that still writes it loads and
+	// the key is ignored.
+	folded, err = foldRetiredRepoAccounts(folded)
 	if err != nil {
 		return nil, err
 	}
@@ -4113,6 +4083,21 @@ func (c *Config) validate() error {
 	if _, err := c.ReviewFloorPolicy(); err != nil {
 		bad("%v", err)
 	}
+	// The follow-up trust list is held to the node's own rule here, the way the
+	// floor is: it is copied into the policy node, and an entry this file
+	// accepted while the node refused it — or the one the node accepted and this
+	// file refused — would be a trust whose meaning depended on which door it
+	// came through. config.ValidateFollowupIDs is that one rule, the same
+	// function projectpolicy's decoder applies to the node's member, so the list
+	// the owner writes and the list a run reads cannot disagree about which
+	// account IDs are valid (R2). An entry is a valid ID for either provider,
+	// because the list is written before a repository, and so a provider, is in
+	// hand.
+	if c.Followup != nil {
+		for _, p := range config.ValidateFollowupIDs("followup.trusted", c.Followup.Trusted) {
+			bad("%s: %s", p.Path, p.Message)
+		}
+	}
 	// The verifier list is held to the node's own rule here (C3.9g3), the way
 	// the floor is: the list is copied into the policy node, and an entry the
 	// service could never match — an IAM member spelling rather than the bare
@@ -4287,14 +4272,6 @@ func (c *Config) validate() error {
 			if !config.WorkflowNameRE.MatchString(w) {
 				bad("repos.%s: workflow %q is not a workflow name", repo, w)
 			}
-		}
-		for _, name := range r.ClaudeAccounts {
-			if msg := config.ValidClaudeAccountRef(name); msg != "" {
-				bad("repos.%s.claude_accounts: %s", repo, msg)
-			}
-		}
-		if len(r.ClaudeAccounts) > 0 && r.Provider == "" {
-			bad("repos.%s.claude_accounts: this repository names accounts and no provider, and a published account entry is provider-qualified (owner/name is published as provider/owner/name): write the repository's provider here, which is the only place a per-repository job's provider is stated", repo)
 		}
 	}
 	validateLocations(c, bad)

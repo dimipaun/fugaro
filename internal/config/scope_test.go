@@ -457,6 +457,9 @@ func TestEveryCommandFieldIsExecutableOrExplained(t *testing.T) {
 	typ := reflect.TypeOf(Commands{})
 	for i := 0; i < typ.NumField(); i++ {
 		f := typ.Field(i)
+		if !f.IsExported() {
+			continue // no yaml key to classify (Commands.items)
+		}
 		name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
 		if name == "" {
 			t.Fatalf("Commands.%s has no yaml tag", f.Name)

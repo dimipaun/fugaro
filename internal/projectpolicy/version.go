@@ -254,7 +254,27 @@ import (
 // `fugaro update`'s policy stage moves it in place, and a job image of the
 // release behind is refused a version-13 node (policyImageGate) rather than
 // serving runs whose policy it would refuse.
-const Version = 13
+// Version 14 (a workspace pattern is a whole enrolment, D3935 of
+// docs/workspace-pattern-enrolment/reconciliation.md) widens an account's
+// `allow_data_to` to the secret lists' grammar: a literal owner and `*` inside
+// a segment, no bare `*` (D3937, amending D3808). A release-behind reader
+// refuses such an entry at every version — the pattern is a form its
+// `validAccounts` refuses whether or not the node's number is one it knows
+// (F5) — so without the bump it would refuse the whole policy with a member
+// error no message about the release can explain. The bump turns that into the
+// documented refusal: a node written in version 14 makes a reader of the
+// release behind refuse it by version (its `ReadsVersion(14)` is false), with
+// the sentence that names the node, the version that reader understands and
+// the upgrade.
+//
+// **The step from 13 is shape-free**: a version-13 node is a version-14 node in
+// everything but the number — the bump widens the grammar of a member rather
+// than adding one, and a node whose reach entries are all exact reaches exactly
+// whom it reached before — so it keeps its bytes while `fugaro update`'s policy
+// stage moves it in place, and a job image of the release behind is refused a
+// version-14 node (policyImageGate) rather than serving runs whose policy it
+// would refuse.
+const Version = 14
 
 // VersionSince names, for each policy version, the fugaro release that
 // introduced it: 1 is the model itself (0.8.0, internal/cli's policySince), 2
@@ -264,8 +284,9 @@ const Version = 13
 // block's carrier in the project's own config (0.26.0), 9 the one-path pool
 // (0.26.0), 10 the project's designated repository for committed reports
 // (0.26.0), 11 the version an identity-issuing installation publishes
-// (0.30.0), 12 the version that carries the pause switch (0.36.0) and 13 the
-// version that makes the pause an on-exhausted list (0.38.0). It sits beside
+// (0.30.0), 12 the version that carries the pause switch (0.36.0), 13 the
+// version that makes the pause an on-exhausted list (0.38.0) and 14 the version
+// whose account reach may be a workspace pattern (0.40.0). It sits beside
 // Version because a bump of Version adds its row in the same change
 // (TestVersionSinceCoversEveryVersion fails until it does), and it is
 // read by every message about a node *ahead* of its reader (SkewSentence, so
@@ -292,6 +313,7 @@ var VersionSince = map[int]string{
 	11: "0.30.0",
 	12: "0.36.0",
 	13: "0.38.0",
+	14: "0.40.0",
 }
 
 // VersionRelease is the release that introduced policy version v, and false

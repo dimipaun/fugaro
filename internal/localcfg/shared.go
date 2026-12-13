@@ -441,20 +441,10 @@ func withoutCacheSpellings(prices map[string]ModelPrice) map[string]ModelPrice {
 	return out
 }
 
-// withoutRepoLocalKeys is a copy of repos with the two keys of an entry that
-// are never published cleared: base_branch, which comes from the checkout's
-// reviewed fugaro.yaml, and claude_accounts, which is the operator's own
-// admission statement — the repository-level half of the trust anchor T1 keeps
-// in the operator-only local config (see Shared's own note on claude_accounts,
-// and named-oauth-tokens.md §3).
-//
-// claude_accounts is stripped for the reason the top-level block is: the file
-// is written into the runs bucket, which any launcher of the project can write,
-// so an entry published here would let one add a repository to an account's
-// admission by editing that file — and the machine that then published the
-// policy would derive an admission the owner never made. ParseShared refuses
-// the key besides, because a shared config carrying one was not written by the
-// converge.
+// withoutRepoLocalKeys is a copy of repos with the one key of an entry that is
+// never published cleared: base_branch, which comes from the checkout's
+// reviewed fugaro.yaml. A repository names no account of its own any more
+// (D3806), so there is no second key to strip.
 func withoutRepoLocalKeys(repos map[string]Repo) map[string]Repo {
 	if repos == nil {
 		return nil
@@ -462,7 +452,6 @@ func withoutRepoLocalKeys(repos map[string]Repo) map[string]Repo {
 	out := make(map[string]Repo, len(repos))
 	for k, r := range repos {
 		r.BaseBranch = ""
-		r.ClaudeAccounts = nil
 		out[k] = r
 	}
 	return out

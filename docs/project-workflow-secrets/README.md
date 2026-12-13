@@ -44,7 +44,10 @@ word on the two properties that are not negotiable: the list is **operator-local
 
 1. **The gate is the operator's own entry, and nothing else.** No sweep, no default, no
    "declared by more than one repository" heuristic (D1262). A repository the entry does not name
-   mounts nothing.
+   mounts nothing. **Extended since (`docs/project-wide-repo-keys`, 2026-12-13): a project-layer
+   profile may declare a secret, and the record's rule is the gate — a run of repository X is served
+   every name the record admits for X, whatever a file or a layer profile declares, and the layer
+   only chooses which of them the runner exports (R7, R9, F19).**
 2. **The block is new, and the reserved names' block is not weakened** (D1260, D1261). That is the
    design's most arguable decision and the one whose alternatives are costed in full: relaxing
    `project_secrets` is the smaller diff and it costs the typo check for every name in it.

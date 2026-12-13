@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/rtdb"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // The published policy node an older Fugaro wrote, carried over to the version
@@ -1794,6 +1795,9 @@ func (s *policyMigrateStage) plan(ctx context.Context) (*policyMigration, bool, 
 // answered it, and the run refuses its own work with a sentence about rules
 // that are no longer deployed.
 func (s *policyMigrateStage) forget() {
+	if s == nil { // defaultCatalogEntryAfterMove names the missing stage itself
+		return
+	}
 	s.planned, s.m, s.published, s.err = false, nil, false, nil
 }
 
@@ -2675,10 +2679,21 @@ func (e *initEngine) defaultCatalogEntryAfterMove(ctx context.Context, _ []repoV
 	if e.policy == nil {
 		return errors.New("the entry is in the local config only: nothing publishes it")
 	}
-	if _, err = e.policy.Apply(ctx, e.rereadEnv); err != nil {
+	out, err := e.policy.Apply(ctx, e.rereadEnv)
+	if err != nil {
 		return fmt.Errorf("entry not published: %w", err)
 	}
-	return nil
+	return entryNotPublished(out)
+}
+
+// entryNotPublished is the error for a publish that returned no error and wrote
+// nothing: the stage skipped for a reason it carries in the outcome, and the
+// entry is in the local file only.
+func entryNotPublished(out initflow.Outcome) error {
+	if out.Changed || out.Detail == "" || out.Detail == "No changes" {
+		return nil
+	}
+	return fmt.Errorf("the entry is in the local config only: %s", safetext.Clip(oneLine(out.Detail), 80))
 }
 
 // repinDefaultCatalogEntry moves the project's default catalog entry onto the
