@@ -49,6 +49,38 @@ func TestChangedPathsIgnoresCheckoutDiffConfig(t *testing.T) {
 	}
 }
 
+// TestChangedPathsIgnoresReplacementRefs: a refs/replace/<from> the agent
+// plants in the checkout the agent writes would substitute the base commit
+// with one whose tree matches HEAD, emptying the change and selecting no shard.
+// --no-replace-objects keeps the read on the base it was frozen at, so the
+// change stands. Mutation (drop the flag): git reads the replacement and this
+// test fails on an empty answer.
+func TestChangedPathsIgnoresReplacementRefs(t *testing.T) {
+	repo, _ := setup(t)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"a.txt": "a\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the base")
+	base := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"b.txt": "b\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the change")
+
+	testutil.Git(t, repo.Dir, "replace", base, "HEAD")
+
+	// The checkout's replacement ref is what git reads: base now resolves to
+	// HEAD, so a two-tree diff between them is empty.
+	if got, err := repo.git(ctx, "diff", "--name-only", base, "HEAD"); err != nil || got != "" {
+		t.Fatalf("with a refs/replace on the base, git's own diff = %q, %v; want nothing", got, err)
+	}
+	got, err := repo.ChangedPaths(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"b.txt"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ChangedPaths = %v, want %v", got, want)
+	}
+}
+
 // TestChangedPathsTwoTree: a graft written after the base was taken makes the
 // base commit read with HEAD as its parent, so the merge base of the base and
 // HEAD is HEAD and a base...HEAD diff between them is empty — the run would
