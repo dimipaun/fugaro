@@ -115,7 +115,7 @@ The full model, with its residual risks: [design §6](docs/design/v1.md#6-securi
 Each repository carries a `fugaro.yaml`. `/fugaro:setup` writes it with you; `fugaro config example` prints the annotated template and `fugaro validate` checks it. A trimmed example:
 
 ```yaml
-version: 1
+version: 2
 project: aurora               # the Fugaro project this repository belongs to
 gcp_project: my-gcp-project   # written by fugaro project repos add, run in the checkout
 git:
@@ -128,8 +128,8 @@ workflows:
   web:
     # the repository's mise.toml (or image.tools) declares its runtimes
     commands:
-      build: npm run build
-      test: npm test
+      build: [npm run build]
+      test: [npm test]
     # secrets:                # a workflow's own secret is stored once for the project
     #                         # (`fugaro secrets set NAME`), and the repositories that may read
     #                         # it are the operator's own record (`fugaro secrets allow NAME
@@ -140,6 +140,8 @@ workflows:
     resources: { cpu: 4, memory: 8Gi }
     timeouts: { total: 3h, stage: 60m, verify: 30m, finalize_reserve: 5m }
 ```
+
+`version: 2` makes each workflow command a list of lines, run in order and stopping at the first that fails; a single command is a one-item list, and an item may span lines. A repository moves to version 2 after `fugaro update` of this release; a version-1 file still reads.
 
 `agent.models` pins a model per role (coder, reviewer, background), and an optional `budget:` block can only tighten the owner's caps ([docs/m9-budget-and-dashboard/spec.md](docs/m9-budget-and-dashboard/spec.md)). **Credentials, pools and the routing table (owner):** the owner names the model credentials a repository may spend — a Claude subscription account, an Anthropic key or an OpenRouter key, beside the built-in Vertex — and groups them into ordered pools. The project's **routing table** says where each model is reached: each entry matches a model or a pattern and names an ordered chain of sources — the launcher's own pool, a named pool, the project's Anthropic key, a provider key or Vertex — and a call goes out on the first source that may serve it, while a model no entry matches is refused rather than served by whatever credential is around. `fugaro routing ls` prints the table and what each model a craft runs resolves to, offline. The five crafts (coder, first-line review, senior review, security review, merge judge) choose the model they run, and the table is what serves them. See [docs/project-claude-accounts.md](docs/project-claude-accounts.md) §12–§17. **Other models (experimental):** the coder can be a non-Anthropic model through OpenRouter; the owner opts each repository in. Setup: [Other models through OpenRouter](#other-models-through-openrouter); the full guide: [docs/multi-model.md](docs/multi-model.md).
 

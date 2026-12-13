@@ -40,16 +40,17 @@ to export (`CHECK194_CONFIG=<that file>`).
   allow-list entry.** In its own `fugaro.yaml`:
 
   ```yaml
+  version: 2
   workflows:
     go:
       commands:
-        build: |
-          set -e
-          <this repository's build>
-        test: |
-          set -e
-          test -n "$DEPLOY_TOKEN"  || { echo "DEPLOY_TOKEN is empty"; exit 1; }
-          test -n "$PROJECT_TOKEN" || { echo "PROJECT_TOKEN is empty"; exit 1; }
+        build:
+          - |
+            set -e
+            <this repository's build>
+        test:
+          - test -n "$DEPLOY_TOKEN"  || { echo "DEPLOY_TOKEN is empty"; exit 1; }
+          - test -n "$PROJECT_TOKEN" || { echo "PROJECT_TOKEN is empty"; exit 1; }
       secrets:
         - { name: deploy-token, env: DEPLOY_TOKEN }
         - { name: pool-token,   env: PROJECT_TOKEN }

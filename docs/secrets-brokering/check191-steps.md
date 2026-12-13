@@ -99,15 +99,17 @@ and because nothing carries a value into a run's container but the repository's 
    git add scripts/chk191-probe.sh && git commit -m "Check 191's probe" && git push
    ```
 
-2. Point the workflow's `commands.test` at it, with the two values only you can give it. (Nothing else
-   in that file changes; a run under any other recipe never runs `commands.test`.)
+2. Point the workflow's `commands.test` at it, with the two values only you can give it. (Only that
+   one key changes; a run under any other recipe never runs `commands.test`.)
 
    ```yaml
-   # fugaro.yaml — the workflow the runs use
+   # fugaro.yaml — the workflow the runs use (version: 2, once the installation has run `fugaro update`)
+   version: 2
    workflows:
      web:
        commands:
-         test: CHK191_PROBE_OTHER_REPO=<workspace>/<another sandbox repo> CHK191_PROBE_OTHER_PR=<n> bash scripts/chk191-probe.sh
+         test:
+           - CHK191_PROBE_OTHER_REPO=<workspace>/<another sandbox repo> CHK191_PROBE_OTHER_PR=<n> bash scripts/chk191-probe.sh
    ```
 
    `CHK191_PROBE_OTHER_REPO` is the same value as `CHECK191_OTHER_REPO` (a **second** sandbox
