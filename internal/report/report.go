@@ -107,8 +107,8 @@ type Outcome struct {
 	// anything, which is every other end a step can have. The two always add up
 	// to Steps.
 	Changed, Unchanged int
-	// Warned counts the steps that ended in Warned. They are unchanged steps
-	// too, so Changed and Unchanged still add up to Steps.
+	// Warned counts the steps that ended in Warned or WarnedChanged. It
+	// overlaps the two counts above, which still add up to Steps.
 	Warned int
 	// Elapsed is the run's wall time, read from the injected clock.
 	Elapsed time.Duration
@@ -420,11 +420,17 @@ func (s *Step) Skipped(reason string) {
 // Warned ends the step with a warning mark: it ran and said something the
 // person should read, which is not a failure and not a change. The exit code
 // stays 0; the closing line counts it.
-func (s *Step) Warned(reason string) {
+func (s *Step) Warned(reason string) { s.warn(reason, false) }
+
+// WarnedChanged is Warned for a step that also changed something: the closing
+// line counts it as changed and as warned, so a warning never hides a change.
+func (s *Step) WarnedChanged(reason string) { s.warn(reason, true) }
+
+func (s *Step) warn(reason string, changed bool) {
 	s.r.mu.Lock()
 	s.warned = true
 	s.r.mu.Unlock()
-	s.end(glyphWarned, colourWarning, Done, " ", reason, nil, cutReason, false)
+	s.end(glyphWarned, colourWarning, Done, " ", reason, nil, cutReason, changed)
 }
 
 // reasonView is what end puts on the screen for a step's reason under the

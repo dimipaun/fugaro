@@ -2989,6 +2989,7 @@ func newInstallationStage(e *initEngine) *engineStage {
 					return err
 				}
 			}
+			e.copyHistoryFirst(ctx)
 			if err := e.ensureCredentialsService(ctx); err != nil {
 				return err
 			}
