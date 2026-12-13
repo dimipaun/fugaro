@@ -322,6 +322,30 @@ type Policy struct {
 	// before this member existed.
 	ModelGrades *config.ModelGrades `json:"model_grades,omitempty"`
 
+	// Engines is the project's engine catalog (docs/engines/spec.md, D4120):
+	// each name a block of craft models a run may fill its slots from, and
+	// Engine is the project's own pick of one of them for its repositories
+	// (defaults.engine, D4124) — the default, the per-repository entries and
+	// the area rules in the order the resolver reads them.
+	//
+	// They are the project layer's own blocks and they live here as well
+	// because a run reaches the models from THIS node and from nothing the task
+	// carries (D4130): the layer a launch reads is launcher-writable, and a run
+	// that filled a craft's model out of it could be pointed at a model the
+	// owner never published. They are additive and no reader of the release
+	// behind enforces anything by them, so neither moves the Version: that
+	// reader lists both in UnknownKeys and reads every other member of the node
+	// exactly as before (P8, D4133), which is what lets `fugaro update` publish
+	// engines while runs are in flight.
+	//
+	// Engine is a pointer because the byte-for-byte promise is about the bytes:
+	// omitempty is a no-op on a struct, so a value would write "engine":{} into
+	// every project's node and make the key's skew every launcher's. An absent
+	// member and a written empty one are the same answer — the project names no
+	// engine, so a run resolves none — and the decode below reads them as one.
+	Engines config.Engines      `json:"engines,omitempty"`
+	Engine  *config.LayerEngine `json:"engine,omitempty"`
+
 	// SubscriptionSpread is the project's switch over the pools that list more
 	// than one Claude OAuth subscription (docs/model-crafts/reconciliation.md
 	// F22, D1622, D1636): the successor of the D875 switch `claude_account_auto`
@@ -1000,7 +1024,16 @@ var knownTopLevelKeys = map[string]bool{
 	"crafts": true, "craft_credentials": true, "craft_pools": true,
 	"model_grades":        true,
 	"subscription_spread": true,
-	"orchestrator":        true, "binaries": true,
+	// The project's engines (docs/engines/spec.md, D4120): the catalog and the
+	// project's own pick of one for its repositories. Both are top-level keys
+	// and not members of a block, for the reason every key above is one — a
+	// reader of the release behind lists them in UnknownKeys and keeps reading
+	// the whole policy, which is what lets an update publish engines while runs
+	// are in flight (D4133). Engine is a key of its own rather than a member of
+	// a block the node already carries, so a catalog a later release grows is a
+	// member this reader tolerates rather than a refusal of the whole node.
+	"engines": true, "engine": true,
+	"orchestrator": true, "binaries": true,
 	"reports_commit":      true,
 	"triage":              true,
 	"review_against_task": true,
@@ -2471,6 +2504,49 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			return nil, true, err
 		}
 		p.ModelGrades = grades
+	}
+	// The project's engines (docs/engines/spec.md, D4120): the catalog and the
+	// project's own pick of one — a default, the per-repository entries and the
+	// area rules the resolver reads in file order (D4124). They are read after
+	// the credentials and the crafts for the grades' reason rather than because
+	// an engine names a credential: it names models only, and which credential
+	// serves one is the routing table's business (D4131), so a node that
+	// carries an engine is read in full here.
+	//
+	// The member names are read the two ways the routing table's are (Decode
+	// and DecodeStrict document the pair): a WRITER refuses a member this
+	// release does not model, and every other reader tolerates one, because a
+	// run in flight meets a node a later release published before its own
+	// `fugaro update` can move it and must not halt on a member it was never
+	// told about. A block that names no engine is no block, the crafts' rule:
+	// the two spellings of "this project names no engine" are one answer, so a
+	// publisher that reads one back writes no member and a node that names none
+	// stays byte for byte what it was.
+	if eraw, ok := doc["engines"]; ok && !IsNull(eraw) {
+		dec := json.NewDecoder(bytes.NewReader(eraw))
+		if strict {
+			dec.DisallowUnknownFields()
+		}
+		var cat config.Engines
+		if err := dec.Decode(&cat); err != nil {
+			return nil, true, fmt.Errorf("projectpolicy: engines: %w", err)
+		}
+		if len(cat) > 0 {
+			p.Engines = cat
+		}
+	}
+	if eraw, ok := doc["engine"]; ok && !IsNull(eraw) {
+		dec := json.NewDecoder(bytes.NewReader(eraw))
+		if strict {
+			dec.DisallowUnknownFields()
+		}
+		var e config.LayerEngine
+		if err := dec.Decode(&e); err != nil {
+			return nil, true, fmt.Errorf("projectpolicy: engine: %w", err)
+		}
+		if e.Default != "" || len(e.Repos) > 0 || len(e.Areas) > 0 {
+			p.Engine = &e
+		}
 	}
 	// The routing table is read last, after every block the writer's own checks
 	// judge it against — the credentials and the pools a chain's source names,
