@@ -209,3 +209,22 @@ func TestLinesPrintOnEnd(t *testing.T) {
 		t.Errorf("the run's account is %v, want one line per stage in order", lines)
 	}
 }
+
+// A stage that changed something and warned counts in the closing line as
+// changed and as warned, not as unchanged.
+func TestChangedAndWarnedStageCountsAsChanged(t *testing.T) {
+	var log []string
+	var out bytes.Buffer
+	stages := fakes(&log, Preflight, Installation)
+	stages[1].(*fake).outWarned = true
+	opts := yesOpts()
+	opts.Out = &out
+	opts.Report = reporterTo(&out, report.Options{})
+	if _, err := Run(context.Background(), stages, opts); err != nil {
+		t.Fatal(err)
+	}
+	o := opts.Report.Summary()
+	if o.Changed != 2 || o.Unchanged != 0 || o.Warned != 1 {
+		t.Errorf("Summary is %+v, want 2 changed, 0 unchanged, 1 warned", o)
+	}
+}

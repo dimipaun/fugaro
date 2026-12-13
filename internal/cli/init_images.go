@@ -18,6 +18,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/mirror"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/safetext"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 )
@@ -209,6 +210,9 @@ type imagesStage struct {
 	// It limits base kinds only: the history image (--firebase-project) is unaffected.
 	// Kinds are de-duplicated and unknown ones (not in config.Bases) dropped.
 	only []string
+	// historyOnly limits the stage to the history image's copy and nothing
+	// else: copyHistoryFirst's own, which runs before the installation apply.
+	historyOnly bool
 }
 
 func newImagesStage(e *initEngine) *imagesStage {
@@ -223,13 +227,48 @@ var reapplyInstallation = func(ctx context.Context, e *initEngine) error {
 	st := newInstallation2Stage(e)
 	s, err := st.Check(ctx)
 	if err != nil || s.State != initflow.Todo {
-		if err == nil && s.State == initflow.Skipped && s.Detail != "" {
-			fmt.Fprintln(e.r.w, "installation not re-applied: "+oneLine(s.Detail))
+		if err == nil && s.State != initflow.Done {
+			why := s.Detail
+			if why == "" {
+				why = string(s.State)
+			}
+			fmt.Fprintln(e.r.w, "installation not re-applied: "+safetext.Clip(oneLine(why), 140-len("installation not re-applied: ")))
 		}
 		return err
 	}
 	_, err = st.Apply(ctx, initflow.Env{Yes: e.r.o.yes})
 	return err
+}
+
+// copyHistoryFirst moves the history image's tag to this release before the
+// installation root's apply: that apply takes the App key off the coordinator
+// job, and a coordinator still on the release behind's image reads it. The
+// images stage finds the tag current. A foreign image or a failed copy is left
+// to that stage, which asks or refuses.
+func (e *initEngine) copyHistoryFirst(ctx context.Context) {
+	if e.lc == nil || !e.budgetDatabaseKnown() || releaseVersion() == "" || e.r.o.planOnly {
+		return
+	}
+	s := &imagesStage{e: e, historyOnly: true}
+	m, items, err := s.prepare(ctx)
+	if err == nil && m != nil {
+		var pl []planned
+		if pl, err = s.read(ctx, m, items); err == nil {
+			for _, p := range pl {
+				if p.plan.Present || p.replacesForeign() {
+					continue
+				}
+				var res mirror.Result
+				if res, err = m.Copy(ctx, p.plan); err != nil {
+					break
+				}
+				fmt.Fprintf(e.r.w, "  %s: %s\n", p.item.label, res.Description)
+			}
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(e.r.w, "warning: history image not moved before the apply: "+safetext.Clip(oneLine(err.Error()), 80))
+	}
 }
 
 // recheck pins a base kind that only a repository read after the service moved
@@ -556,6 +595,9 @@ func (s *imagesStage) items(ctx context.Context) (items []imageItem, notes []str
 		if err := mk("history", "", "fugaro-history", ver, infra.HistoryImagePackage, "latest"); err != nil {
 			return nil, nil, err
 		}
+	}
+	if s.historyOnly {
+		return items, nil, nil
 	}
 	_, srcOwner, _ := strings.Cut(allow[0], "/")
 	owner := baseOwner(lc)
