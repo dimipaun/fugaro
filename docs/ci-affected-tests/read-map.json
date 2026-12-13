@@ -12273,6 +12273,7 @@
         "internal/imagesurvey/signals.go",
         "internal/infra/**",
         "internal/infra/catalogcheck.go",
+        "internal/infra/jobsurvivors.go",
         "internal/infra/managed/**",
         "internal/infra/projectjobs.go",
         "internal/infra/spec.go",
