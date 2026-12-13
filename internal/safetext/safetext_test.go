@@ -292,6 +292,17 @@ func TestFieldKeepsALegitimateAddressAndIsIdempotent(t *testing.T) {
 // that has to be read EXACTLY as it is: a value the caller encoded so that
 // nothing Field does can change it (an identity printed for its owner to paste
 // back) is printed whole, and a cut one would be text that matches nothing.
+func TestScreenCutsAWholeLineAtTheLaconicBound(t *testing.T) {
+	long := "warn: " + strings.Repeat("x", 600) + "\n\x1b[31m"
+	got := Screen(long)
+	if n := len([]rune(got)); n != ScreenMax || !strings.HasSuffix(got, "…") || strings.ContainsAny(got, "\n\x1b") {
+		t.Errorf("Screen = %d runes %q", n, got)
+	}
+	if got := Screen("a short line"); got != "a short line" {
+		t.Errorf("Screen changed a short line: %q", got)
+	}
+}
+
 func TestFieldUncutIsFieldWithoutTheCut(t *testing.T) {
 	csi, rlo := string(rune(0x9b)), string(rune(0x202e))
 	for in, want := range map[string]string{

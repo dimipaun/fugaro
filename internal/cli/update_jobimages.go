@@ -12,6 +12,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/pluginwire"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 	"github.com/dimipaun/fugaro/internal/repofiles"
+	"github.com/dimipaun/fugaro/internal/safetext"
 )
 
 // openRepoJobFiles is how this step opens a repository in a coding agent's
@@ -95,7 +96,7 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 	policy := repoPolicyInput(lc, node, found, readErr)
 	c, cerr := newInitClients(ctx, lc)
 	if cerr != nil {
-		r.warn("no repository job was checked: " + oneLineCLI(cerr.Error()))
+		r.warn(safetext.Screen("no repository job was checked: " + oneLineCLI(cerr.Error())))
 		return
 	}
 	unread := 0
@@ -107,7 +108,7 @@ func (e *initEngine) reconcileRepoJobs(ctx context.Context) {
 			continue
 		}
 		if _, err := e.moveRepoJobImages(ctx, c, policy, repo); err != nil {
-			r.warn(fmt.Sprintf("%s: its jobs were not checked (%s)", pluginwire.Printable(repo.Repo), oneLineCLI(err.Error())))
+			r.warn(safetext.Screen(fmt.Sprintf("%s: its jobs were not checked (%s)", repo.Repo, oneLineCLI(err.Error()))))
 			unread++
 			causes[""] = true
 		}
@@ -258,7 +259,7 @@ func jobImagesUnreadLine(unread, total int, causes map[string]bool) string {
 	if len(causes) == 1 {
 		for c := range causes {
 			if c != "" {
-				return fmt.Sprintf("%d of %d not checked: %s", unread, total, c)
+				return safetext.Screen(fmt.Sprintf("%d of %d not checked: %s", unread, total, c))
 			}
 		}
 	}

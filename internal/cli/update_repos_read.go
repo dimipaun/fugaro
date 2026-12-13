@@ -150,7 +150,7 @@ const (
 	// answered by name rather than minted for, and the door that enrolls one is
 	// `project repos add` run in its checkout (F42: the checkout is where its
 	// jobs are deployed from).
-	enrolledNoJobReason = "no job of this installation serves it: enroll it with `fugaro project repos add` in its checkout"
+	enrolledNoJobReason = "no job of this installation serves it: run `fugaro project repos add` in its checkout"
 )
 
 // enrolledAdmits is the published policy's allow-list, and the seam a test
@@ -462,20 +462,29 @@ func enrolledReadRefusal(err error) error {
 	if reviewReadMintRefusal(err, enrolledReadWhat) == nil {
 		return err
 	}
-	switch status := enrolledServiceAnswered(err); {
+	status := enrolledServiceAnswered(err)
+	// The status class tells a reader a 400 from a 403 when the line's own words
+	// are the same for several causes.
+	read := func(line string) error {
+		if status != "" {
+			line += " (HTTP " + status + ")"
+		}
+		return &enrolledReadError{line: line, err: err}
+	}
+	switch {
 	case status == "400" && enrolledRefusedCode(err) != "" && enrolledRefusedCode(err) != "request_refused":
-		return &enrolledReadError{line: enrolledShapeRefused, err: err}
+		return read(enrolledShapeRefused)
 	case status == "400":
-		return &enrolledReadError{line: enrolledNoJobReason, err: err}
+		return read(enrolledNoJobReason)
 	case status == "403" && enrolledRefusedCode(err) == "unverified_run_identity":
 		// The 0.38 service answers a person's call with its run-identity
 		// refusal: it is behind this release, not the caller's fault.
 		if agentMarker(os.Getenv, processTerminal()) != "" {
-			return &enrolledReadError{line: enrolledServiceBehindAgent, err: err}
+			return read(enrolledServiceBehindAgent)
 		}
-		return &enrolledReadError{line: enrolledServiceBehind, err: err}
+		return read(enrolledServiceBehind)
 	case status == "403":
-		return &enrolledReadError{line: enrolledMintRefusal, err: err}
+		return read(enrolledMintRefusal)
 	case status == "503" && enrolledMintClassLine(err) != "":
 		return &enrolledReadError{line: enrolledMintClassLine(err), err: err}
 	case errors.Is(err, github.ErrServiceReadIdentity), errors.Is(err, bitbucket.ErrServiceReadIdentity):
@@ -528,7 +537,7 @@ var (
 )
 
 const (
-	enrolledServiceBehind      = "the credentials service is behind this release; read again after it moves"
+	enrolledServiceBehind      = "the credentials service is behind this release: `fugaro update` moves it"
 	enrolledServiceBehindAgent = "the credentials service is behind this release: the owner's own `fugaro update` moves it"
 	enrolledShapeRefused       = "the credentials service refused the shape of the read request"
 )
