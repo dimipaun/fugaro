@@ -1,6 +1,6 @@
 # Engines: implementation plan
 
-This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Nothing is implemented. No task is approved**: each one needs the owner's explicit go before it is launched. The owner's answers that shaped it are D4120–D4128 and D4134 (no release gate). The resolutions are D4129–D4137 (D4133 is withdrawn). Escalation is out of scope (D4121).
+This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconciliation.md). **Nothing is implemented. No task is approved**: each one needs the owner's explicit go before it is launched. The owner's answers that shaped it are D4120–D4128, D4134 (no release gate), D4138 and D4139. The resolutions are D4129–D4137 (D4133 is withdrawn). Escalation is out of scope (D4121).
 
 ## Conventions
 
@@ -147,7 +147,7 @@ This plan builds [spec.md](spec.md) as amended by [reconciliation.md](reconcilia
 - Reviewer tier: standard.
 
 ### T7: `fugaro engines set`, `rm` and `use`
-- Acceptance: `engines set NAME [--extends E] [--description TEXT] --craft CRAFT=ID...` writes or replaces one engine in the project layer; `engines rm NAME` removes it and refuses, naming them, while `default`, a repository or an area points at it; `engines use NAME` sets the default, `--repo owner/name` a repository entry, `--area GLOB --name N [--repo R]` an area, the same flags as `fugaro rigor set`; each write runs `config.ValidateEngines` and refuses without writing; it goes through `rigor set`'s managed step (`settingsManagedStep`, the agent-session fence), and its commands are in `managedFencedCommands` and on the reporter list; whether an agent session's engine write needs a keep sentence is open item O3, which the task does not decide; asks nothing; ends with `next: fugaro update`, as `rigor set` does; the CLI reference is regenerated.
+- Acceptance: `engines set NAME [--extends E] [--description TEXT] --craft CRAFT=ID...` writes or replaces one engine in the project layer; `engines rm NAME` removes it and refuses, naming them, while `default`, a repository or an area points at it; `engines use NAME` sets the default, `--repo owner/name` a repository entry, `--area GLOB --name N [--repo R]` an area, the same flags as `fugaro rigor set`; each write runs `config.ValidateEngines` and refuses without writing; it goes through `rigor set`'s managed step (`settingsManagedStep`, the agent-session fence), and its commands are in `managedFencedCommands` and on the reporter list; an agent session's write needs no keep sentence (D4138); asks nothing; ends with `next: fugaro update`, as `rigor set` does; the CLI reference is regenerated.
 - Files: `internal/cli/engines_set.go` (new), `internal/cli/engines_use.go` (new), `internal/cli/engines_write_test.go` (new, labelled), `internal/cli/engines.go`, `internal/cli/root.go`, `internal/cli/report_exempt.go`, `website/content/cli-reference.md` (regenerated). Seven files, because a new command registers in three lists.
 - Interfaces: consumes T1 (`config.ValidateEngines`).
 - Tests: `TestEnginesSetWritesTheLayer`, `TestEnginesRmRefusesWhileUsed`, `TestEnginesUseRepoAndArea`, `TestEnginesWriteAsksNothing`, `TestEnginesWriteEndsWithUpdate`, `TestEnginesWriteGoesThroughTheManagedStep`, `TestEveryCommandIsOnTheReporterOrExempt`, `ee/clidoc/cliref_test.go`.

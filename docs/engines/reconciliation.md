@@ -74,6 +74,8 @@ A project with no engines runs exactly as today.
 | D4135 | Two areas in one rank (F17) | Resolution: the first in file order wins, and `engines list` shows which. Rigor's "strictest" has no meaning for engines. | stated, no question (review round 1) |
 | D4136 | Model slots and arms (F15) | Resolution: at bootstrap the runner writes the engine's role models together with the craft roles, then settles which levels run (`craftLevelsRunning`, because `FirstLineOn` reads the role models when `first_line_review: auto`), then writes the engine's level models into the running levels only, overwriting a level's model (D4125). `WriteCraftLevels` cannot do this, since it skips a set level. `applyGrade` still runs after and wins. The launch's `launchCraftWrites` mirrors the same write, so the launch checks judge the models the run will use. Amended after review rounds 2 and 3. A challenger arm with an engine whose coder names a model is refused, as `refuseArm` refuses a craft's. | stated, no question (review round 1) |
 | D4137 | Edge cases (F19) | Resolution: a follow-up whose carried engine is no longer in the catalog is refused at launch, naming `--engine` and the catalog. With no declared paths, a `match` area matches nothing, so the repository entry or the default decides. | stated, no question (review round 2) |
+| D4138 | An agent session's `engines set` or `use` (O3, review round 3) | Same as `rigor set`: the managed step, with no keep sentence. Every engine model already has to pass the routing table and `allow_data_to`, so an engine cannot reach a provider the project has not admitted. Alternatives: require a keep sentence; the owner's session only. | **Same as rigor set**, 2026-12-12 (the recommendation) |
+| D4139 | An older launcher with a newer image (O4, review round 3) | The runner repeats the launch's model checks when the launcher did not run them. Alternative: leave it to the gateway, which refuses an unpriced or unrouted model, so the run fails closed. | **Leave it to the gateway**, 2026-12-12 (**not the recommendation**). No runner check is added; the run fails at the gateway with the gateway's own message. |
 
 ## Spec items declined or deferred
 
@@ -86,8 +88,6 @@ A project with no engines runs exactly as today.
 ## Open tensions and items
 
 - O1. #5333 (project-config-publishing, D4090–D4109) merged into `main` as `bc5c1fbe90` after this reconciliation was checked. Its M3, GM1 and M5b change `init_policy_publish.go`, `project_cmd.go`, `localcfg.go` and `policy.go`, and add `localcfg/projectkeys.go`. B1, B4 and T2 build on that path, and add `engines` and `engine` to its project-key list if it keeps one.
-- O3. For the owner (no-prompt policy spec §5): `fugaro engines set` and `use` change which models, and so which providers, a run uses. `rigor set` passes the agent-session fence without a keep sentence only because a rigor edit raises no budget and widens no `allow_data_to`. Does an engine write from an agent session need a keep sentence? T7 follows `rigor set`'s managed step until this is answered. Found in review round 3; not decided here.
-- O4. For the owner: an older launcher with a newer image. The runner would apply the project's engine from the node, but no launch check judged its models (D4130 assumes the launcher does). The gateway still refuses an unpriced or unrouted model, so this fails closed, but no decision covers it. Found in review round 3.
 
 ## UNVERIFIED
 
