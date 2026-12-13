@@ -3,7 +3,11 @@ package cli
 //fugaro:labels project
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"strings"
 	"testing"
 
@@ -107,7 +111,7 @@ func TestReposStatusNamesTheEmptyCredentialAndItsFix(t *testing.T) {
 	if row.Severity != "" {
 		t.Errorf("the credential row is severity %q, want a failing row: a launch of this repository cannot start", row.Severity)
 	}
-	want := selfCommand() + " secrets set github-app-key --repo acme/app"
+	want := selfCommand() + " creds set github-app-key"
 	if !strings.Contains(row.Fix, want) {
 		t.Errorf("the credential row's fix is %q, want it to name %q", row.Fix, want)
 	}
@@ -324,5 +328,42 @@ func TestReposStatusJSONCarriesNoValue(t *testing.T) {
 	c := statusRowIn(t, doc, "github/acme/app", reposStatusRowCredential)
 	if !c.OK || !strings.Contains(c.Problem, "github-app-key") {
 		t.Errorf("the credential row is %+v, want it to name the container and not its contents", c)
+	}
+}
+
+// A git credential lives in the credentials bundle since G21 and its container
+// is retired: the row passes when the bundle holds it, and a row that cannot
+// pass names `creds set`, never the refused `secrets set`.
+func TestReposStatusCredentialRowReadsTheBundleAndNamesCredsSet(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := strings.TrimSpace(string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})))
+	held := "github-app-key: |\n  " + strings.ReplaceAll(block, "\n", "\n  ") + "\n"
+
+	for _, tc := range []struct {
+		name string
+		doc  string
+		ok   bool
+	}{{"bundle holds the key", held, true}, {"bundle holds nothing", "", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, sm := statusFixture(t)
+			t.Setenv("CLAUDECODE", "")
+			appendConfig(t, "credentials_service: { url: https://credentials.example.com }\n")
+			var doc []byte
+			if tc.doc != "" {
+				doc = []byte(tc.doc)
+			}
+			bundleFixtureFor(t, sm, "aurora", doc)
+			out, _, _ := execute(t, "project", "repos", "status", "github/acme/app", "--json")
+			r := statusRowIn(t, statusDocOf(t, out), "github/acme/app", reposStatusRowCredential)
+			if r.OK != tc.ok {
+				t.Fatalf("row OK = %v, want %v: %+v", r.OK, tc.ok, r)
+			}
+			if strings.Contains(r.Fix, "secrets set") || (!tc.ok && !strings.Contains(r.Fix, "creds set github-app-key")) {
+				t.Errorf("fix %q must name creds set and never the refused secrets set", r.Fix)
+			}
+		})
 	}
 }

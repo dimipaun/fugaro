@@ -911,7 +911,7 @@ func TestUpdateNeverAsksAnAgentOrJSON(t *testing.T) {
 			name:     "a coding agent's session",
 			set:      func(t *testing.T, o *initOptions) { t.Setenv("CLAUDECODE", "1") },
 			want:     initflow.Skipped,
-			wantLine: "fugaro secrets set bitbucket-token",
+			wantLine: "fugaro creds set bitbucket-token",
 		},
 		{"--json", func(t *testing.T, o *initOptions) { o.asJSON = true }, initflow.NeedsYou, ""},
 	} {
@@ -1031,7 +1031,7 @@ func TestInitSecretsStageThroughTheCommand(t *testing.T) {
 	// alone is a prefix of both scopes, and this name's scope is the
 	// repository's own copy.
 	if !strings.Contains(out.String(), "left for you (secrets, command):") ||
-		!strings.Contains(out.String(), "secrets set bitbucket-token --repo acme/sandbox") {
+		!strings.Contains(out.String(), "creds set bitbucket-token") {
 		t.Fatalf("the secrets stage left no command naming the value:\n%s", out.String())
 	}
 	noLeak(t, tokenValue, out.String(), errOut.String())
@@ -1204,13 +1204,12 @@ func TestUpdateRepoReadsTheAllowListFromTheNode(t *testing.T) {
 		}
 		joined := strings.Join(left, "\n")
 		if strings.Contains(joined, "secrets set bitbucket-token") {
-			t.Fatalf("the machine was handed a command that stores the repository's own copy of a name the node makes project-wide:\n%s", joined)
+			t.Fatalf("the machine was handed the refused command for the token:\n%s", joined)
 		}
-		// The token is the only name left, and the run's own door is the whole
-		// of the line: the other wanted name has a project version, so it is
-		// not left at all.
-		if len(left) != 1 || left[0] != "fugaro update" {
-			t.Fatalf("left = %v, want the run's own door alone:\n%s", left, joined)
+		// The token is the only name left, and the credentials service holds
+		// it: the other wanted name has a project version, so it is not left.
+		if len(left) != 1 || !strings.HasSuffix(left[0], "creds set bitbucket-token") {
+			t.Fatalf("left = %v, want creds set alone:\n%s", left, joined)
 		}
 	})
 
@@ -1227,7 +1226,7 @@ func TestUpdateRepoReadsTheAllowListFromTheNode(t *testing.T) {
 		for _, l := range res.Left {
 			left += strings.Join(l.Commands, "\n") + "\n"
 		}
-		if !strings.Contains(left, "secrets set bitbucket-token --repo acme/app") {
+		if !strings.Contains(left, "creds set bitbucket-token") {
 			t.Fatalf("the run does not leave the repository-scope command for the token:\n%s", left)
 		}
 	})

@@ -1681,6 +1681,9 @@ func doctorProjectSecretStoredChecks(facts doctorRepoSecrets, listed []secretEnt
 		// one.
 		set := selfCommand() + " secrets set " + quoteWord(name)
 		both := []string{set, set + " --repo " + quoteWord(facts.repo)}
+		if fix := infra.GitCredFix(selfCommand(), name, quoteWord); fix != "" {
+			both = []string{fix}
+		}
 		if infra.OptionalSecret(name) {
 			optionalMissing = append(optionalMissing, pluginwire.Printable(name))
 			optionalCmds = append(optionalCmds, both...)

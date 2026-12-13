@@ -104,7 +104,7 @@ func TestDocsBitbucketRunbookTokenTypes(t *testing.T) {
 		// promise that no run may read a token's reach.
 		"**A rotation writes one copy per place the credential is held.**",
 		"A **typed** token (`bitbucket-token--<name>`) is the **proxy's alone**",
-		"so rotating it is two writes of one new value and a rotation that misses the second leaves those runs using the token you just revoked",
+		"so rotating it is one write of one new value",
 		"**A build holds no copy.**",
 		"answers a Bitbucket build with a proxy grant and no token",
 	} {

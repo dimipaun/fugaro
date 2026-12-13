@@ -21,11 +21,11 @@
 [secrets/no-checkout] command: in a checkout of the repository, in your own terminal window, run
     fugaro setup
 [secrets/github] command: run these in your own terminal window, one line at a time, in this order
-    fugaro secrets set github-app-key < PATH-TO-THE-KEY-FILE
+    fugaro creds set github-app-key < PATH-TO-THE-KEY-FILE
     claude setup-token
     fugaro secrets set claude-oauth-token --repo acme/app
 [secrets/bitbucket] command: run these in your own terminal window, one line at a time, in this order
-    fugaro secrets set bitbucket-token --repo acme/app
+    fugaro creds set bitbucket-token
 [secrets/odd-repo] command: run these in your own terminal window, one line at a time, in this order
     claude setup-token
     fugaro secrets set claude-oauth-token --repo 'ac me/ap'\''p'

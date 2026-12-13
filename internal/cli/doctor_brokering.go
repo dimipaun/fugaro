@@ -476,7 +476,7 @@ func doctorSecretRotationAge(ctx context.Context, lc *localcfg.Config, project [
 			if age := now.Sub(created); age > time.Duration(lc.SecretRotationDays)*24*time.Hour {
 				out = append(out, doctorCheck{ID: id, Severity: "warning",
 					Problem: fmt.Sprintf("%s's newest version is %s old and the operator recorded a %d-day rotation period (secret_rotation_days): rotate it and store the new value", printable, ageDays(age), lc.SecretRotationDays),
-					Fix:     "rotate it at the provider and store the new value: " + selfCommand() + " creds set " + printable + " (or " + selfCommand() + " secrets set " + printable + " --project-wide for a secret the service does not hold)"})
+					Fix:     rotateFix(printable)})
 			}
 		}
 		date, recorded := lc.SecretExpires[name]
@@ -500,7 +500,7 @@ func doctorSecretRotationAge(ctx context.Context, lc *localcfg.Config, project [
 		case left <= secretExpiryWarnWithin:
 			out = append(out, doctorCheck{ID: id, Severity: "warning",
 				Problem: fmt.Sprintf("%s expires on %s (secret_expires), in %s: rotate it and store the new value before then", printable, date, ageDays(left)),
-				Fix:     "rotate it at the provider and store the new value: " + selfCommand() + " creds set " + printable + " (or " + selfCommand() + " secrets set " + printable + " --project-wide for a secret the service does not hold)"})
+				Fix:     rotateFix(printable)})
 		}
 	}
 	for _, s := range project {
@@ -1409,4 +1409,14 @@ func doctorLegacyOpenPoolChecks(ctx context.Context, lc *localcfg.Config) []doct
 	return []doctorCheck{{ID: "pools-legacy-open", Severity: "warning",
 		Problem: "the published policy serves " + strings.Join(names, ", ") + " as legacy-open: a pool the migration left with no owner is served to everyone the roster admits, so no one answers for it (D1942)",
 		Fix:     "ask a project admin to name each one an owner in the published policy (pools.<name>.owner, and the people it may be served to as pools.<name>.allowed_users)"}}
+}
+
+// rotateFix omits the `secrets set` fallback for a git credential, which that
+// command refuses.
+func rotateFix(printable string) string {
+	fix := "rotate it at the provider and store the new value: " + selfCommand() + " creds set " + printable
+	if secretsGitName(printable) {
+		return fix
+	}
+	return fix + " (or " + selfCommand() + " secrets set " + printable + " --project-wide for a secret the service does not hold)"
 }

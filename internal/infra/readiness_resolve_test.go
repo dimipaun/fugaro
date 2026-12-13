@@ -215,7 +215,7 @@ func TestReadinessNamesTheProjectScopeFix(t *testing.T) {
 	if reason == "" {
 		t.Fatalf("missing = %v, want a MissingSecret naming %s", missing, logical)
 	}
-	if !strings.Contains(reason, "fugaro secrets set "+logical) || strings.Contains(reason, "--repo") {
-		t.Errorf("reason = %q, want the project-scope fix (secrets set, no --repo)", reason)
+	if !strings.Contains(reason, "fugaro creds set "+logical) || strings.Contains(reason, "secrets set") {
+		t.Errorf("reason = %q, want creds set, never secrets set", reason)
 	}
 }

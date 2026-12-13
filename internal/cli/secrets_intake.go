@@ -181,7 +181,7 @@ prompt. It is never taken from an argument, a flag or the environment, and
 never printed. One trailing newline (\n or \r\n) is dropped, and the command
 says so. A value is one line of 4 bytes to 64 KiB with no whitespace at either
 end. The one value that spans lines is the GitHub App key's PEM, and it has no
-business here: ` + "`fugaro secrets set " + multilineSecret + "`" + ` is the command that stores
+business here: ` + "`fugaro creds set " + multilineSecret + "`" + ` is the command that stores
 one, and the intake's two prefixes refuse that name (R7). Ctrl-C at the prompt
 stores nothing and restores the terminal.
 

@@ -139,7 +139,7 @@ func TestSecretsStageAdmitCountsAsEnrolled(t *testing.T) {
 		if strings.Contains(cmds, "fugaro setup") {
 			t.Fatalf("the run offers the door that enrols a repository the project already admitted:\n%s", cmds)
 		}
-		if !strings.Contains(cmds, "fugaro secrets set bitbucket-token") {
+		if !strings.Contains(cmds, "fugaro creds set bitbucket-token") {
 			t.Fatalf("the run leaves nothing that stores the token the admit makes project-wide:\n%s", cmds)
 		}
 	})
