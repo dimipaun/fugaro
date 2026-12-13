@@ -867,7 +867,7 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	// table nothing is routed and every model is served as it was, the gate
 	// ModelRoutingProblems itself reads.
 	if problems := pol.EngineRoutingProblems(); len(problems) > 0 {
-		return nil, nil, nil, nil, userErr("an engine this publish would write names a model no routing entry matches, so nothing was written: %s %s", problems[0].Path, problems[0].Message)
+		return nil, nil, nil, nil, userErr("%s: %s (nothing written)", problems[0].Path, problems[0].Message)
 	}
 	// The pause block is the same case one key over (R11, D3184, D3187, D3190):
 	// the local config is its carrier, the node is where the credentials
