@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -753,6 +754,34 @@ func TestSharedDropsCredentialsPoolsAndCrafts(t *testing.T) {
 	m := MergeShared(sharedBase(t, "credentials:\n  - {name: claude-one, type: claude-oauth}\ncrafts:\n  coder: { access: claude-one }\n"), lc)
 	if m.Credentials != nil || m.Crafts.Coder.Access != "" {
 		t.Errorf("a published credential was merged back in: %+v %+v", m.Credentials, m.Crafts)
+	}
+}
+
+// TestSharedStripsFollowup: the owner's follow-up trust travels the floor's way
+// — into the policy node, which the runner reads and fails closed on — and it
+// is never in the shared file a launcher can write (R4). A launcher who could
+// publish it would be trusting its own account for every teammate's runs, so
+// Shared() drops it, the receiver keeps its own copy, and MergeShared never
+// takes a published one back in.
+func TestSharedStripsFollowup(t *testing.T) {
+	lc, err := Parse([]byte(fullSample + "followup:\n  trusted: [\"12345\"]\n  allow_public: true\n"))
+	if err != nil {
+		t.Fatalf("the fixture does not read back: %v", err)
+	}
+	s := lc.Shared()
+	if s.Followup != nil {
+		t.Errorf("shared followup = %+v, want it dropped", s.Followup)
+	}
+	out, _ := s.Marshal()
+	if strings.Contains(string(out), "followup") {
+		t.Errorf("published file carries followup:\n%s", out)
+	}
+	if lc.Followup == nil || !slices.Equal(lc.Followup.Trusted, []string{"12345"}) {
+		t.Errorf("the receiver changed: %+v", lc.Followup)
+	}
+	m := MergeShared(sharedBase(t, "followup:\n  trusted: [\"999\"]\n"), lc)
+	if m.Followup != nil {
+		t.Errorf("a published followup was merged back in: %+v", m.Followup)
 	}
 }
 

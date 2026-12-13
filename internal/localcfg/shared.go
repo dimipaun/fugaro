@@ -240,6 +240,14 @@ func (c *Config) Shared() *Config {
 	s.SecretExpires = nil
 	s.Build.ServiceAccount = ""
 	s.BaseBranch = ""
+	// Followup is the owner's own and travels BaseBranch's way, into the policy
+	// node, which the runner reads and fails closed on. It is dropped here for
+	// the floor's reason: the block is who may steer a follow-up and whether one
+	// may run on a public repository, so a launcher who could write it into the
+	// runs bucket's shared file would be trusting its own account for every
+	// teammate's runs. ParseShared refuses the key besides, because a shared
+	// config carrying it was not written by the converge.
+	s.Followup = nil
 	// BackendName is dropped for BaseBranch's reason, and one of its own: it
 	// is a whole backend for every machine that reads the file, and the
 	// checks that keep that safe are `fugaro doctor`'s, which reads the
