@@ -2321,7 +2321,7 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			return nil, true, err
 		}
 		p.Accounts = as
-		if err := validAccounts(p.Accounts, strict); err != nil {
+		if err := validAccounts(p.Accounts, strict, p.Version); err != nil {
 			return nil, true, err
 		}
 	}
