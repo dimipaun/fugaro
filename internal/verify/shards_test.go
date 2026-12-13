@@ -466,6 +466,39 @@ func TestOptionsSettingsOverrideFile(t *testing.T) {
 	}
 }
 
+// TestShardedRecordKeepsScopeFilter: a sharded verify records the launch's
+// verify scope and the no-reports warning exactly as the unsharded one does,
+// and warns about no reports only when a shard really ran.
+func TestShardedRecordKeepsScopeFilter(t *testing.T) {
+	f := setup(t)
+	s := shardedSettings(f, []Shard{{
+		Name:    "cli",
+		Run:     []string{"true"},
+		Reports: []string{"build/cli/*.xml"},
+	}}, "", nil)
+	s.VerifyRun, s.VerifyPackages = "TestX", "./..."
+	writeShards(t, f, s)
+
+	rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest})
+	if want := scopeFilterText("TestX", "./..."); rec.ScopeFilter != want {
+		t.Fatalf("scope_filter = %q, want %q", rec.ScopeFilter, want)
+	}
+	if !strings.Contains(rec.Warning, "no JUnit reports") {
+		t.Fatalf("warning = %q, want the unsharded record's no-reports warning", rec.Warning)
+	}
+
+	// Nothing selected runs no shard, so no report is missing either.
+	base := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	commitFile(t, f, "docs/readme.md")
+	writeShards(t, f, shardedSettings(f, []Shard{
+		togglingShard(t, "cli", ShardWhen{Changed: []string{"cli/**"}}, never(t)),
+	}, base, nil))
+	rec = runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest, Final: true})
+	if rec.Selection != selectionNone || rec.Warning != "" {
+		t.Fatalf("record = %+v, want %q and no warning", rec, selectionNone)
+	}
+}
+
 // TestFinalVerifyHandsBaseSHA: a final verify hands FUGARO_VERIFY_BASE the
 // settings' base SHA, sharded or not (D3981).
 func TestFinalVerifyHandsBaseSHA(t *testing.T) {

@@ -350,9 +350,10 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		Kind: KindTest, Rerun: o.Rerun, Scope: scope, HeadSHA: sha, CleanTree: clean,
 		Retried: retried, Selection: selection, StartedAt: start.UTC(),
 		Picked: len(o.Pick) > 0, ShardEnv: shardEnvPairs(s.ShardEnv),
+		ScopeFilter: scopeFilterText(s.VerifyRun, s.VerifyPackages),
 	}
 	results := make([]ShardResult, 0, len(plans))
-	anyRan, timedOut := false, false
+	anyRan, timedOut, casesTotal := false, false, 0
 	for _, p := range plans {
 		sr := ShardResult{Name: p.shard.Name, Why: p.why}
 		if !p.ran || runCtx.Err() != nil {
@@ -396,6 +397,7 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 		sr.Passed = code == 0 && !shTimedOut && sr.Failures == 0
 		timedOut = timedOut || shTimedOut
 		anyRan = true
+		casesTotal += len(cases)
 		results = append(results, sr)
 	}
 
@@ -424,6 +426,8 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 	}
 	if !anyRan {
 		rec.Selection = selectionNone
+	} else if casesTotal == 0 {
+		rec.Warning = noReportsWarning(s)
 	}
 	rec.DurationS = now().Sub(start).Seconds()
 	if err := writeRecord(o.StateDir, &rec); err != nil {

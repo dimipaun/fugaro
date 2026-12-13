@@ -252,6 +252,17 @@ type Record struct {
 	Runner bool `json:"runner,omitempty"`
 }
 
+// noReportsWarning is the record's warning when a test command ran and left no
+// JUnit report to read: the paths the workflow declared, or that it declared
+// none. A sharded verify warns only when a shard really ran, so a selection
+// that ran nothing is not also reported as missing its reports.
+func noReportsWarning(s Settings) string {
+	if s.ReportsDeclared {
+		return "no JUnit reports found under " + strings.Join(s.Reports, ", ")
+	}
+	return "this workflow declares no test report paths, so the record carries no test counts"
+}
+
 // scopeFilterText names a launch's verify scope in one line for the record:
 // the -run expression and the packages it applies to. Empty when the task
 // named no scope, which is every unscoped launch.
@@ -498,11 +509,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 			return Record{}, err
 		}
 		if len(cases) == 0 {
-			if s.ReportsDeclared {
-				rec.Warning = "no JUnit reports found under " + strings.Join(s.Reports, ", ")
-			} else {
-				rec.Warning = "this workflow declares no test report paths, so the record carries no test counts"
-			}
+			rec.Warning = noReportsWarning(s)
 		}
 		switch {
 		case prev == nil:
