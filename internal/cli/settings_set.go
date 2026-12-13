@@ -2883,6 +2883,15 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	if err != nil {
 		return err
 	}
+	// A sharded test has no generic write (R9, D3972): the value is a list of
+	// mappings a scalar or a list of lines would overwrite, and the console's
+	// editor round-trips that value, so the write is refused before the edit and
+	// the file is named as the one to change by hand. It is asked here because
+	// it is the document, not the key, that decides: a version-2 test written as
+	// lines is the list this path does write.
+	if leaf, ok := settingsCommandLeaf(target.keyPath); ok && leaf == "test" && settingsShardedTest(old, target.keyPath) {
+		return userErr("%s is a list of shards: settings set writes no sharded test; edit %s by hand", key, target.path)
+	}
 	mode := "set"
 	var newData []byte
 	// removed is how a removal's own refusal names what it takes away, and
