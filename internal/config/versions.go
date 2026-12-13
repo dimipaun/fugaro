@@ -30,12 +30,12 @@ const CurrentVersion = 2
 // beside this table (D3446): a runner reads what a launcher's file says rather
 // than refusing the key it was written with.
 //
-// v1 and v2 are both supported and neither is deprecated: T7 opens v1's window
-// (D3423). Nothing lifts v1 to v2, because the version chain only runs an
-// upgrader a release registers, and the join of a command list is the decoder's
-// work rather than an upgrade (F8).
+// v1's deprecation window opens in 0.40.0, the release that ships command
+// lists (D3423, R8): the file still reads — nothing lifts it, and the loader
+// leaves its bytes as they are — and doctor, update and validate name it until
+// the release after the window may refuse it. v2 is current.
 var SupportedVersions = []Version{
-	{Number: 1},
+	{Number: 1, DeprecatedIn: "0.40.0"},
 	{Number: 2},
 }
 
@@ -62,9 +62,9 @@ func supportedVersionList() string {
 type Version struct {
 	Number int
 	// DeprecatedIn is the release that began this version's deprecation
-	// window: the first of the two minor releases through which doctor and
-	// update name a file still on it, after which a release may refuse it by
-	// its own ruling. "" while the version is current.
+	// window: the first of the two minor releases through which doctor,
+	// update and validate name a file still on it, after which a release may
+	// refuse it by its own ruling. "" while the version is current.
 	DeprecatedIn string
 }
 
