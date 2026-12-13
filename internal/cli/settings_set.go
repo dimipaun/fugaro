@@ -2661,12 +2661,15 @@ func settingsTypedWrite(row settings.Row, oldValue, newValue, mode string) (bool
 // settingsAgentKeepRefusal is why this write is one a coding agent's session
 // may not make, or "" for every write it may (D3425 as amended, AG3).
 //
-// Two directions and no more: it RAISES A BUDGET, or it WIDENS allow_data_to.
-// A budget is what stops a run, and allow_data_to is which repository's prompt
-// an account's credential may be sent with — a session that moves either spends
-// or discloses on the owner's behalf. Every other write in the registry is the
-// session's: a tightening of either, a review round turned down, a mode's rigor
-// lowered.
+// Two directions here, and a third beside them: it RAISES A BUDGET, or it
+// WIDENS allow_data_to. A budget is what stops a run, and allow_data_to is which
+// repository's prompt an account's credential may be sent with — a session that
+// moves either spends or discloses on the owner's behalf. The third is a
+// follow-up trust widening at the local or repo layer (D4031), which needs the
+// document and the published node and so is settingsFollowupAgentRefusal's,
+// asked at the same two call sites. Every other write in the registry is the
+// session's: a tightening of any of them, a review round turned down, a mode's
+// rigor lowered.
 //
 // The budget half is the ceiling's own direction (settingsCeilingKey, and the
 // ladder's cost ceiling beside it, settingsEscalationCostKey), read against the
@@ -2706,6 +2709,69 @@ func settingsAgentKeepRefusal(key string, oldValue, newValue, mode string) strin
 		return fmt.Sprintf("refusing %s: this raises a budget, and a run's spend is the owner's to decide", safetext.Field(key))
 	}
 	return ""
+}
+
+// settingsFollowupAgentRefusal is the keep sentence for a `followup.*` write
+// that widens whose comments steer a run, at the local or repo layer, or "" for
+// every other write (D4031, R14). Wider is any ID the write adds to what stood
+// before, or allow_public turned on; a key the write removes is judged against
+// the value it falls through to (the published node), and a fall-through that cannot be read refuses, because a guard fails
+// closed. It reads the documents rather than the mode, so a plain value, an
+// --add and an unset are one rule. The node is read only in an agent session
+// and only when a fall-through value is needed, so the owner's own write makes
+// no new read.
+func settingsFollowupAgentRefusal(ctx context.Context, lc *localcfg.Config, target settingsTarget, key string, old, newData []byte, aimed, terminal bool) string {
+	if !settingsFollowupKey(key) || (target.layer != settingsLayerLocal && target.layer != settingsLayerRepo) {
+		return ""
+	}
+	if !yamledit.Changed(old, newData) || settingsGateMarker(terminal) == "" {
+		return ""
+	}
+	isList := key == "followup.trusted"
+	held := func(doc []byte) (string, bool) {
+		return settingsValueIn(doc, target.keyPath), settingsNodeIn(doc, target.keyPath) != nil
+	}
+	before, hadBefore := held(old)
+	after, hasAfter := held(newData)
+	if !hadBefore || !hasAfter {
+		fall, err := settingsFollowupFallThrough(ctx, lc, aimed, isList)
+		if err != nil {
+			return fmt.Sprintf("refusing %s: follow-up trust cannot be read, so this write cannot be judged", safetext.Field(key))
+		}
+		if !hadBefore {
+			before = fall
+		}
+		if !hasAfter {
+			after = fall
+		}
+	}
+	if (isList && !settingsListSubset(after, before)) || (!isList && settingsTrue(after) && !settingsTrue(before)) {
+		return fmt.Sprintf("refusing %s: this widens whose comments steer a run, and that is the owner's to decide", safetext.Field(key))
+	}
+	return ""
+}
+
+// settingsFollowupFallThrough is the value a key falls through to when its own
+// document states none: the published node a run reads (D4031, F6), never the
+// local config, whose own block an agent can write in a first step. A write not
+// aimed at the project, or a config with no database URL, names no node, so it
+// is unreadable and the caller refuses; an agent-written FUGARO_CONFIG must not
+// read as "nobody".
+func settingsFollowupFallThrough(ctx context.Context, lc *localcfg.Config, aimed, isList bool) (string, error) {
+	if !aimed || lc == nil || lc.Budget == nil || lc.Budget.RTDBURL == "" {
+		return "", errors.New("no published node")
+	}
+	p, _, err := projectPolicyRead(ctx, lc)
+	if err != nil {
+		return "", err
+	}
+	if p == nil || p.Followup == nil {
+		return "", nil
+	}
+	if !isList {
+		return strconv.FormatBool(p.Followup.AllowPublic), nil
+	}
+	return strings.Join(p.Followup.Trusted, ","), nil
 }
 
 // settingsExecutableAgentRefusal refuses --executable-changes in a coding
@@ -3037,6 +3103,9 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	// typed form is cleared above.
 	keep := settingsAgentKeepRefusal(checked.Key, base, checkedNew, mode)
 	if keep == "" {
+		keep = settingsFollowupAgentRefusal(cmd.Context(), lc, target, row.Key, old, newData, settingsAimedAtTheProject(sel, lc), settingsWriteOwnTerminal(cmd))
+	}
+	if keep == "" {
 		keep = settingsSamplingRefusal(checked.Key, target, old, newData)
 	}
 	// A ceiling no layer and no built-in default states has no figure to compare
@@ -3221,6 +3290,9 @@ func runSettingsUnset(cmd *cobra.Command, args []string, o settingsWriteOptions)
 	// removing a cap hands the decision back to a looser layer, so a session
 	// reads the keep refusal here rather than the typed one.
 	keep := settingsAgentKeepRefusal(row.Key, oldValue, "", "unset")
+	if keep == "" {
+		keep = settingsFollowupAgentRefusal(cmd.Context(), lc, target, row.Key, old, newData, settingsAimedAtTheProject(sel, lc), settingsWriteOwnTerminal(cmd))
+	}
 	if keep == "" {
 		keep = settingsSamplingRefusal(row.Key, target, old, newData)
 	}

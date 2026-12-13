@@ -2570,7 +2570,7 @@ func TestSettingsSetTheNewTypedRowsAreRefusedInAnAgentSession(t *testing.T) {
 				{
 					"a name added to followup.trusted",
 					[]string{"settings", "set", "followup.trusted", "--add", "100000002", "--layer", "repo"},
-					trusted, "", "100000002",
+					trusted, "widens whose comments steer a run", "",
 				},
 				{
 					"an agent budget raised",
