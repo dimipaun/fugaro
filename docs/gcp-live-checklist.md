@@ -1247,6 +1247,8 @@ probe account carries predefined grants only).
 | 1010 | **The graph window's read and its cold paint, timed on the dogfood installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1010** and task **CK**; the plan's verification of **I-PLANSUM**, **GF4** and **I-PERF**, and the live half **Check 970** never got — **F33**): `time fugaro plan status --window --json`, run five times warm, is **under 1 s** each and the window holds **under 100 nodes**; a **cold** click on Graph paints within about 1 s; and the `graph` perf log line names the four stages `fetch`, `transform`, `layout` and `render` | See "Check 1010" below; **you** run it, at your own terminal, on the dogfood installation `fugaro` (**never `belong`**; refused in a coding agent's session), after the releases carrying **I-PLANSUM**, **GF4** and **I-PERF**; **no agent runs any step of it** | It **only reads** — five CLI reads and one console visit, no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1011 | **The menu's Halt Fleet… end to end, on a sandbox installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1011** and task **CK**; the plan's verification of **AM1**–**AM4** and **D3701**): Fleet → **Halt Fleet…** opens the confirm dialog with the count of runs it would halt; **Cancel** spawns nothing and halts nothing; the accelerator **`CmdOrCtrl+Alt+Shift+H`** opens the same dialog rather than halting; **Halt** halves the fleet through the same reduced-mode-gated handler IPC uses and states its outcome; and `fugaro budget resume --all` clears it | See "Check 1011" below; **you** run it, at your own terminal, on a **sandbox installation you name** (**never `belong`**; refused in a coding agent's session), after the console release carrying **AM1**–**AM4**; **no agent runs any step of it** | It **halts real runs of a sandbox installation** — at least one run must be in flight for the count to be non-zero — and `fugaro budget resume --all` releases the halt afterwards; billable only for what a halted run already spent. **OWNER-RUN, NOT RUN.** |
 | 1012 | **The Coordinator lists a daemon-less orchestrator, on the dogfood installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1012** and task **CK**; the plan's verification of **CL1** and **CL2**, and **D3712**): on project `fugaro`, the **Coordinator** tab lists the project's orchestrator with its **driver** (sanitized) and its **active**, **blocked** and **review** counts, marked **"no daemon"**, within about 1 s | See "Check 1012" below; **you** run it, at your own terminal, on installation `fugaro` (**never `belong`**; refused in a coding agent's session), after the releases carrying **CL1** and **CL2**; **no agent runs any step of it** | It **only reads** — one map read and one console visit, no run and no model call. **OWNER-RUN, NOT RUN.** |
+| 1020 | **No tie between a repository and an account, after release N** ([`docs/no-repo-credential-tie/`](no-repo-credential-tie/implementation-plan.md), its **Check 1020**; **D3800**, **D3801**, **D3803**, **D3806**, **D3807**): an account's reach is its own `allow_data_to`, decided by the credentials service at call time, and `fugaro update` converges an installation at the previous release in place; `fugaro project policy publish` prints no `admits` line and no repository beside an account; a pool run for each repository is served; and a run whose repository no account admits halts `no_candidate_credentials`, naming the repository and the fix | See "Check 1020" below; **you** run it, at your own terminal, on installation `fugaro` (never `belong`), after the release carrying the plan's release N; **no agent runs any step of it** | It launches one run per repository and one refused run: a handful of small runs. **OWNER-RUN, NOT RUN.** |
+| 1021 | **The per-repository children and the `allow_repos` mirror are gone, after release N+1** ([`docs/no-repo-credential-tie/`](no-repo-credential-tie/implementation-plan.md), its **Check 1021**; **D3801**, **D3802**): `fugaro update` from release N converges with the per-repository admission records deleted and the account's `allow_repos` mirror dropped, and a run launched before the update finishes on its account | See "Check 1021" below; **you** run it, at your own terminal, on installation `fugaro` (never `belong`), after release N+1; **no agent runs any step of it** | One run in flight and one `fugaro update`: no new spend. **OWNER-RUN, NOT RUN.** |
 | 1022 | **Stage 1's narrowing and misses over ten scoped runs** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1022** and task **O1c**; **U2**): over the newest ten runs of the repository you name, each scoped launch's `--verify-run`/`--verify-packages` claim as its record's `scope_filter`, the tests it ran against the whole selection's count, whether S2's fallback fired and why, and — where CI's own run of the base branch failed after the launch — whether the scoped verify missed it | See "Check 1022" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1022.sh --repo <owner/name> --repo-dir <a checkout of it>` (refused in a coding agent's session; **never `belong`**), after the release carrying **S1**–**S3** and once ten scoped launches have run | It **only reads** — `runs ls`, `diagnose`, `logs`, one `go test -list` and one `gh run list`; no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1023 | **Whether narrowing by name flakes `internal/cli`'s update tests** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1023** and task **O2c**; **U1**, **D3833**): twenty rounds each of `go test -run '^TestU' ./internal/cli` (the control) and a by-name selection that names those `^TestU` tests beside others, and whether the by-name one fails where the control does — the measurement stage 2's **T4** waits for | See "Check 1023" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository>` (refused in a coding agent's session), before **T4** relies on narrowing by name | It **runs this repository's own tests** — 2 x 20 build-and-test invocations, hours of wall clock at the default; no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1024 | **Do the seeded labels skip a test a change reaches** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1024** and task **O4c**; **U3**): the labelled selection replayed over the last thirty commits of `main` against the failures their full runs recorded — every test that failed in a full run and was outside the selection for its commit, a wrong map entry — the measurement stage 2's **T4** waits for | See "Check 1024" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1024.sh --repo-dir <a checkout of this repository> --failed-dir <a gh run download root>` (refused in a coding agent's session; the failures are the shards' `test-failed-*` artifacts, staged in `docs/pending-workflows/ci-test-miss-report.yml.snippet`), before **T4** relies on the labels | It **reads and replays** — one selector answer per commit and one run of `scripts/test-miss-report`; no run and no model call. **OWNER-RUN, NOT RUN.** |
@@ -13528,14 +13530,16 @@ switch holds its own Bitbucket token and is served by nothing, so the check stop
 runs at a path the proxy is not on; its remedy is to set `agent.auth: cascade` for that repository (with
 a model credential in the service's bundle), run `fugaro update` for it and run the check again.
 The same published node must also **admit the repository to a Claude account** — an `accounts` entry
-whose own `allow_repos` names it, since the service offers a run only a credential of an account that
-admits its repository. That admission (`internal/credsvc`'s `admittedAccounts`) is the intersection of
-**three** published facts: the node's own top-level `allow_repos` (the project's allow-list, the leg
-`fugaro project repos rm` takes away), the account's own list, and the repository child node's
-`credentials.accounts`. This preflight reads the account's list alone — the other two live in other
-objects, and a repository the project's allow-list has stopped admitting is caught at the run-launch
-row below rather than here — and a node whose block names none fails `account-admitted` *before it
-launches anything*, since no shared Claude credential can ever serve a run of it. The block is keyed by
+whose own list names it, since the service offers a run only a credential of an account that admits its
+repository. That admission (`internal/credsvc`'s `admittedAccounts`) is the intersection of **two**
+published facts: the node's own top-level `allow_repos` (the project's allow-list, the leg
+`fugaro project repos rm` takes away) and the account's own list (the account's own `allow_data_to`,
+published on its entry as `allow_repos` until release N+1 drops the mirror, D3801). The repository
+child node's `credentials.accounts` is still written for a workspace service a release behind, but no
+reader here reads it. This preflight reads the account's list alone — the project's allow-list lives in
+another object, and a repository it has stopped admitting is caught at the run-launch row below rather
+than here — and a node whose block names none fails `account-admitted` *before it launches anything*,
+since no shared Claude credential can ever serve a run of it. The block is keyed by
 account-axis value rather than by Claude account: the publisher keys the project's own paid key into it
 as `anthropic-api-key--project` and `provider-key--project` (`internal/config`'s `AxisNonAccountValue`
 names the two), so an entry naming one of those admits a run to that tier-B credential and settles
@@ -29022,6 +29026,74 @@ echo "Check 1012 ready: installation=$INST (never belong)"
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 
+## Check 1020: no tie between a repository and an account, after release N (installation `fugaro`, never `belong`; run by you; NOT RUN)
+
+**Check 1020** is release N of [`docs/no-repo-credential-tie/`](no-repo-credential-tie/implementation-plan.md) (its **Check 1020**; **D3800**, **D3801**, **D3803**, **D3806**, **D3807**). It measures what only a real installation shows: an account's reach is its own `allow_data_to`, decided by the credentials service at call time, and no publish or update output pairs a repository with an account. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.** It pins the dogfood installation, refuses an installation that is not `fugaro` (and so refuses `belong`), and refuses a coding agent's session:
+
+```bash
+# === Check 1020: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+INST=${INST:-fugaro}
+set -u
+[ "$INST" = fugaro ] || { echo "Check 1020 stopped: this check measures installation 'fugaro' only (got '$INST')" >&2; exit 1; }
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1020 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1020 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro doctor --project "$INST" --all 2>/dev/null | grep -q '^project: ' || {
+  echo "Check 1020 stopped: installation '$INST' is not on this machine (read 'fugaro doctor --project <name>')" >&2; exit 1; }
+echo "Check 1020 ready: installation=$INST (never belong)"
+```
+
+**Setup.** An installation at the previous release, still holding its per-repository children and a repository-level `claude_accounts` in the local config, then the release carrying the plan's release N. Run every step from a checkout of the sandbox project.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **`update` converges in place.** `fugaro update`. **FACT:** it ends with the installation on the new release, asks nothing, and says in one line that runs in flight are untouched. **The failure is a stall on the previous release's published node.**
+2. **The publish pairs nothing.** `fugaro project policy publish`. **FACT:** no line reads `admits <slug>: <accounts>`, and no line names a repository beside an account. **The failure is any per-repository admission line.**
+3. **Each repository's run is served.** A pool run for each repository of the project. **FACT:** each run draws an account and reaches a final status. **The failure is a run refused for a repository the account's own `allow_data_to` admits.**
+4. **A repository off every list halts, naming the fix.** Take a sandbox repository off every account's `allow_data_to` (`fugaro accounts deny <account> <owner/name>`), publish, and launch a run there. **FACT:** it halts with class `no_candidate_credentials`, and the refusal reads `no account may serve <owner/name>: run fugaro accounts allow <account> <owner/name>` — the repository and the fix, and no list of accounts. **The failure is a refusal naming no repository, or one listing accounts.**
+
+**Passes when:** all four steps pass.
+
+**Fails when:** any step fails.
+
+**Restore.** Put the sandbox repository back on the account's `allow_data_to` (`fugaro accounts allow <account> <owner/name>`) and publish.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.**
+
+## Check 1021: the per-repository children and the `allow_repos` mirror are gone, after release N+1 (installation `fugaro`, never `belong`; run by you; NOT RUN)
+
+**Check 1021** is release N+1 of [`docs/no-repo-credential-tie/`](no-repo-credential-tie/implementation-plan.md) (its **Check 1021**; **D3801**, **D3802**). It measures what only a real installation shows: `fugaro update` from release N deletes the per-repository admission records and drops the account's `allow_repos` mirror, and a run launched before the update finishes on its account. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.** It pins the dogfood installation, refuses an installation that is not `fugaro` (and so refuses `belong`), and refuses a coding agent's session:
+
+```bash
+# === Check 1021: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+INST=${INST:-fugaro}
+set -u
+[ "$INST" = fugaro ] || { echo "Check 1021 stopped: this check measures installation 'fugaro' only (got '$INST')" >&2; exit 1; }
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1021 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1021 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro doctor --project "$INST" --all 2>/dev/null | grep -q '^project: ' || {
+  echo "Check 1021 stopped: installation '$INST' is not on this machine (read 'fugaro doctor --project <name>')" >&2; exit 1; }
+echo "Check 1021 ready: installation=$INST (never belong)"
+```
+
+**Setup.** An installation at release N with a run in flight, then the release carrying release N+1. Run every step from a checkout of the sandbox project.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **The update converges over the run in flight.** `fugaro update` while the run is going. **FACT:** it ends with the installation on the new release, deleting the per-repository children and dropping the mirror, asks nothing, and the run finishes with its own outcome. **The failure is a run that loses its account, or a child left behind.**
+2. **The account's published record carries the one spelling.** `fugaro project policy show`. **FACT:** an `accounts` entry carries `allow_data_to` and no `allow_repos`. **The failure is an entry still carrying the mirror.**
+
+**Passes when:** both steps pass.
+
+**Fails when:** either step fails.
+
+**Restore.** Nothing to remove: the check reads what the update wrote.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.**
+
 ## Check 1022: Stage 1's narrowing and misses over ten scoped runs (the repository you name, never `belong`; run by you; NOT RUN)
 
 **Ran 2026-12-10 (owner): exit 2, the `scoped-runs` fact FAILED.** No run in the newest ten of `dimipaun/fugaro` named a verify scope, so the check had nothing to measure: every other fact passed and it wrote nothing. Not a verdict on U2. Re-run after ten scoped launches (`--verify-run` with `--verify-packages`); launches carry them from 2026-12-10.
@@ -29202,7 +29274,7 @@ network) and is run by `go test ./scripts`.
 
 **Check 1040** is the credsrv-on-exhausted work's owner-run half ([`docs/credsrv-on-exhausted/`](credsrv-on-exhausted/implementation-plan.md), its **Check 1040** and task **T5**; the reconciliation's **D3852**). It reads the one fact `continue:<token>` (that plan's task **T6**) rests on: whether an account with extra usage on is **served** past its included usage rather than refused with a 429, and which unified headers and billed class the answer carries. It is **owner-run** and **NOT RUN**.
 
-**The number this section takes.** **1040** is the number [`docs/credsrv-on-exhausted/README.md`](credsrv-on-exhausted/README.md) reserves ("Check 1040 (reserved for the extra-usage check)"); it is above this file's highest written section (1024) and past the numbers still reserved below it: **1013** ([`docs/credentials-identity-repo/`](credentials-identity-repo/README.md)), and **1020** and **1021** ([`docs/no-repo-credential-tie/`](no-repo-credential-tie/reconciliation.md)). It is a claim settled at this merge, never a reservation for a later work.
+**The number this section takes.** **1040** is the number [`docs/credsrv-on-exhausted/README.md`](credsrv-on-exhausted/README.md) reserves ("Check 1040 (reserved for the extra-usage check)"); it is above this file's highest written section (1024) and past the number still reserved below it: **1013** ([`docs/credentials-identity-repo/`](credentials-identity-repo/README.md)). It is a claim settled at this merge, never a reservation for a later work.
 
 **The script, and what pins it offline.** `scripts/live-checks/check1040.sh` makes ONE `POST /v1/messages` on the account's own subscription token, in **Claude Code's own request shape** (its system prompt line, `anthropic-beta: claude-code-20250219,oauth-2025-04-20`, `x-app: cli`), because `continue:` forwards Claude Code's calls, and prints the HTTP status, every `anthropic-ratelimit-unified-*` header the answer carries and the billed class (`extra` / `included` / `unknown`). It reads the token from `CLAUDE_CODE_OAUTH_TOKEN` only, never prints it and never puts it on a command line — it reaches curl through a 0600 `--config` file removed on exit — and it **refuses a coding agent's session** (`CLAUDECODE` and the other agent markers). Its test `scripts/live-checks/check1040_test.sh` drives it against a fake `curl` on PATH with no network and no real token, and both are listed in `liveCheckScripts` (`scripts/live_checks_test.go`).
 
