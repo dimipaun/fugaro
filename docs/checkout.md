@@ -36,6 +36,8 @@ A run whose image holds no usable checkout clones the repository itself. What it
 
 The dependency warm-up is the agent's job (or your `commands.build`).
 
+Inside every fence the passwd agrees with `$HOME`: the entry bind-mounts a copy of `/etc/passwd` whose uid-0 line carries `$HOME`, so Java's `user.home` and every tool that reads its home from passwd finds `$HOME/.m2` and the rest.
+
 ### What is and is not in the checkout
 
 The blobless clone holds the file contents of the revisions it has needed and no others: the one the run checked out (the task's ref for a first run, the pull request's branch for a follow-up, the base branch and then each reviewed head for a review run) plus what the runner fetched before the agent started. Everything else is fetched on demand, through `origin`.
