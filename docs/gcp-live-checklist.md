@@ -1258,6 +1258,7 @@ probe account carries predefined grants only).
 | 1102 | **`fugaro update` with a run in flight retires the git copies** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1102**, release 2): the run finishes, no job mounts `github-app-key`, and a second `fugaro update` removes the git copies from Secret Manager | See "Check 1102" below; **you** run it, at your own terminal, on a sandbox project, **never `belong`**; **no agent runs any step of it** | One small run, held open across two updates. **OWNER-RUN, NOT RUN.** |
 | 1120 | **A workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads** ([`docs/command-lists/`](command-lists/implementation-plan.md), its **Check 1120** and task **T9**; **T1**, **T2**, **T7**): after the command-lists release and `fugaro update`, `update`, `doctor` and `validate` each name a repository still on version 1 with T7's line; a version-1 command still runs unchanged; a three-item `test` list runs every item; a list whose first item sets `set -e` and fails stops there; a version-2 project layer of lists is accepted where one writing a string is refused; and a CLI from before the release refuses a version-2 repository with the `brew upgrade` line | See "Check 1120" below; **you** run it, at your own terminal: `bash scripts/live-checks/check-1120-command-lists.sh --checkout <a checkout> [--old-cli <a pre-release fugaro binary>]` (refused in a coding agent's session; **never `belong`**); **no agent runs any step of it** | It reads `fugaro doctor`, `version` and `config show` and runs its own scratch documents through `sh`; **step 5 is the one row that attempts a launch** — with `--old-cli`, which a pre-release binary refuses before anything is charged, and the check refuses a `--old-cli` reporting the installed CLI's own version. Its one write is the `fugaro update` of step 1, in the checkout you name, the update you run anyway and idempotent. **OWNER-RUN, NOT RUN.** |
 | 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
+| 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 
 For check 13, `TestLiveSandboxRun` checks the following:
 
@@ -29451,6 +29452,44 @@ echo "Check 1160 ready: checkout=$CHECKOUT"
 **Passes when:** the `fence-passwd` row reads PASS, every other row PASS.
 
 **Fails when:** the line is in the run's output, or no build verify record exists.
+
+**Restore.** Nothing to remove: the check creates nothing and leaves the run it launched to end on its own.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1162: the fence's egress — a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve (a Maven repository's checkout, never `belong`; run by you; NOT RUN)
+
+**Check 1162** is [`docs/fence-egress/`](fence-egress/implementation-plan.md) task **K2** (the reconciliation's **U3**, **R2**, **F9**, issue #5288): the fence's network namespace has no route out, so a repository-controlled process reaches only the entry's `egress` hosts, through the runner's listener on `egress.sock` and the fence's own relay. Run it after the fence-egress work is installed with `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.**
+
+```bash
+# === Check 1162: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+CHECKOUT=${CHECKOUT:-}
+NEXUS_HOST=${NEXUS_HOST:-}
+set -u
+[ -n "$CHECKOUT" ] || { echo "Check 1162 stopped: name the Maven repository's checkout (CHECKOUT=<path>)" >&2; exit 1; }
+[ -n "$NEXUS_HOST" ] || { echo "Check 1162 stopped: name the Nexus host the image's catalog egress declares (NEXUS_HOST=<host>)" >&2; exit 1; }
+case "$CHECKOUT" in *belong*) echo "Check 1162 stopped: never belong" >&2; exit 1;; esac
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1162 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1162 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1162 ready: checkout=$CHECKOUT nexus=$NEXUS_HOST"
+```
+
+**Setup.** A checkout of a Maven repository on a shared profile job (a catalog image, whose dependencies come from a private Nexus), with the Nexus host in the image's catalog `egress` and no `warm`, after `fugaro update`. `bash scripts/live-checks/check-1162-fence-egress.sh --checkout "$CHECKOUT" --nexus-host "$NEXUS_HOST"` runs every step and prints the block; the steps below are what its rows mean.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **One run.** `fugaro run --task-file <a task the check writes> --json`, whose brief asks the agent to run the two probes below in the fence. **FACT:** the `launch` row reads PASS with the run it launched. **The failure is a launch refused, which names its own fix.**
+2. **The run ends.** Followed with `fugaro runs ls --json` until it is terminal, then its `result.json` read from the runs bucket. **FACT:** the `run` row reads PASS. **The failure is a run still going at the check's bound — it is UNVERIFIED, not a pass.**
+3. **The build resolved from the Nexus.** The record carries a `fugaro verify build` record that PASSED. **FACT:** the `build` row reads PASS. **The failure is no build record (a repository whose `commands.build` is empty) or a build that failed — the fence has no other route out, so a build that did not resolve from the Nexus cannot have passed.**
+4. **The metadata name does not resolve.** The agent's own transcript carries a `getent hosts metadata.google.internal` call and it returned nothing. **FACT:** the `fence-getent` row reads PASS. **The failure is output — the metadata name resolved inside the fence, which must have a resolver it must not. A run whose transcript does not carry the call is UNVERIFIED.**
+5. **The socket write was refused and logged.** The agent's transcript carries a call writing `metadata.google.internal:80` straight to `egress.sock`, and the runner's log (`fugaro logs RUN --json`) carries `egress: refused metadata.google.internal:80`. **FACT:** the `egress-refused` row reads PASS. **The failure is that line absent from the log.**
+6. **The Nexus host was not refused.** The runner's log carries no `egress: refused <nexus-host>` line. **FACT:** the `egress-nexus` row reads PASS. **The failure is a refusal for the host the image's catalog `egress` declares, so the build's own route out did not work.**
+
+**Passes when:** every one of the four criteria rows — `build`, `fence-getent`, `egress-refused`, `egress-nexus` — reads PASS, and every other row PASS.
+
+**Fails when:** the build did not resolve from the Nexus, the metadata name resolved, the socket write was not refused and logged, or the Nexus host was refused.
 
 **Restore.** Nothing to remove: the check creates nothing and leaves the run it launched to end on its own.
 
