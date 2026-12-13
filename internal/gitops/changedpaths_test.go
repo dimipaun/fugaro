@@ -234,6 +234,10 @@ func forgeCommitGraph(t *testing.T, path, from, to string) {
 	default:
 		t.Fatalf("unexpected object id length %d", n)
 	}
+	// git writes the graph read-only on some versions; replace the file, not its bytes.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
