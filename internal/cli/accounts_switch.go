@@ -19,12 +19,11 @@ import (
 // This file is `fugaro accounts switch FROM TO`: the one command that moves
 // every key of this machine's config that NAMES one account as a choice to
 // another. The owner's own switch took nine hand edits —
-// crafts.<craft>.access (four), default_claude_account,
-// stages.<stage>.claude_account (two) and repos.<repo>.claude_accounts (two) —
-// followed by `fugaro update`, and an update after an edit is the second step
-// the HARD RULE forbids. The rewrite and the converge are one command here, as
-// they are in `accounts alias set`, whose guards, write path and converge this
-// reuses.
+// crafts.<craft>.access (four), default_claude_account and
+// stages.<stage>.claude_account (two) — followed by `fugaro update`, and an
+// update after an edit is the second step the HARD RULE forbids. The rewrite and
+// the converge are one command here, as they are in `accounts alias set`, whose
+// guards, write path and converge this reuses.
 //
 // It is not `accounts alias set` and neither command replaces the other: an
 // alias IS the indirection, so repointing one moves the block's single entry and
@@ -50,7 +49,6 @@ The keys are the whole of what may name an account as a choice:
 
   default_claude_account
   stages.<stage>.claude_account
-  repos.<repo>.claude_accounts
   profiles.<profile>.claude_accounts
 
 A craft's access is not one of them: which credential a craft's calls go out on
@@ -63,9 +61,7 @@ and the credentials block keeps both credentials, so both accounts stay declared
 and a switch takes no token away.
 
 TO must already be declared here — an account of the claude_accounts block,
-never an alias and never a pool — and its allow_data_to must cover every
-repository whose own claude_accounts list names it. The refusal names the one
-command that widens the list.
+never an alias and never a pool.
 
 FROM may be a declared account or the default account (the unsuffixed
 claude-oauth-token secret). It may not be an alias:
@@ -128,12 +124,6 @@ func runAccountsSwitch(cmd *cobra.Command, from, to string, o accountsSwitchOpti
 	if err != nil {
 		return userErr("the local config this would write does not read back: %v", err)
 	}
-	// The coverage rule is D3's, asked of the document this run would WRITE: what
-	// the file holds today was already held to it when the keys named FROM, and
-	// the whole question here is whether TO may stand where FROM stood.
-	if err := accountsSwitchCoverage(after, to, keys); err != nil {
-		return err
-	}
 	// The jobs this switch stops declaring, asked of the installation before a
 	// byte is written and before a line of the plan is printed: a job a run is
 	// in flight on cannot be retired, and the write may not land before that is
@@ -174,28 +164,25 @@ func runAccountsSwitch(cmd *cobra.Command, from, to string, o accountsSwitchOpti
 // accountsSwitchKey is one key the switch rewrites: the path the editor is given,
 // the spelling a person reads, and what the key is about besides the rewrite.
 //
-// items is the list a list key holds — nil for the three scalar keys — which is
-// what settingsSetList compares the written list against. repo names the
-// repository a repos.<repo> entry serves, which is the one list key whose
-// rewrite the coverage rule has to judge, and profile names the profile a
-// profiles.<profile> list belongs to, whose job triple stops being declared by
-// the rewrite (accountsSwitchJobRefusal). Both are carried here rather than read
-// back off the key's own spelling.
+// items is the list a list key holds — nil for the two scalar keys — which is
+// what settingsSetList compares the written list against. profile names the
+// profile a profiles.<profile> list belongs to, whose job triple stops being
+// declared by the rewrite (accountsSwitchJobRefusal). It is carried here rather
+// than read back off the key's own spelling. A repository names no account of
+// its own any more (D3806), so no repos.<repo> key is a key of this plan.
 type accountsSwitchKey struct {
 	key     string
 	path    []string
 	items   []string
-	repo    string
 	profile string
 }
 
 // accountsSwitchPlan is every key of the config that names from as an account
-// choice, in the order the file writes its blocks: the default, the stages, the
-// repositories and the profiles. The two list keys are rewritten as lists and
-// the two scalar keys as scalars, and the order is the plan's own rather than
-// the file's, because a key the file writes under another block than it is
-// named in would make the lines a person reads harder to follow while changing
-// nothing.
+// choice, in the order the file writes its blocks: the default, the stages and
+// the profiles. The list key is rewritten as a list and the two scalar keys as
+// scalars, and the order is the plan's own rather than the file's, because a key
+// the file writes under another block than it is named in would make the lines a
+// person reads harder to follow while changing nothing.
 //
 // A craft's access is not a key of this plan (MG4 of
 // docs/model-credentials-routing/implementation-plan.md): the project's routing
@@ -212,17 +199,6 @@ func accountsSwitchPlan(lc *localcfg.Config, from string) []accountsSwitchKey {
 			continue
 		}
 		out = append(out, accountsSwitchKey{key: "stages." + stage + ".claude_account", path: []string{"stages", stage, "claude_account"}})
-	}
-	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
-		items := lc.Repos[repo].ClaudeAccounts
-		if !slices.Contains(items, from) {
-			continue
-		}
-		out = append(out, accountsSwitchKey{
-			key:   "repos." + repo + ".claude_accounts",
-			path:  []string{"repos", repo, "claude_accounts"},
-			items: slices.Clone(items), repo: repo,
-		})
 	}
 	for _, profile := range slices.Sorted(maps.Keys(lc.Profiles)) {
 		items := lc.Profiles[profile].ClaudeAccounts
@@ -241,8 +217,8 @@ func accountsSwitchPlan(lc *localcfg.Config, from string) []accountsSwitchKey {
 // accountsSwitchEdit is the file this run would write: each key taken over, one
 // at a time.
 //
-// The three scalar keys are written through yamledit.SetScalar, which is what
-// every scalar writer here uses. The two list keys go through settingsSetList —
+// The two scalar keys are written through yamledit.SetScalar, which is what
+// every scalar writer here uses. The list key goes through settingsSetList —
 // FROM taken out and TO appended, every other entry keeping its place — because
 // the editor has no in-place item replacement, and none is needed: an account
 // list is a SET everywhere it is read (config.AllowedClaudeAccounts sorts it,
@@ -251,14 +227,12 @@ func accountsSwitchPlan(lc *localcfg.Config, from string) []accountsSwitchKey {
 //
 // settingsSetList rewrites a list written as a flow sequence (["team-a"]) by
 // taking the whole key away and writing its items back in block style, which is
-// the one re-formatting every list writer here does. What is left is the entry
-// itself written as a one-line flow mapping —
-// repos.acme/app: { provider: github, claude_accounts: [team-a] } — where the
-// member's own value is a collection and no edit goes inside it: yamledit
-// refuses every flow shape it cannot splice into rather than re-formatting the
-// line, and this command refuses with it rather than writing a file with the
-// entry's other members rearranged. The sentence names the style the fix is in,
-// because yamledit's own reason class is not something a person can act on.
+// the one re-formatting every list writer here does. A list written inside a
+// one-line flow mapping is a shape no edit goes into: yamledit refuses every
+// flow shape it cannot splice into rather than re-formatting the line, and this
+// command refuses with it rather than writing a file with the block's other
+// members rearranged. The sentence names the style the fix is in, because
+// yamledit's own reason class is not something a person can act on.
 func accountsSwitchEdit(old []byte, keys []accountsSwitchKey, from, to string) ([]byte, error) {
 	next := old
 	for _, k := range keys {
@@ -355,32 +329,6 @@ func accountsSwitchMembersWithout(lc *localcfg.Config, from string) []string {
 			}
 		}
 		return out
-	}
-	return nil
-}
-
-// accountsSwitchCoverage is D3 asked of TO: an account a repository's own list
-// names covers every repository that key serves — and a switch may not write a
-// key whose account does not, because the repository's runs would then be
-// admitted to spend a token that may not reach them.
-//
-// It is asked of the document this run would write and not of the file as it is,
-// and the remedy is `accounts allow`, which widens the account's own list. A
-// profile's own allow_repos is not judged here: the account's reach is what
-// decides which repositories a run may spend it on, and a profile no longer
-// states that bound.
-func accountsSwitchCoverage(after *localcfg.Config, to string, keys []accountsSwitchKey) error {
-	acct := after.ClaudeAccounts[to]
-	for _, k := range keys {
-		if k.repo == "" {
-			continue
-		}
-		if acct.AllowsData(k.repo) {
-			continue
-		}
-		return userErr("repos.%s.claude_accounts names %s and claude_accounts.%s.allow_data_to does not cover %s: a repository's own list is what its runs may spend, and moving the entry onto an account whose token may not reach it is the one thing this command may not write — widen the account's list with `%s`, then run this switch again; nothing was written",
-			pluginwire.Printable(k.repo), pluginwire.Printable(to), pluginwire.Printable(to), pluginwire.Printable(k.repo),
-			accountsAllowCommand(to, []string{k.repo}, true))
 	}
 	return nil
 }
