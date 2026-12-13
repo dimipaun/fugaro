@@ -223,6 +223,23 @@ func Field(s string) string {
 	return s
 }
 
+// ScreenMax is the longest line this program prints to a person: CLAUDE.md's
+// laconic rule. Field's FieldMax is the bound for the log and --json, which
+// keep the whole text.
+const ScreenMax = 140
+
+// Screen is a whole line of this program's own, built from untrusted values,
+// made fit for the screen: Field's rewrites, cut to ScreenMax runes ending in
+// "…". Cut the values before building a line whose tail (a command) must
+// survive; this is the bound for what is left.
+func Screen(s string) string {
+	s = fieldRewrite(s)
+	if utf8.RuneCountInString(s) > ScreenMax {
+		s = Clip(s, ScreenMax-1) + "…"
+	}
+	return s
+}
+
 // FieldUncut is Field's rewrites without Field's length bound: the same
 // whitespace mapping, the same dropped controls, escape sequences, bidi and
 // zero-width characters and invalid bytes, and the same collapsed runs of
