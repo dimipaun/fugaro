@@ -365,7 +365,7 @@ func TestGitCopyGitHubAppKeyDiffersNamesTheCopied(t *testing.T) {
 
 	h.copyNow(t)
 	out := h.out.String()
-	if !strings.Contains(out, "acme/a") || !strings.Contains(out, "acme/b cannot mint") || strings.Contains(out, "acme/c") {
+	if !strings.Contains(out, "acme/a") || !strings.Contains(out, "differs on acme/b") || strings.Contains(out, "acme/c") {
 		t.Errorf("line = %q, want acme/a copied and only acme/b unable to mint", out)
 	}
 	if !strings.Contains(string(h.sm.Latest(h.bundle)), strings.Split(first, "\n")[1]) {

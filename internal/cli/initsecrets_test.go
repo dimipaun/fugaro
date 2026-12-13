@@ -390,8 +390,8 @@ func TestSecretsArePerRepository(t *testing.T) {
 	if err != nil || stateOf(res, "secrets") != initflow.NeedsYou {
 		t.Fatalf("%v, %+v", err, res.Stages)
 	}
-	if !strings.Contains(strings.Join(res.Left[0].Commands, "\n"), "--repo acme/app") || strings.Contains(strings.Join(res.Left[0].Commands, "\n"), "other") {
-		t.Errorf("left = %q", res.Left[0].Text)
+	if !strings.Contains(strings.Join(res.Left[0].Commands, "\n"), "creds set bitbucket-token") || strings.Contains(strings.Join(res.Left[0].Commands, "\n"), "other") {
+		t.Errorf("left = %q", res.Left[0].Commands)
 	}
 	if gcp.SecretID(bitbucketSlug, "bitbucket-token") == gcp.SecretID(other, "bitbucket-token") {
 		t.Error("two repositories share a secret ID")
@@ -967,7 +967,7 @@ func TestUpdateAskWithNoTerminalFailsAtOnce(t *testing.T) {
 	for _, l := range lr.res.Left {
 		cmds = append(cmds, l.Commands...)
 	}
-	if !slices.ContainsFunc(cmds, func(c string) bool { return strings.Contains(c, "secrets set ") }) {
+	if !slices.ContainsFunc(cmds, func(c string) bool { return strings.Contains(c, "creds set ") }) {
 		t.Fatalf("the left lines name no command that stores the value: %q", cmds)
 	}
 	if r.store.setCalls() != 0 {

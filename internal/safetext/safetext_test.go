@@ -288,6 +288,17 @@ func TestFieldKeepsALegitimateAddressAndIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestScreenCutsAWholeLineAtTheLaconicBound(t *testing.T) {
+	long := "warn: " + strings.Repeat("x", 600) + "\n\x1b[31m"
+	got := Screen(long)
+	if n := len([]rune(got)); n != ScreenMax || !strings.HasSuffix(got, "…") || strings.ContainsAny(got, "\n\x1b") {
+		t.Errorf("Screen = %d runes %q", n, got)
+	}
+	if got := Screen("a short line"); got != "a short line" {
+		t.Errorf("Screen changed a short line: %q", got)
+	}
+}
+
 // FieldUncut is Field's rewrites without Field's length bound, for a value
 // that has to be read EXACTLY as it is: a value the caller encoded so that
 // nothing Field does can change it (an identity printed for its owner to paste

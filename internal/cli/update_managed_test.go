@@ -1745,7 +1745,7 @@ func TestUpdateManagedNeverAdmitsTheSecretsStage(t *testing.T) {
 	if stateOf(res, initflow.Secrets) != initflow.Skipped || len(res.Left) != 0 {
 		t.Fatalf("the secrets stage is %s with %d step(s) left, want the session skipped and nothing left", stateOf(res, initflow.Secrets), len(res.Left))
 	}
-	if line := stageDetailOf(res, initflow.Secrets); !strings.Contains(line, "fugaro secrets set") {
+	if line := stageDetailOf(res, initflow.Secrets); !strings.Contains(line, "fugaro creds set") {
 		t.Errorf("the session's skip names no command that stores the value: %q", line)
 	}
 	if len(r.store.secrets) != 0 {

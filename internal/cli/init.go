@@ -6203,10 +6203,10 @@ func (r *initRun) printResult() error {
 // by that run.
 func (o *initOptions) checkCoordinator() error {
 	if o.firebase == "" {
-		return userErr("--coordinator opts the installation in to the coordinator's aggregation job, whose account the Firebase root grants the database's admin: it needs --firebase-project (fugaro update --firebase-project <id> --coordinator)")
+		return userErr("--coordinator needs --firebase-project: run fugaro update --firebase-project <id> --coordinator")
 	}
 	if o.yes {
-		return userErr("--coordinator is not covered by any flag this run takes: the opt-in creates an account that holds the Firebase project's database admin, so it is confirmed at a real terminal")
+		return userErr("--yes does not cover --coordinator, which holds the database's admin: drop it and run from a terminal")
 	}
 	var set []string
 	for _, f := range []struct {
@@ -6239,7 +6239,7 @@ func (r *initRun) refuseCoordinatorUnattended() error {
 // checkRepo refuses flag combinations that mean nothing for --repo.
 func (o *initOptions) checkRepo() error {
 	if o.coordinator {
-		return userErr("--coordinator opts the installation in to the coordinator's aggregation job, which is an apply of the installation's own root: it excludes --repo (run fugaro update --firebase-project <id> --coordinator for the installation)")
+		return userErr("--coordinator excludes --repo: run fugaro update --firebase-project <id> --coordinator without it")
 	}
 	if o.provisionBatch {
 		// This run validates here and never reaches check(), so the pair has
