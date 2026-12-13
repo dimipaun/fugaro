@@ -664,7 +664,7 @@ func TestPolicyPublishManagedRefusesAWidenedAccountScope(t *testing.T) {
 	}
 	bt := f.policyOf(t).Accounts["ops"]
 	if len(bt.Reach()) != 1 || bt.Reach()[0] != "github/acme/app" {
-		t.Fatalf("the first publish wrote accounts.ops.allow_repos = %v, want the file's one entry", bt.Reach())
+		t.Fatalf("the first publish wrote accounts.ops.allow_data_to = %v, want the file's one entry", bt.Reach())
 	}
 	f.rewriteConfig(t, two)
 	before := nodeOf(t, f.db)

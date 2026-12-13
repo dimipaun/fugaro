@@ -80,7 +80,7 @@ func TestMigrateFromTheOldestNodePreservesHandEditedAllowList(t *testing.T) {
 		t.Errorf("profiles.%s = %+v, want the github profile serving ops", DefaultProfileName, pr)
 	}
 	if got := p.Accounts["ops"].Reach(); !slices.Equal(got, []string{"github/owner/repo-a"}) {
-		t.Errorf("accounts.ops.allow_repos = %v, want the account the node carries", got)
+		t.Errorf("accounts.ops.allow_data_to = %v, want the account the node carries", got)
 	}
 
 	// The report a caller renders as the diff: a step per version in between,
