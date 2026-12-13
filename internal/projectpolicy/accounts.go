@@ -228,8 +228,20 @@ func checkWrittenAccountFields(name string, raw json.RawMessage) error {
 	return nil
 }
 
+// accountPatternVersion is the policy version from which an account's reach may
+// be a workspace pattern (D3935, D3937). It is a literal rather than Version so
+// a reader one step behind (ReadsVersion) holds a node to that node's own rule:
+// a version-13 node keeps exact reach, and only a node written at 14 carries
+// the pattern grammar. Removing this version key is the owner's go read
+// backwards.
+const accountPatternVersion = 14
+
 // validAccounts checks the accounts block, entry by entry: each key an account
-// name, and each value a list of exact, provider-qualified repositories.
+// name, and each value a list of provider-qualified repositories. From
+// accountPatternVersion an entry may also be a workspace pattern with a literal
+// provider and owner ("bitbucket/ws/*", D3935, D3937), which is how one account
+// serves a whole workspace; version is the number on the node being read, so a
+// node below 14 keeps the exact list the release behind enforced.
 //
 // An empty list is legal on the READ path (D3807): an account that serves nobody
 // is a state the node may state, and one it must not stall an update over. The
@@ -245,10 +257,15 @@ func checkWrittenAccountFields(name string, raw json.RawMessage) error {
 // this token be used by this repository", and each one is a way of losing that
 // answer rather than stating it:
 //
-//   - "*" admits every repository at a stroke, which is the opposite of what an
-//     account's list is for: it is the account's own per-repository data rule
-//     (D3), and the derivation cannot even write one (a wildcard is not a
-//     repository Canonical can spell);
+//   - the forms that admit every repository at a stroke are refused at every
+//     version, because the list is the account's own data rule (D3) and any of
+//     them is its opposite: the bare "*", a wildcard provider ("*/ws/*") and a
+//     wildcard owner ("bitbucket/*/*"), the last two on top of the workspace
+//     pattern below;
+//   - below accountPatternVersion a wildcard is refused outright: the release
+//     behind has no pattern grammar, so a pattern is a form its reader refuses
+//     whether or not the node's number is one it knows (F5), and this reader
+//     holds a node below 14 to the same rule;
 //   - an entry that is not a canonical, provider-qualified repository name is a
 //     repository nothing matches: MatchRepo compares segment against segment,
 //     and a two-segment "acme/app" would name no repository this reader could
@@ -256,9 +273,10 @@ func checkWrittenAccountFields(name string, raw json.RawMessage) error {
 //
 // Both spellings are held to the same rules, because a release-behind reader
 // reads the allow_repos mirror and this one reads allow_data_to: a node whose
-// mirror carries a wildcard or a duplicate is refused here rather than read as
-// one whose account reaches nothing.
-func validAccounts(accounts map[string]Account, strict bool) error {
+// mirror carries a refused form or a duplicate is refused here rather than read
+// as one whose account reaches nothing.
+func validAccounts(accounts map[string]Account, strict bool, version int) error {
+	patternAllowed := version >= accountPatternVersion
 	for _, name := range sortedStringKeys(accounts) {
 		at := fmt.Sprintf("projectpolicy: accounts.%s", name)
 		if msg := config.ValidClaudeAccountRef(name); msg != "" {
@@ -281,7 +299,12 @@ func validAccounts(accounts map[string]Account, strict bool) error {
 					return fmt.Errorf("%s.%s[%d]: %w", at, field.key, i, err)
 				}
 				if strings.Contains(repo, "*") {
-					return fmt.Errorf("%s.%s[%d]: %q carries a wildcard, and an account's list is exact: it names the repositories whose runs may use that token, and a wildcard admits every repository at a stroke. Write the repositories themselves", at, field.key, i, repo)
+					if !patternAllowed {
+						return fmt.Errorf("%s.%s[%d]: %q carries a wildcard, and an account's list is exact below policy version %d: it names the repositories whose runs may use that token, and a wildcard admits every repository at a stroke. Write the repositories themselves", at, field.key, i, repo, accountPatternVersion)
+					}
+					if err := validReachPattern(repo); err != nil {
+						return fmt.Errorf("%s.%s[%d]: %w", at, field.key, i, err)
+					}
 				}
 				if seen[repo] {
 					return fmt.Errorf("%s.%s[%d]: %q is listed twice; list each repository once", at, field.key, i, repo)
@@ -289,6 +312,31 @@ func validAccounts(accounts map[string]Account, strict bool) error {
 				seen[repo] = true
 			}
 		}
+	}
+	return nil
+}
+
+// validReachPattern holds one workspace-pattern reach entry (version 14 and
+// above, D3935, D3937) to the shape an account's list may carry: a literal
+// provider and a literal owner, with "*" inside the repository segment alone,
+// as in "bitbucket/ws/*". The three forms that admit every repository — the
+// bare "*", a wildcard provider ("*/ws/*") and a wildcard owner
+// ("bitbucket/*/*") — are refused here, at every version, because an account's
+// list names the repositories whose runs may use that token and each of the
+// three is every repository at a stroke.
+//
+// It is called only for an entry ValidPattern already accepted, so a non-"*"
+// entry names at least a provider and an owner (ValidPattern's segment floor).
+func validReachPattern(repo string) error {
+	if repo == "*" {
+		return fmt.Errorf("%q admits every repository at a stroke, and an account's list names the repositories whose runs may use that token. Write a workspace pattern with a literal provider and owner, as in \"bitbucket/ws/*\"", repo)
+	}
+	segs := strings.Split(repo, "/")
+	if strings.Contains(segs[0], "*") {
+		return fmt.Errorf("%q has a wildcard in its provider segment, and an account's list names the repositories whose runs may use that token: write a literal provider, as in \"bitbucket/ws/*\"", repo)
+	}
+	if strings.Contains(segs[1], "*") {
+		return fmt.Errorf("%q has a wildcard in its owner segment, and a wildcard owner admits every workspace: write a literal owner, as in \"bitbucket/ws/*\"", repo)
 	}
 	return nil
 }
