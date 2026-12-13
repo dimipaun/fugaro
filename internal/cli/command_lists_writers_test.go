@@ -147,7 +147,7 @@ workflows:
       test:
         - go test ./...
       reports:
-        - "**/*.md"
+        - artifacts/*.xml
       rerun_failed: { command: go test ./..., each: "{id}" }
 `
 }
@@ -162,7 +162,7 @@ func TestSettingsCommandOtherKeysReadAsText(t *testing.T) {
 	commandListRepoCheckout(t, commandListOtherKeysYAML())
 	doc := readSettingsJSON(t, "workflows.*.commands.reports", "--repo", "owner/repo-a")
 	row := rowOf(t, doc, "workflows.*.commands.reports", "repo:owner/repo-a")
-	const wantReports = "**/*.md"
+	const wantReports = "artifacts/*.xml"
 	if row.Value == nil || *row.Value != wantReports {
 		t.Errorf("the reports row prints %q, want %q: reports is not a command", deref(row.Value), wantReports)
 	}
