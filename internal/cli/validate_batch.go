@@ -165,7 +165,7 @@ func batchValidateProblems(lc *localcfg.Config, cfg *config.Config, rcp *recipe.
 	// operator can see it.
 	//
 	// On this backend that input is batch.task_timeout, not a workflow's
-	// timeouts.total: batchTimeouts.TaskTimeout answers every workflow with
+	// timeouts.total: batchTimeouts' bound answers every workflow with
 	// lc.BatchTaskTimeout() (the field, else backend.MaxRunTime), and a launch
 	// carrying its own --total-timeout is capped at backend.MaxRunTime by
 	// run.go's own bound -- so neither can pass this ceiling. When the enable

@@ -2,7 +2,8 @@
 # Schema: https://raw.githubusercontent.com/dimipaun/fugaro/main/schemas/fugaro.schema.json
 # Check it with: fugaro validate
 # If your project publishes a project layer, three lines are enough: version, project and gcp_project (fugaro config init). See docs/project-layer.md.
-version: 1
+# version 2 writes each of a workflow's six commands as a list of lines, run in sequence and stopping at the first that fails.
+version: 2
 # the Fugaro project; fugaro update --config-only writes your project config
 project: example
 
@@ -67,10 +68,10 @@ workflows:
       # skip_build_scripts: true   # install without package build scripts; commands.build must build what the tests need
     # dockerfile: .fugaro/web.Dockerfile   # escape hatch replacing the generated image; excludes image:
     commands:
-      build: npm run build
-      test: npm test
-      # lint: npm run lint        # the check step's gate command (build | test | lint)
-      # fix: npm run lint -- --fix   # the check step's autofix command; needs lint, since the gate runs fix, then lint
+      build: [npm run build]
+      test: [npm test]
+      # lint: [npm run lint]        # the check step's gate command (build | test | lint)
+      # fix: [npm run lint -- --fix]   # the check step's autofix command; needs lint, since the gate runs fix, then lint
       reports: ["**/junit*.xml"]   # JUnit XML, such as jest-junit or Vitest's junit reporter
     # secrets:                # a workflow's own secret: store the value once for the project
     #                         # (`fugaro secrets set NAME`), and the repositories that may read it
@@ -96,8 +97,8 @@ workflows:
   server:
     # image: { apt: [postgresql-17, redis-server], setup: ["./gradlew --no-daemon testClasses"] }   # runtimes in mise.toml; services: docs/base-image.md
     commands:
-      build: ./gradlew assemble
-      test: ./gradlew test    # with services: fugaro-services start && TEST_SERVICES=local ./gradlew.sh integrationTest ...
+      build: [./gradlew assemble]
+      test: [./gradlew test]    # with services: fugaro-services start && TEST_SERVICES=local ./gradlew.sh integrationTest ...
       rerun_failed:           # optional; lets the agent prove a failure is flaky
         command: ./gradlew test
         each: "--tests {id}"  # appended once per failed test ID

@@ -65,12 +65,15 @@ node = "24"
 
 ```yaml
 # fugaro.yaml
+version: 2
 workflows:
   server:
     needs: [postgres, redis, firebase-emulator]
     commands:
-      build: ./gradlew --no-daemon testClasses
-      test: fugaro-services start && ./gradlew --no-daemon integrationTest
+      build: [./gradlew --no-daemon testClasses]
+      test:
+        - fugaro-services start
+        - ./gradlew --no-daemon integrationTest
 ```
 
 `fugaro-services start` runs them as `fugaro`, on loopback, under `/tmp` (which is memory on Cloud Run: count it in the job profile's size). Its settings are at the top of `fugaro-services`.

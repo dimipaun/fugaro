@@ -544,6 +544,9 @@ func yamlRow(s config.ScopeRow) Row {
 	if sharedWithLocal[s.Key] {
 		r.Layers = append(r.Layers, LayerLocal, LayerShared)
 	}
+	if localAndPolicy[s.Key] {
+		r.Layers = append(r.Layers, LayerLocal, LayerPolicy)
+	}
 	if r.Merge == "" {
 		r.Merge = Replace
 	}
@@ -604,6 +607,13 @@ const (
 	// are the contract's own documents, and the spec is where the block a
 	// person writes is stated.
 	docRouting = "docs/model-credentials-routing/spec.md"
+	// docEngines is the engines work's own document. The catalog and the
+	// project's pick of one are stated in its spec (D4120–D4139), which is the
+	// owner's text as the reconciliation left it, so the rows point at the spec
+	// rather than at the plan for docOrchestrator's reason reversed: the keys
+	// and their rules are named in the spec, and its plan is what says which
+	// task lands them.
+	docEngines = "docs/engines/spec.md"
 	// docEscalation is the escalation ladder's own document. The two model
 	// grades are stated in the plan rather than in the spec — the spec is the
 	// ladder's design and the plan is where each key it adds is defined (E2,
@@ -907,6 +917,35 @@ var layerRows = []Row{
 	// is yamlMeta's, which names `config` as the owner because a repository's
 	// own file may not set the key at all.
 	layerRow("defaults.rigor.repos", "none", "settings set", docRigor),
+	// The project's engines (D4120–D4139): the catalog of named craft-model
+	// blocks, and the project's own pick of one per repository or area. Owner
+	// `config` for the five security rows' reason (D1515): the layer file is
+	// the keys' one editor and `fugaro config publish` carries it, and the
+	// family that will write them (`fugaro engines`) is not in the tree yet, so
+	// a token naming it would be a word no command runs. A craft's access is
+	// refused in an engine (D4131) — the catalog names models, and the routing
+	// table is what serves a model with the project's own access — which is why
+	// its row states the refusal rather than a default; and the two refusals of
+	// D4131 (an access, a merge-judge that differs from the coder) are T1's, so
+	// this table's rows say what a file may state, not what a catalog must.
+	//
+	// The pick's two concrete rows name the generic writer instead: both are
+	// keys the `layer.defaults.` prefix carries, so `settings set` writes them
+	// and D1178 forbids a writable row naming a command that is not its writer.
+	// The catalog's rows above and the area rules below are wildcard spellings
+	// or a block, which the same path refuses, so they keep the layer file's own
+	// token.
+	layerRow("defaults.engines.*.description", "none", "config", docEngines),
+	layerRow("defaults.engines.*.extends", "none: the engine sets every craft it runs", "config", docEngines),
+	layerRow("defaults.engines.*.crafts.*.model", "the engine it extends, or none", "config", docEngines),
+	layerRow("defaults.engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "config", docEngines),
+	layerRow("defaults.engine.default", "none: a project that names no engine runs as it did before engines existed", "settings set", docEngines),
+	layerRow("defaults.engine.repos", "none: every repository starts from the project's own default", "settings set", docEngines),
+	layerRow("defaults.engine.areas.*.name", "none", "config", docEngines),
+	layerRow("defaults.engine.areas.*.match", "none: with no declared paths a rule that matches only by match matches nothing", "config", docEngines),
+	layerRow("defaults.engine.areas.*.members.*.repo", "none", "config", docEngines),
+	layerRow("defaults.engine.areas.*.members.*.paths", "none: the whole repository", "config", docEngines),
+	layerRow("defaults.engine.areas.*.engine", "none", "config", docEngines),
 	// The planning pass's switch, read the way defaults.git.pr.early_draft
 	// above is: a layer that states nothing leaves it as the fugaro.yaml row
 	// says (docs/contract-first-decoupling, D1813).
@@ -930,6 +969,9 @@ var layerRows = []Row{
 	layerRow("profiles.*.commands.rerun_failed.command", "none", "settings set", docLayer),
 	layerRow("profiles.*.commands.rerun_failed.each", "none", "settings set", docLayer),
 	layerRow("profiles.*.commands.reports", "the built-in report globs", "settings set", docLayer),
+	layerRow("profiles.*.secrets.*.name", "none", "settings set", docLayer),
+	layerRow("profiles.*.secrets.*.env", "none", "settings set", docLayer),
+	layerRow("profiles.*.secrets.*.file", "false", "settings set", docLayer),
 	layerRow("profiles.*.cache.*.key", "none", "settings set", docLayer),
 	layerRow("profiles.*.cache.*.paths", "none", "settings set", docLayer),
 	layerRow("profiles.*.resources.cpu", "4", "settings set", docLayer),
@@ -1297,6 +1339,25 @@ var localRows = []Row{
 	locLocal("crafts.security-review.access", "the senior review's access", routingOwnerToken, docCrafts),
 	locLocal("crafts.merge-judge.model", "the coder's model", "models", docCrafts),
 	locLocal("crafts.merge-judge.access", "the coder's access", routingOwnerToken, docCrafts),
+	// The same catalog and pick, stated in this file (D4120, D4124): the local
+	// config carries the block the publish copies onto the policy node, which
+	// is the only document a run reads a model choice from (D4130). It is
+	// local-only rather than shared for the reason ParseShared refuses a key it
+	// does not know (F17): a shared file carrying engines would stop every
+	// teammate whose CLI is older than this release. Owner `project`: the
+	// node-only key's own family, which is what carries it onto the node, and
+	// not `config`, whose rows are the layer file's alone.
+	locLocal("engines.*.description", "none", "project", docEngines),
+	locLocal("engines.*.extends", "none: the engine sets every craft it runs", "project", docEngines),
+	locLocal("engines.*.crafts.*.model", "the engine it extends, or none", "project", docEngines),
+	locLocal("engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "project", docEngines),
+	locLocal("engine.default", "none: the run's own choice and the node's decide", "project", docEngines),
+	locLocal("engine.repos", "none: every repository starts from the project's own default", "project", docEngines),
+	locLocal("engine.areas.*.name", "none", "project", docEngines),
+	locLocal("engine.areas.*.match", "none: with no declared paths a rule that matches only by match matches nothing", "project", docEngines),
+	locLocal("engine.areas.*.members.*.repo", "none", "project", docEngines),
+	locLocal("engine.areas.*.members.*.paths", "none: the whole repository", "project", docEngines),
+	locLocal("engine.areas.*.engine", "none", "project", docEngines),
 	// The project's routing table (docs/model-credentials-routing/spec.md,
 	// D3182, RT2): the ordered entries that say which credential reaches which
 	// model, and `admit` per source — the repositories a source of the three
@@ -1758,16 +1819,6 @@ var localRows = []Row{
 	loc("repos.*.workflows", "every workflow the repository defines", "settings set", docSetup),
 	loc("repos.*.github_app_id", "none", "settings set", docSetup),
 	loc("repos.*.vertex", "false", "project", docSetup),
-	// The two facts `fugaro update` records on the entry (R12, KS19):
-	// whether the bundle holds an entry for every provider credential this
-	// repository's config names — the fact a routed call is sent through the
-	// service for — and whether a stage account of this repository is one the
-	// service serves. Both are machine-written like the switch, both are read
-	// back by the plan a repository's root is built with (infra's
-	// providerKeysServed/stageAccountServed) and both are written off as
-	// well as on, so a row here for the same reason the switch has one.
-	loc("repos.*.provider_keys_served", "false: no update has found this repository's bundle holding an entry for every provider credential its config names, or the deployed service is not at the release that serves one, or the project publishes no allow-list", "project", docSetup),
-	loc("repos.*.stage_account_served", "false: no update has found a stage account this repository mixes with a provider key, or the deployed service is not at the release that serves one", "project", docSetup),
 
 	// The workspace keys (docs/workspaces/spec.md §2, §5, §6), all seventeen of
 	// them local-only: the pin is the member's own trust and the member table
@@ -2158,6 +2209,21 @@ var sharedWithLocal = map[string]bool{
 	"budget.mode":           true,
 	"budget.per_run_usd":    true,
 	"budget.allowed_models": true,
+}
+
+// localAndPolicy are the keys a run gets from this machine's local config as
+// well as from fugaro.yaml and the project's published node, and never from the
+// shared config (R3 of docs/project-wide-repo-keys): the follow-up block decides
+// whose comments steer a run that holds the job's credentials, so it is the
+// owner's own decision in the local file, published to the node a run reads, and
+// a launcher-writable shared file may not carry it (A1). The two layers are
+// declared here for the write, which accepts `--layer local` and owes the
+// publish that carries it to the node (apply.WriteSteps, internal/settings/
+// steps.go), and for the read, which shows the node's value rather than the
+// file's (internal/cli/settings_cloud.go).
+var localAndPolicy = map[string]bool{
+	"followup.trusted":      true,
+	"followup.allow_public": true,
 }
 
 // Sorted reports whether the table is in key order, which the read relies on

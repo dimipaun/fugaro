@@ -355,8 +355,18 @@ type run struct {
 	// isolated prints (fence.go, warnAgentUnfenced): the stage runs every
 	// round, and the reason is a fact of the run.
 	unfencedOnce sync.Once
-	secrets      []string
-	budget       Budget
+	// egressList and egressSock are what this run's fenced commands may reach
+	// and where: the hosts the job's entry declares on the published node, and
+	// the runner's egress listener under the state directory (isolation.go,
+	// fence-egress R7). Empty for a run with no list, which starts no listener
+	// and passes neither to the fence.
+	egressList []string
+	egressSock string
+	// egress is the run's listener on egressSock, nil when it started none; it
+	// is closed with the run (closeEgress).
+	egress  *egress
+	secrets []string
+	budget  Budget
 	// stampHooks and runnerHooks are the two hook directories bootstrap wrote
 	// for this run's commits (writeStampHooks): the agent's stages commit
 	// under stampHooks, chained to the repository's own hooks, and the
@@ -1198,6 +1208,10 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 		// fetch and the push finalize makes all go through it, so it is stopped
 		// once the run has nothing left to send.
 		r.closeForward()
+		// The egress listener goes with the run: no fenced command is left to
+		// reach a listed host, and closing it logs the refusals it suppressed
+		// (isolation.go, egress.Close).
+		r.closeEgress()
 		// The run is over and no commit of it is still to be made: the two
 		// hook directories went with it. They are the one thing a run leaves
 		// in a temporary directory every run writes to, and a directory left
@@ -1328,6 +1342,13 @@ func Run(ctx context.Context, d Deps) (rec *runstore.Record, err error) {
 			}
 		}
 		return nil, fmt.Errorf("bootstrap: %w", err)
+	}
+	// The egress listener, before the first fenced command of the run: a run
+	// whose entry declares a list gives its fenced processes the socket's path
+	// (childFence), and the listener has to be bound before one is started. A
+	// run with no list, or a local one, starts nothing (isolation.go).
+	if err := r.startEgressListener(runCtx); err != nil {
+		return nil, fmt.Errorf("starting the egress listener: %w", err)
 	}
 	stopMessages := r.watchMessages(runCtx)
 	switch {
@@ -3840,7 +3861,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("reading fugaro.yaml at %s: %w", spec.Ref, err)
 		}
-		if cfg, err = r.resolveConfig(data); err != nil {
+		if cfg, err = r.resolveConfig(ctx, data); err != nil {
 			return err
 		}
 	}
@@ -4792,7 +4813,7 @@ func resolveConfigData(data []byte, pl *task.ProjectLayer, project, base string,
 // The one file release B refuses rather than drops is the repository's default
 // branch's, and it is not read here: the run's own level read resolves it
 // (baseRigorConfig, ResolveConfigAtDefaultBranch).
-func (r *run) resolveConfig(data []byte) (*config.Config, error) {
+func (r *run) resolveConfig(ctx context.Context, data []byte) (*config.Config, error) {
 	// The exec hold (R8, D3764): a local run's own auth is read from the
 	// document itself, because the resolution below drops the key on every ref
 	// (D3762). It is what feeds the arms a local run's own auth builds
@@ -4869,6 +4890,14 @@ func (r *run) resolveConfig(data []byte) (*config.Config, error) {
 	}
 	r.cfgRes = out.Res
 	r.rec.ConfigSHA256 = out.Res.ConfigSHA256
+	// The project's own follow-up trust, for the keys the repository's file
+	// leaves silent (A3, R1/R5): a node read failure stops the run here, before
+	// anything of it is used. It is applied after the hash is recorded, as the
+	// per-task overrides are: ConfigSHA256 is the resolved fugaro.yaml's, and the
+	// node is not part of that document.
+	if err := r.projectFollowup(ctx, out.Cfg, out.Res); err != nil {
+		return nil, err
+	}
 	if r.d.CompressionForTest != "" {
 		// The one way a test reaches a run with compression on. It is
 		// applied here, on the resolved config and after Validate has
@@ -4962,6 +4991,7 @@ func (r *run) systemPromptData() PromptData {
 		ContextRepos: r.contextRepoLines(),
 		NoWorkflows:  r.providerKind == gitprov.KindGitHub, Checkpoints: r.checkpointsOn(),
 		LintConfigured: strings.TrimSpace(r.wf.Commands.Lint) != "",
+		Shards:         r.wf.Commands.Shards,
 		// The paths the project admits a binary at, and the cap it holds one
 		// to, are the run's resolved policy: a coder that has to add an asset
 		// is told where before it writes one (D992). An empty list leaves the

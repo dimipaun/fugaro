@@ -260,6 +260,13 @@ type LayerDefaults struct {
 	// time, and a project that names no grade leaves it to the rung, which
 	// refuses and asks (D2039).
 	ModelGrades ModelGrades `yaml:"model_grades"`
+	// Engines is the catalog every run of the project resolves its engine
+	// from (docs/engines/spec.md, D4120), and Engine is the project's own pick
+	// of one of them for its repositories (D4124). They are the project's and
+	// the project's alone (D4122): a repository's file names no engine, and a
+	// run reaches the catalog through the published policy node (D4130).
+	Engines Engines     `yaml:"engines"`
+	Engine  LayerEngine `yaml:"engine"`
 }
 
 // LayerPlanning is defaults.planning (docs/contract-first-decoupling, D1813):
@@ -665,6 +672,13 @@ type Profile struct {
 	Resources   Resources    `yaml:"resources"`
 	Timeouts    Timeouts     `yaml:"timeouts"`
 	Rebuild     Rebuild      `yaml:"rebuild"`
+	// Secrets is workflows.*.secrets through this profile (scope
+	// InProfile|InRepo): the names a shared workflow needs, mapped to the
+	// variables the job exports them as. The layer only declares the name;
+	// the value stays in the owner's Secret Manager entries, and the
+	// workflow_secrets rule decides which repository may fetch it. A
+	// repository's own file replaces the list whole, as every list does.
+	Secrets []Secret `yaml:"secrets"`
 	// Inputs is workflows.*.inputs through this profile (scope
 	// InProfile|InRepo): the caps a launcher may attach to a run of the
 	// workflows that start from it.
@@ -795,6 +809,15 @@ func ParseProjectLayer(data []byte, a LayerAnchor) (*ProjectLayer, []Problem) {
 	if len(ps) > 0 {
 		return nil, ps
 	}
+	// R3's rule is the layer's own, judged on its tree before the decode (F9):
+	// a version-2 layer refuses a string in a profile's six command keys and a
+	// version-1 layer refuses a list there. An unsupported version is left to
+	// validateLayer, which refuses it once.
+	if v, ok := VersionOf(data); ok && layerVersionSupported(v) {
+		if ps := layerCommandShapeProblems(doc.Content[0], v); len(ps) > 0 {
+			return nil, ps
+		}
+	}
 	var l ProjectLayer
 	strict := yaml.NewDecoder(bytes.NewReader(data))
 	strict.KnownFields(true)
@@ -825,6 +848,39 @@ func ParseProjectLayer(data []byte, a LayerAnchor) (*ProjectLayer, []Problem) {
 	}
 	l.Raw, l.SHA256, l.tree = slices.Clone(data), LayerSum(data), tree
 	return &l, nil
+}
+
+// layerVersionSupported is whether this release reads a project layer at
+// version v: 1, whose profile commands are strings, or 2, whose are lists (R4).
+// The layer carries its own version and has no conversion chain (F1), so this
+// is not fugaro.yaml's SupportedVersions, and it is the one place the layer's
+// support is recorded.
+func layerVersionSupported(v int) bool { return v == 1 || v == 2 }
+
+// layerCommandShapeProblems is R3's rule on the project layer's own tree (F9):
+// a version-2 layer refuses a string in a profile's six command keys, and a
+// version-1 layer refuses a list there, naming version: 2. It walks the
+// layer's profiles and reuses commandShapeProblems, the repository file's own
+// six-key rule (commands.go), so one rule judges both documents — and, like
+// the repository's, it is checked on each file's own tree before any merge,
+// never in the decoder, which accepts both shapes (F9, R3).
+func layerCommandShapeProblems(root *yaml.Node, version int) []Problem {
+	prs := mappingValue(root, "profiles")
+	if prs == nil {
+		return nil
+	}
+	if prs = deref(prs); prs.Kind != yaml.MappingNode {
+		return nil
+	}
+	var ps []Problem
+	for i := 0; i+1 < len(prs.Content); i += 2 {
+		name, p := deref(prs.Content[i]), deref(prs.Content[i+1])
+		if p.Kind != yaml.MappingNode {
+			continue
+		}
+		ps = append(ps, commandShapeProblems("profiles."+showKey(name.Value)+".commands", mappingValue(p, "commands"), version)...)
+	}
+	return ps
 }
 
 // safeProblems is yamlProblems with every message through showKey: yaml.v3
@@ -1093,8 +1149,8 @@ func validateLayer(l *ProjectLayer, a LayerAnchor) []Problem {
 	add := func(path, format string, args ...any) {
 		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
 	}
-	if l.Version != 1 {
-		add("version", "must be 1")
+	if !layerVersionSupported(l.Version) {
+		add("version", "must be 1 or 2")
 	}
 	switch {
 	case !ProjectNameRE.MatchString(l.Project):
@@ -1156,6 +1212,9 @@ func validateLayer(l *ProjectLayer, a LayerAnchor) []Problem {
 		ps = append(ps, p)
 	}
 	for _, p := range ValidateModelGrades(l.Defaults.ModelGrades, "defaults.model_grades") {
+		ps = append(ps, p)
+	}
+	for _, p := range ValidateEngines(l.Defaults.Engines, l.Defaults.Engine, "defaults.engines", "defaults.engine") {
 		ps = append(ps, p)
 	}
 	for _, name := range sortedKeys(l.Profiles) {
@@ -1234,6 +1293,10 @@ func validateProfile(p string, pr Profile) []Problem {
 			add(p+".commands.rerun_failed.each", "must contain {id}")
 		}
 	}
+	// A profile's test may be a list of shards at version 2 (docs/test-shards
+	// T2): the same rules a workflow's shards are held to (R2), one function
+	// judging both.
+	ps = append(ps, validateShards(p+".commands.test", pr.Commands.Shards)...)
 	for i, ce := range pr.Cache {
 		cp := fmt.Sprintf("%s.cache[%d]", p, i)
 		if len(ce.Key) == 0 {
@@ -1258,6 +1321,7 @@ func validateProfile(p string, pr Profile) []Problem {
 			add(p+".timeouts."+d.name, "must be positive")
 		}
 	}
+	ps = append(ps, validateWorkflowSecrets(p, pr.Secrets)...)
 	ps = append(ps, validateInputs(p+".inputs", pr.Inputs)...)
 	r := pr.Rebuild
 	if r.Check == "" {

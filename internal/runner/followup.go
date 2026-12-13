@@ -104,6 +104,32 @@ func (r *run) checkoutFollowUp(ctx context.Context, repo *gitops.Repo) error {
 	return nil
 }
 
+// projectFollowup resolves the run's follow-up trust against the project's
+// published policy: for each of followup.trusted and followup.allow_public, the
+// repository's own file on the base branch wins whole where it writes the key,
+// and the node's value applies otherwise (R1, R5). A list the node carries is
+// filtered to the run's provider (R2), so a project entry of the other
+// provider's format is never trusted; a repository's explicit trusted: [] is
+// written, so it wins with nobody trusted. The node is read once (projectPolicy,
+// memoized and already read by admissionCheck), and a read that fails stops the
+// run as every other policy read does.
+func (r *run) projectFollowup(ctx context.Context, cfg *config.Config, res *config.Resolution) error {
+	node, found, err := r.projectPolicy(ctx)
+	if err != nil {
+		return err
+	}
+	if !found || node == nil || node.Followup == nil {
+		return nil
+	}
+	if res.SourceOf("followup.trusted") != config.SourceRepo && node.Followup.Trusted != nil {
+		cfg.Followup.Trusted = followup.ForProvider(node.Followup.Trusted, cfg.Git.Provider)
+	}
+	if res.SourceOf("followup.allow_public") != config.SourceRepo && node.Followup.AllowPublic {
+		cfg.Followup.AllowPublic = true
+	}
+	return nil
+}
+
 // readBaseConfig reads fugaro.yaml, and the files it names, from the base
 // branch (origin/<ref>): a follow-up's, rather than the checked-out pull
 // request branch, which an earlier agent or a comment could have changed;
@@ -135,7 +161,7 @@ func (r *run) readBaseConfig(ctx context.Context) (*config.Config, error) {
 			return nil, err
 		}
 	}
-	cfg, err := r.resolveConfig(data)
+	cfg, err := r.resolveConfig(ctx, data)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +251,7 @@ func (r *run) checkPullRequest(ctx context.Context) error {
 		return fmt.Errorf("reading the repository: %w", err)
 	}
 	if !repoInfo.Private && !r.cfg.Followup.AllowPublic {
-		return fmt.Errorf("follow-ups on a public repository need followup.allow_public in fugaro.yaml on %s", r.spec.Ref)
+		return fmt.Errorf("follow-ups on a public repository need followup.allow_public in fugaro.yaml on %s or in the project config", r.spec.Ref)
 	}
 	pr, err := r.provider.PullRequest(ctx, n)
 	if err != nil {

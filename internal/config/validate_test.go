@@ -426,7 +426,7 @@ func TestSecurityKeyRefusesARepeatedName(t *testing.T) {
 	if len(ps) != 1 || ps[0].Path != "security.patterns[0]" {
 		t.Fatalf("problems for the floor's name %q = %s", floorName, problemsText(ps))
 	}
-	for _, want := range []string{fmt.Sprintf("%q", floorName), "the engine's own floor"} {
+	for _, want := range []string{fmt.Sprintf("%q", floorName), "Fugaro's own floor"} {
 		if !strings.Contains(ps[0].Message, want) {
 			t.Errorf("the refusal of a floor name does not carry %q: %q", want, ps[0].Message)
 		}

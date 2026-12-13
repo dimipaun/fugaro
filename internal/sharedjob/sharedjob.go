@@ -61,9 +61,9 @@ package sharedjob
 // would invite a side to make one of them again, in its own words.
 type RunIdentity struct {
 	// Account is the verified service-account email the caller called with.
-	// One service account is dedicated to one Cloud Run job
-	// (gcp.ProjectServiceAccountID), so this is what says which shared job
-	// called — and, with the published policy, which profile that job serves.
+	// One service account is dedicated to one Cloud Run job, so this is what
+	// says which shared job called — and, with the published policy, which
+	// profile that job serves.
 	Account string
 	// Run is the run id (the fr claim), which names the run in the refusal
 	// sentence and in the service's audit line.
@@ -194,12 +194,12 @@ type BitbucketProfile struct {
 	// "default" spelled "" — exactly config.ProjectJobAccounts' answer over the
 	// published profile, which is the one function that derives it. It is
 	// carried and not left to each side because a profile's jobs are one per
-	// (profile, provider, account): the deployer names each job
-	// gcp.ProjectJobName(Name, Provider, account) and the launcher computes the
-	// name it launches the same way, so a side that derived this axis for
-	// itself could launch an account's run at a job nobody deployed. A profile
-	// that lists no claude_accounts still has its one no-account job, and that
-	// is the "" entry: for a profile that exists this list is never empty.
+	// (profile, provider, account): the deployer names each job the way the
+	// launcher computes the name it launches, so a side that derived this axis
+	// for itself could launch an account's run at a job nobody deployed. A
+	// profile that lists no claude_accounts still has its one no-account job,
+	// and that is the "" entry: for a profile that exists this list is never
+	// empty.
 	Accounts []string
 	// AllowRepos is the profile's own allow_repos, and empty means the profile
 	// names none, so the project's list is what applies. It is a fact for a

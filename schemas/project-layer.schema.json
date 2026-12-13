@@ -94,6 +94,40 @@
             "strongest": { "$ref": "#/$defs/grade", "description": "the model a critical-path pull request, Critical rigor or Hotfix runs" }
           }
         },
+        "engines": {
+          "type": ["object", "null"],
+          "description": "The project's engines, by name: a named block of craft models defined once for every repository of the project (D4120). An engine's crafts are the five craft names and each holds a model and never an access (D4131): the craft's access stays the project's, and the routing table is what serves the model. Engines live in the project layer and nowhere else — a repository's own file names no engine, because a model choice written in a repository's file is one its branch can change (D4122) — and a run reaches one by name, `fugaro run --engine`, never by naming a model (D4130). The layer is decoded strictly, so a job image older than the release that reads it fails at bootstrap on a key its runner does not know; the runner upgrades itself to the launcher's release before it reads the task, so no per-key image gate is needed (D4134).",
+          "propertyNames": { "pattern": "^[A-Za-z0-9-]{1,32}$", "description": "An engine's name, which is what `fugaro run --engine` takes and what the run record carries. A name is 1 to 32 characters of letters, digits and dash (D4131)." },
+          "additionalProperties": {
+            "$ref": "#/$defs/engine"
+          }
+        },
+        "engine": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "description": "The project's own choice of engine for its repositories (D4124), resolved once at the runner's bootstrap from the repository and the paths a run declares — never from the run's diff, because an engine has to be settled before the coder starts. The ranks, narrowest last, are default, an area whose `match` glob matches, `repos` under the repository's own `owner/name`, an area whose `members` name the repository, and the request (`fugaro run --engine`, or the engine a `--pr` follow-up keeps). An engine beats every project model key and loses only to the escalation ladder's grade (D4125). Two areas of one rank naming different engines are not an error: the first in file order wins (D4135).",
+          "properties": {
+            "default": {
+              "type": "string",
+              "description": "The engine every repository of the project starts from when nothing narrower names one. A name is 1 to 32 characters of letters, digits and dash (D4131)."
+            },
+            "repos": {
+              "type": ["object", "null"],
+              "propertyNames": { "pattern": "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$", "maxLength": 200 },
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]{1,32}$"
+              },
+              "description": "The engine the project names for one of its repositories, keyed by owner/name, the spelling a run's own repository and a rigor area's members carry. A name is 1 to 32 characters of letters, digits and dash (D4131)."
+            },
+            "areas": {
+              "type": ["array", "null"],
+              "maxItems": 100,
+              "items": { "$ref": "#/$defs/engineArea" },
+              "description": "The project's named engine rules, in file order — the order two rules of one rank are resolved by (D4135), so the list's order is part of the answer. With no declared paths a rule that matches only by `match` matches nothing (D4137), and the repository entry or the default decides."
+            }
+          }
+        },
         "rigor": {
           "type": "object",
           "additionalProperties": false,
@@ -269,7 +303,13 @@
       "description": "A version-2 profile's commands: each of the six is a list of lines, run in sequence and stopping at the first that fails, a single command being a one-item list (R1, R2). build and test need at least one line; on lint, fix, render and probe an empty list clears a command the profile sets (D3954). A string is refused, and the one-line fix is `build: make` → `build: [make]`.",
       "properties": {
         "build": { "$ref": "#/$defs/commandListRequired" },
-        "test": { "$ref": "#/$defs/commandListRequired" },
+        "test": {
+          "oneOf": [
+            { "$ref": "#/$defs/commandListRequired" },
+            { "$ref": "#/$defs/shardList" }
+          ],
+          "description": "A version-2 test is either a list of lines (the joined command, as the other five) or a list of named shards (docs/test-shards, R1). A list that mixes the two is refused, and the decoder names the key."
+        },
         "lint": { "$ref": "#/$defs/commandListOptional" },
         "fix": { "$ref": "#/$defs/commandListOptional" },
         "render": { "$ref": "#/$defs/commandListOptional" },
@@ -288,6 +328,43 @@
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
       "description": "The lines of an optional command (R2), each non-empty; the list may be empty, which clears a command the profile sets (D3954). An item is shell text and may span lines (D3952)."
+    },
+    "shardList": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/shard" },
+      "description": "A version-2 test written as named shards (docs/test-shards, R1), each run only when its conditions match. A reader that never learns shards runs every shard through the joined fallback string the decoder also sets."
+    },
+    "shard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "run"],
+      "description": "One named test shard (docs/test-shards §1): Run runs when its conditions (When) match, with the shard's own reports and rerun syntax over the profile's. name is unique in its workflow.",
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$" },
+        "run": { "$ref": "#/$defs/commandListRequired" },
+        "when": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "A shard's conditions (docs/test-shards §2): changed globs and launcher variable names, any of which makes the shard run. A shard with no when: always runs.",
+          "properties": {
+            "changed": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "minLength": 1 },
+              "description": "Doublestar globs, matched against the pull request's whole change against its base branch. Empty is refused."
+            },
+            "env": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$" },
+              "description": "Launcher variable names (fugaro run --env). Reserved names are refused by the decoder; empty is refused."
+            }
+          }
+        },
+        "reports": { "$ref": "#/$defs/reportGlobs" },
+        "rerun_failed": { "$ref": "#/$defs/rerunFailed" }
+      }
     },
     "rerunFailed": {
       "type": "object",
@@ -446,6 +523,41 @@
             }
           }
         },
+        "secrets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "env"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                "not": {
+                  "anyOf": [
+                    { "enum": ["bitbucket-token", "github-app-key", "claude-oauth-token", "anthropic-api-key"] },
+                    { "pattern": "^claude-oauth-token-" }
+                  ]
+                }
+              },
+              "env": {
+                "type": "string",
+                "pattern": "^[A-Z_][A-Z0-9_]*$",
+                "not": {
+                  "anyOf": [
+                    { "pattern": "^(FUGARO_|ANTHROPIC_|CLAUDE_CODE_|GIT_|LD_|DYLD_|PYTHON|BASH|LC_|DOCKER_|BUILDKIT_|CLOUDSDK_|CLOUD_RUN_|BATCH_|VERTEX_REGION_|GOOGLE_|GCE_|GRPC_|STORAGE_EMULATOR_)" },
+                    { "enum": ["GODEBUG", "GOFLAGS", "GOTRACEBACK", "GOMAXPROCS", "GOMEMLIMIT", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CURL_CA_BUNDLE", "PATH", "HOME", "PWD", "OLDPWD", "SHELL", "USER", "LOGNAME", "HOSTNAME", "TMPDIR", "IFS", "LANG", "TERM", "TZ", "ENV", "CDPATH", "GLOBIGNORE", "PS4", "SHELLOPTS", "PROMPT_COMMAND", "NODE_OPTIONS", "NODE_PATH", "PERL5LIB", "PERL5OPT", "RUBYOPT", "RUBYLIB", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT", "GOOGLE_SDK_GO_LOGGING_LEVEL", "CLOUD_ML_REGION", "GCE_METADATA_HOST", "GCE_METADATA_IP", "CLAUDE_CONFIG_DIR", "CLAUDE_ENV_FILE", "IMAGE", "SECRET_ENVS", "WORKFLOW", "REPO_URL", "BASE_BRANCH"] }
+                  ]
+                },
+                "description": "Must not be a variable Fugaro sets or one that changes how the runner, git, a shell, the build or a runtime behaves (config.ReservedEnvPrefixes and config.ReservedEnvNames)."
+              },
+              "file": {
+                "type": "boolean",
+                "description": "Expose the value as a file: the runner writes it under a tmpfs directory and this entry's env receives the path (D3327). The variable is still required, because it is where the path lands."
+              }
+            }
+          }
+        },
         "resources": {
           "type": "object",
           "additionalProperties": false,
@@ -481,6 +593,75 @@
             "base": { "type": "boolean" },
             "paths": { "type": "array", "items": { "type": "string", "minLength": 1 } }
           }
+        }
+      }
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One engine: a named block of craft models (D4120). It may extend one other engine, one level only — an engine that extends an engine that extends one is refused, because a chain is a catalog nobody can read a craft's model off — and a craft it leaves out is the one it extends, craft by craft.",
+      "properties": {
+        "description": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "What a person reads in `fugaro engines list`, so two engines of a project can be told apart without reading their models."
+        },
+        "extends": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,32}$",
+          "description": "The engine every craft this one leaves out inherits from, one level only. A name is 1 to 32 characters of letters, digits and dash (D4131). It is refused where it names no engine."
+        },
+        "crafts": {
+          "type": ["object", "null"],
+          "propertyNames": {
+            "enum": [
+              "coder",
+              "review",
+              "senior-review",
+              "security-review",
+              "merge-judge"
+            ],
+            "description": "The five crafts, the closed set of D4131: a craft outside it is refused rather than quietly setting nothing, because the crafts are what a run's stages are (config.CraftNames)."
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "model": {
+                "type": "string",
+                "maxLength": 100,
+                "pattern": "^\\S*$",
+                "description": "The exact model ID this craft of the engine runs. A model ID and never an alias, and one a routing entry matches: an engine that names an unrouted model is refused at publish."
+              }
+            },
+            "description": "One craft of an engine: a model only. The access is deliberately absent — the craft's access stays the project's, and the routing table is what serves the model with it — and an access written here is refused (D4131)."
+          },
+          "description": "The models this engine runs, by craft name. A craft that sets no model here is the one the engine it extends sets. Where it sets the coder's model, a `merge-judge` model beside it has to be the same one: the judge runs the coder's slot, and a judge that took another model would be judged by a pool whose members serve a model it does not run (D4131, config.CraftMergeJudge)."
+        }
+      }
+    },
+    "engineArea": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One rule of the project layer's defaults.engine.areas: a name to print, what the rule is made of, and the engine it picks. What it is made of is `match` — a doublestar glob in effect for every repository of the project — or `members`, in the shape a rigor area's members have (config.EngineArea reuses rigor.Member): each a repository of the project, or a repository with the paths of it that are in the rule. The two are a union: a rule that matches by either decides. The name is what the run record, the pull request body and `fugaro engines list` print when they say which rule governed a run (D4132).",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The rule's name, which the run record and the pull request body print when they say which rule decided the engine."
+        },
+        "match": {
+          "type": "string",
+          "description": "The repository-relative glob whose matching picks this rule's engine for a run. With no declared paths it matches nothing, and the repository entry or the default decides (D4137)."
+        },
+        "members": {
+          "type": ["array", "null"],
+          "maxItems": 100,
+          "items": { "$ref": "#/$defs/rigorMember" },
+          "description": "The repositories this rule is made of, each a whole repository or a repository with the paths of it that are in the rule. The shape is the one a rigor area's members have, and the two blocks answer the same question about the same tree: config.EngineArea reuses rigor.Member, so a member parses the same way in both."
+        },
+        "engine": {
+          "type": "string",
+          "description": "The engine a run takes when this rule matches. It names a catalog engine: one that names none is refused (D4131). A name is 1 to 32 characters of letters, digits and dash (D4131)."
         }
       }
     },

@@ -377,18 +377,9 @@ func batchOptions(lc *localcfg.Config) batch.Options {
 // lands.
 type batchTimeouts struct{ lc *localcfg.Config }
 
-// TaskTimeout is the installation's task timeout. A workflow it cannot answer
-// for (one this installation's config does not carry) is answered for with the
-// same bound rather than with ErrNotFound: the bound is the installation's, and
-// refusing a workflow whose own timeout is unknown would keep a run from
-// starting over a question the installation has already answered
-// conservatively.
-func (t batchTimeouts) TaskTimeout(slug, workflow string) (time.Duration, error) {
-	return t.lc.BatchTaskTimeout(), nil
-}
-
-// LongestTaskTimeout is the same bound: every workflow gets it, so it is the
-// longest one too. It bounds how far back an active-only List looks.
+// LongestTaskTimeout is the installation's bound: every workflow gets it, so
+// it is the longest one too. It is what a launch without its own total is
+// sized with, and it bounds how far back an active-only List looks.
 func (t batchTimeouts) LongestTaskTimeout() (time.Duration, error) {
 	return t.lc.BatchTaskTimeout(), nil
 }

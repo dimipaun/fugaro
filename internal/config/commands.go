@@ -54,11 +54,15 @@ func (v *commandValue) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// commandsWire is the commands: block decoded: the six commands take their
-// items, and the two other keys decode as they always have.
+// commandsWire is the commands: block decoded: test takes its raw node, the
+// five other commands their items, and the two remaining keys decode as they
+// always have. test is a raw node rather than a walk of the block's own
+// content so a test: supplied through a YAML merge key (`<<: *anchor`) reaches
+// this decoder: node.Decode expands merges into the fields, while a hand walk
+// of node.Content would see only the keys the block writes itself.
 type commandsWire struct {
 	Build       commandValue `yaml:"build"`
-	Test        commandValue `yaml:"test"`
+	Test        yaml.Node    `yaml:"test"`
 	Lint        commandValue `yaml:"lint"`
 	Fix         commandValue `yaml:"fix"`
 	Render      commandValue `yaml:"render"`
@@ -73,7 +77,9 @@ type commandsWire struct {
 // that ties the shape to the file's version is R3's, judged on the file's own
 // tree before this decode (commandsTreeProblems), so this decoder accepts both
 // shapes and never refuses a list on a version-1 layer it is handed merged
-// (F9).
+// (F9). test takes one more shape: a list of mappings is a list of shards
+// (docs/test-shards, R1), decoded into Shards with Test set to the subshell
+// fallback string a reader that never learns shards still runs.
 func (c *Commands) UnmarshalYAML(node *yaml.Node) error {
 	if node.Kind != yaml.MappingNode {
 		return &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: cannot unmarshal %s into %s", node.Line, node.ShortTag(), commandsType)}}
@@ -108,7 +114,7 @@ func (c *Commands) UnmarshalYAML(node *yaml.Node) error {
 		key string
 		v   commandValue
 	}{
-		{"build", w.Build}, {"test", w.Test}, {"lint", w.Lint},
+		{"build", w.Build}, {"lint", w.Lint},
 		{"fix", w.Fix}, {"render", w.Render}, {"probe", w.Probe},
 	} {
 		c.setCommand(e.key, joinCommand(e.v.items))
@@ -120,6 +126,31 @@ func (c *Commands) UnmarshalYAML(node *yaml.Node) error {
 				c.items = map[string][]string{}
 			}
 			c.items[e.key] = e.v.items
+		}
+	}
+	// test carries one more shape than the other five: a list of shards
+	// (docs/test-shards, R1). A list of lines joins as command-lists joins
+	// one, a scalar is the version-1 string, and the version rule that ties a
+	// string to version 1 (commandsTreeProblems) is unchanged. The node comes
+	// from the decode above, so a test: an anchor supplies through a merge key
+	// reaches here like one the block writes itself.
+	if w.Test.Kind != 0 {
+		tn := &w.Test
+		lines, shards, isShardList, err := decodeTestValue(tn)
+		if err != nil {
+			return err
+		}
+		if isShardList {
+			c.Shards = shards
+			c.Test = joinShards(shards)
+		} else {
+			c.Test = joinCommand(lines)
+			if deref(tn).Kind == yaml.SequenceNode {
+				if c.items == nil {
+					c.items = map[string][]string{}
+				}
+				c.items["test"] = lines
+			}
 		}
 	}
 	return nil

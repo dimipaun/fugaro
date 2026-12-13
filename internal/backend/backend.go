@@ -144,9 +144,9 @@ type LaunchSpec struct {
 	// the per-repository job of (Repo.Slug, Workflow), which is what every
 	// project that has published no profiles gets, byte for byte, and what
 	// every workflow that is not a `checkout: clone` one keeps until phase 4
-	// ends (§4.4). The launcher computes it (gcp.ProjectJobName, from the
-	// published policy); the backend only runs what it is given, because the
-	// name is a fact about the project's profiles and not about the backend.
+	// ends (§4.4). The launcher computes it from the published policy; the
+	// backend only runs what it is given, because the name is a fact about the
+	// project's profiles and not about the backend.
 	Job string
 	// Timeout is the workflow's total time for this run; zero means the job's own.
 	// The backend adds TaskTimeoutSlack to it.
@@ -450,10 +450,6 @@ type Backend interface {
 	// MaxRunTime), so a caller bounding how long a run may legitimately be
 	// active must use max(LongestTaskTimeout, MaxRunTime).
 	LongestTaskTimeout(ctx context.Context) (time.Duration, error)
-	// TaskTimeout is the task timeout of the repository's workflow job
-	// (DefaultTaskTimeout when the job sets none). ErrNotFound when the job
-	// does not exist.
-	TaskTimeout(ctx context.Context, slug, workflow string) (time.Duration, error)
 }
 
 // DefaultTaskTimeout is Cloud Run's task timeout for a job that sets none.
