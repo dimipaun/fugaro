@@ -4,6 +4,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/dimipaun/fugaro/internal/config"
 )
 
 // MG1: the migration, as a function.
@@ -20,14 +22,15 @@ import (
 //
 // # Why the input is this package's own vocabulary
 //
-// This package imports no package of this tree (the pools contract's reason:
-// internal/config is about to import it, PL1), so Migrate cannot be handed a
-// config.Config or a localcfg.Repo. The shapes below are therefore the
-// migration's own reading of those — one field per fact the migration acts on,
-// named as the config names it — and the caller translates. That translation is
-// where `IsClaudeModel`, `ProviderFor` and the retired account walk live, and
-// it is deliberately the caller's: a migration that re-derived them would be a
-// second answer to questions internal/config already answers.
+// Migrate is handed this package's own vocabulary rather than a config.Config
+// or a localcfg.Repo (the pools contract's reason: internal/config cannot
+// import this package, PL1, so the translation stays with the caller). The
+// shapes below are therefore the migration's own reading of those — one field
+// per fact the migration acts on, named as the config names it — and the
+// caller translates. That translation is where `IsClaudeModel`, `ProviderFor`
+// and the retired account walk live, and it is deliberately the caller's: a
+// migration that re-derived them would be a second answer to questions
+// internal/config already answers.
 //
 // # What "keeps every run where it was" means
 //
@@ -206,11 +209,43 @@ type Account struct {
 	AllowDataTo []string
 }
 
-// allowsData is config.ClaudeAccount.AllowsData.
+// allowsData is config.ClaudeAccount.AllowsData: an allow_data_to entry may be
+// a workspace pattern ("ws/*"), matched with the secret lists' matcher
+// (config.matchRepoPattern, D3937), so an account serving a whole workspace
+// consents through one entry.
 func (a Account) allowsData(repo string) bool {
 	return slices.ContainsFunc(a.AllowDataTo, func(r string) bool {
-		return strings.EqualFold(r, repo)
+		return matchRepoPattern(r, repo)
 	})
+}
+
+// matchRepoPattern is config.matchRepoPattern, the one matcher an account's
+// allow_data_to entry shares with the local config's secret lists: segment
+// against segment, case-folded, config.MatchSegment as the segment matcher so a
+// "*" never crosses "/", and a literal owner segment. It is mirrored here
+// because that one is unexported and the migration reads its own vocabulary
+// (the header above); the published policy's account reach is held to the same
+// matcher, so the local and published answers about a pattern cannot disagree.
+func matchRepoPattern(pattern, repo string) bool {
+	if pattern == "" || repo == "" {
+		return false
+	}
+	ps, cs := strings.Split(strings.ToLower(pattern), "/"), strings.Split(strings.ToLower(repo), "/")
+	if len(ps) != len(cs) {
+		return false
+	}
+	if strings.Contains(ps[0], "*") {
+		return false
+	}
+	for i := range ps {
+		if ps[i] == "" || cs[i] == "" {
+			return false
+		}
+		if !config.MatchSegment(ps[i], cs[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // Provider is one provider key of the installation: the key a repository's
@@ -223,8 +258,7 @@ type Provider struct {
 	// AllowDataTo are the repositories admitted to it, and AllowDataToWritten
 	// records whether the key was written at all: an absent allow_data_to means
 	// every repository, a written empty one nobody — the two answers
-	// config.ModelProvider.AllowsData gives, spelled here because this package
-	// imports no package of this tree.
+	// config.ModelProvider.AllowsData gives.
 	AllowDataTo        []string
 	AllowDataToWritten bool
 }

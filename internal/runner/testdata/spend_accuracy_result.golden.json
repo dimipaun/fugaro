@@ -105,7 +105,7 @@
     "generation": 3,
     "applied": true
   },
-  "config_sha256": "9dd01838e7be47dba6039926c72d80ce26ceeb1133c92224b06040d8c2c8ed0c",
+  "config_sha256": "0365c89377bf28066910003ec20b7d9776351df49b552c9a43ff04d5218840d7",
   "changed_files": {
     "paths": [
       "feature.txt"

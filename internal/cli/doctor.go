@@ -248,7 +248,7 @@ type doctorOutput struct {
 	Project    *doctorProject    `json:"project,omitempty"`
 	FugaroYAML *doctorFugaroYAML `json:"fugaro_yaml,omitempty"`
 	// Secrets are names and metadata only, never a value (gcp.Secrets.List
-	// never reads one back): best-effort, present only inside a checkout
+	// never reads one back; the git bundle is read in memory, held or not): best-effort, present only inside a checkout
 	// whose repository and Secret Manager are both reachable.
 	Secrets []secretEntry     `json:"secrets,omitempty"`
 	Plugin  pluginwire.Report `json:"plugin"`
@@ -289,11 +289,10 @@ func newDoctorCmd() *cobra.Command {
 and its installation's billing and IAM policy (with a budget backend, who can
 sign sign-in tokens for it: warnings, never changes), the Fugaro plugin's wiring in
 .claude/settings.json, a checkout's fugaro.yaml and its stored secrets by
-name. With --check-github-app, in your own terminal, it also asks GitHub whether
+name (a git credential's bundle is read in memory, only held or not is printed). With --check-github-app, in your own terminal, it also asks GitHub whether
 each GitHub App the config records is installed on its repository with the
-permissions Fugaro's runs ask for: that is the one thing that reads a secret's
-value (the App's private key, with your own credentials, held in memory only to
-sign, never printed), and it is refused in a coding agent's session. With
+permissions Fugaro's runs ask for: that asks the credentials service, which asks
+GitHub as the App and answers a verdict, so no key reaches this machine, and it is refused in a coding agent's session. With
 --check-bitbucket-token, in your own terminal, it also asks the credentials
 service which Bitbucket tokens it holds and whether Bitbucket still accepts each
 of them: the service holds the tokens and answers a verdict per token, so no
@@ -746,7 +745,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 			// there is nothing to compute from.
 			if rf != nil && rf.Cfg != nil {
 				if facts, ok := doctorRepoSecretsOf(lc, rf, repo); ok {
-					o.Checks = append(o.Checks, doctorProjectSecretStoredChecks(facts, o.Secrets, projSecrets, projOK)...)
+					o.Checks = append(o.Checks, doctorProjectSecretStoredChecks(ctx, lc, facts, o.Secrets, projSecrets, projOK)...)
 					if c := doctorProjectSecretScopeCheck(ctx, lc, facts, o.Secrets, projSecrets); c != nil {
 						o.Checks = append(o.Checks, *c)
 					}
@@ -1619,10 +1618,10 @@ func doctorRepoSecretsOf(lc *localcfg.Config, rf *resolvedFile, repo string) (do
 // that calls Anthropic is refused until a key is stored -- what Readiness
 // says as its own note, and validate as its own.
 //
-// It reads metadata only (two listings doctor already has) and never a
-// value, and it adds no check at all for an installation that opted no
+// It prints metadata only. A git name's bundle is read in memory, never
+// printed, and not at all under an agent or run marker. It adds no check at all for an installation that opted no
 // secret into project-wide storage: there is nothing it could say.
-func doctorProjectSecretStoredChecks(facts doctorRepoSecrets, listed []secretEntry, project []gcp.SecretInfo, projectOK bool) []doctorCheck {
+func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, facts doctorRepoSecrets, listed []secretEntry, project []gcp.SecretInfo, projectOK bool) []doctorCheck {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(facts.candidates)) {
 		if infra.OptionalSecret(name) && !facts.keyNeeded {
@@ -1649,9 +1648,29 @@ func doctorProjectSecretStoredChecks(facts doctorRepoSecrets, listed []secretEnt
 			have[name] = true
 		}
 	}
-	var missing, cmds, optionalMissing, optionalCmds []string
+	var missing, cmds, optionalMissing, optionalCmds, unknown, copied []string
+	var bundleRun *initRun
 	for _, name := range names {
-		if have[name] {
+		// A git credential lives in the bundle since G21, and runs read only
+		// the bundle: it is the answer, and a container copy is not.
+		if infra.GitCredFix("", name, quoteWord) != "" && lc != nil && lc.CredentialsService != nil {
+			if bundleRun == nil {
+				bundleRun = &initRun{w: io.Discard}
+			}
+			held, why := bundleRun.gitInBundle(ctx, lc, name)
+			switch {
+			case held:
+				continue
+			case why != "":
+				if !have[name] {
+					unknown = append(unknown, pluginwire.Printable(name))
+				}
+				continue
+			case have[name]:
+				copied = append(copied, pluginwire.Printable(name))
+				continue
+			}
+		} else if have[name] {
 			continue
 		}
 		// D2 (plan Task 2.1) made the project copy the default store for
@@ -1684,6 +1703,14 @@ func doctorProjectSecretStoredChecks(facts doctorRepoSecrets, listed []secretEnt
 			Problem: fmt.Sprintf("%s may use %s project-wide, and neither its own container nor the project's holds an enabled version: no run of a workflow mounting one can start",
 				printableRepo, strings.Join(missing, ", ")),
 			Fix: strings.Join(cmds, ", or ")})
+	case len(copied) > 0:
+		out = append(out, doctorCheck{ID: "project-secret-stored",
+			Problem: fmt.Sprintf("%s holds %s in a container only, and runs read the credentials bundle", printableRepo, strings.Join(copied, ", ")),
+			Fix:     selfCommand() + " update"})
+	case len(unknown) > 0:
+		out = append(out, doctorCheck{ID: "project-secret-stored", Severity: "warning",
+			Problem: fmt.Sprintf("whether the credentials bundle holds %s could not be checked here", strings.Join(unknown, ", ")),
+			Fix:     "check in your own terminal: " + selfCommand() + " creds ls"})
 	case len(optionalMissing) == 0:
 		// Nothing this repository may use project-wide is missing.
 		out = append(out, doctorCheck{ID: "project-secret-stored", OK: true})

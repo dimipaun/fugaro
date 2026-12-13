@@ -141,6 +141,7 @@ governance.stage_tokens	open:no-writer
 governance.tiers	open:no-writer
 image_catalog.entries.tools.default	open:no-writer
 image_catalog.entries.tools.description	open:no-writer
+image_catalog.entries.tools.egress	open:no-writer
 image_catalog.entries.tools.name	open:no-writer
 image_catalog.entries.tools.services	open:no-writer
 image_catalog.entries.tools.source.branch	open:no-writer

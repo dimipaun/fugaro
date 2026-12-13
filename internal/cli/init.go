@@ -7356,27 +7356,14 @@ func (r *initRun) writeRepoConfig(ctx context.Context, lc *localcfg.Config, spec
 // one function, so the two doors cannot disagree about an entry.
 //
 // A repository names no account of its own (D3806), so this write carries no
-// account list over: the retired repos.<owner/name>.claude_accounts is gone
-// from the entry, and an account's reach is its own allow_data_to.
-//
-// R12's two facts are carried over, and they are the fields of the entry this
-// write is not the author of: the checkout's door wrote them on the same entry
-// a moment ago (recordCredentialsServiceReady, KS19), and this write is the one
-// `fugaro update` publishes for the installation — so a fact it did not carry
-// over would be erased from the record of the very run that judged it, which is
-// every run, the repository door writing this entry each time it converges.
-// They travel with the switch, nil included, and for the same reason: an entry
-// no update has judged must stay unjudged, and only the reading that judged it
-// writes one.
+// account list over: an account's reach is its own allow_data_to.
 func repoEntryFrom(spec infra.RepoSpec, cfg *config.Config, existing localcfg.Repo) localcfg.Repo {
 	return localcfg.Repo{
-		Provider:           spec.Provider,
-		BaseBranch:         spec.BaseBranch,
-		Workflows:          slices.Sorted(maps.Keys(cfg.Workflows)),
-		GitHubAppID:        spec.GitHubAppID,
-		Vertex:             spec.UsesVertex(),
-		ProviderKeysServed: existing.ProviderKeysServed,
-		StageAccountServed: existing.StageAccountServed,
+		Provider:    spec.Provider,
+		BaseBranch:  spec.BaseBranch,
+		Workflows:   slices.Sorted(maps.Keys(cfg.Workflows)),
+		GitHubAppID: spec.GitHubAppID,
+		Vertex:      spec.UsesVertex(),
 	}
 }
 

@@ -891,6 +891,17 @@ type Config struct {
 	// travels in the shared config a launcher can write (Shared drops it,
 	// like each repo's).
 	BaseBranch string `yaml:"base_branch,omitempty"`
+	// Followup is the project's own follow-up trust: the account IDs whose PR
+	// comments a follow-up acts on and whether a follow-up may run on a public
+	// repository. It is the owner's block, and one list serves every repository
+	// of the installation: `fugaro project policy publish` copies it into the
+	// policy node, where the runner reads it, and a repository's own
+	// `fugaro.yaml` on the base branch wins whole when it writes the key (R1,
+	// R5). It is never in the shared config a launcher can write (Shared drops
+	// it, as it drops base_branch), and only the owner's own settings write it
+	// here (R3). A nil block is a file that says nothing: a publish keeps the
+	// node's value, and `followup: {}` is how the owner clears it (R13).
+	Followup *config.Followup `yaml:"followup,omitempty"`
 	// ReviewFloor is the owner's review-level floor (D722, G1): per rigor
 	// mode, the levels a run of that mode must run, whatever a lower layer
 	// asks for. It travels the way BaseBranch does, and the reason is the
@@ -4058,6 +4069,21 @@ func (c *Config) validate() error {
 	// misspelt mode from one the owner meant to leave alone.
 	if _, err := c.ReviewFloorPolicy(); err != nil {
 		bad("%v", err)
+	}
+	// The follow-up trust list is held to the node's own rule here, the way the
+	// floor is: it is copied into the policy node, and an entry this file
+	// accepted while the node refused it — or the one the node accepted and this
+	// file refused — would be a trust whose meaning depended on which door it
+	// came through. config.ValidateFollowupIDs is that one rule, the same
+	// function projectpolicy's decoder applies to the node's member, so the list
+	// the owner writes and the list a run reads cannot disagree about which
+	// account IDs are valid (R2). An entry is a valid ID for either provider,
+	// because the list is written before a repository, and so a provider, is in
+	// hand.
+	if c.Followup != nil {
+		for _, p := range config.ValidateFollowupIDs("followup.trusted", c.Followup.Trusted) {
+			bad("%s: %s", p.Path, p.Message)
+		}
 	}
 	// The verifier list is held to the node's own rule here (C3.9g3), the way
 	// the floor is: the list is copied into the policy node, and an entry the

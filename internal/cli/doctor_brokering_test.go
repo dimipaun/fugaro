@@ -83,6 +83,10 @@ type brokeringRig struct {
 	// checkout is the working directory's own path, where the rig's
 	// fugaro.yaml is: serveTheRepository rewrites it.
 	checkout string
+	// tokenUnbundled is a bundle with no served Bitbucket token: doctor then
+	// rightly reports project-secret-stored, which the states about the
+	// service itself set aside.
+	tokenUnbundled bool
 }
 
 // serveTheRepository makes the rig's repository one the credentials service
@@ -107,6 +111,7 @@ func newBrokeringRig(t *testing.T) *brokeringRig {
 	// entry with allow_data_to puts it): without a version anywhere, doctor is
 	// red for a reason that has nothing to do with this rig's checks.
 	putProjectSecret(t, r.sm, "aurora", config.BitbucketSecret, []byte("bundle-token-value"))
+	r.putBundledToken(t)
 	return r
 }
 
@@ -119,6 +124,7 @@ func newBrokeringDirectRig(t *testing.T) *brokeringRig {
 	r := newBrokeringCheckout(t, true)
 	addLocalLines(t, r.doctorRig, "repos:\n  workspace-a/repo-a: { provider: bitbucket, workflows: [app] }\nproject_secrets:\n  bitbucket-token: { allow_data_to: [workspace-a/other] }\n")
 	putProjectSecret(t, r.sm, "aurora", config.BitbucketSecret, []byte("bundle-token-value"))
+	r.putBundledToken(t)
 	return r
 }
 
@@ -144,6 +150,7 @@ func newBrokeringVariantsRig(t *testing.T, on bool) *brokeringRig {
 	r := newBrokeringCheckout(t, true)
 	addLocalLines(t, r.doctorRig, brokeringVariantsConfig(on))
 	putProjectSecret(t, r.sm, "aurora", config.BitbucketSecret, []byte("bundle-token-value"))
+	r.putBundledToken(t)
 	// Both named accounts have their token stored project-wide, which is where
 	// an account's allow_data_to puts it: a name with no token anywhere is
 	// doctor's own hard failure (claude-accounts-stored, which carries no
@@ -190,6 +197,7 @@ func newBrokeringUnreadableRig(t *testing.T) *brokeringRig {
 	r := newBrokeringCheckout(t, true)
 	addLocalLines(t, r.doctorRig, brokeringConfig)
 	putProjectSecret(t, r.sm, "aurora", config.BitbucketSecret, []byte("bundle-token-value"))
+	r.putBundledToken(t)
 	cfg := readFileString(t, r.cfgPath)
 	// The endpoint is cut out of the one line the doctor rig writes its
 	// endpoints on: the run key and the ", " that follows it, leaving the rest
@@ -215,7 +223,20 @@ func (r *brokeringRig) doctor(t *testing.T, args ...string) (doctorOutput, error
 	if jerr := json.Unmarshal([]byte(out), &o); jerr != nil {
 		t.Fatalf("json: %v\n%s", jerr, out)
 	}
+	if err != nil && r.tokenUnbundled && onlyRed(o, "project-secret-stored") {
+		err = nil
+	}
 	return o, err
+}
+
+// onlyRed is whether every check that fails doctor is id.
+func onlyRed(o doctorOutput, id string) bool {
+	for _, c := range doctorRefusals(o.Checks, false) {
+		if c.ID != id {
+			return false
+		}
+	}
+	return true
 }
 
 // checksByID is every check carrying id, in the order doctor emitted them:
@@ -319,7 +340,23 @@ func (r *brokeringRig) putBundle(t *testing.T, doc string) string {
 	id := credsvc.BundleSecretID("aurora")
 	r.sm.Seed(id, map[string]string{gcp.LabelManaged: gcp.ManagedValue}, []byte(doc))
 	r.sm.AllowAccess()
+	r.tokenUnbundled = false
 	return id
+}
+
+// putDisabledBundle is putBundle with its version disabled, which Secret
+// Manager will not serve.
+func (r *brokeringRig) putDisabledBundle(t *testing.T, doc string) {
+	t.Helper()
+	r.sm.DisableVersions(r.putBundle(t, doc))
+	r.tokenUnbundled = true
+}
+
+// putBundledToken is the converged state: runs read the git credential from the
+// bundle (G21), so doctor counts it stored only when the bundle holds it too.
+func (r *brokeringRig) putBundledToken(t *testing.T) {
+	t.Helper()
+	r.putBundle(t, brokeringBundleDoc(t, "bundle-token-value"))
 }
 
 // putEmptyBundle creates the bundle container with no version in it, which is
@@ -330,6 +367,7 @@ func (r *brokeringRig) putEmptyBundle(t *testing.T) string {
 	t.Helper()
 	id := credsvc.BundleSecretID("aurora")
 	r.sm.Seed(id, map[string]string{gcp.LabelManaged: gcp.ManagedValue}, nil)
+	r.tokenUnbundled = true
 	return id
 }
 
@@ -630,6 +668,7 @@ func TestDoctorCredentialsServiceDeployedSpeaksThePhrasesCheck191Matches(t *test
 		r.svcs.AddService(infra.CredentialsServiceName)
 		r.svcs.SetServicePolicy(infra.CredentialsServiceName,
 			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
+		r.putEmptyBundle(t)
 		return r
 	}
 	// serving is the same service with a version in its bundle, which is the one
@@ -670,7 +709,7 @@ func TestDoctorCredentialsServiceDeployedSpeaksThePhrasesCheck191Matches(t *test
 			build: func(t *testing.T) *brokeringRig {
 				t.Helper()
 				r := deployed(t)
-				r.sm.DisableVersions(r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token"))))
+				r.putDisabledBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
 				return r
 			},
 		},
@@ -892,6 +931,7 @@ func brokeringServiceStates() []brokeringServiceState {
 		r.svcs.AddService(infra.CredentialsServiceName)
 		r.svcs.SetServicePolicy(infra.CredentialsServiceName,
 			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
+		r.putEmptyBundle(t)
 		return r
 	}
 	return []brokeringServiceState{
@@ -950,7 +990,7 @@ func brokeringServiceStates() []brokeringServiceState {
 			build: func(t *testing.T) *brokeringRig {
 				t.Helper()
 				r := deployed(t)
-				r.sm.DisableVersions(r.putBundle(t, brokeringBundleDoc(t, credsValue(t, "token"))))
+				r.putDisabledBundle(t, brokeringBundleDoc(t, credsValue(t, "token")))
 				return r
 			},
 		},
@@ -1757,12 +1797,13 @@ func TestDoctorBrokeringSecretRotationAge(t *testing.T) {
 		// The age's own read is the last version list of a run with a period
 		// recorded, and the same installation makes the same calls twice: the
 		// second run's Nth call is the one to fail, with the ones before it
-		// answering the container listings the check also makes.
+		// answering the container listings the check also makes. The stored
+		// check's bundle read comes after the age's, so the last two fail.
 		first := r.sm.VersionsListCalls()
 		if first == 0 {
 			t.Fatal("the rig made no version list at all")
 		}
-		r.sm.FailVersionsAfter = 2*first - 1
+		r.sm.FailVersionsAfter = 2*first - 2
 
 		o, err := r.doctor(t)
 		if err != nil {
@@ -1841,6 +1882,7 @@ func TestDoctorBrokeringStatesOnTheOneScreen(t *testing.T) {
 		r.svcs.AddService(infra.CredentialsServiceName)
 		r.svcs.SetServicePolicy(infra.CredentialsServiceName,
 			gcpfake.Binding{Role: "roles/run.invoker", Members: []string{brokeringProfileJobAccount()}})
+		r.putEmptyBundle(t)
 		o, err := r.doctor(t)
 		if err != nil {
 			t.Fatalf("a warning must not fail doctor without --strict: %v", err)
