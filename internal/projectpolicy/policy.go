@@ -427,6 +427,22 @@ type Policy struct {
 	// existed.
 	ReviewFloor map[rigor.Rigor][]policy.Level `json:"review_floor,omitempty"`
 
+	// Followup is the project's own follow-up trust (R1, R2): the account IDs
+	// whose PR comments a follow-up run acts on and whether a follow-up may run
+	// on a public repository. It belongs to this node for the reason
+	// ReviewFloor does — the owner writes it and the runner fails closed on it,
+	// while the shared file is writable by any launcher — and `fugaro project
+	// policy publish` writes it from the owner's project config. A repository's
+	// own `fugaro.yaml` on the base branch wins whole when it writes
+	// `followup.trusted`, and the node's list applies when the file is silent
+	// (R5). An entry is held to config.ValidateFollowupIDs, a valid ID for
+	// either provider, because one list serves repositories of both.
+	//
+	// An absent member is a project that states no trust of its own: a publish
+	// writes nothing for it, so the node of such a project is what it was before
+	// this member existed.
+	Followup *config.Followup `json:"followup,omitempty"`
+
 	// Triage is the owner's switch for the run's triage stage (D1854): the
 	// step that weighs a review round's findings before the fix round takes
 	// them. false turns it off for every repository of the installation, true
@@ -937,6 +953,7 @@ var knownTopLevelKeys = map[string]bool{
 	"credentials": true, "base_branch": true,
 	"bitbucket_token": true, "bitbucket_tokens": true, "bitbucket_api_roots": true,
 	"review_floor": true, "verifier_accounts": true,
+	"followup":      true,
 	"image_catalog": true,
 	// The repository-to-image map's two members (D3371): repo_images is the
 	// new one and image_map the old, which stays until a step after the
@@ -2534,6 +2551,27 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 			return nil, true, err
 		}
 		p.ReviewFloor = floor
+	}
+	// The owner's follow-up trust is read on its own, and its trusted list is
+	// held to config.ValidateFollowupIDs — the same rule the local config's
+	// loader applies — so an entry the file accepted and the node refused, or
+	// the reverse, cannot make a trust depend on which door it came through.
+	// The block is decoded without DisallowUnknownFields, like the switches
+	// beside it: a member a newer Fugaro adds inside it must not refuse the
+	// whole node (an older runner then trusts fewer people, never more).
+	if fraw, ok := doc["followup"]; ok && !IsNull(fraw) {
+		var f config.Followup
+		if err := json.Unmarshal(fraw, &f); err != nil {
+			return nil, true, fmt.Errorf("projectpolicy: followup: %w", err)
+		}
+		if ps := config.ValidateFollowupIDs("followup.trusted", f.Trusted); len(ps) > 0 {
+			msgs := make([]string, len(ps))
+			for i, problem := range ps {
+				msgs[i] = problem.String()
+			}
+			return nil, true, fmt.Errorf("projectpolicy: %s", strings.Join(msgs, "; "))
+		}
+		p.Followup = &f
 	}
 	if traw, ok := doc["triage"]; ok && !IsNull(traw) {
 		if err := json.Unmarshal(traw, &p.Triage); err != nil {
