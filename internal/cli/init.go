@@ -7357,25 +7357,14 @@ func (r *initRun) writeRepoConfig(ctx context.Context, lc *localcfg.Config, spec
 // no_candidate_credentials by the credentials service while the node this
 // publish writes still carries the admission, which is the state this key
 // exists to end.
-//
-// The same care extends to R12's two facts, which the checkout's door wrote on
-// the same entry a moment ago (recordCredentialsServiceReady, KS19): this write
-// is the one `fugaro update` publishes for the installation, so a fact it did
-// not carry over would be erased from the record of the very run that judged it
-// — which is every run, the repository door writing this entry each time it
-// converges. They travel with the switch, nil included, and for the same
-// reason: an entry no update has judged must stay unjudged, and only the
-// reading that judged it writes one.
 func repoEntryFrom(spec infra.RepoSpec, cfg *config.Config, existing localcfg.Repo) localcfg.Repo {
 	return localcfg.Repo{
-		Provider:           spec.Provider,
-		BaseBranch:         spec.BaseBranch,
-		Workflows:          slices.Sorted(maps.Keys(cfg.Workflows)),
-		GitHubAppID:        spec.GitHubAppID,
-		Vertex:             spec.UsesVertex(),
-		ProviderKeysServed: existing.ProviderKeysServed,
-		StageAccountServed: existing.StageAccountServed,
-		ClaudeAccounts:     existing.ClaudeAccounts,
+		Provider:       spec.Provider,
+		BaseBranch:     spec.BaseBranch,
+		Workflows:      slices.Sorted(maps.Keys(cfg.Workflows)),
+		GitHubAppID:    spec.GitHubAppID,
+		Vertex:         spec.UsesVertex(),
+		ClaudeAccounts: existing.ClaudeAccounts,
 	}
 }
 
