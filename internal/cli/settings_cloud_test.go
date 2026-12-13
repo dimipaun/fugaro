@@ -150,10 +150,23 @@ func TestSettingsGetFollowupNamesTheDecidingLayer(t *testing.T) {
 	// A project whose node carries no block at all: nothing decided the key, so
 	// the row is the registry's own default. The fixture is last because it
 	// selects a project of its own.
-	settingsCloudFixture(t)
+	f = settingsCloudFixture(t)
 	none := rowOf(t, readSettingsJSON(t, "followup.trusted"), "followup.trusted", "project")
 	if none.Wins != "default" || deref(none.Value) != none.Default.Unset {
 		t.Errorf("a node with no follow-up block = %q/%q, want the registry's default", deref(none.Value), none.Wins)
+	}
+
+	// A local write with still no node block — the `--no-apply` state. The
+	// local config is never a value a run gets, so the row keeps the default
+	// and the STATE is the whole of what the edit does here: a local list with
+	// no node to compare it against must not be read as the value.
+	f.appendConfig(t, "followup: { trusted: [\"999\"] }\n")
+	waitingLocal := rowOf(t, readSettingsJSON(t, "followup.trusted"), "followup.trusted", "project")
+	if waitingLocal.State != "unpublished" {
+		t.Errorf("state = %q, want unpublished: the local 999 is not what the node carries", waitingLocal.State)
+	}
+	if waitingLocal.Wins != "default" || deref(waitingLocal.Value) != waitingLocal.Default.Unset {
+		t.Errorf("a local write with no node block = %q/%q, want the registry's default with WINS default", deref(waitingLocal.Value), waitingLocal.Wins)
 	}
 }
 
