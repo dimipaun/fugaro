@@ -925,12 +925,19 @@ var layerRows = []Row{
 	// its row states the refusal rather than a default; and the two refusals of
 	// D4131 (an access, a merge-judge that differs from the coder) are T1's, so
 	// this table's rows say what a file may state, not what a catalog must.
+	//
+	// The pick's two concrete rows name the generic writer instead: both are
+	// keys the `layer.defaults.` prefix carries, so `settings set` writes them
+	// and D1178 forbids a writable row naming a command that is not its writer.
+	// The catalog's rows above and the area rules below are wildcard spellings
+	// or a block, which the same path refuses, so they keep the layer file's own
+	// token.
 	layerRow("defaults.engines.*.description", "none", "config", docEngines),
 	layerRow("defaults.engines.*.extends", "none: the engine sets every craft it runs", "config", docEngines),
 	layerRow("defaults.engines.*.crafts.*.model", "the engine it extends, or none", "config", docEngines),
 	layerRow("defaults.engines.*.crafts.*.access", "none: refused, an engine names models and never a credential", "config", docEngines),
-	layerRow("defaults.engine.default", "none: a project that names no engine runs as it did before engines existed", "config", docEngines),
-	layerRow("defaults.engine.repos", "none: every repository starts from the project's own default", "config", docEngines),
+	layerRow("defaults.engine.default", "none: a project that names no engine runs as it did before engines existed", "settings set", docEngines),
+	layerRow("defaults.engine.repos", "none: every repository starts from the project's own default", "settings set", docEngines),
 	layerRow("defaults.engine.areas.*.name", "none", "config", docEngines),
 	layerRow("defaults.engine.areas.*.match", "none: with no declared paths a rule that matches only by match matches nothing", "config", docEngines),
 	layerRow("defaults.engine.areas.*.members.*.repo", "none", "config", docEngines),

@@ -216,8 +216,7 @@ layer.defaults.engine.areas.conformance.match	open:no-writer
 layer.defaults.engine.areas.conformance.members.conformance.paths	open:no-writer
 layer.defaults.engine.areas.conformance.members.conformance.repo	open:no-writer
 layer.defaults.engine.areas.conformance.name	open:no-writer
-layer.defaults.engine.default	open:no-writer
-layer.defaults.engine.repos	open:no-writer
+layer.defaults.engine.repos	open:writer-unproven
 layer.defaults.engines.conformance.crafts.conformance.access	open:no-writer
 layer.defaults.engines.conformance.crafts.conformance.model	open:no-writer
 layer.defaults.engines.conformance.description	open:no-writer
