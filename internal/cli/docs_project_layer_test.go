@@ -529,10 +529,12 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 // VersionSince[10] = "0.26.0", the designated reports repository R14 ships, and
 // VersionSince[11] = "0.30.0", the version an identity-issuing installation
 // publishes, LM21, and VersionSince[12] = "0.36.0", the version that carries the
-// pause switch, R11, and VersionSince[13] = "0.38.0", the version whose pause is
-// an on-exhausted list, D3853), so the sentence must name the version and release
-// this tree writes. The paragraph now leads with version 13 and keeps version 12
-// as the node that came before it, which is what the table says.
+// pause switch, R11, VersionSince[13] = "0.38.0", the version whose pause is
+// an on-exhausted list, D3853, and VersionSince[14] = "0.40.0", the version
+// whose account reach may be a workspace pattern, D3935), so the sentence must
+// name the version and release this tree writes. The paragraph now leads with
+// version 14 and keeps version 13 as the node that came before it, which is what
+// the table says.
 //
 // The version the page names is read from the constants rather than typed
 // twice, so the next bump fails here instead of shipping a page describing
@@ -542,16 +544,16 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 // makes that hand move fail loudly when it is not made.
 //
 // Mutation (verified, run and restored): put back the clause the bump
-// replaced — "the release that lets a project turn pausing off" for "the
-// release that lets a project say what a run does when its credentials run
-// out" — and this test fails naming the sentence it wants.
+// replaced — "the release that lets a project say what a run does when its
+// credentials run out" for "the release that lets an account reach a whole
+// workspace" — and this test fails naming the sentence it wants.
 func TestDocsProjectLayerStatesThePolicyVersionItShips(t *testing.T) {
 	doc := readDoc(t, "docs/project-layer.md")
 	rel, ok := projectpolicy.VersionRelease(projectpolicy.Version)
 	if !ok {
 		t.Fatalf("projectpolicy.VersionSince has no row for Version %d, and this page names the release each version came in", projectpolicy.Version)
 	}
-	want := fmt.Sprintf("**The policy is version %d from fugaro %s, the release that lets a project say what a run does when its credentials run out**", projectpolicy.Version, rel)
+	want := fmt.Sprintf("**The policy is version %d from fugaro %s, the release that lets an account reach a whole workspace**", projectpolicy.Version, rel)
 	if !strings.Contains(doc, want) {
 		t.Errorf("docs/project-layer.md does not say %q: the page describes the node this release writes, and projectpolicy.Version/%d is that node", want, projectpolicy.Version)
 	}
@@ -839,19 +841,18 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 //
 // Mutation (verified, run and restored): delete the admissions sentence from the
 // row — this fails naming the order; delete the warning sentence — it fails
-// naming the warning; drop the repository-entry half of the sources sentence —
+// naming the warning; drop the "no profile names" half of the sources sentence —
 // it fails naming the accounts that are published (security review m-4: the row
 // claimed every account's allow_data_to publishes a child, and the code
-// publishes the accounts a profile or a repository entry names, which is
-// narrower); delete the cascade-refusal clause — it fails naming it (security
-// review M-1's behaviour is described here too).
+// publishes the accounts a profile names, which is narrower); delete the
+// cascade-refusal clause — it fails naming it (security review M-1's behaviour
+// is described here too).
 func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	doc := readDoc(t, "docs/project-layer.md")
 	for _, want := range []string{
 		"`config/policy/repos/$slug` holding the **names** of its admitted accounts",
 		"each repository an account admits gets a child",
-		"`repos.<owner/name>.claude_accounts`, qualified by that entry's provider",
-		"an account the config defines but neither names admits nothing a run reads",
+		"an account the config defines but no profile names admits nothing a run reads",
 		"is written **before** the shared node while the widening half follows it",
 		"leaves the installation tighter than the config asked and never looser",
 		"The diff also **warns** when the node it wrote carries a member an older",
@@ -868,7 +869,6 @@ func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	for _, want := range []string{
 		"holding the NAMES of its admitted accounts",
 		"Each repository an account admits also gets a child",
-		"repos.<owner/name>.claude_accounts, qualified by that entry's provider",
 		"an account this config defines but",
 		"narrowed before the shared node and widened",
 		"tighter than the config asked, never looser",

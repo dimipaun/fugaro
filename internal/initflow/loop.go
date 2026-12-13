@@ -1745,7 +1745,7 @@ func (l *loop) endStep(r StageResult, shown string) {
 	switch r.State {
 	case Changed:
 		if r.Warned && l.leftFor(r.Name) == nil {
-			s.Warned(shown)
+			s.WarnedChanged(shown)
 		} else if l.leftFor(r.Name) != nil {
 			// The stage applied what this session may do and left the rest
 			// for the user (Outcome.Left): the result carries the entry and

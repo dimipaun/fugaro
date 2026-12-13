@@ -628,129 +628,40 @@ func (e *initEngine) makeOnboardingRepoEntry() {
 	}
 }
 
-// recordCredentialsServiceReady records, on the ONE repository entry whose root
-// this run applies, the switch that root's plan was built with
-// (docs/credentials-service/default-on.md, DON8's record, amended by the review
-// of 2026-11-07).
-//
-// The value is the SWITCH and not the bundle reading alone: the routing table's
-// arm that repository's runs are judged by is folded in, through the one
-// predicate (infra.CredentialsServiceServesChains), so a repository that is
-// served and a repository whose root was applied with the switch OFF are two
-// different records, which bare bundle readiness could not tell apart. The one
-// state it closes is the natural adoption order — an owner fills the bundle,
-// runs `fugaro update` while the repository's chain is not yet in the project's
-// routing table (the root is planned held off: mounts kept, no
-// roles/run.invoker), and only then publishes the chain. Under bare readiness
-// that run recorded true, and the next launch, reading the chain live and the
-// record as "ready", handed the job the service's address while its account
-// held no grant to knock with: the provider then opens keyless for a mint Cloud
-// Run refuses, and a served run has no credential of its own to fall back to
-// (D143). Folded in, the record says what happened — this root's last apply was
-// held off — the launch withholds the address, the job keeps the mounts that
-// apply kept, and the run after the chain is published is the one that applies
-// the root with the switch on and records true.
+// recordCredentialsServiceReady makes the ONE repository entry whose root this
+// run applies, before the spec beside it reads that entry, and writes neither
+// of R12's two facts (D3932: a per-repository provider_keys_served and
+// stage_account_served feed no job, F3).
 //
 // It is the repository door's (repoEngine, init.go), and it runs before the
-// repository root's spec is built, so the plan that root makes and the record
-// the launch reads are the same answer. Without this the record lags the plan
-// by one run — the plan of a held-off root keeps the job's model mounts and
-// grants its account no roles/run.invoker, while the record written afterwards
-// tells the next launch the service is ready, which is the same broken state.
-//
-// One entry and not every entry the local config holds, which is what this
-// helper did first: the record is read as "this repository's root has been
-// applied with the service on", and the ONLY thing that makes the service
-// usable to a repository is the roles/run.invoker grant its own root's apply
-// makes (modules/workflow/sa.tf's google_cloud_run_v2_service_iam_member.
-// credentials; the installation root grants run.invoker to operators, the
-// coordinator and the verifier, and to the one profile-job account every
-// profile job runs as — never to a per-account job account). Recording
-// readiness for
-// a repository whose root this run does not apply is therefore a record of
-// something that did not happen: its launch would be handed the service's
-// address while its job accounts hold no grant, and a `cascade` run has no
-// credential of its own to fall back to, so it halts at the service's door
-// (D143). The installation door (install, init.go) applies no repository root
-// at all and so writes no record — which is also why a run outside a checkout,
-// whose repository stage is skipped, leaves every entry as it was.
+// repository root's spec is built because the spec is built from the entry:
+// infra.Repo reads the KEY (via RepoFor) and, from the entry, the provider the
+// checkout's own fugaro.yaml has just been held to and the base branch the
+// repository's file sets.
 //
 // A repository the local config does not hold yet gets its entry from this
 // function, provider and nothing else, and that is the onboarding's one-run
 // rule (the review of 2026-11-07's fourth round): the spec below reads the
 // entry, so an onboarding that created it only in the write after the apply
-// deployed a held-off root on its first `fugaro update` — mounts kept,
-// no invoker grant — and the next launch, reading the record that write left
-// (false), withheld the address too, leaving a `cascade` run with no model
-// credential and nothing to swap it for until a second, unannounced update
-// in the same checkout. The entry is created here, before infra.Repo reads
-// it, so the plan and the record are the same answer on the run that onboards
-// — which is what they are on every later run.
-//
-// The value is written false as well as true: a bundle that is later emptied —
-// or a checkout whose chain the project's table no longer routes — switches
-// the repository off again on the next run, and that is the fail-safe direction
-// (see writeRepoConfig). Recorded and not merely "on": since the review's
-// fourth round the field tells "no record" from a recorded false
-// (localcfg.Repo.CredentialsServiceReady is a pointer, and
-// localcfg.MergeShared carries a published record over a missing one), so this
-// write is what lets a switch-off travel to the other machines — and the
-// nothing-written case below is what keeps a machine that read nothing from
-// erasing theirs.
-//
-// auth and accounts are the arguments the switch used to take, and the record
-// no longer reads either: the switch is the routing table's arm now
-// (infra.CredentialsServiceServesChains), so what decides it is the repository's
-// chain in the project's published table and not the auth a document names. The
-// two arguments stay until RA27 drops them with the constants, so a caller that
-// still passes them is not a compile error. mode is the node's own budget mode
-// as B1.8b reads it, and nothing here reads it either: the switch stopped
-// taking a mode (AB15, D3009) — a repository whose runs have a gateway is
-// served on its chain and the bundle alone — and the argument stays until I1
-// drops it with the constants.
+// planned its root from no entry on its first `fugaro update`, and CLAUDE.md's
+// HARD RULE is that one run is the whole upgrade. One entry and not every entry
+// the local config holds: a run outside a checkout, whose repository stage is
+// skipped, leaves every entry as it was.
 //
 // Nothing is written where the bundle was not read (credentialsBundleServes's
 // second answer): in a coding agent's session or in a run's own process, whose
 // bundle is a secret they may not open, and on a read that FAILED, whose error
-// is an answer about this machine and not about the bundle — the record travels
-// in the published config, so a false written from one would switch the service
-// off for every machine of the installation. This repository keeps the record
-// the last reading left on it either way.
+// is an answer about this machine and not about the bundle. This repository
+// keeps the entry the last reading left on it either way.
 //
-// This door writes R12's two facts as well, on the same entry and in the same
-// write (KS19, F31): "this repository's provider keys are served" and "this
-// repository's stage account is served", each judged from the reading this
-// function already made and recorded beside the switch, so the repository
-// root's plan hands the fact to its jobs from one value rather than judging it
-// again (infra's repoCtx reads the record; a second judgement there could not
-// be made at all — internal/infra reads no cloud — and a second judgement here
-// would be a second reading of the bundle for a question about the one already
-// read). cfg is the repository's own document (the one the spec beside this is
-// built from, repoEngine's cfg), which is what decides whether the repository
-// mixes a stage account at all, and pol is the published node this door already
-// read for the budget mode — R12's third condition is that the project
-// publishes an allow-list, and the node is the only place that answer is.
-//
-// outs is the installation root's own outputs, and it is TWO things here.
-// It is the first condition of the switch, read from the same source the spec
-// beside this reads it from (infra.Inputs.Installation, which withDefaults
-// never fills from the local config), so a record cannot say on for a root the
-// spec held off. The two part company where the local config is the stale one:
-// an owner who takes the service out leaves a config still carrying the block
-// and its URL (docs/credentials-service/runbook.md §9), and a `fugaro update
-// --repo` in a checkout then reads outputs with no service at all while
-// planning that repository's root held off. The bundle's reading alone would
-// record true there, and the next launch — which reads the config's block —
-// would hand the job the address of a service that no longer exists: mounts
-// kept, no roles/run.invoker, and a provider opened keyless for a mint nothing
-// answers (D143).
-//
-// And it is the fallback for the bundle read: on the run that deploys the
-// service the config is written by the very step this precedes, so the outputs
-// are the only place the service's existence is known. Only the block's
-// PRESENCE is read for that — the bundle's container is derived from the
-// project and the installation's name (openBundleStore) — so a URL the first
-// apply could not know yet is not a reason to answer false.
+// auth, accounts and mode are the arguments the retired switch and facts used
+// to take, and nothing here reads any of them; they stay until RA27 and I1 drop
+// them with the constants, so a caller that still passes them is not a compile
+// error. pol is still read, by the bundle reading below. outs is the
+// installation root's own outputs: the service's existence is read from its
+// block's PRESENCE — the bundle's container is derived from the project and the
+// installation's name (openBundleStore) — so a URL the first apply could not
+// know yet is not a reason to answer false.
 func (r *initRun) recordCredentialsServiceReady(ctx context.Context, lc *localcfg.Config, outs infra.InstallationOutputs, cfg *config.Config, pol *projectpolicy.Policy, repo, provider, auth string, accounts []string, mode string) {
 	if lc == nil {
 		return
@@ -760,19 +671,15 @@ func (r *initRun) recordCredentialsServiceReady(ctx context.Context, lc *localcf
 	if !ok {
 		// A repository the local config does not hold gets its entry HERE,
 		// before the spec below reads it, and not only in the write after the
-		// apply (writeRepoConfig, init.go): the spec is built from this
-		// value, so a first onboarding whose entry is created afterwards is
-		// deployed with the switch off — mounts kept, no invoker grant — and
-		// the cascade the owner just committed keeps no address until a
-		// SECOND `fugaro update` in the same checkout, which the run
-		// neither asks for nor announces. `fugaro update` is the
-		// documented onboarding, and CLAUDE.md's HARD RULE is that it is the
-		// whole upgrade: one run, the same one main ran.
+		// apply (writeRepoConfig, init.go): the spec is built from this value,
+		// so an entry created only afterwards leaves this run's plan built from
+		// no entry. `fugaro update` is the documented onboarding, and CLAUDE.md's
+		// HARD RULE is that it is the whole upgrade: one run, the same one main
+		// ran.
 		//
 		// The entry is the shell the write after the apply fills in (provider
-		// and nothing else), and it is this map's only use of it that matters
-		// before then: infra.Repo reads the KEY (via RepoFor) and, from the
-		// rest, the provider — which the checkout's own fugaro.yaml has just
+		// and nothing else): infra.Repo reads the KEY (via RepoFor) and, from
+		// the rest, the provider — which the checkout's own fugaro.yaml has just
 		// been held to (repoEngine resolves the config first) — and the base
 		// branch the repository's own file sets. Everything else the spec
 		// reads comes from that document and not from repos:.
@@ -780,37 +687,11 @@ func (r *initRun) recordCredentialsServiceReady(ctx context.Context, lc *localcf
 	}
 	installed := outs.CredentialsService != nil
 	if installed {
-		// The read also fills the run's view of the bundle's entries, which R12's facts below are judged on.
 		if _, record, _ := r.credentialsBundleServes(ctx, credentialsServiceProbe(lc, outs), pol, repo, auth, accounts, provider); !record {
-			// Nothing was read (a session, a run's process, a failed read): the entry keeps the records the last run left.
+			// Nothing was read (a session, a run's process, a failed read): the entry keeps what the last run left.
 			return
 		}
 	}
-	serves := infra.CredentialsServiceServesChains(installed, infra.ChainPlanFor(lc, repo))
-	// R12's two facts, recorded beside the switch and read from the same
-	// reading (KS19, F31, F44): the repository's provider keys are served, and
-	// its stage account is served. Each is written as the reading's answer and
-	// never as "the switch is on" alone — the switch says a run may reach the
-	// service, while a fact says the service has what that run would ask it for
-	// — and each is hung off the switch because a fact is planned into a job
-	// that can only be reached where the switch is on (ProviderKeysServed's own
-	// comment, infra's repoCtx).
-	//
-	// They are written false as well as true, exactly as the switch is: the
-	// conditions move in both directions — a provider is added to the config
-	// and its key has not been copied into the bundle yet, the bundle is
-	// emptied, the project stops publishing an allow-list — and the next
-	// `fugaro update` has to be able to take the fact away again, or a run would
-	// keep sending calls to a service that refuses them while its job still
-	// mounts the key that works.
-	//
-	// The stage-account fact has no condition left to read: the mix was the arm
-	// for a named provider key's, and that arm went with the key that named it
-	// (F3, R1) — a repository's file may no longer write one, so no run mixes a
-	// stage account and the service is asked for none.
-	providerEntries, _ := credentialsProviderEntries(lc, pol, r.credsRepoCredentials, repo, provider)
-	entry.ProviderKeysServed = localcfg.RecordSwitch(serves && providerEntries)
-	entry.StageAccountServed = localcfg.RecordSwitch(false)
 	if lc.Repos == nil {
 		lc.Repos = map[string]localcfg.Repo{}
 	}

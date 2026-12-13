@@ -193,7 +193,6 @@ Subcommands:
 - `fugaro accounts grade` -- Point an escalation grade at the credential its rung's calls go out on
 - `fugaro accounts ls` -- List the named Claude accounts (claude_accounts in the local config) a repository may use with fugaro run --token
 - `fugaro accounts pool` -- List, declare and remove the named pools a craft's access may name
-- `fugaro accounts repo` -- Give a repository the Claude accounts its own runs may be served by
 - `fugaro accounts rm` -- Remove a named Claude account, its secret and the job that served it
 - `fugaro accounts switch` -- Move every key of this machine's config that names FROM as an account choice to TO
 
@@ -1168,70 +1167,6 @@ Subcommands:
 
 This command has no subcommands.
 
-## `fugaro accounts repo`
-
-Give a repository the Claude accounts its own runs may be served by
-
-Give a repository of this project the accounts its own runs may be served by.
-
-A repository's runs reach an account by two roads: the profile its jobs land on
-names the accounts (fugaro accounts add does that as well), and a repository that
-has no profile — every one a workflow sends to a per-repository job, and every
-Bitbucket repository — names them in its own entry. This command writes the
-second one.
-
-Usage: `fugaro accounts repo`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for repo |
-
-Subcommands:
-
-- `fugaro accounts repo add` -- Add an account to a repository's own claude_accounts list
-
-## `fugaro accounts repo add`
-
-Add an account to a repository's own claude_accounts list
-
-Write repos.<REPO>.claude_accounts: the accounts a repository's own runs may be
-served by, for the repositories no profile's job serves
-(docs/project-claude-accounts.md §3).
-
-An account named there must cover the repository — its own allow_data_to, or the
-default account's project_secrets entry, must list it — and the publish that
-derives the policy's accounts block refuses one that does not: add the repository
-to the account's own list as well, or leave the account off this one.
-
-The repository's entry must state its provider, because the published entry is
-provider-qualified and this list is the only place a per-repository job's
-provider is stated: an entry that names accounts and no provider is refused
-before the file is touched. `fugaro update` writes the entry from a
-checkout of the repository.
-
---layer picks the layer the write lands in. This list lives in this
-installation's own config and in no fugaro.yaml and no layer file, so local is
-the only layer it has, and --layer with any other is refused naming it.
-
-Naming an account here widens what that repository's runs may spend, so it is a
-widening write: a coding agent's session is refused whatever the managed gate
-answers (D2617). Run it at your own terminal.
-
-Usage: `fugaro accounts repo add REPO ACCOUNT`
-
-Flags:
-
-| Flag | Type | Default | Required | Description |
-| --- | --- | --- | --- | --- |
-| `-h`, `--help` | bool | `false` | no | help for add |
-| `--layer` | string | "" | no | the layer to write (local, project, repo); this list is this installation's own config, so local is the layer it has |
-
-Subcommands:
-
-This command has no subcommands.
-
 ## `fugaro accounts rm`
 
 Remove a named Claude account, its secret and the job that served it
@@ -1301,7 +1236,6 @@ The keys are the whole of what may name an account as a choice:
 
   default_claude_account
   stages.<stage>.claude_account
-  repos.<repo>.claude_accounts
   profiles.<profile>.claude_accounts
 
 A craft's access is not one of them: which credential a craft's calls go out on
@@ -1314,9 +1248,7 @@ and the credentials block keeps both credentials, so both accounts stay declared
 and a switch takes no token away.
 
 TO must already be declared here — an account of the claude_accounts block,
-never an alias and never a pool — and its allow_data_to must cover every
-repository whose own claude_accounts list names it. The refusal names the one
-command that widens the list.
+never an alias and never a pool.
 
 FROM may be a declared account or the default account (the unsuffixed
 claude-oauth-token secret). It may not be an alias:
@@ -7456,15 +7388,8 @@ them.
 Each repository an account admits also gets a child under
 config/policy/repos/$slug, holding the NAMES of its admitted accounts and
 nothing else. An account is admitted by the profiles that name it, each
-qualified by its profile's provider, and by a repository's own
-repos.<owner/name>.claude_accounts, qualified by that entry's provider:
-an account this config defines but neither names admits nothing a run
-could read — a repository whose runs are not on a profile job (a
-per-repository job — what a repository the published policy serves no
-profile for, and a `checkout: baked` one, keep) names its
-accounts there, because a profile is not the only kind of job its runs
-land on. The two are a union, so nothing a profile admits is narrowed by
-a repository's entry.
+qualified by its profile's provider: an account this config defines but
+no profile names admits nothing a run could read.
 The children are narrowed before the shared node and widened
 after it, so a publish that stops between the two writes leaves the installation tighter than the config asked, never looser.
 When the node this publish writes carries a member an older Fugaro refuses

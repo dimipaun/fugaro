@@ -864,23 +864,6 @@ type repoCtx struct {
 	// beside the switch's own answer, CredentialsServiceServesChains — whether
 	// it reaches Vertex, and whether the project publishes a table at all.
 	chain ChainPlan
-	// providerKeysServed and stageAccountServed are R12's two facts as this
-	// repository's entry in the local config records them, read once by
-	// resolve: the owner's own `fugaro update` judged each of them and wrote
-	// the answer there, and this root's plan hands the fact to the job from
-	// that record (KS19, F31). They are the RECORD's values and not a second
-	// judgement — the bundle, the deployed service's release and the published
-	// allow-list are not readable here (internal/infra reads no cloud), which
-	// is exactly why the record exists.
-	//
-	// Neither is honoured unless the switch is on, and that is a condition
-	// rather than the record's own: a fact that says the service serves this
-	// repository's provider keys is only usable where the job was planned to
-	// reach the service at all (an address, an invoker grant), so a config
-	// hand-edited to state the fact with the switch off — no run writes that
-	// state, but a file is a file — plans no fact and the job keeps the key it
-	// mounts, which is the direction every reader of these records fails in.
-	providerKeysServed, stageAccountServed bool
 }
 
 var appIDRE = regexp.MustCompile(`^[0-9]{1,20}$`)
@@ -980,8 +963,6 @@ func resolve(in Inputs) (*repoCtx, error) {
 	// to every repository of it, which is what a `vertex` repository got before
 	// the key went (CredentialsServiceAddress, D3326, F17).
 	c.credentialsServiceAddressed = installed
-	c.providerKeysServed = local.ProviderKeysServedOn()
-	c.stageAccountServed = local.StageAccountServedOn()
 	return c, nil
 }
 
@@ -1653,43 +1634,6 @@ func (c *repoCtx) workflow(name string) (WorkflowSpec, error) {
 	// the table places nowhere, or one whose bundle
 	// cannot hand its credential back, would be left with no model
 	// credential at all — which is the whole of what this gate is for.
-	// R12's two facts, from the record the owner's own `fugaro update` wrote
-	// for this repository (KS19, F31, C1's names): this job's provider calls
-	// may be sent through the service rather than on the key it mounts, and
-	// its stage account is one the service selects like any named account, so
-	// the runner holds no token for it. They are planned and
-	// never left to the run to guess, because the two things they are about —
-	// the bundle's entries, the deployed service's release and the published
-	// allow-list — are the owner's own read and are not in this process.
-	//
-	// A false fact is not planned at all and not planned as "0": a run reads a
-	// fact by the entry's presence and its value together (config.ServedValue),
-	// so an absent entry is the one way "not served" is said, and a job planned
-	// by an installation that never wrote the record reads exactly as it does
-	// today (an absent entry, R12's "any other run uses its mounted key as
-	// today").
-	//
-	// Both are hung off the switch, which is the state they were judged in: a
-	// fact is reported to a run by the job it is launched on, and a job with no
-	// switch has no service address and no invoker grant, so a fact planned over
-	// it would send a provider call to a service that refuses the caller.
-	//
-	// Whether the FACTS are true is what a released `fugaro update` decided
-	// (R12's three conditions and, for the second, the release the service must
-	// be at). Release A kept its `ready` as it was and added them beside it
-	// (F30), and release B is where `ready` widens to mean R12's first fact in
-	// full (R10, KS13): the owner's `fugaro update` writes the switch on for a
-	// repository whose bundle holds every provider entry, so the mounts this
-	// spec drops below are the switch's answer alone and no mount goes where
-	// the gateway would still fall back to it.
-	if c.credentialsServiceOn {
-		if c.providerKeysServed {
-			ws.Env[config.ProviderKeysServedEnv] = config.ServedValue
-		}
-		if c.stageAccountServed {
-			ws.Env[config.StageAccountServedEnv] = config.ServedValue
-		}
-	}
 	if c.credentialsServiceOn {
 		dropModelMounts(&ws)
 	}

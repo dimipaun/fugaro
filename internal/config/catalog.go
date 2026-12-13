@@ -2,9 +2,11 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -108,6 +110,21 @@ type Entry struct {
 	// every older reader lists in UnknownKeys and tolerates (P8); the
 	// publisher derives it from these lists (projectpolicy.ImageServicesFromCatalog).
 	Services []string `yaml:"services,omitempty" json:"-"`
+	// Egress are the registry hosts a fenced command of a run on this image may
+	// reach, each `host` or `host:port` (R1). The owner declares it, never the
+	// repository: the fence cuts the network so repository code cannot take the
+	// job's token from the metadata server, and this list is the narrow way
+	// back out. It is validated here rather than at run time, so a wildcard or
+	// an IP literal is refused where the owner wrote it.
+	//
+	// It is a key of the CONFIG and never of the node's image_catalog block,
+	// which is what `json:"-"` holds (F6): that block decodes strictly
+	// (projectpolicy's catalogEntryMembers, DisallowUnknownFields), so an entry
+	// member a release does not know makes that reader refuse the WHOLE policy
+	// mid-run. The published node carries the same fact as the top-level
+	// image_egress key, which every older reader lists in UnknownKeys and
+	// tolerates (P8).
+	Egress []string `yaml:"egress,omitempty" json:"-"`
 	// Description is for a person reading `fugaro image ls`; optional, and
 	// nothing reads it to decide anything.
 	Description string `yaml:"description,omitempty" json:"description,omitempty"`
@@ -204,6 +221,12 @@ const (
 	// value, so neither is unbounded.
 	maxScanAllowPathLen        = 512
 	maxScanAllowDescriptionLen = 200
+	// maxCatalogEgress bounds an entry's egress list and maxCatalogEgressHostLen
+	// one host name. The list reaches the published node and the runner, which
+	// opens one relay per declared port, and 253 is the longest a DNS name may
+	// be, so neither is unbounded.
+	maxCatalogEgress        = 64
+	maxCatalogEgressHostLen = 253
 )
 
 // scanAllowRuleRE is the shape an allowance's rule id must have: the ids the
@@ -348,6 +371,14 @@ var (
 	// catalogImageMessage is the refusal of a reference outside catalogImageRE.
 	// It names a shape rather than repeating the value, for the reason above.
 	catalogImageMessage = "must be a container image reference such as ghcr.io/owner/image:1.2"
+	// egressHostRE is the shape an egress host must have: a lower-case DNS name
+	// of dot-separated labels, each 1 to 63 of a-z, 0-9 and '-', not starting
+	// or ending with '-'. It is an allowlist because the value reaches a hosts
+	// file the fence binds and the runner compares each connection's target
+	// against the list exactly: an upper-case letter, a wildcard or a space is
+	// one no resolver reads as the name the owner meant, so it is refused where
+	// the owner wrote it.
+	egressHostRE = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$`)
 )
 
 // ServiceNames are the services a catalog entry may declare, in the order a
@@ -393,6 +424,7 @@ func ValidateCatalog(p string, c Catalog) []Problem {
 		}
 		validateCatalogTags(ep+".tags", e.Tags, add)
 		validateCatalogServices(ep+".services", e.Services, add)
+		validateCatalogEgress(ep+".egress", e.Egress, add)
 		validateCatalogSource(ep+".source", e.Source, add)
 		// A listing prints a description on one line, so it holds no tab and
 		// no newline either: badKeyRune is that rule, and it is the same one
@@ -542,6 +574,87 @@ func validateCatalogServices(path string, services []string, add func(path, form
 		}
 		seen[s] = i
 	}
+}
+
+// validateCatalogEgress checks one entry's egress list (R1): every target is a
+// lower-case DNS name, optionally with a port of 1 to 65535, and no list is
+// longer than maxCatalogEgress. It is an allowlist for the tag list's reason —
+// the value reaches a hosts file and the runner's exact-match list — and a
+// wildcard or an IP literal is refused because the runner resolves the name
+// itself and refuses a link-local answer (R2), which a wildcard or a literal
+// would step around.
+func validateCatalogEgress(path string, egress []string, add func(path, format string, args ...any)) {
+	if len(egress) > maxCatalogEgress {
+		add(path, "must have at most %d entries", maxCatalogEgress)
+	}
+	for i, e := range egress {
+		if msg := egressTargetMessage(e); msg != "" {
+			// The refusal names the value through pluginwire.Printable, as
+			// catalogKey does: the owner wrote it, and escaping it is what lets
+			// the message name it without carrying a control or bidi character
+			// into the log it lands in.
+			add(fmt.Sprintf("%s[%d]", path, i), "%s (got %s)", msg, pluginwire.Printable(e))
+		}
+	}
+}
+
+// egressTargetMessage names what is wrong with one egress target, "" when
+// nothing is. A target is a host, optionally with a port; the two are checked
+// apart so the refusal names which half failed.
+func egressTargetMessage(v string) string {
+	if v == "" {
+		return "must name a host, such as registry.example.com or registry.example.com:443"
+	}
+	if strings.ContainsFunc(v, badKeyRune) {
+		return "must hold no control character"
+	}
+	host := v
+	if i := strings.LastIndex(v, ":"); i >= 0 {
+		host = v[:i]
+		if msg := egressPortMessage(v[i+1:]); msg != "" {
+			return msg
+		}
+	}
+	return egressHostMessage(host)
+}
+
+// egressPortMessage names what is wrong with an egress target's port, "" when
+// nothing is. The port is the digits between 1 and 65535, and nothing else: a
+// leading zero or a sign is a value the owner did not mean, and the runner
+// compares the port the fence relayed against the list exactly.
+func egressPortMessage(port string) string {
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port {
+		return "must name a port of 1 to 65535"
+	}
+	return ""
+}
+
+// egressHostMessage names what is wrong with an egress target's host, "" when
+// nothing is.
+func egressHostMessage(host string) string {
+	switch {
+	case host == "":
+		return "must name a host, such as registry.example.com"
+	case utf8.RuneCountInString(host) > maxCatalogEgressHostLen:
+		return fmt.Sprintf("must be at most %d characters", maxCatalogEgressHostLen)
+	case !egressHostRE.MatchString(host):
+		return "must be a lower-case DNS name, such as registry.example.com"
+	case isIPLiteral(host):
+		return "must name a host, not an IP address"
+	}
+	return ""
+}
+
+// isIPLiteral reports whether a host is an address rather than a name. The
+// second test catches the dotted-quad spellings net.ParseIP refuses — a leading
+// zero, a value over 255 — which a resolver still reads as an address; a bare
+// integer is a label and not one of them.
+func isIPLiteral(host string) bool {
+	if net.ParseIP(host) != nil {
+		return true
+	}
+	return strings.Contains(host, ".") && strings.Trim(host, "0123456789.") == ""
 }
 
 // validateCatalogSource checks an entry's source against its kind. The kind's

@@ -335,7 +335,7 @@ func stageAccountCandidates(p *projectpolicy.Policy, canonical string, reviewCla
 		if name == config.DefaultClaudeAccount {
 			continue
 		}
-		if canonical == "" || !projectpolicy.AdmitRepo(acct.AllowRepos, canonical) {
+		if canonical == "" || !projectpolicy.AdmitRepo(acct.Reach(), canonical) {
 			continue
 		}
 		if scope != nil && !scope[name] {

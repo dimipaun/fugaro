@@ -853,19 +853,19 @@ func TestPricesOfflineAndStaleWarning(t *testing.T) {
 	old := budgetNow
 	t.Cleanup(func() { budgetNow = old })
 
-	budgetNow = func() time.Time { return time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC) }
+	budgetNow = func() time.Time { return time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC) }
 	out, errOut, err := execute(t, "budget", "prices")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "claude-sonnet-5-5") || !strings.Contains(out, "2026-10-20") || !strings.Contains(out, "pricing") {
+	if !strings.Contains(out, "claude-sonnet-5-5") || !strings.Contains(out, "2026-12-13") || !strings.Contains(out, "pricing") {
 		t.Fatalf("table:\n%s", out)
 	}
 	if strings.Contains(errOut, "older") {
 		t.Fatalf("a fresh table was called stale: %q", errOut)
 	}
 
-	budgetNow = func() time.Time { return time.Date(2027, 1, 25, 0, 0, 0, 0, time.UTC) }
+	budgetNow = func() time.Time { return time.Date(2027, 3, 25, 0, 0, 0, 0, time.UTC) }
 	_, errOut, err = execute(t, "budget", "prices")
 	if err != nil || !strings.Contains(errOut, "older than 90 days") {
 		t.Fatalf("err = %v, stderr = %q", err, errOut)
@@ -883,7 +883,7 @@ func TestPricesOfflineAndStaleWarning(t *testing.T) {
 			OutputPerM float64 `json:"output_per_m"`
 		} `json:"models"`
 	}
-	if err := json.Unmarshal([]byte(js), &doc); err != nil || doc.CheckedAt != "2026-10-20" || !doc.Stale || len(doc.Models) < 3 {
+	if err := json.Unmarshal([]byte(js), &doc); err != nil || doc.CheckedAt != "2026-12-13" || !doc.Stale || len(doc.Models) < 3 {
 		t.Fatalf("err = %v, doc = %+v", err, doc)
 	}
 }
@@ -973,10 +973,10 @@ func TestBudgetPricesJSONPinsTheFigures(t *testing.T) {
 		{"claude-opus-5-5", `{"id":"claude-opus-5-5","input_per_m":4,"output_per_m":20,"cache_read_per_m":0.2,"cache_write_5m_per_m":5,"cache_write_1h_per_m":8,"web_search_per_1k":10,"local":false,"unverified":false}`},
 		// The catalog row the openrouter route claims: the zdr tier's dearest
 		// end, which is what a route that names no price_policy is charged
-		// (D2644), its 13 endpoints (10 of them ZDR-eligible) and the dearest
+		// (D2644), its 10 endpoints (7 of them ZDR-eligible) and the dearest
 		// price the tier carries — the same figures, since the row is charged
 		// at the top of the range.
-		{"deepseek/deepseek-v4-flash", `{"id":"deepseek/deepseek-v4-flash","input_per_m":0.21,"output_per_m":0.56,"cache_read_per_m":0.07,"cache_write_5m_per_m":0.2625,"cache_write_1h_per_m":0.42,"web_search_per_1k":0,"local":false,"unverified":false,"catalog":{"tier":"zdr","bound":"max","endpoints":13,"zdr_endpoints":10,"source":"https://openrouter.ai/api/v1/models","checked_at":"2026-11-21","stale":false,"tier_input_max_per_m":0.21,"tier_output_max_per_m":0.56}}`},
+		{"deepseek/deepseek-v4-flash", `{"id":"deepseek/deepseek-v4-flash","input_per_m":0.21,"output_per_m":0.56,"cache_read_per_m":0.07,"cache_write_5m_per_m":0.2625,"cache_write_1h_per_m":0.42,"web_search_per_1k":0,"local":false,"unverified":false,"catalog":{"tier":"zdr","bound":"max","endpoints":10,"zdr_endpoints":7,"source":"https://openrouter.ai/api/v1/models","checked_at":"2026-12-13","stale":false,"tier_input_max_per_m":0.21,"tier_output_max_per_m":0.56}}`},
 		// The override: the owner's own numbers, marked local, with the cache
 		// multipliers the table's defaults give them.
 		{"vendor/model-y", `{"id":"vendor/model-y","input_per_m":1,"output_per_m":2,"cache_read_per_m":0.1,"cache_write_5m_per_m":1.25,"cache_write_1h_per_m":2,"web_search_per_1k":10,"local":true,"unverified":false}`},
@@ -1450,9 +1450,13 @@ func TestBudgetPricesListsRefusedModels(t *testing.T) {
 	const qwen = "qwen/qwen3.8-flash"
 	cat := shippedCatalog(t)
 	pinCatalogClock(t, cat, 24*time.Hour)
-	if len(cat.Models[qwen].ZDR) != 0 {
-		t.Fatalf("the shipped catalog gives %s a zdr tier: this test needs it refused", qwen)
-	}
+	// The shipped file now gives qwen a ZDR endpoint; this test needs a model with none.
+	qe := cat.Models[qwen]
+	qe.ZDR, qe.ZDREndpoints = nil, 0
+	cat.Models[qwen] = qe
+	oldLoad := loadCatalog
+	t.Cleanup(func() { loadCatalog = oldLoad })
+	loadCatalog = func() (*catalog.File, error) { return cat, nil }
 	newBudgetFixture(t, "budget: { mode: observe, per_run_usd: 5, rtdb_url: http://127.0.0.1:9 }\n"+
 		strings.Replace(catalogRouteYAML, `["deepseek/*"]`, `["qwen/*"]`, 1))
 	out, errOut, err := execute(t, "budget", "prices")

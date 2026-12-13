@@ -3,7 +3,7 @@ package pricing
 // The embedded table's source and the day it was last checked against it.
 const (
 	source    = "https://platform.claude.com/docs/en/about-claude/pricing"
-	checkedAt = "2026-10-20"
+	checkedAt = "2026-12-13"
 )
 
 // Limits shared by the rows below, from the models overview

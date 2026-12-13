@@ -1787,6 +1787,56 @@ func TestProjectBaseBranchValidated(t *testing.T) {
 	}
 }
 
+// TestProjectFollowupValidated: the project's follow-up trust (R1) is a local
+// config key a publish copies into the node, so this file holds it to the node's
+// own rule — an entry is a valid ID for either provider, with no duplicates —
+// and refuses a bad one here rather than at the next publish or, worse, at the
+// next run. A config that states no block carries none.
+func TestProjectFollowupValidated(t *testing.T) {
+	c, err := Parse([]byte(sample + "followup:\n  trusted: [\"12345\"]\n  allow_public: true\n"))
+	if err != nil {
+		t.Fatalf("the owner's followup block was refused: %v", err)
+	}
+	if c.Followup == nil || !slices.Equal(c.Followup.Trusted, []string{"12345"}) || !c.Followup.AllowPublic {
+		t.Fatalf("Followup = %+v", c.Followup)
+	}
+	for _, tc := range []struct{ id, want string }{
+		{"octocat", "not an account ID"},
+		{"01234567", "not an account ID"},
+		{"557058:00000000-0000-0000-0000-00000000000G", "not an account ID"},
+		{"", "must not be empty"},
+	} {
+		_, err := Parse([]byte(sample + "followup:\n  trusted: [\"" + tc.id + "\"]\n"))
+		if err == nil || !strings.Contains(err.Error(), "followup.trusted[0]") || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%q: err = %v, want a refusal at followup.trusted[0] naming %q", tc.id, err, tc.want)
+		}
+	}
+	if _, err := Parse([]byte(sample + "followup:\n  trusted: [\"12345\", \"12345\"]\n")); err == nil || !strings.Contains(err.Error(), "listed twice") {
+		t.Errorf("a duplicate entry: err = %v", err)
+	}
+	if c, err := Parse([]byte(sample)); err != nil || c.Followup != nil {
+		t.Errorf("no followup block: err = %v, Followup = %+v", err, c.Followup)
+	}
+}
+
+// TestProjectFollowupAcceptsBothProviders: one project-wide list serves
+// repositories of both providers, so this file accepts an entry that is a valid
+// ID for either — GitHub's numeric user ID or Bitbucket's account_id — even
+// though no provider is known here (R2). The runner filters by provider at run
+// time.
+func TestProjectFollowupAcceptsBothProviders(t *testing.T) {
+	for _, id := range []string{
+		"1",
+		"12345678901234567890",
+		"557058:00000000-0000-0000-0000-000000000001",
+		"5b10ac8d82e05b22cc7d4ef5",
+	} {
+		if _, err := Parse([]byte(sample + "followup:\n  trusted: [\"" + id + "\"]\n")); err != nil {
+			t.Errorf("%q refused by the local config: %v", id, err)
+		}
+	}
+}
+
 // TestBitbucketAPIRootsParse: the owner's Bitbucket API-root allow-list is a
 // local config key (D474), and this file's decoder is strict — a key it does
 // not know refuses the whole document — so the list is unreadable until the

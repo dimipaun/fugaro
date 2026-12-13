@@ -300,11 +300,11 @@ func TestPolicyBackoffCapAboveItsEffectiveInitial(t *testing.T) {
 // *number does not move for this task*, and that is what this asserts. See the
 // pull request for the disagreement between the plan's text and the code.
 func TestPolicyCredentialsCarryNoVersionBump(t *testing.T) {
-	if Version != 13 {
-		t.Fatalf("the policy Version is %d, and this test's node is written for 13: update both together, deliberately", Version)
+	if Version != 14 {
+		t.Fatalf("the policy Version is %d, and this test's node is written for 14: update both together, deliberately", Version)
 	}
 	p, found, err := Decode([]byte(`{
-		"version": 13,
+		"version": 14,
 		"budget": {"mode": "observe"},
 		"credentials": {"fallback": "oauth-only", "wait_threshold": "15m"}
 	}`))

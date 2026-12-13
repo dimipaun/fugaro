@@ -887,7 +887,7 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 		// one that makes it.
 		return nil
 	}
-	holds, err := r.rootRetireHolds(ctx, c, lc, policy, spec, rets, act)
+	holds, err := r.rootRetireHolds(ctx, c, lc, spec, rets, act)
 	if err != nil {
 		return err
 	}
@@ -1031,11 +1031,6 @@ func (r *initRun) forgetRetiredRoot(ctx context.Context, c *infra.Clients, t *tf
 //   - the profile admitted the repository, which retireSharedRoot asks before
 //     reaching here (infra.SharedRepo over the policy this run read): a
 //     repository no deployed profile admits retires nothing at all.
-//   - the profile's shared jobs serve every Claude account the repository
-//     records (localcfg.Repo.ClaudeAccounts): a launch on a shared job picks the
-//     job its account maps to, so a profile that leaves an account out would
-//     leave the repository with no job for it (R5). The line names each account
-//     left out.
 //
 // The reads fail closed. A listing that could not be made, and a state that
 // names no job to ask about, hold the retirement and say so -- on a run that
@@ -1044,7 +1039,7 @@ func (r *initRun) forgetRetiredRoot(ctx context.Context, c *infra.Clients, t *tf
 // whole-project walk, which acts on the project's own repositories rather than
 // on a flag -- the read's failure is the run's failure, the rule
 // readRetirements keeps for the same reason.
-func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *localcfg.Config, policy *projectpolicy.Policy, spec infra.RepoSpec, rets []infra.Retirement, act bool) (bool, error) {
+func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *localcfg.Config, spec infra.RepoSpec, rets []infra.Retirement, act bool) (bool, error) {
 	why := ""
 	// An image that resolved to nothing is one that does not resolve: the
 	// resolver answers ("", nil) for an installation whose config names no base
@@ -1056,11 +1051,6 @@ func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *loc
 	}
 	if why == "" && spec.Provider == "bitbucket" && !spec.BitbucketProxied {
 		why = "the Bitbucket proxy is off"
-	}
-	if why == "" {
-		if missing := accountsNoSharedJobServes(policy, lc, spec); len(missing) > 0 {
-			why = fmt.Sprintf("its shared jobs serve no %s named %s", plural(len(missing), "account", "accounts"), strings.Join(missing, ", "))
-		}
 	}
 	if why != "" {
 		r.noteRootRetireHold(spec, why, "a later update retires it once that holds")
@@ -1097,51 +1087,6 @@ func (r *initRun) rootRetireHolds(ctx context.Context, c *infra.Clients, lc *loc
 		return false, nil
 	}
 	return true, nil
-}
-
-// accountsNoSharedJobServes is the Claude accounts localcfg.Repo.ClaudeAccounts
-// lists that no shared profile serving the repository covers (R5). A launch on
-// a shared job picks the job its account maps to, so a profile that leaves an
-// account out would leave the repository with no job for a run on that account
-// once its own root is gone.
-//
-// A repository that lists no account, and one whose policy cannot be read, name
-// nothing: the repository's own statement is the whole input, and a policy that
-// admitted it already answered the admission half.
-func accountsNoSharedJobServes(policy *projectpolicy.Policy, lc *localcfg.Config, spec infra.RepoSpec) []string {
-	r, ok := lc.RepoFor(spec.Name)
-	if !ok || len(r.ClaudeAccounts) == 0 {
-		return nil
-	}
-	canonical, err := projectpolicy.Canonical(spec.Provider, spec.Name)
-	if err != nil || policy == nil {
-		return r.ClaudeAccounts
-	}
-	served := map[string]bool{}
-	for _, name := range slices.Sorted(maps.Keys(policy.Profiles)) {
-		pr := policy.Profiles[name]
-		if !infra.SharedJobProvider(pr.Provider) {
-			continue
-		}
-		if ok, err := policy.Admits(name, canonical); err != nil || !ok {
-			continue
-		}
-		for _, a := range config.ProjectJobAccounts(pr.JobProfile) {
-			served[a] = true
-		}
-	}
-	var missing []string
-	for _, a := range r.ClaudeAccounts {
-		norm := a
-		if norm == config.DefaultClaudeAccount {
-			norm = ""
-		}
-		if !served[norm] {
-			missing = append(missing, a)
-		}
-	}
-	slices.Sort(missing)
-	return slices.Compact(missing)
 }
 
 // buildInFlight is why the whole-root retirement waits for a build of the
