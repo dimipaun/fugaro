@@ -2,15 +2,34 @@ package credsvc
 
 // The credentials service's job tables may be absent (J5d-b10, job-model).
 //
-// The three keys an installation's document used to carry -- job_accounts,
+// The three keys an installation's document carries -- job_accounts,
 // shared_job_accounts and review_job_accounts -- are optional from this tree
-// on: a document that names none of them is one the service STARTS on, and the
-// only class it then admits is the run identity's own, the profile-job class,
-// whose whole reach is the run's claim set and nothing the account holds. This
-// is the contract the writer (internal/infra/tfvars.go) and the reader
-// (internal/cli/credentials_serve.go) are developed against, and an older
-// reader of a document without the keys treats them as the empty table rather
-// than refusing, which is why no version gate is needed.
+// on. This file is the CONTRACT J5d-b14 (the reader,
+// internal/cli/credentials_serve.go) and J5d-b15 (the writer,
+// internal/infra/tfvars.go) are developed against: it holds the service's OWN
+// boundary, where NewServer starts with the three tables empty and the only
+// class Verify then admits is the run identity's own, the profile-job class,
+// whose whole reach is the run's claim set.
+//
+// The rest of the deployment path is NOT optional in this tree yet, and that is
+// the debt J5d-b14 and J5d-b15 pay rather than something this file pretends
+// away:
+//
+//   - deploy/terraform/gcp/roots/installation/variables.tf still declares
+//     job_accounts a REQUIRED attribute, and
+//     modules/installation/credentials.tf renders FUGARO_JOB_ACCOUNTS
+//     unconditionally, so a document shaped like this fixture fails at plan;
+//   - internal/cli/credentials_serve.go still lists FUGARO_JOB_ACCOUNTS among
+//     its REQUIRED env names, so a deployment that reached the binary without it
+//     would be refused before the service started;
+//   - internal/infra/tfvars.go still writes job_accounts on every install.
+//
+// J5d-b15's file list names internal/infra/tfvars.go but NOT
+// deploy/terraform/gcp/roots/installation/variables.tf, so whoever takes b15
+// must add variables.tf to it and make job_accounts optional there. An absent
+// key reads as the empty table (credentialsServiceJobAccounts already answers
+// "" as empty); only the required-name check refuses, and dropping that is
+// b14's, so no version gate is needed.
 //
 // The fixture is a document, not a credential: every value in it is a name or
 // an address a deployment would hold, and nothing is secret-shaped.
@@ -27,9 +46,7 @@ import (
 
 // tablesAbsentDoc is the shape of the fixture: the installation facts the
 // service reads and the credentials_service block the writer renders, with the
-// three tables the contract makes optional left out. Its fields are the ones
-// the reader needs and not every key the document carries -- an unknown key is
-// ignored, which is the other half of this contract.
+// three tables the contract makes optional left out.
 type tablesAbsentDoc struct {
 	Project       string `json:"project"`
 	FugaroProject string `json:"fugaro_project"`
@@ -70,16 +87,32 @@ func TestServiceStartsWithoutJobTables(t *testing.T) {
 		}
 	}
 
-	// An unknown key is ignored, never refused: the writer of a newer release
-	// may add one and this reader still starts (CLAUDE.md, independent
-	// components).
+	// The fixture carries a key no reader of this build knows -- one at the
+	// root and one inside the block -- so a reader that must ignore what it
+	// does not know (CLAUDE.md, independent components) has something to be
+	// held against. The credsvc boundary decodes no document, so the ignoring
+	// itself is b14/b15's to test; what is held here is that the fixture
+	// exercises it, which is why the count is exact.
+	unknown := 0
+	if _, ok := root["unknown_root_key"]; ok {
+		unknown++
+	}
+	if _, ok := svcBlock["unknown_future_key"]; ok {
+		unknown++
+	}
+	if unknown != 2 {
+		t.Errorf("the fixture carries %d unknown keys, want 2 (one at the root, one in the block)", unknown)
+	}
+
+	// The installation facts the service reads, decoded from the same document.
 	var doc tablesAbsentDoc
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("a document with an unknown key was refused: %v", err)
+		t.Fatalf("the fixture is not the document shape: %v", err)
 	}
 
 	// The deployment's own configuration: the three tables absent, and the
-	// installation's facts read from the document.
+	// installation's facts read from the document. The absence is the CLI's own
+	// rule (an absent key is the empty list); b14 wires the document to it.
 	f := newFixtureWith(t, func(cfg *AuthConfig) {
 		cfg.Project = doc.FugaroProject
 		cfg.FirebaseProject = doc.Service.FirebaseProject
