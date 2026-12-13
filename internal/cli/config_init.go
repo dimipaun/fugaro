@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,15 +13,20 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/updatecheck"
+	"github.com/dimipaun/fugaro/internal/versionstamp"
 )
 
 // minimalFugaroYAML is the minimal fugaro.yaml of a repository of project
 // whose installation is in GCP project gcp (decision L12): base_branch
-// only when it is not main, profile only when named.
-func minimalFugaroYAML(project, gcp, profile, baseBranch string) string {
+// only when it is not main, profile only when named. version is the file's
+// version, from starterFugaroYAMLVersion: 1 for a repository whose
+// installation is behind this release, 2 once it is at it (D3953).
+func minimalFugaroYAML(project, gcp, profile, baseBranch string, version int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "version: 1\nproject: %s\ngcp_project: %s\n", project, gcp)
+	fmt.Fprintf(&b, "version: %d\nproject: %s\ngcp_project: %s\n", version, project, gcp)
 	if baseBranch != "" && baseBranch != "main" {
 		fmt.Fprintf(&b, "git:\n  base_branch: %s\n", baseBranch)
 	}
@@ -28,6 +34,32 @@ func minimalFugaroYAML(project, gcp, profile, baseBranch string) string {
 		fmt.Fprintf(&b, "profile: %s\n", profile)
 	}
 	return b.String()
+}
+
+// starterFugaroYAMLVersion is the version `config init` and the enroll
+// starter write: version 2 once the project's required-CLI stamp is at or
+// above this release, version 1 until then (D3953).
+//
+// A version-2 file is refused by an installation whose credentials service
+// still runs an older release (F2), so the list form may only be written
+// once `fugaro update` of this release has moved the stamp: the stamp is the
+// one signal that the installation's own readers are new enough. A dev build
+// names no release to compare with, a project with no database carries no
+// stamp, and a read that does not answer all leave it at version 1 — the
+// shape every installation reads today.
+func starterFugaroYAMLVersion(ctx context.Context, lc *localcfg.Config) int {
+	ver := releaseVersion()
+	if ver == "" || lc == nil || lc.Budget == nil || lc.Budget.RTDBURL == "" {
+		return 1
+	}
+	res, err := newStampSource(versionstamp.Options{Open: stampOpen, Getenv: os.Getenv}).Required(ctx, versionstamp.Query{
+		URL:    lc.Budget.RTDBURL,
+		NoAuth: lc.Endpoints.NoAuth,
+	})
+	if err != nil || !res.Found || !updatecheck.AtOrBelow(ver, res.Stamp.Min) {
+		return 1
+	}
+	return config.CurrentVersion
 }
 
 // compareExistingMinimalFile is config init's idempotent-or-refuse rule
@@ -112,7 +144,7 @@ func newConfigInitCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			text := minimalFugaroYAML(lc.Name, lc.GCPProject, profile, baseBranch)
+			text := minimalFugaroYAML(lc.Name, lc.GCPProject, profile, baseBranch, starterFugaroYAMLVersion(ctx, lc))
 			path := filepath.Join(root, "fugaro.yaml")
 			// The idempotent-or-refuse check runs before anything
 			// networked: a rerun of the same command is idempotent (exit
