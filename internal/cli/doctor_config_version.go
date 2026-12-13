@@ -99,7 +99,7 @@ func noticeWindowOpen(v config.Version, res versionstamp.Result) bool {
 // (cliBelowRequiredCheck): the answer comes from this machine's stamp cache and
 // from nowhere else.
 func noticeStamp(ctx context.Context, lc *localcfg.Config, offline bool) versionstamp.Result {
-	if lc == nil || lc.Budget == nil || lc.Budget.RTDBURL == "" {
+	if !cliHasDatabase(lc) {
 		return versionstamp.Result{}
 	}
 	opts := versionstamp.Options{Open: stampOpen, Getenv: os.Getenv}

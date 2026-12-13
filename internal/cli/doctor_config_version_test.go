@@ -167,6 +167,23 @@ func TestDoctorNamesDeprecatedVersion(t *testing.T) {
 	}
 }
 
+// TestDoctorNamesDeprecatedVersionOnADevBuild: the gate is the installation's
+// required-CLI stamp, and not this binary's version. A `dev` build has nothing
+// to compare with and so skips cli-below-required, but the notice is the
+// installation's own fact — `update` and `validate` print it on the same
+// machine — so doctor names the repository too (R7).
+func TestDoctorNamesDeprecatedVersionOnADevBuild(t *testing.T) {
+	_, _ = doctorPolicyRig(t, nil, "")
+	root := repoCheckout(t, githubOrigin, refreshYAML)
+	t.Chdir(root)
+	stampAnswers(t, v1Deprecation())
+	useVersion(t, "dev")
+
+	if _, ok := repoNoticeDoctorChecks(t, root)[repoYAMLVersionCheckID]; !ok {
+		t.Errorf("doctor on a dev build names no repository whose fugaro.yaml is on version 1, and `update` and `validate` name it")
+	}
+}
+
 // TestUpdateNamesDeprecatedVersion: the other surface, off the update's own step
 // over the same views (noticeRepoValues). The line is the one doctor's row and
 // validate's warning carry, and the run writes nothing.

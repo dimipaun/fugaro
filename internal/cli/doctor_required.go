@@ -57,14 +57,21 @@ func cliBelowRequiredCheck(ctx context.Context, lc *localcfg.Config, offline boo
 }
 
 // cliBelowRequiredAsks is whether the required-CLI stamp is a question at all
-// for this project, and it is the one predicate both of doctor's uses of the
-// node share: a `dev` build or a pre-release tag has nothing to compare with,
-// a machine with no local installation has no database to read, and a project
-// with no Realtime Database carries no node. A case that asks nothing must also
-// read nothing — the fence would otherwise see a read doctor made for a
-// question it did not have.
+// for this project: a `dev` build or a pre-release tag has nothing to compare
+// with, a machine with no local installation has no database to read, and a
+// project with no Realtime Database carries no node. A case that asks nothing
+// must also read nothing — the fence would otherwise see a read made for a
+// question it did not have (TestDevBuildSkipsTheFence).
 func cliBelowRequiredAsks(lc *localcfg.Config, version string) bool {
-	return updatecheck.Valid(version) && lc != nil && lc.Budget != nil && lc.Budget.RTDBURL != ""
+	return updatecheck.Valid(version) && cliHasDatabase(lc)
+}
+
+// cliHasDatabase is whether the selected project carries the Realtime Database
+// the stamp lives in: the half of cliBelowRequiredAsks that is about the
+// project rather than about this binary, so doctor's notice — whose question is
+// the installation's, not the build's — asks it on a `dev` build too.
+func cliHasDatabase(lc *localcfg.Config) bool {
+	return lc != nil && lc.Budget != nil && lc.Budget.RTDBURL != ""
 }
 
 // cliRequiredStampRead is the read itself: the selected project's required-CLI
@@ -87,10 +94,17 @@ func cliRequiredStampRead(ctx context.Context, lc *localcfg.Config, offline bool
 // use of the same fact — CV2's fugaro.yaml version notice (D3423, R7) — so that
 // use takes this result instead of a second read
 // (TestDoctorOnTheSharedConfigPassesBelowTheStamp).
+//
+// The read is made whenever the project carries a database, and not on
+// cliBelowRequiredAsks: the notice's question is the installation's and not
+// this binary's, so a `dev` build — which has nothing to compare with and so
+// skips cli-below-required — still names a repository on version 1, as `update`
+// and `validate` do on the same machine (noticeConfigVersions,
+// configVersionWarning).
 func doctorRequiredStamp(ctx context.Context, lc *localcfg.Config, version string, now time.Time) (doctorCheck, versionstamp.Result) {
 	var res versionstamp.Result
 	var err error
-	if cliBelowRequiredAsks(lc, version) {
+	if cliHasDatabase(lc) {
 		res, err = cliRequiredStampRead(ctx, lc, false, now)
 	}
 	return cliBelowRequiredVerdict(lc, false, version, res, err), res
