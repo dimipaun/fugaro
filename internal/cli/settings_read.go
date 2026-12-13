@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -160,7 +161,12 @@ type repoRead struct {
 	config *config.Config
 	res    *config.Resolution
 	state  string
-	ms     int64
+	// version is the version the file's own bytes carry, which the read needs
+	// for the one shape the two versions read as the same string below the
+	// decoder: a command (R5). A file carrying no version has none, and reads
+	// as the version-1 file the loader would refuse it as.
+	version int
+	ms      int64
 }
 
 // readMS is what a layer's read cost, as the document's duration_ms. A layer
@@ -321,6 +327,7 @@ func (r *settingsRead) readRepo(name, dir string) repoRead {
 		rr.state = unreadState(err.Error())
 		return rr
 	}
+	rr.version, _ = config.VersionOf(data)
 	cfg, res, ps := config.Resolve(data, r.layer)
 	if len(ps) > 0 {
 		// String, not Message: the message alone says "is "", but the
@@ -533,8 +540,11 @@ func (r *settingsRead) projectRow(row settings.Row) setting {
 		// <age>` is about (settings_layer.go).
 		l, age := r.layers()
 		if l != nil {
-			if v, ok := valueAt(l, strings.TrimPrefix(row.Key, "layer.")); ok {
+			if v, path, ok := valueAtPath(l, strings.TrimPrefix(row.Key, "layer.")); ok {
 				s.Value, s.Wins = v, settings.LayerProject
+				if items, ok := settingsLayerCommandItems(l, row.Key, path); ok {
+					s.Value = settingsCommandJSON(items)
+				}
 				if age > 0 {
 					s.State = staleState(age)
 				}
@@ -647,6 +657,9 @@ func (r *settingsRead) repoRow(row settings.Row, repo repoRead) setting {
 		// key the same way.
 		s.Value = valueOrDefault(s)
 	}
+	if items, ok := settingsRepoCommandItems(r, repo, row.Key, path); ok {
+		s.Value = settingsCommandJSON(items)
+	}
 	if row.Sensitive {
 		s.Value = sensitiveText(v, s.Wins)
 	}
@@ -669,6 +682,95 @@ func (r *settingsRead) repoRow(row settings.Row, repo repoRead) setting {
 		return r.followupRow(s, row, s.Wins, s.Value)
 	}
 	return r.nodeCeiling(s, row)
+}
+
+// settingsCommandRow is the leaf of a command key a registry row names — one of
+// the twelve keys R5 renders as the list it is written as — and "" for every
+// other row. The row is the registry's, so it spells the name with the
+// pattern's `*`, and settingsCommandLeaf reads it exactly as it reads a
+// concrete path.
+func settingsCommandRow(key string) string {
+	leaf, ok := settingsCommandLeaf(strings.Split(strings.TrimPrefix(key, "layer."), "."))
+	if !ok {
+		return ""
+	}
+	return leaf
+}
+
+// settingsCommandJSON is a version-2 command as the read prints it (R5): the
+// JSON array of its lines, a one-item list included, which is the text
+// `settings set` reads back as the same list. An empty list prints `[]` — the
+// value D3954 gives the four commands a version-2 workflow may clear — and
+// never the null a nil slice would encode as. HTML escaping is off, so a
+// command's own `&&` prints as the two characters a person wrote rather than
+// as an escape they have to decode.
+func settingsCommandJSON(items []string) string {
+	if items == nil {
+		items = []string{}
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(items); err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// settingsRepoCommandItems is the lines of a command at a repository scope, and
+// whether the read prints them as the list they are: a row that names one of
+// the twelve command keys (settingsCommandRow), and a value the document that
+// set it writes at version 2 (R5). That document is the repository's own file,
+// or the project layer's profile the resolution took the value from — the two
+// are one question here because a one-item list and a version-1 string are the
+// same text below the decoder (F6), and only the file's own version tells them
+// apart. A value no layer set is nobody's list: the row prints its default.
+func settingsRepoCommandItems(r *settingsRead, repo repoRead, rowKey, path string) ([]string, bool) {
+	leaf := settingsCommandRow(rowKey)
+	if leaf == "" {
+		return nil, false
+	}
+	src := repo.res.SourceOf(path)
+	if src == config.SourceDefault {
+		return nil, false
+	}
+	version := repo.version
+	if config.IsLayerSource(src) {
+		if r.layer == nil {
+			return nil, false
+		}
+		version = r.layer.Version
+	}
+	if version < 2 {
+		return nil, false
+	}
+	parts := strings.Split(path, ".")
+	if len(parts) != 4 || parts[0] != "workflows" {
+		return nil, false
+	}
+	wf, ok := repo.config.Workflows[parts[1]]
+	if !ok {
+		return nil, false
+	}
+	return wf.Commands.Items(leaf), true
+}
+
+// settingsLayerCommandItems is settingsRepoCommandItems for the project scope:
+// a profile's command, at the version the layer file itself is written at.
+func settingsLayerCommandItems(l *config.ProjectLayer, rowKey, path string) ([]string, bool) {
+	leaf := settingsCommandRow(rowKey)
+	if leaf == "" || l.Version < 2 {
+		return nil, false
+	}
+	parts := strings.Split(path, ".")
+	if len(parts) != 4 || parts[0] != "profiles" {
+		return nil, false
+	}
+	p, ok := l.Profiles[parts[1]]
+	if !ok {
+		return nil, false
+	}
+	return p.Commands.Items(leaf), true
 }
 
 // localPath is the path a local row's key takes into the local config file:
