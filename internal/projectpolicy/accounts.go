@@ -112,11 +112,15 @@ type accountCarrier struct {
 var accountMembers = carrierMembers(reflect.TypeOf(accountCarrier{}))
 
 // accountOf is the record one node entry reads as: the account's own
-// allow_data_to where the node states one, else the allow_repos mirror the
-// release behind wrote it with (R6). It is the one fold, so the record a caller
-// holds is the account's list whatever spelling the node used.
-func accountOf(c accountCarrier) Account {
-	if len(c.AllowDataTo) > 0 {
+// allow_data_to where the entry states the member, else the allow_repos mirror
+// the release behind wrote it with (R6). What decides is the member's presence
+// and never its length — an entry that states an empty (or null) allow_data_to
+// beside a mirror states an account that serves nobody (D3807), and reading the
+// mirror there would widen a reach past the word the node wrote. It is the one
+// fold, so the record a caller holds is the account's list whatever spelling the
+// node used.
+func accountOf(c accountCarrier, statesAllowDataTo bool) Account {
+	if statesAllowDataTo {
 		return Account{AllowDataTo: c.AllowDataTo}
 	}
 	return Account{AllowDataTo: c.AllowRepos}
@@ -135,7 +139,8 @@ func accountOf(c accountCarrier) Account {
 //
 // An entry decodes whether it carries allow_data_to, the retired allow_repos,
 // or both: this release writes allow_data_to alone, and the release behind
-// wrote only allow_repos, which accountOf folds in (R6).
+// wrote only allow_repos, which accountOf folds in (R6) when the entry states
+// no allow_data_to at all — a stated one wins even when it is empty.
 //
 // The member names are held to the documented spelling too
 // (checkMemberNames' duplicate half, plus spelledMember against
@@ -175,7 +180,7 @@ func decodeAccountBlock(raw json.RawMessage) (map[string]Account, error) {
 		if err := checkWrittenAccountFields(name, entries[name]); err != nil {
 			return nil, err
 		}
-		out[name] = accountOf(carrier)
+		out[name] = accountOf(carrier, slices.Contains(members, "allow_data_to"))
 	}
 	return out, nil
 }

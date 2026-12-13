@@ -747,7 +747,7 @@ func TestRunnerRefusesUncoveredAccount(t *testing.T) {
 			policy:  uncovered,
 			account: "", selects: "",
 			want: []string{job(""), config.ClaudeAccountSecret(config.DefaultClaudeAccount),
-				"accounts." + config.DefaultClaudeAccount + ".allow_repos", "github/acme/other", "github/acme/app",
+				"accounts." + config.DefaultClaudeAccount + ".allow_data_to", "github/acme/other", "github/acme/app",
 				"project_secrets." + config.ClaudeAccountSecret(config.DefaultClaudeAccount) + ".allow_data_to"},
 		},
 		{

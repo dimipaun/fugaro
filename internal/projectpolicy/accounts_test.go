@@ -333,7 +333,10 @@ func TestAccountDecodesOldFieldOnly(t *testing.T) {
 
 // TestEmptyAccountDecodes: an account that serves nobody is a state a node may
 // state on the READ path (D3807) — an emptied account must not stall an update —
-// so an empty, null or absent list decodes and Reach answers the empty list. The
+// so an empty, null or absent list decodes and Reach answers the empty list. A
+// stated allow_data_to decides on its presence and not on its length, so an empty
+// or null one beside a mirror is the account that serves nobody rather than the
+// account the mirror describes. The
 // WRITE path refuses the same bytes: DeriveOwnAccounts leaves an emptied account
 // out of the block rather than publishing an entry for it, so a node the writer
 // is handed carrying one is a derivation that went wrong, and the publisher's
@@ -342,11 +345,13 @@ func TestAccountDecodesOldFieldOnly(t *testing.T) {
 // empty one.
 func TestEmptyAccountDecodes(t *testing.T) {
 	for name, accounts := range map[string]string{
-		"an empty allow_data_to": `{"ops":{"allow_data_to":[]}}`,
-		"an empty allow_repos":   `{"ops":{"allow_repos":[]}}`,
-		"a null allow_data_to":   `{"ops":{"allow_data_to":null}}`,
-		"a null allow_repos":     `{"ops":{"allow_repos":null}}`,
-		"no list at all":         `{"ops":{}}`,
+		"an empty allow_data_to":                   `{"ops":{"allow_data_to":[]}}`,
+		"an empty allow_repos":                     `{"ops":{"allow_repos":[]}}`,
+		"a null allow_data_to":                     `{"ops":{"allow_data_to":null}}`,
+		"a null allow_repos":                       `{"ops":{"allow_repos":null}}`,
+		"no list at all":                           `{"ops":{}}`,
+		"an empty allow_data_to beside the mirror": `{"ops":{"allow_data_to":[],"allow_repos":["github/acme/app"]}}`,
+		"a null allow_data_to beside the mirror":   `{"ops":{"allow_data_to":null,"allow_repos":["github/acme/app"]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			node, err := decodeNode(t, accountsNode(accounts, ""))
