@@ -66,10 +66,10 @@ func patternNodeDoc(fallback string) string {
 // is one of the repositories it reaches), and a repository of another workspace
 // is admitted to nothing.
 //
-// Mutation (run, restore): have admittedAccounts ask the node's accounts block
-// with AdmitRepo over the pattern alone rather than each account's own Reach, or
-// drop the project's allow-list leg — the account's reach would be read as the
-// mirror or as nothing, and the call is refused no_candidate_credentials.
+// Mutation (run, restore): drop the account's own record from the admission
+// (admittedAccounts' AdmitRepo(acct.Reach(), canonical) leg) — the account is no
+// candidate and the call is refused no_candidate_credentials, naming the
+// repository rather than the pattern that admits it.
 func TestServiceAdmitsPatternOnlyRepo(t *testing.T) {
 	slug := bitbucketSlug(t, patternRepo)
 	s := newSvcWith(t, func(s *svc, cfg *Config) {
