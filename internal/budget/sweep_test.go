@@ -58,7 +58,7 @@ func newSweepEnv(t *testing.T) *sweepEnv {
 	db.Set("fugaro/project", "aurora")
 	return &sweepEnv{t: t, db: db, run: fr, idt: idt, jobID: job, sw: &budget.Sweeper{
 		DB: client, Execs: be, Auth: &budget.AuthAdmin{Endpoint: idt.URL, Project: sweepFP, HTTP: http.DefaultClient},
-		JobOf: gcp.JobName, Now: func() time.Time { return sweepNow },
+		Now: func() time.Time { return sweepNow },
 	}}
 }
 
@@ -180,8 +180,10 @@ func TestSweepKeepsLiveRuns(t *testing.T) {
 	e.exec(runA, backend.StateRunning)
 	e.entry(runB, time.Minute) // its execution ended a moment ago: the entry may still be about to be deleted
 	e.exec(runB, backend.StateFailed)
-	e.entry(runC, 30*time.Minute) // an active execution of its job that does not say which run it is
-	e.run.Start(e.jobID)
+	e.entry(runC, 30*time.Minute) // a stranger's execution names no run: it cannot be attributed to a job, so it keeps every entry
+	strangerJob := gcp.JobName(sweepSlug, "stranger")
+	e.run.AddJob(strangerJob, "1", "2Gi")
+	e.run.Start(strangerJob)
 	rep := e.sweep()
 	for _, r := range []string{runA, runB, runC} {
 		if !e.has("agents/" + sweepSlug + "/" + r) {
