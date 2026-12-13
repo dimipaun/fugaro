@@ -28,67 +28,34 @@ import (
 // its own data rule is the whole of its reach (docs/no-repo-credential-tie,
 // D3800/D3801). An entry may be empty: an account that serves nobody is a state
 // a node may state (D3807), and Reach answers it as the empty list.
+//
+// The retired allow_repos a release-behind writer published is not a member of
+// this record: it is read at decode and folded into AllowDataTo (accountOf,
+// R6), so a node the release behind wrote reads as the account it names and no
+// caller holds a second spelling. The node carries allow_data_to alone from
+// version 15 (MarshalJSON is the struct's own tag), and the bump is what makes
+// a job image of the release behind refuse such a node by version rather than
+// by the member it does not know (D3802).
 type Account struct {
 	// AllowDataTo are the canonical repositories (Canonical) whose runs may use
 	// this account's token, spelled the way the account's own record spells
-	// them. This release reads it where a node carries it (Reach) and does not
-	// write it: the release behind decodes an account entry strictly and knows
-	// only AllowRepos, so publishing this spelling now would cost every run in
-	// flight the whole node (MarshalJSON, D3801).
+	// them. It is the one member this release writes, and the one Reach answers.
 	AllowDataTo []string `json:"allow_data_to"`
-	// AllowRepos is the mirror of AllowDataTo, and the one spelling this release
-	// publishes (MarshalJSON): the release behind's reader knows it alone, and a
-	// run in flight on that image keeps its account by reading it (D3801).
-	// Reach answers it where the node states no AllowDataTo, which is every node
-	// written by the release behind.
-	//
-	// The name is the retired one (D3800: one word for one thing), and it goes
-	// with the mirror in the release after this one, which starts writing
-	// AllowDataTo and bumps Version (D3802).
-	AllowRepos []string `json:"allow_repos"`
 }
 
-// MarshalJSON writes an account the way this release's node carries it: the
-// allow_repos mirror alone, never allow_data_to beside it (D3801, F6). The
-// release behind decodes an account entry strictly and refuses a member it does
-// not know, so a node carrying allow_data_to is refused whole — the run in
-// flight on the previous image, the credentials service and an older member's
-// CLI all lose it — which is the failure the mirror exists to prevent. This
-// release reads both spellings (Reach) and writes the one every reader already
-// knows; the release after writes allow_data_to and drops the mirror, with the
-// Version bump that refuses an image which could not read it (D3802).
+// Reach is the repositories this account may serve: its own allow_data_to.
 //
-// It is here rather than in a step of the writer for the reason
-// Profile.MarshalJSON gives: two writers build the node by marshalling a Policy
-// (publish and update), and a property of what this type writes is one neither
-// of them can forget.
-func (a Account) MarshalJSON() ([]byte, error) {
-	type wire struct {
-		AllowRepos []string `json:"allow_repos"`
-	}
-	return json.Marshal(wire{AllowRepos: a.Reach()})
-}
-
-// Reach is the repositories this account may serve: its own allow_data_to when
-// it states one, else the allow_repos mirror a release-behind writer published
-// (D3801, R6). It is the one reader of the record, so no caller chooses between
-// the two spellings itself and none can read the mirror where the account's own
-// word is present.
-func (a Account) Reach() []string {
-	if len(a.AllowDataTo) > 0 {
-		return a.AllowDataTo
-	}
-	return a.AllowRepos
-}
+// It is the one reader of the record, so no caller picks a member itself. The
+// allow_repos mirror a release-behind writer published is folded in at decode
+// (accountOf), which is why this has no fallback: by the time a caller holds an
+// Account, which spelling the node carried no longer matters.
+func (a Account) Reach() []string { return a.AllowDataTo }
 
 // NewAccount is the one writer of the record: it sets the account's own
-// allow_data_to and the allow_repos mirror to the same list, cloned so the two
-// fields never share a backing array (D3801). Every derivation builds through
-// it, so the two spellings cannot drift — and what the node then carries is the
-// mirror of the two alone (MarshalJSON), so the list this release writes is one
-// the release behind reads.
+// allow_data_to, cloned so the record never shares a backing array with the
+// slice the caller passed. Every derivation builds through it.
 func NewAccount(list []string) Account {
-	return Account{AllowDataTo: slices.Clone(list), AllowRepos: slices.Clone(list)}
+	return Account{AllowDataTo: slices.Clone(list)}
 }
 
 // RepoAccount is one repository's own account list: the local config's
@@ -127,10 +94,33 @@ type RepoAccount struct {
 	Accounts []string
 }
 
+// accountCarrier is an accounts entry as a node may spell it: this release's
+// allow_data_to, and the retired allow_repos a release-behind writer published
+// (D3800). A reader takes allow_data_to where the node states one, else the
+// mirror (R6) — accountOf is that reading — and Account is the record it
+// builds, so no caller chooses between the two spellings. It is a carrier and
+// not the record for the reason accountMembers gives below: the node's spelling
+// is the carrier's, the reader's answer is Account's.
+type accountCarrier struct {
+	AllowDataTo []string `json:"allow_data_to"`
+	AllowRepos  []string `json:"allow_repos"`
+}
+
 // accountMembers is the member names an accounts entry is spelled with, read
-// from the struct's own json tags the way profileMembers is (carrierMembers),
-// so a field this type gains is held to its spelling without a second list.
-var accountMembers = carrierMembers(reflect.TypeOf(Account{}))
+// from the carrier's own json tags the way profileMembers is (carrierMembers),
+// so a member the node may carry is held to its spelling without a second list.
+var accountMembers = carrierMembers(reflect.TypeOf(accountCarrier{}))
+
+// accountOf is the record one node entry reads as: the account's own
+// allow_data_to where the node states one, else the allow_repos mirror the
+// release behind wrote it with (R6). It is the one fold, so the record a caller
+// holds is the account's list whatever spelling the node used.
+func accountOf(c accountCarrier) Account {
+	if len(c.AllowDataTo) > 0 {
+		return Account{AllowDataTo: c.AllowDataTo}
+	}
+	return Account{AllowDataTo: c.AllowRepos}
+}
 
 // decodeAccountBlock reads the accounts block off the node, refusing a key
 // inside an entry that this Fugaro does not know, for the reason
@@ -143,10 +133,9 @@ var accountMembers = carrierMembers(reflect.TypeOf(Account{}))
 // newer field inside an entry bumps Version, which is what refuses a node this
 // binary cannot read.
 //
-// An entry decodes whether it carries allow_data_to, the allow_repos mirror, or
-// both: this release writes the mirror alone (MarshalJSON), the release behind
-// wrote only allow_repos, and the release after writes allow_data_to and drops
-// the mirror. Reach is what a reader asks.
+// An entry decodes whether it carries allow_data_to, the retired allow_repos,
+// or both: this release writes allow_data_to alone, and the release behind
+// wrote only allow_repos, which accountOf folds in (R6).
 //
 // The member names are held to the documented spelling too
 // (checkMemberNames' duplicate half, plus spelledMember against
@@ -172,8 +161,8 @@ func decodeAccountBlock(raw json.RawMessage) (map[string]Account, error) {
 	for _, name := range sortedStringKeys(entries) {
 		dec := json.NewDecoder(bytes.NewReader(entries[name]))
 		dec.DisallowUnknownFields()
-		var acct Account
-		if err := dec.Decode(&acct); err != nil {
+		var carrier accountCarrier
+		if err := dec.Decode(&carrier); err != nil {
 			return nil, fmt.Errorf("projectpolicy: accounts.%s: %w", name, err)
 		}
 		members, err := objectMemberNames(entries[name])
@@ -186,7 +175,7 @@ func decodeAccountBlock(raw json.RawMessage) (map[string]Account, error) {
 		if err := checkWrittenAccountFields(name, entries[name]); err != nil {
 			return nil, err
 		}
-		out[name] = acct
+		out[name] = accountOf(carrier)
 	}
 	return out, nil
 }
@@ -245,13 +234,10 @@ const accountPatternVersion = 14
 //
 // An empty list is legal on the READ path (D3807): an account that serves nobody
 // is a state the node may state, and one it must not stall an update over. The
-// WRITE path still refuses it this release (strict), exactly as
-// validProfileAccounts keeps the subset rule: the release behind refuses an
-// empty allow_repos node-wide (F6), and DeriveOwnAccounts publishes an entry
-// with an empty list for an emptied account — so a node this release wrote with
-// one would cost every run in flight, the credentials service and every older
-// CLI the whole policy (D3801). Release N+1 drops the refusal here, beside the
-// allow_repos mirror.
+// WRITE path still refuses it (strict): DeriveOwnAccounts leaves an emptied
+// account out of the block rather than publishing an entry for it, so a node
+// this release writes carrying one is a derivation that went wrong, and the
+// publisher's gate names it.
 //
 // The rules that remain are about the account's list being the *answer* to "may
 // this token be used by this repository", and each one is a way of losing that
@@ -271,10 +257,10 @@ const accountPatternVersion = 14
 //     and a two-segment "acme/app" would name no repository this reader could
 //     look up.
 //
-// Both spellings are held to the same rules, because a release-behind reader
-// reads the allow_repos mirror and this one reads allow_data_to: a node whose
-// mirror carries a refused form or a duplicate is refused here rather than read
-// as one whose account reaches nothing.
+// Both spellings are held to the same rules, because a release-behind node
+// states its list as allow_repos and this release's node states it as
+// allow_data_to: a node whose list carries a refused form or a duplicate is
+// refused here rather than read as one whose account reaches nothing.
 func validAccounts(accounts map[string]Account, strict bool, version int) error {
 	patternAllowed := version >= accountPatternVersion
 	for _, name := range sortedStringKeys(accounts) {
@@ -284,33 +270,25 @@ func validAccounts(accounts map[string]Account, strict bool, version int) error 
 		}
 		acct := accounts[name]
 		if strict && len(acct.Reach()) == 0 {
-			return fmt.Errorf("%s.allow_repos: an account's list is empty (a written null reads the same way), and the release behind refuses an empty list node-wide — so publishing one would cost every run in flight the whole policy. Name the repositories this token may be used by, or leave the account out", at)
+			return fmt.Errorf("%s.allow_data_to: an account's list is empty (a written null reads the same way), and an account that serves nobody is left out of the block rather than published: name the repositories this token may be used by, or leave the account out", at)
 		}
-		for _, field := range []struct {
-			key  string
-			list []string
-		}{
-			{"allow_data_to", acct.AllowDataTo},
-			{"allow_repos", acct.AllowRepos},
-		} {
-			seen := map[string]bool{}
-			for i, repo := range field.list {
-				if err := ValidPattern(repo); err != nil {
-					return fmt.Errorf("%s.%s[%d]: %w", at, field.key, i, err)
-				}
-				if strings.Contains(repo, "*") {
-					if !patternAllowed {
-						return fmt.Errorf("%s.%s[%d]: %q carries a wildcard, and an account's list is exact below policy version %d: it names the repositories whose runs may use that token, and a wildcard admits every repository at a stroke. Write the repositories themselves", at, field.key, i, repo, accountPatternVersion)
-					}
-					if err := validReachPattern(repo); err != nil {
-						return fmt.Errorf("%s.%s[%d]: %w", at, field.key, i, err)
-					}
-				}
-				if seen[repo] {
-					return fmt.Errorf("%s.%s[%d]: %q is listed twice; list each repository once", at, field.key, i, repo)
-				}
-				seen[repo] = true
+		seen := map[string]bool{}
+		for i, repo := range acct.Reach() {
+			if err := ValidPattern(repo); err != nil {
+				return fmt.Errorf("%s.allow_data_to[%d]: %w", at, i, err)
 			}
+			if strings.Contains(repo, "*") {
+				if !patternAllowed {
+					return fmt.Errorf("%s.allow_data_to[%d]: %q carries a wildcard, and an account's list is exact below policy version %d: it names the repositories whose runs may use that token, and a wildcard admits every repository at a stroke. Write the repositories themselves", at, i, repo, accountPatternVersion)
+				}
+				if err := validReachPattern(repo); err != nil {
+					return fmt.Errorf("%s.allow_data_to[%d]: %w", at, i, err)
+				}
+			}
+			if seen[repo] {
+				return fmt.Errorf("%s.allow_data_to[%d]: %q is listed twice; list each repository once", at, i, repo)
+			}
+			seen[repo] = true
 		}
 	}
 	return nil
@@ -350,14 +328,9 @@ func validReachPattern(repo string) error {
 // read (strict, D3805, R6). D3805 removes it: a profile no longer writes its own
 // exact allow_repos, and no account is asked to cover one — the account's own
 // allow_data_to is the whole of its reach (DeriveOwnAccounts), and the
-// per-account job guard reads it at launch. But the release behind still applies
-// the rule to a node it reads, and it refuses the whole node over one profile
-// (F6): a node this release published without the rule would cost every run in
-// flight, the credentials service and every older CLI the whole policy (D3801,
-// the reason Account.MarshalJSON still writes the allow_repos mirror). So the
-// publish path and the `project profile` guard keep the rule one more release,
-// and only the read path drops it now — release N+1 removes it here and from the
-// publisher's gate, beside the allow_data_to write R1 defers.
+// per-account job guard reads it at launch. So only the read path has dropped
+// it, and the publish path and the `project profile` guard keep it. Dropping it
+// from the write path too is a later change (D3805's own one-more-release).
 //
 // Membership stays because a profile still names the accounts it serves: one job
 // is deployed per (profile, provider, account), so a name the block does not
@@ -584,7 +557,7 @@ func DeriveAccounts(profiles map[string]Profile, accounts map[string]config.Clau
 	// (its own D3 check is against the account's list, not against the
 	// profile's).
 	for _, ref := range sortedStringKeys(repoAccounts) {
-		out[ref] = NewAccount(unionRepos(out[ref].AllowRepos, repoAccounts[ref].AllowRepos))
+		out[ref] = NewAccount(unionRepos(out[ref].Reach(), repoAccounts[ref].Reach()))
 	}
 	return out, nil
 }
@@ -652,11 +625,11 @@ func deriveRepoAccounts(repos map[string]RepoAccount, accounts map[string]config
 			if err := repoAccountCovers(ref, repo, accounts, projectSecrets); err != nil {
 				return nil, fmt.Errorf("%s: %w", one, err)
 			}
-			out[ref] = NewAccount(append(out[ref].AllowRepos, canonical))
+			out[ref] = NewAccount(append(out[ref].Reach(), canonical))
 		}
 	}
 	for _, ref := range sortedStringKeys(out) {
-		list := out[ref].AllowRepos
+		list := out[ref].Reach()
 		slices.Sort(list)
 		out[ref] = NewAccount(slices.Compact(list))
 	}

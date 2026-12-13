@@ -163,8 +163,8 @@ func TestMixedRunKeepsItsLaunchAccountAfterARepoint(t *testing.T) {
 	t.Run("the node describes the launch's account and admits this repository", func(t *testing.T) {
 		var log bytes.Buffer
 		r := inflightRun(t, "team-a", "team-b", map[string]projectpolicy.Account{
-			"team-a": {AllowRepos: admit},
-			"team-b": {AllowRepos: admit},
+			"team-a": {AllowDataTo: admit},
+			"team-b": {AllowDataTo: admit},
 		}, jobTriple{}, &log)
 		keep(t, r, &log)
 	})
@@ -185,8 +185,8 @@ func TestMixedRunKeepsItsLaunchAccountAfterARepoint(t *testing.T) {
 func TestMixedRunRefusesALaunchAccountTheNodeDoesNotAdmit(t *testing.T) {
 	var log bytes.Buffer
 	r := inflightRun(t, "team-a", "team-b", map[string]projectpolicy.Account{
-		"team-a": {AllowRepos: []string{"github/other/*"}},
-		"team-b": {AllowRepos: []string{"github/acme/*"}},
+		"team-a": {AllowDataTo: []string{"github/other/*"}},
+		"team-b": {AllowDataTo: []string{"github/acme/*"}},
 	}, jobTriple{}, &log)
 	mixed, err := r.resolveMixedStages(context.Background())
 	if err == nil {
@@ -216,7 +216,7 @@ func TestMixedRunWithoutARepointIsUnchanged(t *testing.T) {
 	t.Run("the node names the launch's own account", func(t *testing.T) {
 		var log bytes.Buffer
 		r := inflightRun(t, "team-a", "team-a", map[string]projectpolicy.Account{
-			"team-a": {AllowRepos: admit},
+			"team-a": {AllowDataTo: admit},
 		}, jobTriple{}, &log)
 		mixed, err := r.resolveMixedStages(context.Background())
 		if err != nil {
@@ -233,7 +233,7 @@ func TestMixedRunWithoutARepointIsUnchanged(t *testing.T) {
 	t.Run("the run holds no named account", func(t *testing.T) {
 		var log bytes.Buffer
 		r := inflightRun(t, config.DefaultClaudeAccount, "team-a", map[string]projectpolicy.Account{
-			"team-a": {AllowRepos: admit},
+			"team-a": {AllowDataTo: admit},
 		}, jobTriple{}, &log)
 		mixed, err := r.resolveMixedStages(context.Background())
 		if err != nil {
@@ -282,8 +282,8 @@ func TestMixedRunWithoutARepointIsUnchanged(t *testing.T) {
 func TestMixedRunInAProjectJobKeepsItsLaunchAccount(t *testing.T) {
 	job := jobTriple{Profile: "standard", Provider: "github"}
 	accounts := map[string]projectpolicy.Account{
-		"team-a": {AllowRepos: []string{"github/acme/*"}},
-		"team-b": {AllowRepos: []string{"github/acme/*"}},
+		"team-a": {AllowDataTo: []string{"github/acme/*"}},
+		"team-b": {AllowDataTo: []string{"github/acme/*"}},
 	}
 	// kept resolves the fixture's stages and fails the test on a refusal.
 	kept := func(t *testing.T, r *run, log *bytes.Buffer) {
@@ -333,8 +333,8 @@ func TestMixedRunInAProjectJobKeepsItsLaunchAccount(t *testing.T) {
 	t.Run("a node that stops admitting the account stops the run", func(t *testing.T) {
 		var log bytes.Buffer
 		notAdmitted := map[string]projectpolicy.Account{
-			"team-a": {AllowRepos: []string{"github/other/*"}},
-			"team-b": {AllowRepos: []string{"github/acme/*"}},
+			"team-a": {AllowDataTo: []string{"github/other/*"}},
+			"team-b": {AllowDataTo: []string{"github/acme/*"}},
 		}
 		r := inflightRun(t, "team-a", "team-b", notAdmitted, job, &log)
 		mixed, err := r.resolveMixedStages(context.Background())

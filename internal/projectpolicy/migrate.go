@@ -54,6 +54,7 @@ var migrators = map[int]migrator{
 	11: migrateV11ToV12,
 	12: migrateV12ToV13,
 	13: migrateV13ToV14,
+	14: migrateV14ToV15,
 }
 
 // tooOld names the versions this Fugaro reads but has no migrator for. The
@@ -173,6 +174,21 @@ func Migratable(v int) bool {
 // CLI of this release publishes and the release-behind reader that refuses it by
 // the pattern it does not model, not the shape of the older node.
 //
+// Version 14 is the ninth shape-free step (no-repo-credential-tie, D3800 and
+// D3802): version 15's account record states the account's own `allow_data_to`
+// where the release before it published the `allow_repos` mirror (D3801), and
+// the two are one list under two spellings — this reader takes `allow_data_to`
+// where the node states one and the mirror otherwise (R6, accountOf) — so a
+// version-14 node reaches exactly whom it reached before and is a version-15
+// node in everything but the number. The step rewrites nothing, and that is the
+// argument and not an omission: a step that renamed the member would make
+// ReadsVersion(14) false and `fugaro update`'s window — the policy stage behind
+// the service's move and the image builds — a refusal for every reader of this
+// release. What the mirror's retirement is, then, is a property of the WRITER:
+// the node a publish from this release writes carries `allow_data_to` alone,
+// and a node `fugaro update` migrated in place keeps the member until its next
+// publish.
+//
 // The retired `pause.mode` switch leaves the node in the same release, and it
 // leaves from the other side of the chain: migrateRetiredPauseSwitch is a step
 // that runs AT a version rather than across two, in migrateRemovedMode's manner
@@ -193,6 +209,7 @@ var shapeFreeSteps = map[int]bool{
 	11: true,
 	12: true,
 	13: true,
+	14: true,
 }
 
 // ReadsVersion reports whether a node written in version v is one this reader
@@ -1505,6 +1522,44 @@ func migrateV13ToV14(raw json.RawMessage) (json.RawMessage, Change, error) {
 		From:    13,
 		To:      14,
 		Changed: "the version field: 13 to 14",
+		Kept:    keptKeys(doc, "version"),
+	}, nil
+}
+
+// migrateV14ToV15 writes the version field version 15 reads, and nothing else.
+//
+// Version 15's account record states the account's own `allow_data_to` where
+// the release before it published the `allow_repos` mirror (D3800, D3801 of
+// docs/no-repo-credential-tie/reconciliation.md), and the two are one list
+// under two spellings a reader takes either of (R6, accountOf). The bump adds
+// no member and rewrites none: the member the mirror retires belongs to the
+// writer, so a version-14 node is a version-15 node in everything but the
+// number, and the step leaves every account entry where it is.
+//
+// The bump itself is about the node this release PUBLISHES rather than the one
+// a step meets: a release-behind reader decodes an account entry strictly and
+// knows only `allow_repos`, so without the bump it would refuse the whole
+// policy with a member error no message about the release can explain — and
+// version.go's paragraph on version 15 has the whole argument. The step is
+// shape-free for that reason and for version 14's: `fugaro update`'s own window
+// — the policy stage behind the service's move and the image builds — cannot
+// leave a reader of this release meeting a node it refuses.
+//
+// It carries no Note: there is nothing for the operator to republish for, and
+// a publish that would move the member is one the owner runs for other reasons.
+func migrateV14ToV15(raw json.RawMessage) (json.RawMessage, Change, error) {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, Change{}, fmt.Errorf("projectpolicy: the version-14 node is not a JSON object: %w", err)
+	}
+	out, err := writeVersionField(raw, 14, 15)
+	if err != nil {
+		return nil, Change{}, err
+	}
+	return out, Change{
+		From:    14,
+		To:      15,
+		Changed: "the version field: 14 to 15",
 		Kept:    keptKeys(doc, "version"),
 	}, nil
 }
