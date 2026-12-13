@@ -99,8 +99,9 @@ and because nothing carries a value into a run's container but the repository's 
    git add scripts/chk191-probe.sh && git commit -m "Check 191's probe" && git push
    ```
 
-2. Point the workflow's `commands.test` at it, with the two values only you can give it. (Only that
-   one key changes; a run under any other recipe never runs `commands.test`.)
+2. Point the workflow's `commands.test` at it, with the two values only you can give it. (Setting
+   `version: 2` makes every `commands.*` key a list, so convert each one this file already carries, not
+   `test` alone; a run under any other recipe never runs `commands.test`.)
 
    ```yaml
    # fugaro.yaml — the workflow the runs use (version: 2, once the installation has run `fugaro update`)
