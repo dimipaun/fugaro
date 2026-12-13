@@ -158,6 +158,22 @@ func TestV2UnbalancedQuoteStaysInItsItem(t *testing.T) {
 	}
 }
 
+// TestV2ItemKeepsItsSingleQuote: the shell quote R1 wraps an item in escapes an
+// embedded single quote, so an item's own text reaches eval byte for byte and
+// its quote does not leak into the item after it. A version of shellQuote
+// without the escape makes the whole script an unterminated string, losing both
+// items.
+func TestV2ItemKeepsItsSingleQuote(t *testing.T) {
+	w := parseV2(t, "  server:\n    commands:\n      build: [make]\n      test:\n        - \"echo \\\"it's\\\"\"\n        - echo second\n")
+	out, code := runJoined(t, w.Commands.Test)
+	if code != 0 {
+		t.Fatalf("the joined command failed: %q", out)
+	}
+	if got := strings.TrimSpace(out); got != "it's\nsecond" {
+		t.Errorf("the joined command printed %q, want the item's own quote kept and the item after it run", got)
+	}
+}
+
 // TestV2StringRefused: a version-2 file refuses a string in the six keys, naming
 // the list to write (R3).
 func TestV2StringRefused(t *testing.T) {
