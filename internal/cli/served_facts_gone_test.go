@@ -4,11 +4,29 @@ package cli
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	"gopkg.in/yaml.v3"
 )
+
+// assertNoServedFacts fails when a repository entry still writes either retired
+// served fact (D3932): both fields are gone from localcfg.Repo, so the entry a
+// record produced can carry neither key on its next write.
+func assertNoServedFacts(t *testing.T, where string, entry localcfg.Repo) {
+	t.Helper()
+	out, err := yaml.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"provider_keys_served", "stage_account_served"} {
+		if strings.Contains(string(out), key) {
+			t.Errorf("%s left %s: the per-repository fact feeds no job (D3932)\n%s", where, key, out)
+		}
+	}
+}
 
 // D3932: provider_keys_served and stage_account_served feed nothing deployed
 // (F3). The repository door still creates the repository's entry — the spec is
@@ -36,12 +54,7 @@ func TestUpdateWritesNoServedFacts(t *testing.T) {
 		providerServedBundle(t, providerEntry(t, providerServedProvider)))
 	e := rigEngine(t, r.initRig, &initOptions{yes: true})
 	got := providerServedDoor(t, e, cfg, providerServedPolicy(), config.BudgetObserve)
-	if got.ProviderKeysServed != nil {
-		t.Errorf("the record wrote provider_keys_served=%v, want no record: the fact feeds no job (D3932)", *got.ProviderKeysServed)
-	}
-	if got.StageAccountServed != nil {
-		t.Errorf("the record wrote stage_account_served=%v, want no record: the fact feeds no job (D3932)", *got.StageAccountServed)
-	}
+	assertNoServedFacts(t, "the repository door", got)
 }
 
 // TestProfileLaunchStillCarriesServedEnv pins the road D3932 leaves alone: a

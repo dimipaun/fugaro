@@ -452,8 +452,14 @@ const (
 // `image_catalog.entries.*.services`, and its owner is the `project` family —
 // the catalog's own — so the generic path refuses the row and the named half of
 // the allowlist does not move.
+//
+// T3b of docs/workspace-pattern-enrolment/ is the last mover, by two rows and
+// by none: `repos.*.provider_keys_served` and `repos.*.stage_account_served` are
+// retired (D3932 — the two per-repository facts feed no deployed job), so both
+// rows leave the registry and their owner, the `project` family, carried
+// neither through the generic path.
 const (
-	cfmRegistryRows   = 551
+	cfmRegistryRows   = 549
 	cfmAllowlistNamed = 126
 )
 
