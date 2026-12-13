@@ -71,6 +71,7 @@ var forgeKindGoSites = map[string]string{
 	"internal/cli/reviewverify.go":              "reading a pull request's head per provider",
 	"internal/cli/run.go":                       "the kind a launch resolves for the slug it runs on, refused for a read-only context repository the credentials service cannot fetch",
 	"internal/cli/update_git_copies.go":         "the per-repository job copies of a git credential the update names, which only a Bitbucket repository has (D3911)",
+	"internal/cli/update_retire_copies.go":      "the git credential containers the update retires once the bundle holds their value: the provider each repository's copy belongs to, picking the bundle key and the container (G21)",
 	"internal/cli/update_repos_read.go":         "the enrolled list's read: the one kind whose App ID a repository's own entry may lack and the project's may lend it (F43); the other kind's read needs none",
 	"internal/cli/workspace_state.go":           "the host a state save is published through, per provider: GitHub through the owner's gh, Bitbucket through internal/gitprov, which is the half that has no CLI (WU15, D2807)",
 	"internal/cli/update_route.go":              "the credential route a member publishes (WS9, D2973): which of a repository's git credentials is the workspace's to serve and which is the project's own, read against the repository's own provider kind — a second forge's kind reaches no repository of an installation that is not on it",
