@@ -254,7 +254,7 @@ is not written over: with no local file there the command refuses and names
 // rigorReposKey is the one row whose concrete key the registry cannot state:
 // `defaults.rigor.repos` is a map keyed by the repositories of the project, and
 // a repository name is not a vocabulary a table holds (the shape
-// `repos.*.claude_accounts` has). The row is the block, and the write states
+// `repos.*.provider` has). The row is the block, and the write states
 // one entry of it — the row's key plus the repository.
 const (
 	rigorDefaultKey = "layer.defaults.rigor.default"

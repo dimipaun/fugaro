@@ -185,11 +185,12 @@ type reposViewRepo struct {
 	// workflows disagree is a state its own per-workflow entries carry, and
 	// this member is the summary a listing has room for.
 	ImageSource reposViewImageSource `json:"image_source"`
-	// ClaudeAccounts are the accounts this repository's own runs may be
-	// served by, as this machine's config records them. An empty list is a
-	// true answer and not an unread member here — this machine records none —
-	// and Local.Present is the member that says why it records none: the
-	// repository is not in this machine's config at all.
+	// ClaudeAccounts is the member the console still reads the document's
+	// shape by, and a repository names no account of its own any more (D3806):
+	// the list is always empty, and Local.Present is the member that says
+	// whether this machine records the repository at all. The account's own
+	// allow_data_to is the whole of its reach, and the console draws no
+	// pairing of a repository with an account.
 	ClaudeAccounts []string `json:"claude_accounts"`
 	// Published is the allow-list's half: whether an entry admits it, and the
 	// entry that does.
@@ -610,9 +611,7 @@ func reposViewRowOf(ctx context.Context, lc *localcfg.Config, cat *config.Catalo
 	}
 	repoBranch := ""
 	if localKey != "" {
-		r := lc.Repos[localKey]
-		repoBranch = r.BaseBranch
-		row.ClaudeAccounts = slices.Clone(r.ClaudeAccounts)
+		repoBranch = lc.Repos[localKey].BaseBranch
 	}
 	// Layer 1 is the checkout this working directory is in, and only an entry
 	// here gives the repository the name that checkout is found under:
