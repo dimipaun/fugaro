@@ -850,7 +850,7 @@ func unknownEngineErr(name string, cat config.Engines) error {
 	}
 	slices.Sort(names)
 	if len(names) == 0 {
-		return userErr("--engine %s: the project publishes no engine catalog — define engines in the project layer, run fugaro update, or drop --engine", name)
+		return userErr("--engine %s: the project's published catalog holds no engines — define one in the project layer, or drop --engine", name)
 	}
 	return userErr("--engine %s: the project's published catalog holds %s — pass --engine with one of them, or drop --engine", name, strings.Join(names, ", "))
 }
