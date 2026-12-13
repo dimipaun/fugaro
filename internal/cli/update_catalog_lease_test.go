@@ -323,6 +323,12 @@ func TestFailedHolderBuildTakenOver(t *testing.T) {
 		defer mu.Unlock()
 		return len(submissions) == 1
 	})
+	// The run names its build in the lease after it submits it, so the count of
+	// submissions can reach 1 a moment before the lease says so.
+	waitUntil(t, "the run to name its build in the lease it took over", func() bool {
+		l, ok, err := imagecheck.ReadLease(t.Context(), store, leaseKey(t, serverEntry))
+		return err == nil && ok && l.Lease.BuildID != "" && l.Lease.BuildID != "b-other"
+	})
 	mine, ok, err := imagecheck.ReadLease(t.Context(), store, leaseKey(t, serverEntry))
 	if err != nil || !ok {
 		t.Fatalf("the run built the entry under no lease of its own: ok %v err %v", ok, err)

@@ -9089,9 +9089,9 @@ the run's own record — continue the pull request it left with fugaro run --pr 
 launch a new run once it has ended without one, or wait while it is still going.
 
 --pr N continues Fugaro's pull request N: the run acts on the PR's review comments
-by the authors fugaro.yaml's followup.trusted lists, on the PR's own branch, with
-the base branch and workflow of the runs before it. TEXT, or --task-file, is
-optional then, and adds instructions.
+by the authors fugaro.yaml's followup.trusted lists, read on the base branch, on the
+PR's own branch, with the base branch and workflow of the runs before it. TEXT,
+or --task-file, is optional then, and adds instructions.
 
 --recipe NAME --pr N, NAME naming a mode: review recipe such as review-only or pick,
 reviews any open pull request of the repository instead (not only Fugaro's own) and
@@ -9171,6 +9171,7 @@ Flags:
 | `--config` | string | "" | no | the project config file to use (default: the project's $XDG_CONFIG_HOME/fugaro/projects/<name>.yaml) |
 | `--context` | stringArray | `[]` | no | a repository this run reads and never writes, as owner/name: repeatable, at most 5, each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the read-only token a context repository is cloned with is the installation's credentials service's, which needs the GitHub App installed on it. Refused for a Bitbucket repository and where the installation's credentials service does not serve the repository |
 | `--continues` | string | "" | no | continue the chain of RUN (a run ID, or <repo-slug>/<run-id>): this launch inherits the chain's remaining limits, for a chain with no pull request — the run you name opened nothing to follow up. The chain's limit is read from the run that began it, and what it has spent from the chain's runs' budget ledgers; this launch's own --max-* may only tighten the remaining. Refused with --pr, --retry and --attempts, which name a chain's previous run themselves |
+| `--env` | stringArray | `[]` | no | set a variable for a sharded workflow's test, as NAME=VALUE: repeatable. Each name is matched against a shard's when.env, and each value is handed to the shards' commands alone — never the agent's environment, build or lint. A malformed pair, a name Fugaro sets or one that changes how a run behaves, and a name a workflow secret uses are each refused. The values are not secrets: they sit in the task in plain text, so anyone who may read the run's task may read them. A --pr follow-up keeps its chain's variables unless it names its own |
 | `--gcp-project` | string | "" | no | the GCP project ID; it must be the selected project config's gcp_project |
 | `-h`, `--help` | bool | `false` | no | help for run |
 | `--json` | bool | `false` | no | print machine-readable output |

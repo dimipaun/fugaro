@@ -150,11 +150,12 @@ func DeriveOwnAccountsAdmitting(accounts map[string]config.ClaudeAccount, projec
 }
 
 // reachQualifier is the project's allow_repos read as the provider a reach
-// entry's owner is qualified to (D3934, R3). Only an entry whose provider and
-// owner segments are literal qualifies, compared case-folded: a bare "*", a
-// wildcard provider ("*/ws/*") and a wildcard owner ("bitbucket/*/*") qualify
-// nothing (F19). An owner two providers name is left in the map with both, so
-// the caller can leave it out and say so (O4).
+// entry's owner is qualified to (D3934, R3). Only a pattern — an entry whose
+// provider and owner segments are literal and whose name segment is not —
+// qualifies, compared case-folded: a bare "*", a wildcard provider ("*/ws/*"),
+// a wildcard owner ("bitbucket/*/*") and a concrete repository name
+// ("bitbucket/ws/app") qualify nothing (F19). An owner two providers name is
+// left in the map with both, so the caller can leave it out and say so (O4).
 type reachQualifier struct {
 	providers map[string][]string
 	// patterns are the allow_repos entries that qualify something, lower-cased:
@@ -195,8 +196,14 @@ func (q *reachQualifier) qualify(owner string) []string {
 // patternProviderOwner reads an allow_repos entry as a qualifier: the provider
 // and owner its literal segments name, and ok false when it names none — fewer
 // than the three segments a provider-qualified repository has, an empty or
-// wildcard provider or owner segment, or a provider kind config.Providers does
-// not carry (F19).
+// wildcard provider or owner segment, a provider kind config.Providers does
+// not carry, or no wildcard segment at all (F19, D3934).
+//
+// The last is what keeps a qualifier a pattern: allow_repos also carries
+// concrete names (an entry naming one repository outright, R2), and those reach
+// that repository alone — reading one as a qualifier would hand every
+// same-owner name its provider, republishing a repository the project no longer
+// enrolls.
 func patternProviderOwner(pattern string) (provider, owner string, ok bool) {
 	segs := strings.Split(pattern, "/")
 	if len(segs) < 3 {
@@ -210,6 +217,9 @@ func patternProviderOwner(pattern string) (provider, owner string, ok bool) {
 		return "", "", false
 	}
 	if !slices.Contains(config.Providers, provider) {
+		return "", "", false
+	}
+	if !slices.ContainsFunc(segs[2:], func(seg string) bool { return strings.Contains(seg, "*") }) {
 		return "", "", false
 	}
 	return provider, owner, true

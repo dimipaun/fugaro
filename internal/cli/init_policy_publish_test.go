@@ -1392,7 +1392,7 @@ func accountChoiceFixture(t *testing.T) *projectFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _, _, err := policyNodeForPublish(t.Context(), lc, nil, nil, false, true, false, nil)
+	body, _, _, _, err := policyNodeForPublish(t.Context(), lc, nil, nil, false, true, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2506,7 +2506,7 @@ func TestPolicyPublishCarriesACatalogContextMember(t *testing.T) {
 	}
 	published := func(t *testing.T, lc *localcfg.Config, old *projectpolicy.Policy) []config.Entry {
 		t.Helper()
-		body, _, _, err := policyNodeForPublish(t.Context(), lc, old, nil, false, false, false, nil)
+		body, _, _, _, err := policyNodeForPublish(t.Context(), lc, old, nil, false, false, false, nil)
 		if err != nil {
 			t.Fatalf("the publish refused a node 0.26.0 reads: %v", err)
 		}

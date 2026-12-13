@@ -217,6 +217,7 @@ layer.defaults.engine.areas.conformance.match	label:file
 layer.defaults.engine.areas.conformance.members.conformance.paths	label:file
 layer.defaults.engine.areas.conformance.members.conformance.repo	label:file
 layer.defaults.engine.areas.conformance.name	label:file
+layer.defaults.engine.default	open:writer-unproven
 layer.defaults.engine.repos	open:writer-unproven
 layer.defaults.engines.conformance.crafts.conformance.access	label:file
 layer.defaults.engines.conformance.crafts.conformance.model	label:file

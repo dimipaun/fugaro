@@ -2,6 +2,7 @@ package localcfg
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dimipaun/fugaro/internal/config"
@@ -64,6 +65,30 @@ func TestEnginesDecodeFromTheLocalConfig(t *testing.T) {
 	}
 	if got := c.Engine; !reflect.DeepEqual(got, wantEngine) {
 		t.Errorf("engine = %+v, want %+v", got, wantEngine)
+	}
+}
+
+// TestEnginesValidatedInTheLocalConfig: the read holds both keys to
+// config.ValidateEngines, at the path the operator wrote, because a publish
+// carries this file's catalog onto the node a run reads it from — an access
+// written on a craft (D4131) and a pick naming no catalog engine are refused
+// here rather than at the node.
+func TestEnginesValidatedInTheLocalConfig(t *testing.T) {
+	for name, tc := range map[string]struct{ yaml, msg string }{
+		"an access on a craft": {
+			sample + "engines:\n  fast:\n    crafts:\n      coder: {model: vendor/model-a, access: acme-main}\n",
+			"engines.fast.crafts.coder.access",
+		},
+		"a default naming no catalog engine": {
+			sample + "engine:\n  default: fast\n",
+			"engine.default",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Parse([]byte(tc.yaml)); err == nil || !strings.Contains(err.Error(), tc.msg) {
+				t.Fatalf("err = %v, want ~%q", err, tc.msg)
+			}
+		})
 	}
 }
 

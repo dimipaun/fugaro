@@ -513,3 +513,23 @@ func settingsCommandItems(value string) []string {
 	}
 	return []string{value}
 }
+
+// settingsShardedTest reports whether the document holds a sharded test at
+// path: a sequence whose items are mappings, the shape R1 gives a sharded
+// commands.test and the one `settings set` writes no value over (R9, D3972).
+// The test is a structural one because the write holds the file's raw bytes and
+// not a decoded workflow, and because the shape is the whole question — a list
+// of lines is the list this path does write, and a scalar is the version-1
+// string it always wrote.
+func settingsShardedTest(data []byte, path []string) bool {
+	items, ok := settingsNodeIn(data, path).([]any)
+	if !ok {
+		return false
+	}
+	for _, item := range items {
+		if _, ok := item.(map[string]any); ok {
+			return true
+		}
+	}
+	return false
+}

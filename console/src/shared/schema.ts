@@ -1614,6 +1614,7 @@ export const RECORD_KEYS = [
   'changed_files',
   'owner_decisions',
   'rigor',
+  'engine',
   'artifact_count',
   'artifact_bytes',
   'task_pr',

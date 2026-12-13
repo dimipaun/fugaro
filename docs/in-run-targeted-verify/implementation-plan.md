@@ -43,6 +43,27 @@ Point, don't restate: `CLAUDE.md`. Targeted tests only. Independent components i
 - Command: `go test ./internal/cli/ -run Docs -count=1`
 - Depends on: TV2, TV3. Reviewer tier: light. Owner-run: no.
 
+### TV6: the final verify trusts a chain of passing records (D3503)
+- Acceptance: `verify.Record` gains `base_sha`, the commit `FUGARO_VERIFY_BASE` named (empty: measured from the base branch); `latestVerifiedTest` also accepts a passing clean-tree record of scope `since` (or its passing failure re-run) whose `base_sha` is itself verified by the same rule, ending at a record with no `base_sha`, every link with the same `scope_filter`; `finalVerify` runs no verify when the head already has one, and logs one line naming the records it trusted. A record written before `base_sha` existed breaks the chain, so the final verify runs.
+- Files: `internal/verify/verify.go`, `internal/runner/outcome.go`, `internal/runner/gate.go`, their tests, `schemas/` if the record has one.
+- Tests: `TestAChainOfPassingRecordsVerifiesTheCommit` (F7's run as the fixture: whole change and its re-run on A, since-A on B, no final verify on B), `TestAChainWithAFailedLinkRunsTheFinalVerify`, `TestAChainAcrossScopeFiltersRunsTheFinalVerify`, `TestARecordWithoutBaseSHABreaksTheChain`.
+- Command: `go test ./internal/verify/ ./internal/runner/ -run 'TestAChain|TestARecordWithoutBaseSHA|TestASinceRecord|TestARunEndsWith' -count=1 -timeout 30m`
+- Depends on: TV2 (merged). Reviewer tier: security (the ready decision). Owner-run: no.
+
+### TV7: the verify table says what a re-run ran (D3504)
+- Acceptance: a record with `rerun` reads "re-ran N of M" in the pull request's verify table, N `len(retried)`, M `tests`; other rows are unchanged; no record field changes. The console's run screen is its own task.
+- Files: `internal/runner/report.go`, its test.
+- Tests: `TestTheVerifyTableSaysWhatAReRunRan`.
+- Command: `go test ./internal/runner/ -run 'TestTheVerifyTable' -count=1 -timeout 30m`
+- Depends on: none. Reviewer tier: light. Owner-run: no.
+
+### TV8: a build-failure re-run frees the job's own cache first (D3505)
+- Acceptance: before rebuilding a `[build failed]` package, `scripts/verify-rerun.sh` deletes the `GOCACHE` entries written since the job started and keeps the baked ones; a re-run with no `[build failed]` ID touches nothing; the script's header and `docs/test-time/measurement.md` say why (F9).
+- Files: `scripts/verify-rerun.sh`, `scripts/verify_rerun_test.go`, `docs/test-time/measurement.md`.
+- Tests: `TestVerifyRerunFreesTheJobsOwnCacheOnABuildFailure`, `TestVerifyRerunKeepsTheCacheForATestFailure`.
+- Command: `go test ./scripts/ -run 'TestVerifyRerun' -count=1 -timeout 30m`
+- Depends on: none. Reviewer tier: standard. Owner-run: no.
+
 ## 3. Levels and critical path
 
-L0 TV1. L1 TV2, TV3. L2 TV4, TV5. Critical path TV1, TV2, TV5 (TV1, TV3, TV4 is as long). No level holds two writers of one file.
+L0 TV1. L1 TV2, TV3. L2 TV4, TV5. L3 TV6, TV7, TV8 (added 2026-12-13; the rest is merged; no two share a file). Critical path TV1, TV2, TV5 (TV1, TV3, TV4 is as long). No level holds two writers of one file.
