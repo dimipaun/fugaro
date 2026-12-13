@@ -346,16 +346,28 @@ func TestFencedCommandReachesAllowedHost(t *testing.T) {
 
 	r := egressTestRun(t, "api", []string{"registry.test"},
 		nil, jobTriple{Profile: "standard", Entry: "api"})
-	if err := r.startEgressListener(context.Background()); err != nil {
-		t.Fatalf("startEgressListener: %v", err)
+	// The listener is built and its seams set before it serves, the way E4's
+	// own tests do: the accept goroutine reads them, so a write after serve
+	// would race it. The run's own fields name the socket and list, so
+	// childFence builds the argv a real run would.
+	r.egressList = []string{"registry.test"}
+	r.egressSock = filepath.Join(r.d.StateDir, egressSocketName)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	e, err := newEgress(ctx, r.egressSock, r.egressList)
+	if err != nil {
+		t.Fatalf("newEgress: %v", err)
 	}
-	t.Cleanup(r.closeEgress)
 	// The allowed name resolves to a routable address, and the checked address
 	// is dialled to the test server.
-	r.egress.resolve = fixedResolver("192.0.2.5")
-	r.egress.dial = func(context.Context, string, string) (net.Conn, error) {
+	e.resolve = fixedResolver("192.0.2.5")
+	e.dial = func(context.Context, string, string) (net.Conn, error) {
 		return net.Dial("tcp", srv.Addr().String())
 	}
+	e.setLog(slog.New(slog.DiscardHandler))
+	e.serve()
+	r.egress = e
+	t.Cleanup(r.closeEgress)
 
 	code, stderr := runFencedChild(t, r.childFence(), "registry.test:443", "")
 	if code != 0 {
