@@ -66,8 +66,8 @@ func autoPolicyNode() *projectpolicy.Policy {
 		Version:    projectpolicy.Version,
 		AllowRepos: []string{"github/acme/app"},
 		Accounts: map[string]projectpolicy.Account{
-			"team-a": {AllowRepos: []string{"github/acme/app"}},
-			"team-b": {AllowRepos: []string{"github/acme/app"}},
+			"team-a": {AllowDataTo: []string{"github/acme/app"}},
+			"team-b": {AllowDataTo: []string{"github/acme/app"}},
 		},
 		Profiles: map[string]projectpolicy.Profile{
 			projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{
@@ -117,8 +117,8 @@ func TestAutoReviewStageNeverLeavesTheRepositorysAdmission(t *testing.T) {
 		Version:    projectpolicy.Version,
 		AllowRepos: []string{"github/acme/app"},
 		Accounts: map[string]projectpolicy.Account{
-			"team-a": {AllowRepos: []string{"github/other/repo"}},
-			"team-b": {AllowRepos: []string{"github/acme/app"}},
+			"team-a": {AllowDataTo: []string{"github/other/repo"}},
+			"team-b": {AllowDataTo: []string{"github/acme/app"}},
 		},
 		Profiles: map[string]projectpolicy.Profile{
 			projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{
@@ -322,7 +322,7 @@ func TestNoAccountWalk(t *testing.T) {
 	// And a member the account's own list leaves this repository out of is
 	// skipped, whether or not the walk would have held it.
 	foreign := newAutoFakeRun(t, false, false, &projectpolicy.Policy{Version: projectpolicy.Version,
-		Accounts: map[string]projectpolicy.Account{"team-c": {AllowRepos: []string{"github/other/repo"}}}}, "", nil)
+		Accounts: map[string]projectpolicy.Account{"team-c": {AllowDataTo: []string{"github/other/repo"}}}}, "", nil)
 	if admits, why, err := foreign.r.poolMemberAdmits(ctx, config.PoolMember{Name: "team-c",
 		Type: config.CredentialTypeClaudeOAuth}); err != nil || admits || why != poolSkipNotAdmitted {
 		t.Fatalf("a member whose account does not admit this repository: admits=%v why=%q err=%v, want the skip", admits, why, err)

@@ -827,7 +827,7 @@ func accountsAddPublishedRepos(lc *localcfg.Config, name string) ([]string, bool
 		return nil, false
 	}
 	acc, ok := members[name]
-	return acc.AllowRepos, ok
+	return acc.Reach(), ok
 }
 
 // accountsAddCommand is the command a refusal in a coding agent's session

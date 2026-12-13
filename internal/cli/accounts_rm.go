@@ -1308,7 +1308,7 @@ func accountsRmNode(ctx context.Context, lc *localcfg.Config, name string) (allo
 	if !ok {
 		return nil, false, ""
 	}
-	return acc.AllowRepos, true, ""
+	return acc.Reach(), true, ""
 }
 
 // accountsRmReport is the command's answer: one block naming what each step

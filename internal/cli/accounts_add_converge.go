@@ -149,7 +149,7 @@ func accountsAddNodeAccount(ctx context.Context, lc *localcfg.Config, name strin
 	if !ok {
 		return nil, "the node names no account " + pluginwire.Printable(name)
 	}
-	return acc.AllowRepos, ""
+	return acc.Reach(), ""
 }
 
 // accountsAddStoreSecret runs the store of step 5 and answers the version it

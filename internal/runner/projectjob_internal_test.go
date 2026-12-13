@@ -631,7 +631,7 @@ func TestCheckJobProfileResolvesAnUnnamedWorkflowByItsProvidersDefault(t *testin
 func accountsOf(repos map[string][]string) map[string]projectpolicy.Account {
 	out := make(map[string]projectpolicy.Account, len(repos))
 	for name, list := range repos {
-		out[name] = projectpolicy.Account{AllowRepos: list}
+		out[name] = projectpolicy.Account{AllowDataTo: list}
 	}
 	return out
 }

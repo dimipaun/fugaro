@@ -45,7 +45,7 @@ func TestPublishDerivesAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := publishedPolicy(t, f)
-	if got := p.Accounts["ops"].AllowRepos; len(got) != 1 || got[0] != "github/acme/app" {
+	if got := p.Accounts["ops"].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
 		t.Fatalf("accounts.ops.allow_repos = %v, want the account's own repository qualified with its repos entry's provider", got)
 	}
 	if got := p.Profiles["standard"].ClaudeAccounts; len(got) != 1 || got[0] != "ops" {
@@ -62,7 +62,7 @@ func TestPublishDerivesAccounts(t *testing.T) {
 	if _, _, err := execute(t, "project", "policy", "publish"); err != nil {
 		t.Fatal(err)
 	}
-	if got := publishedPolicy(t, f2).Accounts["spare"].AllowRepos; len(got) != 1 || got[0] != "github/acme/app" {
+	if got := publishedPolicy(t, f2).Accounts["spare"].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
 		t.Errorf("accounts.spare.allow_repos = %v, want the account's own repository: the block is the account's record, not the profiles that name it", got)
 	}
 }
@@ -83,7 +83,7 @@ func TestPublishDerivesDefaultFromProjectSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := publishedPolicy(t, f)
-	if got := p.Accounts["default"].AllowRepos; len(got) != 1 || got[0] != "github/acme/app" {
+	if got := p.Accounts["default"].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
 		t.Fatalf("accounts.default.allow_repos = %v, want the project_secrets entry's repository", got)
 	}
 }
@@ -268,7 +268,7 @@ func TestPublishAdmitsAnAccountNoProfileServes(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	p := publishedPolicy(t, f)
-	if got := p.Accounts["ops"].AllowRepos; len(got) != 1 || got[0] != "bitbucket/acme/other" {
+	if got := p.Accounts["ops"].Reach(); len(got) != 1 || got[0] != "bitbucket/acme/other" {
 		t.Fatalf("accounts.ops.allow_repos = %v, want the account's own repository (qualified by its repos entry's provider)", got)
 	}
 	// The child: the account names the repository's slug may be served by, and
@@ -325,7 +325,7 @@ func TestPublishIgnoresARepositoryEntrysAccounts(t *testing.T) {
 		t.Fatalf("publish refused a repository entry naming an account that does not cover it, and the entry is not a source any more: %v\n%s", err, out)
 	}
 	p := publishedPolicy(t, f)
-	if got := p.Accounts["ops"].AllowRepos; len(got) != 1 || got[0] != "github/acme/app" {
+	if got := p.Accounts["ops"].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
 		t.Fatalf("accounts.ops.allow_repos = %v, want the account's own repository alone: the entry that names it cannot widen its reach", got)
 	}
 	slug, err := task.Slug("bitbucket", "acme/other")
@@ -375,7 +375,7 @@ func TestUpdateDoesNotDriftOnAConfigNamingNoRepoAccounts(t *testing.T) {
 		t.Errorf("a config that names no accounts per repository drifts on %v, want nothing: the update would rewrite a node it already agrees with", membersOf(drift))
 	}
 	after := publishedPolicy(t, f)
-	if got := after.Accounts["ops"].AllowRepos; len(got) != 1 || got[0] != "github/acme/app" {
+	if got := after.Accounts["ops"].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
 		t.Errorf("accounts.ops.allow_repos = %v after the update, want the admission the node already carried", got)
 	}
 	slug, err := task.Slug("github", "acme/app")

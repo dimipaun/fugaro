@@ -47,8 +47,8 @@ func TestAccountsAddLeavesNothingToRun(t *testing.T) {
 	acc, ok := p.Accounts["team-a"]
 	if !ok {
 		t.Errorf("the published node names no account team-a: accounts = %v\nthe command printed:\n%s", slices.Sorted(maps.Keys(p.Accounts)), out)
-	} else if want := []string{"github/owner/repo-a"}; !slices.Equal(acc.AllowRepos, want) {
-		t.Errorf("the published accounts.team-a.allow_repos = %v, want %v", acc.AllowRepos, want)
+	} else if want := []string{"github/owner/repo-a"}; !slices.Equal(acc.Reach(), want) {
+		t.Errorf("the published accounts.team-a.allow_repos = %v, want %v", acc.Reach(), want)
 	}
 	// The profile the command added the name to serves it, which is what makes
 	// a job exist for it at all.
@@ -375,8 +375,8 @@ func TestAccountsAddReportNamesTheListTheAccountEndsUpWith(t *testing.T) {
 	// back is the same list the publish derived.
 	if acc, ok := r.policy(t).Accounts["team-a"]; !ok {
 		t.Errorf("the published node names no account team-a")
-	} else if want := []string{"github/owner/repo-a", "github/owner/repo-b"}; !slices.Equal(acc.AllowRepos, want) {
-		t.Errorf("the published accounts.team-a.allow_repos = %v, want %v", acc.AllowRepos, want)
+	} else if want := []string{"github/owner/repo-a", "github/owner/repo-b"}; !slices.Equal(acc.Reach(), want) {
+		t.Errorf("the published accounts.team-a.allow_repos = %v, want %v", acc.Reach(), want)
 	}
 }
 
