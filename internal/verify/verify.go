@@ -62,6 +62,23 @@ type Settings struct {
 	// as they are handed no selection at all.
 	VerifyRun      string `json:"verify_run,omitempty"`
 	VerifyPackages string `json:"verify_packages,omitempty"`
+	// Shards is the workflow's test as a list of named shards (test-shards
+	// R1). Empty for the list form, which Settings.Test carries whole. When it
+	// is set, Test is the fallback string a reader that never learns shards
+	// runs, and Run selects and runs the shards instead.
+	Shards []Shard `json:"shards,omitempty"`
+	// BaseSHA is the base branch commit the runner froze at bootstrap (R3):
+	// bootstrap resolves the merge base of the base branch's commit and the
+	// run's starting head before the agent starts, so the change a shard's
+	// when.changed matches is measured from a SHA no ref the agent writes can
+	// move. Empty when bootstrap could not resolve one, which fails closed.
+	BaseSHA string `json:"base_sha,omitempty"`
+	// ShardEnv is the launch's variables (the task's shard_env, `fugaro run
+	// --env`): a shard's when.env matches against these and only these (F9,
+	// D3973), and every shard's command is handed them (R6). Never the job's
+	// own environment, where a workflow secret's variable would make a shard
+	// always run.
+	ShardEnv map[string]string `json:"shard_env,omitempty"`
 }
 
 // WriteSettings stores settings in stateDir and prepares the records directory.
@@ -108,6 +125,15 @@ func LoadSettings(stateDir string) (Settings, error) {
 		return s, fmt.Errorf("decoding verify settings: %w", err)
 	}
 	return s, nil
+}
+
+// settingsFor is the settings a verify runs under: Options.Settings when the
+// runner hands them from memory (R8), the state directory's file otherwise.
+func settingsFor(o Options) (Settings, error) {
+	if o.Settings != nil {
+		return *o.Settings, nil
+	}
+	return LoadSettings(o.StateDir)
 }
 
 // Kind is what a verify run executes.
@@ -203,6 +229,27 @@ type Record struct {
 	// lint, which select nothing, and on a test verify whose task named no
 	// scope — every record written before the field existed.
 	ScopeFilter string `json:"scope_filter,omitempty"`
+
+	// Shards is the workflow's shards at this verify: each one, whether it ran
+	// and why (changed, env, always, picked, failed), and its own result
+	// (test-shards R5). Empty for a workflow without shards, and every record
+	// written before the field existed.
+	Shards []ShardResult `json:"shards,omitempty"`
+	// Picked is whether the agent narrowed this verify with `--shard`. Such a
+	// record ran only the shards it named, so it is never the final commit's
+	// verified test (latestVerifiedTest, F5) and is no base for a later since
+	// verify (lastPassingHead, F15).
+	Picked bool `json:"picked,omitempty"`
+	// ShardEnv is the launch's variables this verify ran under, as sorted
+	// NAME=VALUE (R5): what a shard's when.env matched and what every shard's
+	// command was handed. Empty when the launch set none.
+	ShardEnv []string `json:"shard_env,omitempty"`
+	// Runner is set by the runner, and only by the runner, when it uploads a
+	// record its own verify returned in this process (R8): readiness counts
+	// those records and never one the agent's own `fugaro verify` wrote to the
+	// state directory. verify.Run never writes it true, whatever the file it
+	// read says.
+	Runner bool `json:"runner,omitempty"`
 }
 
 // scopeFilterText names a launch's verify scope in one line for the record:
@@ -267,6 +314,22 @@ type Options struct {
 	Stdout io.Writer
 	Stderr io.Writer
 	Now    func() time.Time
+	// Pick is the agent's `fugaro verify test --shard` selection: exactly the
+	// named shards run, and the record says it was picked. Set on an
+	// intermediate verify only; a pick over --final or --rerun-failed, or over
+	// a workflow without shards, or naming a shard the workflow does not have,
+	// is refused.
+	Pick []string
+	// Settings, when set, replaces the settings file: the runner hands its
+	// final verify the settings it resolved at bootstrap from memory, so a
+	// workflow.json the agent rewrote reaches neither the test command nor the
+	// selection (R8). nil reads the file as before.
+	Settings *Settings
+	// Prev, when set, replaces the previous record the state directory holds:
+	// the runner hands its final verify and its rerun the previous record from
+	// memory, so a record file the agent wrote cannot decide what is re-run
+	// (R8). nil reads the newest test record as before.
+	Prev *Record
 }
 
 // Run executes the configured command, parses fresh reports and records the result.
@@ -274,7 +337,7 @@ type Options struct {
 // their separate pipes, so a stderr line may land a few lines from where the
 // command wrote it.
 func Run(ctx context.Context, o Options) (Record, error) {
-	s, err := LoadSettings(o.StateDir)
+	s, err := settingsFor(o)
 	if err != nil {
 		return Record{}, err
 	}
@@ -305,6 +368,12 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		case o.Rerun:
 			return Record{}, errors.New("--final does not apply to --rerun-failed")
 		}
+	}
+	if err := validatePick(o, s); err != nil {
+		return Record{}, err
+	}
+	if o.Kind == KindTest && len(s.Shards) > 0 {
+		return runSharded(ctx, o, s, repo, now, env, sha, clean)
 	}
 	// What the command is told to measure (D3501), and what the record says it
 	// ran. A build and a lint make no selection of their own: they are handed
@@ -337,7 +406,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		command = s.Test
 		switch {
 		case o.Rerun:
-			if prev, command, err = rerunCommand(o.StateDir, s, sha, clean); err != nil {
+			if prev, command, err = rerunCommand(o, s, sha, clean); err != nil {
 				return Record{}, err
 			}
 			scope, base, retried, selection = ScopeRetry, prev.HeadSHA, prev.Failed, selectionFailed
@@ -350,7 +419,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 				scope = prev.Scope
 			}
 		default:
-			if prev, retried, err = retryAfterFailure(ctx, repo, o.StateDir, s, sha); err != nil {
+			if prev, retried, err = retryAfterFailure(ctx, repo, o, s, sha); err != nil {
 				return Record{}, err
 			}
 			switch {
@@ -360,8 +429,11 @@ func Run(ctx context.Context, o Options) (Record, error) {
 				// ever answered by a record that ran the whole selection
 				// (latestVerifiedTest). prev is still read below, so a test
 				// that failed earlier and passes now is recorded flaky rather
-				// than dropped as fixed, but nothing was re-run by name.
-				scope, base, retried = ScopeRun, "", nil
+				// than dropped as fixed, but nothing was re-run by name. It is
+				// handed the base SHA bootstrap froze (D3981), so a command
+				// that reads FUGARO_VERIFY_BASE measures from a commit no ref
+				// the agent writes can move.
+				scope, base, retried = ScopeRun, s.BaseSHA, nil
 				selection = selectionWholeChange
 			case prev != nil:
 				// Between rounds, a fix round re-runs only the failures: the
@@ -500,11 +572,11 @@ func LogTail(stateDir string, n int) (string, error) {
 	return string(data), err
 }
 
-func rerunCommand(stateDir string, s Settings, sha string, clean bool) (*Record, string, error) {
+func rerunCommand(o Options, s Settings, sha string, clean bool) (*Record, string, error) {
 	if s.RerunFailed == nil {
 		return nil, "", errors.New("this repository does not configure commands.rerun_failed")
 	}
-	prev, err := lastTest(stateDir)
+	prev, err := previousTest(o)
 	if err != nil {
 		return nil, "", err
 	}
@@ -528,11 +600,11 @@ func rerunCommand(stateDir string, s Settings, sha string, clean bool) (*Record,
 // committed since it, so the verify runs the selection it always would) and a
 // repository without commands.rerun_failed (which cannot re-run a failure) are
 // all no such record.
-func retryAfterFailure(ctx context.Context, repo *gitops.Repo, stateDir string, s Settings, head string) (*Record, []string, error) {
+func retryAfterFailure(ctx context.Context, repo *gitops.Repo, o Options, s Settings, head string) (*Record, []string, error) {
 	if s.RerunFailed == nil {
 		return nil, nil, nil
 	}
-	prev, err := lastTest(stateDir)
+	prev, err := previousTest(o)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -734,8 +806,11 @@ func Records(stateDir string) ([]Record, error) {
 // measured from. A record of scope failed is skipped too: it re-ran only the
 // failures of the record it followed, not the change since that record's head,
 // so its own tree is not certified and a later verify based on it would be
-// short by the fix committed after the failure. No such record yields "", which
-// the command reads the way it reads an unset variable.
+// short by the fix committed after the failure. A picked record is skipped for
+// the same reason (F15): it ran only the shards the agent named, so shards it
+// left out would be skipped from every later verify that measured from it. No
+// such record yields "", which the command reads the way it reads an unset
+// variable.
 func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head string) (string, error) {
 	recs, err := Records(stateDir)
 	if err != nil {
@@ -743,7 +818,7 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head stri
 	}
 	for i := len(recs) - 1; i >= 0; i-- {
 		r := recs[i]
-		if r.Kind != KindTest || !r.Passed || r.Scope == ScopeFailed || r.HeadSHA == "" {
+		if r.Kind != KindTest || !r.Passed || r.Scope == ScopeFailed || r.Picked || r.HeadSHA == "" {
 			continue
 		}
 		on, err := repo.IsAncestor(ctx, r.HeadSHA, head)
@@ -799,4 +874,13 @@ func lastTest(stateDir string) (*Record, error) {
 		}
 	}
 	return nil, nil
+}
+
+// previousTest is the newest test record a verify follows: Options.Prev when
+// the runner hands it from memory (R8), the state directory's newest otherwise.
+func previousTest(o Options) (*Record, error) {
+	if o.Prev != nil {
+		return o.Prev, nil
+	}
+	return lastTest(o.StateDir)
 }
