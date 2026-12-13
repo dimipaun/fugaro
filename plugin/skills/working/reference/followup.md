@@ -21,7 +21,7 @@ A follow-up acts on two things: the instructions you pass, and the PR's comments
 - **Trusted** means the author's account ID is listed under `followup.trusted` in `fugaro.yaml` **on the base branch**, as it is when the run starts; where that file writes no list, the **project's** `followup` block applies, which the owner publishes to the policy node the run reads. A repository's own list wins whole. The copy on the PR's own branch doesn't count, so a PR can't widen its own list. On GitHub the author must also be the repository's owner, a member or a collaborator.
 - **The IDs are account IDs, not names.** On GitHub a numeric user ID (`gh api users/<login> --jq .id`). On Bitbucket an `account_id`. ["Finding an account ID for followup.trusted"](https://github.com/dimipaun/fugaro/blob/main/docs/git-providers.md#finding-an-account-id-for-followuptrusted) shows how.
 - **Check the list when it matters.** If the user expects someone's comments to count, read the base branch's list: `git fetch origin <base>`, then `git show origin/<base>:fugaro.yaml`. `<base>` is the `base_branch` the rows `fugaro runs ls --pr N --json` print (step 2); for rows from older runs without it, use `git.base_branch` in the checkout's `fugaro.yaml`. When an ID is missing, tell the user. Adding one is the user's own step — a pull request to the base branch, or the project's local config — because a trusted commenter steers an agent holding the repository's secrets. With neither the file nor the project setting one, the run acts on your instructions alone.
-- **Public repositories are refused** unless the base branch's `fugaro.yaml` sets `followup.allow_public: true`. That is the user's decision. Don't suggest it.
+- **Public repositories are refused** unless the base branch's `fugaro.yaml` or the project's `followup` block sets `followup.allow_public: true`. That is the user's decision. Don't suggest it.
 - **Fugaro's own comments** (its reports and notes) are never fed back to the agent. Neither are comments by the PR's author, which is Fugaro's own account.
 
 ## 2. Find the pull request
@@ -116,7 +116,7 @@ Some follow-ups are refused inside the cloud, after launch, and change nothing o
 
 | Reason | Meaning |
 |---|---|
-| `follow-ups on a public repository need followup.allow_public` | The repository is public. Only the user can decide to allow that, on the base branch. |
+| `follow-ups on a public repository need followup.allow_public` | The repository is public. Only the user can decide to allow that. |
 | `PR #N is merged` or `PR #N is closed` | The PR was merged or closed before the run started. Offer a new run. |
 | `branch ... no longer exists on origin` | The PR's branch was deleted. Offer a new run. |
 | `updated PR #N after this follow-up was launched` | Another follow-up got there first. Check the PR, then launch a new follow-up if something is still open. |
@@ -139,12 +139,12 @@ The report stays in the runs bucket, and `fugaro diagnose <run>` shows it. Launc
 
 ## 8. A halted PR
 
-A run can end `halted`: a cap, a kill switch or a review waiting on the owner stopped it (`fugaro runs ls` shows `halted (<reason>)`, and `fugaro diagnose <run>` names the cap or switch). A halted run pushed its work and opened a **draft** PR, so it can be followed up like any other, but only once the cause has been dealt with; otherwise the follow-up halts at its first call.
+A run can end `halted`: a cap, a kill switch or a review waiting on the owner stopped it (`fugaro runs ls` shows `halted (<reason>)`, and `fugaro diagnose <run>` names the cap or switch). A halted run pushed its work and opened a **draft** PR, so it can be followed up like any other, but only once the cause is dealt with; otherwise the follow-up halts at its first call.
 
 **`owner_decision` is the one halt that is not a cap: a person, not the code, is what comes next.** A follow-up on such a PR is refused without `--owner-ruled <text-or-file>`, the owner's ruling appended to the brief verbatim; `reference/status.md` says what is waiting and why. Ask the user for it, never write one yourself.
 
 - **Raising the cap is the user's decision, never yours.** A dollar cap is `budget.per_run_usd`, a token cap `budget.max_run_tokens`, in the project's local config (`~/.config/fugaro/projects/<project>.yaml`); the ceiling for both. A repository may commit a lower one in `fugaro.yaml` on the default branch, and only a merge there raises that. The ceiling reaches the jobs through the repository step of the converge, which the user reruns from the checkout. Say which applies, and edit neither yourself.
-- **A shared-budget halt is the owner's decision too.** `repo_daily_cap` and `global_daily_cap` live in the project's budget database: only a budget admin raises them (`fugaro budget show --repo owner/name` shows the state; you never run the owner's budget commands). A `kill_switch` means someone stopped the project or repository on purpose: do not follow up until the user says it was cleared. `budget_unavailable` means the backend was unreachable for three minutes: follow up once the user confirms it is back. `budget_token_expired` means the run waited over an hour to start: launch it again.
+- **A shared-budget halt is the owner's decision too.** `repo_daily_cap` and `global_daily_cap` live in the project's budget database: only a budget admin raises them (`fugaro budget show --repo owner/name` shows the state; you never run the owner's budget commands). A `kill_switch` means someone stopped the project or repository on purpose: do not follow up until the user says it was cleared. `budget_unavailable` means the backend was unreachable for three minutes: follow up once it is back. `budget_token_expired` means the run waited over an hour to start: launch it again.
 - **Then follow up as usual** (steps 2 to 5). The run continues from the halted run's branch; the PR stays a draft until a run ends with a passing test run and a `ship` review.
 - **A halt at bootstrap** (reason `no_cap`, `kill_switch`, `budget_token_expired`, `budget_unavailable`, or a halted follow-up that stopped before its push) opened no PR. There is nothing to follow up: after the user fixes the budget, launch a new run.
 
