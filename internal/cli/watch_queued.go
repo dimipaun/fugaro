@@ -170,15 +170,18 @@ type scanResult struct {
 	// Facts is what the run's own records say about it: the Cloud Run job its
 	// launch.json names, who started the run and the plan task it recorded —
 	// reported for every run the scan read one for, a live run's included,
-	// whose RTDB registry entry carries neither and could not be trusted with
-	// either (a launcher writes a job's environment and its own launch.json,
-	// never the job's name or the registry) — and the paused run its task names
-	// under `resumes`, which is the one of the four that is not in launch.json.
-	// Job is "" when there is no launch.json to read, and LaunchedBy too (a
-	// launch that recorded no launcher: the recovery backfill, a local run with
-	// no execution, or `fugaro logs`'s synthetic launch), PlanTask too (a
-	// launch that named no plan task) and Resumes too (every run that resumed
-	// nothing, which is nearly all of them).
+	// whose RTDB registry entry carries none of them and could not be trusted
+	// with any (a launcher writes a job's environment and its own launch.json,
+	// never the job's name or the registry) — the engine its record names, and
+	// the paused run its task names under `resumes`. The engine and `resumes`
+	// are the two that are not in launch.json: the engine is the run's own
+	// record's (watch.RunFacts.Engine), the resumer its task's. Job is "" when
+	// there is no launch.json to read, and LaunchedBy too (a launch that
+	// recorded no launcher: the recovery backfill, a local run with no
+	// execution, or `fugaro logs`'s synthetic launch), PlanTask too (a launch
+	// that named no plan task), Engine too (no record, or a record that named
+	// no engine) and Resumes too (every run that resumed nothing, which is
+	// nearly all of them).
 	Facts watch.RunFacts
 }
 
@@ -204,7 +207,13 @@ func scanRun(ctx context.Context, env *cloudEnv, slug, id string, w scanWindow, 
 	if in.Launch != nil {
 		facts.Job, facts.LaunchedBy = in.Launch.Job, in.Launch.LaunchedBy
 		facts.PlanTask = in.Launch.PlanTask
-		facts.Engine = in.Launch.Engine
+	}
+	// The engine comes from the run's own record, not its launch.json: it is
+	// the engine the run really ran under, and the value `fugaro runs ls
+	// --json` prints (watch.RunFacts.Engine). The scan reads result.json for
+	// every run it lists, a live one included, so the record is here to read.
+	if in.Record != nil && in.Record.Engine != nil {
+		facts.Engine = in.Record.Engine.Name
 	}
 	// Resumes is the one fact of the three that is not in launch.json: the
 	// task says which paused run this one was launched to pick up, and the

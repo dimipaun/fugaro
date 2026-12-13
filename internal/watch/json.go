@@ -118,12 +118,12 @@ type JSONRun struct {
 	// that needs it for a live row is the console's Live screen, and it reads
 	// the source this member carries.
 	Source string `json:"source"`
-	// Engine is the engine the run's launch.json recorded, its name alone
-	// (docs/engines, D4126; runstore.Launch.Engine, through watch.MergeFacts):
-	// the live half of the record's own `engine`, which `runs ls --json` prints
-	// from `runview.Row`. Absent rather than "-" when there is none — a run
-	// whose launcher named no engine, and one the reader has no launch.json for
-	// — because the console's engine column is blank then, not marked: the mark
+	// Engine is the engine the run ran under, its name alone (docs/engines,
+	// D4126; runstore.Record.Engine, plan task B3, through watch.MergeFacts):
+	// the live half of the record's own `engine`, which `fugaro runs ls --json`
+	// prints from `runview.Row`. Absent rather than "-" when there is none — a
+	// run that resolved no engine, and one the reader has no record for —
+	// because the console's engine column is blank then, not marked: the mark
 	// would read as an engine called "-". A name a launcher wrote, so a reader
 	// classifies it as text and never as an instruction.
 	Engine   string   `json:"engine,omitempty"`

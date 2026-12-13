@@ -49,15 +49,17 @@ type JobRef struct {
 
 // RunFacts is what a run's own records say about it that its row cannot carry
 // by itself: the job it is in (JobRef, plan task 3.5 step 2), who started it,
-// and the paused run it was launched to resume (Resumes).
+// the engine it ran under, and the paused run it was launched to resume
+// (Resumes).
 //
-// The first two travel together because they come from the same read. The watch
-// scan reads launch.json for every run it lists — live ones included — and both
-// facts are stamped onto the rows a frame draws by MergeFacts. Neither is in
-// the RTDB registry entry a live row is built from: nothing writes a job there,
-// and a launcher-writable field would not be trustworthy if something did.
-// Resumes comes from the same scan and the run's task rather than its
-// launch.json, and PausesOf is what reads it.
+// The job and the launcher travel together because they come from the same
+// read; the engine comes from the run's record, which the same scan reads for
+// every run it lists — live ones included. All of them are stamped onto the
+// rows a frame draws by MergeFacts. None is in the RTDB registry entry a live
+// row is built from: nothing writes a job there, and a launcher-writable field
+// would not be trustworthy if something did. Resumes comes from the same scan
+// and the run's task rather than its launch.json, and PausesOf is what reads
+// it.
 type RunFacts struct {
 	JobRef
 	// LaunchedBy is who started the run, as launch.json recorded it at launch:
@@ -88,17 +90,18 @@ type RunFacts struct {
 	// reads the same in watch --json and fugaro runs ls --json; never an
 	// authority: nothing decides anything by it.
 	PlanTask string
-	// Engine is the engine the run's launch.json recorded (task.Spec.Engine,
-	// else the project's own choice as the launcher resolved it — plan task
-	// T4): the name a live row shows, because the engine the run really ran
-	// under is in its record (runstore.Record.Engine, B3) and a row built from
-	// the registry entry has no record to read. "" when the reader has no
-	// launch.json for the run, or the one it has recorded none — a run whose
-	// launcher named no engine, and every launch.json written before the field
-	// existed — never a value this package invents.
+	// Engine is the engine the run ran under, its name alone (docs/engines,
+	// D4126): the run's own record (runstore.Record.Engine, plan task B3),
+	// which is the value fugaro runs ls --json prints as runview.Row.Engine and
+	// the name the console's Live table draws. A live row is built from the
+	// registry entry, which carries no engine, so the record the same scan
+	// already reads is where it comes from. "" when the reader has no record
+	// for the run, or the record carries no engine — a run that resolved none,
+	// which is every project with no catalog, and every record written before
+	// the field existed — never a value this package invents.
 	//
-	// UNTRUSTED display text a launcher wrote, sanitised by MergeFacts like the
-	// plan task beside it; never an authority: nothing decides anything by it.
+	// Sanitised by MergeFacts like the launcher beside it; never an authority:
+	// nothing decides anything by it.
 	Engine string
 	// Resumes is the paused run this run was launched to resume (task.Spec's
 	// Resumes, at the orchestrator's own launch): the run's task names it, so
