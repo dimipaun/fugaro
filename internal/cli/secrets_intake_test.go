@@ -355,7 +355,7 @@ func TestTheIntakeFamilyTakesOneLineValues(t *testing.T) {
 	if !strings.Contains(err.Error(), "spans several lines") {
 		t.Errorf("the refusal does not say what was wrong with the value: %v", err)
 	}
-	if !strings.Contains(err.Error(), "fugaro secrets set "+multilineSecret) {
+	if !strings.Contains(err.Error(), "fugaro creds set "+multilineSecret) {
 		t.Errorf("the refusal does not name the command that stores a PEM: %v", err)
 	}
 	if len(*seen) != 0 {
