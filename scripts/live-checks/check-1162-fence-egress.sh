@@ -48,9 +48,9 @@
 #                  (`gcloud storage cat`).
 #   build          the record carries a `fugaro verify build` record that
 #                  PASSED.
-#   fence-getent   the run's output carries the getent probe and nothing between
-#                  its markers. A run whose output the bucket does not hold, or
-#                  one that did not run the probe, is UNVERIFIED rather than a
+#   fence-getent   the run's transcript carries the getent probe's call and it
+#                  returned nothing. A run whose output the bucket does not hold,
+#                  or one that did not run the probe, is UNVERIFIED rather than a
 #                  pass.
 #   egress-refused the runner's log carries the refusal of the socket probe.
 #   egress-nexus   the runner's log carries no refusal for the Nexus host.
@@ -695,8 +695,9 @@ step_build() {
 }
 
 # step_run_output reads the run's own output out of the runs bucket — its report
-# and its transcripts — which is where the agent's two probes' output lands. It
-# sets OUTPUT_OK and finds whether each probe's markers are there.
+# and its transcripts — which is where the agent's two probes' calls and their
+# results land. It sets OUTPUT_OK and finds whether the socket probe's call is
+# there.
 step_run_output() {
   say "reading the run's output: report.md and the transcripts (in gs://${BUCKET}/runs/${RUN_REF}/)"
   local sources=0 transcripts=0
@@ -775,8 +776,8 @@ step_log() {
 
 # step_refused is the check's third criterion: a fenced write of
 # `metadata.google.internal:80` straight to the runner's socket was refused and
-# logged. The socket probe's markers say the write was made; the runner's log
-# says it was refused.
+# logged. The socket probe's own call in the transcript says the write was made;
+# the runner's log says it was refused.
 step_refused() {
   if [ "$SOCKET_PROBE" != yes ]; then
     fact egress-refused UNVERIFIED "the run's transcript carries no call writing '${PROBE_TARGET}' to ${SOCKET_NEEDLE}, so whether the write was refused is NOT measured: read the run's transcript and the runner's log, and record the outcome in the register's section"
