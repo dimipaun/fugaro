@@ -10268,6 +10268,7 @@
         "internal/credsvc/retired_members_test.go",
         "internal/credsvc/server.go",
         "internal/credsvc/testdata/**",
+        "internal/credsvc/testdata/tables_absent.json",
         "internal/credsvc/testdata/vertex_gemini/**",
         "internal/credsvc/testdata/vertex_gemini_stream/**",
         "internal/diagnoseagent/**",
