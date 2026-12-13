@@ -61,6 +61,55 @@ func TestShardDecode(t *testing.T) {
 	}
 }
 
+// TestShardDecodeMergedFromAnAnchor: a test: supplied through a YAML merge key
+// reaches this decoder like one the block writes itself — yaml.v3 expands
+// merges when decoding the block, where a hand walk of the block's own content
+// would see neither the key nor its shards.
+func TestShardDecodeMergedFromAnAnchor(t *testing.T) {
+	cfg, ps := Parse([]byte(`version: 2
+project: aurora
+git: { provider: github }
+workflows:
+  base: &base
+    commands:
+      build: [make]
+      test:
+        - name: cli
+          run: [bash -n cli/main.sh]
+  server:
+    <<: *base
+`))
+	if len(ps) > 0 {
+		t.Fatalf("a test merged from an anchor does not parse: %v", ps)
+	}
+	c := cfg.Workflows["server"].Commands
+	if len(c.Shards) != 1 || c.Shards[0].Name != "cli" {
+		t.Errorf("Shards = %+v, want the anchored cli shard", c.Shards)
+	}
+	if c.Test != "( bash -n cli/main.sh )" {
+		t.Errorf("Test = %q, want the anchored shard joined", c.Test)
+	}
+	// A scalar test merged in is the other shape that must survive: it is the
+	// version-1 string, read by the same walk.
+	cfg, ps = Parse([]byte(`version: 2
+project: aurora
+git: { provider: github }
+workflows:
+  base: &base
+    commands:
+      build: [make]
+      test: [make test]
+  server:
+    <<: *base
+`))
+	if len(ps) > 0 {
+		t.Fatalf("a test list merged from an anchor does not parse: %v", ps)
+	}
+	if got := cfg.Workflows["server"].Commands.Test; got != "make test" {
+		t.Errorf("Test = %q, want the anchored list joined", got)
+	}
+}
+
 // TestShardDecodeRefusesAMixedList: a test list that mixes lines and shards is
 // refused, one line naming the key (R1).
 func TestShardDecodeRefusesAMixedList(t *testing.T) {
