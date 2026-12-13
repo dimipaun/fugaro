@@ -83,20 +83,23 @@ func TestEntryRefusesEgressWithKeepNetwork(t *testing.T) {
 }
 
 // TestRelayWritesTargetLine pins the relay's half of E4's line format: the
-// socket's first line is `host:port`, and the client's own bytes follow it. The
-// runner on the far side is what enforces the list (F9).
+// socket's first line is `host:port`, the client's own bytes follow it, and the
+// runner's answer comes back — the relay carries bytes both ways and half-closes
+// each direction, so a client that shuts its write side after its request still
+// reads the answer. The runner on the far side is what enforces the list (F9).
 func TestRelayWritesTargetLine(t *testing.T) {
 	sock := filepath.Join(t.TempDir(), "egress.sock")
-	ln, err := net.Listen("unix", sock)
+	upLn, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatalf("listening on the runner's socket: %v", err)
 	}
-	defer ln.Close()
+	defer upLn.Close()
 
+	const request = "GET / HTTP/1.0\r\n\r\n"
+	const answer = "HTTP/1.0 200 OK\r\n\r\n"
 	first := make(chan string, 1)
-	rest := make(chan string, 1)
 	go func() {
-		c, err := ln.Accept()
+		c, err := upLn.Accept()
 		if err != nil {
 			return
 		}
@@ -107,16 +110,40 @@ func TestRelayWritesTargetLine(t *testing.T) {
 			return
 		}
 		first <- line
-		data, _ := io.ReadAll(r)
-		rest <- string(data)
+		// The request arrives only because the relay forwarded it and then
+		// half-closed the socket: that end-of-stream is what lets us answer.
+		if data, _ := io.ReadAll(r); string(data) == request {
+			_, _ = io.WriteString(c, answer)
+		}
 	}()
 
-	client, server := net.Pipe()
-	go func() { _ = relayConn(client, sock, "nexus.example.com:8443") }()
-	if _, err := io.WriteString(server, "GET / HTTP/1.0\r\n\r\n"); err != nil {
+	tcpLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
 		t.Fatal(err)
 	}
-	server.Close()
+	defer tcpLn.Close()
+	go func() {
+		c, err := tcpLn.Accept()
+		if err != nil {
+			return
+		}
+		_ = relayConn(c, sock, "nexus.example.com:8443")
+	}()
+
+	client, err := net.Dial("tcp", tcpLn.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if _, err := io.WriteString(client, request); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := io.ReadAll(client); string(got) != answer {
+		t.Errorf("the client read %q, want the runner's answer %q: the relay must carry bytes both ways", got, answer)
+	}
 
 	select {
 	case got := <-first:
@@ -125,13 +152,5 @@ func TestRelayWritesTargetLine(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the relay wrote no target line to the socket")
-	}
-	select {
-	case got := <-rest:
-		if got != "GET / HTTP/1.0\r\n\r\n" {
-			t.Errorf("the bytes after the target line are %q, want the client's own", got)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the relay did not copy the client's bytes to the socket")
 	}
 }

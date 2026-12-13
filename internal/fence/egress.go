@@ -7,6 +7,7 @@ import (
 	"net"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // egressHost is one distinct host of an egress list and the loopback address
@@ -85,8 +86,10 @@ func egressHostsFile(data []byte, hosts []egressHost) []byte {
 
 // relayConn sends one accepted connection to the runner's egress socket: the
 // socket's first line is the target, `host:port`, exactly as the runner's
-// listener reads it (E4, R3), and the bytes then flow both ways. The runner
-// enforces the list on the far side; the entry only relays (F9).
+// listener reads it (E4, R3), and the bytes then flow both ways. Each direction
+// is half-closed when its source ends, so a client that shuts its write side
+// after its request still reads the answer. The runner enforces the list on the
+// far side; the entry only relays (F9).
 func relayConn(conn net.Conn, socket, target string) error {
 	up, err := net.Dial("unix", socket)
 	if err != nil {
@@ -98,11 +101,25 @@ func relayConn(conn net.Conn, socket, target string) error {
 		conn.Close()
 		return fmt.Errorf("fence: egress: %w", err)
 	}
-	go func() {
-		_, _ = io.Copy(up, conn)
-		up.Close()
-	}()
-	_, _ = io.Copy(conn, up)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); copyThenCloseWrite(up, conn) }()
+	go func() { defer wg.Done(); copyThenCloseWrite(conn, up) }()
+	wg.Wait()
+	up.Close()
 	conn.Close()
 	return nil
+}
+
+// copyThenCloseWrite copies src to dst and then half-closes dst's write side, so
+// the far end sees end-of-stream while this side can still read — a full close
+// here would cut the answer off from a client that shut its own write side. A
+// connection whose type carries no half-close is closed instead.
+func copyThenCloseWrite(dst, src net.Conn) {
+	_, _ = io.Copy(dst, src)
+	if cw, ok := dst.(interface{ CloseWrite() error }); ok {
+		_ = cw.CloseWrite()
+		return
+	}
+	_ = dst.Close()
 }

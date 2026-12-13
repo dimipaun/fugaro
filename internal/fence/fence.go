@@ -7,10 +7,11 @@
 //
 // One argv prefix is the whole mechanism, so every spawn site applies it the
 // same way and one test pins its shape: `unshare -Urnpf --mount-proc` and this
-// binary's own fence entry under it. The entry gives the child the two things a
-// fresh network namespace takes away — a loopback that is up, and the backing
-// services the entry's image declares, started in a state directory of that
-// fence's own — and then runs the child as the namespace's init.
+// binary's own fence entry under it. The entry gives the child the things a
+// fresh network namespace takes away — a loopback that is up, the hosts the
+// image's egress list allows mapped to a relay on that loopback, and the
+// backing services the entry's image declares, started in a state directory of
+// that fence's own — and then runs the child as the namespace's init.
 //
 // One narrowing exists and it is named: Options.KeepNetwork leaves the network
 // namespace alone for a child that cannot do its job without one, which is
