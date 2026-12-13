@@ -12215,6 +12215,7 @@
         "internal/cli/run.go",
         "internal/cli/update_git_copies.go",
         "internal/cli/update_repos_read.go",
+        "internal/cli/update_retire_copies.go",
         "internal/cli/update_route.go",
         "internal/cli/workspace_state.go",
         "internal/cmdlog/**",
