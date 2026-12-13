@@ -35,6 +35,16 @@ func TestSecurityMdStatesTheModelAndItsLimits(t *testing.T) {
 		"credit limit",
 		"fugaro verify",
 		"followup.trusted",
+		// The project's own trust list (D4032, R15): the list a follow-up
+		// consults may be the project's, read from the owner-published policy
+		// node, and a repository's own list wins where its file writes one.
+		// Because a project list trusts its people in every repository of the
+		// project, it holds only people with write access to all of them —
+		// Bitbucket has no collaborator check, so its list is the only gate
+		// there, and GitHub's admits an organisation member who may only read.
+		"the repository's own list on the base branch where its file writes one, and otherwise the project's, read from the owner-published policy node",
+		"A project list trusts its people in every repository of the project",
+		"Bitbucket has no collaborator check, so its list is the only gate there, and GitHub's admits an organisation member who may only read",
 		"docs/design/v1.md",
 		"docs/bucket-iam/spec.md",
 		// The gap the release now ships, where the document used to say the
@@ -661,8 +671,14 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"`fugaro secrets allow` and `deny` write it, and `fugaro update` seeds it from the operator's `workflow_secrets` block, and never from a repository's own `fugaro.yaml`",
 		"A container that does not carry the intake's workflow-secret marker is refused rather than read",
 		"conditioned on the `fugaro_u_` and `fugaro_p_` prefixes",
-		"a shared project job's run, a review job, a launcher and a person are each refused",
-		"a shared job's run carries none at all",
+		"a review job, a launcher and a person are each refused",
+		// The record is the bound, not the layer (F19, R9): a run of X may
+		// fetch every name the record admits for X, whatever a layer profile
+		// declares, and the layer only chooses which of them the runner
+		// exports into the agent's environment.
+		"The record's rule is the bound",
+		"a run of repository X may fetch every name the project record admits for X",
+		"the layer only chooses which of them the runner exports",
 		"Version 1 of the call",
 		// A catalog build runs as the project's build identity, holds no
 		// secret and fetches its credential from the service's build route.
@@ -798,6 +814,11 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"A shared project job is not wired either",
 		"is deployed with no address at all",
 		"refused at the gateway rather than answered from the job's own token",
+		// The pre-B4 class claim (F23, R9): the service serves a profile
+		// job's run too, so a reader who meets either sentence believes a
+		// shared job's run is refused a workflow secret it is in fact served.
+		"a shared project job's run, a review job, a launcher and a person are each refused",
+		"a shared job's run carries none at all",
 	} {
 		if strings.Contains(flattenDoc(s), banned) {
 			t.Errorf("SECURITY.md says %q: that claim is wider than the code on this tree", banned)
