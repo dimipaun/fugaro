@@ -683,7 +683,7 @@ step_build() {
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     count=$((count + 1))
-    [ "${line#*|}" = true ] && passed=yes
+    if [ "${line#*|}" = true ]; then passed=yes; fi
   done <<<"$lines"
   if [ "$passed" = yes ]; then
     fact build PASS "the run's record carries ${count} build verify record(s) and at least one PASSED: the fenced build resolved its dependencies from the Nexus through the relay, since the fence has no other route out"
