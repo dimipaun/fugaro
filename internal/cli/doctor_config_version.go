@@ -95,9 +95,18 @@ func noticeWindowOpen(v config.Version, res versionstamp.Result) bool {
 // which leaves the notice quiet: R7 makes it wait, and the notice is advisory,
 // so it never refuses a command and reports no read of its own.
 //
+// The read is Fresh, and that is what makes `update`'s own notice possible: the
+// door guard read the stamp Fresh before the run raised it
+// (refuseUpdateBelowTheStamp), which put the pre-raise value in the cache, and
+// the stamp stage's write refreshes nothing. A cached answer here would be the
+// value from before this very run opened the window, so `update` would name no
+// repository in the run that raised the stamp — the one line the release note
+// promises. Fresh reads the node and caches what it finds, which is also the
+// value the next `doctor` or `validate` reads.
+//
 // offline builds the reader with no client, as the fence does under --offline
 // (cliBelowRequiredCheck): the answer comes from this machine's stamp cache and
-// from nowhere else.
+// from nowhere else, Fresh or not, because there is no database to read.
 func noticeStamp(ctx context.Context, lc *localcfg.Config, offline bool) versionstamp.Result {
 	if !cliHasDatabase(lc) {
 		return versionstamp.Result{}
@@ -107,7 +116,7 @@ func noticeStamp(ctx context.Context, lc *localcfg.Config, offline bool) version
 		opts = versionstamp.Options{Getenv: os.Getenv}
 	}
 	res, err := newStampSource(opts).Required(ctx, versionstamp.Query{
-		URL: lc.Budget.RTDBURL, NoAuth: lc.Endpoints.NoAuth, Now: budgetNow()})
+		URL: lc.Budget.RTDBURL, NoAuth: lc.Endpoints.NoAuth, Fresh: true, Now: budgetNow()})
 	if err != nil {
 		return versionstamp.Result{}
 	}

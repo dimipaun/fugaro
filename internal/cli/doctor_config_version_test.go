@@ -128,6 +128,45 @@ func TestConfigVersionNoticeWaitsForStamp(t *testing.T) {
 	}
 }
 
+// TestNoticeReadsPastTheStampTheDoorGuardCached: the update's own notice is not
+// answered by the value the door guard's Fresh read cached before this run
+// raised the stamp (R7). The cache here is the real one — the real source, the
+// real cache file — because the fake the other tests replace the seam with
+// bypasses it, which is exactly why they never saw this: warm the cache with the
+// pre-raise value as the door guard does, raise the node as the stage does, and
+// the notice must see the raise rather than the entry from before it.
+func TestNoticeReadsPastTheStampTheDoorGuardCached(t *testing.T) {
+	_, db := doctorPolicyRig(t, doctorPolicy(nil), "")
+	lc := &localcfg.Config{Name: "aurora", Budget: &localcfg.Budget{RTDBURL: db.URL},
+		Endpoints: localcfg.Endpoints{NoAuth: true}}
+	seedStamp(t, db, "0.39.2")
+	// The door guard's read, verbatim: Fresh, so it writes the pre-raise stamp
+	// into the cache the notice then reads. Now is the clock the notice reads
+	// with, so the entry is young enough to answer it — the whole point.
+	now := budgetNow()
+	src := newStampSource(versionstamp.Options{Open: stampOpen})
+	if _, err := src.Required(t.Context(), versionstamp.Query{
+		URL: db.URL, NoAuth: true, Fresh: true, Now: now}); err != nil {
+		t.Fatal(err)
+	}
+	// The cache now holds the pre-raise value and answers a read with it: that
+	// is the state the notice would be misled by without the fix.
+	if got, err := src.Required(t.Context(), versionstamp.Query{
+		URL: db.URL, NoAuth: true, Now: now}); err != nil || got.Origin != versionstamp.OriginCache {
+		t.Fatalf("the door guard's read left no cache entry to be misread: %+v err=%v", got, err)
+	}
+	// The stamp stage's write: the node is raised to this release, and nothing
+	// refreshes the cache.
+	seedStamp(t, db, v1Deprecation())
+
+	res := noticeStamp(t.Context(), lc, false)
+	dep, _ := deprecatedVersion(1)
+	if !noticeWindowOpen(dep, res) {
+		t.Fatalf("the notice reads the stamp the door guard cached (%s, origin %s) instead of the one this run raised: `update` names no repository in the run that opened the window",
+			res.Stamp.Min, res.Origin)
+	}
+}
+
 // TestDoctorNamesDeprecatedVersion: a repository whose default branch is written
 // at version 1 earns one row from doctor naming the file and the version, with
 // the migration as its fix — and a version-2 file, which is current, earns none.
