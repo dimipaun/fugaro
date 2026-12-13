@@ -544,6 +544,9 @@ func yamlRow(s config.ScopeRow) Row {
 	if sharedWithLocal[s.Key] {
 		r.Layers = append(r.Layers, LayerLocal, LayerShared)
 	}
+	if localAndPolicy[s.Key] {
+		r.Layers = append(r.Layers, LayerLocal, LayerPolicy)
+	}
 	if r.Merge == "" {
 		r.Merge = Replace
 	}
@@ -2172,6 +2175,21 @@ var sharedWithLocal = map[string]bool{
 	"budget.mode":           true,
 	"budget.per_run_usd":    true,
 	"budget.allowed_models": true,
+}
+
+// localAndPolicy are the keys a run gets from this machine's local config as
+// well as from fugaro.yaml and the project's published node, and never from the
+// shared config (R3 of docs/project-wide-repo-keys): the follow-up block decides
+// whose comments steer a run that holds the job's credentials, so it is the
+// owner's own decision in the local file, published to the node a run reads, and
+// a launcher-writable shared file may not carry it (A1). The two layers are
+// declared here for the write, which accepts `--layer local` and owes the
+// publish that carries it to the node (apply.WriteSteps, internal/settings/
+// steps.go), and for the read, which shows the node's value rather than the
+// file's (internal/cli/settings_cloud.go).
+var localAndPolicy = map[string]bool{
+	"followup.trusted":      true,
+	"followup.allow_public": true,
 }
 
 // Sorted reports whether the table is in key order, which the read relies on
