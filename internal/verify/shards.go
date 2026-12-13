@@ -427,7 +427,15 @@ func executeShards(ctx context.Context, o Options, s Settings, now func() time.T
 	if !anyRan {
 		rec.Selection = selectionNone
 	} else if casesTotal == 0 {
-		rec.Warning = noReportsWarning(s)
+		// A shard that ran and left no report is warned about exactly as the
+		// unsharded path warns, sentences spelled out in both because
+		// internal/cli's docs test reads them from verify.go and the console's
+		// scrub mirrors them.
+		if s.ReportsDeclared {
+			rec.Warning = "no JUnit reports found under " + strings.Join(s.Reports, ", ")
+		} else {
+			rec.Warning = "this workflow declares no test report paths, so the record carries no test counts"
+		}
 	}
 	rec.DurationS = now().Sub(start).Seconds()
 	if err := writeRecord(o.StateDir, &rec); err != nil {
