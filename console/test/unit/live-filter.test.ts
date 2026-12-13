@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-Fugaro-Subscription
 // See console/LICENSE.md for the terms.
 // The Live screen's filters and sorting (console-fixes-dec FL7, D3706). The
-// module under test holds the *choice* -- which statuses, launchers, recipes
-// and repositories a person has narrowed the run list to, and which column it
-// is sorted by -- and this file pins the two things it promises: a filter can
-// only remove rows (a union inside a field, an intersection across fields), and
-// `watch`'s own order is the default and is not recoverable here, because no row
-// carries the start stamp a re-sort would need.
+// module under test holds the *choice* -- which statuses, launchers, recipes,
+// engines and repositories a person has narrowed the run list to, and which
+// column it is sorted by -- and this file pins the two things it promises: a
+// filter can only remove rows (a union inside a field, an intersection across
+// fields), and `watch`'s own order is the default and is not recoverable here,
+// because no row carries the start stamp a re-sort would need.
 
 import { beforeEach, describe, expect, it } from 'vitest'
 
@@ -54,6 +54,7 @@ function row(over: Partial<LiveRunRow> & { readonly run: string }): LiveRunRow {
     verify: '',
     models: 'opus',
     recipe: null,
+    engine: null,
     auth: '',
     workflow: null,
     requestedBy: null,
@@ -165,6 +166,21 @@ describe('a Live filter narrows the run list', () => {
     expect(filterLiveRuns([RUNNING], filter)).toEqual([])
   })
 
+  it('an engine chip keeps the rows of that engine and drops one with none', () => {
+    // The task's red step (engines T10): `engine` is a filter field, so a chip
+    // narrows by the engine the run ran under (`JSONRun.Engine`, the name the
+    // run's `launch.json` recorded).
+    const pro = row({ run: '20261205-000000-dddd', engine: 'fugaro-pro' })
+    const critical = row({ run: '20261205-000000-eeee', engine: 'fugaro-critical' })
+    const filter = toggleLiveFilter(LIVE_FILTER_NONE, 'engine', 'fugaro-pro')
+    expect(filterLiveRuns([RUNNING, pro, critical], filter).map((one) => one.run)).toEqual([pro.run])
+  })
+
+  it('a run with no engine is never matched by an engine chip', () => {
+    const filter = toggleLiveFilter(LIVE_FILTER_NONE, 'engine', 'fugaro-pro')
+    expect(filterLiveRuns([RUNNING], filter)).toEqual([])
+  })
+
   it('a second toggle of the same value turns it off, and clear empties a field or all of them', () => {
     const on = toggleLiveFilter(LIVE_FILTER_NONE, 'status', 'running')
     expect(liveFilterHas(on, 'status', 'running')).toBe(true)
@@ -194,16 +210,18 @@ describe('the chips are built from the whole list, never the narrowed one', () =
   })
 
   it('draws the console\'s own word for a status and the value itself for the rest', () => {
-    const ana = row({ run: '20261205-000000-aaaa', launchedBy: 'ana@example.invalid' })
+    const ana = row({ run: '20261205-000000-aaaa', launchedBy: 'ana@example.invalid', engine: 'fugaro-pro' })
     const choices = liveFilterChoices([RUNNING, ana], LIVE_FILTER_NONE)
     const status = choices.find((choice) => choice.field === 'status' && choice.value === 'running')
     expect(status?.label).toBe('running')
     const launcher = choices.find((choice) => choice.field === 'launcher')
     expect(launcher?.label).toBe('ana@example.invalid')
+    const engine = choices.find((choice) => choice.field === 'engine')
+    expect(engine?.label).toBe('fugaro-pro')
   })
 
-  it('names the four fields in drawing order', () => {
-    expect(LIVE_FILTER_FIELDS).toEqual(['status', 'launcher', 'recipe', 'repo'])
+  it('names the five fields in drawing order', () => {
+    expect(LIVE_FILTER_FIELDS).toEqual(['status', 'launcher', 'recipe', 'engine', 'repo'])
   })
 })
 
@@ -343,7 +361,7 @@ describe('the chip bar draws the session’s choice', () => {
 
 // A guard so the table's column list and this file cannot drift: every column
 // the plan names for FL7 is one the module recognises.
-const COLUMNS: readonly LiveSortColumn[] = ['run', 'task', 'pipeline', 'coder', 'cost', 'elapsed', 'by', 'status', 'repos']
+const COLUMNS: readonly LiveSortColumn[] = ['run', 'task', 'pipeline', 'coder', 'engine', 'cost', 'elapsed', 'by', 'status', 'repos']
 describe('every sort column is one the module knows', () => {
   it('recognises each', () => {
     for (const column of COLUMNS) expect(isLiveSortColumn(column)).toBe(true)

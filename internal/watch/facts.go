@@ -88,6 +88,18 @@ type RunFacts struct {
 	// reads the same in watch --json and fugaro runs ls --json; never an
 	// authority: nothing decides anything by it.
 	PlanTask string
+	// Engine is the engine the run's launch.json recorded (task.Spec.Engine,
+	// else the project's own choice as the launcher resolved it — plan task
+	// T4): the name a live row shows, because the engine the run really ran
+	// under is in its record (runstore.Record.Engine, B3) and a row built from
+	// the registry entry has no record to read. "" when the reader has no
+	// launch.json for the run, or the one it has recorded none — a run whose
+	// launcher named no engine, and every launch.json written before the field
+	// existed — never a value this package invents.
+	//
+	// UNTRUSTED display text a launcher wrote, sanitised by MergeFacts like the
+	// plan task beside it; never an authority: nothing decides anything by it.
+	Engine string
 	// Resumes is the paused run this run was launched to resume (task.Spec's
 	// Resumes, at the orchestrator's own launch): the run's task names it, so
 	// it is not in the launch.json the two facts above come from and it is
@@ -130,6 +142,7 @@ func MergeFacts(v View, facts Facts) View {
 				rows[j].Job, rows[j].Profile = clean(f.Job), clean(f.Profile)
 				rows[j].Provider, rows[j].Account = clean(f.Provider), clean(f.Account)
 				rows[j].LaunchedBy = safetext.Field(f.LaunchedBy)
+				rows[j].Engine = clean(f.Engine)
 				rows[j].PlanTask = ""
 				if task.PlanTaskProblem(f.PlanTask) == "" {
 					rows[j].PlanTask = safetext.Field(f.PlanTask)

@@ -204,6 +204,7 @@ func scanRun(ctx context.Context, env *cloudEnv, slug, id string, w scanWindow, 
 	if in.Launch != nil {
 		facts.Job, facts.LaunchedBy = in.Launch.Job, in.Launch.LaunchedBy
 		facts.PlanTask = in.Launch.PlanTask
+		facts.Engine = in.Launch.Engine
 	}
 	// Resumes is the one fact of the three that is not in launch.json: the
 	// task says which paused run this one was launched to pick up, and the

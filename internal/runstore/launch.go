@@ -36,6 +36,21 @@ type Launch struct {
 	// an id that fails it) and never an authorization input (the plan's
 	// constraint C3).
 	PlanTask string `json:"plan_task,omitempty"`
+	// Engine is the engine the launch ran under, its name alone (docs/engines,
+	// D4126): task.Spec.Engine when the launcher named one, else the project's
+	// own choice as the launcher resolved it — the launcher resolves it so its
+	// own model checks judge what the run will use (plan task T4), and the
+	// runner reaches the same name at bootstrap. It is what a live row shows:
+	// the run's record carries the engine it really ran under (B3), and a row
+	// built from the registry entry has no record to read, so `fugaro watch`
+	// takes the launch's.
+	//
+	// Additive and optional, and Version stays 1, for PlanTask's reason above:
+	// this file's readers ignore a field they do not know, and every launch.json
+	// written before it reads back with none. Untrusted display text a launcher
+	// wrote, sanitised for display by watch.MergeFacts, and never an authority:
+	// no policy, admission or budget rule reads it.
+	Engine string `json:"engine,omitempty"`
 }
 
 // WriteLaunch stores launch.json once; a second write returns ErrExists.

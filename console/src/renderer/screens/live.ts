@@ -755,6 +755,12 @@ export interface LiveRunRow {
   /** the run's recipe when it is not the default; `null` when the CLI left it
    * out, which is not the same as an empty one */
   readonly recipe: string | null
+  /** the engine the run ran under, its name alone (docs/engines D4126), `null`
+   * when the document carries none -- a run whose launch recorded no engine,
+   * which is every project with no catalog and every launch written before the
+   * field existed. The ENGINE column draws it, blank for `null`, and the engine
+   * filter narrows by it. */
+  readonly engine: string | null
   readonly auth: string
   readonly workflow: string | null
   readonly requestedBy: string | null
@@ -1148,6 +1154,7 @@ function rowOf(run: RunView, rigor: ReadonlyMap<string, RigorView>, killed: bool
     verify: run.verify,
     models: run.models,
     recipe: run.recipe === '' ? null : run.recipe,
+    engine: run.engine === '' ? null : run.engine,
     auth: run.auth,
     workflow: run.workflow === '' ? null : run.workflow,
     requestedBy: run.requestedBy === '' ? null : run.requestedBy,
@@ -2227,14 +2234,15 @@ function statusCell(factory: ScreenFactory, row: LiveRunRow, state: RunState): S
 /**
  * runRow draws one run of a repository, as one row of its table.
  *
- * **Eight columns, and the row is the door.** The RUN cell carries
+ * **Ten columns, and the row is the door.** The RUN cell carries
  * `live-run-id` with `data-run-id` on it, which is what `entry.ts`'s `wireRuns`
  * opens Run detail from -- the attribute, so a run ID the sanitizer refused
  * opens nothing and the four characters a person reads are never handed to a
  * command (`putRunId`). The rest is the design's table: the title (with the
  * rigor chip beside it), the pipeline, the two models the feed recorded, the
- * spend, the age as a duration, the BY cell `watch` prints a launcher in
- * (D1704), and the state with its flags.
+ * engine that set them (D4126), the spend, the age as a duration, the BY cell
+ * `watch` prints a launcher in (D1704), the state with its flags, and the
+ * repositories.
  *
  * `ending` is the cell's own text, and `runTable` computed it over **the rows of
  * this table**: the collision rule is a property of the display, and a row drawn
@@ -2264,6 +2272,8 @@ function runRow(factory: ScreenFactory, row: LiveRunRow, ending: string): Screen
 
   const actors = cell(element, factory, 'td', 'live-run-coder')
   putActor(cell(actors, factory, 'span', 'live-run-models'), row.models, 'runs[].models')
+
+  element.append(engineCell(factory, row))
 
   numberCell(element, factory, 'td', row.spend, 'usd', 'live-run-spend')
   // The age is a **span**, not a count of seconds: `duration` is the unit a
@@ -2337,6 +2347,26 @@ function byCell(factory: ScreenFactory, row: LiveRunRow): ScreenElement {
   return element
 }
 
+/**
+ * engineCell draws the ENGINE column: the engine the run ran under, its name
+ * alone (docs/engines, D4126), between the models it sets and the spend.
+ *
+ * **The cell is always there and the value is not**, exactly as the BY column
+ * beside it: a row whose document carries no engine still draws the column's
+ * `td`, with **no element inside it** -- an empty cell is the truth about an
+ * engine nobody recorded, where a `-` would read as an engine by that name. The
+ * name goes through `putText` in the `label` class (`WIRE_TEXT_CLASSES`), so a
+ * name the sanitizer refuses draws the console's own mark rather than the
+ * refused text.
+ */
+function engineCell(factory: ScreenFactory, row: LiveRunRow): ScreenElement {
+  const element = make(factory, 'td', 'live-run-engine')
+  if (row.engine !== null) {
+    putText(cell(element, factory, 'span', 'live-run-engine-name'), row.engine, 'label', 'runs[].engine')
+  }
+  return element
+}
+
 /** RUN_DOT is the separator the pipeline's text line is written with, once, so
  * the two dots are the same character rather than two that look alike. */
 const RUN_DOT = '·'
@@ -2350,12 +2380,14 @@ const RUN_ROUND_WORD = 'round'
  * colour-only state the design forbids. */
 const RUN_PIP = '●'
 
-/** runTableHead draws the table's nine column headings: the design's seven,
- * plus the BY column the live tab follows `watch` in (D1704) and the REPOS
- * column the flat list adds (D3705). The first eight sit where `watch` prints
- * them -- after the elapsed time and before the run's state, the same order as
+/** runTableHead draws the table's ten column headings: the design's seven,
+ * plus the BY column the live tab follows `watch` in (D1704), the REPOS column
+ * the flat list adds (D3705) and the ENGINE column the engines release adds
+ * (D4126). The first seven sit where `watch` prints them -- after the elapsed
+ * time and before the run's state, the same order as
  * `RUN TITLE STAGE ROUND AGE SPENT BY FLAGS` -- so a reader moving between the
- * two tables finds the columns in one order; REPOS is last. */
+ * two tables finds the columns in one order; ENGINE sits beside the two models
+ * it sets, and REPOS is last. */
 function runTableHead(factory: ScreenFactory, sort: LiveSort | null): ScreenElement {
   const head = make(factory, 'thead')
   const row = cell(head, factory, 'tr')
@@ -2363,6 +2395,10 @@ function runTableHead(factory: ScreenFactory, sort: LiveSort | null): ScreenElem
   headCell(row, factory, 'task', sort)
   headCell(row, factory, 'pipeline', sort)
   headCell(row, factory, 'coder', sort)
+  // The ENGINE column sits right after the models it sets (D4126): the named
+  // block of crafts is what chose those two model IDs, so a reader sees the
+  // engine and the pair it produced together.
+  headCell(row, factory, 'engine', sort)
   headCell(row, factory, 'cost', sort)
   headCell(row, factory, 'elapsed', sort)
   headCell(row, factory, 'by', sort)
@@ -2390,6 +2426,7 @@ function headCell(parent: ScreenElement, factory: ScreenFactory, column: LiveSor
   else if (column === 'task') literal(th, 'TASK')
   else if (column === 'pipeline') literal(th, 'PIPELINE')
   else if (column === 'coder') literal(th, 'CODER / REVIEWER')
+  else if (column === 'engine') literal(th, 'ENGINE')
   else if (column === 'cost') literal(th, 'COST')
   else if (column === 'elapsed') literal(th, 'ELAPSED')
   else if (column === 'by') literal(th, 'BY')

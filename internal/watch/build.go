@@ -257,6 +257,19 @@ type RunRow struct {
 	// every other bucket-derived string; nothing decides anything by it, and
 	// it is never joined into a path.
 	PlanTask string
+	// Engine is the engine the run's launch.json recorded (task.Spec.Engine,
+	// else the project's own choice as the launcher resolved it — docs/engines,
+	// D4126, plan task T4): the name a live row shows, since the engine the run
+	// really ran under is in its record (runstore.Record.Engine, B3) and this
+	// row is built from the registry entry, which carries none. It comes from
+	// the same read as PlanTask (MergeFacts), and like it is "" for a run the
+	// reader has no launch.json for and for one whose launch.json recorded
+	// none. An absent value means "not recorded", never "no engine": a run
+	// under a project with no catalog has none to record.
+	//
+	// It is untrusted text a launcher wrote, sanitised by MergeFacts like every
+	// other bucket-derived string; nothing decides anything by it.
+	Engine string
 
 	// Credential is the name — never the value — of the credential the run's
 	// cascade is spending on, as the run itself reported it
