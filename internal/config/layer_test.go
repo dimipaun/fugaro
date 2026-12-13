@@ -263,6 +263,53 @@ func TestPlanningDecouplingRepoOverridesProject(t *testing.T) {
 	}
 }
 
+// TestLayerV1UnderRepoV2Resolves: R3's version rule is checked on each file's
+// own tree, before the merge (F9), so a version-1 layer's string commands merge
+// under a version-2 repository file whose own workflows carry no command and
+// take the profile's.
+func TestLayerV1UnderRepoV2Resolves(t *testing.T) {
+	l := mustLayer(t, layerV1)
+	repo := `version: 2
+project: acme
+gcp_project: acme-fugaro
+git: { provider: github }
+workflows:
+  server:
+    profile: svc
+`
+	cfg, _, ps := Resolve([]byte(repo), l)
+	if len(ps) > 0 {
+		t.Fatalf("a version-1 layer under a version-2 file does not resolve: %v", ps)
+	}
+	c := cfg.Workflows["server"].Commands
+	if c.Build != "make" || c.Test != "make test" {
+		t.Errorf("commands = %+v, want the version-1 layer's strings", c)
+	}
+}
+
+// TestLayerV2UnderRepoV1Resolves is TestLayerV1UnderRepoV2Resolves the other way
+// round: a version-2 layer's command lists merge under a version-1 repository
+// file, and neither file's version is judged against the other's (F9, R3).
+func TestLayerV2UnderRepoV1Resolves(t *testing.T) {
+	l := mustLayer(t, layerV2)
+	repo := `version: 1
+project: acme
+gcp_project: acme-fugaro
+git: { provider: github }
+workflows:
+  server:
+    profile: svc
+`
+	cfg, _, ps := Resolve([]byte(repo), l)
+	if len(ps) > 0 {
+		t.Fatalf("a version-2 layer under a version-1 file does not resolve: %v", ps)
+	}
+	c := cfg.Workflows["server"].Commands
+	if c.Build != "make" || !strings.Contains(c.Test, "eval 'make test'") {
+		t.Errorf("commands = %+v, want the version-2 layer's lists joined", c)
+	}
+}
+
 // TestCheckoutProfileCorpusOneReason reads each checkout-related
 // testdata/project-layer/invalid fixture from disk and pins that it fails
 // for exactly the one reason it exists to exercise: a schema corpus gap
@@ -440,7 +487,7 @@ func TestParseProjectLayerRefusesMore(t *testing.T) {
 		{"a tab in a comment after a block scalar", layerHead + "profiles:\n  p:\n    commands:\n      build: |\n        a\n      test: x\n# z\ty\n", "line 10: holds a control or invisible formatting character (in a comment or directive)"},
 		{"a tab in a %TAG directive", "%TAG !e!\ttag:x,2002:\n---\n" + layerHead + "profiles: {}\n", "line 1: holds a control or invisible formatting character (in a comment or directive)"},
 		// validateLayer
-		{"a version", "version: 2\nproject: acme\ngcp_project: acme-fugaro\n", "version: must be 1"},
+		{"a version above the newest", "version: 3\nproject: acme\ngcp_project: acme-fugaro\n", "version: must be 1 or 2"},
 		{"a project name", "version: 1\nproject: Acme_1\ngcp_project: acme-fugaro\n", "project: must be a project name"},
 		{"a gcp project", "version: 1\nproject: acme\ngcp_project: X\n", "gcp_project: must be a GCP project ID"},
 		{"a provider", layerHead + "defaults: {git: {provider: gitlab-ish}}\n", "defaults.git.provider: must be one of"},

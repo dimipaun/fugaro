@@ -864,7 +864,7 @@ func TestSettingsWithALayerFileThatDoesNotParseSaysSo(t *testing.T) {
 	if src.Status != unreadState("the local layer file is not a layer this Fugaro reads") {
 		t.Errorf("the project source is %q, want the read's own reason for a file it does not read", src.Status)
 	}
-	for _, want := range []string{path, "version: must be 1"} {
+	for _, want := range []string{path, "version: must be 1 or 2"} {
 		if !strings.Contains(src.Note, want) {
 			t.Errorf("the project source's note does not carry %q: %s", want, src.Note)
 		}

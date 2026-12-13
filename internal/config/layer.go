@@ -795,6 +795,15 @@ func ParseProjectLayer(data []byte, a LayerAnchor) (*ProjectLayer, []Problem) {
 	if len(ps) > 0 {
 		return nil, ps
 	}
+	// R3's rule is the layer's own, judged on its tree before the decode (F9):
+	// a version-2 layer refuses a string in a profile's six command keys and a
+	// version-1 layer refuses a list there. An unsupported version is left to
+	// validateLayer, which refuses it once.
+	if v, ok := VersionOf(data); ok && layerVersionSupported(v) {
+		if ps := layerCommandShapeProblems(doc.Content[0], v); len(ps) > 0 {
+			return nil, ps
+		}
+	}
 	var l ProjectLayer
 	strict := yaml.NewDecoder(bytes.NewReader(data))
 	strict.KnownFields(true)
@@ -825,6 +834,39 @@ func ParseProjectLayer(data []byte, a LayerAnchor) (*ProjectLayer, []Problem) {
 	}
 	l.Raw, l.SHA256, l.tree = slices.Clone(data), LayerSum(data), tree
 	return &l, nil
+}
+
+// layerVersionSupported is whether this release reads a project layer at
+// version v: 1, whose profile commands are strings, or 2, whose are lists (R4).
+// The layer carries its own version and has no conversion chain (F1), so this
+// is not fugaro.yaml's SupportedVersions, and it is the one place the layer's
+// support is recorded.
+func layerVersionSupported(v int) bool { return v == 1 || v == 2 }
+
+// layerCommandShapeProblems is R3's rule on the project layer's own tree (F9):
+// a version-2 layer refuses a string in a profile's six command keys, and a
+// version-1 layer refuses a list there, naming version: 2. It walks the
+// layer's profiles and reuses commandShapeProblems, the repository file's own
+// six-key rule (commands.go), so one rule judges both documents — and, like
+// the repository's, it is checked on each file's own tree before any merge,
+// never in the decoder, which accepts both shapes (F9, R3).
+func layerCommandShapeProblems(root *yaml.Node, version int) []Problem {
+	prs := mappingValue(root, "profiles")
+	if prs == nil {
+		return nil
+	}
+	if prs = deref(prs); prs.Kind != yaml.MappingNode {
+		return nil
+	}
+	var ps []Problem
+	for i := 0; i+1 < len(prs.Content); i += 2 {
+		name, p := deref(prs.Content[i]), deref(prs.Content[i+1])
+		if p.Kind != yaml.MappingNode {
+			continue
+		}
+		ps = append(ps, commandShapeProblems("profiles."+showKey(name.Value)+".commands", mappingValue(p, "commands"), version)...)
+	}
+	return ps
 }
 
 // safeProblems is yamlProblems with every message through showKey: yaml.v3
@@ -1093,8 +1135,8 @@ func validateLayer(l *ProjectLayer, a LayerAnchor) []Problem {
 	add := func(path, format string, args ...any) {
 		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
 	}
-	if l.Version != 1 {
-		add("version", "must be 1")
+	if !layerVersionSupported(l.Version) {
+		add("version", "must be 1 or 2")
 	}
 	switch {
 	case !ProjectNameRE.MatchString(l.Project):
