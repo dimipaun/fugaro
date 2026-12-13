@@ -223,3 +223,16 @@ func TestUpdateGitRetireOwedRow(t *testing.T) {
 		t.Error("the note names the retirement with nothing to retire")
 	}
 }
+
+// A session deletes nothing, so the in-flight note must not name a delete.
+func TestUpdateGitRetireOwedRowIsFalseInASession(t *testing.T) {
+	for _, marker := range []string{agentenv.Markers[0], managedFlagRunMarkers[0]} {
+		h := newGitCopyRig(t, []byte(config.BitbucketSecret+": "+credsValue(t, "held")+"\n"), "")
+		h.sm.Seed(gcp.ProjectSecretID(initProjectName, config.BitbucketSecret), gitRetireProjectLabels(config.BitbucketSecret), []byte(credsValue(t, "held")))
+		h.sm.AllowAccess()
+		t.Setenv(marker, "1")
+		if h.eng.gitRetireOwed(context.Background()) {
+			t.Errorf("the note names the retirement under %s", marker)
+		}
+	}
+}
