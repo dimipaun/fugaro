@@ -525,9 +525,6 @@ func TestUpdateWalkEnrolsTheAdmittedRepo(t *testing.T) {
 	if !slices.Contains(entry.Workflows, "app") {
 		t.Errorf("%s's entry holds workflows %v, want the default branch's app", repo, entry.Workflows)
 	}
-	if entry.ProviderKeysServed != nil || entry.StageAccountServed != nil {
-		t.Errorf("%s's entry carries a per-repository served fact, want none: the walk writes neither (D3932)", repo)
-	}
 }
 
 // TestRetiredRootKeepsSecretContainers: M1 (D2313) under the walk. The

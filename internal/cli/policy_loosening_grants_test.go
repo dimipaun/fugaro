@@ -99,6 +99,64 @@ func TestGrantMembersAreLoosening(t *testing.T) {
 	}
 }
 
+// TestFollowupWideningKeepsItsTypedName: a widened follow-up trust is a
+// loosening and not a grant, so neither waiver covers it — not grantOnly's,
+// which is every door's, and not accountChoiceOnly's, which is the door the
+// owner typed at their own terminal. Both doors therefore reach
+// confirmTypedStrict with the widening (init_policy_migrate.go), which asks the
+// project's name at a terminal and refuses a run with none.
+//
+// The last case is the control the other three are read against: a craft grant
+// alone is still waived, so a guard that stopped waiving anything fails here.
+func TestFollowupWideningKeepsItsTypedName(t *testing.T) {
+	budget := projectpolicy.Budget{Mode: policy.ModeEnforce, PerRunUSD: 5}
+	none := &projectpolicy.Policy{Budget: budget}
+	trust := func(f config.Followup) *projectpolicy.Policy {
+		return &projectpolicy.Policy{Budget: budget, Followup: &f}
+	}
+	for _, tc := range []struct {
+		name                         string
+		old, new                     *projectpolicy.Policy
+		grantOnly, accountChoiceOnly bool
+	}{
+		{
+			name: "the member created",
+			old:  none,
+			new:  trust(config.Followup{Trusted: []string{followupLocalTrusted}}),
+		},
+		{
+			name: "an entry added",
+			old:  trust(config.Followup{Trusted: []string{followupLocalTrusted}}),
+			new:  trust(config.Followup{Trusted: []string{followupLocalTrusted, "100000002"}}),
+		},
+		{
+			name: "public turned on",
+			old:  trust(config.Followup{Trusted: []string{followupLocalTrusted}}),
+			new:  trust(config.Followup{Trusted: []string{followupLocalTrusted}, AllowPublic: true}),
+		},
+		{
+			name:      "a craft grant alone is still waived",
+			old:       none,
+			new:       &projectpolicy.Policy{Budget: budget, ModelGrades: &config.ModelGrades{Strong: &config.Craft{Model: "claude-opus-5-5", Access: "acme-pool"}}},
+			grantOnly: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &policyMigration{node: tc.old, pub: &policyPublish{pol: tc.new}}
+			loosening := m.loosening()
+			if len(loosening) == 0 {
+				t.Fatalf("nothing loosens, so no waiver is ever asked and the case proves nothing")
+			}
+			if got := m.grantOnly(loosening); got != tc.grantOnly {
+				t.Errorf("grantOnly() = %v, want %v: %+v", got, tc.grantOnly, loosening)
+			}
+			if got := m.accountChoiceOnly(loosening); got != tc.accountChoiceOnly {
+				t.Errorf("accountChoiceOnly() = %v, want %v: %+v", got, tc.accountChoiceOnly, loosening)
+			}
+		})
+	}
+}
+
 // TestCeilingRaisedWithAGrantKeepsItsTypedName: the waiver a grant gets is the
 // grant and nothing else (D1542, D1552, F24). A publish that raises the
 // project's ceiling in the same breath keeps the typed name D846 reserves for

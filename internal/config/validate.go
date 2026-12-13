@@ -283,6 +283,7 @@ func Validate(c *Config) []Problem {
 		if strings.TrimSpace(w.Commands.Test) == "" {
 			add(p+".commands.test", "is required")
 		}
+		ps = append(ps, validateShards(p+".commands.test", w.Commands.Shards)...)
 		if strings.TrimSpace(w.Commands.Fix) != "" && strings.TrimSpace(w.Commands.Lint) == "" {
 			add(p+".commands.fix", "needs commands.lint (the check step runs fix, then lint)")
 		}
@@ -303,79 +304,7 @@ func Validate(c *Config) []Problem {
 				add(cp+".paths", "must list at least one path")
 			}
 		}
-		seen := map[string]bool{}
-		for i, s := range w.Secrets {
-			sp := fmt.Sprintf("%s.secrets[%d]", p, i)
-			if !SecretNameRE.MatchString(s.Name) {
-				add(sp+".name", "must be lower-case letters, digits and dashes")
-			}
-			if _, reserved := ReservedSecrets[s.Name]; reserved {
-				add(sp+".name", "%s is reserved for the platform's own secrets", s.Name)
-			} else if strings.HasPrefix(s.Name, ClaudeOAuthTokenPrefix) {
-				// The whole claude-oauth-token-<name> namespace is a named
-				// Claude account's derived secret ID (ClaudeAccountSecret,
-				// design docs/named-oauth-tokens/spec.md §5), never a
-				// workflow's own: a name that merely looks like one would
-				// let fugaro.yaml steer where the owner's pasted token
-				// value goes (claude setup-token's prompt in init matches
-				// on this same prefix), bypassing claude_accounts'
-				// allow_data_to allow-list, which only the local config
-				// may ever set (T1). Reserved whether or not the suffix
-				// happens to name a configured account.
-				add(sp+".name", "names starting %s are reserved for named Claude accounts (claude_accounts in the local config), not a workflow secret", ClaudeOAuthTokenPrefix)
-			} else if CodexOAuthSecret(s.Name) {
-				// The Codex harness's OAuth credential names, reserved ahead
-				// of the harness (CodexOAuthToken, owner ruling of
-				// 2026-10-18). Nothing mounts them yet and there is no
-				// account or provider of Codex to allow one, so unlike the
-				// Claude namespace above there is no legitimate case at all:
-				// any name of this shape in fugaro.yaml is either a typo or
-				// an attempt to have the platform's future credential read a
-				// value the repository chose. Refused whether or not a Codex
-				// provider ever names it.
-				add(sp+".name", "%s and names starting %s are reserved for the Codex harness's OAuth credential (codex-oauth-token), not a workflow secret", CodexOAuthToken, CodexOAuthTokenPrefix)
-			} else if KeyCredentialSecret(s.Name) {
-				// A typed credential's own derived secret name
-				// (CredentialSecret, MC22). The whole namespace is reserved,
-				// whether or not a credentials entry exists: a credential's
-				// key is stored there by the command that declares it, and a
-				// workflow secret of that shape would be the container the
-				// credential's own reader reads — a value the repository
-				// chose, sent wherever the credential's calls go. The name is
-				// derived from the credential and never chosen, so there is
-				// no workflow secret to spell with it.
-				add(sp+".name", "names starting %s are reserved for a typed credential's own secret (credentials in the local config), not a workflow secret", CredentialSecretPrefix)
-			} else if s.Name == CredentialsBundleSecret {
-				// The credentials service's one bundle container (C1.11's
-				// review finding n2). Nothing mounts it: its document is every
-				// model credential the installation holds, and the service is
-				// the only reader. A workflow that declared the name would
-				// mount that document into a job — the whole credential set,
-				// into a container a run's agent can read — so the name is
-				// refused here, where every other reserved name is refused,
-				// and again at `fugaro secrets set` (internal/cli's
-				// credentialsBundleRefusal), which is the write path.
-				add(sp+".name", "%s is the credentials service's own bundle container (the platform's), not a workflow secret", CredentialsBundleSecret)
-			}
-			switch {
-			case s.File && s.Env == "":
-				// A file secret's variable is where the PATH lands (D3327), so
-				// an entry that names none would leave the value written
-				// somewhere nothing points at. Refused with the path in the
-				// sentence rather than by the env-name rule below, which would
-				// read as a typo in a field the file deliberately left out.
-				add(sp+".env", "a file secret's variable must be named: the value is written to a file and this variable receives the path")
-			case !envNameRE.MatchString(s.Env):
-				add(sp+".env", "must be an upper-case environment variable name")
-			case slices.Contains(ReservedEnvNames, strings.ToUpper(s.Env)):
-				add(sp+".env", "%s is reserved: Fugaro sets it, or it changes how the runner, git, a shell, the build or a runtime behaves; rename it", s.Env)
-			case ReservedEnv(s.Env):
-				add(sp+".env", "%s uses a reserved prefix (%s)", s.Env, strings.Join(ReservedEnvPrefixes, ", "))
-			case seen[s.Env]:
-				add(sp+".env", "%s is declared twice", s.Env)
-			}
-			seen[s.Env] = true
-		}
+		ps = append(ps, validateWorkflowSecrets(p, w.Secrets)...)
 		if w.Resources.CPU < 1 {
 			add(p+".resources.cpu", "must be at least 1 (the compute backend checks its own limits)")
 		}
@@ -616,7 +545,7 @@ func validateSecurity(p string, patterns []sensitivity.Pattern) []Problem {
 			continue
 		}
 		if floorNames[row.Name] {
-			ps = append(ps, Problem{Path: fmt.Sprintf("%s.patterns[%d]", p, i), Message: fmt.Sprintf("repeats the name %q of the engine's own floor: the floor is the union's first writer, so this row is dropped and the tree it matches is never escalated — give the row a name of its own", row.Name)})
+			ps = append(ps, Problem{Path: fmt.Sprintf("%s.patterns[%d]", p, i), Message: fmt.Sprintf("repeats the name %q of Fugaro's own floor: the floor is the union's first writer, so this row is dropped and the tree it matches is never escalated — give the row a name of its own", row.Name)})
 			continue
 		}
 		if j, dup := seen[row.Name]; dup {
@@ -870,9 +799,20 @@ func Check(c *Config, root string) []Problem {
 		}
 		// Every item of build and test, not the joined text: at version 2 the
 		// join's own first word is only the first item's, so a ./script a later
-		// item names would go unchecked (F7).
+		// item names would go unchecked (F7). A test written as shards has no
+		// Items entry — the fallback string starts with "(" — so each shard's
+		// own lines are read too.
 		for _, key := range []string{"build", "test"} {
-			for _, item := range w.Commands.Items(key) {
+			items := w.Commands.Items(key)
+			if key == "test" && len(w.Commands.Shards) > 0 {
+				// Test was written as shards, whose joined fallback string
+				// begins "(": read each shard's own lines instead.
+				items = nil
+				for _, s := range w.Commands.Shards {
+					items = append(items, s.Run...)
+				}
+			}
+			for _, item := range items {
 				fields := strings.Fields(item)
 				if len(fields) > 0 && strings.HasPrefix(fields[0], "./") {
 					mustExist(p+".commands."+key, fields[0])
@@ -1136,3 +1076,90 @@ const ReservedClaudeAccountNameMessage = reservedAccountNameMessage
 // at its head, for the same reason ReservedClaudeAccountName is: several docs
 // cite this file by line.
 var EnvNameRE = envNameRE
+
+// validateWorkflowSecrets checks the secrets a workflow declares at p — its
+// name and the variable it maps to — for both a repository's own merged
+// workflow and a project-layer profile: R11's flip lets a profile declare
+// them, and B0 keeps the two on one rule rather than a second, weaker copy.
+// The path it reports is p+"secrets[i]", so a profile's entry reads as
+// profiles.<name>.secrets[0] and a workflow's as workflows.<name>.secrets[0].
+func validateWorkflowSecrets(p string, secrets []Secret) []Problem {
+	var ps []Problem
+	add := func(path, format string, args ...any) {
+		ps = append(ps, Problem{Path: path, Message: fmt.Sprintf(format, args...)})
+	}
+	seen := map[string]bool{}
+	for i, s := range secrets {
+		sp := fmt.Sprintf("%s.secrets[%d]", p, i)
+		if !SecretNameRE.MatchString(s.Name) {
+			add(sp+".name", "must be lower-case letters, digits and dashes")
+		}
+		if _, reserved := ReservedSecrets[s.Name]; reserved {
+			add(sp+".name", "%s is reserved for the platform's own secrets", s.Name)
+		} else if strings.HasPrefix(s.Name, ClaudeOAuthTokenPrefix) {
+			// The whole claude-oauth-token-<name> namespace is a named
+			// Claude account's derived secret ID (ClaudeAccountSecret,
+			// design docs/named-oauth-tokens/spec.md §5), never a
+			// workflow's own: a name that merely looks like one would
+			// let fugaro.yaml steer where the owner's pasted token
+			// value goes (claude setup-token's prompt in init matches
+			// on this same prefix), bypassing claude_accounts'
+			// allow_data_to allow-list, which only the local config
+			// may ever set (T1). Reserved whether or not the suffix
+			// happens to name a configured account.
+			add(sp+".name", "names starting %s are reserved for named Claude accounts (claude_accounts in the local config), not a workflow secret", ClaudeOAuthTokenPrefix)
+		} else if CodexOAuthSecret(s.Name) {
+			// The Codex harness's OAuth credential names, reserved ahead
+			// of the harness (CodexOAuthToken, owner ruling of
+			// 2026-10-18). Nothing mounts them yet and there is no
+			// account or provider of Codex to allow one, so unlike the
+			// Claude namespace above there is no legitimate case at all:
+			// any name of this shape in fugaro.yaml is either a typo or
+			// an attempt to have the platform's future credential read a
+			// value the repository chose. Refused whether or not a Codex
+			// provider ever names it.
+			add(sp+".name", "%s and names starting %s are reserved for the Codex harness's OAuth credential (codex-oauth-token), not a workflow secret", CodexOAuthToken, CodexOAuthTokenPrefix)
+		} else if KeyCredentialSecret(s.Name) {
+			// A typed credential's own derived secret name
+			// (CredentialSecret, MC22). The whole namespace is reserved,
+			// whether or not a credentials entry exists: a credential's
+			// key is stored there by the command that declares it, and a
+			// workflow secret of that shape would be the container the
+			// credential's own reader reads — a value the repository
+			// chose, sent wherever the credential's calls go. The name is
+			// derived from the credential and never chosen, so there is
+			// no workflow secret to spell with it.
+			add(sp+".name", "names starting %s are reserved for a typed credential's own secret (credentials in the local config), not a workflow secret", CredentialSecretPrefix)
+		} else if s.Name == CredentialsBundleSecret {
+			// The credentials service's one bundle container (C1.11's
+			// review finding n2). Nothing mounts it: its document is every
+			// model credential the installation holds, and the service is
+			// the only reader. A workflow that declared the name would
+			// mount that document into a job — the whole credential set,
+			// into a container a run's agent can read — so the name is
+			// refused here, where every other reserved name is refused,
+			// and again at `fugaro secrets set` (internal/cli's
+			// credentialsBundleRefusal), which is the write path.
+			add(sp+".name", "%s is the credentials service's own bundle container (the platform's), not a workflow secret", CredentialsBundleSecret)
+		}
+		switch {
+		case s.File && s.Env == "":
+			// A file secret's variable is where the PATH lands (D3327), so
+			// an entry that names none would leave the value written
+			// somewhere nothing points at. Refused with the path in the
+			// sentence rather than by the env-name rule below, which would
+			// read as a typo in a field the file deliberately left out.
+			add(sp+".env", "a file secret's variable must be named: the value is written to a file and this variable receives the path")
+		case !envNameRE.MatchString(s.Env):
+			add(sp+".env", "must be an upper-case environment variable name")
+		case slices.Contains(ReservedEnvNames, strings.ToUpper(s.Env)):
+			add(sp+".env", "%s is reserved: Fugaro sets it, or it changes how the runner, git, a shell, the build or a runtime behaves; rename it", s.Env)
+		case ReservedEnv(s.Env):
+			add(sp+".env", "%s uses a reserved prefix (%s)", s.Env, strings.Join(ReservedEnvPrefixes, ", "))
+		case seen[s.Env]:
+			add(sp+".env", "%s is declared twice", s.Env)
+		}
+		seen[s.Env] = true
+	}
+	return ps
+}

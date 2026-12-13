@@ -1,26 +1,33 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
+	"github.com/dimipaun/fugaro/internal/updatecheck"
+	"github.com/dimipaun/fugaro/internal/versionstamp"
 )
 
 // minimalFugaroYAML is the minimal fugaro.yaml of a repository of project
 // whose installation is in GCP project gcp (decision L12): base_branch
-// only when it is not main, profile only when named.
-func minimalFugaroYAML(project, gcp, profile, baseBranch string) string {
+// only when it is not main, profile only when named. version is the file's
+// version, from starterFugaroYAMLVersion: 1 for a repository whose
+// installation is behind this release, 2 once it is at it (D3953).
+func minimalFugaroYAML(project, gcp, profile, baseBranch string, version int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "version: 1\nproject: %s\ngcp_project: %s\n", project, gcp)
+	fmt.Fprintf(&b, "version: %d\nproject: %s\ngcp_project: %s\n", version, project, gcp)
 	if baseBranch != "" && baseBranch != "main" {
 		fmt.Fprintf(&b, "git:\n  base_branch: %s\n", baseBranch)
 	}
@@ -30,13 +37,45 @@ func minimalFugaroYAML(project, gcp, profile, baseBranch string) string {
 	return b.String()
 }
 
+// starterFugaroYAMLVersion is the version `config init` and the enroll
+// starter write: version 2 once the project's required-CLI stamp is at or
+// above this release, version 1 until then (D3953).
+//
+// A version-2 file is refused by an installation whose credentials service
+// still runs an older release (F2), so the list form may only be written
+// once `fugaro update` of this release has moved the stamp: the stamp is the
+// one signal that the installation's own readers are new enough. A dev build
+// names no release to compare with, a project with no database carries no
+// stamp, and a read that does not answer all leave it at version 1 — the
+// shape every installation reads today.
+func starterFugaroYAMLVersion(ctx context.Context, lc *localcfg.Config) int {
+	ver := releaseVersion()
+	if ver == "" || lc == nil || lc.Budget == nil || lc.Budget.RTDBURL == "" {
+		return 1
+	}
+	res, err := newStampSource(versionstamp.Options{Open: stampOpen, Getenv: os.Getenv}).Required(ctx, versionstamp.Query{
+		URL:    lc.Budget.RTDBURL,
+		NoAuth: lc.Endpoints.NoAuth,
+	})
+	if err != nil || !res.Found || !updatecheck.AtOrBelow(ver, res.Stamp.Min) {
+		return 1
+	}
+	return config.CurrentVersion
+}
+
 // compareExistingMinimalFile is config init's idempotent-or-refuse rule
 // (design §12: "exits 0 when the file already says exactly that"): path
 // absent means proceed: stop is false. Anything else means RunE should
 // return right away, with err (nil for the idempotent case).
-func compareExistingMinimalFile(w io.Writer, path, text string) (stop bool, err error) {
+//
+// texts are the files this command may call its own: the one it is about to
+// write, and — before that write, where the check runs — the same file at the
+// other version a run of a binary on the far side of the installation's update
+// wrote (D3953). A rerun then stays the idempotent no-op design §12 asks for,
+// instead of refusing a file that is exactly what this command wrote itself.
+func compareExistingMinimalFile(w io.Writer, path string, texts ...string) (stop bool, err error) {
 	switch old, rerr := os.ReadFile(path); {
-	case rerr == nil && string(old) == text:
+	case rerr == nil && slices.Contains(texts, string(old)):
 		fmt.Fprintf(w, "%s is already this minimal file; nothing written\n", path)
 		return true, nil
 	case rerr == nil:
@@ -112,17 +151,23 @@ func newConfigInitCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			text := minimalFugaroYAML(lc.Name, lc.GCPProject, profile, baseBranch)
 			path := filepath.Join(root, "fugaro.yaml")
 			// The idempotent-or-refuse check runs before anything
 			// networked: a rerun of the same command is idempotent (exit
 			// 0) even when the bucket the layer check below needs is
 			// unreachable, or the published layer has since changed,
 			// design §12's point of a script running this unattended
-			// across many repositories.
-			if stop, err := compareExistingMinimalFile(cmd.OutOrStdout(), path, text); stop {
+			// across many repositories. That is why it is handed both
+			// versions of the file rather than the one the stamp picks:
+			// the stamp read is networked, and a repository initialized
+			// before the installation's update holds the other version.
+			if stop, err := compareExistingMinimalFile(cmd.OutOrStdout(), path,
+				minimalFugaroYAML(lc.Name, lc.GCPProject, profile, baseBranch, 1),
+				minimalFugaroYAML(lc.Name, lc.GCPProject, profile, baseBranch, config.CurrentVersion),
+			); stop {
 				return err
 			}
+			text := minimalFugaroYAML(lc.Name, lc.GCPProject, profile, baseBranch, starterFugaroYAMLVersion(ctx, lc))
 			rf, err := resolveFugaroYAML(ctx, []byte(text), lc, layerOptions{})
 			if err != nil {
 				return err

@@ -71,8 +71,8 @@ func TestHistorySweepRemovesCrashedRun(t *testing.T) {
 
 // TestHistorySweepKeepsARunTheExecutionListingDoesNotName is step 5's first
 // path (plan 2026-10-19-compute-backend.md): `internal/cli/history.go`
-// constructs the Cloud Run client and a Cloud Run job name directly, and
-// lifting the refusal of `backend: cloud-batch` makes that listing reachable
+// constructs the Cloud Run client directly, and lifting the refusal of
+// `backend: cloud-batch` makes that listing reachable
 // from an installation whose runs are not Cloud Run executions at all. What
 // this pins is that the listing is not what keeps a run alive: an entry whose
 // own heartbeat is inside the staleness window is kept whether or not the

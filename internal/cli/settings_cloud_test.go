@@ -3,6 +3,8 @@ package cli
 //fugaro:labels settings
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -65,6 +67,106 @@ func settingsCloudPolicyNode(mode string, perRunUSD float64) map[string]any {
 	return map[string]any{
 		"version": projectpolicy.Version,
 		"budget":  map[string]any{"mode": mode, "per_run_usd": perRunUSD},
+	}
+}
+
+// settingsCloudFollowupNode is settingsCloudPolicyNode with the follow-up block
+// the caller names (R3 of docs/project-wide-repo-keys): the node's own spelling
+// of the two members, which the publisher writes with no omitempty.
+func settingsCloudFollowupNode(trusted []string, allowPublic bool) map[string]any {
+	node := settingsCloudPolicyNode("observe", 5)
+	node["followup"] = map[string]any{"trusted": trusted, "allow_public": allowPublic}
+	return node
+}
+
+// TestSettingsGetFollowupNamesTheDecidingLayer: the follow-up block is decided by
+// three stores and the WINS column names the one a run gets it from — the
+// repository's own file, then the project's published node, then the registry's
+// default (R3 of docs/project-wide-repo-keys). This machine's config is not one
+// of them: it is what `fugaro update` publishes, so a value there that the node
+// does not carry is the STATE `unpublished` and never the value.
+func TestSettingsGetFollowupNamesTheDecidingLayer(t *testing.T) {
+	f := settingsCloudFixture(t)
+	f.db.Set(projectpolicy.PathShared(), settingsCloudFollowupNode([]string{"625256"}, true))
+	checkout := settingsCheckout(t, f.dir, "acme/app", settingsRepoYAML("followup:\n  trusted: [\"625256\", \"999\"]\n"))
+
+	// The repository's file writes the key, so the file is the level a run of
+	// that repository gets: the node is not consulted over it (R3).
+	repo := rowOf(t, readSettingsJSON(t, "followup.trusted", "--repo", "acme/app"), "followup.trusted", "repo:acme/app")
+	if repo.Wins != "repo" || deref(repo.Value) != "625256, 999" {
+		t.Errorf("repo scope = %q/%q, want the file's own list with WINS repo", deref(repo.Value), repo.Wins)
+	}
+
+	// The file writing exactly what the node carries is still the file's answer:
+	// the node is the fall-through under the file and not a clamp over it, so a
+	// key the file set is decided at the repo level however the node reads.
+	if err := os.WriteFile(filepath.Join(checkout, "fugaro.yaml"), []byte(settingsRepoYAML("followup:\n  trusted: [\"625256\"]\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repo = rowOf(t, readSettingsJSON(t, "followup.trusted", "--repo", "acme/app"), "followup.trusted", "repo:acme/app")
+	if repo.Wins != "repo" || deref(repo.Value) != "625256" {
+		t.Errorf("repo scope agreeing with the node = %q/%q, want the file's 625256 with WINS repo", deref(repo.Value), repo.Wins)
+	}
+
+	// A list the file empties trusts nobody, and that is what a run gets: the
+	// node's list does not stand in for a key the file wrote.
+	if err := os.WriteFile(filepath.Join(checkout, "fugaro.yaml"), []byte(settingsRepoYAML("followup:\n  trusted: []\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repo = rowOf(t, readSettingsJSON(t, "followup.trusted", "--repo", "acme/app"), "followup.trusted", "repo:acme/app")
+	if repo.Wins != "repo" || deref(repo.Value) != "" {
+		t.Errorf("repo scope with an emptied list = %q/%q, want no value with WINS repo: an emptied list trusts nobody", deref(repo.Value), repo.Wins)
+	}
+
+	// The same repository with a file silent about the key: the node is the
+	// level its runs get, which is the case the row exists for — the block
+	// reaches a repository that never wrote one.
+	if err := os.WriteFile(filepath.Join(checkout, "fugaro.yaml"), []byte(settingsRepoYAML("")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repo = rowOf(t, readSettingsJSON(t, "followup.trusted", "--repo", "acme/app"), "followup.trusted", "repo:acme/app")
+	if repo.Wins != "policy" || deref(repo.Value) != "625256" {
+		t.Errorf("repo scope with a silent file = %q/%q, want the node's 625256 with WINS policy", deref(repo.Value), repo.Wins)
+	}
+
+	// The project scope answers the same way.
+	proj := rowOf(t, readSettingsJSON(t, "followup.trusted"), "followup.trusted", "project")
+	if proj.Wins != "policy" || deref(proj.Value) != "625256" {
+		t.Errorf("project scope = %q/%q, want 625256/policy: the node is what a run of this project reads", deref(proj.Value), proj.Wins)
+	}
+
+	// The local file is not one of the three stores: a list there the node does
+	// not carry leaves the run's value the node's, and the STATE says the edit
+	// has not been published (SD3).
+	f.appendConfig(t, "followup: { trusted: [\"999\"] }\n")
+	waiting := rowOf(t, readSettingsJSON(t, "followup.trusted"), "followup.trusted", "project")
+	if waiting.State != "unpublished" {
+		t.Errorf("state = %q, want unpublished: the file's 999 is not what the node carries", waiting.State)
+	}
+	if waiting.Wins != "policy" || deref(waiting.Value) != "625256" {
+		t.Errorf("with a local edit = %q/%q, want the node's 625256 with WINS policy: the local config is never a value a run gets", deref(waiting.Value), waiting.Wins)
+	}
+
+	// A project whose node carries no block at all: nothing decided the key, so
+	// the row is the registry's own default. The fixture is last because it
+	// selects a project of its own.
+	f = settingsCloudFixture(t)
+	none := rowOf(t, readSettingsJSON(t, "followup.trusted"), "followup.trusted", "project")
+	if none.Wins != "default" || deref(none.Value) != none.Default.Unset {
+		t.Errorf("a node with no follow-up block = %q/%q, want the registry's default", deref(none.Value), none.Wins)
+	}
+
+	// A local write with still no node block — the `--no-apply` state. The
+	// local config is never a value a run gets, so the row keeps the default
+	// and the STATE is the whole of what the edit does here: a local list with
+	// no node to compare it against must not be read as the value.
+	f.appendConfig(t, "followup: { trusted: [\"999\"] }\n")
+	waitingLocal := rowOf(t, readSettingsJSON(t, "followup.trusted"), "followup.trusted", "project")
+	if waitingLocal.State != "unpublished" {
+		t.Errorf("state = %q, want unpublished: the local 999 is not what the node carries", waitingLocal.State)
+	}
+	if waitingLocal.Wins != "default" || deref(waitingLocal.Value) != waitingLocal.Default.Unset {
+		t.Errorf("a local write with no node block = %q/%q, want the registry's default with WINS default", deref(waitingLocal.Value), waitingLocal.Wins)
 	}
 }
 

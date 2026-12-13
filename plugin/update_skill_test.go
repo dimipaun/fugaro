@@ -64,10 +64,10 @@ func TestUpdateSkill(t *testing.T) {
 		"the per-project lease keeps one of those daemons live and the rest on standby",
 		"a run inside a coding agent's session installs no unit and says so in one line, and the user's next run of it at their own terminal installs it",
 		"Nothing in this skill's frontmatter can limit which commands it runs: the command rule above is an instruction, not a permission, and the user's own Claude Code permission settings are what bound it.",
-		// TN1 and D2217: on an installation that is not managed the handed-over
-		// command stops at the head of its engine and names the one command that
-		// flags a project, which this session may not run. The skill hands that
-		// command over with the reason it is the user's, in a user-runs block.
+		// TN1 and D2217: on an installation that is not managed the update stops
+		// first and names the one command that flags a project, which this
+		// session may not run. The skill hands that command over with the reason
+		// it is the user's, in a user-runs block.
 		"it stops first, before it writes anything",
 		"hand them that command, which they run once in their own terminal, not through the agent",
 		"```bash user-runs\nfugaro managed flag\n```",

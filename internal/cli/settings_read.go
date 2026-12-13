@@ -547,7 +547,7 @@ func (r *settingsRead) projectRow(row settings.Row) setting {
 		// row would say a run checks for updates when its process turns the
 		// check off.
 		s.Value, s.Wins = "false", settings.LayerEnv
-	case slices.Contains(row.Layers, settings.LayerLocal) && r.local != nil:
+	case settingsLocalWins(row) && r.local != nil:
 		// The file's text says whether the local config writes the key, and
 		// the decoded config says what it writes: the struct is filled by
 		// the loader, so it holds a value for keys the file never wrote
@@ -653,6 +653,21 @@ func (r *settingsRead) repoRow(row settings.Row, repo repoRead) setting {
 	if s.Wins != settings.LayerDefault {
 		s.Levels = append(s.Levels, level{Layer: s.Wins, Value: s.Value, Outcome: "wins"})
 	}
+	if settingsFollowupKey(row.Key) {
+		// The repository's own file is the first of the three stores a run
+		// reads this key from, and the resolution above is that answer (R3 of
+		// docs/project-wide-repo-keys). A file that writes the key wins whole —
+		// including a list it empties, which trusts nobody — and a file that
+		// writes nothing leaves the node's answer to stand, so the row is
+		// decided once more here, over what the resolution gave.
+		//
+		// The node is the file's fall-through and not a clamp over it, which is
+		// what nodeCeiling would read it as: the node carries the same block
+		// only because `fugaro update` published this machine's copy of it, so
+		// letting it decide a key the file set would report the file's level as
+		// losing to a value the file itself wrote.
+		return r.followupRow(s, row, s.Wins, s.Value)
+	}
 	return r.nodeCeiling(s, row)
 }
 
@@ -675,6 +690,17 @@ func isYAMLKey(row settings.Row) bool {
 		}
 	}
 	return false
+}
+
+// settingsLocalWins reports whether this machine's config is a value a run gets
+// for a row, which is what the local layer of a row means. The budget ceiling is
+// one — the local file holds the cap the deployed job carries — and the followup
+// block is not (R3 of docs/project-wide-repo-keys): a run reads that block out of
+// the published node, and the local file is only what `fugaro update` publishes
+// there, so a local value that differs from the node is the STATE `unpublished`
+// and never the value (settings_cloud.go's followupRow).
+func settingsLocalWins(row settings.Row) bool {
+	return slices.Contains(row.Layers, settings.LayerLocal) && !settingsFollowupKey(row.Key)
 }
 
 // sensitiveText is what a sensitive row prints in place of its value: the

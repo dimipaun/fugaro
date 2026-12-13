@@ -107,22 +107,29 @@ func TestAccountsBlockStrictDecode(t *testing.T) {
 
 // TestAccountListExact: an account's list is the answer to "may this token be
 // used by this repository" (D3), and each mutation below is a way of losing
-// that answer rather than stating it: a wildcard admits every repository at a
-// stroke — the opposite of a per-repository decision, and not what the
-// derivation can even write — and an entry that is not a canonical
-// provider-qualified repository names a repository nothing matches. Both
-// spellings are held to the same rules, because a release-behind reader reads
-// allow_repos and this one reads allow_data_to.
+// that answer rather than stating it: a form that admits every repository at a
+// stroke — the opposite of a per-repository decision — and an entry that is not
+// a canonical provider-qualified repository names a repository nothing matches.
+// Both spellings are held to the same rules, because a release-behind reader
+// reads allow_repos and this one reads allow_data_to.
 //
-// An empty list is NOT one of them: an account that serves nobody is a state the
-// node may state (D3807), and TestEmptyAccountDecodes pins both halves — the
-// read path takes it and the write path refuses it one more release.
+// A workspace pattern with a literal provider and owner is NOT one of them at
+// version 14 (D3935, D3937): TestAccountPatternAtVersion14 pins that a
+// "bitbucket/ws/*" entry is legal, and TestAccountPatternRefusedBelow14 pins
+// the version boundary. What this test refuses is the three forms that stay
+// refused at every version — the bare "*", a wildcard provider and a wildcard
+// owner (TestAccountWildcardOwnerRefused) — beside the non-canonical entries.
+//
+// An empty list is NOT one of them either: an account that serves nobody is a
+// state the node may state (D3807), and TestEmptyAccountDecodes pins both
+// halves — the read path takes it and the write path refuses it one more
+// release.
 func TestAccountListExact(t *testing.T) {
 	for name, tc := range map[string]struct{ accounts, want string }{
-		"a wildcard":                      {`{"ops":{"allow_data_to":["github/acme/*"]}}`, "carries a wildcard"},
-		"the every-repository wildcard":   {`{"ops":{"allow_data_to":["*"]}}`, "carries a wildcard"},
-		"a wildcard inside a segment":     {`{"ops":{"allow_data_to":["github/acme/app-*"]}}`, "carries a wildcard"},
-		"a wildcard in the mirror":        {`{"ops":{"allow_repos":["github/acme/*"]}}`, "carries a wildcard"},
+		"the every-repository wildcard":   {`{"ops":{"allow_data_to":["*"]}}`, "admits every repository"},
+		"a wildcard provider":             {`{"ops":{"allow_data_to":["*/acme/app"]}}`, "provider segment"},
+		"a wildcard owner":                {`{"ops":{"allow_data_to":["github/*/app"]}}`, "owner segment"},
+		"a wildcard owner in the mirror":  {`{"ops":{"allow_repos":["github/*/app"]}}`, "owner segment"},
 		"no provider":                     {`{"ops":{"allow_data_to":["acme/app"]}}`, "must name a provider"},
 		"an unknown provider":             {`{"ops":{"allow_data_to":["gitlab/acme/app"]}}`, "is not a git provider kind"},
 		"a repository written twice":      {`{"ops":{"allow_data_to":["github/acme/app","github/acme/app"]}}`, "listed twice"},
@@ -142,6 +149,118 @@ func TestAccountListExact(t *testing.T) {
 	// reserved in claude_accounts, not in the policy.
 	if _, _, err := Decode([]byte(accountsNode(`{"default":{"allow_data_to":["github/acme/app"]}}`, ""))); err != nil {
 		t.Fatalf("an accounts entry for the default account was refused: %v", err)
+	}
+}
+
+// accountsNodeAt is accountsNode with the node's version spelled, so a test can
+// hold the pattern rule to the boundary D3935 draws: an account's reach may be
+// a workspace pattern at version 14 and stays exact below it.
+func accountsNodeAt(version int, accounts, profiles string) string {
+	body := `"version":` + itoa(version) + `,"budget":{"mode":"enforce"},"allow_repos":["github/acme/app"]`
+	if accounts != "" {
+		body += `,"accounts":` + accounts
+	}
+	if profiles != "" {
+		body += `,"profiles":` + profiles
+	}
+	return "{" + body + "}"
+}
+
+// TestAccountPatternAtVersion14: from policy version 14 an account's reach entry
+// may be a workspace pattern with a literal provider and owner (D3935, D3937),
+// which is how one account serves a whole workspace and a pattern-only
+// repository reaches an account at all. It holds in both spellings (Reach reads
+// allow_data_to first, allow_repos for a node the release behind wrote), and the
+// pattern is matched by the same segment matcher the allow-list uses
+// (MatchRepo), so the entry the derivation publishes is the entry this reader
+// accepts.
+func TestAccountPatternAtVersion14(t *testing.T) {
+	for name, accounts := range map[string]string{
+		"a workspace pattern in allow_data_to": `{"ops":{"allow_data_to":["bitbucket/ws/*"]}}`,
+		"a workspace pattern in the mirror":    `{"ops":{"allow_repos":["bitbucket/ws/*"]}}`,
+		"a wildcard inside the name segment":   `{"ops":{"allow_data_to":["bitbucket/ws/api-*"]}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, _, err := Decode([]byte(accountsNodeAt(14, accounts, "")))
+			if err != nil {
+				t.Fatalf("version 14 refused a workspace pattern: %v", err)
+			}
+			got := p.Accounts["ops"].Reach()
+			if len(got) != 1 || !strings.Contains(got[0], "*") {
+				t.Fatalf("Reach = %v, want the pattern", got)
+			}
+			// The published pattern admits the repositories its own segments
+			// describe, which is the whole point of the entry: a pattern-only
+			// repository must reach the account (R3). The "bitbucket/ws/*" forms
+			// admit any name in the workspace; the "api-*" form admits only the
+			// family it names.
+			if strings.HasSuffix(got[0], "ws/*") && !AdmitRepo(got, "bitbucket/ws/new") {
+				t.Errorf("Reach %v does not admit bitbucket/ws/new", got)
+			}
+			if !AdmitRepo(got, "bitbucket/ws/api-v2") {
+				t.Errorf("Reach %v does not admit bitbucket/ws/api-v2", got)
+			}
+			// The writer's gate takes the same node.
+			if _, err := decodeStrictNode(t, accountsNodeAt(14, accounts, "")); err != nil {
+				t.Errorf("the writer's gate refused a version-14 workspace pattern: %v", err)
+			}
+		})
+	}
+}
+
+// TestAccountPatternRefusedBelow14: a node below policy version 14 keeps the
+// exact reach the release behind enforced. A pattern is a form that release's
+// reader refuses whether or not the node's number is one it knows (F5), so this
+// reader holds a version-13 node to the same rule — the bump D3935 is what
+// makes the pattern the documented refusal rather than a member error.
+func TestAccountPatternRefusedBelow14(t *testing.T) {
+	for name, accounts := range map[string]string{
+		"a workspace pattern in allow_data_to": `{"ops":{"allow_data_to":["bitbucket/ws/*"]}}`,
+		"a workspace pattern in the mirror":    `{"ops":{"allow_repos":["bitbucket/ws/*"]}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := Decode([]byte(accountsNodeAt(13, accounts, "")))
+			if err == nil {
+				t.Fatalf("version 13 accepted %s", accounts)
+			}
+			if !strings.Contains(err.Error(), "carries a wildcard") {
+				t.Errorf("the refusal does not name the wildcard: %v", err)
+			}
+		})
+	}
+}
+
+// TestAccountWildcardOwnerRefused: the three forms that admit every repository
+// stay refused at every version, pattern grammar and all (D3935, D3937, F19):
+// the bare "*", a wildcard provider and a wildcard owner. An account's list is
+// the account's own per-repository data rule (D3), and each of the three is its
+// opposite — a wildcard owner is every workspace at a stroke, which is the
+// widening the list must never make.
+func TestAccountWildcardOwnerRefused(t *testing.T) {
+	for name, tc := range map[string]struct{ accounts, want string }{
+		"the bare star":            {`{"ops":{"allow_data_to":["*"]}}`, "admits every repository"},
+		"a wildcard provider":      {`{"ops":{"allow_data_to":["*/ws/*"]}}`, "provider segment"},
+		"a wildcard owner":         {`{"ops":{"allow_data_to":["bitbucket/*/*"]}}`, "owner segment"},
+		"a wildcard owner, mirror": {`{"ops":{"allow_repos":["bitbucket/*/*"]}}`, "owner segment"},
+	} {
+		for _, version := range []int{13, 14} {
+			t.Run(name+"/v"+itoa(version), func(t *testing.T) {
+				_, _, err := Decode([]byte(accountsNodeAt(version, tc.accounts, "")))
+				if err == nil {
+					t.Fatalf("version %d accepted %s", version, tc.accounts)
+				}
+				// Below 14 the whole pattern grammar is gone, so any wildcard is
+				// refused as one; from 14 the entry reaches the pattern rule, which
+				// names the segment that carries the wildcard.
+				want := tc.want
+				if version < accountPatternVersion {
+					want = "carries a wildcard"
+				}
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal does not say %q: %v", want, err)
+				}
+			})
+		}
 	}
 }
 

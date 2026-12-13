@@ -43,7 +43,7 @@ func newReaperTest(t *testing.T, tweak func(*ReaperOptions)) *reapTest {
 	o := ReaperOptions{
 		GCPProject: testProject,
 		Region:     testRegion,
-		Timeouts:   testTimeouts{task: 30 * time.Minute, longest: 30 * time.Minute},
+		Timeouts:   testTimeouts{longest: 30 * time.Minute},
 		Endpoints:  Endpoints{Batch: bf.URL + "/", Compute: cf.URL + "/compute/v1/", NoAuth: true},
 		Now:        func() time.Time { return now },
 	}
@@ -310,7 +310,7 @@ func TestReaperDefaultsComeFromTheRunCeiling(t *testing.T) {
 	// installation whose workflows are configured for longer than any override
 	// is still waited out.
 	long := backend.MaxRunTime + time.Hour
-	rt = newReaperTest(t, func(o *ReaperOptions) { o.Timeouts = testTimeouts{task: long, longest: long} })
+	rt = newReaperTest(t, func(o *ReaperOptions) { o.Timeouts = testTimeouts{longest: long} })
 	if got, want := rt.r.QueueDeadline(), long+backend.TaskTimeoutSlack; got != want {
 		t.Fatalf("QueueDeadline with a %v workflow = %v, want %v", long, got, want)
 	}
@@ -1890,7 +1890,7 @@ func TestReaperRefusesDeadlinesItCannotHonour(t *testing.T) {
 			bf := gcpfake.NewBatch(t)
 			o := ReaperOptions{
 				GCPProject: testProject, Region: testRegion,
-				Timeouts:  testTimeouts{task: base, longest: base},
+				Timeouts:  testTimeouts{longest: base},
 				Endpoints: Endpoints{Batch: bf.URL + "/", NoAuth: true},
 			}
 			tc.tweak(&o)
