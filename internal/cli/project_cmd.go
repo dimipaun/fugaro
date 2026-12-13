@@ -1725,19 +1725,15 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	// "publishing would drop them"), so a drop here would be a loosening this
 	// release introduced.
 	pol.ModelGrades = publishedModelGrades(lc, publishedGrades)
-	// The engines the node carries are kept here (B4), and by the model grades'
-	// reason just above: making engines and engine known top-level keys removed
-	// publishedPolicyOf's "publishing would drop them" refusal, and nothing on
-	// this machine's config states a catalog until T2 publishes one from the
-	// local config — so a publish that built the node from scratch would take
-	// the project's engines away from every run of it, silently. The typed copy
-	// is the whole of both, the credentials block's reading:
-	// publishedPolicyOf reads the node with DecodeStrict, so a member this
-	// Fugaro does not model is refused there before a publish gets here.
-	if old != nil {
-		pol.Engines = old.Engines
-		pol.Engine = old.Engine
-	}
+	// The engines and the project's pick from them are merged here (B4, T2 of
+	// docs/engines), by the model grades' reason just above: making engines and
+	// engine known top-level keys removed publishedPolicyOf's "publishing would
+	// drop them" refusal, so a publish that built the node from scratch would
+	// take the project's engines away from every run of it, silently, from a
+	// machine whose config merely predates the keys. From this release the local
+	// config carries them, so a file that states a catalog or a pick is the
+	// operator's own edit and wins the names and the members it writes.
+	pol.Engines, pol.Engine = publishedEngines(lc, old)
 	// The designated repository for committed reports is the owner's own word
 	// about where every report of the project lands (D2750, D2751;
 	// periodic-reviews R14), and the local config is its carrier, the binaries
@@ -2267,6 +2263,81 @@ func withGrade(g config.ModelGrades, name string, grade config.Craft) config.Mod
 		g.Strongest = &grade
 	}
 	return g
+}
+
+// publishedEngines is the engines catalog and the project's pick from it that
+// the node is written with: the config's engines and pick, merged into the
+// node's own (B4, D2607, T2 of docs/engines).
+//
+// The catalog merges by name, the craft credentials' rule: an engine the config
+// states replaces the node's entry of that name — an engine is a description, an
+// extends and a set of craft models, so a file that writes one has said what
+// that engine is — while an engine only the node holds stays, because a name
+// that went away because one machine's file happened to be silent would take the
+// engine a repository of the project runs away from it with no refusal and no
+// line. The pick merges by member, the model grades' rule: a file that writes a
+// default has said nothing about the repository entries and one that writes
+// areas has said nothing about either of the other two, so a member the file
+// leaves out is the node's. A file that states neither keeps the node's whole,
+// which is the state of every installation whose config predates the keys.
+//
+// A pick the file states with every member empty is no statement, the crafts
+// block's rule (enginePickStated): an installation that wrote `engine: {}` has
+// said nothing about which engine its repositories run, and the node's pick
+// stands. The copy the pick is built from is the node's, the credentials block's
+// reading, so a member the file does not write is the node's own value rather
+// than a default this merge invented.
+func publishedEngines(lc *localcfg.Config, node *projectpolicy.Policy) (config.Engines, *config.LayerEngine) {
+	var cat config.Engines
+	var pick *config.LayerEngine
+	if node != nil {
+		cat, pick = node.Engines, node.Engine
+	}
+	if len(lc.Engines) > 0 {
+		out := make(config.Engines, len(lc.Engines)+len(cat))
+		for name, e := range cat {
+			out[name] = e
+		}
+		for name, e := range lc.Engines {
+			out[name] = e
+		}
+		cat = out
+	}
+	if enginePickStated(lc.Engine) {
+		out := config.LayerEngine{}
+		if pick != nil {
+			out.Default, out.Areas = pick.Default, slices.Clone(pick.Areas)
+			out.Repos = maps.Clone(pick.Repos)
+		}
+		if lc.Engine.Default != "" {
+			out.Default = lc.Engine.Default
+		}
+		if len(lc.Engine.Repos) > 0 {
+			if out.Repos == nil {
+				out.Repos = make(map[string]string, len(lc.Engine.Repos))
+			}
+			for repo, name := range lc.Engine.Repos {
+				out.Repos[repo] = name
+			}
+		}
+		if len(lc.Engine.Areas) > 0 {
+			// The areas are replaced whole rather than merged by name: the list's
+			// order is part of the answer the resolver reads (D4135), and a rule
+			// the file writes beside the node's would be an order neither side
+			// stated.
+			out.Areas = slices.Clone(lc.Engine.Areas)
+		}
+		pick = &out
+	}
+	return cat, pick
+}
+
+// enginePickStated is whether the project's pick states a member a publish would
+// write at all: a block written with every member absent is no statement, the
+// crafts block's rule, so an installation whose config predates the key — and
+// one that wrote `engine: {}` — keeps the node's pick.
+func enginePickStated(e config.LayerEngine) bool {
+	return e.Default != "" || len(e.Repos) > 0 || len(e.Areas) > 0
 }
 
 // removedNames is this machine's explicit-unset record as a value, so a config
