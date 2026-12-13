@@ -24,6 +24,15 @@ import (
 // reaching the pattern, and the launch of the repository has to land on the
 // base entry's job — the workflow of a repository no `fugaro update` reads is
 // judged by its image alone (D3930, F9).
+//
+// U2 (docs/workspace-pattern-enrolment/reconciliation.md) asks which readers of
+// lc.Repos fail for a repository with no entry, each to become its own task. The
+// launch below reaches one — cloudEnv.repoSlug — and is served, because the
+// checkout names the provider. The ones that fail were found by reading and are
+// named in this task's pull request, not fixed here: repoSlug with no checkout,
+// repoArg's path check, and providerKeyRepoSlug (internal/cli/creds.go:2435),
+// which refuses `fugaro secrets set --repo ws/new <provider-key>` from the
+// repository's own checkout.
 
 // patternOnlyAllow is the project's allow_repos: the whole ws workspace of
 // Bitbucket, admitted by a pattern and by nothing else.
