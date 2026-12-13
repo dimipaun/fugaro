@@ -5734,6 +5734,17 @@ func (r *initRun) writeLocalConfig(next *localcfg.Config, path string, old []byt
 			return userErr("%s changed since this run read it: nothing was written; repeat the command", path)
 		}
 	}
+	// The retired repository account list (T9, D3806): the write below drops it
+	// because localcfg.Repo no longer carries the field, and the update owes the
+	// owner one line for the credential it removed. It is the update door's own
+	// line — every other door writes the file as it always has — and it is said
+	// only when the bytes being replaced still carried the key, so a second
+	// update over the file is silent.
+	if r.o != nil && r.o.doorName() == updateDoor.name {
+		if note := dropRepoAccountsNote(old); note != "" {
+			fmt.Fprintln(r.w, note)
+		}
+	}
 	// Where the diff goes: it is the account of the write and, where a question
 	// is really asked, the question's own content. A run that asks nothing —
 	// an answered confirmation, and the gate that stands in for one — keeps it
@@ -7344,27 +7355,15 @@ func (r *initRun) writeRepoConfig(ctx context.Context, lc *localcfg.Config, spec
 // and a plain update's own enrolment pass (convergeSharedEnrolments) are this
 // one function, so the two doors cannot disagree about an entry.
 //
-// The repository's own account list is carried over, and it is the one other
-// field of the entry this write is not the author of:
-// repos.<owner/name>.claude_accounts is the operator's statement about this
-// repository's runs (localcfg.Repo.ClaudeAccounts), written by no command of
-// this binary and read by no spec — infra.RepoSpec is built from the
-// repository's fugaro.yaml and the installation's outputs, and the entry below
-// is rebuilt from the spec — so an update that did not carry it would drop it,
-// erasing in silence the only admission a per-repository job can state (a
-// Bitbucket repository, or any repository no workflow sends to a shared job,
-// has no profile to name one in). The runs would then be answered 503
-// no_candidate_credentials by the credentials service while the node this
-// publish writes still carries the admission, which is the state this key
-// exists to end.
+// A repository names no account of its own (D3806), so this write carries no
+// account list over: an account's reach is its own allow_data_to.
 func repoEntryFrom(spec infra.RepoSpec, cfg *config.Config, existing localcfg.Repo) localcfg.Repo {
 	return localcfg.Repo{
-		Provider:       spec.Provider,
-		BaseBranch:     spec.BaseBranch,
-		Workflows:      slices.Sorted(maps.Keys(cfg.Workflows)),
-		GitHubAppID:    spec.GitHubAppID,
-		Vertex:         spec.UsesVertex(),
-		ClaudeAccounts: existing.ClaudeAccounts,
+		Provider:    spec.Provider,
+		BaseBranch:  spec.BaseBranch,
+		Workflows:   slices.Sorted(maps.Keys(cfg.Workflows)),
+		GitHubAppID: spec.GitHubAppID,
+		Vertex:      spec.UsesVertex(),
 	}
 }
 

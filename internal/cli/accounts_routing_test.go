@@ -86,7 +86,6 @@ func TestAccountsCommandsWriteNoAccess(t *testing.T) {
 		for _, key := range []string{
 			"default_claude_account",
 			"stages.review.claude_account",
-			"repos.acme/app.claude_accounts",
 			"profiles.standard.claude_accounts",
 		} {
 			if !strings.Contains(out, key+": team-a -> team-b") {

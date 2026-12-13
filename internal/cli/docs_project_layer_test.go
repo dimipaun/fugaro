@@ -841,19 +841,18 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 //
 // Mutation (verified, run and restored): delete the admissions sentence from the
 // row — this fails naming the order; delete the warning sentence — it fails
-// naming the warning; drop the repository-entry half of the sources sentence —
+// naming the warning; drop the "no profile names" half of the sources sentence —
 // it fails naming the accounts that are published (security review m-4: the row
 // claimed every account's allow_data_to publishes a child, and the code
-// publishes the accounts a profile or a repository entry names, which is
-// narrower); delete the cascade-refusal clause — it fails naming it (security
-// review M-1's behaviour is described here too).
+// publishes the accounts a profile names, which is narrower); delete the
+// cascade-refusal clause — it fails naming it (security review M-1's behaviour
+// is described here too).
 func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	doc := readDoc(t, "docs/project-layer.md")
 	for _, want := range []string{
 		"`config/policy/repos/$slug` holding the **names** of its admitted accounts",
 		"each repository an account admits gets a child",
-		"`repos.<owner/name>.claude_accounts`, qualified by that entry's provider",
-		"an account the config defines but neither names admits nothing a run reads",
+		"an account the config defines but no profile names admits nothing a run reads",
 		"is written **before** the shared node while the widening half follows it",
 		"leaves the installation tighter than the config asked and never looser",
 		"The diff also **warns** when the node it wrote carries a member an older",
@@ -870,7 +869,6 @@ func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	for _, want := range []string{
 		"holding the NAMES of its admitted accounts",
 		"Each repository an account admits also gets a child",
-		"repos.<owner/name>.claude_accounts, qualified by that entry's provider",
 		"an account this config defines but",
 		"narrowed before the shared node and widened",
 		"tighter than the config asked, never looser",
