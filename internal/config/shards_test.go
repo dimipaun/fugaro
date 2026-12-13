@@ -86,7 +86,7 @@ workflows:
 	if len(c.Shards) != 1 || c.Shards[0].Name != "cli" {
 		t.Errorf("Shards = %+v, want the anchored cli shard", c.Shards)
 	}
-	if c.Test != "( bash -n cli/main.sh )" {
+	if c.Test != "(\nbash -n cli/main.sh\n)" {
 		t.Errorf("Test = %q, want the anchored shard joined", c.Test)
 	}
 	// A scalar test merged in is the other shape that must survive: it is the
@@ -175,6 +175,26 @@ func TestShardedTestJoinsEveryShard(t *testing.T) {
 	}
 	if strings.Contains(out, "second-shard-ran") {
 		t.Errorf("the second shard ran after the first failed: %q", out)
+	}
+
+	// A shard's last line may be a trailing comment: the subshell's closing
+	// parenthesis sits on its own line, so the comment does not swallow it
+	// (a run's own trailing comment is ordinary shell text, not a syntax error).
+	w = parseV2(t, `  server:
+    commands:
+      build: [make]
+      test:
+        - name: one
+          run: ['echo hi  # unit']
+        - name: two
+          run: [echo second-shard-ran]
+`)
+	out, code = runJoined(t, w.Commands.Test)
+	if code != 0 {
+		t.Fatalf("a trailing comment in a shard's run broke the joined string: %q", out)
+	}
+	if !strings.Contains(out, "hi") || !strings.Contains(out, "second-shard-ran") {
+		t.Errorf("joined shard output = %q, want both shards to run", out)
 	}
 }
 

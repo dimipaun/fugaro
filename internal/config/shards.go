@@ -182,11 +182,13 @@ func decodeShardWhen(node *yaml.Node) (ShardWhen, error) {
 // command-lists' join, wrapped in a subshell so one shard's cd or export cannot
 // reach the next (F19), and the subshells joined in order by the same join, so
 // the string stops at the first shard that fails. A reader that never learns
-// shards runs the whole suite.
+// shards runs the whole suite. The parenthesis goes on its own line, not beside
+// the run: a run's last line may be a trailing comment or a heredoc's body,
+// which would swallow a closing parenthesis written on the same line.
 func joinShards(shards []Shard) string {
 	parts := make([]string, len(shards))
 	for i, s := range shards {
-		parts[i] = "( " + joinCommand(s.Run) + " )"
+		parts[i] = "(\n" + joinCommand(s.Run) + "\n)"
 	}
 	return joinCommand(parts)
 }
