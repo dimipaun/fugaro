@@ -107,3 +107,4 @@ summaries:
   v0.39.0: Every Bitbucket repository is served by the credentials service, and fugaro update copies the git credentials into it and drops the proxy key.
   v0.39.1: Caches work again where runs reach storage through the credentials service, fugaro update copies a repository GitHub App key and reads repositories again after the service moves, and Bitbucket reads and the run index finish on large projects.
   v0.39.2: GitHub runs and pull request reviews work again on the project's shared jobs, with signed verdicts, and a repository with no recorded GitHub App ID is refused with a line that fugaro update repairs.
+  v0.40.0: The credentials service holds every git credential and fugaro update retires the old copies, version-2 fugaro.yaml takes command lists and test shards, an account's own allow_data_to sets its reach, catalog entries can allow egress hosts through the fence, and the price catalog is refreshed.
