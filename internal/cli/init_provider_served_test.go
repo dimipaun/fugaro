@@ -325,21 +325,13 @@ func TestProviderEntriesSinceIsTheLoaderThisTreeBuilds(t *testing.T) {
 // about it rather than comparing to a literal.
 const providerServedOffWord = "off"
 
-// TestTheRecordFollowsTheRoutingTableChain pins the door's switch after RA7:
-// the record and the bundle's readiness decide on the routing table's chain arm
-// (infra.CredentialsServiceServesChains), where the release-1 bridge they
-// replaced answered false for every resolved checkout — the retired key is
-// dropped by the time a document is read, so no repository was ever recorded
-// served and a provider-key mount was never dropped. A chain-served repository
-// now records the fact true and its provider key leaves the job, so the three
-// arms below hold that: a table that admits the repository records true, one
-// that admits none records false, and a bundle without the App key answers the
-// readiness reading false with the reason that names it.
-//
-// Mutation (make the record the installed fact alone — line 840 as
-// `serves := installed`, or line 611 as `served := lc.CredentialsService !=
-// nil`): arm 1 records true where no chain admits the repository, or arm 2
-// records true where the table admits a different one, and both fail here.
+// TestTheRecordFollowsTheRoutingTableChain pins the door after D3932: whatever
+// the routing table's chain arm answers, the record writes neither
+// provider_keys_served nor stage_account_served — the per-repository facts feed
+// no job, so no chain brings one back. The bundle's READINESS still follows the
+// chain (arms 2b and 3): a repository no chain serves is never reported ready,
+// and a bundle without the App key answers the reading false with the reason
+// that names it.
 func TestTheRecordFollowsTheRoutingTableChain(t *testing.T) {
 	theLoaderReadsProviderEntries(t)
 	admits := routing.Table{{Match: "*", Chain: []routing.Source{
@@ -366,26 +358,30 @@ func TestTheRecordFollowsTheRoutingTableChain(t *testing.T) {
 
 	// Arm 1: a chain admits the repository and the bundle holds what its run
 	// would ask the service for — the App key a GitHub run mints with and the
-	// provider entry the reading counts — so the fact is recorded true.
+	// provider entry the reading counts — so the fact was recorded true before
+	// D3932. The record writes nothing now.
 	r := providerServedRig(t, "", providerServedProviders,
 		providerServedBundle(t, config.GitHubAppKeySecret, ghEntry))
 	credentialsGitHubRepo(t, r)
 	e := rigEngine(t, r.initRig, &initOptions{yes: true})
 	e.lc.ModelRouting = admits
-	if got := providerServedDoor(t, e, cfg, providerServedPolicy(), config.BudgetObserve); got.ProviderKeysServed == nil || !*got.ProviderKeysServed {
-		t.Errorf("a chain the table admits the repository to recorded ProviderKeysServed %v, want true: the switch is the chain arm now (infra.CredentialsServiceServesChains) and the bundle holds the key and the entry, so the job's provider key leaves it (R12)", got.ProviderKeysServed)
+	if got := providerServedDoor(t, e, cfg, providerServedPolicy(), config.BudgetObserve); got.ProviderKeysServed != nil {
+		t.Errorf("a chain the table admits the repository to left provider_keys_served=%v, want none: the per-repository fact feeds no job (D3932)", *got.ProviderKeysServed)
+	} else if got.StageAccountServed != nil {
+		t.Errorf("a chain the table admits the repository to left stage_account_served=%v, want none: the per-repository fact feeds no job (D3932)", *got.StageAccountServed)
 	}
 
 	// Arm 2: the table admits another repository, so the service serves this one
-	// nothing and the fact is false — the value the record always wrote before
-	// RA7, which must stay the answer for a repository no chain admits.
+	// nothing; the record still writes neither fact.
 	r2 := providerServedRig(t, "", providerServedProviders,
 		providerServedBundle(t, config.GitHubAppKeySecret, ghEntry))
 	credentialsGitHubRepo(t, r2)
 	e2 := rigEngine(t, r2.initRig, &initOptions{yes: true})
 	e2.lc.ModelRouting = admitsAnother
-	if got := providerServedDoor(t, e2, cfg, providerServedPolicy(), config.BudgetObserve); got.ProviderKeysServed == nil || *got.ProviderKeysServed {
-		t.Errorf("a table that admits no chain of the repository recorded ProviderKeysServed %v, want false: no chain of it serves this repository, so its job keeps the key it mounts", got.ProviderKeysServed)
+	if got := providerServedDoor(t, e2, cfg, providerServedPolicy(), config.BudgetObserve); got.ProviderKeysServed != nil {
+		t.Errorf("a table that admits no chain of the repository left provider_keys_served=%v, want none: the per-repository fact feeds no job (D3932)", *got.ProviderKeysServed)
+	} else if got.StageAccountServed != nil {
+		t.Errorf("a table that admits no chain of the repository left stage_account_served=%v, want none: the per-repository fact feeds no job (D3932)", *got.StageAccountServed)
 	}
 	// Arm 2b: the bundle's own readiness takes the chain's answer too — the same
 	// repository, whose bundle holds everything a run would ask for, is still

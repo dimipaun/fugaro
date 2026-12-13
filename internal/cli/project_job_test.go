@@ -990,13 +990,13 @@ func TestProjectJobOAuthRefusedRepoNotAllowed(t *testing.T) {
 		t.Fatal("a launch onto the job of an account whose list does not cover this repository was admitted")
 	}
 	for _, want := range []string{
-		"acme-personal",                      // the account whose token the job holds
-		"claude-oauth-token-acme-personal",   // the token itself
-		"accounts.acme-personal.allow_repos", // the rule that refused it
-		"github/acme/other",                  // the list as published
-		"github/acme/app",                    // the repository that is not on it
-		"standard",                           // the profile, and so the job
-		"no claim was taken",                 // and that nothing was launched
+		"acme-personal",                        // the account whose token the job holds
+		"claude-oauth-token-acme-personal",     // the token itself
+		"accounts.acme-personal.allow_data_to", // the rule that refused it
+		"github/acme/other",                    // the list as published
+		"github/acme/app",                      // the repository that is not on it
+		"standard",                             // the profile, and so the job
+		"no claim was taken",                   // and that nothing was launched
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not name %q: %v", want, err)
@@ -1047,11 +1047,11 @@ func TestProjectJobNonOAuthRefusedWhereTheJobTokenIsNotAllowed(t *testing.T) {
 			t.Fatalf("a launch whose agent.auth is %q was admitted as the account %q onto the no-account job, which holds the default account's token for a repository its list does not cover", auth, got)
 		}
 		for _, want := range []string{
-			config.DefaultClaudeAccount,                                // the account whose token the job holds
-			config.ClaudeAccountSecret(config.DefaultClaudeAccount),    // the token itself
-			"accounts." + config.DefaultClaudeAccount + ".allow_repos", // the rule that refused it
-			"github/acme/other",                                        // the list as published
-			"github/acme/app",                                          // the repository that is not on it
+			config.DefaultClaudeAccount,                                  // the account whose token the job holds
+			config.ClaudeAccountSecret(config.DefaultClaudeAccount),      // the token itself
+			"accounts." + config.DefaultClaudeAccount + ".allow_data_to", // the rule that refused it
+			"github/acme/other",                                          // the list as published
+			"github/acme/app",                                            // the repository that is not on it
 			"project_secrets." + config.ClaudeAccountSecret(config.DefaultClaudeAccount) + ".allow_data_to", // where the default account's list is derived from
 			"no claim was taken", // and that nothing was launched
 		} {
