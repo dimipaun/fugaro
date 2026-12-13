@@ -127,15 +127,8 @@ func newProjectPolicyPublishCmd() *cobra.Command {
 			"Each repository an account admits also gets a child under\n" +
 			"config/policy/repos/$slug, holding the NAMES of its admitted accounts and\n" +
 			"nothing else. An account is admitted by the profiles that name it, each\n" +
-			"qualified by its profile's provider, and by a repository's own\n" +
-			"repos.<owner/name>.claude_accounts, qualified by that entry's provider:\n" +
-			"an account this config defines but neither names admits nothing a run\n" +
-			"could read — a repository whose runs are not on a profile job (a\n" +
-			"per-repository job — what a repository the published policy serves no\n" +
-			"profile for, and a `checkout: baked` one, keep) names its\n" +
-			"accounts there, because a profile is not the only kind of job its runs\n" +
-			"land on. The two are a union, so nothing a profile admits is narrowed by\n" +
-			"a repository's entry.\n" +
+			"qualified by its profile's provider: an account this config defines but\n" +
+			"no profile names admits nothing a run could read.\n" +
 			"The children are narrowed before the shared node and widened\n" +
 			"after it, so a publish that stops between the two writes leaves the installation tighter than the config asked, never looser.\n" +
 			"When the node this publish writes carries a member an older Fugaro refuses\n" +
@@ -1234,9 +1227,6 @@ func buildProjectPolicy(lc *localcfg.Config, allow []string, old *projectpolicy.
 	profiles := policyProfiles(lc)
 	accounts, err := projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos())
 	if err != nil {
-		if gaps := repoAccountGaps(lc); len(gaps) > 0 {
-			return nil, false, userErr("%v. The one command that fixes it: %s", err, gaps[0].fix())
-		}
 		return nil, false, userErr("%v", err)
 	}
 	// The Bitbucket block is derived the same way and for the same reason: it

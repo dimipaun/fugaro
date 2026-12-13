@@ -3,23 +3,12 @@
   "endpoints": [
    {
     "context_length": 1048576,
-    "max_completion_tokens": 943718,
-    "pricing": {
-     "completion": "0.00000045",
-     "discount": 0,
-     "input_cache_read": "0.0000000138",
-     "prompt": "0.0000000138"
-    },
-    "tag": "relace/fp4"
-   },
-   {
-    "context_length": 1048576,
     "max_completion_tokens": 131072,
     "pricing": {
-     "completion": "0.00000002912",
-     "discount": 0.896,
-     "input_cache_read": "0.000000002912",
-     "prompt": "0.00000001456"
+     "completion": "0.00000005908",
+     "discount": 0.789,
+     "input_cache_read": "0.000000005908",
+     "prompt": "0.00000002954"
     },
     "tag": "baidu/fp8"
    },
@@ -27,23 +16,34 @@
     "context_length": 1024000,
     "max_completion_tokens": 384000,
     "pricing": {
-     "completion": "0.000000056",
-     "discount": 0.8,
-     "input_cache_read": "0.0000000056",
-     "prompt": "0.000000028"
+     "completion": "0.00000005936",
+     "discount": 0.788,
+     "input_cache_read": "0.000000005936",
+     "prompt": "0.00000002968"
     },
     "tag": "streamlake/fp8"
    },
    {
     "context_length": 1048576,
-    "max_completion_tokens": 943718,
+    "max_completion_tokens": 131072,
     "pricing": {
      "completion": "0.00000014",
      "discount": 0,
      "input_cache_read": "0.000000014",
      "prompt": "0.00000007"
     },
-    "tag": "fireworks"
+    "tag": "cohere/zdr/fp8"
+   },
+   {
+    "context_length": 1048576,
+    "max_completion_tokens": 943718,
+    "pricing": {
+     "completion": "0.00000025",
+     "discount": 0,
+     "input_cache_read": "0.00000004",
+     "prompt": "0.00000007"
+    },
+    "tag": "relace/fp4"
    },
    {
     "context_length": 1048576,
@@ -69,17 +69,6 @@
    },
    {
     "context_length": 1048576,
-    "max_completion_tokens": 943718,
-    "pricing": {
-     "completion": "0.00000017",
-     "discount": 0,
-     "input_cache_read": "0.000000024",
-     "prompt": "0.00000012"
-    },
-    "tag": "wafer/mxfp4"
-   },
-   {
-    "context_length": 1048576,
     "max_completion_tokens": 393216,
     "pricing": {
      "completion": "0.00000028",
@@ -101,17 +90,6 @@
     "tag": "deepinfra/fp8/priority"
    },
    {
-    "context_length": 1000000,
-    "max_completion_tokens": 262144,
-    "pricing": {
-     "completion": "0.000000275",
-     "discount": 0,
-     "input_cache_read": "0.000000028",
-     "prompt": "0.000000138"
-    },
-    "tag": "venice"
-   },
-   {
     "context_length": 1048576,
     "max_completion_tokens": 943718,
     "pricing": {
@@ -121,17 +99,6 @@
      "prompt": "0.00000014"
     },
     "tag": "parasail/fp8"
-   },
-   {
-    "context_length": 1048576,
-    "max_completion_tokens": 943718,
-    "pricing": {
-     "completion": "0.0000005",
-     "discount": 0,
-     "input_cache_read": "0.00000007",
-     "prompt": "0.00000018"
-    },
-    "tag": "mancer/fp8"
    },
    {
     "context_length": 1048576,

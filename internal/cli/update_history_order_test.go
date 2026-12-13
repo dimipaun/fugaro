@@ -153,11 +153,13 @@ func TestUpdateEarlyHistoryCopyRunsOnlyWhereTheImagesStageWouldCopy(t *testing.T
 		stdin    string
 		args     []string
 		foreign  bool
+		managed  bool
 		early    bool
 		expect   string
 	}{
 		"a person's terminal":  {terminal: true, stdin: "aurora\n", early: true},
-		"a coding agent":       {env: "CLAUDECODE", args: []string{"--yes"}},
+		"a coding agent":       {terminal: true, env: "CLAUDECODE", stdin: "aurora\n", managed: true},
+		"--plan-only":          {terminal: true, stdin: "aurora\n", args: []string{"--plan-only"}},
 		"--json":               {terminal: true, args: []string{"--json"}},
 		"a pipe":               {},
 		"--ask":                {terminal: true, stdin: askYes, args: []string{"--ask"}, expect: "image(s)"},
@@ -169,6 +171,12 @@ func TestUpdateEarlyHistoryCopyRunsOnlyWhereTheImagesStageWouldCopy(t *testing.T
 			r := convergedHistoryRig(t)
 			if tc.foreign {
 				r.holdForeign(t)
+			}
+			if tc.managed {
+				// An unmanaged installation stops an agent's update before any
+				// copy, which would leave the agent clause unpinned.
+				r.managedRuns(t, initProjectName, initProject)
+				isolateGateCredentials(t)
 			}
 			if tc.env != "" {
 				t.Setenv(tc.env, "1")
