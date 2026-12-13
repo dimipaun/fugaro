@@ -12,7 +12,7 @@ func TestScopeOf(t *testing.T) {
 	for path, want := range map[string]Scope{
 		"workflows.web.commands.test":                 InProfile | InRepo,
 		"workflows.web.commands.rerun_failed.command": InProfile | InRepo,
-		"workflows.web.secrets":                       InRepo,
+		"workflows.web.secrets":                       InProfile | InRepo,
 		"git.provider":                                InProject | InRepo,
 		// agent.model is B3's move: the project sets it for every repository of
 		// it and `--model` is the one override left to a run, so the
@@ -314,7 +314,7 @@ func TestScopesMatchDesignDoc(t *testing.T) {
 		"workflows.*.commands.rerun_failed":     InProfile | InRepo,
 		"workflows.*.commands.reports":          InProfile | InRepo,
 		"workflows.*.cache":                     InProfile | InRepo,
-		"workflows.*.secrets":                   InRepo,
+		"workflows.*.secrets":                   InProfile | InRepo,
 		"workflows.*.resources.cpu":             InProfile | InRepo,
 		"workflows.*.resources.memory":          InProfile | InRepo,
 		"workflows.*.timeouts.total":            InProfile | InRepo | InOverride,

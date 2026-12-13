@@ -665,6 +665,13 @@ type Profile struct {
 	Resources   Resources    `yaml:"resources"`
 	Timeouts    Timeouts     `yaml:"timeouts"`
 	Rebuild     Rebuild      `yaml:"rebuild"`
+	// Secrets is workflows.*.secrets through this profile (scope
+	// InProfile|InRepo): the names a shared workflow needs, mapped to the
+	// variables the job exports them as. The layer only declares the name;
+	// the value stays in the owner's Secret Manager entries, and the
+	// workflow_secrets rule decides which repository may fetch it. A
+	// repository's own file replaces the list whole, as every list does.
+	Secrets []Secret `yaml:"secrets"`
 	// Inputs is workflows.*.inputs through this profile (scope
 	// InProfile|InRepo): the caps a launcher may attach to a run of the
 	// workflows that start from it.
@@ -1258,6 +1265,7 @@ func validateProfile(p string, pr Profile) []Problem {
 			add(p+".timeouts."+d.name, "must be positive")
 		}
 	}
+	ps = append(ps, validateWorkflowSecrets(p, pr.Secrets)...)
 	ps = append(ps, validateInputs(p+".inputs", pr.Inputs)...)
 	r := pr.Rebuild
 	if r.Check == "" {

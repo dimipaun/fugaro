@@ -8985,3 +8985,37 @@ func TestSummarySchemaRoundTrip(t *testing.T) {
 		t.Error("the reader's strict decode accepted an unknown member")
 	}
 }
+
+// TestProjectLayerSchemaProfileSecrets (B0): a project-layer profile may
+// declare secrets, and the schema holds them to the same shape and name and
+// variable checks config.ParseProjectLayer does — the two must agree, so a
+// profile an editor accepts is one the decoder accepts.
+func TestProjectLayerSchemaProfileSecrets(t *testing.T) {
+	sch := compile(t, "project-layer.schema.json")
+	const head = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    commands: { build: make, test: make test }\n    secrets: "
+	anchor := config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
+	for _, c := range []struct {
+		name, secrets string
+		ok            bool
+	}{
+		{"one entry", "[{ name: db, env: DB_URL }]", true},
+		{"a file entry", "[{ name: db, env: DB_URL, file: true }]", true},
+		{"an empty list", "[]", true},
+		{"a reserved name", "[{ name: bitbucket-token, env: TOKEN_HERE }]", false},
+		{"a Claude account token", "[{ name: claude-oauth-token-work, env: WORK_TOKEN }]", false},
+		{"a reserved variable", "[{ name: db, env: PATH }]", false},
+		{"a reserved variable prefix", "[{ name: db, env: LD_PRELOAD }]", false},
+		{"a lower-case variable", "[{ name: db, env: db_url }]", false},
+		{"no variable", "[{ name: db }]", false},
+	} {
+		text := head + c.secrets + "\n"
+		schemaOK := sch.Validate(yamlInstance(t, []byte(text))) == nil
+		_, ps := config.ParseProjectLayer([]byte(text), anchor)
+		if schemaOK != (len(ps) == 0) {
+			t.Errorf("%s: the schema says ok=%v and config.ParseProjectLayer gives %v", c.name, schemaOK, ps)
+		}
+		if schemaOK != c.ok {
+			t.Errorf("%s: the schema says ok=%v; want %v", c.name, schemaOK, c.ok)
+		}
+	}
+}

@@ -450,8 +450,13 @@ const (
 // `image_catalog.entries.*.services`, and its owner is the `project` family —
 // the catalog's own — so the generic path refuses the row and the named half of
 // the allowlist does not move.
+//
+// B0 of docs/project-wide-repo-keys/ is the last mover, by three rows and by
+// none: a project-layer profile gains `secrets`, whose three members
+// (`layer.profiles.*.secrets.*.name`, `.*.env`, `.*.file`) are the generic
+// path's own, so the named half of the allowlist does not move.
 const (
-	cfmRegistryRows   = 552
+	cfmRegistryRows   = 555
 	cfmAllowlistNamed = 126
 )
 
