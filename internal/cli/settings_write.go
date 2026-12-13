@@ -457,28 +457,31 @@ func settingsRewriteList(old []byte, block, name string, values []string, proxy 
 	return next, nil
 }
 
-// settingsCommandPattern is the allowlist's own name for the command a path
-// names, and whether it names one: the twelve keys R5 gives the list form — a
-// workflow's six commands and a profile's six, in the two spellings a row has
-// (workflows.<name>.commands.<key> in a repository's file,
-// layer.profiles.<name>.commands.<key> in the project layer). The allowlist
-// answers it rather than a second list beside it: settingsGenericKeys is where
-// `settings set` records the keys it writes, and the block's other two keys
-// (rerun_failed, reports) are entries of it whose shape R2 leaves as it was.
-func settingsCommandPattern(path []string) (string, bool) {
-	if len(path) != 4 || path[2] != "commands" {
+// settingsCommandKeys are the six keys of a commands: block whose value is a
+// command — a list at version 2, a string at version 1 — mirroring
+// config.commandKeys. The block's other two keys (rerun_failed, reports) keep
+// the shapes R2 leaves them, so they are not commands: the read prints them as
+// the text they are.
+var settingsCommandKeys = map[string]bool{
+	"build": true, "test": true, "lint": true, "fix": true, "render": true, "probe": true,
+}
+
+// settingsCommandLeaf is the command a path names, and whether it names one: the
+// twelve keys R5 gives the list form — a workflow's six commands and a profile's
+// six, in the two spellings a path has (workflows.<name>.commands.<key> in a
+// repository's file, profiles.<name>.commands.<key> in the project layer, which
+// a registry row spells layer.profiles.<key>). The key is the answer and not a
+// membership of settingsGenericKeys: that allowlist also holds rerun_failed and
+// reports, which are keys of this block and not commands of it.
+func settingsCommandLeaf(path []string) (string, bool) {
+	if len(path) != 4 || path[2] != "commands" || !settingsCommandKeys[path[3]] {
 		return "", false
 	}
-	var pattern string
 	switch path[0] {
-	case "workflows":
-		pattern = "workflows.*.commands." + path[3]
-	case "profiles":
-		pattern = "layer.profiles.*.commands." + path[3]
-	default:
-		return "", false
+	case "workflows", "profiles":
+		return path[3], true
 	}
-	return path[3], settingsGenericKeys[pattern]
+	return "", false
 }
 
 // settingsCommandWrite writes one value at path: the list a version-2 command
@@ -489,7 +492,7 @@ func settingsCommandPattern(path []string) (string, bool) {
 // merge (F9), and what a file can be read back as is what this write has to
 // leave it as.
 func settingsCommandWrite(doc []byte, path []string, value string) ([]byte, error) {
-	if _, ok := settingsCommandPattern(path); !ok {
+	if _, ok := settingsCommandLeaf(path); !ok {
 		return yamledit.SetScalar(doc, path, value)
 	}
 	if v, ok := config.VersionOf(doc); !ok || v < 2 {

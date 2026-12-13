@@ -672,10 +672,10 @@ func (r *settingsRead) repoRow(row settings.Row, repo repoRead) setting {
 // settingsCommandRow is the leaf of a command key a registry row names — one of
 // the twelve keys R5 renders as the list it is written as — and "" for every
 // other row. The row is the registry's, so it spells the name with the
-// pattern's `*`, and settingsCommandPattern reads it exactly as it reads a
+// pattern's `*`, and settingsCommandLeaf reads it exactly as it reads a
 // concrete path.
 func settingsCommandRow(key string) string {
-	leaf, ok := settingsCommandPattern(strings.Split(strings.TrimPrefix(key, "layer."), "."))
+	leaf, ok := settingsCommandLeaf(strings.Split(strings.TrimPrefix(key, "layer."), "."))
 	if !ok {
 		return ""
 	}

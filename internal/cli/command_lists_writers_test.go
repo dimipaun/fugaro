@@ -3,6 +3,7 @@ package cli
 //fugaro:labels settings,workflow
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,6 +128,49 @@ func TestSettingsCommandBracketTextIsPlain(t *testing.T) {
 	const want = `["[ -f x ] && make"]`
 	if row.Value == nil || *row.Value != want {
 		t.Fatalf("the read prints %q, want %q: the bracket text is one command and not a JSON array", deref(row.Value), want)
+	}
+}
+
+// commandListOtherKeysYAML is commandListRepoYAML with the two keys of a
+// commands: block R2 leaves as they were written too: reports is a list of globs
+// and rerun_failed a block, in a version-2 file exactly as in a version-1 one.
+func commandListOtherKeysYAML() string {
+	return `version: 2
+project: aurora
+git:
+  provider: github
+workflows:
+  web:
+    commands:
+      build:
+        - go build ./...
+      test:
+        - go test ./...
+      reports:
+        - "**/*.md"
+      rerun_failed: { command: go test ./..., each: "{id}" }
+`
+}
+
+// TestSettingsCommandOtherKeysReadAsText is the block's other two keys: rerun_failed
+// and reports are not commands, so a version-2 file's read prints them as the text
+// they always were and never as the JSON array a command's lines are. A read that
+// answered "is this a command key" from settings set's allowlist rather than from
+// the six names printed `[]` for both rows.
+func TestSettingsCommandOtherKeysReadAsText(t *testing.T) {
+	settingsWriteHome(t)
+	commandListRepoCheckout(t, commandListOtherKeysYAML())
+	doc := readSettingsJSON(t, "workflows.*.commands.reports", "--repo", "owner/repo-a")
+	row := rowOf(t, doc, "workflows.*.commands.reports", "repo:owner/repo-a")
+	const wantReports = "**/*.md"
+	if row.Value == nil || *row.Value != wantReports {
+		t.Errorf("the reports row prints %q, want %q: reports is not a command", deref(row.Value), wantReports)
+	}
+	doc = readSettingsJSON(t, "workflows.*.commands.rerun_failed", "--repo", "owner/repo-a")
+	row = rowOf(t, doc, "workflows.*.commands.rerun_failed", "repo:owner/repo-a")
+	var items []string
+	if row.Value == nil || json.Unmarshal([]byte(*row.Value), &items) == nil {
+		t.Errorf("the rerun_failed row prints %q: the block it is, not a command's array", deref(row.Value))
 	}
 }
 
