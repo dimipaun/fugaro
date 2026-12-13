@@ -1676,7 +1676,7 @@ func TestSecretsLsMissingColumnIsRepoScopeOnly(t *testing.T) {
 // of it at all, the command still lists (it is a listing, not a gate), and
 // says on stderr what it could not check.
 func TestSecretsLsSaysWhenTheRepositorysOwnListCouldNotBeRead(t *testing.T) {
-	secretsFixture(t)
+	sm := secretsFixture(t)
 	appCheckout(t)
 	if err := os.WriteFile("fugaro.yaml", []byte("version: 1\nproject: aurora\nnot_a_key: [\n  x\n]\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -1694,8 +1694,9 @@ func TestSecretsLsSaysWhenTheRepositorysOwnListCouldNotBeRead(t *testing.T) {
 	if _, errOut, err := execute(t, "secrets", "ls", "--repo", "acme/app"); err != nil || !strings.Contains(errOut, "not run from a checkout") {
 		t.Errorf("stderr = %q, %v, want the note that nothing was checked", errOut, err)
 	}
-	// A readable checkout checks the mount set and needs no note.
+	// A readable checkout checks the mount set and needs no note, bundle read included.
 	appCheckout(t)
+	bundleFixtureFor(t, sm, "aurora", []byte(config.AnthropicSecret+": "+credsValue(t, "served")+"\n"))
 	if _, errOut, err := execute(t, "secrets", "ls", "--repo", "acme/app"); err != nil || strings.Contains(errOut, "note:") {
 		t.Errorf("stderr = %q, %v, want no note", errOut, err)
 	}
@@ -2684,6 +2685,56 @@ func TestSecretsSetStatesAWildcardsReach(t *testing.T) {
 				t.Errorf("the note does not state the entry's reach: want %q in\n%s", tc.want, errOut)
 			}
 			noLeak(t, tokenValue, errOut)
+		})
+	}
+}
+
+// A git credential lives in the bundle since G21: a name the bundle holds is not
+// MISSING, one it lacks is, and an unread bundle is "unchecked", never MISSING.
+func TestSecretsLsMissingColumnReadsTheBundleForGitNames(t *testing.T) {
+	for _, tc := range []struct {
+		name, doc, marker  string
+		missing, unchecked bool
+	}{
+		{"held", "github-app-key: " + credsValue(t, "app") + "\n", "", false, false},
+		{"lacks", config.AnthropicSecret + ": " + credsValue(t, "served") + "\n", "", true, false},
+		{"agent session", "", "CLAUDECODE", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sm := secretsFixture(t)
+			appCheckoutAuth(t, "oauth")
+			appendConfig(t, "credentials_service: { url: https://credentials.example.com }\n")
+			noAgentSession(t)
+			if tc.marker != "" {
+				t.Setenv(tc.marker, "1")
+			}
+			bundleFixtureFor(t, sm, "aurora", []byte(tc.doc))
+			out, errOut, err := execute(t, "secrets", "ls", "--repo", "acme/app", "--json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var list []struct {
+				Name               string
+				Missing, Unchecked bool
+			}
+			if err := json.Unmarshal([]byte(out), &list); err != nil {
+				t.Fatalf("%s, %v", out, err)
+			}
+			var found bool
+			for _, e := range list {
+				if e.Name == "github-app-key" {
+					found = true
+					if e.Missing != tc.missing || e.Unchecked != tc.unchecked {
+						t.Errorf("github-app-key = %+v, want missing=%v unchecked=%v", e, tc.missing, tc.unchecked)
+					}
+				}
+			}
+			if found != (tc.missing || tc.unchecked) {
+				t.Errorf("row present = %v, list %s", found, out)
+			}
+			if tc.unchecked && !strings.Contains(errOut, "creds ls") {
+				t.Errorf("no note naming creds ls: %q", errOut)
+			}
 		})
 	}
 }

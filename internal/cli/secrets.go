@@ -2314,6 +2314,9 @@ type secretEntry struct {
 	// required secret is gone", and a listing of containers alone can never
 	// answer it (design D67, Task 5.1).
 	Missing bool `json:"missing,omitempty"`
+	// Unchecked marks a required git credential whose bundle could not be read
+	// here, so it is neither stored nor missing as far as this listing knows.
+	Unchecked bool `json:"unchecked,omitempty"`
 	gcp.SecretInfo
 }
 
@@ -2609,7 +2612,11 @@ func listRepoScope(cmd *cobra.Command, env *cloudEnv, o secretsOptions, r *secre
 			fmt.Fprintf(cmd.ErrOrStderr(), "note: the secrets this repository's jobs mount could not be worked out, so none were checked: %v\n", err)
 		}
 	}
+	required, unchecked := gitNamesInBundle(ctx, env.lc, required, cmd.ErrOrStderr())
 	entries = markMissingRequired(entries, required)
+	for _, name := range unchecked {
+		entries = append(entries, secretEntry{Name: name, Unchecked: true})
+	}
 	sortSecretEntries(entries)
 	return printSecrets(cmd.OutOrStdout(), r.repo, entries, o.asJSON, false)
 }
@@ -2738,8 +2745,39 @@ func printSecrets(w io.Writer, subject string, entries []secretEntry, asJSON, pr
 	return tw.Flush()
 }
 
+// gitNamesInBundle takes the git credentials out of required: they live in the
+// credentials bundle since G21, so a container says nothing about them. A name
+// the bundle holds is stored, one it was read without is still required, and a
+// bundle that could not be read leaves the name unchecked, with one note why.
+func gitNamesInBundle(ctx context.Context, lc *localcfg.Config, required []string, errw io.Writer) (rest, unchecked []string) {
+	if lc == nil || lc.CredentialsService == nil {
+		return required, nil
+	}
+	run := &initRun{w: io.Discard}
+	for _, name := range required {
+		if infra.GitCredFix("", name, quoteWord) == "" {
+			rest = append(rest, name)
+			continue
+		}
+		held, why := run.gitInBundle(ctx, lc, name)
+		switch {
+		case why != "":
+			if len(unchecked) == 0 {
+				fmt.Fprintf(errw, "note: git credential not checked (%s): run `%s creds ls` in your own terminal\n", why, selfCommand())
+			}
+			unchecked = append(unchecked, name)
+		case !held:
+			rest = append(rest, name)
+		}
+	}
+	return rest, unchecked
+}
+
 // missingCell is the MISSING column's value for one row.
 func missingCell(e secretEntry) string {
+	if e.Unchecked {
+		return "not checked"
+	}
 	if e.Missing {
 		return "yes"
 	}

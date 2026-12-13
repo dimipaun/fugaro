@@ -367,3 +367,18 @@ func TestReposStatusCredentialRowReadsTheBundleAndNamesCredsSet(t *testing.T) {
 		})
 	}
 }
+
+// A run is served from the bundle, so a container holding the key does not make
+// the row pass once the bundle was read and lacks it.
+func TestReposStatusCredentialRowFailsWhenBundleLacksKeyDespiteContainer(t *testing.T) {
+	_, sm := statusFixture(t)
+	t.Setenv("CLAUDECODE", "")
+	appendConfig(t, "credentials_service: { url: https://credentials.example.com }\n")
+	seedGitHubAppKey(t, sm)
+	bundleFixtureFor(t, sm, "aurora", nil)
+	out, _, _ := execute(t, "project", "repos", "status", "github/acme/app", "--json")
+	r := statusRowIn(t, statusDocOf(t, out), "github/acme/app", reposStatusRowCredential)
+	if r.OK || r.Severity == "warning" || !strings.Contains(r.Fix, "creds set github-app-key") {
+		t.Fatalf("row must fail naming creds set: %+v", r)
+	}
+}

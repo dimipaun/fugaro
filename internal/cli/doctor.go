@@ -747,7 +747,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 			// there is nothing to compute from.
 			if rf != nil && rf.Cfg != nil {
 				if facts, ok := doctorRepoSecretsOf(lc, rf, repo); ok {
-					o.Checks = append(o.Checks, doctorProjectSecretStoredChecks(facts, o.Secrets, projSecrets, projOK)...)
+					o.Checks = append(o.Checks, doctorProjectSecretStoredChecks(ctx, lc, facts, o.Secrets, projSecrets, projOK)...)
 					if c := doctorProjectSecretScopeCheck(ctx, lc, facts, o.Secrets, projSecrets); c != nil {
 						o.Checks = append(o.Checks, *c)
 					}
@@ -1638,7 +1638,7 @@ func doctorRepoSecretsOf(lc *localcfg.Config, rf *resolvedFile, repo string) (do
 // It reads metadata only (two listings doctor already has) and never a
 // value, and it adds no check at all for an installation that opted no
 // secret into project-wide storage: there is nothing it could say.
-func doctorProjectSecretStoredChecks(facts doctorRepoSecrets, listed []secretEntry, project []gcp.SecretInfo, projectOK bool) []doctorCheck {
+func doctorProjectSecretStoredChecks(ctx context.Context, lc *localcfg.Config, facts doctorRepoSecrets, listed []secretEntry, project []gcp.SecretInfo, projectOK bool) []doctorCheck {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(facts.candidates)) {
 		if infra.OptionalSecret(name) && !facts.keyNeeded {
@@ -1665,10 +1665,26 @@ func doctorProjectSecretStoredChecks(facts doctorRepoSecrets, listed []secretEnt
 			have[name] = true
 		}
 	}
-	var missing, cmds, optionalMissing, optionalCmds []string
+	var missing, cmds, optionalMissing, optionalCmds, unknown []string
+	var bundleRun *initRun
 	for _, name := range names {
 		if have[name] {
 			continue
+		}
+		// A git credential lives in the bundle since G21 and its container is
+		// retired, so the bundle is the answer; a bundle not read is unknown.
+		if infra.GitCredFix("", name, quoteWord) != "" && lc != nil && lc.CredentialsService != nil {
+			if bundleRun == nil {
+				bundleRun = &initRun{w: io.Discard}
+			}
+			held, why := bundleRun.gitInBundle(ctx, lc, name)
+			if held {
+				continue
+			}
+			if why != "" {
+				unknown = append(unknown, pluginwire.Printable(name))
+				continue
+			}
 		}
 		// D2 (plan Task 2.1) made the project copy the default store for
 		// exactly these names, so the Fix leads with the bare command -- which
@@ -1700,6 +1716,10 @@ func doctorProjectSecretStoredChecks(facts doctorRepoSecrets, listed []secretEnt
 			Problem: fmt.Sprintf("%s may use %s project-wide, and neither its own container nor the project's holds an enabled version: no run of a workflow mounting one can start",
 				printableRepo, strings.Join(missing, ", ")),
 			Fix: strings.Join(cmds, ", or ")})
+	case len(unknown) > 0:
+		out = append(out, doctorCheck{ID: "project-secret-stored", Severity: "warning",
+			Problem: fmt.Sprintf("whether the credentials bundle holds %s could not be checked here", strings.Join(unknown, ", ")),
+			Fix:     "check in your own terminal: " + selfCommand() + " creds ls"})
 	case len(optionalMissing) == 0:
 		// Nothing this repository may use project-wide is missing.
 		out = append(out, doctorCheck{ID: "project-secret-stored", OK: true})

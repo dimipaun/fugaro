@@ -207,7 +207,9 @@ type secretsStage struct {
 	skip    string
 	checked bool
 	missing []string // names with no stored value
-	stored  []string // names stored in this run, for Verify
+	// gitUnchecked is set once the stage has said it could not read the bundle.
+	gitUnchecked bool
+	stored       []string // names stored in this run, for Verify
 
 	// node is the project's published policy, read once when the stage
 	// resolves through the run's own memoized read (initRun.policy) and nil
@@ -930,22 +932,40 @@ func (s *secretsStage) findIn(ctx context.Context, l *secretLister, tg *secretTa
 // bundleHoldsGit is whether a git credential is stored in the credentials
 // service's bundle, which is where the update copies it to and then retires its
 // container (G21): a name the bundle holds is stored whatever Secret Manager
-// holds. A coding agent's session reads no bundle, so it cannot tell: it
-// answers true, because unknown is not missing and the line it would print
-// names a command only the owner's terminal can run.
+// holds. A bundle nobody here could read answers unknown, not missing: the name
+// is neither reported stored nor missing, and the stage says so once.
 func (s *secretsStage) bundleHoldsGit(ctx context.Context, name string) bool {
 	r, lc := s.e.r, s.e.lc
 	if !secretsGitName(name) || lc.CredentialsService == nil {
 		return false
 	}
+	held, why := r.gitInBundle(ctx, lc, name)
+	if why == "" {
+		return held
+	}
+	if !s.gitUnchecked {
+		s.gitUnchecked = true
+		r.warn(fmt.Sprintf("git credential not checked (%s): run `%s creds ls` in your own terminal", why, selfCommand()))
+	}
+	return true
+}
+
+// gitInBundle reads whether the bundle holds a git credential through the one
+// fenced read; why is non-empty when there was no reading, and says why.
+func (r *initRun) gitInBundle(ctx context.Context, lc *localcfg.Config, name string) (held bool, why string) {
 	if agentMarker(os.Getenv, r.stdinTerminal()) != "" {
-		return true
+		return false, "a coding agent's session reads no bundle"
 	}
-	r.readCredentialsBundle(ctx, lc)
+	if managedFlagRunMarker(os.Getenv) != "" {
+		return false, "a Fugaro run reads no bundle"
+	}
+	if _, read := r.readCredentialsBundle(ctx, lc); !read {
+		return false, "the bundle could not be read"
+	}
 	if name == config.GitHubAppKeySecret {
-		return r.credsAppKey
+		return r.credsAppKey, ""
 	}
-	return r.credsBitbucket || r.credsBitbucketTyped
+	return r.credsBitbucket || r.credsBitbucketTyped, ""
 }
 
 func describeNeeds(names []string) string {

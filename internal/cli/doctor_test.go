@@ -1817,6 +1817,48 @@ func TestDoctorFlagsUnstoredProjectSecret(t *testing.T) {
 	}
 }
 
+// A converged install keeps its git credential in the bundle and has retired the
+// container (G21): the check reads the bundle, passes when it holds the key,
+// warns when the bundle was not read, and is red only when it was read and lacks it.
+func TestDoctorProjectSecretStoredReadsTheBundleForGitNames(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		doc    string
+		marker string
+		ok     bool
+		sev    string
+	}{
+		{"bundle holds the key", "github-app-key: " + credsValue(t, "app") + "\n", "", true, "info"},
+		{"bundle lacks the key", config.AnthropicSecret + ": " + credsValue(t, "served") + "\n", "", false, ""},
+		{"agent session", "github-app-key: " + credsValue(t, "app") + "\n", "CLAUDECODE", false, "warning"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := projectSecretsRig(t)
+			addLocalLines(t, r, "credentials_service: { url: https://credentials.example.com }\n")
+			noAgentSession(t)
+			if tc.marker != "" {
+				t.Setenv(tc.marker, "1")
+			}
+			bundleFixtureFor(t, r.sm, "aurora", []byte(tc.doc))
+			out, _, _ := execute(t, "doctor", "--json")
+			var o doctorOutput
+			if err := json.Unmarshal([]byte(out), &o); err != nil {
+				t.Fatalf("json: %v\n%s", err, out)
+			}
+			c, ok := doctorCheckByID(o.Checks, "project-secret-stored")
+			if !ok || c.OK != tc.ok || (tc.sev != "info" && c.Severity != tc.sev) {
+				t.Fatalf("project-secret-stored = %+v, want ok=%v severity=%q", c, tc.ok, tc.sev)
+			}
+			if !tc.ok && (strings.Contains(c.Fix, "secrets set") || len(c.Problem) == 0) {
+				t.Errorf("bad message: %+v", c)
+			}
+			if tc.sev == "" && !strings.Contains(c.Fix, "creds set github-app-key") {
+				t.Errorf("red fix must name creds set: %q", c.Fix)
+			}
+		})
+	}
+}
+
 // TestDoctorProjectSecretStoredPassesWithEitherCopy: a version on either
 // side is enough: the repository's own copy wins, and the project copy is
 // what a repository with no copy of its own mounts.

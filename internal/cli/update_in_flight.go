@@ -708,6 +708,9 @@ func (e *initEngine) gitRetireOwed(ctx context.Context) bool {
 	if lc == nil || lc.CredentialsService == nil || lc.Endpoints.NoAuth && lc.Endpoints.SecretManager == "" {
 		return false
 	}
+	if agentMarker(os.Getenv, e.r.stdinTerminal()) != "" || managedFlagRunMarker(os.Getenv) != "" {
+		return false
+	}
 	if svc, err := gcp.NewSecrets(ctx, gcpOptions(lc)); err == nil && len(gitCandidates(ctx, svc, lc, func(string) {})) > 0 {
 		return true
 	}
