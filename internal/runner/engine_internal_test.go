@@ -234,10 +234,22 @@ func TestRecordCarriesEngine(t *testing.T) {
 // engine's role models have to be in place before the levels are settled
 // (D4136) — an engine that moves the coder onto a provider's model turns the
 // first-line review on, and level 1 runs the engine's model.
+//
+// The engine's first-review craft names a model of its own, distinct from the
+// coder's, so the level the role models turned on is the level the engine's own
+// model reached. Hand mutations this fails on: settling the levels before
+// WriteCraftRoles (level 1 is off when the crafts' role models are read, so the
+// craft's model never reaches it, and the level resolves to the coder's model
+// after) — the engine's coder alone would not show it, because level 1 falls
+// back to the coder's model either way.
 func TestEngineFirstLineFollowsTheEngineModels(t *testing.T) {
 	agent := craftAgent(config.Crafts{})
 	agent.FirstLineReview = config.FirstLineAuto
-	r := runOnEngine(t, agent, coderEngine(), &config.LayerEngine{Default: "V8"})
+	cat := config.Engines{"V8": {Crafts: map[string]config.Craft{
+		config.CraftCoder:  {Model: theCraftModel},
+		config.CraftReview: {Model: anotherCraftModel},
+	}}}
+	r := runOnEngine(t, agent, cat, &config.LayerEngine{Default: "V8"})
 	// A provider serves the engine's coder model and none serves the
 	// reviewer's, which is what FirstLineOn reads: the role the engine wrote
 	// turns level 1 on, where the role the configuration carried would not.
@@ -249,10 +261,10 @@ func TestEngineFirstLineFollowsTheEngineModels(t *testing.T) {
 	if !r.levels.L1.On {
 		t.Fatalf("level 1 is off with first_line_review: auto and the engine's coder a provider serves: the levels were settled before the engine's role models were written")
 	}
-	if got := r.levelModel(policy.LevelL1); got != theCraftModel {
-		t.Errorf("level 1 names %q, want the engine's %q", got, theCraftModel)
+	if got := r.levelModel(policy.LevelL1); got != anotherCraftModel {
+		t.Errorf("level 1 names %q, want the engine's first-review craft model %q: the levels were settled before the engine's role models were written, so the craft's model never reached the level", got, anotherCraftModel)
 	}
-	if got := r.stageModel("review_first"); got != theCraftModel {
-		t.Errorf("review_first runs %q, want the engine's %q", got, theCraftModel)
+	if got := r.stageModel("review_first"); got != anotherCraftModel {
+		t.Errorf("review_first runs %q, want the engine's %q", got, anotherCraftModel)
 	}
 }
