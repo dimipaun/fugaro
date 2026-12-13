@@ -303,7 +303,13 @@
       "description": "A version-2 profile's commands: each of the six is a list of lines, run in sequence and stopping at the first that fails, a single command being a one-item list (R1, R2). build and test need at least one line; on lint, fix, render and probe an empty list clears a command the profile sets (D3954). A string is refused, and the one-line fix is `build: make` → `build: [make]`.",
       "properties": {
         "build": { "$ref": "#/$defs/commandListRequired" },
-        "test": { "$ref": "#/$defs/commandListRequired" },
+        "test": {
+          "oneOf": [
+            { "$ref": "#/$defs/commandListRequired" },
+            { "$ref": "#/$defs/shardList" }
+          ],
+          "description": "A version-2 test is either a list of lines (the joined command, as the other five) or a list of named shards (docs/test-shards, R1). A list that mixes the two is refused, and the decoder names the key."
+        },
         "lint": { "$ref": "#/$defs/commandListOptional" },
         "fix": { "$ref": "#/$defs/commandListOptional" },
         "render": { "$ref": "#/$defs/commandListOptional" },
@@ -322,6 +328,43 @@
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
       "description": "The lines of an optional command (R2), each non-empty; the list may be empty, which clears a command the profile sets (D3954). An item is shell text and may span lines (D3952)."
+    },
+    "shardList": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/shard" },
+      "description": "A version-2 test written as named shards (docs/test-shards, R1), each run only when its conditions match. A reader that never learns shards runs every shard through the joined fallback string the decoder also sets."
+    },
+    "shard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "run"],
+      "description": "One named test shard (docs/test-shards §1): Run runs when its conditions (When) match, with the shard's own reports and rerun syntax over the profile's. name is unique in its workflow.",
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$" },
+        "run": { "$ref": "#/$defs/commandListRequired" },
+        "when": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "A shard's conditions (docs/test-shards §2): changed globs and launcher variable names, any of which makes the shard run. A shard with no when: always runs.",
+          "properties": {
+            "changed": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "minLength": 1 },
+              "description": "Doublestar globs, matched against the pull request's whole change against its base branch. Empty is refused."
+            },
+            "env": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$" },
+              "description": "Launcher variable names (fugaro run --env). Reserved names are refused by the decoder; empty is refused."
+            }
+          }
+        },
+        "reports": { "$ref": "#/$defs/reportGlobs" },
+        "rerun_failed": { "$ref": "#/$defs/rerunFailed" }
+      }
     },
     "rerunFailed": {
       "type": "object",

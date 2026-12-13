@@ -1290,6 +1290,10 @@ func validateProfile(p string, pr Profile) []Problem {
 			add(p+".commands.rerun_failed.each", "must contain {id}")
 		}
 	}
+	// A profile's test may be a list of shards at version 2 (docs/test-shards
+	// T2): the same rules a workflow's shards are held to (R2), one function
+	// judging both.
+	ps = append(ps, validateShards(p+".commands.test", pr.Commands.Shards)...)
 	for i, ce := range pr.Cache {
 		cp := fmt.Sprintf("%s.cache[%d]", p, i)
 		if len(ce.Key) == 0 {
