@@ -562,7 +562,7 @@ step_build() {
     fact build FAIL "the run's record carries no build verify record, so 'fugaro verify build' did not run and whether it got past the local-repository error is not measurable: $SCRATCH/record.json holds no record with kind 'build'. A repository whose commands.build is empty runs no build, and this check has nothing to measure"
     return 0
   fi
-  local n count=0 passed=no line
+  local count=0 passed=no line
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     count=$((count + 1))
