@@ -799,13 +799,6 @@ func logBucketNamed(ctx context.Context, c *Clients, project, id string) (*loggi
 // Existing is what discovery found of a repository's live jobs and
 // accounts, for Readiness.
 type Existing struct {
-	// Jobs are the workflows whose job exists, with the job's current
-	// image.
-	Jobs map[string]string
-	// DisplayNames are the job accounts whose display name is the
-	// bootstrap's, by workflow. The spec keeps it, so the plan doesn't
-	// rename the account.
-	DisplayNames map[string]string
 	// CheckJob says the repository's check job exists (and is ours).
 	CheckJob bool
 	// ExtraSecrets are the correctly-labelled repo secrets that exist live
@@ -832,15 +825,6 @@ type Existing struct {
 	// fact that turns the Firebase requirement into a gate (D11, plan task
 	// 1.4 step 2).
 	PolicyExists bool
-	// JobsFirebase are the workflows whose existing job carries the
-	// Firebase backend in its container environment (RTDBURLEnv and
-	// FirebaseAPIKeyEnv, both). It is what Readiness compares against the
-	// job it is about to write: a local config that names no
-	// budget.rtdb_url deploys a job without the backend, and an update that
-	// removes these two from a job that has them takes the project's policy
-	// away from every run of the repository — silently, because a run with
-	// no backend cannot tell "no policy" from "no way to read one".
-	JobsFirebase map[string]bool
 }
 
 // uniqueSecrets are the logical secrets ws mounts, sorted.
@@ -919,7 +903,7 @@ func (d *discovery) extraSecrets(spec RepoSpec, out map[string]string) error {
 // *BindingError: the plan would add a second grant next to it.
 func DiscoverRepo(ctx context.Context, c *Clients, spec RepoSpec) (Imports, Existing, error) {
 	d := &discovery{ctx: ctx, c: c, project: spec.GCPProject}
-	ex := Existing{Jobs: map[string]string{}, DisplayNames: map[string]string{}, ExtraSecrets: map[string]string{}, ProjectSecretsOK: map[string]bool{}}
+	ex := Existing{ExtraSecrets: map[string]string{}, ProjectSecretsOK: map[string]bool{}}
 	// The runs bucket's marks are checked here; the bucket itself is read by
 	// nothing else in this pass any more, since no job account's grants are
 	// planned (J5d-b9).
@@ -1032,50 +1016,6 @@ func (d *discovery) accountName(email string) (string, bool, error) {
 		return "", false, fmt.Errorf("reading service account %s: %w", email, err)
 	}
 	return a.DisplayName, true, nil
-}
-
-// job reads a Cloud Run job; it is nil when there is none.
-func (d *discovery) job(region, name string) (*run.GoogleCloudRunV2Job, error) {
-	full := "projects/" + d.project + "/locations/" + region + "/jobs/" + name
-	j, err := d.c.Run.Projects.Locations.Jobs.Get(full).Context(d.ctx).Do()
-	switch {
-	case d.absent(err, serviceRun):
-		return nil, nil
-	case err != nil:
-		return nil, fmt.Errorf("reading Cloud Run job %s: %w", name, err)
-	}
-	return j, nil
-}
-
-// jobImage is the image of a job's first container, as the job holds it.
-func jobImage(j *run.GoogleCloudRunV2Job) string {
-	if j.Template == nil || j.Template.Template == nil || len(j.Template.Template.Containers) == 0 {
-		return ""
-	}
-	return j.Template.Template.Containers[0].Image
-}
-
-// jobCarriesFirebase reports whether a job's container environment holds what
-// a run needs to read the project's policy: the database's address and the
-// Firebase web key. It is jobImage's sibling, reading the same Jobs.Get
-// answer, and it never reads a secret (both are plain values, the key being
-// public by design).
-func jobCarriesFirebase(j *run.GoogleCloudRunV2Job) bool {
-	if j.Template == nil || j.Template.Template == nil {
-		return false
-	}
-	var url, key bool
-	for _, c := range j.Template.Template.Containers {
-		for _, e := range c.Env {
-			switch e.Name {
-			case RTDBURLEnv:
-				url = e.Value != ""
-			case FirebaseAPIKeyEnv:
-				key = e.Value != ""
-			}
-		}
-	}
-	return url && key
 }
 
 // noteExtraAccessors records the accessors of each existing secret that the

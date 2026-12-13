@@ -2,8 +2,6 @@ package infra
 
 import (
 	"context"
-	"errors"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -79,118 +77,21 @@ func readinessPolicyPlanErr(t *testing.T, f *cloud, spec RepoSpec, policy bool) 
 // PR #379: replacing carriesFirebase with true left this package green): a
 // job whose environment carries both variables satisfies it, so a project
 // that has published a policy and an installation that has the backend deploy
-// exactly as they did without one. Both shapes of the job are here because
-// the gate is decided on the spec's environment, not on what is deployed.
+// exactly as they did without one.
 func TestReadinessDeploysAJobThatCanReadAPublishedPolicy(t *testing.T) {
-	for _, exists := range []bool{false, true} {
-		f := newCloud(t)
-		spec, err := Repo(budgetInputs(t, "budget:\n  mode: observe\n"+backendBlock))
-		if err != nil {
-			t.Fatal(err)
-		}
-		readyJob(t, f, spec)
-		if exists {
-			for _, ws := range spec.Workflows {
-				f.run.SetJob(ws.Job, ws.Labels, ws.Image)
-			}
-		}
-		got, missing := readinessPolicy(t, f, spec, true)
-		if slices.ContainsFunc(missing, func(m Missing) bool { return m.Kind == MissingFirebase }) {
-			t.Errorf("job exists = %v: missing = %v, want no Firebase gate for a job that carries %s and %s",
-				exists, missing, RTDBURLEnv, FirebaseAPIKeyEnv)
-		}
-		for name, ws := range got.Workflows {
-			if !ws.DeployJob {
-				t.Errorf("job exists = %v: workflow %s is not deployed: %v", exists, name, missing)
-			}
-		}
-	}
-}
-
-// D11's gate, the second shape (the review of PR #379): a job that already
-// exists is deployed by this apply whatever the reasons say — P7a never
-// un-deploys one, because job.tf's count would destroy it — so for such a job
-// the Missing above is reported while the apply deploys the very job it is
-// about, and every run of the repository keeps being bound by a policy it can
-// no longer read. The apply is refused instead, as the user's own error: the
-// local config is what lost the backend.
-func TestReadinessRefusesAnApplyThatWouldStrandAnExistingJobsPolicy(t *testing.T) {
 	f := newCloud(t)
-	spec, err := Repo(budgetInputs(t, ""))
+	spec, err := Repo(budgetInputs(t, "budget:\n  mode: observe\n"+backendBlock))
 	if err != nil {
 		t.Fatal(err)
 	}
 	readyJob(t, f, spec)
-	// The jobs carry what this config no longer names: an installation that
-	// ran fugaro update --firebase-project, met again by a config without
-	// budget.rtdb_url.
-	for _, ws := range spec.Workflows {
-		f.run.SetJob(ws.Job, ws.Labels, ws.Image)
-		f.run.SetJobEnv(ws.Job, map[string]string{
-			RTDBURLEnv:        "https://aurora-fp-default-rtdb.firebaseio.com",
-			FirebaseAPIKeyEnv: "AIzaSyFakeWebApiKeyForTests000000000",
-		})
+	got, missing := readinessPolicy(t, f, spec, true)
+	if slices.ContainsFunc(missing, func(m Missing) bool { return m.Kind == MissingFirebase }) {
+		t.Errorf("missing = %v, want no Firebase gate for a job that carries %s and %s", missing, RTDBURLEnv, FirebaseAPIKeyEnv)
 	}
-	_, _, err = readinessPolicyErr(t, f, spec, true)
-	if err == nil {
-		t.Fatal("the apply went ahead: the jobs stay deployed without the backend, so the policy binding them stops being readable")
-	}
-	var ue *UserError
-	if !errors.As(err, &ue) {
-		t.Errorf("err = %v (%T), want a user error: the operator's own config is what lost the backend", err, err)
-	}
-	first := slices.Sorted(maps.Keys(spec.Workflows))[0]
-	for _, want := range []string{first, RTDBURLEnv, FirebaseAPIKeyEnv, projectpolicy.PathShared(), "fugaro update --firebase-project", "fugaro update"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	// Before a policy exists the same apply is only a note (L3): nothing is
-	// bound by a policy the project has not published.
-	if _, missing, err := readinessPolicyErr(t, f, spec, false); err != nil {
-		t.Errorf("err = %v, want the apply to go ahead and warn before a policy exists", err)
-	} else if !slices.ContainsFunc(missing, func(m Missing) bool { return m.Kind == MissingNote }) {
-		t.Errorf("missing = %v, want the L3 note", missing)
-	}
-}
-
-// The refusal above exists to stop a *change*, so --plan-only skips it, as
-// init.go's planRepo skips refuseClonesNotShipped and the retirement gate: a
-// plan creates and changes nothing, and an operator who cannot see the plan
-// cannot fix what the refusal is about. What is skipped is only the refusal —
-// the plan still reports the Firebase gate for the very job, so it prints as
-// one that cannot be deployed until the backend is configured.
-func TestReadinessSkipsTheStrandingRefusalUnderPlanOnly(t *testing.T) {
-	f := newCloud(t)
-	spec, err := Repo(budgetInputs(t, ""))
-	if err != nil {
-		t.Fatal(err)
-	}
-	readyJob(t, f, spec)
-	for _, ws := range spec.Workflows {
-		f.run.SetJob(ws.Job, ws.Labels, ws.Image)
-		f.run.SetJobEnv(ws.Job, map[string]string{
-			RTDBURLEnv:        "https://aurora-fp-default-rtdb.firebaseio.com",
-			FirebaseAPIKeyEnv: "AIzaSyFakeWebApiKeyForTests000000000",
-		})
-	}
-	got, missing, err := readinessPolicyPlanErr(t, f, spec, true)
-	if err != nil {
-		t.Fatalf("err = %v, want --plan-only to show the plan rather than refuse it: the plan changes nothing", err)
-	}
-	if len(got.Workflows) == 0 {
-		t.Fatal("the plan carries no workflow")
-	}
-	// The problem the refusal is about is not hidden with it.
-	gated := map[string]bool{}
-	for _, m := range missing {
-		if m.Kind == MissingFirebase {
-			gated[m.Workflow] = true
-		}
-	}
-	for name := range got.Workflows {
-		if !gated[name] {
-			t.Errorf("workflow %s's plan does not report the Firebase gate: %v", name, missing)
+	for name, ws := range got.Workflows {
+		if !ws.DeployJob {
+			t.Errorf("workflow %s is not deployed: %v", name, missing)
 		}
 	}
 }
@@ -241,104 +142,20 @@ func TestReadinessBlocksAJobThatCannotReadAPublishedPolicy(t *testing.T) {
 	}
 }
 
-// L3 of the PR #379 review: a local config without budget.rtdb_url deploys
-// jobs without the Firebase backend, and an apply that removes it from a job
-// that has it takes the project's policy away from every run of the repository
-// — with no other signal, because a CLI with no database address cannot see
-// whether a policy exists (PolicyExists is false either way). The apply is not
-// blocked (the harm is drift, and the owner may be decommissioning on purpose)
-// but it says so, names the key and gives the command that puts it back.
-func TestReadinessWarnsWhenAnApplyWouldRemoveTheJobFirebaseBackend(t *testing.T) {
+// The same apply for an installation that names no budget is silent: a legacy
+// installation must not be warned about a model it never adopted.
+func TestReadinessSaysNothingAboutFirebaseWithoutABudget(t *testing.T) {
 	f := newCloud(t)
 	spec, err := Repo(budgetInputs(t, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
 	readyJob(t, f, spec)
-	// The deployed jobs carry what this config no longer names: the markup
-	// of an installation that ran fugaro update --firebase-project, met again by
-	// a config that has lost its budget.rtdb_url.
-	for _, ws := range spec.Workflows {
-		f.run.SetJob(ws.Job, ws.Labels, ws.Image)
-		f.run.SetJobEnv(ws.Job, map[string]string{
-			RTDBURLEnv:        "https://aurora-fp-default-rtdb.firebaseio.com",
-			FirebaseAPIKeyEnv: "AIzaSyFakeWebApiKeyForTests000000000",
-		})
-	}
-	got, missing := readinessPolicy(t, f, spec, false)
-	var notes []string
-	for _, m := range missing {
-		if m.Kind == MissingNote {
-			notes = append(notes, m.Reason)
-		}
-	}
-	for name, ws := range got.Workflows {
-		if !ws.DeployJob {
-			t.Errorf("workflow %s is not deployed: %v", name, missing)
-		}
-		if !slices.ContainsFunc(notes, func(r string) bool {
-			return strings.Contains(r, name) && strings.Contains(r, RTDBURLEnv) &&
-				strings.Contains(r, FirebaseAPIKeyEnv) && strings.Contains(r, "budget.rtdb_url") &&
-				strings.Contains(r, "fugaro update --firebase-project") && strings.Contains(r, "fugaro update")
-		}) {
-			t.Errorf("no note tells workflow %s's owner that this apply removes the backend: %v", name, notes)
-		}
-	}
-}
-
-// The drift note above is asked before the generic "the config names a budget
-// and you carry no backend" one, and this is why: a config that lost its
-// budget.rtdb_url still names a budget, so both notes are true at once
-// (AB5 keys the generic one on the config rather than on the job's
-// FUGARO_BUDGET_MODE, which every job carries now), and only the drift one
-// names the damage — that this apply is what removes the policy from the jobs
-// that can read it today. Asking the generic one first would answer "nothing
-// refuses this deploy" for exactly that apply.
-func TestReadinessPrefersTheDriftNoteOverTheModeNote(t *testing.T) {
-	f := newCloud(t)
-	spec, err := Repo(budgetInputs(t, "\nbudget:\n  mode: enforce\n  per_run_usd: 5\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	readyJob(t, f, spec)
-	for _, ws := range spec.Workflows {
-		if ws.Env[BudgetModeEnv] != "enforce" {
-			t.Fatalf("workflow %s carries %s=%q, want the mode the config names: this test is about the two notes being true together",
-				ws.Job, BudgetModeEnv, ws.Env[BudgetModeEnv])
-		}
-		f.run.SetJob(ws.Job, ws.Labels, ws.Image)
-		f.run.SetJobEnv(ws.Job, map[string]string{
-			RTDBURLEnv:        "https://aurora-fp-default-rtdb.firebaseio.com",
-			FirebaseAPIKeyEnv: "AIzaSyFakeWebApiKeyForTests000000000",
-		})
-	}
-	_, missing := readinessPolicy(t, f, spec, false)
-	for name := range spec.Workflows {
-		if !slices.ContainsFunc(missing, func(m Missing) bool {
-			return m.Kind == MissingNote && strings.Contains(m.Reason, name) && strings.Contains(m.Reason, "would remove them")
-		}) {
-			t.Errorf("workflow %s: missing = %v, want the drift note (the mode note is true too, and it is not the one with damage to name)", name, missing)
-		}
-	}
-}
-
-// The same apply with no backend in the jobs is silent: a legacy installation
-// must not be warned about a model it never adopted.
-func TestReadinessSaysNothingAboutFirebaseWhenTheJobsHaveNone(t *testing.T) {
-	f := newCloud(t)
-	spec, err := Repo(budgetInputs(t, ""))
-	if err != nil {
-		t.Fatal(err)
-	}
-	readyJob(t, f, spec)
-	for _, ws := range spec.Workflows {
-		f.run.SetJob(ws.Job, ws.Labels, ws.Image)
-	}
 	_, missing := readinessPolicy(t, f, spec, false)
 	if slices.ContainsFunc(missing, func(m Missing) bool {
 		return m.Kind == MissingNote && strings.Contains(m.Reason, "budget.rtdb_url")
 	}) {
-		t.Fatalf("missing = %v, want no Firebase note for a job that never had the backend", missing)
+		t.Fatalf("missing = %v, want no Firebase note for an installation that names no budget", missing)
 	}
 }
 

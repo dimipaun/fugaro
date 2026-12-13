@@ -464,23 +464,21 @@ type Condition struct {
 // WorkflowSpec is one (repository, workflow): its image, resources, mounts
 // and grants. The tagged fields are the tfvars' repo.workflows.<name>.
 //
-// Job and ServiceAccount are the one part of it this binary builds no more
-// (J5d-b9): a repository spec describes no per-workflow job and no job
-// account, so both are zero in every spec Repo returns. They stay because the
-// readers that name a still-deployed job read them — Readiness adopts a job
-// account's display name through ServiceAccount, and doctor's project-secret
-// scope check, the update's job-image move and the shared image refresh all
-// read Job — and every one of those reads a job no release from here on
-// deploys. Their cleanup is the readers' own tasks (J5d-b5, J5d-b6, J5d-b16).
+// Job is the one part of it this binary builds no more (J5d-b9): a repository
+// spec describes no per-workflow job, so it is empty in every spec Repo
+// returns. It stays because the readers that name a job of a release still
+// deployed read it — doctor's project-secret scope check, the update's
+// job-image move and the shared image refresh — and each reads a job no
+// release from here on deploys. Their cleanup is the readers' own tasks
+// (J5d-b5, J5d-b6, J5d-b16).
 type WorkflowSpec struct {
-	Job             string            `json:"job"`
-	ServiceAccount  ServiceAccount    `json:"service_account"`
-	Image           string            `json:"image"` // tagged :latest
-	CPU             string            `json:"cpu"`
-	Memory          string            `json:"memory"`
-	TaskTimeoutS    int               `json:"task_timeout_s"`
-	Env             map[string]string `json:"env"`
-	SecretEnv       map[string]string `json:"secret_env"` // env var → logical secret name
+	Job          string            `json:"job"`
+	Image        string            `json:"image"` // tagged :latest
+	CPU          string            `json:"cpu"`
+	Memory       string            `json:"memory"`
+	TaskTimeoutS int               `json:"task_timeout_s"`
+	Env          map[string]string `json:"env"`
+	SecretEnv    map[string]string `json:"secret_env"` // env var → logical secret name
 	// Vertex is whether this job's account is planned the Vertex permission
 	// (modules/workflow/sa.tf's one aiplatform member), and it is the fact this
 	// spec's own address set is read from, so the grant and the address cannot
@@ -1515,14 +1513,14 @@ func (c *repoCtx) workflow(name string) (WorkflowSpec, error) {
 	})
 	warnings, entry := sel.Warnings, sel.Entry
 	ws := WorkflowSpec{
-		Image:           image,
-		CPU:             strconv.Itoa(w.Resources.CPU),
-		Memory:          w.Resources.Memory,
-		TaskTimeoutS:    int((w.Timeouts.Total.Duration + backend.TaskTimeoutSlack) / time.Second),
-		Env:             c.platformEnv(),
-		SecretEnv:       map[string]string{},
-		Vertex:          c.reachesVertex() && VertexGrantForJob(c.budgetMode),
-		DeployJob:       true,
+		Image:        image,
+		CPU:          strconv.Itoa(w.Resources.CPU),
+		Memory:       w.Resources.Memory,
+		TaskTimeoutS: int((w.Timeouts.Total.Duration + backend.TaskTimeoutSlack) / time.Second),
+		Env:          c.platformEnv(),
+		SecretEnv:    map[string]string{},
+		Vertex:       c.reachesVertex() && VertexGrantForJob(c.budgetMode),
+		DeployJob:    true,
 
 		Name:            name,
 		Slug:            slug,
