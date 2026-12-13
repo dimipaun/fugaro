@@ -193,8 +193,12 @@ func (e *initEngine) noticeConfigVersions(ctx context.Context, views []repoView)
 // A warning and not a measurement, as the row beside it is: the file reads
 // today and the release after the window refuses it, so this is work a person
 // does rather than a fact doctor read.
-func doctorConfigVersionChecks(ctx context.Context, lc *localcfg.Config, views []repoView) []doctorCheck {
-	lines := configVersionNoticeLines(views, noticeStamp(ctx, lc, false))
+//
+// The stamp is the one cli-below-required already read (doctorRequiredStamp),
+// not a second read of the node: doctor's exemption from the fence is that it
+// reads the node once for its own answer.
+func doctorConfigVersionChecks(views []repoView, stamp versionstamp.Result) []doctorCheck {
+	lines := configVersionNoticeLines(views, stamp)
 	if len(lines) == 0 {
 		return nil
 	}

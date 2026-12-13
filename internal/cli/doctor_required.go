@@ -48,6 +48,56 @@ const doctorOfflineAsk = "run `fugaro doctor` without `--offline` to ask it"
 // uses, through the same seam (newStampSource), so the cache rules — the TTL,
 // the fail-open cases — are the ones the fence itself applies.
 func cliBelowRequiredCheck(ctx context.Context, lc *localcfg.Config, offline bool, version string, now time.Time) doctorCheck {
+	var res versionstamp.Result
+	var err error
+	if cliBelowRequiredAsks(lc, version) {
+		res, err = cliRequiredStampRead(ctx, lc, offline, now)
+	}
+	return cliBelowRequiredVerdict(lc, offline, version, res, err)
+}
+
+// cliBelowRequiredAsks is whether the required-CLI stamp is a question at all
+// for this project, and it is the one predicate both of doctor's uses of the
+// node share: a `dev` build or a pre-release tag has nothing to compare with,
+// a machine with no local installation has no database to read, and a project
+// with no Realtime Database carries no node. A case that asks nothing must also
+// read nothing — the fence would otherwise see a read doctor made for a
+// question it did not have.
+func cliBelowRequiredAsks(lc *localcfg.Config, version string) bool {
+	return updatecheck.Valid(version) && lc != nil && lc.Budget != nil && lc.Budget.RTDBURL != ""
+}
+
+// cliRequiredStampRead is the read itself: the selected project's required-CLI
+// stamp, from the database the fence reads. The no-client half of the reader is
+// what makes --offline honest — with no Open, Required can answer from the
+// cache and from nowhere else (R9).
+func cliRequiredStampRead(ctx context.Context, lc *localcfg.Config, offline bool, now time.Time) (versionstamp.Result, error) {
+	opts := versionstamp.Options{Open: stampOpen, Getenv: os.Getenv}
+	if offline {
+		opts = versionstamp.Options{Getenv: os.Getenv}
+	}
+	return newStampSource(opts).Required(ctx, versionstamp.Query{
+		URL: lc.Budget.RTDBURL, NoAuth: lc.Endpoints.NoAuth, Now: now})
+}
+
+// doctorRequiredStamp is doctor's one read of the required-CLI stamp and the
+// cli-below-required check built from it, with the result handed back beside
+// the check. Doctor's exemption from the fence is that it reads the node once
+// for its own answer rather than refusing a command, and the run has a second
+// use of the same fact — CV2's fugaro.yaml version notice (D3423, R7) — so that
+// use takes this result instead of a second read
+// (TestDoctorOnTheSharedConfigPassesBelowTheStamp).
+func doctorRequiredStamp(ctx context.Context, lc *localcfg.Config, version string, now time.Time) (doctorCheck, versionstamp.Result) {
+	var res versionstamp.Result
+	var err error
+	if cliBelowRequiredAsks(lc, version) {
+		res, err = cliRequiredStampRead(ctx, lc, false, now)
+	}
+	return cliBelowRequiredVerdict(lc, false, version, res, err), res
+}
+
+// cliBelowRequiredVerdict judges one read: the guards, then the check's answer.
+func cliBelowRequiredVerdict(lc *localcfg.Config, offline bool, version string, res versionstamp.Result, err error) doctorCheck {
 	id := cliBelowRequiredID
 	// A `dev` build or a pre-release tag is never below anything: it has nothing
 	// to compare with and skips silently, the stance cliVersionCheck takes
@@ -75,14 +125,6 @@ func cliBelowRequiredCheck(ctx context.Context, lc *localcfg.Config, offline boo
 	if lc.Budget == nil || lc.Budget.RTDBURL == "" {
 		return doctorCheck{ID: id, OK: true}
 	}
-	// The no-client half of the reader is what makes --offline honest: with no
-	// Open, Required can answer from the cache and from nowhere else.
-	opts := versionstamp.Options{Open: stampOpen, Getenv: os.Getenv}
-	if offline {
-		opts = versionstamp.Options{Getenv: os.Getenv}
-	}
-	res, err := newStampSource(opts).Required(ctx, versionstamp.Query{
-		URL: lc.Budget.RTDBURL, NoAuth: lc.Endpoints.NoAuth, Now: now})
 	var malformed *versionstamp.MalformedError
 	switch {
 	case errors.As(err, &malformed):
