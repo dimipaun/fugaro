@@ -3733,11 +3733,10 @@ doctor only ever reads: the environment, Terraform, the local project config
 and its installation's billing and IAM policy (with a budget backend, who can
 sign sign-in tokens for it: warnings, never changes), the Fugaro plugin's wiring in
 .claude/settings.json, a checkout's fugaro.yaml and its stored secrets by
-name. With --check-github-app, in your own terminal, it also asks GitHub whether
+name (a git credential's bundle is read in memory, only held or not is printed). With --check-github-app, in your own terminal, it also asks GitHub whether
 each GitHub App the config records is installed on its repository with the
-permissions Fugaro's runs ask for: that is the one thing that reads a secret's
-value (the App's private key, with your own credentials, held in memory only to
-sign, never printed), and it is refused in a coding agent's session. With
+permissions Fugaro's runs ask for: that asks the credentials service, which asks
+GitHub as the App and answers a verdict, so no key reaches this machine, and it is refused in a coding agent's session. With
 --check-bitbucket-token, in your own terminal, it also asks the credentials
 service which Bitbucket tokens it holds and whether Bitbucket still accepts each
 of them: the service holds the tokens and answers a verdict per token, so no
@@ -10137,7 +10136,8 @@ This command has no subcommands.
 List the project's (or, with --repo, a repository's) secrets: names, scope and versions, never values
 
 List secrets: their logical names, IDs, version counts and where each
-value comes from, never any value (this command has no access call at all).
+value comes from, never any value. A git credential's bundle is read in memory
+and only held or not is printed.
 
 The default listing is the installation's project-wide containers -- the
 scope secrets set stores to by default for a name that has one -- one row
