@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/followup"
 	"github.com/dimipaun/fugaro/internal/gitops"
 	"github.com/dimipaun/fugaro/internal/safetext"
@@ -36,6 +37,12 @@ type PromptData struct {
 	// refuses outright when it isn't set, so the rule only names the
 	// command when the run's own fugaro.yaml configures one.
 	LintConfigured bool
+	// Shards is the run's workflow test written as a list of shards
+	// (config.Commands.Shards, spec §1): their names are what the build rule
+	// hands the agent so it can narrow an intermediate verify with
+	// `fugaro verify test --shard` (R7). Nil for a workflow whose test is one
+	// command, and the build rule is then the one every run had before shards.
+	Shards []config.Shard
 	// ContextRepos names the read-only context repositories this run's task
 	// was launched with, each as the path it is checked out at outside this
 	// working tree and the repository that path holds (C5c, D613), and adds
@@ -163,6 +170,21 @@ func personaBlock(persona string) string {
 	return p + "\n\n"
 }
 
+// shardRule is the build rule's shard sentence (spec §3, R7): the names the
+// workflow's test runs as, and the one way the agent narrows an intermediate
+// verify — `fugaro verify test --shard <name>`. The final verify's selection is
+// the runner's own and the agent cannot remove a shard from it (spec §4), so
+// the sentence says so rather than leaving the coder to narrow it and lose the
+// record a ready pull request needs. It is absent for a workflow whose test is
+// one command, so that brief keeps the bytes it had before shards existed.
+func shardRule(shards []config.Shard) string {
+	names := make([]string, len(shards))
+	for i, s := range shards {
+		names[i] = s.Name
+	}
+	return "This workflow's test runs as shards: " + strings.Join(names, ", ") + ". `fugaro verify test --shard <name>` narrows an intermediate verify; the final verify runs the whole selection."
+}
+
 // SystemPrompt is appended to Claude Code's system prompt for implement and
 // fix stages. persona is the coder text of the level the run has reached
 // (persona.go), which leads the brief.
@@ -172,10 +194,14 @@ func SystemPrompt(d PromptData, instructions, persona string) string {
 		// A follow-up leaves the title and description as they are.
 		explain = d.StateDir + "/followup.md"
 	}
-	buildRule := "- Build and test only through `fugaro verify build` and `fugaro verify test`. They run this repository's configured commands and record the results. If a test failure looks flaky, run `fugaro verify test --rerun-failed`: tests that pass on the rerun are recorded as flaky."
+	buildRule := "- Build and test only through `fugaro verify build` and `fugaro verify test`. They run this repository's configured commands and record the results."
 	if d.LintConfigured {
-		buildRule = "- Build, test and lint only through `fugaro verify build`, `fugaro verify test` and `fugaro verify lint`. They run this repository's configured commands and record the results. If a test failure looks flaky, run `fugaro verify test --rerun-failed`: tests that pass on the rerun are recorded as flaky."
+		buildRule = "- Build, test and lint only through `fugaro verify build`, `fugaro verify test` and `fugaro verify lint`. They run this repository's configured commands and record the results."
 	}
+	if len(d.Shards) > 0 {
+		buildRule += " " + shardRule(d.Shards)
+	}
+	buildRule += " If a test failure looks flaky, run `fugaro verify test --rerun-failed`: tests that pass on the rerun are recorded as flaky."
 	lines := []string{
 		"You are running unattended inside Fugaro, an ephemeral cloud worker. Nobody will answer questions: make reasonable decisions and explain them in " + explain + ".",
 		"",

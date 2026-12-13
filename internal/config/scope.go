@@ -56,7 +56,7 @@ const (
 	whyPeople           = "reviewers are people of one repository"
 	whyFiles            = "it names a file in the repository"
 	whyPolicy           = "it is policy: the owner's ceiling lives in the installation config, and a repository can only tighten it"
-	whySecrets          = "secrets belong to one repository's Secret Manager entries"
+	whySecrets          = "a profile may declare the names a shared workflow needs; the owner's workflow_secrets rule decides which repository may fetch each value"
 	whyFollowup         = "it decides whose comments steer a run with the repository's credentials"
 	whyRepoShape        = "it is the repository's own"
 	whyCredentialAccess = "it names a credential or pool the local config (never the project layer) allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them — the same reason agent.oauth_token is refused here"
@@ -258,7 +258,7 @@ var Scopes = []ScopeRow{
 	{Key: "workflows.*.commands.rerun_failed", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.commands.reports", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.cache", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.secrets", In: InRepo, Why: whySecrets},
+	{Key: "workflows.*.secrets", In: InProfile | InRepo, Why: whySecrets},
 	{Key: "workflows.*.resources.cpu", In: InProfile | InRepo},
 	{Key: "workflows.*.resources.memory", In: InProfile | InRepo},
 	{Key: "workflows.*.timeouts.total", In: InProfile | InRepo | InOverride},

@@ -35,7 +35,7 @@ The Anthropic key is needed wherever a chain names `anthropic`, and refused at r
 
 If the project's other repositories already route a model, recommend the same.
 
-The operator's local config holds the Claude accounts (`claude_accounts`); `agent.oauth_token` is retired — a run's source is the routing table's. `fugaro accounts pool ls` reads them.
+The operator's local config holds the Claude accounts (`claude_accounts`); `agent.oauth_token` is retired — a run's source is the routing table's. `fugaro accounts pool ls` reads them. An account's reach is its own `allow_data_to` — the repositories its token may be spent from — read by the credentials service at call time; no repository names an account.
 
 ## 3. `agent.models`
 

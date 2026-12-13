@@ -1,7 +1,6 @@
 package localcfg
 
 import (
-	"maps"
 	"reflect"
 	"slices"
 
@@ -469,8 +468,7 @@ func SameInstallation(published, local *Config) bool {
 // shared subset of local (Shared), filled in from published so that a
 // machine that lacks what another onboarded does not erase it. Map fields
 // (repos, base_images, model_prices, compute_prices, mailbox.keychain_item)
-// are unioned, the local entry winning a key clash — with one field inside
-// repos read the other way round (mergeRepoRecords); scalar and pointer fields
+// are unioned, the local entry winning a key clash; scalar and pointer fields
 // take the local value when it is non-zero, else the published one; name,
 // gcp_project, runs_bucket and version always come from local. The batch: block
 // is read the other way round for its opt-in fact and for nothing else
@@ -507,7 +505,7 @@ func MergeSharedOptIn(published, local *Config, optIn string) *Config {
 		out.Batch = mergeBatchBlock(out.Batch, nil, optIn)
 		return out
 	}
-	out.Repos = withoutRepoLocalKeys(mergeRepoRecords(published.Repos, out.Repos))
+	out.Repos = withoutRepoLocalKeys(unionMaps(published.Repos, out.Repos))
 	out.BaseImages = unionMaps(published.BaseImages, local.BaseImages)
 	// The shared-image retention is the project layer's and travels with it:
 	// a machine whose own config names none keeps the published value rather
@@ -653,115 +651,6 @@ func mergeBatchBlock(local, published *Batch, optIn string) *Batch {
 	return &out
 }
 
-// mergeRepoRecords is unionMaps over the repository entries with one field
-// carried rather than won: a local entry with NO record of the credentials
-// service's switch takes the published entry's record.
-//
-// It is the one field here that is not the local entry's to overwrite, because
-// it is the only one that answers for the INSTALLATION rather than for this
-// machine: the record says "this repository's root has been applied with the
-// service on", the root is one object shared by every checkout, and the
-// publish writes the whole installation's file. A machine that holds no record
-// for that repository — the field is new, so every entry written before this
-// release has none, and so has every entry on a machine that never applied
-// that root — would otherwise publish its own `false`/absence over a record
-// another machine wrote from an apply it made. The cost is a `cascade` run of
-// that repository: its job gave its model mounts up to the apply that wrote
-// the record, so with no record it is handed no address either and halts at
-// the service's door (D143), on every machine that reads the published file.
-//
-// A record the local entry DOES hold wins, in both directions and whatever it
-// says: only the door that applies that root writes one
-// (internal/cli's recordCredentialsServiceReady and the upgrade backfill), so
-// a recorded `false` is an apply that ran with the switch off — the emptied
-// bundle, or an auth the service does not serve — and it has to travel to the
-// other machines, or a switch-off would never reach anyone.
-//
-// The limit of that rule is an ordering one, and it is the upgrade backfill
-// that closes it rather than this merge: a record carries no stamp, so a local
-// `false` left by an EARLIER apply outranks a `true` another machine wrote from
-// a later one, and the next publish from the machine holding the `false` writes
-// it to the bucket again, publishSharedConfig putting exactly what MergeShared
-// returns in it. Every launch that reads the published file then hands no
-// address to that repository's cascade runs — whose jobs gave their model
-// mounts up to the later apply — so they halt at the service's door (D143).
-// What repairs it is the machine holding the stale record, in either direction:
-// the backfill re-reads the installation's own state for EVERY entry the config
-// holds, whatever record it carries, so that machine's next `fugaro update` —
-// the one command the upgrade promises — writes the record true again when the
-// state shows the grant and that run's bundle holds a model credential, and
-// writes it `false` when the state shows no grant, and publishes the correction
-// back (internal/cli's backfillCredentialsServiceReady). The other direction is
-// the same stale record with the signs swapped: a `true` outliving the apply
-// that took the grant away hands a job an address its account may not knock
-// with, which fails every run of it at bootstrap. Until that run, the window
-// above is open. Stamping the record would close the window instead of
-// repairing it, and would cost the published shape a field.
-//
-// unionMaps' local-wins rule covers every other field of the entry, and a
-// fresh map is returned, so neither argument is modified.
-//
-// The credentials service's records are carried one by one rather than as one,
-// because they are three keys of the file and a machine can hold some and not
-// the others: the entry a repository door writes carries all of them at once
-// (internal/cli's recordCredentialsServiceReady), while the upgrade backfill —
-// the door that repairs the roots no checkout here applies — writes the switch
-// alone, and an entry written before R12's fields existed carries the switch
-// with no fact beside it. Carrying them together would drop the published fact
-// of a machine whose own entry holds the switch, which is the one record that
-// door keeps.
-func mergeRepoRecords(published, local map[string]Repo) map[string]Repo {
-	out := unionMaps(published, local)
-	for name, l := range local {
-		p, ok := published[name]
-		if !ok {
-			continue
-		}
-		if l.ProviderKeysServed == nil {
-			l.ProviderKeysServed = p.ProviderKeysServed
-		}
-		if l.StageAccountServed == nil {
-			l.StageAccountServed = p.StageAccountServed
-		}
-		out[name] = l
-	}
-	return out
-}
-
-// withoutUnwrittenRecord is a published repository entry as publishing again
-// would leave it, for the comparison SharedDiff makes: where the local entry
-// carries NO record of the credentials service's switch, mergeRepoRecords
-// carries the published one over it, so that key is not a difference — the
-// publish would write it back unchanged, and reporting it would nag every
-// machine about a repository whose root another machine applied, which is
-// exactly the file the shared config is meant to be. A local entry that HAS a
-// record keeps the comparison whole: publishing it does change the published
-// file whenever the two disagree.
-//
-// Both arguments are the YAML forms SharedDiff compares (so "carries no
-// record" is the key's absence, which is what omitempty writes). The published
-// entry is never modified.
-//
-// It is the same rule for every record of the credentials service — the switch
-// and R12's two facts beside it — because the merge above carries each of them
-// the same way: a key the local entry does not hold is not a difference, and a
-// key it does hold is.
-func withoutUnwrittenRecord(local, published any) any {
-	le, lok := local.(map[string]any)
-	pe, pok := published.(map[string]any)
-	if !lok || !pok {
-		return published
-	}
-	out := maps.Clone(pe)
-	for _, key := range []string{"provider_keys_served", "stage_account_served"} {
-		if _, ok := le[key]; ok {
-			continue
-		}
-		delete(out, key)
-	}
-	return out
-}
-
 // unionMaps is a new map with every entry of a, and every entry of b over
 // it; nil when both are empty.
 func unionMaps[K comparable, V any](a, b map[K]V) map[K]V {
@@ -820,11 +709,7 @@ func SharedDiff(published, local *Config) []string {
 			return false
 		}
 		for name, v := range lm {
-			pv := pm[name]
-			if k == "repos" {
-				pv = withoutUnwrittenRecord(v, pv)
-			}
-			if !reflect.DeepEqual(v, pv) {
+			if !reflect.DeepEqual(v, pm[name]) {
 				return true
 			}
 		}

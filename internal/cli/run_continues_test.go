@@ -552,7 +552,7 @@ func TestRunRefusesAUsedFigureBelowWhatTheChainCouldRead(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("err = %v, want a --used-tokens under the 500000 the read holds refused", err)
 	}
-	for _, want := range []string{"--used-tokens 100000", "below what the engine could read", "500000 tokens"} {
+	for _, want := range []string{"--used-tokens 100000", "below what Fugaro could read", "500000 tokens"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("err = %v, want it to name %q", err, want)
 		}
@@ -580,20 +580,20 @@ func TestRunContinuesWithAUsedFigureThatRaises(t *testing.T) {
 	}
 }
 
-// TestRunRefusesAUsedFigureBelowWhatTheEngineRead: a --used-* below the
-// engine's own figure is refused, naming both (D1048). Accepting it as given
+// TestRunRefusesAUsedFigureBelowWhatFugaroRead: a --used-* below the
+// figure Fugaro read is refused, naming both (D1048). Accepting it as given
 // would let a caller state zero and start the chain fresh, which is the whole
 // cap again by the back door (T1).
-func TestRunRefusesAUsedFigureBelowWhatTheEngineRead(t *testing.T) {
+func TestRunRefusesAUsedFigureBelowWhatFugaroRead(t *testing.T) {
 	f := chainRig(t)
 	usd := chainUSD
 	seedChainRun(t, f, chainRun, chainSpent, task.Overrides{MaxUSD: &usd})
 	_, _, err := execute(t, "run", "--repo", limitsRepo, "--continues", chainRun, "--run-id", chainFu,
 		"--used-usd", "1", "A task")
 	if ExitCode(err) != ExitUserError {
-		t.Fatalf("err = %v, want a --used-usd under the engine's figure refused", err)
+		t.Fatalf("err = %v, want a --used-usd below what Fugaro read refused", err)
 	}
-	for _, want := range []string{"--used-usd 1 dollar is below what the engine read", "2 dollars", "leave the flag out"} {
+	for _, want := range []string{"--used-usd 1 dollar is below what Fugaro read", "2 dollars", "leave the flag out"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("err = %v, want it to name %q", err, want)
 		}

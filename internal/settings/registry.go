@@ -966,6 +966,9 @@ var layerRows = []Row{
 	layerRow("profiles.*.commands.rerun_failed.command", "none", "settings set", docLayer),
 	layerRow("profiles.*.commands.rerun_failed.each", "none", "settings set", docLayer),
 	layerRow("profiles.*.commands.reports", "the built-in report globs", "settings set", docLayer),
+	layerRow("profiles.*.secrets.*.name", "none", "settings set", docLayer),
+	layerRow("profiles.*.secrets.*.env", "none", "settings set", docLayer),
+	layerRow("profiles.*.secrets.*.file", "false", "settings set", docLayer),
 	layerRow("profiles.*.cache.*.key", "none", "settings set", docLayer),
 	layerRow("profiles.*.cache.*.paths", "none", "settings set", docLayer),
 	layerRow("profiles.*.resources.cpu", "4", "settings set", docLayer),
@@ -1813,16 +1816,6 @@ var localRows = []Row{
 	loc("repos.*.workflows", "every workflow the repository defines", "settings set", docSetup),
 	loc("repos.*.github_app_id", "none", "settings set", docSetup),
 	loc("repos.*.vertex", "false", "project", docSetup),
-	// The two facts `fugaro update` records on the entry (R12, KS19):
-	// whether the bundle holds an entry for every provider credential this
-	// repository's config names — the fact a routed call is sent through the
-	// service for — and whether a stage account of this repository is one the
-	// service serves. Both are machine-written like the switch, both are read
-	// back by the plan a repository's root is built with (infra's
-	// providerKeysServed/stageAccountServed) and both are written off as
-	// well as on, so a row here for the same reason the switch has one.
-	loc("repos.*.provider_keys_served", "false: no update has found this repository's bundle holding an entry for every provider credential its config names, or the deployed service is not at the release that serves one, or the project publishes no allow-list", "project", docSetup),
-	loc("repos.*.stage_account_served", "false: no update has found a stage account this repository mixes with a provider key, or the deployed service is not at the release that serves one", "project", docSetup),
 
 	// The workspace keys (docs/workspaces/spec.md §2, §5, §6), all seventeen of
 	// them local-only: the pin is the member's own trust and the member table
