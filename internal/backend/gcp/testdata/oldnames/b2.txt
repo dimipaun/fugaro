@@ -1,8 +1,0 @@
-JobName internal/backend/batch/batch.go
-JobName internal/backend/codec.go
-JobName internal/backend/deployedjob.go
-ProjectJobName internal/backend/batch/account.go
-ProjectJobName internal/backend/batch/batch.go
-ProjectJobName internal/backend/deployedjob.go
-ServiceAccountID internal/backend/batch/account.go
-ServiceAccountID internal/backend/batch/batch.go

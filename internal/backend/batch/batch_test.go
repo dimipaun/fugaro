@@ -63,15 +63,8 @@ func testNetwork() (network, subnetwork string) {
 // testTimeouts is the config/policy read the backend asks for the workflow
 // timeouts (design §2.3). Task 8 wires the real one.
 type testTimeouts struct {
-	task, longest time.Duration
-	err           error
-}
-
-func (t testTimeouts) TaskTimeout(slug, workflow string) (time.Duration, error) {
-	if t.err != nil {
-		return 0, t.err
-	}
-	return t.task, nil
+	longest time.Duration
+	err     error
 }
 
 func (t testTimeouts) LongestTaskTimeout() (time.Duration, error) { return t.longest, t.err }
@@ -96,7 +89,7 @@ func testOptions(t *testing.T) Options {
 		// Batch mounts it at (design §2.2). A run asks for it with
 		// LaunchSpec.Docker.
 		Docker:   Docker{SocketGID: testSocketGID},
-		Timeouts: testTimeouts{task: 30 * time.Minute, longest: time.Hour},
+		Timeouts: testTimeouts{longest: 30 * time.Minute},
 		// The deployed job the suite's spec names, with the account the
 		// installation records for it: a Batch job's VMs run as the account of
 		// the deployed job the run stands in for, and nothing derives one from
@@ -455,7 +448,7 @@ func TestJobDefinitionIsTheDesignsJob(t *testing.T) {
 	if got, ok := taskSpec["maxRetryCount"]; !ok || fmt.Sprint(got) != "0" {
 		t.Errorf("maxRetryCount = %v (present: %v), want 0", got, ok)
 	}
-	// The workflow's 30m task timeout plus backend.TaskTimeoutSlack.
+	// The installation's 30m bound plus backend.TaskTimeoutSlack.
 	if got := taskSpec["maxRunDuration"]; got != "1920s" {
 		t.Errorf("maxRunDuration = %v, want 1920s", got)
 	}
@@ -832,9 +825,9 @@ func TestLaunchSendsNoSecretValue(t *testing.T) {
 }
 
 // TestLaunchTimeoutComesFromTheWorkflow covers the two sources of the run's
-// total time: the caller's when it has one, the workflow's configuration
-// otherwise (design §2.3 -- on Batch there is no deployed job to read it
-// from).
+// total time: the caller's when it has one, the installation's configured
+// bound otherwise (design §2.3 -- on Batch there is no deployed job to read
+// it from).
 func TestLaunchTimeoutComesFromTheWorkflow(t *testing.T) {
 	ctx := context.Background()
 	b, bf, _, _ := newTestBackend(t, nil)
@@ -842,7 +835,7 @@ func TestLaunchTimeoutComesFromTheWorkflow(t *testing.T) {
 		t.Fatalf("Launch: %v", err)
 	}
 	if got := object(t, bf.Creates()[0].Job, "taskGroups", "0", "taskSpec")["maxRunDuration"]; got != "1920s" {
-		t.Errorf("the workflow's 30m timeout gave maxRunDuration %v", got)
+		t.Errorf("the installation's 30m bound gave maxRunDuration %v", got)
 	}
 	// A caller that knows the run's own total (the launcher does) wins.
 	s := spec()
@@ -1827,17 +1820,14 @@ func TestLogURL(t *testing.T) {
 	}
 }
 
-// TestTimeoutsComeFromTheWorkflowConfiguration: on Batch there is no deployed
-// job to read a timeout from, so both questions are the config/policy read's
-// (design §2.3).
-func TestTimeoutsComeFromTheWorkflowConfiguration(t *testing.T) {
+// TestLongestTaskTimeoutComesFromTheWorkflowConfiguration: on Batch there is
+// no deployed job to read a timeout from, so the longest is the config/policy
+// read's (design §2.3).
+func TestLongestTaskTimeoutComesFromTheWorkflowConfiguration(t *testing.T) {
 	ctx := context.Background()
 	b, _, _, _ := newTestBackend(t, func(o *Options) {
-		o.Timeouts = testTimeouts{task: 17 * time.Minute, longest: 3 * time.Hour}
+		o.Timeouts = testTimeouts{longest: 3 * time.Hour}
 	})
-	if d, err := b.TaskTimeout(ctx, backendtest.Slug, backendtest.Workflow); err != nil || d != 17*time.Minute {
-		t.Fatalf("TaskTimeout = %v, %v", d, err)
-	}
 	if d, err := b.LongestTaskTimeout(ctx); err != nil || d != 3*time.Hour {
 		t.Fatalf("LongestTaskTimeout = %v, %v", d, err)
 	}

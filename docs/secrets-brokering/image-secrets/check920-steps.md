@@ -35,18 +35,19 @@ recorded; read them for what each row settles. This file is the commands and wha
 - **Two workflow secrets, declared by the first repository.** In its own `fugaro.yaml`:
 
   ```yaml
+  version: 2
   workflows:
     go:
       commands:
-        build: |
-          set -e
-          <this repository's build>
-        test: |
-          set -e
-          test -n "$DEPLOY_TOKEN" || { echo "DEPLOY_TOKEN is empty"; exit 1; }
-          test -f "$DEPLOY_CERT" || { echo "DEPLOY_CERT is absent"; exit 1; }
-          test "$(stat -c '%a' "$DEPLOY_CERT")" = 400 || { echo "DEPLOY_CERT is not 0400"; exit 1; }
-          test -s "$DEPLOY_CERT" || { echo "DEPLOY_CERT is empty"; exit 1; }
+        build:
+          - |
+            set -e
+            <this repository's build>
+        test:
+          - test -n "$DEPLOY_TOKEN" || { echo "DEPLOY_TOKEN is empty"; exit 1; }
+          - test -f "$DEPLOY_CERT" || { echo "DEPLOY_CERT is absent"; exit 1; }
+          - test "$(stat -c '%a' "$DEPLOY_CERT")" = 400 || { echo "DEPLOY_CERT is not 0400"; exit 1; }
+          - test -s "$DEPLOY_CERT" || { echo "DEPLOY_CERT is empty"; exit 1; }
       secrets:
         - { name: <CHECK920_SECRET>,      env: DEPLOY_TOKEN }
         - { name: <CHECK920_FILE_SECRET>, env: DEPLOY_CERT, file: true }

@@ -35,7 +35,7 @@ The two keys are mutually exclusive. `fugaro validate` checks only that `needs:`
 
 ## Examples that validate
 
-The names are examples (`project: acme` stands for the name `fugaro config example` printed). Each example is the shape to write from your own evidence; don't copy one's commands.
+The names are examples (`project: acme` stands for the name `fugaro config example` printed). Each example is the shape to write from your own evidence; don't copy one's commands. Every one is `version: 2`, each `commands.*` key a list of lines; a version-1 file writes each item as a plain string.
 
 A web workflow that runs a catalog entry by name:
 
@@ -45,15 +45,15 @@ node = "24.19.0"
 ```
 
 ```yaml fugaro.yaml
-version: 1
+version: 2
 project: acme
 git: { provider: github, base_branch: main }
 workflows:
   web:
     image_name: web
     commands:
-      build: npm run build
-      test: CI=true npm test
+      build: [npm run build]
+      test: [CI=true npm test]
       reports: ["**/junit*.xml"]
     secrets:
       - { name: npm-token, env: NPM_TOKEN }
@@ -67,15 +67,20 @@ java = "temurin-25"
 ```
 
 ```yaml fugaro.yaml
-version: 1
+version: 2
 project: acme
 git: { provider: bitbucket, base_branch: main }
 workflows:
   server:
     needs: [postgres]
     commands:
-      build: ./gradlew --no-daemon testClasses
-      test: FUGARO_SERVICES=postgres fugaro-services start && TEST_SERVICES=local ./gradlew --no-daemon integrationTest
+      build: [./gradlew --no-daemon testClasses]
+      test:
+        - FUGARO_SERVICES=postgres fugaro-services start
+        - |
+          set -e
+          TEST_SERVICES=local ./gradlew --no-daemon integrationTest
+          ./gradlew --no-daemon jacocoTestReport
       reports: ["**/build/test-results/**/*.xml"]
 ```
 
@@ -90,12 +95,12 @@ GOTOOLCHAIN = "local"
 ```
 
 ```yaml fugaro.yaml
-version: 1
+version: 2
 project: acme
 git: { provider: github, base_branch: main }
 workflows:
   go:
     commands:
-      build: go build ./... && go vet ./...
-      test: go test ./...
+      build: [go build ./... && go vet ./...]
+      test: [go test ./...]
 ```

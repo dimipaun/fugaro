@@ -18,6 +18,16 @@ const retiredRepoSwitchKey = "credentials_service_ready"
 // retired and a file an un-updated machine still holds must load (D3806).
 const retiredRepoAccountsKey = "claude_accounts"
 
+// retiredRepoProviderKeysServedKey and retiredRepoStageAccountServedKey are the
+// per-repository served facts `fugaro update` used to record (R12, KS19): they
+// fed only a per-repository workflow spec no job deploys, so both are retired
+// (D3932) and a file an un-updated machine still holds must load (the entry
+// decode is strict) and loses the keys on its next write.
+const (
+	retiredRepoProviderKeysServedKey = "provider_keys_served"
+	retiredRepoStageAccountServedKey = "stage_account_served"
+)
+
 // foldRetiredRepoSwitch drops retiredRepoSwitchKey from every entry of `repos:`
 // before the strict decode.
 func foldRetiredRepoSwitch(data []byte) ([]byte, error) {
@@ -30,6 +40,14 @@ func foldRetiredRepoSwitch(data []byte) ([]byte, error) {
 // entry decode is strict) and loses the key on its next write.
 func foldRetiredRepoAccounts(data []byte) ([]byte, error) {
 	return foldRetiredRepoKeys(data, retiredRepoAccountsKey)
+}
+
+// foldRetiredServedFacts drops the two retired served facts from every entry of
+// `repos:` before the strict decode (D3932): the per-repository facts feed no
+// job, so a file an un-updated machine still holds must load (the entry decode
+// is strict) and loses both keys on its next write.
+func foldRetiredServedFacts(data []byte) ([]byte, error) {
+	return foldRetiredRepoKeys(data, retiredRepoProviderKeysServedKey, retiredRepoStageAccountServedKey)
 }
 
 // CountRetiredRepoAccounts is the number of `repos:` entries in data that still

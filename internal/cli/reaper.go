@@ -389,10 +389,6 @@ func reaperEnvOptions(getenv func(string) string, refuse []string, dryRun bool) 
 // the config would be.
 type reaperEnvTimeouts struct{}
 
-func (reaperEnvTimeouts) TaskTimeout(string, string) (time.Duration, error) {
-	return backend.MaxRunTime, nil
-}
-
 func (reaperEnvTimeouts) LongestTaskTimeout() (time.Duration, error) {
 	return backend.MaxRunTime, nil
 }

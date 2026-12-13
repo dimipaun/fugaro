@@ -5,6 +5,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -67,7 +68,11 @@ this group creates one and takes one away. The block's own keys are
 ` + "`fugaro settings set`" + `'s, written one concrete key at a time:
 
     fugaro settings set workflows.web.resources.cpu 4 --layer repo
-    fugaro settings set workflows.web.commands.test 'go test ./...' --layer repo
+    fugaro settings set workflows.web.commands.test '["go test ./...", "go vet ./..."]' --layer repo
+
+A command is a list of lines, so a version-2 file writes it as one: settings set
+reads a JSON array of strings as that list, and any other value — a single command
+among them — as a one-item list. A version-1 file writes the one string it always did.
 
 ` + "`workflow add`" + ` writes the keys it is given with --set and refuses a block the file
 already holds; ` + "`workflow rm`" + ` removes one the file holds. Both write the repository's
@@ -93,8 +98,9 @@ func newWorkflowAddCmd() *cobra.Command {
 keys are ` + "`fugaro settings set workflows.NAME.<key>`" + `'s).
 
 --set takes one FIELD=VALUE per key, FIELD being a key of a workflow without the
-block's name: --set resources.cpu=4, --set commands.test='go test ./...'. A key whose
-value is a list, a map or an object list is not this flag's — settings set writes
+block's name: --set resources.cpu=4, --set commands.test='go test ./...'. A command is
+a list of lines, so this writes it as a one-item list. A key whose value is a list
+of several items, a map or an object list is not this flag's — settings set writes
 those with --add, --remove, --add-entry and --remove-entry after the block exists.
 
 --repo names the repository whose fugaro.yaml to write (owner/name, or a path
@@ -173,7 +179,7 @@ func runWorkflowAdd(cmd *cobra.Command, name string, o workflowOptions) error {
 	}
 	next := old
 	for _, s := range sets {
-		if next, err = yamledit.SetScalar(next, append(append([]string{}, target.keyPath...), s.path...), s.value); err != nil {
+		if next, err = settingsCommandWrite(next, append(append([]string{}, target.keyPath...), s.path...), s.value); err != nil {
 			return userErr("%s: %v", s.key, err)
 		}
 	}
@@ -565,13 +571,27 @@ func workflowExecutableChanges(name string, old, next []byte) []string {
 	for _, pattern := range config.ExecutableKeys {
 		key := workflowKeyOf(pattern, name)
 		path := strings.Split(key, ".")
-		before, after := settingsValueIn(old, path), settingsValueIn(next, path)
-		if before == after {
+		// Decoded, not joined: a list joined with "," reads the same as the
+		// list re-split at a comma, and each item runs as its own line.
+		if executableNodesEqual(settingsNodeIn(old, path), settingsNodeIn(next, path)) {
 			continue
 		}
+		before, after := settingsValueIn(old, path), settingsValueIn(next, path)
 		out = append(out, fmt.Sprintf("%s: %q -> %q", key, before, after))
 	}
 	return out
+}
+
+// executableNodesEqual is reflect.DeepEqual with an absent key and an empty
+// list reading as the empty string, as the text compare always read them.
+func executableNodesEqual(a, b any) bool {
+	norm := func(v any) any {
+		if l, ok := v.([]any); v == nil || ok && len(l) == 0 {
+			return ""
+		}
+		return v
+	}
+	return reflect.DeepEqual(norm(a), norm(b))
 }
 
 // workflowKeyOf is config.ExecutableKeys' pattern with the workflow name filled

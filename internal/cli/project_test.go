@@ -427,7 +427,7 @@ func TestValidateWithoutProjectConfig(t *testing.T) {
 	if out, _, err := execute(t, "validate", writeConfig(t, cliMinimalYAML)); err != nil || !strings.Contains(out, "is valid") {
 		t.Fatalf("validate: %q, %v", out, err)
 	}
-	if out, _, err := execute(t, "config", "example"); err != nil || !strings.Contains(out, "version: 1") {
+	if out, _, err := execute(t, "config", "example"); err != nil || !strings.Contains(out, "version: 2") {
 		t.Fatalf("config example: %v", err)
 	}
 }

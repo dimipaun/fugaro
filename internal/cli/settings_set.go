@@ -1143,7 +1143,7 @@ func selectSettingsProject(ctx context.Context, in localcfg.SelectInput) (localc
 // The layer file may set a repository key only inside one of them, so the
 // short spelling a person types — `agent.max_budget_usd`, `rigor.floor` — is
 // one segment shorter than the path it lands on.
-var settingsLayerDefaultsBlocks = []string{"agent", "git", "model_grades", "planning", "rigor"}
+var settingsLayerDefaultsBlocks = []string{"agent", "engine", "engines", "git", "model_grades", "planning", "rigor"}
 
 // settingsLayerKeyPath is where a key lands in the project layer file, from the
 // spelling the command was given (D2606). The long spelling (`layer.` prefixed)
@@ -1344,24 +1344,30 @@ func settingsReparse(t settingsTarget, data []byte) error {
 	return nil
 }
 
-// settingsValueIn is the value a document currently holds at path, "" when it
-// holds none: what the widening check compares a new value against.
-func settingsValueIn(data []byte, path []string) string {
+// settingsNodeIn is the decoded node a document holds at path, nil when it
+// holds none.
+func settingsNodeIn(data []byte, path []string) any {
 	var tree map[string]any
 	if yaml.Unmarshal(data, &tree) != nil {
-		return ""
+		return nil
 	}
 	var cur any = tree
 	for _, p := range path {
 		m, ok := cur.(map[string]any)
 		if !ok {
-			return ""
+			return nil
 		}
-		cur, ok = m[p]
-		if !ok {
-			return ""
+		if cur, ok = m[p]; !ok {
+			return nil
 		}
 	}
+	return cur
+}
+
+// settingsValueIn is the value a document currently holds at path, "" when it
+// holds none: what the widening check compares a new value against.
+func settingsValueIn(data []byte, path []string) string {
+	cur := settingsNodeIn(data, path)
 	switch v := cur.(type) {
 	case nil:
 		return ""
@@ -2920,7 +2926,7 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 			entryBlock = block
 		}
 	default:
-		newData, err = yamledit.SetScalar(old, target.keyPath, value)
+		newData, err = settingsCommandWrite(old, target.keyPath, value)
 	}
 	if err != nil {
 		return userErr("%s: %v", key, err)

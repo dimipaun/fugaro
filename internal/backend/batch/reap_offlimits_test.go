@@ -161,7 +161,7 @@ func TestReaperTwoOverlappingExecutionsDeleteOnce(t *testing.T) {
 	// -- two passes that each read the installation for themselves.
 	second, err := NewReaper(context.Background(), ReaperOptions{
 		GCPProject: testProject, Region: testRegion,
-		Timeouts:  testTimeouts{task: 30 * time.Minute, longest: 30 * time.Minute},
+		Timeouts:  testTimeouts{longest: 30 * time.Minute},
 		Endpoints: Endpoints{Batch: rt.bf.URL + "/", Compute: rt.cf.URL + "/compute/v1/", NoAuth: true},
 		Now:       func() time.Time { return rt.now },
 	})

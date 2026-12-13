@@ -358,7 +358,7 @@ func (l *residentLauncher) Launch(ctx context.Context, spec orchestrator.Spec, r
 // — writes none of them. Every one of them is a field a launch writes only when
 // it was asked to with a flag or by the command that made it (--owner-ruled,
 // --context, --pr, --change-set, --attach, --review-levels, --security, --path,
-// --mode, --max-*, and the follow-up and review marks beside them), so a stored
+// --mode, --engine, --max-*, and the follow-up and review marks beside them), so a stored
 // task carrying one is a task that launch did not write whatever the compared
 // fields say, and the fence refuses it rather than start it unexamined. What such
 // a field would buy is what makes the rule worth having: an owner's ruling is
@@ -495,6 +495,7 @@ func residentRunIsTheItems(spec orchestrator.Spec, slug string, ts *task.Spec) e
 		{ts.ExpectedScope != nil, "an expected scope"},
 		{ts.FollowUpOf != nil, "a follow-up link"},
 		{ts.ModelGrade != "", "a model grade"},
+		{ts.Engine != "", "an engine name"},
 		{ts.ReviewClass, "the review class"},
 		{ts.CompressionOff, "a compression override"},
 		{ts.Debt, "the debt mark"},

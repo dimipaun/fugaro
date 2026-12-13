@@ -105,11 +105,6 @@ func jobModelGateRigYAML(t *testing.T, off []string, built bool, routed map[stri
 	// would pass a project-wide check and move a workflow nothing serves.
 	if on("secrets-brokering's switch") {
 		e.lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
-		for _, name := range []string{"acme/app", "acme/other"} {
-			repo := e.lc.Repos[name]
-			repo.ProviderKeysServed = localcfg.RecordSwitch(true)
-			e.lc.Repos[name] = repo
-		}
 	}
 	// model-credentials-routing release 2: the published node's own marker.
 	if on("model-credentials-routing release 2") {
@@ -225,20 +220,20 @@ func TestUpdateKeepsTheMappingWhateverPieceIsMissing(t *testing.T) {
 	})
 }
 
-// TestUpdateSwitchesAPlainWorkflowOntoThePrebuiltDefault pins AS6 against J4's
-// gate: the migration maps a workflow that states no image definition onto the
-// project's default entry (`base`, the prebuilt base image writeDefaultCatalogEntry
-// writes), and the gate must keep that mapping rather than wait on a build
-// record nothing was ever going to write and drop the whole map.
+// TestUpdateSwitchesAPlainWorkflowOntoThePrebuiltDefault: a workflow that
+// states no image definition runs the base job's image, so the migration
+// records no key for it (D3931) and the gate has no mapping to switch.
 func TestUpdateSwitchesAPlainWorkflowOntoThePrebuiltDefault(t *testing.T) {
-	h, entry := jobModelGateRigYAML(t, nil, false, jobModelRoutedNodeRelease2(), jobModelPlainYAML)
-	if entry != config.DefaultCatalogEntry {
-		t.Fatalf("the migration mapped the plain workflow to %q, want the prebuilt default %q", entry, config.DefaultCatalogEntry)
+	f := newProjectFixture(t, "")
+	h := newMigrationRig(t, f, &initOptions{})
+	h.s.e.r.res.Outputs = nil
+	useJobModelRepos(t, jobModelView("bitbucket", "acme/other", jobModelPlainYAML, nil))
+	recordJobModelBuilds(t)
+	h.s.e.migrateJobModelImages(t.Context())
+	if got := h.s.e.lc.WorkflowImages; len(got) != 0 {
+		t.Fatalf("the migration mapped the plain workflow: %v", got)
 	}
-	if !h.s.e.jobModelSwitch(t.Context()) {
-		t.Fatalf("the gate dropped a plain workflow's mapping onto the prebuilt default:\n%s", h.out.String())
-	}
-	if got := h.s.e.lc.WorkflowImages["bitbucket/acme/other/web"]; got != config.DefaultCatalogEntry {
-		t.Errorf("the switch kept %q, want the prebuilt default %q", got, config.DefaultCatalogEntry)
+	if h.s.e.jobModelSwitch(t.Context()) {
+		t.Errorf("the gate switched with nothing mapped:\n%s", h.out.String())
 	}
 }

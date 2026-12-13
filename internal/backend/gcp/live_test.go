@@ -361,7 +361,7 @@ func keysOf(m map[string]any) []string {
 // are within the spend caps. It logs the forms Cloud Run returns.
 func sandboxJob(t *testing.T, ctx context.Context, e *liveEnv, b *gcp.Backend) *run.GoogleCloudRunV2Job {
 	t.Helper()
-	path := b.JobPath(e.slug, liveWorkflow)
+	path := b.LocationForLive() + "/jobs/" + gcp.JobName(e.slug, liveWorkflow)
 	j, err := b.RunForLive().Projects.Locations.Jobs.Get(path).Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("reading the sandbox job %s: %v", path, err)
