@@ -51,6 +51,9 @@ func TestUnreadReasonCarriesTheStatusAndFits(t *testing.T) {
 func TestUpdateGitCopyLineFitsTheScreen(t *testing.T) {
 	long := strings.Repeat("o", 80) + "/" + strings.Repeat("r", 80)
 	h := newGitCopyRig(t, copyBundleSeed(t), "")
+	old := selfCommand
+	selfCommand = func() string { return "/opt/homebrew/bin/fugaro" }
+	t.Cleanup(func() { selfCommand = old })
 	ids := gitCopyAppRepos(t, h, map[string]localcfg.Repo{
 		long + "a": {Provider: "github", GitHubAppID: "1"},
 		long + "b": {Provider: "github", GitHubAppID: "2"},
@@ -61,7 +64,7 @@ func TestUpdateGitCopyLineFitsTheScreen(t *testing.T) {
 	h.sm.AllowAccess()
 	h.copyNow(t)
 	out := strings.TrimSpace(h.out.String())
-	if !strings.Contains(out, "creds set github-app-key") {
+	if !strings.HasSuffix(out, "/opt/homebrew/bin/fugaro creds set github-app-key") {
 		t.Errorf("the command was cut: %q", out)
 	}
 	for _, l := range strings.Split(out, "\n") {

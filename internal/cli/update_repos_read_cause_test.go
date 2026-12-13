@@ -42,7 +42,7 @@ func TestEnrolledReadNamesServiceBehind(t *testing.T) {
 	body := `{"error":"unverified_run_identity","message":"refused"}`
 	t.Setenv("CLAUDECODE", "")
 	got := unreadCause(t, http.StatusForbidden, body)
-	if !strings.Contains(got, "behind this release") || !strings.Contains(got, "`fugaro update` moves it") {
+	if !strings.Contains(got, "behind this release") || !strings.Contains(got, "this update reads again after it moves") {
 		t.Errorf("the reason %q does not name the service being behind", got)
 	}
 	t.Setenv("CLAUDECODE", "1")

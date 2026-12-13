@@ -537,7 +537,7 @@ var (
 )
 
 const (
-	enrolledServiceBehind      = "the credentials service is behind this release: `fugaro update` moves it"
+	enrolledServiceBehind      = "the credentials service is behind this release; this update reads again after it moves"
 	enrolledServiceBehindAgent = "the credentials service is behind this release: the owner's own `fugaro update` moves it"
 	enrolledShapeRefused       = "the credentials service refused the shape of the read request"
 )

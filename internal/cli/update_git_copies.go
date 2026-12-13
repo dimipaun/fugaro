@@ -390,14 +390,16 @@ func gitCopyRepoAppKey(ctx context.Context, p *gitCopyPlan, root *yaml.Node, con
 	if differ {
 		// The names are cut so the command at the end of the line survives the
 		// screen bound.
-		clip := func(s string) string { return safetext.Clip(safetext.Field(s), 24) }
+		cmd := selfCommand() + " creds set " + config.GitHubAppKeySecret
+		room := max((safetext.ScreenMax-len(cmd)-60)/2, 8)
+		clip := func(s string) string { return safetext.Clip(safetext.Field(s), room) }
 		line := "copied " + clip(from) + "'s GitHub App key; other repositories hold a different one"
 		if len(stuck) > 0 {
 			names := clip(stuck[0])
 			if len(stuck) > 1 {
 				names += fmt.Sprintf(" +%d", len(stuck)-1)
 			}
-			line = "copied " + clip(from) + "'s GitHub App key; the App ID differs on " + names + ": run " + selfCommand() + " creds set " + config.GitHubAppKeySecret
+			line = "copied " + clip(from) + "'s GitHub App key; the App ID differs on " + names + ": run " + cmd
 		}
 		p.lines = append(p.lines, safetext.Screen(line))
 	}

@@ -288,10 +288,6 @@ func TestFieldKeepsALegitimateAddressAndIsIdempotent(t *testing.T) {
 	}
 }
 
-// FieldUncut is Field's rewrites without Field's length bound, for a value
-// that has to be read EXACTLY as it is: a value the caller encoded so that
-// nothing Field does can change it (an identity printed for its owner to paste
-// back) is printed whole, and a cut one would be text that matches nothing.
 func TestScreenCutsAWholeLineAtTheLaconicBound(t *testing.T) {
 	long := "warn: " + strings.Repeat("x", 600) + "\n\x1b[31m"
 	got := Screen(long)
@@ -303,6 +299,10 @@ func TestScreenCutsAWholeLineAtTheLaconicBound(t *testing.T) {
 	}
 }
 
+// FieldUncut is Field's rewrites without Field's length bound, for a value
+// that has to be read EXACTLY as it is: a value the caller encoded so that
+// nothing Field does can change it (an identity printed for its owner to paste
+// back) is printed whole, and a cut one would be text that matches nothing.
 func TestFieldUncutIsFieldWithoutTheCut(t *testing.T) {
 	csi, rlo := string(rune(0x9b)), string(rune(0x202e))
 	for in, want := range map[string]string{
