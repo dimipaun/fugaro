@@ -92,66 +92,102 @@ func TestEntryNotPublishedNamesTheCause(t *testing.T) {
 }
 
 // convergedHistoryRig is a converged installation (the database is recorded,
-// so the early copy is due) whose history:latest is the release behind's.
+// so the early copy is due) whose history:latest is the release behind's, and
+// whose installation root has a plan to apply.
 func convergedHistoryRig(t *testing.T) *convergeRig {
 	t.Helper()
 	r := newConvergeRig(t, v7Node())
 	r.src.publishLayer("dimipaun/fugaro-history", convergePrev, "history of "+convergePrev)
 	r.holdAsCopied(t, convergePrev)
+	publishCredentialsImage(t, r.imagesRig, convergeRelease)
+	r.script["output"] = map[string]any{"stdout": outputsJSONWith(t, map[string]any{
+		"credentials_service": credentialsServiceOutput(),
+		"intake":              intakeServiceOutput(),
+	})}
+	r.script["plan@installation"] = map[string]any{"exit": 2}
+	r.save(t)
 	return r
 }
 
-func historyTagAfterUpdate(t *testing.T, r *convergeRig, args ...string) string {
+// tagFirst runs `update` and reports whether history:latest was written before
+// the installation apply, which is the early copy; the images stage writes it
+// after.
+func tagFirst(t *testing.T, r *convergeRig, stdin string, args ...string) (early bool, out string) {
 	t.Helper()
+	prev := r.dst.onTag
+	r.dst.onTag = func(repo, tag string) {
+		prev(repo, tag)
+		if repo != initProject+"/fugaro-base/history" {
+			return
+		}
+		line, _ := json.Marshal(tfCall{Args: []string{"TAG", repo + ":" + tag}})
+		f, err := os.OpenFile(r.log, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer f.Close()
+		_, _ = f.Write(append(line, '\n'))
+	}
 	currentRelease(t)
-	noTerminal(t)
-	_, _, _ = executeStdin(t, "", append([]string{"update"}, args...)...)
-	return r.dst.tags[historyTag]
+	o, e, _ := executeStdin(t, stdin, append([]string{"update"}, args...)...)
+	tagAt, applyAt := -1, -1
+	for i, c := range r.loggedCalls(t) {
+		switch {
+		case c.Args[0] == "TAG" && tagAt < 0:
+			tagAt = i
+		case c.Args[0] == "apply" && strings.HasSuffix(c.Dir, "installation") && applyAt < 0:
+			applyAt = i
+		}
+	}
+	return tagAt >= 0 && (applyAt < 0 || tagAt < applyAt), o + e
 }
 
-// An agent session and --ask leave the copy to the images stage, which refuses
-// the one and asks the other: the early copy asks nothing.
-func TestUpdateEarlyHistoryCopyLeavesAgentAndAskToTheImagesStage(t *testing.T) {
+// The copy before the installation apply asks nothing, so it runs only where
+// the images stage would have copied without asking: at a person's terminal.
+// Everywhere that stage asks, refuses or leaves the step, it is left to it.
+func TestUpdateEarlyHistoryCopyRunsOnlyWhereTheImagesStageWouldCopy(t *testing.T) {
 	for name, tc := range map[string]struct {
-		env  string
-		args []string
+		terminal bool
+		env      string
+		stdin    string
+		args     []string
+		foreign  bool
+		early    bool
+		expect   string
 	}{
-		"a coding agent": {env: "CLAUDECODE"},
-		"--ask":          {args: []string{"--ask"}},
+		"a person's terminal":  {terminal: true, stdin: "aurora\n", early: true},
+		"a coding agent":       {env: "CLAUDECODE", args: []string{"--yes"}},
+		"--json":               {terminal: true, args: []string{"--json"}},
+		"a pipe":               {},
+		"--ask":                {terminal: true, stdin: askYes, args: []string{"--ask"}, expect: "image(s)"},
+		"--replace-image":      {terminal: true, stdin: "aurora\n", args: []string{"--replace-image", "history"}, foreign: true},
+		"a foreign image":      {terminal: true, stdin: "aurora\n", foreign: true},
+		"--expect-digest base": {terminal: true, stdin: "aurora\n", args: []string{"--expect-digest", "base=sha256:" + strings.Repeat("a", 64)}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := convergedHistoryRig(t)
-			prev := r.dst.tags[historyTag]
+			if tc.foreign {
+				r.holdForeign(t)
+			}
 			if tc.env != "" {
 				t.Setenv(tc.env, "1")
 			}
-			if got := historyTagAfterUpdate(t, r, tc.args...); got != prev {
-				t.Errorf("history:latest moved from %s to %s", prev, got)
+			if tc.terminal {
+				fakeTerminal(t)
+			} else {
+				noTerminal(t)
+			}
+			early, out := tagFirst(t, r, tc.stdin, tc.args...)
+			if early != tc.early {
+				t.Errorf("history:latest written before the installation apply = %v, want %v\n%s", early, tc.early, out)
+			}
+			if tc.expect != "" && !strings.Contains(out, tc.expect) {
+				t.Errorf("no %q in the output:\n%s", tc.expect, out)
+			}
+			if strings.Contains(out, "not moved before the apply") {
+				t.Errorf("the early copy warned:\n%s", out)
 			}
 		})
-	}
-}
-
-// --replace-image names an intent and a person's terminal confirms it: with
-// none, the early copy must not replace a foreign image.
-func TestUpdateEarlyHistoryCopyLeavesAForeignImageWithReplaceImage(t *testing.T) {
-	r := convergedHistoryRig(t)
-	foreign := r.holdForeign(t)
-	if got := historyTagAfterUpdate(t, r, "--replace-image", "history"); got != foreign {
-		t.Errorf("history:latest is %s, want the foreign %s untouched", got, foreign)
-	}
-}
-
-func TestUpdateEarlyHistoryCopySkipsWithAnExpectedDigest(t *testing.T) {
-	r := convergedHistoryRig(t)
-	prev := r.dst.tags[historyTag]
-	currentRelease(t)
-	noTerminal(t)
-	out, errOut, _ := executeStdin(t, "", "update", "--expect-digest", "base=sha256:"+strings.Repeat("a", 64))
-	if got := r.dst.tags[historyTag]; got != prev {
-		t.Errorf("history:latest moved to %s", got)
-	}
-	if strings.Contains(out+errOut, "not moved before the apply") {
-		t.Errorf("the skip warned:\n%s%s", out, errOut)
 	}
 }

@@ -250,30 +250,33 @@ func (e *initEngine) copyHistoryFirst(ctx context.Context) {
 		return
 	}
 	// The images stage asks and refuses where this does not: an agent session
-	// writes no registry, --ask keeps its question, and a digest pin is read
-	// against the whole of that stage's items.
-	if agentMarker(os.Getenv, e.r.stdinTerminal()) != "" || e.r.o.ask || len(e.r.o.expectDigests) > 0 {
+	// writes no registry, --ask keeps its question, a digest pin is read against
+	// the whole of that stage's items, and where nothing can confirm (--json, a
+	// pipe, --non-interactive) that stage refuses, so this writes nothing.
+	if agentMarker(os.Getenv, e.r.stdinTerminal()) != "" || e.r.o.ask || len(e.r.o.expectDigests) > 0 || !(e.r.o.yes || e.r.canType()) {
 		return
 	}
 	s := &imagesStage{e: e, historyOnly: true}
 	m, items, err := s.prepare(ctx)
-	if err == nil && m != nil {
-		var pl []planned
-		if pl, err = s.read(ctx, m, items); err == nil {
-			for _, p := range pl {
-				if p.plan.Present || p.replacesForeign() {
-					continue
-				}
-				var res mirror.Result
-				if res, err = m.Copy(ctx, p.plan); err != nil {
-					break
-				}
-				fmt.Fprintf(e.r.w, "  %s: %s\n", p.item.label, res.Description)
-			}
-		}
+	if err != nil || m == nil {
+		return
 	}
+	// A read that fails, a foreign image's refusal among them, is the images
+	// stage's to report: it reads the same registry next.
+	pl, err := s.read(ctx, m, items)
 	if err != nil {
-		fmt.Fprintln(e.r.w, "warning: history image not moved before the apply: "+safetext.Clip(oneLine(err.Error()), 80))
+		return
+	}
+	for _, p := range pl {
+		if p.plan.Present || p.replacesForeign() {
+			continue
+		}
+		res, err := m.Copy(ctx, p.plan)
+		if err != nil {
+			fmt.Fprintln(e.r.w, "warning: history image not moved before the apply: "+safetext.Clip(oneLine(err.Error()), 80))
+			return
+		}
+		fmt.Fprintf(e.r.w, "  %s: %s\n", p.item.label, res.Description)
 	}
 }
 
