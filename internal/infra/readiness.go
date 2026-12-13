@@ -932,7 +932,6 @@ func cloneRepoSpec(spec RepoSpec) RepoSpec {
 	for name, ws := range spec.Workflows {
 		ws.Env = maps.Clone(ws.Env)
 		ws.SecretEnv = maps.Clone(ws.SecretEnv)
-		ws.Labels = maps.Clone(ws.Labels)
 		ws.SecretIDs = maps.Clone(ws.SecretIDs)
 		ws.BuildSecrets = slices.Clone(ws.BuildSecrets)
 		ws.VaultSecretNames = slices.Clone(ws.VaultSecretNames)

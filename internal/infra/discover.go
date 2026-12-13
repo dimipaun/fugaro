@@ -920,8 +920,10 @@ func (d *discovery) extraSecrets(spec RepoSpec, out map[string]string) error {
 func DiscoverRepo(ctx context.Context, c *Clients, spec RepoSpec) (Imports, Existing, error) {
 	d := &discovery{ctx: ctx, c: c, project: spec.GCPProject}
 	ex := Existing{Jobs: map[string]string{}, DisplayNames: map[string]string{}, ExtraSecrets: map[string]string{}, ProjectSecretsOK: map[string]bool{}}
-	b, err := d.bucket(spec.Installation.RunsBucket, spec.Installation.ProjectName)
-	if err != nil {
+	// The runs bucket's marks are checked here; the bucket itself is read by
+	// nothing else in this pass any more, since no job account's grants are
+	// planned (J5d-b9).
+	if _, err := d.bucket(spec.Installation.RunsBucket, spec.Installation.ProjectName); err != nil {
 		return Imports{}, Existing{}, err
 	}
 
@@ -1003,54 +1005,12 @@ func DiscoverRepo(ctx context.Context, c *Clients, spec RepoSpec) (Imports, Exis
 	// retires it from the state's own addresses, never from this spec
 	// (retire.go).
 
-	// Each workflow's job account and job, and the account's live grants.
-	for _, name := range slices.Sorted(maps.Keys(spec.Workflows)) {
-		ws := spec.Workflows[name]
-		dn, exists, err := d.accountName(ws.ServiceAccountEmail)
-		if err != nil {
-			return Imports{}, Existing{}, err
-		}
-		if exists {
-			legacy := gcp.LegacyJobSADisplayName(ws.Slug, name)
-			switch dn {
-			case ws.ServiceAccount.DisplayName:
-				d.add(importJobSA, spec.Region, name, ws.ServiceAccountEmail)
-			case legacy:
-				d.add(importJobSA, spec.Region, name, ws.ServiceAccountEmail)
-				ex.DisplayNames[name] = legacy
-			default:
-				d.refuse(&ForeignError{Resource: "service account " + ws.ServiceAccountEmail, Found: "display name " + strconv.Quote(dn),
-					Want: "display name " + strconv.Quote(ws.ServiceAccount.DisplayName) + " or " + strconv.Quote(legacy)})
-				exists = false
-			}
-		}
-		if exists {
-			if err := d.checkGrants(spec, ws, b, secretPolicies); err != nil {
-				return Imports{}, Existing{}, err
-			}
-		} else {
-			d.im.Bindings.New += 1 + len(uniqueSecrets(ws))
-		}
+	// Each workflow's job account and job are planned nowhere any more
+	// (J5d-b9): a job is a profile and a catalog entry, so a repository spec
+	// carries no per-workflow job, imports none and judges none foreign. An
+	// installation still holding one retires it from the state's own
+	// addresses, never from this spec (retire.go).
 
-		j, err := d.job(spec.Region, ws.Job)
-		if err != nil {
-			return Imports{}, Existing{}, err
-		}
-		if j != nil {
-			if hasMarks(j.Labels, ws.Labels) {
-				d.add(importJob, spec.Region, name, ws.Job)
-				ex.Jobs[name] = jobImage(j)
-				if jobCarriesFirebase(j) {
-					if ex.JobsFirebase == nil {
-						ex.JobsFirebase = map[string]bool{}
-					}
-					ex.JobsFirebase[name] = true
-				}
-			} else {
-				d.foreign("Cloud Run job "+ws.Job, j.Labels, ws.Labels)
-			}
-		}
-	}
 	d.noteExtraAccessors(spec, ex.ExtraSecrets, secretPolicies)
 
 	im, err := d.result()
@@ -1118,73 +1078,6 @@ func jobCarriesFirebase(j *run.GoogleCloudRunV2Job) bool {
 	return url && key
 }
 
-// checkGrants compares the existing job account's live grants with the
-// planned ones: its conditional objectUser on the runs bucket (b, nil when
-// the bucket doesn't exist) and its accessor on each secret it mounts.
-func (d *discovery) checkGrants(spec RepoSpec, ws WorkflowSpec, b *storage.Bucket, secretPolicies map[string]*secretmanager.Policy) error {
-	member := "serviceAccount:" + ws.ServiceAccountEmail
-	if b == nil {
-		d.im.Bindings.New++
-	} else {
-		p, err := d.c.Storage.Buckets.GetIamPolicy(b.Name).OptionsRequestedPolicyVersion(3).Context(d.ctx).Do()
-		if err != nil {
-			return fmt.Errorf("reading the IAM policy of gs://%s: %w", b.Name, err)
-		}
-		var found []string
-		match := false
-		for _, g := range p.Bindings {
-			if g.Role != roleObjectUser || !slices.Contains(g.Members, member) {
-				continue
-			}
-			var c *Condition
-			desc := ""
-			if g.Condition != nil {
-				c, desc = &Condition{Title: g.Condition.Title, Expression: g.Condition.Expression}, g.Condition.Description
-			}
-			found = append(found, describeCondition(c, desc))
-			match = c != nil && *c == ws.BucketCondition && desc == ""
-		}
-		switch {
-		case len(found) == 0:
-			d.im.Bindings.New++
-		case len(found) == 1 && match:
-			d.im.Bindings.Adopted++
-		default:
-			d.refuse(&BindingError{Resource: "bucket gs://" + b.Name, Role: roleObjectUser, Member: member,
-				Want: describeCondition(&ws.BucketCondition, ""), Found: found})
-		}
-	}
-	for _, logical := range uniqueSecrets(ws) {
-		p := secretPolicies[logical]
-		if p == nil { // the secret doesn't exist yet, or was refused
-			d.im.Bindings.New++
-			continue
-		}
-		var conditional []string
-		plain := false
-		for _, g := range p.Bindings {
-			if g.Role != roleSecretAccessor || !slices.Contains(g.Members, member) {
-				continue
-			}
-			if g.Condition == nil {
-				plain = true
-				continue
-			}
-			conditional = append(conditional, describeCondition(&Condition{Title: g.Condition.Title, Expression: g.Condition.Expression}, g.Condition.Description))
-		}
-		switch {
-		case plain:
-			d.im.Bindings.Adopted++
-		case len(conditional) == 0:
-			d.im.Bindings.New++
-		default:
-			d.refuse(&BindingError{Resource: "secret " + spec.Secrets[logical], Role: roleSecretAccessor, Member: member,
-				Want: describeCondition(nil, ""), Found: conditional})
-		}
-	}
-	return nil
-}
-
 // noteExtraAccessors records the accessors of each existing secret that the
 // spec doesn't plan: the plan leaves them, since it grants only members.
 // extras carries the live IDs of the secrets the current config no longer
@@ -1200,20 +1093,9 @@ func (d *discovery) checkGrants(spec RepoSpec, ws WorkflowSpec, b *storage.Bucke
 // (docs/design/update-in-flight.md). Whether one may be withdrawn is the
 // delete-classes question the ground rules leave open.
 func (d *discovery) noteExtraAccessors(spec RepoSpec, extras map[string]string, secretPolicies map[string]*secretmanager.Policy) {
-	planned := map[string]map[string]bool{}
-	plan := func(logical, email string) {
-		if planned[logical] == nil {
-			planned[logical] = map[string]bool{}
-		}
-		planned[logical]["serviceAccount:"+email] = true
-	}
-	for _, ws := range spec.Workflows {
-		for _, logical := range uniqueSecrets(ws) {
-			plan(logical, ws.ServiceAccountEmail)
-		}
-	}
-	// The build account's accessors are not planned any more (D3817), so a
-	// grant it holds is an extra like any other.
+	// Neither the build account (D3817) nor a per-workflow job account
+	// (J5d-b9) is planned any more, so every accessor a live secret carries
+	// is one the plan neither grants nor removes.
 	for _, logical := range slices.Sorted(maps.Keys(secretPolicies)) {
 		var extra []string
 		for _, g := range secretPolicies[logical].Bindings {
@@ -1221,7 +1103,7 @@ func (d *discovery) noteExtraAccessors(spec RepoSpec, extras map[string]string, 
 				continue
 			}
 			for _, m := range g.Members {
-				if !planned[logical][m] && !slices.Contains(extra, m) {
+				if !slices.Contains(extra, m) {
 					extra = append(extra, m)
 				}
 			}
