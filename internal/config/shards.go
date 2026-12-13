@@ -102,6 +102,19 @@ func decodeShardList(seq *yaml.Node) (shards []Shard, isShardList bool, err erro
 	return shards, true, nil
 }
 
+// shardWire is a shard mapping decoded: name, reports and rerun_failed decode as
+// they always have, and run and when take the raw node their own decoder reads.
+// The nodes come from this decode, so a run: or when: an anchor supplies through
+// a merge key (`<<: *anchor`) reaches the decoder like one the shard writes
+// itself: a hand walk of the mapping's own content sees only its own keys.
+type shardWire struct {
+	Name        string       `yaml:"name"`
+	Run         yaml.Node    `yaml:"run"`
+	When        yaml.Node    `yaml:"when"`
+	Reports     []string     `yaml:"reports"`
+	RerunFailed *RerunFailed `yaml:"rerun_failed"`
+}
+
 // decodeShard reads one shard mapping: name, run, when, reports and
 // rerun_failed, refusing every other key.
 func decodeShard(node *yaml.Node) (Shard, error) {
@@ -114,41 +127,27 @@ func decodeShard(node *yaml.Node) (Shard, error) {
 			return Shard{}, &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: field %s not found in type %s", k.Line, k.Value, shardType)}}
 		}
 	}
-	var s Shard
-	if n := mappingValue(node, "name"); n != nil && deref(n).ShortTag() != "!!null" {
-		if err := deref(n).Decode(&s.Name); err != nil {
-			return Shard{}, err
-		}
+	var w shardWire
+	if err := node.Decode(&w); err != nil {
+		return Shard{}, err
 	}
-	if n := mappingValue(node, "run"); n != nil {
-		r := deref(n)
-		if r.Kind != yaml.SequenceNode {
+	s := Shard{Name: w.Name, Reports: w.Reports, RerunFailed: w.RerunFailed}
+	if w.Run.Kind != 0 {
+		if r := deref(&w.Run); r.Kind != yaml.SequenceNode && r.ShortTag() != "!!null" {
 			return Shard{}, &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: a shard's run is a list of lines: write run: [make]", r.Line)}}
 		}
-		items, err := commandItems(n)
+		items, err := commandItems(&w.Run)
 		if err != nil {
 			return Shard{}, err
 		}
 		s.Run = items
 	}
-	if n := mappingValue(node, "when"); n != nil {
-		when, err := decodeShardWhen(n)
+	if w.When.Kind != 0 && deref(&w.When).ShortTag() != "!!null" {
+		when, err := decodeShardWhen(&w.When)
 		if err != nil {
 			return Shard{}, err
 		}
 		s.When = when
-	}
-	if n := mappingValue(node, "reports"); n != nil && deref(n).ShortTag() != "!!null" {
-		if err := deref(n).Decode(&s.Reports); err != nil {
-			return Shard{}, err
-		}
-	}
-	if n := mappingValue(node, "rerun_failed"); n != nil && deref(n).ShortTag() != "!!null" {
-		var rf RerunFailed
-		if err := deref(n).Decode(&rf); err != nil {
-			return Shard{}, err
-		}
-		s.RerunFailed = &rf
 	}
 	return s, nil
 }

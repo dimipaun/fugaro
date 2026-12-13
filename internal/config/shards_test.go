@@ -110,6 +110,41 @@ workflows:
 	}
 }
 
+// TestShardMergedFromAnAnchor: a shard, and its when: block, supplied through a
+// YAML merge key reaches the decoder like one written out — run and when are
+// read from the node the decode fills, not from a walk of the shard's own keys,
+// which never sees a key an anchor supplies.
+func TestShardMergedFromAnAnchor(t *testing.T) {
+	w := parseV2(t, `  server:
+    commands:
+      build: [make]
+      test:
+        - &shared
+          name: shared
+          run: [make test]
+          when: &on_cli {changed: ["cli/**"]}
+        - <<: *shared
+          name: merged
+        - <<: *shared
+          name: merged-when
+          when:
+            <<: *on_cli
+`)
+	c := w.Commands
+	if len(c.Shards) != 3 {
+		t.Fatalf("Shards = %+v, want three", c.Shards)
+	}
+	for i, name := range []string{"shared", "merged", "merged-when"} {
+		s := c.Shards[i]
+		if s.Name != name || !slices.Equal(s.Run, []string{"make test"}) {
+			t.Errorf("shard %d = %+v, want %q with the anchored run", i, s, name)
+		}
+		if !slices.Equal(s.When.Changed, []string{"cli/**"}) {
+			t.Errorf("shard %d when = %+v, want the anchored changed glob", i, s.When)
+		}
+	}
+}
+
 // TestShardDecodeRefusesAMixedList: a test list that mixes lines and shards is
 // refused, one line naming the key (R1).
 func TestShardDecodeRefusesAMixedList(t *testing.T) {
