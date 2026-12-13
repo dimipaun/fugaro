@@ -24,6 +24,12 @@
       "type": "string",
       "description": "The packages verify_run's -run expression applies to (fugaro run --verify-packages, task.Spec.VerifyPackages): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Set with verify_run or not at all (task.Validate). Absent (omitempty) is the workflow's whole test command. Needs a runner that reads the fields, gated at launch exactly as verify_run is."
     },
+    "shard_env": {
+      "type": "object",
+      "description": "The launch's variables for a sharded workflow's test (fugaro run --env, task.Spec.ShardEnv; docs/test-shards/spec.md §2, reconciliation R6): a name→value map carried in the task, matched against each shard's when.env and handed to the shards' commands and nothing else — never the agent's environment, build or lint. Each name is an upper-case environment variable name outside the reserved set (task.ShardEnvNameProblem, config.ShardEnvReserved: FUGARO_*, PATH, HOME, GOFLAGS and the other families D3973 reserves), the shape a shard's when.env can name; the values are not secrets. Absent (omitempty) for every launch that named no variable, so such a spec is byte-identical to what the previous release wrote. A review job carries none, since it runs no verify of its own (task.Spec.Validate). Needs a runner that reads the field: task.Parse decodes with DisallowUnknownFields, so an older runner refuses the whole spec rather than running the task without its variables.",
+      "propertyNames": { "pattern": "^[A-Z_][A-Z0-9_]*$" },
+      "additionalProperties": { "type": "string" }
+    },
     "base_branch": {
       "type": "string",
       "pattern": "^[A-Za-z0-9._][A-Za-z0-9._/-]*$",
