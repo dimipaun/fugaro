@@ -398,6 +398,15 @@ func reposStatusRowAppOf(lc *localcfg.Config, row reposViewRepo) doctorCheck {
 			pluginwire.Printable(row.Canonical), pluginwire.Printable(lc.Repos[row.Local.Key].GitHubAppID), selfCommand()+" doctor --check-github-app")}
 }
 
+// gitNameNeeded is whether the repository's own configuration calls for the git
+// credential: its GitHub App, or a Bitbucket token the published node admits it to.
+func gitNameNeeded(lc *localcfg.Config, repo, name string) bool {
+	if name == config.GitHubAppKeySecret {
+		return lc.Repos[repoConfigKey(lc, repo)].GitHubAppID != ""
+	}
+	return bitbucketAdmits(lc, repo)
+}
+
 // reposStatusRowCredentialOf is the row the whole order exists for: the
 // repository's mounted credential holds an ENABLED version.
 //
@@ -429,6 +438,12 @@ func reposStatusRowCredentialOf(ctx context.Context, lc *localcfg.Config, row re
 		bundleFix := fix
 		if slices.ContainsFunc(creds.Entries, func(e reposViewCredential) bool { return e.Name == want && e.Enabled }) {
 			bundleFix = selfCommand() + " update" // copies the container into the bundle (G21)
+		}
+		if !gitNameNeeded(lc, repo, want) {
+			// An installation holding no git credential is valid until a repository needs one.
+			return doctorCheck{ID: reposStatusRowCredential, Severity: "warning",
+				Problem: fmt.Sprintf("the credentials bundle holds no %s, and %s does not need one yet", pluginwire.Printable(want), pluginwire.Printable(row.Canonical)),
+				Fix:     bundleFix}
 		}
 		return doctorCheck{ID: reposStatusRowCredential,
 			Problem: fmt.Sprintf("the credentials bundle holds no %s for %s, so runs cannot use it", pluginwire.Printable(want), pluginwire.Printable(row.Canonical)),

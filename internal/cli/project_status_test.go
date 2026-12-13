@@ -382,3 +382,28 @@ func TestReposStatusCredentialRowFailsWhenBundleLacksKeyDespiteContainer(t *test
 		t.Fatalf("row must fail naming update, which copies the container: %+v", r)
 	}
 }
+
+// An empty bundle holds nothing a repository without a GitHub App needs: a
+// warning. With the App configured, the same bundle is red.
+func TestReposStatusCredentialRowEmptyBundleWarnsUnlessTheRepositoryNeedsTheKey(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		noApp bool
+		sev   string
+	}{{"no App configured", true, "warning"}, {"App configured", false, ""}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, sm := statusFixture(t)
+			if tc.noApp {
+				setConfig(t, f, func(s string) string { return strings.Replace(s, `, github_app_id: "12345"`, "", 1) })
+			}
+			t.Setenv("CLAUDECODE", "")
+			appendConfig(t, "credentials_service: { url: https://credentials.example.com }\n")
+			bundleFixtureFor(t, sm, "aurora", nil)
+			out, _, _ := execute(t, "project", "repos", "status", "github/acme/app", "--json")
+			r := statusRowIn(t, statusDocOf(t, out), "github/acme/app", reposStatusRowCredential)
+			if r.OK || r.Severity != tc.sev || (tc.noApp && len(r.Problem) > 140) || !strings.Contains(r.Fix, "creds set github-app-key") {
+				t.Fatalf("row = %+v, want severity %q", r, tc.sev)
+			}
+		})
+	}
+}
