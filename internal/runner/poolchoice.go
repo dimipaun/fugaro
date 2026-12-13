@@ -226,13 +226,14 @@ func (r *run) stagePool(ctx context.Context, stage string) (config.Pool, []confi
 // poolMemberAdmits is F10's rule for one member: whether the repository may be
 // served by it at all.
 //
-// A Claude OAuth member is judged by its own admission — the account's
-// allow_repos against this run's repository, asked here (accountAdmitsRepo) and
-// never through the account walk's list (stageAccountCandidates): the walk
-// chose a credential for a stage, and it is gone where the credentials service
-// serves the run (D3171), while a pool member is named by the owner's craft and
-// its admission is the account's own (R20, D3182). A member the walk would have
-// held for another reason — the run holds it, a review-class job was built for
+// A Claude OAuth member is judged by its own admission — the account's own
+// reach (Account.Reach) against this run's repository, asked here
+// (accountAdmitsRepo) and never through the account walk's list
+// (stageAccountCandidates): the walk chose a credential for a stage, and it is
+// gone where the credentials service serves the run (D3171), while a pool
+// member is named by the owner's craft and its admission is the account's own
+// (R20, D3182). A member the walk would have held for another reason — the run
+// holds it, a review-class job was built for
 // it — is admitted here on the same rule as any other: the repository's being
 // one the account's token may be used by.
 func (r *run) poolMemberAdmits(ctx context.Context, m config.PoolMember) (bool, string, error) {
@@ -270,7 +271,7 @@ func (r *run) poolMemberAdmits(ctx context.Context, m config.PoolMember) (bool, 
 }
 
 // accountAdmitsRepo reports whether the published policy defines an account by
-// this name and admits this run's repository to it (allow_repos): the one
+// this name and admits this run's repository to it (Account.Reach): the one
 // admission rule a Claude OAuth credential has (F10, R20, D3182). An account
 // the policy does not define, a repository this run cannot name the way the
 // policy writes repositories (canonicalRepo), and a policy this run cannot read
@@ -295,7 +296,7 @@ func (r *run) accountAdmitsRepo(ctx context.Context, name string) (bool, error) 
 	if canonical == "" {
 		return false, nil
 	}
-	return projectpolicy.AdmitRepo(acct.AllowRepos, canonical), nil
+	return projectpolicy.AdmitRepo(acct.Reach(), canonical), nil
 }
 
 // poolMemberHeld reports whether this job can serve the stage's calls with

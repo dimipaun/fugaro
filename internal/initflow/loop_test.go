@@ -39,6 +39,7 @@ type fake struct {
 	// the step beside it (such a step carries a reason only where the stage
 	// set one itself).
 	outDetail   string
+	outWarned   bool
 	left        Left
 	missing     []string
 	planSummary string
@@ -87,7 +88,7 @@ func (f *fake) Apply(_ context.Context, env Env) (Outcome, error) {
 			detail = "No changes"
 		}
 	}
-	return Outcome{Changed: !f.unchanged, Detail: detail, Left: f.outLeft}, nil
+	return Outcome{Changed: !f.unchanged, Detail: detail, Left: f.outLeft, Warned: f.outWarned}, nil
 }
 func (f *fake) Verify(context.Context) error { f.rec("verify"); return f.verifyErr }
 func (f *fake) Left() Left {

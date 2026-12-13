@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1230,4 +1232,42 @@ func TestUpdateRepoReadsTheAllowListFromTheNode(t *testing.T) {
 			t.Fatalf("the run does not leave the repository-scope command for the token:\n%s", left)
 		}
 	})
+}
+
+// A bundle nobody could read is unknown: the git name is neither reported
+// stored nor missing, the stage says so once with the real command, and no
+// per-name bundle warning is printed under a marker.
+func TestSecretsStageGitBundleUnreadableSaysUnknownOnce(t *testing.T) {
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }))
+	defer broken.Close()
+	for _, tc := range []struct{ name, marker, want string }{
+		{"agent session", "CLAUDECODE", "coding agent"},
+		{"run", "FUGARO_RUN", "Fugaro run"},
+		{"unreadable", "", "could not be read"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newSecretsRig(t, githubOrigin, strings.NewReader(""))
+			noAgentSession(t)
+			if tc.marker != "" {
+				t.Setenv(tc.marker, "1")
+			}
+			r.e.lc.CredentialsService = &localcfg.CredentialsService{URL: "https://credentials.example.com"}
+			r.e.lc.Endpoints.NoAuth, r.e.lc.Endpoints.SecretManager = true, broken.URL+"/"
+			stage := r.stage
+			for range 2 {
+				stage.bundleHoldsGit(context.Background(), "github-app-key")
+				stage.bundleHoldsGit(context.Background(), "bitbucket-token")
+			}
+			out := r.out.String()
+			if n := strings.Count(out, "git credential not checked"); n != 1 {
+				t.Fatalf("said %d times, want once:\n%s", n, out)
+			}
+			if !strings.Contains(out, tc.want) || !strings.Contains(out, "fugaro creds ls") || strings.Contains(out, "secrets set") {
+				t.Errorf("line lacks its cause or the real command:\n%s", out)
+			}
+			if tc.marker != "" && strings.Contains(out, "bundle was not read") {
+				t.Errorf("noisy per-name warning under a marker:\n%s", out)
+			}
+		})
+	}
 }
