@@ -503,12 +503,14 @@ step_checkout() {
   [ -f "$CHECKOUT/fugaro.yaml" ] || stop "$CHECKOUT carries no fugaro.yaml, so it is not a repository a run goes out on: point --checkout at the checkout of the repository this check is about"
   local url rc=0
   url=$(git -C "$CHECKOUT" remote get-url origin 2>/dev/null) || rc=$?
-  [ "$rc" = 0 ] && [ -n "$url" ] ||
+  if [ "$rc" != 0 ] || [ -z "$url" ]; then
     stop "$CHECKOUT has no 'origin' remote, so this check cannot name the repository the run it launches is charged to (fugaro run resolves it from the same remote)"
+  fi
   local rc2=0
   REPO_NAME=$(repo_of "$url") || rc2=$?
-  [ "$rc2" = 0 ] && [ -n "$REPO_NAME" ] ||
+  if [ "$rc2" != 0 ] || [ -z "$REPO_NAME" ]; then
     stop "the origin remote of $CHECKOUT ($url) does not name a repository this check can read as owner/name"
+  fi
   fact checkout PASS "$CHECKOUT is a git work tree carrying the fugaro.yaml the run goes out on, and its origin remote names ${REPO_NAME}"
 }
 

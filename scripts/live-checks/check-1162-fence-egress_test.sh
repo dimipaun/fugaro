@@ -257,7 +257,7 @@ JSON
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu2","content":"b''"}]}}
 JSONL
   cat >"$a/runlog.jsonl" <<JSONL
-{"time":"2026-12-13T06:00:00Z","severity":"WARNING","stage":"implement","message":"egress: refused ${probe_target}: not in the egress list"}
+{"time":"2026-12-13T06:00:00Z","severity":"WARNING","stage":"implement","message":"${refused_line}: not in the egress list"}
 {"time":"2026-12-13T06:00:01Z","severity":"INFO","stage":"implement","message":"build started"}
 JSONL
 }
