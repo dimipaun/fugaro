@@ -242,7 +242,11 @@ func TestValidateClaudeAccountsBoundsHostileLength(t *testing.T) {
 		if n := len([]rune(p.Path)); n > 300 {
 			t.Errorf("Problem.Path is %d runes, not bounded: %.60s...", n, p.Path)
 		}
-		if n := len([]rune(p.Message)); n > 300 {
+		// The message quotes the truncated entry (pluginwire.Printable caps it
+		// at MaxPrintable) plus the shared allow_data_to sentence
+		// (invalidAllowDataToEntry), whose fixed ceiling is well under 400; what
+		// this pins is that it does not grow with the input.
+		if n := len([]rune(p.Message)); n > 400 {
 			t.Errorf("Problem.Message is %d runes, not bounded: %.60s...", n, p.Message)
 		}
 	}
