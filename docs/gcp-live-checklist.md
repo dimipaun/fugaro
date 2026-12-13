@@ -7651,7 +7651,7 @@ until you type the owner gate.
 
 **This is the phone's installation switcher, and it is not `fugaro accounts switch`.** The subject lives in `mobile/src/accounts/` (the store: `account.js`, `secure-store.js`,
 `secret.js`, `resources.js`, `store.js`) and `mobile/src/overview/` (P6.8's switcher, tiles and screen). `fugaro accounts switch FROM TO` is a different command entirely — it moves a
-machine's **model-account** keys (`default_claude_account`, `stages.*.claude_account`, `crafts.*.access`, `repos.*.claude_accounts`, `profiles.*.claude_accounts`) in the local project
+machine's **model-account** keys (`default_claude_account`, `stages.*.claude_account`, `profiles.*.claude_accounts`) in the local project
 config (`internal/cli/accounts_switch.go`, `internal/localcfg`) and touches **no phone**; nothing here exercises it.
 
 **Why it is a live check when the store is tested.** The isolation is a pure function and the tests already prove it — `mobile/src/accounts/store.test.js`'s *"switching closes the
