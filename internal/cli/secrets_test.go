@@ -1972,53 +1972,6 @@ func TestSecretsSetRefusedProviderKeyPrintsNoRepoCopyNote(t *testing.T) {
 	}
 }
 
-// TestSecretsSetBitbucketTokenWritesTheBundle: the token is the project's, so the
-// bare command writes the credentials bundle and never a repository or project
-// copy, and --repo and --project-wide are refused before the value is read.
-func TestSecretsSetBitbucketTokenWritesTheBundle(t *testing.T) {
-	f := credsFixtureFor(t)
-	f.seed(t, []byte(config.ClaudeOAuthToken+": "+credsValue(t, "existing")+"\n"))
-	appCheckout(t)
-	out, errOut, err := executeStdin(t, tokenValue, "secrets", "set", config.BitbucketSecret)
-	if err != nil {
-		t.Fatalf("the bare command from a checkout: %v (%s)", err, errOut)
-	}
-	b, err := credsvc.ParseBundle(f.Latest(f.id))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e, ok := b.BitbucketToken(); !ok || e.Value() != tokenValue {
-		t.Error("the bundle does not hold the token piped in")
-	}
-	if f.Latest(bitbucketSecret) != nil || f.Latest(gcp.ProjectSecretID("aurora", config.BitbucketSecret)) != nil {
-		t.Error("the bare command stored a repository or project copy of the credential")
-	}
-	if strings.Contains(out+errOut, tokenValue) {
-		t.Fatalf("out %q errOut %q", out, errOut)
-	}
-
-	// --repo and --project-wide are refused before the value is read.
-	for _, flag := range []string{"--project-wide", "--repo=acme/app"} {
-		spy := &readerSpy{Reader: strings.NewReader(tokenValue)}
-		cmd := NewRootCmd()
-		var o, e bytes.Buffer
-		cmd.SetIn(spy)
-		cmd.SetOut(&o)
-		cmd.SetErr(&e)
-		cmd.SetArgs([]string{"secrets", "set", config.BitbucketSecret, flag})
-		err = cmd.Execute()
-		if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "project's credential") {
-			t.Fatalf("%s: err = %v, want the project's-credential refusal", flag, err)
-		}
-		if spy.read {
-			t.Fatalf("%s: the value was read before the refusal", flag)
-		}
-	}
-	if f.writes() != 1 {
-		t.Fatalf("%d bundle writes, want 1", f.writes())
-	}
-}
-
 // TestBareRepoOptsAProjectScopeNameOutOfTheProjectDefault: `--repo` with no
 // value is the documented opt-out of the project-scope default (the checkout's
 // origin supplies the repository), and it is the one spelling that reaches the

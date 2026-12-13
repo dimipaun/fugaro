@@ -12981,8 +12981,8 @@ launcher of an allow-listed repository hold the token's value (F7), which is why
    entry naming the two repositories, run `fugaro update` so the project container exists, and store
    it project-wide with
    `fugaro creds set bitbucket-token < <token-file>`, which reads the value from
-   stdin. The store's acceptance is the reading: the entry has to name the repositories the token is
-   meant for, or the store refuses.
+   stdin. The store reads no allow-list: the entry decides which repositories the service serves the
+   token to, and step 3 and the runs are where that is read.
 3. **`fugaro update` on each repository, and record that it asks nothing.** The name is
    covered by the allow-list, so the prompt does not appear. This is the reading the second half of
    D462 turns on: one token for many repositories, with no per-repository copy typed anywhere.
