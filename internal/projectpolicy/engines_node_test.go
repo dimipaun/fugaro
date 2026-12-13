@@ -65,6 +65,13 @@ func TestPolicyNodeCarriesEngines(t *testing.T) {
 	if !strings.Contains(string(out), `"engines"`) || !strings.Contains(string(out), `"engine"`) {
 		t.Errorf("the written node names no engines member:\n%s", out)
 	}
+	// The node's members are spelled the way the layer's schema spells them,
+	// never with the Go field name the decoder would otherwise write.
+	for _, key := range []string{`"description"`, `"extends"`, `"crafts"`, `"default"`, `"repos"`, `"areas"`, `"match"`} {
+		if !strings.Contains(string(out), key) {
+			t.Errorf("the written node does not spell %s:\n%s", key, out)
+		}
+	}
 	back, _, err := Decode(out)
 	if err != nil || back == nil {
 		t.Fatalf("the node this reader writes does not decode again: %v\n%s", err, out)
