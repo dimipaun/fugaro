@@ -756,9 +756,9 @@ export interface LiveRunRow {
    * out, which is not the same as an empty one */
   readonly recipe: string | null
   /** the engine the run ran under, its name alone (docs/engines D4126), `null`
-   * when the document carries none -- a run whose launch recorded no engine,
-   * which is every project with no catalog and every launch written before the
-   * field existed. The ENGINE column draws it, blank for `null`, and the engine
+   * when the document carries none -- a run whose record named no engine, which
+   * is every project with no catalog and every record written before the field
+   * existed. The ENGINE column draws it, blank for `null`, and the engine
    * filter narrows by it. */
   readonly engine: string | null
   readonly auth: string
@@ -2381,13 +2381,13 @@ const RUN_ROUND_WORD = 'round'
 const RUN_PIP = '●'
 
 /** runTableHead draws the table's ten column headings: the design's seven,
- * plus the BY column the live tab follows `watch` in (D1704), the REPOS column
- * the flat list adds (D3705) and the ENGINE column the engines release adds
- * (D4126). The first seven sit where `watch` prints them -- after the elapsed
- * time and before the run's state, the same order as
+ * plus the BY column the live tab follows `watch` in (D1704), the ENGINE column
+ * the engines release adds (D4126) and the REPOS column the flat list adds
+ * (D3705). The columns `watch` prints keep its order -- after the elapsed time
+ * and before the run's state, the same order as
  * `RUN TITLE STAGE ROUND AGE SPENT BY FLAGS` -- so a reader moving between the
- * two tables finds the columns in one order; ENGINE sits beside the two models
- * it sets, and REPOS is last. */
+ * two tables finds them in one order; ENGINE sits beside the two models it
+ * sets, and REPOS is last. */
 function runTableHead(factory: ScreenFactory, sort: LiveSort | null): ScreenElement {
   const head = make(factory, 'thead')
   const row = cell(head, factory, 'tr')

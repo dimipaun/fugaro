@@ -169,7 +169,7 @@ describe('a Live filter narrows the run list', () => {
   it('an engine chip keeps the rows of that engine and drops one with none', () => {
     // The task's red step (engines T10): `engine` is a filter field, so a chip
     // narrows by the engine the run ran under (`JSONRun.Engine`, the name the
-    // run's `launch.json` recorded).
+    // run's own record carries).
     const pro = row({ run: '20261205-000000-dddd', engine: 'fugaro-pro' })
     const critical = row({ run: '20261205-000000-eeee', engine: 'fugaro-critical' })
     const filter = toggleLiveFilter(LIVE_FILTER_NONE, 'engine', 'fugaro-pro')

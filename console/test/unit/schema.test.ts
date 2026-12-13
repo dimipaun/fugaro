@@ -578,9 +578,9 @@ const FULL_LIVE_RUN: JSONDoc = Object.freeze({
   // replacement for the auth column is the visibility plan's VS1.
   source: 'pool:team',
   // docs/engines (D4126, B3; T10): the engine the run ran under, its name
-  // alone, from the run's own `launch.json` through `watch.MergeFacts`. It
-  // sits after `source` in `JSONRun` and is `omitempty`: a live row whose
-  // launcher recorded none carries no key, and the ENGINE column is blank.
+  // alone, from the run's own record through `watch.MergeFacts`. It sits after
+  // `source` in `JSONRun` and is `omitempty`: a live row whose record named
+  // none carries no key, and the ENGINE column is blank.
   engine: 'fugaro-pro',
   notional: true,
   spent_usd: 12.5,

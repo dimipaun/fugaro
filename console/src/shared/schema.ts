@@ -155,11 +155,11 @@ export const WIRE_TEXT_CLASSES: Readonly<Record<string, TextClass>> = Object.fre
   // free-text rules' refusal rather than a link or a path.
   plan_task: 'label',
   // docs/engines (D4126, B3): the engine the run ran under, its name alone --
-  // the record's `engine` on a `runs ls` row, and on a live row the launch's
-  // own (`JSONRun.Engine`, from `launch.json` through `watch.MergeFacts`). A
-  // label, the class an identifier a policy or a launcher wrote carries
-  // (`job`, `profile`, `provider`, `source`), and never a value: it names a
-  // block of crafts, not the model IDs it sets.
+  // the record's `engine` on a `runs ls` row, and on a live row the same
+  // record's (`JSONRun.Engine`, from `runstore.Record.Engine` through
+  // `watch.MergeFacts`). A label, the class an identifier a policy or a
+  // launcher wrote carries (`job`, `profile`, `provider`, `source`), and never
+  // a value: it names a block of crafts, not the model IDs it sets.
   engine: 'label',
   // 0.10.0's key on the live run shape (credentials-service C1.21): the **name**
   // -- never the value -- of the credential the run's cascade is spending on.
