@@ -2291,6 +2291,14 @@ func newValidateCmd() *cobra.Command {
 					Message: "could not be read: " + unreadableProjectConfig(lcErr)}}, problems...)
 			}
 			warnings = append(layerWarnings, warnings...)
+			// The version this file is written at, while its window is open
+			// (CV2, D3423): the same line `doctor` and `fugaro update` print,
+			// gated on the installation's required CLI having reached the release
+			// that opened the window (R7). It is a warning and not a problem: the
+			// file reads today, so it never makes the file invalid. Added here
+			// because the file's own checks above rebuild the warning list
+			// (budgetProblems), so an earlier append would be dropped.
+			warnings = append(warnings, configVersionWarning(cmd.Context(), lc, data, offline)...)
 			out := cmd.OutOrStdout()
 			if asJSON {
 				enc := json.NewEncoder(out)

@@ -134,7 +134,7 @@ func (e *initEngine) noticeRepoValues(ctx context.Context) {
 	// repository — and it is a notice for the same reason the two dead values
 	// are: the file reads until the window closes, and the version line is the
 	// repository's own edit.
-	e.noticeConfigVersions(views)
+	e.noticeConfigVersions(ctx, views)
 	lines := noticeRepoLines(views)
 	if len(lines) == 0 {
 		return

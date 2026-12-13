@@ -1383,7 +1383,10 @@ func TestSharedNeverPublishedCatchesTheDecodedSections(t *testing.T) {
 		{"bitbucket_tokens", "bitbucket_tokens:\n    - {name: ci, type: repo, coverage: [belong/edgeweb]}\n"},
 		{"credential_cascade", "credential_cascade: {fallback: auto}\n"},
 		{"engines", "engines:\n    careful:\n        crafts:\n            coder: {model: deepseek-v4-1}\n"},
-		{"engine", "engine: {default: careful}\n"},
+		// The pick names an engine of the catalog beside it, because the two
+		// blocks are one statement and a pick naming no catalog engine is refused
+		// at the load (config.ValidateEngines, T1).
+		{"engine", "engine: {default: careful}\nengines:\n    careful:\n        crafts:\n            coder: {model: deepseek-v4-1}\n"},
 		{"model_grades", "model_grades:\n    strong: {model: anthropic/claude-sonnet-5.5, access: acme-main}\n"},
 		{"node_removals", "node_removals:\n    pools: [acme-pool]\n"},
 		{"reports_commit", "reports_commit: {repo: acme/reports}\n"},

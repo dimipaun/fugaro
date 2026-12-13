@@ -43,7 +43,7 @@ As of 2026-12-13 (US Eastern), read from `main` at `4286b9fe9e`, the pull reques
 | go-to-market | 11/12 | owner G2.5 (the inputs, the preview deploy and Checks 160 and 161) and owner Check 162 (run 2026-12-03: the estimate and the recorded figure disagree 2.9x; its section holds the reading) |
 | image-env | not counted | owner Check 291 |
 | image-setup-skill | not counted | owner Checks 500 and 501 |
-| in-run-targeted-verify | 5/5 | owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md) |
+| in-run-targeted-verify | 5/8 | TV6-TV8 (D3503-D3505, 2026-12-13: the final verify trusts a chain of passing records, a re-run row says what ran, a build-failure re-run frees the job's own cache) planned, not approved; owner-run TV4's measurement of a documents-only change's compile peak (docs/test-time/measurement.md) |
 | issue-mine | not counted | owner re-runs of Checks 470 (its issue-record read and two human steps), 471 (its cache-cleared row) and 472 (at size) |
 | keys-through-service | 17/17 | owner-run Checks 50, 780 and 781 (Check 50 flips the Claude-through-a-provider refusal, release A; its script fixes are on `main`, #4470, #4472); `R-entry-name` is a conditional amendment, not counted; KS6, KS9 and KS10 withdrawn (2026-11-20, replaced by model-credentials-routing); D3000–D3015 answered 2026-11-19 and 2026-11-20; two releases |
 | launcher-does-not-mint | 26/26 | owner-run Checks 840 and 841 |

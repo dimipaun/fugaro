@@ -542,8 +542,8 @@ func (r *settingsRead) projectRow(row settings.Row) setting {
 		if l != nil {
 			if v, path, ok := valueAtPath(l, strings.TrimPrefix(row.Key, "layer.")); ok {
 				s.Value, s.Wins = v, settings.LayerProject
-				if items, ok := settingsLayerCommandItems(l, row.Key, path); ok {
-					s.Value = settingsCommandJSON(items)
+				if v, ok := settingsLayerCommandValue(l, row.Key, path); ok {
+					s.Value = v
 				}
 				if age > 0 {
 					s.State = staleState(age)
@@ -657,8 +657,8 @@ func (r *settingsRead) repoRow(row settings.Row, repo repoRead) setting {
 		// key the same way.
 		s.Value = valueOrDefault(s)
 	}
-	if items, ok := settingsRepoCommandItems(r, repo, row.Key, path); ok {
-		s.Value = settingsCommandJSON(items)
+	if v, ok := settingsRepoCommandValue(r, repo, row.Key, path); ok {
+		s.Value = v
 	}
 	if row.Sensitive {
 		s.Value = sensitiveText(v, s.Wins)
@@ -717,60 +717,87 @@ func settingsCommandJSON(items []string) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// settingsRepoCommandItems is the lines of a command at a repository scope, and
-// whether the read prints them as the list they are: a row that names one of
+// settingsCommandValue is a version-2 command as the read prints it, whichever
+// shape its key takes: a sharded test is the JSON array of its shards (R9,
+// D3972) — the text a person reads and the console draws, and the value
+// `settings set` refuses to write over — and every other command, and a
+// shardless test, is the JSON array of its lines (R5). A sharded test has no
+// Items entry, so its fallback string is only the whole-suite text a reader
+// that never learned shards runs; the read shows the shards themselves.
+func settingsCommandValue(leaf string, c config.Commands) string {
+	if leaf == "test" && len(c.Shards) > 0 {
+		return settingsShardJSON(c.Shards)
+	}
+	return settingsCommandJSON(c.Items(leaf))
+}
+
+// settingsShardJSON is a sharded test as the read prints it (R9, D3972): the
+// JSON array of the decoded shards, each its name, run, conditions and own
+// rerun syntax. HTML escaping is off, as it is for a command's lines.
+func settingsShardJSON(shards []config.Shard) string {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(shards); err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// settingsRepoCommandValue is the text the read prints for a command at a
+// repository scope, and whether it prints it as one: a row that names one of
 // the twelve command keys (settingsCommandRow), and a value the document that
 // set it writes at version 2 (R5). That document is the repository's own file,
 // or the project layer's profile the resolution took the value from — the two
 // are one question here because a one-item list and a version-1 string are the
 // same text below the decoder (F6), and only the file's own version tells them
 // apart. A value no layer set is nobody's list: the row prints its default.
-func settingsRepoCommandItems(r *settingsRead, repo repoRead, rowKey, path string) ([]string, bool) {
+func settingsRepoCommandValue(r *settingsRead, repo repoRead, rowKey, path string) (string, bool) {
 	leaf := settingsCommandRow(rowKey)
 	if leaf == "" {
-		return nil, false
+		return "", false
 	}
 	src := repo.res.SourceOf(path)
 	if src == config.SourceDefault {
-		return nil, false
+		return "", false
 	}
 	version := repo.version
 	if config.IsLayerSource(src) {
 		if r.layer == nil {
-			return nil, false
+			return "", false
 		}
 		version = r.layer.Version
 	}
 	if version < 2 {
-		return nil, false
+		return "", false
 	}
 	parts := strings.Split(path, ".")
 	if len(parts) != 4 || parts[0] != "workflows" {
-		return nil, false
+		return "", false
 	}
 	wf, ok := repo.config.Workflows[parts[1]]
 	if !ok {
-		return nil, false
+		return "", false
 	}
-	return wf.Commands.Items(leaf), true
+	return settingsCommandValue(leaf, wf.Commands), true
 }
 
-// settingsLayerCommandItems is settingsRepoCommandItems for the project scope:
+// settingsLayerCommandValue is settingsRepoCommandValue for the project scope:
 // a profile's command, at the version the layer file itself is written at.
-func settingsLayerCommandItems(l *config.ProjectLayer, rowKey, path string) ([]string, bool) {
+func settingsLayerCommandValue(l *config.ProjectLayer, rowKey, path string) (string, bool) {
 	leaf := settingsCommandRow(rowKey)
 	if leaf == "" || l.Version < 2 {
-		return nil, false
+		return "", false
 	}
 	parts := strings.Split(path, ".")
 	if len(parts) != 4 || parts[0] != "profiles" {
-		return nil, false
+		return "", false
 	}
 	p, ok := l.Profiles[parts[1]]
 	if !ok {
-		return nil, false
+		return "", false
 	}
-	return p.Commands.Items(leaf), true
+	return settingsCommandValue(leaf, p.Commands), true
 }
 
 // localPath is the path a local row's key takes into the local config file:
