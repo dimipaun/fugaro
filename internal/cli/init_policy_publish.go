@@ -1178,6 +1178,31 @@ func policyLoosening(old, new *projectpolicy.Policy) []policyCeiling {
 			out = append(out, policyCeiling{Member: member, Was: before, Now: after})
 		}
 	}
+	return append(out, policyEgressWidening(old, new)...)
+}
+
+// policyEgressWidening is the image_egress hosts this publish adds: an entry
+// whose host set is not a subset of the one the node carries, a new entry
+// included. It rides policyLoosening so the gate, the agent fence and the
+// typed-name waivers (which test that function empty) all see it; a removed
+// host or entry only narrows the fence and is skipped.
+func policyEgressWidening(old, new *projectpolicy.Policy) []policyCeiling {
+	if new == nil {
+		return nil
+	}
+	var out []policyCeiling
+	for _, entry := range slices.Sorted(maps.Keys(new.ImageEgress)) {
+		was := old.EgressFor(entry)
+		var added []string
+		for _, h := range new.ImageEgress[entry] {
+			if !slices.Contains(was, h) {
+				added = append(added, h)
+			}
+		}
+		if len(added) > 0 {
+			out = append(out, policyCeiling{Member: "image_egress " + entry, Was: strings.Join(was, ","), Now: strings.Join(new.ImageEgress[entry], ",")})
+		}
+	}
 	return out
 }
 
