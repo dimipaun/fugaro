@@ -109,9 +109,12 @@ func TestStatusSectionShards(t *testing.T) {
 // (F26). A list carrying no mark at all is a run written before the runner
 // marked its own, and reads as it always has.
 func TestTestsLineCountsRunnerRecordsOnly(t *testing.T) {
+	// The agent's record is the newest, so a reader that took the latest record
+	// (latestVerifiedTest) would say the run passed: only the F26 filter reaches
+	// the runner's own, older record.
 	rec := &runstore.Record{HeadSHA: "abc1234", Verify: []verify.Record{
-		{N: 1, Kind: verify.KindTest, HeadSHA: "abc1234", CleanTree: true, Passed: true, Tests: 9},
-		{N: 2, Kind: verify.KindTest, HeadSHA: "abc1234", CleanTree: true, Passed: false, Tests: 2, Failures: 1, Runner: true},
+		{N: 1, Kind: verify.KindTest, HeadSHA: "abc1234", CleanTree: true, Passed: false, Tests: 2, Failures: 1, Runner: true},
+		{N: 2, Kind: verify.KindTest, HeadSHA: "abc1234", CleanTree: true, Passed: true, Tests: 9},
 	}}
 	got := testsLine(rec)
 	if !strings.Contains(got, "failed") || !strings.Contains(got, "2 tests, 1 failure") {
@@ -122,7 +125,7 @@ func TestTestsLineCountsRunnerRecordsOnly(t *testing.T) {
 	}
 
 	// No mark anywhere: today's behaviour.
-	rec.Verify = rec.Verify[:1]
+	rec.Verify = []verify.Record{{N: 1, Kind: verify.KindTest, HeadSHA: "abc1234", CleanTree: true, Passed: true, Tests: 9}}
 	if got := testsLine(rec); !strings.Contains(got, "passed") {
 		t.Errorf("testsLine of an unmarked run = %q, want today's behaviour", got)
 	}
