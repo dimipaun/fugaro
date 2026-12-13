@@ -133,3 +133,22 @@ func TestPolicyNodeWithoutEnginesReads(t *testing.T) {
 		t.Errorf("Budget.Mode = %q, want observe: the rest of the policy stays in force beside keys the reader does not know", q.Budget.Mode)
 	}
 }
+
+// TestPolicyNodeEnginesStrictOnlyForTheWriter: a member inside engines or
+// engine that this release does not model is refused by the writer's read
+// (DecodeStrict) and tolerated by every other reader, so a run in flight
+// survives a node a later release published.
+func TestPolicyNodeEnginesStrictOnlyForTheWriter(t *testing.T) {
+	for name, body := range map[string]string{
+		"engines": `"engines": {"small": {"crafts": {"coder": {"model": "vendor/model-a"}}, "later": 1}}`,
+		"engine":  `"engine": {"default": "small", "later": 1}`,
+	} {
+		raw := []byte(`{"version": ` + itoa(Version) + `, ` + body + `}`)
+		if _, _, err := Decode(raw); err != nil {
+			t.Errorf("%s: Decode = %v, want the unknown member tolerated", name, err)
+		}
+		if _, _, err := DecodeStrict(raw); err == nil {
+			t.Errorf("%s: DecodeStrict = nil, want the unknown member refused", name)
+		}
+	}
+}
