@@ -350,8 +350,6 @@ var exemptAnswers = map[string]string{
 	"accounts craft set":         "a retired name this build still answers: it refuses, writes nothing, and names fugaro routing set",
 	"accounts grade":             "prints its own help: the work is in the set subcommand beside it",
 	"accounts grade set":         "a retired name this build still answers: it refuses, writes nothing, and names fugaro routing set",
-	"accounts repo":              "prints its own help: the work is in the add subcommand beside it",
-	"accounts repo add":          "admits one repository's own runs to a named Claude account, and prints the list it wrote",
 	"accounts cascade":           "prints its own help: the work is in the set subcommand beside it",
 	"accounts cascade set":       "writes the credentials cascade's members into this installation's own config, and prints what it wrote",
 	"routing set":                "writes one entry of this machine's project config's routing table, and prints the entry it wrote",

@@ -271,8 +271,6 @@ var managedExemptCommands = map[string]string{
 	"accounts pool add":          "it writes this machine's project config, and nothing in the project",
 	"accounts pool ls":           "it only reads: a listing of the pools and their members",
 	"accounts pool rm":           "it writes this machine's project config, and nothing in the project",
-	"accounts repo":              "a parent command: it prints its own help, and the work is in add beside it",
-	"accounts repo add":          "it writes a claude_accounts leaf of this machine's project config, and nothing in the project",
 	"accounts switch":            "it rewrites the account choices in this machine's own config, and nothing in the project",
 	"artifacts get":              "it only reads: it downloads what a run's record says it delivered",
 	"artifacts ls":               "it only reads: a listing of what a run's record says it delivered",
