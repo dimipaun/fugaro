@@ -441,6 +441,8 @@ func TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch(t *testing.T) {
 		// What a repository's own file may choose among, and where the list is.
 		"`claude_accounts`",
 		"`accounts.<n>.allow_repos`",
+		// The service's own rule, read off the account's record at call time.
+		"an account is a candidate only when the project's `allow_repos` admits the repository and the account's own `allow_data_to` admits it",
 		// The one half of the old claim that is still true, kept apart from it:
 		// a Claude token in a profile's `secrets:` is still refused, and the
 		// profile states accounts in `claude_accounts` instead.
@@ -852,7 +854,7 @@ func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	for _, want := range []string{
 		"`config/policy/repos/$slug` holding the **names** of its admitted accounts",
 		"each repository an account admits gets a child",
-		"an account the config defines but no profile names admits nothing a run reads",
+		"an account whose own list reaches no enrolled repository gets no child and admits nothing a run reads",
 		"is written **before** the shared node while the widening half follows it",
 		"leaves the installation tighter than the config asked and never looser",
 		"The diff also **warns** when the node it wrote carries a member an older",
