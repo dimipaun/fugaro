@@ -443,8 +443,15 @@ const (
 // leave the registry, and their owner is the routing token rather than a family
 // of the allowlist, so neither a name nor a prefix carried them — the rows
 // without a writer fall by two with the registry.
+//
+// E1 of docs/fence-egress/ moves the registry's figure once more, by one row
+// and not the allowlist's: `image_catalog.entries.*.egress` is the registry
+// hosts a fenced command may reach (R1), a catalog entry's own list beside
+// `image_catalog.entries.*.services`, and its owner is the `project` family —
+// the catalog's own — so the generic path refuses the row and the named half of
+// the allowlist does not move.
 const (
-	cfmRegistryRows   = 551
+	cfmRegistryRows   = 552
 	cfmAllowlistNamed = 126
 )
 
