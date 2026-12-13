@@ -402,6 +402,20 @@ type Config struct {
 	// A pointer for the cascade's reason: silence keeps the node's grades, and
 	// a written block is this machine's statement of them.
 	ModelGrades *config.ModelGrades `yaml:"model_grades,omitempty"`
+	// Engines is the project's engines catalog as this file states it
+	// (docs/engines, D4120), and Engine is its pick of one for the project's
+	// repositories (D4124). They are config.Engines and config.LayerEngine, the
+	// types the project layer's defaults.engines and defaults.engine are
+	// decoded into, so a catalog written here is the catalog published there.
+	// The load below asks neither of them a rule yet: the catalog's are T1's
+	// (config.ValidateEngines), which is not in the tree.
+	//
+	// They belong here for the grades' reason: an engine is a block of exact
+	// model IDs, which is a model choice, and this machine's file is where the
+	// owner's own model choices live — the publish that carries them onto the
+	// node the run reads them from runs in that order.
+	Engines config.Engines     `yaml:"engines,omitempty"`
+	Engine  config.LayerEngine `yaml:"engine,omitempty"`
 	// NodeRemovals is the explicit-unset record (D2607, F22): the names this
 	// machine has taken out of the published node, per block, because silence
 	// in this file keeps the node's value — so a pool, a craft or a credential

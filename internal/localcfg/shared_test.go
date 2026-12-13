@@ -95,6 +95,21 @@ pools:
 crafts:
   coder: { model: deepseek-v4-1, access: openrouter-main }
   senior-review: { model: claude-opus-5-5, access: claude-pool }
+engines:
+  careful:
+    description: the cheap pair
+    crafts:
+      coder: { model: deepseek-v4-1 }
+  thorough:
+    extends: careful
+    crafts:
+      senior-review: { model: claude-opus-5-5 }
+engine:
+  default: careful
+  repos:
+    acme/web: thorough
+  areas:
+    - { name: ui, match: "web/**", engine: thorough }
 batch:
   image: us-central1-docker.pkg.dev/my-project/fugaro/acme-web:1.2.3
   machine_type: e2-standard-4
@@ -137,7 +152,7 @@ func TestSharedSubsetNeverLeaksOwnerOrPersonalFields(t *testing.T) {
 	// batch.service_account is published (it is an installation fact, not the
 	// deprecated build one), so the forbidden word would fail on the block
 	// this file now carries.
-	for _, forbidden := range []string{"terraform:", "launchers", "alert_email", "user:", "endpoints:", "bucket_url", "registry:", "providers:", "openrouter", "routing:", "claude-sonnet-5-5", "base_branch", "fugaro-build@my-project.iam.gserviceaccount.com", "claude_accounts:", "acme-personal", "credentials:", "openrouter-main", "claude-one", "pools:", "claude-pool", "crafts:", "deepseek-v4-1", "update_check", "commit_name", "commit_email", "Someone Else", "someone-else@users.noreply.github.com", "secret_rotation_days", "secret_expires", "2027-01-15"} {
+	for _, forbidden := range []string{"terraform:", "launchers", "alert_email", "user:", "endpoints:", "bucket_url", "registry:", "providers:", "openrouter", "routing:", "claude-sonnet-5-5", "base_branch", "fugaro-build@my-project.iam.gserviceaccount.com", "claude_accounts:", "acme-personal", "credentials:", "openrouter-main", "claude-one", "pools:", "claude-pool", "crafts:", "deepseek-v4-1", "engines:", "engine:", "thorough", "update_check", "commit_name", "commit_email", "Someone Else", "someone-else@users.noreply.github.com", "secret_rotation_days", "secret_expires", "2027-01-15"} {
 		if strings.Contains(string(out), forbidden) {
 			t.Errorf("published file contains %q:\n%s", forbidden, out)
 		}
@@ -738,6 +753,38 @@ func TestSharedDropsCredentialsPoolsAndCrafts(t *testing.T) {
 	m := MergeShared(sharedBase(t, "credentials:\n  - {name: claude-one, type: claude-oauth}\ncrafts:\n  coder: { access: claude-one }\n"), lc)
 	if m.Credentials != nil || m.Crafts.Coder.Access != "" {
 		t.Errorf("a published credential was merged back in: %+v %+v", m.Credentials, m.Crafts)
+	}
+}
+
+// TestSharedDropsTheEngines: the engines catalog and the project's pick of one
+// travel the grades' way — into the policy node, never through the runs
+// bucket's shared file — and they are dropped here for their reason one step
+// out: a catalog names the model every craft of a run runs, so a launcher who
+// could write one into the shared file would be choosing every teammate's
+// models (D4130, D1628). The block is new to this release, so leaving it in
+// would also stop an un-upgraded teammate's strict ParseShared over keys none
+// of their runs reads (F17).
+//
+// Mutation (verified, run and restored): delete the two lines from Shared: both
+// assertions fail here, and the leak test fails on the engines key and the
+// catalog's own names in the golden.
+func TestSharedDropsTheEngines(t *testing.T) {
+	lc := fullLocalConfig(t)
+	if len(lc.Engines) == 0 || lc.Engine.Default == "" {
+		t.Fatalf("the fixture carries no catalog to drop: %+v %+v", lc.Engines, lc.Engine)
+	}
+	s := lc.Shared()
+	if s.Engines != nil || s.Engine.Default != "" || s.Engine.Repos != nil || s.Engine.Areas != nil {
+		t.Errorf("shared = %+v %+v, want the catalog and the pick dropped", s.Engines, s.Engine)
+	}
+	if len(lc.Engines) == 0 || lc.Engine.Default == "" {
+		t.Errorf("the receiver changed: %+v %+v", lc.Engines, lc.Engine)
+	}
+	// A published object that carries them is not merged back in either: what
+	// Shared drops is never taken from published (MergeShared).
+	m := MergeShared(sharedBase(t, "engines:\n  careful:\n    crafts: { coder: { model: deepseek-v4-1 } }\nengine: { default: careful }\n"), lc)
+	if m.Engines != nil || m.Engine.Default != "" {
+		t.Errorf("a published catalog was merged back in: %+v %+v", m.Engines, m.Engine)
 	}
 }
 

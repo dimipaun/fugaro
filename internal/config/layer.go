@@ -260,6 +260,13 @@ type LayerDefaults struct {
 	// time, and a project that names no grade leaves it to the rung, which
 	// refuses and asks (D2039).
 	ModelGrades ModelGrades `yaml:"model_grades"`
+	// Engines is the catalog every run of the project resolves its engine
+	// from (docs/engines/spec.md, D4120), and Engine is the project's own pick
+	// of one of them for its repositories (D4124). They are the project's and
+	// the project's alone (D4122): a repository's file names no engine, and a
+	// run reaches the catalog through the published policy node (D4130).
+	Engines Engines     `yaml:"engines"`
+	Engine  LayerEngine `yaml:"engine"`
 }
 
 // LayerPlanning is defaults.planning (docs/contract-first-decoupling, D1813):
