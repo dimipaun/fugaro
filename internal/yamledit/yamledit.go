@@ -981,7 +981,7 @@ func (d *doc) setSequence(op string, path []string, items []string) ([]byte, err
 	// its comment and the comment block above it stay, and the replacement runs
 	// from the first item's line to the last item's written text, so whatever
 	// trails that text on its line stays where it was.
-	end, err := d.nodeEnd(op, v)
+	end, err := d.sequenceEnd(op, v)
 	if err != nil {
 		return nil, err
 	}
@@ -991,6 +991,52 @@ func (d *doc) setSequence(op string, path []string, items []string) ([]byte, err
 	}
 	start := d.lines.start(d.lines.lineOf(first))
 	return splice(d.src, start, end, []byte(strings.Join(listValueLines(d.entryIndent(cur), d.step, items), d.eol))), nil
+}
+
+// sequenceEnd returns the offset just past the last item's written text, which
+// is where a block sequence being replaced ends. It is nodeEnd's walk with one
+// shape added: a block scalar — the item a multi-line command is written as
+// (R2, D3952) — whose extent nodeEnd refuses to measure because the node's line
+// and column do not give it, but whose last line a scan of the indentation does.
+// A one-item list holding such a scalar is the shape a repository's own
+// `build`/`test` is written in, so replacing it must work.
+func (d *doc) sequenceEnd(op string, n *yaml.Node) (int, error) {
+	if n.Kind == yaml.ScalarNode && n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+		return d.blockScalarEnd(op, n)
+	}
+	if (n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode) &&
+		n.Style&yaml.FlowStyle == 0 && len(n.Content) > 0 {
+		return d.sequenceEnd(op, n.Content[len(n.Content)-1])
+	}
+	return d.nodeEnd(op, n)
+}
+
+// blockScalarEnd returns the offset just past a block scalar's last content
+// line. yaml.v3 gives the indicator's line and column but not the block's
+// extent, so the block is measured from its own line's indentation: every
+// non-blank line indented past it is content, and the first non-blank line at
+// or under it ends the block. A blank line inside the block is skipped, so a
+// trailing one is not taken for content; an empty block ends at its indicator.
+func (d *doc) blockScalarEnd(op string, n *yaml.Node) (int, error) {
+	start, err := d.offset(n)
+	if err != nil {
+		return 0, withOp(err, op)
+	}
+	line := d.lines.lineOf(start)
+	base := leadingSpaces(d.src[d.lines.start(line):d.lines.contentEnd(line)])
+	end := d.lines.contentEnd(line)
+	for line++; line <= d.lines.count(); line++ {
+		ls, le := d.lines.start(line), d.lines.contentEnd(line)
+		text := d.src[ls:le]
+		if len(bytes.TrimSpace(text)) == 0 {
+			continue
+		}
+		if leadingSpaces(text) <= base {
+			break
+		}
+		end = le
+	}
+	return end, nil
 }
 
 // replaceScalarWithList rewrites a scalar value as a block sequence on the lines

@@ -128,6 +128,64 @@ func TestSetSequenceKeepsComments(t *testing.T) {
 	reparses(t, got)
 }
 
+// TestSetSequenceReplacesABlockScalarItem pins the shape T10 writes for this
+// repository's own build/test: a list whose item is a literal or folded block
+// scalar, a multi-line command (R2, D3952). The item's extent is not its node's
+// line and column, so the write measures it from the block's own indentation,
+// and a list that ends in one is replaced whole.
+func TestSetSequenceReplacesABlockScalarItem(t *testing.T) {
+	const doc = "# The commands.\n" +
+		"workflows:\n" +
+		"  default:\n" +
+		"    commands:\n" +
+		"      test:\n" +
+		"        - |\n" +
+		"          set -e\n" +
+		"          go test ./...\n" +
+		"other: keep\n"
+	got, err := yamledit.SetSequence([]byte(doc), []string{"workflows", "default", "commands", "test"},
+		[]string{"set -e", "go test ./...", "go vet ./..."})
+	if err != nil {
+		t.Fatalf("SetSequence (a literal block scalar): %v", err)
+	}
+	const want = "# The commands.\n" +
+		"workflows:\n" +
+		"  default:\n" +
+		"    commands:\n" +
+		"      test:\n" +
+		"        - set -e\n" +
+		"        - go test ./...\n" +
+		"        - go vet ./...\n" +
+		"other: keep\n"
+	if string(got) != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+	reparses(t, got)
+
+	// A block scalar that is not the only item, and a folded one, end the list
+	// the same way, and a comment below the list is not taken for its content.
+	const multi = "test:\n" +
+		"  - make\n" +
+		"  - >\n" +
+		"    set -e\n" +
+		"    go test ./...\n" +
+		"# a note after the list\n" +
+		"other: keep\n"
+	got, err = yamledit.SetSequence([]byte(multi), []string{"test"}, []string{"make", "go vet ./..."})
+	if err != nil {
+		t.Fatalf("SetSequence (a folded block scalar): %v", err)
+	}
+	const multiWant = "test:\n" +
+		"  - make\n" +
+		"  - go vet ./...\n" +
+		"# a note after the list\n" +
+		"other: keep\n"
+	if string(got) != multiWant {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, multiWant)
+	}
+	reparses(t, got)
+}
+
 // TestSetSequenceRefusesWhatItCannotWriteSafely pins the shapes this write has no
 // bytes for: a mapping it would empty, a flow collection it would splice a block
 // sequence into, an empty list, and the paths that name nothing.
