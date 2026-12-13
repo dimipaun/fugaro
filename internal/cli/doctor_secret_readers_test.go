@@ -147,15 +147,23 @@ func readerWarningAbout(t *testing.T, o doctorOutput, want string) doctorCheck {
 	return got[0]
 }
 
-// TestDoctorSecretReadersAcceptsFugaroAccounts: the sweep exists to name a
-// member Fugaro did not create, so every class it does create is silent — the
-// one shared profile job account every run goes out on (J5d), and a managed
-// account on a container of a managed plan. The owner line is the only thing
-// left to say, and it names them once (F3).
-func TestDoctorSecretReadersAcceptsFugaroAccounts(t *testing.T) {
+// TestDoctorSecretReadersReportsAGrantToTheSharedJobAccount: Terraform gives
+// the one shared profile job account every run goes out on no secret grant
+// (roots/installation/main.tf, TestSharedAccountHasNoGrants), so a grant on it
+// is not one Fugaro creates — and every run of every repository goes out on it,
+// so it is the widest exposure a container can carry. The sweep names it on a
+// line of its own with the gcloud command that removes it, rather than counting
+// it as ours and going silent. A managed account on a container of a managed
+// plan stays silent, and the owner line is the only other thing left to say
+// (F3).
+//
+// Mutation (verified, run and restored): put the shared account back into
+// fugaroSecretReaderMembers' known set — this test fails, the sweep going
+// silent on the grant.
+func TestDoctorSecretReadersReportsAGrantToTheSharedJobAccount(t *testing.T) {
 	r := newSecretReadersRig(t)
-	jobAccount := identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"
-	r.sm.SetPolicy(r.secretID, []gcpfake.Binding{{Role: gcp.SecretAccessorRole, Members: []string{"serviceAccount:" + jobAccount}}})
+	shared := "serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"
+	r.sm.SetPolicy(r.secretID, []gcpfake.Binding{{Role: gcp.SecretAccessorRole, Members: []string{shared}}})
 	managed := tf.ManagedPrefix + "acme-secret"
 	r.sm.Seed(managed, map[string]string{gcp.LabelSecret: "acme-secret"}, []byte("managed-value"))
 	r.sm.SetPolicy(managed, []gcpfake.Binding{{Role: gcp.SecretAccessorRole,
@@ -165,12 +173,13 @@ func TestDoctorSecretReadersAcceptsFugaroAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a warning must not fail doctor without --strict: %v", err)
 	}
-	if w := readerWarnings(o); len(w) != 0 {
-		t.Fatalf("the sweep flagged an account Fugaro creates: %+v", w)
+	c := readerWarningAbout(t, o, shared)
+	if !strings.Contains(c.Fix, "remove-iam-policy-binding") || !strings.Contains(c.Fix, shared) {
+		t.Errorf("the fix for a grant to the shared account is %q, want the gcloud command that removes it by name", c.Fix)
 	}
-	c, ok := doctorCheckByID(o.Checks, "secret-readers-unexpected")
-	if !ok || c.OK || c.Severity != "info" || !strings.Contains(c.Problem, "user:owner@example.com") {
-		t.Fatalf("the owner line = %+v", c)
+	in := readerInfo(o)
+	if len(in) != 1 || !strings.Contains(in[0].Problem, "user:owner@example.com") {
+		t.Fatalf("the owner line = %+v", in)
 	}
 }
 
@@ -307,9 +316,11 @@ func TestDoctorSecretReadersPlacesTheOrchestratorsPairingGrant(t *testing.T) {
 // every container at once, so the sweep reads the project's own policy too. A
 // predefined Secret Manager role and a custom role whose permissions list
 // secretmanager.versions.access are both readers; a custom role listing only
-// the metadata permission is not, and neither is the same grant to an account
-// Fugaro creates. A person or a group holding the role is a reader too, and
-// the test for that is of its own: this one keeps the account question.
+// the metadata permission is not. The one shared profile job account is a
+// reader too: Terraform gives it no project-level secret grant either, so a
+// grant there is one Fugaro never creates. A person or a group holding the
+// role is a reader too, and the test for that is of its own: this one keeps the
+// account question.
 func TestDoctorSecretReadersFlagsProjectLevelAccess(t *testing.T) {
 	r := newSecretReadersRig(t)
 	r.iam.AddRole("proj-1234", "secret-rotator", "Secret rotator", false)
@@ -337,15 +348,14 @@ func TestDoctorSecretReadersFlagsProjectLevelAccess(t *testing.T) {
 		"serviceAccount:stray@project-a.iam.gserviceaccount.com (" + gcp.SecretAccessorRole + ")",
 		"serviceAccount:admin@project-b.iam.gserviceaccount.com (roles/secretmanager.admin)",
 		"serviceAccount:rotator@project-c.iam.gserviceaccount.com (projects/proj-1234/roles/secret-rotator)",
+		ours + " (" + gcp.SecretAccessorRole + ")",
 	} {
 		if !strings.Contains(c.Problem, want) {
 			t.Errorf("problem %q lacks %q", c.Problem, want)
 		}
 	}
-	for _, unwanted := range []string{ours, "lister@project-d"} {
-		if strings.Contains(c.Problem, unwanted) {
-			t.Errorf("problem %q names %q, which is not a project-level reader", c.Problem, unwanted)
-		}
+	if strings.Contains(c.Problem, "lister@project-d") {
+		t.Errorf("problem %q names lister@project-d, whose role reads no secret value", c.Problem)
 	}
 }
 

@@ -140,6 +140,10 @@ func doctorSecretReaderChecks(ctx context.Context, lc *localcfg.Config, sm *gcp.
 		slices.SortFunc(containers, func(a, b gcp.SecretInfo) int { return strings.Compare(a.ID, b.ID) })
 	}
 	known := fugaroSecretReaderMembers(lc)
+	// The one account every run goes out on, named apart from the set above:
+	// Terraform gives it no secret grant, so a grant on it is a finding of its
+	// own and not a member Fugaro created.
+	sharedMember := "serviceAccount:" + identitywire.ProfileJobAccount(lc.GCPProject)
 	// The project's own policy first: its basic roles are named once, and its
 	// reader roles are a finding of their own, since a project-level grant is
 	// every container at once.
@@ -164,8 +168,11 @@ func doctorSecretReaderChecks(ctx context.Context, lc *localcfg.Config, sm *gcp.
 			unreadPolicy = append(unreadPolicy, containerName(s))
 			continue
 		}
-		var extra []string
-		var extraMembers []string
+		var (
+			extra   []string
+			shared  []string
+			retired []string
+		)
 		for _, b := range bindings {
 			carries, errText := secretReaderRole(b.Role, roles)
 			if errText != "" {
@@ -181,41 +188,65 @@ func doctorSecretReaderChecks(ctx context.Context, lc *localcfg.Config, sm *gcp.
 					orchestratorPairingMember(m, lc, s) {
 					continue
 				}
-				extra = append(extra, m+" ("+b.Role+")")
-				extraMembers = append(extraMembers, m)
+				entry := m + " (" + b.Role + ")"
+				switch {
+				case m == sharedMember:
+					// The account every run goes out on, which no plan gives a
+					// secret grant: reported on its own line below, not as a
+					// stranger beside the members Fugaro did not create.
+					shared = append(shared, entry)
+				case retiredJobAccountMember(lc, m):
+					retired = append(retired, entry)
+				default:
+					extra = append(extra, entry)
+				}
 			}
 		}
-		if len(extra) == 0 {
-			continue
+		if len(extra) > 0 {
+			slices.Sort(extra)
+			extra = slices.Compact(extra)
+			check := doctorCheck{ID: "secret-readers-unexpected", Severity: "warning",
+				Problem: fmt.Sprintf("secret %s grants a role that reads every version to %s: each of them can read every version of it",
+					containerName(s), strings.Join(printableNames(extra), ", "))}
+			// The managed label chooses only the line's wording — its Problem
+			// text and its fix — and never who is reported: anyone who may add a
+			// label to the container (secretmanager.secrets.update) can write
+			// `fugaro=managed` on one Fugaro did not create, and the worst that
+			// buys is the removal advice in place of the review one, with the
+			// ownership clause that goes with it. The reader is named either
+			// way, so the label can never hide one — which is why the sweep
+			// decides its wording from the label rather than trusting it to
+			// bound the finding.
+			if fugaroContainer(s) {
+				check.Problem += ", and Fugaro does not create them for it"
+				check.Fix = "review each member and remove the ones Fugaro did not create: gcloud secrets remove-iam-policy-binding SECRET --member=MEMBER --role=ROLE" +
+					" (" + selfCommand() + " secrets ls --json prints each container's id)"
+			} else {
+				check.Problem += ", and Fugaro did not create this container, so a reader on it may be another application's"
+				check.Fix = "review each member against the application or plan that owns this container: Fugaro did not create it, so its readers are not Fugaro's to remove" +
+					" (gcloud secrets get-iam-policy SECRET prints them)"
+			}
+			checks = append(checks, check)
 		}
-		slices.Sort(extra)
-		extra = slices.Compact(extra)
-		problem := fmt.Sprintf("secret %s grants a role that reads every version to %s: each of them can read every version of it",
-			containerName(s), strings.Join(printableNames(extra), ", "))
-		check := doctorCheck{ID: "secret-readers-unexpected", Severity: "warning", Problem: problem}
-		// The managed label chooses only the line's wording — its Problem text
-		// and its fix — and never who is reported: anyone who may add a label to
-		// the container (secretmanager.secrets.update) can write `fugaro=managed`
-		// on one Fugaro did not create, and the worst that buys is the removal
-		// advice in place of the review one, with the ownership clause that goes
-		// with it. The reader is named either way, so the label can never hide
-		// one — which is why the sweep decides its wording from the label rather
-		// than trusting it to bound the finding.
-		if slices.ContainsFunc(extraMembers, func(m string) bool { return retiredJobAccountMember(lc, m) }) {
+		if len(shared) > 0 {
+			slices.Sort(shared)
+			shared = slices.Compact(shared)
+			checks = append(checks, doctorCheck{ID: "secret-readers-unexpected", Severity: "warning",
+				Problem: fmt.Sprintf("secret %s grants a role that reads every version to %s, the shared job account every run of every repository goes out on, which Fugaro gives no secret grant",
+					containerName(s), strings.Join(printableNames(shared), ", ")),
+				Fix: "remove the grant: gcloud secrets remove-iam-policy-binding SECRET --member=" + sharedMember + " --role=ROLE"})
+		}
+		if len(retired) > 0 {
 			// A retired job account of Fugaro's own: nothing deploys it any
 			// more, so it is a stranger here, and the removal is the
 			// retirement's rather than the operator's.
-			check.Fix = "run " + selfCommand() + " update: it retires the job accounts this installation no longer deploys, and their grants go with them"
-		} else if fugaroContainer(s) {
-			check.Problem += ", and Fugaro does not create them for it"
-			check.Fix = "review each member and remove the ones Fugaro did not create: gcloud secrets remove-iam-policy-binding SECRET --member=MEMBER --role=ROLE" +
-				" (" + selfCommand() + " secrets ls --json prints each container's id)"
-		} else {
-			check.Problem += ", and Fugaro did not create this container, so a reader on it may be another application's"
-			check.Fix = "review each member against the application or plan that owns this container: Fugaro did not create it, so its readers are not Fugaro's to remove" +
-				" (gcloud secrets get-iam-policy SECRET prints them)"
+			slices.Sort(retired)
+			retired = slices.Compact(retired)
+			checks = append(checks, doctorCheck{ID: "secret-readers-unexpected", Severity: "warning",
+				Problem: fmt.Sprintf("secret %s grants a role that reads every version to %s, a job account this installation no longer deploys",
+					containerName(s), strings.Join(printableNames(retired), ", ")),
+				Fix: "run " + selfCommand() + " update: it retires the job accounts this installation no longer deploys, and their grants go with them"})
 		}
-		checks = append(checks, check)
 	}
 	if len(unreadPolicy) > 0 {
 		checks = append(checks, doctorCheck{ID: "secret-readers-unexpected", Severity: "warning",
@@ -390,24 +421,30 @@ func orchestratorPairingMember(member string, lc *localcfg.Config, s gcp.SecretI
 }
 
 // fugaroSecretReaderMembers is every IAM member string Fugaro creates for a
-// container of this installation's project: the one shared profile job account
-// every run goes out on (identitywire.ProfileJobAccountID), the coordinator's
-// writer and the credentials service's own account.
+// container of this installation's project: the coordinator's writer and the
+// credentials service's own account.
 //
-// The Batch backend's VM account is not among them: a Batch job mounts nothing
-// and reads no secret, its credentials coming from the credentials service
-// (D3104, D3107), so a grant to it is not one Fugaro creates.
+// The one shared profile job account every run goes out on is deliberately not
+// among them: Terraform gives it no secret grant (roots/installation/main.tf,
+// TestSharedAccountHasNoGrants), so a grant on it is not one Fugaro creates,
+// and every run of every repository goes out on that one account — the widest
+// exposure a container can carry. The loop reports it on a line of its own,
+// with the gcloud command that removes it, rather than counting it as ours.
+//
+// The Batch backend's VM account is not among them either: a Batch job mounts
+// nothing and reads no secret, its credentials coming from the credentials
+// service (D3104, D3107), so a grant to it is not one Fugaro creates.
 //
 // A retired job account — the per-repository account and the
 // (profile, provider, account) account of the model before the one shared
 // profile job — is deliberately not among them either: nothing deploys one any
-// more, so a grant left on it is a stranger's here, and the line below names
+// more, so a grant left on it is a stranger's here, and the loop names
 // `fugaro update`, whose retirement removes it (b6).
 func fugaroSecretReaderMembers(lc *localcfg.Config) map[string]bool {
 	email := func(id string) string {
 		return "serviceAccount:" + id + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
 	}
-	out := map[string]bool{"serviceAccount:" + identitywire.ProfileJobAccount(lc.GCPProject): true}
+	out := map[string]bool{}
 	if lc.Terraform.Coordinator {
 		out[email(infra.CoordinatorAccountID)] = true
 	}

@@ -2656,24 +2656,17 @@ func extraAccessorRig(t *testing.T) *doctorRig {
 }
 
 // TestDoctorFlagsExtraProjectSecretAccessor (S3, SF9): a project-wide
-// container's live IAM policy still grants a repository the allow-list no
-// longer names. That is revocation lag, expected until that repository's own
-// apply runs again, so it is a warning -- and its fix is spelled out, so the
-// operator needs no cross-referencing to act on it.
+// container's live IAM policy grants the one shared profile job account a role
+// that reads it, which Terraform never does — the account is given no secret
+// grant, so the grant reaches every repository the installation serves, acme/old
+// included, whatever the name's allow-list says. It is a warning, and its fix
+// is the gcloud command that removes the grant by hand: no plan manages one, so
+// `fugaro update` never would.
 func TestDoctorFlagsExtraProjectSecretAccessor(t *testing.T) {
-	// The fix is printed to be pasted, so it names the binary as the user
-	// ran it: the literal text below is what a person sees.
-	old := selfCommand
-	selfCommand = func() string { return "fugaro" }
-	t.Cleanup(func() { selfCommand = old })
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-	// The one shared profile job account every run goes out on (J5d): a grant
-	// on it is a grant to each repository the installation serves, so acme/old
-	// — which the name's allow_data_to no longer lists — reads the container
-	// through it.
-	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor",
-		Members: []string{"serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"}}})
+	shared := "serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"
+	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor", Members: []string{shared}}})
 
 	out, _, err := execute(t, "doctor", "--json")
 	if err != nil {
@@ -2690,8 +2683,8 @@ func TestDoctorFlagsExtraProjectSecretAccessor(t *testing.T) {
 	if !strings.Contains(c.Problem, "acme/old") || !strings.Contains(c.Problem, "github-app-key") {
 		t.Fatalf("problem doesn't name the repository and the secret: %q", c.Problem)
 	}
-	if !strings.Contains(c.Fix, "fugaro update") {
-		t.Fatalf("fix doesn't name the follow-up command: %q", c.Fix)
+	if !strings.Contains(c.Fix, "remove-iam-policy-binding") || !strings.Contains(c.Fix, shared) {
+		t.Fatalf("fix doesn't give the gcloud command that removes the grant by name: %q", c.Fix)
 	}
 	if strings.Contains(c.Fix, "--allow-delete") {
 		t.Fatalf("fix names --allow-delete, and the flag is gone (D3431): %q", c.Fix)

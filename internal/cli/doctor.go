@@ -1943,17 +1943,17 @@ func doctorSecretScopeChecks(facts doctorRepoSecrets, listed []secretEntry, proj
 // doctorProjectSecretAccessorChecks is doctor's project-wide
 // "project-secret-extra-accessors" check (S3): for each project-wide
 // container, a live secretAccessor grant held by the one shared profile job
-// account that a repository the name's own eligibility rule no longer lists
-// could read through it. Every run goes out on that one account (J5d), so a
-// grant on it is a grant to each repository the installation serves: removing
-// a repository from project_secrets, from a provider's allow_data_to or from
-// an account's leaves it able to read the container through the shared account
-// until the grant goes.
+// account every run goes out on, which a repository the name's own eligibility
+// rule no longer lists could read through it. Terraform gives that account no
+// secret grant (roots/installation/main.tf, TestSharedAccountHasNoGrants), so a
+// grant on it is one Fugaro never creates, and every run of every repository
+// goes out on it: removing a repository from project_secrets, from a
+// provider's allow_data_to or from an account's leaves it able to read the
+// container through that one account.
 //
-// A warning, never red (SF9): this is revocation lag, the expected case
-// between the owner's edit and the affected repository's next apply, and red
-// would fail every installation mid-revocation. Its fix is spelled out, so the
-// operator needs no cross-referencing.
+// A warning, never red (SF9): the repositories named are the exposure, and the
+// grant is a hand-added one no apply removes, so the fix is the gcloud command
+// that does — spelled out, so the operator needs no cross-referencing.
 //
 // Which repositories may read the name is asked of ProjectSecretCandidate, the
 // one place that answers it; the account is the one the installation deploys
@@ -1983,14 +1983,10 @@ func doctorProjectSecretAccessorChecks(ctx context.Context, lc *localcfg.Config,
 		if len(extra) == 0 {
 			continue
 		}
-		cmds := make([]string, len(extra))
-		for i, repo := range extra {
-			cmds[i] = "re-run " + selfCommand() + " update in " + quoteWord(repo) + "'s checkout"
-		}
 		out = append(out, doctorCheck{ID: "project-secret-extra-accessors", Severity: "warning",
-			Problem: fmt.Sprintf("project secret %s is read by the shared job account, and %s may not use it: every run goes out on that one account, so the grant stays live until it goes",
+			Problem: fmt.Sprintf("project secret %s grants the shared job account a role that reads every version, a grant Fugaro never creates, so %s can read it through the one account every run goes out on",
 				pluginwire.Printable(name), strings.Join(printableNames(extra), ", ")),
-			Fix: strings.Join(cmds, ", ") + ": the grant to our own account is a removal the plan applies on its own"})
+			Fix: "remove the grant: gcloud secrets remove-iam-policy-binding SECRET --member=" + shared + " --role=ROLE"})
 	}
 	return out
 }
