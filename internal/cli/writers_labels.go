@@ -147,13 +147,13 @@ const (
 	// family the spec gives them — `fugaro engines set|rm|use` (D4128) — is
 	// not in the tree yet, so a reason naming it would name a command nobody
 	// can run (F11's rule: the token a person reads is one they can run).
-	reasonEngines = "a key of the project layer's engine catalog, which a person states in the layer file `fugaro config publish` carries: the `fugaro engines` family that will write one is not in the tree yet"
+	reasonEngines = "the layer file's engine catalog: `fugaro config publish` carries it, and the `fugaro engines` family to write one is not in the tree yet"
 	// The craft's access is the one row of the catalog a file may state and
 	// the reader refuses (D4131): an engine names models, and the project's
 	// routing table is what serves a model with a credential or a pool.
-	reasonEngineAccess = "an engine's craft access, which D4131 refuses: an engine names models and never a credential, and the routing table serves a model — no command writes this key"
+	reasonEngineAccess = "an engine's craft access, which D4131 refuses: an engine names models, never a credential, so no command writes this key"
 	// The pick's area rules: the same layer file, and the same absent family.
-	reasonEngineAreas = "a key of the project layer's `defaults.engine` area rules, stated in the layer file `fugaro config publish` carries: the `fugaro engines` family that will write one is not in the tree yet"
+	reasonEngineAreas = "the layer file's `defaults.engine` area rules: `fugaro config publish` carries them, and the `fugaro engines` writer is not in the tree yet"
 )
 
 // settingsLabelRows is the table: every row this file answers for. It is
