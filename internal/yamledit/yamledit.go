@@ -1013,9 +1013,13 @@ func (d *doc) sequenceEnd(op string, n *yaml.Node) (int, error) {
 
 // blockScalarEnd returns the offset just past a block scalar's last content
 // line. yaml.v3 gives the indicator's line and column but not the block's
-// extent, so the block is measured from its own line's indentation: every
-// non-blank line indented past it is content, and the first non-blank line at
-// or under it ends the block. A blank line inside the block is skipped, so a
+// extent, so the block is measured from the indentation of its content: the
+// first non-blank line after the indicator, when it is indented past the
+// indicator's own line, sets the content's indentation, and the first non-blank
+// line indented under it ends the block. Measuring from the content rather than
+// the indicator keeps a comment indented between the two — its indentation over
+// the indicator's, under the content's — out of the block, where it is a
+// comment the document keeps. A blank line inside the block is skipped, so a
 // trailing one is not taken for content; an empty block ends at its indicator.
 func (d *doc) blockScalarEnd(op string, n *yaml.Node) (int, error) {
 	start, err := d.offset(n)
@@ -1025,13 +1029,21 @@ func (d *doc) blockScalarEnd(op string, n *yaml.Node) (int, error) {
 	line := d.lines.lineOf(start)
 	base := leadingSpaces(d.src[d.lines.start(line):d.lines.contentEnd(line)])
 	end := d.lines.contentEnd(line)
+	content := 0
 	for line++; line <= d.lines.count(); line++ {
 		ls, le := d.lines.start(line), d.lines.contentEnd(line)
 		text := d.src[ls:le]
 		if len(bytes.TrimSpace(text)) == 0 {
 			continue
 		}
-		if leadingSpaces(text) <= base {
+		indent := leadingSpaces(text)
+		if content == 0 {
+			if indent <= base {
+				break
+			}
+			content = indent
+		}
+		if indent < content {
 			break
 		}
 		end = le

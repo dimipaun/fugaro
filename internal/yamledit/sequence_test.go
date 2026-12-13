@@ -184,6 +184,28 @@ func TestSetSequenceReplacesABlockScalarItem(t *testing.T) {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, multiWant)
 	}
 	reparses(t, got)
+
+	// A comment indented past the dash but under the block's content is a
+	// comment, not content: the block is measured from the content's
+	// indentation, so the comment stays where the document wrote it.
+	const between = "test:\n" +
+		"  - |\n" +
+		"      set -e\n" +
+		"    # a note between the content and the next key\n" +
+		"other: keep\n"
+	got, err = yamledit.SetSequence([]byte(between), []string{"test"}, []string{"make", "go vet ./..."})
+	if err != nil {
+		t.Fatalf("SetSequence (a comment over the content's indentation): %v", err)
+	}
+	const betweenWant = "test:\n" +
+		"  - make\n" +
+		"  - go vet ./...\n" +
+		"    # a note between the content and the next key\n" +
+		"other: keep\n"
+	if string(got) != betweenWant {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, betweenWant)
+	}
+	reparses(t, got)
 }
 
 // TestSetSequenceRefusesWhatItCannotWriteSafely pins the shapes this write has no
