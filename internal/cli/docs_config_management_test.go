@@ -443,8 +443,16 @@ const (
 // leave the registry, and their owner is the routing token rather than a family
 // of the allowlist, so neither a name nor a prefix carried them — the rows
 // without a writer fall by two with the registry.
+// B1 of docs/engines/ is the last mover, by twenty-four rows and by eleven: the
+// engine catalog and the project's pick of one (D4120, D4124) add two block rows
+// (`engines`, `engine`), the project layer's eleven `defaults.engines.*` and
+// `defaults.engine.*` rows — carried by the generic writer's `layer.defaults.`
+// prefix — and the eleven the local project config states under the same two
+// keys, whose owner is the `project` family, the command that carries the block
+// onto the policy node a run reads it from (D4130), so the named half of the
+// allowlist does not move and the rows without a writer move by the thirteen.
 const (
-	cfmRegistryRows   = 551
+	cfmRegistryRows   = 575
 	cfmAllowlistNamed = 126
 )
 

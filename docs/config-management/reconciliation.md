@@ -19,7 +19,7 @@ project config** — a sentence it prints and exits on — so the figures below
 are counted from the registry in this tree through the same predicate the write path uses, which is
 what the guard at the end of this section re-runs.
 
-- **F1 — the registry is 551 rows and the generic writer carries 240 of them.** 126 by name
+- **F1 — the registry is 575 rows and the generic writer carries 251 of them.** 126 by name
   (`internal/cli/settings_set.go:117`), made of the thirteen §4.4 names (the four budget scalars,
   `base_branch`, `max_parallel`, `update_check`, `commit_name`, `commit_email`, `layer.default_profile`,
   and D873's three account keys — `default_claude_account`, `claude_account_auto` and the wildcard
@@ -38,13 +38,13 @@ what the guard at the end of this section re-runs.
   `.credentials_service_ready` and the two facts KS19 records beside that switch,
   `.provider_keys_served` and `.stage_account_served`, are what `fugaro update` records and stay the
   `project` family's) —
-  and 114 through the ten prefixes
+  and 125 through the ten prefixes
   (`internal/cli/settings_set.go:315`: `agent.`, `git.`, `followup.`, `governance.`, `watch.`,
   `layer.defaults.`, `layer.governance.`, `credentials.`, `clone_urls.`, `escalation.`):
   13 + 7 + 2 + 1 + 37 + 36 + 1 + 4 + 4 = 105, the last four being the ladder's per-mode override rows
   below, and R1's thirteen named rows (F1's amendment below) bring it to 118, and W3's two named
   wildcard rows to 120.
-  **311 rows have no generic writer**, and the audit's whole subject is which of them are a defect and
+  **324 rows have no generic writer**, and the audit's whole subject is which of them are a defect and
   which are the installation's own plumbing (F13, D1182). The count moved from 390 by the image setup
   skill's two rows: the map (D1906) is the `image map` family's and one row, so it is not carried here,
   and the bake switch above is — and it moved again by the stop rule's two rows,
@@ -159,6 +159,14 @@ what the guard at the end of this section re-runs.
   the published shared config never carries it. Its owner token is `setup`, which is no family of
   docs/config-ownership, and no name in the allowlist and no prefix of it reaches the row: the rows
   without a generic writer are one more for it.
+  B1 of docs/engines/ moved both figures once more: the engine catalog (the named block of the five
+  crafts, D4120) and the project's pick of one (D4124) take the registry by twenty-four rows and the
+  allowlist by eleven. The project layer gains `defaults.engines.*` and `defaults.engine.*` — eleven
+  rows, each reached by the `layer.defaults.` prefix — and the local project config gains the same
+  eleven under its own `engines` and `engine`, whose owner is the `project` family, whose command is
+  the door that carries the block onto the policy node a run reads it from (D4130); the two block rows
+  themselves, `engines` and `engine`, name no family. So the registry is 575 rows, the generic writer
+  carries 251 of them, and the rows without one are 324.
 - **F2 — `fugaro rigor` does not exist.** There is no `newRigorCmd` in `internal/cli`, no `rigor` cobra
   command and no `floor` subcommand, while the registry names `rigor` (`internal/settings/registry.go:278`)
   and `rigor floor` (`:701`) as the owners of keys. Two of the registry's owner strings name a command a
