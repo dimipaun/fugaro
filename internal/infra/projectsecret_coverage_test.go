@@ -67,9 +67,8 @@ func TestProjectSecretCoverageDisabledProjectVersionIsMissing(t *testing.T) {
 		if st.Name != "bitbucket-token" {
 			continue
 		}
-		if !strings.Contains(st.Commands[0], "fugaro secrets set bitbucket-token ") ||
-			strings.Contains(st.Commands[0], "--repo") {
-			t.Errorf("step = %+v, want the project-wide command, never a repository copy", st)
+		if st.Commands[0] != "fugaro creds set bitbucket-token" {
+			t.Errorf("step = %+v, want the command that works, never `secrets set`", st)
 		}
 	}
 	if _, missing, _ := readinessOf(t, f, spec); !missingNames(missing, "bitbucket-token") {
@@ -99,7 +98,7 @@ func TestProjectSecretCoverageNeitherStoredNamesProjectWideFix(t *testing.T) {
 			got = st.Commands[0]
 		}
 	}
-	if want := "fugaro secrets set bitbucket-token < PATH-TO-THE-VALUE-FILE"; got != want {
+	if want := "fugaro creds set bitbucket-token"; got != want {
 		t.Errorf("command = %q, want %q", got, want)
 	}
 }
@@ -135,7 +134,11 @@ func TestProjectSecretCoverageUnlistedRepoIsNotCovered(t *testing.T) {
 					got = st.Commands[0]
 				}
 			}
-			if want := "fugaro secrets set " + logical + " --repo acme/sandbox < PATH-TO-THE-VALUE-FILE"; got != want {
+			want := "fugaro secrets set " + logical + " --repo acme/sandbox < PATH-TO-THE-VALUE-FILE"
+			if logical == "bitbucket-token" {
+				want = "fugaro creds set bitbucket-token"
+			}
+			if got != want {
 				t.Errorf("command = %q, want %q", got, want)
 			}
 		})

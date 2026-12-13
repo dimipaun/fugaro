@@ -185,7 +185,7 @@ func TestMultilinePEMAccepted(t *testing.T) {
 			// no --repo flag of its own and `fugaro update --repo` never runs
 			// it, so pointing at a flag of this command would send the person
 			// looking for one that does not exist.
-			if !strings.Contains(r.errOut.String(), "secrets set github-app-key --repo acme/app") {
+			if !strings.Contains(r.errOut.String(), "creds set github-app-key") {
 				t.Errorf("the prompt does not name the repository-copy command: %q", r.errOut.String())
 			}
 			// Typed in this run: the App pre-check may use it from memory.

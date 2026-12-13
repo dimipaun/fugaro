@@ -91,7 +91,7 @@ func TestAgentEnvNeverPrompts(t *testing.T) {
 				t.Fatalf("%v, %+v, stderr %q", err, res.Stages, r.errOut.String())
 			}
 			detail := stageDetailOf(res, "secrets")
-			for _, want := range []string{"bitbucket-token", "in your own terminal, run:", "fugaro secrets set bitbucket-token"} {
+			for _, want := range []string{"bitbucket-token", "in your own terminal, run:", "fugaro creds set bitbucket-token"} {
 				if !strings.Contains(detail, want) {
 					t.Errorf("detail = %q, want %q", detail, want)
 				}
@@ -119,7 +119,7 @@ func TestAgentEnvNeverPrompts(t *testing.T) {
 			t.Fatalf("%v, %+v, stderr %q", err, res.Stages, r.errOut.String())
 		}
 		detail := stageDetailOf(res, "secrets")
-		if !strings.Contains(detail, "in your own terminal, run:") || !strings.Contains(detail, "fugaro secrets set") {
+		if !strings.Contains(detail, "in your own terminal, run:") || !strings.Contains(detail, "fugaro creds set") {
 			t.Errorf("detail = %q", detail)
 		}
 	})
@@ -303,7 +303,7 @@ func TestJSONNeverPrompts(t *testing.T) {
 	// bitbucket-token's command carries --repo: a Bitbucket credential is
 	// issued for one repository and is never stored project-wide by default
 	// (config.PerRepositorySecret, the owner's ruling of 2026-10-15).
-	if len(res.Left) != 1 || !strings.Contains(strings.Join(res.Left[0].Commands, "\n"), "secrets set bitbucket-token --repo acme/app") {
+	if len(res.Left) != 1 || !strings.Contains(strings.Join(res.Left[0].Commands, "\n"), "creds set bitbucket-token") {
 		t.Errorf("left = %+v", res.Left)
 	}
 	if after := queued(t, f); after != before || before == 0 {

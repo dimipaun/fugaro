@@ -29,8 +29,8 @@ package cli
 // fetched (D2415). The credential row names a container, whether it holds an
 // enabled version and that version's age -- never what the version holds.
 //
-// Every failing row names one command: `secrets set` for a container with no
-// enabled version, `image build <entry>` for an entry nothing built,
+// Every failing row names one command: `creds set` for a git credential the
+// bundle lacks, `image build <entry>` for an entry nothing built,
 // `update in <checkout>` for a missing job, and `project repos add` for a
 // repository nothing admits. A row that says what is wrong and not what to type
 // is the state the empty container already put the operator in (F11).
@@ -273,6 +273,24 @@ type reposStatusReads struct {
 	bucketOnce bool
 	bucket     *blobx.Bucket
 	bucketWhy  string
+
+	run *initRun
+}
+
+// bundleHolds is whether the credentials bundle holds a git credential, where
+// one lives since G21; read is false when no bundle could be read (an agent's
+// session reads none), so the row says unknown rather than missing.
+func (r *reposStatusReads) bundleHolds(ctx context.Context, name string) (held, read bool) {
+	if r.run == nil {
+		r.run = &initRun{w: io.Discard}
+	}
+	if _, read = r.run.readCredentialsBundle(ctx, r.lc); !read {
+		return false, false
+	}
+	if name == config.GitHubAppKeySecret {
+		return r.run.credsAppKey, true
+	}
+	return r.run.credsBitbucket || r.run.credsBitbucketTyped, true
 }
 
 // reposStatusRepoOf builds one repository's answer.
@@ -324,7 +342,7 @@ func reposStatusChecks(ctx context.Context, lc *localcfg.Config, row reposViewRe
 	}
 	return []doctorCheck{
 		reposStatusRowAppOf(lc, row),
-		reposStatusRowCredentialOf(lc, row, creds),
+		reposStatusRowCredentialOf(ctx, lc, row, creds, reads),
 		reposStatusRowAccountsOf(ctx, lc, row, creds, reads),
 		reposStatusRowImageOf(ctx, lc, row, reads),
 		reposStatusRowAllowDataToOf(lc, row),
@@ -394,12 +412,23 @@ func reposStatusRowAppOf(lc *localcfg.Config, row reposViewRepo) doctorCheck {
 // A listing that did not answer is a warning and not a failure: reporting "I
 // could not look" as a container with no version would send an operator to
 // store a value that is already there.
-func reposStatusRowCredentialOf(lc *localcfg.Config, row reposViewRepo, creds *reposViewCredentials) doctorCheck {
+func reposStatusRowCredentialOf(ctx context.Context, lc *localcfg.Config, row reposViewRepo, creds *reposViewCredentials, reads *reposStatusReads) doctorCheck {
 	want := config.GitHubAppKeySecret
 	if row.Provider != "github" {
 		want = config.BitbucketSecret
 	}
 	repo := reposViewLocalNameOf(row.Canonical, row.Local.Key)
+	fix := infra.GitCredFix(selfCommand(), want, quoteWord)
+	// The bundle is where a git credential lives since G21, and its container
+	// is retired: a row read from the container alone would fail every repository.
+	if held, read := reads.bundleHolds(ctx, want); held {
+		return doctorCheck{ID: reposStatusRowCredential, OK: true, Severity: "info",
+			Problem: fmt.Sprintf("%s's %s is held in the credentials bundle", pluginwire.Printable(row.Canonical), pluginwire.Printable(want))}
+	} else if !read && !slices.ContainsFunc(creds.Entries, func(e reposViewCredential) bool { return e.Name == want && e.Enabled }) {
+		return doctorCheck{ID: reposStatusRowCredential, Severity: "warning",
+			Problem: fmt.Sprintf("whether the credentials bundle holds %s's %s could not be read here", pluginwire.Printable(row.Canonical), pluginwire.Printable(want)),
+			Fix:     "check in your own terminal: " + selfCommand() + " creds ls"}
+	}
 	if creds.State != "" {
 		return doctorCheck{ID: reposStatusRowCredential, Severity: "warning",
 			Problem: fmt.Sprintf("whether %s's %s container holds an enabled version could not be read: %s", pluginwire.Printable(row.Canonical), pluginwire.Printable(want), creds.State),
@@ -410,11 +439,11 @@ func reposStatusRowCredentialOf(lc *localcfg.Config, row reposViewRepo, creds *r
 	case i < 0:
 		return doctorCheck{ID: reposStatusRowCredential,
 			Problem: fmt.Sprintf("%s has no %s container among the credentials this project stores for it, so no run of a workflow mounting it can start: Terraform plans no job for a secret with no version", pluginwire.Printable(row.Canonical), pluginwire.Printable(want)),
-			Fix:     selfCommand() + " secrets set " + quoteWord(want) + " --repo " + quoteWord(repo)}
+			Fix:     fix}
 	case !creds.Entries[i].Enabled:
 		return doctorCheck{ID: reposStatusRowCredential,
 			Problem: fmt.Sprintf("%s's %s container holds no enabled version: this is the empty container Terraform creates and never fills, no run of a workflow mounting it can start, and the readiness gate plans no job for it", pluginwire.Printable(row.Canonical), pluginwire.Printable(want)),
-			Fix:     selfCommand() + " secrets set " + quoteWord(want) + " --repo " + quoteWord(repo)}
+			Fix:     fix}
 	}
 	e := creds.Entries[i]
 	// An enabled version older than the operator's own rotation period is a
@@ -424,7 +453,7 @@ func reposStatusRowCredentialOf(lc *localcfg.Config, row reposViewRepo, creds *r
 		return doctorCheck{ID: reposStatusRowCredential, Severity: "warning",
 			Problem: fmt.Sprintf("%s's %s container holds an enabled version %s old, past the %d-day period this machine records",
 				pluginwire.Printable(row.Canonical), pluginwire.Printable(want), ageDays(time.Duration(*e.AgeDays)*24*time.Hour), lc.SecretRotationDays),
-			Fix: selfCommand() + " secrets set " + quoteWord(want) + " --repo " + quoteWord(repo)}
+			Fix: fix}
 	}
 	return doctorCheck{ID: reposStatusRowCredential, OK: true, Severity: "info",
 		Problem: fmt.Sprintf("%s's %s container holds an enabled version (%s)", pluginwire.Printable(row.Canonical), pluginwire.Printable(want), credentialAge(e))}

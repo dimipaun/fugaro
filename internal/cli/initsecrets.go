@@ -930,11 +930,16 @@ func (s *secretsStage) findIn(ctx context.Context, l *secretLister, tg *secretTa
 // bundleHoldsGit is whether a git credential is stored in the credentials
 // service's bundle, which is where the update copies it to and then retires its
 // container (G21): a name the bundle holds is stored whatever Secret Manager
-// holds. A coding agent's session reads no bundle, so it answers false.
+// holds. A coding agent's session reads no bundle, so it cannot tell: it
+// answers true, because unknown is not missing and the line it would print
+// names a command only the owner's terminal can run.
 func (s *secretsStage) bundleHoldsGit(ctx context.Context, name string) bool {
 	r, lc := s.e.r, s.e.lc
-	if !secretsGitName(name) || lc.CredentialsService == nil || agentMarker(os.Getenv, r.stdinTerminal()) != "" {
+	if !secretsGitName(name) || lc.CredentialsService == nil {
 		return false
+	}
+	if agentMarker(os.Getenv, r.stdinTerminal()) != "" {
+		return true
 	}
 	r.readCredentialsBundle(ctx, lc)
 	if name == config.GitHubAppKeySecret {
@@ -1337,6 +1342,10 @@ func (s *secretsStage) leftCommands(tg *secretTarget, needs []string, cmds []str
 		}
 	}
 	for _, name := range needs {
+		if fix := infra.GitCredFix(selfCommand(), name, quoteWord); fix != "" {
+			add(fix)
+			continue
+		}
 		// The scope the command stores to is projectScopeLocal's, which is the
 		// scope `secrets set` itself decides: the line below is that command,
 		// and the node this stage read is update's, not `secrets set`'s.
@@ -1591,6 +1600,9 @@ func (s *secretsStage) take(ctx context.Context, st secretStore, f *os.File, w i
 			wayOut = fmt.Sprintf("its repository-level copy is disabled for now (D2313), so this project's copy is the only one it is stored in: answer here, or press Ctrl-C here and run '%s secrets set %s' in your own terminal, then start this again",
 				selfCommand(), quoteWord(name))
 		}
+		if fix := infra.GitCredFix(selfCommand(), name, quoteWord); fix != "" {
+			wayOut = "to store it in the credentials service instead, press Ctrl-C here and run '" + fix + "' in your own terminal, then start this again"
+		}
 		fmt.Fprintf(w, "%s for %s on %s (stored project-wide in project %s's Secret Manager, where %s; %s):\n",
 			name, pluginwire.Printable(s.origin.Repo), pluginwire.Printable(s.origin.Host), pluginwire.Printable(s.e.lc.GCPProject), projectReach(s.e.lc, name, s.node), wayOut)
 	} else {
@@ -1750,7 +1762,7 @@ func readHiddenPEM(ctx context.Context, f *os.File, prompt io.Writer, name strin
 						return
 					}
 					if lines++; lines > maxPEMLines {
-						fail(userErr("the paste has more than %d lines: nothing was stored; use fugaro secrets set github-app-key < PATH-TO-THE-KEY-FILE", maxPEMLines))
+						fail(userErr("the paste has more than %d lines: nothing was stored; use fugaro creds set github-app-key < PATH-TO-THE-KEY-FILE", maxPEMLines))
 						return
 					}
 					all = append(append(all, line...), '\n')

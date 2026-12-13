@@ -385,7 +385,7 @@ declares under secrets: in the repository's fugaro.yaml (run it from a
 checkout of the repository for those).
 
 The value is read only from stdin: pipe or redirect it in
-(fugaro secrets set bitbucket-token < token-file), or, when stdin is a
+(fugaro secrets set npm-token < token-file), or, when stdin is a
 terminal, paste it at a hidden prompt. It is never taken from an argument,
 a flag or the environment, and never printed. One trailing newline (\n or
 \r\n) is dropped, and the command says so. Values must be 4 bytes to
@@ -2178,7 +2178,7 @@ func readSecret(ctx context.Context, in io.Reader, prompt io.Writer, name string
 	// place): a stream that is not one is a value read to EOF like any pipe.
 	if f, ok := in.(*os.File); ok && stdinIsTerminal(in) {
 		if multiline {
-			return nil, userErr("%s spans several lines, which the hidden prompt can't take; redirect it from a file: fugaro secrets set %s < FILE", name, name)
+			return nil, userErr("%s spans several lines, which the hidden prompt can't take; redirect it from a file: fugaro creds set %s < FILE", name, name)
 		}
 		b, err := readValueIn(ctx, f, prompt, valueSpec{what: name, secret: true})
 		if err != nil {
@@ -2223,7 +2223,7 @@ func validateSecret(raw []byte, multiline bool) error {
 		// intake's `secrets user`/`shared` — refuses that name by the grammar
 		// (R7), and a refusal pointing at a name it would refuse again is a
 		// dead end.
-		return userErr("the value spans several lines; the one value that does is %s (a PEM), and `fugaro secrets set %s` is the command that stores it", multilineSecret, multilineSecret)
+		return userErr("the value spans several lines; the one value that does is %s (a PEM), and `fugaro creds set %s` is the command that stores it", multilineSecret, multilineSecret)
 	case !multiline && len(bytes.TrimSpace(raw)) != len(raw):
 		return userErr("the value starts or ends with whitespace, most likely a copy-and-paste slip")
 	}
