@@ -53,11 +53,12 @@ var mutateTestRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // EngineNameRE is the form of an engine's name (Spec.Engine): 1 to 32
 // characters of ASCII letters, digits and '-' (D4131). It is the one shape
 // the project layer's catalog, this package and schemas/task.schema.json all
-// spell a name with. A model ID carries '/' or '.' and a credential reference
-// carries neither a model's shape nor this one, so neither passes: the rule is
-// what keeps a model out of a field that names a catalog entry, and it is the
-// reason the field can be resolved against the published node rather than
-// trusted as a model the owner never chose.
+// spell a name with. A model ID carries '/' or '.', so the rule keeps a model
+// out of a field that names a catalog entry. It is a shape rule and nothing
+// more: a credential reference has the same shape — a Claude account name such
+// as "acme-review" passes it — so what keeps a credential, or any value the
+// catalog does not hold, out is the lookup against the published node (D4130),
+// never this pattern.
 var EngineNameRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,32}$`)
 
 // ValidRunID reports whether id has a run ID's form, as Validate requires

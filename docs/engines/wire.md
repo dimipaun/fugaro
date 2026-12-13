@@ -11,9 +11,12 @@ models are the project layer's and reach a run only through the published policy
 ## The task's `engine`
 
 - **A name, never a model.** 1 to 32 characters of `[A-Za-z0-9-]` — `task.EngineNameRE`, and the
-  `engine` pattern in `schemas/task.schema.json`. A model ID carries `/` or `.` and a credential
-  reference carries neither shape, so neither passes: a value outside the pattern is refused where the
-  task is written and again where it is read (`task.Spec.Validate`).
+  `engine` pattern in `schemas/task.schema.json`. A model ID carries `/` or `.` and is refused by the
+  pattern; a value outside it is refused where the task is written and again where it is read
+  (`task.Spec.Validate`). The pattern is a shape rule and no more: a credential reference has the same
+  shape — a Claude account name such as `acme-review` passes it — so what keeps a credential out is not
+  this rule but the catalog lookup: a name the published node's `defaults.engines` does not hold is
+  refused at launch (D4130).
 - **No models travel here.** The catalog is the project layer's (`defaults.engines`), published on the
   policy node. The runner reads the models from that node and never from the layer the task carries, so
   an edited local file cannot put models into a run (D4130).

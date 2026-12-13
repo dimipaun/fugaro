@@ -64,11 +64,15 @@ func TestTaskEngineRoundTrips(t *testing.T) {
 // TestTaskEngineRefusesAModelShape pins the one shape an engine's name may have,
 // at both places a task is judged (D4130, D4131): Spec.Validate refuses a value
 // that is not 1-32 of [A-Za-z0-9-], so a model ID — which carries '/' or '.' —
-// and a credential reference never pass, and schemas/task.schema.json carries
-// the same pattern as its own. The two are one rule with two readers, and this
-// holds them together: a model spelled in this field is refused where the task
-// is written and again where it is read, rather than resolved into a call the
-// owner never chose.
+// never passes, and schemas/task.schema.json carries the same pattern as its
+// own. The two are one rule with two readers, and this holds them together: a
+// model spelled in this field is refused where the task is written and again
+// where it is read, rather than resolved into a call the owner never chose.
+//
+// The rule is a shape and no more: a credential reference has the same shape —
+// "acme-review", a Claude account name — and passes it, so what refuses a
+// credential is the catalog lookup at launch and in the runner (D4130), not
+// this pattern. The last accepted name below pins that.
 func TestTaskEngineRefusesAModelShape(t *testing.T) {
 	base := func(engine string) *Spec {
 		s, err := Parse([]byte(specHead + `}`))
@@ -78,7 +82,10 @@ func TestTaskEngineRefusesAModelShape(t *testing.T) {
 		s.Engine = engine
 		return s
 	}
-	for _, ok := range []string{"V8", "V8-secure", "v6", "a", strings.Repeat("a", 32)} {
+	for _, ok := range []string{
+		"V8", "V8-secure", "v6", "a", strings.Repeat("a", 32),
+		"acme-review", // a credential-shaped name: the pattern does not judge it, the catalog does (D4130)
+	} {
 		if err := base(ok).Validate(); err != nil {
 			t.Errorf("engine %q: %v, want accepted", ok, err)
 		}
