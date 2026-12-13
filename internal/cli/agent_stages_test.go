@@ -54,11 +54,11 @@ func TestAgentSecretsStageSkipsWithLine(t *testing.T) {
 		door string
 		want []string
 	}{
-		{"the checkout door", "", []string{"no value stored for bitbucket-token", "fugaro secrets set bitbucket-token"}},
+		{"the checkout door", "", []string{"no value stored for bitbucket-token", "fugaro creds set bitbucket-token"}},
 		// The list door's own lines say what each repository is missing, one
 		// line each, so the skip's line is the command that stores it -- which
 		// names the repository and the secret both.
-		{"the update door", updateDoor.name, []string{"fugaro secrets set bitbucket-token --repo acme/app"}},
+		{"the update door", updateDoor.name, []string{"fugaro creds set bitbucket-token"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fakeTerminal(t) // a real terminal opens no prompt for a session either

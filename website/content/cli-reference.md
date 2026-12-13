@@ -10266,7 +10266,7 @@ declares under secrets: in the repository's fugaro.yaml (run it from a
 checkout of the repository for those).
 
 The value is read only from stdin: pipe or redirect it in
-(fugaro secrets set bitbucket-token < token-file), or, when stdin is a
+(fugaro secrets set npm-token < token-file), or, when stdin is a
 terminal, paste it at a hidden prompt. It is never taken from an argument,
 a flag or the environment, and never printed. One trailing newline (\n or
 \r\n) is dropped, and the command says so. Values must be 4 bytes to
@@ -10504,7 +10504,7 @@ prompt. It is never taken from an argument, a flag or the environment, and
 never printed. One trailing newline (\n or \r\n) is dropped, and the command
 says so. A value is one line of 4 bytes to 64 KiB with no whitespace at either
 end. The one value that spans lines is the GitHub App key's PEM, and it has no
-business here: `fugaro secrets set github-app-key` is the command that stores
+business here: `fugaro creds set github-app-key` is the command that stores
 one, and the intake's two prefixes refuse that name (R7). Ctrl-C at the prompt
 stores nothing and restores the terminal.
 
@@ -10631,7 +10631,7 @@ prompt. It is never taken from an argument, a flag or the environment, and
 never printed. One trailing newline (\n or \r\n) is dropped, and the command
 says so. A value is one line of 4 bytes to 64 KiB with no whitespace at either
 end. The one value that spans lines is the GitHub App key's PEM, and it has no
-business here: `fugaro secrets set github-app-key` is the command that stores
+business here: `fugaro creds set github-app-key` is the command that stores
 one, and the intake's two prefixes refuse that name (R7). Ctrl-C at the prompt
 stores nothing and restores the terminal.
 

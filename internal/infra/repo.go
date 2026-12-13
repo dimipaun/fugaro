@@ -338,6 +338,19 @@ type SecretStep struct {
 	Commands []string
 }
 
+// GitCredFix is the command that stores a git credential, which lives in the
+// credentials bundle and which `secrets set` refuses; "" for any other name.
+// The App key is a PEM, so it comes in from its file.
+func GitCredFix(bin, logical string, quote func(string) string) string {
+	switch logical {
+	case config.GitHubAppKeySecret:
+		return bin + " creds set " + quote(logical) + " < PATH-TO-THE-KEY-FILE"
+	case config.BitbucketSecret:
+		return bin + " creds set " + quote(logical)
+	}
+	return ""
+}
+
 // SecretFix is the one place that says where a missing logical secret's copy
 // should be stored: project-wide when the installation's local config lets
 // this repository use one (spec.ProjectSecretCandidates, ProjectSecretCandidate's
@@ -367,6 +380,9 @@ type SecretStep struct {
 // for the same reason). The door's own secrets stage reads the node, so it
 // stores the value in the container that decision picks.
 func SecretFix(spec RepoSpec, logical, bin, door string, quote func(string) string) string {
+	if fix := GitCredFix(bin, logical, quote); fix != "" {
+		return fix
+	}
 	if _, ok := spec.ProjectSecretCandidates[logical]; ok {
 		if spec.ProjectSecretNodeOnly[logical] {
 			return bin + " " + door
@@ -480,6 +496,8 @@ func SecretCommands(spec RepoSpec, versions map[string]bool, bin, door string, q
 		// the repository-copy command otherwise.
 		set := SecretFix(spec, logical, bin, door, quote)
 		switch {
+		case GitCredFix(bin, logical, quote) != "":
+			st.Commands = []string{set}
 		case logical == config.ClaudeOAuthToken:
 			st.Commands = []string{"claude setup-token", set}
 		default:

@@ -1812,20 +1812,8 @@ func TestDoctorFlagsUnstoredProjectSecret(t *testing.T) {
 	if !strings.Contains(c.Problem, "github-app-key") {
 		t.Fatalf("problem doesn't name the secret: %q", c.Problem)
 	}
-	if !strings.Contains(c.Fix, "secrets set github-app-key") {
-		t.Fatalf("fix doesn't name the command: %q", c.Fix)
-	}
-	if !strings.Contains(c.Fix, "secrets set github-app-key --repo acme/app") {
-		t.Fatalf("fix doesn't name the repository command: %q", c.Fix)
-	}
-	// The bare command leads (code review, low): it is D2's default store, so
-	// it is the command that puts the value where the repositories the owner
-	// allow-listed it for mount it. --repo first offered a repository copy --
-	// one the project's copy would leave unread -- to a person whose
-	// repository may already mount the shared one. The sibling
-	// claude-accounts check leads the same way.
-	if first, _, _ := strings.Cut(c.Fix, ", or "); !strings.HasSuffix(first, "secrets set github-app-key") {
-		t.Fatalf("fix does not lead with the bare command: %q", c.Fix)
+	if !strings.Contains(c.Fix, "creds set github-app-key") || strings.Contains(c.Fix, "secrets set") {
+		t.Fatalf("fix doesn't name the command that works: %q", c.Fix)
 	}
 }
 

@@ -273,7 +273,7 @@ func TestSecretCommandsFollowTheScopeOfEachName(t *testing.T) {
 	spec := sandboxSpec(t)
 	got := SecretCommands(spec, versions, "fugaro", "update", func(s string) string { return s })
 	want := []SecretStep{
-		{Name: "bitbucket-token", What: spec.Secrets["bitbucket-token"], Commands: []string{"fugaro secrets set bitbucket-token --repo acme/sandbox < PATH-TO-THE-VALUE-FILE"}},
+		{Name: "bitbucket-token", What: spec.Secrets["bitbucket-token"], Commands: []string{"fugaro creds set bitbucket-token"}},
 		{Name: "sandbox-probe", What: spec.Secrets["sandbox-probe"], Commands: []string{"fugaro secrets set sandbox-probe --repo acme/sandbox < PATH-TO-THE-VALUE-FILE"}},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -285,7 +285,7 @@ func TestSecretCommandsFollowTheScopeOfEachName(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = SecretCommands(listed, versions, "fugaro", "update", func(s string) string { return s })
-	want[0] = SecretStep{Name: "bitbucket-token", What: listed.Secrets["bitbucket-token"], Commands: []string{"fugaro secrets set bitbucket-token < PATH-TO-THE-VALUE-FILE"}}
+	want[0] = SecretStep{Name: "bitbucket-token", What: listed.Secrets["bitbucket-token"], Commands: []string{"fugaro creds set bitbucket-token"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("commands with the allow-list entry:\n%+v\nwant:\n%+v", got, want)
 	}
@@ -318,13 +318,13 @@ func TestSecretFixPointsANodeOnlyNameAtTheRunDoor(t *testing.T) {
 		t.Fatalf("the fixture is not the state this case is about: candidates %v, node-only %v", spec.ProjectSecretCandidates, spec.ProjectSecretNodeOnly)
 	}
 	plain := func(s string) string { return s }
-	if got, want := SecretFix(spec, "bitbucket-token", "fugaro", "update", plain), "fugaro update"; got != want {
-		t.Errorf("SecretFix = %q, want %q: a `secrets set` line stores the repository's own copy, which wins over the project's forever", got, want)
+	// A git credential lives in the credentials service, so even a node-only
+	// name is stored with `creds set`, which `secrets set` refuses.
+	if got, want := SecretFix(spec, "bitbucket-token", "fugaro", "update", plain), "fugaro creds set bitbucket-token"; got != want {
+		t.Errorf("SecretFix = %q, want %q", got, want)
 	}
-	// The step is the door alone: the value is typed at the door's own prompt,
-	// so there is no value file to redirect and no token to mint here.
 	stored := map[string]bool{"sandbox-probe": true}
-	want := []SecretStep{{Name: "bitbucket-token", What: spec.Secrets["bitbucket-token"], Commands: []string{"fugaro update"}}}
+	want := []SecretStep{{Name: "bitbucket-token", What: spec.Secrets["bitbucket-token"], Commands: []string{"fugaro creds set bitbucket-token"}}}
 	if got := SecretCommands(spec, stored, "fugaro", "update", plain); !reflect.DeepEqual(got, want) {
 		t.Fatalf("steps:\n%+v\nwant:\n%+v", got, want)
 	}

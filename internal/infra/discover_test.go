@@ -1228,15 +1228,9 @@ func TestReadinessGatesCheckJob(t *testing.T) {
 	if got.Check.DeployJob || len(missing) != 1 || missing[0].Kind != MissingSecret || missing[0].Deployed {
 		t.Fatalf("an empty credential: deploy %v, missing %+v; want no check job, and the credential missing", got.Check.DeployJob, missing)
 	}
-	// The credential is the sandbox's git token, and it is the one reserved
-	// name D2's sweep does not take in: a Bitbucket repository access token is
-	// issued for one repository (config.PerRepositorySecret, the owner's
-	// ruling of 2026-10-15), so the fix names the repository-copy command and
-	// not the bare one. The assertion is the whole command for that reason —
-	// "fugaro secrets set bitbucket-token" is a prefix of both spellings, so a
-	// sweep that regressed to include this name would print the project-scope
-	// command and pass a Contains test that stopped there (code review, low).
-	want := "secret " + creds[0] + " has no version: fugaro secrets set " + creds[0] + " --repo " + spec.Name
+	// The sandbox's git token lives in the credentials service, so the fix is
+	// the whole `creds set` line and never the refused `secrets set`.
+	want := "secret " + creds[0] + " has no version: fugaro creds set " + creds[0]
 	if s := missing[0].String(); !strings.Contains(s, "daily image check") || !strings.Contains(s, "not deployed yet") || !strings.Contains(s, want) {
 		t.Errorf("missing = %q\nwant it to contain %q", s, want)
 	}
@@ -1603,7 +1597,7 @@ func TestReadinessOmitsProjectSecretForUnlistedRepo(t *testing.T) {
 		t.Errorf("ProjectSecrets[bitbucket-token] = %q, want no entry for an unlisted repository", id)
 	}
 	if !slices.ContainsFunc(missing, func(m Missing) bool {
-		return strings.Contains(m.Reason, "fugaro secrets set bitbucket-token --repo acme/sandbox")
+		return strings.Contains(m.Reason, "fugaro creds set bitbucket-token")
 	}) {
 		t.Errorf("missing = %v, want the fix to name --repo, never --project-wide", missing)
 	}
@@ -1624,7 +1618,7 @@ func TestReadinessMissingNamesProjectWideFix(t *testing.T) {
 		t.Errorf("ProjectSecrets[bitbucket-token] = %q, want no entry: nothing resolves yet", id)
 	}
 	if !slices.ContainsFunc(missing, func(m Missing) bool {
-		return strings.Contains(m.Reason, "fugaro secrets set bitbucket-token") && !strings.Contains(m.Reason, "--repo")
+		return strings.Contains(m.Reason, "fugaro creds set bitbucket-token")
 	}) {
 		t.Errorf("missing = %v, want the project-scope fix (secrets set, no --repo)", missing)
 	}
@@ -1660,7 +1654,7 @@ func TestReadinessMissingNamesTheRunDoorForANodeOnlyName(t *testing.T) {
 	f.sm.Seed(spec.Secrets["bitbucket-token"], with(managed, gcp.LabelRepo, spec.Label, gcp.LabelSecret, "bitbucket-token"), nil)
 	_, missing, _ := readinessOf(t, f, spec)
 	if !slices.ContainsFunc(missing, func(m Missing) bool {
-		return strings.Contains(m.Reason, "secret bitbucket-token has no version: fugaro update")
+		return strings.Contains(m.Reason, "secret bitbucket-token has no version: fugaro creds set bitbucket-token")
 	}) {
 		t.Errorf("missing = %v, want the fix to be the run's own door", missing)
 	}
