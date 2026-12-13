@@ -175,7 +175,7 @@ func doctorSecurityInForce(list config.SecurityList) doctorCheck {
 	for _, row := range list {
 		count[row.Source]++
 	}
-	problem := fmt.Sprintf("the security list in force is %s: %s from the engine's floor, %s written by this project's layer, and %s written by this repository",
+	problem := fmt.Sprintf("the security list in force is %s: %s from Fugaro's floor, %s written by this project's layer, and %s written by this repository",
 		doctorSecurityPatternCount(len(list)), doctorSecurityPatternCount(count[config.SecuritySourceFloor]),
 		doctorSecurityPatternCount(count[config.SecuritySourceProject]), doctorSecurityPatternCount(count[config.SecuritySourceRepo]))
 	return doctorCheck{
@@ -183,7 +183,7 @@ func doctorSecurityInForce(list config.SecurityList) doctorCheck {
 		OK:       true,
 		Severity: "info",
 		Problem:  problem,
-		Fix:      "nothing to do: the engine's floor is the least a run escalates on and cannot be lowered, and a project layer or this repository may only add rows to it",
+		Fix:      "nothing to do: Fugaro's floor is the least a run escalates on and cannot be lowered, and a project layer or this repository may only add rows to it",
 	}
 }
 

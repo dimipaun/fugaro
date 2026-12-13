@@ -5811,6 +5811,7 @@
         "internal/backend/gcp/*.go",
         "internal/backend/gcp/names.go",
         "internal/backend/gcp/run.go",
+        "internal/backend/gcp/testdata/oldnames/*.txt",
         "internal/backlog/**",
         "internal/basepin/**",
         "internal/bbtokens/**",
@@ -15908,6 +15909,7 @@
     {
       "package": "./internal/localcfg",
       "reads": [
+        "*",
         "brand/*.png",
         "cmd/fugaro/**",
         "deploy/terraform/**",
@@ -16005,6 +16007,7 @@
         "internal/issues/**",
         "internal/issuesync/**",
         "internal/lift/**",
+        "internal/localcfg/*",
         "internal/localcfg/**",
         "internal/localcfg/batch.go",
         "internal/localcfg/testdata/**",

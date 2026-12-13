@@ -13,7 +13,7 @@ import (
 )
 
 // runnerLayer's profile app is the fixture's workflow app, minus its
-// secrets, which are repo-only.
+// secrets, which the fixture's repository file declares itself.
 const runnerLayer = `version: 1
 project: aurora
 gcp_project: proj-1234
