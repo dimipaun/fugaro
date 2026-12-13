@@ -86,7 +86,7 @@ workflows:
 	if len(c.Shards) != 1 || c.Shards[0].Name != "cli" {
 		t.Errorf("Shards = %+v, want the anchored cli shard", c.Shards)
 	}
-	if c.Test != "(\nbash -n cli/main.sh\n)" {
+	if c.Test != "(\n:\nbash -n cli/main.sh\n)" {
 		t.Errorf("Test = %q, want the anchored shard joined", c.Test)
 	}
 	// A scalar test merged in is the other shape that must survive: it is the
@@ -230,6 +230,26 @@ func TestShardedTestJoinsEveryShard(t *testing.T) {
 	}
 	if !strings.Contains(out, "hi") || !strings.Contains(out, "second-shard-ran") {
 		t.Errorf("joined shard output = %q, want both shards to run", out)
+	}
+
+	// A run whose only line is a comment leaves the subshell an empty compound
+	// list, which sh refuses: the body opens with a no-op, so the shards after
+	// it still run.
+	w = parseV2(t, `  server:
+    commands:
+      build: [make]
+      test:
+        - name: one
+          run: ['# nothing to do']
+        - name: two
+          run: [echo second-shard-ran]
+`)
+	out, code = runJoined(t, w.Commands.Test)
+	if code != 0 {
+		t.Fatalf("a comment-only shard's run broke the joined string: %q", out)
+	}
+	if !strings.Contains(out, "second-shard-ran") {
+		t.Errorf("joined shard output = %q, want the shard after a comment-only one to run", out)
 	}
 }
 

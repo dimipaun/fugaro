@@ -183,11 +183,14 @@ func decodeShardWhen(node *yaml.Node) (ShardWhen, error) {
 // the string stops at the first shard that fails. A reader that never learns
 // shards runs the whole suite. The parenthesis goes on its own line, not beside
 // the run: a run's last line may be a trailing comment or a heredoc's body,
-// which would swallow a closing parenthesis written on the same line.
+// which would swallow a closing parenthesis written on the same line. The body
+// opens with a ":" no-op for the same reason at the other end: a run whose only
+// line is a comment would leave the subshell an empty compound list, which sh
+// refuses, and every shard after it would never run.
 func joinShards(shards []Shard) string {
 	parts := make([]string, len(shards))
 	for i, s := range shards {
-		parts[i] = "(\n" + joinCommand(s.Run) + "\n)"
+		parts[i] = "(\n:\n" + joinCommand(s.Run) + "\n)"
 	}
 	return joinCommand(parts)
 }
