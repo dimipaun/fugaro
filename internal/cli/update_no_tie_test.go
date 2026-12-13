@@ -21,6 +21,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,13 +119,43 @@ func TestNoTieUpdateConvergesTheTiedInstallation(t *testing.T) {
 	if !strings.Contains(out, "claude_accounts dropped from 1 repository") {
 		t.Errorf("the update dropped the retired list with no count line:\n%s", out)
 	}
-	// Nothing is asked. The retire is reported, never put as a question: the
-	// update asks no operator what to do with a repository list it no longer
-	// reads, and it asks no run to finish first (the converge above would have
-	// stopped at a question a closed stdin could not answer).
+	// Nothing is asked. The retire is a statement with a count and never a
+	// question, and no stage of the run asks one at all: the harness's own
+	// reading of a question in a run's output (askedSomething,
+	// closedStdinQuestion) finds none here, which is the acceptance's "nothing
+	// is asked" over the installation the tie leaves behind.
+	if askedSomething(out) {
+		t.Errorf("the update asked the person something, and an upgrade asks nothing (D1540):\n%s", out)
+	}
+
+	// The child of the previous release is still on the database and still
+	// admits the account: a workspace service a release behind reads it to
+	// decide which accounts a repository's run may be handed, so a child that
+	// vanished or emptied would fail that member's pool closed while the run in
+	// flight holds it (D3801). The run stays silent about it (D3803).
+	slug, err := task.Slug("github", "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := r.db.Value(projectpolicy.PathRepo(slug))
+	if child == nil {
+		t.Fatalf("the update took %s away, and the children stay through this release: a workspace service a release behind reads them (D3801)", projectpolicy.PathRepo(slug))
+	}
+	raw, err := json.Marshal(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"ops"`) {
+		t.Errorf("the child at %s no longer admits ops, the account the run in flight is launched against: %s", projectpolicy.PathRepo(slug), raw)
+	}
+	// The run says nothing about the child (D3803): no line of it prints the
+	// account beside the repository the child admits it to. The per-repository
+	// line D3803 forbids is the publish's `admits <slug>: <accounts>`; the update
+	// does print `admits <repo>` for a PROFILE it writes, which is that profile's
+	// own allow_repos and names no account.
 	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "?") && strings.Contains(line, "claude_accounts") {
-			t.Errorf("the update asks the operator about the retired list instead of stating it: %q\n%s", line, out)
+		if strings.Contains(line, "admits ") && strings.Contains(line, "ops") {
+			t.Errorf("the update prints the account beside a repository (%q), and the child stays silent (D3803):\n%s", line, out)
 		}
 	}
 
