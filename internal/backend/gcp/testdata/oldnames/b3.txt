@@ -1,0 +1,2 @@
+JobName internal/budget/sweep.go
+JobName internal/cli/history.go

@@ -1169,6 +1169,12 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 		// D330): a block a run launched with --tier writes, so a schema that
 		// refused it would refuse the runner's own record.
 		Tier: &runstore.TierRecord{Tier: tier.Small, ExpectedUSD: 1, ExpectedMinutes: 30},
+		// And the engine the run ran under (docs/engines/implementation-plan.md
+		// B3, D4126): the named block of crafts the runner resolved against the
+		// published policy node, the rank that chose it and the area it came
+		// from. It rides the fully-populated record so a schema that did not
+		// name it would reject a record the runner writes.
+		Engine: &runstore.EngineRecord{Name: "V8", From: "repo"},
 		// And the items the run filed (docs/rigor-modes T4.5, D9): ids of
 		// the files a reviewer finds under docs/backlog/ on the branch.
 		Backlog: []string{"20261024-01", "20261024-02"},
@@ -8879,6 +8885,7 @@ func TestSummarySchemaRoundTrip(t *testing.T) {
 		Image:        &runstore.ImageInfo{BuiltAt: &built, BakedCommit: strings.Repeat("f", 40)},
 		ChangedFiles: &runstore.ChangedFiles{Paths: []string{"a.go", "b.go"}, Total: 2},
 		Rigor:        &runstore.RigorRecord{Mode: rigor.Pro, Level: rigor.Pro, From: rigor.FromRepo, At: runstore.RigorAtBootstrap},
+		Engine:       &runstore.EngineRecord{Name: "V8", From: "repo"},
 		OwnerDecisions: &runstore.OwnerDecisions{
 			Decisions: []runstore.OwnerDecision{{File: "a.go", Summary: "only the owner can settle this"}}, Total: 1},
 		Artifacts: []runstore.ArtifactFile{{Name: "plan.md", Bytes: 120, SHA256: strings.Repeat("1", 64), ContentType: "text/markdown"}},
@@ -8983,5 +8990,39 @@ func TestSummarySchemaRoundTrip(t *testing.T) {
 	}
 	if _, err := runstore.DecodeSummary([]byte(extra), slug, id); err == nil {
 		t.Error("the reader's strict decode accepted an unknown member")
+	}
+}
+
+// TestProjectLayerSchemaProfileSecrets (B0): a project-layer profile may
+// declare secrets, and the schema holds them to the same shape and name and
+// variable checks config.ParseProjectLayer does — the two must agree, so a
+// profile an editor accepts is one the decoder accepts.
+func TestProjectLayerSchemaProfileSecrets(t *testing.T) {
+	sch := compile(t, "project-layer.schema.json")
+	const head = "version: 1\nproject: aurora\ngcp_project: proj-1234\nprofiles:\n  p:\n    commands: { build: make, test: make test }\n    secrets: "
+	anchor := config.LayerAnchor{Project: "aurora", GCPProject: "proj-1234"}
+	for _, c := range []struct {
+		name, secrets string
+		ok            bool
+	}{
+		{"one entry", "[{ name: db, env: DB_URL }]", true},
+		{"a file entry", "[{ name: db, env: DB_URL, file: true }]", true},
+		{"an empty list", "[]", true},
+		{"a reserved name", "[{ name: bitbucket-token, env: TOKEN_HERE }]", false},
+		{"a Claude account token", "[{ name: claude-oauth-token-work, env: WORK_TOKEN }]", false},
+		{"a reserved variable", "[{ name: db, env: PATH }]", false},
+		{"a reserved variable prefix", "[{ name: db, env: LD_PRELOAD }]", false},
+		{"a lower-case variable", "[{ name: db, env: db_url }]", false},
+		{"no variable", "[{ name: db }]", false},
+	} {
+		text := head + c.secrets + "\n"
+		schemaOK := sch.Validate(yamlInstance(t, []byte(text))) == nil
+		_, ps := config.ParseProjectLayer([]byte(text), anchor)
+		if schemaOK != (len(ps) == 0) {
+			t.Errorf("%s: the schema says ok=%v and config.ParseProjectLayer gives %v", c.name, schemaOK, ps)
+		}
+		if schemaOK != c.ok {
+			t.Errorf("%s: the schema says ok=%v; want %v", c.name, schemaOK, c.ok)
+		}
 	}
 }

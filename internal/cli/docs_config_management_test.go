@@ -458,8 +458,13 @@ const (
 // retired (D3932 — the two per-repository facts feed no deployed job), so both
 // rows leave the registry and their owner, the `project` family, carried
 // neither through the generic path.
+//
+// B0 of docs/project-wide-repo-keys/ is the last mover, by three rows and by
+// none: a project-layer profile gains `secrets`, whose three members
+// (`layer.profiles.*.secrets.*.name`, `.*.env`, `.*.file`) are the generic
+// path's own, so the named half of the allowlist does not move.
 const (
-	cfmRegistryRows   = 549
+	cfmRegistryRows   = 552
 	cfmAllowlistNamed = 126
 )
 

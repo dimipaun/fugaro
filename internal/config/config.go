@@ -1308,6 +1308,14 @@ type Commands struct {
 	Probe       string       `yaml:"probe"`
 	RerunFailed *RerunFailed `yaml:"rerun_failed"`
 	Reports     []string     `yaml:"reports"`
+	// Shards is test written as a list of shards at version 2 (test-shards
+	// R1): each a named command run when its changed paths or launcher
+	// variables match. It is nil for the list-of-lines form, which Test
+	// carries alone. The field is never written by fugaro.yaml's decoder
+	// directly — Commands.UnmarshalYAML sets it from the test node — so its
+	// yaml tag is "-"; json omits it when nil, keeping a config without
+	// shards hashing as it always has.
+	Shards []Shard `yaml:"-" json:"Shards,omitempty"`
 	// items is the six commands as written before the join (Items): the list
 	// of lines at version 2. It is nil for a version-1 file and for a command
 	// written as a string, whose one item Items reads from the joined field.
