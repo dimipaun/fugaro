@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -2655,21 +2656,17 @@ func extraAccessorRig(t *testing.T) *doctorRig {
 }
 
 // TestDoctorFlagsExtraProjectSecretAccessor (S3, SF9): a project-wide
-// container's live IAM policy still grants a repository the allow-list no
-// longer names. That is revocation lag, expected until that repository's own
-// apply runs again, so it is a warning -- and its fix is spelled out, so the
-// operator needs no cross-referencing to act on it.
+// container's live IAM policy grants the one shared profile job account a role
+// that reads it, which Terraform never does — the account is given no secret
+// grant, so the grant reaches every repository the installation serves, acme/old
+// included, whatever the name's allow-list says. It is a warning, and its fix
+// is the gcloud command that removes the grant by hand: no plan manages one, so
+// `fugaro update` never would.
 func TestDoctorFlagsExtraProjectSecretAccessor(t *testing.T) {
-	// The fix is printed to be pasted, so it names the binary as the user
-	// ran it: the literal text below is what a person sees.
-	old := selfCommand
-	selfCommand = func() string { return "fugaro" }
-	t.Cleanup(func() { selfCommand = old })
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-	oldSA := gcp.ServiceAccountID(mustSlug("github", "acme/old"), "app")
-	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor",
-		Members: []string{"serviceAccount:" + oldSA + "@proj-1234.iam.gserviceaccount.com"}}})
+	shared := "serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"
+	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor", Members: []string{shared}}})
 
 	out, _, err := execute(t, "doctor", "--json")
 	if err != nil {
@@ -2686,8 +2683,8 @@ func TestDoctorFlagsExtraProjectSecretAccessor(t *testing.T) {
 	if !strings.Contains(c.Problem, "acme/old") || !strings.Contains(c.Problem, "github-app-key") {
 		t.Fatalf("problem doesn't name the repository and the secret: %q", c.Problem)
 	}
-	if !strings.Contains(c.Fix, "fugaro update") {
-		t.Fatalf("fix doesn't name the follow-up command: %q", c.Fix)
+	if !strings.Contains(c.Fix, "remove-iam-policy-binding") || !strings.Contains(c.Fix, shared) {
+		t.Fatalf("fix doesn't give the gcloud command that removes the grant by name: %q", c.Fix)
 	}
 	if strings.Contains(c.Fix, "--allow-delete") {
 		t.Fatalf("fix names --allow-delete, and the flag is gone (D3431): %q", c.Fix)
@@ -2697,21 +2694,19 @@ func TestDoctorFlagsExtraProjectSecretAccessor(t *testing.T) {
 	}
 }
 
-// TestDoctorNoExtraAccessorWhenTheRepoIsAllowed: the repository the policy
-// grants is the one the allow-list names. Nothing to say -- and an old
-// repository build account's grant, which no repository has any more (D3815),
-// is of something that is not ours and attributes to no repository.
+// TestDoctorNoExtraAccessorWhenTheRepoIsAllowed: the repository the shared
+// account's grant reaches and the allow-list admits is not named, whatever
+// else the policy binds. A retired account's grant (fugaro-b-legacy, an old
+// repository's build account, D3815) is of something that is not ours and
+// attributes to no repository, and the shared account's grant names only the
+// repositories the name no longer lists (J5d).
 func TestDoctorNoExtraAccessorWhenTheRepoIsAllowed(t *testing.T) {
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-	slug := mustSlug("github", "acme/app")
-	old := gcp.ServiceAccountID(mustSlug("github", "acme/old"), "app")
 	r.sm.SetPolicy(projID, []gcpfake.Binding{
 		{Role: "roles/secretmanager.secretAccessor", Members: []string{
-			"serviceAccount:" + gcp.ServiceAccountID(slug, "app") + "@proj-1234.iam.gserviceaccount.com",
-			"serviceAccount:fugaro-b-legacy@proj-1234.iam.gserviceaccount.com"}},
-		{Role: "roles/secretmanager.secretAccessor", Members: []string{
-			"serviceAccount:" + old + "@proj-1234.iam.gserviceaccount.com"}}})
+			"serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com",
+			"serviceAccount:fugaro-b-legacy@proj-1234.iam.gserviceaccount.com"}}})
 
 	out, _, err := execute(t, "doctor", "--json")
 	if err != nil {
@@ -2727,6 +2722,9 @@ func TestDoctorNoExtraAccessorWhenTheRepoIsAllowed(t *testing.T) {
 	}
 	if strings.Contains(c.Problem, "acme/app") {
 		t.Fatalf("an allow-listed repository was flagged as extra: %q", c.Problem)
+	}
+	if !strings.Contains(c.Problem, "acme/old") {
+		t.Fatalf("the repository the name no longer lists is not named: %q", c.Problem)
 	}
 }
 
@@ -2804,9 +2802,8 @@ func TestDoctorNamesAGrantLeftOnARetiredVariantAccount(t *testing.T) {
 func TestDoctorProjectSecretChecksReadNoValue(t *testing.T) {
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-	old := gcp.ServiceAccountID(mustSlug("github", "acme/old"), "app")
 	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor",
-		Members: []string{"serviceAccount:" + old + "@proj-1234.iam.gserviceaccount.com"}}})
+		Members: []string{"serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"}}})
 	// A deployed job still mounting the repository's own copy, so the
 	// scope check has something to read too.
 	slug := mustSlug("github", "acme/app")
@@ -2827,9 +2824,8 @@ func TestDoctorProjectSecretChecksReadNoValue(t *testing.T) {
 func TestDoctorProjectSecretExtraAccessorsReadsNoValue(t *testing.T) {
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-	old := gcp.ServiceAccountID(mustSlug("github", "acme/old"), "app")
 	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor",
-		Members: []string{"serviceAccount:" + old + "@proj-1234.iam.gserviceaccount.com"}}})
+		Members: []string{"serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"}}})
 
 	// The seeding above writes (Set creates the container and adds its
 	// version); only what doctor itself sends is doctor's.
