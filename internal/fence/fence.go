@@ -148,6 +148,14 @@ func Entry(argv []string) int {
 	// repository that starts them itself then finds them already up rather
 	// than starting a second set nothing points at.
 	os.Setenv(servicesDirEnv, dir)
+	// Every fence, this one included when it keeps the network, runs the child
+	// as uid 0 of a fresh user namespace, so the passwd it inherits names
+	// /root for that uid while $HOME is the run's own. A passwd that cannot be
+	// bound must not fail the fence: one line, and the child runs with the
+	// passwd it has (F17).
+	if err := bindPasswdHome(dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
 	if !keepNetwork {
 		// Only a network namespace of this fence's own needs its loopback
 		// raised: under KeepNetwork this is the caller's, and it is up

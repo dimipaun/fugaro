@@ -500,10 +500,11 @@ func TestUpdateRetiresEveryRepoRoot(t *testing.T) {
 // TestUpdateWalkEnrolsTheAdmittedRepo: always-shared AS4. convergeSharedEnrolments
 // no longer asks the retired spec mark, which was false for every installation,
 // so a plain update's walk writes the checkout door's own enrolment for every
-// served repository: the local config entry from the repository's default branch
-// and R12's records (recordCredentialsServiceReady). The rig seeds the entry
-// with a wrong base branch and no record on purpose, so the write is visible —
-// a walk that skipped it, as the old mark made it, leaves the seed untouched.
+// served repository: the local config entry from the repository's default
+// branch. The rig seeds the entry with a wrong base branch on purpose, so the
+// write is visible — a walk that skipped it, as the old mark made it, leaves
+// the seed untouched. The walk also writes neither per-repository served fact
+// (D3932), which the entry pins too.
 func TestUpdateWalkEnrolsTheAdmittedRepo(t *testing.T) {
 	const repo = enrolledRootsSandbox
 	r := newEnrolledRootsRig(t, enrolledRootsOpts{repos: []string{repo}, proxy: true})
@@ -524,8 +525,8 @@ func TestUpdateWalkEnrolsTheAdmittedRepo(t *testing.T) {
 	if !slices.Contains(entry.Workflows, "app") {
 		t.Errorf("%s's entry holds workflows %v, want the default branch's app", repo, entry.Workflows)
 	}
-	if entry.ProviderKeysServed == nil && entry.StageAccountServed == nil {
-		t.Errorf("%s's entry holds no record from recordCredentialsServiceReady, so the walk did not reach the enrolment", repo)
+	if entry.ProviderKeysServed != nil || entry.StageAccountServed != nil {
+		t.Errorf("%s's entry carries a per-repository served fact, want none: the walk writes neither (D3932)", repo)
 	}
 }
 

@@ -15,7 +15,6 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
-	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
@@ -731,7 +730,7 @@ func TestUpdateDoesNotRetireBeforeThePrecondition(t *testing.T) {
 		e, out := stageEngine(t, "", nil)
 		lc := &localcfg.Config{Name: "aurora", GCPProject: "proj-1234", Region: sharedRegion}
 		spec := infra.RepoSpec{Name: "acme/sandbox", Provider: "bitbucket", BitbucketProxied: true}
-		holds, err := e.r.rootRetireHolds(t.Context(), nil, lc, nil, spec, nil, true)
+		holds, err := e.r.rootRetireHolds(t.Context(), nil, lc, spec, nil, true)
 		if err != nil {
 			t.Fatalf("the precondition's read failed: %v", err)
 		}
@@ -947,37 +946,6 @@ func TestRetireHoldsOnANilPolicy(t *testing.T) {
 				t.Errorf("the hold does not name the real cause %q:\n%s", want, out.String())
 			}
 		})
-	}
-}
-
-// TestRetireHoldsAnAccountNoProfileServes: R5. A launch on a shared job picks
-// the job its account maps to, so a repository whose profile serves none of the
-// accounts the repository records would have no job for a run on that account
-// once its own root is gone. The hold names every account left out.
-func TestRetireHoldsAnAccountNoProfileServes(t *testing.T) {
-	e, out := stageEngine(t, "", nil)
-	lc := &localcfg.Config{
-		Name: "aurora", GCPProject: "proj-1234", Region: sharedRegion,
-		BaseImages: map[string]string{config.BaseKind: "us-east5-docker.pkg.dev/proj-1234/fugaro/fugaro-base:1"},
-		Repos:      map[string]localcfg.Repo{"acme/sandbox": {Provider: "bitbucket", ClaudeAccounts: []string{"team-a", "team-b"}}},
-	}
-	spec := infra.RepoSpec{Name: "acme/sandbox", Provider: "bitbucket", BitbucketProxied: true}
-	policy := &projectpolicy.Policy{
-		AllowRepos: []string{"bitbucket/acme/sandbox"},
-		Profiles: map[string]projectpolicy.Profile{
-			projectpolicy.DefaultProfileName: {JobProfile: config.JobProfile{Provider: "bitbucket", ClaudeAccounts: []string{"team-a"}}},
-		},
-	}
-	holds, err := e.r.rootRetireHolds(t.Context(), nil, lc, policy, spec, nil, true)
-	if err != nil {
-		t.Fatalf("the precondition's read failed: %v", err)
-	}
-	if holds {
-		t.Fatalf("the retirement went ahead although profile %s serves no job for team-b", projectpolicy.DefaultProfileName)
-	}
-	want := "note: acme/sandbox's own root is not retired here: its shared jobs serve no account named team-b; a later update retires it once that holds"
-	if !strings.Contains(out.String(), want) {
-		t.Errorf("the hold does not name the account left out %q:\n%s", want, out.String())
 	}
 }
 

@@ -18,10 +18,15 @@
     {
       "if": { "not": { "required": ["gcp_project"] } },
       "then": { "required": ["git", "workflows"], "properties": { "git": { "required": ["provider"] } } }
+    },
+    {
+      "if": { "required": ["version"], "properties": { "version": { "const": 2 } } },
+      "then": { "properties": { "workflows": { "additionalProperties": { "properties": { "commands": { "$ref": "#/$defs/commandsV2" } } } } } },
+      "else": { "properties": { "workflows": { "additionalProperties": { "properties": { "commands": { "$ref": "#/$defs/commandsV1" } } } } } }
     }
   ],
   "properties": {
-    "version": { "enum": [1], "description": "The fugaro.yaml version. The CLI reads it before every other key and lifts a file an older release wrote to the version this release reads, in memory (D3422); the enum is the list of versions this release supports. A file above it needs a newer fugaro (`brew upgrade`), and one below it is a file no release supports any more." },
+    "version": { "enum": [1, 2], "description": "The fugaro.yaml version. The CLI reads it before every other key and lifts a file an older release wrote to the version this release reads, in memory (D3422); the enum is the list of versions this release supports. Version 1 writes each of a workflow's six commands as a string; version 2 writes them as lists of lines (R2). A file above it needs a newer fugaro (`brew upgrade`), and one below it is a file no release supports any more." },
     "project": { "type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$", "description": "The Fugaro project this repository belongs to." },
     "gcp_project": { "type": "string", "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$", "description": "The GCP project ID of the installation. Optional; the trust anchor that lets a teammate use the installation without running fugaro update (written by fugaro update). Never guessed from the project name." },
     "profile": { "type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$", "description": "The project layer's profile of the implicit workflow \"default\", for a file with no workflows: (docs/project-layer.md). Absent: the project's default_profile. Needs fugaro 0.6.0." },
@@ -249,6 +254,60 @@
     }
   },
   "$defs": {
+    "commandsV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "dependentRequired": { "fix": ["lint"] },
+      "description": "A version-1 workflow's commands: each of the six is one string. A version-2 file writes them as lists of lines instead (R2), and the version the document carries decides which shape is read.",
+      "properties": {
+        "build": { "type": "string", "minLength": 1 },
+        "test": { "type": "string", "minLength": 1 },
+        "lint": { "type": "string", "minLength": 1, "description": "The check step's gate command (build | test | lint)." },
+        "fix": { "type": "string", "minLength": 1, "description": "The check step's autofix command; needs lint, since the gate runs fix, then lint." },
+        "render": { "type": "string", "minLength": 1, "description": "A mode: artifact recipe's render command: repository text, run once, in the checkout, as the agent's user (docs/artifact-runs/spec.md §3). Absent, no recipe with a render step may run against this workflow." },
+        "probe": { "type": "string", "minLength": 1, "description": "The artifact recipe's optional check on what it rendered: one command, given the outputs directory and the names in its environment. Absent, the recipe's outputs.probe must be none." },
+        "rerun_failed": { "$ref": "#/$defs/rerunFailed" },
+        "reports": { "$ref": "#/$defs/reportGlobs" }
+      }
+    },
+    "commandsV2": {
+      "type": "object",
+      "additionalProperties": false,
+      "dependentRequired": { "fix": ["lint"] },
+      "description": "A version-2 workflow's commands: each of the six is a list of lines, run in sequence and stopping at the first that fails, a single command being a one-item list (R1, R2). build and test need at least one line; on lint, fix, render and probe an empty list clears a command the profile set (D3954). A string is refused, and the one-line fix is `build: make` → `build: [make]`.",
+      "properties": {
+        "build": { "$ref": "#/$defs/commandListRequired" },
+        "test": { "$ref": "#/$defs/commandListRequired" },
+        "lint": { "$ref": "#/$defs/commandListOptional", "description": "The check step's gate command (build | test | lint); an empty list clears it." },
+        "fix": { "$ref": "#/$defs/commandListOptional", "description": "The check step's autofix command; needs lint, since the gate runs fix, then lint. An empty list clears it." },
+        "render": { "$ref": "#/$defs/commandListOptional", "description": "A mode: artifact recipe's render command: repository text, run once, in the checkout, as the agent's user (docs/artifact-runs/spec.md §3). Absent, or an empty list, means no recipe with a render step may run against this workflow." },
+        "probe": { "$ref": "#/$defs/commandListOptional", "description": "The artifact recipe's optional check on what it rendered: one command, given the outputs directory and the names in its environment. Absent, or an empty list, means the recipe's outputs.probe must be none." },
+        "rerun_failed": { "$ref": "#/$defs/rerunFailed" },
+        "reports": { "$ref": "#/$defs/reportGlobs" }
+      }
+    },
+    "commandListRequired": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "The lines of a build or test command (R2): at least one, each non-empty. An item is shell text and may span lines (D3952)."
+    },
+    "commandListOptional": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "The lines of an optional command (R2), each non-empty; the list may be empty, which clears a command the profile set (D3954). An item is shell text and may span lines (D3952)."
+    },
+    "rerunFailed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command", "each"],
+      "description": "The gate's re-run of only the failed tests. Its command stays a string, in either version: it is a prefix each {id} is appended to, not a sequence.",
+      "properties": {
+        "command": { "type": "string", "minLength": 1 },
+        "each": { "type": "string", "pattern": "\\{id\\}" }
+      }
+    },
+    "reportGlobs": { "type": "array", "items": { "type": "string" } },
     "level": {
       "type": "object",
       "additionalProperties": false,
@@ -419,27 +478,7 @@
           }
         },
         "commands": {
-          "type": "object",
-          "additionalProperties": false,
-          "dependentRequired": { "fix": ["lint"] },
-          "properties": {
-            "build": { "type": "string", "minLength": 1 },
-            "test": { "type": "string", "minLength": 1 },
-            "lint": { "type": "string", "minLength": 1, "description": "The check step's gate command (build | test | lint)." },
-            "fix": { "type": "string", "minLength": 1, "description": "The check step's autofix command; needs lint, since the gate runs fix, then lint." },
-            "render": { "type": "string", "minLength": 1, "description": "A mode: artifact recipe's render command: repository text, run once, in the checkout, as the agent's user (docs/artifact-runs/spec.md §3). Absent, no recipe with a render step may run against this workflow." },
-            "probe": { "type": "string", "minLength": 1, "description": "The artifact recipe's optional check on what it rendered: one command, given the outputs directory and the names in its environment. Absent, the recipe's outputs.probe must be none." },
-            "rerun_failed": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["command", "each"],
-              "properties": {
-                "command": { "type": "string", "minLength": 1 },
-                "each": { "type": "string", "pattern": "\\{id\\}" }
-              }
-            },
-            "reports": { "type": "array", "items": { "type": "string" } }
-          }
+          "description": "A workflow's commands. Their shape is the file's version: version 1 writes each as a string, version 2 as a list of lines (R2). The document-level version rule the root allOf carries reads one shape or the other; this base accepts both so that rule is what decides."
         },
         "cache": {
           "type": "array",

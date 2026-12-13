@@ -915,6 +915,9 @@
         "image_catalog.entries.*.description": {
           "default": "unset = none"
         },
+        "image_catalog.entries.*.egress": {
+          "default": "unset = none: fenced commands reach no registry"
+        },
         "image_catalog.entries.*.name": {
           "default": "unset = none"
         },
@@ -1671,9 +1674,6 @@
         },
         "repos.*.base_branch": {
           "default": "unset = the project's base_branch"
-        },
-        "repos.*.claude_accounts": {
-          "default": "unset = nobody: the repository's runs are served by the accounts the profiles of its jobs name"
         },
         "repos.*.github_app_id": {
           "default": "unset = none"

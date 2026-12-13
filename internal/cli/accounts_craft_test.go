@@ -8,23 +8,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/settings"
 )
 
-// This file is A2's own half: the three grants only a person may write — a
-// craft's access, an escalation grade's access and a repository's own
-// claude_accounts — and the two removal records beside them
-// (docs/config-ownership/implementation-plan.md, A2; D2613, D2617, F22).
+// This file is A2's own half: the grants only a person may write — a craft's
+// access and an escalation grade's access — and the two removal records beside
+// them (docs/config-ownership/implementation-plan.md, A2; D2613, D2617, F22).
 
-// accountsCraftExtra is the fixture the three commands are read off: two
-// accounts with the credentials behind them, a craft that names one of them, and
-// one repository that states its provider — the entry a repository's own
-// accounts list lives in (docs/project-claude-accounts.md §3). The craft carries
-// a model as well, so a write that should have left it alone has something to
-// leave alone.
+// accountsCraftExtra is the fixture the commands are read off: two accounts with
+// the credentials behind them and a craft that names one of them. The craft
+// carries a model as well, so a write that should have left it alone has
+// something to leave alone.
 const accountsCraftExtra = `
 claude_accounts:
   team-a:
@@ -42,9 +38,6 @@ crafts:
   coder:
     model: deepseek-v4-1
     access: team-a
-repos:
-  owner/repo-a:
-    provider: github
 `
 
 // accountsCraftHome is that fixture: project aurora in a config home of its own,
@@ -145,82 +138,6 @@ func TestGradeAccessIsRetired(t *testing.T) {
 				t.Errorf("the refused write changed the file:\n%s", got)
 			}
 		})
-	}
-}
-
-// TestRepoClaudeAccountsAdd is the third grant: `fugaro accounts repo add REPO
-// ACCOUNT` adds the account to repos.<REPO>.claude_accounts, the list a
-// repository's own runs are served by for the repositories no profile's job
-// serves (docs/project-claude-accounts.md §3).
-func TestRepoClaudeAccountsAdd(t *testing.T) {
-	path := accountsCraftHome(t, "")
-
-	out, _, err := execute(t, "accounts", "repo", "add", "owner/repo-a", "team-a")
-	if err != nil {
-		t.Fatalf("accounts repo add: %v\n%s", err, out)
-	}
-	lc := accountsCraftLocal(t, path)
-	if got := lc.Repos["owner/repo-a"].ClaudeAccounts; len(got) != 1 || got[0] != "team-a" {
-		t.Errorf("repos.owner/repo-a.claude_accounts = %v, want the account the command named", got)
-	}
-	if !strings.Contains(out, "repos.owner/repo-a.claude_accounts gains it") {
-		t.Errorf("the sentence does not name the list it wrote:\n%s", out)
-	}
-	// The write is a widening one and the entry is provider-qualified: what the
-	// command prints says what the repository's runs may now spend.
-	if !strings.Contains(out, "admits runs of that repository to an account's token") {
-		t.Errorf("a widening write does not say what it widens:\n%s", out)
-	}
-	// The list is additive, and a second run for the account already there
-	// changes nothing.
-	before := readFileString(t, path)
-	if out, _, err := execute(t, "accounts", "repo", "add", "owner/repo-a", "team-a"); err != nil {
-		t.Fatalf("accounts repo add for the account already listed: %v\n%s", err, out)
-	} else if !strings.Contains(out, "already names team-a") {
-		t.Errorf("the second run does not say the list already names the account:\n%s", out)
-	}
-	if got := readFileString(t, path); got != before {
-		t.Errorf("the second run rewrote the file:\n%s", got)
-	}
-	// The axis's own non-account values are admitted without a declaration, the
-	// way config.ValidClaudeAccountRef treats them: a project's Anthropic key and
-	// its provider key name no account this config could declare, so the refusal
-	// for an undeclared name — which sends the owner to `fugaro accounts add` —
-	// would name a declaration no command of this release can write for them.
-	for _, account := range []string{config.AnthropicKeyAccount, config.ProviderKeyAccount} {
-		out, _, err := execute(t, "accounts", "repo", "add", "owner/repo-a", account)
-		if err != nil {
-			t.Fatalf("accounts repo add %s: %v\n%s", account, err, out)
-		}
-		if got := accountsCraftLocal(t, path).Repos["owner/repo-a"].ClaudeAccounts; !slices.Contains(got, account) {
-			t.Errorf("repos.owner/repo-a.claude_accounts = %v, want %s added: the axis's own values are not accounts the config declares", got, account)
-		}
-	}
-}
-
-// TestRepoAddRefusesAnUnknownAccountNamingTheKnown is the one refusal of the
-// three grants that survives MG4, and it is the repository's: a name no layer of
-// this installation declares is a grant that resolves to no credential — every
-// run of that repository would be refused at its next call rather than at this
-// write — so the write is refused before the file is touched and what it prints
-// is what the installation does define, so the person has something to type
-// instead. The two access grants are refused a sentence earlier, whatever name
-// they are given (TestCraftAccessIsRetired, TestGradeAccessIsRetired).
-func TestRepoAddRefusesAnUnknownAccountNamingTheKnown(t *testing.T) {
-	path := accountsCraftHome(t, "")
-	before := readFileString(t, path)
-
-	_, _, err := execute(t, "accounts", "repo", "add", "owner/repo-a", "team-c")
-	if err == nil {
-		t.Fatal("a repository was admitted to an account this installation defines nowhere")
-	}
-	for _, want := range []string{"team-c", "team-a", "team-b", "`fugaro accounts add team-c`"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-	if got := readFileString(t, path); got != before {
-		t.Errorf("the refused write changed the file:\n%s", got)
 	}
 }
 
@@ -433,43 +350,9 @@ func TestAccountsCraftReadsNoStdin(t *testing.T) {
 			t.Errorf("the local config changed with stdin closed:\n%s", got)
 		}
 	})
-
-	t.Run("repo add", func(t *testing.T) {
-		path := accountsCraftHome(t, "")
-		out, _, err := accountsPoolClosedStdin(t, "accounts", "repo", "add", "owner/repo-a", "team-b")
-		if err != nil {
-			t.Fatalf("accounts repo add with stdin closed: %v\n%s", err, out)
-		}
-		if got := accountsCraftLocal(t, path).Repos["owner/repo-a"].ClaudeAccounts; len(got) != 1 || got[0] != "team-b" {
-			t.Errorf("repos.owner/repo-a.claude_accounts = %v after the run, want the write to have landed with stdin closed", got)
-		}
-	})
 }
 
-// TestRepoAddRefusedInAnAgentSession is D2617's answer for the one grant of the
-// three that survives MG4: a repository's accounts list decides which account's
-// token that repository's runs may spend, so a coding agent's session writes it
-// not at all. The run is made in a session a marker names, and it is the local
-// config's own document — so the refusal is the marker fence whatever the edit
-// says, and the Typed flag the edit carries is what the sentence on the output
-// pins (TypedWhy's widening line) rather than what refuses the run.
-func TestRepoAddRefusedInAnAgentSession(t *testing.T) {
-	for _, marker := range agentenv.Markers {
-		t.Run(marker, func(t *testing.T) {
-			t.Run("repo add", func(t *testing.T) {
-				path := accountsCraftHome(t, "")
-				before := readFileString(t, path)
-				t.Setenv(marker, "1")
-
-				out, _, err := execute(t, "accounts", "repo", "add", "owner/repo-a", "team-a")
-				assertAccessWriteRefused(t, err, out, marker, path, before,
-					"fugaro accounts repo add owner/repo-a team-a")
-			})
-		})
-	}
-}
-
-// assertAccessWriteRefused is the three grants' one refusal read the same way:
+// assertAccessWriteRefused is a widening write's one refusal read the same way:
 // the run failed as a user error, the file is byte-identical, the refusal names
 // the marker that makes the session one and prints the command to run at the
 // owner's own terminal, and the diff of what was refused is on the command's own
@@ -497,12 +380,11 @@ func assertAccessWriteRefused(t *testing.T, err error, out, marker, path, before
 }
 
 // TestCraftWritesRefuseAForeignLayerNamingTheRight is the resolver's own refusal
-// (T3, contract §6) on the two writes of this family that still resolve a layer:
-// a craft's block and a repository's own accounts list are the installation's own
-// config and have no other layer, so each refuses the layer its key does not have
-// by naming the ones it does, and the file is left alone. The grade's two layers
-// are not read here any more: that command refuses its retired key before it
-// resolves anything (MG4).
+// (T3, contract §6) on the write of this family that still resolves a layer: a
+// craft's block is the installation's own config and has no other layer, so it
+// refuses the layer its key does not have by naming the ones it does, and the
+// file is left alone. The grade's two layers are not read here any more: that
+// command refuses its retired key before it resolves anything (MG4).
 func TestCraftWritesRefuseAForeignLayerNamingTheRight(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -511,7 +393,6 @@ func TestCraftWritesRefuseAForeignLayerNamingTheRight(t *testing.T) {
 		has   []string
 	}{
 		{"craft rm", []string{"accounts", "craft", "rm", "coder"}, "repo", []string{"local"}},
-		{"repo add", []string{"accounts", "repo", "add", "owner/repo-a", "team-a"}, "project", []string{"local"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := accountsCraftHome(t, "")
@@ -554,7 +435,6 @@ func TestAccountsCraftWritersRegisterTheirKeys(t *testing.T) {
 		{"node_removals.craft_credentials", "fugaro accounts rm", settings.StoreLocal, true, "accounts rm <value>"},
 		{"model_grades.strong.access", "fugaro routing set", settings.StoreLocal, true, "routing set <pattern> <source>"},
 		{"layer.defaults.model_grades.strongest.access", "fugaro routing set", settings.StoreLocal, true, "routing set <pattern> <source>"},
-		{"repos.owner/repo-a.claude_accounts", "fugaro accounts repo add", settings.StoreLocal, true, "accounts repo add owner/repo-a <value>"},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			w, ok := settings.WriterOf(tc.key)
@@ -582,7 +462,7 @@ func TestAccountsCraftWritersRegisterTheirKeys(t *testing.T) {
 	// admission is served out of the `accounts` block the publish derives from
 	// that list — so a hook reading the store alone, which is `local` for all of
 	// them, would run no stage and the write would reach no run (D2615).
-	for _, key := range []string{"crafts.coder.access", "repos.owner/repo-a.claude_accounts", "node_removals.crafts", "node_removals.craft_credentials"} {
+	for _, key := range []string{"crafts.coder.access", "node_removals.crafts", "node_removals.craft_credentials"} {
 		w, ok := settings.WriterOf(key)
 		if !ok || !w.Node {
 			t.Errorf("%s: %+v (found %v), want a writer that states the node serves it (D2615)", key, w, ok)
