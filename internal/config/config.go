@@ -542,10 +542,10 @@ type Followup struct {
 	// Trusted are the account IDs whose PR comments a follow-up acts on:
 	// on GitHub the numeric user ID, on Bitbucket the account_id. Both
 	// survive a rename, unlike a login or a nickname.
-	Trusted []string `yaml:"trusted"`
+	Trusted []string `yaml:"trusted" json:"trusted"`
 	// AllowPublic lets a follow-up run on a public repository, where
 	// anyone can comment.
-	AllowPublic bool `yaml:"allow_public"`
+	AllowPublic bool `yaml:"allow_public" json:"allow_public"`
 }
 
 // GitAuthorFugaro and GitAuthorLauncher are the two values git.author may

@@ -790,6 +790,41 @@ func validateFollowup(provider string, f Followup) []Problem {
 	return ps
 }
 
+// ValidFollowupID reports whether id is a trusted-account ID in a form some
+// provider accepts: GitHub's numeric user ID or Bitbucket's account_id. A
+// project-wide trusted list is written without a provider in hand — one list
+// serves every repository of the installation — so an entry is held only to
+// "valid somewhere", and the runner keeps the entries matching the
+// repository's own provider (R2).
+func ValidFollowupID(id string) bool {
+	return githubUserIDRE.MatchString(id) || bitbucketIDRE.MatchString(id)
+}
+
+// ValidateFollowupIDs reports the problems of a trusted list written without a
+// provider in hand, each at p+"[i]": every entry must pass ValidFollowupID and
+// no ID may be listed twice. The refusal names both formats, because which one
+// applies is the repository's provider's answer and the list is written before
+// it is known (R2). It is the one rule the local config's loader and the
+// policy node's decoder share, so a value the owner writes and the value a run
+// reads cannot disagree about what an entry is.
+func ValidateFollowupIDs(p string, ids []string) []Problem {
+	var ps []Problem
+	seen := map[string]bool{}
+	for i, id := range ids {
+		at := fmt.Sprintf("%s[%d]", p, i)
+		switch {
+		case strings.TrimSpace(id) == "":
+			ps = append(ps, Problem{Path: at, Message: "must not be empty"})
+		case seen[id]:
+			ps = append(ps, Problem{Path: at, Message: fmt.Sprintf("%q is listed twice", id)})
+		case !ValidFollowupID(id):
+			ps = append(ps, Problem{Path: at, Message: fmt.Sprintf("%q is not an account ID: write a GitHub numeric user ID (1 to 20 digits, no leading zero) or a Bitbucket account_id (such as 557058:00000000-0000-0000-0000-000000000001, or 24 hex digits)", id)})
+		}
+		seen[id] = true
+	}
+	return ps
+}
+
 // checkDockerfile reports a workflow's repository Dockerfile if it is
 // missing or breaks the derived-image contract (LintDockerfile).
 func checkDockerfile(p, root string, w Workflow) []Problem {

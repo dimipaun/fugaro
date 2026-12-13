@@ -585,6 +585,39 @@ func TestFollowupBitbucketUpperCaseHint(t *testing.T) {
 	}
 }
 
+// TestValidFollowupIDEitherProvider: a project-wide trusted list is written
+// without a provider in hand, so an entry is valid when either provider's form
+// accepts it — GitHub's numeric user ID or Bitbucket's account_id (R2) — and
+// the runner keeps the entries matching the repository's own provider. The two
+// forms never overlap (GitHub stops at 20 digits, Bitbucket's 24 hex digits are
+// longer), so "valid for either" is a sound rule.
+func TestValidFollowupIDEitherProvider(t *testing.T) {
+	for _, id := range []string{
+		"1",
+		"12345678901234567890",
+		"557058:00000000-0000-0000-0000-000000000001",
+		"5b10ac8d82e05b22cc7d4ef5",
+	} {
+		if !ValidFollowupID(id) {
+			t.Errorf("ValidFollowupID(%q) = false, want true", id)
+		}
+	}
+	for _, id := range []string{
+		"",
+		"octocat",
+		"0",
+		"01234567",
+		"123456789012345678901",
+		"00000000-0000-0000-0000-000000000001",
+		"5B10AC8D82E05B22CC7D4EF5",
+		"557058:00000000-0000-0000-0000-00000000000G",
+	} {
+		if ValidFollowupID(id) {
+			t.Errorf("ValidFollowupID(%q) = true, want false", id)
+		}
+	}
+}
+
 func TestProjectRequired(t *testing.T) {
 	data, err := os.ReadFile("../../testdata/config/invalid/project-missing.yaml")
 	if err != nil {
