@@ -611,6 +611,9 @@ const (
 	// daemon's guardrails.
 	docEscalation = "docs/outer-loop-escalation/implementation-plan.md"
 	docImages     = "docs/project-image-catalog/spec.md"
+	// docFenceEgress is the fence work's spec, which states the catalog
+	// entry's egress key and what a fenced command reaches through it (R1).
+	docFenceEgress = "docs/fence-egress/spec.md"
 	// docJobModel is the job-model work's plan rather than its spec, for
 	// docEscalation's reason: the spec is the design of that migration and the
 	// plan is where the per-workflow image map it writes is defined (IM7).
@@ -700,9 +703,6 @@ const (
 	// the rows point at the plan for docOrchestrator's reason: a document of
 	// the carriers' own would take the rows over.
 	docConfigOwnership = "docs/config-ownership/implementation-plan.md"
-	// docAccounts is the account document, which states the repository-level
-	// source beside the block and the profiles' lists it unions with.
-	docAccounts = "docs/project-claude-accounts.md"
 	// docMobileAuth is the document that states the declared allowlist: D231
 	// of the mobile work's reconciliation decides where the declaration lives,
 	// what the publish seeds from it and what it must never re-add, and the
@@ -1443,6 +1443,14 @@ var localRows = []Row{
 	// entry and its path carries a `*`, so the generic write refuses it twice
 	// over (settings_set.go) and the family is the command that writes it.
 	loc("image_catalog.entries.*.services", "none: the run starts no backing service", "project", docImages),
+	// The registry hosts a fenced command may reach are the services row's
+	// neighbour and the same kind of image policy: the fence cuts the network,
+	// and this list is the narrow way back out to a package registry (R1 of
+	// docs/fence-egress). The owner is the `project` family, as the services
+	// row is, because the leaf belongs to a catalog entry and its path carries
+	// a `*`, so the generic write refuses it and the family is the command that
+	// writes it.
+	loc("image_catalog.entries.*.egress", "none: fenced commands reach no registry", "project", docFenceEgress),
 	// The leak-scan allowance list is the catalog's own policy one step to the
 	// side (issue #5146): the paths a build's secret scan excuses a finding at,
 	// each naming the scan rule it applies to, so it is written beside the
@@ -1745,17 +1753,6 @@ var localRows = []Row{
 	// is not a person's setting at all — a
 	// run records what it read and applied (this file's row comments) — so the
 	// generic path's refusal is the right answer for them.
-	// The repository's own account list, beside the keys of the entry it sits
-	// in but not of their kind: it is the half of an account's admission that
-	// keeps a repository whose runs are not on a profile job served
-	// (docs/project-claude-accounts.md §3), so it is local-only, and it is
-	// stripped from the published copy of this map besides
-	// (localcfg.withoutRepoLocalKeys, internal/cli/sharedcfg.go's refusal on
-	// the key). The owner is the accounts family: `fugaro accounts repo add`
-	// adds to the list and `accounts rm` clears a name with the declaration it
-	// names, and neither is a `settings set` path — which is what the read's
-	// owner column may say rather than a bare command.
-	locLocal("repos.*.claude_accounts", "nobody: the repository's runs are served by the accounts the profiles of its jobs name", "accounts", docAccounts),
 	loc("repos.*.provider", "none", "settings set", docSetup),
 	loc("repos.*.base_branch", "the project's base_branch", "settings set", docSetup),
 	loc("repos.*.workflows", "every workflow the repository defines", "settings set", docSetup),

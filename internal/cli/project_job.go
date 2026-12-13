@@ -1534,11 +1534,11 @@ func projectJobAccount(name string) string {
 // can be without it and no run can decline it — and every run of that job
 // therefore holds it: the account is the blast radius of a hostile run
 // (design §6.1). The list of repositories whose runs may use that token is the
-// published policy's accounts.<name>.allow_repos, derived at publish from the
-// account's own allow_data_to in the project's local config (DeriveAccounts),
-// and it is the rule the runner re-checks at run start: this is the same
-// comparison, on the same list, made where the job is chosen rather than only
-// where the run starts.
+// account's own record, read through Account.Reach(): the account's own
+// allow_data_to where the published node carries it, else the allow_repos mirror
+// it was derived from (D3800, D3801; DeriveAccounts), and it is the rule the
+// runner re-checks at run start: this is the same comparison, on the same list,
+// made where the job is chosen rather than only where the run starts.
 //
 // The question is the *job's* token account, not the run's own selection: the
 // profile's no-account job holds the default account's token whenever the
@@ -1564,18 +1564,18 @@ func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, ac
 	if tokenAccount == config.DefaultClaudeAccount {
 		source = "project_secrets." + secret + ".allow_data_to"
 	}
-	held := fmt.Sprintf("this launch would run %s on the shared project job %s, which is the job of the Claude account %q: that job's container holds the account's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) for every run of it, so the token is held by runs this repository's fugaro.yaml never chose, and accounts.%s.allow_repos — the list of repositories the token may be used by — is what bounds them",
+	held := fmt.Sprintf("this launch would run %s on the shared project job %s, which is the job of the Claude account %q: that job's container holds the account's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) for every run of it, so the token is held by runs this repository's fugaro.yaml never chose, and accounts.%s.allow_data_to — the list of repositories the token may be used by — is what bounds them",
 		canonical, job, tokenAccount, secret, tokenAccount)
 	acct, ok := p.Accounts[tokenAccount]
 	if !ok {
 		return userErr("%s. The published policy has no accounts.%s entry, so there is no such list and nothing bounds which repositories may use the token this job holds. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. The project's owner publishes the block with `fugaro project policy publish`, from a local config whose profiles.%s.claude_accounts names the account",
 			held, tokenAccount, profile)
 	}
-	if projectpolicy.AdmitRepo(acct.AllowRepos, canonical) {
+	if projectpolicy.AdmitRepo(acct.Reach(), canonical) {
 		return nil
 	}
-	return userErr("%s. This repository is not on it: accounts.%s.allow_repos is %s, and %s is not one of them. The block is derived at publish from %s in the project's local config, so the fix is the project's owner's: add this repository there and publish the policy again, or run it on a profile whose account covers it. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called",
-		held, tokenAccount, strings.Join(acct.AllowRepos, ", "), canonical, source)
+	return userErr("%s. This repository is not on the account's allow_data_to: accounts.%s.allow_data_to is %s, and %s is not one of them. The block is derived at publish from %s in the project's local config, so the fix is the project's owner's: add this repository there and publish the policy again, or run it on a profile whose account covers it. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called",
+		held, tokenAccount, strings.Join(acct.Reach(), ", "), canonical, source)
 }
 
 // projectJobAgentAuth resolved the credential a launch on a shared project job

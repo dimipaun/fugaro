@@ -7,7 +7,7 @@
     ],
     "total": 1
   },
-  "config_sha256": "08c13aa78ed56ad718ca8279b9405f4eb145f9753a085e7795fdfb29db44abce",
+  "config_sha256": "4ed5733ae1dc17bd77df99ce9e5ca771e7bf561ab5af81255be480029dfefa40",
   "cost": {
     "compute_estimated": false,
     "compute_usd": 0,

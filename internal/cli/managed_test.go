@@ -930,6 +930,10 @@ var propertyAgentSites = map[string]string{
 	// too, where the stage is needs-you and leaves its commands, so the skip is
 	// the marker's and not a stage that never stops.
 	"initsecrets.go checkList": "TestUpdateNeverAsksAnAgentOrJSON",
+	// The history image's copy before the installation apply writes a registry,
+	// so a coding agent's session never reaches it: the images stage asks or
+	// refuses there, and this site only leaves what that stage would.
+	"init_images.go copyHistoryFirst": "TestUpdateEarlyHistoryCopyRunsOnlyWhereTheImagesStageWouldCopy",
 }
 
 // The policy tail (init_policy_migrate.go policyMigrationConfirm) is not in
@@ -948,7 +952,7 @@ var outsideAgentSites = map[string]string{
 	"init.go refuseCoordinatorUnattended": "OUTSIDE: the marker is admitted (D3425) — a coding agent's session is read here and passes, so no marker refusal is left to drive. What the site refuses is a run with no terminal at all, marker or not, which is the flag's own requirement rather than a confirmation (the --coordinator opt-in; checkCoordinator's own arms refuse --yes beside it, and its steps confirm through ask, covered)",
 	"init.go publishSharedConfig":         "OUTSIDE: the shared-config publish after the local config is written; not a confirmation, it skips with a note under a marker",
 	"initsecrets.go Check":                "OUTSIDE: the wording of the secrets stage's detail, and the skip a coding agent's session is answered with (D3425), which TestAgentSecretsStageSkipsWithLine drives on this door; whether it prompts is canPrompt (an inline site)",
-	"initsecrets.go bundleHoldsGit":       "OUTSIDE: answers true under a marker without reading the bundle, so a session reads no bundle value and reports no git name missing (G23b); the read itself is retireGitCopies's, held by TestUpdateGitRetireFence",
+	"initsecrets.go gitInBundle":          "OUTSIDE: the read is fenced before anything is read; under a marker it answers unknown with its cause, never stored or missing, and the stage says so once; the delete is retireGitCopies's, held by TestUpdateGitRetireFence",
 	"init_stages.go moveCredentialsImage": "OUTSIDE: unreachable under a marker through the loop — the credentials-service stage's own skip answers first (newCredentialsStage, in propertyAgentSites) and the loop never runs a stage it skipped, so this is the second of the two guards and no test drives it under one. It stays because what it guards is the resolve (cosign and the registry on the operator's ADC) and the tfvars write after it, which a session must not do even if a caller reaches the method by another route",
 	"init_repo_gate.go convergeOptIn":     "OUTSIDE: the wording of the repository gate's detail — it says whether --yes is named as a way in; whether the run may onboard at all is authState/onboardCovered (inline sites)",
 }

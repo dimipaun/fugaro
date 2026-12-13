@@ -529,6 +529,15 @@ func TestUpdateConvergesFromThePreviousRelease(t *testing.T) {
 	t.Run("the node the previous release publishes", func(t *testing.T) {
 		converge(t, v7Node(), []string{"policy-rules-skew", "repo-plugin-pin"})
 	})
+	// The node the release immediately before this one publishes: version 13,
+	// whose step to 14 is shape-free — version 14 widens an account's reach
+	// grammar rather than adding a member (D3935) — so the policy stage carries it
+	// in place and the node it leaves is this binary's own.
+	t.Run("the node the release immediately before this one publishes", func(t *testing.T) {
+		node := currentNode()
+		node["version"] = 13
+		converge(t, node, []string{"policy-rules-skew", "repo-plugin-pin"})
+	})
 	// The node two releases back: version 4, whose step to 5 is not shape-free
 	// (it marks every ownerless pool legacy-open), so the reader refuses it
 	// until the same run's policy stage has carried it through both steps.

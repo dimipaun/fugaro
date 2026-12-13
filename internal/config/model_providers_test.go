@@ -268,6 +268,10 @@ func TestProviderPolicySaysWhyTheCatalogRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The shipped file now gives qwen a ZDR endpoint; this test needs a model with none.
+	qe := cat.Models["qwen/qwen3.8-flash"]
+	qe.ZDR, qe.ZDREndpoints = nil, 0
+	cat.Models["qwen/qwen3.8-flash"] = qe
 	ps := providers(func(p *ModelProvider) { p.Models = []string{"qwen/*"} })
 	tbl := mustTable(t, ps, nil, cat)
 	got := problemsText(CheckProviderPolicy(Agent{Model: "qwen/qwen3.8-flash"}, nil, "dimipaun/fugaro", ps, tbl))
