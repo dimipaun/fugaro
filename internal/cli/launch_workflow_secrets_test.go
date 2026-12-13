@@ -188,7 +188,7 @@ func seedOtherPR7(t *testing.T, f *cloudFixture) {
 		t.Fatal(err)
 	}
 	defer b.Close()
-	id := "20261008-090000-aaaa"
+	id := wallRunIDAt(0, "090000", "aaaa") // run --pr's window is the wall clock's (runid_test.go)
 	s := runstore.Open(b, mustSlug("github", launchSecretRepo), id)
 	spec := &task.Spec{Version: 1, RunID: id, Repo: launchSecretRepo, Ref: "main", Workflow: "svc", Task: "x", RequestedBy: "someone@example.com"}
 	if err := s.CreateTask(ctx, spec); err != nil {
