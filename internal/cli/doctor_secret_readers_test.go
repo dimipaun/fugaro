@@ -12,6 +12,7 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/testutil"
@@ -148,13 +149,12 @@ func readerWarningAbout(t *testing.T, o doctorOutput, want string) doctorCheck {
 
 // TestDoctorSecretReadersAcceptsFugaroAccounts: the sweep exists to name a
 // member Fugaro did not create, so every class it does create is silent — the
-// job account of a repository the local config lists, and a managed account on
-// a container of a managed plan. The owner line is the only thing left to say,
-// and it names them once (F3).
+// one shared profile job account every run goes out on (J5d), and a managed
+// account on a container of a managed plan. The owner line is the only thing
+// left to say, and it names them once (F3).
 func TestDoctorSecretReadersAcceptsFugaroAccounts(t *testing.T) {
 	r := newSecretReadersRig(t)
-	slug := mustSlug("github", "acme/app")
-	jobAccount := gcp.ServiceAccountID(slug, "app") + "@proj-1234.iam.gserviceaccount.com"
+	jobAccount := identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"
 	r.sm.SetPolicy(r.secretID, []gcpfake.Binding{{Role: gcp.SecretAccessorRole, Members: []string{"serviceAccount:" + jobAccount}}})
 	managed := tf.ManagedPrefix + "acme-secret"
 	r.sm.Seed(managed, map[string]string{gcp.LabelSecret: "acme-secret"}, []byte("managed-value"))
@@ -265,7 +265,7 @@ func TestDoctorSecretReadersFlagsProjectLevelAccess(t *testing.T) {
 	r.iam.SetRolePermissions("projects/proj-1234/roles/secret-rotator", versionsAccess)
 	r.iam.AddRole("proj-1234", "secret-lister", "Secret lister", false)
 	r.iam.SetRolePermissions("projects/proj-1234/roles/secret-lister", "secretmanager.versions.list")
-	ours := "serviceAccount:" + gcp.ServiceAccountID(mustSlug("github", "acme/app"), "app") + "@proj-1234.iam.gserviceaccount.com"
+	ours := "serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"
 	r.crm.SetPolicy("proj-1234",
 		gcpfake.Binding{Role: "roles/owner", Members: []string{"user:owner@example.com"}},
 		gcpfake.Binding{Role: gcp.SecretAccessorRole, Members: []string{

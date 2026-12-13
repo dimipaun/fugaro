@@ -20,6 +20,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -2667,9 +2668,12 @@ func TestDoctorFlagsExtraProjectSecretAccessor(t *testing.T) {
 	t.Cleanup(func() { selfCommand = old })
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-	oldSA := gcp.ServiceAccountID(mustSlug("github", "acme/old"), "app")
+	// The one shared profile job account every run goes out on (J5d): a grant
+	// on it is a grant to each repository the installation serves, so acme/old
+	// — which the name's allow_data_to no longer lists — reads the container
+	// through it.
 	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor",
-		Members: []string{"serviceAccount:" + oldSA + "@proj-1234.iam.gserviceaccount.com"}}})
+		Members: []string{"serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"}}})
 
 	out, _, err := execute(t, "doctor", "--json")
 	if err != nil {
@@ -2697,21 +2701,19 @@ func TestDoctorFlagsExtraProjectSecretAccessor(t *testing.T) {
 	}
 }
 
-// TestDoctorNoExtraAccessorWhenTheRepoIsAllowed: the repository the policy
-// grants is the one the allow-list names. Nothing to say -- and an old
-// repository build account's grant, which no repository has any more (D3815),
-// is of something that is not ours and attributes to no repository.
+// TestDoctorNoExtraAccessorWhenTheRepoIsAllowed: the repository the shared
+// account's grant reaches and the allow-list admits is not named, whatever
+// else the policy binds. A retired account's grant (fugaro-b-legacy, an old
+// repository's build account, D3815) is of something that is not ours and
+// attributes to no repository, and the shared account's grant names only the
+// repositories the name no longer lists (J5d).
 func TestDoctorNoExtraAccessorWhenTheRepoIsAllowed(t *testing.T) {
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-	slug := mustSlug("github", "acme/app")
-	old := gcp.ServiceAccountID(mustSlug("github", "acme/old"), "app")
 	r.sm.SetPolicy(projID, []gcpfake.Binding{
 		{Role: "roles/secretmanager.secretAccessor", Members: []string{
-			"serviceAccount:" + gcp.ServiceAccountID(slug, "app") + "@proj-1234.iam.gserviceaccount.com",
-			"serviceAccount:fugaro-b-legacy@proj-1234.iam.gserviceaccount.com"}},
-		{Role: "roles/secretmanager.secretAccessor", Members: []string{
-			"serviceAccount:" + old + "@proj-1234.iam.gserviceaccount.com"}}})
+			"serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com",
+			"serviceAccount:fugaro-b-legacy@proj-1234.iam.gserviceaccount.com"}}})
 
 	out, _, err := execute(t, "doctor", "--json")
 	if err != nil {
@@ -2727,6 +2729,9 @@ func TestDoctorNoExtraAccessorWhenTheRepoIsAllowed(t *testing.T) {
 	}
 	if strings.Contains(c.Problem, "acme/app") {
 		t.Fatalf("an allow-listed repository was flagged as extra: %q", c.Problem)
+	}
+	if !strings.Contains(c.Problem, "acme/old") {
+		t.Fatalf("the repository the name no longer lists is not named: %q", c.Problem)
 	}
 }
 
@@ -2804,9 +2809,8 @@ func TestDoctorNamesAGrantLeftOnARetiredVariantAccount(t *testing.T) {
 func TestDoctorProjectSecretChecksReadNoValue(t *testing.T) {
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-	old := gcp.ServiceAccountID(mustSlug("github", "acme/old"), "app")
 	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor",
-		Members: []string{"serviceAccount:" + old + "@proj-1234.iam.gserviceaccount.com"}}})
+		Members: []string{"serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"}}})
 	// A deployed job still mounting the repository's own copy, so the
 	// scope check has something to read too.
 	slug := mustSlug("github", "acme/app")
@@ -2827,9 +2831,8 @@ func TestDoctorProjectSecretChecksReadNoValue(t *testing.T) {
 func TestDoctorProjectSecretExtraAccessorsReadsNoValue(t *testing.T) {
 	r := extraAccessorRig(t)
 	projID := putProjectSecret(t, r.sm, "aurora", "github-app-key", []byte("project-value"))
-	old := gcp.ServiceAccountID(mustSlug("github", "acme/old"), "app")
 	r.sm.SetPolicy(projID, []gcpfake.Binding{{Role: "roles/secretmanager.secretAccessor",
-		Members: []string{"serviceAccount:" + old + "@proj-1234.iam.gserviceaccount.com"}}})
+		Members: []string{"serviceAccount:" + identitywire.ProfileJobAccountID + "@proj-1234.iam.gserviceaccount.com"}}})
 
 	// The seeding above writes (Set creates the container and adds its
 	// version); only what doctor itself sends is doctor's.

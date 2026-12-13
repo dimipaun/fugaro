@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -12,12 +11,11 @@ import (
 	runapi "google.golang.org/api/run/v2"
 
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
-	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/infra/tf"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/pluginwire"
-	"github.com/dimipaun/fugaro/internal/task"
 )
 
 // The three permissions the two reader checks turn on: a role carrying the
@@ -166,6 +164,7 @@ func doctorSecretReaderChecks(ctx context.Context, lc *localcfg.Config, sm *gcp.
 			continue
 		}
 		var extra []string
+		var extraMembers []string
 		for _, b := range bindings {
 			carries, errText := secretReaderRole(b.Role, roles)
 			if errText != "" {
@@ -182,6 +181,7 @@ func doctorSecretReaderChecks(ctx context.Context, lc *localcfg.Config, sm *gcp.
 					continue
 				}
 				extra = append(extra, m+" ("+b.Role+")")
+				extraMembers = append(extraMembers, m)
 			}
 		}
 		if len(extra) == 0 {
@@ -200,7 +200,12 @@ func doctorSecretReaderChecks(ctx context.Context, lc *localcfg.Config, sm *gcp.
 		// with it. The reader is named either way, so the label can never hide
 		// one — which is why the sweep decides its wording from the label rather
 		// than trusting it to bound the finding.
-		if fugaroContainer(s) {
+		if slices.ContainsFunc(extraMembers, func(m string) bool { return retiredJobAccountMember(lc, m) }) {
+			// A retired job account of Fugaro's own: nothing deploys it any
+			// more, so it is a stranger here, and the removal is the
+			// retirement's rather than the operator's.
+			check.Fix = "run " + selfCommand() + " update: it retires the job accounts this installation no longer deploys, and their grants go with them"
+		} else if fugaroContainer(s) {
 			check.Problem += ", and Fugaro does not create them for it"
 			check.Fix = "review each member and remove the ones Fugaro did not create: gcloud secrets remove-iam-policy-binding SECRET --member=MEMBER --role=ROLE" +
 				" (" + selfCommand() + " secrets ls --json prints each container's id)"
@@ -384,57 +389,24 @@ func orchestratorPairingMember(member string, lc *localcfg.Config, s gcp.SecretI
 }
 
 // fugaroSecretReaderMembers is every IAM member string Fugaro creates for a
-// container of this installation's project: the per-repository accounts
-// projectSecretAccountOwners computes forward from the local config's own
-// repositories (each workflow's job account and the repository's build
-// account), every account row the credentials table names
-// (CredentialsJobAccounts — a named Claude account's variant of a workflow,
-// which Terraform grants until JX7 retires it), the shared project jobs'
-// accounts, the coordinator's writer and the credentials service's own account.
+// container of this installation's project: the one shared profile job account
+// every run goes out on (identitywire.ProfileJobAccountID), the coordinator's
+// writer and the credentials service's own account.
+//
 // The Batch backend's VM account is not among them: a Batch job mounts nothing
 // and reads no secret, its credentials coming from the credentials service
 // (D3104, D3107), so a grant to it is not one Fugaro creates.
 //
-// Only the classes the config records are known: a repository the local
-// config does not list contributes no account, and its job's grant on a
-// container then reads as unexpected. That is the same forward computation,
-// and the same limit, the project-secret accessor check makes — a slug
-// hashes, so an account cannot be decoded back to a repository.
+// A retired job account — the per-repository account and the
+// (profile, provider, account) account of the model before the one shared
+// profile job — is deliberately not among them either: nothing deploys one any
+// more, so a grant left on it is a stranger's here, and the line below names
+// `fugaro update`, whose retirement removes it (b6).
 func fugaroSecretReaderMembers(lc *localcfg.Config) map[string]bool {
-	out := map[string]bool{}
-	for m := range projectSecretAccountOwners(lc) {
-		out[m] = true
-	}
 	email := func(id string) string {
 		return "serviceAccount:" + id + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
 	}
-	// The credentials table's rows name one job per repository, workflow and
-	// Claude account the repository may run it under (CredentialsJobAccounts),
-	// and every account row is a variant whose grant Terraform still writes
-	// until JX7 drops them. A named account derives no job any more (JX6), so
-	// projectSecretAccountOwners no longer names its variant — but the grant is
-	// Fugaro's own and must not read as a stranger's: the retirement is
-	// `fugaro update`'s, never this sweep.
-	if jobs, err := infra.CredentialsJobAccounts(lc); err == nil {
-		for _, j := range jobs {
-			slug, serr := task.Slug(j.Provider, j.Repo)
-			if serr != nil {
-				continue
-			}
-			out[email(gcp.ServiceAccountID(slug, j.Workflow))] = true
-		}
-	}
-	// The shared project jobs' accounts, one per (profile, provider, account):
-	// an installation whose job-model switch has not happened still deploys them
-	// and Terraform still grants each secretAccessor (modules/project/sa.tf), so
-	// its own grant must not read as a stranger's. The retirement is `fugaro
-	// update`'s, never this sweep.
-	for _, name := range slices.Sorted(maps.Keys(lc.Profiles)) {
-		pr := lc.Profiles[name]
-		for _, account := range config.ProjectJobAccounts(pr) {
-			out[email(gcp.ProjectServiceAccountID(name, pr.Provider, account))] = true
-		}
-	}
+	out := map[string]bool{email(identitywire.ProfileJobAccountID): true}
 	if lc.Terraform.Coordinator {
 		out[email(infra.CoordinatorAccountID)] = true
 	}
@@ -442,6 +414,34 @@ func fugaroSecretReaderMembers(lc *localcfg.Config) map[string]bool {
 		out[email(infra.CredentialsAccountID)] = true
 	}
 	return out
+}
+
+// retiredJobAccountMember reports whether the IAM member is a job account of
+// this project that the installation no longer deploys: a Fugaro-created
+// service account (its id carries the `fugaro-` prefix every job name and job
+// account does) that is none of the accounts Fugaro deploys today.
+//
+// The four old names hashed a repository slug or a (profile, provider,
+// account) triple into the account, and a hash cannot be inverted, so the
+// prefix is the whole of what a reader can say about one: it is Fugaro's own
+// retired account, and `fugaro update` — whose retirement lists and deletes
+// the jobs and their accounts — is what removes a grant left on it. The Batch
+// block's own account is excluded: it is the operator's, it may carry any
+// name, and the sweep already reports a grant to it as a finding of its own.
+func retiredJobAccountMember(lc *localcfg.Config, member string) bool {
+	id, ok := strings.CutPrefix(member, "serviceAccount:")
+	if !ok {
+		return false
+	}
+	id, ok = strings.CutSuffix(id, "@"+lc.GCPProject+".iam.gserviceaccount.com")
+	if !ok || !strings.HasPrefix(id, "fugaro-") {
+		return false
+	}
+	switch id {
+	case identitywire.ProfileJobAccountID, infra.CoordinatorAccountID, infra.CredentialsAccountID, infra.OrchestratorAccountID:
+		return false
+	}
+	return lc.Batch == nil || lc.Batch.ServiceAccount != id+"@"+lc.GCPProject+".iam.gserviceaccount.com"
 }
 
 // doctorCredentialsServiceDeployers is doctor's "credentials-service-deployers"
