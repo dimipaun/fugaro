@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -103,6 +104,13 @@ type prChain struct {
 	// (docs/test-level-selection/verify-scope.md). Empty — no previous task, or
 	// one that named no scope — imposes nothing.
 	VerifyRun, VerifyPackages string
+	// ShardEnv is the previous run's variables for a sharded workflow's test
+	// (task.Spec.ShardEnv, fugaro run --env): a follow-up keeps the chain's map
+	// unless it names its own, so a chain that launched a sharded test with
+	// variables stays launched with them without the flags being repeated on
+	// every follow-up (docs/test-shards/spec.md §2, R6). Nil — no previous
+	// task, or one that named no variable — imposes nothing.
+	ShardEnv map[string]string
 }
 
 // readRunRecord reads a run's result.json; tests replace it.
@@ -235,6 +243,7 @@ func resolvePR(ctx context.Context, env *cloudEnv, repo, slug string, pr int, ex
 	c.Recipe = prev.Recipe
 	c.ChangeSet = prev.ChangeSet
 	c.VerifyRun, c.VerifyPackages = prev.VerifyRun, prev.VerifyPackages
+	c.ShardEnv = prev.ShardEnv
 	c.Title = chainTitle(prev)
 	c.PrevReport = len(prev.DigestRuns) > 0
 	// The previous run's record, read once for the two things only it knows:
@@ -711,6 +720,7 @@ func storedRepeat(ctx context.Context, env *cloudEnv, slug string, o *runOptions
 		(o.tier != "" && string(have.Tier) != o.tier) ||
 		(o.verifyRun != "" && have.VerifyRun != o.verifyRun) ||
 		(o.verifyPackages != "" && have.VerifyPackages != o.verifyPackages) ||
+		(len(o.shardEnv) > 0 && !maps.Equal(have.ShardEnv, o.shardEnv)) ||
 		(len(o.paths) > 0 && !slices.Equal(have.Paths, o.paths)) {
 		return nil, userErr("run ID %s already holds a different task", o.runID)
 	}
@@ -1014,7 +1024,8 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 		Branch:         c.Branch, PR: o.pr[0], PreviousRun: c.Previous.RunID, RequestedBy: me, Batch: o.batch, Recipe: rcp,
 		OwnerRuled: o.ownerRuled, ChangeSet: c.ChangeSet,
 		Rigor: mode, Paths: promotePaths(promote, o.paths), Promote: promote, Tier: cmp.Or(tier.Tier(o.tier), c.Tier),
-		VerifyRun: cmp.Or(o.verifyRun, c.VerifyRun), VerifyPackages: cmp.Or(o.verifyPackages, c.VerifyPackages)}
+		VerifyRun: cmp.Or(o.verifyRun, c.VerifyRun), VerifyPackages: cmp.Or(o.verifyPackages, c.VerifyPackages),
+		ShardEnv: shardEnvOf(o, c)}
 	if total > 0 {
 		spec.Overrides.TotalTimeout = total.String()
 	}
@@ -1025,6 +1036,18 @@ func newFollowUpSpec(ctx context.Context, env *cloudEnv, o *runOptions, repo str
 		return nil, userErr("%v", err)
 	}
 	return spec, nil
+}
+
+// shardEnvOf is the variables a follow-up's task carries: the launch's own
+// --env when it names one, else the chain's (R6), so a follow-up keeps the
+// variables its pull request was launched with without repeating them. A
+// follow-up that names its own replaces the chain's map whole rather than
+// merging: a variable it leaves out is one it means to unset.
+func shardEnvOf(o *runOptions, c *prChain) map[string]string {
+	if len(o.shardEnv) > 0 {
+		return o.shardEnv
+	}
+	return c.ShardEnv
 }
 
 // followUpRigor is the mode a follow-up asks for (T5.2, D6, F14): the
