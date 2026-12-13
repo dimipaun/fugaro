@@ -56,7 +56,7 @@ const (
 	whyPeople           = "reviewers are people of one repository"
 	whyFiles            = "it names a file in the repository"
 	whyPolicy           = "it is policy: the owner's ceiling lives in the installation config, and a repository can only tighten it"
-	whySecrets          = "secrets belong to one repository's Secret Manager entries"
+	whySecrets          = "a profile may declare the names a shared workflow needs; the owner's workflow_secrets rule decides which repository may fetch each value"
 	whyFollowup         = "it decides whose comments steer a run with the repository's credentials"
 	whyRepoShape        = "it is the repository's own"
 	whyCredentialAccess = "it names a credential or pool the local config (never the project layer) allow-lists, so only the repository's own, PR-reviewed fugaro.yaml may choose among them — the same reason agent.oauth_token is refused here"
@@ -258,7 +258,7 @@ var Scopes = []ScopeRow{
 	{Key: "workflows.*.commands.rerun_failed", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.commands.reports", In: InProfile | InRepo, Why: whyKept},
 	{Key: "workflows.*.cache", In: InProfile | InRepo, Why: whyKept},
-	{Key: "workflows.*.secrets", In: InRepo, Why: whySecrets},
+	{Key: "workflows.*.secrets", In: InProfile | InRepo, Why: whySecrets},
 	{Key: "workflows.*.resources.cpu", In: InProfile | InRepo},
 	{Key: "workflows.*.resources.memory", In: InProfile | InRepo},
 	{Key: "workflows.*.timeouts.total", In: InProfile | InRepo | InOverride},
@@ -314,6 +314,15 @@ var Scopes = []ScopeRow{
 	// release A on and refused from release B (XB1), so the key has no
 	// repository half.
 	{Key: "rigor.repos", In: InProject, Why: "it is the level one repository of the project runs at, which the project layer states for repositories it does not own; a repository's own level is its `rigor.repos.<owner/name>` entry here"},
+	// The engines catalog and the project's pick of one (docs/engines, D4120,
+	// D4122). Both are the project layer's alone: an engine is a block of exact
+	// model IDs, and a repository's own file naming one would put the model
+	// choice back in the hands of the branch under review — the reason the
+	// crafts' models are lifted to the project (D3237). The key is a block, so
+	// the refusal names it rather than the members under it, which is the
+	// sentence the table's own row is for.
+	{Key: "engines", In: InProject},
+	{Key: "engine", In: InProject},
 	// The planning pass (docs/contract-first-decoupling, D1813): a project
 	// turns it off for every repository of it, and a repository decides for
 	// itself — the key is a preference, so the narrower layer replaces the
@@ -354,11 +363,30 @@ var Scopes = []ScopeRow{
 // dropped) turns the dependency install/build scripts back on in the image
 // build; going from false to true is reported too (the owner's ruling: a
 // direction being safer is not a reason to leave it ungated).
+//
+// commands.test covers a sharded test twice: its value is the shards' run
+// joined (so a change to a shard's run moves it), and each shard's own
+// rerun_failed is reported under its own label beside it (ShardRerunExecutableKey),
+// because that shell text is not in the joined string (F13). A change to a
+// shard's when: alone adds no executable and is not here.
 var ExecutableKeys = []string{
 	"workflows.*.commands.build", "workflows.*.commands.test", "workflows.*.commands.lint", "workflows.*.commands.fix",
 	"workflows.*.commands.render", "workflows.*.commands.probe",
 	"workflows.*.commands.rerun_failed", "workflows.*.image.apt", "workflows.*.image.setup", "workflows.*.image.tools",
 	"workflows.*.image.skip_build_scripts",
+}
+
+// ShardRerunExecutableKey is the --executable-changes label of a sharded
+// profile's shard-level rerun_failed, F13's gap closed beside
+// workflows.*.commands.test: commands.test is the shards' run joined and
+// commands.rerun_failed is the workflow-level fallback, so neither moves when
+// only one shard's own rerun syntax does. name is the shard's; field is
+// "command" or "each", kept apart for commands.rerun_failed's reason — two
+// different (command, each) pairs could otherwise join into the same text and
+// publish ungated. The label carries the shard's name rather than its index,
+// so a reorder is no change and a rename reads as a removal and an addition.
+func ShardRerunExecutableKey(name, field string) string {
+	return "commands.test[" + name + "].rerun_failed." + field
 }
 
 // NonExecutableImageKeys are the Image struct's fields ExecutableKeys

@@ -55,10 +55,6 @@ func (b *brokenBackend) Cancel(ctx context.Context, name string) error { return 
 
 func (b *brokenBackend) LongestTaskTimeout(ctx context.Context) (time.Duration, error) { return 0, nil }
 
-func (b *brokenBackend) TaskTimeout(ctx context.Context, slug, workflow string) (time.Duration, error) {
-	return backend.DefaultTaskTimeout, nil
-}
-
 // runBrokenBackendEnv gates TestBrokenBackendHelperProcess: a normal test
 // run skips it, so it costs nothing there; TestConformanceCatchesBrokenBackend
 // runs it in a subprocess with the variable set.

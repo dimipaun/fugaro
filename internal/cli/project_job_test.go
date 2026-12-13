@@ -411,8 +411,9 @@ func TestMaxParallelCountsExecutionsNotJobs(t *testing.T) {
 // would leave every run of a profile with a long timeout with an identity that
 // expires in the default ten minutes.
 //
-// Mutation (run, restore): read TaskTimeout(slug, variant) unconditionally
-// again — the ask falls back to the ten-minute default and this test fails.
+// Mutation (run, restore): size the window from the ten-minute default
+// (backend.DefaultTaskTimeout) instead of the target job's own timeout — this
+// test fails.
 func TestLaunchAsksTheSelectedJobsTimeout(t *testing.T) {
 	f := newProjectJobFixture(t)
 	projectJobCheckout(t)

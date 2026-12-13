@@ -7387,9 +7387,10 @@ them.
 
 Each repository an account admits also gets a child under
 config/policy/repos/$slug, holding the NAMES of its admitted accounts and
-nothing else. An account is admitted by the profiles that name it, each
-qualified by its profile's provider: an account this config defines but
-no profile names admits nothing a run could read.
+nothing else: the children are the accounts block inverted, and an account
+is admitted by its own claude_accounts.<name>.allow_data_to and nothing a
+profile or a repository names — an account whose own list reaches no
+enrolled repository gets no child and admits nothing a run reads.
 The children are narrowed before the shared node and widened
 after it, so a publish that stops between the two writes leaves the installation tighter than the config asked, never looser.
 When the node this publish writes carries a member an older Fugaro refuses
@@ -9205,7 +9206,7 @@ Flags:
 | `--used-review-rounds` | string | "" | no | state that the chain has already spent N review rounds, such as 2: tighten-only like --used-usd |
 | `--used-time` | string | "" | no | state that the chain has already used this much wall time, as a duration such as 45m: tighten-only like --used-usd |
 | `--used-tokens` | string | "" | no | state that the chain has already used N tokens, such as 400000: tighten-only like --used-usd, and the one figure a chain whose budget is off reads for the token dimension, which no run record carries |
-| `--used-usd` | string | "" | no | state that the chain has already used X dollars, such as 3 or 2.5: it may only raise what the engine read from the chain's runs (fugaro refuses a figure below it, naming both), which is how a caller accounts for spend the chain's own runs do not hold |
+| `--used-usd` | string | "" | no | state that the chain has already used X dollars, such as 3 or 2.5: it may only raise what Fugaro read from the chain's runs (fugaro refuses a figure below it, naming both), which is how a caller accounts for spend the chain's own runs do not hold |
 | `--verify-packages` | string | "" | no | the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe |
 | `--verify-run` | string | "" | no | scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own |
 | `--workflow` | string | "" | no | workflow to run (default: the repo's only workflow) |
@@ -12062,7 +12063,11 @@ this group creates one and takes one away. The block's own keys are
 `fugaro settings set`'s, written one concrete key at a time:
 
     fugaro settings set workflows.web.resources.cpu 4 --layer repo
-    fugaro settings set workflows.web.commands.test 'go test ./...' --layer repo
+    fugaro settings set workflows.web.commands.test '["go test ./...", "go vet ./..."]' --layer repo
+
+A command is a list of lines, so a version-2 file writes it as one: settings set
+reads a JSON array of strings as that list, and any other value — a single command
+among them — as a one-item list. A version-1 file writes the one string it always did.
 
 `workflow add` writes the keys it is given with --set and refuses a block the file
 already holds; `workflow rm` removes one the file holds. Both write the repository's
@@ -12096,8 +12101,9 @@ Create the block workflows.NAME in the repository's fugaro.yaml, with the keys
 keys are `fugaro settings set workflows.NAME.<key>`'s).
 
 --set takes one FIELD=VALUE per key, FIELD being a key of a workflow without the
-block's name: --set resources.cpu=4, --set commands.test='go test ./...'. A key whose
-value is a list, a map or an object list is not this flag's — settings set writes
+block's name: --set resources.cpu=4, --set commands.test='go test ./...'. A command is
+a list of lines, so this writes it as a one-item list. A key whose value is a list
+of several items, a map or an object list is not this flag's — settings set writes
 those with --add, --remove, --add-entry and --remove-entry after the block exists.
 
 --repo names the repository whose fugaro.yaml to write (owner/name, or a path

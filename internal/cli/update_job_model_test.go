@@ -105,11 +105,6 @@ func jobModelGateRigYAML(t *testing.T, off []string, built bool, routed map[stri
 	// would pass a project-wide check and move a workflow nothing serves.
 	if on("secrets-brokering's switch") {
 		e.lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
-		for _, name := range []string{"acme/app", "acme/other"} {
-			repo := e.lc.Repos[name]
-			repo.ProviderKeysServed = localcfg.RecordSwitch(true)
-			e.lc.Repos[name] = repo
-		}
 	}
 	// model-credentials-routing release 2: the published node's own marker.
 	if on("model-credentials-routing release 2") {

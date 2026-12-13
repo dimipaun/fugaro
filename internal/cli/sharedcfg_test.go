@@ -1351,7 +1351,12 @@ func TestSharedConfigRefusesEveryForbiddenSection(t *testing.T) {
 	// `repo_images` joins the map's reason one member over (R7 of
 	// docs/image-map-by-provider/): it names the image each repository's jobs
 	// execute, so the key is the map's own case in the spelling L11 gives it.
-	for _, k := range []string{"image_map", "repo_images", "bake_repos", "triage", "rigor_pending", "backend"} {
+	//
+	// `followup` joins the floor's case (R4 of docs/project-wide-repo-keys): it
+	// is who may steer a follow-up and whether one may run on a public
+	// repository, so a launcher who could write it would be trusting its own
+	// account for every teammate's runs.
+	for _, k := range []string{"image_map", "repo_images", "bake_repos", "triage", "rigor_pending", "backend", "followup"} {
 		if !slices.Contains(sharedForbidden, k) {
 			t.Errorf("sharedForbidden does not name %s, so a published %s would be read", k, k)
 		}
@@ -1377,11 +1382,14 @@ func TestSharedNeverPublishedCatchesTheDecodedSections(t *testing.T) {
 		{"clone_urls", "clone_urls:\n    github/acme/app: https://github.com/acme/app\n"},
 		{"bitbucket_tokens", "bitbucket_tokens:\n    - {name: ci, type: repo, coverage: [belong/edgeweb]}\n"},
 		{"credential_cascade", "credential_cascade: {fallback: auto}\n"},
+		{"engines", "engines:\n    careful:\n        crafts:\n            coder: {model: deepseek-v4-1}\n"},
+		{"engine", "engine: {default: careful}\n"},
 		{"model_grades", "model_grades:\n    strong: {model: anthropic/claude-sonnet-5.5, access: acme-main}\n"},
 		{"node_removals", "node_removals:\n    pools: [acme-pool]\n"},
 		{"reports_commit", "reports_commit: {repo: acme/reports}\n"},
 		{"workspace_shared", "workspace_shared:\n    anthropic-api-key: {kind: model, projects: [aurora]}\n"},
 		{"locations", "locations:\n    firestore: us-east5\n"},
+		{"followup", "followup:\n    trusted: [\"12345\"]\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, err := localcfg.Parse([]byte(validShared() + tc.yaml))

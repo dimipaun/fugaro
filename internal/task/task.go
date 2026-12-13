@@ -50,6 +50,17 @@ var BranchRE = regexp.MustCompile(`^fugaro/[0-9]{8}-[0-9]{6}-[0-9a-f]{4}$`)
 // ask rather than the only thing between a test name and that flag.
 var mutateTestRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// EngineNameRE is the form of an engine's name (Spec.Engine): 1 to 32
+// characters of ASCII letters, digits and '-' (D4131). It is the one shape
+// the project layer's catalog, this package and schemas/task.schema.json all
+// spell a name with. A model ID carries '/' or '.', so the rule keeps a model
+// out of a field that names a catalog entry. It is a shape rule and nothing
+// more: a credential reference has the same shape — a Claude account name such
+// as "acme-review" passes it — so what keeps a credential, or any value the
+// catalog does not hold, out is the lookup against the published node (D4130),
+// never this pattern.
+var EngineNameRE = regexp.MustCompile(`^[A-Za-z0-9-]{1,32}$`)
+
 // ValidRunID reports whether id has a run ID's form, as Validate requires
 // of run_id: check it before id names any object.
 func ValidRunID(id string) bool { return runIDRE.MatchString(id) }
@@ -676,6 +687,32 @@ type Spec struct {
 	// set it (taskGradeSince, internal/cli/recipes_skew.go) rather than let
 	// the run fail at bootstrap after the task was written.
 	ModelGrade escalation.Grade `json:"model_grade,omitempty"`
+	// Engine is the engine this run runs (fugaro run --engine, docs/engines):
+	// the NAME of one engine in the project layer's catalog (defaults.engines),
+	// never a model and never a credential (D4130). The task carries the name
+	// alone: the models are the project layer's, published on the policy node,
+	// and the runner resolves the name against that node and never the layer
+	// the task carries, so an edited local file cannot put models into a run.
+	// The launcher checks the name against the same node before it writes the
+	// task, so a name no catalog holds is refused at launch (T4); the runner
+	// refuses one that got past it (T5).
+	//
+	// A value outside EngineNameRE is refused here and by the schema's own
+	// pattern (schemas/task.schema.json): a model ID carries '/' or '.', so a
+	// model spelled in this field is refused where the task is written and
+	// again where it is read, rather than resolved into a call the owner never
+	// chose. The name's shape is the whole of what this package judges — the
+	// catalog is not here, so whether the name is one the project defines is
+	// the launcher's check and, again, the runner's.
+	//
+	// "" is every spec written before this field and every launch that names
+	// no engine: the runner then runs the project's own choice, exactly as it
+	// did before the field existed, so such a spec is byte-identical to what
+	// the previous release wrote. A runner before the release that reads a
+	// name refuses the whole spec (Parse decodes with DisallowUnknownFields);
+	// no launcher gate is needed for that, because the runner upgrades itself
+	// to the launcher's release before it reads the task (D4134, F14).
+	Engine string `json:"engine,omitempty"`
 	// ReviewSpec is the spec the launched review of a pull request is checked
 	// against (docs/review-against-task R2): the task the pull request was
 	// written for, the follow-up's own text beside it, and the plan task
@@ -2099,6 +2136,16 @@ func (s *Spec) Validate() error {
 	// because only a run can read the project's answer (applyGrade).
 	if s.ModelGrade != "" && !escalation.KnownGrade(s.ModelGrade) {
 		bad("task spec: model_grade %q must be one of %s or empty: a task names a grade, and the project layer says which model and credential that grade runs (G11)", s.ModelGrade, GradeList())
+	}
+	// The engine this run runs (Spec.Engine, fugaro run --engine): a NAME of
+	// the project layer's catalog, and never a model or a credential (D4130,
+	// D4131). The shape rule is EngineNameRE's, which
+	// schemas/task.schema.json carries as its own pattern, so a model ID is
+	// refused here rather than resolved against the node. An absent engine is
+	// legal — the common case, and every launch that names none — and is what
+	// makes the runner run the project's own choice.
+	if s.Engine != "" && !EngineNameRE.MatchString(s.Engine) {
+		bad("task spec: engine %q must be a name of 1-32 letters, digits or '-', never a model (fugaro run --engine)", s.Engine)
 	}
 	if len(s.ExpectedScope) > MaxDeclaredPaths {
 		bad("task spec: expected_scope must name at most %d paths", MaxDeclaredPaths)

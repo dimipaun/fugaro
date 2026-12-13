@@ -259,6 +259,15 @@ type Row struct {
 	// bootstrap, or a block that cannot be read as a decision — so no reader
 	// renders "no record" as "it resolved nothing".
 	Rigor *runstore.RigorRecord `json:"rigor,omitempty"`
+	// Engine is the engine the run ran under, its name alone
+	// (docs/engines/implementation-plan.md B3, D4126): the record's own block
+	// reduced to the one value a listing shows -- runs ls's ENGINE column, the
+	// console's live filter and its engine column. "" when the run recorded
+	// none, which is every project with no catalog and every record written
+	// before the field existed, and the fields stay absent in the row's JSON
+	// then (the rule the other optional fields follow). The block's rank and
+	// area are not carried: no row shows them.
+	Engine string `json:"engine,omitempty"`
 	// ArtifactCount and ArtifactBytes are what the run's record says it
 	// delivered: how many artifacts, and their recorded total size (design
 	// artifact-runs.md §9). Both are the record's own account, never a
@@ -803,6 +812,11 @@ func Join(in Input, prices PriceBook, now time.Time) Row {
 		// rigor.Layers or one of D22's three moments reaches the row as none
 		// at all, which is the answer its absence already gives.
 		row.Rigor = r.Rigor.Bounded()
+		// The engine the run ran under, its name alone (docs/engines B3,
+		// D4126): the record's own block, reduced to the one value a row shows.
+		if r.Engine != nil {
+			row.Engine = r.Engine.Name
+		}
 		// Bounded again on read, like the two above: the block is the model's
 		// output and the record is job-writable.
 		row.OwnerDecisions = r.OwnerDecisions.Bounded()

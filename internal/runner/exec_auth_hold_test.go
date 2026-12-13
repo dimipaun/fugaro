@@ -47,7 +47,7 @@ func resolvedRun(t *testing.T, data []byte, local bool) *run {
 			Ref: "main", Workflow: "app", Task: "Add a feature"}
 		r.rec = &runstore.Record{}
 	})
-	cfg, err := r.resolveConfig(data)
+	cfg, err := r.resolveConfig(context.Background(), data)
 	if err != nil {
 		t.Fatalf("resolving the file: %v", err)
 	}

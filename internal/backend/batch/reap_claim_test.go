@@ -274,7 +274,7 @@ func TestReapRefusesATicketLifeWithNoDeadlineInIt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := NewReaper(context.Background(), ReaperOptions{
 				GCPProject: testProject, Region: testRegion,
-				Timeouts:   testTimeouts{task: 30 * time.Minute, longest: 30 * time.Minute},
+				Timeouts:   testTimeouts{longest: 30 * time.Minute},
 				TicketLife: tc.life,
 			})
 			if err == nil {

@@ -101,7 +101,7 @@ func TestDoctorNamesTheSecurityListInForce(t *testing.T) {
 	floor := len(sensitivity.Floor())
 	for _, want := range []string{
 		doctorSecurityPatternCount(floor), // the list in force
-		"from the engine's floor",
+		"from Fugaro's floor",
 		"written by this project's layer",
 		"written by this repository",
 	} {
