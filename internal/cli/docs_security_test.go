@@ -671,7 +671,15 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"`fugaro secrets allow` and `deny` write it, and `fugaro update` seeds it from the operator's `workflow_secrets` block, and never from a repository's own `fugaro.yaml`",
 		"A container that does not carry the intake's workflow-secret marker is refused rather than read",
 		"conditioned on the `fugaro_u_` and `fugaro_p_` prefixes",
-		"a review job, a launcher and a person are each refused",
+		// The class the fetch serves and the ones it refuses (F23): a
+		// per-repository coding job and a profile job's run are served; a
+		// shared project job's run, a review job, a launcher and a person are
+		// refused. A profile job's run is served its workflow's secrets from
+		// its own claim set, since its account carries no workflow.
+		"a per-repository coding job and a profile job's run alone",
+		"a shared project job's run, a review job, a launcher and a person are each refused",
+		"a shared job's run carries none at all",
+		"A profile job's run is served its claimed workflow's secrets",
 		// The record is the bound, not the layer (F19, R9): a run of X may
 		// fetch every name the record admits for X, whatever a layer profile
 		// declares, and the layer only chooses which of them the runner
@@ -814,11 +822,6 @@ func TestSecurityMdStatesTheCredentialsService(t *testing.T) {
 		"A shared project job is not wired either",
 		"is deployed with no address at all",
 		"refused at the gateway rather than answered from the job's own token",
-		// The pre-B4 class claim (F23, R9): the service serves a profile
-		// job's run too, so a reader who meets either sentence believes a
-		// shared job's run is refused a workflow secret it is in fact served.
-		"a shared project job's run, a review job, a launcher and a person are each refused",
-		"a shared job's run carries none at all",
 	} {
 		if strings.Contains(flattenDoc(s), banned) {
 			t.Errorf("SECURITY.md says %q: that claim is wider than the code on this tree", banned)
