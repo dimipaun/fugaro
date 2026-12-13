@@ -73,6 +73,9 @@ func TestTaskShardEnvValidate(t *testing.T) {
 		{"on a review job", func(s *Spec) {
 			s.ReviewPRs, s.ShardEnv = []int{7}, map[string]string{"RUN_E2E": "1"}
 		}, "review"},
+		{"an empty map on a review job", func(s *Spec) {
+			s.ReviewPRs, s.ShardEnv = []int{7}, map[string]string{}
+		}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &Spec{Version: 1, RunID: "20261213-120000-abcd", Repo: "acme/app", Ref: "main", Task: "x"}

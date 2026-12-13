@@ -1892,7 +1892,7 @@ func (s *Spec) Validate() error {
 			bad("task spec: shard_env name %q %s", name, p)
 		}
 	}
-	if s.ShardEnv != nil && anyReview {
+	if len(s.ShardEnv) > 0 && anyReview {
 		bad("task spec: a review job runs no verify of its own, so shard_env doesn't apply")
 	}
 	// The context repositories (Spec.ContextRepos, fugaro run --context): one
