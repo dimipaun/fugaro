@@ -3768,6 +3768,53 @@ func TestUpdateDriftNamesFollowup(t *testing.T) {
 	}
 }
 
+// TestUpdateDriftIgnoresAnEmptyFollowupList: an empty list is not a member of
+// the node. A file stating `followup: {trusted: []}` writes the list into the
+// block, the Realtime Database keeps no member for an empty one (binaries.go's
+// rule), and the node reads back with `trusted` null — so a comparison of the
+// two spellings reported the publish's own write as a difference, and the check
+// after the write refused that update and every later one with a member the
+// operator had stated correctly (init_policy_migrate.go). The two rows below
+// are the fold's own guard: a trust that genuinely differs, and the public
+// switch, are still differences this stage has to carry.
+func TestUpdateDriftIgnoresAnEmptyFollowupList(t *testing.T) {
+	// The file's own spelling, so the empty list is the one a YAML load hands
+	// the stage and not one written for the test.
+	var stated config.Followup
+	if err := yaml.Unmarshal([]byte("trusted: []\n"), &stated); err != nil {
+		t.Fatal(err)
+	}
+	if stated.Trusted == nil {
+		t.Fatalf("`trusted: []` loaded as a nil list, which is the one spelling that never had this bug")
+	}
+	lc := &localcfg.Config{
+		Budget:   &localcfg.Budget{Mode: "enforce", PerRunUSD: 5},
+		Followup: &stated,
+	}
+	budget := projectpolicy.Budget{Mode: "enforce", PerRunUSD: 5}
+	names := func(node *projectpolicy.Policy) []string {
+		var got []string
+		for _, d := range policyConfigDrift(lc, node, nil) {
+			got = append(got, d.Member)
+		}
+		return got
+	}
+	// What the database hands back for the block that write left: the member is
+	// there, its list is not.
+	node := &projectpolicy.Policy{Budget: budget, Followup: &config.Followup{}}
+	if got := names(node); slices.Contains(got, "followup") {
+		t.Errorf("policyConfigDrift = %v, want no followup row: the node carries the block the file's empty list wrote", got)
+	}
+	node.Followup = &config.Followup{Trusted: []string{followupLocalTrusted}}
+	if got := names(node); !slices.Contains(got, "followup") {
+		t.Errorf("policyConfigDrift = %v, want a followup row: the node's trust is not the file's", got)
+	}
+	node.Followup = &config.Followup{AllowPublic: true}
+	if got := names(node); !slices.Contains(got, "followup") {
+		t.Errorf("policyConfigDrift = %v, want a followup row: the node's public switch is not the file's", got)
+	}
+}
+
 // TestUpdateInAnAgentSessionRefusesAWidenedFollowup is R12: `fugaro update` is a
 // path around D4031 unless its policy stage refuses the widening too. The gate
 // is admitted here — the reading of a managed project whose gate judged the

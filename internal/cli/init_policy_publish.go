@@ -195,7 +195,7 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	// that clears the trust included, is the operator's edit and is reported
 	// like any other.
 	if lc.Followup != nil {
-		add("followup", lc.Followup, p.Followup, false)
+		add("followup", followupForCompare(lc.Followup), followupForCompare(p.Followup), false)
 	}
 	// The verifier list is compared the same way and for the same reason: the
 	// node is where the credentials service's list comes from, so a config edit
@@ -625,6 +625,25 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	// publishes once, and the run after finds nothing.
 	add(projectpolicy.MobileCrashReportsKey, projectpolicy.MobileCrashReportsForPublish(p.MobileCrashReports), p.MobileCrashReports, false)
 	return out
+}
+
+// followupForCompare is a follow-up trust as the drift comparison has to read
+// it, on either side: a block whose trusted list is empty is the block with no
+// list at all. The Realtime Database keeps no member for an empty list (the
+// rule binaries.go states), so a file stating `followup: {trusted: []}`
+// publishes `"trusted":[]` and the node reads back with `trusted` null — and
+// comparing the two spellings reports the publish's own write as a difference
+// on that update and every later one, which the check after the write refuses
+// (init_policy_migrate.go). The switch is left as it stands: a written false is
+// a value the database keeps, and one that differs from the node's is the edit
+// this stage exists to carry.
+func followupForCompare(f *config.Followup) *config.Followup {
+	if f == nil || len(f.Trusted) > 0 {
+		return f
+	}
+	c := *f
+	c.Trusted = nil
+	return &c
 }
 
 // stageAccountMember is the member a stage's account is published under: the
