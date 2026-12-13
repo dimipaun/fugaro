@@ -152,7 +152,7 @@ The table is `config.Scopes` in code; `docs/project-layer.md` prints it, and a d
 
 ```yaml
 # fugaro/project-layer.yaml, in gs://fugaro-runs-acme-fugaro
-version: 1
+version: 2
 project: acme
 gcp_project: acme-fugaro
 defaults:
@@ -168,8 +168,8 @@ profiles:
     description: Gradle service with Postgres
     base: java-services
     commands:
-      build: ./gradlew assemble
-      test: ./gradlew test
+      build: [./gradlew assemble]
+      test: [./gradlew test]
       reports: ["**/build/test-results/**/*.xml"]
     cache:
       - { key: [gradle/libs.versions.toml], paths: [~/.gradle/caches] }
@@ -178,14 +178,14 @@ profiles:
   node-web:
     base: web-node
     image: { node: "22" }
-    commands: { build: npm run build, test: npm test }
+    commands: { build: [npm run build], test: [npm test] }
 default_profile: java-service
 ```
 
 The minimal repository file, which a script can write (§12):
 
 ```yaml
-version: 1
+version: 2
 project: acme
 gcp_project: acme-fugaro
 ```
@@ -199,13 +199,13 @@ That file is exactly the owner's "about two settings". Three cases need more:
 **Overriding one field:**
 
 ```yaml
-version: 1
+version: 2
 project: acme
 gcp_project: acme-fugaro
 workflows:
   api:
     profile: java-service
-    commands: { test: ./gradlew test -x integrationTest }
+    commands: { test: [./gradlew test -x integrationTest] }
     secrets: [{ name: db-password, env: DB_PASSWORD }]
 ```
 

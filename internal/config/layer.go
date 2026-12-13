@@ -260,6 +260,13 @@ type LayerDefaults struct {
 	// time, and a project that names no grade leaves it to the rung, which
 	// refuses and asks (D2039).
 	ModelGrades ModelGrades `yaml:"model_grades"`
+	// Engines is the catalog every run of the project resolves its engine
+	// from (docs/engines/spec.md, D4120), and Engine is the project's own pick
+	// of one of them for its repositories (D4124). They are the project's and
+	// the project's alone (D4122): a repository's file names no engine, and a
+	// run reaches the catalog through the published policy node (D4130).
+	Engines Engines     `yaml:"engines"`
+	Engine  LayerEngine `yaml:"engine"`
 }
 
 // LayerPlanning is defaults.planning (docs/contract-first-decoupling, D1813):
@@ -1207,6 +1214,9 @@ func validateLayer(l *ProjectLayer, a LayerAnchor) []Problem {
 	for _, p := range ValidateModelGrades(l.Defaults.ModelGrades, "defaults.model_grades") {
 		ps = append(ps, p)
 	}
+	for _, p := range ValidateEngines(l.Defaults.Engines, l.Defaults.Engine, "defaults.engines", "defaults.engine") {
+		ps = append(ps, p)
+	}
 	for _, name := range sortedKeys(l.Profiles) {
 		p := "profiles." + showKey(name)
 		if !ProjectNameRE.MatchString(name) {
@@ -1283,6 +1293,10 @@ func validateProfile(p string, pr Profile) []Problem {
 			add(p+".commands.rerun_failed.each", "must contain {id}")
 		}
 	}
+	// A profile's test may be a list of shards at version 2 (docs/test-shards
+	// T2): the same rules a workflow's shards are held to (R2), one function
+	// judging both.
+	ps = append(ps, validateShards(p+".commands.test", pr.Commands.Shards)...)
 	for i, ce := range pr.Cache {
 		cp := fmt.Sprintf("%s.cache[%d]", p, i)
 		if len(ce.Key) == 0 {

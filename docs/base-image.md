@@ -65,15 +65,31 @@ node = "24"
 
 ```yaml
 # fugaro.yaml
+version: 2
 workflows:
   server:
     needs: [postgres, redis, firebase-emulator]
     commands:
-      build: ./gradlew --no-daemon testClasses
-      test: fugaro-services start && ./gradlew --no-daemon integrationTest
+      build: [./gradlew --no-daemon testClasses]
+      test:
+        - fugaro-services start
+        - ./gradlew --no-daemon integrationTest
 ```
 
 `fugaro-services start` runs them as `fugaro`, on loopback, under `/tmp` (which is memory on Cloud Run: count it in the job profile's size). Its settings are at the top of `fugaro-services`.
+
+**A fenced build cannot reach a package registry on its own; the entry's `egress` list is the narrow way out.** A fenced command — the agent, `commands.build`, `commands.test`, a workflow's setup — runs with no network, so a Maven, Gradle, npm or pip build that downloads anything fails. An entry may name the hosts its fenced commands may reach:
+
+```yaml
+image_catalog:
+  entries:
+    - name: java-services
+      egress:
+        - nexus.example.com
+        - registry.example.com:8443
+```
+
+Each item is a lower-case DNS name with an optional `:port` (default 443); no wildcard, no IP literal, at most 64 entries. The list is the owner's, not the repository's, because `fugaro.yaml` is repository code that could point anywhere. Inside the fence each name resolves to a relay on the fence's own loopback, so a tool reaches the registry as if the network were there; a redirect to a host off the list does not resolve, so it fails. **A private registry's credentials stay where they are today** — the image's own `settings.xml` or `.npmrc`, or the workflow's secrets; the relay carries bytes and holds no credential. Only a run whose job image is one of the project's `image_catalog` entries has a list: an entry that declares no `egress` leaves its fenced commands with no network at all, and a local run (`fugaro exec`) is unchanged.
 
 **An agent cannot `apt-get install` during a run.** It has no sudo, by design: a root-capable agent could rewrite the runner it shares the container with. Bake what your runs need into the entry's image, or install a standalone tool in user space mid-run with `mise use -g <tool>@<version>`.
 

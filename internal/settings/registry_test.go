@@ -731,3 +731,27 @@ func TestTheRegistryAndTheRunAgreeOnUnset(t *testing.T) {
 		t.Errorf("settings.schema.json budget.mode: the default is %q, and the run's answer for an unset mode is %q", entry.Default, runMode)
 	}
 }
+
+// TestSettingsFollowupNeverShared: the follow-up block decides whose comments
+// steer a run that holds the job's credentials, so it is the owner's own config
+// and the project's published node and never the shared config (R3 of
+// docs/project-wide-repo-keys; A1 is the fence that strips the block from
+// Shared()). The rows carry the two layers the write and the read need — `local`
+// is what `--layer local` accepts and what owes the publish, `policy` is where a
+// run reads the value — and not the one a launcher-writable file would be.
+func TestSettingsFollowupNeverShared(t *testing.T) {
+	for _, key := range []string{"followup.trusted", "followup.allow_public"} {
+		row, ok := Lookup(key)
+		if !ok {
+			t.Fatalf("Lookup(%s) found no row", key)
+		}
+		for _, want := range []string{LayerRepo, LayerLocal, LayerPolicy} {
+			if !slices.Contains(row.Layers, want) {
+				t.Errorf("%s: layers = %v, want %s among them", key, row.Layers, want)
+			}
+		}
+		if slices.Contains(row.Layers, LayerShared) {
+			t.Errorf("%s: layers = %v, and the shared config may never carry the follow-up block (R3)", key, row.Layers)
+		}
+	}
+}

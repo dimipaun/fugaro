@@ -365,11 +365,7 @@ func TestTheRecordFollowsTheRoutingTableChain(t *testing.T) {
 	credentialsGitHubRepo(t, r)
 	e := rigEngine(t, r.initRig, &initOptions{yes: true})
 	e.lc.ModelRouting = admits
-	if got := providerServedDoor(t, e, cfg, providerServedPolicy(), config.BudgetObserve); got.ProviderKeysServed != nil {
-		t.Errorf("a chain the table admits the repository to left provider_keys_served=%v, want none: the per-repository fact feeds no job (D3932)", *got.ProviderKeysServed)
-	} else if got.StageAccountServed != nil {
-		t.Errorf("a chain the table admits the repository to left stage_account_served=%v, want none: the per-repository fact feeds no job (D3932)", *got.StageAccountServed)
-	}
+	assertNoServedFacts(t, "a chain the table admits the repository to", providerServedDoor(t, e, cfg, providerServedPolicy(), config.BudgetObserve))
 
 	// Arm 2: the table admits another repository, so the service serves this one
 	// nothing; the record still writes neither fact.
@@ -378,11 +374,7 @@ func TestTheRecordFollowsTheRoutingTableChain(t *testing.T) {
 	credentialsGitHubRepo(t, r2)
 	e2 := rigEngine(t, r2.initRig, &initOptions{yes: true})
 	e2.lc.ModelRouting = admitsAnother
-	if got := providerServedDoor(t, e2, cfg, providerServedPolicy(), config.BudgetObserve); got.ProviderKeysServed != nil {
-		t.Errorf("a table that admits no chain of the repository left provider_keys_served=%v, want none: the per-repository fact feeds no job (D3932)", *got.ProviderKeysServed)
-	} else if got.StageAccountServed != nil {
-		t.Errorf("a table that admits no chain of the repository left stage_account_served=%v, want none: the per-repository fact feeds no job (D3932)", *got.StageAccountServed)
-	}
+	assertNoServedFacts(t, "a table that admits no chain of the repository", providerServedDoor(t, e2, cfg, providerServedPolicy(), config.BudgetObserve))
 	// Arm 2b: the bundle's own readiness takes the chain's answer too — the same
 	// repository, whose bundle holds everything a run would ask for, is still
 	// not ready, because no chain of the table serves it.

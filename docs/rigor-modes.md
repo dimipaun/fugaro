@@ -77,7 +77,7 @@ set. In every mode but `poc` the first-line level is the repository's own switch
 a level the configuration turned off (§[The floor](#the-floor)).
 
 **A security-sensitive diff forces a level, and it does not force a mode.** Where
-the run's own diff touches a path the security list carries — the engine's own
+the run's own diff touches a path the security list carries — Fugaro's own
 patterns unioned with the repository's and the project layer's
 (`config.SecurityPatterns`) — the runner turns review level 3 on for that run and
 rebuilds the plan so the adversarial pass is in it. That escalation is raise-only

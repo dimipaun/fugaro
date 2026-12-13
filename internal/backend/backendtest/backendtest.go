@@ -35,8 +35,8 @@ func spec() backend.LaunchSpec {
 	return backend.LaunchSpec{Repo: backend.RepoRef{Repo: Repo, Slug: Slug}, Workflow: Workflow, RunID: "20260927-100000-abcd", Job: Job}
 }
 
-// Run exercises Launch, Execution, List, Logs, Cancel, LongestTaskTimeout
-// and TaskTimeout against the backend factory builds.
+// Run exercises Launch, Execution, List, Logs, Cancel and LongestTaskTimeout
+// against the backend factory builds.
 func Run(t *testing.T, factory Factory) {
 	t.Helper()
 	t.Run("LaunchAndInspect", func(t *testing.T) { testLaunchAndInspect(t, factory) })
@@ -182,15 +182,12 @@ func testLogs(t *testing.T, factory Factory) {
 func testTimeouts(t *testing.T, factory Factory) {
 	ctx := context.Background()
 	b := factory(t)
-	if _, err := b.LongestTaskTimeout(ctx); err != nil {
+	d, err := b.LongestTaskTimeout(ctx)
+	if err != nil {
 		t.Fatalf("LongestTaskTimeout: %v", err)
 	}
-	d, err := b.TaskTimeout(ctx, Slug, Workflow)
-	if err != nil {
-		t.Fatalf("TaskTimeout: %v", err)
-	}
-	if d <= 0 {
-		t.Fatalf("TaskTimeout = %v, want a positive duration", d)
+	if d < 0 {
+		t.Fatalf("LongestTaskTimeout = %v, want a non-negative duration", d)
 	}
 }
 

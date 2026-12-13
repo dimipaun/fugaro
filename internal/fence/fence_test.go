@@ -68,34 +68,43 @@ func TestArgvIsTheMechanism(t *testing.T) {
 // hands over everything after it.
 func TestParseEntry(t *testing.T) {
 	for _, tc := range []struct {
-		argv        []string
-		services    string
-		keepNetwork bool
-		child       []string
-		err         string
+		argv         []string
+		services     string
+		keepNetwork  bool
+		egress       []string
+		egressSocket string
+		child        []string
+		err          string
 	}{
 		{argv: []string{"--", "claude", "-p", "hi"}, child: []string{"claude", "-p", "hi"}},
 		{argv: []string{"--services", "postgres", "--", "sh", "-c", "x"}, services: "postgres", child: []string{"sh", "-c", "x"}},
 		{argv: []string{"--services", "a b", "--", "mise", "install"}, services: "a b", child: []string{"mise", "install"}},
 		{argv: []string{optionKeepNetwork, "--", "mise", "install"}, keepNetwork: true, child: []string{"mise", "install"}},
+		{argv: []string{"--egress", "nexus.example.com", "--egress", "repo.example.com:8443", "--egress-socket", "/run/egress.sock", "--", "sh"}, egress: []string{"nexus.example.com", "repo.example.com:8443"}, egressSocket: "/run/egress.sock", child: []string{"sh"}},
 		// The pair is refused rather than resolved: a second set of the
 		// image's services started in the caller's own network namespace
 		// collides with the runner's, which is listening there already.
 		{argv: []string{"--services", "postgres", optionKeepNetwork, "--", "sh"}, err: "cannot be given together"},
+		// Egress with the network kept is the same: the caller's network
+		// already reaches the hosts, and a relay in it would listen on the
+		// caller's own loopback.
+		{argv: []string{"--egress", "nexus.example.com", "--egress-socket", "/s", optionKeepNetwork, "--", "sh"}, err: "cannot be given together"},
+		{argv: []string{"--egress", "nexus.example.com", "--", "sh"}, err: "needs --egress-socket"},
 		{argv: nil, err: "no command"},
 		{argv: []string{"--"}, err: "no command"},
 		{argv: []string{"--services"}, err: "needs a value"},
+		{argv: []string{"--egress"}, err: "needs a value"},
 		{argv: []string{"--wat", "--", "sh"}, err: "unknown argument"},
 	} {
-		services, keepNetwork, child, err := parseEntry(tc.argv)
+		o, err := parseEntry(tc.argv)
 		switch {
 		case tc.err == "":
 			if err != nil {
 				t.Errorf("parseEntry(%v) err = %v", tc.argv, err)
 				continue
 			}
-			if services != tc.services || keepNetwork != tc.keepNetwork || !slices.Equal(child, tc.child) {
-				t.Errorf("parseEntry(%v) = %q, %v, %v; want %q, %v, %v", tc.argv, services, keepNetwork, child, tc.services, tc.keepNetwork, tc.child)
+			if o.services != tc.services || o.keepNetwork != tc.keepNetwork || !slices.Equal(o.egress, tc.egress) || o.egressSocket != tc.egressSocket || !slices.Equal(o.child, tc.child) {
+				t.Errorf("parseEntry(%v) = %+v; want services %q, keepNetwork %v, egress %v, socket %q, child %v", tc.argv, o, tc.services, tc.keepNetwork, tc.egress, tc.egressSocket, tc.child)
 			}
 		case err == nil || !strings.Contains(err.Error(), tc.err):
 			t.Errorf("parseEntry(%v) err = %v, want it to name %q", tc.argv, err, tc.err)

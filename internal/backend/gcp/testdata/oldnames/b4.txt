@@ -1,2 +1,0 @@
-JobName internal/backend/gcp/run.go
-ProjectJobName internal/backend/backend.go

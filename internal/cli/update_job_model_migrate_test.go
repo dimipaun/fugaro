@@ -301,7 +301,7 @@ func TestIdenticalSourcesFold(t *testing.T) {
 // renamed or folded must not carry it into either (D3608).
 func TestEntryNeverNamedAfterRepo(t *testing.T) {
 	plans := func(views ...repoView) ([]jobModelEntry, []jobModelMapping) {
-		entries, mappings, skips, _ := jobModelPlans(views, jobModelInput{})
+		entries, mappings, _, skips, _ := jobModelPlans(views, jobModelInput{})
 		if len(skips) != 0 {
 			t.Fatalf("the migration skipped %+v", skips)
 		}
@@ -425,8 +425,8 @@ func TestUpdateWritesNoEmptyCatalog(t *testing.T) {
 
 	e.migrateJobModelImages(t.Context())
 
-	if got := e.lc.WorkflowImages["bitbucket/acme/plain/web"]; got != config.DefaultCatalogEntry {
-		t.Errorf("workflow_images[bitbucket/acme/plain/web] = %q, want the default entry %q\n%s", got, config.DefaultCatalogEntry, e.r.w.(*syncBuf).String())
+	if got, ok := e.lc.WorkflowImages["bitbucket/acme/plain/web"]; ok {
+		t.Errorf("workflow_images[bitbucket/acme/plain/web] = %q, want no key: an absent key is the base entry (D3931)", got)
 	}
 	if e.lc.ImageCatalog != nil {
 		t.Errorf("the migration wrote a catalog %v, want nil: a mapping alone creates no entry, and an empty write takes a published catalog away", e.lc.ImageCatalog)
@@ -493,9 +493,8 @@ func TestRepoSourceWorkflowMapsToTheDefaultImage(t *testing.T) {
 
 	e.migrateJobModelImages(t.Context())
 
-	if got := e.lc.WorkflowImages["bitbucket/acme/app/web"]; got != config.DefaultCatalogEntry {
-		t.Errorf("workflow_images[bitbucket/acme/app/web] = %q, want %q, the project's default image\n%s",
-			got, config.DefaultCatalogEntry, e.r.w.(*syncBuf).String())
+	if got, ok := e.lc.WorkflowImages["bitbucket/acme/app/web"]; ok {
+		t.Errorf("workflow_images[bitbucket/acme/app/web] = %q, want no key: the project's default image is the base job's (D3931)", got)
 	}
 	if names := entryNames(e.lc.ImageCatalog); len(names) != 1 || names[0] != "tools" {
 		t.Errorf("the catalog holds %v, want the one entry it had: a SourceRepo workflow creates none", names)

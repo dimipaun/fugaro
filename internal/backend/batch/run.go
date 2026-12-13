@@ -108,15 +108,15 @@ func budgetTokenEntry(spec backend.LaunchSpec) string {
 	return ""
 }
 
-// timeout is the run's total time: the workflow's own when the caller has it
-// (LaunchSpec.Timeout), else what the workflow is configured with. On Batch
+// timeout is the run's total time: the caller's own when it has one
+// (LaunchSpec.Timeout), else the installation's configured bound. On Batch
 // the job definition carries the timeout (there is no execution override),
 // so it must be known before the create.
 func (b *Backend) timeout(spec backend.LaunchSpec) (time.Duration, error) {
 	if spec.Timeout > 0 {
 		return spec.Timeout, nil
 	}
-	d, err := b.o.Timeouts.TaskTimeout(spec.Repo.Slug, spec.Workflow)
+	d, err := b.o.Timeouts.LongestTaskTimeout()
 	if err != nil {
 		return 0, fmt.Errorf("launching %s/%s: %w", spec.Repo.Slug, spec.Workflow, err)
 	}
@@ -566,12 +566,6 @@ func managedJob(j *batch.Job) bool {
 // config/policy read.
 func (b *Backend) LongestTaskTimeout(ctx context.Context) (time.Duration, error) {
 	return b.o.Timeouts.LongestTaskTimeout()
-}
-
-// TaskTimeout is the workflow's configured task timeout (design §2.3), an
-// error wrapping backend.ErrNotFound for a workflow that does not exist.
-func (b *Backend) TaskTimeout(ctx context.Context, slug, workflow string) (time.Duration, error) {
-	return b.o.Timeouts.TaskTimeout(slug, workflow)
 }
 
 // Cancel asks Batch to cancel the job: jobs.cancel, which leaves the job's

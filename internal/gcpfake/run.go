@@ -111,7 +111,7 @@ type Run struct {
 // compute the name itself — internal/backend/gcp's own tests import this
 // package, so importing it back is an import cycle — and a second copy of
 // the naming rule here would be a second rule (R2-5). The name is therefore
-// the caller's (gcp.ProjectJobName) and the triple is what this records.
+// the caller's, and the triple is what this records.
 type projectJobTriple struct {
 	profile, provider, account string
 }
@@ -285,9 +285,9 @@ func (f *Run) AddJob(name string, cpu, memory string) {
 }
 
 // AddProjectJob registers the shared project job of (profile, provider,
-// account) — name, which the caller computes with gcp.ProjectJobName — with
-// the given CPU and memory limits: one Cloud Run job shared by every
-// repository admitted to the profile (design §4.1, plan task 3.4 step 4).
+// account) — name, which the caller computes — with the given CPU and memory
+// limits: one Cloud Run job shared by every repository admitted to the
+// profile (design §4.1, plan task 3.4 step 4).
 //
 // A project job is what makes the fake hold a launch to the one rule a
 // shared job has: the job's name no longer says which run it is, so an

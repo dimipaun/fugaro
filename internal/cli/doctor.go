@@ -477,7 +477,13 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// checks that need the selection and not with cli-version's network lookup
 	// above (a member on the shared config has a selection and no local config,
 	// and is fenced like anyone else).
-	o.Checks = append(o.Checks, cliBelowRequiredCheck(ctx, lc, false, Version, budgetNow()))
+	// One read of the node feeds both of doctor's answers about it — this check
+	// and CV2's fugaro.yaml version notice further down (D3423, R7) — because
+	// doctor's exemption from the fence is that it reads the node once for its
+	// own answer rather than refusing a command
+	// (TestDoctorOnTheSharedConfigPassesBelowTheStamp).
+	requiredCLI, requiredStamp := doctorRequiredStamp(ctx, lc, Version, budgetNow())
+	o.Checks = append(o.Checks, requiredCLI)
 	// The workspace's own installation whose Firebase is another project's: the
 	// one state W3's root cannot converge, which `fugaro update` skips with the
 	// same reason and goes on (doctorWorkspaceSplitCheck). Read from the local
@@ -625,7 +631,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	o.Checks = append(o.Checks, doctorRepoNoticeChecks(repoViews)...)
 	// And the version a default branch still writes its fugaro.yaml at, while
 	// the window that version is inside is open (CV2, D3423), off the same read.
-	o.Checks = append(o.Checks, doctorConfigVersionChecks(repoViews)...)
+	o.Checks = append(o.Checks, doctorConfigVersionChecks(repoViews, requiredStamp)...)
 	o.Checks = append(o.Checks, doctorClaudeGateChecks(lc, repoViews)...)
 	// And the reach of each account the config names, which is the other half of
 	// the same question: which repositories a profile's account and a pool's

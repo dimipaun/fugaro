@@ -657,7 +657,7 @@ calls() { cat "$case_dir/calls" 2>/dev/null || true; }
 # gets pids of its own, and one of those starts with an 8 often enough.
 no_seeds_left() {
   local f left=""
-  for f in "$case_dir/state/fugaro/logs"/update-??????????????-[78]00[0-9][0-9].log; do
+  for f in "$case_dir/state/fugaro/logs"/update-??????????????-[78]000[0-9][0-9].log; do
     [ -e "$f" ] || continue
     left="$left${f##*/} "
   done

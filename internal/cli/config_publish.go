@@ -599,6 +599,18 @@ func executableKeyValues(out map[string]string, p config.Profile, key string) er
 		out["commands.build"] = strconv.Quote(p.Commands.Build)
 	case "workflows.*.commands.test":
 		out["commands.test"] = strconv.Quote(p.Commands.Test)
+		// A shard's own rerun_failed is shell too, and lives in no string the
+		// key above carries (F13); report it under a per-shard label so a
+		// change to it alone is gated. command and each stay apart for
+		// commands.rerun_failed's reason.
+		for _, s := range p.Commands.Shards {
+			var cmd, each string
+			if s.RerunFailed != nil {
+				cmd, each = s.RerunFailed.Command, s.RerunFailed.Each
+			}
+			out[config.ShardRerunExecutableKey(s.Name, "command")] = strconv.Quote(cmd)
+			out[config.ShardRerunExecutableKey(s.Name, "each")] = strconv.Quote(each)
+		}
 	case "workflows.*.commands.lint":
 		out["commands.lint"] = strconv.Quote(p.Commands.Lint)
 	case "workflows.*.commands.fix":
