@@ -136,6 +136,16 @@ func TestReachQualifiesPatternFromLiteralAllowRepos(t *testing.T) {
 // wildcard owner in allow_repos qualify nothing (F19): a wildcard owner would
 // admit every workspace, the one widening an account's reach is never meant to
 // make. The owner is left out with a warning rather than published.
+//
+// A wildcard owner must not reach the values that publish allow_repos' patterns
+// wholesale either. The provider key and an unlisted Anthropic key reach every
+// enrolled repository and take the allow-list's qualifying patterns beside it
+// (F20), so a wildcard owner admitted by the qualifier would publish an entry
+// naming every workspace on a provider. That is where the owner guard bites: the
+// account case above cannot see it, because a wildcard owner qualifies no owner
+// either way. With no repository enrolled and no pattern qualifying, the two
+// reach nobody and stay out of the block, and no entry of the block has a
+// wildcard owner segment.
 func TestReachIgnoresWildcardAllowRepos(t *testing.T) {
 	for _, allow := range [][]string{{"*"}, {"bitbucket/*/*"}, {"*/ws/*"}} {
 		got, warns, err := DeriveOwnAccountsAdmitting(
@@ -149,6 +159,25 @@ func TestReachIgnoresWildcardAllowRepos(t *testing.T) {
 		}
 		if len(warns) == 0 || !strings.Contains(warns[0], "ws") {
 			t.Errorf("allow_repos %v: warnings = %v, want one naming the owner", allow, warns)
+		}
+
+		every, _, err := DeriveOwnAccountsAdmitting(nil, nil, map[string]RepoAccount{}, allow)
+		if err != nil {
+			t.Fatalf("allow_repos %v: %v", allow, err)
+		}
+		for _, ref := range []string{config.ProviderKeyAccount, config.AnthropicKeyAccount} {
+			acct, ok := every[ref]
+			if !ok {
+				continue
+			}
+			t.Errorf("allow_repos %v: accounts.%s reach = %v, want it left out", allow, ref, acct.Reach())
+		}
+		for _, ref := range sortedStringKeys(every) {
+			for _, entry := range every[ref].Reach() {
+				if segs := strings.Split(entry, "/"); len(segs) >= 2 && strings.Contains(segs[1], "*") {
+					t.Errorf("allow_repos %v: accounts.%s reach carries %q, want no wildcard owner", allow, ref, entry)
+				}
+			}
 		}
 	}
 }
