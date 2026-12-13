@@ -1595,6 +1595,41 @@ func TestFollowupProjectAllowPublic(t *testing.T) {
 	}
 }
 
+// TestFollowupProjectKeysResolveOnTheirOwn (R5): followup.trusted and
+// followup.allow_public are two keys, each resolved by its own source. A file
+// that writes one of them leaves the other to the project's node.
+func TestFollowupProjectKeysResolveOnTheirOwn(t *testing.T) {
+	// The file writes allow_public only, so the node's list is the run's.
+	h, b := followUpBKWith(t, followUpGWConfigWith(t, "followup:\n  allow_public: false\n"), "enforce")
+	publishNode(t, b, projectFollowupNode(`["`+aliceID+`"]`, false))
+	h.comment(t, "alice", aliceID, "Rename the helper.")
+	h.followUpMinted(t, b, followID, runID, "")
+	rec, err := h.run(t, implement("rename"), review("ship", 0))
+	mustReady(t, rec, err)
+	if p := h.agent.calls[0].Prompt; !strings.Contains(p, "Rename the helper.") {
+		t.Fatalf("a file writing only allow_public dropped the node's list:\n%s", p)
+	}
+	if fu := rec.FollowUp; fu == nil || fu.Comments != 1 || fu.Authors["alice"] != 1 {
+		t.Fatalf("follow_up = %+v", fu)
+	}
+
+	// The file writes trusted only, so the node's allow_public is the run's:
+	// the public repository is not refused and the file's own list steers it.
+	h2, b2 := followUpBKWith(t, followUpGWConfigWith(t, "followup:\n  trusted: [\""+bobID+"\"]\n"), "enforce")
+	publishNode(t, b2, projectFollowupNode(`["`+aliceID+`"]`, true))
+	h2.editState(t, func(st *fake.State) { st.Public = true })
+	h2.comment(t, "bob", bobID, "Rename the helper.")
+	h2.followUpMinted(t, b2, followID, runID, "")
+	rec2, err2 := h2.run(t, implement("rename"), review("ship", 0))
+	mustReady(t, rec2, err2)
+	if p := h2.agent.calls[0].Prompt; !strings.Contains(p, "Rename the helper.") {
+		t.Fatalf("a file writing only trusted dropped the node's allow_public:\n%s", p)
+	}
+	if fu := rec2.FollowUp; fu == nil || fu.Comments != 1 || fu.Authors["bob"] != 1 {
+		t.Fatalf("follow_up = %+v", fu)
+	}
+}
+
 // TestFollowupProjectListComesFromTheNodeOnly (R1): the trust is read from the
 // project's published node, not from anything a launcher writes. A brief that
 // names an account grants it nothing: with the node carrying no list and the
@@ -1616,7 +1651,10 @@ func TestFollowupProjectListComesFromTheNodeOnly(t *testing.T) {
 
 // TestFollowupNodeReadFailureStopsTheRun (R1): a published node the run cannot
 // decode stops it, as every other policy read does, so the run never falls back
-// to a trust list a launcher could have written.
+// to a trust list a launcher could have written. The end-to-end outcome is what
+// this pins: admissionCheck reads the same node and is memoized, so the run
+// stops there first, and projectFollowup's own propagation is
+// TestProjectFollowupStopsOnNodeReadError's.
 func TestFollowupNodeReadFailureStopsTheRun(t *testing.T) {
 	h, b := followUpBKWith(t, followUpSilentYAML(t), "enforce")
 	b.db.Set(projectpolicy.PathShared(), "not a policy node")

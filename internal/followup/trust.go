@@ -22,10 +22,10 @@ var (
 )
 
 // ForProvider keeps the entries of a project-wide trusted list that are the
-// run's own provider's form, dropping the other provider's and anything that is
-// not a valid account ID. The list is one flat list for the whole project, so a
-// repository trusts only the people its provider can match (R2). An unknown
-// provider trusts nobody.
+// run's own provider's form, dropping the other provider's. The list is one
+// flat list for the whole project, so a repository trusts only the people its
+// provider can match (R2); an entry that is no account ID at all was already
+// refused where the node was decoded (A0). An unknown provider trusts nobody.
 func ForProvider(ids []string, provider string) []string {
 	var re *regexp.Regexp
 	switch provider {
@@ -38,7 +38,7 @@ func ForProvider(ids []string, provider string) []string {
 	}
 	var out []string
 	for _, id := range ids {
-		if config.ValidFollowupID(id) && re.MatchString(id) {
+		if re.MatchString(id) {
 			out = append(out, id)
 		}
 	}
