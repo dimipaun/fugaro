@@ -1,6 +1,10 @@
 package gitops
 
 import (
+	"bytes"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -71,6 +75,43 @@ func TestChangedPathsIgnoresReplacementRefs(t *testing.T) {
 	// HEAD, so a two-tree diff between them is empty.
 	if got, err := repo.git(ctx, "diff", "--name-only", base, "HEAD"); err != nil || got != "" {
 		t.Fatalf("with a refs/replace on the base, git's own diff = %q, %v; want nothing", got, err)
+	}
+	got, err := repo.ChangedPaths(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"b.txt"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("ChangedPaths = %v, want %v", got, want)
+	}
+}
+
+// TestChangedPathsIgnoresCommitGraph: git reads a commit's tree from the
+// checkout's commit-graph when one is present, and the agent writes that store.
+// A forged .git/objects/info/commit-graph recording the base commit with HEAD's
+// tree empties the two-tree diff — selecting no shard and passing the run with
+// no tests — and --no-replace-objects does not disable the graph. ChangedPaths
+// turns core.commitGraph off, so the trees come from the commit objects the
+// frozen SHA names. Mutation (drop -c core.commitGraph=false): the forged graph
+// is read and this test fails on an empty answer.
+func TestChangedPathsIgnoresCommitGraph(t *testing.T) {
+	repo, _ := setup(t)
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"a.txt": "a\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the base")
+	base := testutil.Git(t, repo.Dir, "rev-parse", "HEAD")
+	testutil.WriteFiles(t, repo.Dir, map[string]string{"b.txt": "b\n"})
+	testutil.Git(t, repo.Dir, "add", "-A")
+	testutil.Git(t, repo.Dir, "commit", "--quiet", "-m", "the change")
+
+	testutil.Git(t, repo.Dir, "commit-graph", "write", "--reachable")
+	baseTree := testutil.Git(t, repo.Dir, "rev-parse", base+"^{tree}")
+	headTree := testutil.Git(t, repo.Dir, "rev-parse", "HEAD^{tree}")
+	forgeCommitGraph(t, filepath.Join(repo.Dir, ".git", "objects", "info", "commit-graph"), baseTree, headTree)
+
+	// git reads the forged graph: the base now reads with HEAD's tree, so a
+	// two-tree diff between them is empty.
+	if got, err := repo.git(ctx, "diff", "--name-only", base, "HEAD"); err != nil || got != "" {
+		t.Fatalf("with the forged commit-graph, git's own diff = %q, %v; want nothing", got, err)
 	}
 	got, err := repo.ChangedPaths(ctx, base)
 	if err != nil {
@@ -155,5 +196,45 @@ func TestMergeBaseIsAFullSHA(t *testing.T) {
 		if _, err := repo.MergeBase(ctx, a, head); err == nil {
 			t.Errorf("MergeBase(%q, ...) was accepted, want a refusal", a)
 		}
+	}
+}
+
+// forgeCommitGraph rewrites the commit-graph at path so the commit whose tree
+// is from reads with the tree of to, then fixes the file's trailing checksum
+// so git accepts it — the commit-graph forgery F22 is about.
+func forgeCommitGraph(t *testing.T, path, from, to string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromBytes, err := hex.DecodeString(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	toBytes, err := hex.DecodeString(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fromBytes) != len(toBytes) {
+		t.Fatalf("tree oids differ in length: %d vs %d", len(fromBytes), len(toBytes))
+	}
+	if n := bytes.Count(data, fromBytes); n != 1 {
+		t.Fatalf("the tree oid %s occurs %d times in the commit-graph, want 1", from, n)
+	}
+	copy(data[bytes.Index(data, fromBytes):], toBytes)
+	n := len(fromBytes)
+	switch n {
+	case sha1.Size:
+		sum := sha1.Sum(data[:len(data)-n])
+		copy(data[len(data)-n:], sum[:])
+	case sha256.Size:
+		sum := sha256.Sum256(data[:len(data)-n])
+		copy(data[len(data)-n:], sum[:])
+	default:
+		t.Fatalf("unexpected object id length %d", n)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

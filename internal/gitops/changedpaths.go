@@ -16,6 +16,12 @@ import (
 // It is the change a final verify matches a shard's when.changed globs against
 // (test-shards R3): the pull request's whole change against its base.
 //
+// The agent writes the checkout's object store, and git reads a commit's tree
+// from the commit-graph when one is present — a forged
+// .git/objects/info/commit-graph recording the base commit with HEAD's tree
+// would empty the read, so core.commitGraph is turned off and the trees come
+// from the commit objects the frozen SHA names.
+//
 // The flags are ChangedFiles' own — --no-replace-objects, -z, --no-renames,
 // --no-ext-diff, --no-textconv, --end-of-options — plus --ignore-submodules=none,
 // which the checkout's own diff.ignoreSubmodules cannot override. The agent
@@ -25,7 +31,7 @@ func (r *Repo) ChangedPaths(ctx context.Context, from string) ([]string, error) 
 	if !IsFullSHA(from) {
 		return nil, fmt.Errorf("refusing to read the changed paths from %q: not a full commit SHA", from)
 	}
-	out, err := r.gitRaw(ctx, "--no-replace-objects", "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--end-of-options", from, "HEAD")
+	out, err := r.gitRaw(ctx, "-c", "core.commitGraph=false", "--no-replace-objects", "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--end-of-options", from, "HEAD")
 	if err != nil {
 		return nil, err
 	}
