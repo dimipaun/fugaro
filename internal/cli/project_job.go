@@ -1530,8 +1530,8 @@ func checkProjectJobAccountCovers(p *projectpolicy.Policy, profile, provider, to
 	if tokenAccount == config.DefaultClaudeAccount {
 		source = "project_secrets." + secret + ".allow_data_to"
 	}
-	held := fmt.Sprintf("this launch would run %s as the Claude account %q: the account's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) is held by every run of the profile's job, so the token is held by runs this repository's fugaro.yaml never chose, and accounts.%s.allow_data_to — the list of repositories the token may be used by — is what bounds them",
-		canonical, tokenAccount, secret, tokenAccount)
+	held := fmt.Sprintf("this launch would run %s as the Claude account %q: the account's token (%s, mounted as CLAUDE_CODE_OAUTH_TOKEN) is held by every run of the profile %q's job, so the token is held by runs this repository's fugaro.yaml never chose, and accounts.%s.allow_data_to — the list of repositories the token may be used by — is what bounds them",
+		canonical, tokenAccount, secret, profile, tokenAccount)
 	acct, ok := p.Accounts[tokenAccount]
 	if !ok {
 		return userErr("%s. The published policy has no accounts.%s entry, so there is no such list and nothing bounds which repositories may use the token this job holds. Nothing was launched: no claim was taken, no budget token was minted and Cloud Run was not called. The project's owner publishes the block with `fugaro project policy publish`, from a local config whose profiles.%s.claude_accounts names the account",

@@ -142,9 +142,7 @@ restore.go	with fugaro config publish
 restore.go	with fugaro update
 retired.go	now fugaro setup (first run) and fugaro update
 retired.go	run, fugaro update
-review.go	then fugaro update
 review.go	then run fugaro update
-review.go	with fugaro project policy publish
 reviewverify.go	run fugaro update
 rigor.go	next: fugaro update
 rigor_floor.go	next: fugaro update
