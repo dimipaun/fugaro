@@ -14,7 +14,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend"
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
-	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/policy"
@@ -747,39 +746,6 @@ func (e *cloudEnv) chainRoutingGate(ctx context.Context, spec *task.Spec) error 
 		}
 	}
 	return nil
-}
-
-// nodeBrokersBitbucket is the published node's own answer to whether this
-// repository's Bitbucket access is brokered: the installation carries the
-// credentials service, the repository is a Bitbucket one, and the node admits
-// it with proxy: true (G15's one source — the document the credentials service
-// itself reads when a job asks it for the token).
-//
-// It is the half of proxiedRepo that reads documents, named for the second
-// caller that needs exactly it and no more: a review launched onto the
-// installation's implicit review-only job, which mounts no Bitbucket token and
-// cannot mount one, is servable only where the service will forward the token
-// for this repository (internal/cli's implicitReviewJobFor). Asking the
-// launch's own question there instead would refuse a repository whose
-// per-repository job is not handed the service's address while the implicit
-// review job always is, which is a launch that would have worked.
-func (e *cloudEnv) nodeBrokersBitbucket(ctx context.Context, slug string, spec *task.Spec) bool {
-	if e.lc == nil || e.lc.CredentialsService == nil || e.lc.CredentialsService.URL == "" {
-		return false
-	}
-	kind, ok := runner.ProviderForSlug(slug, spec.Repo)
-	if !ok || kind != gitprov.KindBitbucket {
-		return false
-	}
-	p, found, err := e.policy.read(ctx, e.lc)
-	if err != nil || !found || p == nil || p.BitbucketToken == nil || !p.BitbucketToken.Proxy {
-		return false
-	}
-	canonical, err := projectpolicy.Canonical(kind, spec.Repo)
-	if err != nil {
-		return false
-	}
-	return projectpolicy.AdmitRepo(p.BitbucketToken.AllowRepos, canonical)
 }
 
 // budgetBranch is the branch the run's identity may push (fb, G6): the branch
