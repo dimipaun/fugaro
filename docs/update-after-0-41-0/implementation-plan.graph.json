@@ -1,0 +1,117 @@
+{
+ "schema_version": 3,
+ "plan": "docs/update-after-0-41-0/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "the enrolled read resolves every file over the published project layer",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/update_repos_read.go",
+     "internal/cli/update_repos.go",
+     "internal/cli/doctor.go",
+     "internal/cli/update_repos_read_layer_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "a one-level directory listing for Bitbucket",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitprov/gitprov.go",
+     "internal/gitprov/bitbucket/commits.go",
+     "internal/gitprov/bitbucket/commits_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "a missing recipes folder is confirmed absent, and an HTTP failure's reason is short",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/repofiles/reader.go",
+     "internal/repofiles/reader_test.go",
+     "internal/cli/update_repos_read.go",
+     "internal/cli/update_repos_read_cause_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "the origin check and the shared-image key use the effective base branch",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/init.go",
+     "internal/cli/image_refresh_shared.go",
+     "internal/cli/image_refresh_shared_test.go",
+     "internal/cli/update_base_branch_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "the proxy carries Bitbucket's page cursor and says why it refused",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/gitproxy/rules.go",
+     "internal/gitproxy/rules_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T6",
+   "title": "Check 1200 in the live checklist",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T3",
+   "needs": "T2",
+   "reason": "T3 calls gitprov.DirLister, and a contract for it would be most of T2"
+  },
+  {
+   "task": "T3",
+   "needs": "T1",
+   "reason": "both write internal/cli/update_repos_read.go"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}

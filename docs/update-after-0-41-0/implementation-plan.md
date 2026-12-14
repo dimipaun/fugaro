@@ -1,0 +1,154 @@
+# Implementation plan: the 0.41.0 update reads every repository
+
+Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
+
+**Status: nothing is implemented, and no task is approved.** Each task needs the owner's explicit go. Answers that shaped the plan:
+- D4170: confirm absence of `.fugaro/recipes/` with a one-level listing.
+- D4171: `page` takes a bounded cursor on every call that allows it.
+- D4172: the update warning and `sharedTree` both use the effective base branch.
+- D4173: an HTTP failure's reason is the status and the host's message, with no echoed request.
+
+## Conventions
+
+- `CLAUDE.md` and `.claude/rules/tests.md`. A new or changed test file in `internal/cli` carries its `//fugaro:labels` (`docs/test-labels/map.json` opts the package in).
+- Hermetic tests only: `internal/gcpfake`, `internal/testutil`, `t.TempDir()`, and an `httptest` server standing in for Bitbucket and the proxy. No secret-shaped literal.
+- Messages are one short line, under about 140 characters, with no decision number or internal name.
+- **Always:** run the named tests, plus `go build ./... && gofmt -l . && go vet ./...`. **Ask first:** a change to a wire field or to stage order. **Never:** a new bucket read in `update --check` (F3), a `.github/workflows` edit, or a live cloud call by an agent.
+- Rigor is `pro` (no area rules). The decoupling pass is on (`planning.decoupling: true`).
+
+## Global constraints and review focus
+
+- The update stays safe with runs in flight. No task touches the run record, the ledger or the counters.
+- The proxy refuses everything it refused before, except a `page` cursor of the new shape. T5 tests that `//`, a trailing `/` on any route but a src read, and a `page` with any other character are still refused.
+- A failed confirmation never turns a failure into "no recipes". T3 tests that when the root listing fails, the repository is still unread with the original cause.
+
+## Slices and tasks
+
+### Slice A: `layer`
+
+#### T1: the enrolled read resolves every file over the published project layer
+- Acceptance:
+  - In a run of `fugaro update`, a repository whose `fugaro.yaml` names a profile the published layer defines is read, with its resolved config. The layer is read once per list read, through `projectLayerOf`, as a launch reads it (F1).
+  - `doctor`'s per-repository checks read the same way.
+  - `update --check` makes no bucket read for the layer. It still uses its `--project-layer` file, or no layer (F3).
+  - When the layer read fails, a repository the layer would have resolved is unread with one short line naming the failed layer read. A repository whose file resolves without a layer is still read (F4).
+- Files: `internal/cli/update_repos_read.go`, `internal/cli/update_repos.go`, `internal/cli/doctor.go`, `internal/cli/update_repos_read_layer_test.go` (new).
+- Interfaces: `projectLayerOf(ctx, lc)`; `enrolledIn` keeps its fields.
+- Tests: `TestEnrolledReadResolvesAProfileFromThePublishedLayer`, `TestEnrolledReadNamesAFailedLayerRead`, `TestDoctorReadsReposOverTheLayer`, `TestUpdateCheckReadsNoLayerFromTheBucket`.
+- Command: `go test ./internal/cli/ -run 'TestEnrolledRead.*Layer|TestDoctorReadsReposOverTheLayer|TestUpdateCheckReadsNoLayerFromTheBucket' -count=1`
+- Red step: `TestEnrolledReadResolvesAProfileFromThePublishedLayer` fails on main, because the repository is unread with "names profile …, but profiles come from the project layer".
+- Depends on: none.
+- Commit: `fix(update): read every repository's fugaro.yaml over the published project layer`
+- Reviewer tier: standard.
+
+### Slice B: `recipes`
+
+#### T2: a one-level directory listing for Bitbucket
+- Acceptance:
+  - `gitprov.DirLister` is an optional interface: `Entries(ctx, dir, ref) ([]gitprov.DirEntry, error)`, the names directly under `dir` with whether each is a directory. It reads no file's bytes.
+  - The Bitbucket provider implements it on the src endpoint with no `max_depth`, following the body's `next` through `PagePath` and bounded by `maxSrcPages`.
+  - The root is listed with its trailing slash, as `srcListingURL` does.
+- Files: `internal/gitprov/gitprov.go`, `internal/gitprov/bitbucket/commits.go`, `internal/gitprov/bitbucket/commits_test.go`.
+- Interfaces: produces `gitprov.DirLister` and `gitprov.DirEntry`.
+- Tests: `TestEntriesListsOneLevel`, `TestEntriesFollowsACursorPage`, `TestEntriesReadsNoFile`.
+- Command: `go test ./internal/gitprov/... -run 'TestEntries' -count=1`
+- Red step: `TestEntriesListsOneLevel` does not compile on main (no `Entries`).
+- Depends on: none.
+- Commit: `feat(bitbucket): list one directory level without reading files`
+- Reviewer tier: standard.
+
+#### T3: a missing recipes folder is confirmed absent, and an HTTP failure's reason is short
+- Acceptance:
+  - When the recipes listing fails with an error `absent` does not match, and the provider is a `gitprov.DirLister`, the reader lists the root at the same commit. If there is no `.fugaro` directory, or `.fugaro` holds no `recipes` directory, the repository is read with no recipes (D4170).
+  - If either confirming listing fails, the repository is unread with the original failure.
+  - `failed` writes an `httpjson.StatusError` as `<what>: HTTP <status>: <the host's message>`, with no method, URL or wrapping chain. Any other error is written as before (D4173).
+  - `enrolledReads` forwards `Entries` when the wrapped provider has it, with the same refusal translation as its other reads (F7).
+- Files: `internal/repofiles/reader.go`, `internal/repofiles/reader_test.go`, `internal/cli/update_repos_read.go`, `internal/cli/update_repos_read_cause_test.go`.
+- Interfaces: consumes `gitprov.DirLister` (T2).
+- Tests: `TestReadConfirmsNoRecipesFolder`, `TestReadKeepsTheFailureWhenTheRecipesFolderExists`, `TestReadKeepsTheFailureWhenTheConfirmationFails`, `TestFailedWritesTheStatusNotTheRequest`, `TestEnrolledReadsForwardsEntries`.
+- Command: `go test ./internal/repofiles/ ./internal/cli/ -run 'TestReadConfirmsNoRecipesFolder|TestReadKeepsTheFailure|TestFailedWritesTheStatusNotTheRequest|TestEnrolledReadsForwardsEntries' -count=1`
+- Red step: `TestReadConfirmsNoRecipesFolder` fails on main: a fake whose recipes listing answers 400 leaves the repository unread.
+- Depends on: T2 (the interface it calls); T1 (both write `internal/cli/update_repos_read.go`).
+- Commit: `fix(update): a repository with no recipes folder is read, and a failed read names its status`
+- Reviewer tier: standard.
+
+### Slice C: `base-branch`
+
+#### T4: the origin check and the shared-image key use the effective base branch
+- Acceptance:
+  - In `fugaro update` from a checkout whose base branch is set by the project (`base_branch: master`) or by `repos.<r>.base_branch`, the origin `fugaro.yaml` check fetches that branch and prints no warning when its `project:` matches (F8).
+  - `sharedTree` keys a shared image off `refs/remotes/origin/<effective base>` (F9, D4172).
+  - Both resolve through `config.EffectiveBaseBranch`, with the file's own `git.base_branch` first only when the file writes it (`config.SetsGitBaseBranch`).
+- Files: `internal/cli/init.go`, `internal/cli/image_refresh_shared.go`, `internal/cli/image_refresh_shared_test.go`, `internal/cli/update_base_branch_test.go` (new).
+- Interfaces: `config.EffectiveBaseBranch`; `launchBaseBranch` where a `cloudEnv` is at hand.
+- Tests: `TestUpdateOriginCheckUsesTheProjectBaseBranch`, `TestUpdateOriginCheckUsesTheRepoBaseBranch`, `TestSharedTreeUsesTheEffectiveBaseBranch`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateOriginCheckUses|TestSharedTreeUsesTheEffectiveBaseBranch' -count=1`
+- Red step: `TestUpdateOriginCheckUsesTheProjectBaseBranch` fails on main with "couldn't check origin/main's fugaro.yaml".
+- Depends on: none.
+- Commit: `fix(update): check origin's fugaro.yaml on the base branch runs read it from`
+- Reviewer tier: standard.
+
+### Slice D: `proxy-paging`
+
+#### T5: the proxy carries Bitbucket's page cursor and says why it refused
+- Acceptance:
+  - `validParam` accepts `page` as 1 to 64 characters of `[A-Za-z0-9_-]`. `pagelen` and `max_depth` stay digits only (D4171).
+  - A second-page src listing (`…/src/<sha>/?max_depth=100&pagelen=100&page=67sER`) is classified as a src read with `Listing` set.
+  - `Classify`'s trailing-slash branch returns `classifyPath`'s own refusal unchanged. A trailing slash on any route but a src read, and `//`, are still `path_malformed` (F11).
+  - A `page` with any other character, or longer than 64, is refused `call_not_allowed`.
+- Files: `internal/gitproxy/rules.go`, `internal/gitproxy/rules_test.go`.
+- Interfaces: none changed.
+- Tests: `TestClassifySrcListingCursorPage`, `TestValidParamPageCursor`, `TestClassifyListingKeepsTheRealRefusal`, `TestClassifyTrailingSlashOnOtherRoutesStillMalformed`.
+- Command: `go test ./internal/gitproxy/ -run 'TestClassifySrcListingCursorPage|TestValidParamPageCursor|TestClassifyListingKeepsTheRealRefusal|TestClassifyTrailingSlashOnOtherRoutesStillMalformed' -count=1`
+- Red step: `TestClassifySrcListingCursorPage` fails on main with `path_malformed`.
+- Depends on: none.
+- Commit: `fix(gitproxy): carry Bitbucket's page cursor and keep a listing's real refusal`
+- Reviewer tier: opus, with an independent review (it decides what a Bitbucket token is used for, F13).
+
+### Slice E: `check`
+
+#### T6: Check 1200 in the live checklist
+- Acceptance: `docs/gcp-live-checklist.md` holds Check 1200 (below), marked NOT RUN, in the checklist's own format.
+- Files: `docs/gcp-live-checklist.md`.
+- Tests: the Docs tests.
+- Command: `go test ./internal/cli/ -run Docs -count=1`
+- Red step: none (a document).
+- Depends on: none.
+- Commit: `docs(checklist): Check 1200, the 0.41.x update reads every repository`
+- Reviewer tier: standard.
+
+## Parallel execution
+
+| Level | Tasks |
+| --- | --- |
+| 1 | T1, T2, T4, T5, T6 |
+| 2 | T3 |
+
+Critical path: T1 → T3 (or T2 → T3), two levels.
+
+### Shared files
+
+| File | Writers | Levels |
+| --- | --- | --- |
+| `internal/cli/update_repos_read.go` | T1, T3 | 1, 2 |
+
+No other file has two writers.
+
+### Edges broken and kept
+
+- **T2 → T3, kept.** T3 needs only T2's interface, so the edge could be broken. But the contract would be most of T2, and the path would stay two levels, because T1 → T3 is kept anyway. Breaking it adds two tasks and saves nothing.
+- **T1 → T3, kept.** Both write `internal/cli/update_repos_read.go`.
+
+No edge is broken, so there is no contract or integration task.
+
+## Checks the plan takes
+
+Block: Checks 1200–1209 (1200 used).
+
+**Check 1200** (owner-run, after the 0.41.x release, `brew upgrade` and one `fugaro update`):
+1. `fugaro update` from the checkout whose base branch is `master`. Expect: the secrets, lift and checkout stages read every enrolled repository (no "unread"), and no "couldn't check origin/main" warning.
+2. `fugaro image build <the root-context entry from #5499>` from the same checkout. Expect: the build starts, and the credentials service's log shows the second `src` page answered 200.
+
+## After-deploy steps
+
+None. The proxy fix reaches an installation when `fugaro update` redeploys the credentials service (F12). The release's `### For operators` is "run `fugaro update`".
