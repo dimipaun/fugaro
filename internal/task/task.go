@@ -1112,7 +1112,7 @@ func (s *Spec) TitleLine() string {
 		return title
 	}
 	line, _, _ := strings.Cut(strings.TrimSpace(s.Task), "\n")
-	return line
+	return strings.TrimSpace(strings.TrimPrefix(line, "# Task:"))
 }
 
 // InputFile is one attached file, as the launcher recorded it: the name it

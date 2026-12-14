@@ -555,3 +555,13 @@ func TestReviewLaunchWithNoTitleIsNamedAfterThePR(t *testing.T) {
 		t.Fatalf("reviewTitle(7, 9) = %q", got)
 	}
 }
+
+// Mutation (drop the marker strip from TitleLine): the stored task's title line
+// keeps "# Task:".
+func TestRunTitleFromBriefHasNoMarker(t *testing.T) {
+	f := newCloudFixture(t)
+	spec := runWithTitle(t, f, "20261018-120000-abce", nil, "# Task: Rename x\n\nbody")
+	if got := spec.TitleLine(); got != "Rename x" {
+		t.Fatalf("TitleLine() = %q, want the text after the marker", got)
+	}
+}

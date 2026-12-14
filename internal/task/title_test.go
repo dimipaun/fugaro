@@ -159,3 +159,24 @@ func TestParseRoundTripsTheTitle(t *testing.T) {
 		t.Fatalf("the stored JSON names title %v, want %q", doc["title"], in.Title)
 	}
 }
+
+func TestTitleLineDropsTheTaskMarker(t *testing.T) {
+	s := &Spec{Task: "# Task:   Rename x\n\nbody"}
+	if got := s.TitleLine(); got != "Rename x" {
+		t.Fatalf("TitleLine() = %q, want the text after the marker", got)
+	}
+}
+
+func TestTitleLineKeepsAStoredTitle(t *testing.T) {
+	s := &Spec{Task: "# Task: Rename x", Title: "# Task: kept"}
+	if got := s.TitleLine(); got != "# Task: kept" {
+		t.Fatalf("TitleLine() = %q, want the stored title as given", got)
+	}
+}
+
+func TestTitleLineOfABareMarkerIsEmpty(t *testing.T) {
+	s := &Spec{Task: "# Task:\nbody"}
+	if got := s.TitleLine(); got != "" {
+		t.Fatalf("TitleLine() = %q, want empty", got)
+	}
+}
