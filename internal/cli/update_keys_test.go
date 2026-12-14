@@ -1149,7 +1149,11 @@ func TestTheCopySaysNothingToCopyWithAContainerHoldingNoVersion(t *testing.T) {
 // run is no longer served.
 func TestTheCopySaysWhatItDidWithNothingToCopy(t *testing.T) {
 	h := newCopyRig(t, copyBundleSeed(t), credsValue(t, "nothing"))
+	// No pair AND no account: the account half is a source of its own
+	// (copyAccountSources, F3), and an installation with neither is the state
+	// this sentence is about.
 	withCopySources(t)
+	withCopyAccountSources(t)
 
 	status, err := h.check(t)
 	if err != nil {
