@@ -236,9 +236,9 @@ func admitOnly(t *testing.T, s *svc, canonical string, names ...string) {
 	}
 	for name, acct := range accts {
 		if slices.Contains(names, name) {
-			acct.AllowDataTo, acct.AllowRepos = []string{canonical}, nil
+			acct.AllowDataTo = []string{canonical}
 		} else {
-			acct.AllowDataTo, acct.AllowRepos = []string{}, nil
+			acct.AllowDataTo = []string{}
 		}
 		accts[name] = acct
 	}

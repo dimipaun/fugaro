@@ -50,8 +50,8 @@ func TestOAuthAccountRefusalNamesTokenProfileAndFix(t *testing.T) {
 	}}
 	plain := projectpolicy.Profile{JobProfile: config.JobProfile{Provider: "github"}}
 	p := &projectpolicy.Policy{Version: projectpolicy.Version, Accounts: map[string]projectpolicy.Account{
-		"acme-personal":             {AllowRepos: []string{"github/acme/app"}},
-		config.DefaultClaudeAccount: {AllowRepos: []string{"github/acme/app"}},
+		"acme-personal":             {AllowDataTo: []string{"github/acme/app"}},
+		config.DefaultClaudeAccount: {AllowDataTo: []string{"github/acme/app"}},
 	}}
 	cases := []struct {
 		name    string

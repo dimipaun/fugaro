@@ -533,9 +533,11 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 // publishes, LM21, and VersionSince[12] = "0.36.0", the version that carries the
 // pause switch, R11, VersionSince[13] = "0.38.0", the version whose pause is
 // an on-exhausted list, D3853, and VersionSince[14] = "0.40.0", the version
-// whose account reach may be a workspace pattern, D3935), so the sentence must
+// whose account reach may be a workspace pattern, D3935, and
+// VersionSince[15] = "0.41.0", the version whose account record states
+// allow_data_to alone, D3800), so the sentence must
 // name the version and release this tree writes. The paragraph now leads with
-// version 14 and keeps version 13 as the node that came before it, which is what
+// version 15 and keeps version 14 as the node that came before it, which is what
 // the table says.
 //
 // The version the page names is read from the constants rather than typed
@@ -546,16 +548,16 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 // makes that hand move fail loudly when it is not made.
 //
 // Mutation (verified, run and restored): put back the clause the bump
-// replaced — "the release that lets a project say what a run does when its
-// credentials run out" for "the release that lets an account reach a whole
-// workspace" — and this test fails naming the sentence it wants.
+// replaced — "the release that lets an account reach a whole workspace" for
+// "the release whose account record states `allow_data_to` alone" — and this
+// test fails naming the sentence it wants.
 func TestDocsProjectLayerStatesThePolicyVersionItShips(t *testing.T) {
 	doc := readDoc(t, "docs/project-layer.md")
 	rel, ok := projectpolicy.VersionRelease(projectpolicy.Version)
 	if !ok {
 		t.Fatalf("projectpolicy.VersionSince has no row for Version %d, and this page names the release each version came in", projectpolicy.Version)
 	}
-	want := fmt.Sprintf("**The policy is version %d from fugaro %s, the release that lets an account reach a whole workspace**", projectpolicy.Version, rel)
+	want := fmt.Sprintf("**The policy is version %d from fugaro %s, the release whose account record states `allow_data_to` alone**", projectpolicy.Version, rel)
 	if !strings.Contains(doc, want) {
 		t.Errorf("docs/project-layer.md does not say %q: the page describes the node this release writes, and projectpolicy.Version/%d is that node", want, projectpolicy.Version)
 	}
