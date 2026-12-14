@@ -118,6 +118,11 @@
           "$comment": "creds.State's words, which `fugaro accounts ls --json` already prints; \"available\" is a member nothing holds (creds.StateAvailable), and it is what this command prints for every member until PL10 fills the figures.",
           "description": "What holds the member, in internal/creds' own words."
         },
+        "in_bundle": {
+          "type": "boolean",
+          "$comment": "routing.PoolMember.InBundle, a *bool: a member the bundle does not hold prints false, and one whose reading did not happen leaves the key out rather than printing a false about a bundle nobody read (R2, D4153). It is absent for a personal pool's members too, whose containers the project's bundle never holds.",
+          "description": "Whether the credentials service's bundle holds a model credential under this member's own name, read through the CLI's readCredentialsBundle. Absent where the bundle was not read -- an agent session, a run process, a read that failed, or an installation with no credentials service -- and for a personal pool's members, whose namespace is never in the bundle. \"Not in the bundle\" is not a state: `state` keeps its meaning."
+        },
         "next_reset": {
           "type": [
             "string",

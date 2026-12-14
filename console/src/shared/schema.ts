@@ -154,6 +154,13 @@ export const WIRE_TEXT_CLASSES: Readonly<Record<string, TextClass>> = Object.fre
   // `sentence`: nothing here is prose, and a value that is not an id draws the
   // free-text rules' refusal rather than a link or a path.
   plan_task: 'label',
+  // docs/engines (D4126, B3): the engine the run ran under, its name alone --
+  // the record's `engine` on a `runs ls` row, and on a live row the same
+  // record's (`JSONRun.Engine`, from `runstore.Record.Engine` through
+  // `watch.MergeFacts`). A label, the class an identifier a policy or a
+  // launcher wrote carries (`job`, `profile`, `provider`, `source`), and never
+  // a value: it names a block of crafts, not the model IDs it sets.
+  engine: 'label',
   // 0.10.0's key on the live run shape (credentials-service C1.21): the **name**
   // -- never the value -- of the credential the run's cascade is spending on.
   // A label, the class an identifier a policy or the service wrote carries
@@ -916,6 +923,11 @@ export interface RunView {
   readonly verify: string
   readonly models: string
   readonly recipe: string
+  /** engine is the engine the run ran under, its name alone (docs/engines
+   * D4126; `JSONRun.Engine`): the Live table's ENGINE column and the engine
+   * filter read it. `omitempty` on the wire, so `''` here is "the run recorded
+   * no engine" -- the column is blank then, not marked. */
+  readonly engine: string
   readonly auth: string
   readonly notional: boolean
   readonly spentUsd: Reading
@@ -1319,6 +1331,14 @@ export const REPO_KEYS = [
  * key is absent is an older CLI's, and the screen falls back to the one
  * repository `repo` names.
  *
+ * **`engine` arrived with the engines release** (docs/engines, D4126; B3, T10):
+ * the engine the run ran under, its name alone, which the Live table draws as
+ * its ENGINE column and narrows by. It sits after `source` in `JSONRun`, as the
+ * struct writes it, and is `omitempty` -- absent rather than `-` when there is
+ * none, because the column is blank then and not marked. It is read: the
+ * screen's `LiveRunRow.engine` is `null` for a row that carries none, exactly
+ * as `recipe` beside it is.
+ *
  * Exported so `schema.test.ts` can pin it against the struct, as it pins
  * `RECORD_KEYS` and `REPO_KEYS`. */
 export const RUN_KEYS = [
@@ -1336,6 +1356,7 @@ export const RUN_KEYS = [
   'mode',
   'from',
   'source',
+  'engine',
   'notional',
   'spent_usd',
   'age_seconds',
@@ -1579,6 +1600,14 @@ export const FINISHED_KEYS = [
  * to `repo` alone. No Runs screen draws it yet, so it is accepted and dropped
  * here; it is classified as repository names in `WIRE_TEXT_CLASSES`, the class
  * a screen that draws it takes it through.
+ *
+ * **`engine` arrived with the engines release** (docs/engines, D4126; B3),
+ * between `rigor` and `artifact_count` in the struct: the engine the run ran
+ * under, its name alone, and the record's half of the live row's own `engine`
+ * (`JSONRun.Engine`). It is `omitempty` -- absent for a run that resolved none,
+ * which is every project with no catalog and every record written before the
+ * field existed -- and it is classified as a label in `WIRE_TEXT_CLASSES`, the
+ * class the key carries on the live shape too.
  */
 export const RECORD_KEYS = [
   'run',
@@ -1719,6 +1748,10 @@ function runAt(raw: unknown, index: number, where: string): RunView {
     verify: stringAt(required(run, 'verify', field, where), `${field}.verify`, where),
     models: stringAt(required(run, 'models', field, where), `${field}.models`, where),
     recipe: optionalText(run, 'recipe', field, where),
+    // `engine` is `omitempty` on the wire (docs/engines D4126): absent means the
+    // run recorded no engine, and the empty string here is that fact rather
+    // than an engine this reader invented.
+    engine: optionalText(run, 'engine', field, where),
     // `auth` is `omitempty`-like here: a document that carries the key decodes,
     // and one that does not is the same document with nothing to say. No screen
     // draws it, so absent reads as the empty string `optionalText` gives.

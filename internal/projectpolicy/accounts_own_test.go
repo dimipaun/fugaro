@@ -39,9 +39,6 @@ func TestDeriveOwnAccountsIgnoresProfilesAndRepos(t *testing.T) {
 		if !slices.Equal(acct.Reach(), want) {
 			t.Errorf("accounts.%s reach = %v, want %v", name, acct.Reach(), want)
 		}
-		if !slices.Equal(acct.AllowRepos, want) {
-			t.Errorf("accounts.%s mirror = %v, want %v", name, acct.AllowRepos, want)
-		}
 	}
 	// The repos entry names "ops" for acme/tools, and ops' own allow_data_to
 	// does not: the repository must not appear in either account's reach. (The

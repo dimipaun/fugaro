@@ -771,9 +771,6 @@ func (psVerifier) VerifyBuildCaller(context.Context, string) (string, error) {
 type psPolicy struct{}
 
 func (psPolicy) Shared(context.Context) (*projectpolicy.Policy, bool, error) { return nil, false, nil }
-func (psPolicy) Admissions(context.Context, string) (*projectpolicy.RepoPolicy, bool, error) {
-	return nil, false, nil
-}
 
 // psKills is the operator's stop switches, both off.
 type psKills struct{}

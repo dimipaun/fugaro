@@ -421,6 +421,17 @@ type runOptions struct {
 	// against the vocabulary once, in tierFlag, because a value outside it is
 	// a launcher's mistake rather than a run's opinion about its own size.
 	tier string
+	// engine is --engine: the name of an engine of the project's catalog this
+	// run starts from (docs/engines/spec.md, D4120). It writes task.Spec.Engine,
+	// a name and never a model — the models come from the published policy node
+	// (D4130) — and the launch checks the name against that node's catalog
+	// before anything is written, so a name it lacks is refused rather than
+	// carried to a runner that would refuse the whole task. Empty (the default)
+	// is no request: the launcher resolves the project's own engine with
+	// engine.Resolve, the answer the run will reach, so its checks judge the
+	// models the run will use. A follow-up (--pr) keeps the engine its PR's
+	// latest run recorded unless this is given.
+	engine string
 	// security is --security: this run's own request to be reviewed at the
 	// strongest level there is (docs/security-classification,
 	// implementation-plan SC10, D1517). It writes task.Spec.Security, which
@@ -621,6 +632,7 @@ func newRunCmd() *cobra.Command {
 	f.StringArrayVar(&o.paths, "path", nil, "declare a path this run will touch, matched against the rigor.areas rules in effect (the repository's, and the project layer's beside them): repeatable; a run that declares none matches no area rule")
 	f.StringArrayVar(&o.contextRepos, "context", nil, "a repository this run reads and never writes, as owner/name: repeatable, at most "+fmt.Sprint(task.MaxContextRepos)+", each admitted by the project's allow_repos. The list goes into the task and into the run's own identity, and the run clones each one read-only, outside its working tree, as reference the prompt points it at: nothing in one is committed or pushed, and the read-only token a context repository is cloned with is the installation's credentials service's, which needs the GitHub App installed on it. Refused for a Bitbucket repository and where the installation's credentials service does not serve the repository")
 	f.StringVar(&o.tier, "tier", "", "the expectation tier to dispatch this run at: "+tier.List()+". It is what the run is expected to cost and take (governance.tiers in fugaro.yaml and the project layer), and never a cap: the run's own budget cap stays the ceiling. A --pr follow-up keeps the tier its PR's runs recorded; without this flag a run carries no expectation at all")
+	f.StringVar(&o.engine, "engine", "", "start this run from an engine of the project's catalog, by name: the models its crafts name, resolved against the published policy node, which always beats the project's own craft models and is beaten only by a grade. A name the published catalog does not hold is refused before anything is written; a --pr follow-up keeps the engine its PR's runs recorded unless this is given")
 	f.StringVar(&o.verifyRun, "verify-run", "", "scope this run's verify with a -run regular expression: it is handed to every test verify of the run as FUGARO_VERIFY_RUN, beside the packages named by --verify-packages as FUGARO_VERIFY_PACKAGES, so a change in one package verifies that package's tests instead of the workflow's whole test command. Needs --verify-packages, which needs it; the expression must compile; and both are refused for a review recipe, which runs no verify of its own. A --pr follow-up keeps its chain's scope unless it names its own")
 	f.StringVar(&o.verifyPackages, "verify-packages", "", "the packages --verify-run's -run expression applies to, as the workflow's own test command takes them (a go test package pattern, for example ./internal/cli or ./...): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Needs --verify-run, and refused for a review recipe")
 	f.StringArrayVar(&o.envFlags, "env", nil, "set a variable for a sharded workflow's test, as NAME=VALUE: repeatable. Each name is matched against a shard's when.env, and each value is handed to the shards' commands alone — never the agent's environment, build or lint. A malformed pair, a name Fugaro sets or one that changes how a run behaves, and a name a workflow secret uses are each refused. The values are not secrets: they sit in the task in plain text, so anyone who may read the run's task may read them. A --pr follow-up keeps its chain's variables unless it names its own")
@@ -642,7 +654,7 @@ func newRunCmd() *cobra.Command {
 }
 
 // taskFlags are the flags --retry excludes: the stored task.json supplies them.
-var taskFlags = []string{"repo", "change-set", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "security", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
+var taskFlags = []string{"repo", "change-set", "ref", "workflow", "run-id", "batch", "title", "plan-task", "allow-duplicate", "task-file", "total-timeout", "pr", "recipe", "token", "attach", "commit-reports", "mode", "path", "promote", "context", "tier", "engine", "security", "no-compression", "review-levels", "review-run", "verify-run", "verify-packages", "env", "max-usd", "max-tokens", "max-time", "max-review-rounds", "continues", "used-usd", "used-tokens", "used-time", "used-review-rounds"}
 
 // prFlags are the flags --pr excludes: the previous run on the PR supplies them.
 var prFlags = []string{"ref", "workflow"}
@@ -1436,6 +1448,18 @@ func finishLaunch(ctx context.Context, env *cloudEnv, o *runOptions, slug string
 	// and a launch that passes no --security carries no field at all.
 	if o.security {
 		spec.Security = true
+	}
+	// --engine writes the task's own field, on every launch shape below as
+	// --security does, and only when the flag names one: a launch with no
+	// --engine carries no field of its own here — a follow-up still carries the
+	// name the run it continues recorded (newFollowUpSpec) — and its task stays
+	// byte-identical to what the previous release wrote. The name is judged
+	// against the published node's catalog by freshLaunchGates below, before
+	// createTask writes anything, so a task carrying a name no catalog holds
+	// never reaches the bucket. A --retry takes no such flag (taskFlags), so a
+	// stored task keeps the engine it was launched with.
+	if o.engine != "" {
+		spec.Engine = o.engine
 	}
 	// --context writes the task's own list, on every launch shape below as
 	// --security does, and only when the flag named one: a launch with no
@@ -2282,7 +2306,7 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	// name, a craft the run cannot be served — is the launch's to make.
 	levelsRecipe, levelsRecipeUnknown := launchRecipeForLevels(ctx, spec)
 	fileCfg := launchLevelsConfig(ctx, env, spec)
-	if _, err := launchReviewLevelsAsk(ctx, env, spec, fileCfg, levelsRecipe, levelsRecipeUnknown, warn); err != nil {
+	if _, err := launchReviewLevelsAsk(ctx, env, spec, fileCfg, levelsRecipe, levelsRecipeUnknown, warn, o.engine != ""); err != nil {
 		return config.Inputs{}, err
 	}
 	// The review-only job's admission is the installation's and not its job
@@ -6723,10 +6747,15 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 // and this read asks about no model the refusal did not already cover.
 func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config) []string {
 	recipe, _ := launchRecipeForLevels(ctx, spec)
-	if r := launchResolve(ctx, env, spec, cfg, recipe, io.Discard); r.err == nil {
-		return []string{r.levels.L1.Model, r.levels.L2.Model, r.levels.L3.Model}
-	}
+	r := launchResolve(ctx, env, spec, cfg, recipe, io.Discard, false)
+	// The engine's write overwrites a running level's model and its coder fills a role, so its models are called whatever the resolution returns.
 	var models []string
+	for _, cn := range config.CraftNames {
+		models = append(models, r.lineup.Of(cn).Model)
+	}
+	if r.err == nil {
+		return append(models, r.levels.L1.Model, r.levels.L2.Model, r.levels.L3.Model)
+	}
 	for _, level := range []*config.LevelSetting{cfg.Agent.Levels.L1, cfg.Agent.Levels.L2, cfg.Agent.Levels.L3} {
 		if level != nil {
 			models = append(models, level.Model)

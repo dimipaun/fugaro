@@ -472,6 +472,11 @@ const FULL_ROW: JSONDoc = Object.freeze({
     at: 'finalize',
     revision: 'origin/main',
   },
+  // The engine the run ran under, its name alone (docs/engines D4126, B3),
+  // between `rigor` and `artifact_count` in the struct: absent for a run that
+  // resolved none, and carried here so the classification walk sees its value,
+  // a label like `job` and `source`.
+  engine: 'fugaro-pro',
   // What a run that delivered artifacts carries (`internal/runview/runview.go`,
   // between `outcome` and `task_pr`): the record's own count and byte total.
   // Absent for every run that opens a pull request, which is why the omission
@@ -572,6 +577,11 @@ const FULL_LIVE_RUN: JSONDoc = Object.freeze({
   // the member, writes. Accepted, not read from this row: the Live screen's
   // replacement for the auth column is the visibility plan's VS1.
   source: 'pool:team',
+  // docs/engines (D4126, B3; T10): the engine the run ran under, its name
+  // alone, from the run's own record through `watch.MergeFacts`. It sits after
+  // `source` in `JSONRun` and is `omitempty`: a live row whose record named
+  // none carries no key, and the ENGINE column is blank.
+  engine: 'fugaro-pro',
   notional: true,
   spent_usd: 12.5,
   age_seconds: 1761,

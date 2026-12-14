@@ -394,9 +394,6 @@ func TestCascadeUsesAdmittedAccountsOnly(t *testing.T) {
 	if strings.Contains(auth, fakeCred(t, testAccount)) {
 		t.Fatal("the call carried the account the repository is not admitted to")
 	}
-	if got := s.policy.readAdmissions(); len(got) != 0 {
-		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
-	}
 }
 
 // TestReviewCallerIsOfferedNoTierBOrCAndNoOtherAccount: the offering rule a

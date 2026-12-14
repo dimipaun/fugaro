@@ -746,7 +746,7 @@ func (s *Server) planSource(ctx context.Context, src routing.Source, model strin
 			out.members = members
 			break
 		}
-		out.members = poolOfferingOf(pool, shared, held)
+		out.members = s.chainPoolOffering(pool, shared, held, b)
 
 	case routing.KindPool:
 		pool, ok := namedPool(src.Pool, shared)
@@ -759,7 +759,7 @@ func (s *Server) planSource(ctx context.Context, src routing.Source, model strin
 			Rule:      poolRule(pool),
 			Principal: principalOf(binding),
 		}, true
-		out.members = poolOfferingOf(pool, shared, held)
+		out.members = s.chainPoolOffering(pool, shared, held, b)
 
 	case routing.KindAnthropic:
 		c, project, ok := anthropicSource(b, id.Slug)

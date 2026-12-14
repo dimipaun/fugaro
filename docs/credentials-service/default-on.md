@@ -1074,8 +1074,8 @@ the field. **It needs no second command**, which is the owner's own constraint: 
   for a service-routed chain, which settles on any model credential — cannot tell it from one. The
   installation it was found on is the shape to expect: a repository served from a subscription whose
   record names an account the bundle holds no entry for,
-  because an account's OAuth token is a plain scalar the copy may not write (D3015), so it reaches the
-  bundle only where the owner entered it with `fugaro creds set`. Recorded off is the fail-safe
+  because an account's OAuth token reaches the bundle only where the owner entered it with
+  `fugaro creds set` or where a `fugaro update` copied it out of the account's own container. Recorded off is the fail-safe
   direction: the launch withholds the address and that repository's own `fugaro update --repo`
   re-applies its root with the mounts back, one command and no `fugaro creds set`.
   **And the plan's FIRST condition is in it too** (the header's fifth 2026-11-07 row): `installed` is

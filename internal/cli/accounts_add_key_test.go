@@ -568,6 +568,36 @@ func TestARerunWithoutTypeWritesOnlyTheCredentialsOwnSecret(t *testing.T) {
 	}
 }
 
+// TestARerunOfAnAnthropicKeyWithoutTypeWritesNoAccountEntry is the same derive
+// on the type whose value the store step really hands back: a re-run carries no
+// --type (a rotation, or the fix line doctor prints), the config declares the
+// name an anthropic key credential, and the account's own
+// claude-oauth-token-<name> is the entry a shared project job mounts as
+// CLAUDE_CODE_OAUTH_TOKEN (infra/projectjobs.go). Judging this run's empty flag
+// instead of the resolved type would enter the API key there, and nothing
+// reading the document could tell it from a Claude OAuth token.
+//
+// The openrouter re-run beside it cannot fail this way: a provider key's store
+// answers no value, so the empty-value refusal stops the write before the entry
+// is reached, and the guard's raw-flag bug hides behind it.
+func TestARerunOfAnAnthropicKeyWithoutTypeWritesNoAccountEntry(t *testing.T) {
+	r := newAddRig(t)
+	bundleID := credsvc.BundleSecretID(initProjectName)
+	r.add(t, "team-a", "--repos", "owner/repo-a", "--type", "anthropic")
+	if got := string(r.sm.Latest(credentialSecretID("team-a"))); got != addToken() {
+		t.Fatalf("%s holds %q after the declaring run, so the re-run below would not meet a declared credential", credentialSecretID("team-a"), got)
+	}
+
+	r.add(t, "team-a", "--repos", "owner/repo-a")
+
+	if got := string(r.sm.Latest(credentialSecretID("team-a"))); got != addToken() {
+		t.Errorf("%s holds %q after the re-run, want the value the credential's own store takes", credentialSecretID("team-a"), got)
+	}
+	if entry, ok := bundleOf(t, r.sm, bundleID).Lookup("team-a"); ok {
+		t.Errorf("the re-run entered %s in the bundle holding %q: the config declares the name an anthropic key credential, whose value is its own container's — the entry this run would write is the one a profile job mounts as CLAUDE_CODE_OAUTH_TOKEN", config.ClaudeAccountSecret("team-a"), entry.Value())
+	}
+}
+
 // TestAccountsRmTakesAKeyCredentialsOwnContainer is the removal half of the
 // pair `accounts add --type` writes, and the container is what it turns on: a
 // key credential's value is the key its provider issued, under the credential's
