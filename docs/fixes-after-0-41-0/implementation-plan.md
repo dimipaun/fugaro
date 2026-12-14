@@ -6,7 +6,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - D4180: five independent modules, one plan.
 - D4181: the runner serves the agent's verify (T3), and the final verify reuses a runner-held chain (T4 and T9, building on in-run-targeted-verify's TV6).
 - D4184 (after review): the agent's fence is frozen while a served verify runs (T10). An unfenced stage gets no served verify.
-- D4185 (after review): TV6 (run 5538) finishes as approved. T4 and T9 build on it, and TV6's pull request holds until T4 lands.
+- D4185 (after review, amended in round 3): TV6 (run 5538) finishes as approved. T4 is stacked on TV6's branch and merges right after it, in the same release. T9 builds on both.
 - D4182: watch stays read-only.
 - D4183: every fenced child and the fence's services run as the run user.
 
@@ -62,15 +62,15 @@ Builds `spec.md` as amended by `reconciliation.md`.
 #### T4: verify records carry their base, and the runner's verifies take it from runner-held records
 - Acceptance:
   - A `since` verify with no earlier passing record is handed the base that bootstrap froze (`Settings.BaseSHA`) in `FUGARO_VERIFY_BASE`, not `""` (F7).
-  - `verify.Record`'s `base_sha` (added by TV6) is the commit `FUGARO_VERIFY_BASE` named, except on a failure re-run, which carries its previous record's `base_sha`. Every test record from now on carries it, sharded ones included (`executeShards`).
-  - `verify.Options` gains `Held []Record`. When `Held` is set, `lastPassingHead` (both paths) and `previousTest` read it and never the record files (F19). `Prev` keeps its meaning and wins over `Held` for a rerun. The runner's own verifies (`gate.go`, `rebase.go`) pass `runnerVerifyRecords()`.
-  - `schemas/result.schema.json` gains `base_sha` on the verify item and `final_verify_reused` on the record (F8). `runstore.Record` gains `FinalVerifyReused int` with `json:"final_verify_reused,omitempty"`. Nothing sets it yet.
+  - `verify.Record`'s `base_sha` (added by TV6) is the commit `FUGARO_VERIFY_BASE` named, except on a `--rerun-failed` re-run, which carries its previous record's `base_sha`. A between-rounds `failed`-scope record keeps the commit `FUGARO_VERIFY_BASE` named. Every test record from now on carries it, sharded ones included (`executeShards`).
+  - `verify.Options` gains `Held []Record`. When `Options.Runner` is set, `lastPassingHead` (both paths) and `previousTest` read `Held`, even when it is empty, and never the record files (F19). `Prev` keeps its meaning and wins over `Held` for a rerun. The runner's own verifies (`gate.go`, `rebase.go`) pass `runnerVerifyRecords()`.
+  - `schemas/result.schema.json` gains `base_sha` on the verify item (if TV6 did not add it) and `final_verify_reused` on the record (F8). `runstore.Record` gains `FinalVerifyReused int` with `json:"final_verify_reused,omitempty"`. Nothing sets it yet.
 - Files: `internal/verify/verify.go`, `internal/verify/shards.go`, `internal/verify/verify_test.go`, `internal/runner/gate.go`, `internal/runner/rebase.go`, `internal/runstore/runstore.go`, `schemas/result.schema.json` (seven files; two of them a few lines).
 - Interfaces: produces `Record.BaseSHA`, `Options.Held` and `runstore.Record.FinalVerifyReused`.
-- Tests: `TestASinceVerifyWithNoEarlierPassGetsTheFrozenBase`, `TestARecordCarriesItsBase`, `TestAForgedRecordFileDoesNotSetTheBase`, `TestARerunTakesItsPreviousRecordFromHeld`, `TestARerunCarriesItsPreviousBase`, `TestAShardedRecordCarriesItsBase`, and the schema tests (`go test ./schemas/`).
-- Command: `go test ./internal/verify/ ./schemas/ -count=1 && go test ./internal/runner/ -run 'TestARunEndsWith|TestRecipeRebase' -count=1 -timeout 30m`
+- Tests: `TestASinceVerifyWithNoEarlierPassGetsTheFrozenBase`, `TestARecordCarriesItsBase`, `TestAForgedRecordFileDoesNotSetTheBase` (with an empty `Held`), `TestAFailedScopeRecordKeepsItsOwnBase`, `TestARerunTakesItsPreviousRecordFromHeld`, `TestARerunCarriesItsPreviousBase`, `TestAShardedRecordCarriesItsBase`, and the schema tests (`go test ./schemas/`).
+- Command: `go test ./internal/verify/ ./schemas/ -count=1 && go test ./internal/runner/ -run 'TestARunEndsWith|TestRecipeRebase|TestGate|TestLintAutofix' -count=1 -timeout 30m`
 - Red step: `TestAForgedRecordFileDoesNotSetTheBase` fails on main: a forged file sets the base.
-- Depends on: TV6 of in-run-targeted-verify (run 5538: it adds `base_sha` and writes `verify.go`). That task is outside this plan, so the graph does not show it.
+- Depends on: TV6 of in-run-targeted-verify (run 5538: it adds `base_sha` and writes `verify.go`). T4 is built on TV6's branch (stacked), and the two merge back to back into one release (D4185, amended after review). That task is outside this plan, so the graph does not show it.
 - Commit: `feat(verify): a record carries its base, read from the runner's own records`
 - Reviewer tier: security (it feeds the ready decision).
 
@@ -84,17 +84,17 @@ Builds `spec.md` as amended by `reconciliation.md`.
   - Requests run one at a time. A request made while a served verify runs is refused, and the socket's variable is removed from the served command's environment.
   - At the end of a stage, the runner cancels an in-flight served verify and waits for it before it commits, runs the gate or runs the final verify.
 - Files: `internal/verify/remote.go` (new: the request, the response and the client), `internal/runner/verifyserve.go` (new), `internal/runner/runner.go` (start and stop the server, set the variable, wait at stage end), `internal/cli/verify.go`, `internal/runner/verifyserve_test.go` (new), `internal/cli/verify_test.go`.
-- Interfaces: consumes `Options.Held` (T4) and the freeze (T10). Calls `noteRunnerVerify` and `verifyRecord` without changing them.
+- Interfaces: consumes `Options.Held` (T4) and the freeze (T10). Calls `verify.Run` and `noteRunnerVerify(rec, false)` itself, not `verifyRecord` (F9), and wires T10's agent PID in `runner.go`.
 - Tests: `TestServedVerifyIsARunnerRecord`, `TestServedVerifyFreezesBeforeItReads`, `TestServedVerifyResumesOnError`, `TestServedVerifyRunsNothingWhenTheFreezeFails`, `TestAnUnfencedStageGetsNoSocket`, `TestServedVerifyRefusesWhatTheCLIRefuses`, `TestServedVerifyRefusesANestedRequest`, `TestServedVerifyMarksATreeThatChanged`, `TestServedFinalDoesNotMarkTheFinalVerify`, `TestStageEndWaitsForAServedVerify`, `TestVerifyWithoutTheSocketRunsInProcess`.
-- Command: `go test ./internal/runner/ ./internal/cli/ ./internal/verify/ -run 'TestServedVerify|TestServedFinal|TestStageEndWaits|TestVerifyWithoutTheSocket|TestAnUnfencedStage' -count=1 -timeout 30m`
+- Command: `go test ./internal/runner/ ./internal/cli/ ./internal/verify/ -run 'TestServedVerify|TestServedFinal|TestStageEndWaits|TestVerifyWithoutTheSocket|TestAnUnfencedStage|^TestVerify' -count=1 -timeout 30m`
 - Red step: `TestServedVerifyIsARunnerRecord` fails on main: no socket exists, and an agent-stage verify is absent from `runnerVerifyRecords`.
-- Depends on: T4 (`Options.Held`), T10 (the freeze). The tests use a fake freezer, so they run on every OS.
+- Depends on: T4 (`Options.Held`), T10 (the freeze). Merges only after T9 (O2): served records must not feed TV6's chain before T9 hardens it. The tests use a fake freezer, so they run on every OS.
 - Commit: `feat(runner): the runner runs and holds the agent's verify`
 - Reviewer tier: security (it decides which records readiness counts).
 
 #### T10: the runner can freeze the agent's fence
 - Acceptance:
-  - `procgroup.Run` reports the PID of the process it started (a callback or a field on `Cmd`), and the agent runner hands it to the run. Nothing else in `procgroup` changes.
+  - `procgroup.Run` reports the PID of the process it started (a callback or a field on `Cmd`), and `internal/agent` exposes it on its request (T3 wires it into the run). Nothing else in `procgroup` changes.
   - On Linux, `freezeFence(pid)` sends SIGSTOP to every descendant of `pid`, walked from `/proc`, repeating until every process found is in state `T` or `t`, with a bound after which it resumes what it stopped and fails. It returns a resume function that sends SIGCONT to the same set. Elsewhere it fails, so no verify is served.
   - It catches a `setsid` child, a child in a nested PID namespace, and a process forked during the walk.
 - Files: `internal/procgroup/procgroup.go`, `internal/agent/agent.go`, `internal/runner/freeze_linux.go` (new), `internal/runner/freeze_other.go` (new), `internal/runner/freeze_linux_test.go` (new).
@@ -108,14 +108,14 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 #### T9: TV6's chain rule is hardened, and the run names the verify it reused
 - Acceptance:
-  - TV6's chain in `latestVerifiedTest` ends only at a record whose `base_sha` is the frozen base, not at one with no `base_sha`. A record without `base_sha` breaks the chain, as does one whose `base_sha` is its own `head_sha`. The walk keeps a visited set, and a failure re-run link keeps the chain (F19).
+  - TV6's chain in `latestVerifiedTest` ends only at a record whose `base_sha` is the frozen base, not at one with no `base_sha`. A record without `base_sha` breaks the chain, as does one whose `base_sha` is its own `head_sha`. The walk keeps a visited set. A `--rerun-failed` link keeps the chain, a `failed`-scope record is never a link, and an empty frozen base ends no chain (F7, F19).
   - Only records the runner holds are read (D3980).
   - `TestASinceRecordDoesNotMakeAPullRequestReady` matches the chain rule: TV6 rewrites it, or T9 does if TV6 left it (F20).
   - `finalVerify` runs nothing when the head is already verified by that rule. It sets `final_verify_reused` to the `n` of the record at the head of the chain, logs one line, and the verify table's final row reads `reused verify N` (F8). The run still counts as having made its final verify.
 - Files: `internal/runner/outcome.go`, `internal/runner/gate.go`, `internal/runner/report.go`, `internal/runner/outcome_test.go`, `internal/runner/finalverify_test.go`, `internal/runner/report_verify_test.go`.
 - Interfaces: consumes `Record.BaseSHA` and `runstore.Record.FinalVerifyReused` (T4).
-- Tests: `TestTheReportedRunReusesItsSinceVerify` (the #5505 run as the fixture: one `since` record from the frozen base on the final head, no final verify), `TestAChainEndingAtAnotherBaseRunsTheFinalVerify`, `TestASelfBasedRecordBreaksTheChain`, `TestAReRunLinkKeepsTheChain`, `TestAPickedRecordNeverVerifies`, `TestTheVerifyTableSaysWhichVerifyWasReused`. TV6's own chain tests keep passing.
-- Command: `go test ./internal/runner/ -run 'TestTheReportedRun|TestAChain|TestARecordWithoutBaseSHA|TestASelfBasedRecord|TestAReRunLink|TestAPickedRecord|TestTheVerifyTableSays|TestARunEndsWith|TestASinceRecord' -count=1 -timeout 30m`
+- Tests: `TestTheReportedRunReusesItsSinceVerify` (the #5505 run as the fixture: one `since` record from the frozen base on the final head, no final verify), `TestAChainEndingAtAnotherBaseRunsTheFinalVerify`, `TestASelfBasedRecordBreaksTheChain`, `TestAReRunLinkKeepsTheChain`, `TestAFailedScopeRecordIsNeverALink`, `TestAnEmptyFrozenBaseEndsNoChain`, `TestAPickedRecordNeverVerifies`, `TestTheVerifyTableSaysWhichVerifyWasReused`. TV6's own chain tests keep passing.
+- Command: `go test ./internal/runner/ -run 'TestTheReportedRun|TestAChain|TestARecordWithoutBaseSHA|TestASelfBasedRecord|TestAReRunLink|TestAPickedRecord|TestTheVerifyTableSays|TestAFailedScopeRecord|TestAnEmptyFrozenBase|TestARunEndsWith|TestASinceRecord|TestReport' -count=1 -timeout 30m`
 - Red step: `TestAChainEndingAtAnotherBaseRunsTheFinalVerify` fails on TV6's code: a chain ending at a record with no `base_sha` is trusted.
 - Depends on: T4 (the fields it reads and sets; `gate.go` is T4's in level 1 too). Also TV6 and TV7 of in-run-targeted-verify (runs 5538 and 2a92, which edit `outcome.go`, `gate.go` and `report.go`), outside the graph.
 - Commit: `feat(runner): the final verify reuses a chain of passing verifies`
@@ -198,7 +198,7 @@ Critical path: T4 → T3 (or T10 → T3, T4 → T9, T5 → T6), two levels.
 
 No level holds two writers of one file. T3 calls `gate.go` without changing it.
 
-Files other plans' tasks also write, so their merges may conflict trivially: `docs/gcp-live-checklist.md` (update-after-0-41-0 T6, fence-egress N1) and `internal/runner/report.go` (in-run-targeted-verify TV7).
+Files other plans' tasks also write, so their merges may conflict trivially: `docs/gcp-live-checklist.md` (update-after-0-41-0 T6, fence-egress N1) and `internal/runner/report.go` with `report_verify_test.go` (in-run-targeted-verify TV7).
 
 ### Edges broken and kept
 
@@ -206,7 +206,7 @@ Files other plans' tasks also write, so their merges may conflict trivially: `do
 - **T10 → T3, kept.** T3's tests use a fake freezer, so the edge could be broken by a contract. But T3 is in level 2 anyway behind T4, so breaking it saves nothing.
 - **T4 → T9, kept.** T9 reads and sets T4's fields, and both write `gate.go`.
 - **T5 → T6, kept.** T6 needs only T5's option. A contract would add two tasks and a level, for no gain.
-- **TV6 → T4 and T9; TV7 → T9, kept (outside the graph).** TV6 adds `base_sha` and the chain T4 and T9 change, and TV7 edits `report.go`'s `verifyTable`. Those runs are live, so this plan's level 1 starts when they merge, for T4 alone.
+- **TV6 → T4 and T9; TV7 → T9, kept (outside the graph).** TV6 adds `base_sha` and the chain T4 and T9 change, and TV7 edits `report.go`'s `verifyTable`. T4 is stacked on TV6's branch and merges right after it (D4185, amended). T9 starts once both and TV7 have merged.
 - **T3 and T9, no edge.** The ~45% saving in #5505 needs both, but neither needs the other's code. T9 is tested on runner records directly, and T3 is correct with or without the reuse rule.
 
 `fugaro plan graph` (0.41.0) reads the graph with no refusal: 2 levels, critical path T10 → T3 (T4 → T3 is as long). No edge is broken, so the path is 2 before and after. It printed no estimate line, so there is nothing to quote, and nothing is reserved.
