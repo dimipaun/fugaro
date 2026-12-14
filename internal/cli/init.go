@@ -6705,7 +6705,8 @@ func (r *initRun) repoEngine(ctx context.Context, dir, bin string, embedded bool
 	if err := checkRepoProject(cfg.Project, outs.ProjectName); err != nil {
 		return err
 	}
-	if w := baseProjectWarning(ctx, root, cfg.Git.BaseBranch, outs.ProjectName); w != "" {
+	base := originCheckBase(ctx, lc, repo, rf)
+	if w := baseProjectWarning(ctx, root, base, outs.ProjectName); w != "" {
 		r.warn(w)
 	}
 	for _, w := range infra.BaseImageWarnings(lc.BaseImages, outs) {
