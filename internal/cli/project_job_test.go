@@ -860,8 +860,8 @@ func TestProjectJobOAuthAllowedWhenAccountCovered(t *testing.T) {
 		ClaudeAccounts: []string{"acme-personal", config.DefaultClaudeAccount},
 	}}
 	p := &projectpolicy.Policy{Version: projectpolicy.Version, Accounts: map[string]projectpolicy.Account{
-		"acme-personal":             {AllowRepos: []string{"github/acme/app"}},
-		config.DefaultClaudeAccount: {AllowRepos: []string{"github/acme/app"}},
+		"acme-personal":             {AllowDataTo: []string{"github/acme/app"}},
+		config.DefaultClaudeAccount: {AllowDataTo: []string{"github/acme/app"}},
 	}}
 	for _, tc := range []struct {
 		why      string
@@ -917,8 +917,8 @@ func TestLauncherAccountDerivationSharedFunction(t *testing.T) {
 	}}
 	plain := projectpolicy.Profile{JobProfile: config.JobProfile{Provider: "github"}}
 	p := &projectpolicy.Policy{Version: projectpolicy.Version, Accounts: map[string]projectpolicy.Account{
-		"acme-personal":             {AllowRepos: []string{"github/acme/app"}},
-		config.DefaultClaudeAccount: {AllowRepos: []string{"github/acme/app"}},
+		"acme-personal":             {AllowDataTo: []string{"github/acme/app"}},
+		config.DefaultClaudeAccount: {AllowDataTo: []string{"github/acme/app"}},
 	}}
 	for _, tc := range []struct {
 		why      string
@@ -984,7 +984,7 @@ func TestProjectJobOAuthRefusedRepoNotAllowed(t *testing.T) {
 		ClaudeAccounts: []string{"acme-personal"},
 	}}
 	p := &projectpolicy.Policy{Version: projectpolicy.Version, Accounts: map[string]projectpolicy.Account{
-		"acme-personal": {AllowRepos: []string{"github/acme/other"}},
+		"acme-personal": {AllowDataTo: []string{"github/acme/other"}},
 	}}
 	_, err := projectJobAccountFor(p, "standard", serving, "oauth", "acme-personal", "github", "acme/app")
 	if err == nil {
@@ -1005,7 +1005,7 @@ func TestProjectJobOAuthRefusedRepoNotAllowed(t *testing.T) {
 	}
 	// The account's job with the token's own list on it is admitted: the same
 	// run, on a list that covers the repository.
-	p.Accounts["acme-personal"] = projectpolicy.Account{AllowRepos: []string{"github/acme/app"}}
+	p.Accounts["acme-personal"] = projectpolicy.Account{AllowDataTo: []string{"github/acme/app"}}
 	if _, err := projectJobAccountFor(p, "standard", serving, "oauth", "acme-personal", "github", "acme/app"); err != nil {
 		t.Errorf("the same launch on an account that covers the repository: %v", err)
 	}
@@ -1039,8 +1039,8 @@ func TestProjectJobNonOAuthRefusedWhereTheJobTokenIsNotAllowed(t *testing.T) {
 		ClaudeAccounts: []string{"acme-personal", config.DefaultClaudeAccount},
 	}}
 	p := &projectpolicy.Policy{Version: projectpolicy.Version, Accounts: map[string]projectpolicy.Account{
-		"acme-personal":             {AllowRepos: []string{"github/acme/app"}},
-		config.DefaultClaudeAccount: {AllowRepos: []string{"github/acme/other"}},
+		"acme-personal":             {AllowDataTo: []string{"github/acme/app"}},
+		config.DefaultClaudeAccount: {AllowDataTo: []string{"github/acme/other"}},
 	}}
 	for _, auth := range []string{"api-key", "vertex", "fake", ""} {
 		got, err := projectJobAccountFor(p, "standard", serving, auth, "", "github", "acme/app")
@@ -1064,7 +1064,7 @@ func TestProjectJobNonOAuthRefusedWhereTheJobTokenIsNotAllowed(t *testing.T) {
 	// The same launches on a default account that covers the repository are
 	// admitted, onto the profile's no-account job: the refusal is the uncovered
 	// repository's, not the run's.
-	p.Accounts[config.DefaultClaudeAccount] = projectpolicy.Account{AllowRepos: []string{"github/acme/app"}}
+	p.Accounts[config.DefaultClaudeAccount] = projectpolicy.Account{AllowDataTo: []string{"github/acme/app"}}
 	for _, auth := range []string{"api-key", "vertex", "fake", ""} {
 		got, err := projectJobAccountFor(p, "standard", serving, auth, "", "github", "acme/app")
 		if err != nil {
@@ -1107,8 +1107,8 @@ func TestNonOAuthNeverTargetsAccountJob(t *testing.T) {
 		ClaudeAccounts: []string{"acme-personal", config.DefaultClaudeAccount},
 	}}
 	p := &projectpolicy.Policy{Version: projectpolicy.Version, Accounts: map[string]projectpolicy.Account{
-		"acme-personal":             {AllowRepos: []string{"github/acme/app"}},
-		config.DefaultClaudeAccount: {AllowRepos: []string{"github/acme/app"}},
+		"acme-personal":             {AllowDataTo: []string{"github/acme/app"}},
+		config.DefaultClaudeAccount: {AllowDataTo: []string{"github/acme/app"}},
 	}}
 	for _, auth := range []string{"api-key", "vertex", "fake", ""} {
 		got, err := projectJobAccountFor(p, "standard", serving, auth, "acme-personal", "github", "acme/app")
@@ -1349,8 +1349,8 @@ func TestProviderKeyGetsItsOwnValueOnTheAccountAxis(t *testing.T) {
 	if !ok {
 		t.Fatalf("the derived accounts block = %v, want an entry keyed by %s: the value is the admission unit the credentials service intersects a repository's child with", accounts, config.ProviderKeyAccount)
 	}
-	if want := []string{"github/acme/app"}; !slices.Equal(entry.AllowRepos, want) {
-		t.Errorf("accounts.%s.allow_repos = %v, want %v (the naming profile's own list)", config.ProviderKeyAccount, entry.AllowRepos, want)
+	if want := []string{"github/acme/app"}; !slices.Equal(entry.Reach(), want) {
+		t.Errorf("accounts.%s.allow_data_to = %v, want %v (the naming profile's own list)", config.ProviderKeyAccount, entry.Reach(), want)
 	}
 	if _, sentinel := accounts[config.AnthropicKeyAccount]; sentinel {
 		t.Errorf("the derived block carries %s as well as %s: one axis value for two credentials is one repository admitted to a key its job is not the one for", config.AnthropicKeyAccount, config.ProviderKeyAccount)

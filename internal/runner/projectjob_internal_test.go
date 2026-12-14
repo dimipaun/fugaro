@@ -631,7 +631,7 @@ func TestCheckJobProfileResolvesAnUnnamedWorkflowByItsProvidersDefault(t *testin
 func accountsOf(repos map[string][]string) map[string]projectpolicy.Account {
 	out := make(map[string]projectpolicy.Account, len(repos))
 	for name, list := range repos {
-		out[name] = projectpolicy.Account{AllowRepos: list}
+		out[name] = projectpolicy.Account{AllowDataTo: list}
 	}
 	return out
 }
@@ -747,7 +747,7 @@ func TestRunnerRefusesUncoveredAccount(t *testing.T) {
 			policy:  uncovered,
 			account: "", selects: "",
 			want: []string{job(""), config.ClaudeAccountSecret(config.DefaultClaudeAccount),
-				"accounts." + config.DefaultClaudeAccount + ".allow_repos", "github/acme/other", "github/acme/app",
+				"accounts." + config.DefaultClaudeAccount + ".allow_data_to", "github/acme/other", "github/acme/app",
 				"project_secrets." + config.ClaudeAccountSecret(config.DefaultClaudeAccount) + ".allow_data_to"},
 		},
 		{

@@ -272,14 +272,14 @@ func pu2CatalogYAML() string {
 
 // TestOneUpdateCoversEveryRepository is the acceptance: three enrolled
 // repositories, run from a directory that is not a checkout, and one
-// `fugaro update` moves every repository's jobs onto the entry the map gives
-// it, submits each stale catalog entry once, and names no `--repo`. A second
-// update of the same project touches nothing but its own update lease.
+// `fugaro update` submits each stale catalog entry once and names no `--repo`.
+// A second update of the same project touches nothing but its own update
+// lease.
 //
-// The red step is the first assertion: while the run leaves any repository's
-// jobs where they were — iterating this machine's config and not the project's
-// enrolled list, as `reconcileRepoJobs` did before PU1 — this test fails
-// naming the repository it left.
+// The first assertion used to be the job moves: every repository's web job was
+// put back onto an image the map no longer gave it, and the run had to move
+// each onto the mapped one. No spec names a per-workflow job any more
+// (J5d-b9), so the run moves none and that half of the acceptance is gone.
 func TestOneUpdateCoversEveryRepository(t *testing.T) {
 	r := newPU2ProjectUpdateRig(t)
 	// A directory that is not a checkout: there is no working tree for the run
@@ -297,28 +297,14 @@ func TestOneUpdateCoversEveryRepository(t *testing.T) {
 	// update" has to be a run over an installation nothing is left to do in.
 	pu2Settle(t, r)
 	// The world is then put back to the state the acceptance is about: every
-	// repository's web job on an image the map no longer gives it — the state
-	// the owner's installation was in when a plain update said "No changes" over
-	// a job that was never checked — and every catalog entry stale again.
+	// catalog entry stale again.
 	pu2ResetWorld(t, r)
-	moved := len(r.run.Patches())
 
 	first, errOut, err := executeStdin(t, "aurora\n", "update")
 	if err != nil {
 		t.Fatalf("one update did not cover the project (exit %d):\n%s\n%s", ExitCode(err), first, errOut)
 	}
 
-	// Every repository's job moved, and the run says which and onto what.
-	for _, repo := range pu2Repos {
-		want := repo + " web: job image catalog-old-" + pu2Entry(repo) + ":latest -> catalog-" + pu2Entry(repo) + ":latest"
-		if !strings.Contains(first, want) {
-			t.Errorf("the update does not say %q: a repository of the project was left on the image the map no longer gives it\n%s", want, first)
-		}
-	}
-	if n := len(r.run.Patches()) - moved; n != len(pu2Repos) {
-		t.Errorf("the update moved %d job(s), want one per repository (%d): one update covers every repository of the project\n%s",
-			n, len(pu2Repos), first)
-	}
 	// Each stale entry was submitted once, and no submission was left out: the
 	// catalog's entries are the images the map's jobs run, so an entry nobody
 	// built is a launch that dies at its first run.

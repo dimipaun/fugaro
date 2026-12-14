@@ -91,7 +91,7 @@ func poolRun(t *testing.T, s poolSpec) (*run, *bytes.Buffer) {
 	}
 	accounts := map[string]projectpolicy.Account{}
 	for _, name := range s.accounts {
-		accounts[name] = projectpolicy.Account{AllowRepos: []string{"github/acme/app"}}
+		accounts[name] = projectpolicy.Account{AllowDataTo: []string{"github/acme/app"}}
 	}
 	crafts := config.Crafts{Coder: config.Craft{Access: s.access}}
 	if s.senior != "" {

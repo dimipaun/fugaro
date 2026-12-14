@@ -1308,7 +1308,7 @@ func accountsRmNode(ctx context.Context, lc *localcfg.Config, name string) (allo
 	if !ok {
 		return nil, false, ""
 	}
-	return acc.AllowRepos, true, ""
+	return acc.Reach(), true, ""
 }
 
 // accountsRmReport is the command's answer: one block naming what each step
@@ -1361,11 +1361,11 @@ func accountsRmPublishLine(plan accountsRmPlan, st initflow.StageResult, allow [
 	case why != "":
 		return "not read: " + why
 	case plan.drop && carried:
-		return "the node still carries accounts." + pluginwire.Printable(plan.name) + ".allow_repos = [" + strings.Join(allow, ", ") + "], and a publish of the config this wrote should have dropped it: run `fugaro update`"
+		return "the node still carries accounts." + pluginwire.Printable(plan.name) + ".allow_data_to = [" + strings.Join(allow, ", ") + "], and a publish of the config this wrote should have dropped it: run `fugaro update`"
 	case plan.drop:
 		return "accounts." + pluginwire.Printable(plan.name) + " is gone from " + projectpolicy.PathShared()
 	case carried:
-		return "accounts." + pluginwire.Printable(plan.name) + ".allow_repos = [" + strings.Join(allow, ", ") + "] (still served by " + accountsAddProfiles(plan.rest) + ")"
+		return "accounts." + pluginwire.Printable(plan.name) + ".allow_data_to = [" + strings.Join(allow, ", ") + "] (still served by " + accountsAddProfiles(plan.rest) + ")"
 	}
 	return "accounts." + pluginwire.Printable(plan.name) + " is gone from the node while " + accountsAddProfiles(plan.rest) + " still lists it: run `fugaro update`"
 }

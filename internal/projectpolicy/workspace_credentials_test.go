@@ -451,7 +451,7 @@ func TestWorkspaceCredentialsNodeIsAbsentNotRefused(t *testing.T) {
 func TestWorkspaceMemberPolicyAdmitsOnlyWhatItNames(t *testing.T) {
 	p := &Policy{
 		AllowRepos: []string{"github/owner/repo-a"},
-		Accounts:   map[string]Account{"claude-oauth-token-team": {AllowRepos: []string{"github/owner/repo-a"}}},
+		Accounts:   map[string]Account{"claude-oauth-token-team": {AllowDataTo: []string{"github/owner/repo-a"}}},
 	}
 	if !MemberAdmitsShared(p, "claude-oauth-token-team") {
 		t.Error("MemberAdmitsShared refused a credential the member's own policy names")

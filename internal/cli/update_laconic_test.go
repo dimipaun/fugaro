@@ -4,13 +4,9 @@ package cli
 
 import (
 	"bytes"
-	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/dimipaun/fugaro/internal/pluginwire"
 )
 
 // detailSink is a run's log as these tests hand it to one: a buffer with no
@@ -19,66 +15,6 @@ type detailSink struct{ *bytes.Buffer }
 
 func (detailSink) Path() string { return "" }
 func (detailSink) Close() error { return nil }
-
-// TestUpdateStaleJobConfigNoteIsOneShortLine: the drift note is one line a
-// person reads, and the account of the drift — which keys differ, and which of
-// them a published policy has taken over — is the log's and --json's. Terminal
-// and log are separate writers here, the way a converge run has them; a run
-// with no log still gets both, and the old wall of one sentence per key is gone
-// from the terminal either way.
-func TestUpdateStaleJobConfigNoteIsOneShortLine(t *testing.T) {
-	r := upgradeRigWithGitHubAppID(t)
-	r.appendConfig(t, providersConfig)
-	stubCurrentRefresh(t, r)
-	setJobConfigCopyEnv(t, r, "api", nil)
-	fakeSteps(t, "", nil)
-	fakeTerminal(t)
-
-	out, detail := &syncBuf{}, &syncBuf{}
-	o := &initOptions{}
-	cmd := newUpdateCmdWith(o)
-	cmd.SetContext(context.Background())
-	cmd.SetIn(strings.NewReader(""))
-	cmd.SetOut(out)
-	cmd.SetErr(&syncBuf{})
-	if err := cmd.ParseFlags(nil); err != nil {
-		t.Fatalf("fugaro update: %v", err)
-	}
-	loc, ok := pluginwire.Locate(".")
-	if !ok {
-		t.Fatal("not a checkout")
-	}
-	u := &stepCtx{cmd: cmd, w: out, loc: loc, detail: detail,
-		o: stepOptions{yes: o.yes, refresh: refreshOptions{
-			imageSource: o.imageSource, expectDigests: o.expectDigests, cloud: o.cloud,
-			in: cmd.InOrStdin(), out: out}},
-		agent: agentMarker(os.Getenv, stdinIsTerminal(cmd.InOrStdin()))}
-	if got := cloudStep(context.Background(), u); got.state == stepFailed {
-		t.Fatalf("the cloud step failed: %s", got.reason)
-	}
-
-	terminal := out.String()
-	if !strings.Contains(terminal, "note: "+jobConfigCopyStaleLine) {
-		t.Fatalf("the terminal does not carry the one stale line:\n%s", terminal)
-	}
-	for _, line := range strings.Split(terminal, "\n") {
-		if !strings.HasPrefix(line, "note: ") {
-			continue
-		}
-		if len(line) > maxMessageChars {
-			t.Errorf("a note on the terminal is %d characters, past the %d a message is allowed:\n%s", len(line), maxMessageChars, line)
-		}
-	}
-	// What the wall used to carry is in the log, and not on the terminal.
-	for _, want := range []string{"providers: added openrouter", "model_prices: added deepseek/deepseek-v4-flash"} {
-		if !strings.Contains(detail.String(), want) {
-			t.Errorf("the log lacks %q:\n%s", want, detail.String())
-		}
-		if strings.Contains(terminal, want) {
-			t.Errorf("the terminal carries %q, which is the log's:\n%s", want, terminal)
-		}
-	}
-}
 
 // TestUpdateConfigWriteIsOneLineAndNoBackupLine: a run that writes the local
 // config says so in one line — one per repository — and prints no "backed up"

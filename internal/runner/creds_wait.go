@@ -124,7 +124,7 @@ func skippedMembers(tried []credsvc.Tried) string {
 		var clause string
 		switch tr.Reason {
 		case credsvc.ReasonNotAdmitted:
-			clause = "not admitted: the account's allow_repos does not list this repository"
+			clause = "not admitted: the account's allow_data_to does not list this repository"
 		case credsvc.ReasonBroken:
 			clause = "broken: its last call was refused and only the operator clears it"
 		case credsvc.ReasonStopped:

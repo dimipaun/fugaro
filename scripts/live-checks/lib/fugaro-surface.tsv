@@ -1653,6 +1653,7 @@ flag	validate	value		--project-layer
 flag	verify	bool		--final
 flag	verify	bool		--rerun-failed
 flag	verify	bool	-h	--help
+flag	verify	value		--shard
 flag	version	bool	-h	--help
 flag	watch	bool		--all
 flag	watch	bool		--ascii

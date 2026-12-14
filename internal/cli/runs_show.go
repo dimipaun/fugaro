@@ -35,6 +35,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/agent"
 	"github.com/dimipaun/fugaro/internal/policy"
 	"github.com/dimipaun/fugaro/internal/runmsg"
+	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/runview"
 	"github.com/dimipaun/fugaro/internal/shellword"
@@ -740,8 +741,10 @@ func verifyOf(rec *runstore.Record, red func(string) string) []verify.Record {
 
 // writeVerify prints the run's verify records, the way `runs show` prints them:
 // one line per `fugaro verify` invocation (its own Summary), and under it the
-// scope_filter a scoped launch's tests ran under (S3). "" for a run with no
-// records, which is every run that never called the wrapper.
+// scope_filter a scoped launch's tests ran under (S3) and the shards a sharded
+// workflow's tests ran, each with why, the skipped ones and the launch's
+// variables (R10). "" for a run with no records, which is every run that never
+// called the wrapper.
 func writeVerify(w io.Writer, recs []verify.Record) error {
 	if len(recs) == 0 {
 		return nil
@@ -751,6 +754,12 @@ func writeVerify(w io.Writer, recs []verify.Record) error {
 		fmt.Fprintf(w, "  %s\n", oneLine(r.Summary()))
 		if r.ScopeFilter != "" {
 			fmt.Fprintf(w, "    scoped: %s\n", oneLine(r.ScopeFilter))
+		}
+		if s := runner.ShardSummary(r, oneLine); s != "" {
+			fmt.Fprintf(w, "    shards: %s\n", s)
+		}
+		if e := runner.ShardEnvText(r, oneLine); e != "" {
+			fmt.Fprintf(w, "    shard env: %s\n", e)
 		}
 	}
 	return nil

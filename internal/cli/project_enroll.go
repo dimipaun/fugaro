@@ -208,8 +208,7 @@ func newProjectReposRmCmd() *cobra.Command {
 		Short: "Un-enroll a repository: remove its enrolment and its jobs",
 		Long: "Remove a repository's enrolment in one step, the way `fugaro project repos add`\n" +
 			"writes it: the published allow-list entry, this machine's repos: entry, this\n" +
-			"machine's image mapping, the published per-repository admission\n" +
-			"(config/policy/repos/<slug>), the repository's Cloud Run jobs (its workflow job\n" +
+			"machine's image mapping, the repository's Cloud Run jobs (its workflow job\n" +
 			"and its check job) and its Cloud Scheduler job. Every step is the writer the\n" +
 			"enrolment used, one confirmation covers them all, and a store that holds\n" +
 			"nothing says so rather than failing. The allow-list entry is written last,\n" +
