@@ -65,6 +65,7 @@
     "prediction": true,
     "paths": [
      "internal/verify/verify.go",
+     "internal/verify/shards.go",
      "internal/verify/verify_test.go",
      "internal/runner/gate.go",
      "internal/runner/rebase.go",
@@ -130,7 +131,7 @@
   },
   {
    "id": "T8",
-   "title": "Checks 1210-1212 in the live checklist",
+   "title": "Checks 1210–1212 in the live checklist",
    "run": null,
    "version": null,
    "tier": "trivial",
@@ -156,7 +157,26 @@
      "internal/runner/gate.go",
      "internal/runner/report.go",
      "internal/runner/outcome_test.go",
+     "internal/runner/finalverify_test.go",
      "internal/runner/report_verify_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T10",
+   "title": "the runner can freeze the agent's fence",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/procgroup/procgroup.go",
+     "internal/agent/agent.go",
+     "internal/runner/freeze_linux.go",
+     "internal/runner/freeze_other.go",
+     "internal/runner/freeze_linux_test.go"
     ]
    }
   }
@@ -166,6 +186,11 @@
    "task": "T3",
    "needs": "T4",
    "reason": "T3 passes verify.Options.Held; a contract would add two tasks and a level"
+  },
+  {
+   "task": "T3",
+   "needs": "T10",
+   "reason": "T3 freezes through T10; T3 is in level 2 behind T4 anyway, so a contract saves nothing"
   },
   {
    "task": "T9",
