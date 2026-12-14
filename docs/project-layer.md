@@ -345,6 +345,20 @@ The merge rules (design §4):
 
 In a version-2 file the six `commands` keys (`build`, `test`, `lint`, `fix`, `render`, `probe`) are lists, so both rules apply to each: a repository's `commands.test` replaces its profile's own list, and `[]` on `lint`, `fix`, `render` or `probe` clears a command the profile set. `build` and `test` need at least one item. In a version-1 file the six keys are strings, as they always were.
 
+A version-2 `commands.test`, in a repository or in a profile, may instead be a list of named shards, each run only when its `when` matches (never mixed with plain lines; the replace rule above holds for the whole list):
+
+```yaml
+commands:
+  test:
+    - name: api
+      when: { changed: ["src/api/**"], env: [RUN_E2E] }   # either selects it
+      run: [./gradlew test]
+    - name: unit                                           # no when: always runs
+      run: [make test]
+```
+
+`fugaro run --env NAME=VALUE` sets a variable `when.env` matches, for the shards' commands only; the value is not a secret. An agent narrows an in-between verify with the test verify's `--shard`; the final verify can't be narrowed. A shard's own `reports` and `rerun_failed` replace the workflow's for it, and `config publish --executable-changes` reports a change to a profile shard's `rerun_failed`.
+
 Two exceptions: a workflow that sets `dockerfile:` drops its profile's `image:` block (a repository with bespoke needs writes its own Dockerfile, and `image` and `dockerfile` are mutually exclusive today); and top-level `profile:` applies only to a file with no `workflows:` — with `workflows:`, each workflow names its own profile.
 
 ## 5. Where each key may be set

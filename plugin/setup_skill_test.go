@@ -939,3 +939,28 @@ func decisionsTopic(t *testing.T, dec, name string) string {
 	}
 	return rest
 }
+
+// TestSetupSkillShardExampleValidates: the skill shows how a CI pipeline's
+// per-path checks become test shards, and that example parses with the
+// repository's own loader.
+func TestSetupSkillShardExampleValidates(t *testing.T) {
+	for _, text := range setupFiles(t) {
+		for _, ex := range yamlExamples(text) {
+			c, problems := config.Parse([]byte(ex.body))
+			if len(problems) > 0 {
+				continue
+			}
+			for _, w := range c.Workflows {
+				var changed, env bool
+				for _, s := range w.Commands.Shards {
+					changed = changed || len(s.When.Changed) > 0
+					env = env || len(s.When.Env) > 0
+				}
+				if changed && env {
+					return
+				}
+			}
+		}
+	}
+	t.Error("no fugaro.yaml example in the setup skill shows shards with when.changed and when.env")
+}

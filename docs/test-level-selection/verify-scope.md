@@ -30,7 +30,7 @@ scope unless it names its own.
 The constants are `verify.EnvRun` and `verify.EnvPackages`; the task fields are
 `task.Spec.VerifyRun` and `task.Spec.VerifyPackages`. The environment pair rides
 beside `FUGARO_VERIFY_BASE` and `FUGARO_VERIFY_SCOPE`, the selection a verify
-already computes, and reaches the command through the environment
+already computes (on the final verify `FUGARO_VERIFY_BASE` is the base SHA, for every workflow), and reaches the command through the environment
 `internal/verify` builds (`envWithSelection`).
 
 ## The contract
