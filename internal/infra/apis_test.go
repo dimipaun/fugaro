@@ -95,7 +95,7 @@ func TestDisabledAPIOtherConsumerFailsClosed(t *testing.T) {
 	f.bootstrap(t, spec, newDisplay)
 	f.m5(t, spec)
 	f.su.Consumer = "projects/999"
-	f.su.Disable("run.googleapis.com", f.run.Server)
+	f.su.Disable("secretmanager.googleapis.com", f.sm.Server)
 	im, _, err := DiscoverRepo(context.Background(), f.c, spec)
 	var ue *UserError
 	if err == nil || errors.As(err, &ue) || len(im.List) != 0 {
@@ -261,6 +261,9 @@ func TestDisabledAPIsReadAsMissing(t *testing.T) {
 	}
 	for service := range disabledAddresses {
 		t.Run(service, func(t *testing.T) {
+			if service == "run.googleapis.com" {
+				t.Skip("no discovery or readiness read asks Cloud Run since J5d-b9: a repository plans no job")
+			}
 			f := newCloud(t)
 			seed(f)
 			servers := map[string]*gcpfake.Server{
@@ -349,7 +352,6 @@ func TestPermissionDeniedStillFailsClosed(t *testing.T) {
 	}{
 		{"logging", func(f *cloud) *gcpfake.Server { return f.logs.Server }, false},
 		{"iam", func(f *cloud) *gcpfake.Server { return f.iam.Server }, false},
-		{"run", func(f *cloud) *gcpfake.Server { return f.run.Server }, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCloud(t)

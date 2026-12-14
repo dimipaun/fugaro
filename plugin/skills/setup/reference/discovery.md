@@ -34,6 +34,37 @@ The base has the kit listed in [docs/base-image.md](https://github.com/dimipaun/
 Look at `.github/workflows/*.yml`, `bitbucket-pipelines.yml`, `.gitlab-ci.yml`, `.circleci/config.yml`, `Jenkinsfile`, and at the `package.json` scripts, Makefile targets or Gradle tasks they call. Per workflow:
 
 - **`commands.build` and `commands.test`.** The exact invocations CI runs, through the repository's package manager (`yarn build`, `pnpm -r test`, `npm test`, `go test ./...`, `./gradlew test`). Prefer the root script CI calls over rebuilding its parts. Skip lint-only, deploy, release, mobile (Android, iOS, Maestro, Detox) and emulator-based steps. In a version-2 file each is a list of lines, run in order and stopping at the first that fails; a single command is a one-item list, and an item may span lines. These commands run in a Cloud Run job with no Docker daemon: see `services-and-images.md`.
+- **Per-path checks are shards.** When CI runs a check only for some paths (`paths:`, `condition.changesets.includePaths`, `rules: changes:`) or only when a variable is set, write `commands.test` as a list of named shards, not one folded command, so a verify runs only what the change touches. A shard is `name`, `run` (lines), and `when` with `changed` (globs) and `env` (variable names), either of which selects it; with no `when` it always runs. Never mix shards and lines in one list. The final verify can't be narrowed: it runs the shards the change selects, and a change outside every shard's paths runs none. `fugaro run --env NAME=VALUE` selects an `env` shard. Tell the user which CI checks became shards.
+
+```toml mise.toml
+[tools]
+node = "22"
+python = "3.12"
+```
+
+```yaml fugaro.yaml
+version: 2
+project: acme
+git: { provider: bitbucket, base_branch: main }
+workflows:
+  web:
+    commands:
+      build: [yarn build]
+      test:
+        - name: api
+          when: { changed: ["src/api/**"] }
+          run: [yarn test:api]
+        - name: sync
+          when: { changed: ["sync/**"] }
+          run: [pip install -r sync/requirements.txt, python -m pytest sync/tests]
+        - name: e2e
+          when: { changed: ["src/api/**"], env: [RUN_E2E] }
+          run: [yarn test:e2e]
+        - name: unit
+          run: [yarn test]
+      reports: ["**/junit*.xml"]
+```
+
 - **Test environment.** The agent runs your commands with a filtered environment, so variables CI sets for its tests don't reach them. Put them inline, for example `CI=true NODE_OPTIONS=--max-old-space-size=6144 yarn test`.
 - **`commands.reports`.** Globs for the JUnit XML the tests write; without it Fugaro can't count tests. Node: `**/junit*.xml`. Gradle: `**/build/test-results/**/*.xml`. Go writes none, so a Go workflow has no per-test results unless the test command produces them. If the suite writes none, add a reporter in the command rather than editing the repository's config, for example `jest --ci --reporters=default --reporters=jest-junit` with `JEST_JUNIT_OUTPUT_DIR=reports`, or `vitest run --reporter=default --reporter=junit --outputFile=reports/junit.xml`. Tell the user if that needs a dev dependency the repository lacks.
 - **`commands.rerun_failed`.** Set it whenever you are sure how the runner selects single tests by the IDs in its JUnit report: `fugaro verify test --rerun-failed` re-runs them, and a verify that follows a failed one on a commit since moved past re-runs just the tests that failed, instead of the failing step's whole selection. Gradle: `command: ./gradlew test`, `each: "--tests {id}"`. Otherwise leave it out.

@@ -106,6 +106,9 @@ func TestGeneratedRootValidates(t *testing.T) {
 		seen[i.To] = true
 	}
 	for kind := range importTable {
+		if kind == importJob || kind == importJobSA {
+			continue // a repository plans no job since J5d-b9, so discovery imports none
+		}
 		probe := newImport(kind, "proj-1234", "us-east5", "web", "x").To
 		prefix, _, _ := strings.Cut(probe, `["`)
 		var found bool
