@@ -738,18 +738,14 @@ func TestRetireWaitsOnInFlightWithNoLocalTree(t *testing.T) {
 	}
 }
 
-// TestUpdateLiftsTheGuardAfterARootWithNoLocalTree: the walk retires every
-// repository of the project through ONE initRun, so #5124's fact — this
-// repository's workdir holds no copy of the tree its state was applied with, so
-// this run plans the destroy from a root of its own — is the repository's and
-// not the run's (retireFromStateOnly). The repository whose copy this machine
-// lacks is retired first here; the one behind it, whose workdir does hold the
-// copy, still has that copy's registry guard lifted
-// (infra.LiftRegistryPreventDestroy). A flag left set would skip the lift, and
-// the destroy plan of a copy that carries lifecycle.prevent_destroy aborts
-// AFTER the retirement took its addresses out of the state, leaving them
-// unmanaged.
-func TestUpdateLiftsTheGuardAfterARootWithNoLocalTree(t *testing.T) {
+// TestUpdateRetiresARootWithNoLocalTreeThroughTheDestroyOnlyRoot: the walk
+// retires every repository of the project through ONE initRun, and each one is
+// planned in a destroy-only root of this release's own (#5493), whether or not
+// this machine holds the copy of the tree its state was applied with (#5124).
+// The repository whose copy is missing retires from the state alone, and the one
+// whose workdir holds a copy with the registry's guard retires the same way, so
+// no guard is lifted and none can abort the destroy plan after the state removal.
+func TestUpdateRetiresARootWithNoLocalTreeThroughTheDestroyOnlyRoot(t *testing.T) {
 	const seeded = enrolledRootsSandbox
 	// The walk is canonical, so the repository whose copy this machine lacks is
 	// the one that runs first: acme/other before acme/sandbox.
@@ -797,11 +793,9 @@ func TestUpdateLiftsTheGuardAfterARootWithNoLocalTree(t *testing.T) {
 	if _, err := os.Stat(r.destroyRootFile(t, lacks, "main.tf")); err != nil {
 		t.Errorf("the update did not retire %s from the state alone: %v", lacks, err)
 	}
-	if b, err := os.ReadFile(path); err != nil {
-		t.Fatal(err)
-	} else if strings.Contains(string(b), "prevent_destroy") {
-		t.Errorf("%s's copy still carries the guard, so the flag set for %s skipped this root's lift:\n%s\ncalls:\n%s",
-			seeded, lacks, b, strings.Join(r.retireCalls(t), "\n"))
+	if _, err := os.Stat(r.destroyRootFile(t, seeded, "main.tf")); err != nil {
+		t.Errorf("the update did not retire %s through the destroy-only root: %v\ncalls:\n%s",
+			seeded, err, strings.Join(r.retireCalls(t), "\n"))
 	}
 }
 
