@@ -25,6 +25,21 @@
 # not fit the step's wall for the largest ones: internal/cli is sharded three
 # ways in commands.test, and unsharded at -p 1 it is about ten times the wall.
 #
+# The entries this job wrote are freed before a rebuild all the same (D3505): in
+# run f51b the first verify's own cache reached 3.7 GiB of the job's
+# memory-backed disk, and both re-runs of an internal/cli `[build failed]` id
+# were killed again -- only dropping what that job had written, with the image's
+# bake kept, let the compile through. What tells the two apart is the time each
+# entry was *stored*, which its own index file carries (`v1 <action> <output>
+# <size> <nanos>`, written when the action ran), and never the file's mtime: go
+# rewrites an mtime to the time the entry was last read, at most hourly
+# (cmd/go/internal/cache, markUsed), so the baked objects the first verify
+# reused look as fresh as the ones it wrote and a deletion by mtime would take
+# the whole baked graph with it -- the cold compile above, which is the failure
+# this is here to avoid. The job's own start is the verify settings the runner
+# writes once at bootstrap ($FUGARO_STATE_DIR/workflow.json), hours after the
+# bake; with no such file to read the cache is left alone.
+#
 # Neither path gives `go test` a clock of its own: the step's own
 # `timeouts.verify` is the cap, so a suite that hits it leaves the record the
 # timeout it is rather than the tests-failing a cut invocation would read as.
@@ -67,6 +82,44 @@ passed() {
     printf '</testsuites>\n'
   } > "$file"
 }
+
+# free_cache deletes the cache entries this job wrote and keeps the ones the
+# image baked (D3505; the header has the measurement and why the mtime cannot
+# tell them apart). An entry is the job's own when the time its index file was
+# stored, the last field of its `v1` line, is after the job started, and its
+# output data file goes with it unless a kept entry names that same output: the
+# empty output alone is named by about a thousand actions that produce nothing,
+# so the two files of a pair are not always one entry's to take. A cache it
+# cannot read, or a job start it cannot find, frees nothing -- the rebuild is
+# heavier, never broken.
+free_cache() {
+  cache=$(go env GOCACHE 2>/dev/null) || return 0
+  [ -d "$cache" ] || return 0
+  settings=${FUGARO_STATE_DIR:-}/workflow.json
+  if [ ! -f "$settings" ]; then
+    echo "verify-rerun: no $settings, so the cache the first verify wrote is kept" >&2
+    return 0
+  fi
+  started=$(stat -c %Y "$settings" 2>/dev/null || stat -f %m "$settings" 2>/dev/null) || return 0
+  [ -n "$started" ] || return 0
+  started=$((started * 1000000000))
+  kept=$(mktemp) || return 0
+  list=$(mktemp) || { rm -f "$kept"; return 0; }
+  find "$cache" -type f -name '*-a' -print0 |
+    xargs -0 awk -v t="$started" '$1 == "v1" && $NF + 0 <= t { print $3 }' |
+    sort -u > "$kept"
+  find "$cache" -type f -name '*-a' -print0 |
+    xargs -0 awk -v t="$started" -v kept="$kept" -v dir="$cache" '
+      BEGIN { while ((getline line < kept) > 0) keep[line] = 1 }
+      $1 == "v1" && $NF + 0 > t {
+        print FILENAME
+        if (!($3 in keep)) print dir "/" substr($3, 1, 2) "/" $3 "-d"
+      }' > "$list"
+  if [ -s "$list" ]; then
+    tr '\n' '\0' < "$list" | xargs -0 rm -rf --
+  fi
+  rm -f "$kept" "$list"
+}
 named=
 re=
 whole=
@@ -92,6 +145,8 @@ for id in "$@"; do
 done
 rc=0
 if [ -n "$whole" ]; then
+  # The rebuild needs the room this job's own cache took (see free_cache).
+  free_cache
   # -run '^$' builds the test binary and runs no test: that binary is what
   # "[build failed]" says did not build (see the header).
   if w --junitfile reports/rerun-tree.xml go test $json -timeout 0 -p 1 -run '^$' $whole; then
