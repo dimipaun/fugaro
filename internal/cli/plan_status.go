@@ -383,7 +383,11 @@ func runPlanStatus(cmd *cobra.Command, o *planStatusOptions) error {
 		unread := false
 		doc.MergesRead = &unread
 	} else {
-		merge = planMerges(ctx, joined, doc.Repo, warn)
+		var bb func(context.Context, string, string, int) (string, error)
+		if ok {
+			bb = bitbucketPRState(cloud.env.lc)
+		}
+		merge = planMerges(ctx, joined, doc.Repo, bb, warn)
 	}
 
 	// What every plan's estimate is computed from, gathered once: the history
@@ -555,7 +559,7 @@ func runPlanStatusWindow(cmd *cobra.Command, o *planStatusOptions, plans []plan.
 		facts := planRunFacts(entries)
 		joined := plan.JoinedRuns(plans, facts, doc.Repo)
 		if !o.noMerges {
-			merge = planMerges(ctx, joined, doc.Repo, warn)
+			merge = planMerges(ctx, joined, doc.Repo, bitbucketPRState(cloud.env.lc), warn)
 		}
 		open := windowOpenTasks(plans, paths, joined, doc.Repo, cat, merge, merged)
 		prs := []int{}
@@ -1252,7 +1256,7 @@ func planTaskWord(w string) string {
 // "merge unknown" mark. And the spawns are capped at planMaxLookups, newest
 // runs first: what is past the cap has no answer, which the read shows as
 // "merge unknown" and says in a warning.
-func planMerges(ctx context.Context, facts []plan.RunFact, repo string, warn func(string)) plan.MergeCheck {
+func planMerges(ctx context.Context, facts []plan.RunFact, repo string, bb func(context.Context, string, string, int) (string, error), warn func(string)) plan.MergeCheck {
 	type answer struct{ merged, known bool }
 	byURL := map[string]answer{}
 	ordered := slices.Clone(facts)
@@ -1279,7 +1283,17 @@ func planMerges(ctx context.Context, facts []plan.RunFact, repo string, warn fun
 		warn(fmt.Sprintf("%d more pull requests than the %d this read looks up: their tasks show merge unknown", skipped, planMaxLookups))
 	}
 	answers := make([]answer, len(urls))
-	pr := watch.NewPRState(watch.PRStateOptions{})
+	if bb != nil {
+		read := bb
+		// A job's Bitbucket URL must not send this read to another repository.
+		bb = func(ctx context.Context, ws, name string, n int) (string, error) {
+			if !planSameRepo(ws+"/"+name, repo) {
+				return "", errors.New("another repository")
+			}
+			return read(ctx, ws, name, n)
+		}
+	}
+	pr := watch.NewPRState(watch.PRStateOptions{Bitbucket: bb})
 	parallelN(len(urls), planLookupWorkers, func(i int) {
 		m, k := pr.MergeNow(ctx, urls[i])
 		answers[i] = answer{merged: m, known: k}

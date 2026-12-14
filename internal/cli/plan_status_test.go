@@ -841,7 +841,7 @@ func TestPlanMergesCapsTheLookups(t *testing.T) {
 		})
 	}
 	var warnings []string
-	merge := planMerges(context.Background(), facts, "acme/app", func(s string) { warnings = append(warnings, s) })
+	merge := planMerges(context.Background(), facts, "acme/app", nil, func(s string) { warnings = append(warnings, s) })
 	if asked := ghLookups(t, calls); len(asked) != planMaxLookups {
 		t.Errorf("gh was asked %d times, want the cap, %d", len(asked), planMaxLookups)
 	}
@@ -885,7 +885,7 @@ echo MERGED
 			PRURL: fmt.Sprintf("https://github.com/acme/app/pull/%d", i),
 		})
 	}
-	planMerges(context.Background(), facts, "acme/app", func(string) {})
+	planMerges(context.Background(), facts, "acme/app", nil, func(string) {})
 
 	b, err := os.ReadFile(counts)
 	if err != nil {

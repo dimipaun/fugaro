@@ -12008,9 +12008,10 @@ finished run, and among them the ones ready for review, whatever --keep,
 --keep-count or --all say.
 
 The "Ready for your review" list drops a pull request that is already merged
-or closed. The state is asked of your own gh (when it is installed and
-logged in), by pull request number and repository, never through a shell and
-never with the run's title or any other run text; the answer is cached, and
+or closed (declined on Bitbucket). The state is asked of your own gh (when it
+is installed and logged in), or, for a Bitbucket pull request, of the
+credentials service, by pull request number and repository, never through a
+shell and never with the run's title or any other run text; the answer is cached, and
 anything that goes wrong — no gh, no login, a rate limit, a failure, a
 timeout — leaves the pull request listed as it is today, with one note saying
 so. --no-pr-state turns the lookup off entirely (nothing is executed), and

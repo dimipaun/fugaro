@@ -60,6 +60,24 @@ var watchIntervalFloor = 5 * time.Second
 // the test reading the clock instead of the answer.
 var prStateOnceWait = 3 * time.Second
 
+// bitbucketPRState reads a Bitbucket pull request's state through the
+// credentials service's person proxy; nil when the installation has no service.
+func bitbucketPRState(lc *localcfg.Config) func(ctx context.Context, workspace, repo string, number int) (string, error) {
+	url := configuredCredentialsServiceURL(lc)
+	if url == "" {
+		return nil
+	}
+	present, _ := personMintTokens(func(ctx context.Context) (personMint, error) { return personIDToken(ctx, url) })
+	return func(ctx context.Context, workspace, repo string, number int) (string, error) {
+		p, err := personProxyProvider(url, workspace, repo, present)
+		if err != nil {
+			return "", err
+		}
+		info, err := p.PullRequest(ctx, number)
+		return string(info.State), err
+	}
+}
+
 // prStateTimeout is the budget one gh lookup gets (watch.PRStateTimeout). A var
 // for the same reason prStateOnceWait is: the production value is the watch
 // package's, and a test that is about which rows survive, or what gh was asked,
@@ -225,9 +243,10 @@ func newWatchCmd() *cobra.Command {
 			"finished run, and among them the ones ready for review, whatever --keep,\n" +
 			"--keep-count or --all say.\n\n" +
 			"The \"Ready for your review\" list drops a pull request that is already merged\n" +
-			"or closed. The state is asked of your own gh (when it is installed and\n" +
-			"logged in), by pull request number and repository, never through a shell and\n" +
-			"never with the run's title or any other run text; the answer is cached, and\n" +
+			"or closed (declined on Bitbucket). The state is asked of your own gh (when it\n" +
+			"is installed and logged in), or, for a Bitbucket pull request, of the\n" +
+			"credentials service, by pull request number and repository, never through a\n" +
+			"shell and never with the run's title or any other run text; the answer is cached, and\n" +
 			"anything that goes wrong — no gh, no login, a rate limit, a failure, a\n" +
 			"timeout — leaves the pull request listed as it is today, with one note saying\n" +
 			"so. --no-pr-state turns the lookup off entirely (nothing is executed), and\n" +
@@ -316,7 +335,7 @@ func runWatch(cmd *cobra.Command, o *watchOptions) error {
 		Acks:      watch.LoadAcks(watch.AckPath(os.Getenv)),
 		// The ready list's PR states come from the operator's own gh, when
 		// there is one; nothing here ever holds a credential of its own.
-		PRState: watch.NewPRState(watch.PRStateOptions{Disabled: o.noPRState, Timeout: prStateTimeout})}
+		PRState: watch.NewPRState(watch.PRStateOptions{Disabled: o.noPRState, Timeout: prStateTimeout, Bitbucket: bitbucketPRState(lc)})}
 
 	// The published policy, read once: it is what turns the job name a run's
 	// launch.json records into the (profile, provider, account) the job was
