@@ -751,3 +751,77 @@ func TestClassifyNamesTheReasonWithoutQuotingGH(t *testing.T) {
 		}
 	}
 }
+
+const bbURL = "https://bitbucket.org/acme/app/pull-requests/7"
+
+func bbFilter(t *testing.T, state string, err error) (*PRState, []ReadyRow) {
+	t.Helper()
+	p := NewPRState(PRStateOptions{Timeout: prStateTestTimeout,
+		Bitbucket: func(_ context.Context, ws, repo string, n int) (string, error) {
+			if ws != "acme" || repo != "app" || n != 7 {
+				t.Errorf("asked %s/%s#%d", ws, repo, n)
+			}
+			return state, err
+		}})
+	rows := []ReadyRow{readyRow(bbURL, 7)}
+	p.Filter(rows)
+	waitLookups(p)
+	return p, rows
+}
+
+func TestPRStateDropsADeclinedBitbucketPR(t *testing.T) {
+	p, rows := bbFilter(t, "closed", nil)
+	if got := p.Filter(rows); len(got) != 0 {
+		t.Fatalf("kept %v", urls(got))
+	}
+}
+
+func TestPRStateDropsAMergedBitbucketPR(t *testing.T) {
+	p, rows := bbFilter(t, "merged", nil)
+	if got := p.Filter(rows); len(got) != 0 {
+		t.Fatalf("kept %v", urls(got))
+	}
+}
+
+func TestPRStateKeepsABitbucketPRWhenTheLookupFails(t *testing.T) {
+	p, rows := bbFilter(t, "", errors.New("boom sk-secret"))
+	if got := p.Filter(rows); len(got) != 1 {
+		t.Fatalf("dropped a row on failure")
+	}
+	if n := p.Note(); !strings.Contains(n, "Bitbucket") || strings.Contains(n, "boom") {
+		t.Fatalf("note = %q", n)
+	}
+	open, orows := bbFilter(t, "open", nil)
+	if got := open.Filter(orows); len(got) != 1 || open.Note() != "" {
+		t.Fatalf("open row not kept quietly")
+	}
+}
+
+func TestPRStateRefusesALookalikeBitbucketURL(t *testing.T) {
+	called := false
+	p := NewPRState(PRStateOptions{Timeout: prStateTestTimeout,
+		Bitbucket: func(context.Context, string, string, int) (string, error) { called = true; return "merged", nil }})
+	var rows []ReadyRow
+	for _, u := range []string{bbURL + "/diffs", bbURL + "\n", bbURL + ";x", "http://bitbucket.org/acme/app/pull-requests/7",
+		"https://bitbucket.org.evil.com/acme/app/pull-requests/7", "https://bitbucket.org/../app/pull-requests/7"} {
+		rows = append(rows, readyRow(u, 7))
+	}
+	p.Filter(rows)
+	waitLookups(p)
+	if called || len(p.Filter(rows)) != len(rows) {
+		t.Fatal("a lookalike URL reached the lookup or was dropped")
+	}
+	// No lookup function: the row is listed and nothing runs.
+	q := NewPRState(PRStateOptions{})
+	if got := q.Filter([]ReadyRow{readyRow(bbURL, 7)}); len(got) != 1 {
+		t.Fatal("row dropped with no Bitbucket lookup")
+	}
+}
+
+func TestPRNumberOfReadsBitbucket(t *testing.T) {
+	for url, want := range map[string]int{bbURL: 7, "https://github.com/acme/app/pull/3": 3, bbURL + "x": 0} {
+		if got := prNumberOf(url); got != want {
+			t.Errorf("prNumberOf(%q) = %d, want %d", url, got, want)
+		}
+	}
+}

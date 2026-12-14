@@ -339,7 +339,7 @@ type RunRow struct {
 // not GitHub, or text appended to the URL, is no number rather than a guess at
 // one.
 func prNumberOf(url string) int {
-	if ref, ok := parseGHPRURL(url); ok {
+	if ref, ok := parsePRURL(url); ok {
 		return ref.number
 	}
 	return 0
