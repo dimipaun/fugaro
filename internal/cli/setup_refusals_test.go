@@ -111,7 +111,9 @@ var cliStages = []cliStage{
 	{stage: initflow.ModelPrices, ctor: "newModelPricesStage(", self: true,
 		build: func(e *initEngine) initflow.Stage { return newModelPricesStage(e) }},
 	{stage: initflow.Policy, ctor: "newGitCopyPolicyStage(", self: true,
-		build: func(e *initEngine) initflow.Stage { return newGitCopyPolicyStage(e, newPolicyMigrateStage(e)) }},
+		build: func(e *initEngine) initflow.Stage {
+			return newDropChildrenStage(newGitCopyPolicyStage(e, newPolicyMigrateStage(e)))
+		}},
 	{stage: initflow.CredentialsService, ctor: "newCredentialsStage(", covered: true, self: true,
 		build: func(e *initEngine) initflow.Stage { return newCredentialsStage(e) }},
 	// The copy of this installation's model keys into that service's bundle
