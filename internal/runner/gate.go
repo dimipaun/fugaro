@@ -262,7 +262,7 @@ func (r *run) runGate(ctx context.Context, steps []recipe.Step) (gateResult, err
 			}
 			fixed = fixed || out.Changed
 		}
-		rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: gateVerifyKind(s.Command), Fence: r.childFence(), Env: r.env})
+		rec, err := verify.Run(ctx, verify.Options{StateDir: r.d.StateDir, Kind: gateVerifyKind(s.Command), Fence: r.childFence(), Env: r.env, Runner: true})
 		if err != nil {
 			return gateResult{}, err
 		}
@@ -490,6 +490,10 @@ func (r *run) verifyOnce(ctx context.Context, kind verify.Kind, what string, fin
 // way a failed `fugaro verify` during implement would). what names the work,
 // for the log alone.
 func (r *run) verifyRecord(ctx context.Context, o verify.Options, what string) (verify.Record, bool) {
+	// The runner's own verify: the record it makes is marked as such (R8), so
+	// the report's "Tests:" line and the branch's "verified" mark count it and
+	// never a record the agent's own `fugaro verify` wrote (F26).
+	o.Runner = true
 	rec, err := verify.Run(ctx, o)
 	if err != nil {
 		r.d.Log.Warn("verifying "+what+" failed", "err", r.redact(err.Error()))

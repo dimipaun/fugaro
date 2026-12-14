@@ -141,6 +141,7 @@
       "kind": "test",
       "n": 2,
       "passed": true,
+      "runner": true,
       "scope": "run",
       "selection": "the whole change against the base branch",
       "skipped": 0,

@@ -16,6 +16,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/safetext"
 	"github.com/dimipaun/fugaro/internal/shellword"
 	"github.com/dimipaun/fugaro/internal/task"
+	"github.com/dimipaun/fugaro/internal/verify"
 )
 
 // LogTail is the end of the output that explains a draft PR (design §4.5).
@@ -150,6 +151,7 @@ func reportWithMessages(rec *runstore.Record, location string, tail *LogTail, fu
 	b.WriteString(stageTable(rec))
 	b.WriteString(verifyTable(rec))
 	b.WriteString(verifyScopeLine(rec))
+	b.WriteString(verifyShardsLine(rec))
 	if rec.Outcome == runstore.OutcomeArtifacts {
 		b.WriteString(artifactsSection(rec))
 	}
@@ -314,6 +316,97 @@ func verifyScopeLine(rec *runstore.Record) string {
 		}
 	}
 	return ""
+}
+
+// verifyShardsLine is the report's account of the shards each verify ran (R10,
+// spec §5): one line per verify record that carries them, naming the commit it
+// read so two verifies read apart, and the launch's variables once under them
+// (a launch sets one map for its whole run). "no shard selected" stands for a
+// verify that ran none. "" for a run with no sharded verify, which reads as it
+// always has.
+//
+// Every piece of a record's own text — a shard name, a why, a launch variable —
+// goes through inlineText: the record is a file the run's own agent can
+// rewrite, and the report is a comment on a pull request.
+func verifyShardsLine(rec *runstore.Record) string {
+	var b strings.Builder
+	envDone := false
+	for _, v := range rec.Verify {
+		summary := ShardSummary(v, inlineText)
+		if summary == "" {
+			continue
+		}
+		fmt.Fprintf(&b, "**Shards** on `%s`: %s\n", inlineText(shortSHA(v.HeadSHA)), summary)
+		if !envDone {
+			if env := ShardEnvText(v, inlineText); env != "" {
+				fmt.Fprintf(&b, "**Shard env:** %s\n", env)
+				envDone = true
+			}
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
+// ShardSummary names one verify record's shards in a line (R10): each shard
+// that ran with why it did (changed, env, always, picked, failed), each
+// skipped, or "no shard selected" when the record carries shards and none ran.
+// "" for a record without shards, which renders as it always has. esc makes
+// each piece of the record's own text — a shard name, a why — safe for the
+// caller's output: the report's inlineText, the CLI's oneLine. The record is a
+// file the run's own agent can rewrite, so nothing in it is trusted.
+func ShardSummary(r verify.Record, esc func(string) string) string {
+	if len(r.Shards) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(r.Shards))
+	ran := false
+	for _, s := range r.Shards {
+		name := esc(s.Name)
+		if s.Ran {
+			ran = true
+			parts = append(parts, name+" ran ("+esc(s.Why)+")")
+		} else {
+			parts = append(parts, name+" skipped")
+		}
+	}
+	if !ran {
+		return "no shard selected"
+	}
+	return strings.Join(parts, ", ")
+}
+
+// ShardEnvText names a verify record's launch variables in a line (R10), each
+// through esc. "" when the launch set none.
+func ShardEnvText(r verify.Record, esc func(string) string) string {
+	if len(r.ShardEnv) == 0 {
+		return ""
+	}
+	out := make([]string, 0, len(r.ShardEnv))
+	for _, pair := range r.ShardEnv {
+		out = append(out, esc(pair))
+	}
+	return strings.Join(out, ", ")
+}
+
+// runnerVerifiedTest is latestVerifiedTest over the records the runner itself
+// marked (Runner, R8): the report's "Tests:" line and the branch's "verified"
+// mark count only those, never a record the run's own agent wrote to the state
+// directory (F26). Counting is strict, not a fallback: a run whose runner made
+// no verify (budget exhausted, D3980) has no marked record, and an unmarked
+// file there is the agent's — trusting it would let a forged record make the
+// run read verified and flip a member pull request ready (R8, D3980).
+func runnerVerifiedTest(records []verify.Record, sha string) *verify.Record {
+	only := make([]verify.Record, 0, len(records))
+	for _, r := range records {
+		if r.Runner {
+			only = append(only, r)
+		}
+	}
+	return latestVerifiedTest(only, sha)
 }
 
 // wallClockSeconds is the run's elapsed time as its record states it: what
@@ -762,12 +855,13 @@ func cellText(s string) string {
 // writes nothing after the commit it tested (finalize), so the only way the
 // final commit is not the tested one is the leftover work finalize committed,
 // and that is a draft whose reason says so rather than a line here. It reads
-// the record Decide reads (latestVerifiedTest), so a stage's own verify —
-// which covers the change since the last passing one and not the run — never
-// stands in for the whole-run one the reason "no verified test run on the
-// final commit" is about.
+// the record Decide reads (latestVerifiedTest) through runnerVerifiedTest, so a
+// stage's own verify — which covers the change since the last passing one and
+// not the run — never stands in for the whole-run one the reason "no verified
+// test run on the final commit" is about, and a record the agent wrote to the
+// state directory never stands in for the runner's own (F26, R8).
 func testsLine(rec *runstore.Record) string {
-	last := latestVerifiedTest(rec.Verify, rec.HeadSHA)
+	last := runnerVerifiedTest(rec.Verify, rec.HeadSHA)
 	if last == nil {
 		return "**Tests:** no recorded test run on the final commit\n\n"
 	}
