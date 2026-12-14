@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 var (
 	_ gitprov.CommitReader = (*Provider)(nil)
 	_ gitprov.TreeReader   = (*Provider)(nil)
+	_ gitprov.DirLister    = (*Provider)(nil)
 )
 
 // srcPageLen is how many entries of a directory listing one page asks for:
@@ -327,14 +329,60 @@ func (p *Provider) srcListing(ctx context.Context, path, rev string, limit gitpr
 // default depth is the requested directory's own entries, so a context is read
 // whole only because both are asked for here.
 func (p *Provider) srcListingURL(path, rev string) string {
+	return p.srcDirURL(path, rev) + "?pagelen=" + strconv.Itoa(srcPageLen) + "&max_depth=" + strconv.Itoa(srcMaxDepth)
+}
+
+func (p *Provider) srcDirURL(path, rev string) string {
 	root := "/repositories/" + url.PathEscape(p.o.Workspace) + "/" + url.PathEscape(p.o.Slug) + "/src/" + url.PathEscape(rev) + "/"
-	query := "?pagelen=" + strconv.Itoa(srcPageLen) + "&max_depth=" + strconv.Itoa(srcMaxDepth)
 	if path == "" || path == "." {
-		return root + query
+		return root
 	}
 	segs := strings.Split(strings.TrimSuffix(path, "/"), "/")
 	for i, s := range segs {
 		segs[i] = url.PathEscape(s)
 	}
-	return root + strings.Join(segs, "/") + "/" + query
+	return root + strings.Join(segs, "/") + "/"
+}
+
+// Entries implements gitprov.DirLister: the names directly under dir, from the
+// src listing with no max_depth, so a repository's root costs one page of its
+// own names and no file read. The pages are the body's "next", walked as
+// srcListing walks them and bounded by maxSrcPages.
+func (p *Provider) Entries(ctx context.Context, dir, ref string) ([]gitprov.DirEntry, error) {
+	dir = strings.TrimSuffix(dir, "/")
+	at := pluginwire.Printable(dir)
+	if dir != "" && dir != "." && !validContentsPath(dir) {
+		return nil, fmt.Errorf("listing %s: the path is not a relative directory path inside the repository", at)
+	}
+	if !validContentsRef(ref) {
+		return nil, fmt.Errorf("listing %s: the ref is not a commit or a branch name (%s)", at, pluginwire.Printable(ref))
+	}
+	resolved, err := p.resolveRef(ctx, ref)
+	if err != nil {
+		return nil, fmt.Errorf("listing %s: resolving %s: %w", at, pluginwire.Printable(ref), err)
+	}
+	next := p.srcDirURL(dir, resolved) + "?pagelen=" + strconv.Itoa(srcPageLen)
+	var out []gitprov.DirEntry
+	for page := 0; next != ""; page++ {
+		if page >= maxSrcPages {
+			return nil, fmt.Errorf("listing %s: the listing is longer than the %d pages this read walks", at, maxSrcPages)
+		}
+		var listing struct {
+			Values []srcEntry `json:"values"`
+			Next   string     `json:"next"`
+		}
+		if err := p.api.Do(ctx, http.MethodGet, next, nil, &listing); err != nil {
+			return nil, fmt.Errorf("listing %s: %w", at, err)
+		}
+		for _, e := range listing.Values {
+			out = append(out, gitprov.DirEntry{Name: path.Base(e.Path), Dir: e.Type == "commit_directory"})
+		}
+		next = ""
+		if listing.Next != "" {
+			if next, err = p.api.PagePath(listing.Next); err != nil {
+				return nil, fmt.Errorf("listing %s: %w", at, err)
+			}
+		}
+	}
+	return out, nil
 }
