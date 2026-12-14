@@ -4,8 +4,9 @@ Builds `spec.md` as amended by `reconciliation.md`.
 
 **Status: nothing is implemented, and no task is approved.** Each task needs the owner's explicit go. Answers that shaped the plan:
 - D4180: five independent modules, one plan.
-- D4181: the runner serves the agent's verify (T3), and the final verify reuses a runner-held chain (T4 and T9; T9 was TV6).
+- D4181: the runner serves the agent's verify (T3), and the final verify reuses a runner-held chain (T4 and T9, building on in-run-targeted-verify's TV6).
 - D4184 (after review): the agent's fence is frozen while a served verify runs (T10). An unfenced stage gets no served verify.
+- D4185 (after review): TV6 (run 5538) finishes as approved. T4 and T9 build on it, and TV6's pull request holds until T4 lands.
 - D4182: watch stays read-only.
 - D4183: every fenced child and the fence's services run as the run user.
 
@@ -61,7 +62,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 #### T4: verify records carry their base, and the runner's verifies take it from runner-held records
 - Acceptance:
   - A `since` verify with no earlier passing record is handed the base that bootstrap froze (`Settings.BaseSHA`) in `FUGARO_VERIFY_BASE`, not `""` (F7).
-  - `verify.Record` gains `base_sha`: the commit `FUGARO_VERIFY_BASE` named, except on a failure re-run, which carries its previous record's `base_sha`. Every test record from now on carries it, sharded ones included (`executeShards`).
+  - `verify.Record`'s `base_sha` (added by TV6) is the commit `FUGARO_VERIFY_BASE` named, except on a failure re-run, which carries its previous record's `base_sha`. Every test record from now on carries it, sharded ones included (`executeShards`).
   - `verify.Options` gains `Held []Record`. When `Held` is set, `lastPassingHead` (both paths) and `previousTest` read it and never the record files (F19). `Prev` keeps its meaning and wins over `Held` for a rerun. The runner's own verifies (`gate.go`, `rebase.go`) pass `runnerVerifyRecords()`.
   - `schemas/result.schema.json` gains `base_sha` on the verify item and `final_verify_reused` on the record (F8). `runstore.Record` gains `FinalVerifyReused int` with `json:"final_verify_reused,omitempty"`. Nothing sets it yet.
 - Files: `internal/verify/verify.go`, `internal/verify/shards.go`, `internal/verify/verify_test.go`, `internal/runner/gate.go`, `internal/runner/rebase.go`, `internal/runstore/runstore.go`, `schemas/result.schema.json` (seven files; two of them a few lines).
@@ -69,7 +70,7 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Tests: `TestASinceVerifyWithNoEarlierPassGetsTheFrozenBase`, `TestARecordCarriesItsBase`, `TestAForgedRecordFileDoesNotSetTheBase`, `TestARerunTakesItsPreviousRecordFromHeld`, `TestARerunCarriesItsPreviousBase`, `TestAShardedRecordCarriesItsBase`, and the schema tests (`go test ./schemas/`).
 - Command: `go test ./internal/verify/ ./schemas/ -count=1 && go test ./internal/runner/ -run 'TestARunEndsWith|TestRecipeRebase' -count=1 -timeout 30m`
 - Red step: `TestAForgedRecordFileDoesNotSetTheBase` fails on main: a forged file sets the base.
-- Depends on: none.
+- Depends on: TV6 of in-run-targeted-verify (run 5538: it adds `base_sha` and writes `verify.go`). That task is outside this plan, so the graph does not show it.
 - Commit: `feat(verify): a record carries its base, read from the runner's own records`
 - Reviewer tier: security (it feeds the ready decision).
 
@@ -105,19 +106,18 @@ Builds `spec.md` as amended by `reconciliation.md`.
 - Commit: `feat(runner): freeze and resume every process of the agent's fence`
 - Reviewer tier: security (D4184).
 
-#### T9: the final verify trusts a chain of runner-held passing records (TV6, amended)
+#### T9: TV6's chain rule is hardened, and the run names the verify it reused
 - Acceptance:
-  - `latestVerifiedTest` also accepts a passing, clean-tree, unpicked record of scope `since`, or its passing failure re-run, whose `base_sha` is itself verified by this rule. The chain must end at a record whose `base_sha` is the frozen base, and every link has the same `scope_filter`. A record without `base_sha` breaks the chain, as does one whose `base_sha` is its own `head_sha`. The walk keeps a visited set (F19).
+  - TV6's chain in `latestVerifiedTest` ends only at a record whose `base_sha` is the frozen base, not at one with no `base_sha`. A record without `base_sha` breaks the chain, as does one whose `base_sha` is its own `head_sha`. The walk keeps a visited set, and a failure re-run link keeps the chain (F19).
   - Only records the runner holds are read (D3980).
-  - `TestASinceRecordDoesNotMakeAPullRequestReady` is rewritten to the chain rule, on purpose (F20).
+  - `TestASinceRecordDoesNotMakeAPullRequestReady` matches the chain rule: TV6 rewrites it, or T9 does if TV6 left it (F20).
   - `finalVerify` runs nothing when the head is already verified by that rule. It sets `final_verify_reused` to the `n` of the record at the head of the chain, logs one line, and the verify table's final row reads `reused verify N` (F8). The run still counts as having made its final verify.
-  - `docs/in-run-targeted-verify/` already says TV6 moved here (this pull request), so the task leaves it alone.
 - Files: `internal/runner/outcome.go`, `internal/runner/gate.go`, `internal/runner/report.go`, `internal/runner/outcome_test.go`, `internal/runner/finalverify_test.go`, `internal/runner/report_verify_test.go`.
 - Interfaces: consumes `Record.BaseSHA` and `runstore.Record.FinalVerifyReused` (T4).
-- Tests: `TestAChainOfPassingRecordsVerifiesTheCommit` (the #5505 run as the fixture: one `since` record from the frozen base on the final head, no final verify), `TestAChainEndingAtAnotherBaseRunsTheFinalVerify`, `TestAChainWithAFailedLinkRunsTheFinalVerify`, `TestAChainAcrossScopeFiltersRunsTheFinalVerify`, `TestARecordWithoutBaseSHABreaksTheChain`, `TestASelfBasedRecordBreaksTheChain`, `TestAReRunLinkKeepsTheChain`, `TestAPickedRecordNeverVerifies`, `TestTheVerifyTableSaysWhichVerifyWasReused`.
-- Command: `go test ./internal/runner/ -run 'TestAChain|TestARecordWithoutBaseSHA|TestASelfBasedRecord|TestAReRunLink|TestAPickedRecord|TestTheVerifyTableSays|TestARunEndsWith|TestASinceRecord' -count=1 -timeout 30m`
-- Red step: `TestAChainOfPassingRecordsVerifiesTheCommit` fails on main: the final verify runs again.
-- Depends on: T4 (the fields it reads and sets; `gate.go` is T4's in level 1 too).
+- Tests: `TestTheReportedRunReusesItsSinceVerify` (the #5505 run as the fixture: one `since` record from the frozen base on the final head, no final verify), `TestAChainEndingAtAnotherBaseRunsTheFinalVerify`, `TestASelfBasedRecordBreaksTheChain`, `TestAReRunLinkKeepsTheChain`, `TestAPickedRecordNeverVerifies`, `TestTheVerifyTableSaysWhichVerifyWasReused`. TV6's own chain tests keep passing.
+- Command: `go test ./internal/runner/ -run 'TestTheReportedRun|TestAChain|TestARecordWithoutBaseSHA|TestASelfBasedRecord|TestAReRunLink|TestAPickedRecord|TestTheVerifyTableSays|TestARunEndsWith|TestASinceRecord' -count=1 -timeout 30m`
+- Red step: `TestAChainEndingAtAnotherBaseRunsTheFinalVerify` fails on TV6's code: a chain ending at a record with no `base_sha` is trusted.
+- Depends on: T4 (the fields it reads and sets; `gate.go` is T4's in level 1 too). Also TV6 and TV7 of in-run-targeted-verify (runs 5538 and 2a92, which edit `outcome.go`, `gate.go` and `report.go`), outside the graph.
 - Commit: `feat(runner): the final verify reuses a chain of passing verifies`
 - Reviewer tier: security (the ready decision).
 
@@ -206,6 +206,7 @@ Files other plans' tasks also write, so their merges may conflict trivially: `do
 - **T10 → T3, kept.** T3's tests use a fake freezer, so the edge could be broken by a contract. But T3 is in level 2 anyway behind T4, so breaking it saves nothing.
 - **T4 → T9, kept.** T9 reads and sets T4's fields, and both write `gate.go`.
 - **T5 → T6, kept.** T6 needs only T5's option. A contract would add two tasks and a level, for no gain.
+- **TV6 → T4 and T9; TV7 → T9, kept (outside the graph).** TV6 adds `base_sha` and the chain T4 and T9 change, and TV7 edits `report.go`'s `verifyTable`. Those runs are live, so this plan's level 1 starts when they merge, for T4 alone.
 - **T3 and T9, no edge.** The ~45% saving in #5505 needs both, but neither needs the other's code. T9 is tested on runner records directly, and T3 is correct with or without the reuse rule.
 
 `fugaro plan graph` (0.41.0) reads the graph with no refusal: 2 levels, critical path T10 → T3 (T4 → T3 is as long). No edge is broken, so the path is 2 before and after. It printed no estimate line, so there is nothing to quote, and nothing is reserved.
