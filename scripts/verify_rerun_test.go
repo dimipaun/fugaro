@@ -318,12 +318,23 @@ func TestVerifyRerunKeepsTheCacheForATestFailure(t *testing.T) {
 	kept(t, r.all())
 }
 
-// TestVerifyRerunWritesBothKindsOfReport: a retry that writes no report is what
-// leaves the old failures looking like they still fail, and the two kinds of ID
-// cover a package that never built and a test to re-run. A package's id is
-// cleared by a case of that package appearing (verify.packageRan), so the
-// package path's report is what has to carry one.
-func TestVerifyRerunWritesBothKindsOfReport(t *testing.T) {
+// TestVerifyRerunAsksForLessParallelismAndWritesBothReports: the one run both
+// kinds of ID are handed, which the two cases above and below do not make. The
+// retry runs at -p 1, below commands.test's -p 2, because a test that failed
+// under the first run's memory pressure is not re-run under the same pressure
+// (owner ruling 2026-12-04); the package whose whole result failed is built and
+// not run -- a -run name matches no test in it that never compiled, and the
+// whole suite does not fit the wall for the largest packages -- and neither
+// path caps `go test`'s own clock, so the step's `timeouts.verify` is the one
+// that can stop a retry. And a retry that writes no report is what leaves the
+// old failures looking like they still fail: a package's id is cleared by a
+// case of that package appearing (verify.packageRan), so the package path's
+// report is what has to carry one.
+//
+// One run answers both, and this file runs the script once for it: the fixture
+// builds the toolchain, and the `scripts` package's tests share one 15m cap
+// with every other package of the tree (commands.test) that it sits at.
+func TestVerifyRerunAsksForLessParallelismAndWritesBothReports(t *testing.T) {
 	r := runRerun(t, rerunFixture(t), "example.com/m/pkg/ok.[build failed]", "example.com/m/pkg/ok.TestOK")
 	if r.err != nil {
 		t.Fatalf("the retry failed with %v, and a retry that exits non-zero stops the whole test command after it:\n%s", r.err, r.out)
@@ -336,20 +347,6 @@ func TestVerifyRerunWritesBothKindsOfReport(t *testing.T) {
 		if !strings.Contains(string(body), `classname="example.com/m/pkg/ok"`) {
 			t.Errorf("%s holds no case of the package, so a package-level id could not clear:\n%s", report, body)
 		}
-	}
-}
-
-// TestVerifyRerunAsksForLessParallelism: the retry runs at -p 1, below
-// commands.test's -p 2, because a test that failed under the first run's memory
-// pressure is not re-run under the same pressure (owner ruling 2026-12-04). The
-// package whose whole result failed is built and not run -- a -run name matches
-// no test in it that never compiled, and the whole suite does not fit the wall
-// for the largest packages -- and neither path caps `go test`'s own clock, so
-// the step's `timeouts.verify` is the one that can stop a retry.
-func TestVerifyRerunAsksForLessParallelism(t *testing.T) {
-	r := runRerun(t, rerunFixture(t), "example.com/m/pkg/ok.[build failed]", "example.com/m/pkg/ok.TestOK")
-	if r.err != nil {
-		t.Fatalf("the retry failed with %v:\n%s", r.err, r.out)
 	}
 	var runs []string
 	for _, line := range strings.Split(r.out, "\n") {
