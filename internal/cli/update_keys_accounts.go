@@ -10,7 +10,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/safetext"
-	"github.com/dimipaun/fugaro/internal/shellword"
 )
 
 // update_keys_accounts.go is the Claude-account half of the credentials copy
@@ -232,7 +231,6 @@ func (p *copyPlan) warnAbsent(r *initRun) {
 		// machine whose default is another project the line fails as not found,
 		// and one that holds a secret of the same ID would put that project's
 		// value into this bundle.
-		r.detailOnly(fmt.Sprintf("gcloud secrets versions access latest --secret %s --project %s | %s creds set %s",
-			safetext.Field(row.source.container), shellword.Quote(p.store.project), selfCommand(), safetext.Field(row.source.entry)))
+		r.detailOnly(accountCopyLine(row.source.container, p.store.project, row.source.entry))
 	}
 }
