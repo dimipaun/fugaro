@@ -906,10 +906,6 @@ func (refusingWorkspace) Shared(context.Context) (*projectpolicy.Policy, bool, e
 	return nil, false, errWorkspaceUnserved
 }
 
-func (refusingWorkspace) Admissions(context.Context, string) (*projectpolicy.RepoPolicy, bool, error) {
-	return nil, false, errWorkspaceUnserved
-}
-
 func (refusingWorkspace) Stop(context.Context, string) (bool, string, error) {
 	return false, "", errWorkspaceUnserved
 }

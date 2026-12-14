@@ -52,8 +52,6 @@ func rrSvc(t *testing.T, block string) *svc {
 	return newSvcWith(t, func(s *svc, _ *Config) {
 		s.src.docs = [][]byte{poolBundleDoc(t, rrAccount)}
 		s.policy.shared = decodeTestPolicy(t, poolNode(block, rrAccount))
-		s.policy.admissions[s.slug] = decodeTestChild(t,
-			testChildDoc(config.DefaultClaudeAccount, testAccount, testPoolAccount, rrAccount))
 	})
 }
 

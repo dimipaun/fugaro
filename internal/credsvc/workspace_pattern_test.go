@@ -80,7 +80,6 @@ func TestServiceAdmitsPatternOnlyRepo(t *testing.T) {
 		// No child is written at all: the account's own record and the
 		// project's allow-list are the whole of this repository's admission
 		// (T2, R1), which is what makes a pattern-only repository servable.
-		s.policy.admissions = map[string]*projectpolicy.RepoPolicy{}
 	})
 
 	resp, body := s.call(t, callBody("pattern-only"))

@@ -1983,10 +1983,6 @@ func proxyReviewSvc(t *testing.T, mutate ...func(*svc, *Config)) (*svc, *proxyUp
 		cfg.Client = up.client()
 		pol := &fakePolicy{shared: decodeTestPolicy(t, proxyReviewPolicyDoc(t)), sharedFound: true}
 		cfg.Policy, s.policy = pol, pol
-		s.policy.admissions = map[string]*projectpolicy.RepoPolicy{
-			slug:                               decodeTestChild(t, testChildDoc(testReviewAccount)),
-			bitbucketSlug(t, proxySiblingRepo): decodeTestChild(t, testChildDoc(testReviewAccount)),
-		}
 		s.src.docs = [][]byte{doc}
 		for _, m := range mutate {
 			m(s, cfg)
@@ -2038,7 +2034,6 @@ func (s *svc) reviewRunTokenOf(t *testing.T, repo string, prs ...int) string {
 // PROFILE's gate directly, with no table between them.
 func proxySharedSvc(t *testing.T, mutate ...func(*svc, *Config)) (*svc, *proxyUpstream, string) {
 	t.Helper()
-	sibling := bitbucketSlug(t, proxySiblingRepo)
 	return proxyReviewSvc(t, append([]func(*svc, *Config){
 		func(s *svc, cfg *Config) {
 			cfg.SharedAccounts = []SharedJobAccount{{
@@ -2048,10 +2043,6 @@ func proxySharedSvc(t *testing.T, mutate ...func(*svc, *Config)) (*svc, *proxyUp
 			}}
 			pol := &fakePolicy{shared: decodeTestPolicy(t, proxySharedCodingPolicyDoc(t)), sharedFound: true}
 			cfg.Policy, s.policy = pol, pol
-			s.policy.admissions = map[string]*projectpolicy.RepoPolicy{
-				s.slug:  decodeTestChild(t, testChildDoc(testReviewAccount)),
-				sibling: decodeTestChild(t, testChildDoc(testReviewAccount)),
-			}
 		},
 	}, mutate...)...)
 }

@@ -2538,11 +2538,12 @@ func (e *initEngine) createDefaultProfiles(ctx context.Context) {
 	// run in flight meets neither (the map is what the profile-job launcher
 	// reads, F29).
 	e.migrateJobModelImages(ctx)
-	// J4's gate, on the mapping that step just computed (update_job_model.go):
-	// the mapping is what moves launches onto the profile jobs, and it is kept
-	// only where this installation records every piece D3604 sequences before
-	// the switch. A mapping dropped here is one this run does not publish, which
-	// is also how a published one is taken away.
+	// The job-model switch, on the mapping that step just computed
+	// (update_job_model.go): the mapping is what moves launches onto the profile
+	// jobs, and it is no longer gated — J5d-a removed the per-account job a
+	// withheld mapping fell back to — so what closes the gap for an account whose
+	// token the bundle lacks is the credentials copy, later in the stage loop
+	// (D4150).
 	e.jobModelSwitch(ctx)
 	if len(created) == 0 {
 		return

@@ -482,3 +482,80 @@ func TestReposStatusCredentialRowBitbucketEmptyBundleReadsTheContainer(t *testin
 		})
 	}
 }
+
+// TestReposStatusBrokerRowAccountAbsent is the red this task exists for: a
+// Claude account a run of this project may go out on whose token is not in the
+// credentials bundle means the service does not serve a run of this repository
+// on it — a run halts with no candidate at all — so the row must say so, name
+// the account and `fugaro doctor`, in place of "the credentials service serves
+// <repo>".
+//
+// The account is looked up by its SERVED name (team-a), never the entry name
+// the container carries (claude-oauth-token-team-a), and the set judged is the
+// project's own and not this repository's (R2, R7). The bundle here holds the
+// default account alone, so team-a is the one absent.
+func TestReposStatusBrokerRowAccountAbsent(t *testing.T) {
+	_, sm := statusFixture(t)
+	t.Setenv("CLAUDECODE", "")
+	appendConfig(t, "claude_accounts:\n  team-a: { allow_data_to: [\"acme/app\"] }\n")
+	appendConfig(t, "credentials_service: { url: https://credentials.example.com }\n")
+	bundleFixtureFor(t, sm, "aurora", []byte(config.ClaudeOAuthToken+": not-a-secret-shaped-literal\n"))
+
+	out, _, _ := execute(t, "project", "repos", "status", "github/acme/app", "--json")
+	row := statusRowIn(t, statusDocOf(t, out), "github/acme/app", reposStatusRowBroker)
+	if row.OK || row.Severity == "warning" {
+		t.Fatalf("the broker row passes with an account absent from the bundle: %+v", row)
+	}
+	if !strings.Contains(row.Problem, "team-a") {
+		t.Errorf("the broker row's problem is %q, want it to name the account team-a", row.Problem)
+	}
+	if !strings.Contains(row.Fix, selfCommand()+" doctor") {
+		t.Errorf("the broker row's fix is %q, want it to name fugaro doctor", row.Fix)
+	}
+}
+
+// TestReposStatusBrokerRowBundleUnread: an unread bundle is unknown, never
+// "serves" (R2). An agent's session reads no bundle, and a row that answered
+// "the credentials service serves <repo>" from a read that did not happen would
+// tell the person the one thing the issue is about — that a run on an absent
+// account is served — with no error anywhere.
+func TestReposStatusBrokerRowBundleUnread(t *testing.T) {
+	_, sm := statusFixture(t)
+	t.Setenv("CLAUDECODE", "1")
+	appendConfig(t, "credentials_service: { url: https://credentials.example.com }\n")
+	bundleFixtureFor(t, sm, "aurora", []byte(config.ClaudeOAuthToken+": not-a-secret-shaped-literal\n"))
+
+	out, _, _ := execute(t, "project", "repos", "status", "github/acme/app", "--json")
+	row := statusRowIn(t, statusDocOf(t, out), "github/acme/app", reposStatusRowBroker)
+	if row.OK || row.Severity != "warning" {
+		t.Fatalf("the broker row = %+v, want a warning: the bundle was not read", row)
+	}
+	if strings.HasSuffix(row.Problem, "serves github/acme/app") {
+		t.Errorf("the broker row says the service serves the repository on a bundle it never read: %q", row.Problem)
+	}
+	if !strings.Contains(row.Problem, "could not be checked") {
+		t.Errorf("the broker row's problem is %q, want it to say the accounts could not be checked", row.Problem)
+	}
+}
+
+// TestReposStatusBrokerRowIgnoresBitbucketAnswer: the row judges the accounts
+// through the bundle's own names, never through bundleHolds, whose answer is
+// the git credential's alone — any name but github-app-key takes the Bitbucket
+// token's answer (F7). A bundle holding only the git token holds no account at
+// all, so a row that read the accounts through bundleHolds would pass on a
+// repository no serve can reach.
+func TestReposStatusBrokerRowIgnoresBitbucketAnswer(t *testing.T) {
+	_, sm := statusFixture(t)
+	t.Setenv("CLAUDECODE", "")
+	appendConfig(t, "credentials_service: { url: https://credentials.example.com }\n")
+	bundleFixtureFor(t, sm, "aurora", []byte(config.BitbucketSecret+": not-a-secret-shaped-literal\n"))
+
+	out, _, _ := execute(t, "project", "repos", "status", "github/acme/app", "--json")
+	row := statusRowIn(t, statusDocOf(t, out), "github/acme/app", reposStatusRowBroker)
+	if row.OK {
+		t.Fatalf("the broker row passes on a bundle holding only the git token, so it judged an account through bundleHolds: %+v", row)
+	}
+	if !strings.Contains(row.Problem, config.DefaultClaudeAccount) {
+		t.Errorf("the broker row's problem is %q, want it to name the absent account", row.Problem)
+	}
+}

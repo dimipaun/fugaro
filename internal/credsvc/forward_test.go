@@ -588,9 +588,6 @@ func TestServiceNeverGivesTierAToUnadmittedRepository(t *testing.T) {
 	// to nothing", and not "the question was skipped". It was read off the
 	// shared node alone — the accounts' own records and the project's list, and
 	// no per-repository record (T2, R1).
-	if got := s.policy.readAdmissions(); len(got) != 0 {
-		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
-	}
 }
 
 // TestServiceTierBOnlyIgnoresAdmissions: O4's admission is a question about a
@@ -605,9 +602,6 @@ func TestServiceTierBOnlyIgnoresAdmissions(t *testing.T) {
 	})
 	resp, body := s.call(t, callBody("paid-only"))
 	wantRoutingTableRefusal(t, s, resp, body)
-	if got := s.policy.readAdmissions(); len(got) != 0 {
-		t.Errorf("the admissions read were %v, want none: there is no shared token to admit", got)
-	}
 }
 
 // TestServiceIgnoresAChildWiderThanTheSharedNode: O4's intersection, and the
@@ -622,7 +616,6 @@ func TestServiceIgnoresAChildWiderThanTheSharedNode(t *testing.T) {
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocAccounts("auto",
 			`"default": {"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"]},
 			"`+testAccount+`": {"allow_repos": ["`+testOtherRepo+`"]}`))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default", testAccount))
 	})
 	resp, _ := s.call(t, callBody("wider-child"))
 	if resp.StatusCode != http.StatusOK {
@@ -657,15 +650,11 @@ func TestServiceNeverGivesTierAWhenTheProjectNoLongerAdmitsTheRepository(t *test
 		s.policy.shared = decodeTestPolicy(t, testPolicyDocAllowRepos(`["`+testOtherRepo+`"]`,
 			`"default": {"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"]},
 			"`+testAccount+`": {"allow_repos": ["`+testRepo+`", "`+testOtherRepo+`"]}`))
-		s.policy.admissions[s.slug] = decodeTestChild(t, testChildDoc("default", testAccount))
 	})
 	resp, body := s.call(t, callBody("removed-from-the-allow-list"))
 	wantRoutingTableRefusal(t, s, resp, body)
 	// The admission was still asked: the answer is "this repository is admitted
 	// to nothing", and not "the question was skipped".
-	if got := s.policy.readAdmissions(); len(got) != 0 {
-		t.Errorf("the service read the repository's own node %v: the admission is the account's own record and the project's list", got)
-	}
 }
 
 // TestServiceRefusesWhenTheAdmissionCannotBeRead: an unreadable node is a
