@@ -244,11 +244,12 @@ type Record struct {
 	// NAME=VALUE (R5): what a shard's when.env matched and what every shard's
 	// command was handed. Empty when the launch set none.
 	ShardEnv []string `json:"shard_env,omitempty"`
-	// Runner is set by the runner, and only by the runner, when it uploads a
-	// record its own verify returned in this process (R8): readiness counts
-	// those records and never one the agent's own `fugaro verify` wrote to the
-	// state directory. verify.Run never writes it true, whatever the file it
-	// read says.
+	// Runner is set by the runner, and only by the runner, on a record its own
+	// verify returned in this process (R8): readiness counts those records and
+	// never one the agent's own `fugaro verify` wrote to the state directory.
+	// verify.Run writes it only for the runner's own run (Options.Runner), so
+	// the agent's `fugaro verify` never marks a record, whatever a file it read
+	// says.
 	Runner bool `json:"runner,omitempty"`
 }
 
@@ -330,6 +331,11 @@ type Options struct {
 	// memory, so a record file the agent wrote cannot decide what is re-run
 	// (R8). nil reads the newest test record as before.
 	Prev *Record
+	// Runner marks the record as the runner's own verify (R8). The agent's
+	// `fugaro verify` never sets it, so a record it wrote to the state
+	// directory can never stand in for the runner's (F26): the report's
+	// "Tests:" line and the branch's "verified" mark count only marked records.
+	Runner bool
 }
 
 // Run executes the configured command, parses fresh reports and records the result.
@@ -490,6 +496,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 		Kind: o.Kind, Rerun: o.Rerun, Scope: scope, HeadSHA: sha, CleanTree: clean, ExitCode: code,
 		TimedOut: timedOut, Retried: retried, Selection: selection,
 		StartedAt: start.UTC(), DurationS: now().Sub(start).Seconds(),
+		Runner: o.Runner,
 	}
 	if o.Kind == KindTest {
 		rec.ScopeFilter = scopeFilterText(s.VerifyRun, s.VerifyPackages)

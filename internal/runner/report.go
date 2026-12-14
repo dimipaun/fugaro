@@ -385,22 +385,12 @@ func ShardEnvText(r verify.Record, esc func(string) string) string {
 
 // runnerVerifiedTest is latestVerifiedTest over the records the runner itself
 // marked (Runner, R8): the report's "Tests:" line and the branch's "verified"
-// mark must not read a record the run's own agent wrote to the state directory
-// (F26). A list carrying no mark at all is one written before the runner marked
-// its own — every record until then — and reads as it always has, since an
-// absent mark is unknown rather than "not the runner's" (CLAUDE.md, "Unknown is
-// not older").
+// mark count only those, never a record the run's own agent wrote to the state
+// directory (F26). Counting is strict, not a fallback: a run whose runner made
+// no verify (budget exhausted, D3980) has no marked record, and an unmarked
+// file there is the agent's — trusting it would let a forged record make the
+// run read verified and flip a member pull request ready (R8, D3980).
 func runnerVerifiedTest(records []verify.Record, sha string) *verify.Record {
-	marked := false
-	for _, r := range records {
-		if r.Runner {
-			marked = true
-			break
-		}
-	}
-	if !marked {
-		return latestVerifiedTest(records, sha)
-	}
 	only := make([]verify.Record, 0, len(records))
 	for _, r := range records {
 		if r.Runner {

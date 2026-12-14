@@ -106,8 +106,8 @@ func TestStatusSectionShards(t *testing.T) {
 // TestTestsLineCountsRunnerRecordsOnly: the report's "Tests:" line and the
 // branch's "verified" mark count only the records the runner itself marked
 // (Runner, R8), never one the run's own agent wrote to the state directory
-// (F26). A list carrying no mark at all is a run written before the runner
-// marked its own, and reads as it always has.
+// (F26). A list carrying no mark at all is the agent's own records — a run
+// whose runner made no verify (budget exhausted, D3980) — and counts nothing.
 func TestTestsLineCountsRunnerRecordsOnly(t *testing.T) {
 	// The agent's record is the newest, so a reader that took the latest record
 	// (latestVerifiedTest) would say the run passed: only the F26 filter reaches
@@ -124,13 +124,14 @@ func TestTestsLineCountsRunnerRecordsOnly(t *testing.T) {
 		t.Errorf("pushedVerified trusted an agent-written record")
 	}
 
-	// No mark anywhere: today's behaviour.
+	// An unmarked record is the agent's: it is never counted, even when it is
+	// the only one — the forged record a budget-exhausted run leaves.
 	rec.Verify = []verify.Record{{N: 1, Kind: verify.KindTest, HeadSHA: "abc1234", CleanTree: true, Passed: true, Tests: 9}}
-	if got := testsLine(rec); !strings.Contains(got, "passed") {
-		t.Errorf("testsLine of an unmarked run = %q, want today's behaviour", got)
+	if got := testsLine(rec); !strings.Contains(got, "no recorded test run") {
+		t.Errorf("testsLine of an unmarked run = %q, want no recorded test run", got)
 	}
-	if !pushedVerified(rec.Verify, "abc1234") {
-		t.Errorf("pushedVerified of an unmarked run = false, want today's behaviour")
+	if pushedVerified(rec.Verify, "abc1234") {
+		t.Errorf("pushedVerified trusted an unmarked record")
 	}
 
 	// The runner's own passing record still marks the branch verified.
