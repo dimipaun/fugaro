@@ -279,8 +279,11 @@ func TestFollowUpEngineFlagReplacesIt(t *testing.T) {
 }
 
 // TestFollowUpRemovedEngineIsRefused: a carried engine the catalog no longer
-// holds is refused at the launch, naming --engine — the flag is what the
-// launcher acts on, and the carried name is read from a record (D4137).
+// holds is refused at the launch, naming the record it came from and the
+// catalog's own names, and offering --engine as the way to another (D4137).
+// The refusal names the cause it has: no --engine was passed, so it must not
+// tell its reader to drop a flag that is not there, nor read as though the
+// launcher had mistyped a name the pull request's own runs recorded.
 func TestFollowUpRemovedEngineIsRefused(t *testing.T) {
 	f := newCloudFixture(t)
 	seedRootEngine(t, f, "gone")
@@ -289,10 +292,13 @@ func TestFollowUpRemovedEngineIsRefused(t *testing.T) {
 	if ExitCode(err) != ExitUserError {
 		t.Fatalf("the follow-up: err = %v (exit %d), want the carried engine refused", err, ExitCode(err))
 	}
-	for _, want := range []string{"--engine gone", "fast"} {
+	for _, want := range []string{`the pull request's runs recorded engine "gone"`, "no longer holds", "pass --engine with one of fast"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal does not say %q: %v", want, err)
 		}
+	}
+	if strings.Contains(err.Error(), "drop --engine") {
+		t.Errorf("the refusal tells the reader to drop a flag this launch never passed: %v", err)
 	}
 	if storedTask(t, f) {
 		t.Error("the refused follow-up stored its task")

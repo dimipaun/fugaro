@@ -529,8 +529,8 @@ func levelsBlockAsk(name string, l *config.ReviewLevels) string {
 // Cloud.ReviewLevels): a reviewer arm outside the core decides which model to
 // run by what the run will run, and an answer resolved a second way there
 // would be that planner's reading of these rules rather than the run's own.
-func launchReviewLevelsAsk(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, recipeUnknown bool, warn io.Writer) (string, error) {
-	res := launchResolve(ctx, env, spec, cfg, rcp, warn)
+func launchReviewLevelsAsk(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, recipeUnknown bool, warn io.Writer, engineAsked bool) (string, error) {
+	res := launchResolve(ctx, env, spec, cfg, rcp, warn, engineAsked)
 	levels, floor, raised, err := res.levels, res.floor, res.raised, res.err
 	if err != nil {
 		// Nothing is asked of the image and no task is written: the launch is
@@ -566,8 +566,8 @@ type launchResolution struct {
 	craftErr error
 }
 
-func launchReviewLevels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, warn io.Writer) (config.Levels, []policy.Level, bool, error) {
-	r := launchResolve(ctx, env, spec, cfg, rcp, warn)
+func launchReviewLevels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, warn io.Writer, engineAsked bool) (config.Levels, []policy.Level, bool, error) {
+	r := launchResolve(ctx, env, spec, cfg, rcp, warn, engineAsked)
 	return r.levels, r.floor, r.raised, r.err
 }
 
@@ -582,7 +582,7 @@ func launchReviewLevels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg
 // A cloud with no project config (CloudOverBucket) has no database to read a
 // policy node from and no provider table: it resolves with no floor and no
 // providers rather than reaching for the config it does not have.
-func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, warn io.Writer) launchResolution {
+func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, warn io.Writer, engineAsked bool) launchResolution {
 	rigorCfg := cfg.RigorConfig()
 	req := spec.RigorRequest(spec.Paths)
 	mode := rigor.Resolve(rigorCfg, req).Level
@@ -623,7 +623,7 @@ func launchResolve(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *con
 	// (T3, T5), and its lineup written over the crafts before the checks below
 	// read them, so a launch judges the models the run will use (D4136). A name
 	// the catalog does not hold is refused here, before anything is written.
-	name, lineup, engineErr := launchEngine(node, foundNode, spec)
+	name, lineup, engineErr := launchEngine(node, foundNode, spec, engineAsked)
 	if engineErr != nil {
 		return launchResolution{craftErr: engineErr, raised: fromTask || fromSwitch, floor: floor}
 	}
@@ -809,10 +809,13 @@ func launchSetLevelModel(cfg *config.Config, level policy.Level, model string) {
 // A task that carries a name the catalog does not hold is refused here, before
 // anything is written: a request's name is the caller's, so the resolver
 // reports it whether or not the catalog holds it (D4130), and a carried name
-// the catalog has since dropped is refused the same way (D4137). "" resolves
-// the project's own engine — the answer the run will reach — and is no engine
-// at all for a project whose catalog or picks name none.
-func launchEngine(node *projectpolicy.Policy, found bool, spec *task.Spec) (string, config.Crafts, error) {
+// the catalog has since dropped is refused the same way (D4137). engineAsked
+// tells the two apart, so the refusal names the cause it has: a name this
+// launcher was told on the command line, or one the run this launch continues
+// recorded and the project has published no longer. "" resolves the project's
+// own engine — the answer the run will reach — and is no engine at all for a
+// project whose catalog or picks name none.
+func launchEngine(node *projectpolicy.Policy, found bool, spec *task.Spec, engineAsked bool) (string, config.Crafts, error) {
 	cfg := engine.Config{Catalog: engineNodeCatalog(node, found)}
 	if found && node != nil && node.Engine != nil {
 		cfg.Project, cfg.ProjectRepos, cfg.ProjectAreas = node.Engine.Default, node.Engine.Repos, node.Engine.Areas
@@ -820,7 +823,7 @@ func launchEngine(node *projectpolicy.Policy, found bool, spec *task.Spec) (stri
 	res, lineup := engine.Resolve(cfg, engine.Request{Engine: spec.Engine, Repo: spec.Repo, Paths: spec.Paths})
 	if spec.Engine != "" {
 		if _, ok := cfg.Catalog[spec.Engine]; !ok {
-			return "", config.Crafts{}, unknownEngineErr(spec.Engine, cfg.Catalog)
+			return "", config.Crafts{}, unknownEngineErr(spec.Engine, cfg.Catalog, engineAsked)
 		}
 	}
 	if res.Name == "" {
@@ -841,18 +844,28 @@ func engineNodeCatalog(node *projectpolicy.Policy, found bool) config.Engines {
 
 // unknownEngineErr is the refusal a task's engine name gets when the published
 // catalog does not hold it: one line naming the catalog's engines, which is what
-// a caller fixes the name from. An empty catalog is the project that published
-// no engine, where the fix is the project layer rather than the flag.
-func unknownEngineErr(name string, cat config.Engines) error {
+// a caller fixes the name from. It says which name it is judging — the one
+// --engine was given, or one a --pr follow-up carried from the run before it —
+// because the fix differs: a flag a launcher typed can be dropped, a name the
+// pull request's runs recorded cannot be dropped by anyone, and a refusal that
+// told its reader to drop nothing would be naming a cause that is not there.
+func unknownEngineErr(name string, cat config.Engines, asked bool) error {
 	names := make([]string, 0, len(cat))
 	for n := range cat {
 		names = append(names, n)
 	}
 	slices.Sort(names)
-	if len(names) == 0 {
+	held := strings.Join(names, ", ")
+	switch {
+	case asked && held == "":
 		return userErr("--engine %s: the project's published catalog holds no engines — define one in the project layer, or drop --engine", name)
+	case asked:
+		return userErr("--engine %s: the project's published catalog holds %s — pass --engine with one of them, or drop --engine", name, held)
+	case held == "":
+		return userErr("the pull request's runs recorded engine %q, and the project's published catalog holds no engines — define one in the project layer", name)
+	default:
+		return userErr("the pull request's runs recorded engine %q, which the project's published catalog no longer holds — pass --engine with one of %s", name, held)
 	}
-	return userErr("--engine %s: the project's published catalog holds %s — pass --engine with one of them, or drop --engine", name, strings.Join(names, ", "))
 }
 
 // launchEngineCrafts writes the engine's lineup over the crafts a launch

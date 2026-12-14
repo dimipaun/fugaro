@@ -2306,7 +2306,7 @@ func freshLaunchGates(ctx context.Context, env *cloudEnv, o *runOptions, slug st
 	// name, a craft the run cannot be served — is the launch's to make.
 	levelsRecipe, levelsRecipeUnknown := launchRecipeForLevels(ctx, spec)
 	fileCfg := launchLevelsConfig(ctx, env, spec)
-	if _, err := launchReviewLevelsAsk(ctx, env, spec, fileCfg, levelsRecipe, levelsRecipeUnknown, warn); err != nil {
+	if _, err := launchReviewLevelsAsk(ctx, env, spec, fileCfg, levelsRecipe, levelsRecipeUnknown, warn, o.engine != ""); err != nil {
 		return config.Inputs{}, err
 	}
 	// The review-only job's admission is the installation's and not its job
@@ -6749,7 +6749,7 @@ func launchRunModels(ctx context.Context, env *cloudEnv, spec *task.Spec) []stri
 // and this read asks about no model the refusal did not already cover.
 func launchLevelModels(ctx context.Context, env *cloudEnv, spec *task.Spec, cfg *config.Config) []string {
 	recipe, _ := launchRecipeForLevels(ctx, spec)
-	if r := launchResolve(ctx, env, spec, cfg, recipe, io.Discard); r.err == nil {
+	if r := launchResolve(ctx, env, spec, cfg, recipe, io.Discard, false); r.err == nil {
 		return []string{r.levels.L1.Model, r.levels.L2.Model, r.levels.L3.Model}
 	}
 	var models []string
