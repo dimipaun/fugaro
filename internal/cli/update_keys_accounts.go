@@ -95,6 +95,10 @@ var copyAccountSources = func(lc *localcfg.Config) []accountCopy {
 		})
 	}
 	for _, name := range slices.Sorted(maps.Keys(lc.ClaudeAccounts)) {
+		// A key credential is in claude_accounts too, but its value is under credential-<name>-key.
+		if c, ok := config.CredentialNamed(lc.Credentials, name); ok && config.KeyCredentialType(c.Type) {
+			continue
+		}
 		add(name)
 	}
 	if lc.RunsOnDefaultClaudeAccount() {

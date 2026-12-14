@@ -437,3 +437,31 @@ func TestCopySourcesExcludesAccounts(t *testing.T) {
 		}
 	}
 }
+
+// TestCopyAccountTokenSkipsKeyCredential: `accounts add --type anthropic` writes
+// the account into claude_accounts too, but its value lives under
+// credential-<name>-key, so there is no claude-oauth-token container to read:
+// the copy neither warns about one nor, when a stale one exists, adds a second
+// entry for the name that the bundle's parser refuses.
+func TestCopyAccountTokenSkipsKeyCredential(t *testing.T) {
+	blocks := "claude_accounts:\n  bob: { allow_data_to: [\"acme/app\"] }\ncredentials:\n  - { name: bob, type: anthropic }\ndefault_claude_account: bob\n"
+	for _, stale := range []bool{false, true} {
+		h := newEnumRigWith(t, projectProvidersYAML, blocks, nil)
+		bob := accountCopyFor(t, "bob")
+		if stale {
+			h.sm.Seed(bob.container, nil, []byte(credsValue(t, "stale")))
+		}
+		if _, _, err := h.apply(t); err != nil {
+			t.Fatalf("stale=%v: the copy over a key credential failed: %v", stale, err)
+		}
+		if got := h.readCount(bob.container); got != 0 {
+			t.Errorf("stale=%v: the copy read %s %d time(s), want none", stale, bob.container, got)
+		}
+		if _, ok := accountEntryNode(t, h.sm, h.bundle, bob.entry); ok {
+			t.Errorf("stale=%v: the bundle holds %s beside the credential's own key", stale, bob.entry)
+		}
+		if len(h.s.e.r.res.Warnings) != 0 {
+			t.Errorf("stale=%v: warned about a key credential: %v", stale, h.s.e.r.res.Warnings)
+		}
+	}
+}
