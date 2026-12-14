@@ -56,7 +56,7 @@
   },
   {
    "id": "T4",
-   "title": "the final verify trusts a chain of runner-held passing records",
+   "title": "verify records carry their base, and the runner's verifies take it from runner-held records",
    "run": null,
    "version": null,
    "tier": "medium",
@@ -65,11 +65,11 @@
     "prediction": true,
     "paths": [
      "internal/verify/verify.go",
-     "internal/runner/outcome.go",
+     "internal/verify/verify_test.go",
      "internal/runner/gate.go",
-     "internal/runner/report.go",
-     "internal/runner/outcome_test.go",
-     "internal/verify/verify_test.go"
+     "internal/runner/rebase.go",
+     "internal/runstore/runstore.go",
+     "schemas/result.schema.json"
     ]
    }
   },
@@ -120,7 +120,9 @@
     "paths": [
      "internal/fence/fence.go",
      "internal/fence/fence_linux.go",
+     "internal/fence/fence_other.go",
      "internal/fence/passwd.go",
+     "internal/fence/passwd_linux.go",
      "internal/fence/fence_test.go",
      "internal/fence/passwd_test.go"
     ]
@@ -139,9 +141,37 @@
      "docs/gcp-live-checklist.md"
     ]
    }
+  },
+  {
+   "id": "T9",
+   "title": "the final verify trusts a chain of runner-held passing records",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/runner/outcome.go",
+     "internal/runner/gate.go",
+     "internal/runner/report.go",
+     "internal/runner/outcome_test.go",
+     "internal/runner/report_verify_test.go"
+    ]
+   }
   }
  ],
  "edges": [
+  {
+   "task": "T3",
+   "needs": "T4",
+   "reason": "T3 passes verify.Options.Held; a contract would add two tasks and a level"
+  },
+  {
+   "task": "T9",
+   "needs": "T4",
+   "reason": "T9 reads and sets T4's fields, and both write internal/runner/gate.go"
+  },
   {
    "task": "T6",
    "needs": "T5",
