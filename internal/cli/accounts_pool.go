@@ -196,7 +196,66 @@ func runAccountsPoolLs(cmd *cobra.Command, o accountsPoolReadOptions) error {
 		// a member every reader of the contract refuses (its schema).
 		fmt.Fprintln(cmd.ErrOrStderr(), note)
 	}
-	return writeAccountsPoolLsJSON(cmd.OutOrStdout(), lc, pools, figures)
+	// The bundle is read only where a member could carry the fact: a document
+	// with no member says nothing about any, and the read is a reach for the
+	// one document every model credential the service issues is in.
+	bundle := accountsPoolBundle{}
+	if len(accountsPoolMembers(pools)) > 0 {
+		if bundle, err = accountsPoolBundleOf(cmd.Context(), lc); err != nil {
+			return err
+		}
+		if lc != nil && lc.CredentialsService != nil && !bundle.read {
+			// This reader's own skip, in its own words: readCredentialsBundle's
+			// own warning speaks of the update's switch record, which is not
+			// what this document is about.
+			fmt.Fprintln(cmd.ErrOrStderr(), "the credentials service's bundle was not read, so no member says whether it is in it")
+		}
+	}
+	return writeAccountsPoolLsJSON(cmd.OutOrStdout(), lc, pools, figures, bundle)
+}
+
+// accountsPoolBundle is what this command read of the credentials service's
+// bundle: the served account names it holds as model credentials, and whether a
+// reading happened at all.
+//
+// read is false for an installation with no credentials service — there is no
+// bundle to read — and for the fences readCredentialsBundle applies (an agent
+// session, a run process, a read that failed). The document then carries no
+// in_bundle for any member: absent, never a false, which is the "unknown" every
+// reader of it must print rather than an absence ("Unknown is not older").
+type accountsPoolBundle struct {
+	names map[string]bool
+	read  bool
+}
+
+// accountsPoolBundleOf reads the bundle's served account names, which is the
+// fact that tells a member the credentials service cannot serve at all from one
+// it can (R2, D4153). It is the read every non-update reader makes
+// (reposStatusReads.bundleHolds): an initRun writing to io.Discard, so the
+// warnings readCredentialsBundle prints about the update's switch record go
+// nowhere and this command states its own skip in its own words.
+//
+// The names are the served account names — the account's own for a Claude OAuth
+// token, config.AnthropicSecret for the project's key — which is what a pool
+// member is called, so the lookup is the member's own name and never the
+// container a value lives in (F19).
+//
+// It refuses GODEBUG=http2debug on its own way in, as the figures' read does:
+// the bundle holds every model credential the service issues, and Go prints the
+// frames that carry them to stderr (F10).
+func accountsPoolBundleOf(ctx context.Context, lc *localcfg.Config) (accountsPoolBundle, error) {
+	if lc == nil || lc.CredentialsService == nil {
+		return accountsPoolBundle{}, nil
+	}
+	if err := refuseHTTP2Debug(os.Getenv); err != nil {
+		return accountsPoolBundle{}, err
+	}
+	run := &initRun{w: io.Discard}
+	names, read := run.readCredentialsBundle(ctx, lc)
+	if !read {
+		return accountsPoolBundle{}, nil
+	}
+	return accountsPoolBundle{names: names, read: true}, nil
 }
 
 // accountsPoolFigures is what the service holds about one member: the state its
@@ -355,7 +414,12 @@ func accountsPoolMembers(pools []config.Pool) []string {
 // word a member nothing holds has (creds.StateAvailable) with its reset, its
 // usage and its headroom null — absent, and never invented. A project with no
 // pool prints an empty list and never a null (PoolListDoc.MarshalJSON says why).
-func writeAccountsPoolLsJSON(w io.Writer, lc *localcfg.Config, pools []config.Pool, figures map[string]accountsPoolFigures) error {
+//
+// bundle is what the credentials service's bundle was read as (R2, D4153): a
+// member the project's pools hold carries whether the bundle serves it, and no
+// member of a personal pool does, whose members are that person's per-user
+// containers and never the project's bundle (D3179 as amended, F55).
+func writeAccountsPoolLsJSON(w io.Writer, lc *localcfg.Config, pools []config.Pool, figures map[string]accountsPoolFigures, bundle accountsPoolBundle) error {
 	doc := routing.PoolListDoc{Project: "", Pools: []routing.PoolEntry{}}
 	if lc != nil {
 		doc.Project = lc.Name
@@ -374,8 +438,13 @@ func writeAccountsPoolLsJSON(w io.Writer, lc *localcfg.Config, pools []config.Po
 			t := routing.Threshold(*p.Threshold)
 			entry.Threshold = &t
 		}
+		personal := p.Principal != nil && p.Principal.Kind == config.PrincipalPerson
 		for _, m := range p.Members {
 			member := routing.PoolMember{Name: m, State: string(creds.StateAvailable)}
+			if bundle.read && !personal {
+				held := bundle.names[m]
+				member.InBundle = &held
+			}
 			if f, ok := figures[m]; ok {
 				member.State = string(f.state)
 				if !f.nextReset.IsZero() {
