@@ -7,7 +7,7 @@ Owner: Dimi Paun. `spec.md` holds issues #5495, #5496, #5497 and #5499, unchange
 | File | Role |
 | --- | --- |
 | [spec.md](spec.md) | The spec as received |
-| [reconciliation.md](reconciliation.md) | Findings F1–F13 and decisions D4170–D4173 with the owner's answers. It wins over the spec |
+| [reconciliation.md](reconciliation.md) | Findings F1–F14 and decisions D4170–D4173 with the owner's answers. It wins over the spec |
 | [implementation-plan.md](implementation-plan.md) | 6 tasks for a 0.41.x patch release; nothing is approved |
 | [implementation-plan.graph.json](implementation-plan.graph.json) | The plan's graph for `fugaro plan graph` |
 

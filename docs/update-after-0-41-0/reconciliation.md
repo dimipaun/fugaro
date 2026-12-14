@@ -14,9 +14,10 @@ The spec is four independent bug fixes, each with its own test. They make one ca
 
 ### #5495: profile-naming repositories are unread
 
-- **F1 (Gap).** Every reader of the enrolled list parses `fugaro.yaml` with no layer, not only the checkout stage. `readEnrolledRepos` (`internal/cli/update_repos_read.go`) resolves over `enrolledLayer(in)`, which is `in.Layer` or the `--project-layer` file. No caller sets `Layer`: not the run's memoized read (`update_repos.go`), not `update_job_model_migrate.go`, and not `doctor.go`. So `config.Resolve` takes its `l == nil` branch, and `layerlessProblems` refuses every file that names a profile. Secrets, lift, checkout, the backlog fold, the job-model migration and `doctor`'s per-repository checks all lose those repositories. A launch reads the layer through `projectLayerOf` (`internal/cli/layer_resolve.go`), which is why it works.
-- **F2 (Gap).** The run reads the list once (`Memo`), and the layer stage may publish a new generation later in the same run. A list read before the publish resolves against the previous published layer. That is also the layer every run resolves against until the publish, so it is the right answer. Nothing changes here.
+- **F1 (Gap).** Every reader of the enrolled list parses `fugaro.yaml` with no layer, not only the checkout stage. `readEnrolledRepos` (`internal/cli/update_repos_read.go`) resolves over `enrolledLayer(in)`, which is `in.Layer` or the `--project-layer` file. No caller sets `Layer`: not the run's memoized read (`update_repos.go`), not `update_job_model_migrate.go`, and not `doctor.go`. So `config.Resolve` takes its `l == nil` branch, and `layerlessProblems` refuses every file that names a profile. Secrets, checkout, the backlog fold, the job-model migration and `doctor`'s per-repository checks all lose those repositories. The lift stage reads through its own opener and never resolves the file (`readLiftRepositories`, `update_lift.go`), which is why it reported nothing. A launch reads the layer through `findLayer`, anchored on the file's own `project:` and `gcp_project:` (`run_layer.go`), which is why it works.
+- **F2 (Gap).** The run reads the list through `Memo`, and reads it again after the credentials service moves (`serviceMoves` → `reposState.forget`). The layer stage may publish a new generation later in the same run. A list read before the publish resolves against the previous published layer. That is also the layer every run resolves against until the publish, so it is the right answer. Nothing changes here.
 - **F3 (Rule).** `update --check` reads no bucket (R17 of `docs/update-from-anywhere`). Its only layer is the `--project-layer` file. The fix must not add a bucket read to the check.
+- **F14 (Gap, found in review).** A layer applies only to a file anchored on the installation's project: `config.Resolve` refuses a file whose `project:` or `gcp_project:` differs from the layer's (`anchorProblems`), and a file with no `gcp_project:` takes no layer (L9). So one layer for every file would leave such a file unread, though it is read today. The layer is applied only to a file whose anchor (`anchorOf`) is the installation's `project` and `gcp_project`. Any other file resolves with no layer, as it does now.
 - **F4 (Gap).** When the layer read fails, today every profile-naming file gets a message that blames the file. The reason must name the failed layer read instead.
 
 ### #5496: no `.fugaro/recipes/` leaves a repository unread
@@ -28,7 +29,7 @@ The spec is four independent bug fixes, each with its own test. They make one ca
 ### #5497: the origin check fetches `main`
 
 - **F8 (Confirmed).** `repoEngine` (`internal/cli/init.go`) calls `baseProjectWarning(ctx, root, cfg.Git.BaseBranch, …)`. That is the file's value or `main`. A launch resolves through `launchBaseBranch` (`internal/cli/basebranch.go`), which is `config.EffectiveBaseBranch`: the file, then `repos.<r>.base_branch`, then the project's `base_branch`, then `main`.
-- **F9 (Same class).** `sharedTree` (`internal/cli/image_refresh_shared.go`) keys a shared image off `refs/remotes/origin/<cfg.Git.BaseBranch>`, with the same mistake. `image.go` already does it right, through `config.EffectiveBaseBranch` and `fileSetsBaseBranch`. D4172.
+- **F9 (Same class, no caller).** `sharedTree` (`internal/cli/image_refresh_shared.go`) keys a shared image off `refs/remotes/origin/<cfg.Git.BaseBranch>`, with the same mistake. But review found it has no caller: `refreshSharedImages` returns nil (checkout mode retired). It is dead code and can run on no installation. D4172 is amended.
 
 ### #5499: the proxy refuses the second page of a listing
 
@@ -43,10 +44,10 @@ The spec is four independent bug fixes, each with its own test. They make one ca
 | --- | --- | --- |
 | D4170 | #5496: how does a repository with no `.fugaro/recipes/` stay read? | **Confirm absence.** When the recipes listing fails with anything but a 404, list the root one level deep, then `.fugaro/`. If `recipes` is not there, the repository has no recipes. If the confirmation also fails, the original failure stands. Works whatever the status is; one extra read, only on failure. |
 | D4171 | #5499: which calls accept a cursor for `page`? | **Every call that allows `page`**: one rule, a bounded token of `[A-Za-z0-9_-]`, up to 64 characters. Digits still fit. `pagelen` and `max_depth` stay digits. |
-| D4172 | #5497: also fix `sharedTree`? | **Fix both.** Both call sites resolve the effective base branch, as a launch does. |
+| D4172 | #5497: also fix `sharedTree`? | **Fix both** (2026-12-14). **Amended after review:** `sharedTree` has no caller (F9), so there is nothing to fix there. T4 fixes the update warning alone. Removing the dead function is a cleanup outside this brief. The intent (no read of `origin/main` on a `master` repository) is kept. |
 | D4173 | How does an unread repository's reason fit the line? | **Shorten at the source.** For an HTTP failure, the reason is what failed plus `HTTP <status>: <the host's message>`, with no echoed method or URL (the line already names the repository). The 200-rune cap stays. |
 
-Every answer is the recommendation. Each one was given in this conversation, which also approves this reconciliation.
+Every answer is the recommendation. Each one was given in this conversation, which also approves this reconciliation. D4172 was amended after review (F9).
 
 ## Considered and declined
 
@@ -54,7 +55,7 @@ Every answer is the recommendation. Each one was given in this conversation, whi
 
 ## Open tensions and open items
 
-None.
+- Confirm D4172 as amended: T4 fixes the update warning only, and `sharedTree` (dead code) is left alone.
 
 ## UNVERIFIED
 

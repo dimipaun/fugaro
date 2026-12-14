@@ -15,6 +15,7 @@
     "paths": [
      "internal/cli/update_repos_read.go",
      "internal/cli/update_repos.go",
+     "internal/cli/update_job_model_migrate.go",
      "internal/cli/doctor.go",
      "internal/cli/update_repos_read_layer_test.go"
     ]
@@ -55,7 +56,7 @@
   },
   {
    "id": "T4",
-   "title": "the origin check and the shared-image key use the effective base branch",
+   "title": "the origin check uses the effective base branch",
    "run": null,
    "version": null,
    "tier": "small",
@@ -64,8 +65,6 @@
     "prediction": true,
     "paths": [
      "internal/cli/init.go",
-     "internal/cli/image_refresh_shared.go",
-     "internal/cli/image_refresh_shared_test.go",
      "internal/cli/update_base_branch_test.go"
     ]
    }

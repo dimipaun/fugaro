@@ -5,7 +5,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
 **Status: nothing is implemented, and no task is approved.** Each task needs the owner's explicit go. Answers that shaped the plan:
 - D4170: confirm absence of `.fugaro/recipes/` with a one-level listing.
 - D4171: `page` takes a bounded cursor on every call that allows it.
-- D4172: the update warning and `sharedTree` both use the effective base branch.
+- D4172 (amended after review): the update warning uses the effective base branch. `sharedTree` has no caller and is left alone.
 - D4173: an HTTP failure's reason is the status and the host's message, with no echoed request.
 
 ## Conventions
@@ -28,14 +28,15 @@ Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
 
 #### T1: the enrolled read resolves every file over the published project layer
 - Acceptance:
-  - In a run of `fugaro update`, a repository whose `fugaro.yaml` names a profile the published layer defines is read, with its resolved config. The layer is read once per list read, through `projectLayerOf`, as a launch reads it (F1).
-  - `doctor`'s per-repository checks read the same way.
-  - `update --check` makes no bucket read for the layer. It still uses its `--project-layer` file, or no layer (F3).
+  - In a run of `fugaro update`, a repository whose `fugaro.yaml` names a profile the published layer defines is read, with its resolved config. The layer is read once per list read, through `projectLayerOf` (F1).
+  - The layer is applied only to a file whose anchor (`anchorOf`) is the installation's `project` and `gcp_project`. Any other file resolves with no layer, as today, and stays read (F14).
+  - `enrolledIn` gains `PublishedLayer bool`. The run's three callers (`update_repos.go`, and both calls in `update_job_model_migrate.go`) and `doctor.go` set it. The reader reads the bucket only when it is set and `Layer` is nil.
+  - `update --check` does not set it, so it makes no bucket read for the layer, even when its layer file is missing. It still uses its `--project-layer` file, or no layer (F3).
   - When the layer read fails, a repository the layer would have resolved is unread with one short line naming the failed layer read. A repository whose file resolves without a layer is still read (F4).
-- Files: `internal/cli/update_repos_read.go`, `internal/cli/update_repos.go`, `internal/cli/doctor.go`, `internal/cli/update_repos_read_layer_test.go` (new).
-- Interfaces: `projectLayerOf(ctx, lc)`; `enrolledIn` keeps its fields.
-- Tests: `TestEnrolledReadResolvesAProfileFromThePublishedLayer`, `TestEnrolledReadNamesAFailedLayerRead`, `TestDoctorReadsReposOverTheLayer`, `TestUpdateCheckReadsNoLayerFromTheBucket`.
-- Command: `go test ./internal/cli/ -run 'TestEnrolledRead.*Layer|TestDoctorReadsReposOverTheLayer|TestUpdateCheckReadsNoLayerFromTheBucket' -count=1`
+- Files: `internal/cli/update_repos_read.go`, `internal/cli/update_repos.go`, `internal/cli/update_job_model_migrate.go`, `internal/cli/doctor.go`, `internal/cli/update_repos_read_layer_test.go` (new).
+- Interfaces: `projectLayerOf(ctx, lc)`, `anchorOf`; `enrolledIn.PublishedLayer` (new field).
+- Tests: `TestEnrolledReadResolvesAProfileFromThePublishedLayer`, `TestEnrolledReadKeepsAnUnanchoredFileWithoutTheLayer`, `TestEnrolledReadNamesAFailedLayerRead`, `TestDoctorReadsReposOverTheLayer`, `TestUpdateCheckReadsNoLayerFromTheBucket`.
+- Command: `go test ./internal/cli/ -run 'TestEnrolledRead|TestDoctorReadsReposOverTheLayer|TestUpdateCheckReadsNoLayerFromTheBucket' -count=1`
 - Red step: `TestEnrolledReadResolvesAProfileFromThePublishedLayer` fails on main, because the repository is unread with "names profile …, but profiles come from the project layer".
 - Depends on: none.
 - Commit: `fix(update): read every repository's fugaro.yaml over the published project layer`
@@ -74,15 +75,14 @@ Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
 
 ### Slice C: `base-branch`
 
-#### T4: the origin check and the shared-image key use the effective base branch
+#### T4: the origin check uses the effective base branch
 - Acceptance:
   - In `fugaro update` from a checkout whose base branch is set by the project (`base_branch: master`) or by `repos.<r>.base_branch`, the origin `fugaro.yaml` check fetches that branch and prints no warning when its `project:` matches (F8).
-  - `sharedTree` keys a shared image off `refs/remotes/origin/<effective base>` (F9, D4172).
-  - Both resolve through `config.EffectiveBaseBranch`, with the file's own `git.base_branch` first only when the file writes it (`config.SetsGitBaseBranch`).
-- Files: `internal/cli/init.go`, `internal/cli/image_refresh_shared.go`, `internal/cli/image_refresh_shared_test.go`, `internal/cli/update_base_branch_test.go` (new).
-- Interfaces: `config.EffectiveBaseBranch`; `launchBaseBranch` where a `cloudEnv` is at hand.
-- Tests: `TestUpdateOriginCheckUsesTheProjectBaseBranch`, `TestUpdateOriginCheckUsesTheRepoBaseBranch`, `TestSharedTreeUsesTheEffectiveBaseBranch`.
-- Command: `go test ./internal/cli/ -run 'TestUpdateOriginCheckUses|TestSharedTreeUsesTheEffectiveBaseBranch' -count=1`
+  - It resolves through `config.EffectiveBaseBranch`, with the file's own `git.base_branch` first only when the file writes it (`config.SetsGitBaseBranch`).
+- Files: `internal/cli/init.go`, `internal/cli/update_base_branch_test.go` (new).
+- Interfaces: `config.EffectiveBaseBranch`, with `fileSetsBaseBranch(rf)` (already in scope in `repoEngine`).
+- Tests: `TestUpdateOriginCheckUsesTheProjectBaseBranch`, `TestUpdateOriginCheckUsesTheRepoBaseBranch`.
+- Command: `go test ./internal/cli/ -run 'TestUpdateOriginCheckUses' -count=1`
 - Red step: `TestUpdateOriginCheckUsesTheProjectBaseBranch` fails on main with "couldn't check origin/main's fugaro.yaml".
 - Depends on: none.
 - Commit: `fix(update): check origin's fugaro.yaml on the base branch runs read it from`
@@ -95,7 +95,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
   - `validParam` accepts `page` as 1 to 64 characters of `[A-Za-z0-9_-]`. `pagelen` and `max_depth` stay digits only (D4171).
   - A second-page src listing (`…/src/<sha>/?max_depth=100&pagelen=100&page=67sER`) is classified as a src read with `Listing` set.
   - `Classify`'s trailing-slash branch returns `classifyPath`'s own refusal unchanged. A trailing slash on any route but a src read, and `//`, are still `path_malformed` (F11).
-  - A `page` with any other character, or longer than 64, is refused `call_not_allowed`.
+  - A `page` with any other character, or longer than 64, is refused `call_not_allowed`. The existing case "a page that is not a number" (`page=next`) is now accepted, so it is rewritten to `page=a.b` and a 65-character page. The guard is not weakened.
 - Files: `internal/gitproxy/rules.go`, `internal/gitproxy/rules_test.go`.
 - Interfaces: none changed.
 - Tests: `TestClassifySrcListingCursorPage`, `TestValidParamPageCursor`, `TestClassifyListingKeepsTheRealRefusal`, `TestClassifyTrailingSlashOnOtherRoutesStillMalformed`.
@@ -145,9 +145,9 @@ No edge is broken, so there is no contract or integration task.
 
 Block: Checks 1200–1209 (1200 used).
 
-**Check 1200** (owner-run, after the 0.41.x release, `brew upgrade` and one `fugaro update`):
-1. `fugaro update` from the checkout whose base branch is `master`. Expect: the secrets, lift and checkout stages read every enrolled repository (no "unread"), and no "couldn't check origin/main" warning.
-2. `fugaro image build <the root-context entry from #5499>` from the same checkout. Expect: the build starts, and the credentials service's log shows the second `src` page answered 200.
+**Check 1200** (owner-run, after the 0.41.x release, `brew upgrade` and one `fugaro update`): run `fugaro update` from the checkout whose base branch is `master`. Expect: the secrets and checkout stages read every enrolled repository (no "unread"), and no "couldn't check origin/main" warning.
+
+The #5499 image build is Check 1141 (a Bitbucket catalog entry over 100 context entries), still owed. It is expected to pass once T5 is deployed, so the plan adds no check of its own for it.
 
 ## After-deploy steps
 
