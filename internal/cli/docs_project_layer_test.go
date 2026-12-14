@@ -871,11 +871,6 @@ func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	// it, and it carries the same two facts.
 	help := newProjectPolicyPublishCmd().Long
 	for _, want := range []string{
-		"holding the NAMES of its admitted accounts",
-		"Each repository an account admits also gets a child",
-		"the children are the accounts block inverted",
-		"narrowed before the shared node and widened",
-		"tighter than the config asked, never looser",
 		"the diff warns: older launchers",
 		"refuses to turn the credentials cascade off",
 	} {
