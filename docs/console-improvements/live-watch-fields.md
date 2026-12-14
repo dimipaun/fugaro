@@ -90,6 +90,7 @@ by, with `data-*` where the class is shared and the attribute is what says which
 | `runs[].auth` | not drawn — decoded and carried on the row, and no cell draws it (D3763) |
 | `runs[].mode` | not drawn — the decoder does not read the key; the rigor chip (`live-run-mode`) draws the join out of `runs ls --json` (`runs[].rigor.mode`), which is another document's field |
 | `runs[].from` | not drawn — the decoder does not read the key |
+| `runs[].engine` | `live-run-engine` |
 | `runs[].source` | not drawn — the decoder does not read the key; what the run's running stage goes out on, in place of the auth column, is the visibility plan's VS1 |
 | `runs[].notional` | not drawn — it marks the spend reading `~$`; the figure is `live-run-spend` |
 | `runs[].spent_usd` | `live-run-spend` |
