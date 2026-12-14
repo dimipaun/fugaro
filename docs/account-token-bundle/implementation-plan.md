@@ -1,6 +1,6 @@
 # Implementation plan: account tokens reach the credentials bundle
 
-Builds `spec.md` (issue #5285) as amended by `reconciliation.md`. Nothing is implemented. **No task is approved**: each needs the owner's explicit go. The plan is shaped by these answers: D4150 (the update copies a token only where the bundle has none, and warns about the rest), D4151 (`accounts add` writes the bundle too), D4152 (the service warns about and drops a member the bundle does not hold, and only an empty pool refuses, still as `state_unavailable`) D4153 (`accounts ls`, doctor and repos status report it) and D4154 (doctor and `accounts ls` read the bundle by default, in a person's own terminal only). Review round 1 reshaped B0 into H1, rewrote P1 and added K1.
+Builds `spec.md` (issue #5285) as amended by `reconciliation.md`. Nothing is implemented. **No task is approved**: each needs the owner's explicit go. The plan is shaped by these answers: D4150 (the update copies a token only where the bundle has none, and warns about the rest), D4151 (`accounts add` writes the bundle too), D4152 (the service warns about and drops a member the bundle does not hold, and only an empty pool refuses, still as `state_unavailable`) D4153 (`accounts ls`, doctor and repos status report it) and D4154 as amended after round 2 (doctor and `accounts ls` read the bundle by default anywhere except an agent session, a run process or http2debug, the console included). Review round 1 reshaped B0 into H1, rewrote P1 and added K1; round 2 fixed P1's read, A2's branches and K1's scope.
 
 ## Conventions
 
@@ -48,13 +48,13 @@ Builds `spec.md` (issue #5285) as amended by `reconciliation.md`. Nothing is imp
 
 #### A2: `accounts add` writes a Claude account's token into the bundle
 - Acceptance:
-  - For a `claude-oauth` account, `fugaro accounts add` also adds `claude-oauth-token-<account>` to the bundle, wherever `fugaro creds set` would accept that name (`credsOwnerOnly`; R5, F13). It uses the write `credsSet` uses (a new version, the old one disabled).
+  - For a `claude-oauth` account, `fugaro accounts add` also adds `claude-oauth-token-<account>` to the bundle, wherever `fugaro creds set` would accept that name (`credsOwnerOnly`; R5, F13). It uses the write `credsSet` uses (a new version, the old one disabled), with the value `secretsSetProjectWide` already read: there is no second stdin read.
   - It keeps writing the project container as today.
-  - Where `creds set` would refuse, it prints `fugaro creds set claude-oauth-token-<account>` in place of "Nothing else to run".
+  - In a run process, where `creds set` refuses, it prints `fugaro creds set claude-oauth-token-<account>` in place of "Nothing else to run". An agent session never reaches the store (R5) and is unchanged.
   - No value is printed.
-- Files: `internal/cli/accounts_add_converge.go`, `internal/cli/accounts_add_converge_test.go`, `internal/cli/creds.go` (only to expose the write as a function).
+- Files: `internal/cli/accounts_add_converge.go`, `internal/cli/secrets.go` (hand the value back), `internal/cli/creds.go` (expose the write), `internal/cli/accounts_add_converge_test.go`, `internal/cli/accounts_add_agent_test.go`.
 - Interfaces: consumes the bundle write behind `credsSet`, and `credsOwnerOnly`.
-- Tests: `TestAccountsAddClaudeOAuthWritesBundle`, `TestAccountsAddClaudeOAuthAgentNamesCredsSet`. The existing "Nothing else to run" tests are updated where they now see the write.
+- Tests: `TestAccountsAddClaudeOAuthWritesBundle`, `TestAccountsAddClaudeOAuthRunProcessNamesCredsSet`, and the existing `TestAccountsAddRotationRerunAsksNothing` and "Nothing else to run" tests, which get a bundle fake where they now see the write.
 - Command: `go test ./internal/cli/ -run 'TestAccountsAdd' -count=1`
 - Red step: `TestAccountsAddClaudeOAuthWritesBundle` fails on main, because the bundle has no entry after the add.
 - Depends on: none.
@@ -65,14 +65,14 @@ Builds `spec.md` (issue #5285) as amended by `reconciliation.md`. Nothing is imp
 
 #### S1: the service warns about a pool member the bundle does not hold
 - Acceptance:
-  - On the chain path, when `poolOfferingOf` drops a member the bundle does not hold, the service logs one warning naming the member and its type. A `claude-oauth` member's line adds `fugaro creds set claude-oauth-token-<account>` (R3).
-  - The warning is logged at most once per member per bundle parse, from a memo on the `Server`.
+  - On the chain path, when `poolOfferingOf` drops a member because the bundle does not hold it (`!ok`), the service logs one warning naming the member and its type. A `claude-oauth` member's line adds `fugaro creds set claude-oauth-token-<account>` (R3). A tier-C drop and a non-spread `claude-oauth` drop stay silent.
+  - The warning is logged at most once per member per bundle parse, from a mutex-guarded memo on the `Server`.
   - The member is still dropped. An emptied pool refuses exactly as today: `state_unavailable`, the same body, the same empty `tried` (D4152).
   - No value appears in the line.
 - Files: `internal/credsvc/pool.go`, `internal/credsvc/chain.go`, `internal/credsvc/server.go`, `internal/credsvc/pool_test.go`.
 - Interfaces: none new; the wire is unchanged.
-- Tests: `TestPoolOfferingWarnsAbsentMemberOnce`, `TestPoolOfferingWarnLineByType`, `TestPoolOfferingEmptyPoolRefusalUnchanged`.
-- Command: `go test ./internal/credsvc/ -run 'TestPoolOffering' -count=1`
+- Tests: `TestPoolOfferingWarnsAbsentMemberOnce`, `TestPoolOfferingWarnLineByType`, `TestPoolOfferingOtherDropsSilent`, `TestPoolOfferingEmptyPoolRefusalUnchanged`, run with `-race`.
+- Command: `go test -race ./internal/credsvc/ -run 'TestPoolOffering' -count=1`
 - Red step: `TestPoolOfferingWarnsAbsentMemberOnce` fails on main, because no line is logged.
 - Depends on: none.
 - Commit: `fix(credsvc): warn once about a pool member the bundle does not hold`
@@ -83,7 +83,7 @@ Builds `spec.md` (issue #5285) as amended by `reconciliation.md`. Nothing is imp
 #### H1: the bundle read refuses under http2debug
 - Acceptance:
   - `(*initRun).readCredentialsBundle` refuses to read under `GODEBUG=http2debug` (`refuseHTTP2Debug`). Like its agent-session refusal, it warns and leaves the record unchanged (F10).
-  - Every caller (update, repos status, and R1, R2, D1) gets the fence with no change of its own.
+  - Doctor's new read (D1) is the caller this adds a fence to. The update, repos status and `accounts ls`/`pool ls` already refuse on their own way in (F10).
 - Files: `internal/cli/init_credentials.go`, `internal/cli/init_credentials_test.go`.
 - Interfaces: none new.
 - Tests: `TestReadCredentialsBundleRefusesHTTP2Debug`, plus the existing `TestTheRecordFollowsTheRoutingTableChain`.
@@ -95,7 +95,7 @@ Builds `spec.md` (issue #5285) as amended by `reconciliation.md`. Nothing is imp
 
 #### R1: `accounts ls` shows an account not in the bundle
 - Acceptance:
-  - `accounts ls --json` gives each account's `states.<name>` a new `in_bundle` boolean, read through `readCredentialsBundle` (R2, D4154). It is omitted when the bundle was not read. It is a new field, so `state` keeps its meaning (F8).
+  - `accounts ls --json` gives each account's `states.<name>` a new `in_bundle` boolean, read through `readCredentialsBundle` on an `initRun` writing to `io.Discard` (R2, D4154). It is omitted when the bundle was not read. It is a new field, so `state` keeps its meaning (F8).
   - The table shows `not in bundle` beside an absent account's state.
 - Files: `internal/cli/accounts.go`, `internal/cli/accounts_test.go`.
 - Interfaces: `(*initRun).readCredentialsBundle`, as `reposStatusReads.bundleHolds` calls it.
@@ -122,7 +122,7 @@ Builds `spec.md` (issue #5285) as amended by `reconciliation.md`. Nothing is imp
 
 #### D1: doctor's `account-in-bundle` check
 - Acceptance:
-  - By default, in a person's own terminal (D4154), doctor checks every account A1 copies against the bundle, through `readCredentialsBundle`.
+  - By default, outside an agent session, a run process and http2debug (D4154 as amended), doctor checks every account A1 copies against the bundle. It reads through `readCredentialsBundle` on an `initRun` writing to `io.Discard`.
   - An absent account fails. Its fix is the full `gcloud secrets versions access latest --secret <container> | fugaro creds set claude-oauth-token-<account>` line, or `creds set` alone when there is no container.
   - Where the bundle was not read, the check is unknown and names the person's own `fugaro doctor`.
   - The container checks are unchanged.
@@ -138,12 +138,13 @@ Builds `spec.md` (issue #5285) as amended by `reconciliation.md`. Nothing is imp
 
 #### P1: repos status says the service does not serve a repository whose account is absent
 - Acceptance:
-  - The `credentials-service-ready` row (`reposStatusRowBrokerOf`) takes the command's `reposStatusReads`. Where a Claude account the repository is served by is not in the bundle, it says the service does not serve the repository, naming the account and `fugaro doctor`, in place of `the credentials service serves <repo>`.
-  - When the bundle is unread, it says the same as today.
+  - The `credentials-service-ready` row (`reposStatusRowBrokerOf`) takes the command's `reposStatusReads` and reads the names `readCredentialsBundle` returns through `reads.run`. `bundleHolds` answers only git names (F7), so the row does not use it.
+  - Where a Claude account the repository is served by is not in the bundle, the row says the service does not serve the repository, naming the account and `fugaro doctor`, in place of `the credentials service serves <repo>`.
+  - When the bundle is unread, the row says the accounts could not be checked: unknown, not "serves" (R2).
   - `credentialsBundleServes` is not touched (F7).
 - Files: `internal/cli/project_status.go`, `internal/cli/project_status_test.go`.
-- Interfaces: `reposStatusReads.bundleHolds`.
-- Tests: `TestReposStatusBrokerRowAccountAbsent`, `TestReposStatusBrokerRowBundleUnread`.
+- Interfaces: `reposStatusReads.run.readCredentialsBundle`'s names.
+- Tests: `TestReposStatusBrokerRowAccountAbsent`, `TestReposStatusBrokerRowBundleUnread`, `TestReposStatusBrokerRowIgnoresBitbucketAnswer`.
 - Command: `go test ./internal/cli/ -run 'TestReposStatusBrokerRow' -count=1`
 - Red step: `TestReposStatusBrokerRowAccountAbsent` fails on main, because the row says "serves".
 - Depends on: none.
@@ -152,20 +153,23 @@ Builds `spec.md` (issue #5285) as amended by `reconciliation.md`. Nothing is imp
 
 #### K1: SECURITY.md names the new readers
 - Acceptance:
-  - "Cloud keys stay in the cloud" in `SECURITY.md` and `website/content/security.md` names `fugaro accounts ls` and `fugaro doctor` as reading the bundle document in a person's own terminal, never in an agent session or under http2debug, and printing no value (D4154).
-  - It names the update's account-token copy, owner-only.
-- Files: `SECURITY.md`, `website/content/security.md`.
+  - In `SECURITY.md`, "Cloud keys stay in the cloud" names `fugaro accounts ls`, `fugaro accounts pool ls`, `fugaro doctor` and `fugaro project repos status` as reading the bundle document. It says they read in the person's own process (the console's included), never in an agent session, a run or under http2debug, and that none prints a value (D4154 as amended).
+  - It names the update's account-token copy, owner-only, and `accounts add`'s bundle write.
+  - It corrects the sentence that says `--check-bitbucket-token` reads no value (F14).
+  - `website/content/security.md` is regenerated with `go run ./internal/clidoc`, never edited.
+  - `.claude/rules/credentials-service.md`'s bundle-writer sentence names `accounts add` and the update's account copy (R5).
+- Files: `SECURITY.md`, `website/content/security.md` (generated), `.claude/rules/credentials-service.md`.
 - Tests: the docs tests.
-- Command: `go test ./internal/cli/ -run Docs -count=1 && (cd website && npm run check)`
+- Command: `go run ./internal/clidoc && go test ./internal/cli/ -run 'Docs|TestWebsiteSecurity' -count=1 && (cd website && npm run check)`
 - Red step: none (a document).
-- Depends on: A1, H1, R1, D1. The text states what they do, so it lands once they have.
+- Depends on: A1, A2, H1, R1, R2, D1, P1. The text states what they do, so it lands once they have.
 - Commit: `docs(security): accounts ls, doctor and the update read the credentials bundle`
 - Reviewer tier: opus (SECURITY.md).
 
 ## Parallel execution
 
 Edges kept:
-- K1 → A1, H1, R1, D1: the security text describes their behaviour, so it lands after them.
+- K1 → A1, A2, H1, R1, R2, D1, P1: the security text describes their behaviour, so it lands after them.
 
 Edges broken: none. Decoupling is on for this repository. Round 1 removed the only shared interface: B0 is gone, because R1, R2 and D1 call `readCredentialsBundle` as repos status already does.
 
@@ -182,13 +186,13 @@ Shared files (no level holds two writers of one file):
 | --- | --- |
 | `internal/cli/init_credentials.go` | H1 only |
 | `internal/cli/update_keys.go`, `internal/cli/init_policy_migrate.go` | A1 only |
-| `internal/cli/accounts_add_converge.go`, `internal/cli/creds.go` | A2 only |
+| `internal/cli/accounts_add_converge.go`, `internal/cli/secrets.go`, `internal/cli/creds.go`, `internal/cli/accounts_add_agent_test.go` | A2 only |
 | `internal/cli/accounts.go` | R1 only |
 | `internal/cli/accounts_pool.go`, `internal/routing/pools.go` | R2 only |
 | `internal/cli/doctor.go`, `internal/cli/doctor_render.go` | D1 only |
 | `internal/cli/project_status.go` | P1 only |
 | `internal/credsvc/pool.go`, `chain.go`, `server.go` | S1 only |
-| `SECURITY.md`, `website/content/security.md` | K1 only |
+| `SECURITY.md`, `website/content/security.md`, `.claude/rules/credentials-service.md` | K1 only |
 
 ## Checks
 

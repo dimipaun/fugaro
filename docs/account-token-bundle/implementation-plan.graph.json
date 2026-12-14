@@ -32,8 +32,10 @@
     "prediction": true,
     "paths": [
      "internal/cli/accounts_add_converge.go",
+     "internal/cli/secrets.go",
+     "internal/cli/creds.go",
      "internal/cli/accounts_add_converge_test.go",
-     "internal/cli/creds.go"
+     "internal/cli/accounts_add_agent_test.go"
     ]
    }
   },
@@ -144,7 +146,8 @@
     "prediction": true,
     "paths": [
      "SECURITY.md",
-     "website/content/security.md"
+     "website/content/security.md",
+     ".claude/rules/credentials-service.md"
     ]
    }
   }
@@ -153,6 +156,11 @@
   {
    "task": "K1",
    "needs": "A1",
+   "reason": "the security text describes its behaviour"
+  },
+  {
+   "task": "K1",
+   "needs": "A2",
    "reason": "the security text describes its behaviour"
   },
   {
@@ -167,7 +175,17 @@
   },
   {
    "task": "K1",
+   "needs": "R2",
+   "reason": "the security text describes its behaviour"
+  },
+  {
+   "task": "K1",
    "needs": "D1",
+   "reason": "the security text describes its behaviour"
+  },
+  {
+   "task": "K1",
+   "needs": "P1",
    "reason": "the security text describes its behaviour"
   }
  ],
