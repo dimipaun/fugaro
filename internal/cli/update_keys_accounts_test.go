@@ -299,8 +299,11 @@ func TestCopyAccountTokenDisabledLatestIsAbsent(t *testing.T) {
 	// The read names the container the token lives in and the write names the
 	// entry: gcloud reads Secret Manager, which knows the derived ID and not
 	// the logical entry, so a line naming the entry fails with "secret not
-	// found" (R4).
-	wantFix := "gcloud secrets versions access latest --secret " + ac.container + " | fugaro creds set " + ac.entry
+	// found" (R4). It names the installation's project too: gcloud reads the
+	// container out of the caller's default project otherwise, which is another
+	// project's store on a machine that works in one.
+	wantFix := "gcloud secrets versions access latest --secret " + ac.container +
+		" --project " + h.s.e.lc.GCPProject + " | fugaro creds set " + ac.entry
 	if !strings.Contains(warned, wantFix) {
 		t.Errorf("the run's log carries no %q line, which is the whole of what a person does about the account:\n%s", wantFix, warned)
 	}

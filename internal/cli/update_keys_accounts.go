@@ -10,6 +10,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/safetext"
+	"github.com/dimipaun/fugaro/internal/shellword"
 )
 
 // update_keys_accounts.go is the Claude-account half of the credentials copy
@@ -222,8 +223,12 @@ func (p *copyPlan) warnAbsent(r *initRun) {
 		// The read names the container the token lives in — gcloud reads Secret
 		// Manager, which knows the derived ID and not the logical entry — and
 		// the write names the entry, which is the name `creds set` writes into
-		// the bundle (R1, R4).
-		r.detailOnly(fmt.Sprintf("gcloud secrets versions access latest --secret %s | %s creds set %s",
-			safetext.Field(row.source.container), selfCommand(), safetext.Field(row.source.entry)))
+		// the bundle (R1, R4). The project is named because gcloud reads the
+		// container out of the caller's own default project otherwise: on a
+		// machine whose default is another project the line fails as not found,
+		// and one that holds a secret of the same ID would put that project's
+		// value into this bundle.
+		r.detailOnly(fmt.Sprintf("gcloud secrets versions access latest --secret %s --project %s | %s creds set %s",
+			safetext.Field(row.source.container), shellword.Quote(p.store.project), selfCommand(), safetext.Field(row.source.entry)))
 	}
 }
