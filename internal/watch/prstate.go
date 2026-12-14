@@ -74,6 +74,7 @@ const (
 var (
 	errGHNotFound = errors.New("gh not found")
 	errGHNoAnswer = errors.New("gh could not tell the pull request's state")
+	errBBNoAnswer = errors.New("Bitbucket could not tell the pull request's state")
 	// These two say why, without quoting gh: the exit text is read only to
 	// recognise the complaint, never to carry it further (classify).
 	errGHRateLimited = errors.New("gh is rate limited")
@@ -94,8 +95,13 @@ const ghHost = "github.com"
 // host is ghHost, the only host a lookup may be sent to.
 var ghPRURL = regexp.MustCompile(`\Ahttps://` + regexp.QuoteMeta(ghHost) + `/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})?)/([A-Za-z0-9_](?:[A-Za-z0-9._-]{0,98}[A-Za-z0-9_])?)/pull/([1-9][0-9]{0,9})\z`)
 
-// prRef is one parsed GitHub pull request URL.
+// bbPRURL matches exactly a Bitbucket Cloud pull request URL, anchored like
+// ghPRURL. Workspace and repository share one slug charset.
+var bbPRURL = regexp.MustCompile(`\Ahttps://bitbucket\.org/([A-Za-z0-9_](?:[A-Za-z0-9._-]{0,98}[A-Za-z0-9_])?)/([A-Za-z0-9_](?:[A-Za-z0-9._-]{0,98}[A-Za-z0-9_])?)/pull-requests/([1-9][0-9]{0,9})\z`)
+
+// prRef is one parsed GitHub or Bitbucket pull request URL.
 type prRef struct {
+	bb     bool
 	url    string
 	owner  string
 	repo   string
@@ -121,6 +127,22 @@ func parseGHPRURL(u string) (prRef, bool) {
 		return prRef{}, false
 	}
 	return prRef{url: u, owner: owner, repo: repo, number: n}, true
+}
+
+// parsePRURL parses a GitHub or a Bitbucket pull request URL.
+func parsePRURL(u string) (prRef, bool) {
+	if ref, ok := parseGHPRURL(u); ok {
+		return ref, true
+	}
+	m := bbPRURL.FindStringSubmatch(u)
+	if m == nil || strings.Contains(m[1], "..") || strings.Contains(m[2], "..") {
+		return prRef{}, false
+	}
+	n, err := strconv.Atoi(m[3])
+	if err != nil {
+		return prRef{}, false
+	}
+	return prRef{bb: true, url: u, owner: m[1], repo: m[2], number: n}, true
 }
 
 // prStateKind is what gh said about a pull request.
@@ -159,7 +181,8 @@ type PRState struct {
 	// and MergeNow's synchronous one — and is ask itself in production. A test
 	// replaces it to hold a lookup open without a process, so a claim about the
 	// semaphore is not also a claim about how fast the machine forks a shell.
-	askFn func(context.Context, prRef) (prStateKind, error)
+	askFn     func(context.Context, prRef) (prStateKind, error)
+	bitbucket func(ctx context.Context, workspace, repo string, number int) (string, error)
 
 	mu   sync.Mutex
 	seen map[string]prAnswer
@@ -186,6 +209,9 @@ type PRStateOptions struct {
 	Retry       time.Duration // PRStateRetry
 	RetryMax    time.Duration // PRStateRetryMax
 	Concurrency int           // PRStateConcurrency
+	// Bitbucket reads one Bitbucket pull request's state, "open", "merged" or
+	// "closed". Nil: Bitbucket rows are listed without a lookup.
+	Bitbucket func(ctx context.Context, workspace, repo string, number int) (string, error)
 	// Now, LookPath and Getenv replace the clock, exec.LookPath and os.Getenv
 	// (tests).
 	Now      func() time.Time
@@ -198,7 +224,7 @@ func NewPRState(o PRStateOptions) *PRState {
 	p := &PRState{
 		disabled: o.Disabled, timeout: o.Timeout, openTTL: o.OpenTTL, retry: o.Retry,
 		retryMax: o.RetryMax,
-		now:      o.Now, lookPath: o.LookPath, getenv: o.Getenv,
+		now:      o.Now, lookPath: o.LookPath, getenv: o.Getenv, bitbucket: o.Bitbucket,
 		seen: map[string]prAnswer{}, busy: map[string]bool{}, fail: map[string]error{},
 	}
 	p.askFn = p.ask
@@ -249,8 +275,8 @@ func (p *PRState) Filter(rows []ReadyRow) []ReadyRow {
 		listed = make(map[string]bool, len(p.fail))
 	}
 	for _, row := range rows {
-		ref, ok := parseGHPRURL(row.Run.PRURL)
-		if !ok {
+		ref, ok := parsePRURL(row.Run.PRURL)
+		if !ok || (ref.bb && p.bitbucket == nil) {
 			out = append(out, row)
 			continue
 		}
@@ -330,6 +356,9 @@ func (p *PRState) noteLocked() string {
 		if p.anyFailedWith(err) {
 			return "PR state unavailable: " + err.Error()
 		}
+	}
+	if !p.anyFailedWith(errGHNoAnswer) && p.anyFailedWith(errBBNoAnswer) {
+		return "PR state unavailable: " + errBBNoAnswer.Error()
 	}
 	return "PR state unavailable: " + errGHNoAnswer.Error()
 }
@@ -440,6 +469,9 @@ func (p *PRState) look(ref prRef) {
 // or that leaves any child behind holding the pipe, would keep a plain
 // exec.Cmd.Output blocked long past its context.
 func (p *PRState) ask(ctx context.Context, ref prRef) (prStateKind, error) {
+	if ref.bb {
+		return p.askBitbucket(ctx, ref)
+	}
 	bin, err := p.lookPath("gh")
 	if err != nil {
 		return prUnknown, errGHNotFound
@@ -468,6 +500,24 @@ func (p *PRState) ask(ctx context.Context, ref prRef) (prStateKind, error) {
 		return prClosed, nil
 	}
 	return prUnknown, errGHNoAnswer
+}
+
+// askBitbucket reads the state through the caller's lookup. Whatever that
+// printed is dropped: a failure is only ever our own fixed sentence.
+func (p *PRState) askBitbucket(ctx context.Context, ref prRef) (prStateKind, error) {
+	st, err := p.bitbucket(ctx, ref.owner, ref.repo, ref.number)
+	if err != nil {
+		return prUnknown, errBBNoAnswer
+	}
+	switch strings.ToLower(strings.TrimSpace(st)) {
+	case "open":
+		return prOpen, nil
+	case "merged":
+		return prMerged, nil
+	case "closed":
+		return prClosed, nil
+	}
+	return prUnknown, errBBNoAnswer
 }
 
 // classify turns what gh complained about into one of our own fixed sentences,
