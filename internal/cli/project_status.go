@@ -278,14 +278,29 @@ type reposStatusReads struct {
 	run *initRun
 }
 
-// bundleHolds is whether the credentials bundle holds a git credential, where
-// one lives since G21; read is false when no bundle could be read (an agent's
-// session reads none), so the row says unknown rather than missing.
-func (r *reposStatusReads) bundleHolds(ctx context.Context, name string) (held, read bool) {
+// bundleNames is the credentials bundle's model-credential names, keyed by the
+// served account name (config.DefaultClaudeAccount, an account's own name: R2),
+// and whether the bundle could be read. It is the same read bundleHolds makes —
+// one readCredentialsBundle per command, memoized there — so the broker row and
+// the credential row answer from one document. read is false where no bundle
+// could be read (an agent's session, a run's process, a failed read), so a
+// caller says unknown rather than absent.
+func (r *reposStatusReads) bundleNames(ctx context.Context) (map[string]bool, bool) {
 	if r.run == nil {
 		r.run = &initRun{w: io.Discard}
 	}
-	if _, read = r.run.readCredentialsBundle(ctx, r.lc); !read {
+	return r.run.readCredentialsBundle(ctx, r.lc)
+}
+
+// bundleHolds is whether the credentials bundle holds a git credential, where
+// one lives since G21; read is false when no bundle could be read (an agent's
+// session reads none), so the row says unknown rather than missing.
+//
+// It answers for the git credential alone and never for an account: any other
+// name takes the Bitbucket answer (F7), so a caller judging an account reads
+// bundleNames and not this.
+func (r *reposStatusReads) bundleHolds(ctx context.Context, name string) (held, read bool) {
+	if _, read = r.bundleNames(ctx); !read {
 		return false, false
 	}
 	if name == config.GitHubAppKeySecret {
@@ -347,7 +362,7 @@ func reposStatusChecks(ctx context.Context, lc *localcfg.Config, row reposViewRe
 		reposStatusRowAccountsOf(ctx, lc, row, creds, reads),
 		reposStatusRowImageOf(ctx, lc, row, reads),
 		reposStatusRowAllowDataToOf(lc, row),
-		reposStatusRowBrokerOf(lc, row),
+		reposStatusRowBrokerOf(ctx, lc, row, reads),
 		reposStatusRowJobGrantOf(ctx, lc, row, reads),
 		reposStatusRowLayerCopyOf(row),
 		reposStatusRowLastRunOf(ctx, lc, row, reads),
@@ -733,9 +748,18 @@ func reposStatusRowAllowDataToOf(lc *localcfg.Config, row reposViewRepo) doctorC
 }
 
 // reposStatusRowBrokerOf is whether the credentials service serves the
-// repository: it does wherever the installation has one and this machine
-// records the repository.
-func reposStatusRowBrokerOf(lc *localcfg.Config, row reposViewRepo) doctorCheck {
+// repository: it does wherever the installation has one, this machine records
+// the repository, and the bundle holds every Claude account a run of this
+// project may go out on (brokerJudgedAccounts, A1's set, R7) — because a run
+// is served its model call from the bundle and halts with no candidate where
+// its account's token is not there.
+//
+// The accounts are the SERVED names the bundle answers under, read through
+// readCredentialsBundle and never through bundleHolds, whose answer is the git
+// credential's alone (F7). An unread bundle is unknown and never "serves": the
+// row says the accounts could not be checked, a warning rather than a failure,
+// because "I could not look" is not "it is broken".
+func reposStatusRowBrokerOf(ctx context.Context, lc *localcfg.Config, row reposViewRepo, reads *reposStatusReads) doctorCheck {
 	p := pluginwire.Printable(row.Canonical)
 	if row.Local.Key == "" {
 		return doctorCheck{ID: reposStatusRowBroker, Severity: "warning",
@@ -746,8 +770,35 @@ func reposStatusRowBrokerOf(lc *localcfg.Config, row reposViewRepo) doctorCheck 
 		return doctorCheck{ID: reposStatusRowBroker, OK: true, Severity: "info",
 			Problem: fmt.Sprintf("the installation has no credentials service (%s), so nothing is brokered for %s and its runs hold their own model credential", infra.CredentialsServiceName, p)}
 	}
+	names, read := reads.bundleNames(ctx)
+	if !read {
+		return doctorCheck{ID: reposStatusRowBroker, Severity: "warning",
+			Problem: fmt.Sprintf("whether the credentials service serves %s could not be checked: the credentials bundle was not read", p),
+			Fix:     "check in your own terminal: " + selfCommand() + " doctor"}
+	}
+	for _, account := range brokerJudgedAccounts(lc) {
+		if !names[account] {
+			return doctorCheck{ID: reposStatusRowBroker,
+				Problem: fmt.Sprintf("the credentials service does not serve %s: the account %s is not in the credentials bundle", p, pluginwire.Printable(account)),
+				Fix:     selfCommand() + " doctor"}
+		}
+	}
 	return doctorCheck{ID: reposStatusRowBroker, OK: true, Severity: "info",
 		Problem: fmt.Sprintf("the credentials service serves %s", p)}
+}
+
+// brokerJudgedAccounts is the set of Claude accounts a run of this project may
+// go out on (A1): every named account the local config declares, plus the
+// default where a run of this project holds it. It is the project's own set and
+// never a per-repository list (R7): the broker row judges a repository against
+// every account the installation may serve, because which account a run picks
+// is the routing table's answer and not this repository's.
+func brokerJudgedAccounts(lc *localcfg.Config) []string {
+	named := slices.Sorted(maps.Keys(lc.ClaudeAccounts))
+	if lc.RunsOnDefaultClaudeAccount() {
+		return append([]string{config.DefaultClaudeAccount}, named...)
+	}
+	return named
 }
 
 // reposStatusRowLayerCopyOf is the eighth row: this machine's project config

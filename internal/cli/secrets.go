@@ -920,7 +920,9 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 		run := stepRunFor(cmd, "secrets-set", cmd.OutOrStdout())
 		defer run.close()
 		_, err := secretsStoreStep(run, name, func(st *report.Step) (string, string, error) {
-			return secretsSetProjectWide(run, cmd, st, env, o, name)
+			id, version, value, err := secretsSetProjectWide(run, cmd, st, env, o, name)
+			clear(value)
+			return id, version, err
 		})
 		return err
 	}
@@ -1091,7 +1093,9 @@ func secretsSet(cmd *cobra.Command, o secretsOptions, name string, hasName bool)
 	}
 	labels := map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: r.label, gcp.LabelSecret: name}
 	_, err = secretsStoreStep(run, name, func(st *report.Step) (string, string, error) {
-		return storeSecret(run, cmd, env, o, gcp.SecretID(r.slug, name), labels, name)
+		id, version, value, err := storeSecret(run, cmd, env, o, gcp.SecretID(r.slug, name), labels, name)
+		clear(value)
+		return id, version, err
 	})
 	return err
 }
@@ -1816,9 +1820,14 @@ func projectWideHint(lc *localcfg.Config, name string) string {
 // secretsSetProjectWide stores name's value once for the whole Fugaro
 // project (design docs/project-secrets/spec.md §4). Eligibility is
 // projectWideAccepted's decision, and it runs before any value is read.
-func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, env *cloudEnv, o secretsOptions, name string) (string, string, error) {
+//
+// The value is answered for the caller to clear, and only on the one branch
+// that reads one — the project container's. A provider key's write and a
+// workflow secret's are the bundle's and the intake's and read their value
+// elsewhere, so they answer none (A2 reads the container branch's bytes).
+func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, env *cloudEnv, o secretsOptions, name string) (string, string, []byte, error) {
 	if !projectWideAccepted(env.lc, name) {
-		return "", "", projectWideRefusal(env.lc, name)
+		return "", "", nil, projectWideRefusal(env.lc, name)
 	}
 	// A provider's own secret stored project-wide is the project's ONE entry
 	// (KS2, R2, D3671): provider-key--<provider>, written once for the project
@@ -1839,10 +1848,10 @@ func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, en
 		// is read.
 		id, version, overrides, err := providerKeyBundleStore(run, cmd, st, env.lc, provider, name, nil, true, o.asJSON)
 		if err != nil {
-			return "", "", err
+			return "", "", nil, err
 		}
 		fmt.Fprint(cmd.ErrOrStderr(), providerKeyProjectWrittenLine(env.lc, provider, overrides, version))
-		return id, version, nil
+		return id, version, nil, nil
 	}
 	// The credential's own derived name is a provider key's second spelling
 	// (providerKeySecretCredential): the name is in the key credential namespace,
@@ -1855,10 +1864,10 @@ func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, en
 	if credential, isRunnerKey := providerKeySecretCredential(env.lc, name); isRunnerKey {
 		id, version, overrides, err := providerKeyBundleStore(run, cmd, st, env.lc, credential, name, nil, true, o.asJSON)
 		if err != nil {
-			return "", "", err
+			return "", "", nil, err
 		}
 		fmt.Fprint(cmd.ErrOrStderr(), providerKeyProjectWrittenLine(env.lc, credential, overrides, version))
-		return id, version, nil
+		return id, version, nil, nil
 	}
 	// A repository that still holds its own copy is named, and it is named to
 	// say the opposite of what it once did: a shared job mounts only the
@@ -1892,13 +1901,14 @@ func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, en
 	// carries the reach the project-wide one carries: who mounts the copy is
 	// the question for both.
 	if _, workflow := env.lc.WorkflowSecrets[name]; workflow {
-		return secretsSetWorkflowSecret(run, cmd, env, o, name)
+		id, version, err := secretsSetWorkflowSecret(run, cmd, env, o, name)
+		return id, version, nil, err
 	}
 	labels := map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelProject: env.lc.Name, gcp.LabelSecret: name}
 	id := gcp.ProjectSecretID(env.lc.Name, name)
-	_, version, err := storeSecret(run, cmd, env, o, id, labels, name)
+	_, version, value, err := storeSecret(run, cmd, env, o, id, labels, name)
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	// Plan Task 2.1 step 3: the reach is stated where the person storing the
 	// value reads it, in one sentence, because D2 is a default that shares a
@@ -1916,7 +1926,7 @@ func secretsSetProjectWide(run *stepRun, cmd *cobra.Command, st *report.Step, en
 	// reach in the workflow's own words (IS4, F18).
 	fmt.Fprintf(cmd.ErrOrStderr(), "note: %s is stored project-wide for %s, where %s. Inside a shared job there is no IAM boundary between repositories: the profile is the boundary.\n",
 		pluginwire.Printable(name), pluginwire.Printable(env.lc.Name), projectReach(env.lc, name, nil))
-	return id, version, nil
+	return id, version, value, nil
 }
 
 // secretsSetWorkflowSecret stores a secret a workflow declares, once for the
@@ -2104,35 +2114,42 @@ func repoCopiesWithVersions(ctx context.Context, env *cloudEnv, logical string) 
 // storeSecret reads name's value (stdin, or a hidden prompt on a terminal)
 // and stores it as a new version of id with labels, printing neither the
 // value nor anything a server echoed back.
-func storeSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, o secretsOptions, id string, labels map[string]string, name string) (string, string, error) {
+//
+// The value is answered for the caller to clear, and it is the SAME bytes the
+// read returned rather than a second copy: `accounts add` writes one token into
+// the project container and into the credentials bundle, and the second write
+// needs the bytes the first one stored (A2, D4151). A read the store refuses
+// answers no value at all.
+func storeSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, o secretsOptions, id string, labels map[string]string, name string) (string, string, []byte, error) {
 	ctx := cmd.Context()
 	sm, err := gcp.NewSecrets(ctx, env.gcp)
 	if err != nil {
-		return "", "", remote(err)
+		return "", "", nil, remote(err)
 	}
 	value, err := readStoreValue(run, cmd, name)
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
-	defer clear(value)
 	version, err := sm.Set(ctx, id, value, labels)
 	if err != nil {
 		// A server may echo what it received, raw or base64 as sent.
 		msg := agent.Redact(err.Error(), []string{string(value), base64.StdEncoding.EncodeToString(value)})
+		clear(value)
 		if errors.Is(err, gcp.ErrForeignSecret) {
-			return "", "", userErr("%s; refusing to add a version to it", msg)
+			return "", "", nil, userErr("%s; refusing to add a version to it", msg)
 		}
-		return "", "", remote(errors.New(msg))
+		return "", "", nil, remote(errors.New(msg))
 	}
 
 	if o.asJSON {
 		enc := json.NewEncoder(cmd.OutOrStdout())
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(map[string]string{"project": env.lc.Name, "secret": id, "version": version}); err != nil {
-			return "", "", err
+			clear(value)
+			return "", "", nil, err
 		}
 	}
-	return id, version, nil
+	return id, version, value, nil
 }
 
 // readStoreValue is the ONE read of the value a store is given: from a

@@ -25,13 +25,13 @@ import (
 
 	"github.com/dimipaun/fugaro/internal/agentenv"
 	"github.com/dimipaun/fugaro/internal/backend"
+	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
-	"github.com/dimipaun/fugaro/internal/testutil"
 )
 
 // reviewCLI runs the review command through a real root, so the persistent
@@ -374,99 +374,14 @@ func newImplicitReviewFixture(t *testing.T) *projectJobFixture {
 	return f
 }
 
-// reviewSlug is the slug a review of repo on provider is stored and launched
-// under, as reviewSpec derives it before the resolution is asked (repoSlug):
-// the pair names the provider back (runner.ProviderForSlug), which is how the
-// resolution reads the kind a review is on.
-func reviewSlug(t *testing.T, provider, repo string) string {
-	t.Helper()
-	slug, err := task.Slug(provider, repo)
-	if err != nil {
-		t.Fatalf("task.Slug(%s, %s): %v", provider, repo, err)
-	}
-	return slug
-}
-
-// TestReviewRefusesAnImplicitJobForAnotherAccount is the third of the
-// resolution's facts, and the one the credentials service decides: the implicit
-// job serves the default account alone, and a review's job is the job the
-// service pairs it by (a review container mounts nothing, and the service serves
-// the account of the caller whose job row names that account). A review on
-// another account has no implicit job to run on, and is refused here rather than
-// started on a job that would refuse it its credential.
-func TestReviewRefusesAnImplicitJobForAnotherAccount(t *testing.T) {
-	f := newImplicitReviewFixture(t)
-	env := memEnv(t, f.cloudFixture)
-
-	job, err := env.reviewJobFor(context.Background(), nil, &task.Spec{Repo: "acme/app", OAuthToken: "acme-personal"}, reviewSlug(t, "github", "acme/app"))
-	if err == nil {
-		t.Fatalf("the resolution returned the job %+v for a review on acme-personal, want a refusal: the implicit job's row names the default account", job)
-	}
-	if ExitCode(err) != ExitUserError {
-		t.Errorf("exit %d, want a refusal (exit 1): %v", ExitCode(err), err)
-	}
-	for _, want := range []string{"acme-personal", config.DefaultClaudeAccount, reviewOnlyRecipe} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-}
-
-// TestReviewRefusesASlugThatNamesAnotherRepository is the first of the
-// resolution's facts and the one that decides which provider's job is asked for
-// at all: the provider is derived from the slug the launch computed and the
-// repository the task names (runner.ProviderForSlug), never from the config's
-// optional provider key or from the job's name, so a slug and a task that name
-// two different repositories have no provider to derive and no job to run on.
-// Without the check the derivation falls through to the provider of the task's
-// own repository, and a review is placed in the review job of a repository the
-// run is not about — a job whose container reads a different checkout and
-// reports a verdict on a pull request the task never named.
-//
-// The installation is the admitted one in every other respect (the credentials
-// service is published, the App ID is recorded, the implicit github job is
-// deployed), so the incoherence is the only thing this refusal is about.
-//
-// Mutation (run, restored): drop the ProviderForSlug arm and take the provider
-// from the task's repository alone, and this call resolves the installation's
-// implicit github job for a slug that names another repository.
-func TestReviewRefusesASlugThatNamesAnotherRepository(t *testing.T) {
-	f := newImplicitReviewFixture(t)
-	env := memEnv(t, f.cloudFixture)
-
-	// A slug the launcher's own derivation produces, for a repository other than
-	// the one the task names.
-	const otherRepo = "acme/other"
-	spec := &task.Spec{Repo: "acme/app"}
-	slug := reviewSlug(t, "github", otherRepo)
-	job, err := env.reviewJobFor(context.Background(), nil, spec, slug)
-	if err == nil {
-		t.Fatalf("the resolution returned the job %+v for the slug of %s and a task naming %s, want a refusal: the job a review runs on is the review job of the repository its own task names", job, otherRepo, spec.Repo)
-	}
-	if ExitCode(err) != ExitUserError {
-		t.Errorf("exit %d, want a refusal (exit 1): %v", ExitCode(err), err)
-	}
-	for _, want := range []string{slug, spec.Repo, "the slug and the task must name one repository"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal does not say %q: %v", want, err)
-		}
-	}
-}
-
-// TestReviewRefusesAnImplicitJobTheProfileDoesNotAdmit is the fifth of the
-// resolution's facts. The name the deployment holds is the one the policy's own
-// standard profile derives — a github profile named DefaultProfileName, which is
-// what every project that adopts profiles has — so it is one entry of the
-// policy's candidate set under the profile's triple rather than the
-// installation's implicit entry: internal/runner's projectJobCandidates adds the
-// implicit candidate only for a name no profile derives, and the run in that job
-// is admitted by the profile's list rather than by the project's allow_repos
-// (admissionCheck's two arms, which runner.ProjectJobIsImplicitReviewJob tells
-// apart by name). A repository the project enrolled but the profile's own
-// narrower list leaves out would otherwise reach Cloud Run, take the claim and
-// mint the token, and stop only in the runner, so the profile's half of the
-// admission is asked at the launch too — the launcher's twin of the run's own
-// check (profileAdmissionRefusal).
+// TestReviewRefusesAProfileThatDoesNotAdmitTheRepository is the profile's half
+// of the admission, asked at the launch: the workflow resolves the standard
+// profile, and the run in that profile's job is admitted by the profile's list
+// rather than by the project's allow_repos — the runner's admissionCheck asks
+// the same two lists at run start. A repository the project enrolled but the
+// profile's own narrower list leaves out would otherwise reach Cloud Run, take
+// the claim and mint the token, and stop only in the runner, so the launcher
+// asks it too — the twin of the run's own check (profileAdmissionRefusal).
 //
 // The two lists are the state this is about: the project admits github/acme/*,
 // and the profile's own list names one repository, which a profile's list can do
@@ -474,7 +389,7 @@ func TestReviewRefusesASlugThatNamesAnotherRepository(t *testing.T) {
 //
 // Mutation (run, restore): drop the profile half, and this launch starts the job
 // the run refuses the repository in.
-func TestReviewRefusesAnImplicitJobTheProfileDoesNotAdmit(t *testing.T) {
+func TestReviewRefusesAProfileThatDoesNotAdmitTheRepository(t *testing.T) {
 	// The fixture's own policy with one field moved: the standard profile's list
 	// names acme/other rather than acme/app, and both accounts cover it, so the
 	// document is one publish could write (a profile's list is exact and every
@@ -495,10 +410,33 @@ func TestReviewRefusesAnImplicitJobTheProfileDoesNotAdmit(t *testing.T) {
 		"The launch stops before any execution exists")
 }
 
-// otherRepoEntry is the fixture's line for its second repository (addRepoToConfig,
-// newProjectJobFixture): the github entry the App ID the implicit review-only job
-// is deployed for is recorded on where a test's own repository names no provider.
-const otherRepoEntry = "  acme/other: { provider: github, base_branch: main, workflows: [web] }\n"
+// TestReviewLaunchesOnTheProfileJobItsWorkflowResolved is J5d-b11's own point
+// (spec items 2 and 7): a review is a run, not a job of its own, so a review
+// launch lands on the profile job its workflow's own launch resolved — the same
+// gcp.ProfileJobName(profile, entry) every other run of that workflow runs on —
+// and no second job is derived for the review class. The installation deploys
+// the review-only variants beside that profile job, so the name the launch asks
+// Cloud Run for is what says which of them the review ran on.
+//
+// Mutation (run, restore): derive a review twin again (the review variant of
+// the account's job, or the installation's implicit review-only job) and the
+// launch names that job instead.
+func TestReviewLaunchesOnTheProfileJobItsWorkflowResolved(t *testing.T) {
+	f := newReviewFixture(t)
+	projectJobCheckoutYAML(t, projectJobOAuthRepoYAML)
+
+	if _, _, err := reviewCLI(t, "--pr", "7"); err != nil {
+		t.Fatalf("a review of acme/app: %v", err)
+	}
+	calls := f.run.RunRequests()
+	if len(calls) != 1 {
+		t.Fatalf("the launch asked Cloud Run for %d executions, want one", len(calls))
+	}
+	want := gcp.ProfileJobName("standard", projectJobMappedEntry)
+	if calls[0].Job != want {
+		t.Errorf("the review ran on %q, want the profile job %q: a review is a run on the job its workflow's launch resolved, and no review twin is derived", calls[0].Job, want)
+	}
+}
 
 // TestReviewReadsNoAdmissionSwitch is CSR12's expiry date kept: the switch
 // FUGARO_REVIEW_SKIP_ADMISSION_CHECK existed for the owner's own C3.9 live
@@ -1072,73 +1010,13 @@ func TestFixBriefBuildsTheBriefForFixFirst(t *testing.T) {
 	}
 }
 
-// bitbucketReviewClaim is the repository the RJ8 launcher tests launch a review
-// for, and the one the fixture's local config records beside its GitHub ones.
-const bitbucketReviewClaim = "acme/bb"
-
-// bitbucketReviewRecordsImage writes the build record of the repository's own
-// derived image: every workflow is baked now (CF2c, D3440), so the policy's
-// image gate judges the image this project builds for the repository rather
-// than the installation's base.
-func bitbucketReviewRecordsImage(t *testing.T, f *projectJobFixture) {
-	t.Helper()
-	writeBuildRecord(t, f.cloudFixture, mustSlug("bitbucket", bitbucketReviewClaim), "web", nodeRelease)
-}
-
-// bitbucketReviewPolicy is the fixture's published policy with the Bitbucket
-// repository admitted to the project: the profile and the accounts block stay
-// their own (a project's allow_repos is the gate a per-repository launch — and
-// the implicit review job's own admission — reads, and the profile is not the
-// repository's to be launched on in any case).
-//
-// Its bitbucket_token block is what makes the launch servable at all: the
-// implicit review-only job mounts no token, so the review is brokered or it is
-// refused (implicitReviewJobFor's nodeBrokersBitbucket arm), and a policy that
-// admits the repository without the proxy switch is the state
-// bitbucketReviewPolicyUnbrokered spells for the refusal's own test.
-func bitbucketReviewPolicy() string {
-	widened := strings.Replace(projectJobAccountsPolicy,
-		`"allow_repos":["github/acme/*"]`, `"allow_repos":["github/acme/*","bitbucket/acme/*"]`, 1)
-	return strings.Replace(widened, `{"version":9,`,
-		`{"version":9,"bitbucket_token":{"allow_repos":["bitbucket/acme/*"],"proxy":true},`, 1)
-}
-
-// bitbucketReviewPolicyUnbrokered is bitbucketReviewPolicy with the operator's
-// proxy switch off: the node admits the repository, and the credentials service
-// will not forward the token for it.
-func bitbucketReviewPolicyUnbrokered() string {
-	return strings.Replace(bitbucketReviewPolicy(), `"proxy":true`, `"proxy":false`, 1)
-}
-
-// allowAccountOnRepo adds repo to every claude_accounts and project_secrets
-// entry of the fixture's local config: its lists name acme/app alone, and a
-// launch may only name an account a repository's own list carries
-// (claudeAccountAllowed). It fails the test rather than writing a document the
-// fixture no longer holds.
-func allowAccountOnRepo(t *testing.T, repo string) {
-	t.Helper()
-	path := os.Getenv("FUGARO_CONFIG")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const app = `allow_data_to: ["acme/app"]`
-	if n := strings.Count(string(data), app); n == 0 {
-		t.Fatalf("the fixture's local config names no allow_data_to list to widen:\n%s", data)
-	}
-	widened := strings.ReplaceAll(string(data), app, `allow_data_to: ["acme/app","`+repo+`"]`)
-	if err := os.WriteFile(path, []byte(widened), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // recordGitHubAppID writes the App ID of the fixture's GitHub repository into
 // its local config. The fixture declares a github profile, and the deployer
 // refuses to compose any shared project job for a config like that until an App
 // ID is recorded (internal/infra's projectJobGitHubAppID): the composition a
 // review launcher reads is one computation over the whole config, so a fixture
 // of an installation whose configuration is deployable has to record one even
-// when the launch under test is the Bitbucket repository's.
+// when the launch under test is another repository's.
 func recordGitHubAppID(t *testing.T) {
 	t.Helper()
 	path := os.Getenv("FUGARO_CONFIG")
@@ -1156,31 +1034,12 @@ func recordGitHubAppID(t *testing.T) {
 	}
 }
 
-// bitbucketReviewCheckout is the checkout a review of a Bitbucket repository is
-// launched from: the fixture's clone workflow document with the provider moved,
-// on a remote on Bitbucket's own host, committed on main and published as
-// origin/main — the ref the launch names, and the document the launcher's own
-// resolution reads (projectJobCheckoutYAML, which spells GitHub's host).
-func bitbucketReviewCheckout(t *testing.T, repo, yaml string) {
-	t.Helper()
-	testutil.IsolateGit(t)
-	dir := t.TempDir()
-	testutil.Git(t, dir, "init", "-q")
-	testutil.Git(t, dir, "remote", "add", "origin", "git@bitbucket.org:"+repo+".git")
-	testutil.WriteFiles(t, dir, map[string]string{"fugaro.yaml": yaml})
-	testutil.Git(t, dir, "add", "fugaro.yaml")
-	testutil.Git(t, dir, "commit", "-q", "-m", "the repository's fugaro.yaml")
-	testutil.Git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
-	t.Chdir(dir)
-}
-
 // reviewImplicitPolicy is the published node of a project that declares no
-// profile for its provider — the shape option C's implicit review-only job
-// exists for (docs/review-job/spec.md): a review launched against it resolves no
-// shared coding job, so its variant cannot be derived and the launch lands on
-// the installation's implicit review-only job, which is the one place the
-// account axis of that job is judged (implicitReviewJobFor). naming, when not
-// "", is the project's default_claude_account (D873's rung 4).
+// profile for its provider: no workflow of such a project resolves a profile
+// job, so every launch from it is refused (noProfileJobRefusal, J5d-a) — a
+// review as much as any other run, since a review is a run on the job its
+// workflow's launch resolved. naming, when not "", is the project's
+// default_claude_account (D873's rung 4).
 //
 // The accounts block is the project's own, one exact list per account, which is
 // what bounds each token's repositories (D3) and what the credentials service
@@ -1194,28 +1053,6 @@ func reviewImplicitPolicy(t *testing.T, naming string) string {
 	return head + `"allow_repos":["github/acme/*"],` +
 		`"accounts":{"acme-personal":{"allow_repos":["github/acme/app"]},"default":{"allow_repos":["github/acme/app"]}}}`
 }
-
-// TestReviewLaunchesOnTheImplicitJobOfAProjectWithANamedDefaultAccount is the
-// case Check 750 hit on 2026-11-24: the project's default Claude account is a
-// named one (default_claude_account, D873's rung 4), so a review launched with
-// no --token resolves its account the way every other launch of that project
-// does — and the implicit review-only job serves exactly that account, its
-// segment being the deployment's own spelling of the project's default
-// (internal/infra's ImplicitReviewJobName, whose axis writes the default as the
-// empty string and the variant as config.DefaultClaudeAccount). The launcher
-// compared the resolved name with the segment's literal spelling and refused
-// the launch with "which serves one account: the default one", naming an
-// account nobody had asked for and telling the person to drop a --token they
-// never passed.
-//
-// The third case is the control: the same installation, with no
-// default_claude_account in its local config and none in its published node, is
-// unchanged — the launch is admitted onto the job and its task names no account
-// at all.
-//
-// Mutation (run, restored): compare reviewAccount(spec) with
-// config.DefaultClaudeAccount instead of the policy's default
-// (implicitReviewServedAccount), and the first two cases refuse.
 
 // writeSpecFile writes text to a file and returns its path: the FILE that
 // `fugaro review --spec FILE` (and `fugaro run --recipe … --spec FILE`) reads.

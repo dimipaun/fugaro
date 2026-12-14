@@ -1307,6 +1307,7 @@ var doctorShorts = map[string]doctorShort{
 	"allow-list-empty":                  {"the published policy admits no repository, so every run stops before it starts.", "run `fugaro project repos add owner/name`"},
 	"project-secret-stored":             {"a secret this checkout's jobs mount has no stored version.", "run `fugaro secrets set NAME`"},
 	"project-account-stored":            {"a Claude account job mounts a token the project does not store.", "run `fugaro accounts add NAME --repos OWNER/NAME --profile PROFILE` (the default account: `claude setup-token`, then `fugaro secrets set claude-oauth-token --project-wide`)"},
+	"account-in-bundle":                 {"a Claude account's token is not in the credentials bundle.", "run `fugaro creds set claude-oauth-token-NAME`"},
 	"claude-accounts-stored":            {"a named Claude account of this repository has no stored token.", "run `fugaro accounts add NAME --repos OWNER/NAME --profile PROFILE` (no profile serving the account: `claude setup-token`, then `fugaro secrets set claude-oauth-token-NAME`)"},
 	"project-layer-copy":                {"the repository's own copy of the project layer is not the published one.", "run `fugaro config publish` in this checkout"},
 	"project-secret-extra-accessors":    {"a project-wide secret still grants a job a repository no longer holds.", "run `fugaro update` in that repository's checkout"},

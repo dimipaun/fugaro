@@ -312,6 +312,7 @@ function runRow(run: string, stage: string): RunView {
     verify: '',
     models: '',
     recipe: '',
+    engine: '',
     auth: '',
     notional: false,
     spentUsd: measured(0),

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -229,10 +230,10 @@ func (r *brokeringRig) doctor(t *testing.T, args ...string) (doctorOutput, error
 	return o, err
 }
 
-// onlyRed is whether every check that fails doctor is id.
-func onlyRed(o doctorOutput, id string) bool {
+// onlyRed is whether every check that fails doctor is one of ids.
+func onlyRed(o doctorOutput, ids ...string) bool {
 	for _, c := range doctorRefusals(o.Checks, false) {
-		if c.ID != id {
+		if !slices.Contains(ids, c.ID) {
 			return false
 		}
 	}
@@ -1857,12 +1858,12 @@ func TestDoctorBrokeringSecretRotationAge(t *testing.T) {
 		// recorded, and the same installation makes the same calls twice: the
 		// second run's Nth call is the one to fail, with the ones before it
 		// answering the container listings the check also makes. The stored
-		// check's bundle read comes after the age's, so the last two fail.
+		// check's bundle read comes after the age's, so the last three fail.
 		first := r.sm.VersionsListCalls()
 		if first == 0 {
 			t.Fatal("the rig made no version list at all")
 		}
-		r.sm.FailVersionsAfter = 2*first - 2
+		r.sm.FailVersionsAfter = 2*first - 3
 
 		o, err := r.doctor(t)
 		if err != nil {
