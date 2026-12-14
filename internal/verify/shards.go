@@ -126,7 +126,7 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 	// something to pick itself and a ref the agent writes is not a base (R3,
 	// D3981). base stays empty there — the verify was handed no base, so it
 	// measured the whole change, which is the record that ends a chain (D3503,
-	// TV6) — while selectBase keeps today's fallback.
+	// TV6).
 	selectBase := ""
 	selection := ""
 	var plans []shardPlan
