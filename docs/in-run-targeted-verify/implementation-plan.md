@@ -49,6 +49,7 @@ Point, don't restate: `CLAUDE.md`. Targeted tests only. Independent components i
 - Files: `internal/verify/verify.go`, `internal/runner/outcome.go`, `internal/runner/gate.go`, their tests, `schemas/` if the record has one.
 - Tests: `TestAChainOfPassingRecordsVerifiesTheCommit` (F7's run as the fixture: whole change and its re-run on A, since-A on B, no final verify on B), `TestAChainWithAFailedLinkRunsTheFinalVerify`, `TestAChainAcrossScopeFiltersRunsTheFinalVerify`, `TestARecordWithoutBaseSHABreaksTheChain`.
 - Command: `go test ./internal/verify/ ./internal/runner/ -run 'TestAChain|TestARecordWithoutBaseSHA|TestASinceRecord|TestARunEndsWith' -count=1 -timeout 30m`
+- **Limit (TV6's review, 2026-12-14):** the chain reads only the runner's own records (D3980), and the agent's own `fugaro verify` records are not among them, so a run like F7's still makes its final verify. T3 and T4 of [fixes-after-0-41-0](../fixes-after-0-41-0/) close it (D4181: the runner serves the agent's verify).
 - Depends on: TV2 (merged). Reviewer tier: security (the ready decision). Owner-run: no.
 
 ### TV7: the verify table says what a re-run ran (D3504)

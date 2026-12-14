@@ -141,6 +141,12 @@ func oldFlow(cfg string) string {
 // readiness reads (D3980, test-shards T4): the mark the upload writes is on the
 // record the run's own final verify left, so the record's verify table gains
 // "runner": true on that entry and nothing else moves.
+//
+// And once more when a verify named the commit it measured its change against
+// (TV6, D3503): nothing had passed when the stage verified, so that entry's
+// base_sha is empty — the whole change, the only measurement a since verify
+// with no passing head to measure from can make — and the run's final verify
+// names the base branch commit. Nothing else moves.
 func TestNoPolicyIsM9aBehaviour(t *testing.T) {
 	h := newHarness(t, oldFlowCfg(t), nil)
 	checkGolden(t, h, "nopolicy", false)

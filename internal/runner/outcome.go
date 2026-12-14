@@ -28,6 +28,12 @@ import (
 // leaves one on the commit it ships (finalVerify, gate.go); a report run's step
 // leaves one on the commit its step made (digest.go, reports_commit.go).
 //
+// A `since` record counts too when passing records chain from it, base by base,
+// to one that measured the whole change (D3503, TV6): the run's verifies of a
+// change that reaches most of the tree measure nearly the whole selection, and
+// a commit whose records cover it needs no verify of its own. recordChain is
+// the rule.
+//
 // The records it is given are the runner's own (R8, D3980): an agent-written
 // file is never among them, so nothing a stage can write makes a commit
 // verified.
@@ -35,13 +41,118 @@ func latestVerifiedTest(records []verify.Record, sha string) *verify.Record {
 	var latest *verify.Record
 	for i := range records {
 		r := &records[i]
-		if r.Kind != verify.KindTest || r.HeadSHA != sha || !r.CleanTree || r.Picked ||
-			r.Scope == verify.ScopeSince || r.Scope == verify.ScopeFailed {
+		if r.Kind != verify.KindTest || r.HeadSHA != sha || !r.CleanTree || r.Picked {
 			continue
+		}
+		switch {
+		case r.Scope == verify.ScopeFailed:
+			// The tests that failed alone: clearing them leaves the rest of
+			// the change unmeasured.
+			continue
+		case r.Scope == verify.ScopeSince:
+			if recordChain(records, r) == nil {
+				continue
+			}
 		}
 		latest = r
 	}
 	return latest
+}
+
+// recordChain is the chain that makes the commit r ran on verified, r first and
+// then the record each link names as its base, ending at one that measured the
+// whole change — or nil when no chain does, which is when a run's last verify
+// still has to run (D3503, TV6).
+//
+// A link is a test that passed on a clean tree, was not picked, and did not run
+// the failures alone: whatever a record measures, one that failed or that the
+// agent narrowed stands for nothing but itself. Every link must carry the same
+// scope filter as the chain's head: two verifies scoped differently did not run
+// the same tests, so the older one cannot vouch for the newer one's remainder.
+//
+// The chain ends at a record that measured the whole change — scope `run`,
+// scope `retry` (a rerun of a whole-change verify's failures), one written
+// before the scopes existed, or a `since` record handed no base, which the
+// command reads as the whole change. A `since` record whose base_sha is absent
+// was written before the field existed and says nothing about what it measured,
+// so it breaks the chain and the run's last verify runs (TV6).
+func recordChain(records []verify.Record, r *verify.Record) []verify.Record {
+	if !linkRecord(*r) {
+		return nil
+	}
+	chain := []verify.Record{*r}
+	seen := map[string]bool{r.HeadSHA: true}
+	for {
+		last := chain[len(chain)-1]
+		if wholeChangeRecord(last) {
+			return chain
+		}
+		if last.BaseSHA == nil || seen[*last.BaseSHA] {
+			return nil
+		}
+		base := *last.BaseSHA
+		seen[base] = true
+		next := newestLink(records, base, r.ScopeFilter)
+		if next == nil {
+			return nil
+		}
+		chain = append(chain, *next)
+	}
+}
+
+// verifiedChainOn is the chain of this run's own records that verifies head, or
+// nil when none does: what finalVerify reads before it decides it has a verify
+// left to run (D3503, TV6). A passing record is required: one that failed on
+// the head is exactly what the run's last verify is there to re-run.
+func verifiedChainOn(records []verify.Record, head string) []verify.Record {
+	rec := latestVerifiedTest(records, head)
+	if rec == nil || !rec.Passed {
+		return nil
+	}
+	return recordChain(records, rec)
+}
+
+// linkRecord says whether a record can be a link of a chain (recordChain).
+func linkRecord(r verify.Record) bool {
+	return r.Kind == verify.KindTest && r.Passed && r.CleanTree && !r.Picked &&
+		r.HeadSHA != "" && r.Scope != verify.ScopeFailed
+}
+
+// wholeChangeRecord says whether a record measured the whole change against the
+// base branch on its own: the end of a chain (recordChain).
+func wholeChangeRecord(r verify.Record) bool {
+	if r.Scope != verify.ScopeSince {
+		// run, retry, and the scopes written before they existed.
+		return true
+	}
+	// A `since` verify measured the change since the commit it was handed, and
+	// the whole change only when it was handed none. An absent base says
+	// nothing about which it was (TV6).
+	return r.BaseSHA != nil && *r.BaseSHA == ""
+}
+
+// newestLink is the newest record that can be the link whose commit is sha: the
+// same launch scope as the chain's head, in the shape of a link (linkRecord).
+// A commit verified by several records is verified by the newest of them.
+func newestLink(records []verify.Record, sha, scopeFilter string) *verify.Record {
+	for i := len(records) - 1; i >= 0; i-- {
+		r := &records[i]
+		if r.HeadSHA == sha && r.ScopeFilter == scopeFilter && linkRecord(*r) {
+			return r
+		}
+	}
+	return nil
+}
+
+// chainText names a chain of records for the log line that says which records
+// a skipped verify trusted: the newest first, each by number, commit and what
+// it measured.
+func chainText(chain []verify.Record) string {
+	parts := make([]string, 0, len(chain))
+	for _, r := range chain {
+		parts = append(parts, fmt.Sprintf("#%d on %s (%s)", r.N, shortSHA(r.HeadSHA), r.Selection))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // ReasonNoVerifiedTest is Decide's reason when no clean-tree test record

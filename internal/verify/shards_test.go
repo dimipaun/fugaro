@@ -162,6 +162,48 @@ func TestSelectSinceLastPass(t *testing.T) {
 	}
 }
 
+// TestShardedSinceWithNoPassingHead: a sharded `since` verify the run's own
+// records left no passing head for was handed no base and measured the whole
+// change, so its record carries an empty base_sha — the record that ends a
+// chain a commit's verification reads (D3503, TV6) — while its shards still
+// select, and are handed, the commit bootstrap froze (R3, D3981).
+func TestShardedSinceWithNoPassingHead(t *testing.T) {
+	f := setup(t)
+	base := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	commitFile(t, f, "cli/a.txt")
+
+	shOut := filepath.Join(t.TempDir(), "sh-selection")
+	writeShards(t, f, shardedSettings(f, []Shard{
+		{
+			Name:    "cli",
+			Run:     []string{"printf '%s|%s\\n' \"$FUGARO_VERIFY_BASE\" \"$FUGARO_VERIFY_SCOPE\" > " + shellQuote(shOut)},
+			When:    ShardWhen{Changed: []string{"cli/**"}},
+			Reports: []string{"build/cli/*.xml"},
+		},
+		togglingShard(t, "sync", ShardWhen{Changed: []string{"sync/**"}}, never(t)),
+	}, base, nil))
+
+	rec := runOpts(t, Options{StateDir: f.stateDir, Kind: KindTest})
+	if rec.Scope != ScopeSince || !rec.Passed {
+		t.Fatalf("record = %+v, want a passing %q", rec, ScopeSince)
+	}
+	if rec.BaseSHA == nil || *rec.BaseSHA != "" {
+		t.Fatalf("base_sha = %v, want present and empty: the verify measured the whole change", rec.BaseSHA)
+	}
+	if rec.Selection != "the change against the base branch" {
+		t.Fatalf("selection = %q, want the whole change", rec.Selection)
+	}
+	if r := shardOf(t, rec, "cli"); !r.Ran || r.Why != whyChanged {
+		t.Fatalf("cli = %+v, want ran by changed against the frozen base", r)
+	}
+	if r := shardOf(t, rec, "sync"); r.Ran {
+		t.Fatalf("sync = %+v, want skipped: the change since the frozen base missed it", r)
+	}
+	if got, scope := readSelection(t, shOut); got != base || scope != string(ScopeSince) {
+		t.Fatalf("the shard saw base=%q scope=%q, want %q and %q", got, scope, base, ScopeSince)
+	}
+}
+
 // TestSelectFailedPerShard: after a failure, the next verify re-runs each
 // failing shard's own failures and skips the shards that passed (R3).
 func TestSelectFailedPerShard(t *testing.T) {

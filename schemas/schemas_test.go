@@ -1043,6 +1043,9 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 	sch := compile(t, "result.schema.json")
 	at := time.Date(2026, 9, 27, 10, 0, 0, 0, time.UTC)
 	deadline, finished := at.Add(time.Hour), at.Add(10*time.Minute)
+	// The commit a test verify measured its change from, and the chain the
+	// commit's verification is read from (D3503, docs/in-run-targeted-verify).
+	verifyBase := "abcdef1234567"
 	calls, agents := 12, 2
 	cost := runstore.NewCost(4.12, 0.38, runstore.BasisAPIList).WithNotional(0.42)
 	// A VM-backed run's estimate carries the price table it was priced from,
@@ -1115,9 +1118,12 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 			// The selection an in-between verify measured from (D3501):
 			// every test verify that is not a rerun carries a scope, so a
 			// schema that did not name it would reject the runner's own
-			// records.
+			// records. base_sha rides along for the same reason (D3503, TV6):
+			// it is the commit FUGARO_VERIFY_BASE named, empty when the verify
+			// measured the whole change, and absent only on a record written
+			// before the field existed.
 			N: 2, Kind: verify.KindTest, Scope: verify.ScopeSince, HeadSHA: "abcdef1234567", CleanTree: true,
-			Passed: true, Tests: 3, StartedAt: at, DurationS: 1.5,
+			BaseSHA: &verifyBase, Passed: true, Tests: 3, StartedAt: at, DurationS: 1.5,
 		}, {
 			// The failed-only scope between fix rounds (S5, D3860): a fix
 			// round's record re-runs only the tests that failed, so the enum

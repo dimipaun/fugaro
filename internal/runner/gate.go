@@ -555,6 +555,20 @@ func (r *run) verifyAttempt(ctx context.Context, o verify.Options, what string) 
 // re-run or which tests are called flaky.
 func (r *run) finalVerify(ctx context.Context) {
 	const what = "the run's last verify"
+	// A commit this run's own records already verify needs no verify of its
+	// own (D3503, TV6): a passing record on it stands for the whole change, or
+	// chains back to one that does (latestVerifiedTest, recordChain), and the
+	// run's verifies of a change that reaches most of the tree measure nearly
+	// the whole selection — running it again spent run f51b 31 minutes on the
+	// same 40,645 tests it had just passed. Which records it trusted goes in
+	// the log, so a reader can see what stood in for the verify.
+	if head, err := r.repo.HeadSHA(ctx); err == nil {
+		if chain := verifiedChainOn(r.runnerVerifyRecords(), head); chain != nil {
+			r.d.Log.Info("skipping the run's last verify: this run's own records already verify the commit",
+				"records", chainText(chain))
+			return
+		}
+	}
 	settings := r.verifySettings
 	rec, ok := r.verifyAttempt(ctx, verify.Options{Kind: verify.KindTest, Final: true, Settings: settings}, what)
 	if !ok || rec.Passed {

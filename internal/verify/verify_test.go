@@ -396,6 +396,9 @@ func TestVerifyPassesTheLastPassingHeadAsBase(t *testing.T) {
 	if rec.Scope != ScopeSince {
 		t.Fatalf("record scope = %q, want %q", rec.Scope, ScopeSince)
 	}
+	if rec.BaseSHA == nil || *rec.BaseSHA != passing {
+		t.Fatalf("record base = %v, want the last passing head the command was handed, %q", rec.BaseSHA, passing)
+	}
 }
 
 // TestVerifyBaseIsTheLastPassingRecordNotTheLastOne: a failing test record
@@ -435,6 +438,47 @@ func TestVerifyWithoutAPriorRecordSetsNoBase(t *testing.T) {
 	}
 	if rec.Scope != ScopeSince {
 		t.Fatalf("record scope = %q, want %q", rec.Scope, ScopeSince)
+	}
+	// The record names the command's own answer, so a reader can chain it
+	// without reading the words: empty is a measurement of the whole change
+	// (D3503, TV6), which is a different thing from no base at all.
+	if rec.BaseSHA == nil || *rec.BaseSHA != "" {
+		t.Fatalf("record base = %v, want an empty base the command was handed, present and not nil", rec.BaseSHA)
+	}
+}
+
+// TestVerifyWithNoPassingHeadHandsTheFrozenBase: an in-between verify with
+// nothing that passed to measure from measured the whole change, and a command
+// handed no base answers with one of its own — this repository's own falls back
+// to origin/<base>, a ref the agent writes (test-shards F14). So the command is
+// handed the commit bootstrap froze instead — the same base the final verify is
+// handed (D3981) — while the record keeps the empty base that says it measured
+// the whole change and so ends a chain (D3503, TV6).
+func TestVerifyWithNoPassingHeadHandsTheFrozenBase(t *testing.T) {
+	f := setup(t)
+	frozen := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	commit(t, f, "change.txt")
+
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.BaseSHA = frozen
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
+	// The ref a command would fall back to, moved onto the work: nothing this
+	// verify hands its command may move with a ref the agent writes.
+	testutil.Git(t, f.repoDir, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+	out := selection(t, f)
+	rec := run(t, f, KindTest, false)
+	base, scope := readSelection(t, out)
+	if base != frozen || scope != string(ScopeSince) {
+		t.Fatalf("the command saw base=%q scope=%q, want the frozen base %q and %q", base, scope, frozen, ScopeSince)
+	}
+	if rec.BaseSHA == nil || *rec.BaseSHA != "" {
+		t.Fatalf("record base = %v, want an empty base: the verify measured the whole change", rec.BaseSHA)
 	}
 }
 
@@ -489,6 +533,9 @@ func TestVerifyFinalSetsScopeRun(t *testing.T) {
 	if rec.Scope != ScopeRun || !rec.Passed {
 		t.Fatalf("record = %+v, want a passing record of scope %q", rec, ScopeRun)
 	}
+	if rec.BaseSHA == nil || *rec.BaseSHA != baseSHA {
+		t.Fatalf("record base = %v, want the base branch commit the command was handed, %q", rec.BaseSHA, baseSHA)
+	}
 }
 
 // TestVerifyFinalOnlyAppliesToATestRun: only a test measures a selection, so
@@ -516,17 +563,23 @@ func TestVerifyFinalOnlyAppliesToATestRun(t *testing.T) {
 
 // TestVerifyRerunMakesTheFailuresItsSelection: a rerun runs the tests that
 // failed rather than a selection of its own, but it is a selection all the
-// same — what it measures is the failure list, so it is handed the failing
-// record's head as its base and that record's scope, and its record names both
-// the failures it re-ran and what it measured. The failing record here is a
-// `since` one, so the rerun keeps `since` rather than claiming `retry`: `retry`
-// stands for the whole change only when the verify it clears the failures of
-// does, and a rerun of a `since` (or `failed`) record would otherwise count as
-// the final commit's verified test (latestVerifiedTest, internal/runner). This
-// is what changed in the old TestVerifyRerunMakesNoSelectionOfItsOwn, which
-// pinned the opposite: a rerun was handed neither variable and recorded no
-// scope, and the step after a failure had nothing to measure from but the whole
-// change (D3501, run 9c22).
+// same — what it measures is the failure list, so it is handed what the failing
+// record measured from and its scope, and its record names both the failures it
+// re-ran and what it measured. The failing record here is a `since` one, so the
+// rerun keeps `since` rather than claiming `retry`: `retry` stands for the whole
+// change only when the verify it clears the failures of does, and a rerun of a
+// `since` (or `failed`) record would otherwise count as the final commit's
+// verified test (latestVerifiedTest, internal/runner). This is what changed in
+// the old TestVerifyRerunMakesNoSelectionOfItsOwn, which pinned the opposite: a
+// rerun was handed neither variable and recorded no scope, and the step after a
+// failure had nothing to measure from but the whole change (D3501, run 9c22).
+//
+// The base is what that record was handed, not the commit it ran on (D3503,
+// TV6): clearing a `since` verify's failures accounts for the change since
+// that verify's own base, which is the link a commit's verification is read
+// from. Here the failing record had no passing record to measure from, so its
+// base is empty and the rerun is handed the whole change — the pair of records
+// is the chain's end.
 func TestVerifyRerunMakesTheFailuresItsSelection(t *testing.T) {
 	f := setup(t)
 	// The case an agent's own `fugaro verify` puts a rerun in: the outer verify's
@@ -551,11 +604,17 @@ func TestVerifyRerunMakesTheFailuresItsSelection(t *testing.T) {
 	if !rec.Rerun {
 		t.Fatalf("record = %+v, want a rerun", rec)
 	}
-	if base, scope := readSelection(t, out); base != failing || scope != string(ScopeSince) {
-		t.Fatalf("the rerun command saw base=%q scope=%q, want the failing record's head %q and %q", base, scope, failing, ScopeSince)
+	if base, scope := readSelection(t, out); base != "" || scope != string(ScopeSince) {
+		t.Fatalf("the rerun command saw base=%q scope=%q, want no base — the failing record had none — and %q", base, scope, ScopeSince)
 	}
 	if rec.Scope != ScopeSince || !slices.Equal(rec.Retried, []string{"pkg.Suite.beta"}) {
 		t.Fatalf("rerun record = %+v, want scope %q retrying the failed test", rec, ScopeSince)
+	}
+	if rec.HeadSHA != failing {
+		t.Fatalf("rerun record head = %q, want the commit it ran on, %q", rec.HeadSHA, failing)
+	}
+	if rec.BaseSHA == nil || *rec.BaseSHA != "" {
+		t.Fatalf("rerun record base = %v, want the failing record's own base, which was empty", rec.BaseSHA)
 	}
 	if rec.Selection != selectionFailed {
 		t.Fatalf("rerun record selection = %q, want %q", rec.Selection, selectionFailed)
