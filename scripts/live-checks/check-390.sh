@@ -35,7 +35,7 @@
 #      repository the checkout belongs to (matched by the job's own
 #      FUGARO_REMOTE and by its `fugaro_repo` label, the way check 193 reads
 #      them). Every job carries the deploy's own stamp of the catalog entry its
-#      image was deployed from (FUGARO_IMAGE_ENTRY, D1371), and every stamp must
+#      image was deployed from (FUGARO_IMAGE_NAME, D1371), and every stamp must
 #      name an entry the project's catalog holds: a job left on an image no
 #      catalog describes is a job the redeploy missed. The entry this check adds
 #      is deliberately not what it looks for — a catalog gives a job an image
@@ -382,13 +382,13 @@ def remote_of(job):
 
 
 def stamp_of(job):
-    """FUGARO_IMAGE_ENTRY: the catalog entry the job's image was deployed from,
+    """FUGARO_IMAGE_NAME: the catalog entry the job's image was deployed from,
     written by the deploy on every job and empty on a job the catalog chose no
     image for (a repository-built image, a checkout: clone or shared job —
     D1371). It is the deploy's own statement of where the image came from, and
     the image itself cannot be asked: a catalog entry built from a Dockerfile
     is indistinguishable from a repository's own derived image."""
-    return env_of(job, "FUGARO_IMAGE_ENTRY")
+    return env_of(job, "FUGARO_IMAGE_NAME")
 
 
 def jobs(path, repo):
@@ -399,7 +399,7 @@ def jobs(path, repo):
     `fugaro_repo` label is the repository's slug (`<readable>-<16 hex>`, which is
     what the installation writes) — the two spellings check 193 matches, and a
     reading that leaned on either alone would miss a job the other catches.
-    `entry` is the job's own FUGARO_IMAGE_ENTRY stamp, and `-` is a job the
+    `entry` is the job's own FUGARO_IMAGE_NAME stamp, and `-` is a job the
     catalog chose no image for."""
     doc = load(path)
     if not isinstance(doc, list):
@@ -735,7 +735,7 @@ step_jobs() {
   fi
   JOB_LINES=$(awk '{ printf "%s%s", (n++ ? "; " : ""), $0 }' "$SCRATCH/jobs.txt" | cut -c1-600)
   # Which entry a job's image came from is the deploy's own stamp on the job
-  # (FUGARO_IMAGE_ENTRY, written on every job and empty on one the catalog chose
+  # (FUGARO_IMAGE_NAME, written on every job and empty on one the catalog chose
   # no image for — D1371), and the stamp is what this row holds to the catalog.
   # The entry this check added is deliberately NOT what it looks for: a catalog
   # gives a job an image only through a workflow's `image_name:`, its `needs:`,
@@ -747,7 +747,7 @@ step_jobs() {
   # jobs is that each of them is left on an image the catalog describes.
   read_json "$SCRATCH/catalog.txt" catalog "$SCRATCH/entries.out"
   if [ "$(field "$SCRATCH/catalog.txt" read)" != yes ]; then
-    unmeasured job "the project's catalog could not be read after the add (the record row says why), so whether the entry a job's image came from is one the catalog holds could not be told: FUGARO_IMAGE_ENTRY is the deploy's stamp of the entry each job's image was deployed from, and a stamp with no catalog to hold it to settles nothing"
+    unmeasured job "the project's catalog could not be read after the add (the record row says why), so whether the entry a job's image came from is one the catalog holds could not be told: FUGARO_IMAGE_NAME is the deploy's stamp of the entry each job's image was deployed from, and a stamp with no catalog to hold it to settles nothing"
     return 0
   fi
   local line stamp chosen=0 stray=""
@@ -765,7 +765,7 @@ step_jobs() {
     fact job FAIL "a job of ${REPO_NAME} was deployed from the catalog entry ${stray}, and the project's catalog does NOT hold it: the redeploy left that job on an image no catalog describes. The jobs read: ${JOB_LINES}"
     return 0
   fi
-  fact job PASS "${chosen} of the ${JOB_COUNT} job(s) of ${REPO_NAME} carries the catalog's own stamp (FUGARO_IMAGE_ENTRY, the entry the deploy gave its image) and every stamp names an entry the project's catalog holds; the rest the catalog chose no image for and run the image this project builds for the repository itself (D1371, D1574). The jobs read: ${JOB_LINES}"
+  fact job PASS "${chosen} of the ${JOB_COUNT} job(s) of ${REPO_NAME} carries the catalog's own stamp (FUGARO_IMAGE_NAME, the entry the deploy gave its image) and every stamp names an entry the project's catalog holds; the rest the catalog chose no image for and run the image this project builds for the repository itself (D1371, D1574). The jobs read: ${JOB_LINES}"
 }
 
 step_registry() {
@@ -989,7 +989,7 @@ print_plan() {
   say "  [reads] ${FUGARO_BIN} image ls --json: whether the catalog already holds ${ENTRY} (a leftover is removed first, so running this check twice works)"
   say "  [writes] ${FUGARO_BIN} image add ${ENTRY} --dockerfile ${DOCKERFILE:-<owner/name:path>}: THE COMMAND THIS CHECK MEASURES. It BUILDS an image, REDEPLOYS the repository's jobs and PUBLISHES the catalog (D1561, D1574, D1577), under a ${DEADLINE}s deadline"
   say "  [reads] ${FUGARO_BIN} image ls --json: the digest the build recorded for ${ENTRY}"
-  say "  [reads] ${GCLOUD_BIN} run jobs list --project <gcp> --region <region> --format=json: the jobs of the checkout's repository, the image each runs and the catalog entry each image was deployed from (the job's own FUGARO_IMAGE_ENTRY stamp)"
+  say "  [reads] ${GCLOUD_BIN} run jobs list --project <gcp> --region <region> --format=json: the jobs of the checkout's repository, the image each runs and the catalog entry each image was deployed from (the job's own FUGARO_IMAGE_NAME stamp)"
   say "  [reads] ${FUGARO_BIN} image ls --json: the entries the catalog holds, which every one of those stamps is held to"
   say "  [reads] ${GCLOUD_BIN} artifacts docker images describe <the job's image>: the digest that image resolves to now"
   say "  [reads] ${FUGARO_BIN} apply --status --json: what is still owed, which must be nothing"
@@ -1086,7 +1086,7 @@ main() {
     fact entry INFO "planned: a real run reads fugaro image ls --json and removes an entry named ${ENTRY} it finds there (a leftover of an earlier attempt), so running the check twice works"
     fact add INFO "planned: a real run runs fugaro image add ${ENTRY} --dockerfile ${DOCKERFILE} under a ${DEADLINE}s deadline. This BUILDS an image, redeploys the repository's jobs and publishes the catalog"
     fact record INFO "planned: a real run reads the digest the build recorded for ${ENTRY} out of fugaro image ls --json"
-    fact job INFO "planned: a real run reads gcloud run jobs list and holds every job of the checkout's repository to the catalog: each job carries the deploy's stamp of the entry its image came from (FUGARO_IMAGE_ENTRY), and each stamp must name an entry the catalog holds"
+    fact job INFO "planned: a real run reads gcloud run jobs list and holds every job of the checkout's repository to the catalog: each job carries the deploy's stamp of the entry its image came from (FUGARO_IMAGE_NAME), and each stamp must name an entry the catalog holds"
     fact registry INFO "planned: a real run reads the digest the deployed image resolves to with gcloud artifacts docker images describe"
     fact digest INFO "planned: a real run holds the two digests to each other: the one the deployed image resolves to and the one the catalog records for the entry that job's image came from"
     fact status INFO "planned: a real run reads fugaro apply --status --json, which must owe nothing after the add"
