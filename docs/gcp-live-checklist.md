@@ -29603,3 +29603,72 @@ echo "Check 1200 ready"
 **Restore.** `rm -f /tmp/check1200.txt`. Nothing else was written.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1210: a service in a fenced verify starts as the run user (a repository whose catalog entry lists `postgres` in `services`, never `belong`; run by you; NOT RUN)
+
+**Check 1210** is [`docs/fixes-after-0-41-0/`](fixes-after-0-41-0/implementation-plan.md) task **T7**. It is **owner-run**, after the release and `fugaro update`, and **NOT RUN**.
+
+```bash
+# === Check 1210: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1210 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1210 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1210 stopped: never belong" >&2; exit 1; }
+echo "Check 1210 ready"
+```
+
+**Setup.** A repository whose catalog entry lists `postgres` in `services` and whose test command uses it.
+
+1. Launch a run on it: `fugaro run --repo <repo> <brief>`, then `fugaro watch`. **FACT:** the verify passes. **The failure is `initdb: cannot be run as root` in the run's log.**
+
+**Passes when:** step 1 passes. **Fails when:** it fails.
+
+**Restore.** Nothing was written.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1211: `fugaro watch` drops a declined Bitbucket pull request (the Bitbucket project you name, never `belong`; run by you; NOT RUN)
+
+**Check 1211** is [`docs/fixes-after-0-41-0/`](fixes-after-0-41-0/implementation-plan.md) tasks **T5** and **T6**. It is **owner-run**, after the release and `fugaro update`, and **NOT RUN**.
+
+```bash
+# === Check 1211: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1211 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1211 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1211 stopped: never belong" >&2; exit 1; }
+echo "Check 1211 ready"
+```
+
+**Setup.** A Bitbucket project with a pull request a run left ready.
+
+1. Decline that pull request in Bitbucket, then run `fugaro watch`. **FACT:** within a minute the pull request leaves "Ready for your review". **The failure is the declined pull request still listed after a minute.**
+
+**Passes when:** step 1 passes. **Fails when:** it fails.
+
+**Restore.** Nothing was written.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1212: the final verify reuses the agent's verify (a repository you name, never `belong`; run by you; NOT RUN)
+
+**Check 1212** is [`docs/fixes-after-0-41-0/`](fixes-after-0-41-0/implementation-plan.md) tasks **T3**, **T4** and **T9**. It is **owner-run**, after the release and `fugaro update`, and **NOT RUN**.
+
+```bash
+# === Check 1212: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+set -u
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1212 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1212 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro config show 2>&1 | grep -qi belong && { echo "Check 1212 stopped: never belong" >&2; exit 1; }
+echo "Check 1212 ready"
+```
+
+**Setup.** A run whose review finds nothing and whose agent ran `fugaro verify test` on the final commit.
+
+1. Launch it and open the pull request. **FACT:** the verify table ends with `reused verify N`, and the run's log shows no second suite. **The failure is a second full suite in the log, or no `reused verify` row.**
+
+**Passes when:** step 1 passes. **Fails when:** it fails.
+
+**Restore.** Nothing was written.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
