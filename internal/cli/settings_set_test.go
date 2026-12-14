@@ -3161,3 +3161,52 @@ func TestAgentSessionRefusedLayerProfileSecrets(t *testing.T) {
 		t.Errorf("the record names %v, and the rule that refused is the project layer's profiles one (%q)", recs[0].Rules, settingsProfilesRule)
 	}
 }
+
+// settingsListKeyRefusal runs a plain-value set on every list key, with extra
+// flags, and holds each refusal to the one sentence and the files untouched.
+func settingsListKeyRefusal(t *testing.T, extra ...string) {
+	t.Helper()
+	settingsWriteFixtures(t)
+	layerFile, err := localcfg.LayerFile(os.Getenv, "aurora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := []string{os.Getenv("FUGARO_CONFIG"), layerFile, "fugaro.yaml"}
+	read := func() [][]byte {
+		var out [][]byte
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, b)
+		}
+		return out
+	}
+	before := read()
+	for registry := range settingsHintListKeys {
+		key := registry
+		if strings.Contains(key, "*") {
+			key = writerProbeKey(key)
+		}
+		args := append([]string{"settings", "set", key, "x"}, extra...)
+		_, _, err := execute(t, args...)
+		want := key + " is a list: use --add <value> or --remove <value>"
+		if err == nil || err.Error() != want {
+			t.Errorf("%s: err = %v, want %q", key, err, want)
+		}
+		for i, b := range read() {
+			if string(b) != string(before[i]) {
+				t.Errorf("%s: %s changed", key, files[i])
+			}
+		}
+	}
+}
+
+func TestSettingsSetRefusesAPlainValueOnAListKey(t *testing.T) {
+	settingsListKeyRefusal(t)
+}
+
+func TestSettingsSetDryRunRefusesAPlainValueOnAListKey(t *testing.T) {
+	settingsListKeyRefusal(t, "--dry-run")
+}
