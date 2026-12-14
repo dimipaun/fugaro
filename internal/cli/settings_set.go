@@ -2947,6 +2947,9 @@ func runSettingsSet(cmd *cobra.Command, args []string, o settingsWriteOptions) e
 	if err != nil {
 		return err
 	}
+	if _, registry, _ := settingsWriteLookup(key); !list && !entry && settingsHintListKeys[registry] {
+		return userErr("%s is a list: use --add <value> or --remove <value>", key)
+	}
 	sel, lc, err := settingsAimedSelection(o)
 	if err != nil {
 		return err
