@@ -48,13 +48,15 @@
     "prediction": true,
     "paths": [
      "internal/credsvc/pool.go",
+     "internal/credsvc/chain.go",
+     "internal/credsvc/server.go",
      "internal/credsvc/pool_test.go"
     ]
    }
   },
   {
-   "id": "B0",
-   "title": "one reader of the bundle's names outside an update",
+   "id": "H1",
+   "title": "the bundle read refuses under http2debug",
    "run": null,
    "version": null,
    "tier": "small",
@@ -63,14 +65,13 @@
     "prediction": true,
     "paths": [
      "internal/cli/init_credentials.go",
-     "internal/cli/creds_bundle_names.go",
-     "internal/cli/creds_bundle_names_test.go"
+     "internal/cli/init_credentials_test.go"
     ]
    }
   },
   {
    "id": "R1",
-   "title": "accounts ls and accounts pool ls show an account not in the bundle",
+   "title": "accounts ls shows an account not in the bundle",
    "run": null,
    "version": null,
    "tier": "small",
@@ -79,9 +80,23 @@
     "prediction": true,
     "paths": [
      "internal/cli/accounts.go",
+     "internal/cli/accounts_test.go"
+    ]
+   }
+  },
+  {
+   "id": "R2",
+   "title": "accounts pool ls --json shows a member not in the bundle",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
      "internal/cli/accounts_pool.go",
+     "internal/routing/pools.go",
      "schemas/accounts-pool-ls.schema.json",
-     "internal/cli/accounts_test.go",
      "internal/cli/accounts_pool_test.go"
     ]
    }
@@ -97,6 +112,7 @@
     "prediction": true,
     "paths": [
      "internal/cli/doctor.go",
+     "internal/cli/doctor_render.go",
      "internal/cli/doctor_account_bundle.go",
      "internal/cli/doctor_account_bundle_test.go"
     ]
@@ -104,7 +120,7 @@
   },
   {
    "id": "P1",
-   "title": "credentialsBundleServes judges accounts, and so does repos status",
+   "title": "repos status says the service does not serve a repository whose account is absent",
    "run": null,
    "version": null,
    "tier": "small",
@@ -112,29 +128,47 @@
    "footprint": {
     "prediction": true,
     "paths": [
-     "internal/cli/init_credentials.go",
      "internal/cli/project_status.go",
-     "internal/cli/init_credentials_test.go",
      "internal/cli/project_status_test.go"
+    ]
+   }
+  },
+  {
+   "id": "K1",
+   "title": "SECURITY.md names the new readers",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "SECURITY.md",
+     "website/content/security.md"
     ]
    }
   }
  ],
  "edges": [
   {
-   "task": "R1",
-   "needs": "B0",
-   "reason": "it calls B0's reader; a contract would be nearly all of B0"
+   "task": "K1",
+   "needs": "A1",
+   "reason": "the security text describes its behaviour"
   },
   {
-   "task": "D1",
-   "needs": "B0",
-   "reason": "it calls B0's reader; a contract would be nearly all of B0"
+   "task": "K1",
+   "needs": "H1",
+   "reason": "the security text describes its behaviour"
   },
   {
-   "task": "P1",
-   "needs": "B0",
-   "reason": "one file, init_credentials.go"
+   "task": "K1",
+   "needs": "R1",
+   "reason": "the security text describes its behaviour"
+  },
+  {
+   "task": "K1",
+   "needs": "D1",
+   "reason": "the security text describes its behaviour"
   }
  ],
  "decoupling": [],
