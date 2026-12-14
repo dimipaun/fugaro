@@ -42,7 +42,7 @@ The spec is four independent bug fixes, each with its own test. They make one ca
 
 | # | Question | Answer (2026-12-14) |
 | --- | --- | --- |
-| D4170 | #5496: how does a repository with no `.fugaro/recipes/` stay read? | **Confirm absence.** When the recipes listing fails with anything but a 404, list the root one level deep, then `.fugaro/`. If `recipes` is not there, the repository has no recipes. If the confirmation also fails, the original failure stands. Works whatever the status is; one extra read, only on failure. |
+| D4170 | #5496: how does a repository with no `.fugaro/recipes/` stay read? | **Confirm absence.** When the recipes listing fails with anything but a 404, list the root one level deep, then `.fugaro/`. The same confirmation covers the other directory the update reads, `docs/backlog/` (found in review round 3). If `recipes` is not there, the repository has no recipes. If the confirmation also fails, the original failure stands. Works whatever the status is; one extra read, only on failure. |
 | D4171 | #5499: which calls accept a cursor for `page`? | **Every call that allows `page`**: one rule, a bounded token of `[A-Za-z0-9_-]`, up to 64 characters. Digits still fit. `pagelen` and `max_depth` stay digits. |
 | D4172 | #5497: also fix `sharedTree`? | **Fix both** (2026-12-14). **Amended after review:** `sharedTree` has no caller (F9), so there is nothing to fix there. T4 fixes the update warning alone. Removing the dead function is a cleanup outside this brief. The intent (no read of `origin/main` on a `master` repository) is kept. Owner confirmed the amendment 2026-12-14. |
 | D4173 | How does an unread repository's reason fit the line? | **Shorten at the source.** For an HTTP failure, the reason is what failed plus `HTTP <status>: <the host's message>`, with no echoed method or URL (the line already names the repository). The 200-rune cap stays. |
@@ -51,6 +51,7 @@ Every answer is the recommendation. Each one was given in this conversation, whi
 
 ## Considered and declined
 
+- **Printing the credentials service's `message`** in a short reason (D4173). `WireError`'s rule is that a caller prints the class, never the message. T3 prints the class.
 - **Shortening the layerless profile message** (`layerlessProblems`, `internal/config/resolve.go`). After F1's fix it prints only for a project that publishes no layer. There, the cut still leaves the cause readable ("names profile X, but profiles come from the project layer"). `fugaro validate` uses the same text, so it stays.
 
 ## Open tensions and open items

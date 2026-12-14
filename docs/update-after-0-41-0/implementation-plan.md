@@ -11,6 +11,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
 ## Conventions
 
 - `CLAUDE.md` and `.claude/rules/tests.md`. A new or changed test file in `internal/cli` carries its `//fugaro:labels` (`docs/test-labels/map.json` opts the package in).
+- A test name the plan gives that is not in the code today is a new test.
 - Hermetic tests only: `internal/gcpfake`, `internal/testutil`, `t.TempDir()`, and an `httptest` server standing in for Bitbucket and the proxy. No secret-shaped literal.
 - Messages are one short line, under about 140 characters, with no decision number or internal name.
 - **Always:** run the named tests, plus `go build ./... && gofmt -l . && go vet ./...`. **Ask first:** a change to a wire field or to stage order. **Never:** a new bucket read in `update --check` (F3), a `.github/workflows` edit, or a live cloud call by an agent.
@@ -63,12 +64,13 @@ Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
 - Acceptance:
   - When the recipes listing fails with an error `absent` does not match, and the provider is a `gitprov.DirLister`, the reader lists the root at the same commit. If there is no `.fugaro` directory, or `.fugaro` holds no `recipes` directory, the repository is read with no recipes (D4170).
   - If either confirming listing fails, the repository is unread with the original failure.
-  - `failed` writes an `httpjson.StatusError` as `<what>: HTTP <status>: <message>`, with no method, URL or wrapping chain. `<message>` is the body's `error.message` when the body is Bitbucket's or the proxy's JSON error, and the body as is otherwise. Any other error is written as before (D4173).
+  - An extra directory path (`docs/backlog/`, through `readExtra`) is confirmed the same way: listed from its parent when its own listing fails with anything but a 404.
+  - `failed` writes an `httpjson.StatusError` as `<what>: HTTP <status>: <message>`, with no method, URL or wrapping chain. `<message>` is Bitbucket's `error.message` for Bitbucket's JSON error, and the refusal class (`error`, e.g. `request_refused`) for the credentials service's `WireError`, whose `message` is for the operator's log and is never printed (`internal/credsvc/wire.go`). Any other body is printed as is. Any other error is written as before (D4173).
   - `enrolledReads` forwards `Entries` when the wrapped provider has it, with the same refusal translation as its other reads (F7).
 - Files: `internal/repofiles/reader.go`, `internal/repofiles/reader_test.go`, `internal/cli/update_repos_read.go`, `internal/cli/update_repos_read_cause_test.go`.
 - Interfaces: consumes `gitprov.DirLister` (T2).
-- Tests: `TestReadConfirmsNoRecipesFolder`, `TestReadKeepsTheFailureWhenTheRecipesFolderExists`, `TestReadKeepsTheFailureWhenTheConfirmationFails`, `TestFailedWritesTheStatusNotTheRequest`, `TestEnrolledReadsForwardsEntries`.
-- Command: `go test ./internal/repofiles/ ./internal/cli/ -run 'TestReadConfirmsNoRecipesFolder|TestReadKeepsTheFailure|TestFailedWritesTheStatusNotTheRequest|TestEnrolledReadsForwardsEntries' -count=1`
+- Tests: `TestReadConfirmsNoRecipesFolder`, `TestReadConfirmsNoBacklogFolder`, `TestReadKeepsTheFailureWhenTheRecipesFolderExists`, `TestReadKeepsTheFailureWhenTheConfirmationFails`, `TestFailedWritesTheStatusNotTheRequest`, `TestEnrolledReadsForwardsEntries`.
+- Command: `go test ./internal/repofiles/ ./internal/cli/ -run 'TestReadConfirmsNo|TestReadKeepsTheFailure|TestFailedWritesTheStatusNotTheRequest|TestEnrolledReadsForwardsEntries' -count=1`
 - Red step: `TestReadConfirmsNoRecipesFolder` fails on main: a fake whose recipes listing answers 400 leaves the repository unread.
 - Depends on: T2 (the interface it calls); T1 (both write `internal/cli/update_repos_read.go`).
 - Commit: `fix(update): a repository with no recipes folder is read, and a failed read names its status`
@@ -79,7 +81,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
 #### T4: the origin check uses the effective base branch
 - Acceptance:
   - In `fugaro update` from a checkout whose base branch is set by the project (`base_branch: master`) or by `repos.<r>.base_branch`, the origin `fugaro.yaml` check fetches that branch and prints no warning when its `project:` matches (F8).
-  - It resolves through `config.EffectiveBaseBranch`: the file's own `git.base_branch` only when `fileSetsBaseBranch(rf)` says the file writes it, then `lc.Repos[<repo>].BaseBranch`, then the project's base branch as `cloudEnv.projectBaseBranch` reads it (the config's own, else the published policy's), then `main`.
+  - It resolves through `config.EffectiveBaseBranch`: the file's own `git.base_branch` only when `fileSetsBaseBranch(rf)` (a `*bool`) says the file writes it, then the repository's local entry looked up through `lc.RepoFor` (the key may be spelled differently from the repository's name), then the project's base branch as `cloudEnv.projectBaseBranch` reads it (the config's own, else the published policy's), then `main`.
 - Files: `internal/cli/init.go`, `internal/cli/update_base_branch_test.go` (new).
 - Interfaces: `config.EffectiveBaseBranch`, with `fileSetsBaseBranch(rf)` (already in scope in `repoEngine`).
 - Tests: `TestUpdateOriginCheckUsesTheProjectBaseBranch`, `TestUpdateOriginCheckUsesTheRepoBaseBranch`.
@@ -100,7 +102,7 @@ Builds `spec.md` as amended by `reconciliation.md`, for a 0.41.x patch release.
 - Files: `internal/gitproxy/rules.go`, `internal/gitproxy/rules_test.go`.
 - Interfaces: none changed.
 - Tests: `TestClassifySrcListingCursorPage`, `TestValidParamPageCursor`, `TestClassifyListingKeepsTheRealRefusal`, `TestClassifyRefusesTrailingSlashElsewhere` (extended to assert each reason), and `TestRulesRESTAllowList` (its `page=next` case rewritten).
-- Command: `go test ./internal/gitproxy/ -run 'TestClassifySrcListingCursorPage|TestValidParamPageCursor|TestClassifyListingKeepsTheRealRefusal|TestClassifyRefusesTrailingSlashElsewhere|TestRulesRESTAllowList' -count=1`
+- Command: `go test ./internal/gitproxy/ -count=1` (the whole package is fast, and `TestRulesPathTricks`, `TestClassifyRefusesEmptyInnerSegment` and `TestClassifySrcListingTrailingSlash` also pin trailing-slash reasons).
 - Red step: `TestClassifySrcListingCursorPage` fails on main with `path_malformed`.
 - Depends on: none.
 - Commit: `fix(gitproxy): carry Bitbucket's page cursor and keep a listing's real refusal`
@@ -148,7 +150,7 @@ Block: Checks 1200–1209 (1200 used).
 
 **Check 1200** (owner-run, after the 0.41.x release, `brew upgrade` and one `fugaro update`): run `fugaro update` from the checkout whose base branch is `master`. Expect: the secrets and checkout stages read every enrolled repository (no "unread"), and no "couldn't check origin/main" warning.
 
-The #5499 image build is Check 1141 (a Bitbucket catalog entry over 100 context entries), still owed. It is expected to pass once T5 is deployed, so the plan adds no check of its own for it.
+The #5499 image build is Check 1141 (a Bitbucket catalog entry over 100 context entries), owed under update-after-0-39-0's row in `docs/status.md`. It is expected to pass once T5 is deployed, so the plan adds no check of its own for it.
 
 ## After-deploy steps
 
