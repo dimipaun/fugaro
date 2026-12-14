@@ -6,23 +6,24 @@ A craft's model half was written, validated and shown in 0.24.0 and was not yet 
 
 **A change here reaches five tasks.** A rung added, removed or reordered, the write's destination moved, or the map amended is a change to MC12, MC13, MC14, MC15 and MC16 (the plan's contract-change paragraph): each is reached by a follow-up run on its own pull request that names `internal/craft/model.go` by path and never pastes its text, and no other task writes that file.
 
-## The rungs (D1660)
+## The rungs (D1660, D4125)
 
-A stage's model is chosen by five rungs, most specific first:
+A stage's model is chosen by six rungs, most specific first:
 
 | Rung | Key | Who answers it |
 | --- | --- | --- |
 | 1 | `task.grade` | the run, for one task |
-| 2 | `agent.levels.l1/l2/l3.model` | the run, for the level the stage runs |
-| 3 | `agent.crafts.<craft>.model` | `craft.ModelFor` — this package |
-| 4 | `agent.models.<role>` | the run, for the role the stage's slot pins (`config.StageRole`) |
-| 5 | `agent.model` | the run |
+| 2 | `engine.<craft>` | the engine the run resolved — the project layer's named block, published on the policy node |
+| 3 | `agent.levels.l1/l2/l3.model` | the run, for the level the stage runs |
+| 4 | `agent.crafts.<craft>.model` | `craft.ModelFor` — this package |
+| 5 | `agent.models.<role>` | the run, for the role the stage's slot pins (`config.StageRole`) |
+| 6 | `agent.model` | the run |
 
-Each rung is a narrower statement by the same person about fewer stages, and a narrower statement wins: a craft is a standing choice about a set of stages, so it may not overrule the grade one task carries or the model one review level names (D1660).
+Each rung is a narrower statement by the same person about fewer stages, and a narrower statement wins: a craft is a standing choice about a set of stages, so it may not overrule the grade one task carries, the engine the run resolved, or the model one review level names (D1660). The engine's rung sits just below the grade and above a level's own model (D4125): a resolved engine beats every project model key, and only the escalation ladder's grade beats it.
 
 **What a caller may rely on.** `craft.ModelRungs()` is that order, most specific first, and it is the contract's own list: a reader that has to name the rung a value came from reads it there instead of spelling the keys a second time (`TestTheRungOrderIsTheContracts`).
 
-**What it may not.** `craft.ModelFor(crafts, stage)` answers **rung 3 alone**: the model the stage's craft resolved to, and the craft the stage belongs to. It never falls back to rung 4 or rung 5 — a craft no layer gives a model answers `""`, because a fallback answered here would hide that nothing was written — and it reads rungs 1 and 2 nowhere. `crafts` is the resolver's own answer (`craft.Resolve` over the caller's layers): the layers are the caller's — a run's `craftLayers`, the launcher's own — and a package that assembled its own would be a second copy of them. (The plan writes the signature as `ModelFor(stage string)`; the resolution is a parameter for that reason.)
+**What it may not.** `craft.ModelFor(crafts, stage)` answers **rung 4 alone**: the model the stage's craft resolved to, and the craft the stage belongs to. It never falls back to rung 5 or rung 6 — a craft no layer gives a model answers `""`, because a fallback answered here would hide that nothing was written — and it reads rungs 1, 2 and 3 nowhere. `crafts` is the resolver's own answer (`craft.Resolve` over the caller's layers): the layers are the caller's — a run's `craftLayers`, the launcher's own — and a package that assembled its own would be a second copy of them. (The plan writes the signature as `ModelFor(stage string)`; the resolution is a parameter for that reason.)
 
 ## The map (D1663, F13)
 
@@ -48,7 +49,9 @@ A resolved model reaches a run by being **written into the slot the run already 
 | `senior-review` | `Agent.Models.Reviewer`, and `Agent.Levels.L2.Model` where the level wrote none |
 | `security-review` | `Agent.Levels.L3.Model`, where the level wrote none |
 
-**Where it runs is part of the contract:** in `resolvePolicy` (`internal/runner/policy.go`), **first among the three that rewrite a model** — before `applyGrade` and before `applyRouting`. A craft's model written after the routing switch would be a model the switch never judged, which is the reason `applyGrade`'s own comment gives for its place, and one written after the level pins would land on top of a model the routing had already resolved for that level rather than under it. "Where the level wrote none" is the same rule from the other side: rung 2 is above the craft's rung, so a level that named a model keeps it.
+**Where it runs is part of the contract:** in `resolvePolicy` (`internal/runner/policy.go`), **first among the rewrites of a model** — after the engine (rung 2) has resolved and before `applyGrade` and before `applyRouting`. A craft's model written after the routing switch would be a model the switch never judged, which is the reason `applyGrade`'s own comment gives for its place, and one written after the level pins would land on top of a model the routing had already resolved for that level rather than under it. "Where the level wrote none" is the same rule from the other side: rung 3 is above the craft's rung, so a level that named a model keeps it.
+
+**The engine (rung 2) writes the same slots, and one of them differently.** It is the narrowest craft layer, so its role models are written here with the crafts' — the engine's coder into `Agent.Models.Coder` and its senior-review into `Agent.Models.Reviewer` — and the levels are settled after that write (`craftLevelsRunning`, because `FirstLineOn` reads the role models). Its level models are written by a second call (`WriteEngineLevels`, `internal/runner/engine.go`), because a craft yields to a level's own model and the engine does not: the engine overwrites the running levels' models, which `WriteCraftLevels` cannot do since it skips a level that wrote one (D4125, D4136).
 
 The senior-review craft's model lands on the reviewer slot because level 1's review does not use it: `reviewStages` gives level 1 the coder's slot and level 2 the reviewer's, and the security-review craft, which follows the senior review (`config.CraftParent`), resolves to the senior's model when it names none — so the write is a no-op for the craft that inherits and a real one for the craft that does not.
 
