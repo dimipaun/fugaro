@@ -175,6 +175,20 @@ func (p *copyPlan) accountWrites() []copyAccountRow {
 	return out
 }
 
+// accountsAbsent is whether any account this run read had no version to copy —
+// a container that is not there, one whose newest version is disabled, and one
+// holding no payload (F12). It is what keeps the check from answering Done over
+// an account nothing was copied for: Done is the loop's reason never to call
+// Apply, and Apply is where warnAbsent names the account (R4).
+func (p *copyPlan) accountsAbsent() bool {
+	for _, row := range p.accounts {
+		if row.state == copyAbsent {
+			return true
+		}
+	}
+	return false
+}
+
 // accountsClause counts the accounts this run found already in the bundle, for
 // the idle line: a run whose keys are all in place says so about the accounts it
 // checked too, rather than leaving a person to wonder whether they were looked

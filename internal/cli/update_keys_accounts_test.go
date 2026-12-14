@@ -306,6 +306,77 @@ func TestCopyAccountTokenDisabledLatestIsAbsent(t *testing.T) {
 	}
 }
 
+// TestCopyAccountTokenAbsentIsCheckedNotDone: an installation with nothing to
+// write is idle, and Done is the loop's reason never to call Apply — which is
+// where an account the run found no token for is named. The check therefore
+// answers a write-to-be, and Apply prints the one warning and then reports no
+// changes (D4150, R4). An account whose container holds no version at all is
+// the state the owner's own installation is in before they store the token.
+func TestCopyAccountTokenAbsentIsCheckedNotDone(t *testing.T) {
+	h := newCopyRig(t, copyBundleSeed(t), credsValue(t, "checked"))
+	withCopySources(t)
+	ac := accountCopyFor(t, "team-a")
+	withCopyAccountSources(t, ac)
+
+	status, err := h.check(t)
+	if err != nil {
+		t.Fatalf("the check of an installation whose only gap is an account failed: %v", err)
+	}
+	if status.State != initflow.Todo {
+		t.Errorf("the check answers %v for an account no container holds a token for, want a write-to-be: Done is why the loop never calls Apply, and the warning is printed there (R4): %s", status.State, status.Detail)
+	}
+
+	oc, out, err := h.apply(t)
+	if err != nil {
+		t.Fatalf("the apply of an installation whose only gap is an account failed: %v", err)
+	}
+	if oc.Changed {
+		t.Errorf("the apply reports a change over an account whose container holds no version: %+v", oc)
+	}
+	if !strings.HasPrefix(oc.Detail, "No changes: ") {
+		t.Errorf("the apply does not report no changes over a container that holds none: %q", oc.Detail)
+	}
+	if n := h.adds(); n != 0 {
+		t.Errorf("the apply added %d version(s) of the bundle, want none: nothing was copied", n)
+	}
+	warned := strings.Join(h.s.e.r.res.Warnings, "\n")
+	for _, want := range []string{ac.account, "not in the credentials bundle", "doctor"} {
+		if !strings.Contains(warned, want) {
+			t.Errorf("the apply does not say %q about the account it found nothing to copy for, which is the whole of what this run owes it (R4): %s", want, warned)
+		}
+	}
+	if !strings.Contains(out, ac.account) {
+		t.Errorf("the owner's own update printed nothing about the account it found no token for, and that warning is the whole of what they are told (R4): %q", out)
+	}
+}
+
+// TestCopyAccountTokenHeldIsDone is the other side of that boundary: an account
+// the bundle already holds an entry for leaves this run nothing to say about it,
+// so the check answers Done, the run stops there, and the container is not even
+// read.
+func TestCopyAccountTokenHeldIsDone(t *testing.T) {
+	held := credsValue(t, "held-done")
+	ac := accountCopyFor(t, "team-a")
+	h := newCopyRig(t, []byte(ac.entry+": "+held+"\n"), credsValue(t, "held-key"))
+	withCopySources(t)
+	withCopyAccountSources(t, ac)
+	h.sm.Seed(ac.container, nil, []byte(credsValue(t, "held-container")))
+
+	status, err := h.check(t)
+	if err != nil {
+		t.Fatalf("the check of an installation whose account entry the bundle holds failed: %v", err)
+	}
+	if status.State != initflow.Done {
+		t.Errorf("the check answers %v for an account the bundle already holds, want done: there is nothing this run could say about it: %s", status.State, status.Detail)
+	}
+	if !strings.Contains(status.Detail, "account token") {
+		t.Errorf("the line does not count the account the check found already in the bundle: %q", status.Detail)
+	}
+	if got := h.readCount(ac.container); got != 0 {
+		t.Errorf("the check read the account's container %d time(s), want none: the bundle's own entry decides first", got)
+	}
+}
+
 // TestCopyAccountTokenAgentSessionOneLine: a coding agent's session cannot see
 // the bundle (F11), so the copy says the one thing it knows about the accounts —
 // one line, never a per-account list (R6) — and reads nothing.

@@ -1840,7 +1840,14 @@ func (s *copyStage) Check(ctx context.Context) (initflow.Status, error) {
 	}
 	defer p.release()
 	if detail, ok := p.idle(); ok {
-		return initflow.Status{State: initflow.Done, Detail: detail}, nil
+		// An account this run found nothing to copy for is named by Apply's
+		// warning, and Done is the loop's reason never to call Apply: the
+		// check answers a write-to-be so the warning is printed, and Apply
+		// reports no changes once it has (D4150, R4).
+		if !p.accountsAbsent() {
+			return initflow.Status{State: initflow.Done, Detail: detail}, nil
+		}
+		return initflow.Status{State: initflow.Todo, Detail: detail}, nil
 	}
 	return initflow.Status{State: initflow.Todo, Detail: p.planDetail()}, nil
 }
