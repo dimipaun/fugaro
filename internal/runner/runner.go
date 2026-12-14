@@ -642,8 +642,12 @@ type run struct {
 	// today, and a second one would stop a listener whose run is over while
 	// a forward is still in flight.
 	forwardClosed bool
-	tail          *LogTail   // output of the first failed stage, for the draft PR
-	lock          *lock.Lock // the branch lock, while held
+	tail          *LogTail // output of the first failed stage, for the draft PR
+	// hintLogged makes the no-network hint a line the run's log carries once,
+	// however many of its report sites call logTail (finalize and a follow-up
+	// each do).
+	hintLogged bool
+	lock       *lock.Lock // the branch lock, while held
 	// owned is whether this execution owns result.json: it created the
 	// first record, or found one naming itself. Until then the record is
 	// only ever created if absent, never overwritten (design §4.7).
@@ -7517,6 +7521,81 @@ func (r *run) keepTail(stage string, stderr, transcript *logtail.Writer) {
 	}
 }
 
+// noNetworkSignals are the name-resolution and connection failures a fenced
+// verify's output shows when the fence's missing network is the cause
+// (fence-egress R6). "Could not transfer artifact" is deliberately absent: a
+// registry's 401 prints it, and a 401 is not a missing network.
+var noNetworkSignals = []string{
+	"Temporary failure in name resolution",
+	"UnknownHostException",
+	"ENOTFOUND",
+	"EAI_AGAIN",
+	"Could not resolve host",
+	"Network is unreachable",
+}
+
+// The no-network hint texts (fence-egress R6, H1). Each names the one fix the
+// run's own state leaves open, and none names the `warm` command, which does
+// not exist yet on main.
+const (
+	// hintNoList: the job's catalog entry declares no egress list, so a fenced
+	// command reaches nothing.
+	hintNoList = "Fenced commands have no network: list the registry under the image's catalog egress."
+	// hintNoEntry: the job has no catalog entry, so there is no list to add the
+	// registry to.
+	hintNoEntry = "Fenced commands have no network: this job has no catalog entry to list a registry under."
+	// hintWithList: the entry declares a list, and the failing host is not on it.
+	hintWithList = "Fenced commands reach only the image's catalog egress hosts: add the missing one there."
+	// hintAddressRefused: a listed host resolved into a blocked address, so
+	// adding it again would not help.
+	hintAddressRefused = "A catalog egress host resolved to a blocked address: point it at a routable one."
+)
+
+// noNetworkHint is the line a fenced verify failure's tail carries when it
+// looks like the fence's missing network (fence-egress R6, H1): "" for a
+// local run, an ordinary failure, or a tail matching none of noNetworkSignals.
+// Its text is chosen by whether the job has a catalog entry and an egress list,
+// and whether the run's listener refused a listed host by address (D4065).
+func (r *run) noNetworkHint(tail *LogTail) string {
+	if tail == nil || !r.isolated() || !tailLooksLikeNoNetwork(tail.Lines) {
+		return ""
+	}
+	if len(r.egressList) > 0 {
+		if r.egress != nil && r.egress.refusedListedAddress() {
+			return hintAddressRefused
+		}
+		return hintWithList
+	}
+	if r.egressEntry() == "" {
+		return hintNoEntry
+	}
+	return hintNoList
+}
+
+// tailLooksLikeNoNetwork reports whether any tail line carries one of
+// noNetworkSignals.
+func tailLooksLikeNoNetwork(lines []string) bool {
+	for _, l := range lines {
+		for _, s := range noNetworkSignals {
+			if strings.Contains(l, s) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// logHintOnce writes the no-network hint to the run's log one time, however
+// many of the run's report sites call logTail (finalize and a follow-up each
+// do).
+func (r *run) logHintOnce(hint string) {
+	if r.hintLogged {
+		return
+	}
+	r.hintLogged = true
+	r.d.Log.Warn(hint)
+}
+
 // logTail picks the log tail a draft PR carries: the failing stage's
 // output if a stage failed, otherwise the output of the last verify run if
 // that run failed. A ready PR carries none.
@@ -7554,7 +7633,12 @@ func (r *run) logTail(ready bool, records []verify.Record) *LogTail {
 		for j, l := range lines {
 			lines[j] = logtail.Clip(l, logtail.DefaultLineBytes)
 		}
-		return &LogTail{Source: fmt.Sprintf("fugaro verify %s #%d", last.Kind, last.N), Lines: lines}
+		tail := &LogTail{Source: fmt.Sprintf("fugaro verify %s #%d", last.Kind, last.N), Lines: lines}
+		if hint := r.noNetworkHint(tail); hint != "" {
+			tail.Hint = hint
+			r.logHintOnce(hint)
+		}
+		return tail
 	}
 	return nil
 }

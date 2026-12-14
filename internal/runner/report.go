@@ -22,6 +22,11 @@ import (
 type LogTail struct {
 	Source string   // what the lines are from, such as "stage implement-1, stderr"
 	Lines  []string // already redacted
+	// Hint is one line the report shows above the code block and the run logs
+	// once: why a fenced verify failure looks like no network, and what to do
+	// about it (fence-egress R6, H1). "" for every ordinary failure, which is
+	// every tail the runner sets without a no-network reading.
+	Hint string
 }
 
 // FollowUpSection is what a follow-up's report says about the pull
@@ -183,7 +188,11 @@ func reportWithMessages(rec *runstore.Record, location string, tail *LogTail, fu
 	if tail != nil && len(tail.Lines) > 0 {
 		text := strings.Join(tail.Lines, "\n")
 		f := fence(text)
-		fmt.Fprintf(&b, "**Log tail** (%s):\n\n%stext\n%s\n%s\n\n", tail.Source, f, text, f)
+		fmt.Fprintf(&b, "**Log tail** (%s):\n\n", tail.Source)
+		if tail.Hint != "" {
+			fmt.Fprintf(&b, "%s\n\n", tail.Hint)
+		}
+		fmt.Fprintf(&b, "%stext\n%s\n%s\n\n", f, text, f)
 	}
 	fmt.Fprintf(&b, "Transcripts and verify records: `%s` in the runs bucket.\n", location)
 	b.WriteString("\n" + gitprov.ReportMarker(rec.RunID) + "\n")
