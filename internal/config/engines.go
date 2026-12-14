@@ -1,6 +1,13 @@
 package config
 
-import "github.com/dimipaun/fugaro/internal/rigor"
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/dimipaun/fugaro/internal/rigor"
+)
 
 // The engines catalog (docs/engines/spec.md as amended by its reconciliation,
 // D4120): a named block of crafts each set to an exact model ID, defined once
@@ -61,11 +68,102 @@ type LayerEngine struct {
 	// Repos is the engine one repository of the project runs, by the
 	// "owner/name" a run's own Repo carries — the spelling rigor.repos and a
 	// rigor area's members use, so the resolver's answer needs no translation.
-	Repos map[string]string `yaml:"repos,omitempty" json:"repos,omitempty"`
+	Repos EngineRepos `yaml:"repos,omitempty" json:"repos,omitempty"`
 	// Areas are the project's own path rules, in the shape defaults.rigor.areas
 	// has (LD4): one engine for a named part of the project, matched by
 	// repository-relative paths.
 	Areas []EngineArea `yaml:"areas,omitempty" json:"areas,omitempty"`
+}
+
+// EngineRepos is defaults.engine.repos: the engine one repository of the
+// project runs, by the "owner/name" a run's own Repo carries.
+//
+// A map type of its own rather than map[string]string for the published node's
+// sake. A repository name carries a "/", which RTDB refuses in a key: the write
+// of the whole node is rejected with a 400 and nothing is stored, so an engine
+// whose project picks one for a repository could not be published at all. The
+// node therefore holds the map under escRepoKey(name), as it holds a model ID
+// under model_prices and a repository under image_map.
+//
+// The escape lives in the two JSON methods rather than in a step a writer has
+// to remember: every JSON form of a LayerEngine is then a document RTDB
+// accepts, and the two directions cannot drift apart. A layer file is YAML,
+// which these methods do not touch — a person writes and reads
+// `repos: {acme/app: large}` there as the doc shows.
+type EngineRepos map[string]string
+
+// MarshalJSON writes the map with every repository name escaped for an RTDB key.
+func (r EngineRepos) MarshalJSON() ([]byte, error) {
+	out := make(map[string]string, len(r))
+	for repo, name := range r {
+		out[escRepoKey(repo)] = name
+	}
+	return json.Marshal(out)
+}
+
+// UnmarshalJSON reads it back: a key this package wrote is unescaped to the
+// repository name, and one carrying no escape is taken as it stands, so a node
+// written by hand with a real repository name in it is read as that.
+func (r *EngineRepos) UnmarshalJSON(data []byte) error {
+	var raw map[string]string
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	if raw == nil {
+		*r = nil
+		return nil
+	}
+	out := make(EngineRepos, len(raw))
+	for key, name := range raw {
+		repo, err := unescRepoKey(key)
+		if err != nil {
+			return err
+		}
+		out[repo] = name
+	}
+	*r = out
+	return nil
+}
+
+// escRepoKey escapes one key for RTDB: RTDB forbids . $ # [ ] / and ASCII
+// control characters in a key, each becomes %XX (uppercase hex), and % itself
+// is escaped so that no two inputs collide and unescRepoKey inverts escRepoKey.
+// It is byte-for-byte budget.Key (internal/budget/model.go) and
+// projectpolicy's escKey, neither of which can be imported here: budget imports
+// this package.
+func escRepoKey(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '%' || c == '.' || c == '$' || c == '#' || c == '[' || c == ']' || c == '/' || c < 0x20 || c == 0x7f {
+			fmt.Fprintf(&b, "%%%02X", c)
+			continue
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
+}
+
+// unescRepoKey inverts escRepoKey, reporting a key that ends in a truncated or
+// malformed escape rather than reading it as the bytes it holds.
+func unescRepoKey(s string) (string, error) {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '%' {
+			b.WriteByte(s[i])
+			continue
+		}
+		if i+3 > len(s) {
+			return "", fmt.Errorf("engine.repos: key %q ends in a truncated escape", s)
+		}
+		v, err := strconv.ParseUint(s[i+1:i+3], 16, 8)
+		if err != nil {
+			return "", fmt.Errorf("engine.repos: key %q has a bad escape %q", s, s[i:i+3])
+		}
+		b.WriteByte(byte(v))
+		i += 2
+	}
+	return b.String(), nil
 }
 
 // EngineArea is one area rule of defaults.engine: a name, what the rule is

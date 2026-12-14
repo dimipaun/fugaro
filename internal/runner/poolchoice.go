@@ -82,6 +82,10 @@ type poolChoice struct {
 	// once. An access is resolved from the run's own file and the owner's
 	// published node, and neither changes under a run.
 	crafts map[string]craft.Effective
+	// eng is the engine this run resolved (engine.go), computed once and
+	// read here for the layer its models resolve from: the engine is the
+	// narrowest craft layer, and the crafts below answer whatever it leaves.
+	eng engineRead
 }
 
 // The two reasons a member is skipped rather than refused. They are sentences
@@ -161,12 +165,22 @@ func (r *run) subscriptionSpread(ctx context.Context) bool {
 // (config.Config has no such key), which is D1628's direction of tightness
 // holding by construction in a run rather than by a check here.
 //
-// A craft's MODEL is not resolved here: this walk asks which credential or
-// pool a stage's calls go out on, and the model a stage runs is still the
-// ladder's (r.stageModel). The node's crafts carry a model half too, and
-// moving the run onto it is the migration MC4 ships, not this.
-func craftLayers(cfg *config.Config, p *projectpolicy.Policy, found bool) []craft.Layer {
-	layers := []craft.Layer{{Name: craft.SourceRepo, Crafts: cfg.Agent.Crafts}}
+// The engine, when the run resolved one, is the narrowest layer of all: its
+// models beat every project model key (D4125), so a run that resolved an engine
+// resolves its crafts from the engine first and falls to the layers below only
+// for the crafts and halves the engine leaves. The node's crafts carry a model
+// half too, and a run that resolved no engine reads them exactly as before.
+//
+// A craft's MODEL is resolved here and not only the access, because the two are
+// one answer (craft.Resolve): the model a stage runs is still the ladder's
+// (r.stageModel), and the crafts' write (applyCrafts) is what puts this
+// resolution into the slot the ladder reads.
+func craftLayers(cfg *config.Config, p *projectpolicy.Policy, found bool, eng craft.Layer) []craft.Layer {
+	layers := make([]craft.Layer, 0, 3)
+	if eng.Name != "" {
+		layers = append(layers, eng)
+	}
+	layers = append(layers, craft.Layer{Name: craft.SourceRepo, Crafts: cfg.Agent.Crafts})
 	if !found || p == nil {
 		return layers
 	}
@@ -182,7 +196,8 @@ func craftLayers(cfg *config.Config, p *projectpolicy.Policy, found bool) []craf
 // the path a problem about an access is reported at (craft.Layer.KeyPrefix).
 const craftNodeKeyPrefix = "crafts"
 
-// stageCrafts is the resolver's answer for this run's crafts, computed once. A
+// stageCrafts is the resolver's answer for this run's crafts, computed once,
+// with the engine this run resolved as the narrowest layer (craftLayers). A
 // node this run cannot read is no crafts at all, and every craft then answers
 // the project's default credential — which is what a run does today, and the
 // reason a pool changes nothing in an installation that publishes none.
@@ -192,7 +207,8 @@ func (r *run) stageCrafts(ctx context.Context) map[string]craft.Effective {
 		return c.crafts
 	}
 	p, found, _ := r.projectPolicy(ctx)
-	eff, _ := craft.Resolve(craftLayers(r.cfg, p, found), r.subscriptionSpread(ctx))
+	res, eng, _ := r.resolveEngine(ctx)
+	eff, _ := craft.Resolve(craftLayers(r.cfg, p, found, engineLayer(res, eng)), r.subscriptionSpread(ctx))
 	c.crafts = eff
 	return eff
 }
