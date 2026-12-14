@@ -233,6 +233,16 @@ func (r *initRun) readCredentialsBundle(ctx context.Context, lc *localcfg.Config
 		r.warn(fmt.Sprintf("the credentials service's bundle was not read (%s is set, so this process is a Fugaro run's) and the switch's record is left as this machine last wrote it: the bundle holds every model credential the service issues, and a person's own %s reads it", m, selfCommand()))
 		return nil, false
 	}
+	// GODEBUG=http2debug is the leak every command of this repository that opens
+	// the cloud refuses (refuseHTTP2Debug): Go then prints the HTTP/2 requests
+	// this read makes — the operator's own bearer token, and at 2 the frames that
+	// carry the bundle's values — to stderr. It is a fact about the process, like
+	// the two markers above, and it belongs here rather than at each caller
+	// because the doctor read (D1) comes in through this one function alone.
+	if err := refuseHTTP2Debug(os.Getenv); err != nil {
+		r.warn(fmt.Sprintf("the credentials service's bundle was not read (%s) and the switch's record is left as this machine last wrote it: the bundle holds every model credential the service issues, and a person's own %s reads it", oneLineCLI(err.Error()), selfCommand()))
+		return nil, false
+	}
 	if r.credsRead {
 		return r.credsNames, r.credsRecord
 	}
