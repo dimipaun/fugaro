@@ -176,12 +176,15 @@ func Entry(argv []string) int {
 	// repository that starts them itself then finds them already up rather
 	// than starting a second set nothing points at.
 	os.Setenv(servicesDirEnv, dir)
-	// Every fence, this one included when it keeps the network, runs the child
-	// as uid 0 of a fresh user namespace, so the passwd it inherits names
-	// /root for that uid while $HOME is the run's own. A passwd that cannot be
-	// bound must not fail the fence: one line, and the child runs with the
-	// passwd it has (F17).
-	if err := bindPasswdHome(dir); err != nil {
+	// The child and the services run as the run's own uid, in a user namespace
+	// nested in this one, so the passwd must name $HOME on that uid's line. A
+	// passwd that cannot be bound must not fail the fence: one line, and the
+	// child runs with the passwd it has (F17).
+	ids, err := realIDs()
+	if err != nil {
+		return fail(err)
+	}
+	if err := bindPasswdHome(dir, ids.uid); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	}
 	if !o.keepNetwork {
@@ -202,11 +205,11 @@ func Entry(argv []string) int {
 	}
 	if o.services != "" {
 		os.Setenv(servicesEnv, o.services)
-		if err := startServices(); err != nil {
+		if err := startServices(ids); err != nil {
 			return fail(err)
 		}
 	}
-	return runChild(o.child)
+	return runChild(o.child, ids)
 }
 
 // entryOptions is what the entry's own arguments carry: the fence's Options,
@@ -271,8 +274,9 @@ func parseEntry(argv []string) (entryOptions, error) {
 // command of the fence that needs the services then finds them on its own
 // loopback; one that does not is handed them all the same, which is what the
 // runner's bootstrap start did before the fence took its place.
-func startServices() error {
+func startServices(ids runIDs) error {
 	cmd := exec.Command("sh", "-c", servicesScript+" start")
+	cmd.SysProcAttr = nestedUser(ids)
 	cmd.Env = os.Environ()
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -287,7 +291,7 @@ func startServices() error {
 // As the namespace's init it also reaps every child the kernel reparents to it
 // — see waitChild — so a process group the runner kills leaves no zombies
 // behind for the namespace's whole life.
-func runChild(argv []string) int {
+func runChild(argv []string, ids runIDs) int {
 	path := argv[0]
 	if p, err := exec.LookPath(path); err == nil {
 		path = p
@@ -295,6 +299,7 @@ func runChild(argv []string) int {
 	cmd := exec.Command(path, argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = os.Environ()
+	cmd.SysProcAttr = nestedUser(ids)
 	if err := cmd.Start(); err != nil {
 		return fail(fmt.Errorf("fence: %w", err))
 	}

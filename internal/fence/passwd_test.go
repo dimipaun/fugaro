@@ -3,6 +3,7 @@ package fence
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ func TestRewritePasswdHome(t *testing.T) {
 	const data = "root:x:0:0:root:/root:/bin/bash\n" +
 		"daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n" +
 		"fugaro:x:1000:1000::/home/fugaro:/bin/sh\n"
-	got, err := rewritePasswdHome([]byte(data), "/home/fugaro")
+	got, err := rewritePasswdHome([]byte(data), 0, "/home/fugaro")
 	if err != nil {
 		t.Fatalf("rewritePasswdHome: %v", err)
 	}
@@ -27,7 +28,7 @@ func TestRewritePasswdHome(t *testing.T) {
 	// The uid is the third field, read as a whole: a uid 10 line is not uid 0,
 	// and a gecos holding a colon does not shift the home field.
 	const tricky = "one:x:10:10::/home/one:/bin/sh\nroot:x:0:0:root,,,:/root:/bin/bash\n"
-	got, err = rewritePasswdHome([]byte(tricky), "/run/home")
+	got, err = rewritePasswdHome([]byte(tricky), 0, "/run/home")
 	if err != nil {
 		t.Fatalf("rewritePasswdHome: %v", err)
 	}
@@ -37,8 +38,22 @@ func TestRewritePasswdHome(t *testing.T) {
 	}
 }
 
+// TestPasswdHomeIsOnTheRunUsersLine is F16: the home goes on the line of the
+// run's uid, and uid 0's line is left alone.
+func TestPasswdHomeIsOnTheRunUsersLine(t *testing.T) {
+	const data = "root:x:0:0:root:/root:/bin/bash\nfugaro:x:1000:1000::/home/old:/bin/sh\n"
+	got, err := rewritePasswdHome([]byte(data), 1000, "/home/fugaro")
+	if err != nil {
+		t.Fatalf("rewritePasswdHome: %v", err)
+	}
+	const want = "root:x:0:0:root:/root:/bin/bash\nfugaro:x:1000:1000::/home/fugaro:/bin/sh\n"
+	if string(got) != want {
+		t.Errorf("rewritePasswdHome = %q, want %q", got, want)
+	}
+}
+
 // TestRewritePasswdLeavesItAlone is F17: a home the passwd cannot carry, and a
-// file with no uid-0 line, are refused by name — the entry warns with it and
+// file with no line for the uid, are refused by name — the entry warns with it and
 // runs the child with the passwd it already has.
 func TestRewritePasswdLeavesItAlone(t *testing.T) {
 	const data = "root:x:0:0:root:/root:/bin/bash\n"
@@ -52,7 +67,7 @@ func TestRewritePasswdLeavesItAlone(t *testing.T) {
 		{"a newline", "/a\nb"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := rewritePasswdHome([]byte(data), tc.home)
+			got, err := rewritePasswdHome([]byte(data), 0, tc.home)
 			if err == nil {
 				t.Fatalf("rewritePasswdHome(%q) accepted a home a passwd line cannot carry: %q", tc.home, got)
 			}
@@ -61,9 +76,9 @@ func TestRewritePasswdLeavesItAlone(t *testing.T) {
 			}
 		})
 	}
-	got, err := rewritePasswdHome([]byte("daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"), "/home/fugaro")
+	got, err := rewritePasswdHome([]byte("daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"), 0, "/home/fugaro")
 	if err == nil || got != nil {
-		t.Errorf("rewritePasswdHome with no uid-0 line = %q, %v; want it refused", got, err)
+		t.Errorf("rewritePasswdHome with no line for the uid = %q, %v; want it refused", got, err)
 	}
 }
 
@@ -71,8 +86,8 @@ func TestRewritePasswdLeavesItAlone(t *testing.T) {
 // home it reads inside the fence to.
 const passwdLogEnv = "FUGARO_TEST_FENCE_PASSWD_LOG"
 
-// TestPasswdProbe is that child: it reads /etc/passwd, the file getent passwd 0
-// and every passwd reader consult, and writes the uid-0 line's home down.
+// TestPasswdProbe is that child: it reads /etc/passwd, the file getent passwd
+// and every passwd reader consult, and writes its own uid's home down.
 func TestPasswdProbe(t *testing.T) {
 	path := os.Getenv(passwdLogEnv)
 	if path == "" {
@@ -85,7 +100,7 @@ func TestPasswdProbe(t *testing.T) {
 	home := ""
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.SplitN(line, ":", 7)
-		if len(fields) >= 7 && fields[2] == "0" {
+		if len(fields) >= 7 && fields[2] == strconv.Itoa(os.Getuid()) {
 			home = fields[5]
 			break
 		}
@@ -96,11 +111,12 @@ func TestPasswdProbe(t *testing.T) {
 }
 
 // TestPasswdBindInFence is R4's measurement: under every fence the entry
-// starts, KeepNetwork included, the child reads $HOME as uid 0's home. The
+// starts, KeepNetwork included, the child reads $HOME as its own uid's home. The
 // last case is F17 at the entry: with $HOME unset the fence still runs the
 // child, warns once, and leaves the passwd it has.
 func TestPasswdBindInFence(t *testing.T) {
 	skipWithoutFence(t)
+	orig := passwdHomeOf(t, os.Getuid())
 	const home = "/home/fugaro"
 	for _, tc := range []struct {
 		name string
@@ -111,7 +127,7 @@ func TestPasswdBindInFence(t *testing.T) {
 	}{
 		{"the fence", Options{}, home, home, false},
 		{"a fence that keeps the network", Options{KeepNetwork: true}, home, home, false},
-		{"an unset home", Options{}, "", "/root", true},
+		{"an unset home", Options{}, "", orig, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			log := filepath.Join(t.TempDir(), "passwd")
@@ -123,7 +139,7 @@ func TestPasswdBindInFence(t *testing.T) {
 				t.Fatalf("the entry exited %d, want the probe's own 0: %s", code, stderr)
 			}
 			if got := strings.TrimSpace(readLog(t, log)); got != tc.want {
-				t.Errorf("inside the fence the uid-0 passwd home is %q, want %q", got, tc.want)
+				t.Errorf("inside the fence the run user's passwd home is %q, want %q", got, tc.want)
 			}
 			// The warning is the entry's alone: one line on stderr, and the
 			// child ran all the same.
@@ -136,4 +152,23 @@ func TestPasswdBindInFence(t *testing.T) {
 			}
 		})
 	}
+}
+
+// passwdHomeOf is the home /etc/passwd gives uid; the test is skipped where
+// the machine's passwd has no line for it, which is a machine the fence's
+// rewrite would also leave alone.
+func passwdHomeOf(t *testing.T, uid int) string {
+	t.Helper()
+	data, err := os.ReadFile("/etc/passwd")
+	if err != nil {
+		t.Skipf("no passwd file: %v", err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.SplitN(line, ":", 7)
+		if len(fields) >= 7 && fields[2] == strconv.Itoa(uid) {
+			return fields[5]
+		}
+	}
+	t.Skipf("passwd has no line for uid %d", uid)
+	return ""
 }
