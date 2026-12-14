@@ -111,6 +111,10 @@ type enrolledIn struct {
 	// `fugaro update`" from inside that very update (enrolledNoServiceInRun).
 	// A caller outside a run -- doctor, `update --check` -- leaves it false.
 	InRun bool
+	// PublishedLayer reads the project layer from the bucket, once per list
+	// read, when Layer is nil. `update --check` leaves it false: it reads no
+	// bucket (R17).
+	PublishedLayer bool
 }
 
 // updateExtraPaths are the repository files `fugaro update` reads beside every
@@ -253,7 +257,7 @@ func repoProviderOf(lc *localcfg.Config, repo string) string {
 // (updateExtraPaths): the list is read once, so a stage that asked for a path
 // of its own would otherwise be answered out of views read before it asked.
 func (e *initEngine) repos(ctx context.Context) ([]repoView, []string) {
-	return enrolledRepos(ctx, enrolledIn{LC: e.lc, Memo: &e.reposState, ExtraPaths: updateExtraPaths, InRun: true})
+	return enrolledRepos(ctx, enrolledIn{LC: e.lc, Memo: &e.reposState, ExtraPaths: updateExtraPaths, InRun: true, PublishedLayer: true})
 }
 
 // reportRepos records the lines a stage or a step after the loop reports under

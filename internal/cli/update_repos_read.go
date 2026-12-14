@@ -157,6 +157,9 @@ const (
 // lists repositories without a database through (liftRepositories' shape).
 var enrolledAdmits = readEnrolledAdmits
 
+// enrolledLayerRead is the published project layer, and a seam for a test.
+var enrolledLayerRead = projectLayerOf
+
 // enrolledReadOpener is the provider this read is made through, and a seam for
 // the same reason: a test has no credentials service to mint a token with.
 var enrolledReadOpener = enrolledProvider
@@ -230,36 +233,72 @@ func readEnrolledRepos(ctx context.Context, in enrolledIn) ([]repoView, []string
 		// answers the same way outside a checkout).
 		return nil, nil
 	}
-	layer := enrolledLayer(in)
+	layer, layerErr := enrolledLayer(ctx, in)
 	out := make([]repoView, 0, len(read))
 	for _, r := range read {
-		out = append(out, enrolledView(r, layer))
+		out = append(out, enrolledView(r, layerFor(r, in.LC, layer), layerErrFor(r, in.LC, layerErr)))
 	}
 	return out, patterns
 }
 
 // enrolledLayer is the project layer every repository's fugaro.yaml is parsed
-// over: the one the run already read, or the local layer file `update --check`
-// passes in its place (R13). A file that cannot be read or parsed is no layer,
-// which the parse then reports as the repository's own problem.
-func enrolledLayer(in enrolledIn) *config.ProjectLayer {
-	if in.Layer != nil || in.LayerFile == "" {
-		return in.Layer
+// over: the one the run already read, the published one when the caller asks
+// for it, or the local layer file `update --check` passes in its place (R13).
+// A layer file that cannot be read or parsed is no layer, which the parse then
+// reports as the repository's own problem. A failed published read is returned
+// so a repository that needed the layer is blamed on it and not on its file.
+func enrolledLayer(ctx context.Context, in enrolledIn) (*config.ProjectLayer, error) {
+	if in.Layer != nil {
+		return in.Layer, nil
+	}
+	if in.PublishedLayer {
+		l, _, err := enrolledLayerRead(ctx, in.LC)
+		return l, err
+	}
+	if in.LayerFile == "" {
+		return nil, nil
 	}
 	data, err := readLayerFile(in.LayerFile)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	l, problems := config.ParseProjectLayer(data, config.LayerAnchor{Project: in.LC.Name, GCPProject: in.LC.GCPProject})
 	if len(problems) > 0 {
+		return nil, nil
+	}
+	return l, nil
+}
+
+// layerFor is the layer r's file takes: only a file anchored on this
+// installation's project and gcp_project, because Resolve refuses any other
+// against the layer and such a file is read without one today.
+func layerFor(r repofiles.Repo, lc *localcfg.Config, layer *config.ProjectLayer) *config.ProjectLayer {
+	if !layerApplies(r, lc) {
 		return nil
 	}
-	return l
+	return layer
+}
+
+// layerErrFor is the failed layer read, for a file the layer would have applied
+// to.
+func layerErrFor(r repofiles.Repo, lc *localcfg.Config, err error) error {
+	if !layerApplies(r, lc) {
+		return nil
+	}
+	return err
+}
+
+func layerApplies(r repofiles.Repo, lc *localcfg.Config) bool {
+	if r.YAML == nil {
+		return false
+	}
+	p, g, ok := anchorOf(r.YAML)
+	return ok && p == lc.Name && g == lc.GCPProject
 }
 
 // enrolledView is one repository as a stage sees it: the read shape, or the one
 // reason it could not be read and nothing else (C1's two whole shapes).
-func enrolledView(r repofiles.Repo, layer *config.ProjectLayer) repoView {
+func enrolledView(r repofiles.Repo, layer *config.ProjectLayer, layerErr error) repoView {
 	unread := func(reason string) repoView {
 		return repoView{
 			Repo:     enrolledRepoName(r.Repo),
@@ -278,6 +317,9 @@ func enrolledView(r repofiles.Repo, layer *config.ProjectLayer) repoView {
 	}
 	cfg, _, problems := config.Resolve(r.YAML, layer)
 	if cfg == nil {
+		if layerErr != nil {
+			return unread("the project layer could not be read: " + oneLine(layerErr.Error()))
+		}
 		return unread(enrolledInvalidYAML + firstProblemText(problems))
 	}
 	return repoView{
