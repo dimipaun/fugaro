@@ -81,9 +81,28 @@ func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcf
 	// allow_data_to lists no repository: the field has to exist first (spec §2.2
 	// step 5).
 	secret := accountsAddSecretName(name, accountsAddSecretType(after, name, typ))
-	version, err := accountsAddStoreSecret(run, cmd, env, after, name, accountsAddSecretType(after, name, typ), secret)
+	version, value, err := accountsAddStoreSecret(run, cmd, env, after, name, accountsAddSecretType(after, name, typ), secret)
 	if err != nil {
 		return err
+	}
+	defer clear(value)
+
+	// Step 5b: the bundle half of the same token (A2, D4151). A profile job is
+	// served the account's token from the credentials service's bundle, so the
+	// token this command just read also goes into it — the write `fugaro creds
+	// set claude-oauth-token-<account>` makes, with the value above and no second
+	// prompt. Only a Claude account has this half: a key credential's value is
+	// already the bundle's (or its own container's) and is served by its type's
+	// half, never by a profile job's token.
+	//
+	// A refusal or a failure here does NOT fail the command: the container write
+	// stands, the account is declared, and the one thing left is `fugaro creds
+	// set`'s and the person's own. What the report's last line then says is the
+	// bundle error's own answer, and never "Nothing else to run" (spec §2.2 step
+	// 5, D4151).
+	var bundleErr error
+	if !config.KeyCredentialType(typ) {
+		bundleErr = accountsAddBundleWrite(ctx, cmd, run, after, name, value)
 	}
 
 	// Step 6: the mark a 401 or a usage limit left behind. The token has just
@@ -120,7 +139,7 @@ func accountsAddConverge(ctx context.Context, cmd *cobra.Command, after *localcf
 	// stage's own (readPolicyNode) and not a second one — nothing is written
 	// here, and a node this reader cannot read says so instead.
 	allow, unpublished := accountsAddNodeAccount(ctx, after, name)
-	accountsAddReport(cmd, after, stages, name, typ, profile, repos, version, mark, check, allow, unpublished)
+	accountsAddReport(cmd, after, stages, name, typ, profile, repos, version, mark, check, allow, unpublished, bundleErr)
 	return nil
 }
 
@@ -168,9 +187,16 @@ func accountsAddNodeAccount(ctx context.Context, lc *localcfg.Config, name strin
 // command's block as the store's answer and not as a line read back out of its
 // output (CL7a): the step and the block are two accounts of one store, and
 // neither is parsed out of the other.
-func accountsAddStoreSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, lc *localcfg.Config, name, typ, secret string) (string, error) {
+//
+// The value is answered beside the version, for the ONE branch that reads one —
+// a Claude account's project container. `accounts add` writes that same token
+// into the credentials bundle as well (A2, D4151), and the bundle write needs
+// the bytes this store already read: a second read would be a second prompt.
+// The caller clears them. A provider key's value is already the bundle's and
+// answers none.
+func accountsAddStoreSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, lc *localcfg.Config, name, typ, secret string) (string, []byte, error) {
 	if config.ProviderKeyCredentialType(typ) {
-		return secretsStoreStep(run, secret, func(st *report.Step) (string, string, error) {
+		version, err := secretsStoreStep(run, secret, func(st *report.Step) (string, string, error) {
 			id, version, overrides, err := providerKeyBundleStore(run, cmd, st, lc, name, secret, nil, true, false)
 			if err != nil {
 				return "", "", err
@@ -178,10 +204,15 @@ func accountsAddStoreSecret(run *stepRun, cmd *cobra.Command, env *cloudEnv, lc 
 			fmt.Fprint(cmd.ErrOrStderr(), providerKeyProjectWrittenLine(lc, name, overrides, version))
 			return id, version, nil
 		})
+		return version, nil, err
 	}
-	return secretsStoreStep(run, secret, func(st *report.Step) (string, string, error) {
-		return secretsSetProjectWide(run, cmd, st, env, secretsOptions{}, secret)
+	var value []byte
+	version, err := secretsStoreStep(run, secret, func(st *report.Step) (string, string, error) {
+		id, version, v, err := secretsSetProjectWide(run, cmd, st, env, secretsOptions{}, secret)
+		value = v
+		return id, version, err
 	})
+	return version, value, err
 }
 
 // accountsAddClearMark clears the account's mark (spec §2.2 step 6) and answers
@@ -420,7 +451,7 @@ func accountsAddCheck(cmd *cobra.Command, repo string) (accountsListDoc, error) 
 // results and the command's own read-back. A step that was skipped says so in
 // the stage's words, so a project with no budget backend is a sentence rather
 // than a silent "published".
-func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[string]initflow.StageResult, name, typ, profile string, repos []string, version, mark string, check accountsListDoc, allow []string, unpublished string) {
+func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[string]initflow.StageResult, name, typ, profile string, repos []string, version, mark string, check accountsListDoc, allow []string, unpublished string, bundleErr error) {
 	w := cmd.OutOrStdout()
 	// The type this run's value was stored under, resolved exactly as the store
 	// step resolved it: a re-run carries no --type, and both the container this
@@ -472,7 +503,30 @@ func accountsAddReport(cmd *cobra.Command, lc *localcfg.Config, stages map[strin
 		fmt.Fprintf(w, "%s\n", accountsAddKeyServingLine(name, typ))
 		return
 	}
+	// A Claude account's last line is a run, and it is a run only when the token
+	// reached the bundle a profile job is served it from (A2, D4151). Where the
+	// bundle write was refused or failed, the project container stands and the
+	// one thing left is `fugaro creds set` — named here and never "Nothing else
+	// to run", because the run a profile job admits is not ready until the bundle
+	// holds the account.
+	if bundleErr != nil {
+		fmt.Fprintf(w, "%s\n", accountsAddBundleServingLine(name))
+		return
+	}
 	fmt.Fprintf(w, "Nothing else to run: fugaro run --token %s is ready.\n", pluginwire.Printable(name))
+}
+
+// accountsAddBundleServingLine is the last line for a Claude account whose
+// token did not reach the credentials bundle: the write that failed or was
+// refused is `fugaro creds set claude-oauth-token-<account>`'s, and it is the
+// owner's own step (credsOwnerOnly). It replaces "Nothing else to run", because
+// the run that line names is served the account's token from the bundle and the
+// bundle does not hold it — on a profile job that run authenticates as nothing.
+// This line names what is left; the write's own reason, where it failed inside
+// its step, is that step's cross on stderr.
+func accountsAddBundleServingLine(name string) string {
+	return fmt.Sprintf("One thing left to run: `fugaro creds set %s` at your own terminal, so a profile job is served this account's token (the project-wide copy is stored).\n",
+		pluginwire.Printable(config.ClaudeAccountSecret(name)))
 }
 
 // accountsAddKeyServingLine is the last line for a key credential: the half of
