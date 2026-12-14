@@ -48,7 +48,7 @@ func jobModelView(provider, repo, yaml string, files map[string]string) repoView
 	return enrolledView(repofiles.Repo{
 		Repo: repo, Provider: provider, Branch: "main",
 		YAML: []byte(yaml), Extra: extras,
-	}, nil)
+	}, nil, nil)
 }
 
 // useJobModelRepos stands the project's enrolled list in for the reader the
