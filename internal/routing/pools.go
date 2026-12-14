@@ -378,6 +378,17 @@ type (
 		// `fugaro accounts ls --json` already prints: "available" for a member
 		// nothing holds, and otherwise the mark's state (`creds.State`).
 		State string `json:"state"`
+		// InBundle is whether the credentials service's bundle holds a model
+		// credential under this member's own name — the served account name a
+		// run's call goes out on — which is the fact that tells a member the
+		// service cannot serve at all from one it can (R2, D4153, F7).
+		//
+		// It is absent where the bundle was not read: an agent session, a run
+		// process, a read that failed, and an installation with no credentials
+		// service at all, which holds no bundle to read. "Not in the bundle" is
+		// not a mark internal/creds stores, so it is a member of its own and
+		// never a state (F8).
+		InBundle *bool `json:"in_bundle,omitempty"`
 		// NextReset is when the member becomes usable again — a mark's own
 		// instant, or the time its leases lapse — and null when nothing holds
 		// it. It is the same instant a chain's exhausted answer is built from.
