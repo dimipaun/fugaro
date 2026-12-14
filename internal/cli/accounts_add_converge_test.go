@@ -17,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/budget"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
+	"github.com/dimipaun/fugaro/internal/credsvc"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -151,9 +152,12 @@ func TestAccountsAddPublishHoldsTheAdoptionGate(t *testing.T) {
 }
 
 // TestAccountsAddStoresProjectWideAndNothingElse is spec §2.2 step 5: the
-// value lands as a new version of the account's own project-wide secret and
-// under no other secret, and the repository-scoped road to the same value is
-// shut — which is why the command stores it itself.
+// value lands as a new version of the account's own project-wide secret, and
+// the repository-scoped road to the same value is shut — which is why the
+// command stores it itself. The bundle container is the value's second home
+// since A2 (D4151): a profile job is served the token from there, and the
+// command enters it too, so the assertion is that the two writes are the
+// account's own container and the bundle — never a repository's copy.
 //
 // The refused spellings are asserted with an EMPTY stdin: a store that reached
 // the read first would refuse the empty value instead, so the refusal naming
@@ -168,8 +172,12 @@ func TestAccountsAddStoresProjectWideAndNothingElse(t *testing.T) {
 	if got := string(r.sm.Latest(id)); got != addToken() {
 		t.Errorf("%s holds %q, want the token the command read: the value the person typed is the value the account's own secret holds", id, got)
 	}
-	if want := []string{id}; !slices.Equal(writes.created, want) || !slices.Equal(writes.added, want) {
-		t.Errorf("the command wrote %v (created) and %v (versions), want only %v: the account's value is stored project-wide and nowhere else", writes.created, writes.added, want)
+	bundleID := credsvc.BundleSecretID(initProjectName)
+	if want := []string{id}; !slices.Equal(writes.created, want) {
+		t.Errorf("the command created %v, want only %v: the account's value is stored project-wide and nowhere else — the bundle container is the installation's", writes.created, want)
+	}
+	if want := []string{id, bundleID}; !slices.Equal(writes.added, want) {
+		t.Errorf("the command added versions to %v, want %v: the account's own secret and the credentials bundle a profile job is served the token from (A2, D4151)", writes.added, want)
 	}
 	// The value is the store's and never the file's: the local config records
 	// where a token may be sent, and nothing about the token.
@@ -192,7 +200,7 @@ func TestAccountsAddStoresProjectWideAndNothingElse(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "claude_accounts") {
 		t.Fatalf("secrets set %s --repo owner/repo-b: err = %v, want the refusal that names claude_accounts (an empty stdin proves the value was never read)", config.ClaudeAccountSecret("team-a"), err)
 	}
-	if len(writes.created) != 1 || len(writes.added) != 1 {
+	if len(writes.created) != 1 || len(writes.added) != 2 {
 		t.Errorf("the refused store wrote anyway: %v (created), %v (versions)", writes.created, writes.added)
 	}
 }
@@ -218,8 +226,12 @@ func TestAccountsAddReplacesTheTokenOnRerun(t *testing.T) {
 	if got := string(r.sm.Latest(id)); got != rotated {
 		t.Errorf("%s holds %q after the rotation, want the token the second run read", id, got)
 	}
-	if want := []string{id, id}; !slices.Equal(writes.added, want) {
-		t.Errorf("the versions were added to %v, want %v: a rotation is a new version of the account's own secret", writes.added, want)
+	// Each run writes two versions of two containers: the account's own secret
+	// and the credentials bundle (A2, D4151). The bundle is the value's second
+	// home, and a rotation is a new version of each.
+	bundleID := credsvc.BundleSecretID(initProjectName)
+	if want := []string{id, bundleID, id, bundleID}; !slices.Equal(writes.added, want) {
+		t.Errorf("the versions were added to %v, want %v: a rotation is a new version of the account's own secret and of the bundle entry a profile job is served the token from", writes.added, want)
 	}
 	if want := []string{id}; !slices.Equal(writes.created, want) {
 		t.Errorf("the runs created %v, want %v: the second run is a version of the secret that is there, never a second secret", writes.created, want)
@@ -276,6 +288,142 @@ func TestAccountsAddReplacesTheTokenOnRerun(t *testing.T) {
 	if !strings.Contains(third, ": no change") {
 		t.Errorf("the third run rewrote the config although every key in it is the one that is there:\n%s", third)
 	}
+}
+
+// TestAccountsAddClaudeOAuthWritesBundle is A2's own red step (spec §2.2 step 5,
+// D4151): a profile job is served the account's token from the credentials
+// service's bundle, so the token this command read goes into the bundle as well
+// as the account's own container. On main the bundle holds no entry after the
+// add, and the run this command leaves ready is one no profile job can be served
+// the token for.
+//
+// The entry is read through the loader's own accessor (credsvc.Lookup), the way
+// a run of the project reads it, and never by this file parsing the document: a
+// bundle this file could read but the service could not would pass an assertion
+// the service fails.
+func TestAccountsAddClaudeOAuthWritesBundle(t *testing.T) {
+	r := newAddRig(t)
+	out, _ := r.add(t, "team-a", "--repos", "owner/repo-a")
+
+	// The account's own container, the value's first home.
+	id := gcp.ProjectSecretID(initProjectName, config.ClaudeAccountSecret("team-a"))
+	if got := string(r.sm.Latest(id)); got != addToken() {
+		t.Errorf("%s holds %q, want the token the command read", id, got)
+	}
+	// And the bundle, its second: the entry a profile job is served the token
+	// from. A container with no version means the write stored nothing.
+	bundleID := credsvc.BundleSecretID(initProjectName)
+	raw := r.sm.Latest(bundleID)
+	if raw == nil {
+		t.Fatalf("%s holds no version after the add: the bundle write stored nothing", bundleID)
+	}
+	b, err := credsvc.ParseBundle(raw)
+	if err != nil {
+		t.Fatalf("the bundle the write left is one the service's own loader refuses: %v", err)
+	}
+	entry, ok := b.Lookup("team-a")
+	if !ok {
+		t.Fatalf("the bundle holds no entry for the account team-a (%s), so no profile job is served this account's token; the document holds %v", config.ClaudeAccountSecret("team-a"), b.Names())
+	}
+	if got := entry.Value(); got != addToken() {
+		t.Errorf("the bundle's %s entry holds %q, want the token the command read", config.ClaudeAccountSecret("team-a"), got)
+	}
+	// The command closes on its ready line: the bundle write is part of the same
+	// command, so there is nothing left for the person to run.
+	if !strings.Contains(out, "Nothing else to run") {
+		t.Errorf("the command does not close on its ready line although the bundle was written:\n%s", out)
+	}
+	assertNoValue(t, out, addToken())
+}
+
+// TestAccountsAddClaudeOAuthRunProcessNamesCredsSet is A2's run-process half
+// (spec §2.2 step 5, R5): inside a Fugaro run's own process `fugaro creds set`
+// refuses — the platform sets the marker, and an agent cannot unset it — so the
+// bundle write this command makes is refused too. What is left then is the
+// person's own step, and the command's last line names the one command in place
+// of "Nothing else to run". The container write stands: it happened before the
+// refusal, and the account is declared.
+func TestAccountsAddClaudeOAuthRunProcessNamesCredsSet(t *testing.T) {
+	r := newAddRig(t)
+	ownerAtTheTerminal(t)
+	t.Setenv("FUGARO_RUN", "aurora/run-1")
+
+	out, errOut, err := executeOwnerStdin(t, addToken()+"\n", "accounts", "add", "team-a", "--repos", "owner/repo-a")
+	if err != nil {
+		t.Fatalf("accounts add in a run's own process: %v\n%s", err, out)
+	}
+	// The container write stands: it is not the credential store's gate's to
+	// refuse, and it happened first.
+	id := gcp.ProjectSecretID(initProjectName, config.ClaudeAccountSecret("team-a"))
+	if got := string(r.sm.Latest(id)); got != addToken() {
+		t.Errorf("%s holds %q, want the token the command read: the container write stands", id, got)
+	}
+	// The bundle holds no entry: the refused write never opened the document.
+	bundleID := credsvc.BundleSecretID(initProjectName)
+	b, err := credsvc.ParseBundle(r.sm.Latest(bundleID))
+	if err != nil {
+		t.Fatalf("the bundle does not parse: %v", err)
+	}
+	if _, ok := b.Lookup("team-a"); ok {
+		t.Errorf("the bundle holds an entry for team-a (%s) although the write was refused in a run's own process", config.ClaudeAccountSecret("team-a"))
+	}
+	// The last line is the person's own step and never the ready line.
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	last := lines[len(lines)-1]
+	if !strings.Contains(last, "fugaro creds set "+config.ClaudeAccountSecret("team-a")) {
+		t.Errorf("the command's last line is %q, and in a run's own process it has to name the creds set the person runs at their own terminal", last)
+	}
+	if strings.Contains(out, "Nothing else to run") {
+		t.Errorf("the command closes on its ready line although the bundle write was refused:\n%s", out)
+	}
+	// The refusal's own reason is on screen: the person is at their own terminal
+	// and the cause is the marker, and the last line alone would not say so.
+	if !strings.Contains(errOut, "warning: ") || !strings.Contains(errOut, "FUGARO_RUN is set") {
+		t.Errorf("stderr does not carry the refusal's own cause:\n%s", errOut)
+	}
+	assertNoValue(t, out+errOut, addToken())
+}
+
+// TestAccountsAddClaudeOAuthBundleWriteFails is A2's last pin (spec §2.2 step 5,
+// D4151): a bundle write that fails after the container write leaves the
+// container standing and the account declared, and the command says so in one
+// line naming the command the person runs — never "Nothing else to run". The
+// failure is made real by taking the container away, which is the state an
+// installation that has not applied the credentials-service opt-in is in, and
+// it is `creds set`'s own missing-container refusal.
+func TestAccountsAddClaudeOAuthBundleWriteFails(t *testing.T) {
+	r := newAddRig(t)
+	// The container the bundle write would edit is gone; the account's own
+	// container is another one, and the write to it is unaffected.
+	r.sm.Remove(credsvc.BundleSecretID(initProjectName))
+
+	out, errOut := r.add(t, "team-a", "--repos", "owner/repo-a")
+
+	// The container write stands: it happened first, and the failure below is
+	// after it.
+	id := gcp.ProjectSecretID(initProjectName, config.ClaudeAccountSecret("team-a"))
+	if got := string(r.sm.Latest(id)); got != addToken() {
+		t.Errorf("%s holds %q, want the token the command read: the container write stands although the bundle write failed", id, got)
+	}
+	// The last line is the person's own step and never the ready line.
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	last := lines[len(lines)-1]
+	if !strings.Contains(last, "fugaro creds set "+config.ClaudeAccountSecret("team-a")) {
+		t.Errorf("the command's last line is %q, and a failed bundle write has to name the creds set that repairs it", last)
+	}
+	if strings.Contains(out, "Nothing else to run") {
+		t.Errorf("the command closes on its ready line although the bundle write failed:\n%s", out)
+	}
+	// The cause is on screen: this write fails before its step opens, so the
+	// last line alone would name the repair and not why it is needed (a skip
+	// says its real cause). It is a warning on stderr and never a value.
+	if want := "warning: "; !strings.Contains(errOut, want) || !strings.Contains(errOut, credsvc.BundleSecretID(initProjectName)) {
+		t.Errorf("stderr does not carry the failed write's own cause (%q, naming %s):\n%s", want, credsvc.BundleSecretID(initProjectName), errOut)
+	}
+	if strings.Contains(out, "warning: ") {
+		t.Errorf("the warning is on stdout, where the block is:\n%s", out)
+	}
+	assertNoValue(t, out+errOut, addToken())
 }
 
 // TestAccountsAddClearsTheBrokenMark is spec §2.2 step 6: a 401 or a usage

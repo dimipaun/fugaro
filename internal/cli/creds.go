@@ -1198,6 +1198,72 @@ func bundleAddVerified(ctx context.Context, cmd *cobra.Command, st *report.Step,
 	return out, nil
 }
 
+// accountsAddBundleWrite enters a Claude account's token into the credentials
+// bundle (A2, D4151): the same write `fugaro creds set
+// claude-oauth-token-<account>` makes — one new version of the ONE document,
+// the version it replaced disabled, the read-back verified — so a profile job,
+// which is served the token from the bundle, is served this account.
+//
+// The gate is that command's own (credsOwnerOnly): an agent's session never
+// reaches this file (accountsAddTokenStep returns first), so the refusals left
+// here are a run process's and the GODEBUG http2debug leak's. There is no
+// project-owner probe, and there must not be one: an account token is not a
+// provider key, and `creds set` admits a non-owner operator for it (R5, F13).
+//
+// value is the bytes the container store already read, so no second prompt is
+// put to the person (storeSecret answers them). The caller clears them. No
+// branch of this write prints a value: the entry, the document and the value
+// are all forms the store's own redaction already covers (bundleAddVerified).
+//
+// A refusal or a failure is NOT this command's failure and is not returned as
+// one: the container write stands, the account is declared, and what is left is
+// the entry — `fugaro creds set`'s and the person's own — which the command's
+// last line names (accountsAddReport). A failure inside the verified write ends
+// its own step with a cross; the refusals before it (the gate's, the
+// container's) end no step, and there the last line is the whole answer.
+func accountsAddBundleWrite(ctx context.Context, cmd *cobra.Command, run *stepRun, lc *localcfg.Config, name string, value []byte) error {
+	if err := credsOwnerOnly(os.Getenv, "written"); err != nil {
+		return err
+	}
+	store, err := openBundleStore(ctx, lc)
+	if err != nil {
+		return err
+	}
+	if err := store.check(ctx); err != nil {
+		return remoteErr(err, nil)
+	}
+	var before bundleDoc
+	switch before, err = store.access(ctx, "latest"); {
+	case errors.Is(err, errNoBundleVersion):
+		before = bundleDoc{}
+	case errors.Is(err, errBundleDisabled):
+		return credsDisabledRefusal(store.id, "written")
+	case err != nil:
+		return remoteErr(err, nil)
+	default:
+		if _, err := credsvc.ParseBundle(before.raw); err != nil {
+			return credsDocRefusal(store.id, err)
+		}
+	}
+	doc, err := setBundleEntry(before.raw, config.ClaudeAccountSecret(name), string(value))
+	if err != nil {
+		return err
+	}
+	// The document this write is about, held to the service's own loader before
+	// the write, as credsSet holds it: one the loader refuses is refused here.
+	if _, err := credsvc.ParseBundle(doc); err != nil {
+		return credsDocRefusal(store.id, err)
+	}
+	st := run.rep.Step("Writing the credentials bundle")
+	defer st.Abandon()
+	res, err := bundleAddVerified(ctx, cmd, st, store, before, doc, value)
+	if err != nil {
+		return err
+	}
+	st.Done("version " + safetext.Field(res.version) + " of " + safetext.Field(store.id))
+	return nil
+}
+
 // credsLostUpdate is the lost concurrent update, said plainly: the write
 // landed, the bundle read back is another version, and the entry this command
 // set may not be the one the service will read. Nothing was retried and
