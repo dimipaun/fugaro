@@ -318,9 +318,6 @@ type secretsRoutePolicy struct{}
 func (secretsRoutePolicy) Shared(context.Context) (*projectpolicy.Policy, bool, error) {
 	return nil, false, nil
 }
-func (secretsRoutePolicy) Admissions(context.Context, string) (*projectpolicy.RepoPolicy, bool, error) {
-	return nil, false, nil
-}
 
 // secretsRouteKills is the operator's stop switches, both off: a stopped
 // service serves nothing, which is not what these runs are about.
@@ -428,6 +425,55 @@ func twoSecretsConfig(t *testing.T) string {
 		t.Fatal("the fixture's declared secret moved: this is not adding a second one")
 	}
 	return out
+}
+
+// profileSecretProfile is the layer profile the fixture's workflow names when
+// its secret comes from the project layer rather than its own file (B6): the
+// name a shared workflow needs, declared once for the project.
+const profileSecretProfile = "app-secrets"
+
+// profileSecretLayer is the project layer that declares the fixture's workflow
+// secret under a profile: the shape a repository names by profile alone, so the
+// name reaches the run only through the layer.
+const profileSecretLayer = `version: 1
+project: aurora
+gcp_project: proj-1234
+profiles:
+  ` + profileSecretProfile + `:
+    secrets:
+      - { name: fixture-fails, env: FIXTURE_FAILS_FILE }
+`
+
+// profileSecretConfig is the fixture's configuration whose app workflow names
+// the layer's profile and declares no secret of its own: the secret reaches the
+// run only through the profile the layer carries (B6).
+func profileSecretConfig(t *testing.T, extra string) string {
+	t.Helper()
+	const (
+		declared = "    secrets:\n      - { name: fixture-fails, env: FIXTURE_FAILS_FILE }\n"
+		named    = "    profile: " + profileSecretProfile + "\n"
+	)
+	cfg := secretsConfig(t, extra)
+	out := strings.Replace(cfg, declared, named, 1)
+	if out == cfg {
+		t.Fatal("the fixture's declared secret moved: this is not moving it to the profile")
+	}
+	return out
+}
+
+// profileSecretSpec is the fixture's task whose project layer carries the
+// profile that declares the secret: the layer a launcher embeds for a
+// repository that names the profile.
+func profileSecretSpec() *task.Spec {
+	return &task.Spec{Version: 1, RunID: runID, Repo: "acme/app", Ref: "main", Workflow: "app", Task: "Add a feature",
+		ProjectLayer: &task.ProjectLayer{Generation: 1, YAML: profileSecretLayer}}
+}
+
+// profileSecretRun is secretsRunConfig for a repository whose secret is
+// declared by the layer's profile rather than its own file.
+func profileSecretRun(t *testing.T, extra string, svc *secretsService) *bk {
+	t.Helper()
+	return secretsRunConfig(t, profileSecretConfig(t, extra), profileSecretSpec(), svc)
 }
 
 // fileSecretsConfig is the fixture's configuration with its declared secret
@@ -623,6 +669,40 @@ func TestBootstrapFetchesMissingWorkflowSecretsFromTheService(t *testing.T) {
 		if v := call.header.Get(hdr); v != "" {
 			t.Errorf("the call carries %s=%q, which a fetch neither has nor needs", hdr, v)
 		}
+	}
+}
+
+// TestRunnerFetchesAProfileSecret is B6's runner half: a run whose repository
+// names only a layer profile fetches the profile's declared secret the way it
+// fetches a repository's own name today, from the resolved config, before the
+// agent starts (B0's merge, B4's v2 gate, the runner's own fetch). The profile
+// job carries no mounted value for the name, the service answers it by v2, and
+// the value lands in the variable the profile's declaration maps it to.
+//
+// Hand mutation this fails on: reading a declared name off the repository's
+// own file instead of the resolved config (the profile's name is dropped and
+// the run stops on the empty variable), or asking by variable rather than by
+// the profile's logical name.
+func TestRunnerFetchesAProfileSecret(t *testing.T) {
+	svc := &secretsService{names: map[string]string{secretName: fetchedSecretValue}}
+	b := profileSecretRun(t, "  first_line_review: off\n", svc)
+
+	var seen string
+	rec, err := b.run(t,
+		func(t *testing.T, ctx context.Context, req agent.Request) (agent.Result, error) {
+			seen = envValue(req.Env, secretEnvVar)
+			return implement("feature")(t, ctx, req)
+		},
+		review("ship", 0))
+	mustReady(t, rec, err)
+	if seen != fetchedSecretValue {
+		t.Errorf("the agent's environment carries %s=%q, want the value the service answered for the profile's name", secretEnvVar, seen)
+	}
+	if got := svc.askedNames(); len(got) != 1 || got[0] != secretName {
+		t.Fatalf("the service was asked for %v, want exactly %s", got, secretName)
+	}
+	if want := `{"name":"` + secretName + `","version":2}`; svc.callsOf()[0].body != want {
+		t.Errorf("the call carried %q, want the contract's version-2 body for %s", svc.callsOf()[0].body, secretName)
 	}
 }
 

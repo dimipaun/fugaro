@@ -801,7 +801,7 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string,
 	// the word that belongs to it rather than the account's word (D1670).
 	repos, published, warns := accountsAddPublishedRepos(lc, name, allowRepos)
 	if published && !keyType {
-		what += fmt.Sprintf("; publish accounts.%s.allow_repos = [%s] into the policy node", pluginwire.Printable(name), strings.Join(repos, ", "))
+		what += fmt.Sprintf("; publish accounts.%s.allow_data_to = [%s] into the policy node", pluginwire.Printable(name), strings.Join(repos, ", "))
 	} else if keyType {
 		what += "; publish the policy node from the config this writes, which carries no accounts entry for it"
 	} else {
@@ -825,7 +825,7 @@ func accountsAddWhat(lc *localcfg.Config, name, profile string, beyond []string,
 	return what, warns
 }
 
-// accountsAddPublishedRepos is the list accounts.<name>.allow_repos will carry,
+// accountsAddPublishedRepos is the list accounts.<name>.allow_data_to will carry,
 // through projectPublishMembers' derivation: the account's own repositories,
 // each qualified with the provider of its own repos entry, and a workspace
 // pattern (D3937) as the pattern the project's allow_repos qualifies its owner
@@ -839,7 +839,7 @@ func accountsAddPublishedRepos(lc *localcfg.Config, name string, allowRepos []st
 		return nil, false, warns
 	}
 	acc, ok := members[name]
-	return acc.AllowRepos, ok, warns
+	return acc.Reach(), ok, warns
 }
 
 // accountsAddCommand is the command a refusal in a coding agent's session

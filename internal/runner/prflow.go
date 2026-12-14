@@ -593,6 +593,15 @@ func verifyPart(records []verify.Record) string {
 			}
 			line += ", flaky: " + strings.Join(names, ", ")
 		}
+		// The shards this verify ran, each with why, the skipped ones and the
+		// launch's variables (R10): every piece through inlineText, since the
+		// record is a file the run's own agent can rewrite.
+		if s := ShardSummary(v, inlineText); s != "" {
+			line += "; shards: " + s
+		}
+		if e := ShardEnvText(v, inlineText); e != "" {
+			line += "; shard env: " + e
+		}
 		return line
 	}
 	return "no test run yet"
@@ -1256,7 +1265,7 @@ func (r *run) runningSection(stage string, during bool) string {
 
 // pushedVerified reports whether sha has a passing test on a clean tree.
 func pushedVerified(records []verify.Record, sha string) bool {
-	t := latestVerifiedTest(records, sha)
+	t := runnerVerifiedTest(records, sha)
 	return t != nil && t.Passed
 }
 

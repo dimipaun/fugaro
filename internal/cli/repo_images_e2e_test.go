@@ -40,7 +40,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/imagebake"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
@@ -134,36 +133,12 @@ func twoProvBitbucketConfig(t *testing.T, f *cloudFixture) {
 
 // TestRepoImagesEndToEnd is acceptance criterion 1: a project with a GitHub and
 // a Bitbucket acme/app, each mapped to its own entry, and every reader of the
-// map answering the Bitbucket repository with the Bitbucket key's entry —
-// `update`'s job images, the bake, doctor and `repos view`.
+// map answering the Bitbucket repository with the Bitbucket key's entry — the
+// bake, doctor and `repos view`.
+//
+// `update`'s job-images step was the fourth reader, and it is gone with the
+// per-workflow job its spec named (J5d-b9).
 func TestRepoImagesEndToEnd(t *testing.T) {
-	// `update`'s job-images step resolves each repository's workflows through
-	// the same resolver a deploy uses (infra.Repo), so a job whose deployed
-	// image is not the one the map names for THIS repository is moved onto it.
-	// The fixture's job is deployed on `go` — the GitHub key's entry, which is
-	// the image a job of that repository would carry — and the step must move
-	// it to the entry the Bitbucket key names.
-	t.Run("the update's job images", func(t *testing.T) {
-		r := newInitRig(t)
-		twoProvRigRepo(t, r, twoProvRepo)
-		r.appendConfig(t, twoProvCatalogYAML)
-		r.appendConfig(t, twoProvMapYAML)
-		e := repoJobImagesEngine(t, r)
-		slug, label := checkJobOwner(t, gitprov.KindBitbucket, twoProvRepo)
-		r.run.SetJob(gcp.JobName(slug, "web"), map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: label, gcp.LabelWorkflow: "web"}, catalogImageOf(twoProvGitHubEntry))
-		useEnrolledJobRepos(t, []string{twoProvRepo}, twoProvBitbucketYAML)
-
-		e.reconcileRepoJobs(t.Context())
-
-		if n := len(r.run.Patches()); n != 1 {
-			t.Fatalf("%d patches, want the job moved onto the Bitbucket key's entry\n%s", n, e.r.w.(*syncBuf).String())
-		}
-		want := twoProvRepo + " web: job image catalog-" + twoProvGitHubEntry + ":latest -> catalog-" + twoProvBitbucketEntry + ":latest"
-		if got := e.r.w.(*syncBuf).String(); !strings.Contains(got, want) {
-			t.Errorf("the run does not say %q:\n%s", want, got)
-		}
-	})
-
 	// The bake is the reader that decides which repositories an entry's image
 	// serves, and it reads the map under the provider of the checkout it is
 	// building from (imagebake.Request.Repo.Key). Each machine builds its own

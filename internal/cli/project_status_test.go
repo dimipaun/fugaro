@@ -14,6 +14,8 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/gcpfake"
+	"github.com/dimipaun/fugaro/internal/identitywire"
+	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
 
@@ -193,6 +195,36 @@ func TestReposStatusCarriesTheSlugEveryReaderWouldHaveToSpell(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("the answer is %+v, want a row for github/acme/app", doc.Repos)
+	}
+}
+
+// TestReposStatusJobGrantNamesTheSharedJobAccount is the red b6 exists for on
+// the status side: the seventh row reads the grant held by the one shared
+// profile job account every run goes out on, not a per-repository job account
+// derived from the slug (J5d, D4).
+//
+// Mutation (verified, run and restored): put gcp.ServiceAccountID back into
+// reposStatusRowJobGrantOf's member — this test fails, the row reporting the
+// shared account holds no run.invoker.
+func TestReposStatusJobGrantNamesTheSharedJobAccount(t *testing.T) {
+	f := newProjectFixture(t, "")
+	jobs, svcs, iam := gcpfake.NewRun(t), gcpfake.NewRunServices(t), gcpfake.NewIAM(t)
+	url := cloudRunEndpoint(t, jobs, svcs)
+	setConfig(t, f, func(s string) string {
+		s = strings.Replace(s, "endpoints: { ", "endpoints: { run: "+url+"/, iam: "+iam.URL+"/, ", 1)
+		return s + "credentials_service: { url: https://credentials.example.com }\n"
+	})
+	viewCatalogNodeBase(t, f.db, []string{"github/acme/app"}, "")
+	slug := slugOf(t, "github", "acme/app")
+	jobs.SetJob("fugaro-p-base-app", map[string]string{gcp.LabelRepo: slug}, "fake/app")
+	svcs.AddService(infra.CredentialsServiceName)
+	svcs.SetServicePolicy(infra.CredentialsServiceName, gcpfake.Binding{Role: runInvokeRoles[0],
+		Members: []string{"serviceAccount:" + identitywire.ProfileJobAccount("proj-1234")}})
+
+	out, _, _ := execute(t, "project", "repos", "status", "github/acme/app", "--json")
+	row := statusRowIn(t, statusDocOf(t, out), "github/acme/app", reposStatusRowJobGrant)
+	if !row.OK {
+		t.Fatalf("the job-and-grant row = %+v, want the shared job account's run.invoker grant read as held", row)
 	}
 }
 

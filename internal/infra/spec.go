@@ -461,22 +461,24 @@ type Condition struct {
 	Expression string `json:"expression"`
 }
 
-// WorkflowSpec is one (repository, workflow): its job, job account and
-// grants. The tagged fields are the tfvars' repo.workflows.<name>.
+// WorkflowSpec is one (repository, workflow): its image, resources, mounts
+// and grants. The tagged fields are the tfvars' repo.workflows.<name>.
+//
+// Job is the one part of it this binary builds no more (J5d-b9): a repository
+// spec describes no per-workflow job, so it is empty in every spec Repo
+// returns. It stays because the readers that name a job of a release still
+// deployed read it — doctor's project-secret scope check, the update's
+// job-image move and the shared image refresh — and each reads a job no
+// release from here on deploys. Their cleanup is the readers' own tasks
+// (J5d-b5, J5d-b6, J5d-b16).
 type WorkflowSpec struct {
-	Job             string            `json:"job"`
-	ServiceAccount  ServiceAccount    `json:"service_account"`
-	Image           string            `json:"image"` // tagged :latest
-	CPU             string            `json:"cpu"`
-	Memory          string            `json:"memory"`
-	TaskTimeoutS    int               `json:"task_timeout_s"`
-	Env             map[string]string `json:"env"`
-	SecretEnv       map[string]string `json:"secret_env"` // env var → logical secret name
-	BucketCondition Condition         `json:"bucket_condition"`
-	// TokenCondition is the job account's read-only grant on its own
-	// repository's budget token objects, tokens/<slug>/
-	// (gcp.TokenBucketCondition; budget-token-channel.md §7.2, D16).
-	TokenCondition Condition `json:"token_condition"`
+	Job          string            `json:"job"`
+	Image        string            `json:"image"` // tagged :latest
+	CPU          string            `json:"cpu"`
+	Memory       string            `json:"memory"`
+	TaskTimeoutS int               `json:"task_timeout_s"`
+	Env          map[string]string `json:"env"`
+	SecretEnv    map[string]string `json:"secret_env"` // env var → logical secret name
 	// Vertex is whether this job's account is planned the Vertex permission
 	// (modules/workflow/sa.tf's one aiplatform member), and it is the fact this
 	// spec's own address set is read from, so the grant and the address cannot
@@ -509,10 +511,8 @@ type WorkflowSpec struct {
 	// internal/infra's dropVaultMounts is what took the mounts away here.
 	VaultSecretNames []string `json:"vault_secret_names,omitempty"`
 
-	Name                string            `json:"-"`
-	Slug                string            `json:"-"`
-	ServiceAccountEmail string            `json:"-"`
-	Labels              map[string]string `json:"-"` // on the job
+	Name string `json:"-"`
+	Slug string `json:"-"`
 	// SecretIDs are the secret IDs of the logical secrets the job mounts.
 	SecretIDs map[string]string `json:"-"`
 	// ServedModelSecretNames are the logical names of the model credentials
@@ -1490,7 +1490,6 @@ func (c *repoCtx) workflow(name string) (WorkflowSpec, error) {
 		return WorkflowSpec{}, userErr("workflow %s: resources.%s: %s", name, issues[0].Field, issues[0].Message)
 	}
 	lc, slug := c.lc, c.slug
-	saID := gcp.ServiceAccountID(slug, name)
 	// The job's image is the resolver's answer (catalog.JobImage, D1900), told
 	// in this repository's own references: the installation's base image for a
 	// checkout: clone job, which has no per-repository derived image at all
@@ -1514,35 +1513,23 @@ func (c *repoCtx) workflow(name string) (WorkflowSpec, error) {
 	})
 	warnings, entry := sel.Warnings, sel.Entry
 	ws := WorkflowSpec{
-		Job:            gcp.JobName(slug, name),
-		ServiceAccount: ServiceAccount{AccountID: saID, DisplayName: gcp.JobSADisplayName(slug, name)},
-		Image:          image,
-		CPU:            strconv.Itoa(w.Resources.CPU),
-		Memory:         w.Resources.Memory,
-		TaskTimeoutS:   int((w.Timeouts.Total.Duration + backend.TaskTimeoutSlack) / time.Second),
-		Env:            c.platformEnv(),
-		SecretEnv:      map[string]string{},
-		BucketCondition: Condition{
-			Title:      gcp.BucketConditionTitle(saID),
-			Expression: gcp.BucketCondition(c.bucket, gcp.JobBucketPrefixes, slug),
-		},
-		TokenCondition: Condition{
-			Title:      gcp.TokenBucketConditionTitle(saID),
-			Expression: gcp.TokenBucketCondition(c.bucket, slug),
-		},
-		Vertex:    c.reachesVertex() && VertexGrantForJob(c.budgetMode),
-		DeployJob: true,
+		Image:        image,
+		CPU:          strconv.Itoa(w.Resources.CPU),
+		Memory:       w.Resources.Memory,
+		TaskTimeoutS: int((w.Timeouts.Total.Duration + backend.TaskTimeoutSlack) / time.Second),
+		Env:          c.platformEnv(),
+		SecretEnv:    map[string]string{},
+		Vertex:       c.reachesVertex() && VertexGrantForJob(c.budgetMode),
+		DeployJob:    true,
 
-		Name:                name,
-		Slug:                slug,
-		ServiceAccountEmail: serviceAccountEmail(saID, lc.GCPProject),
-		Labels:              map[string]string{gcp.LabelManaged: gcp.ManagedValue, gcp.LabelRepo: c.label, gcp.LabelWorkflow: name},
-		SecretIDs:           map[string]string{},
-		GitSecret:           c.gitSecret,
-		Warnings:            warnings,
-		CatalogEntry:        entry.Name,
-		CatalogPrebuilt:     entry.Name != "" && entry.Source.Kind == config.SourceImage,
-		CatalogContext:      entry.Name != "" && entry.Source.Context != "",
+		Name:            name,
+		Slug:            slug,
+		SecretIDs:       map[string]string{},
+		GitSecret:       c.gitSecret,
+		Warnings:        warnings,
+		CatalogEntry:    entry.Name,
+		CatalogPrebuilt: entry.Name != "" && entry.Source.Kind == config.SourceImage,
+		CatalogContext:  entry.Name != "" && entry.Source.Context != "",
 	}
 	if lc.Registry != "" {
 		ws.LegacyImage = gcp.ImageName(lc.Registry, slug, name)

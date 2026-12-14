@@ -40,11 +40,8 @@ const (
 	// of it cannot read the project's policy
 	// (D11, plan task 1.4 step 2). It gates the job only once a policy
 	// exists: an installation that has not adopted the model is not
-	// blocked, it is warned. The gate has two shapes, because a job's
-	// deployment does: a job that does not exist yet is left undeployed
-	// (this Missing, Deployed false), and one that already exists — which
-	// nothing ever un-deploys (P7a) — is refused outright, in Readiness's
-	// loop rather than here.
+	// blocked, it is warned. The job it gates is one no apply deploys
+	// (J5d-b9), so the Missing is what leaves it undeployed (Deployed false).
 	MissingFirebase MissingKind = "firebase"
 )
 
@@ -376,9 +373,6 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 	}
 	for _, name := range slices.Sorted(maps.Keys(out.Workflows)) {
 		ws := out.Workflows[name]
-		if dn, ok := ex.DisplayNames[name]; ok {
-			ws.ServiceAccount.DisplayName = dn
-		}
 		// A credential the credentials service holds and the job has given up
 		// is not mounted once the installation has opted in (D145, D146; C2.3,
 		// review finding F1). The job's account keeps no accessor on it then
@@ -578,65 +572,16 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 		// would fire for every job of an installation that names no budget at
 		// all, and warning that one about a model it never configured is noise
 		// on every apply. Its fix is the refusal's own sentence, so one
-		// situation has one fix however it is reached. The exception is the
-		// branch between the two, which fires only for a job that HAS the
-		// backend in the cloud: there the local config is what changed, and the
-		// note is about damage this apply would do rather than about a model
-		// the owner has not adopted.
+		// situation has one fix however it is reached.
 		if !carriesFirebase(ws) {
 			if ex.PolicyExists {
 				reasons = append(reasons, gate{MissingFirebase, fmt.Sprintf(
 					"the project has published a policy (%s), which only a job carrying %s and %s can read: set the project's Firebase backend (fugaro update --firebase-project <gcp-project-id>), then run fugaro update for %s",
 					projectpolicy.PathShared(), RTDBURLEnv, FirebaseAPIKeyEnv, spec.Name)})
-			} else if ex.JobsFirebase[name] {
-				// The job has the backend today and this apply would take it
-				// away: the local config names no database address (or no
-				// web key), so budgetEnv writes a job without either. That is
-				// the one case with no other signal at all — the policy
-				// cannot be read from a config that has no URL, so
-				// ex.PolicyExists is false whatever the project has
-				// published, and the jobs would silently stop reading a
-				// policy that exists. Loud, but not a gate: the harm is
-				// drift, and the fix is one command (L3 of the PR #379
-				// review).
-				//
-				// This note is asked before the generic one below, because
-				// the two are true together: a config that has lost
-				// budget.rtdb_url still names a budget, so the generic note
-				// answers for it too, and this one is the one with damage to
-				// name — the jobs that can read the policy today are the ones
-				// losing it. The generic note would answer "nothing refuses
-				// this deploy" for exactly that apply.
-				missing = append(missing, Missing{Workflow: name, Kind: MissingNote, Reason: fmt.Sprintf(
-					"workflow %s's job carries %s and %s today and this fugaro update would remove them: the local config names no budget.rtdb_url (or no budget.firebase_api_key), so the job is deployed without the backend and every run of this repository stops reading the project's policy. Restore it with 'fugaro update --firebase-project <gcp-project-id>' (which writes budget.rtdb_url and budget.firebase_api_key), then run fugaro update again",
-					name, RTDBURLEnv, FirebaseAPIKeyEnv)})
 			} else if spec.BudgetConfigured {
 				missing = append(missing, Missing{Workflow: name, Kind: MissingNote, Reason: fmt.Sprintf(
 					"the installation's local config names a budget, and this job carries neither %s nor %s, so a run of it could not read a project policy: set the project's Firebase backend (fugaro update --firebase-project <gcp-project-id>), then run fugaro update for %s. Every job of this release names its mode (%s is %s here, and a mode left unset is observe), so what brings this note is the budget the config names rather than the entry itself. Which of the two the local config is missing decides what happens next, and the gate above is exact about it: a config that names budget.rtdb_url sees a published policy, so the day the project publishes one this job stops being deployable until it can read it; a config that names no database address sees none, whatever the project has published — that same config is what the gate reads the node through — so nothing refuses this deploy and the job goes out unable to read a policy that may well exist. That gap is the owner's, accepted on purpose. A launch is held to what the launcher's own config can see and no stricter rule: it refuses a policy it can see and cannot honour, never a budget mode on its own",
 					RTDBURLEnv, FirebaseAPIKeyEnv, spec.Name, BudgetModeEnv, ws.Env[BudgetModeEnv])})
-			}
-		}
-		current, exists := ex.Jobs[name]
-		// D11's gate needs a second shape for a job that already exists, and
-		// the review of PR #379 is why: DeployJob is never false for an
-		// existing job (P7a, below), so the Missing above would be reported
-		// while this apply deployed the very job it is about. A job that
-		// exists is deployed by this apply whatever the gate says, so here
-		// the refusal is the apply's: deploying it without the backend takes
-		// the published policy away from every run of the repository, and
-		// the operator learns at the next launch instead of here.
-		if !planOnly && exists && ex.PolicyExists && !carriesFirebase(ws) {
-			return RepoSpec{}, nil, userErr("the project has published a policy (%s), and this fugaro update would deploy workflow %s's job without %s or %s in its environment: the job exists already, so it stays deployed and the policy it is bound by would stop being readable by every run of %s. Set the project's Firebase backend (fugaro update --firebase-project <gcp-project-id>) and run fugaro update again",
-				projectpolicy.PathShared(), name, RTDBURLEnv, FirebaseAPIKeyEnv, spec.Name)
-		}
-		// P7a: an existing job must never carry a secret_env entry with no
-		// version anywhere. Omitting it (rather than refusing the update)
-		// keeps the job's other properties updating; DeployJob is never set
-		// false for a job that already exists, since job.tf's count would
-		// destroy it outright. The Missing above is still reported.
-		if exists && len(unresolved) > 0 {
-			for _, logical := range unresolved {
-				dropMount(ws, logical)
 			}
 		}
 		var built bool
@@ -689,38 +634,9 @@ func Readiness(ctx context.Context, c *Clients, spec RepoSpec, ex Existing, plan
 				reasons = append(reasons, gate{MissingImage, fmt.Sprintf("image not built yet: fugaro image build --repo %s --workflow %s", spec.Name, ws.Name)})
 			}
 		}
-		switch {
-		case exists:
-			ws.DeployJob = true
-			if !built {
-				if current == "" {
-					// Nothing live to keep, and the spec's image doesn't
-					// exist: either would leave the job without an image. A
-					// clone workflow's ws.Image is empty in this case (there
-					// is no base_images.base to name), so the message names
-					// the missing config key instead of an empty image.
-					// --workflow takes a fugaro.yaml workflow name (ws.Name),
-					// which is every key of out.Workflows (JX7).
-					what := fmt.Sprintf("%s is not built yet", ws.Image)
-					fix := fmt.Sprintf("build it (fugaro image build --repo %s --workflow %s)", spec.Name, ws.Name)
-					if entry := workflowCatalogEntry(ws); entry != "" {
-						what = fmt.Sprintf("the project image catalog's entry %s is not built yet", entry)
-						fix = fmt.Sprintf("build it (fugaro image build %s)", entry)
-						if !imageContextShipped && ws.CatalogContext {
-							what = fmt.Sprintf("workflow %s's job runs the project image catalog's entry %s, whose source names a build context, and no released fugaro reads that key yet", ws.Name, entry)
-							fix = "run fugaro update, or leave context: off the entry"
-						}
-					}
-					return RepoSpec{}, nil, userErr("Cloud Run job %s exists but has no container image, and %s; %s or fix the job, then run fugaro update again",
-						ws.Job, what, fix)
-				}
-				ws.Image = current
-			}
-		default:
-			ws.DeployJob = len(reasons) == 0
-		}
+		ws.DeployJob = len(reasons) == 0
 		for _, r := range reasons {
-			missing = append(missing, Missing{Workflow: name, Kind: r.kind, Reason: r.reason, Deployed: exists})
+			missing = append(missing, Missing{Workflow: name, Kind: r.kind, Reason: r.reason})
 		}
 		out.Workflows[name] = ws
 	}
@@ -932,7 +848,6 @@ func cloneRepoSpec(spec RepoSpec) RepoSpec {
 	for name, ws := range spec.Workflows {
 		ws.Env = maps.Clone(ws.Env)
 		ws.SecretEnv = maps.Clone(ws.SecretEnv)
-		ws.Labels = maps.Clone(ws.Labels)
 		ws.SecretIDs = maps.Clone(ws.SecretIDs)
 		ws.BuildSecrets = slices.Clone(ws.BuildSecrets)
 		ws.VaultSecretNames = slices.Clone(ws.VaultSecretNames)

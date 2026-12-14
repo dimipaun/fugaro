@@ -146,6 +146,13 @@ func legacyM5Spec(t *testing.T, in Inputs, checked ...string) RepoSpec {
 			t.Fatal(err)
 		}
 	}
+	// The per-workflow job this release planned: a spec built from here on
+	// carries none (J5d-b9), and the readers that still name the job of an
+	// installation a release behind read it off the fixture.
+	for name, ws := range rs.Workflows {
+		ws.Job = gcp.JobName(rs.Slug, name)
+		rs.Workflows[name] = ws
+	}
 	return rs
 }
 

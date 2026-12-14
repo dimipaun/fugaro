@@ -566,12 +566,17 @@ func (r *initRepoRig) bootstrap(t *testing.T) {
 		if ws.LegacyImage == "" {
 			t.Fatal("the fixture's local config has no legacy registry")
 		}
-		r.iam.AddServiceAccount(initRepoProject, ws.ServiceAccountEmail, gcp.LegacyJobSADisplayName(ws.Slug, name))
-		r.run.SetJob(ws.Job, ws.Labels, ws.LegacyImage+":latest")
-		bucket = append(bucket, gcpfake.Binding{Role: "roles/storage.objectUser", Members: []string{"serviceAccount:" + ws.ServiceAccountEmail},
-			Condition: &gcpfake.IAMCondition{Title: ws.BucketCondition.Title, Expression: ws.BucketCondition.Expression}})
+		saID := gcp.ServiceAccountID(ws.Slug, name)
+		email := saID + "@" + initRepoProject + ".iam.gserviceaccount.com"
+		r.iam.AddServiceAccount(initRepoProject, email, gcp.LegacyJobSADisplayName(ws.Slug, name))
+		r.run.SetJob(gcp.JobName(ws.Slug, name),
+			withLabels(managedLabels, gcp.LabelRepo, spec.Label, gcp.LabelWorkflow, name), ws.LegacyImage+":latest")
+		bucket = append(bucket, gcpfake.Binding{Role: "roles/storage.objectUser", Members: []string{"serviceAccount:" + email},
+			Condition: &gcpfake.IAMCondition{
+				Title:      gcp.BucketConditionTitle(saID),
+				Expression: gcp.BucketCondition(initRepoRunsBucket, gcp.JobBucketPrefixes, ws.Slug)}})
 		for _, logical := range ws.SecretEnv {
-			accessors[logical] = append(accessors[logical], "serviceAccount:"+ws.ServiceAccountEmail)
+			accessors[logical] = append(accessors[logical], "serviceAccount:"+email)
 		}
 		for _, logical := range ws.BuildSecrets {
 			accessors[logical] = append(accessors[logical], legacyBuild)
