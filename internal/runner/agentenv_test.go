@@ -692,7 +692,7 @@ func TestStaleManagedTmpFileIgnoredOtherEntriesRefused(t *testing.T) {
 // end, and the one wiring the two unit tests either side of it cannot see:
 // agent.BuildEnv takes the set and runner.imageEnv builds it, and only
 // bootstrap joins them. A job whose image the operator's catalog chose — the
-// deploy's FUGARO_IMAGE_ENTRY stamp — hands the image's own variables to every
+// deploy's FUGARO_IMAGE_NAME stamp — hands the image's own variables to every
 // stage's agent; a job the catalog did not choose (an empty stamp) hands none
 // of them, whatever its environment holds. The job mounts a secret name its
 // workflow does not declare beside one it does: only the declared one arrives.
@@ -708,7 +708,7 @@ func TestBootstrapPassesACatalogImagesVariablesToTheAgent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, "", nil)
 			h.deps.Env = append(h.deps.Env,
-				runner.ImageEntryEnv+"="+tc.stamp,
+				runner.ImageNameEnv+"="+tc.stamp,
 				runner.SecretEnvsVar+"=FIXTURE_FAILS_FILE,DEPLOY_KEY",
 				"DEPLOY_KEY=deploy-key-placeholder",
 				"NEXUS_BASEURL=https://example.invalid/repository/maven-public/")
@@ -729,5 +729,29 @@ func TestBootstrapPassesACatalogImagesVariablesToTheAgent(t *testing.T) {
 				t.Errorf("FIXTURE_FAILS_FILE = %q, want the declared secret's value %q: a declared secret still reaches the agent through the declared-secret path", got, want)
 			}
 		})
+	}
+}
+
+// TestAgentNeverSeesEitherImageName: the deploy writes both the new and the
+// legacy stamp for one release (D4067), and neither reaches the agent — the
+// stamp routes the image passthrough and says nothing an agent needs, and the
+// names are reserved so an image cannot shadow them.
+func TestAgentNeverSeesEitherImageName(t *testing.T) {
+	h := newHarness(t, "", nil)
+	h.deps.Env = append(h.deps.Env,
+		runner.ImageNameEnv+"=base",
+		runner.LegacyImageEntryEnv+"=base",
+		"NEXUS_BASEURL=https://example.invalid/repository/maven-public/")
+	if _, err := h.run(t, implement("feature"), review("ship", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.agent.calls) == 0 {
+		t.Fatal("no stage ran")
+	}
+	env := h.agent.calls[0].Env
+	for _, name := range []string{runner.ImageNameEnv, runner.LegacyImageEntryEnv} {
+		if got := envValue(env, name); got != "" {
+			t.Errorf("%s = %q reached the agent, want neither image name", name, got)
+		}
 	}
 }

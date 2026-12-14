@@ -379,7 +379,7 @@ func TestMixedRunManagedSettingsFollowTheStage(t *testing.T) {
 func imageEnvRun(env []string) *run { return &run{d: Deps{Env: env}} }
 
 // TestImageEnvIsNilWithoutTheStamp is the load-bearing test of the
-// passthrough: a job that carries no FUGARO_IMAGE_ENTRY passes nothing,
+// passthrough: a job that carries no FUGARO_IMAGE_NAME passes nothing,
 // whatever its environment holds (D1371's fail-closed). That is every job
 // whose image the operator's catalog did not choose — a repository-built
 // image, checkout: clone's base image — and every job deployed before the
@@ -393,13 +393,27 @@ func TestImageEnvIsNilWithoutTheStamp(t *testing.T) {
 			"MAVEN_OPTS=-Dmaven.repo.local=/opt/m2",
 		},
 		{
-			ImageEntryEnv + "=",
+			ImageNameEnv + "=",
 			"NEXUS_BASEURL=https://example.invalid/repository/maven-public/",
 		},
 	} {
 		if got := imageEnvRun(env).imageEnv(nil, nil); got != nil {
 			t.Errorf("imageEnv = %v, want nil: a job with no stamp passes nothing, whatever its environment holds", got)
 		}
+	}
+}
+
+// TestImageEnvReadsTheLegacyName: a job image the nightly rebuild has not
+// reached yet carries only the legacy FUGARO_IMAGE_ENTRY, and this read falls
+// back to it (D4067) so the image's environment still reaches the agent in the
+// release that renamed the name.
+func TestImageEnvReadsTheLegacyName(t *testing.T) {
+	got := imageEnvRun([]string{
+		LegacyImageEntryEnv + "=base",
+		"NEXUS_BASEURL=https://example.invalid/repository/maven-public/",
+	}).imageEnv(nil, nil)
+	if got["NEXUS_BASEURL"] != "https://example.invalid/repository/maven-public/" {
+		t.Fatalf("imageEnv = %v, want the image's NEXUS_BASEURL through the legacy stamp", got)
 	}
 }
 
@@ -412,7 +426,7 @@ func TestImageEnvIsNilWithoutTheStamp(t *testing.T) {
 // is not a secret.
 func TestImageEnvDropsTheJobsUndeclaredSecrets(t *testing.T) {
 	r := imageEnvRun([]string{
-		ImageEntryEnv + "=base",
+		ImageNameEnv + "=base",
 		SecretEnvsVar + "=NPM_TOKEN,DEPLOY_KEY",
 		"NPM_TOKEN=npm-token-placeholder",
 		"DEPLOY_KEY=deploy-key-placeholder",
@@ -441,7 +455,7 @@ func TestImageEnvDropsTheJobsUndeclaredSecrets(t *testing.T) {
 		t.Errorf("a run that declares nothing still passes a secret name: %v", got)
 	}
 	flipped := imageEnvRun([]string{
-		ImageEntryEnv + "=base",
+		ImageNameEnv + "=base",
 		"NPM_TOKEN=npm-token-placeholder",
 		"DEPLOY_KEY=deploy-key-placeholder",
 		"NEXUS_BASEURL=https://example.invalid/repository/maven-public/",
@@ -459,7 +473,7 @@ func TestImageEnvDropsTheJobsUndeclaredSecrets(t *testing.T) {
 // through the image arm — the value the job set is the one that stands.
 func TestImageEnvDropsThePlatformNames(t *testing.T) {
 	env := []string{
-		ImageEntryEnv + "=base",
+		ImageNameEnv + "=base",
 		"NEXUS_BASEURL=https://example.invalid/repository/maven-public/",
 		"FUGARO_RUN=acme-app/20260927-100000-abcd",
 		"FUGARO_BUDGET_TOKEN=sealed-placeholder",

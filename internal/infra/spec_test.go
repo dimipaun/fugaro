@@ -493,8 +493,8 @@ func TestJobSpecHasNoCheckoutEnv(t *testing.T) {
 }
 
 // TestSpecStampsTheCatalogEntryOnTheJob: a job whose image the project's
-// image_catalog chose carries the entry's own name in FUGARO_IMAGE_ENTRY
-// (runner.ImageEntryEnv), which is the one fact that tells a run its image is
+// image_catalog chose carries the entry's own name in FUGARO_IMAGE_NAME
+// (runner.ImageNameEnv), which is the one fact that tells a run its image is
 // an operator's and not a repository's (docs/image-env, reconciliation F5/F6,
 // D1371). It is written for a built entry and a prebuilt one alike:
 // CatalogImageEntry reads the entry back out of a prebuilt reference, so both
@@ -532,8 +532,8 @@ func TestSpecStampsTheCatalogEntryOnTheJob(t *testing.T) {
 				if ws.CatalogEntry != c.entry {
 					t.Fatalf("fixture bug: workflow %s runs entry %q, want %q", name, ws.CatalogEntry, c.entry)
 				}
-				if got := ws.Env[ImageEntryEnv]; got != c.entry {
-					t.Errorf("workflow %s: %s = %q, want the entry's own name %q", name, ImageEntryEnv, got, c.entry)
+				if got := ws.Env[ImageNameEnv]; got != c.entry {
+					t.Errorf("workflow %s: %s = %q, want the entry's own name %q", name, ImageNameEnv, got, c.entry)
 				}
 			}
 		})
@@ -582,8 +582,57 @@ func TestSpecStampsNoEntryOnAJobWithNoCatalogEntry(t *testing.T) {
 				}
 				// Present and empty: a key the job sets overrides an
 				// image's own ENV of the same name, an absent one does not.
-				if got, ok := ws.Env[ImageEntryEnv]; !ok || got != "" {
-					t.Errorf("workflow %s carries %s = %q (set: %v), want the key present and empty", name, ImageEntryEnv, got, ok)
+				if got, ok := ws.Env[ImageNameEnv]; !ok || got != "" {
+					t.Errorf("workflow %s carries %s = %q (set: %v), want the key present and empty", name, ImageNameEnv, got, ok)
+				}
+			}
+		})
+	}
+}
+
+// TestImageNameEnvWrittenWithTheLegacyName: for one release the deploy writes
+// BOTH spellings of the catalog stamp, with the same value (D4067). A job image
+// the nightly rebuild has not reached still runs the old runner, which reads
+// only FUGARO_IMAGE_ENTRY; without the legacy name beside the new one, imageEnv
+// returns nothing on such a job and the image's environment is lost. Both keys
+// are written even when empty, the fail-closed direction
+// TestSpecStampsNoEntryOnAJobWithNoCatalogEntry pins for the new name.
+func TestImageNameEnvWrittenWithTheLegacyName(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		spec  func(t *testing.T) RepoSpec
+		entry string
+	}{
+		{"built", func(t *testing.T) RepoSpec {
+			_, spec := catalogSpec(t)
+			return spec
+		}, "base"},
+		{"prebuilt", func(t *testing.T) RepoSpec {
+			spec, err := Repo(budgetInputs(t, prebuiltCatalogBlock))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return spec
+		}, "team"},
+		{"a repository-built job", func(t *testing.T) RepoSpec {
+			spec, err := Repo(webappInputs(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return spec
+		}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			spec := c.spec(t)
+			if len(spec.Workflows) == 0 {
+				t.Fatal("fixture bug: no workflows")
+			}
+			for name, ws := range spec.Workflows {
+				for _, key := range []string{ImageNameEnv, LegacyImageEntryEnv} {
+					got, ok := ws.Env[key]
+					if !ok || got != c.entry {
+						t.Errorf("workflow %s carries %s = %q (set: %v), want the entry's own name %q", name, key, got, ok, c.entry)
+					}
 				}
 			}
 		})
@@ -4229,7 +4278,7 @@ func TestSpecCatalogOnlyRepoNeedsNoBaseImage(t *testing.T) {
 // entry reaches a baked workflow's job now that D1191's refusal is gone. The
 // job runs the entry's own reference and carries FUGARO_REMOTE, so the run
 // clones the repository rather than failing at bootstrap, and it carries no
-// FUGARO_CHECKOUT: the entry's own stamp (FUGARO_IMAGE_ENTRY) is what names the
+// FUGARO_CHECKOUT: the entry's own stamp (FUGARO_IMAGE_NAME) is what names the
 // image's origin.
 //
 // The three shapes are the three ways an entry reaches a workflow's job — a

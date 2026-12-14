@@ -48,11 +48,11 @@ func argvHasPair(argv []string, flag, val string) bool {
 }
 
 // TestEgressEntryFromTheProfileJob: on a profile job the entry is the job's
-// own, and an image ENV FUGARO_IMAGE_ENTRY naming another entry changes
+// own, and an image ENV FUGARO_IMAGE_NAME naming another entry changes
 // nothing (R7). The list the job's entry declares is the one the run reaches.
 func TestEgressEntryFromTheProfileJob(t *testing.T) {
 	r := egressTestRun(t, "api", []string{"nexus.test"},
-		[]string{ImageEntryEnv + "=other"}, jobTriple{Profile: "standard", Entry: "api"})
+		[]string{ImageNameEnv + "=other"}, jobTriple{Profile: "standard", Entry: "api"})
 	// The node also names the entry the environment points at, so a run that
 	// read the environment would answer with that one instead.
 	r.projPolicy.policy.ImageEgress["other"] = []string{"evil.test"}
@@ -64,10 +64,10 @@ func TestEgressEntryFromTheProfileJob(t *testing.T) {
 }
 
 // TestEgressEntryFromTheWorkflowStamp: a per-repository workflow job has no
-// job triple entry, so the entry is the FUGARO_IMAGE_ENTRY the deploy wrote.
+// job triple entry, so the entry is the FUGARO_IMAGE_NAME the deploy wrote.
 func TestEgressEntryFromTheWorkflowStamp(t *testing.T) {
 	r := egressTestRun(t, "api", []string{"nexus.test"},
-		[]string{ImageEntryEnv + "=api"}, jobTriple{})
+		[]string{ImageNameEnv + "=api"}, jobTriple{})
 
 	if _, project := r.projectJob(); project {
 		t.Fatal("the fixture is not a per-repository job")
@@ -78,11 +78,25 @@ func TestEgressEntryFromTheWorkflowStamp(t *testing.T) {
 	}
 }
 
+// TestEgressEntryFromTheLegacyStamp: a job image the nightly rebuild has not
+// reached yet runs the old runner and carries only the legacy
+// FUGARO_IMAGE_ENTRY, which this read falls back to (D4067), so its egress
+// list is not lost in the release that renamed the name.
+func TestEgressEntryFromTheLegacyStamp(t *testing.T) {
+	r := egressTestRun(t, "api", []string{"nexus.test"},
+		[]string{LegacyImageEntryEnv + "=api"}, jobTriple{})
+
+	got := r.egressAllow(context.Background())
+	if !slices.Equal(got, []string{"nexus.test"}) {
+		t.Fatalf("egressAllow = %v, want the legacy stamp's list", got)
+	}
+}
+
 // TestEgressNoneOnAPerAccountJob: a per-account job carries a profile and no
 // entry, so even an image ENV stamp with a profile gives no egress (R7).
 func TestEgressNoneOnAPerAccountJob(t *testing.T) {
 	r := egressTestRun(t, "api", []string{"nexus.test"},
-		[]string{ImageEntryEnv + "=api"},
+		[]string{ImageNameEnv + "=api"},
 		jobTriple{Profile: "standard", Provider: "github", Account: "acct"})
 
 	if got := r.egressAllow(context.Background()); got != nil {

@@ -847,7 +847,7 @@ func TestReviewRunFetchedSecretsNeverReachTheAgent(t *testing.T) {
 	// catalog stamp -- which is what turns the image arm on: without it the run
 	// passes none of its own environment on (D1371's fail-closed), and with it a
 	// name the run did not declare must still not reach this agent (F8).
-	b.harness.deps.Env = append(b.harness.deps.Env, runner.ImageEntryEnv+"="+imageEntryName)
+	b.harness.deps.Env = append(b.harness.deps.Env, runner.ImageNameEnv+"="+imageEntryName)
 	pushReviewBranch(t, b.harness, "someone-elses-change", func(dir string) {
 		testutil.WriteFiles(t, dir, map[string]string{"other.txt": "x\n"})
 	})

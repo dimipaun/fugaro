@@ -106,8 +106,13 @@ func doctorImageEnvCheck(job string, j *runapi.GoogleCloudRunV2Job) doctorCheck 
 	// The stamp is written on EVERY workflow job (internal/infra's
 	// repoCtx.workflow), empty where the catalog chose no image, and the runner
 	// reads an empty one as no entry at all (D1371). Empty is therefore not "no
-	// variables": it is "the passthrough is off for this job".
-	entry := env[runner.ImageEntryEnv]
+	// variables": it is "the passthrough is off for this job". The new name is
+	// read first, then the legacy one a job deployed before this release
+	// carries (D4067), so the report reads what the runner does.
+	entry := env[runner.ImageNameEnv]
+	if entry == "" {
+		entry = env[runner.LegacyImageEntryEnv]
+	}
 	// OK with a Severity is what files a check as a measurement (doctorClassOf):
 	// nothing here is wrong, it is what doctor measured (F13).
 	c := doctorCheck{ID: "image-env-" + job, Severity: "info", OK: true}
