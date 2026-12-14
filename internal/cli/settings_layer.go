@@ -236,7 +236,7 @@ func (r *settingsRead) readPublishedLayer(ctx context.Context) (l *config.Projec
 	}
 	parsed, ps := config.ParseProjectLayer(text, config.LayerAnchor{Project: r.project, GCPProject: r.local.GCPProject})
 	if len(ps) > 0 {
-		return nil, 0, fmt.Sprintf("%s is invalid: %s; ask an operator to publish a valid one (%s)", where, pluginwire.Printable(layerProblemsText(ps)), selfCommand()+" config publish"), where
+		return nil, 0, fmt.Sprintf("%s is invalid: %s; ask an operator to publish a valid one (%s), or upgrade Fugaro", where, pluginwire.Printable(layerProblemsText(ps)), selfCommand()+" config publish"), where
 	}
 	return parsed, gen, "", where
 }

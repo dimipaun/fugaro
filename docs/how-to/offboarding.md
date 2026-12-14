@@ -10,7 +10,7 @@ Every resource that could lose data is protected on purpose: jobs by `deletion_p
 fugaro project repos rm <provider>/owner/name
 ```
 
-It takes away the allow-list entry, this machine's `repos:` and `repo_images:` entries, the published per-repository admission and the repository's Cloud Run and Cloud Scheduler jobs — the jobs through the retirement's own label-checked API delete, the one `fugaro update` uses. It keeps the repository's Terraform state and the repository root's own IAM members, and says so: those are what steps 2 and 3 take away.
+It takes away the allow-list entry, this machine's `repos:` and `repo_images:` entries and the repository's Cloud Run and Cloud Scheduler jobs — the jobs through the retirement's own label-checked API delete, the one `fugaro update` uses. It keeps the repository's Terraform state and the repository root's own IAM members, and says so: those are what steps 2 and 3 take away.
 
 **Do not apply the repository's root after this.** Its `fugaro.yaml` still declares its workflow jobs, its check job and its daily check schedule, so an apply of that root **recreates all of them**. Step 3 destroys them again.
 

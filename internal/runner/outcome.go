@@ -22,14 +22,20 @@ import (
 // measured on sha, and retry is a rerun of a whole-change verification's
 // failures on that same commit, which leaves them the only tests unaccounted
 // for — a rerun of a `since` or `failed` record keeps that scope instead
-// (internal/verify.Run). The run's own last verify leaves one on the commit it
-// ships (finalVerify, gate.go); a report run's step leaves one on the commit its
-// step made (digest.go, reports_commit.go).
+// (internal/verify.Run). A picked record is skipped whatever its scope says
+// (R5, F5): the agent narrowed it to the shards it named, so it measured the
+// selection it chose rather than the whole change. The run's own last verify
+// leaves one on the commit it ships (finalVerify, gate.go); a report run's step
+// leaves one on the commit its step made (digest.go, reports_commit.go).
+//
+// The records it is given are the runner's own (R8, D3980): an agent-written
+// file is never among them, so nothing a stage can write makes a commit
+// verified.
 func latestVerifiedTest(records []verify.Record, sha string) *verify.Record {
 	var latest *verify.Record
 	for i := range records {
 		r := &records[i]
-		if r.Kind != verify.KindTest || r.HeadSHA != sha || !r.CleanTree ||
+		if r.Kind != verify.KindTest || r.HeadSHA != sha || !r.CleanTree || r.Picked ||
 			r.Scope == verify.ScopeSince || r.Scope == verify.ScopeFailed {
 			continue
 		}
@@ -41,6 +47,15 @@ func latestVerifiedTest(records []verify.Record, sha string) *verify.Record {
 // ReasonNoVerifiedTest is Decide's reason when no clean-tree test record
 // exists for the final commit.
 const ReasonNoVerifiedTest = "no verified test run on the final commit"
+
+// ReasonNoFinalVerify is Decide's reason when the run's own final verify left
+// no record at all: only the finalize reserve was left, so the run spent
+// nothing on it (R8, D3980), or the verify could not be made. It replaces
+// ReasonNoVerifiedTest at the two call sites that know the runner made none
+// (finalize, shadowFinalize): a run in that state is a draft whatever the state
+// directory holds, because the only records readiness reads are the ones the
+// runner returned in this process.
+const ReasonNoFinalVerify = "the run's own final verify did not run"
 
 // ReasonVerifyTimeout is Decide's reason when the final commit's test verify
 // was still running when its own clock ran out. Its class is verify_timeout

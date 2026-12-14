@@ -153,7 +153,7 @@ func (c *Cloud) RepoSlug(ctx context.Context, repo string) (string, error) {
 // empty floor, which is the answer the gate itself gets when nothing is
 // published.
 func (c *Cloud) ReviewLevels(ctx context.Context, spec *task.Spec, cfg *config.Config, rcp *recipe.Recipe, warn io.Writer) (config.Levels, error) {
-	levels, _, _, err := launchReviewLevels(ctx, c.env, spec, cfg, rcp, warn)
+	levels, _, _, err := launchReviewLevels(ctx, c.env, spec, cfg, rcp, warn, false)
 	return levels, err
 }
 

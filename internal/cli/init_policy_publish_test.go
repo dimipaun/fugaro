@@ -1392,7 +1392,7 @@ func accountChoiceFixture(t *testing.T) *projectFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _, _, err := policyNodeForPublish(t.Context(), lc, nil, nil, false, true, false, nil)
+	body, _, _, _, err := policyNodeForPublish(t.Context(), lc, nil, nil, false, true, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2015,7 +2015,7 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 		},
 		{
 			name: "the node's profile list differs from the config's",
-			node: node(map[string]projectpolicy.Account{"team-a": {AllowRepos: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = []string{"team-b"} })),
+			node: node(map[string]projectpolicy.Account{"team-a": {AllowDataTo: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = []string{"team-b"} })),
 			want: []string{"profiles.standard.claude_accounts"},
 		},
 		{
@@ -2027,7 +2027,7 @@ func TestPolicyConfigDriftSeesTheDerivedAccounts(t *testing.T) {
 			// account itself still reaches the node: it is the derived block above
 			// that carries it, which is what the A2 red step is about.
 			name: "the node's profile is correctly missing the retired key",
-			node: node(map[string]projectpolicy.Account{"team-a": {AllowRepos: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = nil })),
+			node: node(map[string]projectpolicy.Account{"team-a": {AllowDataTo: []string{"github/owner/repo-a"}}}, profile(func(pr *projectpolicy.Profile) { pr.ClaudeAccounts = nil })),
 			want: nil,
 		},
 		{
@@ -2506,7 +2506,7 @@ func TestPolicyPublishCarriesACatalogContextMember(t *testing.T) {
 	}
 	published := func(t *testing.T, lc *localcfg.Config, old *projectpolicy.Policy) []config.Entry {
 		t.Helper()
-		body, _, _, err := policyNodeForPublish(t.Context(), lc, old, nil, false, false, false, nil)
+		body, _, _, _, err := policyNodeForPublish(t.Context(), lc, old, nil, false, false, false, nil)
 		if err != nil {
 			t.Fatalf("the publish refused a node 0.26.0 reads: %v", err)
 		}

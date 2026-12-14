@@ -322,6 +322,30 @@ type Policy struct {
 	// before this member existed.
 	ModelGrades *config.ModelGrades `json:"model_grades,omitempty"`
 
+	// Engines is the project's engine catalog (docs/engines/spec.md, D4120):
+	// each name a block of craft models a run may fill its slots from, and
+	// Engine is the project's own pick of one of them for its repositories
+	// (defaults.engine, D4124) — the default, the per-repository entries and
+	// the area rules in the order the resolver reads them.
+	//
+	// They are the project layer's own blocks and they live here as well
+	// because a run reaches the models from THIS node and from nothing the task
+	// carries (D4130): the layer a launch reads is launcher-writable, and a run
+	// that filled a craft's model out of it could be pointed at a model the
+	// owner never published. They are additive and no reader of the release
+	// behind enforces anything by them, so neither moves the Version: that
+	// reader lists both in UnknownKeys and reads every other member of the node
+	// exactly as before (P8, D4133), which is what lets `fugaro update` publish
+	// engines while runs are in flight.
+	//
+	// Engine is a pointer because the byte-for-byte promise is about the bytes:
+	// omitempty is a no-op on a struct, so a value would write "engine":{} into
+	// every project's node and make the key's skew every launcher's. An absent
+	// member and a written empty one are the same answer — the project names no
+	// engine, so a run resolves none — and the decode below reads them as one.
+	Engines config.Engines      `json:"engines,omitempty"`
+	Engine  *config.LayerEngine `json:"engine,omitempty"`
+
 	// SubscriptionSpread is the project's switch over the pools that list more
 	// than one Claude OAuth subscription (docs/model-crafts/reconciliation.md
 	// F22, D1622, D1636): the successor of the D875 switch `claude_account_auto`
@@ -1000,7 +1024,16 @@ var knownTopLevelKeys = map[string]bool{
 	"crafts": true, "craft_credentials": true, "craft_pools": true,
 	"model_grades":        true,
 	"subscription_spread": true,
-	"orchestrator":        true, "binaries": true,
+	// The project's engines (docs/engines/spec.md, D4120): the catalog and the
+	// project's own pick of one for its repositories. Both are top-level keys
+	// and not members of a block, for the reason every key above is one — a
+	// reader of the release behind lists them in UnknownKeys and keeps reading
+	// the whole policy, which is what lets an update publish engines while runs
+	// are in flight (D4133). Engine is a key of its own rather than a member of
+	// a block the node already carries, so a catalog a later release grows is a
+	// member this reader tolerates rather than a refusal of the whole node.
+	"engines": true, "engine": true,
+	"orchestrator": true, "binaries": true,
 	"reports_commit":      true,
 	"triage":              true,
 	"review_against_task": true,
@@ -2472,6 +2505,49 @@ func decodePolicy(raw []byte, keys map[string]bool, strict bool) (*Policy, bool,
 		}
 		p.ModelGrades = grades
 	}
+	// The project's engines (docs/engines/spec.md, D4120): the catalog and the
+	// project's own pick of one — a default, the per-repository entries and the
+	// area rules the resolver reads in file order (D4124). They are read after
+	// the credentials and the crafts for the grades' reason rather than because
+	// an engine names a credential: it names models only, and which credential
+	// serves one is the routing table's business (D4131), so a node that
+	// carries an engine is read in full here.
+	//
+	// The member names are read the two ways the routing table's are (Decode
+	// and DecodeStrict document the pair): a WRITER refuses a member this
+	// release does not model, and every other reader tolerates one, because a
+	// run in flight meets a node a later release published before its own
+	// `fugaro update` can move it and must not halt on a member it was never
+	// told about. A block that names no engine is no block, the crafts' rule:
+	// the two spellings of "this project names no engine" are one answer, so a
+	// publisher that reads one back writes no member and a node that names none
+	// stays byte for byte what it was.
+	if eraw, ok := doc["engines"]; ok && !IsNull(eraw) {
+		dec := json.NewDecoder(bytes.NewReader(eraw))
+		if strict {
+			dec.DisallowUnknownFields()
+		}
+		var cat config.Engines
+		if err := dec.Decode(&cat); err != nil {
+			return nil, true, fmt.Errorf("projectpolicy: engines: %w", err)
+		}
+		if len(cat) > 0 {
+			p.Engines = cat
+		}
+	}
+	if eraw, ok := doc["engine"]; ok && !IsNull(eraw) {
+		dec := json.NewDecoder(bytes.NewReader(eraw))
+		if strict {
+			dec.DisallowUnknownFields()
+		}
+		var e config.LayerEngine
+		if err := dec.Decode(&e); err != nil {
+			return nil, true, fmt.Errorf("projectpolicy: engine: %w", err)
+		}
+		if e.Default != "" || len(e.Repos) > 0 || len(e.Areas) > 0 {
+			p.Engine = &e
+		}
+	}
 	// The routing table is read last, after every block the writer's own checks
 	// judge it against — the credentials and the pools a chain's source names,
 	// the providers it resolves through, the budget a paid source after a pool
@@ -3171,8 +3247,7 @@ func ValidImageMap(m map[string]string) error {
 //
 // A written entry names at least one service: the operator who wrote one
 // believes the entry's image provides services, and an empty list is what a
-// project that declares none says by writing no member at all — the way
-// RepoCredentials refuses a written block that names no account.
+// project that declares none says by writing no member at all.
 type ImageServices map[string][]string
 
 // ServicesFor returns the services the entry's image provides, nil when the
@@ -3347,153 +3422,6 @@ func ValidImageEgress(m map[string][]string) error {
 		}
 	}
 	return nil
-}
-
-// ------------------------------------------------- the per-repository node
-
-// RepoPolicy is one repository's policy child, config/policy/repos/$slug (O4).
-// It is a *different node* from the shared one: the rules let exactly one run
-// token read it — the token whose slug is $slug — so what is written here is
-// what that repository's own run may know, and this release writes one thing
-// into it: the names of the Claude accounts the repository is admitted to.
-//
-// The names are a copy of a fact the shared node already holds inverted
-// (accounts.<name>.allow_repos) and they are published because the reader is
-// not a run: the credentials service, which holds the tier-A tokens and has to
-// decide, per call, whether *this* repository may be given one (C1.11, O4).
-// Publishing them is how the service learns the admissions without reading the
-// operator's local config, which lives on one machine.
-//
-// Nothing here is a secret and nothing here is a value: an account's name is
-// what config.ClaudeAccount is keyed by, and its token is a secret version the
-// service reads as its own service account (D147). A run of the repository
-// gains nothing from this node it could not already infer from its own job
-// (O4) — and the node is still readable by that run, so a value here would be a
-// value a prompt-injected agent can take through /proc.
-//
-// A repository with no admissions has no child at all: publishing writes one
-// per repository that some account covers, so the node's presence is the
-// admission, and "no node" and "an empty list" are not two states a reader has
-// to tell apart. (An empty list is refused anyway — see DecodeRepo.)
-//
-// Credentials is a pointer for the same reason: `omitempty` is a no-op on a
-// struct, so a value-typed field would marshal a repository with nothing
-// admitted as {"credentials":{"accounts":null}} — a document DecodeRepo refuses
-// (a written block must name at least one account), which would make the type
-// this package writes back the one document this package will not read. A nil
-// pointer writes no member at all, which is the state "this repository is
-// admitted to nothing".
-type RepoPolicy struct {
-	Credentials *RepoCredentials `json:"credentials,omitempty"`
-}
-
-// RepoCredentials is the one block this release writes into a repository's
-// node: the accounts it is admitted to, by name.
-type RepoCredentials struct {
-	// Accounts are the account names this repository's runs may use a tier-A
-	// credential from, sorted. Never empty: a written block that names none is
-	// refused, because the operator who wrote one believes they admitted
-	// somebody.
-	Accounts []string `json:"accounts"`
-}
-
-// repoMembers, repoCredentialsMembers are the member names those two structs
-// are spelled with, derived from their json tags as credentialsMembers is.
-var (
-	repoMembers            = carrierMembers(reflect.TypeOf(RepoPolicy{}))
-	repoCredentialsMembers = carrierMembers(reflect.TypeOf(RepoCredentials{}))
-)
-
-// DecodeRepo reads one repository's policy node, config/policy/repos/$slug. It
-// returns (p, found, err) exactly as Decode documents: absent is (nil, false,
-// nil), and a node that exists and cannot be used is (nil, true, err) — an
-// error, never "no admissions", because a reader that turns an unreadable
-// admission list into an empty one hands tier A to nobody (fail closed, which
-// is what "the service cannot read this repository's admissions" must mean) or,
-// worse, reads a list it did not understand as a list it did.
-//
-// It is strict where Decode is tolerant, and the difference is deliberate. The
-// shared node tolerates an unknown top-level key because a newer Fugaro's
-// section must not brick an older reader (P8); this node was introduced by this
-// release, nothing else writes it, and its whole content is an admission — so a
-// key this reader does not know is refused rather than ignored, and a future
-// member there is a version bump, which is a decision for whoever adds it.
-//
-// The rules and the publishing are the same either way: what a repository may
-// use a tier-A credential from is a security decision, and a member that does
-// not fold into this shape (a misspelt `accounts`, a block written as a list)
-// is refused instead of being read as the silent "no accounts".
-func DecodeRepo(raw []byte) (*RepoPolicy, bool, error) {
-	if IsNull(raw) {
-		return nil, false, nil
-	}
-	if len(raw) > MaxPolicyBytes {
-		return nil, true, fmt.Errorf("projectpolicy: the repository's policy node is %d bytes; at most %d are allowed", len(raw), MaxPolicyBytes)
-	}
-	names, err := objectMemberNames(raw)
-	if err != nil {
-		return nil, true, fmt.Errorf("projectpolicy: the repository's policy node: %w", err)
-	}
-	if err := checkMemberNames("the repository's policy node", names, repoMembers); err != nil {
-		return nil, true, fmt.Errorf("projectpolicy: %w", err)
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	var rp RepoPolicy
-	if err := dec.Decode(&rp); err != nil {
-		return nil, true, fmt.Errorf("projectpolicy: the repository's policy node: %w", err)
-	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &members); err != nil {
-		return nil, true, fmt.Errorf("projectpolicy: the repository's policy node: %w", err)
-	}
-	block, ok := members["credentials"]
-	if !ok || IsNull(block) {
-		// No block, or one written as null: a repository this policy admits to
-		// no account. It decodes rather than being refused — the node is
-		// written per repository, and a repository with no account is a legal
-		// state (its runs are simply never given tier A) — and it admits
-		// nothing. The decoded policy carries no block for the same reason: a
-		// null and an absent member are one policy, and the shape a caller
-		// re-marshals must be the shape this function reads.
-		rp.Credentials = nil
-		return &rp, true, nil
-	}
-	bnames, err := objectMemberNames(block)
-	if err != nil {
-		return nil, true, fmt.Errorf("projectpolicy: the repository's policy node's credentials: %w", err)
-	}
-	if err := checkMemberNames("the repository's policy node's credentials", bnames, repoCredentialsMembers); err != nil {
-		return nil, true, fmt.Errorf("projectpolicy: %w", err)
-	}
-	if rp.Credentials == nil || len(rp.Credentials.Accounts) == 0 {
-		return nil, true, errors.New("projectpolicy: the repository's policy node's credentials.accounts: a written credentials block must name at least one account: an absent list, a null one and an empty one would all read as \"this repository may use no account's token\", which is the state a hand-written node uses to take tier A away from a repository by accident — remove the whole credentials block to say that nobody is admitted, or name the accounts")
-	}
-	seen := make(map[string]bool, len(rp.Credentials.Accounts))
-	for i, name := range rp.Credentials.Accounts {
-		if msg := config.ValidClaudeAccountRef(name); msg != "" {
-			return nil, true, fmt.Errorf("projectpolicy: the repository's policy node's credentials.accounts[%d]: %s — an entry here is the NAME of an account of the project policy's accounts block, which is what the credentials service resolves to a token", i, msg)
-		}
-		if seen[name] {
-			return nil, true, fmt.Errorf("projectpolicy: the repository's policy node's credentials.accounts[%d]: an account is listed twice; list each account once", i)
-		}
-		seen[name] = true
-	}
-	return &rp, true, nil
-}
-
-// AdmittedAccounts is the accounts this repository's runs may use a tier-A
-// credential from, sorted, and nil when the node admits none. It is a copy:
-// the decoded node is not a value a caller may edit into a policy that says
-// something else.
-func (r *RepoPolicy) AdmittedAccounts() []string {
-	if r == nil || r.Credentials == nil || len(r.Credentials.Accounts) == 0 {
-		return nil
-	}
-	out := make([]string, len(r.Credentials.Accounts))
-	copy(out, r.Credentials.Accounts)
-	sort.Strings(out)
-	return out
 }
 
 // sortedStringKeys is a stable order for error messages, like sortedKeys.

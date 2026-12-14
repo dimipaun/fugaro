@@ -1,2 +1,0 @@
-JobName internal/infra/spec.go
-ServiceAccountID internal/infra/spec.go

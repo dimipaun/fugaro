@@ -53,7 +53,7 @@ func TestPlanTestListsNamesOnlyTestsThatExist(t *testing.T) {
 		names   int
 	}{
 		{"### Task C0.6:", 4},
-		{"### Task C1.2:", 8},
+		{"### Task C1.2:", 7},
 		{"### Task C1.3:", 14},
 		{"### Task C1.9:", 18},
 	} {

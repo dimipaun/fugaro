@@ -413,12 +413,11 @@ func TestReposRmRemovesTheSixAndNamesTheSixItLeaves(t *testing.T) {
 	if lc.ImageMap != nil {
 		t.Errorf("the write left the legacy image_map behind: %v", lc.ImageMap)
 	}
-	// 4. the published admission, through the publish's own removal path.
-	if v := r.db.Value(projectpolicy.PathRepo(r.slugA)); v != nil {
-		t.Errorf("%s still holds %v", projectpolicy.PathRepo(r.slugA), v)
-	}
-	if v := r.db.Value(projectpolicy.PathRepo(r.slugB)); v == nil {
-		t.Errorf("%s was removed too", projectpolicy.PathRepo(r.slugB))
+	// 4. the per-repository admission is `fugaro update`'s to delete: rm leaves both.
+	for _, slug := range []string{r.slugA, r.slugB} {
+		if v := r.db.Value(projectpolicy.PathRepo(slug)); v == nil {
+			t.Errorf("%s was removed by rm", projectpolicy.PathRepo(slug))
+		}
 	}
 	// 5. the Cloud Run jobs, both of them, and neither of repo-b's.
 	if deletes := r.run.JobDeletes(); len(deletes) != 2 {
@@ -598,66 +597,6 @@ func TestReposRmNamesTheDocumentedOffboardingForWhatItKeeps(t *testing.T) {
 	}
 }
 
-// TestReposRmLeavesAnotherMachinesAdmissionAlone is the bound on the admission
-// step: `config/policy/repos` holds one child per repository of the project, and
-// this command removes one repository.
-//
-// The narrowing (tightenAdmissions) narrows or deletes every key it is handed,
-// and the map it is handed is this machine's own derivation — the publish's
-// build reads `desired` from the local config alone (policyNodeForPublish →
-// repoAdmissions → DeriveAccounts), which lists the repositories *this* machine
-// onboards. A child belonging to a repository this config does not list is
-// therefore a key with no `desired` entry at all, and a whole-parent narrowing
-// reads it as a repository no account admits any more and deletes it: a removal
-// of repo-a would take away the cascade access of repo-c, a repository its
-// confirmation never named. The removal cuts the parent down to its own child
-// before the narrowing, and the third repository is what says so.
-func TestReposRmLeavesAnotherMachinesAdmissionAlone(t *testing.T) {
-	r := rmRigFor(t, "", rmGone{})
-	third := rmSlug(t, rmRepoC)
-	r.db.Set(projectpolicy.PathRepo(third), map[string]any{
-		"credentials": map[string]any{"accounts": []string{"acme-work"}},
-	})
-
-	out, _ := r.rmOut(t, rmEntryA)
-	if v := r.db.Value(projectpolicy.PathRepo(third)); v == nil {
-		t.Errorf("removing %s deleted %s, the admission of a repository this machine's config does not list:\n%s", rmRepoA, projectpolicy.PathRepo(third), out)
-	}
-	// The child this removal is about is the one that went, so the test is
-	// two-sided in the same way the whole-removal test is.
-	if v := r.db.Value(projectpolicy.PathRepo(r.slugA)); v != nil {
-		t.Errorf("%s still holds %v", projectpolicy.PathRepo(r.slugA), v)
-	}
-}
-
-// TestReposRmDoesNotStopOnAnotherRepositoriesUnreadableAdmission is the same
-// bound seen from the other side. tightenAdmissions refuses a child it cannot
-// read, because the set of accounts it admits is what the narrowing computes —
-// a refusal that belongs to the repository that child is about. Handed the whole
-// parent, a node of somebody else's repository that this Fugaro cannot read
-// would end the removal of repo-a with that sentence, after this machine's
-// config had already been written: a failure about a repository the operator did
-// not name, on a run that has to be finished by hand. Cut down to its own child,
-// the removal does not read it at all.
-func TestReposRmDoesNotStopOnAnotherRepositoriesUnreadableAdmission(t *testing.T) {
-	r := rmRigFor(t, "", rmGone{})
-	third := rmSlug(t, rmRepoC)
-	r.db.Set(projectpolicy.PathRepo(third), map[string]any{"credentials": "not-a-node"})
-
-	out, _ := r.rmOut(t, rmEntryA)
-	if v := r.db.Value(projectpolicy.PathRepo(third)); v == nil {
-		t.Errorf("the unreadable admission of %s was removed rather than left alone:\n%s", rmRepoC, out)
-	}
-	if v := r.db.Value(projectpolicy.PathRepo(r.slugA)); v != nil {
-		t.Errorf("%s still holds %v", projectpolicy.PathRepo(r.slugA), v)
-	}
-	// The refusal the whole-parent narrowing would have ended the run with is
-	// nowhere in the output: it is not this repository's node.
-	if strings.Contains(out, "is a node this Fugaro cannot read") {
-		t.Errorf("the removal refused over a node of another repository:\n%s", out)
-	}
-}
-
 // TestReposRmIsStrictWhileARunIsGoing is D2407: while a run is going, the
 // confirmation is the strict one, the sentence names the run, and no flag
 // answers it — the removal takes away the job that run is executing, so a
@@ -738,9 +677,6 @@ func TestReposRmIsStrictWhileARunIsGoing(t *testing.T) {
 	out2, _ := r2.rmOut(t, rmEntryA)
 	if !strings.Contains(out2, "run(s) "+rmRunID+" are going on "+rmRepoA) {
 		t.Errorf("the typed name did not carry the strict confirmation:\n%s", out2)
-	}
-	if v := r2.db.Value(projectpolicy.PathRepo(r2.slugA)); v != nil {
-		t.Errorf("%s still holds %v after the typed confirmation", projectpolicy.PathRepo(r2.slugA), v)
 	}
 	// The sentence is not the whole of D2407: the job the run is executing is
 	// still there, and the line says so. The check job is not held by anything —
@@ -1122,7 +1058,6 @@ func TestReposRmConvergesAHalfDoneRemoval(t *testing.T) {
 	for _, want := range []string{
 		"left alone: this machine's project config holds no repos: entry for " + rmRepoA,
 		"left alone: this machine's repository-to-image map (`repo_images`) holds no entry for " + rmRepoA,
-		projectpolicy.PathRepo(r.slugA) + ": already absent",
 		"already absent: " + rmRepoA + " has no Cloud Run job in " + initProject,
 		"already absent: " + rmRepoA + " has no Scheduler job in " + rmSchedulerRegion,
 	} {

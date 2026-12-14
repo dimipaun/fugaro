@@ -68,6 +68,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -797,8 +798,8 @@ func reposStatusRowLastRunOf(ctx context.Context, lc *localcfg.Config, row repos
 }
 
 // reposStatusRowJobGrantOf is the seventh row: the repository's job is
-// deployed, and its job account holds run.invoker on the credentials service
-// (F10).
+// deployed, and the one shared job account every run goes out on holds
+// run.invoker on the credentials service (F10, J5d).
 //
 // Both reads and both judgements are doctor's own -- doctorListedJobs for the
 // region's jobs, and the service's IAM policy judged by invokerGranted over
@@ -827,50 +828,26 @@ func reposStatusRowJobGrantOf(ctx context.Context, lc *localcfg.Config, row repo
 		return doctorCheck{ID: reposStatusRowJobGrant, OK: true, Severity: "info",
 			Problem: fmt.Sprintf("%s's job is deployed, and the installation has no credentials service (%s) for it to invoke", p, infra.CredentialsServiceName)}
 	}
-	accounts, err := infra.CredentialsJobAccounts(lc)
-	if err != nil {
-		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
-			Problem: "the job accounts that may invoke the credentials service could not be derived, so the grant was not read: " + oneLineCLI(err.Error())}
-	}
 	bindings, unknown, readable := reads.serviceBindings(ctx)
 	if !readable {
 		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
-			Problem: "the credentials service's IAM policy could not be read, so whether " + p + "'s job account may invoke it is not in this answer: " + reads.bindWhy,
+			Problem: "the credentials service's IAM policy could not be read, so whether " + p + "'s shared job account may invoke it is not in this answer: " + reads.bindWhy,
 			Fix:     "rerun with the Cloud Run and IAM APIs reachable, or read it yourself: gcloud run services get-iam-policy " + infra.CredentialsServiceName}
 	}
-	granted, matched := false, false
-	for _, j := range accounts {
-		if j.Repo != repo {
-			continue
-		}
-		matched = true
-		member := "serviceAccount:" + gcp.ServiceAccountID(slug, j.Workflow) + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
-		yes, unread := invokerGranted(bindings, member)
-		if unread || unknown {
-			return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
-				Problem: fmt.Sprintf("%s (%s) may or may not hold %s on the credentials service: a custom role on its way could not be read", p, pluginwire.Printable(j.Workflow), runInvokeRoles[0]),
-				Fix:     "rerun with the IAM API available, or read the policy yourself: gcloud run services get-iam-policy " + infra.CredentialsServiceName}
-		}
-		if yes {
-			granted = true
-		}
-	}
-	// No job account of this repository's at all is a read this row cannot
-	// judge, and never "it holds no grant": the list is derived from the
-	// installation's profiles, and a repository whose workflows none of them
-	// names has nothing here to judge rather than a missing grant.
-	if !matched {
+	member := "serviceAccount:" + identitywire.ProfileJobAccount(lc.GCPProject)
+	granted, unread := invokerGranted(bindings, member)
+	if unread || unknown {
 		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
-			Problem: fmt.Sprintf("%s's job is deployed, and the installation's profiles name no job account of its own, so whether one may invoke the credentials service is not in this answer", p),
-			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout plans its jobs once its fugaro.yaml names a workflow the profile covers"}
+			Problem: fmt.Sprintf("%s's shared job account may or may not hold %s on the credentials service: a custom role on its way could not be read", p, runInvokeRoles[0]),
+			Fix:     "rerun with the IAM API available, or read the policy yourself: gcloud run services get-iam-policy " + infra.CredentialsServiceName}
 	}
 	if !granted {
 		return doctorCheck{ID: reposStatusRowJobGrant,
-			Problem: fmt.Sprintf("%s's job account holds no %s on the credentials service (%s), so a run of it that is on the switch would fail to fetch a model credential", p, runInvokeRoles[0], infra.CredentialsServiceName),
-			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout grants its job accounts " + runInvokeRoles[0] + " on the service"}
+			Problem: fmt.Sprintf("%s's shared job account holds no %s on the credentials service (%s), so a run of it that is on the switch would fail to fetch a model credential", p, runInvokeRoles[0], infra.CredentialsServiceName),
+			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout grants the shared job account " + runInvokeRoles[0] + " on the service"}
 	}
 	return doctorCheck{ID: reposStatusRowJobGrant, OK: true, Severity: "info",
-		Problem: fmt.Sprintf("%s's job is deployed and its job account holds %s on the credentials service", p, runInvokeRoles[0])}
+		Problem: fmt.Sprintf("%s's job is deployed and its shared job account holds %s on the credentials service", p, runInvokeRoles[0])}
 }
 
 // listedJobs lists the region's Cloud Run jobs once for the whole document.

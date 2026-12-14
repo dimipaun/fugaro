@@ -190,7 +190,8 @@ project_secrets:
 ```
 
 `allow_data_to` is the same owner/name list a model provider carries: the repositories whose runs
-may use that token. It is also what decides whether the token's project-wide copy may exist at all
+may use that token. It takes a workspace pattern too (`ws/*`, never `*`), which reaches every
+repository of the workspace the project's `allow_repos` admits, with no entry of its own. It is also what decides whether the token's project-wide copy may exist at all
 (§2), and the whole of what `accounts.<name>.allow_repos` is derived from (§3, §4). `default` is reserved and may
 not appear as a key of `claude_accounts`; its list is the `project_secrets` entry above — here the
 same two repositories as `acme-team`, which is what lets the profile below list both accounts (the

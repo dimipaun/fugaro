@@ -57,9 +57,10 @@ func TestVersionSinceCoversEveryVersion(t *testing.T) {
 	// identity-issuing installation publishes (0.30.0, LM21), 12 the
 	// version that carries the pause switch (0.36.0, the owner's answer of
 	// 2026-12-07), 13 the version whose pause is an on-exhausted list
-	// (0.38.0, D3853) and 14 the version whose account reach may be a workspace
-	// pattern (0.40.0, D3935). An off-by-one table fails here.
-	for v, want := range map[int]string{1: "0.8.0", 2: "0.8.5", 3: "0.9.0", 4: "0.14.0", 5: "0.23.0", 6: "0.24.0", 7: "0.24.0", 8: "0.26.0", 9: "0.26.0", 10: "0.26.0", 11: "0.30.0", 12: "0.36.0", 13: "0.38.0", 14: "0.40.0"} {
+	// (0.38.0, D3853), 14 the version whose account reach may be a workspace
+	// pattern (0.40.0, D3935) and 15 the version whose account record states
+	// allow_data_to alone (0.41.0, R1). An off-by-one table fails here.
+	for v, want := range map[int]string{1: "0.8.0", 2: "0.8.5", 3: "0.9.0", 4: "0.14.0", 5: "0.23.0", 6: "0.24.0", 7: "0.24.0", 8: "0.26.0", 9: "0.26.0", 10: "0.26.0", 11: "0.30.0", 12: "0.36.0", 13: "0.38.0", 14: "0.40.0", 15: "0.41.0"} {
 		if got := VersionSince[v]; got != want {
 			t.Errorf("VersionSince[%d] = %q, want %q", v, got, want)
 		}

@@ -456,10 +456,6 @@ func (p buildRoutePolicy) Shared(context.Context) (*projectpolicy.Policy, bool, 
 	return &projectpolicy.Policy{ImageMap: p.imageMap, AllowRepos: allow}, true, nil
 }
 
-func (p buildRoutePolicy) Admissions(context.Context, string) (*projectpolicy.RepoPolicy, bool, error) {
-	return nil, false, nil
-}
-
 // buildRouteKills is the operator's stop switches, both off: a stopped service
 // issues nothing, which is not what this test is about.
 type buildRouteKills struct{}

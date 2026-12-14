@@ -1239,6 +1239,7 @@ flag	run	value		--batch
 flag	run	value		--config
 flag	run	value		--context
 flag	run	value		--continues
+flag	run	value		--engine
 flag	run	value		--env
 flag	run	value		--gcp-project
 flag	run	value		--max-review-rounds
@@ -1653,6 +1654,7 @@ flag	validate	value		--project-layer
 flag	verify	bool		--final
 flag	verify	bool		--rerun-failed
 flag	verify	bool	-h	--help
+flag	verify	value		--shard
 flag	version	bool	-h	--help
 flag	watch	bool		--all
 flag	watch	bool		--ascii
