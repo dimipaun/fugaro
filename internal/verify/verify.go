@@ -472,7 +472,7 @@ func Run(ctx context.Context, o Options) (Record, error) {
 				selection = sinceSelection(base)
 			}
 		}
-		env = envWithSelection(env, base, scope, s.VerifyRun, s.VerifyPackages)
+		env = envWithSelection(env, commandBase(base, s.BaseSHA), scope, s.VerifyRun, s.VerifyPackages)
 	case KindLint:
 		if o.Rerun {
 			return Record{}, errors.New("--rerun-failed only applies to test")
@@ -864,6 +864,19 @@ func lastPassingHead(ctx context.Context, repo *gitops.Repo, stateDir, head stri
 		}
 	}
 	return "", nil
+}
+
+// commandBase is the base a verify hands its command as FUGARO_VERIFY_BASE:
+// the base it measured from, or — when it measured nothing, its handed base
+// being empty — the commit bootstrap froze, so that the command never falls
+// back to a ref the agent writes (test-shards F14, D3981) and measures what
+// that ref says instead of the change. frozen is empty for a verify no run
+// started, which leaves the command its own answer, as before.
+func commandBase(base, frozen string) string {
+	if base == "" {
+		return frozen
+	}
+	return base
 }
 
 // envWithSelection is env with EnvBase and EnvScope set — base may be empty,

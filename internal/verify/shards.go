@@ -120,14 +120,6 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 	var retried []string
 	scope := Scope("")
 	base := ""
-	// selectBase is what the shards select against, and what their commands are
-	// handed: a `since` verify the run's own records left no passing head for
-	// gets the commit bootstrap froze, because a shard must still diff
-	// something to pick itself and a ref the agent writes is not a base (R3,
-	// D3981). base stays empty there — the verify was handed no base, so it
-	// measured the whole change, which is the record that ends a chain (D3503,
-	// TV6).
-	selectBase := ""
 	selection := ""
 	var plans []shardPlan
 
@@ -185,19 +177,16 @@ func runSharded(ctx context.Context, o Options, s Settings, repo *gitops.Repo, n
 				return Record{}, err
 			}
 			base = b
-			selectBase = b
-			if selectBase == "" {
-				selectBase = s.BaseSHA
-			}
 			selection = sinceSelection(base)
-			plans, selection = selectPlans(ctx, repo, s, selectBase, selection)
+			// A shard selects itself by diffing the change since the base it
+			// is handed (R3), so one that measured nothing is given the frozen
+			// commit rather than the base branch a command would have to
+			// resolve for itself.
+			plans, selection = selectPlans(ctx, repo, s, commandBase(base, s.BaseSHA), selection)
 		}
 	}
-	if selectBase == "" {
-		selectBase = base
-	}
 
-	return executeShards(ctx, o, s, now, env, sha, clean, scope, base, selectBase, selection, prev, retried, plans)
+	return executeShards(ctx, o, s, now, env, sha, clean, scope, base, commandBase(base, s.BaseSHA), selection, prev, retried, plans)
 }
 
 // retryAfterFailureSharded is retryAfterFailure for a sharded workflow: the
@@ -348,7 +337,9 @@ func prevShardResult(prev *Record, name string) *ShardResult {
 // executeShards runs the planned shards in sequence under one timeout, reading
 // each shard's reports fresh since its own start, and builds the record (R4).
 // A failing shard does not stop the next. A shard that cannot run because the
-// timeout has passed is recorded as skipped.
+// timeout has passed is recorded as skipped. selectBase is what each shard's
+// command is handed (commandBase), while the record keeps base, the base the
+// verify was handed, empty when it measured the whole change (D3503).
 func executeShards(ctx context.Context, o Options, s Settings, now func() time.Time, env []string, sha string, clean bool, scope Scope, base, selectBase, selection string, prev *Record, retried []string, plans []shardPlan) (Record, error) {
 	start := now()
 	runCtx, cancel := ctx, context.CancelFunc(func() {})

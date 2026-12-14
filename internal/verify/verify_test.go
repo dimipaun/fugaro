@@ -447,6 +447,41 @@ func TestVerifyWithoutAPriorRecordSetsNoBase(t *testing.T) {
 	}
 }
 
+// TestVerifyWithNoPassingHeadHandsTheFrozenBase: an in-between verify with
+// nothing that passed to measure from measured the whole change, and a command
+// handed no base answers with one of its own — this repository's own falls back
+// to origin/<base>, a ref the agent writes (test-shards F14). So the command is
+// handed the commit bootstrap froze instead — the same base the final verify is
+// handed (D3981) — while the record keeps the empty base that says it measured
+// the whole change and so ends a chain (D3503, TV6).
+func TestVerifyWithNoPassingHeadHandsTheFrozenBase(t *testing.T) {
+	f := setup(t)
+	frozen := testutil.Git(t, f.repoDir, "rev-parse", "HEAD")
+	commit(t, f, "change.txt")
+
+	s, err := LoadSettings(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.BaseSHA = frozen
+	if err := WriteSettings(f.stateDir, s); err != nil {
+		t.Fatal(err)
+	}
+	// The ref a command would fall back to, moved onto the work: nothing this
+	// verify hands its command may move with a ref the agent writes.
+	testutil.Git(t, f.repoDir, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+	out := selection(t, f)
+	rec := run(t, f, KindTest, false)
+	base, scope := readSelection(t, out)
+	if base != frozen || scope != string(ScopeSince) {
+		t.Fatalf("the command saw base=%q scope=%q, want the frozen base %q and %q", base, scope, frozen, ScopeSince)
+	}
+	if rec.BaseSHA == nil || *rec.BaseSHA != "" {
+		t.Fatalf("record base = %v, want an empty base: the verify measured the whole change", rec.BaseSHA)
+	}
+}
+
 // TestVerifyBaseSkipsARecordOffTheBranch: a passing record an amend left
 // behind measures a tree this HEAD no longer contains, so it is skipped and
 // the command is handed no base at all.

@@ -55,15 +55,19 @@ func TestARunEndsWithAFinalVerifyOfTheWholeRun(t *testing.T) {
 // docs/in-run-targeted-verify at the run level (D3503): the check gate's
 // autofix commits and verifies that commit, so the commit the run ships already
 // has a passing record that measured the whole change against the base branch —
-// nothing had passed before it, so it was handed no base. The run's last verify
-// has nothing left to run and is skipped, and the log names the record it
-// trusted. The run still ends ready: readiness reads the record the chain ends
-// at, not a final verify (latestVerifiedTest).
+// nothing had passed before it, so the record's base is empty and its command
+// was handed the commit bootstrap froze, which no ref the agent moves carries
+// (test-shards F14). The run's last verify has nothing left to run and is
+// skipped, and the log names the record it trusted. The run still ends ready:
+// readiness reads the record the chain ends at, not a final verify
+// (latestVerifiedTest).
 //
 // The record read here is the run's own (R8, D3980): a record the agent's own
-// `fugaro verify` wrote is never what such a chain runs through.
+// `fugaro verify` wrote is never what such a chain runs through. The commands
+// below refuse an empty base, because a command handed none answers with a ref
+// the agent writes.
 func TestARunWhoseOwnRecordsVerifyTheCommitMakesNoFinalVerify(t *testing.T) {
-	cfg := gateCfg(t, "lint-fix", 1, "true", "test -f fixed", "touch fixed")
+	cfg := gateCfg(t, "lint-fix", 1, `test -n "$FUGARO_VERIFY_BASE"`, "test -f fixed", "touch fixed")
 	h := newHarnessFiles(t, cfg, nil, gateFiles("lint-fix", lintFixRecipe))
 	var logs bytes.Buffer
 	h.deps.Log = runner.NewLogger(&logs)
