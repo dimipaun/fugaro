@@ -1,0 +1,153 @@
+{
+ "schema_version": 3,
+ "plan": "docs/fixes-after-0-41-0/implementation-plan.md",
+ "stream": "cli",
+ "nodes": [
+  {
+   "id": "T1",
+   "title": "a title from a brief drops the # Task: marker",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/task/task.go",
+     "internal/task/title_test.go",
+     "internal/cli/followup.go",
+     "internal/cli/run_title_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T2",
+   "title": "a plain value on a string-list key is refused before the edit",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/settings_set.go",
+     "internal/cli/settings_set_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T3",
+   "title": "the runner serves the agent's fugaro verify",
+   "run": null,
+   "version": null,
+   "tier": "large",
+   "size": 3,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/verify/remote.go",
+     "internal/runner/verifyserve.go",
+     "internal/runner/runner.go",
+     "internal/cli/verify.go",
+     "internal/runner/verifyserve_test.go",
+     "internal/cli/verify_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T4",
+   "title": "the final verify trusts a chain of runner-held passing records",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/verify/verify.go",
+     "internal/runner/outcome.go",
+     "internal/runner/gate.go",
+     "internal/runner/report.go",
+     "internal/runner/outcome_test.go",
+     "internal/verify/verify_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T5",
+   "title": "the PR-state cache reads Bitbucket pull requests",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/watch/prstate.go",
+     "internal/watch/prstate_query.go",
+     "internal/watch/build.go",
+     "internal/watch/prstate_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T6",
+   "title": "watch and plan status read Bitbucket through the person proxy",
+   "run": null,
+   "version": null,
+   "tier": "small",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/cli/watch.go",
+     "internal/cli/plan_status.go",
+     "internal/cli/watch_prstate_test.go",
+     "website/content/cli-reference.md",
+     "plugin/skills/working/reference/status.md"
+    ]
+   }
+  },
+  {
+   "id": "T7",
+   "title": "fenced commands and services run as the run user",
+   "run": null,
+   "version": null,
+   "tier": "medium",
+   "size": 2,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "internal/fence/fence.go",
+     "internal/fence/fence_linux.go",
+     "internal/fence/passwd.go",
+     "internal/fence/fence_test.go",
+     "internal/fence/passwd_test.go"
+    ]
+   }
+  },
+  {
+   "id": "T8",
+   "title": "Checks 1210-1212 in the live checklist",
+   "run": null,
+   "version": null,
+   "tier": "trivial",
+   "size": 1,
+   "footprint": {
+    "prediction": true,
+    "paths": [
+     "docs/gcp-live-checklist.md"
+    ]
+   }
+  }
+ ],
+ "edges": [
+  {
+   "task": "T6",
+   "needs": "T5",
+   "reason": "T6 sets PRStateOptions.Bitbucket; a contract would add two tasks and a level"
+  }
+ ],
+ "decoupling": [],
+ "contract_changes": []
+}

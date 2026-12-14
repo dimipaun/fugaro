@@ -44,6 +44,7 @@ Point, don't restate: `CLAUDE.md`. Targeted tests only. Independent components i
 - Depends on: TV2, TV3. Reviewer tier: light. Owner-run: no.
 
 ### TV6: the final verify trusts a chain of passing records (D3503)
+- **Moved 2026-12-14** to [fixes-after-0-41-0](../fixes-after-0-41-0/implementation-plan.md) T4, amended there (D4181, F7, F8): a chain must end at a record from the frozen base, it reads runner-held records only, and the verify table names the reused verify. Not built from this entry.
 - Acceptance: `verify.Record` gains `base_sha`, the commit `FUGARO_VERIFY_BASE` named (empty: measured from the base branch); `latestVerifiedTest` also accepts a passing clean-tree record of scope `since` (or its passing failure re-run) whose `base_sha` is itself verified by the same rule, ending at a record with no `base_sha`, every link with the same `scope_filter`; `finalVerify` runs no verify when the head already has one, and logs one line naming the records it trusted. A record written before `base_sha` existed breaks the chain, so the final verify runs.
 - Files: `internal/verify/verify.go`, `internal/runner/outcome.go`, `internal/runner/gate.go`, their tests, `schemas/` if the record has one.
 - Tests: `TestAChainOfPassingRecordsVerifiesTheCommit` (F7's run as the fixture: whole change and its re-run on A, since-A on B, no final verify on B), `TestAChainWithAFailedLinkRunsTheFinalVerify`, `TestAChainAcrossScopeFiltersRunsTheFinalVerify`, `TestARecordWithoutBaseSHABreaksTheChain`.
@@ -66,4 +67,4 @@ Point, don't restate: `CLAUDE.md`. Targeted tests only. Independent components i
 
 ## 3. Levels and critical path
 
-L0 TV1. L1 TV2, TV3. L2 TV4, TV5. L3 TV6, TV7, TV8 (added 2026-12-13; the rest is merged; no two share a file). Critical path TV1, TV2, TV5 (TV1, TV3, TV4 is as long). No level holds two writers of one file.
+L0 TV1. L1 TV2, TV3. L2 TV4, TV5. L3 TV7, TV8 (added 2026-12-13, with TV6, which moved to fixes-after-0-41-0 T4 on 2026-12-14; the rest is merged; no two share a file). Critical path TV1, TV2, TV5 (TV1, TV3, TV4 is as long). No level holds two writers of one file.
