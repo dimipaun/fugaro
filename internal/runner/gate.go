@@ -481,7 +481,7 @@ func (r *run) endHalted(ctx context.Context, h *runstore.Halt) {
 // here: its step's commit is the commit its pull request carries
 // (deterministicFinalize, digest.go), so the step's verify is the run's last.
 func (r *run) verifyOnce(ctx context.Context, kind verify.Kind, what string, final bool) {
-	r.verifyRecord(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Fence: r.childFence(), Final: final, Env: r.env}, what)
+	r.verifyRecord(ctx, verify.Options{StateDir: r.d.StateDir, Kind: kind, Fence: r.childFence(), Final: final, Env: r.env, Settings: r.verifySettings}, what)
 }
 
 // verifyRecord runs one verify.Options and answers its record; false when the

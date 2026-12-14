@@ -4352,7 +4352,7 @@ func (r *run) bootstrap(ctx context.Context) error {
 	// The launch's variables may not shadow a secret's, and this is the first
 	// moment the workflow's secrets are known (R6, F28).
 	if err := r.checkShardEnvSecrets(wf); err != nil {
-		return err
+		return endClass{failure.ConfigInvalid, err}
 	}
 	// The arm's coder model, after the recipe's own role mapping and before
 	// anything reads a model: the routing switch and the pins resolvePolicy
@@ -7939,9 +7939,6 @@ func (r *run) finalize(ctx context.Context) error {
 	// here so readiness reads the agent's own file rather than a second parse
 	// of it (LV5.1).
 	hb, fromAgent := r.handBack()
-	// Readiness reads this run's own records, never the files: an agent can
-	// write verify/<n>.json, and a run is ready only for a verify it ran itself
-	// in this process (D3980, F14).
 	// Readiness reads this run's own records, never the files: an agent can
 	// write verify/<n>.json, and a run is ready only for a verify it ran itself
 	// in this process (D3980, F14).

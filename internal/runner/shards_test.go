@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dimipaun/fugaro/internal/agent"
+	"github.com/dimipaun/fugaro/internal/failure"
 	"github.com/dimipaun/fugaro/internal/runner"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
@@ -89,12 +90,15 @@ func TestBootstrapRefusesSecretShardEnv(t *testing.T) {
 	spec := &task.Spec{Version: 1, RunID: runID, Repo: "acme/app", Ref: "main", Workflow: "app",
 		Task: "Add a feature", ShardEnv: map[string]string{"FIXTURE_FAILS_FILE": "1"}}
 	h := newHarness(t, shardsCfg(t, "feature.txt", "vendor/**"), spec)
-	_, err := h.run(t, implement("feature"), review("ship", 0))
+	rec, err := h.run(t, implement("feature"), review("ship", 0))
 	if err == nil || !strings.Contains(err.Error(), "FIXTURE_FAILS_FILE") {
 		t.Fatalf("a secret's variable in shard_env was not refused: %v", err)
 	}
 	if !strings.Contains(err.Error(), "shard_env") {
 		t.Fatalf("the refusal does not name shard_env: %v", err)
+	}
+	if rec != nil && rec.FailureClass != failure.ConfigInvalid {
+		t.Fatalf("class = %q, want %q", rec.FailureClass, failure.ConfigInvalid)
 	}
 }
 
