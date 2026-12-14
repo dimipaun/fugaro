@@ -814,32 +814,15 @@ func (r *initRun) retireSharedRoot(ctx context.Context, c *infra.Clients, bin, r
 	// apart from a root of this release's own (infra.PrepareRepoDestroyWorkdir).
 	// The machine's missing copy of the old tree is the configuration half of
 	// the plan, not the retirement.
-	wd, t, err := r.repoRootTerraform(bin, rdir)
-	if err != nil && !errors.Is(err, infra.ErrNoTree) {
-		// Any error but a missing tree is a read that failed -- a workdir this
-		// user cannot stat, a plugin cache that would not resolve -- and holding
-		// on it would report the wrong cause: it goes on as the error it is (R2).
-		return err
-	}
-	// The flag is the repository's own and is assigned on both paths: the walk
-	// retires every repository of the project through one initRun, and a
-	// repository whose root this run prepared itself -- whose workdir holds no
-	// copy of the module the registry's guard would be lifted out of
-	// (retirePlan) -- must not leave that fact behind for the next repository,
-	// whose own copy the lift is what makes planoable.
-	r.retireFromStateOnly = errors.Is(err, infra.ErrNoTree)
+	// Always the destroy-only root, never the release behind's tree: that tree's
+	// module validates var.repo, whose registry and build account a retired
+	// repository's spec no longer carries, so its plan fails before it destroys
+	// anything and a rerun fails the same way. The state is the whole of what a
+	// destroy plan needs, and a tree has no guard left to lift either.
+	r.retireFromStateOnly = true
+	wd, t, err := r.repoDestroyTerraform(bin, rdir, spec)
 	if err != nil {
-		if wd, t, err = r.repoDestroyTerraform(bin, rdir, spec); err != nil {
-			return err
-		}
-	} else {
-		vars, err := infra.RepoRootVars(spec, opts)
-		if err != nil {
-			return initErr(err)
-		}
-		if err := wd.WriteVars(vars); err != nil {
-			return userErr("writing the tfvars: %v", err)
-		}
+		return err
 	}
 	backend, err := wd.WriteBackend(stateBucket, infra.RepoStatePrefix(slug))
 	if err != nil {
