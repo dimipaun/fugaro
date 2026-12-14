@@ -66,7 +66,7 @@ func TestPublishPrintsNoRepositoryAccountPair(t *testing.T) {
 	}
 }
 
-// TestPublishWritesTheAccountListAndChildren: what a publish of this release
+// TestPublishWritesTheAccountListAndNoChildren: what a publish of this release
 // writes about the accounts and about the children, which are two documents with
 // two readers.
 //
@@ -79,12 +79,9 @@ func TestPublishPrintsNoRepositoryAccountPair(t *testing.T) {
 // derivation that went wrong rather than a way of saying the account serves
 // nobody.
 //
-// The children are still written, under config/policy/repos/$slug, and still
-// hold the account NAMES only (O4): a workspace service a release behind reads
-// them to decide which accounts a repository's run may be handed, and a
-// repository no account admits gets none. Nothing about them is printed
-// (D3803), which TestPublishPrintsNoRepositoryAccountPair holds.
-func TestPublishWritesTheAccountListAndChildren(t *testing.T) {
+// No child is written under config/policy/repos (T13); nothing about one is
+// printed (D3803), which TestPublishPrintsNoRepositoryAccountPair holds.
+func TestPublishWritesTheAccountListAndNoChildren(t *testing.T) {
 	f := newProjectFixture(t, accountIdleYAML)
 	out, _, err := execute(t, "project", "policy", "publish")
 	if err != nil {
@@ -129,23 +126,13 @@ func TestPublishWritesTheAccountListAndChildren(t *testing.T) {
 			t.Errorf("accounts.%s reads as %v, want the account's own repository qualified by its repos entry's provider", name, got)
 		}
 	}
-	// The children: acme/app's, exactly the account names and the axis's two
-	// non-account values (the provider key serves every repository, and the
-	// project's own key reaches them by default), and none for the emptied
-	// account. A repository no account and no sentinel admits gets no child.
+	// No child is written (T13): the reach is the account's own record alone.
 	slug, err := task.Slug("github", "acme/app")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := json.Marshal(f.db.Value(projectpolicy.PathRepo(slug)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := string(b), `{"credentials":{"accounts":["anthropic-api-key--project","ops","provider-key--project","spare"]}}`; got != want {
-		t.Errorf("the child at %s is %s, want %s (the account names only, which is what a workspace service a release behind reads)", projectpolicy.PathRepo(slug), got, want)
-	}
-	if strings.Contains(string(b), "idle") {
-		t.Errorf("the child at %s admits the emptied account: %s", projectpolicy.PathRepo(slug), b)
+	if v := f.db.Value(projectpolicy.PathRepo(slug)); v != nil {
+		t.Errorf("the publish wrote a child at %s: %v", projectpolicy.PathRepo(slug), v)
 	}
 }
 
@@ -191,25 +178,5 @@ func TestPublishMarksAReachThatMovedAtTheSameCount(t *testing.T) {
 		if strings.Contains(line, "account ") && (strings.Contains(line, "acme/app") || strings.Contains(line, "acme/other")) {
 			t.Errorf("the diff prints a repository beside an account: %q\n%s", line, out)
 		}
-	}
-	// The move is the widening the line claims: the repository the account
-	// reaches now is admitted by it and the one it left is not.
-	other, err := task.Slug("bitbucket", "acme/other")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := json.Marshal(f.db.Value(projectpolicy.PathRepo(other)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), `"ops"`) {
-		t.Errorf("the child at %s does not admit ops, so the marked line is not the widening it says: %s", projectpolicy.PathRepo(other), b)
-	}
-	app, err := task.Slug("github", "acme/app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := json.Marshal(f.db.Value(projectpolicy.PathRepo(app))); strings.Contains(string(got), "ops") {
-		t.Errorf("the child at %s still admits ops after the move: %s", projectpolicy.PathRepo(app), got)
 	}
 }
