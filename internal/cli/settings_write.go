@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
@@ -454,4 +455,81 @@ func settingsRewriteList(old []byte, block, name string, values []string, proxy 
 		}
 	}
 	return next, nil
+}
+
+// settingsCommandKeys are the six keys of a commands: block whose value is a
+// command — a list at version 2, a string at version 1 — mirroring
+// config.commandKeys. The block's other two keys (rerun_failed, reports) keep
+// the shapes R2 leaves them, so they are not commands: the read prints them as
+// the text they are.
+var settingsCommandKeys = map[string]bool{
+	"build": true, "test": true, "lint": true, "fix": true, "render": true, "probe": true,
+}
+
+// settingsCommandLeaf is the command a path names, and whether it names one: the
+// twelve keys R5 gives the list form — a workflow's six commands and a profile's
+// six, in the two spellings a path has (workflows.<name>.commands.<key> in a
+// repository's file, profiles.<name>.commands.<key> in the project layer, which
+// a registry row spells layer.profiles.<key>). The key is the answer and not a
+// membership of settingsGenericKeys: that allowlist also holds rerun_failed and
+// reports, which are keys of this block and not commands of it.
+func settingsCommandLeaf(path []string) (string, bool) {
+	if len(path) != 4 || path[2] != "commands" || !settingsCommandKeys[path[3]] {
+		return "", false
+	}
+	switch path[0] {
+	case "workflows", "profiles":
+		return path[3], true
+	}
+	return "", false
+}
+
+// settingsCommandWrite writes one value at path: the list a version-2 command
+// takes (R5), and the scalar every other write takes — a version-1 file's
+// command among them, which is the string it always was (R3). The version is
+// the document's own, read from the bytes the write was handed rather than from
+// a parsed config: the file's version rule is judged on its own tree before any
+// merge (F9), and what a file can be read back as is what this write has to
+// leave it as.
+func settingsCommandWrite(doc []byte, path []string, value string) ([]byte, error) {
+	if _, ok := settingsCommandLeaf(path); !ok {
+		return yamledit.SetScalar(doc, path, value)
+	}
+	if v, ok := config.VersionOf(doc); !ok || v < 2 {
+		return yamledit.SetScalar(doc, path, value)
+	}
+	return yamledit.SetSequence(doc, path, settingsCommandItems(value))
+}
+
+// settingsCommandItems is the list a version-2 command is set to (R5): a JSON
+// array of strings is that list, in order with repeats kept, and any other text
+// is a one-item list — a single command, and bracket text that is not a JSON
+// array at all, such as `[ -f x ] && make`, which is a shell test and the
+// command a person meant rather than a list of one word.
+func settingsCommandItems(value string) []string {
+	var items []string
+	if err := json.Unmarshal([]byte(value), &items); err == nil && items != nil {
+		return items
+	}
+	return []string{value}
+}
+
+// settingsShardedTest reports whether the document holds a sharded test at
+// path: a sequence whose items are mappings, the shape R1 gives a sharded
+// commands.test and the one `settings set` writes no value over (R9, D3972).
+// The test is a structural one because the write holds the file's raw bytes and
+// not a decoded workflow, and because the shape is the whole question — a list
+// of lines is the list this path does write, and a scalar is the version-1
+// string it always wrote.
+func settingsShardedTest(data []byte, path []string) bool {
+	items, ok := settingsNodeIn(data, path).([]any)
+	if !ok {
+		return false
+	}
+	for _, item := range items {
+		if _, ok := item.(map[string]any); ok {
+			return true
+		}
+	}
+	return false
 }

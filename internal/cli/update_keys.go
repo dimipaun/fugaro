@@ -65,12 +65,13 @@ import (
 // **What it enumerates is the two kinds of key the bundle's family holds**
 // (copySources): a provider's key for each repository that may send code to that
 // provider, and the key a repository holds as its own — its Anthropic key, under
-// an entry carrying the repository. The project's own Anthropic key and every
-// account's OAuth token are NOT enumerated and cannot be: their entries are
-// plain scalars under their own names, written by the person who holds the
-// value, so there is no container version to follow and nowhere to record a
-// marker — and an entry the copy cannot mark is one it would never write, since
-// it may not overwrite what it did not write (D3015, copyDecide).
+// an entry carrying the repository. The project's own Anthropic key is entered
+// by the person who holds the value (`fugaro creds set`) and is not enumerated:
+// it is a plain scalar with no container version to follow, and an entry the
+// copy cannot mark is one it may not overwrite (copyDecide). Every account's
+// OAuth token is the same shape and is enumerated by its OWN source, which
+// copies only an absent entry and so needs no marker to tell its value from a
+// person's (copyAccountSources, update_keys_accounts.go, D4150).
 //
 // **The write goes through the guard every writer of the family goes through**
 // (refuseAnEntryTheServiceCannotRead, F22): a document holding an entry the
@@ -199,12 +200,13 @@ func (c keyCopy) homeScope(id string) string {
 // It answers the two families of key this copy moves, and they are the whole of
 // it: the provider keys a repository may send code to (copyProviderKeys) and the
 // key a repository holds as its own (copyRepositoryKeys). What is deliberately
-// NOT enumerated is anything whose bundle entry is a plain scalar: the project's
-// own Anthropic key and every Claude account's OAuth token are entered under
-// their own names by the person who holds them (`fugaro creds set`), so there is
-// no marker to carry and no container version to follow — the copy could not
-// tell its own entry from a person's, and an entry it may not overwrite is one
-// it never writes (copyDecide, D3015).
+// NOT enumerated is anything whose bundle entry is a plain scalar and whose value
+// the person who holds it entered by hand: the project's own Anthropic key is
+// entered under its own name (`fugaro creds set`), so there is no marker to
+// carry and no container version to follow — the copy could not tell its own
+// entry from a person's, and an entry it may not overwrite is one it never
+// writes (copyDecide). An account's OAuth token is the same shape and is moved
+// by its own source, which writes only an absent entry (copyAccountSources).
 var copySources = func(ctx context.Context, lc *localcfg.Config) ([]keyCopy, error) {
 	providers, err := copyProviderKeys(lc)
 	if err != nil {
@@ -328,10 +330,11 @@ var anthropicAPIURL = "https://api.anthropic.com"
 // the provider half's machinery unchanged: what makes this pair different is
 // only which container it reads and what it says when there is nothing there.
 //
-// An account's OAuth token is not here and cannot be: its entry is the
-// account's, a plain scalar under the account's name, which is the one shape
-// this copy's marker cannot be written into (D3015, and the family's own arm in
-// bundle.go says the same). It stays entered once, by the person who holds it.
+// An account's OAuth token is not here: its entry is the account's, a plain
+// scalar under the account's name, and its own source moves it
+// (copyAccountSources, update_keys_accounts.go) — this family's marker is not
+// written into that shape (D3015, and the family's own arm in bundle.go says the
+// same).
 func copyRepositoryKeys(lc *localcfg.Config) ([]keyCopy, error) {
 	var out []keyCopy
 	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
@@ -365,18 +368,18 @@ func copyRepositoryKeys(lc *localcfg.Config) ([]keyCopy, error) {
 // work the operator owes anybody.
 const copyNoServiceReason = "the project's config carries no credentials_service block, and its presence is what turns the credentials service on: this installation has no credentials service, so there is no bundle for the copy to write a model key into"
 
-// copyNothingReason is the stage's skip when the copy was handed no pair to
-// work on. It is not the same answer as the one above: the service is here, and
-// the copy looked.
+// copyNothingReason is the stage's skip when the copy was handed no pair and no
+// account to work on. It is not the same answer as the one above: the service is
+// here, and the copy looked.
 //
-// The enumeration is now the whole of what this copy moves (copySources), so
-// the sentence can say what the config really is: every pair a copy writes is a
-// key entered for a repository, and an installation with none onboarded has
+// The enumeration is now the whole of what this copy moves (copySources and
+// copyAccountSources), so the sentence can say what the config really is: every
+// pair a copy writes is a key entered for a repository, every account it copies
+// is one the config's runs use, and an installation with neither onboarded has
 // nothing for it to move. That is a state a person can act on — the repository
 // that is not in the config is the repository whose runs the service is not
-// being prepared for — which the enumeration's own incompleteness, said here
-// while the chunks of KS12 landed one at a time, could not be.
-const copyNothingReason = "nothing was copied: this installation's config lists no repository, and every model key the copy moves is one entered for a repository, so there is nothing for it to move into the credentials service's bundle"
+// being prepared for.
+const copyNothingReason = "nothing was copied: this installation's config lists no repository and its runs use no Claude account, so there is nothing for the copy to move into the credentials service's bundle"
 
 // copyNotOwnerReason is the skip of a run that is not a project owner (D3006).
 //
@@ -389,8 +392,16 @@ const copyNothingReason = "nothing was copied: this installation's config lists 
 // the rest to the sentence every writer of an entry by hand prints.
 func copyNotOwnerReason(lc *localcfg.Config) string {
 	return fmt.Sprintf("a project owner of %s must run %s: only a project owner copies this installation's model keys into the credentials service's bundle, and this run is not one (D3006)",
-		safetext.Field(lc.GCPProject), selfCommand()+" update")
+		safetext.Field(lc.GCPProject), selfCommand()+" update") + "; " + copyAccountsNotChecked
 }
+
+// copyAccountsNotChecked is the one line the skips that cannot see the bundle
+// add to their own sentence (R6): in an agent session, a run process or a
+// non-owner's update the copy cannot tell which accounts are absent, so it says
+// the one thing it knows rather than a per-account list. The skips that mean the
+// whole stage does not apply — no service, a service too old, an unreadable
+// bundle — keep their own sentence and add nothing.
+const copyAccountsNotChecked = "account tokens were not checked; a project owner's fugaro update copies them"
 
 // copyServiceTooOldReason is the skip for a deployed credentials service whose
 // release cannot read the family the copy writes. It is the guard's answer said
@@ -410,7 +421,7 @@ func copyServiceTooOldReason() string {
 // it. Which of the three it was is the probe's business and not the reader's:
 // all three mean this write is not made from here.
 func copySessionReason() string {
-	return fmt.Sprintf("nothing was copied: the copy into the credentials service's bundle is a person's own write at their own terminal, never a coding agent's session's, a run's or a GODEBUG http2debug leak's: run %s yourself", selfCommand()+" update")
+	return fmt.Sprintf("nothing was copied: the copy into the credentials service's bundle is a person's own write at their own terminal, never a coding agent's session's, a run's or a GODEBUG http2debug leak's: run %s yourself", selfCommand()+" update") + "; " + copyAccountsNotChecked
 }
 
 // copySkip is a state the copy does not act on, with the sentence that names
@@ -561,6 +572,13 @@ type copyPlan struct {
 	// held is every container this read looked at, by Secret Manager ID.
 	held map[string]*copyHold
 	rows []copyRow
+	// accounts are the Claude accounts this run works on, read after the pairs
+	// (readAccounts): each is a plain scalar entry that is copied only where the
+	// bundle holds none (D4150). They are kept apart from rows because nothing
+	// the convergence or the counts do reaches them — an account is never
+	// collapsed, and an absent one is a warning rather than a clause of the idle
+	// line.
+	accounts []copyAccountRow
 	// notes are the convergence's own one-liners: a provider whose repositories
 	// disagree with no strict majority (a tie writes nothing, F17), and the
 	// overrides a collapse leaves standing (D3672, F19). They carry entry names
@@ -580,14 +598,14 @@ func (p *copyPlan) release() {
 	}
 }
 
-// copyPlanRead is the whole read the copy is decided on: the two config-side
+// copyPlanRead is the whole read the copy is decided on: the config-side
 // answers, the bundle, who is asking, the guard for the service that will read
 // the document, and then one read per container.
 //
 // The order is the one every writer of this document keeps
 // (providerKeyBundleStore), and each step is where it is for its own reason:
 // KS2's question 1 first of all, because the probe stands ahead of every read
-// this stage makes (owner_probe.go); the config's two answers next, because an
+// this stage makes (owner_probe.go); the config's answers next, because an
 // installation with no service and one with nothing outside the bundle make no
 // cloud call at all; the container before the probe, so a container nobody has
 // created yet is answered as the missing container it is rather than as a
@@ -609,7 +627,13 @@ func copyPlanRead(ctx context.Context, e *initEngine) (*copyPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(pairs) == 0 {
+	// The account half is its own source (F3), and it is enumerated before the
+	// store is opened because it decides whether this installation has anything
+	// to copy at all: a config with a claude_accounts block and no repository has
+	// an account token to add and no model key, and the old early return over an
+	// empty pair list dropped it (F11).
+	accounts := copyAccountSources(lc)
+	if len(pairs) == 0 && len(accounts) == 0 {
 		return nil, &copySkip{reason: copyNothingReason}
 	}
 	store, err := openBundleStore(ctx, lc)
@@ -673,6 +697,12 @@ func copyPlanRead(ctx context.Context, e *initEngine) (*copyPlan, error) {
 			return nil, err
 		}
 		p.rows = append(p.rows, row)
+	}
+	// The accounts are read after the pairs and before the convergence: they take
+	// no part in it, and the one document write below carries both (F11).
+	if err := p.readAccounts(ctx, e, accounts); err != nil {
+		p.release()
+		return nil, err
 	}
 	if err := p.converge(held); err != nil {
 		p.release()
@@ -1493,7 +1523,7 @@ func (p *copyPlan) rest() string {
 // copy, and the sentence the first state earns would tell a person their keys
 // are served when no container holds them.
 func (p *copyPlan) idle() (string, bool) {
-	if len(p.writes()) > 0 || len(p.collapses()) > 0 {
+	if len(p.writes()) > 0 || len(p.collapses()) > 0 || len(p.accountWrites()) > 0 {
 		return "", false
 	}
 	lead := "every model key of this installation is already in the credentials service's bundle"
@@ -1509,7 +1539,7 @@ func (p *copyPlan) idle() (string, bool) {
 	case p.count(copyAbsent) > 0:
 		lead = "every model key this installation holds outside the credentials service's bundle is either already in it or a container that holds nothing to copy"
 	}
-	return lead + p.rest() + p.leftClause() + p.absentClause() + p.notesClause(), true
+	return lead + p.rest() + p.leftClause() + p.absentClause() + p.accountsClause() + p.notesClause(), true
 }
 
 // leftClause names the entries this run leaves alone because it did not write
@@ -1565,8 +1595,12 @@ func (p *copyPlan) notesClause() string {
 
 // planDetail is what the stage says it is about to do.
 func (p *copyPlan) planDetail() string {
-	return fmt.Sprintf("the credentials service's bundle %s at %s: this run converges %d model key(s) into it%s",
-		safetext.Field(p.store.id), versionWord(p.before.version), len(p.writes()), p.rest())
+	copied := []string{fmt.Sprintf("%d model key(s)", len(p.writes()))}
+	if n := len(p.accountWrites()); n > 0 {
+		copied = append(copied, fmt.Sprintf("%d account token(s)", n))
+	}
+	return fmt.Sprintf("the credentials service's bundle %s at %s: this run converges %s into it%s",
+		safetext.Field(p.store.id), versionWord(p.before.version), strings.Join(copied, " and "), p.rest())
 }
 
 // versionWord is the bundle's version as a sentence says it.
@@ -1609,6 +1643,13 @@ func (p *copyPlan) document() ([]byte, error) {
 			return nil, err
 		}
 		setBundleNodeValue(root, row.pair.entry, node)
+	}
+	// The account half writes a plain scalar under the account's own name, the
+	// shape creds set writes (setBundleEntry) and the only shape an account's
+	// token has in this document: no marker, and only ever where the bundle held
+	// no entry (D4150).
+	for _, row := range p.accountWrites() {
+		setBundleNode(root, row.source.entry, string(row.held.value))
 	}
 	for _, row := range p.collapses() {
 		deleteBundleNode(root, row.pair.entry)
@@ -1671,7 +1712,7 @@ func (p *copyPlan) confirm(cmd *cobra.Command, yes bool, w io.Writer, managed bo
 
 // what names this write as the confirmation reads it.
 func (p *copyPlan) what() string {
-	return fmt.Sprintf("this converges this installation's model keys into the credentials service's bundle %s, in one version: the project's one entry per provider, a repository's own entry only where its value differs, and each equal repository entry deleted, with no value printed, logged or carried anywhere else",
+	return fmt.Sprintf("this converges this installation's model keys into the credentials service's bundle %s, in one version: the project's one entry per provider, a repository's own entry only where its value differs, each equal repository entry deleted, and each Claude account's token where the bundle holds no entry for it, with no value printed, logged or carried anywhere else",
 		safetext.Field(p.store.id))
 }
 
@@ -1691,6 +1732,10 @@ func (p *copyPlan) print(w io.Writer) {
 			continue
 		}
 		fmt.Fprintf(w, "  %s: %s\n", safetext.Field(row.pair.entry), row.line())
+	}
+	for _, row := range p.accountWrites() {
+		fmt.Fprintf(w, "  %s: written, for the Claude account %s\n",
+			safetext.Field(row.source.entry), safetext.Field(row.source.account))
 	}
 	for _, note := range p.notes {
 		fmt.Fprintf(w, "  %s\n", note)
@@ -1795,7 +1840,14 @@ func (s *copyStage) Check(ctx context.Context) (initflow.Status, error) {
 	}
 	defer p.release()
 	if detail, ok := p.idle(); ok {
-		return initflow.Status{State: initflow.Done, Detail: detail}, nil
+		// An account this run found nothing to copy for is named by Apply's
+		// warning, and Done is the loop's reason never to call Apply: the
+		// check answers a write-to-be so the warning is printed, and Apply
+		// reports no changes once it has (D4150, R4).
+		if !p.accountsAbsent() {
+			return initflow.Status{State: initflow.Done, Detail: detail}, nil
+		}
+		return initflow.Status{State: initflow.Todo, Detail: detail}, nil
 	}
 	return initflow.Status{State: initflow.Todo, Detail: p.planDetail()}, nil
 }
@@ -1839,6 +1891,11 @@ func (s *copyStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outco
 	if err != nil {
 		return initflow.Outcome{}, err
 	}
+	// The owner's update is the only one that reads the accounts, so the ones it
+	// could not add are named here and nowhere else: the skips above never
+	// reached the read, and a warning printed by the check or the plan would say
+	// the same thing three times.
+	p.warnAbsent(s.e.r)
 	if detail, ok := p.idle(); ok {
 		p.release()
 		return initflow.Outcome{Detail: "No changes: " + detail}, nil
@@ -1858,7 +1915,7 @@ func (s *copyStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outco
 	// The values are the document's by now — every form of each of them is
 	// written, and the redaction carried them while the run held them — so what
 	// the run holds is given back before anything else is printed.
-	writes, collapses := p.writes(), p.collapses()
+	writes, collapses, accounts := p.writes(), p.collapses(), p.accountWrites()
 	p.release()
 	for _, row := range writes {
 		fmt.Fprint(s.e.r.w, row.note())
@@ -1867,8 +1924,12 @@ func (s *copyStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outco
 		fmt.Fprint(s.e.r.w, row.note())
 	}
 	s.p = p
-	detail := fmt.Sprintf("converged %d model key(s) into the credentials service's bundle %s, as version %s",
-		len(writes), safetext.Field(p.store.id), safetext.Field(res.version))
+	copied := []string{fmt.Sprintf("%d model key(s)", len(writes))}
+	if n := len(accounts); n > 0 {
+		copied = append(copied, fmt.Sprintf("%d account token(s)", n))
+	}
+	detail := fmt.Sprintf("converged %s into the credentials service's bundle %s, as version %s",
+		strings.Join(copied, " and "), safetext.Field(p.store.id), safetext.Field(res.version))
 	if n := len(collapses); n > 0 {
 		detail += fmt.Sprintf(", collapsing %d equal repository %s", n, plural(n, "entry", "entries"))
 	}
@@ -1877,13 +1938,14 @@ func (s *copyStage) Apply(ctx context.Context, env initflow.Env) (initflow.Outco
 
 // Verify re-reads every entry this run wrote and checks that the bundle really
 // carries it — with the marker naming the container and the version it came from
-// for a repository's override, and under the project's own name with the
-// declaration's facts and no marker for the project entry — and that every entry
-// it collapsed is gone. The value is not compared: the write's own re-read is
-// the whole document byte for byte (bundleAddVerified), and what is left for
-// this to check is the half a whole-document comparison cannot speak about.
+// for a repository's override, under the project's own name with the
+// declaration's facts and no marker for the project entry, and under the
+// account's own name for a copied token — and that every entry it collapsed is
+// gone. The value is not compared: the write's own re-read is the whole document
+// byte for byte (bundleAddVerified), and what is left for this to check is the
+// half a whole-document comparison cannot speak about.
 func (s *copyStage) Verify(ctx context.Context) error {
-	if s.p == nil || (len(s.p.writes()) == 0 && len(s.p.collapses()) == 0) {
+	if s.p == nil || (len(s.p.writes()) == 0 && len(s.p.collapses()) == 0 && len(s.p.accountWrites()) == 0) {
 		// The run wrote nothing, or was skipped: there is nothing of this
 		// run's to read back.
 		return nil
@@ -1925,6 +1987,11 @@ func (s *copyStage) Verify(ctx context.Context) error {
 		}
 		if !copyEntryFactsMatch(entry, row.pair) {
 			return fmt.Errorf("the entry %s was written by this run but does not carry the address and the auth shape the credential's own declaration states", safetext.Field(row.pair.entry))
+		}
+	}
+	for _, row := range p.accountWrites() {
+		if _, found := bundleEntryNode(root, row.source.entry); !found {
+			return fmt.Errorf("the credentials service's bundle at version %s holds no entry %s, though this run copied a Claude account's token into it", safetext.Field(after.version), safetext.Field(row.source.entry))
 		}
 	}
 	for _, row := range p.collapses() {

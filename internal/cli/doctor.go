@@ -30,6 +30,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/creds"
 	"github.com/dimipaun/fugaro/internal/gitprov"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -477,7 +478,13 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	// checks that need the selection and not with cli-version's network lookup
 	// above (a member on the shared config has a selection and no local config,
 	// and is fenced like anyone else).
-	o.Checks = append(o.Checks, cliBelowRequiredCheck(ctx, lc, false, Version, budgetNow()))
+	// One read of the node feeds both of doctor's answers about it — this check
+	// and CV2's fugaro.yaml version notice further down (D3423, R7) — because
+	// doctor's exemption from the fence is that it reads the node once for its
+	// own answer rather than refusing a command
+	// (TestDoctorOnTheSharedConfigPassesBelowTheStamp).
+	requiredCLI, requiredStamp := doctorRequiredStamp(ctx, lc, Version, budgetNow())
+	o.Checks = append(o.Checks, requiredCLI)
 	// The workspace's own installation whose Firebase is another project's: the
 	// one state W3's root cannot converge, which `fugaro update` skips with the
 	// same reason and goes on (doctorWorkspaceSplitCheck). Read from the local
@@ -625,7 +632,7 @@ func runDoctor(cmd *cobra.Command, cloudOpts cloudOptions, dir string, pluginOnl
 	o.Checks = append(o.Checks, doctorRepoNoticeChecks(repoViews)...)
 	// And the version a default branch still writes its fugaro.yaml at, while
 	// the window that version is inside is open (CV2, D3423), off the same read.
-	o.Checks = append(o.Checks, doctorConfigVersionChecks(repoViews)...)
+	o.Checks = append(o.Checks, doctorConfigVersionChecks(repoViews, requiredStamp)...)
 	o.Checks = append(o.Checks, doctorClaudeGateChecks(lc, repoViews)...)
 	// And the reach of each account the config names, which is the other half of
 	// the same question: which repositories a profile's account and a pool's
@@ -1941,31 +1948,28 @@ func doctorSecretScopeChecks(facts doctorRepoSecrets, listed []secretEntry, proj
 
 // doctorProjectSecretAccessorChecks is doctor's project-wide
 // "project-secret-extra-accessors" check (S3): for each project-wide
-// container, every live secretAccessor grant that belongs to one of the
-// installation's own service accounts, whose repository the name's own
-// eligibility rule no longer lists. Removing a repository from
-// project_secrets, from a provider's allow_data_to or from an account's
-// leaves its job's grant live until that one repository's own apply runs
-// again, and no repository's own fugaro update has reason to look at
-// another repository's bindings -- noteExtraAccessors only ever compares one
-// repository's spec against its own secrets.
+// container, a live secretAccessor grant held by the one shared profile job
+// account every run goes out on, which a repository the name's own eligibility
+// rule no longer lists could read through it. Terraform gives that account no
+// secret grant (roots/installation/main.tf, TestSharedAccountHasNoGrants), so a
+// grant on it is one Fugaro never creates, and every run of every repository
+// goes out on it: removing a repository from project_secrets, from a
+// provider's allow_data_to or from an account's leaves it able to read the
+// container through that one account.
 //
-// A warning, never red (SF9): this is revocation lag, the expected case
-// between the owner's edit and the affected repository's next apply, and red
-// would fail every installation mid-revocation. Its fix is spelled out, so
-// the operator needs no cross-referencing.
+// A warning, never red (SF9): the repositories named are the exposure, and the
+// grant is a hand-added one no apply removes, so the fix is the gcloud command
+// that does — spelled out, so the operator needs no cross-referencing.
 //
-// The repository a grant belongs to is computed forward, never decoded:
-// gcp.ServiceAccountID hashes a repository slug, so a hash cannot be
-// inverted. Every repository/workflow pair the local config records
-// contributes its job account, and every (repository, workflow, allowed
-// Claude account) pair that account's own variant, since a named account's
-// job runs under its own, variant-keyed service account.
+// Which repositories may read the name is asked of ProjectSecretCandidate, the
+// one place that answers it; the account is the one the installation deploys
+// today, named rather than derived from a slug a hash could not be inverted
+// back to (D4).
 func doctorProjectSecretAccessorChecks(ctx context.Context, lc *localcfg.Config, sm *gcp.Secrets, project []gcp.SecretInfo) []doctorCheck {
 	if sm == nil {
 		return nil
 	}
-	owners := projectSecretAccountOwners(lc)
+	shared := "serviceAccount:" + identitywire.ProfileJobAccount(lc.GCPProject)
 	var out []doctorCheck
 	for _, s := range project {
 		name := s.Labels[gcp.LabelSecret]
@@ -1973,60 +1977,22 @@ func doctorProjectSecretAccessorChecks(ctx context.Context, lc *localcfg.Config,
 		if err != nil {
 			continue // best effort, like every other cloud read doctor degrades on
 		}
+		if !slices.Contains(members, shared) {
+			continue // the grant is not the shared account's: a person's, a group's, or another component's
+		}
 		var extra []string
-		for _, m := range members {
-			repo, ours := owners[m]
-			if !ours {
-				continue // a person, a group, or an account of something that is not ours
-			}
-			if _, allowed := infra.ProjectSecretCandidate(lc, name, repo); allowed {
-				continue
-			}
-			if !slices.Contains(extra, repo) {
+		for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
+			if _, allowed := infra.ProjectSecretCandidate(lc, name, repo); !allowed {
 				extra = append(extra, repo)
 			}
 		}
 		if len(extra) == 0 {
 			continue
 		}
-		slices.Sort(extra)
-		cmds := make([]string, len(extra))
-		for i, repo := range extra {
-			cmds[i] = "re-run " + selfCommand() + " update in " + quoteWord(repo) + "'s checkout"
-		}
 		out = append(out, doctorCheck{ID: "project-secret-extra-accessors", Severity: "warning",
-			Problem: fmt.Sprintf("project secret %s can still be read by %s, which its allow_data_to no longer lists: the grant stays live until each of those repositories is applied again",
+			Problem: fmt.Sprintf("project secret %s grants the shared job account a role that reads every version, a grant Fugaro never creates, so %s can read it through the one account every run goes out on",
 				pluginwire.Printable(name), strings.Join(printableNames(extra), ", ")),
-			Fix: strings.Join(cmds, ", ") + ": the grant to our own account is a removal the plan applies on its own"})
-	}
-	return out
-}
-
-// projectSecretAccountOwners maps the IAM member string of every service
-// account the local config's own repositories are deployed under to that
-// repository: each workflow's job account (D3815). A repository whose provider
-// the local config does not record contributes nothing: its slug cannot be
-// computed, and a hash cannot be inverted.
-//
-// A named Claude account derives no account of its own any more (JX6): the
-// per-account job, and so its service account, is retired, and the account a
-// run uses is its identity rather than an IAM principal. A catalog build
-// belongs to the project and runs as its one identity, so no repository has a
-// build account: only each workflow's own job account is named here, and a
-// grant left on a retired variant account or an old build account is a
-// retirement `fugaro update` finishes, not one this check attributes to a
-// repository.
-func projectSecretAccountOwners(lc *localcfg.Config) map[string]string {
-	out := map[string]string{}
-	email := func(id string) string { return id + "@" + lc.GCPProject + ".iam.gserviceaccount.com" }
-	for _, repo := range slices.Sorted(maps.Keys(lc.Repos)) {
-		slug, err := task.Slug(lc.Repos[repo].Provider, repo)
-		if err != nil {
-			continue
-		}
-		for _, w := range lc.Repos[repo].Workflows {
-			out["serviceAccount:"+email(gcp.ServiceAccountID(slug, w))] = repo
-		}
+			Fix: "remove the grant: gcloud secrets remove-iam-policy-binding SECRET --member=" + shared + " --role=ROLE"})
 	}
 	return out
 }

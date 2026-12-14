@@ -78,6 +78,52 @@
           "docs/status.md"
         ]
       }
+    },
+    {
+      "id": "TV6",
+      "title": "the final verify trusts a chain of passing records",
+      "run": null,
+      "version": null,
+      "tier": "medium",
+      "size": 2,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/verify/verify.go",
+          "internal/runner/outcome.go",
+          "internal/runner/gate.go"
+        ]
+      }
+    },
+    {
+      "id": "TV7",
+      "title": "the verify table says what a re-run ran",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "internal/runner/report.go"
+        ]
+      }
+    },
+    {
+      "id": "TV8",
+      "title": "a build-failure re-run frees the job's own cache first",
+      "run": null,
+      "version": null,
+      "tier": "small",
+      "size": 1,
+      "footprint": {
+        "prediction": true,
+        "paths": [
+          "scripts/verify-rerun.sh",
+          "scripts/verify_rerun_test.go",
+          "docs/test-time/measurement.md"
+        ]
+      }
     }
   ],
   "edges": [
@@ -105,6 +151,11 @@
       "task": "TV5",
       "needs": "TV3",
       "reason": "behaviour: the docs describe the shipped scopes"
+    },
+    {
+      "task": "TV6",
+      "needs": "TV2",
+      "reason": "behaviour: amends the final verify TV2 shipped"
     }
   ],
   "decoupling": [],

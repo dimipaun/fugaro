@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 
 	jobfence "github.com/dimipaun/fugaro/internal/fence"
@@ -37,8 +38,15 @@ func (r *run) childFence() []string {
 	// The entry's own services, started inside each fence: a namespace has a
 	// loopback of its own, so the services the runner's bootstrap started are
 	// on the other side of it, and a test command under this fence that wants
-	// a database wants this one (provision.go, startServices).
-	return jobfence.Argv(jobfence.Options{Services: r.imageServices()})
+	// a database wants this one (provision.go, startServices). The egress list
+	// and socket go the same way: a fenced command reaches the entry's allowed
+	// hosts through the relay the entry starts and the runner's listener
+	// (fence-egress R3/R7, egress_wiring).
+	return jobfence.Argv(jobfence.Options{
+		Services:     r.imageServices(),
+		Egress:       r.egressList,
+		EgressSocket: r.egressSock,
+	})
 }
 
 // miseFence is the fence provisioning's mise runs under, and the one place
@@ -107,6 +115,64 @@ func (r *run) warnAgentUnfenced(stage string) {
 // none, which starts none.
 func (r *run) imageServices() string {
 	return strings.TrimSpace(envLookup(r.d.Env, ServicesEnv))
+}
+
+// egressEntry is the catalog entry whose egress list applies to this run (R7).
+// A project job's entry is its own identity's — empty on a per-account or
+// implicit review job, which then reaches nothing — and a per-repository
+// workflow job's is the FUGARO_IMAGE_ENTRY the deploy wrote. It is never the
+// image's own ENV, which a repository's Dockerfile could forge, and never a
+// launch stamp: on a project job the environment carries no stamp and the
+// job's name is the entry (infra/projectjobs.go, projectJobEnv).
+func (r *run) egressEntry() string {
+	if _, project := r.projectJob(); project {
+		return r.job.Entry
+	}
+	return strings.TrimSpace(r.jobEnv(ImageEntryEnv))
+}
+
+// egressAllow returns the hosts a fenced command of this run may reach: the
+// published node's EgressFor of this run's entry, and nowhere else (R7). A run
+// that read no policy, or one whose entry declares no list, reaches nothing.
+func (r *run) egressAllow(ctx context.Context) []string {
+	p, found, err := r.projectPolicy(ctx)
+	if err != nil || !found {
+		return nil
+	}
+	return p.EgressFor(r.egressEntry())
+}
+
+// startEgressListener starts the run's egress listener when this run is
+// isolated and its entry declares a non-empty list, on egress.sock under the
+// state directory; it starts nothing otherwise (E6, R2). The caller must call
+// it before the first childFence command, so every fenced process is told the
+// socket the listener is on.
+func (r *run) startEgressListener(ctx context.Context) error {
+	if !r.isolated() {
+		return nil
+	}
+	allow := r.egressAllow(ctx)
+	if len(allow) == 0 {
+		return nil
+	}
+	r.egressList = allow
+	r.egressSock = filepath.Join(r.d.StateDir, egressSocketName)
+	e, err := startEgress(ctx, r.egressSock, allow)
+	if err != nil {
+		return err
+	}
+	e.setLog(r.d.Log)
+	r.egress = e
+	return nil
+}
+
+// closeEgress stops the run's egress listener, if it started one. It is safe
+// to call more than once (egress.Close is idempotent), and it logs the count
+// of refusals past the first twenty, once (R2).
+func (r *run) closeEgress() {
+	if r.egress != nil {
+		_ = r.egress.Close()
+	}
 }
 
 // probeFence asks the kernel for the fence before any repository-controlled

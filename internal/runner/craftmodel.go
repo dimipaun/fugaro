@@ -12,8 +12,14 @@ import (
 )
 
 // applyCrafts writes the crafts' models where the run's stages read them: a
-// craft's model is rung 3 of D1660's ladder, below a task's grade and a review
-// level's own model, and above agent.models.<role> and agent.model.
+// craft's model is the craft rung of D1660's ladder, below a task's grade, the
+// engine the run resolved and a review level's own model, and above
+// agent.models.<role> and agent.model.
+//
+// The engine is the narrowest craft layer (D4125), so the crafts this resolves
+// are the engine's where it names one: the engine's role models are written
+// here with the craft roles, and its level models are written after
+// craftLevelsRunning settled which levels run (WriteEngineLevels, engine.go).
 //
 // It is the one write, and it is what makes the four readers of a stage's
 // model agree: the pins the agent is given (config.Agent.PinnedModels), the
@@ -59,7 +65,12 @@ func (r *run) applyCrafts(ctx context.Context) error {
 		}
 	}
 	WriteCraftRoles(r.cfg, crafts, r.rcp)
-	WriteCraftLevels(r.cfg, crafts, r.craftLevelsRunning())
+	// The levels are settled once, after the role models are in place
+	// (FirstLineOn reads them), and the same answer decides which of them the
+	// engine's own level models overwrite (D4136).
+	running := r.craftLevelsRunning()
+	WriteCraftLevels(r.cfg, crafts, running)
+	WriteEngineLevels(r.cfg, r.engineLineup(ctx), running)
 	return nil
 }
 

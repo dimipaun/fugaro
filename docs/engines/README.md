@@ -8,6 +8,7 @@ An engine is a named set of models, one for each craft (coder, review, senior re
 - [spec.md](spec.md): the spec as received, byte for byte (no typo fixed).
 - [reconciliation.md](reconciliation.md): the spec checked against `main` at `5e950246a6`, with the owner's answers. Where it disagrees with the spec, it wins.
 - [implementation-plan.md](implementation-plan.md) and [its graph](implementation-plan.graph.json): 20 tasks in 7 levels. Nothing in it is approved.
+- [wire.md](wire.md): what a reader of `engine` may rely on, in the task and in the run record.
 
 Numbers taken: decisions **D4120–D4149** (D4120–D4139 written, D4133 withdrawn after review; the rest reserved and unused) and checks **1180–1189** (Check 1180 written). They sit above every number on `main` (highest D4109, from #5333, merged; Check 1171).
 

@@ -42,6 +42,7 @@ type policyPublish struct {
 	drift   []policyDrift
 	sources map[string]string // where each seeded allow_repos entry came from, for the printed list
 	adopted bool              // no generation was recorded for this file, so this run adopts the published one (D854)
+	warns   []string          // the accounts derivation's one-line warnings (T6), printed with the diff
 }
 
 // policyDrift is one member the local config states and the published node does
@@ -182,6 +183,21 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 			add("review_floor", floor, p.ReviewFloor, false)
 		}
 	}
+	// The follow-up trust is the floor's case one member over (R12, R13): the
+	// node is where every run of the project reads whose comments steer it, so a
+	// config that states the block where the node does not carry it is exactly
+	// the gap this stage exists to close — without the row the owner's own
+	// `followup:` edit would reach no run until they ran the explicit publish,
+	// which is the second command the HARD RULE forbids. It is compared through
+	// the publisher's own keep rule, which is the floor's rule: a config that
+	// states nothing keeps the node's value and is no difference — nil would
+	// read as a difference against every node that carries one, and the value
+	// is then deliberately the node's (R13) — while a written block, the empty one
+	// that clears the trust included, is the operator's edit and is reported
+	// like any other.
+	if lc.Followup != nil {
+		add("followup", followupForCompare(lc.Followup), followupForCompare(p.Followup), false)
+	}
 	// The verifier list is compared the same way and for the same reason: the
 	// node is where the credentials service's list comes from, so a config edit
 	// that names a verifier and a node that carries none is exactly the gap
@@ -205,6 +221,13 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 		// the catalog alone would leave an entry's services on the node exactly
 		// as they were, and the run would start what the operator just removed.
 		add("image_services", projectpolicy.ImageServicesFromCatalog(cat), p.ImageServices, false)
+		// The hosts a fenced command may reach are derived from that same
+		// catalog (F6, R1) and travel as a key of their own, so a config that
+		// adds or removes one is a difference this comparison has to see:
+		// comparing the catalog alone would leave an entry's egress on the node
+		// exactly as it was, and the runner would keep reaching what the
+		// operator just removed.
+		add("image_egress", projectpolicy.ImageEgressFromCatalog(cat), p.ImageEgress, false)
 		// The leak-scan allowances a catalog states (issue #5146) are derived
 		// from that same catalog and travel as a key of their own (F20), so a
 		// config that allows a path and a node that carries none is the gap this
@@ -357,6 +380,21 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	if lc.ModelGrades != nil {
 		add("model_grades", publishedModelGrades(lc, p.ModelGrades), p.ModelGrades, false)
 	}
+	// The engines and the project's pick from them are the same case one block
+	// over (B4, T2 of docs/engines, D4120): the local config is their carrier
+	// from this release on and the node is where a run reads them — no job's
+	// environment carries a catalog — so a config that states one where the node
+	// carries none is exactly the gap this stage exists to close: without the
+	// rows the owner's own `engines:` or `engine:` edit would reach no run until
+	// they ran the explicit publish, which is the second command the HARD RULE
+	// forbids. Each is compared through the publisher's own merge, the rows
+	// above's reason: a config that states nothing is not reported as a
+	// difference (the merge hands the node's own member back, so the two sides
+	// are one document and the row is silent), while a written catalog or pick is
+	// the operator's edit and is reported like any other.
+	engines, enginePick := publishedEngines(lc, p)
+	add("engines", engines, p.Engines, false)
+	add("engine", enginePick, p.Engine, false)
 	// The pause block is the same case one key over (R11, D3184, D3187, D3190):
 	// the local config carries it and the node is what the credentials service
 	// reads, so a config that states a member the node does not carry is
@@ -445,8 +483,14 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	// add` writes its allow_repos — and a publish that fired on those would
 	// rewrite the node on every run of the project without ever closing the gap
 	// it fired on.
+	// The node's own allow_repos is handed to the derivation, so a workspace
+	// pattern account (D3937) is compared as the pattern the allow-list
+	// qualifies its owner with (D3934, R3): the drift a publish closes. The
+	// derivation's warnings are not this comparison's to print — the publish it
+	// sends the operator to prints them, and a row here would fire on every run
+	// without ever converging.
 	profiles := policyProfiles(lc)
-	accounts, err := projectpolicy.DeriveOwnAccounts(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos())
+	accounts, _, err := projectpolicy.DeriveOwnAccountsAdmitting(lc.ClaudeAccounts, lc.ProjectSecrets, lc.PolicyRepos(), p.AllowRepos)
 	if err != nil {
 		// The config names an account that cannot be published at all (one no
 		// field defines, a repository an account names whose repos entry carries
@@ -612,6 +656,25 @@ func policyConfigDrift(lc *localcfg.Config, p *projectpolicy.Policy, identities 
 	return out
 }
 
+// followupForCompare is a follow-up trust as the drift comparison has to read
+// it, on either side: a block whose trusted list is empty is the block with no
+// list at all. The Realtime Database keeps no member for an empty list (the
+// rule binaries.go states), so a file stating `followup: {trusted: []}`
+// publishes `"trusted":[]` and the node reads back with `trusted` null — and
+// comparing the two spellings reports the publish's own write as a difference
+// on that update and every later one, which the check after the write refuses
+// (init_policy_migrate.go). The switch is left as it stands: a written false is
+// a value the database keeps, and one that differs from the node's is the edit
+// this stage exists to carry.
+func followupForCompare(f *config.Followup) *config.Followup {
+	if f == nil || len(f.Trusted) > 0 {
+		return f
+	}
+	c := *f
+	c.Trusted = nil
+	return &c
+}
+
 // stageAccountMember is the member a stage's account is published under: the
 // node spells the stage accounts as one member keyed by stage, so this is the
 // key inside it that a diff and a widening sentence name.
@@ -775,14 +838,14 @@ func policyContextRefusal(p *projectpolicy.Policy, shipped bool) error {
 // kept as the writer's rule has it. `fugaro project policy publish` and the
 // policy stage call it, so the bytes they write from one local config cannot
 // differ; TestUpdateStageAndTheExplicitDoorBuildTheSameNode is the guard.
-func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *projectpolicy.Policy, base []byte, exists, seed, removeRouting bool, identities map[string]string) ([]byte, *projectpolicy.Policy, map[string]string, error) {
+func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *projectpolicy.Policy, base []byte, exists, seed, removeRouting bool, identities map[string]string) ([]byte, *projectpolicy.Policy, map[string]string, []string, error) {
 	allow, sources, err := publishAllowRepos(ctx, lc, old, seed)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
-	pol, keepRouting, err := buildProjectPolicy(lc, allow, old, removeRouting, identities)
+	pol, warns, keepRouting, err := buildProjectPolicy(lc, allow, old, removeRouting, identities)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	// The routing table is the one member the builder above does not assemble:
 	// it is built here, from the installation's own `model_routing:` block and
@@ -792,7 +855,19 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	// table the operator is about to publish and the fix the check carries.
 	pol.ModelRouting = modelRoutingForPublish(lc, old, pol.CraftPools)
 	if problems, _ := pol.ModelRoutingProblems(); len(problems) > 0 {
-		return nil, nil, nil, userErr("the routing table this publish would write is not one a run can be served by, so nothing was written: %s %s", problems[0].Path, problems[0].Message)
+		return nil, nil, nil, nil, userErr("the routing table this publish would write is not one a run can be served by, so nothing was written: %s %s", problems[0].Path, problems[0].Message)
+	}
+	// The engines are the one block whose models the routing check above cannot
+	// see: publishedModels reads the crafts and the grades, and a catalog is
+	// neither. So the models of the engines this publish would write are asked
+	// here, where the table the operator is about to publish is in hand and the
+	// refusal names the engine and the craft they wrote (D4131), rather than
+	// being left to the resolver's sentence from inside a run. A node that names
+	// no engine is not asked, and neither is one that publishes no table: with no
+	// table nothing is routed and every model is served as it was, the gate
+	// ModelRoutingProblems itself reads.
+	if problems := pol.EngineRoutingProblems(); len(problems) > 0 {
+		return nil, nil, nil, nil, userErr("%s: %s (nothing written)", problems[0].Path, problems[0].Message)
 	}
 	// The pause block is the same case one key over (R11, D3184, D3187, D3190):
 	// the local config is its carrier, the node is where the credentials
@@ -813,15 +888,15 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	pol.Pause = pauseForPublish(lc, publishedPause)
 	if lc.Pause != nil {
 		if err := projectpolicy.ValidPause(pol.Pause, "pause"); err != nil {
-			return nil, nil, nil, userErr("the pause block this config and the published node make together is not one a run can use: %v; write the member in the file too", err)
+			return nil, nil, nil, nil, userErr("the pause block this config and the published node make together is not one a run can use: %v; write the member in the file too", err)
 		}
 	}
 	if err := policyContextRefusal(pol, imageContextShipped); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	body, err := policyNodeBytes(pol, base, exists, keepRouting, lc.CloneURLs == nil, lc.Binaries == nil)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	// Release 2's own edit is run over the node this publish is about to write,
 	// and not over the node it replaces: the retired members are emptied and the
@@ -835,7 +910,7 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 	// alone cannot reach, the marker living inside a table that was not there.
 	next, retired, err := projectpolicy.RetireRelease2(body)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	if retired {
 		body = next
@@ -844,14 +919,14 @@ func policyNodeForPublish(ctx context.Context, lc *localcfg.Config, old *project
 		// are one; the strict read below is the gate on those same bytes.
 		p, found, err := projectpolicy.Decode(body)
 		if err != nil || !found || p == nil {
-			return nil, nil, nil, userErr("the policy this publish would write is one it cannot read back (%v)", err)
+			return nil, nil, nil, nil, userErr("the policy this publish would write is one it cannot read back (%v)", err)
 		}
 		pol = p
 	}
 	if err := checkPolicyBytes(body); err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
-	return body, pol, sources, nil
+	return body, pol, sources, warns, nil
 }
 
 // modelRoutingForPublish is the node's `model_routing` member: the table the
@@ -1137,6 +1212,31 @@ func policyLoosening(old, new *projectpolicy.Policy) []policyCeiling {
 			out = append(out, policyCeiling{Member: member, Was: before, Now: after})
 		}
 	}
+	return append(out, policyEgressWidening(old, new)...)
+}
+
+// policyEgressWidening is the image_egress hosts this publish adds: an entry
+// whose host set is not a subset of the one the node carries, a new entry
+// included. It rides policyLoosening so the gate, the agent fence and the
+// typed-name waivers (which test that function empty) all see it; a removed
+// host or entry only narrows the fence and is skipped.
+func policyEgressWidening(old, new *projectpolicy.Policy) []policyCeiling {
+	if new == nil {
+		return nil
+	}
+	var out []policyCeiling
+	for _, entry := range slices.Sorted(maps.Keys(new.ImageEgress)) {
+		was := old.EgressFor(entry)
+		var added []string
+		for _, h := range new.ImageEgress[entry] {
+			if !slices.Contains(was, h) {
+				added = append(added, h)
+			}
+		}
+		if len(added) > 0 {
+			out = append(out, policyCeiling{Member: "image_egress " + entry, Was: strings.Join(was, ","), Now: strings.Join(new.ImageEgress[entry], ",")})
+		}
+	}
 	return out
 }
 
@@ -1181,6 +1281,94 @@ func policyAccountWidening(old, new *projectpolicy.Policy) []policyCeiling {
 		out = append(out, policyCeiling{Member: member, Was: before, Now: after})
 	}
 	return out
+}
+
+// policyFollowupWidening is the follow-up trust this publish would WIDEN: the
+// member created where the node carried none, an ID the node's list lacks, or
+// `allow_public` turned on (R12, R14's rule).
+//
+// It is a loosening and not a grant: widening who may steer a run is letting a
+// person into the project's work — an agent runs a follow-up with the workflow's
+// secrets and the model credential — so it is the class D4031 fences rather than
+// the class D1542 waives the typed name for (see grantOnly), and R18 is the same
+// rule asked at the explicit publish door, where a project the read does not
+// prove is managed runs no gate at all.
+//
+// A member the publish REMOVES is not a widening, exactly as the account and
+// craft removals are not: a list that loses an ID, or a switch turned off,
+// trusts less than the node did. So the comparison walks the NEW side only, and
+// a node the new one does not widen is no entry however much it drops. The
+// values are the block's own, keyed per member, which is what makes the entry's
+// text name the ID or the switch the widening is about.
+func policyFollowupWidening(old, new *projectpolicy.Policy) []policyCeiling {
+	was, now := policyFollowupValues(old), policyFollowupValues(new)
+	if len(now) == 0 {
+		return nil
+	}
+	if len(was) == 0 {
+		// The member itself, where the node carried none: the first block a
+		// project publishes says nothing to compare ID by ID, and naming the
+		// block is what tells the operator what their publish created.
+		return []policyCeiling{{Member: "followup", Was: "(not set)", Now: policyFollowupText(new)}}
+	}
+	var out []policyCeiling
+	for _, member := range slices.Sorted(maps.Keys(now)) {
+		if _, held := was[member]; held {
+			continue
+		}
+		out = append(out, policyCeiling{Member: "followup." + member, Was: "(not set)", Now: now[member]})
+	}
+	return out
+}
+
+// policyCeilingNames is a loosening as the members it names, for a sentence that
+// has to say which members widened without spelling what they widened from: the
+// refusals R18 and D4031 carry.
+func policyCeilingNames(loosening []policyCeiling) string {
+	names := make([]string, 0, len(loosening))
+	for _, c := range loosening {
+		names = append(names, c.Member)
+	}
+	return strings.Join(names, ", ")
+}
+
+// policyFollowupValues is a node's follow-up trust as one value per member: one
+// per trusted ID, and the switch only when it is on. An absent block and an
+// empty one are the same value — the zero trust, which is why a publish that
+// clears the member is no widening of it.
+func policyFollowupValues(p *projectpolicy.Policy) map[string]string {
+	if p == nil || p.Followup == nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, id := range p.Followup.Trusted {
+		out["trusted "+id] = id
+	}
+	if p.Followup.AllowPublic {
+		out["allow_public"] = "true"
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// policyFollowupText is a block as one line, for the entry that names the member
+// a first block creates: the node's own block is what it describes, and the
+// operator reading the arrow has to see the trust that appeared, not the word
+// "set".
+func policyFollowupText(p *projectpolicy.Policy) string {
+	if p == nil || p.Followup == nil {
+		return "(not set)"
+	}
+	parts := slices.Clone(p.Followup.Trusted)
+	if p.Followup.AllowPublic {
+		parts = append(parts, "allow_public")
+	}
+	if len(parts) == 0 {
+		return "(not set)"
+	}
+	return strings.Join(parts, ", ")
 }
 
 // policyCraftWidening is the grants this publish would ADD or REWRITE where the
@@ -1456,6 +1644,7 @@ func (m *policyMigration) loosening() []policyCeiling {
 	// the grant itself (policyCraftWidening, D2617).
 	out := policyLoosening(m.node, m.pub.pol)
 	out = append(out, policyAccountWidening(m.node, m.pub.pol)...)
+	out = append(out, policyFollowupWidening(m.node, m.pub.pol)...)
 	return append(out, policyCraftWidening(m.node, m.pub.pol, m.lc)...)
 }
 
@@ -1475,7 +1664,10 @@ func (m *policyMigration) loosening() []policyCeiling {
 // (D2097's door, and policyAccountWidening's typed name at a real terminal), and
 // the alias command's waiver is the narrower accountChoiceOnly. So is a ceiling
 // raised in the same publish, which is the separate decision D846 reserves for
-// the project's own hand.
+// the project's own hand, and so is a widened follow-up trust, which keeps the
+// typed name on the account choice's ground rather than the grant's: it is who
+// may steer the project's work, not whose credential a run spends
+// (policyFollowupWidening).
 //
 // A project's FIRST node is never this, whatever it carries, for
 // accountChoiceOnly's reason: the node it writes is the whole of the project's
@@ -1486,7 +1678,7 @@ func (m *policyMigration) grantOnly(loosening []policyCeiling) bool {
 	if m.firstPublish || m.pub == nil || len(loosening) == 0 {
 		return false
 	}
-	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyAccountWidening(m.node, m.pub.pol)) == 0
+	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyAccountWidening(m.node, m.pub.pol)) == 0 && len(policyFollowupWidening(m.node, m.pub.pol)) == 0
 }
 
 // refuseGrantsInAnAgentSession is D2617's fence on this tail: a publish that
@@ -1510,8 +1702,10 @@ func (m *policyMigration) refuseGrantsInAnAgentSession(c initflow.Conditions) er
 
 // accountChoiceOnly is whether the whole of this publish's loosening is the
 // account-choice members — which account the project's stages go out on — and
-// nothing else: no ceiling is raised, none is removed and the model list is not
-// widened. It is asked where the typed name is about to be, and its one caller
+// nothing else: no ceiling is raised, none is removed, the model list is not
+// widened and no follow-up trust is widened (a widening of who may steer the
+// project's work is not the choice this door was run to make). It is asked
+// where the typed name is about to be, and its one caller
 // is the door whose own command the owner typed at their own terminal (D2097):
 // for that door the account choice is the decision it was run to make, while a
 // ceiling raised in the same publish is the separate one D846 reserves for the
@@ -1531,7 +1725,7 @@ func (m *policyMigration) accountChoiceOnly(loosening []policyCeiling) bool {
 	if m.firstPublish || m.pub == nil || len(loosening) == 0 {
 		return false
 	}
-	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyCraftWidening(m.node, m.pub.pol, m.lc)) == 0
+	return len(policyLoosening(m.node, m.pub.pol)) == 0 && len(policyCraftWidening(m.node, m.pub.pol, m.lc)) == 0 && len(policyFollowupWidening(m.node, m.pub.pol)) == 0
 }
 
 // looseningWhy is the sentence the typed confirmation shows and the refusal
@@ -2073,6 +2267,39 @@ func reseedPolicyKeys(old []byte, lc *localcfg.Config, p *projectpolicy.Policy, 
 		case "budget.allowed_models":
 			setList(member, []string{"budget", "allowed_models"}, p.Budget.AllowedModels, lc.Budget.AllowedModels, func() {
 				lc.Budget.AllowedModels = slices.Clone(p.Budget.AllowedModels)
+			})
+		case "followup":
+			// The owner's follow-up trust is one block of two members, and this
+			// re-seed writes both shapes a splice can express: the public switch
+			// as the scalar it is, and the trusted list item by item (setList,
+			// the same operation the model list uses). The switch is spliced
+			// first so that a file with no block at all gets the mapping the
+			// list is then added under; a node that carries no followup member
+			// is nothing to splice — the row fires on a block the FILE states —
+			// and it is named rather than skipped, the rule above.
+			if p.Followup == nil {
+				hand = append(hand, member)
+				continue
+			}
+			next, err := yamledit.SetScalar(out, []string{"followup", "allow_public"}, strconv.FormatBool(p.Followup.AllowPublic))
+			if err != nil {
+				hand = append(hand, member)
+				continue
+			}
+			out = next
+			var have []string
+			if lc.Followup != nil {
+				have = lc.Followup.Trusted
+			}
+			setList(member, []string{"followup", "trusted"}, p.Followup.Trusted, have, func() {
+				if lc.Followup == nil {
+					lc.Followup = &config.Followup{}
+				}
+				// The clone is for the in-memory value's own sake: the members
+				// this re-seed writes are the published node's now, and a stage
+				// re-planned later in this run reads this config back.
+				lc.Followup.Trusted = slices.Clone(p.Followup.Trusted)
+				lc.Followup.AllowPublic = p.Followup.AllowPublic
 			})
 		case "base_branch":
 			set(member, []string{"base_branch"}, p.BaseBranch, func() { lc.BaseBranch = p.BaseBranch })

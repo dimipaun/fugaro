@@ -220,6 +220,19 @@ func TestFindLayerRefusesAnInvalidObject(t *testing.T) {
 	}
 }
 
+// TestFindLayerScopeRefusalNamesUpgrade: a layer carrying a key this release
+// scopes out is refused with both fixes — republish a valid one, or upgrade
+// Fugaro, which is the fix when a newer release wrote the key (D4030).
+func TestFindLayerScopeRefusalNamesUpgrade(t *testing.T) {
+	f := newCloudFixture(t)
+	isolateCache(t)
+	publishedLayer(t, f, layerWithDefaults("  followup: { trusted: ['1'] }\n"))
+	_, err := findLayer(context.Background(), os.Getenv, []byte(minimalAnchored), fileEnv(t, f).lc, layerOptions{}, layerNow)
+	if ExitCode(err) != ExitUserError || !strings.Contains(err.Error(), "upgrade Fugaro") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestFindLayerAbsentIsNone(t *testing.T) {
 	f := newCloudFixture(t)
 	isolateCache(t)

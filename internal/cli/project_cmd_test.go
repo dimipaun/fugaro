@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/projectpolicy"
 )
@@ -504,5 +505,118 @@ func TestBuildProjectPolicyPublishesTheLocalBlocksAndNotTheNodesCopy(t *testing.
 	}
 	if !strings.Contains(out, "clone_urls "+canonical+" kept: https://github.com/acme/app.git") {
 		t.Errorf("the diff does not say the node's entry is kept:\n%s", out)
+	}
+}
+
+// followupLocalTrusted is an account ID in the form GitHub issues, and it is a
+// placeholder no account holds: a test naming it knows which provider it named,
+// because the two formats never overlap (R2).
+const followupLocalTrusted = "100000001"
+
+// TestPublishWritesProjectFollowup: the owner's local block is what the node
+// carries, both members of it (A2, R1). The node is where the runner reads a
+// run's follow-up trust, so a publish that dropped the block would leave every
+// run of the project trusting nobody no matter what the file says.
+func TestPublishWritesProjectFollowup(t *testing.T) {
+	f := newProjectFixture(t, "followup:\n  trusted: [\""+followupLocalTrusted+"\"]\n  allow_public: true\n")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("the publish was refused: %v\n%s", err, out)
+	}
+	p := publishedPolicy(t, f)
+	if p.Followup == nil {
+		t.Fatal("the node carries no followup member the local config states")
+	}
+	if want := []string{followupLocalTrusted}; !slices.Equal(p.Followup.Trusted, want) {
+		t.Errorf("followup.trusted = %v, want %v", p.Followup.Trusted, want)
+	}
+	if !p.Followup.AllowPublic {
+		t.Errorf("followup.allow_public = false, want the file's true")
+	}
+}
+
+// TestPublishKeepsFollowupWhenTheFileIsSilent is R13's keep half: a machine
+// whose config predates the key — a teammate's — publishes nothing about it, so
+// the project list the owner wrote survives that teammate's publish instead of
+// being erased by it. It is review_floor's rule, and here it decides whose
+// comments steer a run.
+func TestPublishKeepsFollowupWhenTheFileIsSilent(t *testing.T) {
+	f := newProjectFixture(t, "followup:\n  trusted: [\""+followupLocalTrusted+"\"]\n")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("the first publish was refused: %v\n%s", err, out)
+	}
+	rewriteProjectConfig(t, f, "")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("the publish from a silent file was refused: %v\n%s", err, out)
+	}
+	p := publishedPolicy(t, f)
+	if p.Followup == nil || !slices.Equal(p.Followup.Trusted, []string{followupLocalTrusted}) {
+		t.Errorf("followup = %+v, want the node's own list: this config says nothing about it", p.Followup)
+	}
+}
+
+// TestPublishClearsFollowupOnAnEmptyBlock is R13's removal half: the explicit
+// empty block is how the owner takes the list away, and it is the only
+// spelling that does. A config silent about the key keeps the node's, so
+// without this one there would be no way to publish "nobody is trusted" from a
+// project that trusts somebody.
+func TestPublishClearsFollowupOnAnEmptyBlock(t *testing.T) {
+	f := newProjectFixture(t, "followup:\n  trusted: [\""+followupLocalTrusted+"\"]\n  allow_public: true\n")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("the first publish was refused: %v\n%s", err, out)
+	}
+	rewriteProjectConfig(t, f, "followup: {}\n")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("the publish of an empty block was refused: %v\n%s", err, out)
+	}
+	if p := publishedPolicy(t, f); p.Followup != nil && (len(p.Followup.Trusted) > 0 || p.Followup.AllowPublic) {
+		t.Errorf("followup = %+v, want an empty block: the file writes followup: {}", p.Followup)
+	}
+}
+
+// TestSkewWarningNamesFollowup is D4030's line: an older CLI refuses a node that
+// carries the key, so the publish that writes it says so, once, in one line
+// short enough to read at a terminal (under 140 characters, the same bound the
+// warning is held to).
+func TestSkewWarningNamesFollowup(t *testing.T) {
+	lines := skewWarning(&projectpolicy.Policy{Followup: &config.Followup{Trusted: []string{followupLocalTrusted}}})
+	if len(lines) != 1 {
+		t.Fatalf("skewWarning = %v, want the one followup line", lines)
+	}
+	if !strings.Contains(lines[0], "followup") {
+		t.Errorf("the line does not name followup: %q", lines[0])
+	}
+	if n := len(lines[0]); n >= 140 {
+		t.Errorf("the line is %d characters, want under 140 (D4030): %q", n, lines[0])
+	}
+}
+
+// TestPolicyPublishInAnAgentSessionRefusesAWidenedFollowup is R18: on a project
+// the read does not prove is managed, no publish gate runs, so this door's own
+// fence is all there is between an agent session that edits the local file and
+// a wider trust than the project held. It is R14's rule the session is held to
+// — an ID the node lacks, or allow_public turned on — and the node is asserted
+// unmoved, which is what makes this a refusal and not a sentence.
+func TestPolicyPublishInAnAgentSessionRefusesAWidenedFollowup(t *testing.T) {
+	f := newProjectFixture(t, "")
+	if out, _, err := execute(t, "project", "policy", "publish"); err != nil {
+		t.Fatalf("the owner's own publish was refused: %v\n%s", err, out)
+	}
+	rewriteProjectConfig(t, f, "followup:\n  trusted: [\""+followupLocalTrusted+"\"]\n")
+	before := nodeOf(t, f.db)
+	t.Setenv("CLAUDECODE", "1")
+	out, errOut, err := executeStdin(t, "", "project", "policy", "publish")
+	if err == nil {
+		t.Fatalf("a coding agent's session published a widened followup:\n%s%s", out, errOut)
+	}
+	if got := ExitCode(err); got != ExitUserError {
+		t.Errorf("exit %d, want %d", got, ExitUserError)
+	}
+	for _, want := range []string{"followup", "coding agent"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+	if after := nodeOf(t, f.db); after != before {
+		t.Errorf("the refused session moved the node:\nbefore %s\nafter  %s", before, after)
 	}
 }

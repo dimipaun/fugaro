@@ -1102,6 +1102,15 @@ func TestResultSchemaAcceptsRunnerRecords(t *testing.T) {
 			// a scoped launch's record carries: a field the runner writes and
 			// the schema does not name is a record the schema rejects.
 			ScopeFilter: "-run ^TestDoctor on ./internal/cli",
+			// A sharded workflow's record (test-shards R5): each shard with
+			// whether it ran and why, and the launch's variables. A field the
+			// runner writes and the schema does not name is a record the schema
+			// rejects, so Shards, Picked, ShardEnv and Runner ride along too.
+			Picked: true, ShardEnv: []string{"RUN_E2E=1"}, Runner: true,
+			Shards: []verify.ShardResult{
+				{Name: "cli", Ran: true, Why: "changed", ExitCode: 0, Passed: true, Tests: 3, DurationS: 1.5},
+				{Name: "e2e", Ran: false},
+			},
 		}, {
 			// The selection an in-between verify measured from (D3501):
 			// every test verify that is not a rerun carries a scope, so a

@@ -681,6 +681,9 @@ func TestTheCopyFollowsTheKeyToTheContainerThatAnswers(t *testing.T) {
 func TestTheCopyLeavesAnEntryItDidNotWrite(t *testing.T) {
 	value, byHand := credsValue(t, "container"), credsValue(t, "byhand")
 	h := newCopyRig(t, nil, value)
+	// No account: this test is the model-key half's, and an account with
+	// nothing to copy is what keeps the stage from being done (A1, D4150).
+	withCopyAccountSources(t)
 	// The entry as a person's own write leaves it: the same three facts under
 	// the same name, their value, and NO marker — which is the whole of what
 	// tells the copy this entry is not one of its own (ProviderKeySource.IsZero).
@@ -736,6 +739,9 @@ func TestTheCopyLeavesAnEntryItDidNotWrite(t *testing.T) {
 func TestTheCopyNeverOverwritesAnEntryItDidNotWrite(t *testing.T) {
 	value, byHand := credsValue(t, "container"), credsValue(t, "byhand")
 	h := newCopyRigFor(t, copyOwnPair(t), nil, value)
+	// No account: this test is the model-key half's, and an account with
+	// nothing to copy is what keeps the stage from being done (A1, D4150).
+	withCopyAccountSources(t)
 	h.sm.Seed(h.bundle, map[string]string{gcp.LabelManaged: gcp.ManagedValue}, []byte(
 		copyEntryDoc(h.pair.entry, byHand, h.pair.baseURL, h.pair.auth, credsvc.ProviderKeySource{})))
 
@@ -1112,6 +1118,10 @@ func TestTheCopySaysNothingToCopyWithAContainerHoldingNoVersion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			value := credsValue(t, "absent")
 			h := newCopyRig(t, copyBundleSeed(t), value)
+			// No account: this test is the model-key half's, and an account
+			// with nothing to copy is what keeps the stage from being done
+			// (A1, D4150).
+			withCopyAccountSources(t)
 			tc.shape(t, h)
 
 			status, err := h.check(t)
@@ -1149,7 +1159,11 @@ func TestTheCopySaysNothingToCopyWithAContainerHoldingNoVersion(t *testing.T) {
 // run is no longer served.
 func TestTheCopySaysWhatItDidWithNothingToCopy(t *testing.T) {
 	h := newCopyRig(t, copyBundleSeed(t), credsValue(t, "nothing"))
+	// No pair AND no account: the account half is a source of its own
+	// (copyAccountSources, F3), and an installation with neither is the state
+	// this sentence is about.
 	withCopySources(t)
+	withCopyAccountSources(t)
 
 	status, err := h.check(t)
 	if err != nil {

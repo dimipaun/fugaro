@@ -114,10 +114,10 @@ func TestOrchestratorMemberNamesAreSpelledAsTheBlockSpellsThem(t *testing.T) {
 // image_catalog) are the same case, and a version moves only when a runner's
 // own enforcement does.
 func TestOrchestratorIsUnknownToAReaderThatPredatesIt(t *testing.T) {
-	if Version != 14 {
-		t.Fatalf("the policy Version is %d, and this test's node is written for 14: update both together, deliberately", Version)
+	if Version != 15 {
+		t.Fatalf("the policy Version is %d, and this test's node is written for 15: update both together, deliberately", Version)
 	}
-	raw := []byte(`{"version":14,"budget":{"mode":"observe"},"orchestrator":{"max_running":4,"decision_model_per_class":{"routine":"sonnet"}}}`)
+	raw := []byte(`{"version":15,"budget":{"mode":"observe"},"orchestrator":{"max_running":4,"decision_model_per_class":{"routine":"sonnet"}}}`)
 	p, found, err := Decode(raw)
 	if err != nil || !found || p == nil {
 		t.Fatalf("Decode = (%v, %v, %v), want the node read", p, found, err)

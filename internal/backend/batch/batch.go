@@ -99,15 +99,13 @@ func clientOptions(endpoint string, o Endpoints, httpClient *http.Client, quotaP
 // On Cloud Run they are read back from the deployed job; on Batch there is
 // no deployed job to read (a job is created per run and is single-use), so
 // they are a config/policy read (design §2.3). Task 8 wires the real one;
-// the seam exists here because backendtest asks both questions.
+// the seam exists here because a launch that carries no total of its own,
+// and the reaper's deadlines, are sized from it.
 type Timeouts interface {
-	// TaskTimeout is the task timeout of (slug, workflow)'s workflow job,
-	// backend.DefaultTaskTimeout when the workflow sets none. It returns an
-	// error wrapping backend.ErrNotFound for a workflow that does not exist.
-	TaskTimeout(slug, workflow string) (time.Duration, error)
 	// LongestTaskTimeout is the longest task timeout among the Fugaro
 	// workflow jobs, zero when there are none. No run of them can be active
-	// for longer, so it bounds how far back an active-only List must look.
+	// for longer, so it bounds how far back an active-only List must look,
+	// and it is what a launch that carries no total of its own is sized with.
 	LongestTaskTimeout() (time.Duration, error)
 }
 
@@ -225,22 +223,17 @@ type Options struct {
 	// for (account.go), and JobAccounts below is where those are named.
 	ServiceAccount string
 	// JobAccounts is the account each deployed job runs as, keyed by that
-	// job's own name -- gcp.JobName(slug, workflow) for a per-repository job,
-	// gcp.ProjectJobName(profile, provider, account) for a shared project
-	// job. **BR10 reads it** (account.go): a shared project job's name is
-	// written, never parsed (R2-5), so the (profile, provider, account) triple
-	// it hashes cannot be recovered and its account has to be named. A
-	// per-repository job's account is not in here: it is
-	// gcp.ServiceAccountID(slug, workflow) in this installation's project,
-	// which is what a launch derives when the job is not recorded (F11: the
-	// block's single account is not a job's to run under). **No caller fills
-	// it yet**, so a project job's launch is refused rather than run under the
-	// wrong identity (account.go): the launcher resolves which job a run lands
-	// on from the project's published policy, per launch, after this backend
-	// was opened -- so the account has to reach the launch through a field the
-	// launch carries, which is the contract change BR10 raises
-	// (`R-C1-project-job-account`). Empty costs a per-repository launch
-	// nothing, and it is the state every launch is in today.
+	// job's own name -- gcp.ProfileJobName(profile, entry) for a profile job.
+	// **BR10 reads it** (account.go): a profile job's name is written, never
+	// parsed (R2-5), so the (profile, entry) pair it hashes cannot be recovered
+	// and its account has to be named. **No caller fills it yet**, so a profile
+	// job's launch is refused rather than run under the wrong identity
+	// (account.go): the launcher resolves which job a run lands on from the
+	// project's published policy, per launch, after this backend was opened --
+	// so the account has to reach the launch through a field the launch
+	// carries, which is the contract change BR10 raises
+	// (`R-C1-project-job-account`). Empty costs a launch nothing, and it is the
+	// state every launch is in today.
 	JobAccounts map[string]string
 	// Secrets maps an environment variable name to a Secret Manager secret
 	// name -- never a value. Nothing is mounted from it (BR11, D3104): a Batch

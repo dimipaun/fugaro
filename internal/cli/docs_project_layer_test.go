@@ -441,6 +441,8 @@ func TestDocsProjectLayerSaysWhichGateRefusesAnOAuthLaunch(t *testing.T) {
 		// What a repository's own file may choose among, and where the list is.
 		"`claude_accounts`",
 		"`accounts.<n>.allow_repos`",
+		// The service's own rule, read off the account's record at call time.
+		"an account is a candidate only when the project's `allow_repos` admits the repository and the account's own `allow_data_to` admits it",
 		// The one half of the old claim that is still true, kept apart from it:
 		// a Claude token in a profile's `secrets:` is still refused, and the
 		// profile states accounts in `claude_accounts` instead.
@@ -531,9 +533,11 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 // publishes, LM21, and VersionSince[12] = "0.36.0", the version that carries the
 // pause switch, R11, VersionSince[13] = "0.38.0", the version whose pause is
 // an on-exhausted list, D3853, and VersionSince[14] = "0.40.0", the version
-// whose account reach may be a workspace pattern, D3935), so the sentence must
+// whose account reach may be a workspace pattern, D3935, and
+// VersionSince[15] = "0.41.0", the version whose account record states
+// allow_data_to alone, D3800), so the sentence must
 // name the version and release this tree writes. The paragraph now leads with
-// version 14 and keeps version 13 as the node that came before it, which is what
+// version 15 and keeps version 14 as the node that came before it, which is what
 // the table says.
 //
 // The version the page names is read from the constants rather than typed
@@ -544,16 +548,16 @@ func TestNoShippedTextNamesTheRetiredOAuthGate(t *testing.T) {
 // makes that hand move fail loudly when it is not made.
 //
 // Mutation (verified, run and restored): put back the clause the bump
-// replaced — "the release that lets a project say what a run does when its
-// credentials run out" for "the release that lets an account reach a whole
-// workspace" — and this test fails naming the sentence it wants.
+// replaced — "the release that lets an account reach a whole workspace" for
+// "the release whose account record states `allow_data_to` alone" — and this
+// test fails naming the sentence it wants.
 func TestDocsProjectLayerStatesThePolicyVersionItShips(t *testing.T) {
 	doc := readDoc(t, "docs/project-layer.md")
 	rel, ok := projectpolicy.VersionRelease(projectpolicy.Version)
 	if !ok {
 		t.Fatalf("projectpolicy.VersionSince has no row for Version %d, and this page names the release each version came in", projectpolicy.Version)
 	}
-	want := fmt.Sprintf("**The policy is version %d from fugaro %s, the release that lets an account reach a whole workspace**", projectpolicy.Version, rel)
+	want := fmt.Sprintf("**The policy is version %d from fugaro %s, the release whose account record states `allow_data_to` alone**", projectpolicy.Version, rel)
 	if !strings.Contains(doc, want) {
 		t.Errorf("docs/project-layer.md does not say %q: the page describes the node this release writes, and projectpolicy.Version/%d is that node", want, projectpolicy.Version)
 	}
@@ -841,20 +845,16 @@ func TestDocsProjectLayerPolicyTableNamesEveryKeyItDescribes(t *testing.T) {
 //
 // Mutation (verified, run and restored): delete the admissions sentence from the
 // row — this fails naming the order; delete the warning sentence — it fails
-// naming the warning; drop the "no profile names" half of the sources sentence —
-// it fails naming the accounts that are published (security review m-4: the row
-// claimed every account's allow_data_to publishes a child, and the code
-// publishes the accounts a profile names, which is narrower); delete the
-// cascade-refusal clause — it fails naming it (security review M-1's behaviour
-// is described here too).
+// naming the warning; drop the "own list reaches no enrolled repository" half of
+// the sources sentence — it fails naming the accounts that are published
+// (security review m-4: the row must say what a publish does with an account
+// nothing admits, and both the row and the help now read the account's own
+// record); delete the cascade-refusal clause — it fails naming it (security
+// review M-1's behaviour is described here too).
 func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	doc := readDoc(t, "docs/project-layer.md")
 	for _, want := range []string{
-		"`config/policy/repos/$slug` holding the **names** of its admitted accounts",
-		"each repository an account admits gets a child",
-		"an account the config defines but no profile names admits nothing a run reads",
-		"is written **before** the shared node while the widening half follows it",
-		"leaves the installation tighter than the config asked and never looser",
+		"A publish writes no per-repository record; an account's reach is its own `claude_accounts.<n>.allow_data_to` and nothing a profile or a repository names",
 		"The diff also **warns** when the node it wrote carries a member an older",
 		"`routing.claude.via: cascade`, which stops those **and**",
 		"refuses to **turn the credentials cascade off**",
@@ -867,11 +867,6 @@ func TestDocsProjectLayerSaysTheAdmissionsAndTheSkewWarning(t *testing.T) {
 	// it, and it carries the same two facts.
 	help := newProjectPolicyPublishCmd().Long
 	for _, want := range []string{
-		"holding the NAMES of its admitted accounts",
-		"Each repository an account admits also gets a child",
-		"an account this config defines but",
-		"narrowed before the shared node and widened",
-		"tighter than the config asked, never looser",
 		"the diff warns: older launchers",
 		"refuses to turn the credentials cascade off",
 	} {

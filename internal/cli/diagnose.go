@@ -1656,6 +1656,13 @@ func printDiagnosis(w io.Writer, d *Diagnosis, asJSON bool) error {
 	if r.Rigor != nil {
 		fmt.Fprintf(&b, "Rigor:    %s\n", oneLine(r.Rigor.Line()))
 	}
+	// The engine the run ran under (docs/engines T8, D4132), right under the
+	// mode it ran at: the two axes are read together. The row carries the
+	// engine's name alone (B3), so the line shows the name and no rank, and a
+	// run that resolved none prints no line at all.
+	if r.Engine != "" {
+		fmt.Fprintf(&b, "Engine:   %s\n", oneLine(clipRunes(r.Engine, maxNameCellRunes)))
+	}
 	if h := d.Halt; h != nil {
 		line := fmt.Sprintf("Halted:   %s (%s) at %s", h.Reason, h.Scope, h.At.UTC().Format(time.RFC3339))
 		if h.Detail != "" {
@@ -1783,6 +1790,14 @@ func printDiagnosis(w io.Writer, d *Diagnosis, asJSON bool) error {
 		// whole suite.
 		if t.ScopeFilter != "" {
 			fmt.Fprintf(&b, "  scoped: %s\n", oneLine(t.ScopeFilter))
+		}
+		// The shards this verify ran, each with why, the skipped ones and the
+		// launch's variables (R10), under the record they belong to.
+		if s := runner.ShardSummary(t, oneLine); s != "" {
+			fmt.Fprintf(&b, "  shards: %s\n", s)
+		}
+		if e := runner.ShardEnvText(t, oneLine); e != "" {
+			fmt.Fprintf(&b, "  shard env: %s\n", e)
 		}
 		for _, n := range d.Failed {
 			fmt.Fprintf(&b, "  failed: %s\n", oneLine(n))

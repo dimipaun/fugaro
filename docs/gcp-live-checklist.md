@@ -1247,6 +1247,8 @@ probe account carries predefined grants only).
 | 1010 | **The graph window's read and its cold paint, timed on the dogfood installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1010** and task **CK**; the plan's verification of **I-PLANSUM**, **GF4** and **I-PERF**, and the live half **Check 970** never got — **F33**): `time fugaro plan status --window --json`, run five times warm, is **under 1 s** each and the window holds **under 100 nodes**; a **cold** click on Graph paints within about 1 s; and the `graph` perf log line names the four stages `fetch`, `transform`, `layout` and `render` | See "Check 1010" below; **you** run it, at your own terminal, on the dogfood installation `fugaro` (**never `belong`**; refused in a coding agent's session), after the releases carrying **I-PLANSUM**, **GF4** and **I-PERF**; **no agent runs any step of it** | It **only reads** — five CLI reads and one console visit, no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1011 | **The menu's Halt Fleet… end to end, on a sandbox installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1011** and task **CK**; the plan's verification of **AM1**–**AM4** and **D3701**): Fleet → **Halt Fleet…** opens the confirm dialog with the count of runs it would halt; **Cancel** spawns nothing and halts nothing; the accelerator **`CmdOrCtrl+Alt+Shift+H`** opens the same dialog rather than halting; **Halt** halves the fleet through the same reduced-mode-gated handler IPC uses and states its outcome; and `fugaro budget resume --all` clears it | See "Check 1011" below; **you** run it, at your own terminal, on a **sandbox installation you name** (**never `belong`**; refused in a coding agent's session), after the console release carrying **AM1**–**AM4**; **no agent runs any step of it** | It **halts real runs of a sandbox installation** — at least one run must be in flight for the count to be non-zero — and `fugaro budget resume --all` releases the halt afterwards; billable only for what a halted run already spent. **OWNER-RUN, NOT RUN.** |
 | 1012 | **The Coordinator lists a daemon-less orchestrator, on the dogfood installation** ([`docs/console-fixes-dec/`](console-fixes-dec/implementation-plan.md), its **Check 1012** and task **CK**; the plan's verification of **CL1** and **CL2**, and **D3712**): on project `fugaro`, the **Coordinator** tab lists the project's orchestrator with its **driver** (sanitized) and its **active**, **blocked** and **review** counts, marked **"no daemon"**, within about 1 s | See "Check 1012" below; **you** run it, at your own terminal, on installation `fugaro` (**never `belong`**; refused in a coding agent's session), after the releases carrying **CL1** and **CL2**; **no agent runs any step of it** | It **only reads** — one map read and one console visit, no run and no model call. **OWNER-RUN, NOT RUN.** |
+| 1020 | **No tie between a repository and an account, after release N** ([`docs/no-repo-credential-tie/`](no-repo-credential-tie/implementation-plan.md), its **Check 1020**; **D3800**, **D3801**, **D3803**, **D3806**, **D3807**): an account's reach is its own `allow_data_to`, decided by the credentials service at call time, and `fugaro update` converges an installation at the previous release in place; `fugaro project policy publish` prints no `admits` line and no repository beside an account; a pool run for each repository is served; and a run whose repository no account admits halts `no_candidate_credentials`, naming the repository and the fix | See "Check 1020" below; **you** run it, at your own terminal, on installation `fugaro` (never `belong`), after the release carrying the plan's release N; **no agent runs any step of it** | It launches one run per repository and one refused run: a handful of small runs. **OWNER-RUN, NOT RUN.** |
+| 1021 | **An account's reach is its own `allow_data_to` alone, after release N+1** ([`docs/no-repo-credential-tie/`](no-repo-credential-tie/implementation-plan.md), its **Check 1021**; **D3801**, **D3802**): `fugaro update` from release N converges with no per-repository record left and one spelling on each account, and a run launched before the update finishes on its account | See "Check 1021" below; **you** run it, at your own terminal, on installation `fugaro` (never `belong`), after release N+1; **no agent runs any step of it** | One run in flight and one `fugaro update`: no new spend. **OWNER-RUN, NOT RUN.** |
 | 1022 | **Stage 1's narrowing and misses over ten scoped runs** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1022** and task **O1c**; **U2**): over the newest ten runs of the repository you name, each scoped launch's `--verify-run`/`--verify-packages` claim as its record's `scope_filter`, the tests it ran against the whole selection's count, whether S2's fallback fired and why, and — where CI's own run of the base branch failed after the launch — whether the scoped verify missed it | See "Check 1022" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1022.sh --repo <owner/name> --repo-dir <a checkout of it>` (refused in a coding agent's session; **never `belong`**), after the release carrying **S1**–**S3** and once ten scoped launches have run | It **only reads** — `runs ls`, `diagnose`, `logs`, one `go test -list` and one `gh run list`; no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1023 | **Whether narrowing by name flakes `internal/cli`'s update tests** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1023** and task **O2c**; **U1**, **D3833**): twenty rounds each of `go test -run '^TestU' ./internal/cli` (the control) and a by-name selection that names those `^TestU` tests beside others, and whether the by-name one fails where the control does — the measurement stage 2's **T4** waits for | See "Check 1023" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1023.sh --repo-dir <a checkout of this repository>` (refused in a coding agent's session), before **T4** relies on narrowing by name | It **runs this repository's own tests** — 2 x 20 build-and-test invocations, hours of wall clock at the default; no run and no model call. **OWNER-RUN, NOT RUN.** |
 | 1024 | **Do the seeded labels skip a test a change reaches** ([`docs/test-level-selection/`](test-level-selection/implementation-plan.md), its **Check 1024** and task **O4c**; **U3**): the labelled selection replayed over the last thirty commits of `main` against the failures their full runs recorded — every test that failed in a full run and was outside the selection for its commit, a wrong map entry — the measurement stage 2's **T4** waits for | See "Check 1024" below; **you** run it, at your own terminal: `bash scripts/live-checks/check1024.sh --repo-dir <a checkout of this repository> --failed-dir <a gh run download root>` (refused in a coding agent's session; the failures are the shards' `test-failed-*` artifacts, staged in `docs/pending-workflows/ci-test-miss-report.yml.snippet`), before **T4** relies on the labels | It **reads and replays** — one selector answer per commit and one run of `scripts/test-miss-report`; no run and no model call. **OWNER-RUN, NOT RUN.** |
@@ -1254,6 +1256,9 @@ probe account carries predefined grants only).
 | 1100 | **Git through the service on a Bitbucket repository that had `proxy: false`** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1100**, release 1): after `fugaro update`, a run on it is admitted and pushes through the proxy, and `fugaro image build` and `fugaro doctor --check-github-app` succeed with your own access to the git secrets denied | See "Check 1100" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | One small run, one image build, one IAM deny policy (removed in the Restore). **OWNER-RUN, NOT RUN.** |
 | 1101 | **The starter pull request through the act route** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1101**, release 1): `fugaro project repos add` on a Bitbucket checkout with no `fugaro.yaml` opens the starter pull request through the service, and no token appears in any output | See "Check 1101" below; **you** run it, at your own terminal, on a sandbox repository, **never `belong`**; **no agent runs any step of it** | One pull request and one branch (closed in the Restore). **OWNER-RUN, NOT RUN.** |
 | 1102 | **`fugaro update` with a run in flight retires the git copies** ([`docs/git-credentials-through-service/`](git-credentials-through-service/implementation-plan.md), its **Check 1102**, release 2): the run finishes, no job mounts `github-app-key`, and a second `fugaro update` removes the git copies from Secret Manager | See "Check 1102" below; **you** run it, at your own terminal, on a sandbox project, **never `belong`**; **no agent runs any step of it** | One small run, held open across two updates. **OWNER-RUN, NOT RUN.** |
+| 1120 | **A workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads** ([`docs/command-lists/`](command-lists/implementation-plan.md), its **Check 1120** and task **T9**; **T1**, **T2**, **T7**): after the command-lists release and `fugaro update`, `update`, `doctor` and `validate` each name a repository still on version 1 with T7's line; a version-1 command still runs unchanged; a three-item `test` list runs every item; a list whose first item sets `set -e` and fails stops there; a version-2 project layer of lists is accepted where one writing a string is refused; and a CLI from before the release refuses a version-2 repository with the `brew upgrade` line | See "Check 1120" below; **you** run it, at your own terminal: `bash scripts/live-checks/check-1120-command-lists.sh --checkout <a checkout> [--old-cli <a pre-release fugaro binary>]` (refused in a coding agent's session; **never `belong`**); **no agent runs any step of it** | It reads `fugaro doctor`, `version` and `config show` and runs its own scratch documents through `sh`; **step 5 is the one row that attempts a launch** — with `--old-cli`, which a pre-release binary refuses before anything is charged, and the check refuses a `--old-cli` reporting the installed CLI's own version. Its one write is the `fugaro update` of step 1, in the checkout you name, the update you run anyway and idempotent. **OWNER-RUN, NOT RUN.** |
+| 1160 | **The fence's passwd: a fenced Maven build finds `$HOME/.m2`, not `/root/.m2`** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1160** and task **K1**; **U3**, **P1**, #5289): after 0.39.1 and `fugaro update`, with no `MAVEN_OPTS` override, a run's `fugaro verify build` gets past `Could not create local repository at /root/.m2/repository` | See "Check 1160" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout <the Maven repository's checkout>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
+| 1162 | **The fence's egress: a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve** ([`docs/fence-egress/`](fence-egress/implementation-plan.md), its **Check 1162** and task **K2**; **U3**, **R2**, **F9**, #5288): after the fence-egress work and `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`, a run's `fugaro verify build` PASSES (so it resolved from the Nexus through the relay), a fenced `getent hosts metadata.google.internal` prints nothing, a fenced write of `metadata.google.internal:80` straight to `egress.sock` is refused and the runner logs it, and the runner's log carries no refusal for the Nexus host | See "Check 1162" below; **you** run it, at your own terminal, on a Maven repository's checkout, **never `belong`**: `bash scripts/live-checks/check-1162-fence-egress.sh --checkout <the Maven repository's checkout> --nexus-host <the host in the image's catalog egress>` (refused in a coding agent's session); **no agent runs any step of it** | One run, bounded by the repository's per-run cap. **OWNER-RUN, NOT RUN.** |
 
 For check 13, `TestLiveSandboxRun` checks the following:
 
@@ -7649,7 +7654,7 @@ until you type the owner gate.
 
 **This is the phone's installation switcher, and it is not `fugaro accounts switch`.** The subject lives in `mobile/src/accounts/` (the store: `account.js`, `secure-store.js`,
 `secret.js`, `resources.js`, `store.js`) and `mobile/src/overview/` (P6.8's switcher, tiles and screen). `fugaro accounts switch FROM TO` is a different command entirely — it moves a
-machine's **model-account** keys (`default_claude_account`, `stages.*.claude_account`, `crafts.*.access`, `repos.*.claude_accounts`, `profiles.*.claude_accounts`) in the local project
+machine's **model-account** keys (`default_claude_account`, `stages.*.claude_account`, `profiles.*.claude_accounts`) in the local project
 config (`internal/cli/accounts_switch.go`, `internal/localcfg`) and touches **no phone**; nothing here exercises it.
 
 **Why it is a live check when the store is tested.** The isolation is a pure function and the tests already prove it — `mobile/src/accounts/store.test.js`'s *"switching closes the
@@ -13528,14 +13533,16 @@ switch holds its own Bitbucket token and is served by nothing, so the check stop
 runs at a path the proxy is not on; its remedy is to set `agent.auth: cascade` for that repository (with
 a model credential in the service's bundle), run `fugaro update` for it and run the check again.
 The same published node must also **admit the repository to a Claude account** — an `accounts` entry
-whose own `allow_repos` names it, since the service offers a run only a credential of an account that
-admits its repository. That admission (`internal/credsvc`'s `admittedAccounts`) is the intersection of
-**three** published facts: the node's own top-level `allow_repos` (the project's allow-list, the leg
-`fugaro project repos rm` takes away), the account's own list, and the repository child node's
-`credentials.accounts`. This preflight reads the account's list alone — the other two live in other
-objects, and a repository the project's allow-list has stopped admitting is caught at the run-launch
-row below rather than here — and a node whose block names none fails `account-admitted` *before it
-launches anything*, since no shared Claude credential can ever serve a run of it. The block is keyed by
+whose own list names it, since the service offers a run only a credential of an account that admits its
+repository. That admission (`internal/credsvc`'s `admittedAccounts`) is the intersection of **two**
+published facts: the node's own top-level `allow_repos` (the project's allow-list, the leg
+`fugaro project repos rm` takes away) and the account's own list (the account's own `allow_data_to`,
+published on its entry as `allow_repos` until release N+1 drops the mirror, D3801). The repository
+child node's `credentials.accounts` is still written for a workspace service a release behind, but no
+reader here reads it. This preflight reads the account's list alone — the project's allow-list lives in
+another object, and a repository it has stopped admitting is caught at the run-launch row below rather
+than here — and a node whose block names none fails `account-admitted` *before it launches anything*,
+since no shared Claude credential can ever serve a run of it. The block is keyed by
 account-axis value rather than by Claude account: the publisher keys the project's own paid key into it
 as `anthropic-api-key--project` and `provider-key--project` (`internal/config`'s `AxisNonAccountValue`
 names the two), so an entry naming one of those admits a run to that tier-B credential and settles
@@ -29022,6 +29029,74 @@ echo "Check 1012 ready: installation=$INST (never belong)"
 
 **OWNER-RUN, NOT RUN: no agent runs any step of it.**
 
+## Check 1020: no tie between a repository and an account, after release N (installation `fugaro`, never `belong`; run by you; NOT RUN)
+
+**Check 1020** is release N of [`docs/no-repo-credential-tie/`](no-repo-credential-tie/implementation-plan.md) (its **Check 1020**; **D3800**, **D3801**, **D3803**, **D3806**, **D3807**). It measures what only a real installation shows: an account's reach is its own `allow_data_to`, decided by the credentials service at call time, and no publish or update output pairs a repository with an account. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.** It pins the dogfood installation, refuses an installation that is not `fugaro` (and so refuses `belong`), and refuses a coding agent's session:
+
+```bash
+# === Check 1020: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+INST=${INST:-fugaro}
+set -u
+[ "$INST" = fugaro ] || { echo "Check 1020 stopped: this check measures installation 'fugaro' only (got '$INST')" >&2; exit 1; }
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1020 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1020 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro doctor --project "$INST" --all 2>/dev/null | grep -q '^project: ' || {
+  echo "Check 1020 stopped: installation '$INST' is not on this machine (read 'fugaro doctor --project <name>')" >&2; exit 1; }
+echo "Check 1020 ready: installation=$INST (never belong)"
+```
+
+**Setup.** An installation at the previous release, still holding its per-repository children and a repository-level `claude_accounts` in the local config, then the release carrying the plan's release N. Run every step from a checkout of the sandbox project.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **`update` converges in place.** `fugaro update`. **FACT:** it ends with the installation on the new release, asks nothing, and says in one line that runs in flight are untouched. **The failure is a stall on the previous release's published node.**
+2. **The publish pairs nothing.** `fugaro project policy publish`. **FACT:** no line reads `admits <slug>: <accounts>`, and no line names a repository beside an account. **The failure is any per-repository admission line.**
+3. **Each repository's run is served.** A pool run for each repository of the project. **FACT:** each run draws an account and reaches a final status. **The failure is a run refused for a repository the account's own `allow_data_to` admits.**
+4. **A repository off every list halts, naming the fix.** Take a sandbox repository off every account's `allow_data_to` (`fugaro accounts deny <account> <owner/name>`), publish, and launch a run there. **FACT:** it halts with class `no_candidate_credentials`, and the refusal reads `no account may serve <owner/name>: run fugaro accounts allow <account> <owner/name>` — the repository and the fix, and no list of accounts. **The failure is a refusal naming no repository, or one listing accounts.**
+
+**Passes when:** all four steps pass.
+
+**Fails when:** any step fails.
+
+**Restore.** Put the sandbox repository back on the account's `allow_data_to` (`fugaro accounts allow <account> <owner/name>`) and publish.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.**
+
+## Check 1021: an account's reach is its own `allow_data_to` alone, after release N+1 (installation `fugaro`, never `belong`; run by you; NOT RUN)
+
+**Check 1021** is release N+1 of [`docs/no-repo-credential-tie/`](no-repo-credential-tie/implementation-plan.md) (its **Check 1021**; **D3801**, **D3802**). It measures what only a real installation shows: `fugaro update` from release N leaves no per-repository record, and a run launched before the update finishes on its account. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.** It pins the dogfood installation, refuses an installation that is not `fugaro` (and so refuses `belong`), and refuses a coding agent's session:
+
+```bash
+# === Check 1021: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+INST=${INST:-fugaro}
+set -u
+[ "$INST" = fugaro ] || { echo "Check 1021 stopped: this check measures installation 'fugaro' only (got '$INST')" >&2; exit 1; }
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1021 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1021 stopped: no fugaro on PATH" >&2; exit 1; }
+fugaro doctor --project "$INST" --all 2>/dev/null | grep -q '^project: ' || {
+  echo "Check 1021 stopped: installation '$INST' is not on this machine (read 'fugaro doctor --project <name>')" >&2; exit 1; }
+echo "Check 1021 ready: installation=$INST (never belong)"
+```
+
+**Setup.** An installation at release N with a run in flight, then the release carrying release N+1. Run every step from a checkout of the sandbox project.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **The update converges over the run in flight.** `fugaro update` while the run is going. **FACT:** it ends with the installation on the new release, asks nothing, and the run finishes with its own outcome. **The failure is a run that loses its account, or a child left behind.**
+2. **The account's published record carries the one spelling.** `fugaro project policy show`. **FACT:** an `accounts` entry carries `allow_data_to` and no `allow_repos`. **The failure is an entry still carrying `allow_repos`.**
+
+**Passes when:** both steps pass.
+
+**Fails when:** either step fails.
+
+**Restore.** Nothing to remove: the check reads what the update wrote.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.**
+
 ## Check 1022: Stage 1's narrowing and misses over ten scoped runs (the repository you name, never `belong`; run by you; NOT RUN)
 
 **Ran 2026-12-10 (owner): exit 2, the `scoped-runs` fact FAILED.** No run in the newest ten of `dimipaun/fugaro` named a verify scope, so the check had nothing to measure: every other fact passed and it wrote nothing. Not a verdict on U2. Re-run after ten scoped launches (`--verify-run` with `--verify-packages`); launches carry them from 2026-12-10.
@@ -29202,7 +29277,7 @@ network) and is run by `go test ./scripts`.
 
 **Check 1040** is the credsrv-on-exhausted work's owner-run half ([`docs/credsrv-on-exhausted/`](credsrv-on-exhausted/implementation-plan.md), its **Check 1040** and task **T5**; the reconciliation's **D3852**). It reads the one fact `continue:<token>` (that plan's task **T6**) rests on: whether an account with extra usage on is **served** past its included usage rather than refused with a 429, and which unified headers and billed class the answer carries. It is **owner-run** and **NOT RUN**.
 
-**The number this section takes.** **1040** is the number [`docs/credsrv-on-exhausted/README.md`](credsrv-on-exhausted/README.md) reserves ("Check 1040 (reserved for the extra-usage check)"); it is above this file's highest written section (1024) and past the numbers still reserved below it: **1013** ([`docs/credentials-identity-repo/`](credentials-identity-repo/README.md)), and **1020** and **1021** ([`docs/no-repo-credential-tie/`](no-repo-credential-tie/reconciliation.md)). It is a claim settled at this merge, never a reservation for a later work.
+**The number this section takes.** **1040** is the number [`docs/credsrv-on-exhausted/README.md`](credsrv-on-exhausted/README.md) reserves ("Check 1040 (reserved for the extra-usage check)"); it is above this file's highest written section (1024) and past the number still reserved below it: **1013** ([`docs/credentials-identity-repo/`](credentials-identity-repo/README.md)). It is a claim settled at this merge, never a reservation for a later work.
 
 **The script, and what pins it offline.** `scripts/live-checks/check1040.sh` makes ONE `POST /v1/messages` on the account's own subscription token, in **Claude Code's own request shape** (its system prompt line, `anthropic-beta: claude-code-20250219,oauth-2025-04-20`, `x-app: cli`), because `continue:` forwards Claude Code's calls, and prints the HTTP status, every `anthropic-ratelimit-unified-*` header the answer carries and the billed class (`extra` / `included` / `unknown`). It reads the token from `CLAUDE_CODE_OAUTH_TOKEN` only, never prints it and never puts it on a command line — it reaches curl through a 0600 `--config` file removed on exit — and it **refuses a coding agent's session** (`CLAUDECODE` and the other agent markers). Its test `scripts/live-checks/check1040_test.sh` drives it against a fake `curl` on PATH with no network and no real token, and both are listed in `liveCheckScripts` (`scripts/live_checks_test.go`).
 
@@ -29345,3 +29420,149 @@ echo "Check 1102 ready: project=$GCP"
 **Restore.** Nothing to remove.
 
 **OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1160: the fence's passwd — a fenced Maven build finds `$HOME/.m2`, not `/root/.m2` (a Maven repository's checkout, never `belong`; run by you; NOT RUN)
+
+**Check 1160** is [`docs/fence-egress/`](fence-egress/implementation-plan.md) task **K1** (the reconciliation's **U3**, **P1**, issue #5289): inside the fence the repository's commands run as uid 0 of a fresh user namespace, and the passwd the entry bind-mounts gives that uid the run's own `$HOME` as its home, so Java's `user.home` — and every tool that reads its home from passwd rather than `$HOME` — finds `$HOME/.m2`. Run it after 0.39.1 and `fugaro update`. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.**
+
+```bash
+# === Check 1160: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+CHECKOUT=${CHECKOUT:-}
+set -u
+[ -n "$CHECKOUT" ] || { echo "Check 1160 stopped: name the Maven repository's checkout (CHECKOUT=<path>)" >&2; exit 1; }
+case "$CHECKOUT" in *belong*) echo "Check 1160 stopped: never belong" >&2; exit 1;; esac
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1160 stopped: you run this, not a coding agent" >&2; exit 1; }
+[ -z "${MAVEN_OPTS:-}" ] || { echo "Check 1160 stopped: MAVEN_OPTS is set; unset it, the check measures the fence's passwd alone" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1160 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1160 ready: checkout=$CHECKOUT"
+```
+
+**Setup.** A checkout of a Maven repository on a shared profile job (a catalog image, whose dependencies come from a private Nexus) with no `MAVEN_OPTS` override, after 0.39.1 and `fugaro update`. `bash scripts/live-checks/check-1160-fence-passwd.sh --checkout "$CHECKOUT"` runs every step and prints the block; the steps below are what its rows mean.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **No override.** `MAVEN_OPTS` is unset in this shell and the checkout's `fugaro.yaml` names it nowhere. **FACT:** the `maven-opts` row reads PASS. **The failure is an override in scope — the check measures the fence's passwd alone.**
+2. **One run.** `fugaro run --task-file <a task the check writes> --json`. **FACT:** the `launch` row reads PASS with the run it launched. **The failure is a launch refused, which names its own fix.**
+3. **The run ends.** Followed with `fugaro runs ls --json` until it is terminal, then its `result.json` read from the runs bucket. **FACT:** the `run` row reads PASS. **The failure is a run still going at the check's bound — it is UNVERIFIED, not a pass.**
+4. **The build ran.** The record carries a `fugaro verify build` record. **FACT:** the `build` row reads PASS. **The failure is a repository whose `commands.build` is empty, so no build ran.**
+5. **Past the error.** A build record PASSED, or — when every build record failed — neither the run's `report.md` nor any of its transcripts carries `Could not create local repository at /root/.m2/repository`. **FACT:** the `fence-passwd` row reads PASS. **The failure is that line in the run's output, so the fenced build still reads `/root` as its home.** A build that failed on the fence's missing network (#5288) with that line absent is a pass: it got past the passwd.
+
+**Passes when:** the `fence-passwd` row reads PASS, every other row PASS.
+
+**Fails when:** the line is in the run's output, or no build verify record exists.
+
+**Restore.** Nothing to remove: the check creates nothing and leaves the run it launched to end on its own.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1162: the fence's egress — a fenced build reaches the Nexus through the runner's relay, and the metadata server does not resolve (a Maven repository's checkout, never `belong`; run by you; NOT RUN)
+
+**Check 1162** is [`docs/fence-egress/`](fence-egress/implementation-plan.md) task **K2** (the reconciliation's **U3**, **R2**, **F9**, issue #5288): the fence's network namespace has no route out, so a repository-controlled process reaches only the entry's `egress` hosts, through the runner's listener on `egress.sock` and the fence's own relay. Run it after the fence-egress work is installed with `fugaro update`, with the Nexus host in the image's catalog `egress` and no `warm`. It is **owner-run** and **NOT RUN**.
+
+**Guard block — re-run this before every step.**
+
+```bash
+# === Check 1162: setup + guard. RE-RUN THIS BLOCK BEFORE EVERY STEP. ===
+CHECKOUT=${CHECKOUT:-}
+NEXUS_HOST=${NEXUS_HOST:-}
+set -u
+[ -n "$CHECKOUT" ] || { echo "Check 1162 stopped: name the Maven repository's checkout (CHECKOUT=<path>)" >&2; exit 1; }
+[ -n "$NEXUS_HOST" ] || { echo "Check 1162 stopped: name the Nexus host the image's catalog egress declares (NEXUS_HOST=<host>)" >&2; exit 1; }
+case "$CHECKOUT" in *belong*) echo "Check 1162 stopped: never belong" >&2; exit 1;; esac
+[ -z "${CLAUDECODE:-}" ] || { echo "Check 1162 stopped: you run this, not a coding agent" >&2; exit 1; }
+command -v fugaro >/dev/null || { echo "Check 1162 stopped: no fugaro on PATH" >&2; exit 1; }
+echo "Check 1162 ready: checkout=$CHECKOUT nexus=$NEXUS_HOST"
+```
+
+**Setup.** A checkout of a Maven repository on a shared profile job (a catalog image, whose dependencies come from a private Nexus), with the Nexus host in the image's catalog `egress` and no `warm`, after `fugaro update`. `bash scripts/live-checks/check-1162-fence-egress.sh --checkout "$CHECKOUT" --nexus-host "$NEXUS_HOST"` runs every step and prints the block; the steps below are what its rows mean.
+
+**One FACT line per step, and what makes each pass.**
+
+1. **One run.** `fugaro run --task-file <a task the check writes> --json`, whose brief asks the agent to run the two probes below in the fence. **FACT:** the `launch` row reads PASS with the run it launched. **The failure is a launch refused, which names its own fix.**
+2. **The run ends.** Followed with `fugaro runs ls --json` until it is terminal, then its `result.json` read from the runs bucket. **FACT:** the `run` row reads PASS. **The failure is a run still going at the check's bound — it is UNVERIFIED, not a pass.**
+3. **The build resolved from the Nexus.** The record carries a `fugaro verify build` record that PASSED. **FACT:** the `build` row reads PASS. **The failure is no build record (a repository whose `commands.build` is empty) or a build that failed — the fence has no other route out, so a build that did not resolve from the Nexus cannot have passed.**
+4. **The metadata name does not resolve.** The agent's own transcript carries a `getent hosts metadata.google.internal` call and it returned nothing. **FACT:** the `fence-getent` row reads PASS. **The failure is output — the metadata name resolved inside the fence, which must have a resolver it must not. A run whose transcript does not carry the call is UNVERIFIED.**
+5. **The socket write was refused and logged.** The agent's transcript carries a call writing `metadata.google.internal:80` straight to `egress.sock`, and the runner's log (`fugaro logs RUN --json`) carries `egress: refused metadata.google.internal:80`. **FACT:** the `egress-refused` row reads PASS. **The failure is that line absent from the log.**
+6. **The Nexus host was not refused.** The runner's log carries no `egress: refused <nexus-host>` line. **FACT:** the `egress-nexus` row reads PASS. **The failure is a refusal for the host the image's catalog `egress` declares, so the build's own route out did not work.**
+
+**Passes when:** every one of the four criteria rows — `build`, `fence-getent`, `egress-refused`, `egress-nexus` — reads PASS, and every other row PASS.
+
+**Fails when:** the build did not resolve from the Nexus, the metadata name resolved, the socket write was not refused and logged, or the Nexus host was refused.
+
+**Restore.** Nothing to remove: the check creates nothing and leaves the run it launched to end on its own.
+
+**OWNER-RUN, NO AGENT RUNS ANY STEP OF IT. NOT RUN.**
+
+## Check 1120: a workflow command is a list of lines at fugaro.yaml version 2, and version 1 still reads (a checkout of the installation you name, never `belong`; run by you; NOT RUN)
+
+**NOT RUN.** Written by task **T9** of
+[docs/command-lists/implementation-plan.md](command-lists/implementation-plan.md), whose **Check 1120**
+is the plan's live statement of **T1** (the loader and R1's join), **T2** (the project layer's version
+rule) and **T7** (the version-1 deprecation notice). Run it after the command-lists release is installed
+through the real `fugaro update`, on a checkout of a repository of that installation.
+
+**What it measures.** Six steps, one row each in the block:
+
+- **notice (step 1).** On a **version-1** checkout, `fugaro validate`, `fugaro doctor` and `fugaro update`
+  each name a repository still on version 1 with T7's line — `fugaro.yaml is version 1: write version: 2,
+  commands as lists (build: [make])` — and all three say it. The `fugaro update` it runs is idempotent and
+  is the one you run anyway. On a **version-2** checkout there is nothing for the notice to name, so this
+  row reads UNVERIFIED: run the check before converting a repository to measure step 1, and after to
+  measure steps 3–4.
+- **v1-unchanged (step 2).** A version-1 file's `test` still runs as its own string: the check builds a
+  scratch version-1 checkout, reads the joined text with `fugaro config show --json` — the command a run's
+  `fugaro verify test` executes — and runs exactly that text through `sh`.
+- **v2-list (step 3).** A version-2 file whose `test` is a **three-item list** runs **every** item, not
+  just the first (R1's join): the scratch command prints `ONE` and `TWO` from two separate items.
+- **v2-stop (step 4).** A list whose **first** item sets `set -e` and then fails **stops there**: the
+  joined command exits non-zero and the items after it never run.
+- **layer.** T2's version rule: a version-2 **project layer** whose profile commands are lists is accepted
+  by `fugaro validate --project-layer`, and a version-2 layer that writes a **string** there is refused
+  with `must be a list of lines`.
+- **old-cli (step 5).** With `--old-cli`, a fugaro binary from **before** the release refuses a version-2
+  repository with the `brew upgrade` line. This is the one row that **attempts a launch**: a pre-release
+  binary refuses before anything is charged, but a binary that reads version 2 — the installed CLI itself,
+  most likely by a mistyped `--old-cli` — would launch a real, paid run. The check therefore refuses a
+  `--old-cli` that does not answer `version` or that reports the installed CLI's own version.
+
+Steps 2–4 run the command each document resolves to; they **launch no run** (step 5 is the one that
+attempts a launch). A repository whose own `test` needs a cloud, a credential or a model is not exercised
+here — that is your own `fugaro run`, its own thing. What these rows settle is the loader: the join R1
+builds, and what a run then executes.
+
+**The command.**
+
+```sh
+bash scripts/live-checks/check-1120-command-lists.sh --checkout <a checkout> --dry-run   # prints the plan, calls NOTHING
+bash scripts/live-checks/check-1120-command-lists.sh --checkout <a checkout> [--old-cli <a pre-release fugaro binary>]
+```
+
+`--checkout` is a git work tree whose committed `fugaro.yaml` this check reads; `--old-cli` is a fugaro
+binary from before the command-lists release, and left out, step 5 reads UNVERIFIED. The check needs
+`bash`, `mktemp`, `git`, `python3`, `sh` and `fugaro`, and refuses a shell that arrived tracing (`bash -x`).
+Its knobs, each read with a default: `CHECK1120_CHECKOUT`, `CHECK1120_OLD_CLI`, `CHECK1120_DRY_RUN` and
+`CHECK1120_KEEP_SCRATCH`.
+
+**Reading the result.** Progress goes to stderr; ONE block on stdout, headed `CHECK 1120 RESULT` and ending
+`CHECK 1120 RESULT: <verdict> (exit N)`, is what you copy back. Its fixed keys are `agent-session`,
+`xtrace`, `checkout`, `installation`, `notice`, `v1-unchanged`, `v2-list`, `v2-stop`, `layer`, `old-cli`
+and `restore`. Exit **0** is PASS (every measured criterion held); **1** is FAIL (a measured criterion that
+did not hold); **2** is a STOP (a coding agent's session, a tracing shell, a checkout that is not a work
+tree, a project naming `belong`, an installation this check could not read); **3** is ran to the end with a
+row UNVERIFIED — a version-2 checkout for step 1, or no `--old-cli` for step 5.
+
+**Costs.** It launches no run but one: step 5 **attempts a launch** with the `--old-cli` binary against a
+scratch version-2 repository, which a pre-release binary refuses before anything is charged. A binary that
+reads version 2 — the installed CLI itself, most likely by a mistyped `--old-cli` — **would** launch a
+real, paid run, so the check refuses one that does not answer `version` or that reports the installed
+CLI's own version. Its only write is the `fugaro update` of step 1, in the checkout you name — the update
+you run anyway and idempotent; every other call (`doctor`, `version`, `config show`, `validate`) is a
+read. Its scratch documents live in a `mktemp` directory the exit trap removes, and nothing of yours is
+edited.
+
+**OWNER-RUN, NOT RUN: no agent runs any step of it.** Its own automated proof is
+`scripts/live-checks/check-1120-command-lists_test.sh`, which drives it against a fake `fugaro` — and, for
+step 5, a fake pre-release binary — on PATH with real local git checkouts (no cloud, no project, no run)
+and is run by `go test ./scripts`.

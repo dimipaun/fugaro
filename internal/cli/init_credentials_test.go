@@ -2668,3 +2668,72 @@ func TestUpdateRendersNoPeoplesListOnAnInstallationOfNoWorkspace(t *testing.T) {
 		t.Fatalf("the intake's people are %v, want no key at all: this installation declares no workspace, so the roster at %s is not its own (R5)\n%s%s", raw, path, out, errOut)
 	}
 }
+
+// bundleReadRig is the rig the refusal tests below read the bundle on: an
+// installation whose local config carries the credentials service's block, one
+// version of the bundle behind the Secret Manager fake, and the engine the
+// reading is made on. newInitRig lets the fake answer the value read
+// (AllowAccess), so a reading that is NOT refused reads a value — which is what
+// lets each test assert that nothing was read, and not only that the answer was
+// false.
+func bundleReadRig(t *testing.T) (*initRig, *initEngine) {
+	t.Helper()
+	r := switchRig(t)
+	putSwitchBundle(t, r, []byte(config.AnthropicSecret+": "+credsValue(t, "model")+"\n"))
+	return r, rigEngine(t, r, &initOptions{yes: true})
+}
+
+// assertBundleRefused drives one refusal of readCredentialsBundle: under the
+// environment the caller set, the reading answers no names and record false,
+// nothing is read from the store, and the run warns with the cause named. A
+// mutation that made the refusal unreachable — the read going ahead — fails the
+// first two arms.
+func assertBundleRefused(t *testing.T, r *initRig, e *initEngine, cause string) {
+	t.Helper()
+	var out strings.Builder
+	e.r.w = &out
+	names, record := e.r.readCredentialsBundle(t.Context(), e.lc)
+	if names != nil || record {
+		t.Errorf("the bundle was read under %s: names = %v, record = %v, want no reading at all", cause, names, record)
+	}
+	if got := r.sm.Accessed(); len(got) != 0 {
+		t.Errorf("the bundle's value was read under %s (Accessed = %v), want nothing read", cause, got)
+	}
+	if said := out.String(); !strings.Contains(said, "was not read") || !strings.Contains(said, cause) {
+		t.Errorf("the refusal under %s printed %q, want a warning naming %s", cause, said, cause)
+	}
+}
+
+// TestReadCredentialsBundleRefusesHTTP2Debug is H1: doctor's read of the bundle
+// (D1) comes in through readCredentialsBundle alone and has no http2debug fence
+// of its own, and GODEBUG=http2debug makes Go print the HTTP/2 frames of that
+// read — the bundle's values among them — to stderr (F10). The reading refuses
+// instead, warns and leaves the record as the last reading wrote it, exactly as
+// its agent-session refusal does. On main the read went ahead and the store
+// handed a value back, which is what makes this test red there.
+func TestReadCredentialsBundleRefusesHTTP2Debug(t *testing.T) {
+	r, e := bundleReadRig(t)
+	t.Setenv("GODEBUG", "http2debug=2")
+	assertBundleRefused(t, r, e, "http2debug")
+}
+
+// TestReadCredentialsBundleRefusesAgentSession guards the refusal that was
+// already there: a coding agent's session reads no bundle, so the record keeps
+// what the person's own run last wrote. The store would answer a value, so an
+// arm made unreachable — the read going ahead — fails here.
+func TestReadCredentialsBundleRefusesAgentSession(t *testing.T) {
+	r, e := bundleReadRig(t)
+	t.Setenv("CLAUDECODE", "1")
+	assertBundleRefused(t, r, e, "CLAUDECODE")
+}
+
+// TestReadCredentialsBundleRefusesRunProcess guards the other refusal that was
+// already there: a Fugaro run's own process holds every model credential the
+// service issues and is not the identity entitled to open the bundle, so it
+// reads none and the record keeps the person's last reading. An arm made
+// unreachable fails here for the same reason as the test above.
+func TestReadCredentialsBundleRefusesRunProcess(t *testing.T) {
+	r, e := bundleReadRig(t)
+	t.Setenv("FUGARO_RUN", "aurora/run-1")
+	assertBundleRefused(t, r, e, "FUGARO_RUN")
+}

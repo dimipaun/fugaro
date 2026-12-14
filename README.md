@@ -81,7 +81,7 @@ fugaro CLI ---- run ------------->    one execution per task, then gone
 4. **Push and open the pull request**: each commit is pushed within about a minute while the agent works, a draft opens at the first push (marked not verified), and it is marked ready only when the run passes. Reviewers are requested only then. Set `git.pr.checkpoints` only once everyone is on 0.5.1, and refresh older job images with `fugaro image refresh`; on a host without draft PRs set `git.pr.early_draft: false` ([details](docs/git-providers.md#checkpoint-pushes-gitprcheckpoints)).
 5. **Write caches back and exit.** The run record and the PR remain; the container does not.
 
-The engine is generic: everything specific to a repository lives in its `fugaro.yaml`. The design is [docs/design/v1.md](docs/design/v1.md).
+Fugaro is generic: everything specific to a repository lives in its `fugaro.yaml`. The design is [docs/design/v1.md](docs/design/v1.md).
 
 ## Safety and cost controls
 
@@ -115,7 +115,7 @@ The full model, with its residual risks: [design §6](docs/design/v1.md#6-securi
 Each repository carries a `fugaro.yaml`. `/fugaro:setup` writes it with you; `fugaro config example` prints the annotated template and `fugaro validate` checks it. A trimmed example:
 
 ```yaml
-version: 1
+version: 2
 project: aurora               # the Fugaro project this repository belongs to
 gcp_project: my-gcp-project   # written by fugaro project repos add, run in the checkout
 git:
@@ -128,8 +128,8 @@ workflows:
   web:
     # the repository's mise.toml (or image.tools) declares its runtimes
     commands:
-      build: npm run build
-      test: npm test
+      build: [npm run build]
+      test: [npm test]
     # secrets:                # a workflow's own secret is stored once for the project
     #                         # (`fugaro secrets set NAME`), and the repositories that may read
     #                         # it are the operator's own record (`fugaro secrets allow NAME
@@ -139,6 +139,19 @@ workflows:
     #                         # 0400 file and sets the variable to its path; absent in a review run
     resources: { cpu: 4, memory: 8Gi }
     timeouts: { total: 3h, stage: 60m, verify: 30m, finalize_reserve: 5m }
+```
+
+`version: 2` makes each workflow command a list of lines, run in order and stopping at the first that fails; a single command is a one-item list, and an item may span lines. A repository moves to version 2 after `fugaro update` of this release; a version-1 file still reads.
+
+In version 2 `commands.test` may be a list of named shards, each run only when a changed path matches its `when.changed` or a variable from `fugaro run --env NAME=VALUE` matches its `when.env` (a shard with no `when` always runs), so a run mirrors a CI that tests per area:
+
+```yaml
+      test:
+        - name: api
+          when: { changed: ["src/api/**"] }
+          run: [npm run test:api]
+        - name: unit
+          run: [npm test]
 ```
 
 `agent.models` pins a model per role (coder, reviewer, background), and an optional `budget:` block can only tighten the owner's caps ([docs/m9-budget-and-dashboard/spec.md](docs/m9-budget-and-dashboard/spec.md)). **Credentials, pools and the routing table (owner):** the owner names the model credentials a repository may spend — a Claude subscription account, an Anthropic key or an OpenRouter key, beside the built-in Vertex — and groups them into ordered pools. The project's **routing table** says where each model is reached: each entry matches a model or a pattern and names an ordered chain of sources — the launcher's own pool, a named pool, the project's Anthropic key, a provider key or Vertex — and a call goes out on the first source that may serve it, while a model no entry matches is refused rather than served by whatever credential is around. `fugaro routing ls` prints the table and what each model a craft runs resolves to, offline. The five crafts (coder, first-line review, senior review, security review, merge judge) choose the model they run, and the table is what serves them. See [docs/project-claude-accounts.md](docs/project-claude-accounts.md) §12–§17. **Other models (experimental):** the coder can be a non-Anthropic model through OpenRouter; the owner opts each repository in. Setup: [Other models through OpenRouter](#other-models-through-openrouter); the full guide: [docs/multi-model.md](docs/multi-model.md).

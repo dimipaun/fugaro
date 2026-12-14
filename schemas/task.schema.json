@@ -24,6 +24,12 @@
       "type": "string",
       "description": "The packages verify_run's -run expression applies to (fugaro run --verify-packages, task.Spec.VerifyPackages): handed to every test verify of the run as FUGARO_VERIFY_PACKAGES. Set with verify_run or not at all (task.Validate). Absent (omitempty) is the workflow's whole test command. Needs a runner that reads the fields, gated at launch exactly as verify_run is."
     },
+    "shard_env": {
+      "type": "object",
+      "description": "The launch's variables for a sharded workflow's test (fugaro run --env, task.Spec.ShardEnv; docs/test-shards/spec.md §2, reconciliation R6): a name→value map carried in the task, matched against each shard's when.env and handed to the shards' commands and nothing else — never the agent's environment, build or lint. Each name is an upper-case environment variable name outside the reserved set (task.ShardEnvNameProblem, config.ShardEnvReserved: FUGARO_*, PATH, HOME, GOFLAGS and the other families D3973 reserves), the shape a shard's when.env can name; the values are not secrets. Absent (omitempty) for every launch that named no variable, so such a spec is byte-identical to what the previous release wrote. A review job carries none, since it runs no verify of its own (task.Spec.Validate). Needs a runner that reads the field: task.Parse decodes with DisallowUnknownFields, so an older runner refuses the whole spec rather than running the task without its variables.",
+      "propertyNames": { "pattern": "^[A-Z_][A-Z0-9_]*$" },
+      "additionalProperties": { "type": "string" }
+    },
     "base_branch": {
       "type": "string",
       "pattern": "^[A-Za-z0-9._][A-Za-z0-9._/-]*$",
@@ -175,6 +181,11 @@
     "model_grade": {
       "enum": ["strong", "strongest"],
       "description": "The model grade this run runs at (task.Spec.ModelGrade, docs/outer-loop-escalation, D2039's E4): which of the project layer's two grades the run's coder — and its judge, which runs the coder's model — runs on, and whose credential or pool their calls go out on. A task names a grade and never a model or a credential (G11): the project layer's `defaults.model_grades` (schemas/project-layer.schema.json, published on the policy node) is what says which model and which credential each name resolves to, and the runner resolves it at bootstrap (internal/runner's applyGrade). A grade the project sets nothing for refuses the run there rather than falling back to a model nobody chose, which is D2039's reading: the plan ships no default for either grade. The two names are escalation.Grades' and the field is closed to them, so a model ID or a credential name here is refused by task.Spec.Validate and by this schema both. Absent — and so empty — for every task that names no grade, which is every task written before this field and every launch the ladder did not escalate, so such a spec is byte-identical to the previous release's. Like the spec's other new fields it needs a runner that knows it (task.Parse decodes with DisallowUnknownFields), so a launch that writes it is refused on a job image older than the release whose runner reads it (taskGradeSince, internal/cli/recipes_skew.go)."
+    },
+    "engine": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]{1,32}$",
+      "description": "The engine this run runs (fugaro run --engine, task.Spec.Engine, docs/engines): the NAME of one engine in the project layer's catalog (defaults.engines), never a model and never a credential (D4130). The task carries the name alone; the models are the project layer's, published on the policy node, and the runner resolves the name against that node and never the layer the task carries, so an edited local file cannot put models into a run (D4130). The launcher checks the name against the same node before it writes the task, so a name no catalog holds is refused at launch (T4), and the runner refuses one that got past it (T5). The pattern is the one rule task.EngineNameRE applies on read, and task.Spec.Validate refuses a value outside it: a model ID carries '/' or '.', so a model spelled in this field is refused rather than resolved into a call the owner never chose. Absent (omitempty) for every spec written before this field and for every launch that names no engine, which then runs the project's own choice exactly as today, so such a spec is byte-identical to the previous release's. A task that carries a name needs a runner that reads the field: task.Parse decodes with DisallowUnknownFields, so a runner before this release refuses the whole spec; no launcher gate is needed for that, because the runner upgrades itself to the launcher's release before it reads the task (D4134, F14). What each reader of engine may rely on is docs/engines/wire.md."
     },
     "overrides": {
       "type": "object",

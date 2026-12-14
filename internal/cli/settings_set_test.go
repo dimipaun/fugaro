@@ -4,9 +4,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/config"
 	"github.com/dimipaun/fugaro/internal/initflow"
 	"github.com/dimipaun/fugaro/internal/localcfg"
+	managedmode "github.com/dimipaun/fugaro/internal/managed"
 	"github.com/dimipaun/fugaro/internal/settings"
 	"github.com/dimipaun/fugaro/internal/testutil"
 )
@@ -538,6 +541,49 @@ func TestSettingsSetNamesNoSecondStep(t *testing.T) {
 	}
 }
 
+// TestSettingsSetFollowupLocalOwesPublish: the follow-up block is written at
+// `--layer local` (R3 of docs/project-wide-repo-keys) — the layer the write
+// refused while the rows were repository-only — and that write owes the policy
+// stage, because the published node is where a run reads the block and the node
+// is derived from this machine's config (D2615). The command runs that stage, and
+// a write that leaves it owed says so.
+func TestSettingsSetFollowupLocalOwesPublish(t *testing.T) {
+	_, localPath := settingsWriteHome(t)
+	noTerminal(t)
+
+	out, errOut, err := execute(t, "settings", "set", "followup.trusted", "--add", "625256", "--layer", "local", "--no-apply")
+	if err != nil {
+		t.Fatalf("settings set followup.trusted --add 625256 --layer local: %v\n%s%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "saved, not live yet: "+initflow.Policy+" still owed") {
+		t.Errorf("the local write does not say the stage that publishes it is owed:\n%s", out)
+	}
+	lc, err := localcfg.Load(localPath)
+	if err != nil {
+		t.Fatalf("the file the write left does not load: %v", err)
+	}
+	if lc.Followup == nil || len(lc.Followup.Trusted) != 1 || lc.Followup.Trusted[0] != "625256" {
+		t.Fatalf("after the write the file's followup block = %+v, want trusted [625256]", lc.Followup)
+	}
+
+	// Without --no-apply the command closes on that stage: the command that made
+	// the change is the command that published it.
+	out, errOut, err = execute(t, "settings", "set", "followup.allow_public", "true", "--layer", "local")
+	if err != nil {
+		t.Fatalf("settings set followup.allow_public true --layer local: %v\n%s%s", err, out, errOut)
+	}
+	if !strings.Contains(out, "applied "+initflow.Policy) {
+		t.Errorf("the local write does not end on the stage that publishes it:\n%s", out)
+	}
+	lc, err = localcfg.Load(localPath)
+	if err != nil {
+		t.Fatalf("the file the write left does not load: %v", err)
+	}
+	if lc.Followup == nil || !lc.Followup.AllowPublic {
+		t.Errorf("after the write the file's followup block = %+v, want allow_public true", lc.Followup)
+	}
+}
+
 // TestSettingsSetWritesNothingInTheCloud: the write path edits a local file and
 // opens nothing else. It runs here with no GCP credentials, no Firebase project
 // and no network configured, which a cloud write could not do.
@@ -986,7 +1032,7 @@ func TestSettingsGenericKeyIsSpec44sAllowlist(t *testing.T) {
 		// D1161: the wildcard blocks this design manages, in the registry's
 		// spelling — the pattern, not a concrete spelling of it.
 		"workflows.*.commands.test", "workflows.*.image.apt", "workflows.*.secrets",
-		"layer.profiles.*.image.apt", "layer.profiles.*.cache.*.key", "layer.ab.rate",
+		"layer.profiles.*.image.apt", "layer.profiles.*.cache.*.key", "layer.profiles.*.secrets", "layer.ab.rate",
 		// D1173 (G10): the four rows of a repository's own entry that a person
 		// writes are the generic path's; the machine-written vertex and
 		// credentials_service_ready beside them stay the project family's.
@@ -2527,7 +2573,7 @@ func TestSettingsSetTheNewTypedRowsAreRefusedInAnAgentSession(t *testing.T) {
 				{
 					"a name added to followup.trusted",
 					[]string{"settings", "set", "followup.trusted", "--add", "100000002", "--layer", "repo"},
-					trusted, "", "100000002",
+					trusted, "widens whose comments steer a run", "",
 				},
 				{
 					"an agent budget raised",
@@ -3024,5 +3070,94 @@ func TestSettingsSetWritesThePauseSteps(t *testing.T) {
 
 	if _, _, err := execute(t, "settings", "set", "pause.mode", "off", "--layer", "local", "--no-apply"); err == nil {
 		t.Error("settings set pause.mode off landed, and pause.mode is no longer a setting: on_exhausted replaced it")
+	}
+}
+
+// TestSettingsLayerProfileSecretsRow: B5 of docs/project-wide-repo-keys. A
+// profile's workflow secrets are a settings row the owner writes exactly as a
+// repository's own `workflows.*.secrets` is — an object list keyed by `name`,
+// one word deeper (R10 of the reconciliation, F20) — and one that widens as
+// that block does: an entry added here mounts a credential into every run that
+// takes the profile. The registry carries the block's leaves and no row of the
+// block itself, so the row the write is about is the one settingsEntryRow
+// builds from them, and the entry table is what says an entry of the block may
+// be written at all (D1175).
+func TestSettingsLayerProfileSecretsRow(t *testing.T) {
+	block, ok := settingsEntryBlocks["layer.profiles.*.secrets"]
+	if !ok {
+		t.Fatal("the entry table names no layer.profiles.*.secrets, so an entry write of the block is refused as one no row names")
+	}
+	if block.kind != settingsEntryList || block.keyField != "name" {
+		t.Errorf("the block is %+v, and a profile's secrets are an object list addressed by `name`, the shape B0 gives it", block)
+	}
+	if !block.widens || block.widensWhy == "" {
+		t.Errorf("the block is widening=%v with why %q, and mounting a credential into every run that takes the profile widens what those runs reach", block.widens, block.widensWhy)
+	}
+	if !slices.Contains(settingsEntryBlockOrder, "layer.profiles.*.secrets") {
+		t.Error("the block is not in the lookup's own order, so the walk never reaches it")
+	}
+
+	// A profile secret is published only once the installation config has its
+	// workflow_secrets entry (the config publish refuses one without), so the
+	// write's own publish step needs it to be live.
+	settingsWriteHomeWith(t, "workflow_secrets:\n  ci-token: { allow_data_to: [acme/app] }\n")
+	path := settingsWriteLayerFile(t, settingsLayerProfiles)
+	before := readFileString(t, path)
+	noTerminal(t)
+
+	doc := settingsDryRunDoc(t, "settings", "set", "layer.profiles.web.secrets", "--add-entry", "name=ci-token", "--add-entry", "env=CI_TOKEN", "--layer", "project")
+	if doc.Key != "layer.profiles.web.secrets" || doc.Layer != "project" {
+		t.Errorf("the document names %s at layer %s, and the edit was the profile's secrets block at layer project", doc.Key, doc.Layer)
+	}
+	if !doc.Widening || doc.Why != block.widensWhy {
+		t.Errorf("the document classifies the entry as widening=%v with why %q, want the block's own %q", doc.Widening, doc.Why, block.widensWhy)
+	}
+	if readFileString(t, path) != before {
+		t.Error("the dry run changed the layer file")
+	}
+	settingsNoBackup(t, path)
+
+	out, _, err := execute(t, "settings", "set", "layer.profiles.web.secrets", "--add-entry", "name=ci-token", "--add-entry", "env=CI_TOKEN", "--layer", "project")
+	if err != nil {
+		t.Fatalf("adding a profile's secrets entry was refused: %v\n%s", err, out)
+	}
+	l := parseLayerOrFatal(t, readFileString(t, path))
+	secrets := l.Profiles["web"].Secrets
+	if len(secrets) != 1 || secrets[0].Name != "ci-token" || secrets[0].Env != "CI_TOKEN" {
+		t.Errorf("the profile holds %+v, want the one entry the write named", secrets)
+	}
+}
+
+// TestAgentSessionRefusedLayerProfileSecrets: R10 of docs/project-wide-repo-keys
+// — the one fence this row needs is the one the project layer's profiles
+// already carry. A coding agent's session is refused every `layer.profiles.*`
+// write by settingsProfilesRefusal (spec §4.2's executable-key guard), and a
+// profile's secrets are a member of that block like any other. The entry
+// mechanism opens no door of its own (D1180): the write reaches the managed
+// gate, the profiles rule stops it there, and the refusal is recorded like every
+// other (D1025), with the file untouched.
+func TestAgentSessionRefusedLayerProfileSecrets(t *testing.T) {
+	r := newSettingsManagedRig(t, settingsMarksManaged)
+	r.managedRunsBucket(t)
+	path := settingsManagedLayerFile(t, minimalAnchored+settingsLayerProfiles)
+	before := readFileString(t, path)
+	agentSession(t)
+
+	out, _, err := execute(t, "settings", "set", "layer.profiles.web.secrets", "--add-entry", "name=ci-token", "--add-entry", "env=CI_TOKEN", "--layer", "project")
+	if err == nil {
+		t.Fatalf("a session wrote a profile's secrets:\n%s", out)
+	}
+	if !errors.Is(err, managedmode.ErrNotConverged) {
+		t.Fatalf("the entry write was not refused by the gate: %v", err)
+	}
+	if readFileString(t, path) != before {
+		t.Error("the layer file changed under a refused profile-secrets entry")
+	}
+	recs := r.audits(t)
+	if len(recs) != 1 || recs[0].Verdict != managedmode.AuditRefused {
+		t.Fatalf("the refusal left %+v, want exactly one refused record", recs)
+	}
+	if !slices.ContainsFunc(recs[0].Rules, func(s string) bool { return strings.Contains(s, settingsProfilesRule) }) {
+		t.Errorf("the record names %v, and the rule that refused is the project layer's profiles one (%q)", recs[0].Rules, settingsProfilesRule)
 	}
 }

@@ -401,11 +401,6 @@ func switchedJobsWithMapping(t *testing.T, mapping string) switchedJobs {
 	t.Cleanup(func() { config.ServiceHeldSecretNames = prev })
 	rewriteRigConfig(t, r.imagesRig, func(lc *localcfg.Config) {
 		lc.CredentialsService = &localcfg.CredentialsService{URL: credentialsServiceURL}
-		for _, name := range []string{"acme/app", "acme/sandbox"} {
-			repo := lc.Repos[name]
-			repo.ProviderKeysServed = localcfg.RecordSwitch(true)
-			lc.Repos[name] = repo
-		}
 	})
 	registerInstallation(t, r.initRig)
 	slug, err := task.Slug("github", "acme/app")

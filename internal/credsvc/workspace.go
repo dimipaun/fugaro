@@ -777,7 +777,7 @@ func (w *Workspace) Kills() budget.KillGetter { return w.kills }
 //
 // **No child node is read, and the repository is not recovered from the
 // account's list.** docs/no-repo-credential-tie retires the per-repository
-// admission record (projectpolicy.PathRepo, R1): an account is admitted by its
+// admission record (R1): an account is admitted by its
 // own record, and the run's repository is the identity's own canonical name
 // (MemberCall.repo), so the search that turned a slug back into a name
 // (canonicalOfSlug) is not needed — and neither is the slug.

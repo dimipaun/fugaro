@@ -593,6 +593,15 @@ func verifyPart(records []verify.Record) string {
 			}
 			line += ", flaky: " + strings.Join(names, ", ")
 		}
+		// The shards this verify ran, each with why, the skipped ones and the
+		// launch's variables (R10): every piece through inlineText, since the
+		// record is a file the run's own agent can rewrite.
+		if s := ShardSummary(v, inlineText); s != "" {
+			line += "; shards: " + s
+		}
+		if e := ShardEnvText(v, inlineText); e != "" {
+			line += "; shard env: " + e
+		}
 		return line
 	}
 	return "no test run yet"
@@ -872,6 +881,23 @@ func (r *run) rigorPart() string {
 		}
 	}
 	return out + ")"
+}
+
+// enginePart is the section's line for the engine the run ran under (docs/engines
+// T8, D4132): the name the project's catalog gave it and the layer that chose
+// it, the pair the record carries (runstore.EngineRecord), printed right beside
+// the rigor part because the two axes are read together. Lower case, like the
+// rigor part, and the record's own words rather than a re-derivation.
+//
+// "" for a run whose record carries no engine block: every project with no
+// catalog, and every record written before the field existed, so the section is
+// byte for byte the one it wrote before the field did.
+func (r *run) enginePart() string {
+	e := r.rec.Engine
+	if e == nil || e.Name == "" {
+		return ""
+	}
+	return "engine: " + inlineText(e.Name) + " (" + inlineText(e.From) + ")"
 }
 
 // costPart is the model cost for the section: dollars for api-key and
@@ -1239,7 +1265,7 @@ func (r *run) runningSection(stage string, during bool) string {
 
 // pushedVerified reports whether sha has a passing test on a clean tree.
 func pushedVerified(records []verify.Record, sha string) bool {
-	t := latestVerifiedTest(records, sha)
+	t := runnerVerifiedTest(records, sha)
 	return t != nil && t.Passed
 }
 
@@ -1277,7 +1303,7 @@ func (r *run) finalSection(ready bool, reason string, records []verify.Record) s
 	case r.rec.Status == runstore.StatusCancelled:
 		head = "**Cancelled**"
 	}
-	return r.sectionLines(head, why, r.checkpointReportPart(), r.rigorPart(), verifyPart(records), reviewsPart(r.rec.Reviews, r.findingsPolicy()), r.levelsPart(), r.narrowText, r.binariesPart(), r.promotePart(), r.costPart(), r.handBackPart(), r.updated("finished"))
+	return r.sectionLines(head, why, r.checkpointReportPart(), r.rigorPart(), r.enginePart(), verifyPart(records), reviewsPart(r.rec.Reviews, r.findingsPolicy()), r.levelsPart(), r.narrowText, r.binariesPart(), r.promotePart(), r.costPart(), r.handBackPart(), r.updated("finished"))
 }
 
 // ---- finalize ----

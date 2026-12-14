@@ -95,6 +95,14 @@ func TestMain(m *testing.M) {
 	os.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	os.Setenv("https_proxy", "http://127.0.0.1:1")
 	os.Unsetenv("STORAGE_EMULATOR_HOST")
+	// A developer's shell may export FUGARO_PROJECT and the like, which every
+	// command reads: one set at the terminal failed hundreds of tests in Check 1023.
+	// A test that needs one sets it itself.
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "FUGARO_") {
+			os.Unsetenv(k)
+		}
+	}
 	// warnUpdateAvailable/startUpdateCheck run on every command (PreRun and
 	// PostRun), so every test in this package that executes one touches the
 	// update-check cache; without this, a test that never calls

@@ -72,6 +72,9 @@ func TestDocsProjectNamedOAuthTokensSecurityMdResidual(t *testing.T) {
 		// The blast-radius rule, named where a reader can check it.
 		"claude_accounts.<name>.allow_data_to",
 		"accounts.<name>.allow_repos",
+		// R1: the credentials service decides a call with the account's own
+		// list, from the published record and no per-repository one.
+		"an account is a candidate only when the project's `allow_repos` admits the repository and the account's own `allow_data_to` admits it",
 		"decides **which runs** are given that token",
 		"neither of them scopes **what the token can do**",
 		// The default account's case: documented, not refused.
@@ -284,6 +287,13 @@ func TestDocsProjectClaudeAccountsOperatorGuide(t *testing.T) {
 		"`claude_accounts.<name>` in the project's local config",
 		"one Cloud Run job and one job service account per\n  `(profile, provider, account)`",
 		"`accounts.<name>.allow_repos`",
+		// The account's own list, and the rule the credentials service applies
+		// at call time (no-repo-credential-tie R1): the reach is the account's
+		// own allow_data_to and nothing a repository or a profile names, and the
+		// service reads no per-repository record.
+		"the account's own `claude_accounts.<name>.allow_data_to` is the whole of its reach",
+		"**The call-time rule (R1).**",
+		"one count line per account",
 		// The launcher's half of the same claim, as the review of PR #642
 		// states what is true: the credentials read nothing, and the launcher
 		// that can start a run on the account job can have the run read it.
@@ -916,9 +926,9 @@ func TestDocsProjectClaudeAccountsExamplesValidate(t *testing.T) {
 	for name, pr := range profiles {
 		for _, acct := range pr.ClaudeAccounts {
 			for _, repo := range pr.AllowRepos {
-				if !projectpolicy.AdmitRepo(derived[acct].AllowRepos, repo) {
+				if !projectpolicy.AdmitRepo(derived[acct].Reach(), repo) {
 					t.Errorf("%s's profiles.%s admits %s and its account %q lists %v: every account a profile lists must cover every repository it admits",
-						projectClaudeAccountsDoc, name, repo, acct, derived[acct].AllowRepos)
+						projectClaudeAccountsDoc, name, repo, acct, derived[acct].Reach())
 				}
 			}
 		}
@@ -961,7 +971,7 @@ func TestDocsProjectNamedOAuthTokensPolicyExampleValidates(t *testing.T) {
 		accounts = map[string]projectpolicy.Account{}
 		profiles = map[string]projectpolicy.Profile{}
 		for name, a := range frag.Accounts {
-			accounts[name] = projectpolicy.Account{AllowRepos: a.AllowRepos}
+			accounts[name] = projectpolicy.Account{AllowDataTo: a.AllowRepos}
 		}
 		for name, pr := range frag.Profiles {
 			pr.CPU, pr.Memory, pr.TimeoutClass = 2, "4Gi", "6h"

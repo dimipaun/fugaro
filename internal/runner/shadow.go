@@ -18,7 +18,6 @@ import (
 	"github.com/dimipaun/fugaro/internal/gitprov"
 	"github.com/dimipaun/fugaro/internal/runstore"
 	"github.com/dimipaun/fugaro/internal/task"
-	"github.com/dimipaun/fugaro/internal/verify"
 )
 
 // The challenger arm (docs/model-ab-testing, plan A2.1): a task the launcher
@@ -445,11 +444,10 @@ func (r *run) shadowFinalize(ctx context.Context) error {
 	// nothing is the outcome's business (OutcomeNone, D568), not this member's.
 	r.escalateSecurityAtFinalize(ctx)
 	r.finalizeRigor()
-	records, err := verify.Records(r.d.StateDir)
+	records, err := r.verifyRecords()
 	if err != nil {
 		return fmt.Errorf("reading verify records: %w", err)
 	}
-	records = r.redactRecords(records)
 	r.rec.HeadSHA, r.rec.Verify = sha, records
 	r.uploadVerifyRecords(ctx, records)
 	r.uploadPatch(ctx, sha)
@@ -471,7 +469,7 @@ func (r *run) shadowFinalize(ctx context.Context) error {
 	// ending is chosen the way the champion's is, so a level's promise is
 	// answered the same way on both sides of the pair.
 	hb, fromAgent := r.handBack()
-	dec := Decide(records, sha, decidedRound, pol, r.rec.OwnerDecisions, hb, fromAgent, r.owesHandBack())
+	dec := Decide(r.runnerVerifyRecords(), sha, decidedRound, pol, r.rec.OwnerDecisions, hb, fromAgent, r.owesHandBack())
 	r.rec.Tolerated = r.toleratedRecord(pol, decidedRound)
 	r.rec.Accepted = r.acceptedRecord(pol, decidedRound)
 	r.recordCapDeferrals()
@@ -480,6 +478,9 @@ func (r *run) shadowFinalize(ctx context.Context) error {
 	// came with is the one the replacement keeps (Decision, D995).
 	if committed && dec.Reason == ReasonNoVerifiedTest {
 		dec = blockedDecision("uncommitted changes were committed at finalize, after the last verified test run", dec.Class)
+	}
+	if !r.finalVerifyRan && dec.Reason == ReasonNoVerifiedTest {
+		dec = blockedDecision(ReasonNoFinalVerify, dec.Class)
 	}
 	// The champion's rule, called in the champion's order (finalize, runner.go):
 	// a refused escalation is not something the arm's own records can answer

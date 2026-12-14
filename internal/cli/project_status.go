@@ -68,6 +68,7 @@ import (
 	"github.com/dimipaun/fugaro/internal/backend/gcp"
 	"github.com/dimipaun/fugaro/internal/blobx"
 	"github.com/dimipaun/fugaro/internal/config"
+	"github.com/dimipaun/fugaro/internal/identitywire"
 	"github.com/dimipaun/fugaro/internal/imagecheck"
 	"github.com/dimipaun/fugaro/internal/infra"
 	"github.com/dimipaun/fugaro/internal/localcfg"
@@ -277,14 +278,29 @@ type reposStatusReads struct {
 	run *initRun
 }
 
-// bundleHolds is whether the credentials bundle holds a git credential, where
-// one lives since G21; read is false when no bundle could be read (an agent's
-// session reads none), so the row says unknown rather than missing.
-func (r *reposStatusReads) bundleHolds(ctx context.Context, name string) (held, read bool) {
+// bundleNames is the credentials bundle's model-credential names, keyed by the
+// served account name (config.DefaultClaudeAccount, an account's own name: R2),
+// and whether the bundle could be read. It is the same read bundleHolds makes —
+// one readCredentialsBundle per command, memoized there — so the broker row and
+// the credential row answer from one document. read is false where no bundle
+// could be read (an agent's session, a run's process, a failed read), so a
+// caller says unknown rather than absent.
+func (r *reposStatusReads) bundleNames(ctx context.Context) (map[string]bool, bool) {
 	if r.run == nil {
 		r.run = &initRun{w: io.Discard}
 	}
-	if _, read = r.run.readCredentialsBundle(ctx, r.lc); !read {
+	return r.run.readCredentialsBundle(ctx, r.lc)
+}
+
+// bundleHolds is whether the credentials bundle holds a git credential, where
+// one lives since G21; read is false when no bundle could be read (an agent's
+// session reads none), so the row says unknown rather than missing.
+//
+// It answers for the git credential alone and never for an account: any other
+// name takes the Bitbucket answer (F7), so a caller judging an account reads
+// bundleNames and not this.
+func (r *reposStatusReads) bundleHolds(ctx context.Context, name string) (held, read bool) {
+	if _, read = r.bundleNames(ctx); !read {
 		return false, false
 	}
 	if name == config.GitHubAppKeySecret {
@@ -346,7 +362,7 @@ func reposStatusChecks(ctx context.Context, lc *localcfg.Config, row reposViewRe
 		reposStatusRowAccountsOf(ctx, lc, row, creds, reads),
 		reposStatusRowImageOf(ctx, lc, row, reads),
 		reposStatusRowAllowDataToOf(lc, row),
-		reposStatusRowBrokerOf(lc, row),
+		reposStatusRowBrokerOf(ctx, lc, row, reads),
 		reposStatusRowJobGrantOf(ctx, lc, row, reads),
 		reposStatusRowLayerCopyOf(row),
 		reposStatusRowLastRunOf(ctx, lc, row, reads),
@@ -398,6 +414,15 @@ func reposStatusRowAppOf(lc *localcfg.Config, row reposViewRepo) doctorCheck {
 			pluginwire.Printable(row.Canonical), pluginwire.Printable(lc.Repos[row.Local.Key].GitHubAppID), selfCommand()+" doctor --check-github-app")}
 }
 
+// gitNameNeeded is whether the repository's own configuration calls for the git
+// credential: its GitHub App, or a Bitbucket token the published node admits it to.
+func gitNameNeeded(lc *localcfg.Config, repo, name string) bool {
+	if name == config.GitHubAppKeySecret {
+		return lc.Repos[repoConfigKey(lc, repo)].GitHubAppID != ""
+	}
+	return bitbucketAdmits(lc, repo)
+}
+
 // reposStatusRowCredentialOf is the row the whole order exists for: the
 // repository's mounted credential holds an ENABLED version.
 //
@@ -424,11 +449,19 @@ func reposStatusRowCredentialOf(ctx context.Context, lc *localcfg.Config, row re
 	if held, read := reads.bundleHolds(ctx, want); held {
 		return doctorCheck{ID: reposStatusRowCredential, OK: true, Severity: "info",
 			Problem: fmt.Sprintf("%s's %s is held in the credentials bundle", pluginwire.Printable(row.Canonical), pluginwire.Printable(want))}
-	} else if read && lc.CredentialsService != nil {
+	} else if read && lc.CredentialsService != nil && (want != config.BitbucketSecret || bitbucketAdmits(lc, repo)) {
+		// A Bitbucket repository the node leaves out is not proxied, yet its jobs
+		// still mount their own container: the checks below read that one.
 		// Runs are served from the bundle: a container copy is not what they read.
 		bundleFix := fix
 		if slices.ContainsFunc(creds.Entries, func(e reposViewCredential) bool { return e.Name == want && e.Enabled }) {
 			bundleFix = selfCommand() + " update" // copies the container into the bundle (G21)
+		}
+		if !gitNameNeeded(lc, repo, want) {
+			// An installation holding no git credential is valid until a repository needs one.
+			return doctorCheck{ID: reposStatusRowCredential, Severity: "warning",
+				Problem: fmt.Sprintf("the credentials bundle holds no %s, and %s does not need one yet", pluginwire.Printable(want), pluginwire.Printable(row.Canonical)),
+				Fix:     bundleFix}
 		}
 		return doctorCheck{ID: reposStatusRowCredential,
 			Problem: fmt.Sprintf("the credentials bundle holds no %s for %s, so runs cannot use it", pluginwire.Printable(want), pluginwire.Printable(row.Canonical)),
@@ -715,9 +748,18 @@ func reposStatusRowAllowDataToOf(lc *localcfg.Config, row reposViewRepo) doctorC
 }
 
 // reposStatusRowBrokerOf is whether the credentials service serves the
-// repository: it does wherever the installation has one and this machine
-// records the repository.
-func reposStatusRowBrokerOf(lc *localcfg.Config, row reposViewRepo) doctorCheck {
+// repository: it does wherever the installation has one, this machine records
+// the repository, and the bundle holds every Claude account a run of this
+// project may go out on (brokerJudgedAccounts, A1's set, R7) — because a run
+// is served its model call from the bundle and halts with no candidate where
+// its account's token is not there.
+//
+// The accounts are the SERVED names the bundle answers under, read through
+// readCredentialsBundle and never through bundleHolds, whose answer is the git
+// credential's alone (F7). An unread bundle is unknown and never "serves": the
+// row says the accounts could not be checked, a warning rather than a failure,
+// because "I could not look" is not "it is broken".
+func reposStatusRowBrokerOf(ctx context.Context, lc *localcfg.Config, row reposViewRepo, reads *reposStatusReads) doctorCheck {
 	p := pluginwire.Printable(row.Canonical)
 	if row.Local.Key == "" {
 		return doctorCheck{ID: reposStatusRowBroker, Severity: "warning",
@@ -728,8 +770,35 @@ func reposStatusRowBrokerOf(lc *localcfg.Config, row reposViewRepo) doctorCheck 
 		return doctorCheck{ID: reposStatusRowBroker, OK: true, Severity: "info",
 			Problem: fmt.Sprintf("the installation has no credentials service (%s), so nothing is brokered for %s and its runs hold their own model credential", infra.CredentialsServiceName, p)}
 	}
+	names, read := reads.bundleNames(ctx)
+	if !read {
+		return doctorCheck{ID: reposStatusRowBroker, Severity: "warning",
+			Problem: fmt.Sprintf("whether the credentials service serves %s could not be checked: the credentials bundle was not read", p),
+			Fix:     "check in your own terminal: " + selfCommand() + " doctor"}
+	}
+	for _, account := range brokerJudgedAccounts(lc) {
+		if !names[account] {
+			return doctorCheck{ID: reposStatusRowBroker,
+				Problem: fmt.Sprintf("the credentials service does not serve %s: the account %s is not in the credentials bundle", p, pluginwire.Printable(account)),
+				Fix:     selfCommand() + " doctor"}
+		}
+	}
 	return doctorCheck{ID: reposStatusRowBroker, OK: true, Severity: "info",
 		Problem: fmt.Sprintf("the credentials service serves %s", p)}
+}
+
+// brokerJudgedAccounts is the set of Claude accounts a run of this project may
+// go out on (A1): every named account the local config declares, plus the
+// default where a run of this project holds it. It is the project's own set and
+// never a per-repository list (R7): the broker row judges a repository against
+// every account the installation may serve, because which account a run picks
+// is the routing table's answer and not this repository's.
+func brokerJudgedAccounts(lc *localcfg.Config) []string {
+	named := slices.Sorted(maps.Keys(lc.ClaudeAccounts))
+	if lc.RunsOnDefaultClaudeAccount() {
+		return append([]string{config.DefaultClaudeAccount}, named...)
+	}
+	return named
 }
 
 // reposStatusRowLayerCopyOf is the eighth row: this machine's project config
@@ -780,8 +849,8 @@ func reposStatusRowLastRunOf(ctx context.Context, lc *localcfg.Config, row repos
 }
 
 // reposStatusRowJobGrantOf is the seventh row: the repository's job is
-// deployed, and its job account holds run.invoker on the credentials service
-// (F10).
+// deployed, and the one shared job account every run goes out on holds
+// run.invoker on the credentials service (F10, J5d).
 //
 // Both reads and both judgements are doctor's own -- doctorListedJobs for the
 // region's jobs, and the service's IAM policy judged by invokerGranted over
@@ -810,50 +879,26 @@ func reposStatusRowJobGrantOf(ctx context.Context, lc *localcfg.Config, row repo
 		return doctorCheck{ID: reposStatusRowJobGrant, OK: true, Severity: "info",
 			Problem: fmt.Sprintf("%s's job is deployed, and the installation has no credentials service (%s) for it to invoke", p, infra.CredentialsServiceName)}
 	}
-	accounts, err := infra.CredentialsJobAccounts(lc)
-	if err != nil {
-		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
-			Problem: "the job accounts that may invoke the credentials service could not be derived, so the grant was not read: " + oneLineCLI(err.Error())}
-	}
 	bindings, unknown, readable := reads.serviceBindings(ctx)
 	if !readable {
 		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
-			Problem: "the credentials service's IAM policy could not be read, so whether " + p + "'s job account may invoke it is not in this answer: " + reads.bindWhy,
+			Problem: "the credentials service's IAM policy could not be read, so whether " + p + "'s shared job account may invoke it is not in this answer: " + reads.bindWhy,
 			Fix:     "rerun with the Cloud Run and IAM APIs reachable, or read it yourself: gcloud run services get-iam-policy " + infra.CredentialsServiceName}
 	}
-	granted, matched := false, false
-	for _, j := range accounts {
-		if j.Repo != repo {
-			continue
-		}
-		matched = true
-		member := "serviceAccount:" + gcp.ServiceAccountID(slug, j.Workflow) + "@" + lc.GCPProject + ".iam.gserviceaccount.com"
-		yes, unread := invokerGranted(bindings, member)
-		if unread || unknown {
-			return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
-				Problem: fmt.Sprintf("%s (%s) may or may not hold %s on the credentials service: a custom role on its way could not be read", p, pluginwire.Printable(j.Workflow), runInvokeRoles[0]),
-				Fix:     "rerun with the IAM API available, or read the policy yourself: gcloud run services get-iam-policy " + infra.CredentialsServiceName}
-		}
-		if yes {
-			granted = true
-		}
-	}
-	// No job account of this repository's at all is a read this row cannot
-	// judge, and never "it holds no grant": the list is derived from the
-	// installation's profiles, and a repository whose workflows none of them
-	// names has nothing here to judge rather than a missing grant.
-	if !matched {
+	member := "serviceAccount:" + identitywire.ProfileJobAccount(lc.GCPProject)
+	granted, unread := invokerGranted(bindings, member)
+	if unread || unknown {
 		return doctorCheck{ID: reposStatusRowJobGrant, Severity: "warning",
-			Problem: fmt.Sprintf("%s's job is deployed, and the installation's profiles name no job account of its own, so whether one may invoke the credentials service is not in this answer", p),
-			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout plans its jobs once its fugaro.yaml names a workflow the profile covers"}
+			Problem: fmt.Sprintf("%s's shared job account may or may not hold %s on the credentials service: a custom role on its way could not be read", p, runInvokeRoles[0]),
+			Fix:     "rerun with the IAM API available, or read the policy yourself: gcloud run services get-iam-policy " + infra.CredentialsServiceName}
 	}
 	if !granted {
 		return doctorCheck{ID: reposStatusRowJobGrant,
-			Problem: fmt.Sprintf("%s's job account holds no %s on the credentials service (%s), so a run of it that is on the switch would fail to fetch a model credential", p, runInvokeRoles[0], infra.CredentialsServiceName),
-			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout grants its job accounts " + runInvokeRoles[0] + " on the service"}
+			Problem: fmt.Sprintf("%s's shared job account holds no %s on the credentials service (%s), so a run of it that is on the switch would fail to fetch a model credential", p, runInvokeRoles[0], infra.CredentialsServiceName),
+			Fix:     selfCommand() + " update in " + quoteWord(row.Canonical) + "'s checkout grants the shared job account " + runInvokeRoles[0] + " on the service"}
 	}
 	return doctorCheck{ID: reposStatusRowJobGrant, OK: true, Severity: "info",
-		Problem: fmt.Sprintf("%s's job is deployed and its job account holds %s on the credentials service", p, runInvokeRoles[0])}
+		Problem: fmt.Sprintf("%s's job is deployed and its shared job account holds %s on the credentials service", p, runInvokeRoles[0])}
 }
 
 // listedJobs lists the region's Cloud Run jobs once for the whole document.
