@@ -926,9 +926,9 @@ func TestDocsProjectClaudeAccountsExamplesValidate(t *testing.T) {
 	for name, pr := range profiles {
 		for _, acct := range pr.ClaudeAccounts {
 			for _, repo := range pr.AllowRepos {
-				if !projectpolicy.AdmitRepo(derived[acct].AllowRepos, repo) {
+				if !projectpolicy.AdmitRepo(derived[acct].Reach(), repo) {
 					t.Errorf("%s's profiles.%s admits %s and its account %q lists %v: every account a profile lists must cover every repository it admits",
-						projectClaudeAccountsDoc, name, repo, acct, derived[acct].AllowRepos)
+						projectClaudeAccountsDoc, name, repo, acct, derived[acct].Reach())
 				}
 			}
 		}
@@ -971,7 +971,7 @@ func TestDocsProjectNamedOAuthTokensPolicyExampleValidates(t *testing.T) {
 		accounts = map[string]projectpolicy.Account{}
 		profiles = map[string]projectpolicy.Profile{}
 		for name, a := range frag.Accounts {
-			accounts[name] = projectpolicy.Account{AllowRepos: a.AllowRepos}
+			accounts[name] = projectpolicy.Account{AllowDataTo: a.AllowRepos}
 		}
 		for name, pr := range frag.Profiles {
 			pr.CPU, pr.Memory, pr.TimeoutClass = 2, "4Gi", "6h"

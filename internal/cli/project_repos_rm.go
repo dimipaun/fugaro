@@ -7,10 +7,9 @@ package cli
 // Enrolling a repository is six acts, and un-enrolling it is the same six read
 // backwards, each through the writer that wrote it: the published allow-list
 // entry goes through the one ETag-guarded editor (putAllowRepos), the `repos:`
-// entry and the image mapping go through this machine's project config, the
-// published admission `config/policy/repos/<slug>` is narrowed by the publish's
-// own removal path rather than by a second writer of that node (F18), and the
-// repository's Cloud Run jobs are deleted by the retirement's own label-checked
+// entry and the image mapping go through this machine's project config, there
+// is no per-repository admission to take away (`fugaro update` deletes those),
+// and the repository's Cloud Run jobs are deleted by the retirement's own label-checked
 // API delete (F16). A removal that reimplemented one of the four would be the
 // drift the HARD RULE cannot survive, in the one direction that loses an
 // operator's trust: two writers of one document, and a delete that is not the
@@ -29,7 +28,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
@@ -554,10 +552,7 @@ func reposRemovalOffboarding(plan reposRemoval) string {
 // reposRemovalApply runs the removals the warning named, in an order that
 // makes a failure finishable rather than stranding the repository half removed.
 //
-// The two local removals land in one document and go first, because the
-// admission below is derived from that document: the publish narrows the
-// per-repository node from the config it is handed, and a config still holding
-// the `repos:` entry still admits the repository. The jobs go next, and the
+// The two local removals land in one document and go first. The jobs go next, and the
 // allow-list entry is written last — it is the store the READ
 // above gates on, so a failure anywhere before it leaves a machine on which
 // this command still reads the repository and finishes the removal. A failure
@@ -571,9 +566,6 @@ func reposRemovalApply(ctx context.Context, cmd *cobra.Command, o *projectReposO
 	if err != nil {
 		return userErr("reading back %s: %v", safetext.Field(plan.path), err)
 	}
-	if err := reposRemovalAdmission(ctx, out, db, after, plan); err != nil {
-		return err
-	}
 	if err := reposRemovalCloud(ctx, cmd, out, c, after, plan); err != nil {
 		return err
 	}
@@ -583,7 +575,7 @@ func reposRemovalApply(ctx context.Context, cmd *cobra.Command, o *projectReposO
 		// its first act — `add`'s, and the group's edit — and this one's is its
 		// last, so "nothing was written" would read as a removal that never
 		// happened. What is true is that one store is left.
-		return userErr("%v; the removal's other stores are already gone — this machine's config entry, the published admission and the Cloud Run jobs — and %s is the one store left, so running this command again finishes it",
+		return userErr("%v; the config entry and the jobs are gone: run this again to finish the allow-list entry for %s",
 			err, plan.canonical)
 	}
 	fmt.Fprintln(out)
@@ -636,88 +628,6 @@ func reposRemovalWriteLocal(out io.Writer, plan reposRemoval) error {
 	}
 	if _, err := localcfg.Load(plan.path); err != nil {
 		return userErr("reading back %s: %v", safetext.Field(plan.path), err)
-	}
-	return nil
-}
-
-// reposRemovalAdmission takes away the published per-repository node, through
-// the publish's own removal path and not through a second writer of it (F18):
-// the node's admissions are derived from the config (DeriveOwnAccounts,
-// repoAdmissions), so the question "is this repository still admitted" is
-// answered by the publish's own build (policyNodeForPublish) and written by the
-// publish's own narrowing (tightenAdmissions), which is the same pair
-// `fugaro project policy publish` runs before it writes the shared node.
-//
-// The narrowing is quiet (D3803): nothing names the repository or the accounts
-// a child lost, and a repository that had no child reads as already absent.
-// What the child still holds is read back below, so a repository the config
-// still admits somewhere else is named as such rather than left as a silent
-// half-removal.
-//
-// A config that cannot be published leaves the node as it is, loudly: the
-// repository's enrolment is what this command is here to remove, and a
-// configuration this machine refuses to publish is a second problem, named with
-// the one command that answers it rather than a reason to leave the allow-list,
-// the jobs and the state behind.
-func reposRemovalAdmission(ctx context.Context, out io.Writer, db *rtdb.Client, lc *localcfg.Config, plan reposRemoval) error {
-	old, err := publishedPolicyOf(plan.raw, true)
-	if err != nil {
-		return err
-	}
-	identities, err := bitbucketTokenIdentities(ctx, db, lc)
-	if err != nil {
-		return err
-	}
-	_, pol, _, _, err := policyNodeForPublish(ctx, lc, old, plan.raw, true, false, false, identities)
-	if err != nil {
-		fmt.Fprintf(out, "%s: left as it is, because this machine's config cannot be published (%v): `fugaro project policy publish` takes the admission away once that is fixed\n",
-			projectpolicy.PathRepo(plan.slug), oneLine(err.Error()))
-		return nil
-	}
-	desired, err := repoAdmissions(pol)
-	if err != nil {
-		return err
-	}
-	// The parent is read whole and then cut down to this repository's own child.
-	// tightenAdmissions narrows or removes every key it is handed, and the map it
-	// is handed is this machine's derivation alone (policyNodeForPublish →
-	// repoAdmissions → DeriveAccounts): a child belonging to a repository this
-	// machine's config does not list — one onboarded from another machine, which
-	// is what a shared project is — has no entry in `desired` at all, so the
-	// narrowing reads it as a repository no account admits any more and deletes
-	// it, taking away the cascade access of a repository this removal never named
-	// and its confirmation never showed. This command removes one repository, so
-	// it narrows one child; and a child it cannot read is refused only where that
-	// child is this one (tightenAdmissions' own rule), which is also what keeps
-	// somebody else's unreadable node from stopping a removal whose local config
-	// is already written.
-	var parent map[string]json.RawMessage
-	if _, err := db.Get(ctx, projectpolicy.PathRepos(), &parent); err != nil {
-		return dbErr(lc, err, false)
-	}
-	existing := make(map[string]json.RawMessage, 1)
-	if child, ok := parent[plan.slug]; ok {
-		existing[plan.slug] = child
-	}
-	if _, _, err := tightenAdmissions(ctx, db, lc, desired, existing); err != nil {
-		return err
-	}
-	if _, hadChild := existing[plan.slug]; !hadChild {
-		fmt.Fprintf(out, "%s: already absent\n", projectpolicy.PathRepo(plan.slug))
-	}
-	// The node is read back rather than assumed gone: the admission is the
-	// config's derivation and not this command's to compute, so what is here
-	// says what the derivation answered, and a repository the project still
-	// admits — an account whose allow_data_to still names it — is a fact the
-	// operator has to see rather than a silent half-removal.
-	var child json.RawMessage
-	have, err := db.Get(ctx, projectpolicy.PathRepo(plan.slug), &child)
-	if err != nil {
-		return dbErr(lc, err, false)
-	}
-	if have && len(child) > 0 && string(child) != "null" {
-		fmt.Fprintf(out, "note: %s still admits accounts (%s), because this machine's config still admits %s somewhere else: `fugaro accounts allow` is where an account's allow_data_to is edited, and the publish takes the admission away once no account names it\n",
-			projectpolicy.PathRepo(plan.slug), oneLine(string(child)), plan.canonical)
 	}
 	return nil
 }
