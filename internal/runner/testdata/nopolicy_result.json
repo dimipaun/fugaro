@@ -108,6 +108,7 @@
   "status": "succeeded",
   "verify": [
     {
+      "base_sha": "",
       "clean_tree": true,
       "duration_s": 0,
       "exit_code": 0,
@@ -123,6 +124,7 @@
       "tests": 3
     },
     {
+      "base_sha": "<sha>",
       "clean_tree": true,
       "duration_s": 0,
       "exit_code": 0,
