@@ -125,14 +125,6 @@ func newProjectPolicyPublishCmd() *cobra.Command {
 			"config/policy/repos children are removed too, shared node or not: a delete\n" +
 			"that failed on the shared node leaves them behind, and this is what clears\n" +
 			"them.\n\n" +
-			"Each repository an account admits also gets a child under\n" +
-			"config/policy/repos/$slug, holding the NAMES of its admitted accounts and\n" +
-			"nothing else: the children are the accounts block inverted, and an account\n" +
-			"is admitted by its own claude_accounts.<name>.allow_data_to and nothing a\n" +
-			"profile or a repository names — an account whose own list reaches no\n" +
-			"enrolled repository gets no child and admits nothing a run reads.\n" +
-			"The children are narrowed before the shared node and widened\n" +
-			"after it, so a publish that stops between the two writes leaves the installation tighter than the config asked, never looser.\n" +
 			"When the node this publish writes carries a member an older Fugaro refuses\n" +
 			"whole — a credentials\n" +
 			"block, or routing.claude.via: cascade — the diff warns: older launchers (and,\n" +
@@ -236,13 +228,6 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		return err
 	}
 	out := cmd.OutOrStdout()
-	// narrowedSoFar is whether the tightening phase has already written
-	// anything when a later write of this publish fails: the failure message
-	// has to say it, because the operator's next publish will not (the child
-	// already reads as narrowed) — and it says it as a count of children, never
-	// as a repository beside an account (D3803). It is accumulated across the
-	// retries of the loop, because a narrowing that landed stays landed.
-	var narrowedSoFar bool
 	// emptyAllowListConfirmed is whether this run's one empty-allow-list
 	// confirmation has been answered, so a retry of the write loop does not ask
 	// the operator the same question again.
@@ -250,11 +235,11 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 	for attempt := 1; attempt <= setAttempts; attempt++ {
 		etag, exists, raw, err := readPolicyNode(ctx, db, lc)
 		if err != nil {
-			return publishFailure(err, narrowedSoFar)
+			return err
 		}
 		if exists {
 			if err := refuseNewerPolicy(raw); err != nil {
-				return publishFailure(err, narrowedSoFar)
+				return err
 			}
 		}
 		if o.delete {
@@ -295,11 +280,11 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		// (refuseAProfileMountingTheBitbucketCredential says why the update's
 		// policy stage is not a door of it).
 		if err := refuseAProfileMountingTheBitbucketCredential(lc); err != nil {
-			return publishFailure(err, narrowedSoFar)
+			return err
 		}
 		old, err := publishedPolicyOf(raw, exists)
 		if err != nil {
-			return publishFailure(err, narrowedSoFar)
+			return err
 		}
 		// The identities the node's bitbucket_tokens key carries (R12) are read
 		// here, once, and handed to the build both doors share: the state store
@@ -307,7 +292,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		// document the credentials service reads.
 		identities, err := bitbucketTokenIdentities(ctx, db, lc)
 		if err != nil {
-			return publishFailure(err, narrowedSoFar)
+			return err
 		}
 		// The one build both doors take (policyNodeForPublish): `fugaro update`'s
 		// policy stage writes the node the local config states from the same
@@ -316,7 +301,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		// (TestUpdateStageAndTheExplicitDoorBuildTheSameNode).
 		body, pol, sources, warns, err := policyNodeForPublish(ctx, lc, old, raw, exists, o.seedRepos, o.removeRouting, identities)
 		if err != nil {
-			return publishFailure(err, narrowedSoFar)
+			return err
 		}
 		// C1's refusal at this door, before the empty-allow-list confirmation and
 		// the gate: a published budget mode is read as the mode every run of the
@@ -331,7 +316,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		// carries it and the refusal is what stands between the operator and a
 		// config that says a word this release does not serve.
 		if err := refuseARemovedBudgetMode(lc.Budget.Mode); err != nil {
-			return publishFailure(err, narrowedSoFar)
+			return err
 		}
 		// A policy whose allow-list admits nothing stops every run of the
 		// project before it starts, which is doctor's allow-list-empty state —
@@ -348,7 +333,7 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		// about the attempt.
 		if len(pol.AllowRepos) == 0 && !emptyAllowListConfirmed {
 			if err := confirmEmptyAllowList(cmd, lc, askConditions(cmd, boolFlag(cmd, "json"), boolFlag(cmd, "non-interactive"))); err != nil {
-				return publishFailure(err, narrowedSoFar)
+				return err
 			}
 			emptyAllowListConfirmed = true
 		}
@@ -375,43 +360,8 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 		// the gate's own answer so a managed project is still refused by the
 		// gate, with the record of its refusal, and not by this.
 		if err := refuseWidenedFollowupInAnAgentSession(agent, old, pol); err != nil {
-			return publishFailure(err, narrowedSoFar)
+			return err
 		}
-		// The per-repository admissions (O4) and the shared node are two writes,
-		// not one transaction (the children are a multi-path patch, the node is
-		// a compare-and-set), so what a half-applied publish leaves behind is a
-		// decision — and the decision is that a publish never *grants* anything
-		// the shared node does not already carry. The children are narrowed
-		// first (the accounts a child admits that the config no longer admits,
-		// and the children of repositories no account admits any more) and
-		// widened only after the node's own write has landed. A failure between
-		// the two therefore leaves the installation tighter than the config
-		// asked, never looser: the direction that is a security decision is a
-		// revocation that silently did not happen, and it cannot happen here.
-		// (The review of this change: writing every child first had that
-		// direction too — a child added ahead of the shared node admits an
-		// account the node does not cover yet.)
-		desired, err := repoAdmissions(pol)
-		if err != nil {
-			return publishFailure(err, narrowedSoFar)
-		}
-		// Every child the widening phase will write is read back before the first
-		// write of this publish, so a child this Fugaro could not read is a
-		// refusal with nothing written rather than a node the next publish has to
-		// stop on (admissionBytes).
-		desiredBytes, err := admissionPatch(desired)
-		if err != nil {
-			return publishFailure(err, narrowedSoFar)
-		}
-		var existing map[string]json.RawMessage
-		if _, err := db.Get(ctx, projectpolicy.PathRepos(), &existing); err != nil {
-			return publishFailure(dbErr(lc, err, false), narrowedSoFar)
-		}
-		now, narrowed, err := tightenAdmissions(ctx, db, lc, desired, existing)
-		if err != nil {
-			return publishFailure(err, narrowedSoFar)
-		}
-		narrowedSoFar = narrowedSoFar || narrowed
 		err = db.PutIfMatch(ctx, projectpolicy.PathShared(), etag, json.RawMessage(body))
 		switch {
 		case err == nil:
@@ -426,10 +376,6 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			// step to file, and the node is as it was.
 			if err := gate.recorded(ctx); err != nil {
 				return err
-			}
-			if err := widenAdmissions(ctx, db, lc, desired, desiredBytes, now); err != nil {
-				return fmt.Errorf("%w; %s was set, but the admissions at %s are not as the config asks: they were narrowed first and never widened, so the repositories that lost an account stay admitted to the accounts they kept; run the publish again",
-					err, projectpolicy.PathShared(), projectpolicy.PathRepos())
 			}
 			// The declared allowlist's own half, after the node's write for the
 			// reason the admissions are widened after it: it admits people, so a
@@ -482,14 +428,10 @@ func runProjectPolicyPublish(cmd *cobra.Command, o *projectPolicyPublishOptions)
 			fmt.Fprintln(out, "changed by someone else meanwhile; reading it again")
 			continue
 		default:
-			// And because nothing was printed, the failure has to say what the
-			// operator is not seeing — which is not "nothing": the children
-			// were narrowed before this write, and a narrowing is not undone by
-			// the node's write failing.
-			return fmt.Errorf("%w; %s is as it was%s", dbErr(lc, err, true), projectpolicy.PathShared(), narrowedNote(narrowedSoFar))
+			return fmt.Errorf("%w; %s is as it was", dbErr(lc, err, true), projectpolicy.PathShared())
 		}
 	}
-	return remote(fmt.Errorf("the policy node kept changing under the write (%d attempts); the shared node is as it was%s; run it again", setAttempts, narrowedNote(narrowedSoFar)))
+	return remote(fmt.Errorf("the policy node kept changing under the write (%d attempts); the shared node is as it was; run it again", setAttempts))
 }
 
 // refuseARemovedBudgetMode is C1's refusal at the publish door: a local config
@@ -2838,219 +2780,6 @@ func patchPolicyJSON(raw []byte, key string, val any) ([]byte, error) {
 	}
 	buf.WriteByte('}')
 	return buf.Bytes(), nil
-}
-
-// ------------------------------------------------- per-repository admissions
-
-// A publish writes each repository's admitted Claude account names into its own
-// node under config/policy/repos (O4), and removes the children of the
-// repositories no account admits any more. Two functions do it, in this order:
-// tightenAdmissions before the shared node's own write, widenAdmissions after
-// it.
-//
-// The admissions are the accounts block inverted: an account's own reach
-// (Account.Reach: its allow_data_to, else the allow_repos mirror) says which
-// repositories its token may be used by, and the service that holds those
-// tokens reads the question the other way round — for this repository, which
-// accounts may it use (the plan's C1.11). The names come from the same derived
-// block the shared node carries (projectpolicy.DeriveOwnAccounts, from the
-// operator's config), so the two are one answer written twice, and the node
-// holds names only: an account's token is a secret version the service reads as
-// its own service account, never something published here.
-//
-// The key is the repository's slug — task.Slug(provider, owner/name), the
-// string the run's own token carries as its `fs` claim and the key
-// config/policy/repos/$slug is written under — so the repository whose run may
-// read a child is exactly the repository the child is about.
-//
-// A repository some account covers has a child; one no account covers has none.
-// The absence is the whole statement ("this repository is admitted to no
-// account"), and it is what a node with an empty list would have to mean anyway
-// — DecodeRepo refuses that spelling rather than reading it.
-
-// admissionBytes is the document a publish writes for one repository child, and
-// the reader's own verdict on it before it is written — checkPolicyBytes, for the
-// children.
-//
-// The shared node is decoded before it is written and a child was not, so a
-// child this Fugaro could not read back went to the database and was discovered
-// by the *next* publish, which then refuses the whole node and stops every later
-// publish of the project until an operator fixes it by hand: DecodeRepo is
-// strict, and tightenAdmissions refuses to write over a child it cannot read.
-// No config reaches that today — the names are config.ValidClaudeAccountRef's
-// own (DeriveAccounts checks each one), the account names are map keys, and
-// repoAdmissions sorts and never repeats one — so this is the second door on a
-// rule the first door already holds, and it is here because the two ways in are
-// a rule the writer and the reader could come to disagree about and a future
-// caller of these phases. (Security review m-6.)
-//
-// The bytes it returns are what the caller patches, so the document that is
-// written and the document that was read back cannot be two spellings of the
-// same admission.
-func admissionBytes(slug string, accounts []string) (json.RawMessage, error) {
-	raw, err := json.Marshal(projectpolicy.RepoPolicy{Credentials: &projectpolicy.RepoCredentials{Accounts: accounts}})
-	if err != nil {
-		return nil, remote(err)
-	}
-	switch decoded, found, err := projectpolicy.DecodeRepo(raw); {
-	case err != nil:
-		return nil, userErr("the admission this publish would write for %s is not a node this Fugaro can read back (%v), so nothing was written: a child node holds the NAMES of the accounts its repository may use, and each must be a name the project policy's accounts block carries — check this machine's config with 'fugaro validate'", slug, err)
-	case !found || decoded == nil:
-		return nil, userErr("the admission this publish would write for %s is not a node this Fugaro can read back, so nothing was written: check this machine's config with 'fugaro validate'", slug)
-	}
-	return raw, nil
-}
-
-// admissionPatch is admissionBytes over a whole phase's children, keyed by slug.
-// The phase's write is one multi-path patch, so every child it would carry is
-// checked before any of them is written: a refusal has to come before the patch,
-// not out of the middle of it.
-func admissionPatch(desired map[string][]string) (map[string]json.RawMessage, error) {
-	out := make(map[string]json.RawMessage, len(desired))
-	for _, slug := range slices.Sorted(maps.Keys(desired)) {
-		raw, err := admissionBytes(slug, desired[slug])
-		if err != nil {
-			return nil, err
-		}
-		out[slug] = raw
-	}
-	return out, nil
-}
-
-// tightenAdmissions is the first of the admissions' two writes: it takes away
-// what the config no longer admits, and it writes *before* the shared node.
-// `now` is what each existing child holds once it has run, so the widening
-// phase knows what it still has to write; `narrowed` is whether anything was
-// written at all, and the caller carries it into the failure message when a
-// later write of the same publish fails (a narrowing is not undone by that
-// failure, and the operator is not told about it anywhere else).
-//
-// The narrowing is silent (D3803): no line names the repository or the accounts
-// a child lost, because publish and update output pairs no repository with an
-// account — the account's own count line is all either door prints about
-// accounts, and the children are written and tightened for a workspace service
-// a release behind with nothing said about them (D3801).
-//
-// The direction is the security decision. A child is what the service reads to
-// decide whether a repository's run may be handed somebody's subscription token
-// (C1.11), so a child left admitting an account the shared node does not cover
-// is a revocation that silently did not happen; a child *not* yet admitting an
-// account the shared node does cover costs a repository tier A until the next
-// publish, which is the fail-closed direction. The children are one atomic
-// patch, so the set of narrowings is never half-applied.
-//
-// An existing child this Fugaro cannot read is refused, not written over: the
-// set of accounts it admits is exactly what this function has to narrow, and a
-// node whose meaning is unknown is a node whose narrowing cannot be computed.
-// (Removing such a child is refused by the same rule, below.)
-func tightenAdmissions(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, desired map[string][]string, existing map[string]json.RawMessage) (now map[string][]string, narrowed bool, err error) {
-	now = make(map[string][]string, len(existing))
-	updates := make(map[string]any, len(existing))
-	for _, key := range slices.Sorted(maps.Keys(existing)) {
-		decoded, found, err := projectpolicy.DecodeRepo(existing[key])
-		if err != nil {
-			return nil, false, userErr("%s/%s is a node this Fugaro cannot read (%v), so this publish cannot say what it admits: it will not be narrowed and it will not be removed. A node this reader does not understand is a node whose admissions it cannot compute, and a publish that wrote over it would be a publish that changed an admission it could not read; fix it by hand, or remove it with 'fugaro project policy publish --delete'",
-				projectpolicy.PathRepos(), key, err)
-		}
-		if !found {
-			continue // a null child is no child
-		}
-		admitted := decoded.AdmittedAccounts()
-		// What the child may keep: the accounts it admits today that the config
-		// still admits for this repository. A repository the config no longer
-		// admits at all keeps none of them.
-		var keep []string
-		for _, name := range admitted {
-			if slices.Contains(desired[key], name) {
-				keep = append(keep, name)
-			}
-		}
-		if len(keep) == len(admitted) {
-			// Nothing to take away: this child is left for the widening phase
-			// (which writes it only if it is missing something), so the child
-			// is not written twice with the same value.
-			now[key] = admitted
-			continue
-		}
-		if len(keep) == 0 {
-			// Nothing the child admits survives, so it goes — a written empty
-			// list is a document DecodeRepo refuses, and leaving the child as it
-			// is would leave an admission the shared node no longer covers. The
-			// repository is either admitted by no account any more or it has
-			// changed hands; either way the widening phase writes the accounts
-			// the config admits below, once the shared node carries them, and
-			// neither state is named here (D3803).
-			updates[key] = nil
-			now[key] = nil
-			continue
-		}
-		raw, err := admissionBytes(key, keep)
-		if err != nil {
-			return nil, false, err
-		}
-		updates[key] = raw
-		now[key] = keep
-	}
-	if len(updates) == 0 {
-		return now, false, nil
-	}
-	if err := db.Patch(ctx, projectpolicy.PathRepos(), updates); err != nil {
-		return nil, false, dbErr(lc, err, true)
-	}
-	return now, true, nil
-}
-
-// widenAdmissions is the second write: the children brought up to what the
-// config admits, and it runs only once the shared node carries that config. A
-// child that already holds the desired names is not written again — so a
-// publish of an unchanged config writes no child at all, and cannot fail on
-// one. Nothing is reported (D3803): the child is written for a workspace
-// service a release behind, and publish output pairs no repository with an
-// account.
-func widenAdmissions(ctx context.Context, db *rtdb.Client, lc *localcfg.Config, desired map[string][]string, desiredBytes map[string]json.RawMessage, now map[string][]string) error {
-	updates := make(map[string]any, len(desired))
-	for _, slug := range slices.Sorted(maps.Keys(desired)) {
-		if cur := now[slug]; len(cur) == len(desired[slug]) && slices.Equal(cur, desired[slug]) {
-			continue
-		}
-		updates[slug] = desiredBytes[slug]
-	}
-	if len(updates) == 0 {
-		return nil
-	}
-	if err := db.Patch(ctx, projectpolicy.PathRepos(), updates); err != nil {
-		return dbErr(lc, err, true)
-	}
-	return nil
-}
-
-// narrowedNote is the tail of a failure message that follows the tightening
-// phase: nothing at all when it narrowed nothing, and otherwise that the
-// children were narrowed, because that write is not undone by whatever failed
-// afterwards and no other line of this command reports it. It names the subtree
-// and never a repository or an account (D3803).
-func narrowedNote(narrowed bool) string {
-	if !narrowed {
-		return ""
-	}
-	return fmt.Sprintf("; the children at %s were narrowed first, and a narrowing is not undone by this failure",
-		projectpolicy.PathRepos())
-}
-
-// publishFailure is the failure return of runProjectPolicyPublish's loop: the
-// error, and narrowedNote of what the tightening phase has already written.
-//
-// Every failure of an attempt goes through it, not only the two writes' — the
-// loop is what makes that necessary. A retry re-enters with narrowedSoFar
-// already carrying the attempt that narrowed and drops the lines that attempt
-// returned, so if the failure that ends the command does not name them, nothing
-// does: the next publish reads the child as already narrowed and says nothing,
-// and the operator is left believing a revocation they asked for did not happen
-// when it did (or, on the next publish, that it happened when it did not). The
-// note is empty on a first attempt that narrowed nothing, so those messages
-// read as they always did.
-func publishFailure(err error, narrowedSoFar bool) error {
-	return fmt.Errorf("%w%s", err, narrowedNote(narrowedSoFar))
 }
 
 // repoAdmissions is the accounts block inverted: the slug of each repository an

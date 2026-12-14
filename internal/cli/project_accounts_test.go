@@ -3,9 +3,7 @@ package cli
 //fugaro:labels project
 
 import (
-	"encoding/json"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
@@ -271,26 +269,12 @@ func TestPublishAdmitsAnAccountNoProfileServes(t *testing.T) {
 	if got := p.Accounts["ops"].Reach(); len(got) != 1 || got[0] != "bitbucket/acme/other" {
 		t.Fatalf("accounts.ops.allow_data_to = %v, want the account's own repository (qualified by its repos entry's provider)", got)
 	}
-	// The child: the account names the repository's slug may be served by, and
-	// nothing else (O4).
 	slug, err := task.Slug("bitbucket", "acme/other")
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := f.db.Value(projectpolicy.PathRepos() + "/" + slug)
-	if raw == nil {
-		t.Fatalf("publishing a repository-level account wrote no child at %s/%s:\n%s", projectpolicy.PathRepos(), slug, out)
-	}
-	body, err := json.Marshal(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	child, found, err := projectpolicy.DecodeRepo(body)
-	if err != nil || !found {
-		t.Fatalf("the child does not decode (found=%v): %v", found, err)
-	}
-	if got := child.AdmittedAccounts(); !slices.Contains(got, "ops") {
-		t.Errorf("the child admits %v, want ops among them (the axis's two non-account values reach every repository, D3804)", got)
+	if v := f.db.Value(projectpolicy.PathRepos() + "/" + slug); v != nil {
+		t.Fatalf("the publish wrote a child at %s/%s: %v", projectpolicy.PathRepos(), slug, v)
 	}
 	// `policy show` names the account, with the repository its own record
 	// admits (D10): a block that filled the node and printed "none" would tell
@@ -332,20 +316,8 @@ func TestPublishIgnoresARepositoryEntrysAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := f.db.Value(projectpolicy.PathRepos() + "/" + slug)
-	if raw == nil {
-		t.Fatalf("the publish wrote no child at %s/%s:\n%s", projectpolicy.PathRepos(), slug, out)
-	}
-	body, err := json.Marshal(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	child, found, err := projectpolicy.DecodeRepo(body)
-	if err != nil || !found {
-		t.Fatalf("the child does not decode (found=%v): %v", found, err)
-	}
-	if got := child.AdmittedAccounts(); slices.Contains(got, "ops") {
-		t.Errorf("the child admits %v: the entry naming ops admits it to a repository its own allow_data_to excludes", got)
+	if v := f.db.Value(projectpolicy.PathRepos() + "/" + slug); v != nil {
+		t.Errorf("the publish wrote a child at %s/%s: %v", projectpolicy.PathRepos(), slug, v)
 	}
 }
 
@@ -377,13 +349,6 @@ func TestUpdateDoesNotDriftOnAConfigNamingNoRepoAccounts(t *testing.T) {
 	after := publishedPolicy(t, f)
 	if got := after.Accounts["ops"].Reach(); len(got) != 1 || got[0] != "github/acme/app" {
 		t.Errorf("accounts.ops.allow_data_to = %v after the update, want the admission the node already carried", got)
-	}
-	slug, err := task.Slug("github", "acme/app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.db.Value(projectpolicy.PathRepos()+"/"+slug) == nil {
-		t.Errorf("the child at %s/%s is gone: an update may never take an admission away", projectpolicy.PathRepos(), slug)
 	}
 }
 
