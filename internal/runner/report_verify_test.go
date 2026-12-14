@@ -70,6 +70,34 @@ func TestReportListsEachVerifyRun(t *testing.T) {
 	}
 }
 
+// TestTheVerifyTableSaysWhatAReRunRan: a `--rerun-failed` record copies the
+// earlier record's tests count, which stands for the selection it completes, so
+// its row would read as the whole suite a three-second re-run never ran. The
+// cell says what it re-ran instead — the retried tests of that selection — and
+// every row that is not a re-run is unchanged (D3504, F8 of the reconciliation).
+func TestTheVerifyTableSaysWhatAReRunRan(t *testing.T) {
+	rec := verifyRec()
+	rec.Verify = append(rec.Verify, verify.Record{
+		Kind: verify.KindTest, HeadSHA: rec.HeadSHA, ExitCode: 0, Passed: true,
+		Rerun: true, Scope: verify.ScopeRetry, Tests: 12,
+		Retried: []string{"pkg.Suite.beta", "pkg.Suite.gamma"}, DurationS: 3,
+	})
+
+	got := Report(rec, "runs/acme-app/20261117-120000-abcd/", nil)
+	if !strings.Contains(got, "| test | `abc1234` | passed (exit 0) | re-ran 2 of 12 | 3s |") {
+		t.Errorf("the re-run row does not say what it re-ran:\n%s", got)
+	}
+	// The rows that are not re-runs keep their count.
+	for _, row := range []string{
+		"| test | `abc1234` | failed (exit 1) | 12 tests | 1m35s |",
+		"| test | `abc1234` | passed (exit 0) | 12 tests | 40s |",
+	} {
+		if !strings.Contains(got, row) {
+			t.Errorf("a row that is not a re-run changed: missing %q\n%s", row, got)
+		}
+	}
+}
+
 // TestReportVerifyShareUsesTheRunsOwnClock: a record that states both ends of
 // the run is read against what they span, not against the stages, so a report
 // rendered from a finished record gives the share of the run's own wall clock.
